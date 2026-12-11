@@ -25,9 +25,10 @@ func (slot *homeUpgradeSlot) allows(current plugin.InstalledPlugin, nextVersion,
 	return service != nil && service.AllowsReplacement(current, nextVersion, nextFingerprint)
 }
 
-// homeUpgradePlugins resolves and installs exactly what the Plugins page's
-// Update would: the newest reviewed release for a reviewed install, otherwise
-// the plugin's recorded source.
+// homeUpgradePlugins resolves the release a reviewed Base upgrade moves onto
+// and installs exactly that one: for a reviewed install, the newest of its
+// reviewed releases (or, below the floor, of the floors its provider moved
+// past) that the upgrade accepts; otherwise the plugin's recorded source.
 type homeUpgradePlugins struct {
 	manager    *plugin.Manager
 	reviewed   *reviewedIntegrationUpdates
@@ -36,25 +37,45 @@ type homeUpgradePlugins struct {
 
 func (p homeUpgradePlugins) List() ([]plugin.InstalledPlugin, error) { return p.manager.List() }
 
-func (p homeUpgradePlugins) Target(ctx context.Context, installed plugin.InstalledPlugin) (homeupgrade.Target, error) {
+func (p homeUpgradePlugins) Target(ctx context.Context, installed plugin.InstalledPlugin,
+	accept func(homeupgrade.Target) (bool, error)) (homeupgrade.Target, error) {
 	if p.reviewed != nil {
-		update := p.reviewed.replacement(ctx, installed)
-		if update.Refuse {
-			return homeupgrade.Target{}, homeupgrade.ErrCurrent
-		}
-		if update.Source != "" {
-			inspection, err := p.manager.InspectReplacementTarget(installed.Name, update.Source, update.Format)
+		var chosen homeupgrade.Target
+		reviewed, taken, err := p.reviewed.homeUpgradeRelease(ctx, installed, func(source string, format plugin.SourceFormat) (bool, error) {
+			inspection, err := p.manager.InspectReplacementTarget(installed.Name, source, format)
 			if err != nil {
-				return homeupgrade.Target{}, err
+				return false, err
 			}
-			return homeupgrade.Target{Source: update.Source, Format: update.Format, Inspection: inspection}, nil
+			candidate := homeupgrade.Target{Source: source, Format: format, Inspection: inspection}
+			ok, err := accept(candidate)
+			if ok {
+				chosen = candidate
+			}
+			return ok, err
+		})
+		if reviewed {
+			switch {
+			case err != nil:
+				return homeupgrade.Target{}, err
+			case !taken:
+				return homeupgrade.Target{}, homeupgrade.ErrCurrent
+			}
+			return chosen, nil
 		}
 	}
 	inspection, err := p.manager.InspectUpdateTarget(installed.Name)
 	if err != nil {
 		return homeupgrade.Target{}, err
 	}
-	return homeupgrade.Target{Inspection: inspection}, nil
+	candidate := homeupgrade.Target{Inspection: inspection}
+	ok, err := accept(candidate)
+	switch {
+	case err != nil:
+		return homeupgrade.Target{}, err
+	case !ok:
+		return homeupgrade.Target{}, homeupgrade.ErrCurrent
+	}
+	return candidate, nil
 }
 
 // Replace is the owner's confirmation of the reviewed upgrade, which disclosed

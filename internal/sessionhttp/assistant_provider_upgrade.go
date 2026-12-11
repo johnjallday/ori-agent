@@ -3,6 +3,7 @@ package sessionhttp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -105,6 +107,38 @@ type providerUpgradeReviewView struct {
 	// changed, removed, or empty when the installed release already has the
 	// same tab, so the review never says a tab is added that is already there.
 	DashboardPageChange string `json:"dashboard_page_change,omitempty"`
+	// LaterVersion is the newest release when it is newer than this review's:
+	// the upgrade moves one release at a time when two cannot be taken
+	// together, so that one comes in its own review after this one
+	// (tags-by-kind 2.1). It is not part of the plan.
+	LaterVersion string `json:"later_version,omitempty"`
+}
+
+// providerUpgradeTagKindsAddition is the review's line for kinds a release
+// brings to the tags field (tags-by-kind R31): "Tags get kinds: Genre, Type,
+// Mood, with 19 starter words. Every song keeps its tags." Labels and words
+// are the package's own text.
+func providerUpgradeTagKindsAddition(kinds *homeupgrade.PlanTagKinds) string {
+	label := strings.TrimSpace(kinds.FieldLabel)
+	if label == "" {
+		label = "Tags"
+	}
+	noun := strings.ToLower(strings.TrimSpace(kinds.Noun))
+	if noun == "" {
+		noun = "project"
+	}
+	words := fmt.Sprintf("%d starter words", kinds.Words)
+	if kinds.Words == 1 {
+		words = "1 starter word"
+	}
+	names := strings.Join(kinds.Kinds, ", ")
+	switch {
+	case kinds.Added:
+		return label + " get kinds: " + names + ", with " + words + ". Every " + noun + " keeps its " + strings.ToLower(label) + "."
+	case len(kinds.Kinds) > 0:
+		return label + " get more kinds: " + names + ", and " + words + " in all. Every " + noun + " keeps its " + strings.ToLower(label) + "."
+	}
+	return label + " get " + words + " more. Every " + noun + " keeps its " + strings.ToLower(label) + "."
 }
 
 // providerUpgradeDashboardAdditions are the review's lines for a release that
@@ -394,6 +428,9 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		for _, field := range program.AddsProjectCardFields {
 			view.Additions = append(view.Additions, providerUpgradeProjectCardFieldAddition(field, program.ProjectCardNoun))
 		}
+		if program.TagKinds != nil {
+			view.Additions = append(view.Additions, providerUpgradeTagKindsAddition(program.TagKinds))
+		}
 		if program.AddsProjectSheet {
 			view.Additions = append(view.Additions, providerUpgradeProjectSheetAddition(program.ProjectSheetNounPlural))
 		}
@@ -406,6 +443,14 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 	// in full.
 	view.Additions = append(view.Additions,
 		providerUpgradeDashboardAdditions(plan.DashboardPageChange, plan.DashboardTreeChange, review.Trust.Dashboard)...)
+	if h.pluginUpdateSnapshot != nil {
+		for _, update := range h.pluginUpdateSnapshot().Updates {
+			if order, ok := reviewedintegration.CompareVersions(update.AvailableVersion, plan.ToVersion); update.Name == pluginID &&
+				update.Available && ok && order > 0 {
+				view.LaterVersion = update.AvailableVersion
+			}
+		}
+	}
 	for _, home := range plan.Homes {
 		projects := make([]string, 0, len(home.Projects))
 		for _, project := range home.Projects {

@@ -62,11 +62,15 @@ type ProjectCardFact struct {
 	UnitOne string `json:"unit_one,omitempty"`
 }
 
-// ProjectCardField is one plugin-declared field.
+// ProjectCardField is one plugin-declared field. A tags field may declare
+// kinds (host feature project_card_tag_kinds_v1): the groups its starter
+// words are offered in wherever tags are picked. Kinds are display data for
+// the owner's picking only; they are not part of the words agents read.
 type ProjectCardField struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
+	ID       string               `json:"id"`
+	Label    string               `json:"label"`
+	Kind     string               `json:"kind"`
+	TagKinds *ProjectCardTagKinds `json:"tag_kinds,omitempty"`
 }
 
 // Clone returns a deep copy.
@@ -77,7 +81,23 @@ func (d *ProjectCardDeclaration) Clone() *ProjectCardDeclaration {
 	clone := *d
 	clone.Facts = append([]ProjectCardFact(nil), d.Facts...)
 	clone.Fields = append([]ProjectCardField(nil), d.Fields...)
+	for index := range clone.Fields {
+		clone.Fields[index].TagKinds = clone.Fields[index].TagKinds.Clone()
+	}
 	return &clone
+}
+
+// DeclaresTagKinds reports whether the card's tags field declares kinds.
+func (d *ProjectCardDeclaration) DeclaresTagKinds() bool {
+	if d == nil {
+		return false
+	}
+	for _, field := range d.Fields {
+		if field.Kind == ProjectCardFieldTags && field.TagKinds != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // Snapshot is the Home's prompt snapshot of these words (PRD #792 FR9); nil
@@ -218,6 +238,14 @@ func normalizeProjectCardDeclaration(card *ProjectCardDeclaration) error {
 		}
 		if field.Label, err = projectCardText("label", field.Label, projectCardMaxWord); err != nil {
 			return err
+		}
+		if field.TagKinds != nil {
+			if field.Kind != ProjectCardFieldTags {
+				return tagKindsError(field.ID, "only a tags field declares kinds")
+			}
+			if err := normalizeTagKinds(field.ID, field.TagKinds); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

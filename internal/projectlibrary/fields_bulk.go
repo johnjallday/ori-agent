@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -191,13 +192,15 @@ func normalizedBulkTags(p FieldsPatch) (FieldsPatch, bool) {
 	return p, true
 }
 
-func bulkFieldsDigest(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch, author string) (string, error) {
+func bulkFieldsDigest(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch, author string, listAdds []TagListAdd) (string, error) {
+	// A write with no typed words digests exactly as before kinds existed.
 	encoded, err := json.Marshal(struct {
-		Scope   Scope             `json:"scope"`
-		Entries []BulkFieldsEntry `json:"entries"`
-		Patch   FieldsPatch       `json:"patch"`
-		Author  string            `json:"author"`
-	}{scope, entries, patch, author})
+		Scope    Scope             `json:"scope"`
+		Entries  []BulkFieldsEntry `json:"entries"`
+		Patch    FieldsPatch       `json:"patch"`
+		Author   string            `json:"author"`
+		ListAdds []TagListAdd      `json:"list_adds,omitempty"`
+	}{scope, entries, patch, author, listAdds})
 	if err != nil {
 		return "", ErrCorrupt
 	}
@@ -222,6 +225,17 @@ func bulkFieldsDigest(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch,
 // one write, and a tag new to the Home is kept in the first spelling the
 // request gives it. A pass changes neither revision.
 func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch, key, author string) (BulkFieldsResult, error) {
+	return s.CommitBulkFieldsByKind(scope, entries, patch, nil, nil, key, author)
+}
+
+// CommitBulkFieldsByKind is CommitBulkFields on a Base whose tags field may
+// declare kinds (tags-by-kind). listAdds are the words the owner typed at a
+// kind's "+" and used in this write (R16): each one the write saves on a song
+// is recorded under its kind in the same fenced write, unless the list holds
+// it already (R17); a removed starter word comes back (R18). Each must be a
+// tag the write adds, under a declared kind, or the request is refused.
+func (s *Store) CommitBulkFieldsByKind(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch, listAdds []TagListAdd,
+	kinds *projecttemplates.ProjectCardTagKinds, key, author string) (BulkFieldsResult, error) {
 	perSong := BulkPerSong(entries)
 	if s == nil || key == "" || !validText(key, 160) || len(entries) == 0 || len(entries) > MaxBulkEntries ||
 		(perSong && !patch.empty()) || (!perSong && !BulkPatchAllowed(patch)) {
@@ -268,7 +282,33 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 			return BulkFieldsResult{}, err
 		}
 	}
-	digest, err := bulkFieldsDigest(scope, entries, patch, author)
+	if len(listAdds) > 0 {
+		written := map[string]bool{}
+		mark := func(tags *TagsPatch) {
+			if tags == nil {
+				return
+			}
+			for _, tag := range tags.Add {
+				written[TagKey(tag)] = true
+			}
+			if tags.Set != nil {
+				for _, tag := range *tags.Set {
+					written[TagKey(tag)] = true
+				}
+			}
+		}
+		mark(patch.Tags)
+		for _, entry := range entries {
+			mark(entry.Tags)
+		}
+		if fieldID == "" && patch.Tags != nil {
+			fieldID = patch.Tags.ID
+		}
+		if fieldID == "" || !validListAdds(listAdds, kinds, written) {
+			return BulkFieldsResult{}, ErrConflict
+		}
+	}
+	digest, err := bulkFieldsDigest(scope, entries, patch, author, listAdds)
 	if err != nil {
 		return BulkFieldsResult{}, err
 	}
@@ -284,6 +324,12 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 			result = BulkFieldsResult{Updated: []BulkFieldsUpdated{}, Skipped: []BulkFieldsSkipped{}}
 			receipt := BulkFieldReceipt{Key: key}
 			now := s.now().UTC()
+			// The list as it stood before this write decides where a typed word
+			// already lives (R17).
+			var before []TagUse
+			if len(listAdds) > 0 {
+				before = current.TagUses(fieldID)
+			}
 			patch := patch
 			// Each song's own patch, in a per-song request.
 			own := make([]*TagsPatch, len(entries))
@@ -377,6 +423,17 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 			current.BulkFieldReceipts = append(current.BulkFieldReceipts, receipt)
 			if len(current.BulkFieldReceipts) > maxBulkFieldReceipts {
 				current.BulkFieldReceipts = current.BulkFieldReceipts[len(current.BulkFieldReceipts)-maxBulkFieldReceipts:]
+			}
+			if len(listAdds) > 0 {
+				// Each typed word in the spelling the write stored it in, on a
+				// song it was saved on.
+				saved := map[string]string{}
+				for _, updated := range result.Updated {
+					for _, tag := range storedTagValues(Entry{Fields: updated.Fields}, fieldID) {
+						saved[TagKey(tag)] = tag
+					}
+				}
+				applyListAdds(current, kinds, listAdds, saved, before)
 			}
 			return "bulk-fields:" + digest[:40], nil
 		})

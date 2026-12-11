@@ -64,6 +64,58 @@ type HomeUpgradeChange struct {
 	// AddedResourceAttachments are resource attachments the newer release
 	// appends after every existing attachment, in declaration order.
 	AddedResourceAttachments []AssistantProgramAllowedProjectAttachment
+	// TagKinds says what the newer release brings to the card's tags field's
+	// kinds (tags-by-kind R30, R31): kinds where there were none (on a field
+	// both declare, an appended field or an added card), or starter words and
+	// kinds appended after the old ones. Nil when the kinds do not change. The
+	// release may then start requiring project_card_tag_kinds_v1 (R32).
+	TagKinds *HomeTagKindsChange
+}
+
+// HomeTagKindsChange is what an upgrade brings to a tags field's kinds, for
+// the review: the field's label, whether the field had no kinds before, the
+// labels of the kinds that arrive, and how many starter words arrive.
+type HomeTagKindsChange struct {
+	FieldLabel string
+	Added      bool
+	Kinds      []string
+	Words      int
+}
+
+// tagKindsArrival is the change of kinds arriving where there were none.
+func tagKindsArrival(field ProjectCardField) *HomeTagKindsChange {
+	if field.TagKinds == nil {
+		return nil
+	}
+	change := &HomeTagKindsChange{FieldLabel: field.Label, Added: true, Words: field.TagKinds.WordCount()}
+	for _, kind := range *field.TagKinds {
+		change.Kinds = append(change.Kinds, kind.Label)
+	}
+	return change
+}
+
+// tagKindsExtension accepts a tags field both releases declare with the same
+// id, label and kind whose kinds arrive or grow only at the end (R30): every
+// old kind keeps its id, label and place and its words are the first of the
+// new ones; new kinds come after the old. It returns the change (nil when the
+// kinds are equal) and false for any other difference, which the byte
+// comparison then refuses.
+func tagKindsExtension(current, next ProjectCardField) (*HomeTagKindsChange, bool) {
+	if current.ID != next.ID || current.Label != next.Label || current.Kind != next.Kind ||
+		current.Kind != ProjectCardFieldTags || current.TagKinds.Equal(next.TagKinds) {
+		return nil, false
+	}
+	if current.TagKinds == nil {
+		return tagKindsArrival(next), next.TagKinds != nil
+	}
+	if !current.TagKinds.Extends(next.TagKinds) {
+		return nil, false
+	}
+	change := &HomeTagKindsChange{FieldLabel: next.Label, Words: next.TagKinds.WordCount() - current.TagKinds.WordCount()}
+	for _, kind := range (*next.TagKinds)[len(*current.TagKinds):] {
+		change.Kinds = append(change.Kinds, kind.Label)
+	}
+	return change, true
 }
 
 // AcceptedHomeChange compares two releases of one Home declaration and accepts
@@ -84,7 +136,12 @@ type HomeUpgradeChange struct {
 //     the same order;
 //   - additive project-card fields: both releases declare a `project_card`
 //     and the newer one appends fields after the installed ones, which stay
-//     identical and in the same order (home-songs-style).
+//     identical and in the same order (home-songs-style);
+//   - additive tag kinds: a tags field both releases declare, with the same
+//     id, label and kind, gains kinds where it had none, or keeps its kinds
+//     and only appends starter words to a kind or kinds after the others
+//     (tags-by-kind). A removed, renamed, reordered or moved kind or word is
+//     still refused.
 //
 // Anything else is ErrHomeUpgradeNotGuidanceOnly: a profile, project-card or
 // sheet section that was changed or removed (a card field removed, renamed,
@@ -123,11 +180,27 @@ func AcceptedHomeChange(current, next AssistantProgramHome, allowDisplayWords bo
 		}
 	}
 	if current.ProjectCard != nil && next.ProjectCard != nil {
+		// Kinds arriving on, or appended to, a tags field both releases
+		// declare (tags-by-kind R30): set the old kinds back on a copy, so the
+		// rest of the card is still compared byte for byte below.
+		for index := range min(len(current.ProjectCard.Fields), len(next.ProjectCard.Fields)) {
+			kinds, ok := tagKindsExtension(current.ProjectCard.Fields[index], next.ProjectCard.Fields[index])
+			if !ok {
+				continue
+			}
+			change.TagKinds = kinds
+			card := next.ProjectCard.Clone()
+			card.Fields[index].TagKinds = current.ProjectCard.Fields[index].TagKinds.Clone()
+			next.ProjectCard = card
+		}
 		if appended := appendedProjectCardFields(current.ProjectCard, next.ProjectCard); len(appended) > 0 {
 			change.AddedProjectCardFields = appended
 			change.ProjectCardNoun, change.ProjectCardNounPlural = next.ProjectCard.Noun, next.ProjectCard.NounPlural
 			for _, field := range appended {
 				change.AddsTagsField = change.AddsTagsField || field.Kind == ProjectCardFieldTags
+				if field.Kind == ProjectCardFieldTags && change.TagKinds == nil {
+					change.TagKinds = tagKindsArrival(field)
+				}
 			}
 			// Set the appended fields aside on a copy (the section is shared
 			// with the caller); the rest of the card is compared byte for byte
@@ -151,6 +224,11 @@ func AcceptedHomeChange(current, next AssistantProgramHome, allowDisplayWords bo
 		change.AddsProjectCard = true
 		change.ProjectCardNoun, change.ProjectCardNounPlural = next.ProjectCard.Noun, next.ProjectCard.NounPlural
 		change.AddsTagsField = next.ProjectCard.DeclaresTagsField()
+		for _, field := range next.ProjectCard.Fields {
+			if field.Kind == ProjectCardFieldTags {
+				change.TagKinds = tagKindsArrival(field)
+			}
+		}
 		next.ProjectCard = nil
 	}
 	if current.ProjectSheet == nil && next.ProjectSheet != nil {
@@ -192,7 +270,7 @@ func appendedProjectCardFields(current, next *ProjectCardDeclaration) []ProjectC
 		return nil
 	}
 	for index, field := range current.Fields {
-		if next.Fields[index] != field {
+		if !SameProjectCardField(next.Fields[index], field) {
 			return nil
 		}
 	}

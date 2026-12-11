@@ -146,6 +146,33 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   const newlyAsked = (upgradeDashboard.screens || []).filter(
     (screen: string) => !(installedDashboard.screens || []).includes(screen)
   );
+  // A release may also change the columns of a tree it already had
+  // (tags-by-kind: Files keeps Last saved only).
+  const installedTree = installedDashboard.file_tree;
+  const upgradeTree = upgradeDashboard.file_tree;
+  const changedTreeColumns: string[] =
+    installedTree &&
+    upgradeTree &&
+    JSON.stringify(installedTree.columns) !== JSON.stringify(upgradeTree.columns)
+      ? (upgradeTree.columns || []).map((column: { label: string }) => column.label)
+      : [];
+  // A release may also give the card's tags field kinds (tags-by-kind R31):
+  // the review names the kinds and the number of starter words.
+  const tagsFieldOf = (card: { fields?: { kind: string }[] } | undefined) =>
+    (card?.fields || []).find(field => field.kind === 'tags') as
+      | { label: string; tag_kinds?: { label: string; words: string[] }[] }
+      | undefined;
+  const installedTags = tagsFieldOf(installedCard);
+  const upgradeTags = tagsFieldOf(upgradeCard);
+  const kindsLine =
+    !installedTags?.tag_kinds && upgradeTags?.tag_kinds?.length
+      ? `${upgradeTags.label} get kinds: ${upgradeTags.tag_kinds
+          .map(kind => kind.label)
+          .join(', ')}, with ${upgradeTags.tag_kinds.reduce(
+          (sum, kind) => sum + kind.words.length,
+          0
+        )} starter words. Every ${fieldNoun} keeps its ${upgradeTags.label.toLowerCase()}.`
+      : '';
   const adds =
     addsProfile ||
     addsWords ||
@@ -154,7 +181,9 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     addsTree ||
     addedFields.length > 0 ||
     addsPage ||
-    changedPageLabel !== '';
+    changedPageLabel !== '' ||
+    changedTreeColumns.length > 0 ||
+    kindsLine !== '';
   const oldType = homeDeclaration(PLUGIN_PATH).station_name;
   const newType = homeDeclaration(UPGRADE_PATH).station_name;
   const typeChanged = oldType !== newType;
@@ -340,6 +369,12 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
         }`
       );
     }
+    if (changedTreeColumns.length) {
+      await expect(dialog).toContainText(
+        `Changes the columns it adds to the Files tab on this Base: ${changedTreeColumns.join(', ')}.`
+      );
+    }
+    if (kindsLine) await expect(dialog).toContainText(kindsLine);
     if (!typeChanged) await expect(dialog).toContainText('adds what is listed below');
     await expect(dialog).not.toContainText('Only Base guidance changes');
   } else if (typeChanged) {

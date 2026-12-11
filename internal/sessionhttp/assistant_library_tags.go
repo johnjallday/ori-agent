@@ -1,6 +1,7 @@
 package sessionhttp
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -49,7 +50,7 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 		_ = orihttp.RespondConflict(w, "This Base has no tags to add")
 		return
 	}
-	round, err := h.assistantLibraryStore().TagRound(scope, tags.ID, values.Get("time_zone"), start)
+	round, err := h.assistantLibraryStore().TagRoundByKind(scope, tags.ID, tags.TagKinds, values.Get("time_zone"), start)
 	if err != nil {
 		respondLibraryReadError(w, err)
 		return
@@ -62,6 +63,49 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 		ReadOnly bool   `json:"read_only"`
 		Sitting  string `json:"sitting,omitempty"`
 	}{round, !h.assistantLibraryProviderEvidence(scope, station), sitting})
+}
+
+type libraryTagListRequest struct {
+	projectlibrary.TagListEdit
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// EditAssistantLibraryTagList is one Edit list change to the Base's list of tag
+// words by kind (tags-by-kind 3.0): add a word to a kind, remove one no song
+// holds, move one, or restore a removed one. It changes the list only, never a
+// song's tags. A page that read an older list is refused with reason
+// tag_list_changed; nothing is merged. Only the owner reaches it.
+func (h *Handler) EditAssistantLibraryTagList(w http.ResponseWriter, r *http.Request) {
+	scope, station, ok := h.assistantLibraryScope(w, r)
+	if !ok {
+		return
+	}
+	var request libraryTagListRequest
+	if !decodeLibraryAction(w, r, &request) {
+		return
+	}
+	if request.IdempotencyKey == "" || len(request.IdempotencyKey) > 160 {
+		_ = orihttp.RespondBadRequest(w, "Invalid library request")
+		return
+	}
+	tags, declared := h.projectCardWords(station).TagsField()
+	if !declared || tags.TagKinds == nil {
+		_ = orihttp.RespondBadRequest(w, "This Base has no list of words by kind")
+		return
+	}
+	result, err := h.assistantLibraryStore().EditTagList(scope, tags.ID, tags.TagKinds, request.TagListEdit,
+		request.IdempotencyKey, scope.OwnerUserID)
+	switch {
+	case errors.Is(err, projectlibrary.ErrTagListChanged):
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
+			"error": "Your list changed somewhere else; refresh to see it", "reason": "tag_list_changed",
+		})
+		return
+	case err != nil:
+		respondLibraryActionError(w, err)
+		return
+	}
+	_ = orihttp.RespondSuccess(w, result)
 }
 
 type libraryTagRoundAgainRequest struct {

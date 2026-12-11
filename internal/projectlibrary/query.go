@@ -15,6 +15,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/foldercontext"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -60,6 +61,9 @@ type Search struct {
 	// choice, so it is not part of the query and is never decoded from a
 	// request.
 	TagsField string `json:"-"`
+	// TagKinds are the tags field's declared kinds, set with TagsField by the
+	// owner's read: the page then carries the Base's list (tags-by-kind).
+	TagKinds *projecttemplates.ProjectCardTagKinds `json:"-"`
 	// rowTags is set by QueryLabels alone.
 	rowTags bool
 }
@@ -189,6 +193,9 @@ type SearchPage struct {
 	// Untagged is how many songs the Home keeps have no tags, passed or not.
 	// Counted with Tags, over every song, never only this page.
 	Untagged int `json:"untagged,omitempty"`
+	// TagList is the Base's list of words by kind, on the owner's read of a
+	// Base whose tags field declares kinds (tags-by-kind); absent otherwise.
+	TagList *TagListView `json:"tag_list,omitempty"`
 }
 
 // Detail deliberately excludes absolute grant paths, child workspace state,
@@ -642,6 +649,7 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	if withSections {
 		page.Tags = doc.TagUses(query.TagsField)
 		page.Untagged = doc.songsToTag(query.TagsField)
+		page.TagList = doc.TagListView(query.TagsField, query.TagKinds)
 	}
 	if query.Group != "" {
 		if err := groupedPage(&page, rows, query, cursor, digestOf, folders); err != nil {

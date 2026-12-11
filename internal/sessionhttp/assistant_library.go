@@ -730,6 +730,9 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 		// the Home's words declare a tags field (home-songs-style).
 		if tags, declared := h.projectCardWords(station).TagsField(); declared {
 			query.TagsField = tags.ID
+			// And the Base's list of words by kind, when the field declares
+			// kinds (tags-by-kind): on this owner's read only.
+			query.TagKinds = tags.TagKinds
 		}
 	}
 	page, err := readPage(scope, query)

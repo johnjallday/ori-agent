@@ -502,6 +502,111 @@ th[aria-sort="descending"] .project-library-sort::after {
   min-width: 0;
   max-width: 24rem;
 }
+/* Tags by kind (tags-by-kind): one labelled row per kind, in the Tags panel
+   and the tagging round. The kind's label sits in a fixed column on a wide
+   screen and on its own line on a narrow one; the words wrap. */
+.project-library-tag-kinds,
+.tag-kind-rows {
+  display: grid;
+  gap: var(--space-2);
+}
+.project-library-tag-kind,
+.tag-kind-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.project-library-tag-kind-label,
+.tag-kind-label {
+  flex: 0 0 5.5rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.project-library-tag-kind-plus,
+.tag-kind-plus {
+  min-width: 2rem;
+  font-weight: 600;
+}
+.project-library-tag-kind-new,
+.tag-kind-row .tag-round-new {
+  flex: 1 1 14rem;
+}
+.tag-round-more {
+  justify-self: start;
+}
+.tag-kind-note {
+  margin: 0;
+  padding-inline-start: 5.5rem;
+  color: var(--text-secondary);
+}
+/* Edit list (tags-by-kind 3.0): each word with its × and Move to, a field to
+   add one per kind, then Done. Everything wraps at a narrow width. */
+.tag-round-all-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.tag-list-switch[aria-pressed="true"] {
+  font-weight: 600;
+}
+.tag-list-editor {
+  display: grid;
+  gap: var(--space-2);
+}
+.tag-list-result {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.tag-list-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.tag-list-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tag-list-word {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+.tag-list-word .project-library-tag {
+  overflow-wrap: anywhere;
+}
+.tag-list-remove {
+  min-width: 2rem;
+}
+.tag-list-move {
+  width: auto;
+  max-width: 10rem;
+}
+.tag-list-add {
+  flex: 1 1 14rem;
+}
+.tag-list-done {
+  justify-self: start;
+}
+@media (max-width: 575.98px) {
+  .project-library-tag-kind-label,
+  .tag-kind-label {
+    flex-basis: 100%;
+  }
+  .tag-kind-note {
+    padding-inline-start: 0;
+  }
+}
 /* The tagging round (home-songs-tagging): a view of the Songs dialog, eight
    songs at a time. Every row wraps at a narrow width; a tag that is on reads
    as pressed by its fill and weight, not by colour alone. */

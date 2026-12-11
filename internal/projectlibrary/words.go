@@ -38,10 +38,14 @@ type WordsFact struct {
 }
 
 // WordsField is one plugin-declared field shown on the card under Label.
+// TagKinds are a tags field's declared kinds (tags-by-kind): the host reads
+// them to draw the owner's list and never sends them with the words, so the
+// words every page, agent and snapshot reads are as they were.
 type WordsField struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
+	ID       string                                `json:"id"`
+	Label    string                                `json:"label"`
+	Kind     string                                `json:"kind"`
+	TagKinds *projecttemplates.ProjectCardTagKinds `json:"-"`
 }
 
 // NeutralWords is the host's fallback: a complete "Project" card and roster.
@@ -63,7 +67,8 @@ func WordsFromDeclaration(card *projecttemplates.ProjectCardDeclaration) Words {
 		words.Facts = append(words.Facts, WordsFact{Kind: fact.Kind, Unit: fact.Unit, UnitOne: fact.UnitOne})
 	}
 	for _, field := range card.Fields {
-		words.Fields = append(words.Fields, WordsField{ID: field.ID, Label: field.Label, Kind: field.Kind})
+		words.Fields = append(words.Fields, WordsField{ID: field.ID, Label: field.Label, Kind: field.Kind,
+			TagKinds: field.TagKinds.Clone()})
 	}
 	return words
 }

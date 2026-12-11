@@ -2,8 +2,6 @@ package projectlibrary
 
 import (
 	"regexp"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 )
@@ -16,7 +14,7 @@ const (
 	MaxExtraFieldLines = 16
 	maxExtraLineRunes  = 240
 	// MaxTagRunes bounds one tag and MaxTags a song's tags (home-songs-style).
-	MaxTagRunes = 32
+	MaxTagRunes = projecttemplates.MaxTagRunes
 	MaxTags     = 8
 )
 
@@ -45,28 +43,17 @@ func validExtraFields(extra map[string][]string) bool {
 // NormalizeTag is a tag as it is stored: a leading "#" dropped, trimmed, with
 // every run of whitespace inside it one space. ok is false when the result is
 // empty, longer than MaxTagRunes characters, or holds a comma (which separates
-// tags) or a control character.
+// tags) or a control character. The rule is the declaration's
+// (projecttemplates.NormalizeTag), so a package's starter words and every song
+// write agree.
 func NormalizeTag(value string) (string, bool) {
-	if !utf8.ValidString(value) {
-		return "", false
-	}
-	value = strings.TrimLeft(strings.TrimSpace(value), "#")
-	value = strings.Join(strings.Fields(value), " ")
-	if value == "" || utf8.RuneCountInString(value) > MaxTagRunes || strings.ContainsRune(value, ',') ||
-		!validText(value, maxExtraLineRunes) {
-		return "", false
-	}
-	return value, true
+	return projecttemplates.NormalizeTag(value)
 }
 
 // TagKey says when two tags are the same one: equal after normalizing and
 // lower-casing ("HipHop", " #hiphop", "HIPHOP").
 func TagKey(value string) string {
-	normalized, ok := NormalizeTag(value)
-	if !ok {
-		return strings.ToLower(strings.Join(strings.Fields(value), " "))
-	}
-	return strings.ToLower(normalized)
+	return projecttemplates.TagKey(value)
 }
 
 // storedTags reports whether lines are a song's tags in stored form: 1 to

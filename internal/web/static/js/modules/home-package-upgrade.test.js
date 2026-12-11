@@ -234,6 +234,33 @@ test('the review names the Bases that move and says how much changes', () => {
   );
 });
 
+test('a newer release than the review moves to is said to come in its own review', () => {
+  const review = {
+    ...REVIEW,
+    to_version: '0.12.0',
+    later_version: '0.13.0',
+    display_words: [{ label: 'Workspace type', old: 'Home', new: 'Base' }]
+  };
+  assert.match(
+    providerUpgradeSummary(review),
+    /to 0\.12\.0\. Workspace names and folders stay the same\. 0\.13\.0 comes in its own review after this one\.$/
+  );
+  assert.doesNotMatch(providerUpgradeSummary(REVIEW), /its own review/);
+  // The kinds line is one of the additions, said as the server words it.
+  const kinds = {
+    ...REVIEW,
+    roles: [],
+    additions: [
+      'Tags get kinds: Genre, Type, Mood, with 19 starter words. Every song keeps its tags.'
+    ]
+  };
+  assert.match(providerUpgradeSummary(kinds), /It adds what is listed below\./);
+  assert.match(
+    renderUpgradeReview(kinds, fakeDocument()).textContent,
+    /Tags get kinds: Genre, Type, Mood, with 19 starter words/
+  );
+});
+
 test('wording review distinguishes the workspace type from the name and lists the linked song', () => {
   const review = {
     ...REVIEW,

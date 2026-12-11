@@ -152,6 +152,14 @@ const (
 	// screen and would refuse them as unknown, so a release that uses either
 	// requires this feature and its resolver steps down.
 	HostFeaturePluginDashboardHomeFillV1 = "plugin_dashboard_home_fill_v1"
+	// HostFeatureProjectCardTagKindsV1 gates `tag_kinds` on a `project_card`
+	// tags field: kinds (such as a genre or a mood) with starter words the host
+	// offers by kind wherever the owner picks tags, and each Base's own list of
+	// them, which only the owner changes. It is required in addition to
+	// project_card_tags_field_v1. A host without it reads the required features
+	// before the strict decode, so a release that declares kinds is "needs a
+	// newer host" there and its resolver steps down.
+	HostFeatureProjectCardTagKindsV1 = "project_card_tag_kinds_v1"
 )
 
 // maxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
@@ -191,6 +199,7 @@ var hostFeatures = []string{
 	HostFeaturePluginDashboardListScreenV1,
 	HostFeaturePluginDashboardHomeFillV1,
 	HostFeatureHomeDisplayWordsV1,
+	HostFeatureProjectCardTagKindsV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -630,6 +639,9 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		if _, declared := seenHostFeatures[HostFeatureProjectCardTagsFieldV1]; c.AssistantProgramHomes[index].ProjectCard.DeclaresTagsField() && !declared {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a project_card tags field requires project_card_tags_field_v1", nil)
 		}
+		if _, declared := seenHostFeatures[HostFeatureProjectCardTagKindsV1]; c.AssistantProgramHomes[index].ProjectCard.DeclaresTagKinds() && !declared {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "tag_kinds on a project_card tags field requires project_card_tag_kinds_v1", nil)
+		}
 	}
 	if c.HomeProfileFacts != nil {
 		if _, declared := seenHostFeatures[HostFeatureHomeProfileV1]; !declared {
@@ -800,7 +812,14 @@ func validateContributionComponents(c *SurfaceContribution) error {
 	for index := range c.AssistantProgramHomes {
 		home := &c.AssistantProgramHomes[index]
 		if err := projecttemplates.NormalizeAssistantProgramHome(home); err != nil {
-			return contributionError(CodeContributionInvalid, "assistant_program_home:"+home.ID, "declaration", "Assistant Program Base declaration is invalid", err)
+			reason := "Assistant Program Base declaration is invalid"
+			// A refused tag kind or starter word is named, so the package's
+			// author can see which (tags-by-kind R2).
+			var kinds *projecttemplates.TagKindsError
+			if errors.As(err, &kinds) {
+				reason += ": " + kinds.Detail
+			}
+			return contributionError(CodeContributionInvalid, "assistant_program_home:"+home.ID, "declaration", reason, err)
 		}
 		if _, duplicate := homes[home.ID]; duplicate {
 			return contributionError(CodeComponentDuplicate, "assistant_program_home:"+home.ID, "id", "Assistant Program Base id is duplicated", nil)

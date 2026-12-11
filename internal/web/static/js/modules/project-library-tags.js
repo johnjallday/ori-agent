@@ -165,6 +165,110 @@ export function tagChoice(choice) {
   return null;
 }
 
+// Tags by kind (tags-by-kind). A package may give its tags field kinds (a
+// genre, a mood) with starter words; the owner's read then carries the Base's
+// list: each declared kind in order, then Ori's own Other. Kind labels come
+// from the package and words from the owner: both are set as text. The page
+// keeps no copy of the list; every picking place reads it from the answer.
+
+/** A kind's row shows this many words before "N more". */
+export const KIND_SHOWN = 12;
+/** Ori's own kind for every word in no declared kind; it has no "+". */
+export const OTHER_KIND = 'other';
+
+/**
+ * The Base's list from a read ({ revision, kinds: [{ id, label, other,
+ * words: [{ value, count, starter }] }] }), or null when the tags field
+ * declares no kinds: every place then offers tags as before.
+ */
+export function tagList(answer) {
+  const list = answer?.tag_list;
+  if (!list || typeof list !== 'object' || !Array.isArray(list.kinds)) return null;
+  const kinds = [];
+  for (const kind of list.kinds) {
+    const id = text(kind?.id);
+    const other = id === OTHER_KIND;
+    const label = other ? 'Other' : text(kind?.label);
+    if (!id || !label || !Array.isArray(kind.words)) continue;
+    kinds.push({
+      id,
+      label,
+      other,
+      words: kind.words
+        .filter(word => text(word?.value))
+        .map(word => ({
+          value: text(word.value),
+          count: Number.isInteger(word.count) && word.count > 0 ? word.count : 0,
+          starter: word.starter === true
+        }))
+    });
+  }
+  return { revision: Number.isInteger(list.revision) ? list.revision : 0, kinds };
+}
+
+/** The kind a word sits under in the list, or null. */
+export function listKindOf(list, value) {
+  const key = tagKey(value);
+  for (const kind of list?.kinds || []) {
+    if (kind.words.some(word => tagKey(word.value) === key)) return kind;
+  }
+  return null;
+}
+
+/** The list's own spelling of a word, or "". */
+export function listSpelling(list, value) {
+  const key = tagKey(value);
+  for (const kind of list?.kinds || []) {
+    const word = kind.words.find(item => tagKey(item.value) === key);
+    if (word) return word.value;
+  }
+  return '';
+}
+
+/**
+ * One kind's row as shown: its words, then `extra` words brought in here, less
+ * those in `held`; the first KIND_SHOWN unless `open`, and how many more.
+ */
+export function kindRow(kind, { held = [], open = false, extra = [] } = {}) {
+  const skip = new Set((Array.isArray(held) ? held : []).map(tagKey));
+  const seen = new Set();
+  const words = [];
+  for (const value of [...(kind?.words || []).map(word => word.value), ...extra]) {
+    const key = tagKey(value);
+    if (!text(value) || seen.has(key) || skip.has(key)) continue;
+    seen.add(key);
+    words.push(value);
+  }
+  const shown = open ? words : words.slice(0, KIND_SHOWN);
+  return { words: shown, more: words.length - shown.length };
+}
+
+/** "#dark is under Mood.": a word typed at another kind's "+" stays where it lives. */
+export function underKindText(value, kind) {
+  return `#${value} is under ${kind.label}.`;
+}
+
+/**
+ * The Add select's choices with a list: a prompt, each kind's words as a group
+ * (an option group), then New. Without a list, tagAddOptions.
+ */
+export function tagAddChoices(field, uses, list) {
+  if (!list) return tagAddOptions(field, uses);
+  return [
+    { value: '', text: `Add to ${field.label.toLowerCase()}…` },
+    ...list.kinds
+      .filter(kind => kind.words.length)
+      .map(kind => ({
+        group: kind.label,
+        options: kind.words.map(word => ({
+          value: `${TAG_PREFIX}${word.value}`,
+          text: `#${word.value}`
+        }))
+      })),
+    { value: TAG_CHOICE_NEW, text: 'New…' }
+  ];
+}
+
 /**
  * The bar's line after a tag edit, with the count and skip text the caller
  * words: "Added #hiphop to 6 songs" / "Removed #beat from 6 songs".
