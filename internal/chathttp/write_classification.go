@@ -63,7 +63,7 @@ func chatCallPolicy(ctx context.Context, b *workspace.MCPBinding, t toolapi.Tool
 }
 
 func (h *Handler) markChatRead(ctx context.Context, p *pendingWriteCard, c writeProposal) error {
-	t, err := h.resolveApprovedCall(p, c)
+	t, err := h.resolveApprovedCall(ctx, p, c)
 	if err != nil {
 		return err
 	}

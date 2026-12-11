@@ -232,6 +232,7 @@ type homeAskTraceEmitter interface {
 // engineered system prompt, read-only tool registration, model execution, and
 // response/action generation. POST /api/home-assistant/ask.
 type HomeAssistantAskHandler struct {
+	HQConnections            HQConnectionBroker
 	Sources                  HomeSnapshotSources
 	LLMFactory               *llm.Factory
 	SystemModel              homeAskSystemModelReader
@@ -722,7 +723,12 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		// The saved draft the conversation is working on is read fresh for this
 		// turn, so the assistant revises what is stored now, not a stale reply.
 		savedDraft, draftContext := h.savedDraftPromptContext(req.Draft, workContext)
+		var connected *PersonalAssistantWorkContext
+		if conversation != nil && !simpleHQGreeting(prompt) {
+			connected = workContext
+		}
 		answer, err := h.runModel(ctx, modelTurn{
+			connected:      connected,
 			system:         buildAssistantConversationSystemPrompt(workContext),
 			history:        history,
 			user:           buildAssistantConversationUserPrompt(prompt, workContext) + savedDraft + linkTurnFrom(ctx).prompt(),
@@ -904,6 +910,7 @@ const plainTextReplies = "\nYour reply is shown to the user exactly as written, 
 // modelTurn is one prepared request to the system model: the system prompt,
 // the bounded history of the current conversation (if any), and this turn.
 type modelTurn struct {
+	connected   *PersonalAssistantWorkContext // set only by the attended, hired conversation path
 	system      string
 	history     []llm.Message
 	user        string
@@ -960,6 +967,15 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 	if provider.Capabilities().SupportsTools {
 		tools = registry.Definitions()
 	}
+	var inventory HQInventory
+	connectedTools := make(map[string]HQTool)
+	if owner, ok := conversationScope(turn.connected); ok && h.HQConnections != nil && provider.Capabilities().SupportsTools {
+		inventory = h.HQConnections.HQInventory(ctx, owner.workspaceID, owner.agentName)
+		for _, tool := range inventory.Tools {
+			connectedTools[tool.Definition.Name] = tool
+			tools = append(tools, tool.Definition)
+		}
+	}
 	// The operating skill is loaded only beside the operations it names. Tools
 	// must never reach a model without the rules for using them.
 	operatingSkill := ""
@@ -1009,7 +1025,12 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		systemText += "\nThis configured provider cannot execute Ori-brokered readers. Use the validated overview and review controls only; explain any deeper-read limitation without claiming a read happened."
 	}
 
-	for round := 0; round < homeMaxToolRounds; round++ {
+	rounds := homeMaxToolRounds
+	if extra := inventory.prompt(); extra != "" {
+		systemText += extra
+		rounds = 8
+	}
+	for round := 0; round < rounds; round++ {
 		if research != nil && research.revalidate(ctx) != nil {
 			return "", assistantdiscovery.ErrReviewRefused
 		}
@@ -1077,8 +1098,27 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			}
 			continue
 		}
-		for i, tc := range calls {
-			result, toolErr := registry.Execute(ctx, resp.ToolCalls[i].Name, resp.ToolCalls[i].Arguments)
+		for _, tc := range calls {
+			if tool, ok := connectedTools[tc.Name]; ok {
+				current, err := h.resolvePersonalAssistantContext(ctx)
+				if err != nil || !sameHQHire(turn.connected, current) {
+					return "", errAssistantWorkspaceScopeChanged
+				}
+				callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				call, err := tool.Prepare(callCtx, tc.Arguments)
+				var result string
+				if err == nil {
+					if call.Read == nil {
+						err = errors.New("write requires a confirmation card; nothing ran")
+					} else {
+						result, err = call.Read(callCtx)
+					}
+				}
+				cancel()
+				conversation = append(conversation, llm.NewToolMessage(tc.ID, hqReference(result, err)))
+				continue
+			}
+			result, toolErr := registry.Execute(ctx, tc.Name, tc.Arguments)
 			if toolErr != nil {
 				result = "ERROR: " + toolErr.Error()
 			}
@@ -1093,6 +1133,9 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		// Readers are gone for the rest of this turn. Say so, or the model may
 		// present what it managed to read as the whole picture.
 		systemText += readerRoundsExhausted
+	}
+	if len(connectedTools) > 0 {
+		systemText += "\nNo further server calls are available this turn. Say what you completed and what you did not get to."
 	}
 	// The closing reply of an operating turn still needs the skill's rules for
 	// reporting what Ori returned.

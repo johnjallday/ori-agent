@@ -417,6 +417,9 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	// and holds the hired assistant's everyday conversations. The two reads
 	// list and open those conversations; both validate the relationship first.
 	homeAssistantAskHandler := s.newHomeAssistantAskHandler()
+	if s.Handlers.Chat != nil {
+		homeAssistantAskHandler.HQConnections = s.Handlers.Chat
+	}
 	agentHandler.SetHireConversationAllowed(homeAssistantAskHandler.HireConversationAllowed)
 	if s.Handlers.Session != nil {
 		s.Handlers.Session.SetHireConversationAllowed(homeAssistantAskHandler.HireConversationAllowed)
