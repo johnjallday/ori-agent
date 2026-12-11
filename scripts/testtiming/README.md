@@ -135,6 +135,25 @@ invocation against the same selected packages/instrumentation. Record whether
 that invocation warmed the cache before the measured execution. Use only owned
 caches; never clear another session's shared cache to manufacture a cold run.
 
+### Local cache diagnostics
+
+For local full units, the report checks the package results against the run order
+and shows which of the 20 heaviest selections ran, failed, skipped or replayed.
+For affected units, read Go's per-package output. Use `ORI_UNIT_TEST_CACHE=0`
+to force fresh tests. To investigate a miss, run the same command twice with
+`GODEBUG=gocachetest=1` both times and compare test IDs and input IDs in the
+private `stderr.txt`. Changing GODEBUG itself changes the inputs. A different
+binary, toolchain, test flag, environment read or fixture can invalidate a result.
+
+The local unit gate takes its own numbered, private `ori-test-ci.N` slot. Node
+and other test runs can take `ori-test-run.0` without changing the unit tests'
+TMPDIR and GOTMPDIR. Kept or concurrent unit slots still force a different path.
+The reset fixture blanks inherited variables with `t.Setenv`, which looks up
+each previous value. That makes even changing launcher IDs inputs to Go. The
+local unit wrapper removes only `CODEX_TOOL_CALL_ID`, `CODEX_SESSION_ID` and
+`CODEX_THREAD_ID` before testing. It never edits Go's input log or reuses a
+test directory. A test depending on one of these IDs should set it explicitly.
+
 ## Dedicated unit caches
 
 Only unit execution jobs disable setup-go caching. Other Go jobs retain their

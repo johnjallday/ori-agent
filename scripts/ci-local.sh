@@ -475,7 +475,7 @@ ci_local_run_gate() {
                 args+=("$package")
                 echo "  $package"
               done <<< "${selection#*$'\n'}"
-              ci_local_with_unit_lock ./scripts/run-test-command.sh go test "${args[@]}"
+              ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 ./scripts/run-test-command.sh go test "${args[@]}"
               return $? ;;
             *) echo 'ci-local: unit scope full — unrecognized classifier output' ;;
           esac
@@ -489,7 +489,7 @@ ci_local_run_gate() {
       else
         echo "ci-local: every package reruns (ORI_UNIT_TEST_CACHE=$cache)"
       fi
-      ci_local_with_unit_lock env RUNNER_OS= ORI_UNIT_SHARD= ORI_UNIT_SHARD_COUNT= \
+      ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 RUNNER_OS= ORI_UNIT_SHARD= ORI_UNIT_SHARD_COUNT= \
         ORI_UNIT_TEST_PARALLEL="$parallel" ORI_UNIT_TEST_CACHE="$cache" ./scripts/run-unit-tests.sh
       ;;
     test-unit)
