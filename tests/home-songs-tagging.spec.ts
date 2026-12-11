@@ -14,7 +14,7 @@ import { openSongsList } from './helpers/music-home-songs';
 // sandbox to run them again. Screenshots go to the feature's evidence folder.
 
 const sandbox = process.env.ORI_HOME_SONGS_TAGGING_SANDBOX || '';
-const evidence = 'tasks/evidence-home-songs-tagging/spec';
+const evidence = 'tasks/evidence-passed-songs-count/spec';
 const home = '/workspaces/music-production-home';
 const api = '/api/workspaces/songs-home/assistant-program/library';
 test.skip(!sandbox, 'Requires the seeded tagging demo (scripts/home-songs-tagging-demo.sh)');
@@ -102,7 +102,7 @@ test('Skip passes a batch; a tag the name says is suggested; Stop keeps the plac
   await shot(page, '04-from-the-name');
   await round(page).getByRole('button', { name: 'Stop here' }).click();
   await expect(round(page)).toBeHidden();
-  await expect(line(page)).toContainText('6 songs have no tags.');
+  await expect(line(page)).toContainText('14 songs have no tags.');
   expect(await headings(page)).toEqual(['ambient 5 songs', 'interlude 1 song', 'No tags 14 songs']);
   await shot(page, '05-group-by-tags');
 });
@@ -121,7 +121,7 @@ test('the line opens the same batch; Save; the songs in no folder come next', as
   );
   await expect(rows(page)).toHaveCount(3);
   await round(page).getByRole('button', { name: 'Stop here' }).click();
-  await expect(line(page)).toContainText('3 songs have no tags.');
+  await expect(line(page)).toContainText('12 songs have no tags.');
   const groups = await headings(page);
   expect(groups[0]).toBe('ambient 7 songs');
 });
@@ -144,7 +144,7 @@ test('after an Open the line asks for tags; Not now is remembered; a tag is writ
   await shot(page, '06-question');
   await ask.getByRole('button', { name: 'Not now' }).click();
   await expect(ask).toBeHidden();
-  await expect(line(page)).toContainText('2 songs have no tags.');
+  await expect(line(page)).toContainText('12 songs have no tags.');
   await open('song-017').click();
   await expect(page.locator('#projectLibraryStatus')).toContainText(
     'Desktop launches are disabled in this sandbox'
@@ -157,12 +157,12 @@ test('after an Open the line asks for tags; Not now is remembered; a tag is writ
   await expect(page.locator('#projectLibraryStatus')).toContainText(
     'Added #ambient to Loose Idea.'
   );
-  await expect(line(page)).toContainText('1 song has no tags.');
+  await expect(line(page)).toContainText('11 songs have no tags.');
   const loose = page.locator('#projectLibraryRows tr').filter({ hasText: 'Loose Idea' });
   await expect(loose.locator('.project-library-tag')).toContainText('ambient');
 });
 
-test('the round opens on the one song left; that was all; again; changed elsewhere; Undo', async ({
+test('the last fresh song precedes old passes; that was all; again; changed elsewhere; Undo', async ({
   page
 }) => {
   await openSongs(page);
@@ -172,21 +172,30 @@ test('the round opens on the one song left; that was all; again; changed elsewhe
   // One song has only its own row: no "for all" bar.
   await expect(round(page).locator('.tag-round-all')).toHaveCount(0);
   await round(page).getByRole('button', { name: 'Skip this one' }).click();
+  // This sitting still has the ten songs passed in earlier sittings. They
+  // come in pass-time order, without showing Dust Motes twice.
+  await expect(rows(page)).toHaveCount(8);
+  await round(page).getByRole('button', { name: 'Skip these eight' }).click();
+  for (const name of ['old sketch', 'Voice Memo']) {
+    await expect(rowOf(page, name)).toBeVisible();
+    await round(page).getByRole('button', { name: 'Skip this one' }).click();
+  }
   const end = round(page).locator('.tag-round-end');
   await expect(end).toContainText('That was all. 11 songs still have no tags');
   await expect(end.getByRole('button', { name: 'Go through them again' })).toBeVisible();
   await shot(page, '07-that-was-all');
-  const summary = await page.request.get(`${api}/tags/round`).then(response => response.json());
-  expect((summary.data ?? summary).left).toBe(0);
+  await expect(round(page).locator('.tag-round-progress')).toHaveText('11 of 11 done, 11 skipped.');
   // Go through them again, from the last screen: a song changed elsewhere
   // before Save is named and stays; Undo shows the batch again.
   await round(page).getByRole('button', { name: 'Go through them again' }).click();
+  await expect(rowOf(page, 'Dust Motes')).toBeVisible();
+  await round(page).getByRole('button', { name: 'Skip this one' }).click();
   await expect(rows(page)).toHaveCount(8);
   await expect(round(page).locator('.tag-round-sentence')).toContainText('in Sketches');
   // Another window tags the first song of the batch.
   const first = (await rows(page).first().locator('.tag-round-name').innerText()).trim();
   const listed = await page.request
-    .get(`${api}/tags/round?time_zone=UTC`)
+    .get(`${api}/tags/round?time_zone=UTC&sitting=new`)
     .then(response => response.json());
   const batch = (listed.data ?? listed).batch.rows;
   const elsewhere = await page.request.post(`${api}/projects/fields/bulk`, {
@@ -245,4 +254,82 @@ test('at a narrow width the round fits and works by keyboard alone', async ({ pa
   await shot(page, '09-narrow-keyboard', true);
   await round(page).getByRole('button', { name: 'Stop here' }).click();
   await expect(round(page)).toBeHidden();
+});
+
+test('six untagged songs: mixed save, skip, reopen oldest passes and count across profiles', async ({
+  page,
+  browser,
+  baseURL
+}) => {
+  // Arrange the existing disposable Home, via owner writes, with four fresh
+  // songs in Album One and two in Sketches. No browser storage or mock data.
+  const listed = await page.request
+    .get(`${api}/projects?folder_sections=1&page_size=50`)
+    .then(r => r.json());
+  const fresh = [
+    'Harbor Lights',
+    'Glass Hours',
+    'Paper Moons',
+    'Low Tide',
+    'sketch 1',
+    'beat idea'
+  ];
+  const entries = listed.rows.map((row: { id: string; name: string; fields_revision: number }) => ({
+    entry_id: row.id,
+    if_fields_revision: row.fields_revision,
+    tags: { id: 'tags', set: fresh.includes(row.name) ? [] : ['demo'] },
+    pass: false
+  }));
+  expect(entries).toHaveLength(20);
+  const setup = await page.request.post(`${api}/projects/fields/bulk`, {
+    data: { entries, idempotency_key: `six-${Date.now()}` }
+  });
+  expect((await setup.json()).updated).toHaveLength(20);
+  await openSongs(page);
+  await expect(line(page)).toContainText('6 songs have no tags.');
+  await shot(page, '10-six-fresh');
+  await page.locator('#projectLibraryTagsStart').click();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(line(page)).toBeHidden();
+  for (const name of fresh.slice(0, 2)) await chip(rowOf(page, name), 'demo').click();
+  await round(page).getByRole('button', { name: /^Save/ }).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(round(page).locator('.tag-round-progress')).toHaveText('4 of 6 done, 2 skipped.');
+  await round(page).getByRole('button', { name: 'Skip these two' }).click();
+  await expect(round(page)).toContainText('4 songs still have no tags');
+  await shot(page, '11-four-still-untagged');
+  await round(page).getByRole('button', { name: 'Back to the list' }).click();
+  await expect(line(page)).toContainText('4 songs have no tags.');
+  await page.locator('#projectLibraryTagsStart').click();
+  await expect(rows(page).locator('.tag-round-name')).toHaveText(fresh.slice(2, 4));
+  await shot(page, '12-oldest-passes');
+  await chip(rowOf(page, 'Paper Moons'), 'demo').click();
+  await round(page).getByRole('button', { name: /^Save/ }).click();
+  await expect(round(page).locator('.tag-round-progress')).toHaveText('2 of 4 done, 1 skipped.');
+  await round(page).getByRole('button', { name: 'Stop here' }).click();
+  await expect(line(page)).toContainText('3 songs have no tags.');
+  await openSongs(page); // reload
+  await expect(line(page)).toContainText('3 songs have no tags.');
+  const other = await browser.newContext({ baseURL, colorScheme: 'dark' });
+  try {
+    const freshPage = await other.newPage();
+    await openSongs(freshPage);
+    await expect(line(freshPage)).toContainText('3 songs have no tags.');
+    await shot(freshPage, '13-second-profile');
+    await freshPage.getByRole('button', { name: 'Inspect Low Tide' }).click();
+    await freshPage.getByRole('button', { name: 'Add demo to tags' }).click();
+    await expect(freshPage.locator('#projectLibraryTagsLineText')).toHaveText(
+      '2 songs have no tags.'
+    );
+    await openSongs(freshPage);
+    await freshPage.locator('#projectLibraryTagsStart').click();
+    await expect(rows(freshPage)).toHaveCount(2);
+    await round(freshPage).getByRole('button', { name: 'demo for all two' }).click();
+    await round(freshPage).getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(round(freshPage)).toContainText('every song has tags now');
+    await round(freshPage).getByRole('button', { name: 'Back to the list' }).click();
+    await expect(line(freshPage)).toBeHidden();
+  } finally {
+    await other.close();
+  }
 });
