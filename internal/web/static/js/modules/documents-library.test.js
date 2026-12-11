@@ -27,3 +27,17 @@ test('each place has a keyboard control with visible action text', () => {
   for (const label of ['Reading desk', 'Shelves', 'Filing cabinet', 'Notice board'])
     assert.ok(room.includes(label));
 });
+
+import { passageLabel, libraryScope } from './documents-library-desk.js';
+
+test('citations retain the source version and original PDF page', () => {
+  const doc = { id: 'object', path: 'private/title', version: 'digest' };
+  assert.deepEqual(libraryScope({ id: 'source', epoch: 'grant' }, doc), {
+    document: 'object',
+    version: 'digest',
+    source: 'source',
+    epoch: 'grant'
+  });
+  assert.match(passageLabel({ page: 7, passage: 2, ocr: true }), /Page 7 · Passage 2 · OCR/);
+  assert.equal(passageLabel({ passage: 3 }), 'Passage 3');
+});

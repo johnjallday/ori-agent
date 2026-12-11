@@ -295,7 +295,11 @@ func (p *OpenAICompatibleLocalProvider) Chat(ctx context.Context, req ChatReques
 		}
 	}
 
-	completion, err := p.client.Chat.Completions.New(ctx, params)
+	var options []option.RequestOption
+	if req.ProviderConfiguration != "" {
+		options = append(options, option.WithHTTPClient(reviewedClient(p.httpClient, req.ProviderConfiguration)))
+	}
+	completion, err := p.client.Chat.Completions.New(ctx, params, options...)
 	if err != nil {
 		return nil, classifyOpenAIError(p.name, err)
 	}

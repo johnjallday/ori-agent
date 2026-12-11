@@ -1,5 +1,7 @@
 import { request } from './file-search-api.js';
 
+import { libraryDesk } from './documents-library-desk.js';
+
 // Only static room furniture is markup. All user, document and model text
 // goes through textContent. Nothing from the desk enters history or storage.
 const furniture = {
@@ -43,7 +45,7 @@ export function openDocumentsLibrary(page, trigger) {
   dialog.innerHTML = `
     <header><button type="button" data-librarian></button><button type="button" data-close>Close <span aria-hidden="true">×</span></button></header>
     <h2 id="library-title">Documents Library</h2>
-    <form role="search"><input type="search" maxlength="128" aria-label="Search documents" placeholder="Find a filename" required><button class="library-primary">Search</button></form>
+    <form role="search"><input type="search" maxlength="128" aria-label="Search documents" placeholder="Filename or passage" required><button class="library-primary">Search</button></form>
     <p data-overview></p>
     <nav aria-label="Library places">${libraryRoom()}</nav>
     <section aria-label="Library activity"><h3 tabindex="-1"></h3><div data-content></div><p role="status"></p></section>`;
@@ -97,6 +99,8 @@ export function openDocumentsLibrary(page, trigger) {
     });
   const channel =
     typeof BroadcastChannel === 'function' ? new BroadcastChannel('ori-file-search-v1') : null;
+  const notify = () => channel?.postMessage('changed');
+  const load = (action, data = {}) => request('library', { workspace: id, action, ...data });
   async function run(room, title, read, paint) {
     const n = show(room, title);
     $('h3').focus({ preventScroll: true });
@@ -105,29 +109,33 @@ export function openDocumentsLibrary(page, trigger) {
       const result = await read();
       if (!current(n)) return;
       status.textContent = '';
-
+      if (result.folders) desk.update(result);
       paint(result);
     } catch (error) {
       if (!current(n)) return;
       status.textContent = error.message || 'Check access and try again.';
-      body.append(button('Return to the desk', refresh));
+      body.append(button('Return to the desk', desk.desk));
     }
   }
+  const ui = { page, dialog, id, node, button, body, status, show, run, notify, load, input };
+  const desk = libraryDesk(ui);
   function refresh() {
-    show('desk');
-    input.focus();
-    const files = node('a', 'Manage folders in Files');
-    files.href = '/?view=tree';
-    body.append(
-      files,
-      button('Ask the Manager', () => handoff(() => page.documentsManager.open()))
-    );
-    $('[data-overview]').textContent = 'Search covers names in approved folders.';
+    desk.desk();
+    const n = revision;
+    load('state')
+      .then(result => {
+        if (current(n)) desk.update(result);
+      })
+      .catch(() => {
+        if (current(n))
+          $('[data-overview]').textContent =
+            'Local search unavailable. Check your folder and Manager.';
+      });
   }
   channel?.addEventListener('message', refresh);
   dialog.addEventListener('close', () => channel?.close(), { once: true });
   const rooms = {
-    desk: refresh,
+    desk: desk.desk,
     shelves() {
       const reviews = window.FolderAgentCard?.savedReviews(document, id);
       if (reviews) body.append(reviews);
@@ -173,18 +181,7 @@ export function openDocumentsLibrary(page, trigger) {
     };
   $('form').onsubmit = event => {
     event.preventDefault();
-    const term = input.value.trim();
-    if (term)
-      run(
-        'desk',
-        'Search results',
-        () => request('query', { term, workspace_id: id }),
-        result => {
-          for (const hit of result.hits || [])
-            body.append(node('article', [hit.parent, hit.name].filter(Boolean).join(' / ')));
-          if (!result.hits?.length) status.textContent = 'No matching filenames.';
-        }
-      );
+    desk.search();
   };
   page.library = dialog;
   document.body.append(dialog);

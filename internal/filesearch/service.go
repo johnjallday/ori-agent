@@ -32,10 +32,12 @@ type Source struct {
 }
 
 type Options struct {
-	DB     *sql.DB
-	Policy func() Policy
-	Pick   func(context.Context) (string, bool, error)
-	Gate   *resetstate.WorkGate
+	LibraryModel func(string, string) LibraryModel
+	Librarian    func(context.Context, string, string) string
+	DB           *sql.DB
+	Policy       func() Policy
+	Pick         func(context.Context) (string, bool, error)
+	Gate         *resetstate.WorkGate
 	// ValidLink checks the live workspace sidecar against its SQL directory reference.
 	ValidLink func(owner, path string, match WorkspaceMatch) bool
 }
@@ -50,18 +52,21 @@ type choice struct {
 	root, witness string // only populated for a host-selected, unconfirmed review
 }
 type Service struct {
+	libraryApprovals map[string]libraryConsent
 	Options
-	setupMu      sync.Mutex           // serialize setup confirmation; never held while waiting for user input
-	mu           sync.Mutex           // serializes grant changes, publication, and snapshots
-	places       map[tabKey]*tabPlace // ephemeral view descriptors, never written to the index
-	intents      map[string]choice
-	jobs         map[string]context.CancelFunc
-	serial       chan struct{}
-	life         context.Context
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
-	dispatch     func(context.Context, string, string) error // nil uses the fixed native document adapter
-	afterPublish func(context.Context)                       // deterministic test barrier, set before starting work
+	setupMu       sync.Mutex           // serialize setup confirmation; never held while waiting for user input
+	mu            sync.Mutex           // serializes grant changes, publication, and snapshots
+	places        map[tabKey]*tabPlace // ephemeral view descriptors, never written to the index
+	intents       map[string]choice
+	jobs          map[string]context.CancelFunc
+	libraryJobs   map[string]context.CancelFunc
+	librarySerial chan struct{}
+	serial        chan struct{}
+	life          context.Context
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	dispatch      func(context.Context, string, string) error // nil uses the fixed native document adapter
+	afterPublish  func(context.Context)                       // deterministic test barrier, set before starting work
 }
 
 func New(ctx context.Context, o Options) (*Service, error) {
@@ -73,7 +78,18 @@ func New(ctx context.Context, o Options) (*Service, error) {
 		return nil, ErrUnavailable
 	}
 	life, cancel := context.WithCancel(context.Background())
-	return &Service{Options: o, places: make(map[tabKey]*tabPlace), intents: map[string]choice{}, jobs: map[string]context.CancelFunc{}, serial: make(chan struct{}, 1), life: life, cancel: cancel}, nil
+	return &Service{
+		Options:          o,
+		libraryApprovals: make(map[string]libraryConsent),
+		libraryJobs:      make(map[string]context.CancelFunc),
+		librarySerial:    make(chan struct{}, 1),
+		places:           make(map[tabKey]*tabPlace),
+		intents:          map[string]choice{},
+		jobs:             map[string]context.CancelFunc{},
+		serial:           make(chan struct{}, 1),
+		life:             life,
+		cancel:           cancel,
+	}, nil
 }
 func (s *Service) Close() {
 	s.mu.Lock()
@@ -465,6 +481,7 @@ func (s *Service) Remove(ctx context.Context, owner, id string) error {
 		return ErrUnavailable
 	}
 	delete(s.intents, owner)
+	s.cancelLibraryLocked(id)
 	if cancel := s.jobs[id]; cancel != nil {
 		cancel()
 	}
