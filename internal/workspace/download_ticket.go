@@ -39,10 +39,13 @@ func (h *HTTPHandler) downloadTicketOwner(r *http.Request, ref DirectoryReferenc
 		return ""
 	}
 	ws, err := h.store.Get(ref.WorkspaceID)
-	if err != nil || ws == nil || ws.Status != StatusActive || !(ws.OwnerUserID == owner || ws.OwnerUserID == "" && owner == "local") {
+	if err != nil || ws == nil || ws.Status != StatusActive {
 		return ""
 	}
-	return owner
+	if ws.OwnerUserID == owner || ws.OwnerUserID == "" && owner == "local" {
+		return owner
+	}
+	return ""
 }
 
 // DownloadTicketDestinations is called only when the user opens the draft.
