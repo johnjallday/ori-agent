@@ -1,3 +1,4 @@
+import { openDocumentsLibrary } from './documents-library.js';
 import { watchDocumentsReport } from './documents-report-exposure.js';
 import { chatRefOf, folderAgentChat } from './folder-agent-chat.js';
 import { bindDocumentsInterview } from './documents-interview.js';
@@ -322,6 +323,11 @@ export async function showAssignedFolderLook(page) {
   if (managerOffer) {
     host.hidden = true;
     setManager(renderDocumentsLook(guided, page, draft, current));
+    if (location.hash === '#documents-library' && !page.openedLibraryLink) {
+      page.openedLibraryLink = true;
+      openDocumentsLibrary(page, document.querySelector('[data-cmd-library]'));
+      page.library?.querySelector('[data-room="shelves"]')?.click();
+    }
     return;
   }
   setManager(null);
@@ -332,6 +338,7 @@ export async function showAssignedFolderLook(page) {
       page.documentsManager?.name !== next?.name ||
       page.documentsManager?.ticket !== next?.ticket ||
       page.documentsManager?.savedAction !== next?.savedAction;
+    if (!next || page.documentsManager?.name !== next.name) page.library?.close();
     page.documentsManager?.dispose();
     page.documentsManager = next;
     if (!next && guided?.open) guided.close();

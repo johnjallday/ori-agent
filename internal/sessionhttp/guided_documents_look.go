@@ -281,3 +281,26 @@ func (h *Handler) handleVerifyDocumentsFolder(w http.ResponseWriter, r *http.Req
 	}
 	_ = orihttp.RespondError(w, http.StatusConflict, "This folder could not be verified. Reopen the workspace to check its current folder.")
 }
+
+// DocumentsLibrarian identifies the current Manager. It is deliberately not a
+// content grant. Only Files' separately reviewed library sources supply bytes.
+func (h *Handler) DocumentsLibrarian(ctx context.Context, owner, id string) string {
+	if h == nil || h.workspaceStore == nil || h.folderManager == nil || owner == "" || id == "" {
+		return ""
+	}
+	ws, err := h.workspaceStore.Get(id)
+	if err != nil || ws == nil || ws.ID != id || ws.OwnerUserID != owner || !ws.IsAnchored() || (ws.GetStatus() != "" && ws.GetStatus() != workspace.StatusActive) {
+		return ""
+	}
+	if ws.SharedData[guidedPurposeKey] == documentsPurpose {
+		if look, ok := h.guidedDocumentsLook(ctx, ws); ok && look.verification == "" {
+			return look.agent
+		}
+		return ""
+	}
+	lead := ws.EntryAgentName()
+	if _, _, _, ok := h.folderManager.HiredInterviewOffer(owner, id, lead); ok {
+		return lead
+	}
+	return ""
+}

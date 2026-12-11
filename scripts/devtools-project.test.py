@@ -537,6 +537,15 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         self.assertTrue(codex.is_dir())
         self.assertIn(f"go:{self.feature}:build -o bin/ori-agent ./cmd/server", (self.root / "events").read_text())
 
+    def test_demo_search_profile_separates_app_records_from_documents(self):
+        self.adapter("demo", env={"ORI_DEMO_SPLIT_PROFILE": "1", "WORKSPACE_DIR": str(self.home)}, status=2)
+        self.adapter("demo", env={"ORI_DEMO_SPLIT_PROFILE": "1", "ORI_KEEP_DEMO_SANDBOX": "1"})
+        server = json.loads((self.root / "server.json").read_text())
+        root = Path(server["cwd"])
+        self.assertEqual(server["HOME"], str(root / "home"))
+        self.assertEqual(server["XDG_CONFIG_HOME"], str(root / "home/.config"))
+        self.assertEqual(server["ORI_DATA_DIR"], str(root / "data"))
+
     def test_demo_build_failure_and_keep_sandbox(self):
         self.adapter("demo", env={"BUILD_FAIL": "1"}, status=1)
         self.assertFalse((self.root / "server.json").exists())

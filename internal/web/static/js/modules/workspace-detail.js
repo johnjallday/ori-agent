@@ -499,6 +499,7 @@ export class WorkspaceDetailPage {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    this.library?.close();
     this.documentsManager?.dispose();
     this.linkedLooks?.stop();
     this.linkedLooks = null;
