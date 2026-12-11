@@ -11,7 +11,6 @@ import (
 	"github.com/openai/openai-go/v3"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
-	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -26,13 +25,7 @@ type workspaceNoteFallbackFixture struct {
 
 func newWorkspaceNoteFallbackFixture(t *testing.T) workspaceNoteFallbackFixture {
 	ctx := context.Background()
-	db, err := database.Open(ctx, &database.Config{InMemory: true})
-	if err != nil {
-		t.Fatalf("failed to open test database: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	sessionStore := session.NewHybridStoreWithDB(db, 10)
+	sessionStore, _ := setupWorkspaceToolSessionStore(t)
 	wsStore := workspace.NewInMemoryStore()
 	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{
 		Name:   "Travel",

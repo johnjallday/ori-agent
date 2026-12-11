@@ -11,7 +11,7 @@ func TestDisplayWordsRebindHomeAndLinkedProjectWithoutRenaming(t *testing.T) {
 	for _, name := range []string{"My Studio", "Music Production Home"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
-			h := newHarness(t)
+			h := newRecoveryHarness(t)
 			next := wordingTarget(h)
 			next.Roles[0].SystemPrompt, next.Roles[1].SystemPrompt = newPortfolio, newSample
 			if err := h.store.Update(h.homeID, func(w *workspace.Workspace) error { w.Name = name; return nil }); err != nil {

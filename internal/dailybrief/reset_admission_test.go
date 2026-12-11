@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 )
 
@@ -40,7 +41,17 @@ func waitResetBrief[T any](t *testing.T, ch <-chan T) T {
 }
 
 func TestResetAdmissionDailyBriefTracksGeneratorCallbackAndFinalStatus(t *testing.T) {
-	store := newServiceTestStore(t)
+	// Keep reset admission on the original fresh database path.
+	db, err := database.Open(t.Context(), &database.Config{InMemory: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	store := NewSQLiteStore(db)
 	seedConfig(t, store, "ws-1")
 	generator := &resetBriefGenerator{
 		started: make(chan context.Context, 1), release: make(chan struct{}),
