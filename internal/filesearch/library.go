@@ -21,6 +21,8 @@ import (
 // filename query can use its content. Only the owner's library UI projects it.
 type LibraryRequest struct {
 	Passage  int          `json:"passage,omitempty"`
+	Decision string       `json:"decision,omitempty"`
+	HQ       string       `json:"hq,omitempty"`
 	View     *LibraryEdit `json:"view,omitempty"`
 	Document string       `json:"document,omitempty"`
 	Version  string       `json:"version,omitempty"`
@@ -63,6 +65,10 @@ type LibraryHit struct {
 	fileparser.Passage
 }
 type LibraryResult struct {
+	Deadlines    []LibraryDeadline    `json:"deadlines,omitempty"`
+	Health       []string             `json:"health,omitempty"`
+	Ticket       string               `json:"ticket,omitempty"`
+	HQ           string               `json:"hq,omitempty"`
 	Preference   string               `json:"preference,omitempty"`
 	Views        []LibraryView        `json:"views,omitempty"`
 	Destinations []LibraryDestination `json:"destinations,omitempty"`
@@ -171,6 +177,10 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 		return s.libraryAsk(ctx, owner, lead, r)
 	case "collect", "shelves", "references":
 		return s.libraryShelves(ctx, owner, lead, r)
+	case "board":
+		return s.libraryBoard(ctx, owner)
+	case "confirm":
+		return s.confirmDeadline(ctx, owner, r)
 	case "state", "answers":
 	case "search":
 		if strings.TrimSpace(r.Term) == "" || utf8.RuneCountInString(r.Term) > 128 {
@@ -296,7 +306,7 @@ func (s *Service) changeLibrary(ctx context.Context, owner string, r LibraryRequ
 	case s.librarySerial <- struct{}{}:
 		idx = scanLibrary(job, f)
 		idx.Answers = previous.Answers
-
+		idx.Changes = compareLibrary(previous, idx)
 		<-s.librarySerial
 	case <-job.Done():
 	}

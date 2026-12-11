@@ -1,5 +1,5 @@
 import { request } from './file-search-api.js';
-
+import { libraryBoard } from './documents-library-board.js';
 import { libraryShelves } from './documents-library-shelves.js';
 import { libraryDesk } from './documents-library-desk.js';
 
@@ -159,17 +159,7 @@ export function openDocumentsLibrary(page, trigger) {
           )
         );
     },
-    board() {
-      if (page.documentsManager.savedAction)
-        body.append(
-          button(page.documentsManager.savedAction, () =>
-            handoff(el => page.documentsManager.review(el))
-          )
-        );
-      body.append(
-        button('Workspace tickets', () => handoff(() => window.workspaceCommand.openTicketsView()))
-      );
-    }
+    board: libraryBoard(ui, handoff)
   };
   for (const b of dialog.querySelectorAll('[data-room]'))
     b.onclick = () => {

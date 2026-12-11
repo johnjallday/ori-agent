@@ -46,6 +46,8 @@ func (b *ServerBuilder) initializeFileSearch() {
 		b.sessionHandler.SetGuidedDocumentsLook(localOwner, func(path string, at time.Time) string { return policy().DocumentsWitness(path, at) })
 	}
 	service, err := filesearch.New(context.Background(), filesearch.Options{
+		LibraryHQ:           b.libraryHQ,
+		LibraryTicket:       b.libraryTicket,
 		LibraryDestinations: b.libraryDestinations,
 		LibraryPreference:   b.libraryPreference,
 		LibraryModel:        b.libraryModel,

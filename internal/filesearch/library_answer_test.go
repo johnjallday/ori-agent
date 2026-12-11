@@ -22,6 +22,16 @@ func TestLibraryVerifiesQuotesAndDistinguishesInsufficientEvidence(t *testing.T)
 	}
 }
 
+func TestLibraryIncompleteListingDoesNotClaimMissing(t *testing.T) {
+	old := libraryIndex{Checked: 1, Files: []libraryFile{{LibraryDocument: LibraryDocument{Path: "invoice", ID: "a"}}}}
+	if len(compareLibrary(old, libraryIndex{Partial: true})) != 0 {
+		t.Fatal("incomplete listing called missing")
+	}
+	if changes := compareLibrary(old, libraryIndex{}); len(changes) != 1 || changes[0] != "Missing from this check · invoice" {
+		t.Fatal(changes)
+	}
+}
+
 func TestLibraryCitesOriginalNumbersInLaterWindow(t *testing.T) {
 	p := []fileparser.Passage{{Number: 42, Page: 7, Text: "At least 72 hours."}}
 	var a LibraryAnswer

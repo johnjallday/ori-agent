@@ -53,3 +53,14 @@ test('related copies stay suggestions and unrelated names stay separate', () => 
     [{ title: 'Night Drive', members: ['1', '2'] }]
   );
 });
+
+import { libraryProtection } from './documents-library-board.js';
+test('backup claims require a recorded completion date, never a projection date', () => {
+  const coverage = { state: 'covered', sentence: 'Folder covered.', as_of: '2026-12-11' };
+  assert.match(libraryProtection(coverage), /unknown/);
+  assert.match(libraryProtection({ ...coverage, last_completed_at: 'invalid' }), /unknown/);
+  assert.match(
+    libraryProtection({ ...coverage, last_completed_at: '2026-12-10T12:00:00Z' }),
+    /Folder covered.*Last completed/
+  );
+});

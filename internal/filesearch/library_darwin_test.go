@@ -263,3 +263,53 @@ func TestLibraryCollectionsSpanGrantsWithoutCopyOrWorkspaceAuthority(t *testing.
 		t.Fatal("original changed", err)
 	}
 }
+
+func TestLibraryCheckRenameDuplicatesAndConfirmedDates(t *testing.T) {
+	f, r := librarySetup(t)
+	ctx := t.Context()
+	result, err := f.Library(ctx, "local", r)
+	must(t, err)
+	r.Epoch = result.Folders[0].Epoch
+	originalID := result.Folders[0].Documents[0].ID
+	must(t, os.Rename(filepath.Join(f.docs, "booking.txt"), filepath.Join(f.docs, "moved.txt")))
+	for _, name := range []string{"Invoice.txt", "Copy.txt"} {
+		must(t, os.WriteFile(filepath.Join(f.docs, name), []byte("Invoice due 2027-02-14. Renewal 2027-02-30."), 0600))
+	}
+	result, err = f.Library(ctx, "local", r)
+	must(t, err)
+	folder := result.Folders[0]
+	changes := strings.Join(folder.Changes, " ")
+	if !strings.Contains(changes, "Moved") || strings.Count(changes, "New") != 2 || strings.Contains(changes, "Missing") {
+		t.Fatal(changes)
+	}
+	for _, d := range folder.Documents {
+		if d.Path == "moved.txt" && d.ID != originalID {
+			t.Fatal("lost identity")
+		}
+	}
+	f.LibraryHQ = func(context.Context, string) string { return "hq" }
+	calls := 0
+	f.LibraryTicket = func(_ context.Context, owner, hq string, d LibraryDeadline) (string, error) {
+		calls++
+		return "ticket", nil
+	}
+	board, err := f.Library(ctx, "local", LibraryRequest{Workspace: "library", Action: "board"})
+	must(t, err)
+	if len(board.Deadlines) != 2 || !strings.Contains(strings.Join(board.Health, " "), "duplicate") || calls > 0 {
+		t.Fatal(board)
+	}
+	d := board.Deadlines[0]
+	confirm := LibraryRequest{Action: "confirm", Workspace: "library", Source: r.Source, Epoch: folder.Epoch, Document: d.Document.ID, Version: d.Document.Version, HQ: "wrong", Decision: d.ID}
+	if _, err = f.Library(ctx, "local", confirm); err == nil || calls > 0 {
+		t.Fatal("changed HQ")
+	}
+	confirm.HQ = "hq"
+	result, err = f.Library(ctx, "local", confirm)
+	if err != nil || result.Ticket != "ticket" || calls != 1 {
+		t.Fatal(err, result)
+	}
+	must(t, os.WriteFile(filepath.Join(f.docs, d.Document.Path), []byte("Invoice paid"), 0600))
+	if _, err = f.Library(ctx, "local", confirm); err == nil || calls != 1 {
+		t.Fatal("stale date")
+	}
+}

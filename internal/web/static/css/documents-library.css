@@ -127,6 +127,10 @@
 .documents-library [data-content] > button {
   margin: 0 0.4rem 0.4rem 0;
 }
+.documents-library [data-content] > small {
+  display: block;
+  margin-block: 0.4rem 0.8rem;
+}
 @media (max-width: 600px) {
   .documents-library nav {
     grid-template-columns: repeat(2, 1fr);
