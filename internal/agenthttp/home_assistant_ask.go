@@ -20,6 +20,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspacearrangement"
 )
 
@@ -100,6 +101,7 @@ type HomeActionConfirmation struct {
 
 // HomeAssistantAskRequest is the body for POST /api/home-assistant/ask.
 type HomeAssistantAskRequest struct {
+	resume          *hqCheckpoint              // process-local continuation, never accepted from JSON
 	Prompt          string                     `json:"prompt"`
 	Intent          string                     `json:"intent"`
 	Context         *HomeAssistantRouteContext `json:"context,omitempty"`
@@ -132,6 +134,7 @@ type HomeAssistantIdentity struct {
 }
 
 type HomeAssistantAskResponse struct {
+	WriteCard            *session.WriteCard            `json:"write_card,omitempty"`
 	WorkspaceContext     *assistantcontext.Attribution `json:"workspace_context,omitempty"`
 	Response             string                        `json:"response"`
 	Intent               string                        `json:"intent"`
@@ -426,6 +429,11 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		return conversationRefusal(refusal, intent, identity)
 	}
 
+	if conversation != nil && conversation.id != "" && req.resume == nil && prompt != "" {
+		if cards, ok := h.HQConnections.(HQCardBroker); ok {
+			cards.DismissHQCard(ctx, conversation.id)
+		}
+	}
 	refs := req.Context
 	if req.Conversation != nil && refs != nil {
 		if refs.Origin == "" {
@@ -729,6 +737,7 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		}
 		answer, err := h.runModel(ctx, modelTurn{
 			connected:      connected,
+			resume:         req.resume,
 			system:         buildAssistantConversationSystemPrompt(workContext),
 			history:        history,
 			user:           buildAssistantConversationUserPrompt(prompt, workContext) + savedDraft + linkTurnFrom(ctx).prompt(),
@@ -739,6 +748,10 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 			// Home's other answers.
 			secondBrainCapture: workContext.MayRecallExternalMemory(),
 		})
+		var pause *hqCheckpoint
+		if errors.As(err, &pause) {
+			return h.pauseHQTurn(ctx, req, prompt, intent, identity, workContext, conversation, pause)
+		}
 		if err != nil {
 			resp := h.conversationModelUnavailable(ctx, prompt, intent, workContext, conversation, err)
 			resp.DraftContext = draftContext
@@ -746,10 +759,17 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		}
 		answer = withHostLeads(ctx, answer)
 		h.emitTrace(ctx, HomeAskTrace{Prompt: prompt, Intent: intent, Outcome: "answered"})
+		userText := prompt
+		if req.resume != nil {
+			userText = ""
+		} // already stored before the first card
 		reply := HomeAssistantAskResponse{
 			Response: answer, Intent: intent, Identity: identity,
-			Conversation: h.storeTurn(ctx, conversation, prompt, answer),
+			Conversation: h.storeTurn(ctx, conversation, userText, answer),
 			DraftContext: draftContext,
+		}
+		if req.resume != nil && reply.Conversation != nil {
+			reply.Conversation.UserMessageID = req.resume.userMessageID
 		}
 		// Without tools the model cannot offer a hire; the host's chip can.
 		if chip := h.hireChipForRequest(prompt); chip != nil {
@@ -910,6 +930,7 @@ const plainTextReplies = "\nYour reply is shown to the user exactly as written, 
 // modelTurn is one prepared request to the system model: the system prompt,
 // the bounded history of the current conversation (if any), and this turn.
 type modelTurn struct {
+	resume      *hqCheckpoint
 	connected   *PersonalAssistantWorkContext // set only by the attended, hired conversation path
 	system      string
 	history     []llm.Message
@@ -936,6 +957,9 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 	defer func() { scope.logDiagnostics(ctx, readers, files, overviewChars, err != nil) }()
 	var registry modelToolRegistry = newHomeToolRegistry(turn.sources)
 	if scope != nil {
+		if cp := turn.resume; cp != nil && cp.ledger != nil {
+			scope.ledger = cp.ledger
+		}
 		registry = &panelToolRegistry{handler: h, turn: scope, home: newHomeToolRegistry(h.scopedPanelSources(ctx, turn.sources, scope)), ledger: scope.ledger}
 	}
 	research := researchTurnFromContext(ctx)
@@ -959,6 +983,9 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 	}
 	capture := h.secondBrainCaptureTurn(ctx, turn.secondBrainCapture && provider.Capabilities().SupportsTools)
 	if capture != nil {
+		if cp := turn.resume; cp != nil && cp.captureID != "" {
+			capture.requestID, capture.saved = cp.captureID, cp.savedNote
+		}
 		registry = &secondBrainCaptureRegistry{base: registry, turn: capture}
 	}
 	// A reader is offered only on a path that can run it; the prompt then says
@@ -1030,7 +1057,14 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		systemText += extra
 		rounds = 8
 	}
-	for round := 0; round < rounds; round++ {
+	start := 0
+	if cp := turn.resume; cp != nil {
+		if provider.Name() != cp.provider || model != cp.model {
+			return "", errAssistantWorkspaceScopeChanged
+		}
+		conversation, start = cp.messages, cp.next
+	}
+	for round := start; round < rounds; round++ {
 		if research != nil && research.revalidate(ctx) != nil {
 			return "", assistantdiscovery.ErrReviewRefused
 		}
@@ -1098,6 +1132,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			}
 			continue
 		}
+		cp := &hqCheckpoint{provider: provider.Name(), model: model, next: round + 1}
 		for _, tc := range calls {
 			if tool, ok := connectedTools[tc.Name]; ok {
 				current, err := h.resolvePersonalAssistantContext(ctx)
@@ -1108,8 +1143,11 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 				call, err := tool.Prepare(callCtx, tc.Arguments)
 				var result string
 				if err == nil {
-					if call.Read == nil {
-						err = errors.New("write requires a confirmation card; nothing ran")
+					if call.Write != nil {
+						cp.writes = append(cp.writes, call.Write)
+						cp.positions = append(cp.positions, len(conversation))
+					} else if call.Read == nil {
+						err = errors.New("tool unavailable; nothing ran")
 					} else {
 						result, err = call.Read(callCtx)
 					}
@@ -1123,6 +1161,16 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 				result = "ERROR: " + toolErr.Error()
 			}
 			conversation = append(conversation, llm.NewToolMessage(tc.ID, result))
+		}
+		if len(cp.writes) > 0 {
+			if scope != nil {
+				cp.ledger = scope.ledger
+			}
+			if capture != nil {
+				cp.captureID, cp.savedNote = capture.requestID, capture.saved
+			}
+			cp.messages = conversation
+			return "", cp
 		}
 	}
 	// Tool budget exhausted: make one final tool-free attempt for a summary.

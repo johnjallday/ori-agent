@@ -5,10 +5,12 @@ import sys
 TOOLS = [
     {"name": "notebook_peek", "annotations": {"readOnlyHint": True}},
     {"name": "notebook_search"},
+    {"name": "notebook_add", "description": "Add the supplied title to the demo notebook"},
     {"name": "notebook_record", "annotations": {"destructiveHint": True}},
 ]
 for tool in TOOLS:
-    tool.update(description="Demo notebook operation", inputSchema={"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]})
+    tool.setdefault("description", "Demo notebook operation")
+    tool.update(inputSchema={"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]})
 
 for line in sys.stdin:
     msg = json.loads(line)

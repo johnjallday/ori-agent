@@ -490,6 +490,14 @@ async function resume(id, options = {}) {
     window.PersonalAssistantTranscript?.beginHydration?.();
     hydrationBatch = true;
     for (const message of messages) {
+      if (
+        message.role === 'write_card' &&
+        !message.imported &&
+        message.write_card?.session_id === target
+      ) {
+        mountWriteCard(message.write_card);
+        continue;
+      }
       if (message.role === 'folder_context' && message.folder_context) {
         window.PersonalAssistantFolderContext?.renderEvent?.(
           message.id,
@@ -822,8 +830,20 @@ function init() {
   render();
 }
 
+function mountWriteCard(card) {
+  const section = window.OriWriteCard?.mount(
+    document.getElementById('homeAssistantConversation'),
+    card,
+    async () => {
+      if (state.id === card.session_id && !state.loading) await resume(card.session_id);
+    }
+  );
+  if (section) section.dataset.messageId = card.id;
+}
+
 const api = {
   init,
+  mountWriteCard,
   request,
   applyReply,
   startNew,

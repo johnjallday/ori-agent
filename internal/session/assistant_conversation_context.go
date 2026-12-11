@@ -85,7 +85,7 @@ func readContextSources(ctx context.Context, tx *sql.Tx, id string, after, befor
 		order = "DESC"
 	}
 	// #nosec G202 -- order is ASC/DESC host constants; bounds and identity are parameters.
-	rows, err := tx.QueryContext(ctx, `SELECT rowid,id,role,substr(content,1,1000),continuity_source_sequence IS NOT NULL FROM messages WHERE session_id=? AND rowid>? AND rowid<? AND role IN ('user','assistant') ORDER BY rowid `+order+` LIMIT ?`, id, after, before, limit)
+	rows, err := tx.QueryContext(ctx, `SELECT rowid,id,role,substr(content,1,1000),continuity_source_sequence IS NOT NULL FROM messages WHERE session_id=? AND rowid>? AND rowid<? AND write_card_json IS NULL AND role IN ('user','assistant') ORDER BY rowid `+order+` LIMIT ?`, id, after, before, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -131,7 +131,7 @@ func (s *SQLiteStore) ReadAssistantConversationContext(ctx context.Context, id s
 			return err
 		}
 		var low int64
-		result.Recent, low, _, err = readContextWindow(ctx, tx, id, result.Pin.HighWater, assistantcontext.ContextRecentMessages, assistantcontext.ContextMessageRunes+1, assistantcontext.ContextRecentRunes, 64000)
+		result.Recent, low, _, err = readContextWindow(ctx, tx, id, result.Pin.HighWater, assistantcontext.ContextRecentMessages, assistantcontext.ContextMessageRunes+1, assistantcontext.ContextRecentRunes, 64000, false)
 		if err != nil {
 			return err
 		}

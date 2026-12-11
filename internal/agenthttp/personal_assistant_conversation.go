@@ -16,6 +16,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
+	"github.com/johnjallday/ori-agent/internal/session"
 )
 
 // Context bounds for one conversation turn. Older turns stay stored; they are
@@ -54,6 +55,7 @@ type PersonalAssistantConversationRecord struct {
 
 // PersonalAssistantConversationMessage is one canonical session message.
 type PersonalAssistantConversationMessage struct {
+	WriteCard        *session.WriteCard
 	ID               string
 	Role             string
 	Content          string
@@ -240,6 +242,9 @@ func conversationHistoryWindowAtBudget(messages []PersonalAssistantConversationM
 	truncated := false
 	for i := len(messages) - 1; i >= 0; i-- {
 		message := messages[i]
+		if message.WriteCard != nil {
+			continue
+		}
 		role := strings.ToLower(strings.TrimSpace(message.Role))
 		if role != llm.RoleUser && role != llm.RoleAssistant {
 			continue
@@ -463,6 +468,7 @@ type personalAssistantConversationSummary struct {
 }
 
 type personalAssistantConversationMessageView struct {
+	WriteCard        *session.WriteCard            `json:"write_card,omitempty"`
 	ID               string                        `json:"id"`
 	Role             string                        `json:"role"`
 	Content          string                        `json:"content"`
@@ -607,6 +613,10 @@ func (h *HomeAssistantAskHandler) ConversationHandler(w http.ResponseWriter, r *
 			continue
 		}
 		if role != llm.RoleUser && role != llm.RoleAssistant {
+			continue
+		}
+		if !message.Imported && message.WriteCard != nil && message.WriteCard.SessionID == record.ID && message.WriteCard.WorkspaceID == scope.workspaceID && strings.EqualFold(message.WriteCard.Agent, scope.agentName) {
+			views = append(views, personalAssistantConversationMessageView{ID: message.ID, Role: "write_card", WriteCard: message.WriteCard, CreatedAt: message.CreatedAt})
 			continue
 		}
 		views = append(views, personalAssistantConversationMessageView{
