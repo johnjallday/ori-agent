@@ -737,6 +737,7 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		}
 		answer, err := h.runModel(ctx, modelTurn{
 			connected:      connected,
+			originalPrompt: prompt,
 			resume:         req.resume,
 			system:         buildAssistantConversationSystemPrompt(workContext),
 			history:        history,
@@ -930,13 +931,14 @@ const plainTextReplies = "\nYour reply is shown to the user exactly as written, 
 // modelTurn is one prepared request to the system model: the system prompt,
 // the bounded history of the current conversation (if any), and this turn.
 type modelTurn struct {
-	resume      *hqCheckpoint
-	connected   *PersonalAssistantWorkContext // set only by the attended, hired conversation path
-	system      string
-	history     []llm.Message
-	user        string
-	sources     HomeSnapshotSources
-	temperature float64
+	originalPrompt string
+	resume         *hqCheckpoint
+	connected      *PersonalAssistantWorkContext // set only by the attended, hired conversation path
+	system         string
+	history        []llm.Message
+	user           string
+	sources        HomeSnapshotSources
+	temperature    float64
 	// externalRecall offers memory_recall: set only for the hired, active
 	// assistant's own turns.
 	externalRecall bool
@@ -1063,6 +1065,10 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			return "", errAssistantWorkspaceScopeChanged
 		}
 		conversation, start = cp.messages, cp.next
+		if cp.settled {
+			tools = nil
+			systemText += "\nThe card decision is final. Do not propose another card. Tell the person which calls ran, failed, or did not run. Declined means nothing was changed by that call."
+		}
 	}
 	for round := start; round < rounds; round++ {
 		if research != nil && research.revalidate(ctx) != nil {
@@ -1107,6 +1113,11 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			return "", assistantdiscovery.ErrReviewRefused
 		}
 		if len(resp.ToolCalls) == 0 {
+			if round == 0 && turn.resume == nil && operations == nil && !hireProposalWithheld(ctx) {
+				if offer, ok := inventory.unansweredAction(ctx, proposal, turn.originalPrompt, resp.Content); ok {
+					return offer, nil
+				}
+			}
 			if strings.TrimSpace(resp.Content) == "" {
 				return capture.appendSaved("I couldn't find anything to report for that."), nil
 			}

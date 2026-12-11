@@ -13,6 +13,7 @@ import (
 // already appended tool messages, so a mixed batch resumes in model order
 // without replaying its reads (or any of its writes).
 type hqCheckpoint struct {
+	settled         bool
 	ledger          *evidenceLedger
 	captureID       string
 	savedNote       *personalassistant.SecondBrainCaptureView
@@ -85,12 +86,13 @@ func (h *HomeAssistantAskHandler) pauseHQTurn(ctx context.Context, req HomeAssis
 		req.Intent = intent
 	}
 	req.ResearchApproval = nil
-	card, err := cards.SaveHQCard(ctx, owner.workspaceID, owner.agentName, sid, writes, validate, func(ctx context.Context, results []string) HomeAssistantAskResponse {
+	card, err := cards.SaveHQCard(ctx, owner.workspaceID, owner.agentName, sid, writes, validate, func(ctx context.Context, results []HQResult) HomeAssistantAskResponse {
 		if len(results) != len(cp.positions) || validate(ctx) != nil {
 			return HomeAssistantAskResponse{Response: "Your decision was saved. The conversation or its permissions changed; ask again."}
 		}
 		for i, result := range results {
-			cp.messages[cp.positions[i]].Content = hqReference(result, nil)
+			cp.messages[cp.positions[i]].Content = "Ori card outcome: " + result.State + ".\n" + hqReference(result.Text, nil)
+			cp.settled = cp.settled || result.State != "Ran"
 		}
 		return h.Ask(ctx, req)
 	})

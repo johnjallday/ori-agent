@@ -479,6 +479,9 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 	} else if in.Choice == "decline" {
 		p.view.State = "Declined"
 	}
+	for i, c := range p.batch.waiting.calls {
+		p.batch.Results[c.index].cardState = p.view.Calls[i].State
+	}
 	saveErr := store.SaveWriteCard(context.WithoutCancel(ctx), p.view, false)
 	h.forgetCard(p)
 	batch := p.batch

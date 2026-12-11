@@ -20,6 +20,7 @@ import (
 
 // ToolCallResult holds the result of a tool execution
 type ToolCallResult struct {
+	cardState  string // host outcome, kept separate from external result text
 	Function   string `json:"function"`
 	Args       string `json:"args"`
 	Result     string `json:"result"`

@@ -24,7 +24,7 @@ func TestHQCardValidatesWholeBatchBeforeFirstEffect(t *testing.T) {
 				return &connectedChatTool{Tool: t1}, nil
 			}})
 		}
-		card, err := f.h.SaveHQCard(t.Context(), f.ws, "cli-agent", f.sid, writes, func(context.Context) error { return nil }, func(context.Context, []string) agenthttp.HomeAssistantAskResponse {
+		card, err := f.h.SaveHQCard(t.Context(), f.ws, "cli-agent", f.sid, writes, func(context.Context) error { return nil }, func(context.Context, []agenthttp.HQResult) agenthttp.HomeAssistantAskResponse {
 			resumes++
 			return agenthttp.HomeAssistantAskResponse{Response: "done"}
 		})

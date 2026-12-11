@@ -12,14 +12,14 @@ import (
 type cardBrokerProbe struct {
 	inventoryFunc
 	check     func(context.Context) error
-	resume    func(context.Context, []string) HomeAssistantAskResponse
+	resume    func(context.Context, []HQResult) HomeAssistantAskResponse
 	dismissed []string
 }
 
 func (b *cardBrokerProbe) DismissHQCard(_ context.Context, id string) {
 	b.dismissed = append(b.dismissed, id)
 }
-func (b *cardBrokerProbe) SaveHQCard(ctx context.Context, hq, hire, sid string, w []HQWrite, check func(context.Context) error, resume func(context.Context, []string) HomeAssistantAskResponse) (*session.WriteCard, error) {
+func (b *cardBrokerProbe) SaveHQCard(ctx context.Context, hq, hire, sid string, w []HQWrite, check func(context.Context) error, resume func(context.Context, []HQResult) HomeAssistantAskResponse) (*session.WriteCard, error) {
 	b.check, b.resume = check, resume
 	return &session.WriteCard{ID: "card", SessionID: sid, WorkspaceID: hq, Agent: hire, Calls: []session.WriteCardCall{w[0].Receipt()}}, check(ctx)
 }
@@ -56,7 +56,7 @@ func TestAssistantWriteContinuesMixedStepWithoutReplayingAnyCall(t *testing.T) {
 		t.Fatal("replacement hire accepted")
 	}
 	f.context.AssistantID = strings.TrimSuffix(f.context.AssistantID, "replaced")
-	out := b.resume(t.Context(), []string{"declined"})
+	out := b.resume(t.Context(), []HQResult{{State: "Declined", Text: "declined"}})
 	if out.Response != "Finished." || calls != 1 || len(b.dismissed) != 0 {
 		t.Fatalf("bad resume: %+v", out)
 	}

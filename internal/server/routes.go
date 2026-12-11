@@ -419,6 +419,7 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	homeAssistantAskHandler := s.newHomeAssistantAskHandler()
 	if s.Handlers.Chat != nil {
 		homeAssistantAskHandler.HQConnections = s.Handlers.Chat
+		homeAssistantRouteHandler.HasHQConnections = s.Handlers.Chat.HasHQConnections
 	}
 	agentHandler.SetHireConversationAllowed(homeAssistantAskHandler.HireConversationAllowed)
 	if s.Handlers.Session != nil {

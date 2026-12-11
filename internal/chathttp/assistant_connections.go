@@ -34,7 +34,7 @@ func (h *Handler) DismissHQCard(ctx context.Context, sessionID string) {
 	h.dismissWaitingWrites(ctx, sessionID)
 }
 
-func (h *Handler) SaveHQCard(ctx context.Context, hq, hire, sid string, writes []agenthttp.HQWrite, valid func(context.Context) error, resume func(context.Context, []string) agenthttp.HomeAssistantAskResponse) (*session.WriteCard, error) {
+func (h *Handler) SaveHQCard(ctx context.Context, hq, hire, sid string, writes []agenthttp.HQWrite, valid func(context.Context) error, resume func(context.Context, []agenthttp.HQResult) agenthttp.HomeAssistantAskResponse) (*session.WriteCard, error) {
 	batch := ExecuteToolCallsResult{waiting: &waitingWrites{validateOwner: valid}}
 	if len(writes) == 0 || valid(ctx) != nil {
 		return nil, errors.New("conversation changed; no writes ran")
@@ -50,9 +50,9 @@ func (h *Handler) SaveHQCard(ctx context.Context, hq, hire, sid string, writes [
 		batch.Results = append(batch.Results, ToolCallResult{Function: c.call.Tool, Args: c.call.Arguments})
 	}
 	return h.saveWaitingCard(ctx, normalizedChatRouteContext{WorkspaceID: hq}, hire, sid, batch, func(w http.ResponseWriter, ctx context.Context, completed ExecuteToolCallsResult) {
-		results := make([]string, len(completed.Results))
+		results := make([]agenthttp.HQResult, len(completed.Results))
 		for i, r := range completed.Results {
-			results[i] = r.Result
+			results[i] = agenthttp.HQResult{State: r.cardState, Text: r.Result}
 		}
 		writeJSONResponse(w, resume(ctx, results))
 	})

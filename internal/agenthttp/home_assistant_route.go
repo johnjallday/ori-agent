@@ -34,6 +34,7 @@ type HomeAssistantRouteHandler struct {
 	CalendarOpsPreference    CalendarOpsPreference
 	PersonalAssistantContext PersonalAssistantContextProvider
 	UserID                   string
+	HasHQConnections         func(hq, hire string) bool // local settings only; never starts a server
 	PanelContext             func(context.Context, string, *HomeAssistantRouteContext) (*assistantcontext.Attribution, error)
 	FolderConversation       func(context.Context, *HomeAssistantConversationRef, *HomeAssistantFolderRef, *HomeAssistantRouteContext) (*HomeAssistantRouteResponse, error)
 	// LinkConversation routes a turn that carries a held link to the
@@ -436,6 +437,7 @@ func (h *HomeAssistantRouteHandler) RoutePrompt(ctx context.Context, prompt stri
 
 	routeContext := normalizeHomeAssistantRouteContext(context)
 	intent := h.classifyHomeIntent(prompt)
+	hqAction := false
 	// A workspace is browsing context, not a better agent owner for a hired
 	// panel conversation. Keep explicit specialist/execution intents on their
 	// existing gates; answer ordinary project questions in this conversation.
@@ -474,6 +476,18 @@ func (h *HomeAssistantRouteHandler) RoutePrompt(ctx context.Context, prompt stri
 		if intent.Key == homeAssistantAppIntrospectionIntent.Key || intent.Key == homeAssistantAppNavigationIntent.Key {
 			return &HomeAssistantRouteResponse{Intent: intent.Key, IntentLabel: intent.Label, RouteMode: homeAssistantRouteModeInline, TargetSurface: "current", ContextMode: homeAssistantContextDirect, HandoffPolicy: homeAssistantHandoffAssistant, PersonalAssistantState: workContext.State}, nil
 		}
+		// The action shortcut is considered only after Ori's own owners. Keep
+		// the normal specialist match below; an HQ connection is not a better
+		// owner than an agent already equipped for this request.
+		send := strings.HasPrefix(stripCompositionPolitePrefixes(normalizeRouteToken(prompt)), "send ")
+		if owner, ok := conversationScope(workContext); ok && h.HasHQConnections != nil && !strings.HasPrefix(prompt, "/") && intent.Key != homeAssistantWorkspaceCreateIntent.Key && (panelExplicitExecution(prompt) || send) {
+			hqAction = h.HasHQConnections(owner.workspaceID, owner.agentName)
+			// A bare delivery request ("send Dana the invoice") need not use
+			// the word email. Give the email specialist the normal first match.
+			if hqAction && send && intent.Key == homeAssistantDefaultIntent.Key {
+				intent = homeAssistantEmailIntent
+			}
+		}
 		if isAssistantDraftSaveRequest(prompt) || isAssistantMemoryRequest(prompt) || panelExploratoryRequest(prompt) ||
 			((intent.Key == homeAssistantDefaultIntent.Key || intent.Key == homeAssistantWorkspaceCreateIntent.Key) && !panelExplicitExecution(prompt)) ||
 			((intent.Key == homeAssistantEmailIntent.Key || intent.Key == homeAssistantCalendarIntent.Key || intent.Key == homeAssistantTravelIntent.Key) &&
@@ -509,6 +523,9 @@ func (h *HomeAssistantRouteHandler) RoutePrompt(ctx context.Context, prompt stri
 	// to. An everyday request is the Personal Assistant's, routed above.
 
 	if context != nil && context.Origin == "personal_assistant_panel" && workContext != nil && workContext.ReadyForWork() && isCompositionRequest(prompt) && (match == nil || isAssistantOwnAgent(match.Name, workContext)) {
+		return assistantConversationRoute(workContext), nil
+	}
+	if hqAction && (match == nil || isAssistantOwnAgent(match.Name, workContext)) {
 		return assistantConversationRoute(workContext), nil
 	}
 	if (context == nil || context.Origin != "personal_assistant_panel" || !panelExplicitExecution(prompt)) &&
