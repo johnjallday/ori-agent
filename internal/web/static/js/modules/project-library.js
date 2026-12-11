@@ -63,20 +63,24 @@ import {
   TAGS_PER_SONG,
   addTagsPatch,
   editableFields,
+  kindRow,
+  listKindOf,
   noTagsText,
   removeTagsPatch,
   setTagsPatch,
   storedTagValues,
-  tagAddOptions,
+  tagAddChoices,
   tagBulkResultText,
   tagChoice,
+  tagList,
   tagOffers,
   tagRemoveOptions,
   tagSavedText,
   tagSkippedText,
   tagUses,
   tagsField,
-  typedTags
+  typedTags,
+  underKindText
 } from './project-library-tags.js';
 import {
   TagRoundView,
@@ -4332,6 +4336,9 @@ export class ProjectLibraryPanel {
       // and how many kept songs have none (including songs the owner passed).
       if (this.surface === 'songs') {
         this.tagUses = tagUses(page);
+        // The Base's list by kind, when its tags field declares kinds
+        // (tags-by-kind): the Tags panel and the bar's Add read it from here.
+        this.tagListView = tagList(page);
         this.untagged = Number.isInteger(page.untagged) ? page.untagged : 0;
         this.renderTagsLine();
       }
@@ -5073,15 +5080,22 @@ export class ProjectLibraryPanel {
   }
 
   // Draw a select's options only when they change, so an open one keeps its
-  // place.
+  // place. An entry with `group` is an option group of its `options`.
   fillSelect(select, options) {
     const key = JSON.stringify(options);
     if (select.dataset.options === key || typeof document.createElement !== 'function') return;
+    const optionNode = option => {
+      const element = node('option', '', option.text);
+      element.value = option.value;
+      return element;
+    };
     select.replaceChildren(
       ...options.map(option => {
-        const element = node('option', '', option.text);
-        element.value = option.value;
-        return element;
+        if (!Array.isArray(option.options)) return optionNode(option);
+        const group = node('optgroup');
+        group.label = option.group;
+        group.append(...option.options.map(optionNode));
+        return group;
       })
     );
     select.dataset.options = key;
@@ -5106,7 +5120,7 @@ export class ProjectLibraryPanel {
     remove.setAttribute('aria-label', `Remove from ${name} of the selected ${plural}`);
     const off = this.busy || this.readOnly || targets.length === 0;
     add.disabled = off;
-    this.fillSelect(add, tagAddOptions(field, this.tagUses));
+    this.fillSelect(add, tagAddChoices(field, this.tagUses, this.tagListView));
     const removable = tagRemoveOptions(field, targets);
     remove.disabled = off || removable.length < 2;
     this.fillSelect(remove, removable);
@@ -6728,7 +6742,11 @@ export class ProjectLibraryPanel {
       return section;
     }
     const uses = Array.isArray(this.tagUses) ? this.tagUses : [];
-    const offers = tagOffers(uses, current);
+    // With kinds (tags-by-kind R14), one row per kind of the words the song
+    // does not hold takes the place of the most used tags.
+    const list = this.tagListView;
+    if (list) section.append(this.tagKindRows(detail, field, list, current));
+    const offers = list ? [] : tagOffers(uses, current);
     if (offers.length) {
       const group = node('div', 'project-library-tag-offers');
       group.setAttribute('role', 'group');
@@ -6789,12 +6807,126 @@ export class ProjectLibraryPanel {
     return section;
   }
 
+  // The Tags panel's rows by kind: each kind's words the song does not hold as
+  // one-press buttons, the first few until "N more" is pressed, and the kind's
+  // "+" (not Other's: the typed field below does that job). A word typed at a
+  // "+" is added to the song at once and, when the list does not hold it yet,
+  // recorded under that kind by the same write (R16); one the list holds
+  // elsewhere is added where it lives, and the line says where (R17).
+  tagKindRows(detail, field, list, current) {
+    const box = node('div', 'project-library-tag-kinds');
+    for (const kind of list.kinds) {
+      const group = node('div', 'project-library-tag-kind');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', `Add to ${field.label.toLowerCase()}: ${kind.label}`);
+      const draw = open => {
+        const row = kindRow(kind, { held: current, open });
+        if (kind.other && !row.words.length) {
+          group.hidden = true;
+          return;
+        }
+        group.replaceChildren(node('span', 'project-library-tag-kind-label', kind.label));
+        for (const value of row.words) {
+          const button = node(
+            'button',
+            'modern-btn modern-btn-secondary project-library-tag-offer',
+            `#${value}`
+          );
+          button.type = 'button';
+          button.dataset.libraryTagOffer = value;
+          button.setAttribute('aria-label', `Add ${value} (${kind.label})`);
+          button.addEventListener(
+            'click',
+            () => void this.editSongTags(detail, { add: [value] }, button)
+          );
+          group.append(button);
+        }
+        if (row.more > 0) {
+          const more = node(
+            'button',
+            'modern-btn modern-btn-secondary project-library-tag-kind-more',
+            `${row.more} more`
+          );
+          more.type = 'button';
+          more.setAttribute('aria-label', `${row.more} more under ${kind.label}`);
+          more.addEventListener('click', () => {
+            draw(true);
+            group.querySelectorAll('[data-library-tag-offer]')[row.words.length]?.focus?.();
+          });
+          group.append(more);
+        }
+        if (!kind.other) group.append(this.tagKindPlus(detail, field, list, kind));
+      };
+      draw(false);
+      box.append(group);
+    }
+    return box;
+  }
+
+  // A kind's "+": a button that opens a small field in its place.
+  tagKindPlus(detail, field, list, kind) {
+    const plus = node(
+      'button',
+      'modern-btn modern-btn-secondary project-library-tag-kind-plus',
+      '+'
+    );
+    plus.type = 'button';
+    plus.setAttribute('aria-label', `A new word under ${kind.label}`);
+    plus.addEventListener('click', () => {
+      const form = node('form', 'project-library-tag-new project-library-tag-kind-new');
+      const input = node('input', 'form-control');
+      input.id = `projectLibraryTagKindInput-${field.id}-${kind.id}`;
+      input.type = 'text';
+      input.maxLength = 300;
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      input.placeholder = 'A new one';
+      const label = node('label', 'visually-hidden', `A new word under ${kind.label}`);
+      label.htmlFor = input.id;
+      const save = node('button', 'modern-btn modern-btn-primary', 'Add');
+      save.type = 'submit';
+      const close = () => {
+        form.replaceWith(plus);
+        plus.focus?.();
+      };
+      input.addEventListener('input', () => input.setCustomValidity(''));
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          close();
+        }
+      });
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const typed = typedTags(input.value);
+        if (typed.error) {
+          input.setCustomValidity(this.tagInputError(field, typed.error));
+          input.reportValidity?.();
+          return;
+        }
+        const listAdd = [];
+        const notes = [];
+        for (const tag of typed.tags) {
+          const where = listKindOf(list, tag);
+          if (!where) listAdd.push({ value: tag, kind: kind.id });
+          else if (where.id !== kind.id) notes.push(underKindText(tag, where));
+        }
+        void this.editSongTags(detail, { add: typed.tags, listAdd, notes }, save);
+      });
+      form.append(label, input, save);
+      plus.replaceWith(form);
+      input.focus?.();
+    });
+    return plus;
+  }
+
   // One press adds or removes the selected song's tags: the bulk edit's own
   // write with one song, no review step, checked against the revision the
   // pane read. A song changed elsewhere, or already full, is read again and
   // says so. The list and the pane are read again, so the row, the offers and
-  // any heading follow.
-  async editSongTags(detail, { add = [], remove = [] }, trigger) {
+  // any heading follow. listAdd are words typed at a kind's "+" that the
+  // write records under it; notes are said after the line (R17).
+  async editSongTags(detail, { add = [], remove = [], listAdd = [], notes = [] }, trigger) {
     const field = tagsField(this.projectWords());
     const row = detail?.row;
     if (!field || !row || !Number.isInteger(row.fields_revision) || this.readOnly || this.busy)
@@ -6804,6 +6936,7 @@ export class ProjectLibraryPanel {
       outcome = await this.post('/projects/fields/bulk', {
         entries: [{ entry_id: row.id, if_fields_revision: row.fields_revision }],
         patch: add.length ? addTagsPatch(field, add) : removeTagsPatch(field, remove),
+        ...(add.length && listAdd.length ? { list_add: listAdd } : {}),
         idempotency_key: operationKey('tags')
       });
       this.applyBulkOutcome(outcome);
@@ -6822,7 +6955,7 @@ export class ProjectLibraryPanel {
       : add;
     this.status(
       updated
-        ? tagSavedText(spelled, remove)
+        ? [tagSavedText(spelled, remove), ...notes].join(' ')
         : tagSkippedText(field, outcome.skipped?.[0]?.reason, lowerNoun(this.projectWords()))
     );
     document.querySelector?.('[data-library-tags-panel] .project-library-tags-current')?.focus?.();

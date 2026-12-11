@@ -47,7 +47,8 @@
           "plugin_dashboard_screens_v1",
           "plugin_dashboard_list_screen_v1",
           "plugin_dashboard_home_fill_v1",
-          "home_display_words_v1"
+          "home_display_words_v1",
+          "project_card_tag_kinds_v1"
         ]
       }
     },
@@ -745,8 +746,30 @@
             "properties": {
               "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
               "label": { "type": "string", "minLength": 1, "maxLength": 40 },
-              "kind": { "enum": ["text", "list", "tags"] }
+              "kind": { "enum": ["text", "list", "tags"] },
+              "tag_kinds": { "$ref": "#/$defs/projectCardTagKinds" }
             }
+          }
+        }
+      }
+    },
+    "projectCardTagKinds": {
+      "description": "Only on a field of kind tags, and requires the project_card_tag_kinds_v1 host feature: the kinds the owner picks tags by, in order, each with its starter words. No word may appear twice in the field (capitals and spaces aside), no kind may have the id other or the label Other, and labels are unique. Each word must already be a stored tag: no leading #, no comma, single spaces, at most 32 characters.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "words"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "not": { "const": "other" } },
+          "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+          "words": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 24,
+            "items": { "type": "string", "minLength": 1, "maxLength": 32 }
           }
         }
       }

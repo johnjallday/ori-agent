@@ -129,6 +129,10 @@ type Document struct {
 	Readings []FolderReading `json:"readings,omitempty"`
 	// FillRequests are the newest fill requests and their receipts.
 	FillRequests []FillRequest `json:"fill_requests,omitempty"`
+	// TagList is what the owner changed about the Base's list of tag words by
+	// kind (tags-by-kind); nil until the first change. Only the owner's
+	// presses write it.
+	TagList *TagList `json:"tag_list,omitempty"`
 }
 
 type Root struct {
@@ -575,7 +579,7 @@ func (d Document) valid(scope Scope) bool {
 		d.ProviderID != scope.ProviderID || d.ProgramID != scope.ProgramID ||
 		len(d.Roots) > maxRoots || len(d.Entries) > maxEntries || len(d.Scans) > maxScans ||
 		len(d.Sessions) > maxSessions || len(d.Proposals) > maxProposals || len(d.QueueHistory) > maxQueueOutcomes ||
-		len(d.Reviews) > maxReviews || len(d.Operations) > maxOperations {
+		len(d.Reviews) > maxReviews || len(d.Operations) > maxOperations || !d.TagList.valid() {
 		return false
 	}
 	roots := make(map[string]bool, len(d.Roots))

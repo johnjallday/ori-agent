@@ -502,6 +502,53 @@ th[aria-sort="descending"] .project-library-sort::after {
   min-width: 0;
   max-width: 24rem;
 }
+/* Tags by kind (tags-by-kind): one labelled row per kind, in the Tags panel
+   and the tagging round. The kind's label sits in a fixed column on a wide
+   screen and on its own line on a narrow one; the words wrap. */
+.project-library-tag-kinds,
+.tag-kind-rows {
+  display: grid;
+  gap: var(--space-2);
+}
+.project-library-tag-kind,
+.tag-kind-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.project-library-tag-kind-label,
+.tag-kind-label {
+  flex: 0 0 5.5rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.project-library-tag-kind-plus,
+.tag-kind-plus {
+  min-width: 2rem;
+  font-weight: 600;
+}
+.project-library-tag-kind-new,
+.tag-kind-row .tag-round-new {
+  flex: 1 1 14rem;
+}
+.tag-round-more {
+  justify-self: start;
+}
+.tag-kind-note {
+  margin: 0;
+  padding-inline-start: 5.5rem;
+  color: var(--text-secondary);
+}
+@media (max-width: 575.98px) {
+  .project-library-tag-kind-label,
+  .tag-kind-label {
+    flex-basis: 100%;
+  }
+  .tag-kind-note {
+    padding-inline-start: 0;
+  }
+}
 /* The tagging round (home-songs-tagging): a view of the Songs dialog, eight
    songs at a time. Every row wraps at a narrow width; a tag that is on reads
    as pressed by its fill and weight, not by colour alone. */

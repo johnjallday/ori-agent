@@ -489,9 +489,12 @@ func (h *Handler) CommitAssistantLibraryFields(w http.ResponseWriter, r *http.Re
 }
 
 type libraryBulkFieldsRequest struct {
-	Entries        []projectlibrary.BulkFieldsEntry `json:"entries"`
-	Patch          projectlibrary.FieldsPatch       `json:"patch"`
-	IdempotencyKey string                           `json:"idempotency_key"`
+	Entries []projectlibrary.BulkFieldsEntry `json:"entries"`
+	Patch   projectlibrary.FieldsPatch       `json:"patch"`
+	// ListAdd are words typed at a kind's "+" and used in this write
+	// (tags-by-kind R16): recorded under their kind when it saves them.
+	ListAdd        []projectlibrary.TagListAdd `json:"list_add,omitempty"`
+	IdempotencyKey string                      `json:"idempotency_key"`
 }
 
 // CommitAssistantLibraryBulkFields sets stage, status or priority for the
@@ -548,8 +551,14 @@ func (h *Handler) CommitAssistantLibraryBulkFields(w http.ResponseWriter, r *htt
 		}
 		seen[entry.EntryID] = true
 	}
-	result, err := h.assistantLibraryStore().CommitBulkFields(scope, request.Entries, request.Patch,
-		request.IdempotencyKey, scope.OwnerUserID)
+	// A typed word is recorded only under a kind the Base's tags field
+	// declares now; a Base without kinds has no "+" to type at.
+	if len(request.ListAdd) > 0 && tags.TagKinds == nil {
+		_ = orihttp.RespondBadRequest(w, "This Base has no kinds to add a word to")
+		return
+	}
+	result, err := h.assistantLibraryStore().CommitBulkFieldsByKind(scope, request.Entries, request.Patch,
+		request.ListAdd, tags.TagKinds, request.IdempotencyKey, scope.OwnerUserID)
 	if err != nil {
 		respondLibraryActionError(w, err)
 		return

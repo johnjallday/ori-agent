@@ -7,7 +7,17 @@
 // song left without one is passed, Skip passes the batch. No model and no
 // manager is part of a round. Tags and names are untrusted text, set as text.
 import { lowerNoun } from './library-open.js';
-import { tagKey, typedTags, TAGS_PER_SONG } from './project-library-tags.js';
+import {
+  KIND_SHOWN,
+  kindRow,
+  listKindOf,
+  listSpelling,
+  tagKey,
+  tagList,
+  typedTags,
+  underKindText,
+  TAGS_PER_SONG
+} from './project-library-tags.js';
 
 /** The most songs one batch shows; the most tags in use each row offers. */
 export const ROUND_BATCH = 8;
@@ -122,9 +132,15 @@ export function roundEndView(round, { field, words }) {
  * tags in use or one they type. Nothing here is written until Save.
  */
 export class TagRoundDraft {
-  constructor(batch, uses = []) {
+  constructor(batch, uses = [], list = null) {
     this.rows = (Array.isArray(batch?.rows) ? batch.rows : []).filter(row => text(row?.id));
     this.uses = (Array.isArray(uses) ? uses : []).filter(use => text(use?.value));
+    // The Base's list by kind (tags-by-kind), or null: then the round offers
+    // the tags in use as before.
+    this.list = list && Array.isArray(list.kinds) ? list : null;
+    // Words typed at a kind's "+" that the list does not hold yet: key ->
+    // { value, kind }. Save records each one a song gets under its kind.
+    this.plus = new Map();
     // Per song: tag key -> the spelling shown; and the keys its name says.
     this.on = new Map(this.rows.map(row => [row.id, new Map()]));
     this.named = new Map(this.rows.map(row => [row.id, new Set()]));
@@ -144,8 +160,56 @@ export class TagRoundDraft {
   spelling(tag) {
     const key = tagKey(tag);
     return (
-      this.uses.find(use => tagKey(use.value) === key)?.value || this.extra.get(key) || text(tag)
+      this.uses.find(use => tagKey(use.value) === key)?.value ||
+      listSpelling(this.list, tag) ||
+      this.extra.get(key) ||
+      text(tag)
     );
+  }
+
+  /** The kinds' rows to draw: the list's, each with the words typed at its "+". */
+  kinds() {
+    return (this.list?.kinds || []).map(kind => ({
+      ...kind,
+      extra: [...this.plus.values()].filter(word => word.kind === kind.id).map(word => word.value)
+    }));
+  }
+
+  /**
+   * Words typed at a kind's "+" (R16) for one song (id) or for all: each is
+   * turned on. A word the list already holds under another kind is turned on
+   * where it lives and said (R17); a new one joins this kind's row and is
+   * recorded there when Save gives it to a song. { error }, or { full, notes }.
+   */
+  addAtKind(raw, kindId, id = '') {
+    const typed = typedTags(raw);
+    if (typed.error) return { error: typed.error };
+    const notes = [];
+    const full = new Set();
+    for (const tag of typed.tags) {
+      const key = tagKey(tag);
+      const where = listKindOf(this.list, tag);
+      const typedEarlier = this.plus.get(key);
+      if (where && where.id !== kindId) notes.push(underKindText(this.spelling(tag), where));
+      else if (typedEarlier && typedEarlier.kind !== kindId) {
+        const kind = this.list?.kinds.find(item => item.id === typedEarlier.kind);
+        if (kind) notes.push(underKindText(typedEarlier.value, kind));
+      } else if (!where && !typedEarlier) this.plus.set(key, { value: tag, kind: kindId });
+      if (id) {
+        if (!this.set(id, tag, true)) full.add(id);
+      } else for (const row of this.setAll(tag, true)) full.add(row.id);
+    }
+    return { full: [...full], notes };
+  }
+
+  /** The "+" words Save records: those at least one song of the batch gets. */
+  listAdds() {
+    const adds = [];
+    for (const [key, word] of this.plus) {
+      if (this.rows.some(row => this.on.get(row.id)?.has(key)))
+        adds.push({ value: this.spelling(word.value), kind: word.kind });
+    }
+    return adds;
   }
 
   /** The tags offered to every song: the most used, then those brought in. */
@@ -161,11 +225,15 @@ export class TagRoundDraft {
     return shown;
   }
 
-  /** One song's tags as toggles: the offered ones, then any other it has on. */
+  /**
+   * One song's tags as toggles: the offered ones, then any other it has on.
+   * With a list, only the ones it has on and the ones its name says (R12):
+   * the kinds' rows for it are behind "More for <song>".
+   */
   chips(id) {
     const on = this.on.get(id) || new Map();
     const named = this.named.get(id) || new Set();
-    const values = this.offered();
+    const values = this.list ? [] : this.offered();
     const keys = new Set(values.map(tagKey));
     for (const [key, value] of on) {
       if (!keys.has(key)) {
@@ -424,6 +492,77 @@ function chipButton(chip, { label, focusKey, onPress, disabled }) {
 }
 
 /**
+ * The kinds' rows for every song of the batch (id "") or for one song: each a
+ * labelled group of one-press toggles, the first few of a row until its "N
+ * more" is pressed, then the kind's "+" (not Other's: its typed field does
+ * that job; none on a read-only Base). view: { kindOpen, plusOpen }.
+ */
+function kindRowsNode(draft, { id = '', songName = '', disabled, readOnly, view, on }) {
+  const scope = id || 'all';
+  const forWhom = id ? ` for ${songName}` : ` for all ${countWord(draft.rows.length)}`;
+  const box = node('div', 'tag-kind-rows');
+  for (const kind of draft.kinds()) {
+    const openKey = `${scope}:${kind.id}`;
+    const row = kindRow(kind, { open: Boolean(view.kindOpen?.has(openKey)), extra: kind.extra });
+    if (kind.other && !row.words.length) continue;
+    const group = node('div', 'tag-kind-row');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', `${kind.label}${forWhom}`);
+    group.append(node('span', 'tag-kind-label', kind.label));
+    for (const value of row.words) {
+      const key = tagKey(value);
+      const pressed = id ? Boolean(draft.on.get(id)?.has(key)) : draft.allOn(value);
+      group.append(
+        chipButton(
+          { value, on: pressed, fromName: false },
+          {
+            label: `${value}${forWhom}`,
+            focusKey: `kind:${scope}:${key}`,
+            disabled,
+            onPress: () => (id ? on.toggle(id, value) : on.all(value, !pressed))
+          }
+        )
+      );
+    }
+    if (row.more > 0) {
+      const more = button(`${row.more} more`, 'modern-btn modern-btn-secondary tag-kind-more');
+      more.setAttribute('aria-label', `${row.more} more under ${kind.label}${forWhom}`);
+      more.dataset.roundFocus = `kindmore:${openKey}`;
+      more.addEventListener('click', () => on.expand(openKey));
+      group.append(more);
+    }
+    if (!kind.other && !readOnly) {
+      if (view.plusOpen === openKey) {
+        const form = typedForm(
+          `A new word under ${kind.label}${forWhom}`,
+          'Add',
+          `plus-input:${openKey}`,
+          raw => on.atKind(raw, kind.id, id, openKey),
+          false
+        );
+        form.querySelector('input')?.addEventListener('keydown', event => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            on.plus('', openKey);
+          }
+        });
+        group.append(form);
+      } else {
+        const plus = button('+', 'modern-btn modern-btn-secondary tag-kind-plus');
+        plus.setAttribute('aria-label', `A new word under ${kind.label}${forWhom}`);
+        plus.dataset.roundFocus = `plus:${openKey}`;
+        plus.disabled = disabled;
+        plus.addEventListener('click', () => on.plus(openKey));
+        group.append(plus);
+      }
+    }
+    box.append(group);
+    if (view.kindNote?.key === openKey) box.append(node('p', 'tag-kind-note', view.kindNote.text));
+  }
+  return box;
+}
+
+/**
  * Draws the round into its section. view: { round, draft, field, words,
  * progress, readOnly, busy, message, undo, facts(row) -> [{label, value}] };
  * on: { toggle(id, tag), all(tag), typed(raw, id) -> error, save(), skip(),
@@ -486,7 +625,13 @@ export function renderTagRound(section, view, on) {
     // A batch of one song has only its own row.
     const all = node('div', 'tag-round-all');
     const allLabel = `Add to all ${countWord(draft.rows.length)}`;
-    const offered = draft.offered();
+    const offered = draft.list ? [] : draft.offered();
+    // With kinds, one row per kind takes the place of the most used tags
+    // (R11): every word of the Base's list, by kind, in its fixed order.
+    if (draft.list && draft.rows.length > 1) {
+      all.append(node('p', 'tag-round-all-label', `${allLabel}:`));
+      all.append(kindRowsNode(draft, { disabled, readOnly: view.readOnly, view, on }));
+    }
     if (offered.length && draft.rows.length > 1) {
       const group = node('div', 'project-library-tag-offers');
       group.setAttribute('role', 'group');
@@ -511,7 +656,7 @@ export function renderTagRound(section, view, on) {
     if (draft.rows.length > 1) {
       all.append(
         typedForm(
-          offered.length ? `Or a new one for all` : `${allLabel}`,
+          offered.length || draft.list ? `Or a new one for all` : `${allLabel}`,
           'Add to all',
           'all-new',
           raw => on.typed(raw, '')
@@ -561,6 +706,33 @@ export function renderTagRound(section, view, on) {
         )
       );
       item.append(chips);
+      // With kinds, a song's own kinds' rows are behind "More for <song>"
+      // (R12); a batch of one song has no Add to all, so they are open.
+      if (draft.list) {
+        const songName = text(row.name) || 'this song';
+        const open = draft.rows.length === 1 || Boolean(view.moreOpen?.has(row.id));
+        if (draft.rows.length > 1) {
+          const more = button(
+            `More for ${songName}`,
+            'modern-btn modern-btn-secondary tag-round-more'
+          );
+          more.setAttribute('aria-expanded', String(open));
+          more.dataset.roundFocus = `morefor:${row.id}`;
+          more.addEventListener('click', () => on.moreFor(row.id));
+          item.append(more);
+        }
+        if (open)
+          item.append(
+            kindRowsNode(draft, {
+              id: row.id,
+              songName,
+              disabled,
+              readOnly: view.readOnly,
+              view,
+              on
+            })
+          );
+      }
       // Says the same in words: what Save does with this song.
       const tags = draft.tagsOf(row.id);
       item.append(
@@ -703,6 +875,11 @@ export class TagRoundView {
     this.message = '';
     this.undo = null;
     this.restore = '';
+    // With kinds: rows shown in full ("all:genre", "<song id>:mood"), the
+    // one "+" field open, and the songs whose own rows are open.
+    this.kindOpen = new Set();
+    this.plusOpen = '';
+    this.moreOpen = new Set();
   }
 
   async begin() {
@@ -742,7 +919,11 @@ export class TagRoundView {
     if (!start.sitting)
       Object.assign(start, { left: round.left, passed: round.passed, sitting: round.sitting });
     this.pendingPress = null;
-    this.draft = new TagRoundDraft(round.batch, round.tags);
+    this.draft = new TagRoundDraft(round.batch, round.tags, tagList(round));
+    // A new batch opens with each song's own rows closed and no "+" open.
+    this.plusOpen = '';
+    this.moreOpen = new Set();
+    for (const key of [...this.kindOpen]) if (!key.startsWith('all:')) this.kindOpen.delete(key);
     if (message !== undefined) this.message = message;
     this.render();
   }
@@ -775,9 +956,56 @@ export class TagRoundView {
           (this.readOnly() ? 'This Base can’t be changed right now, so nothing can be saved.' : ''),
         undo: Boolean(this.undo),
         restore: this.restore || '',
-        facts: row => this.host.facts(row)
+        facts: row => this.host.facts(row),
+        kindOpen: this.kindOpen,
+        kindNote: this.kindNote || null,
+        plusOpen: this.plusOpen,
+        moreOpen: this.moreOpen
       },
       {
+        expand: key => {
+          this.kindOpen.add(key);
+          // The first word the row did not show takes the focus.
+          const split = key.lastIndexOf(':');
+          const scope = key.slice(0, split);
+          const kind = this.draft.kinds().find(item => item.id === key.slice(split + 1));
+          const first = kind
+            ? kindRow(kind, { open: true, extra: kind.extra }).words[KIND_SHOWN]
+            : '';
+          this.restore = first ? `kind:${scope}:${tagKey(first)}` : '';
+          this.render();
+          this.restore = '';
+        },
+        plus: (key, back = '') => {
+          this.plusOpen = key;
+          this.restore = key ? `plus-input:${key}` : `plus:${back}`;
+          this.render();
+          this.restore = '';
+        },
+        atKind: (raw, kindId, id, key) => {
+          const added = this.draft.addAtKind(raw, kindId, id);
+          if (added.error) return typedError(field, added.error);
+          this.plusOpen = '';
+          if (added.full.length) this.full(added.full);
+          else this.message = '';
+          if (added.notes.length)
+            this.message = [this.message, ...added.notes].filter(Boolean).join(' ');
+          // Said under the row too, where the owner is looking, for this one
+          // drawing; the round's line above keeps it for a screen reader.
+          this.kindNote = added.notes.length ? { key, text: added.notes.join(' ') } : null;
+          this.restore = `plus:${key}`;
+          this.render();
+          this.restore = '';
+          this.kindNote = null;
+          return '';
+        },
+        moreFor: id => {
+          if (this.moreOpen.has(id)) this.moreOpen.delete(id);
+          else this.moreOpen.add(id);
+          this.restore = `morefor:${id}`;
+          this.render();
+          this.restore = '';
+        },
         toggle: (id, tag) => {
           if (!this.draft.toggle(id, tag)) this.full([id]);
           else this.message = '';
@@ -797,7 +1025,7 @@ export class TagRoundView {
           this.render();
           return '';
         },
-        save: () => void this.press(this.draft.entries(field), false),
+        save: () => void this.press(this.draft.entries(field), false, this.draft.listAdds()),
         skip: () => void this.press(this.draft.skipEntries(), true),
         stop: () => this.close(''),
         undo: () => void this.revert(),
@@ -814,7 +1042,7 @@ export class TagRoundView {
     this.message = `${names.join(', ') || 'That song'} already ${names.length === 1 ? 'has' : 'have'} ${TAGS_PER_SONG} ${field.label.toLowerCase()}.`;
   }
 
-  async press(entries, skip) {
+  async press(entries, skip, listAdds = []) {
     const field = this.host.field();
     if (this.busy || this.readOnly() || !field || !entries.length) return;
     this.busy = true;
@@ -824,14 +1052,17 @@ export class TagRoundView {
     this.clearUndo();
     this.render();
     const start = this.start;
-    const payload = JSON.stringify(entries);
+    const payload = JSON.stringify({ entries, listAdds });
     if (this.pendingPress?.payload !== payload) {
       this.pendingPress = { payload, key: roundKey('tag-round') };
     }
     let outcome = null;
     try {
+      // Words typed at a kind's "+" are recorded under it by the same write
+      // (R16); nothing reaches the list before Save.
       outcome = await this.host.post('/projects/fields/bulk', {
         entries,
+        ...(listAdds.length ? { list_add: listAdds } : {}),
         idempotency_key: this.pendingPress.key
       });
     } catch (error) {

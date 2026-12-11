@@ -49,7 +49,7 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 		_ = orihttp.RespondConflict(w, "This Base has no tags to add")
 		return
 	}
-	round, err := h.assistantLibraryStore().TagRound(scope, tags.ID, values.Get("time_zone"), start)
+	round, err := h.assistantLibraryStore().TagRoundByKind(scope, tags.ID, tags.TagKinds, values.Get("time_zone"), start)
 	if err != nil {
 		respondLibraryReadError(w, err)
 		return

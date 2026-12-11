@@ -322,6 +322,40 @@ never interprets (`projecttemplates.ProjectCardDeclaration`, PRD #792).
   manifest must require `project_card_tags_field_v1`; see `project-library.md`,
   "Song tags"). Values live in the library entry's `Fields.extra`
   (`project-library.md`).
+- **Tag kinds (`project_card_tag_kinds_v1`, tags-by-kind).** The tags field
+  may declare `tag_kinds`, the groups its words are offered in wherever the
+  owner picks tags, each with starter words:
+
+  ```json
+  { "id": "tags", "label": "Tags", "kind": "tags",
+    "tag_kinds": [
+      { "id": "genre", "label": "Genre", "words": ["hiphop", "r&b", "pop"] },
+      { "id": "type", "label": "Type", "words": ["beat", "song"] }
+    ] }
+  ```
+
+  1 to 6 kinds in display order (an explicit empty list is refused); `id` the
+  declaration id pattern, unique, never `other`; `label` one line of 1 to 24
+  characters by the rule above, unique ignoring capitals, never `Other`;
+  `words` 1 to 24 a kind, each already a stored tag (no leading `#`, no comma,
+  single spaces, at most 32 characters: `projecttemplates.NormalizeTag`, the
+  one rule every song write uses) and no word twice anywhere in the field,
+  capitals and spaces aside. `tag_kinds` on a field that is not `tags` is
+  refused, and so is a manifest that declares kinds without requiring
+  `project_card_tag_kinds_v1` beside `project_card_tags_field_v1`. A refusal
+  names the kind or word. An Ori without the feature reads the required
+  features before the strict decode, so it reports the release as needing a
+  newer host, naming the feature, and its resolver keeps the release it has.
+  "Other" is Ori's own kind for every word in no declared kind; it is always
+  last. Kinds are not part of the words snapshot below, so what agents and the
+  lead read about the card does not change. A field without `tag_kinds` encodes
+  and behaves exactly as before. Each Base keeps its own list of these words,
+  which only the owner changes (`project-library.md`, "Tag kinds"). An upgrade
+  may give an existing tags field kinds, or later append starter words to a
+  kind or a kind after the others, and nothing else (§6.1, seventh class).
+  The music package requires the feature from 0.13.0, as its sixteenth: a
+  manifest may require at most 16 (`maxRequiredHostFeatures`), so the next one
+  needs that bound raised first.
 - An unknown key or any failed rule rejects the whole contribution. A manifest
   whose Home declares the section must list `project_card_words_v1` in
   `requires_host_features` (`internal/plugin/surface_descriptor.go`); an older

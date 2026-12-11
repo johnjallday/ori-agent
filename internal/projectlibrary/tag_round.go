@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -41,6 +42,9 @@ type TagRound struct {
 	Batch    *TagBatch `json:"batch,omitempty"`
 	Tags     []TagUse  `json:"tags,omitempty"`
 	Revision int64     `json:"revision"`
+	// TagList is the Base's list of words by kind, when its tags field
+	// declares kinds (tags-by-kind).
+	TagList *TagListView `json:"tag_list,omitempty"`
 }
 
 // TagBatch is up to TagRoundBatch consecutive songs from one group in the
@@ -96,6 +100,14 @@ type roundCandidate struct {
 // the back, oldest first; passes at or after it are done for this sitting.
 // A zero boundary retains the original API's never-passed-only behavior.
 func (s *Store) TagRound(scope Scope, fieldID, timeZone string, startedAt time.Time) (TagRound, error) {
+	return s.TagRoundByKind(scope, fieldID, nil, timeZone, startedAt)
+}
+
+// TagRoundByKind is TagRound for a tags field that may declare kinds: the
+// round then carries the Base's list, and a song's own name or folder turns on
+// any word of that list, starter words included (tags-by-kind R13).
+func (s *Store) TagRoundByKind(scope Scope, fieldID string, kinds *projecttemplates.ProjectCardTagKinds, timeZone string,
+	startedAt time.Time) (TagRound, error) {
 	if !extraFieldIDPattern.MatchString(fieldID) || (timeZone != "" && !timeZoneName.MatchString(timeZone)) {
 		return TagRound{}, ErrConflict
 	}
@@ -104,6 +116,11 @@ func (s *Store) TagRound(scope Scope, fieldID, timeZone string, startedAt time.T
 		return TagRound{}, err
 	}
 	round := TagRound{Tags: doc.TagUses(fieldID), Revision: doc.Revision}
+	round.TagList = drawListFor(fieldID, kinds, doc.TagList, round.Tags)
+	known := round.Tags
+	if round.TagList != nil {
+		known = listCandidates(round.Tags, round.TagList)
+	}
 	groups, songs, passed := s.roundCandidates(scope, doc, state, fieldID, timeZone, startedAt)
 	round.Left, round.Passed = len(songs), passed
 	if len(songs) == 0 {
@@ -125,7 +142,7 @@ func (s *Store) TagRound(scope Scope, fieldID, timeZone string, startedAt time.T
 		if song.group != group || song.passedAt.IsZero() != songs[0].passedAt.IsZero() {
 			break // never mix fresh songs with the pass queue in one batch
 		}
-		batch.Rows = append(batch.Rows, TagRoundRow{SearchRow: song.row, FromName: tagsFromName(song.row.Name, folder, round.Tags)})
+		batch.Rows = append(batch.Rows, TagRoundRow{SearchRow: song.row, FromName: tagsFromName(song.row.Name, folder, known)})
 	}
 	round.Batch = batch
 	return round, nil
