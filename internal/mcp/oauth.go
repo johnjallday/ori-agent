@@ -301,6 +301,15 @@ func stateFromAuthorizeURL(rawURL string) (string, error) {
 
 // --- Server-facing OAuth handler construction -------------------------------
 
+// existingAuthorizationOnly can use the existing token source (including
+// silent refresh), but never publishes an authorization URL or opens a session.
+// Credentials and sign-in are managed in Settings, not a chat confirmation.
+type existingAuthorizationOnly struct{ auth.OAuthHandler }
+
+func (existingAuthorizationOnly) Authorize(context.Context, *http.Request, *http.Response) error {
+	return fmt.Errorf("%w: finish signing in in Settings before connecting in chat", ErrOAuthCredentialsRequired)
+}
+
 // buildOAuthHandler resolves the auth.OAuthHandler used for one remote
 // connect attempt. If a stored access/refresh token already exists, the
 // returned handler's TokenSource is ready immediately (silent refresh, no

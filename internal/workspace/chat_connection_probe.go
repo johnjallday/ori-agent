@@ -65,7 +65,7 @@ func (r *AgentRuntimeResolver) ProbeChatConnection(ctx context.Context, ws *Work
 		if undo == nil {
 			undo = s.Stop
 		}
-		if err = s.StartContext(ctx); err != nil {
+		if err = s.StartForChat(ctx); err != nil {
 			return out, undo, err
 		}
 	}

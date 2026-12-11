@@ -224,11 +224,13 @@ func (s *Server) SetAdmissionGate(gate *resetstate.WorkGate) { s.admissionGate =
 // It dispatches to the stdio subprocess path or the remote Streamable HTTP
 // path based on the configured transport; both converge on finishConnect for
 // tool discovery, status, and the health-check loop.
-func (s *Server) Start() error { return s.StartContext(context.Background()) }
+func (s *Server) Start() error { return s.start(context.Background(), true) }
 
-// StartContext bounds the handshake and discovery, not the lifetime of a
-// successfully connected server. Returning cannot leave a delayed start.
-func (s *Server) StartContext(ctx context.Context) error {
+// StartForChat bounds the handshake and discovery, not the lifetime of a
+// successfully connected server. A setup card never authorizes a new sign-in.
+func (s *Server) StartForChat(ctx context.Context) error { return s.start(ctx, false) }
+
+func (s *Server) start(ctx context.Context, interactive bool) error {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	release, err := s.admissionGate.EnterLifetime()
@@ -260,7 +262,7 @@ func (s *Server) StartContext(ctx context.Context) error {
 	} else {
 		switch NormalizedTransport(s.config) {
 		case TransportStreamableHTTP:
-			err = s.startRemote(ctx)
+			err = s.startRemote(ctx, interactive)
 		default:
 			err = s.startStdio(ctx)
 		}
@@ -351,7 +353,7 @@ func (s *Server) startStdio(ctx context.Context) error {
 // startRemote connects to a remote Streamable HTTP MCP server, wiring in the
 // hardened SSRF-safe transport and (when the server requires it) a
 // vault-backed OAuth handler. See remote_transport.go and oauth.go.
-func (s *Server) startRemote(ctx context.Context) error {
+func (s *Server) startRemote(ctx context.Context, interactive bool) error {
 	endpoint, err := ValidateRemoteEndpoint(s.config.URL)
 	if err != nil {
 		s.setStatus(StatusError)
@@ -391,6 +393,9 @@ func (s *Server) startRemote(ctx context.Context) error {
 			return fmt.Errorf("failed to configure oauth: %w", err)
 		}
 		oauthHandler = handler
+		if !interactive {
+			oauthHandler = existingAuthorizationOnly{handler}
+		}
 	}
 
 	transport := &sdkmcp.StreamableClientTransport{
