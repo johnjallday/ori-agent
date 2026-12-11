@@ -19,8 +19,8 @@
 #               packages, or fall back to unit-tests. Set 0 to force full units.
 #   unit-tests  CI's canonical scripts/run-unit-tests.sh, with the full package
 #               scope, race detector and atomic coverage (not make test, which
-#               also runs suites CI does not gate on); --quick runs make
-#               test-unit (the same packages without -race) instead. One full
+#               also runs suites CI does not gate on). --quick uses affected
+#               or full short units on branch and working changes. One full
 #               run at a time per machine: a lock in $TMPDIR queues other
 #               worktrees' gates (ORI_CI_LOCAL_LOCK=0 turns the queue off), and
 #               half the CPUs' worth of packages run at once
@@ -291,7 +291,15 @@ ci_local_main() {
   local -a changed go_files go_packages
   local diff_file line dir
   diff_file="$(mktemp)" || return 1
-  if ! git diff --no-renames --name-only -z "$base"...HEAD -- > "$diff_file"; then
+  local quick_scope="" selection="" diff_status=0
+  local -a quick_packages
+  quick_packages=()
+  if (( quick )); then
+    python3 "$CI_LOCAL_SCRIPT_DIR/ci-feedback.py" changes "$base" > "$diff_file" || diff_status=$?
+  else
+    git diff --no-renames --name-only -z "$base"...HEAD -- > "$diff_file" || diff_status=$?
+  fi
+  if (( diff_status )); then
     rm -f "$diff_file"
     echo "ci-local: cannot determine changes against $base" >&2
     return 1
@@ -300,6 +308,31 @@ ci_local_main() {
   while IFS= read -r -d '' line; do
     [[ -n "$line" ]] && changed+=("$line")
   done < "$diff_file"
+  if (( quick )); then
+    echo 'ci-local: quick feedback only · branch + staged + unstaged + untracked paths'
+    if (( ! ${#changed[@]} && dry_run )); then
+      echo 'ci-local: empty selection (dry run)'
+    elif ! selection="$(python3 "$CI_LOCAL_SCRIPT_DIR/ci-feedback.py" quick < "$diff_file")"; then
+      rm -f "$diff_file"
+      return 1
+    else
+      quick_scope="${selection%%$'\n'*}"
+      case "$quick_scope" in
+        affected|full)
+          while IFS= read -r line; do
+            [[ -n "$line" ]] && quick_packages+=("$line")
+          done <<< "${selection#*$'\n'}"
+          if [[ "$quick_scope" == affected ]]; then
+            echo "ci-local: affected short units including importers (${#quick_packages[@]})"
+            printf '  %s\n' "${quick_packages[@]}"
+          else
+            echo "ci-local: full short units (${#quick_packages[@]}) — broad or uncertain change"
+          fi ;;
+        docs|frontend|devtools) echo "ci-local: no Go units selected by $quick_scope policy" ;;
+        *) rm -f "$diff_file"; echo 'ci-local: invalid quick plan' >&2; return 1 ;;
+      esac
+    fi
+  fi
   rm -f "$diff_file"
   go_files=()
   go_packages=()
@@ -345,7 +378,7 @@ ci_local_main() {
   # The gates read the branch as committed, which is what a PR carries.
   local dirty
   dirty="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
-  if [[ "$dirty" != "0" ]]; then
+  if (( ! quick )) && [[ "$dirty" != "0" ]]; then
     echo "ci-local: note: $dirty uncommitted change(s) in the tree are not part of the branch these gates read"
   fi
   echo "ci-local: gates: ${plan[*]}"
@@ -493,7 +526,14 @@ ci_local_run_gate() {
         ORI_UNIT_TEST_PARALLEL="$parallel" ORI_UNIT_TEST_CACHE="$cache" ./scripts/run-unit-tests.sh
       ;;
     test-unit)
-      make test-unit
+      case "$quick_scope" in
+        docs|frontend|devtools) echo "No Go units required for $quick_scope changes"; return 0 ;;
+        affected|full) ;;
+        *) return 1 ;;
+      esac
+      local -a flags=(-short -p "${ORI_UNIT_TEST_PARALLEL:-$(ci_local_unit_parallel)}")
+      [[ "${ORI_UNIT_TEST_CACHE:-1}" != 0 ]] || flags+=(-count=1)
+      ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 ./scripts/run-test-command.sh go test "${flags[@]}" "${quick_packages[@]}"
       ;;
     devtools)
       make test-devtools

@@ -32,7 +32,8 @@ class ProjectTests(unittest.TestCase):
         for key in list(self.env):
             if key.startswith(("HERDR_DEVFLOW_", "ORI_DEVTOOLS_", "ORI_DEMO_", "ORI_KEEP_DEMO_")):
                 self.env.pop(key)
-        for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "CODEX_HOME", "NO_BROWSER"):
+        for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "CODEX_HOME", "NO_BROWSER",
+                    "CI_LOCAL_ARGS", "ORI_CI_LOCAL_PR_UNITS", "ORI_CI_LOCAL_DELIVERY"):
             self.env.pop(key, None)
         self.command(["git", "init", "-q", "-b", "dev", self.dev])
         (self.dev / "go.mod").write_text("module github.com/johnjallday/ori-agent\n")
@@ -42,6 +43,7 @@ class ProjectTests(unittest.TestCase):
                      "lib/feature-claude-profile.py", "lib/plugin-worktrees.py", "demo-server.sh"):
             shutil.copy(ROOT / "scripts" / name, self.dev / "scripts" / name)
         (self.dev / "scripts/ci-local.sh").write_text("# fixture target CI marker\n")
+        (self.dev / "Makefile").write_text("ci-local:\n\t@bash scripts/ci-local.sh\n")
         (self.dev / "scripts/build-folder-picker.sh").write_text(
             'printf "picker:%s\\n" "$PWD" >> "$ADAPTER_EVENTS"\nexit 33\n')
         (self.dev / "package.json").write_text('{}\n')

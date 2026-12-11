@@ -353,11 +353,16 @@ test-test-maintenance: test-clean-test-artifacts test-prune-test-cache test-run-
 ci-local: ## Run CI's gates locally, in CI's order, with CI's pins (wt pr runs this first); CI_LOCAL_ARGS="--readme" etc.
 	@bash scripts/ci-local.sh $(CI_LOCAL_ARGS)
 
-ci-local-quick: ## The fast subset of ci-local: gofmt, vet, lint-new, test-unit, JS tests, lint and format
+.PHONY: ci-local-focus
+ci-local-focus: ## Test one Go package/file (optional RUN regex) or JS module/test: FOCUS=path
+	@python3 scripts/ci-feedback.py focus
+
+ci-local-quick: ## Check branch and working changes, including new files, with affected or full short units
 	@bash scripts/ci-local.sh --quick $(CI_LOCAL_ARGS)
 
-test-ci-local: ## Test the local CI gate runner: gosec pin, README gate selection, plan order, unit-test lock
+test-ci-local: ## Exercise gate contracts and the offline development-to-delivery journey
 	@./scripts/ci-local.test.sh
+	@python3 scripts/ci-feedback.test.py
 
 lint-js: ## Run ESLint on JavaScript files (requires npm install)
 	@echo "$(BLUE)Running ESLint on JavaScript...$(NC)"

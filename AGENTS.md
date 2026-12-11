@@ -58,9 +58,18 @@ one required local validation. Report its actual scope and result after it
 finishes. A prior run grants no permission to push.
 
 ```bash
+make ci-local-focus FOCUS=internal/workspaceplan RUN=TestTaskPlanning
+make ci-local-focus FOCUS=internal/web/static/js/modules/activity-bubble-lines.js
 make ci-local         # optional standalone full validation
-make ci-local-quick   # mid-work subset, not a substitute for the full gate
+make ci-local-quick   # mid-work checks on the branch and local edits
 ```
+
+Focus accepts a Go package or source path (optional Go test regex), a Node
+test file or a JS module with a matching test. Quick includes staged, unstaged
+and untracked paths, deletions and both sides of renames. It uses the checkout's
+selector for short units, including embedded assets and importers, and broadens
+uncertain changes to the canonical list. An empty selection is reported. Both
+commands are development feedback only.
 
 `wt pr` stops before push on failure, cancellation or a changed checkout.
 `--skip-checks` is an explicit exceptional bypass, never an automatic fallback.
