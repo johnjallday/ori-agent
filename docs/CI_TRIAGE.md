@@ -44,12 +44,11 @@ that; `./scripts/release.sh status` shows where they stand.
    both Linux and Darwin graphs. A test-only Go edit does not propagate to
    its importers. The job log lists the packages. Both stages use the tested
    merge's first-parent policy, as does `wt pr` with the fetched dev base.
-   `full` runs the existing matrix
-   when the change is broad or uncertain (for example module files, workflows,
-   or more than 12 affected packages). Both required Unit Tests checks still
-   report the result; only full runs publish unit coverage. The same PR diff
-   also scopes the macOS workflow adapter check, independently of unit scope:
-   product/docs-only changes can skip it without requesting a hosted Mac.
+   `full` runs four Linux shards and the Mac platform subset for broad or
+   uncertain changes such as module files, workflows or more than 12 affected
+   packages. Both required Unit Tests checks report a result. Only full runs
+   publish unit coverage. The same PR diff independently scopes the macOS
+   adapter step. Unrelated product or docs changes can omit that step.
    `devtools` means the diff touches only `scripts/lib/feature-claude-profile.py`
    and/or `scripts/devtools-project.test.py`, optionally with `docs/devtools.md`.
    Both Linux and macOS run `make test-devtools`. The Go unit matrix is omitted;
@@ -57,10 +56,18 @@ that; `./scripts/release.sh status` shows where they stand.
    Any other file alongside these scripts triggers full units and Go lint.
    Linux still runs the adapter contract on every CI run; pushes and release PRs
    keep both adapter checks. Security, build, README, and frontend are unchanged.
-5. All pushes and release PRs keep the full gate. For reproduction the full Linux suite runs
-   `go test -short -race -covermode=atomic -count=1` on a 2-core Ubuntu 24.04
-   runner with the Go version from the `go` line of `go.mod`, exactly that patch
-   (`go-version-file`). A test that fails only there is still a real failure.
+5. All pushes and release PRs keep the full gate. Reproduce Linux failures
+   with `go test -short -race -covermode=atomic -count=1` on Ubuntu 24.04 at
+   the exact Go patch from `go.mod`. CI uses Go's default parallelism.
+   Inspect the run's package start and end events to measure concurrency.
+   A test that fails only there is still a real failure.
+
+If Linux aggregation fails, compare each `unit-results-N` artifact with the
+tested merge or push SHA. Check the flags and exit status in `metadata.txt`,
+the partition in `packages.txt` and the digest and observed completions in
+`results.txt`. The corresponding timing artifact retains the raw events.
+Use the [unit timing guide](../scripts/testtiming/README.md) to reproduce
+the merge. Never submit partial coverage or combine different runs.
 
 ## Reading the native checks and queues
 

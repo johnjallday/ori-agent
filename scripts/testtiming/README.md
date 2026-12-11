@@ -45,6 +45,24 @@ Only the merged Linux profile is sent to Codecov, never partial shard/Darwin
 coverage. Codecov delivery remains best-effort, but partition verification and
 successful-shard artifact transfer are required parts of the gate.
 
+To replay aggregation, use a Linux checkout of the exact tested revision
+and download the four successful `unit-results-N` directories from a single
+run into an otherwise empty directory. From that checkout, set `RESULTS`
+to the directory and run the same verifier as CI.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+./scripts/list-unit-packages.sh > "$out/packages.txt"
+python3 scripts/unit-shards.py merge --count 4 --directory "$RESULTS" \
+  --packages "$out/packages.txt" --revision "$(git rev-parse HEAD)" > "$out/coverage.txt"
+go tool cover -func="$out/coverage.txt" | tail -1
+```
+
+For the negative cases, `python3 -B scripts/unit-shards.test.py -v` removes
+and corrupts files in disposable artifacts. `make test-unit-tools` additionally
+exercises the Mac cancellation, missing outcome and provider eligibility paths.
+
 `../unit-shards.py` uses deterministic longest-processing-time placement with
 stable ties. `../unit-shard-weights.json` contains rounded-up package seconds
 (only packages above the 10-second default) with that default for every other or
@@ -303,8 +321,9 @@ on identical code, so a single run proves nothing.
 `GOTOOLCHAIN=go$(awk '/^go /{print $2}' go.mod)` (CI follows `go.mod`'s exact patch; a newer local Go is a different
 environment) and `TZ=UTC`. Take one sample per package, sequentially, never beside another
 test run: hold the machine-wide unit lock (source `scripts/ci-local.sh` and call
-`ci_local_with_unit_lock`, with `TZ=UTC` like the gates: the lock compares process start times as
-text, so a waiter and a holder in different zones make a live owner look dead), wait until no other
+`ci_local_with_unit_lock` in the same time zone as other local gates, setting
+`TZ=UTC` on the child test command only). The lock compares process start times
+as text, so different zones can make a live owner look dead. Wait until no other
 `ori-test-run.*` test binary exists and the one-minute load is low, and record `uptime` and the top
 CPU processes before and after. Do not trust the lock alone: also watch for a second owned
 `ori-test-run.N` sandbox during the sample, and flag or repeat a sample taken under contention. Run each sample inside the owned sandbox with
@@ -331,6 +350,21 @@ hosted candidate run (there is no dispatch trigger, and none is added to get one
 least three compatible candidate runs (normal pushes, or reruns an operator authorizes), compare
 medians as in step 2, and mark anything not yet observed NOT RUN. Never push early, never use
 `--skip-checks`, and never turn a local estimate into a claimed percentage.
+
+### Hosted baseline for CI performance and reliability (2026-12-11)
+
+The 100 CI runs from December 7–11 through [48857397677](https://github.com/johnjallday/ori-agent/actions/runs/48857397677)
+included 51 PR runs and 45 pushes to `dev`. For successful first attempts,
+median workflow creation to completion was 1,291 s for PRs (37 runs) and
+1,555 s for `dev` (27 runs). The corresponding targets are 900 s and 1,080 s.
+Of the 51 PR runs, 13 needed another attempt (25.5%, target below 5%).
+Five first attempts lacked a Mac runner, eight had Linux test failures,
+and one of those eight also had a dependency download failure.
+
+Compare new first attempts separately by event and cache condition. The
+seven runs used for the weight model above are a warm subset. The overall
+baseline includes all cache conditions. Post-change hosted medians and
+retry rates are **NOT RUN** until enough comparable runs are available.
 
 ### Hosted baseline before the throughput change (2026-11-12)
 

@@ -71,8 +71,9 @@ runs `make readme-check`; the separate README Capture workflow is path-filtered.
 `--keep-going` runs all gates. `make test` alone is not enough.
 `wt pr` enables `ORI_CI_LOCAL_PR_UNITS=1`: **only the Go unit step** uses CI's
 `scripts/pr-unit-scope.py` from the fetched dev base. On a clean ordinary branch
-containing that base, it omits units for CI's docs/devtools exemptions or runs
-`-race` on at most 12 affected packages (including importers). The gate prints
+containing that base, it can omit units for reviewed docs, independent frontend
+or devtools changes, or run `-race` on up to 12 affected packages (including
+importers). The gate prints
 its decision before testing. Broad or uncertain diffs, dirty or behind branches,
 and unavailable scope information fall back to the full coverage-enabled suite.
 `ORI_CI_LOCAL_PR_UNITS=0 wt pr` forces full units; standalone `make ci-local`
