@@ -2,7 +2,7 @@
 // history) into controls, or interpret tool names, values or errors as markup.
 (() => {
   'use strict';
-  function mount(host, initial) {
+  function mount(host, initial, onReply) {
     if (!host || !initial?.id || !Array.isArray(initial.calls)) return;
     const section = document.createElement('section');
     section.className = 'modern-card p-3 mb-2';
@@ -64,7 +64,9 @@
             const current = data.write_card?.id === initial.id ? data : await answer('status');
             if (!section.isConnected) return;
             draw(current.write_card);
-            if (data.write_card && data.write_card.id !== card.id) mount(host, data.write_card);
+            if (onReply && data.conversation?.stored) await onReply(data);
+            else if (data.write_card && data.write_card.id !== card.id)
+              mount(host, data.write_card, onReply);
             else if (!data.write_card && data.response) add(host, 'p', data.response);
           } catch (error) {
             status.textContent = error.message || 'Reopen this conversation to see the result.';
@@ -131,6 +133,7 @@
           button(item, 'This tool only reads, don’t ask again', call.read_choice);
         }
       }
+      window.PersonalAssistantConversation?.renderServerReads?.(section, card.server_reads);
       section.append(status);
       if (waiting) {
         button(section, 'Decline', 'decline');
@@ -160,6 +163,7 @@
       }
     }
     draw(initial);
+    return section;
   }
   // Inline surfaces with no selected session adopt the conversation the host
   // created for their card. Their next message then withdraws that card, not

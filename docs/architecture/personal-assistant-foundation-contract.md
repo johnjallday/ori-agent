@@ -1328,13 +1328,12 @@ marked as not saved; Ori does not claim history it does not have. In an
 existing conversation the user's message may already be in its history when the
 reply fails to store. A turn carries no retry key, so sending a message again
 after its response was lost stores that turn again; unlike a save, a repeated
-turn writes nothing outside the conversation.
+turn does not repeat an earlier card decision.
 
-A conversation stores answered turns and nothing else. A request for an action
+A conversation normally stores answered turns. When an HQ server write waits for a decision, the user's message is stored first, followed by the shared workspace-chat card. The card is display history only; neither its values nor its state are replayed to the model. The host also saves the exact arguments of direct server reads with the reply (and with a waiting card). They are visible as collapsed, plain-text receipts, not replayed as model input. Server results are turn-local reference data. A request for an Ori action
 ("save this draft", "remember that…", "create a workspace…"), its review or
 confirmation prompt, and its outcome are shown in the panel but are not written
-into the conversation. Every assistant message in a conversation is therefore a
-reply the user can point at, and no stored text ever stands in for an approval.
+into the conversation. No stored text ever stands in for an approval.
 The nonmutating workspace-proposal tool is a descriptive-reply exception: its
 validated name/brief is saved as conversation text, but its ephemeral form-opening
 confirmation is not stored. Reopening history does not restore a grant or create
@@ -1396,12 +1395,7 @@ return counts and titles, not message text.
 
 Nothing in a conversation can authorize a write — not the user's earlier
 messages, the assistant's replies, imported history, or an old confirmation.
-Every write is prepared and confirmed in the current request against the
-current relationship, and executed only by the server's confirmed-action or
-reviewed-save path. A pending confirmation or review is never stored as an
-executable record and does not follow the user into another conversation. The
-model has read-only tools in a conversation; it cannot save, remember,
-schedule, send, or run anything.
+Ori's own reviews and second-brain capture keep their existing rules. Only in an attended conversation can the hire also use its HQ's enabled, granted server tools. Reads run directly. Writes are held in workspace chat's process-local inbox and run only on a decision on the exact card in that conversation. The press rechecks the hire, HQ, model, server and tool grants. A new message in that conversation withdraws the request; switching conversations does not. Pending cards expire after 30 minutes or a restart. No display receipt is executable. Neither a page workspace nor a CLI supplies extra server authority. Unattended runs, folder turns and Ori Help get no HQ server tools.
 
 ### Model
 

@@ -393,7 +393,13 @@ func (w *Workspace) dropLinkedFolderGrant(dirID string) {
 // instanceReaches reports whether one agent instance may call tool on a
 // connection, by the same selection the runtime resolver makes.
 func (w *Workspace) instanceReaches(instanceID string, b MCPBinding, tool string) bool {
-	if !b.Enabled || !b.ToolAllowed(tool) {
+	return w.instanceSelectsBinding(instanceID, b, tool)
+}
+
+// An empty tool asks only whether the saved selection includes the connection.
+// It performs no discovery, materialization or registry operations.
+func (w *Workspace) instanceSelectsBinding(instanceID string, b MCPBinding, tool string) bool {
+	if !b.Enabled || (tool != "" && !b.ToolAllowed(tool)) {
 		return false
 	}
 	_, recipe, assigned, err := w.ResolveAssignedToolbox(instanceID)
@@ -412,7 +418,7 @@ func (w *Workspace) instanceReaches(instanceID string, b MCPBinding, tool string
 				return true
 			}
 			for _, allowed := range ref.AllowedTools {
-				if strings.EqualFold(strings.TrimSpace(allowed), tool) {
+				if (tool == "" && b.ToolAllowed(allowed)) || strings.EqualFold(strings.TrimSpace(allowed), tool) {
 					return true
 				}
 			}

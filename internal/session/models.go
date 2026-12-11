@@ -128,6 +128,9 @@ type Message struct {
 	// Content is the text content of the message.
 	Content string `json:"content"`
 
+	// ServerReads is only loaded for the validated assistant display, never model history.
+	ServerReads []ServerRead `json:"-"`
+
 	// WriteCard is host-generated display data; it never grants permission to run a call.
 	WriteCard *WriteCard `json:"write_card,omitempty"`
 
@@ -155,6 +158,14 @@ type Message struct {
 	// WorkspaceContext is server-authored attribution, never ordinary input,
 	// portable authorization or a duplicated source body.
 	WorkspaceContext *assistantcontext.Attribution `json:"-"`
+}
+
+// ServerRead records exactly what a directly executed HQ call sent, not what
+// it returned. It is display metadata, not a tool request.
+type ServerRead struct {
+	Connection string `json:"connection"`
+	Tool       string `json:"tool"`
+	Arguments  string `json:"arguments"`
 }
 
 // WorkspaceStatus represents the current state of a workspace.

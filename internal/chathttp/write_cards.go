@@ -23,13 +23,18 @@ type connectedChatTool struct {
 }
 type writeProposal struct {
 	setup     *setupProposal
+	resolveHQ func(context.Context) (*connectedChatTool, error) // revalidate the pinned HQ grant, never search by bare tool name
 	index     int
 	requested string // includes a utility alias whose access policy may be narrower
 	runtime   string
 	original  toolapi.Tool // pinned target; a replacement server never receives these arguments
 	call      session.WriteCardCall
 }
-type waitingWrites struct{ calls []writeProposal }
+type waitingWrites struct {
+	reads         []session.ServerRead
+	calls         []writeProposal
+	validateOwner func(context.Context) error // optional attended-turn authority
+}
 
 func (w *waitingWrites) discard() error {
 	var err error
@@ -176,6 +181,15 @@ func (h *Handler) driveWriteAwareLoop(w http.ResponseWriter, base, ctx context.C
 }
 
 func (h *Handler) showWriteCard(w http.ResponseWriter, ctx context.Context, route normalizedChatRouteContext, agentName, sessionID string, batch ExecuteToolCallsResult, resume func(http.ResponseWriter, context.Context, ExecuteToolCallsResult)) {
+	card, err := h.saveWaitingCard(ctx, route, agentName, sessionID, batch, resume)
+	if err != nil {
+		writeErrorResponse(w, err.Error())
+		return
+	}
+	writeJSONResponse(w, map[string]any{"write_card": card, "response": "Waiting for your decision."})
+}
+
+func (h *Handler) saveWaitingCard(ctx context.Context, route normalizedChatRouteContext, agentName, sessionID string, batch ExecuteToolCallsResult, resume func(http.ResponseWriter, context.Context, ExecuteToolCallsResult)) (*session.WriteCard, error) {
 	owned := false
 	defer func() {
 		if !owned {
@@ -184,10 +198,9 @@ func (h *Handler) showWriteCard(w http.ResponseWriter, ctx context.Context, rout
 	}()
 	store, ok := h.sessionStore.(session.WriteCardStore)
 	if !ok || sessionID == "" || route.WorkspaceID == "" {
-		writeErrorResponse(w, "Nothing ran on this connection. Open the workspace conversation and ask again.")
-		return
+		return nil, errors.New("nothing ran on this connection. Open the workspace conversation and ask again")
 	}
-	p := &pendingWriteCard{view: session.WriteCard{ID: uuid.NewString(), SessionID: sessionID, WorkspaceID: route.WorkspaceID, Agent: agentName, State: "Waiting"}, route: route, batch: batch, resume: resume}
+	p := &pendingWriteCard{view: session.WriteCard{ServerReads: batch.waiting.reads, ID: uuid.NewString(), SessionID: sessionID, WorkspaceID: route.WorkspaceID, Agent: agentName, State: "Waiting"}, route: route, batch: batch, resume: resume}
 	type key struct{ runtime, tool string }
 	choices := make(map[key]string)
 	for _, c := range batch.waiting.calls {
@@ -208,8 +221,7 @@ func (h *Handler) showWriteCard(w http.ResponseWriter, ctx context.Context, rout
 		h.writes.bySession = make(map[string]*pendingWriteCard)
 	}
 	if h.writes.bySession[sessionID] != nil || store.SaveWriteCard(ctx, p.view, true) != nil {
-		writeErrorResponse(w, "Could not save this request in its conversation. The proposed calls did not run.")
-		return
+		return nil, errors.New("could not save this request in its conversation. The proposed calls did not run")
 	}
 	owned = true
 	h.writes.bySession[sessionID] = p
@@ -218,7 +230,9 @@ func (h *Handler) showWriteCard(w http.ResponseWriter, ctx context.Context, rout
 		defer cancel()
 		h.closeWaiting(ctx, p, "Expired")
 	})
-	writeJSONResponse(w, map[string]any{"write_card": p.view, "response": "Waiting for your decision."})
+	view := p.view
+	view.Calls = slices.Clone(view.Calls)
+	return &view, nil
 }
 
 func (h *Handler) waitingCard(id string) *pendingWriteCard {
@@ -242,6 +256,10 @@ func (h *Handler) dismissWaitingWrites(ctx context.Context, id string) {
 func (h *Handler) closeWaiting(ctx context.Context, p *pendingWriteCard, state string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	h.closeWaitingLocked(ctx, p, state)
+}
+
+func (h *Handler) closeWaitingLocked(ctx context.Context, p *pendingWriteCard, state string) {
 	if p.view.State != "Waiting" {
 		return
 	}
@@ -264,9 +282,12 @@ func (h *Handler) closeWaiting(ctx context.Context, p *pendingWriteCard, state s
 
 // resolveApprovedCall checks today's agent, allowlist, binding and scope. A
 // different matching tool on another server cannot stand in for this one.
-func (h *Handler) resolveApprovedCall(p *pendingWriteCard, c writeProposal) (*connectedChatTool, error) {
+func (h *Handler) resolveApprovedCall(ctx context.Context, p *pendingWriteCard, c writeProposal) (*connectedChatTool, error) {
 	if err := h.managerGuard.Check(p.view.WorkspaceID); err != nil {
 		return nil, err
+	}
+	if c.resolveHQ != nil {
+		return c.resolveHQ(ctx)
 	}
 	ag, err := h.resolveEffectiveAgent(p.view.Agent, p.route)
 	if err != nil {
@@ -329,6 +350,25 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONResponse(w, map[string]any{"write_card": p.view})
 		p.mu.Unlock()
 		return
+	}
+	// Validate the entire HQ batch before marking a tool or executing its first
+	// call. Losing any grant expires the card, rather than partially applying it.
+	if validate := p.batch.waiting.validateOwner; validate != nil {
+		err := validate(ctx)
+		for i, c := range p.batch.waiting.calls {
+			if err != nil {
+				break
+			}
+			if p.view.Calls[i].State == "Waiting" {
+				_, err = h.resolveApprovedCall(ctx, p, c)
+			}
+		}
+		if err != nil {
+			h.closeWaitingLocked(ctx, p, "Expired")
+			writeJSONResponse(w, map[string]any{"write_card": p.view})
+			p.mu.Unlock()
+			return
+		}
 	}
 	mark := in.Choice != "confirm" && in.Choice != "decline"
 	if mark {
@@ -395,7 +435,7 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 				if err != nil && c.setup.discard != nil {
 					err = errors.Join(err, c.setup.discard())
 				}
-			} else if _, err = h.resolveApprovedCall(p, c); err == nil {
+			} else if _, err = h.resolveApprovedCall(ctx, p, c); err == nil {
 				callCtx, cancel := context.WithTimeout(ctx, ToolExecutionTimeout)
 				result.Result, err = c.original.Call(callCtx, c.call.Arguments)
 				cancel()
@@ -439,6 +479,9 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 		p.view.State = "Failed"
 	} else if in.Choice == "decline" {
 		p.view.State = "Declined"
+	}
+	for i, c := range p.batch.waiting.calls {
+		p.batch.Results[c.index].cardState = p.view.Calls[i].State
 	}
 	saveErr := store.SaveWriteCard(context.WithoutCancel(ctx), p.view, false)
 	h.forgetCard(p)
