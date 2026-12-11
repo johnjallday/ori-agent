@@ -154,6 +154,28 @@ local unit wrapper removes only `CODEX_TOOL_CALL_ID`, `CODEX_SESSION_ID` and
 `CODEX_THREAD_ID` before testing. It never edits Go's input log or reuses a
 test directory. A test depending on one of these IDs should set it explicitly.
 
+### Local package parallelism
+
+Use `ORI_UNIT_TEST_PARALLEL=N` for an explicit positive concurrency limit.
+The local default stays at half the online CPUs with a minimum of two, or
+two when the CPU count is unavailable. Hosted jobs retain their own settings.
+
+On 2026-12-11, ten bounded Go tests on Darwin arm64 (10 CPUs, Go 1.27.1)
+ran with a warm build cache, `-short -race -count=1 -covermode=atomic`, in
+three interleaved rounds per condition. Times below are elapsed seconds
+per command, excluding warm-up and queueing. The busy condition added two
+CPU workers. Other activity on the shared machine varied in both conditions.
+
+| Packages | No added load, median (range) | Busy, median (range) |
+| --- | --- | --- |
+| 3 | 12.66 (10.90–13.97) | 10.73 (10.35–11.75) |
+| 5 | 11.86 (10.18–14.12) | 12.88 (11.04–14.11) |
+| 6 | 14.37 (11.55–20.76) | 11.70 (9.66–11.81) |
+
+All 18 commands passed without timeouts. Overlapping ranges and different
+winners give insufficient evidence to adjust the default based on load.
+These samples cannot predict full-suite duration.
+
 ## Dedicated unit caches
 
 Only unit execution jobs disable setup-go caching. Other Go jobs retain their

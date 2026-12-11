@@ -134,7 +134,15 @@ ci_local_with_unit_lock() {
 # once: half the CPUs, at least two. Go's default runs one -race binary per CPU,
 # each with a thread per CPU, which on its own oversubscribes a laptop.
 ci_local_unit_parallel() {
-  local cpus
+  local cpus override="${ORI_UNIT_TEST_PARALLEL:-}"
+  if [[ -n "$override" ]]; then
+    if [[ ! "$override" =~ ^[1-9][0-9]*$ ]]; then
+      echo 'ci-local: ORI_UNIT_TEST_PARALLEL must be a positive integer' >&2
+      return 2
+    fi
+    printf '%s\n' "$override"
+    return
+  fi
   cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)"
   [[ "$cpus" =~ ^[1-9][0-9]*$ ]] || cpus=4
   if (( cpus / 2 > 2 )); then
@@ -413,7 +421,8 @@ ci_local_run_gate() {
     pr-unit-tests | unit-tests)
       # Full runs keep CI's canonical coverage flags and reporting.
       # A caller's hosted-runner scope or shard must not narrow the local gate.
-      local parallel="${ORI_UNIT_TEST_PARALLEL:-$(ci_local_unit_parallel)}"
+      local parallel
+      parallel="$(ci_local_unit_parallel)" || return 2
       local cache="${ORI_UNIT_TEST_CACHE:-1}"
       if [[ "$gate" == pr-unit-tests ]]; then
         # Use the fetched base's policy, not a classifier edited by this PR.
@@ -424,8 +433,8 @@ ci_local_run_gate() {
             docs | frontend | devtools) return 0 ;;
             full) ;;
             affected$'\n'*)
-              if [[ ! "$parallel" =~ ^[1-9][0-9]*$ || ! "$cache" =~ ^[01]$ ]]; then
-                echo 'ci-local: invalid unit parallelism or cache setting' >&2
+              if [[ ! "$cache" =~ ^[01]$ ]]; then
+                echo 'ci-local: invalid unit cache setting' >&2
                 return 2
               fi
               local -a args=(-short -race -timeout 30m -p "$parallel")
@@ -460,7 +469,9 @@ ci_local_run_gate() {
       esac
       local queue_kind=full
       if [[ "$quick_scope" == affected ]]; then queue_kind=short; fi
-      local -a flags=(-short -p "${ORI_UNIT_TEST_PARALLEL:-$(ci_local_unit_parallel)}")
+      local parallel
+      parallel="$(ci_local_unit_parallel)" || return 2
+      local -a flags=(-short -p "$parallel")
       [[ "${ORI_UNIT_TEST_CACHE:-1}" != 0 ]] || flags+=(-count=1)
       ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 ./scripts/run-test-command.sh go test "${flags[@]}" "${quick_packages[@]}"
       ;;

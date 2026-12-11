@@ -147,6 +147,20 @@ grep -qx 'canonical full unit runner invoked' <<<"$unit_result" ||
 # Half the CPUs by default, the caller's number when given.
 grep -qx "parallel=$(ci_local_unit_parallel)" <<<"$unit_result" || fail "unit gate did not pass the default parallelism" "$unit_result"
 [[ "$(ci_local_unit_parallel)" -ge 2 ]] || fail "default parallelism below two"
+(
+  getconf() { echo 10; }
+  [[ "$(ci_local_unit_parallel)" == 5 ]]
+  getconf() { echo 1; }
+  [[ "$(ci_local_unit_parallel)" == 2 ]]
+  getconf() { return 1; }
+  [[ "$(ci_local_unit_parallel)" == 2 ]]
+  [[ "$(ORI_UNIT_TEST_PARALLEL=1 ci_local_unit_parallel)" == 1 ]]
+  for invalid in 0 -2 1.5 many; do
+    if ORI_UNIT_TEST_PARALLEL="$invalid" ci_local_unit_parallel 2>/dev/null; then
+      fail "accepted invalid package parallelism $invalid"
+    fi
+  done
+)
 unit_result="$(ORI_UNIT_TEST_PARALLEL=7 run_unit_gate)"
 grep -qx 'parallel=7' <<<"$unit_result" || fail "ORI_UNIT_TEST_PARALLEL was not passed through" "$unit_result"
 
