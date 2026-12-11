@@ -88,8 +88,9 @@ func (r *AgentRuntimeResolver) DeleteToolNames(ctx context.Context, ws *Workspac
 }
 
 type WorkshopDeleteTool struct {
-	Name string `json:"name"`
-	On   bool   `json:"on"`
+	Name        string   `json:"name"`
+	On          bool     `json:"on"`
+	MissingFrom []string `json:"missing_from,omitempty"`
 }
 
 func (h *HTTPHandler) addDeleteToolInventory(ctx context.Context, ws *Workspace, items []WorkshopItem) {
@@ -114,7 +115,11 @@ func (h *HTTPHandler) addDeleteToolInventory(ctx context.Context, ws *Workspace,
 		}
 		for _, name := range names {
 			if b.ToolAllowed(name) {
-				item.DeleteTools = append(item.DeleteTools, WorkshopDeleteTool{Name: name, On: item.LegacyDeleteTools || slices.Contains(b.EnabledDeleteTools, name)})
+				tool := WorkshopDeleteTool{Name: name, On: item.LegacyDeleteTools || slices.Contains(b.EnabledDeleteTools, name)}
+				if tool.On && !item.LegacyDeleteTools {
+					tool.MissingFrom = deleteToolMissingFrom(ws, b.ID, name)
+				}
+				item.DeleteTools = append(item.DeleteTools, tool)
 			}
 		}
 	}

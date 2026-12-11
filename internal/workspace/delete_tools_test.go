@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestSwitchChangesOnlyCurrentConnectionAndNamesMissingToolboxes(t *testing.T) {
+	ws := &Workspace{Description: "other tab's edit", MCPBindings: []MCPBinding{{ID: "a", ServerName: "notes", Enabled: true, DeleteToolMode: DeleteToolsOptIn}, {ID: "b", ServerName: "notes", Enabled: true, DeleteToolMode: DeleteToolsOptIn}}, AgentInstances: []AgentInstance{{ID: "ava", Name: "Ava"}}, ToolboxAssignments: []AgentToolboxAssignment{{AgentInstanceID: "ava", ToolboxID: "custom", ToolboxVersion: 1}}, Toolboxes: []ToolboxDefinition{{ID: "custom", Name: "Custom", Version: 1, MCPBindings: []ToolboxMCPRef{{BindingID: "a", AllowedTools: []string{}}}}, {ID: "other", Name: "Other", Version: 1, MCPBindings: []ToolboxMCPRef{{BindingID: "b"}}}, {ID: "inherit", Name: "Inherited", Version: 1, MCPBindings: []ToolboxMCPRef{{BindingID: "a", InheritsBindingTools: true}}}}}
+	a, _ := ws.GetMCPBinding("a")
+	if err := ws.setDeleteTool(*a, "delete_item", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.setDeleteTool(*a, "delete_item", false); err == nil {
+		t.Fatal("stale update succeeded")
+	}
+	if missing := deleteToolMissingFrom(ws, "a", "delete_item"); !slices.Equal(missing, []string{"Custom (Ava)"}) {
+		t.Fatal(missing)
+	}
+	b, _ := ws.GetMCPBinding("b")
+	a, _ = ws.GetMCPBinding("a")
+	if len(b.EnabledDeleteTools) != 0 || !slices.Equal(a.EnabledDeleteTools, []string{"delete_item"}) || ws.Description != "other tab's edit" {
+		t.Fatal(a, b)
+	}
+}
+
 func TestNewConnectionCannotSupplyDeleteGrants(t *testing.T) {
 	ws := &Workspace{MCPBindings: []MCPBinding{{ID: "old", ServerName: "notes"}}}
 	b := MCPBinding{ID: "new", ServerName: "notes", DeleteToolMode: DeleteToolsProvisioned, EnabledDeleteTools: []string{"delete_item"}}

@@ -71,6 +71,7 @@
       for (const call of card.calls) {
         const item = add(list, 'li', '');
         add(item, 'strong', `${call.connection} · ${call.tool}`);
+        if (call.can_delete) add(item, 'p', 'This tool can delete');
         const pre = add(item, 'pre', call.arguments);
         pre.style.whiteSpace = 'pre-wrap';
         pre.style.overflowWrap = 'anywhere';

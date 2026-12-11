@@ -64,7 +64,7 @@ func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgen
 			return nil, "", errors.New("connection or tool is no longer enabled")
 		}
 		binding = b
-		if b.ManagedFiles && h.fileStore != nil && b.ServerName == "filesystem" {
+		if b.DeleteToolMode != workspace.DeleteToolsOptIn && b.ManagedFiles && h.fileStore != nil && b.ServerName == "filesystem" {
 			if fs, ok := t.Tool.(interface{ StandardFilesystem() bool }); ok && fs.StandardFilesystem() {
 				if own, err := h.fileStore.GetFolderPath(wsID); err == nil {
 					var direct bool
@@ -79,9 +79,14 @@ func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgen
 			label = b.Alias
 		}
 	}
-	var direct, mark bool
-	if binding == nil || !binding.ManagedFiles || !workspace.ChatFilesystemWrite(tool) {
-		direct, mark = classifyChatTool(ctx, binding, t.Tool)
+	var direct, mark, canDelete bool
+	if binding == nil || binding.DeleteToolMode == workspace.DeleteToolsOptIn || !binding.ManagedFiles || !workspace.ChatFilesystemWrite(tool) {
+		direct, mark, canDelete, err = chatCallPolicy(ctx, binding, t.Tool)
+		if err != nil {
+			return nil, "", err
+		}
+	} else {
+		canDelete = tool == "delete_file"
 	}
 	if direct {
 		return nil, args, nil
@@ -90,7 +95,7 @@ func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgen
 	if mark {
 		choice = uuid.NewString()
 	}
-	return &writeProposal{runtime: t.runtime, original: t.Tool, call: session.WriteCardCall{Connection: label, Tool: tool, Arguments: args, State: "Waiting", ReadChoice: choice, Locations: locations}}, args, nil
+	return &writeProposal{runtime: t.runtime, original: t.Tool, call: session.WriteCardCall{Connection: label, Tool: tool, CanDelete: canDelete, Arguments: args, State: "Waiting", ReadChoice: choice, Locations: locations}}, args, nil
 }
 
 type writeInbox struct {
