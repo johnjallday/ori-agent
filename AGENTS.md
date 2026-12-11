@@ -86,13 +86,18 @@ accept `--no-readme` to skip capture. `make test` alone is not enough.
 `scripts/pr-unit-scope.py` from the fetched dev base. On a clean ordinary branch
 containing that base, it omits units for CI's docs/devtools exemptions or runs
 `-race` on at most 12 affected packages (including importers). The gate prints
-its decision before testing. Broad or uncertain diffs, dirty or behind branches,
-and unavailable scope information fall back to the full coverage-enabled suite.
+its decision before testing. Broad or uncertain diffs, behind branches and
+unavailable policy fall back to the full coverage-enabled suite. Delivery
+requires a clean checkout and successful fetch. Standalone PR scoping on
+a dirty checkout or after a failed fetch uses full units.
 `ORI_CI_LOCAL_PR_UNITS=0 wt pr` forces full units; standalone `make ci-local`
 still defaults to full. For less simultaneous load use `ORI_UNIT_TEST_PARALLEL=2 wt pr`.
-Worktrees share one machine, so the unit gate runs one at a time: it holds
-a lock in `$TMPDIR`, and another worktree's gate waits, naming the holder, and
-clears a lock whose gate has died (`ORI_CI_LOCAL_LOCK=0` turns the queue off).
+Worktrees sharing `$TMPDIR` run one unit gate at a time. The queue alternates
+affected and full runs when both are waiting, in arrival order within each
+class. Queue and execution seconds are separate. Duplicate, interrupted or
+superseded requests exit unsuccessfully. The queue recovers abandoned tickets
+and dead owners. Unavailable locking fails the run. Use `ORI_CI_LOCAL_LOCK=0`
+only for an intentionally isolated run.
 It tests half the CPUs' worth of packages at once (`ORI_UNIT_TEST_PARALLEL=N`
 overrides), starts the heaviest packages first on full runs, and lets packages whose inputs
 did not change come back from Go's test cache (`ORI_UNIT_TEST_CACHE=0` reruns

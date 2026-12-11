@@ -351,7 +351,7 @@ test-unit-tools: ## Test unit timing, orchestration, and workflow contracts
 test-test-maintenance: test-clean-test-artifacts test-prune-test-cache test-run-test-command test-list-unit-packages test-unit-tools ## Test all test-maintenance helpers
 
 ci-local: ## Run CI's gates locally, in CI's order, with CI's pins (wt pr runs this first); CI_LOCAL_ARGS="--readme" etc.
-	@bash scripts/ci-local.sh $(CI_LOCAL_ARGS)
+	@bash -c 'source scripts/ci-local.sh && ci_local_main "$$@"' ci-local $(CI_LOCAL_ARGS)
 
 .PHONY: ci-local-focus
 ci-local-focus: ## Test one Go package/file (optional RUN regex) or JS module/test: FOCUS=path
@@ -363,6 +363,7 @@ ci-local-quick: ## Check branch and working changes, including new files, with a
 test-ci-local: ## Exercise gate contracts and the offline development-to-delivery journey
 	@./scripts/ci-local.test.sh
 	@python3 scripts/ci-feedback.test.py
+	@python3 scripts/ci-unit-queue.test.py
 
 lint-js: ## Run ESLint on JavaScript files (requires npm install)
 	@echo "$(BLUE)Running ESLint on JavaScript...$(NC)"

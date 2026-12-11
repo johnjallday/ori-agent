@@ -156,8 +156,8 @@ grep -qx 'cache=1' <<<"$unit_result" || fail "unit gate did not let unchanged pa
 unit_result="$(ORI_UNIT_TEST_CACHE=0 run_unit_gate)"
 grep -qx 'cache=0' <<<"$unit_result" || fail "ORI_UNIT_TEST_CACHE=0 was not passed through" "$unit_result"
 
-# The runner holds the lock, recorded as this process, and leaves none behind.
-grep -q "^lock=$$|" <<<"$unit_result" || fail "the runner did not hold the unit-test lock" "$unit_result"
+# The runner holds the lock, recorded by the queue supervisor, and leaves none behind.
+grep -Eq "^lock=[0-9]+[|]" <<<"$unit_result" || fail "the runner did not hold the unit-test lock" "$unit_result"
 [[ ! -L "$lock" ]] || fail "the unit-test lock outlived the gate"
 
 # A failing run releases the lock and keeps its status.
@@ -170,7 +170,7 @@ UNIT_STATUS=3 run_unit_gate >/dev/null || status=$?
 # runs once it is released.
 sleep 30 &
 holder=$!
-ln -sn "$holder|$(ci_local_process_started "$holder")|0|09:00|feature/other|/x/worktrees/other" "$lock"
+ln -sn "$holder|$(ps -o lstart= -p "$holder")|$(date +%s)|09:00|feature/other|/x/worktrees/other" "$lock"
 run_unit_gate > "$unit_sandbox/queued.log" 2>&1 &
 queued=$!
 for ((i = 0; i < 100; i++)); do
@@ -187,7 +187,7 @@ wait "$queued" || fail "the queued gate failed after the lock was released" "$(c
 grep -q 'waited .* for the unit-test lock' "$unit_sandbox/queued.log" || fail "the queued gate did not say how long it waited"
 
 # With the queue turned off, a held lock is neither waited for nor touched.
-ln -sn "$holder|$(ci_local_process_started "$holder")|0|09:00|feature/other|/x/worktrees/other" "$lock"
+ln -sn "$holder|$(ps -o lstart= -p "$holder")|$(date +%s)|09:00|feature/other|/x/worktrees/other" "$lock"
 held="$(readlink "$lock")"
 ORI_CI_LOCAL_LOCK=0 run_unit_gate >/dev/null || fail "the unit gate failed with the queue turned off"
 [[ -e "$UNIT_RAN" && "$(readlink "$lock")" == "$held" ]] || fail "ORI_CI_LOCAL_LOCK=0 still used the lock"
@@ -206,10 +206,11 @@ unit_result="$(run_unit_gate)"
 grep -q 'cleared a unit-test lock left by reused (feature/reused)' <<<"$unit_result" || fail "a reused pid kept its lock" "$unit_result"
 [[ ! -L "$lock" ]] || fail "the unit-test lock outlived the gate"
 
-# A lock that cannot be created never hangs the gate.
-unit_result="$(ORI_CI_LOCAL_LOCK_DIR="$unit_sandbox/missing" run_unit_gate)" || fail "the unit gate failed without a lock directory" "$unit_result"
-grep -q 'unit tests run without the machine-wide lock' <<<"$unit_result" || fail "a missing lock directory was not reported" "$unit_result"
-[[ -e "$UNIT_RAN" ]] || fail "the unit gate did not run without a lock directory"
+# Never start another suite without a functioning queue.
+if ORI_CI_LOCAL_LOCK_DIR="$unit_sandbox/missing" run_unit_gate > /dev/null 2>&1; then
+  fail "a missing queue directory was ignored"
+fi
+[[ ! -e "$UNIT_RAN" ]] || fail "the unit gate ran without a lock directory"
 
 # The gofmt gate formats with the Go that go.mod pins, not the gofmt on PATH.
 # A newer local gofmt aligns some literals differently and passes what CI's

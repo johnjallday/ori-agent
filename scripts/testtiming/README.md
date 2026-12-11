@@ -295,13 +295,17 @@ on identical code, so a single run proves nothing.
 
 **3. Controlled local before/after** (fixture and test changes). Pin the toolchain CI uses:
 `GOTOOLCHAIN=go$(awk '/^go /{print $2}' go.mod)` (CI follows `go.mod`'s exact patch; a newer local Go is a different
-environment) and `TZ=UTC`. Take one sample per package, sequentially, never beside another
-test run: hold the machine-wide unit lock (source `scripts/ci-local.sh` and call
-`ci_local_with_unit_lock`, with `TZ=UTC` like the gates: the lock compares process start times as
-text, so a waiter and a holder in different zones make a live owner look dead), wait until no other
-`ori-test-run.*` test binary exists and the one-minute load is low, and record `uptime` and the top
-CPU processes before and after. Do not trust the lock alone: also watch for a second owned
-`ori-test-run.N` sandbox during the sample, and flag or repeat a sample taken under contention. Run each sample inside the owned sandbox with
+environment). Take one sample per package, sequentially. Source `scripts/ci-local.sh` in Bash
+and use `ci_local_with_unit_lock env TZ=UTC ./your-sample-script`. Let only the child
+set its time zone. Older worktrees compare raw local clock strings and can
+mistake a different time zone for a dead process. The new queue uses kernel
+locks and checks the actual process start against legacy acquisition time.
+Legacy waiters cannot participate in alternation or honor the new kernel lock.
+Keep the same system time zone across old gate callers until all worktrees update.
+Wait until no other `ori-test-run.*` or `ori-test-ci.*` test binary exists and the
+one-minute load is low. Record `uptime` and top CPU processes before and after.
+Watch for another active sandbox and flag or repeat samples taken under contention.
+Run each sample inside the owned sandbox with
 `ORI_SKIP_CACHE_PRUNE=1 ./scripts/run-test-command.sh bash -c 'exec go test "$@" > events.json' sample ...`
 so wrapper messages cannot corrupt the JSON, with the CI flags
 `-json -short -race -count=1 -covermode=atomic -coverprofile=<file> -timeout 30m [-run <regex>] <pkg>`,
@@ -319,8 +323,8 @@ migrations` / `Database initialized` events) and the covered production blocks a
 subtest names embed (for example `go-tmp/Test...<N>`), or every run looks different. Repeat the
 baseline to learn its own noise before judging a delta, and explain any remaining difference.
 
-**5. Sequencing.** Before opening the PR: offline contracts, controlled local comparisons and
-the full `make ci-local` gate. After `wt pr` pushes, the pull-request trigger supplies the first
+**5. Sequencing.** Complete offline contracts and controlled local comparisons,
+then run `wt pr` for the required `make ci-local` gate. After it pushes, the pull-request trigger supplies the first
 hosted candidate run (there is no dispatch trigger, and none is added to get one early). Collect at
 least three compatible candidate runs (normal pushes, or reruns an operator authorizes), compare
 medians as in step 2, and mark anything not yet observed NOT RUN. Never push early, never use

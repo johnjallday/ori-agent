@@ -49,7 +49,10 @@ case "$action" in
   pre-pr)
     (( $# == 0 )) || exit 2
     cd "$root" || exit 2
-    [[ -f scripts/ci-local.sh && -s scripts/ci-local.sh ]] || { print -u2 -- 'Missing target CI gate; refusing pre-PR success'; exit 2; }
+    [[ -f Makefile && -s Makefile && -f scripts/ci-local.sh && -s scripts/ci-local.sh ]] || {
+      print -u2 -- 'Missing target CI gate; refusing pre-PR success'
+      exit 2
+    }
     # A dry run, shortened plan or inherited make -n/-i can exit zero without
     # validating the PR. Only additive options may cross the delivery boundary.
     extra=(${=CI_LOCAL_ARGS})
@@ -67,7 +70,10 @@ case "$action" in
       git symbolic-ref -q HEAD && git rev-parse --verify HEAD
     }
     tip="$(delivery_tip)" || exit 1
-    CI_LOCAL_ARGS="${extra[*]}" ORI_CI_LOCAL_DELIVERY=1 ORI_CI_LOCAL_PR_UNITS="${ORI_CI_LOCAL_PR_UNITS:-1}" make ci-local || exit $?
+    # Override persistent or inherited -run, -skip, -exec and similar Go
+    # filters. A shortened test run cannot certify this checkout.
+    GOFLAGS=-mod=readonly CI_LOCAL_ARGS="${extra[*]}" ORI_CI_LOCAL_DELIVERY=1 \
+      ORI_CI_LOCAL_PR_UNITS="${ORI_CI_LOCAL_PR_UNITS:-1}" make ci-local || exit $?
     current="$(delivery_tip)" && [[ "$current" == "$tip" ]] || {
       print -u2 -- 'Stale pre-push checks: the branch, commit or worktree changed. Run wt pr again.'
       exit 1

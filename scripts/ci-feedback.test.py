@@ -2,8 +2,10 @@
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -32,7 +34,7 @@ class Feedback(unittest.TestCase):
             self.env.pop(key, None)
         self.cmd('git', 'init', '-qb', 'dev')
         self.cmd('git', 'remote', 'add', 'origin', self.repo)
-        for name in ('ci-local.sh', 'ci-feedback.py', 'pr-unit-scope.py', 'list-unit-packages.sh',
+        for name in ('ci-local.sh', 'ci-feedback.py', 'ci-unit-queue.py', 'pr-unit-scope.py', 'list-unit-packages.sh',
                      'run-test-command.sh', 'devtools-project.sh', 'lib/devtools-selector.sh',
                      'lib/devtools-project.zsh'):
             dest = self.repo / 'scripts' / name
@@ -61,9 +63,10 @@ func TestInput(t *testing.T) {{
         self.put('internal/app/input.txt', 'first')
         # Keep heavyweight effects out of the fixture. The delivery target,
         # selector, short/affected test invocation and exit handling are real.
+        recipe = (SCRIPTS.parent / 'Makefile').read_text().split('\nci-local: ', 1)[1].splitlines()[1]
         self.put('Makefile', '''ci-local:
 	@echo validation >> "$$EFFECTS"
-	@bash scripts/ci-local.sh $(CI_LOCAL_ARGS)
+''' + recipe + '''
 check-wails-modes lint-new test-devtools test-js readme-check:
 	@test "$@" != "$$FAIL_GATE"
 ''')
@@ -145,7 +148,8 @@ check-wails-modes lint-new test-devtools test-js readme-check:
         self.cmd('bash', 'scripts/ci-local.sh', '--quick', REAL_INPUT='fail', success=False)
         self.commit()
         self.deliver(success=False, FAIL_GATE='test-js')
-        self.assertEqual(self.effects.read_text().splitlines(), ['validation'])
+        self.deliver(success=False, GOFLAGS='-run=^$', REAL_INPUT='fail')
+        self.assertEqual(self.effects.read_text().splitlines(), ['validation', 'validation'])
 
     def test_go_cache_rechecks_fixture_environment_and_source(self):
         def sample(**env):
@@ -160,6 +164,45 @@ check-wails-modes lint-new test-devtools test-js readme-check:
         self.put('internal/app/app_test.go', (self.repo / 'internal/app/app_test.go').read_text().replace(
             'TestInput', 'TestChangedInput'))
         self.assertNotIn('(cached)', sample())
+
+    def test_interrupt_and_switch_waiting_branch_block_push_and_leave_owner(self):
+        self.put('broad-change', 'full')
+        self.commit()
+        pid = os.getpid()
+        started = subprocess.check_output(['ps', '-o', 'lstart=', '-p', str(pid)], text=True).strip()
+        record = f'{pid}|{started}|{int(time.time())}|11:00|feature/elsewhere|/other'
+        link = self.root / 'ori-ci-local-unit-tests.lock'
+        link.symlink_to(record)
+        for trial in ('interrupt', 'switch'):
+            log = self.root / trial
+            with log.open('w') as output:
+                proc = subprocess.Popen(['sh', '-c', 'zsh scripts/devtools-project.sh v1 pre-pr && echo push >> "$EFFECTS"'],
+                                        cwd=self.repo, env=self.env, stdout=output, stderr=subprocess.STDOUT,
+                                        start_new_session=True)
+                try:
+                    end = time.monotonic() + 15
+                    while 'queued behind' not in log.read_text():
+                        self.assertTrue(time.monotonic() < end and proc.poll() is None, log.read_text())
+                        time.sleep(0.05)
+                    if trial == 'interrupt':
+                        os.killpg(proc.pid, signal.SIGTERM)
+                    else:
+                        self.cmd('git', 'switch', '-qc', 'feature/same-commit')
+                    self.assertNotEqual(proc.wait(timeout=10), 0)
+                finally:
+                    if proc.poll() is None:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        proc.wait(timeout=10)
+            if trial == 'switch':
+                self.assertIn('superseded', log.read_text())
+            self.assertEqual(os.readlink(link), record)
+        self.assertEqual(self.effects.read_text().splitlines(), ['validation', 'validation'])
+
+    def test_missing_entry_point_cannot_authorize_delivery(self):
+        self.put('scripts/ci-local.sh', '# missing gate\n')
+        self.commit()
+        self.deliver(success=False)
+        self.assertEqual(self.effects.read_text().splitlines(), ['validation'])
 
 
 if __name__ == '__main__':
