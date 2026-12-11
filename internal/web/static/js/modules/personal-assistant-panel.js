@@ -1620,7 +1620,10 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
   try {
     for (const row of entrySessionRows(loaded.session)) {
       if (row.writeCard && window.OriWriteCard) {
-        window.OriWriteCard.mount(document.getElementById('homeAssistantConversation'), row.writeCard);
+        window.OriWriteCard.mount(
+          document.getElementById('homeAssistantConversation'),
+          row.writeCard
+        );
         continue;
       }
       const element = window.OriAskRouting.appendMessage(
