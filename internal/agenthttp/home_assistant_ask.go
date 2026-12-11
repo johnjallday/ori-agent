@@ -134,6 +134,7 @@ type HomeAssistantIdentity struct {
 }
 
 type HomeAssistantAskResponse struct {
+	ServerReads          []session.ServerRead          `json:"server_reads,omitempty"`
 	WriteCard            *session.WriteCard            `json:"write_card,omitempty"`
 	WorkspaceContext     *assistantcontext.Attribution `json:"workspace_context,omitempty"`
 	Response             string                        `json:"response"`
@@ -739,6 +740,7 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 			connected:      connected,
 			originalPrompt: prompt,
 			resume:         req.resume,
+			conversation:   conversation,
 			system:         buildAssistantConversationSystemPrompt(workContext),
 			history:        history,
 			user:           buildAssistantConversationUserPrompt(prompt, workContext) + savedDraft + linkTurnFrom(ctx).prompt(),
@@ -768,6 +770,9 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 			Response: answer, Intent: intent, Identity: identity,
 			Conversation: h.storeTurn(ctx, conversation, userText, answer),
 			DraftContext: draftContext,
+		}
+		if conversation != nil {
+			reply.ServerReads = conversation.reads
 		}
 		if req.resume != nil && reply.Conversation != nil {
 			reply.Conversation.UserMessageID = req.resume.userMessageID
@@ -931,6 +936,7 @@ const plainTextReplies = "\nYour reply is shown to the user exactly as written, 
 // modelTurn is one prepared request to the system model: the system prompt,
 // the bounded history of the current conversation (if any), and this turn.
 type modelTurn struct {
+	conversation   *openConversation
 	originalPrompt string
 	resume         *hqCheckpoint
 	connected      *PersonalAssistantWorkContext // set only by the attended, hired conversation path
@@ -1065,6 +1071,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			return "", errAssistantWorkspaceScopeChanged
 		}
 		conversation, start = cp.messages, cp.next
+		turn.conversation.reads = cp.reads
 		if cp.settled {
 			tools = nil
 			systemText += "\nThe card decision is final. Do not propose another card. Tell the person which calls ran, failed, or did not run. Declined means nothing was changed by that call."
@@ -1160,7 +1167,11 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 					} else if call.Read == nil {
 						err = errors.New("tool unavailable; nothing ran")
 					} else {
-						result, err = call.Read(callCtx)
+						if !turn.conversation.recordRead(call) {
+							err = errors.New("read not run: arguments exceed the turn’s receipt limit")
+						} else {
+							result, err = call.Read(callCtx)
+						}
 					}
 				}
 				cancel()
@@ -1180,6 +1191,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			if capture != nil {
 				cp.captureID, cp.savedNote = capture.requestID, capture.saved
 			}
+			cp.reads = turn.conversation.reads
 			cp.messages = conversation
 			return "", cp
 		}

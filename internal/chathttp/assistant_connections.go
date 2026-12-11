@@ -34,8 +34,8 @@ func (h *Handler) DismissHQCard(ctx context.Context, sessionID string) {
 	h.dismissWaitingWrites(ctx, sessionID)
 }
 
-func (h *Handler) SaveHQCard(ctx context.Context, hq, hire, sid string, writes []agenthttp.HQWrite, valid func(context.Context) error, resume func(context.Context, []agenthttp.HQResult) agenthttp.HomeAssistantAskResponse) (*session.WriteCard, error) {
-	batch := ExecuteToolCallsResult{waiting: &waitingWrites{validateOwner: valid}}
+func (h *Handler) SaveHQCard(ctx context.Context, hq, hire, sid string, writes []agenthttp.HQWrite, reads []session.ServerRead, valid func(context.Context) error, resume func(context.Context, []agenthttp.HQResult) agenthttp.HomeAssistantAskResponse) (*session.WriteCard, error) {
+	batch := ExecuteToolCallsResult{waiting: &waitingWrites{reads: slices.Clone(reads), validateOwner: valid}}
 	if len(writes) == 0 || valid(ctx) != nil {
 		return nil, errors.New("conversation changed; no writes ran")
 	}

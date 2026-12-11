@@ -36,7 +36,7 @@ type HQResult struct{ State, Text string }
 
 type HQCardBroker interface {
 	DismissHQCard(context.Context, string)
-	SaveHQCard(context.Context, string, string, string, []HQWrite, func(context.Context) error, func(context.Context, []HQResult) HomeAssistantAskResponse) (*session.WriteCard, error)
+	SaveHQCard(context.Context, string, string, string, []HQWrite, []session.ServerRead, func(context.Context) error, func(context.Context, []HQResult) HomeAssistantAskResponse) (*session.WriteCard, error)
 }
 
 type HQCall struct {
@@ -71,6 +71,20 @@ func (i HQInventory) unansweredAction(ctx context.Context, p *hireProposalTurn, 
 	p.lead = "I didn’t carry that out with an HQ server. You can hire an agent for it."
 	text, err := (&hireProposalRegistry{turn: p}).Execute(ctx, hireProposalTool, string(data))
 	return text, err == nil
+}
+
+// Never send values the visible receipt cannot retain. Bound all metadata
+// together, not by truncating individual arguments after they have been sent.
+func (c *openConversation) recordRead(call HQCall) bool {
+	size := len(call.Arguments) + len(call.Connection) + len(call.Tool)
+	for _, r := range c.reads {
+		size += len(r.Arguments) + len(r.Connection) + len(r.Tool)
+	}
+	if size > 64<<10 {
+		return false
+	}
+	c.reads = append(c.reads, session.ServerRead{Connection: call.Connection, Tool: call.Tool, Arguments: call.Arguments})
+	return true
 }
 
 func hqReference(text string, err error) string {

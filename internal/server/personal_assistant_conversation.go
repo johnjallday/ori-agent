@@ -115,6 +115,17 @@ func (a personalAssistantConversationAdapter) AppendAttributedTurn(ctx context.C
 	return folderConversationMessages(messages), err
 }
 
+func (a personalAssistantConversationAdapter) AppendHQTurn(ctx context.Context, id string, owner assistantcontext.SaveOwner, user, answer string, attribution *assistantcontext.Attribution, reads []session.ServerRead) ([]agenthttp.PersonalAssistantConversationMessage, error) {
+	store, ok := a.store.(interface {
+		AppendHQTurn(context.Context, string, assistantcontext.SaveOwner, string, string, *assistantcontext.Attribution, []session.ServerRead) ([]session.Message, error)
+	})
+	if !ok {
+		return nil, errors.New("HQ reply writer unavailable")
+	}
+	messages, err := store.AppendHQTurn(ctx, id, owner, user, answer, attribution, reads)
+	return folderConversationMessages(messages), err
+}
+
 // SupportsArrangementStorage reports writer wiring, not database health. Both
 // proposal and clarification completion must exist before metadata is shared.
 func (a personalAssistantConversationAdapter) SupportsArrangementStorage() bool {

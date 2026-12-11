@@ -1330,7 +1330,7 @@ reply fails to store. A turn carries no retry key, so sending a message again
 after its response was lost stores that turn again; unlike a save, a repeated
 turn does not repeat an earlier card decision.
 
-A conversation normally stores answered turns. When an HQ server write waits for a decision, the user's message is stored first, followed by the shared workspace-chat card. The card is display history only; neither its values nor its state are replayed to the model. Server results are turn-local reference data. A request for an Ori action
+A conversation normally stores answered turns. When an HQ server write waits for a decision, the user's message is stored first, followed by the shared workspace-chat card. The card is display history only; neither its values nor its state are replayed to the model. The host also saves the exact arguments of direct server reads with the reply (and with a waiting card). They are visible as collapsed, plain-text receipts, not replayed as model input. Server results are turn-local reference data. A request for an Ori action
 ("save this draft", "remember that…", "create a workspace…"), its review or
 confirmation prompt, and its outcome are shown in the panel but are not written
 into the conversation. No stored text ever stands in for an approval.

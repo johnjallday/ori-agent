@@ -55,6 +55,7 @@ type PersonalAssistantConversationRecord struct {
 
 // PersonalAssistantConversationMessage is one canonical session message.
 type PersonalAssistantConversationMessage struct {
+	ServerReads      []session.ServerRead
 	WriteCard        *session.WriteCard
 	ID               string
 	Role             string
@@ -133,6 +134,7 @@ func (s personalAssistantConversationScope) owns(record PersonalAssistantConvers
 // openConversation is one request's validated view of a conversation. A zero
 // id means "new": the session is created only when the first turn is stored.
 type openConversation struct {
+	reads []session.ServerRead
 	scope personalAssistantConversationScope
 	turn  *assistantWorkspaceTurn
 	id    string
@@ -399,11 +401,27 @@ func (h *HomeAssistantAskHandler) storeTurn(ctx context.Context, conversation *o
 		conversation.id, conversation.title = "", ""
 		return &HomeAssistantConversationState{HistoryTruncated: conversation.truncated}
 	}
-	if conversation.turn != nil {
+	if conversation.turn != nil || (len(conversation.reads) > 0 && assistantText != "") {
 		store, ok := h.Conversations.(personalAssistantAttributedStore)
 		var messages []PersonalAssistantConversationMessage
 		var err error
-		if !ok {
+		if len(conversation.reads) > 0 && assistantText != "" {
+			writer, ready := h.Conversations.(interface {
+				AppendHQTurn(context.Context, string, assistantcontext.SaveOwner, string, string, *assistantcontext.Attribution, []session.ServerRead) ([]PersonalAssistantConversationMessage, error)
+			})
+			if !ready {
+				err = errors.New("HQ receipt writer unavailable")
+			} else {
+				owner := conversation.owner
+				var attr *assistantcontext.Attribution
+				if conversation.turn != nil {
+					owner, attr = conversation.turn.saveOwner(), conversation.turn.attribution()
+				} else {
+					owner.WorkspaceID, owner.AgentName = conversation.scope.workspaceID, conversation.scope.agentName
+				}
+				messages, err = writer.AppendHQTurn(ctx, conversation.id, owner, userText, assistantText, attr, conversation.reads)
+			}
+		} else if !ok {
 			err = errors.New("attributed conversation writer unavailable")
 		} else {
 			messages, err = store.AppendAttributedTurn(ctx, conversation.id, conversation.turn.saveOwner(), nil, "", userText, assistantText, conversation.turn.attribution())
@@ -468,6 +486,7 @@ type personalAssistantConversationSummary struct {
 }
 
 type personalAssistantConversationMessageView struct {
+	ServerReads      []session.ServerRead          `json:"server_reads,omitempty"`
 	WriteCard        *session.WriteCard            `json:"write_card,omitempty"`
 	ID               string                        `json:"id"`
 	Role             string                        `json:"role"`
@@ -620,7 +639,7 @@ func (h *HomeAssistantAskHandler) ConversationHandler(w http.ResponseWriter, r *
 			continue
 		}
 		views = append(views, personalAssistantConversationMessageView{
-			ID: message.ID, Role: role, Content: message.Content, CreatedAt: message.CreatedAt, Imported: message.Imported, ContentTruncated: message.ContentTruncated, WorkspaceContext: message.WorkspaceContext, FolderFocus: focusByUser[message.ID],
+			ServerReads: message.ServerReads, ID: message.ID, Role: role, Content: message.Content, CreatedAt: message.CreatedAt, Imported: message.Imported, ContentTruncated: message.ContentTruncated, WorkspaceContext: message.WorkspaceContext, FolderFocus: focusByUser[message.ID],
 		})
 	}
 	body := map[string]any{

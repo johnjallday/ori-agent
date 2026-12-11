@@ -29,11 +29,19 @@ func (h *hybridStore) AppendAttributedTurn(ctx context.Context, id string, owner
 	return messages, err
 }
 
-func (s *SQLiteStore) AppendAttributedTurn(ctx context.Context, id string, owner assistantcontext.SaveOwner, event *foldercontext.Event, revision, user, answer string, attribution *assistantcontext.Attribution) ([]Message, error) {
-	return s.appendAttributedTurn(ctx, id, owner, event, revision, user, answer, attribution, nil)
+func (h *hybridStore) AppendHQTurn(ctx context.Context, id string, owner assistantcontext.SaveOwner, user, answer string, attribution *assistantcontext.Attribution, reads []ServerRead) ([]Message, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	messages, err := h.sqlite.appendAttributedTurn(ctx, id, owner, nil, "", user, answer, attribution, nil, reads)
+	h.cache.Remove(id)
+	return messages, err
 }
 
-func (s *SQLiteStore) appendAttributedTurn(ctx context.Context, id string, owner assistantcontext.SaveOwner, event *foldercontext.Event, revision, user, answer string, attribution *assistantcontext.Attribution, arrangement *workspacearrangement.Record) ([]Message, error) {
+func (s *SQLiteStore) AppendAttributedTurn(ctx context.Context, id string, owner assistantcontext.SaveOwner, event *foldercontext.Event, revision, user, answer string, attribution *assistantcontext.Attribution) ([]Message, error) {
+	return s.appendAttributedTurn(ctx, id, owner, event, revision, user, answer, attribution, nil, nil)
+}
+
+func (s *SQLiteStore) appendAttributedTurn(ctx context.Context, id string, owner assistantcontext.SaveOwner, event *foldercontext.Event, revision, user, answer string, attribution *assistantcontext.Attribution, arrangement *workspacearrangement.Record, reads []ServerRead) ([]Message, error) {
 	if arrangement != nil {
 		if err := validateNewArrangement(owner, event, user, answer, *arrangement); err != nil {
 			return nil, err
@@ -42,6 +50,14 @@ func (s *SQLiteStore) appendAttributedTurn(ctx context.Context, id string, owner
 	encodedAttribution, err := assistantcontext.EncodeAttribution(attribution)
 	if err != nil {
 		return nil, err
+	}
+	var readsJSON any
+	if len(reads) > 0 {
+		encoded, err := json.Marshal(reads)
+		if err != nil {
+			return nil, err
+		}
+		readsJSON = string(encoded)
 	}
 	var folderJSON any
 	if event != nil {
@@ -99,13 +115,16 @@ func (s *SQLiteStore) appendAttributedTurn(ctx context.Context, id string, owner
 			}
 		}
 		for _, message := range messages {
-			var folder, turn any
+			var folder, turn, serverReads any
+			if message.Role == RoleAssistant {
+				serverReads = readsJSON
+			}
 			if message.Role == RoleSystem {
 				folder = folderJSON
 			} else if encodedAttribution != "" {
 				turn = encodedAttribution
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO messages(id,session_id,role,content,model,tokens_used,created_at,folder_context_json,turn_context_json) VALUES(?,?,?,?,'',0,?,?,?)`, message.ID, id, message.Role, message.Content, message.CreatedAt, folder, turn); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO messages(id,session_id,role,content,model,tokens_used,created_at,folder_context_json,turn_context_json,assistant_reads_json) VALUES(?,?,?,?,'',0,?,?,?,?)`, message.ID, id, message.Role, message.Content, message.CreatedAt, folder, turn, serverReads); err != nil {
 				return err
 			}
 		}

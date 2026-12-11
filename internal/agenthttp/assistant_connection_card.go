@@ -6,6 +6,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
+	"github.com/johnjallday/ori-agent/internal/session"
 )
 
 // hqCheckpoint exists only between model steps in this process. It contains
@@ -13,6 +14,7 @@ import (
 // already appended tool messages, so a mixed batch resumes in model order
 // without replaying its reads (or any of its writes).
 type hqCheckpoint struct {
+	reads           []session.ServerRead
 	settled         bool
 	ledger          *evidenceLedger
 	captureID       string
@@ -86,7 +88,7 @@ func (h *HomeAssistantAskHandler) pauseHQTurn(ctx context.Context, req HomeAssis
 		req.Intent = intent
 	}
 	req.ResearchApproval = nil
-	card, err := cards.SaveHQCard(ctx, owner.workspaceID, owner.agentName, sid, writes, validate, func(ctx context.Context, results []HQResult) HomeAssistantAskResponse {
+	card, err := cards.SaveHQCard(ctx, owner.workspaceID, owner.agentName, sid, writes, cp.reads, validate, func(ctx context.Context, results []HQResult) HomeAssistantAskResponse {
 		if len(results) != len(cp.positions) || validate(ctx) != nil {
 			return HomeAssistantAskResponse{Response: "Your decision was saved. The conversation or its permissions changed; ask again."}
 		}

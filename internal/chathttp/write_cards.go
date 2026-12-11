@@ -31,6 +31,7 @@ type writeProposal struct {
 	call      session.WriteCardCall
 }
 type waitingWrites struct {
+	reads         []session.ServerRead
 	calls         []writeProposal
 	validateOwner func(context.Context) error // optional attended-turn authority
 }
@@ -199,7 +200,7 @@ func (h *Handler) saveWaitingCard(ctx context.Context, route normalizedChatRoute
 	if !ok || sessionID == "" || route.WorkspaceID == "" {
 		return nil, errors.New("nothing ran on this connection. Open the workspace conversation and ask again")
 	}
-	p := &pendingWriteCard{view: session.WriteCard{ID: uuid.NewString(), SessionID: sessionID, WorkspaceID: route.WorkspaceID, Agent: agentName, State: "Waiting"}, route: route, batch: batch, resume: resume}
+	p := &pendingWriteCard{view: session.WriteCard{ServerReads: batch.waiting.reads, ID: uuid.NewString(), SessionID: sessionID, WorkspaceID: route.WorkspaceID, Agent: agentName, State: "Waiting"}, route: route, batch: batch, resume: resume}
 	type key struct{ runtime, tool string }
 	choices := make(map[key]string)
 	for _, c := range batch.waiting.calls {

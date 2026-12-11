@@ -14,7 +14,7 @@ import (
 // One shared bounded canonical reader serves the smaller provider window and
 // the larger display window. Its quotas are compiled host policy, not inputs.
 func readContextWindow(ctx context.Context, tx *sql.Tx, id string, high int64, count, perMessage, runeLimit, metadataLimit int, display bool) ([]Message, int64, bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT rowid,id,role,substr(content,1,?),length(content)>?,created_at,continuity_source_sequence IS NOT NULL,folder_context_json,turn_context_json,CASE WHEN ? THEN write_card_json END FROM messages WHERE session_id=? AND (? OR write_card_json IS NULL) AND (role IN ('user','assistant') OR folder_context_json IS NOT NULL) ORDER BY rowid DESC LIMIT ?`, perMessage, perMessage, display, id, display, count*3)
+	rows, err := tx.QueryContext(ctx, `SELECT rowid,id,role,substr(content,1,?),length(content)>?,created_at,continuity_source_sequence IS NOT NULL,folder_context_json,turn_context_json,CASE WHEN ? THEN write_card_json END,CASE WHEN ? THEN assistant_reads_json END FROM messages WHERE session_id=? AND (? OR write_card_json IS NULL) AND (role IN ('user','assistant') OR folder_context_json IS NOT NULL) ORDER BY rowid DESC LIMIT ?`, perMessage, perMessage, display, display, id, display, count*3)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -24,10 +24,15 @@ func readContextWindow(ctx context.Context, tx *sql.Tx, id string, high int64, c
 	exact, recentRunes, clipped := 0, 0, false
 	for rows.Next() {
 		var message Message
-		var folder, turn, card sql.NullString
+		var folder, turn, card, reads sql.NullString
 		var row int64
-		if err := rows.Scan(&row, &message.ID, &message.Role, &message.Content, &message.ContentTruncated, &message.CreatedAt, &message.Imported, &folder, &turn, &card); err != nil {
+		if err := rows.Scan(&row, &message.ID, &message.Role, &message.Content, &message.ContentTruncated, &message.CreatedAt, &message.Imported, &folder, &turn, &card, &reads); err != nil {
 			return nil, 0, false, err
+		}
+		if reads.Valid && !message.Imported && message.Role == RoleAssistant {
+			if err := json.Unmarshal([]byte(reads.String), &message.ServerReads); err != nil {
+				return nil, 0, false, err
+			}
 		}
 		if card.Valid && !message.Imported && message.Role == RoleAssistant {
 			if receipt, err := decodeWriteCard(card.String); err == nil && receipt.ID == message.ID && receipt.SessionID == id {

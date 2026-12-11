@@ -5,9 +5,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/assistantcontext"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/session"
 )
+
+func (s *fakeConversationStore) AppendHQTurn(ctx context.Context, id string, _ assistantcontext.SaveOwner, user, answer string, _ *assistantcontext.Attribution, reads []session.ServerRead) ([]PersonalAssistantConversationMessage, error) {
+	var out []PersonalAssistantConversationMessage
+	if user != "" {
+		m, err := s.Append(ctx, id, "user", user)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	a, err := s.Append(ctx, id, "assistant", answer)
+	a.ServerReads = reads
+	return append(out, a), err
+}
 
 type cardBrokerProbe struct {
 	inventoryFunc
@@ -19,7 +34,7 @@ type cardBrokerProbe struct {
 func (b *cardBrokerProbe) DismissHQCard(_ context.Context, id string) {
 	b.dismissed = append(b.dismissed, id)
 }
-func (b *cardBrokerProbe) SaveHQCard(ctx context.Context, hq, hire, sid string, w []HQWrite, check func(context.Context) error, resume func(context.Context, []HQResult) HomeAssistantAskResponse) (*session.WriteCard, error) {
+func (b *cardBrokerProbe) SaveHQCard(ctx context.Context, hq, hire, sid string, w []HQWrite, _ []session.ServerRead, check func(context.Context) error, resume func(context.Context, []HQResult) HomeAssistantAskResponse) (*session.WriteCard, error) {
 	b.check, b.resume = check, resume
 	return &session.WriteCard{ID: "card", SessionID: sid, WorkspaceID: hq, Agent: hire, Calls: []session.WriteCardCall{w[0].Receipt()}}, check(ctx)
 }

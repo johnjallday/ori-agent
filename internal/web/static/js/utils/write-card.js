@@ -133,6 +133,7 @@
           button(item, 'This tool only reads, don’t ask again', call.read_choice);
         }
       }
+      window.PersonalAssistantConversation?.renderServerReads?.(section, card.server_reads);
       section.append(status);
       if (waiting) {
         button(section, 'Decline', 'decline');
