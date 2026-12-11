@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline contract: sharding cannot silently narrow the unit/coverage gate."""
 
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -35,6 +36,10 @@ class UnitShardsTest(unittest.TestCase):
                 "mode: atomic\n"
                 + "".join(f"{p}/file.go:1.1,2.2 2 {i}\n" for p in group)
             )
+            (directory / "events.json").write_text("".join(
+                json.dumps({"Package": p, "Action": "pass"}) + "\n" for p in group
+            ))
+            (directory / "results.txt").write_text(shards.record(directory) + "\n")
 
     def merge(self):
         return shards.merge(self.root, self.packages, 4, self.weights, "abc")
@@ -84,10 +89,15 @@ class UnitShardsTest(unittest.TestCase):
 
     def test_corrupt_or_incomplete_success_evidence_fails(self):
         root = self.root / "unit-results-1"
+        original_metadata = (root / "metadata.txt").read_text()
+        original_results = (root / "results.txt").read_text()
         mutations = {
             "packages.txt": ["", "\n".join(self.groups[0] * 2), "\n".join(self.groups[1])],
+            "results.txt": ["", original_results + self.groups[0][0], original_results.splitlines()[0]],
             "all-packages.txt": ["\n".join(self.packages[:-1])],
             "metadata.txt": [
+                original_metadata + "test_exit=1\n",
+                original_metadata + "revision=another\n",
                 "revision=wrong\nscope=shard-1-of-4\nflags=" + shards.FLAGS + "\ntest_exit=0\n",
                 "revision=abc\nscope=full\nflags=" + shards.FLAGS + "\ntest_exit=0\n",
                 "revision=abc\nscope=shard-1-of-4\nflags=" + shards.FLAGS + "\ntest_exit=1\n",
@@ -105,22 +115,55 @@ class UnitShardsTest(unittest.TestCase):
             for content in contents:
                 with self.subTest(filename=filename, content=content):
                     path.write_text(content)
+                    if filename == "coverage.txt":
+                        # Preserve the checksum to exercise the profile parser itself.
+                        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                        (root / "results.txt").write_text("\n".join([digest, *self.groups[0]]))
                     with self.assertRaises(ValueError):
                         self.merge()
             path.unlink()
             with self.assertRaises(OSError):
                 self.merge()
             path.write_text(original)
+            (root / "results.txt").write_text(original_results)
+        self.merge()
+
+    def test_observed_completions_and_profile_must_match_selection(self):
+        root = self.root / "unit-results-1"
+        events, profile = root / "events.json", root / "coverage.txt"
+        p, q = self.groups[0]
+        good = events.read_text()
+        for content in [
+            good.splitlines()[0], good + good, good.replace(q, self.groups[1][0]),
+            good.replace("pass", "fail"), good.replace("pass", "skip"),
+            json.dumps({"Action": "output", "Package": p, "Output": f"ok  {p} (cached)"}) + "\n" + good,
+        ]:
+            events.write_text(content)
+            with self.assertRaises(ValueError):
+                shards.record(root)
+        events.write_text(good)
+        profile.write_text("mode: atomic\n" + f"{p}/file.go:1.1,2.2 2 1\n")
+        with self.assertRaisesRegex(ValueError, "missing package coverage"):
+            shards.record(root)
+        with self.assertRaisesRegex(ValueError, "changed coverage"):
+            self.merge()
+        for output, action in [(f"?  {q} [no test files]", "skip"), ("coverage: [no statements]", "pass")]:
+            events.write_text(good.splitlines()[0] + "\n" +
+                              json.dumps({"Action": "output", "Package": q, "Output": output}) + "\n" +
+                              json.dumps({"Action": action, "Package": q}))
+            (root / "results.txt").write_text(shards.record(root))
+            self.merge()
 
     def test_cli_selects_every_package_once(self):
-        groups = []
-        for i in range(1, 5):
-            result = subprocess.run(
-                [sys.executable, str(SCRIPT), "select", "--shard", str(i), "--count", "4"],
-                input="\n".join(self.packages), text=True, capture_output=True, check=True,
-            )
-            groups.extend(result.stdout.splitlines())
-        self.assertEqual(sorted(groups), self.packages)
+        for count in (4, 6):
+            groups = []
+            for i in range(1, count + 1):
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPT), "select", "--shard", str(i), "--count", str(count)],
+                    input="\n".join(self.packages), text=True, capture_output=True, check=True,
+                )
+                groups.extend(result.stdout.splitlines())
+            self.assertEqual(sorted(groups), self.packages)
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "select", "--shard", "5", "--count", "4"],
             input="\n".join(self.packages), text=True, capture_output=True, check=False,

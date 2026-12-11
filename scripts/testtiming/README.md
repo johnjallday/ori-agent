@@ -30,10 +30,17 @@ scope selection. The Mac gate requires successful native execution and its
 platform test result on full runs. The Ubuntu gate independently requires all
 Linux executions. On a fast PR both gates verify the intentional unit omissions
 and the required Mac build. Missing outputs, cancellations and unexpected
-skips cannot pass. On full runs the Linux gate re-enumerates the canonical package list and
-verifies each shard's exact assignment, full list, revision, flags, success
-metadata and coverage before merging. It rejects absent/extra artifacts,
-duplicated packages/coverage blocks, foreign coverage and malformed profiles.
+skips cannot pass.
+
+After a successful Linux shard, `unit-shards.py record` compares package
+completions in `events.json` with the assigned packages. Every package must
+emit coverage unless Go reports no statements or no test files. A cached,
+failed, repeated or missing result fails the step. The required `results.txt`
+contains the SHA-256 of the atomic profile and the sorted observed packages.
+The Linux gate re-enumerates the canonical list and checks each assignment,
+revision, flags, successful exit, observed results and digest before merging.
+It rejects absent or extra artifacts, duplicated packages or coverage blocks,
+foreign coverage and malformed profiles.
 Only the merged Linux profile is sent to Codecov, never partial shard/Darwin
 coverage. Codecov delivery remains best-effort, but partition verification and
 successful-shard artifact transfer are required parts of the gate.
@@ -45,23 +52,37 @@ new package. Weights affect placement, not selection: the authoritative list
 remains `list-unit-packages.sh`. Package times overlap and are not predicted
 shard wall times.
 
-**Provenance of the current weights (provisional, 2026-11-12).** Hosted Linux
-package times from four successful runs (`dev` pushes 43253143983 and
-43234435294, pull-request runs 43245027953 and 43229866686, each with the
-canonical 210 packages exactly once): the median of each package's `go test
--json` Elapsed across the runs. Four packages whose fixtures this change
-converted (`personalassistant`, `personalhq`, `learningmissions`,
-`projectlibrary`) were then multiplied by their local before/after ratio, taken
-from one interleaved race + atomic-coverage package run per side on a Darwin
-arm64 machine with Go 1.26.0 (0.459, 0.097, 0.161 and 0.778). That scaling is an
-estimate of the post-change cost, **not hosted evidence**: the first hosted
-runs of this change measure the real times, and the weights should be refreshed
-from them with the command above. The previous file (52 entries from an older
-run, before the assistantops/setupjourney fixture improvement, with
-`learningmissions` absent) had four shards that differ by about 1.8x under the
-post-change estimate; the refreshed file brings the same estimate within about
-1%. That is a placement-balance indicator computed from overlapping package
-seconds, never a prediction of shard wall time or a CI saving.
+### Four or six Linux jobs (provisional weights, 2026-12-11)
+
+Use the median package `Elapsed` from seven successful first attempts on
+Go 1.27.1, each with all 228 packages. PR runs were 48852438695, 48843337990,
+48703226663 and 48685489253. Pushes to `dev` were 48857397677, 48782248312 and
+48689122914. Before rounding up, scale only the five changed packages by their
+[local whole-package after/before ratios](../../internal/testutil/testdb/README.md#ordinary-service-and-handler-fixtures-2026-12-11).
+Those ratios are estimates for Linux. Refresh from fresh hosted runs once
+available, using the `weights` command in `unit-shards.py`.
+
+All 28 jobs peaked at four concurrent packages. For each run, schedule packages
+in weight order onto four slots per job, using that run's individual elapsed
+times with the five adjustments. Add observed time outside the package span
+(including setup, compilation and cache transfer). Keep observed job creation,
+queue, other checks, Mac execution and downstream time, allowing the full
+eligible adapter duration on the shared Mac. Give two hypothetical extra jobs
+that run's median overhead and warm caches.
+
+| Event | Jobs | Estimated median slowest Linux job | Estimated median workflow including queues |
+| --- | ---: | ---: | ---: |
+| PR | 4 or 6 | 1,356 s | 1,421 s |
+| Push to `dev` | 4 or 6 | 1,308 s | 1,554 s |
+
+Keep four. Six did not shorten the modeled critical path in any replay.
+`internal/server` alone took a median 1,216.5 seconds. Each extra job needs
+another runner and cache transfer. Existing warm restores took 6–18 seconds
+for roughly 512–650 MB per job, with queues of 1–3 seconds. The two new build
+cache keys would start cold. Actual queue pressure, cold runs, and hosted
+post-change comparisons are **NOT RUN**. Collect at least three comparable
+runs per side and event, separate warm and cold runs and report first-attempt
+elapsed from creation to completion and the retry fraction separately.
 
 ### Initial local trial (2026-10-13)
 

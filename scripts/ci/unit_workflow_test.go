@@ -225,7 +225,7 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	if publication.If != "success() && runner.os == 'Linux'" || publication.Uses != "actions/upload-artifact@v4" || publication.With["name"] != "unit-results-${{ matrix.shard }}" || publication.With["overwrite"] != true || publication.With["if-no-files-found"] != "error" || publication.ContinueOnError == true {
 		t.Fatal("successful shard results must be mandatory, isolated and rerunnable")
 	}
-	for _, file := range []string{"packages.txt", "all-packages.txt", "metadata.txt", "coverage.txt"} {
+	for _, file := range []string{"packages.txt", "all-packages.txt", "metadata.txt", "results.txt", "coverage.txt"} {
 		if !strings.Contains(publication.With["path"].(string), "/"+file) {
 			t.Fatalf("shard results lack %s", file)
 		}
