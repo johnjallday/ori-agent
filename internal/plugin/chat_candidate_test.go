@@ -127,6 +127,38 @@ func TestChatConfirmInstallsTheReviewedTreeAndPreservesAnExistingInstall(t *test
 		t.Fatal("removed installed tree")
 	}
 }
+func TestConcurrentChatInstallsDoNotUndoEachOther(t *testing.T) {
+	f := serveChatRepos(t)
+	source := f.repo(t, "fixture")
+	mgr := NewManager(&fakeRegistrar{}, t.TempDir(), t.TempDir())
+	a := prepareCandidate(t, mgr, source)
+	b := prepareCandidate(t, mgr, source)
+	inside, release := make(chan struct{}), make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		result <- a.Confirm(t.Context(), func(InstalledPlugin, []mcp.ServerConfig) error { close(inside); <-release; return nil })
+	}()
+	<-inside
+	other := make(chan error, 1)
+	go func() {
+		other <- b.Confirm(t.Context(), func(InstalledPlugin, []mcp.ServerConfig) error { return errors.New("second press should not run") })
+	}()
+	close(release)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-other; err == nil || !strings.Contains(err.Error(), "new card") {
+		t.Fatal(err)
+	}
+	if err := b.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err := mgr.store.Get("fixture")
+	if err != nil || !ok || !p.Enabled || p.InstallDir != a.root {
+		t.Fatal(p, ok, err)
+	}
+}
+
 func TestChatConfirmRejectsChangedRemoteOrLocalFiles(t *testing.T) {
 	for _, which := range []string{"remote", "candidate"} {
 		t.Run(which, func(t *testing.T) {

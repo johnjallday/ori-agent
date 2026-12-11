@@ -399,6 +399,9 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 				row.State = "Failed"
 				row.Error = err.Error()
 				result.Result = fmt.Sprintf("Call failed: %v", err)
+				if c.setup != nil {
+					row.Error, result.Result = setupFailure(err)
+				}
 			}
 		}
 	}
