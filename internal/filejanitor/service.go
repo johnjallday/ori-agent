@@ -1039,7 +1039,7 @@ func pinExistingFilesystemAccess(ws *workspace.Workspace) {
 	if len(roots) == 0 {
 		return
 	}
-	_ = ws.UpsertMCPBinding(workspace.MCPBinding{
+	_ = ws.UpsertProvisionedMCPBinding(workspace.MCPBinding{
 		ID:         uuid.New().String(),
 		ServerName: filesystemServerName,
 		Alias:      "workspace_filesystem",
@@ -1139,7 +1139,7 @@ func ensureJanitorBinding(ws *workspace.Workspace, root string) string {
 		}
 	}
 	bindingID := uuid.New().String()
-	_ = ws.UpsertMCPBinding(workspace.MCPBinding{
+	_ = ws.UpsertProvisionedMCPBinding(workspace.MCPBinding{
 		ID:                bindingID,
 		ServerName:        filesystemServerName,
 		Alias:             LegacyBindingAlias,

@@ -107,7 +107,10 @@ type WorkshopItem struct {
 	// UnclassifiedTools lists operations with no side-effect classification.
 	// They fail closed under a Goal's autonomy gate until classified, so they
 	// must be visible rather than silently absent (FR-50, FR-159).
-	UnclassifiedTools []string `json:"unclassified_tools,omitempty"`
+	UnclassifiedTools      []string             `json:"unclassified_tools,omitempty"`
+	DeleteTools            []WorkshopDeleteTool `json:"delete_tools,omitempty"`
+	DeleteToolsUnavailable bool                 `json:"delete_tools_unavailable,omitempty"`
+	LegacyDeleteTools      bool                 `json:"legacy_delete_tools,omitempty"`
 	// NativeCapability marks a binding realized by one of Ori's own
 	// capabilities (a mailbox) rather than an MCP server. It has no server to
 	// launch and no discoverable tool list.

@@ -239,7 +239,7 @@ func (w *Workspace) grantLinkedFolder(conn linkedFolderConnection, dir Directory
 		binding.AllowedTools = nil
 	}
 	setLinkedFolderGrants(&binding, grants)
-	if err := w.UpsertMCPBinding(binding); err != nil {
+	if err := w.UpsertProvisionedMCPBinding(binding); err != nil {
 		return err
 	}
 	return w.offerConnectionToToolboxes(binding.ID, tools, len(conn.carried) > 0)

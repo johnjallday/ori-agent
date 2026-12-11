@@ -391,7 +391,7 @@ func (s *LocalConfigStore) MigrateBindingsFile(ctx context.Context, directory, w
 			return ErrLocalConfigInvalid
 		}
 		for _, binding := range ws.MCPBindings {
-			if len(binding.Config) > 0 || len(binding.Scope) > 0 || binding.ManagedFiles || len(binding.ChatReadMarks) > 0 || binding.AllowedTools == nil || len(binding.AllowedTools) > 0 ||
+			if len(binding.Config) > 0 || len(binding.Scope) > 0 || binding.ManagedFiles || len(binding.EnabledDeleteTools) > 0 || len(binding.ChatReadMarks) > 0 || binding.AllowedTools == nil || len(binding.AllowedTools) > 0 ||
 				binding.DefaultSideEffect != "" || len(binding.ToolOverrides) > 0 {
 				return ErrLocalConfigInvalid
 			}

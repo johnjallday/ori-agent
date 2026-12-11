@@ -81,6 +81,16 @@ func (w *Workspace) GetMCPBinding(bindingID string) (*MCPBinding, bool) {
 
 // UpsertMCPBinding creates or updates a workspace MCP binding.
 func (w *Workspace) UpsertMCPBinding(binding MCPBinding) error {
+	return w.upsertMCPBinding(binding, DeleteToolsOptIn)
+}
+
+// UpsertProvisionedMCPBinding is for Ori-owned connections whose provisioning
+// code supplies their access policy. Never use for a template or plugin.
+func (w *Workspace) UpsertProvisionedMCPBinding(binding MCPBinding) error {
+	return w.upsertMCPBinding(binding, DeleteToolsProvisioned)
+}
+
+func (w *Workspace) upsertMCPBinding(binding MCPBinding, newMode DeleteToolMode) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -96,10 +106,21 @@ func (w *Workspace) UpsertMCPBinding(binding MCPBinding) error {
 		binding.CreatedAt = time.Now()
 	}
 	binding.UpdatedAt = time.Now()
+	binding.EnabledDeleteTools = nil
+	if binding.IsRuntimeMCP() {
+		binding.DeleteToolMode = newMode
+	} else {
+		binding.DeleteToolMode = ""
+	}
 
 	for i := range w.MCPBindings {
 		if strings.EqualFold(strings.TrimSpace(w.MCPBindings[i].ID), binding.ID) {
-			binding.CreatedAt = w.MCPBindings[i].CreatedAt
+			old := w.MCPBindings[i]
+			binding.CreatedAt = old.CreatedAt
+			if old.ServerName == binding.ServerName && old.IsRuntimeMCP() == binding.IsRuntimeMCP() {
+				binding.DeleteToolMode = old.DeleteToolMode
+				binding.EnabledDeleteTools = old.EnabledDeleteTools
+			}
 			w.MCPBindings[i] = cloneBinding(binding)
 			w.UpdatedAt = binding.UpdatedAt
 			return nil
@@ -235,6 +256,7 @@ func cloneBinding(binding MCPBinding) MCPBinding {
 	if len(binding.ToolOverrides) > 0 {
 		copy.ToolOverrides = cloneSideEffectMap(binding.ToolOverrides)
 	}
+	copy.EnabledDeleteTools = cloneStringSlice(binding.EnabledDeleteTools)
 	copy.ChatReadMarks = cloneStringSlice(binding.ChatReadMarks)
 	copy.AllowedTools = normalizeAllowedTools(cloneStringSlice(binding.AllowedTools))
 	copy.CapabilityMappings = NormalizeCapabilityMappings(CloneCapabilityMappings(binding.CapabilityMappings))

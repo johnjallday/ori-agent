@@ -401,10 +401,11 @@ func synthesizeFilesystemBinding(bindings []MCPBinding, ws *Workspace) *MCPBindi
 	}
 
 	return &MCPBinding{
-		ID:         synthesizedFilesystemBindingID,
-		ServerName: "filesystem",
-		Alias:      "workspace_filesystem",
-		Enabled:    true,
+		DeleteToolMode: DeleteToolsProvisioned,
+		ID:             synthesizedFilesystemBindingID,
+		ServerName:     "filesystem",
+		Alias:          "workspace_filesystem",
+		Enabled:        true,
 		Scope: map[string]any{
 			"roots": roots,
 		},
@@ -554,6 +555,9 @@ func (r *AgentRuntimeResolver) materializeRuntimeBinding(workspaceID string, bin
 	runtimeName := RuntimeMCPServerName(workspaceID, templateName, binding.ID)
 	runtimeConfig := cloneServerConfig(*template)
 	runtimeConfig.Name = runtimeName
+	if binding.deleteToolCandidate() {
+		runtimeConfig.DeletePolicySource = bindingPolicySource{r.workspaceStore, workspaceID, binding.ID, templateName}
+	}
 	runtimeConfig.Enabled = false
 	applyWorkspaceBindingRuntimeConfig(&runtimeConfig, binding.Config)
 

@@ -62,16 +62,17 @@ func NormalizedAuthMode(cfg ServerConfig) string {
 
 // ServerConfig contains configuration for an MCP server
 type ServerConfig struct {
-	Name        string            `json:"name"`
-	Command     string            `json:"command,omitempty"`
-	Args        []string          `json:"args,omitempty"`
-	Env         map[string]string `json:"env,omitempty"`
-	EnvRequired map[string]string `json:"env_required,omitempty"`
-	Transport   string            `json:"transport"`           // "stdio" (default) or "streamable_http"
-	URL         string            `json:"url,omitempty"`       // HTTPS endpoint; required for streamable_http
-	AuthRef     string            `json:"auth_ref,omitempty"`  // opaque vault credential reference; never a raw secret
-	AuthMode    string            `json:"auth_mode,omitempty"` // remote only: "oauth" (default) or "static_bearer"
-	Enabled     bool              `json:"enabled"`
+	DeletePolicySource DeletePolicySource `json:"-"` // runtime only; never supplied by a server template
+	Name               string             `json:"name"`
+	Command            string             `json:"command,omitempty"`
+	Args               []string           `json:"args,omitempty"`
+	Env                map[string]string  `json:"env,omitempty"`
+	EnvRequired        map[string]string  `json:"env_required,omitempty"`
+	Transport          string             `json:"transport"`           // "stdio" (default) or "streamable_http"
+	URL                string             `json:"url,omitempty"`       // HTTPS endpoint; required for streamable_http
+	AuthRef            string             `json:"auth_ref,omitempty"`  // opaque vault credential reference; never a raw secret
+	AuthMode           string             `json:"auth_mode,omitempty"` // remote only: "oauth" (default) or "static_bearer"
+	Enabled            bool               `json:"enabled"`
 }
 
 // NormalizedTransport returns cfg.Transport lower-cased and trimmed, defaulting
@@ -590,6 +591,10 @@ func (s *Server) CallTool(ctx context.Context, name string, arguments map[string
 
 	if conn == nil {
 		return nil, fmt.Errorf("server not running")
+	}
+
+	if err := s.checkDeleteCall(ctx, name); err != nil {
+		return nil, err
 	}
 
 	params := &sdkmcp.CallToolParams{

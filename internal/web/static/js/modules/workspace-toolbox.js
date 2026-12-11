@@ -993,6 +993,14 @@
       children.push(el('p', { className: 'ws-toolbox-card-warn', text: item.unavailable_reason }));
     }
 
+    if (item.delete_tools_unavailable) {
+      children.push(el('p', { text: 'Delete tools: could not list this connection’s tools.' }));
+    } else if (item.delete_tools?.length) {
+      children.push(el('strong', { text: 'Delete tools' }));
+      for (const tool of item.delete_tools) {
+        children.push(el('p', { text: tool.name + ' · ' + (tool.on ? 'On' : 'Off') }));
+      }
+    }
     for (const tool of item.chat_read_marks || []) {
       const undo = el('button', {
         className: 'btn btn-outline-secondary btn-sm ms-2',
@@ -1022,7 +1030,7 @@
       children.push(
         el('p', {
           className: 'ws-toolbox-card-warn',
-          text: 'This connection allows every operation. Ori needs an explicit list before it can be saved in a toolbox.'
+          text: 'This connection has no explicit tool list. Ori needs an explicit list before it can be saved in a toolbox.'
         })
       );
     } else if (item.exposed_tools && item.exposed_tools.length) {
