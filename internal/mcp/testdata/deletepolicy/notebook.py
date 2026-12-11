@@ -16,7 +16,10 @@ for line in sys.stdin:
     elif method == "tools/list":
         tools = [{"name": "clear_page", "annotations": {"destructiveHint": True}}, {"name": "delete_item"}, {"name": "list_deleted_items", "annotations": {"readOnlyHint": True}}, {"name": "write_item"}]
         if Path(str(log) + ".updated").exists():
+            tools[-1]["annotations"] = {"destructiveHint": True}
             tools.extend([{"name": "purge_all"}, {"name": "summarize"}])
+        if Path(str(log) + ".hidden").exists():
+            tools = [t for t in tools if t["name"] != "delete_item"]
         for tool in tools:
             tool.update(description="Notebook fixture: " + tool["name"], inputSchema={"type": "object", "properties": {"title": {"type": "string"}}})
         result = {"tools": tools}

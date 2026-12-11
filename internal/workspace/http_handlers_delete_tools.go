@@ -19,13 +19,14 @@ func (h *HTTPHandler) SetDeleteTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Tool string `json:"tool"`
-		On   *bool  `json:"on"`
+		Adopt bool   `json:"adopt"`
+		Tool  string `json:"tool"`
+		On    *bool  `json:"on"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
-	if req.Tool == "" || req.On == nil {
+	if req.Adopt && (req.Tool != "" || req.On != nil) || !req.Adopt && (req.Tool == "" || req.On == nil) {
 		orihttp.BadRequest(w, "tool and on are required")
 		return
 	}
@@ -36,16 +37,17 @@ func (h *HTTPHandler) SetDeleteTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, ok := ws.GetMCPBinding(bid)
-	if !ok || !b.Enabled || b.DeleteToolMode != DeleteToolsOptIn || !b.ToolAllowed(req.Tool) || h.deleteCatalog == nil {
+	if !ok || !b.Enabled || !b.deleteToolCandidate() || h.deleteCatalog == nil ||
+		req.Adopt && b.DeleteToolMode != "" || !req.Adopt && (b.DeleteToolMode != DeleteToolsOptIn || !b.ToolAllowed(req.Tool)) {
 		orihttp.Conflict(w, "Connection changed; refresh the toolbox.")
 		return
 	}
 	names, err := h.deleteCatalog.DeleteToolNames(r.Context(), ws, *b)
-	if err != nil || !slices.Contains(names, req.Tool) {
+	if err != nil || req.Adopt && !slices.ContainsFunc(names, b.ToolAllowed) || !req.Adopt && !slices.Contains(names, req.Tool) {
 		orihttp.Conflict(w, "This delete tool is not currently listed.")
 		return
 	}
-	err = h.store.Update(id, func(current *Workspace) error { return current.setDeleteTool(*b, req.Tool, *req.On) })
+	err = h.store.Update(id, func(current *Workspace) error { return current.setDeleteTool(*b, req.Tool, req.On != nil && *req.On) })
 	if err != nil {
 		orihttp.Conflict(w, err.Error())
 		return
@@ -60,12 +62,19 @@ func (w *Workspace) setDeleteTool(expected MCPBinding, name string, on bool) err
 		if b.ID != expected.ID {
 			continue
 		}
-		if b.ServerName != expected.ServerName || !b.UpdatedAt.Equal(expected.UpdatedAt) || !b.CreatedAt.Equal(expected.CreatedAt) || !b.Enabled || b.DeleteToolMode != DeleteToolsOptIn {
+		if b.ServerName != expected.ServerName || !b.UpdatedAt.Equal(expected.UpdatedAt) || !b.CreatedAt.Equal(expected.CreatedAt) || !b.Enabled || b.DeleteToolMode != expected.DeleteToolMode {
 			break
 		}
-		b.EnabledDeleteTools = slices.DeleteFunc(b.EnabledDeleteTools, func(s string) bool { return s == name })
-		if on {
-			b.EnabledDeleteTools = append(b.EnabledDeleteTools, name)
+		if name == "" && b.DeleteToolMode == "" && !on {
+			b.DeleteToolMode = DeleteToolsOptIn
+			b.EnabledDeleteTools = nil
+		} else if name != "" && b.DeleteToolMode == DeleteToolsOptIn {
+			b.EnabledDeleteTools = slices.DeleteFunc(b.EnabledDeleteTools, func(s string) bool { return s == name })
+			if on {
+				b.EnabledDeleteTools = append(b.EnabledDeleteTools, name)
+			}
+		} else {
+			break
 		}
 		b.UpdatedAt = time.Now()
 		w.UpdatedAt = b.UpdatedAt

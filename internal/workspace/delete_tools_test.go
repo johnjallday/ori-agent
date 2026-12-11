@@ -58,6 +58,27 @@ func TestNewConnectionCannotSupplyDeleteGrants(t *testing.T) {
 		}
 	}
 }
+func TestAdoptingLegacyPolicyDoesNotRewriteToolboxOrRevokeALaterChoice(t *testing.T) {
+	ws := &Workspace{MCPBindings: []MCPBinding{{ID: "b", ServerName: "notes", Enabled: true}}, Toolboxes: []ToolboxDefinition{{ID: "box", MCPBindings: []ToolboxMCPRef{{BindingID: "b", AllowedTools: []string{"delete_item"}}}}}}
+	old, _ := ws.GetMCPBinding("b")
+	if err := ws.setDeleteTool(*old, "", false); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := ws.GetMCPBinding("b")
+	if b.DeleteToolMode != DeleteToolsOptIn || len(b.EnabledDeleteTools) != 0 {
+		t.Fatal(b)
+	}
+	if err := ws.setDeleteTool(*b, "delete_item", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.setDeleteTool(*old, "", false); err == nil {
+		t.Fatal("stale adoption replayed")
+	}
+	if !slices.Equal(ws.Toolboxes[0].MCPBindings[0].AllowedTools, []string{"delete_item"}) {
+		t.Fatal("recipe changed")
+	}
+}
+
 func TestDeleteChoicesRoundTripLocallyNotThroughPortableProjection(t *testing.T) {
 	ws := &Workspace{MCPBindings: []MCPBinding{{ID: "notes", ServerName: "notes", DeleteToolMode: DeleteToolsOptIn, EnabledDeleteTools: []string{"delete_item"}}}}
 	p, data, err := splitWorkspaceLocalConfig(ws)

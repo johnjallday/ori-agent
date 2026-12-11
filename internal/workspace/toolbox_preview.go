@@ -123,14 +123,16 @@ type PreviewSkill struct {
 
 // PreviewMCP is one effective binding with its exact exposed operations.
 type PreviewMCP struct {
-	BindingID         string   `json:"binding_id"`
-	ServerName        string   `json:"server_name,omitempty"`
-	Alias             string   `json:"alias,omitempty"`
-	OwnerCapabilityID string   `json:"owner_capability_id,omitempty"`
-	Required          bool     `json:"required"`
-	Available         bool     `json:"available"`
-	Connected         bool     `json:"connected"`
-	AllowedTools      []string `json:"allowed_tools,omitempty"`
+	DeleteToolMode     DeleteToolMode `json:"delete_tool_mode,omitempty"`
+	EnabledDeleteTools []string       `json:"enabled_delete_tools,omitempty"`
+	BindingID          string         `json:"binding_id"`
+	ServerName         string         `json:"server_name,omitempty"`
+	Alias              string         `json:"alias,omitempty"`
+	OwnerCapabilityID  string         `json:"owner_capability_id,omitempty"`
+	Required           bool           `json:"required"`
+	Available          bool           `json:"available"`
+	Connected          bool           `json:"connected"`
+	AllowedTools       []string       `json:"allowed_tools,omitempty"`
 	// InheritsBindingTools marks an entry still deferring to the binding's own
 	// policy — a repair, and an unknown real operation count (FR-13).
 	InheritsBindingTools bool              `json:"inherits_binding_tools,omitempty"`
@@ -276,6 +278,8 @@ func PreviewToolbox(
 			continue
 		}
 
+		entry.DeleteToolMode = binding.DeleteToolMode
+		entry.EnabledDeleteTools = cloneStringSlice(binding.EnabledDeleteTools)
 		entry.ServerName = binding.ServerName
 		entry.Alias = binding.Alias
 		entry.Scope = binding.Scope

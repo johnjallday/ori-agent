@@ -28,14 +28,16 @@ type RunSnapshotSkill struct {
 
 // RunSnapshotMCP mirrors workspacerun.SnapshotMCP.
 type RunSnapshotMCP struct {
-	BindingID         string            `json:"binding_id"`
-	ServerName        string            `json:"server_name,omitempty"`
-	Alias             string            `json:"alias,omitempty"`
-	RuntimeServerName string            `json:"runtime_server_name,omitempty"`
-	AllowedTools      []string          `json:"allowed_tools,omitempty"`
-	Scope             map[string]any    `json:"scope,omitempty"`
-	DefaultSideEffect string            `json:"default_side_effect,omitempty"`
-	ToolRisks         map[string]string `json:"tool_risks,omitempty"`
+	DeleteToolMode     DeleteToolMode    `json:"delete_tool_mode,omitempty"`
+	EnabledDeleteTools []string          `json:"enabled_delete_tools,omitempty"`
+	BindingID          string            `json:"binding_id"`
+	ServerName         string            `json:"server_name,omitempty"`
+	Alias              string            `json:"alias,omitempty"`
+	RuntimeServerName  string            `json:"runtime_server_name,omitempty"`
+	AllowedTools       []string          `json:"allowed_tools,omitempty"`
+	Scope              map[string]any    `json:"scope,omitempty"`
+	DefaultSideEffect  string            `json:"default_side_effect,omitempty"`
+	ToolRisks          map[string]string `json:"tool_risks,omitempty"`
 }
 
 // RunToolboxSnapshotData is everything the run package needs to persist.
@@ -137,9 +139,11 @@ func BuildRunToolboxSnapshot(
 			continue
 		}
 		data.MCPBindings = append(data.MCPBindings, RunSnapshotMCP{
-			BindingID:  binding.BindingID,
-			ServerName: binding.ServerName,
-			Alias:      binding.Alias,
+			DeleteToolMode:     binding.DeleteToolMode,
+			EnabledDeleteTools: cloneStringSlice(binding.EnabledDeleteTools),
+			BindingID:          binding.BindingID,
+			ServerName:         binding.ServerName,
+			Alias:              binding.Alias,
 			// The materialized name is the join key between this snapshot and
 			// the trace events the run will emit, so a Wrap-up can attribute a
 			// tool call to the binding that provided it rather than guessing

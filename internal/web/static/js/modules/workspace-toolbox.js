@@ -1019,14 +1019,18 @@
 
     if (item.delete_tools_unavailable) {
       children.push(el('p', { text: 'Delete tools: could not list this connection’s tools.' }));
+    } else if (item.legacy_delete_tools && item.delete_tools?.length) {
+      const names = item.delete_tools.map(tool => tool.name);
+      children.push(
+        el('p', {
+          text: `${names.length} delete ${names.length === 1 ? 'tool is' : 'tools are'} on: ${names.join(', ')}`
+        }),
+        deleteToolControl(item, 'Switch off delete tools', { adopt: true }, {})
+      );
     } else if (item.delete_tools?.length) {
       const off = item.delete_tools.filter(tool => !tool.on).length;
       children.push(el('strong', { text: 'Delete tools · ' + off + ' off' }));
       for (const tool of item.delete_tools) {
-        if (item.legacy_delete_tools) {
-          children.push(el('p', { text: tool.name + ' · On' }));
-          continue;
-        }
         const toggle = deleteToolControl(
           item,
           tool.on ? 'On' : 'Off',

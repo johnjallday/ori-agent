@@ -68,11 +68,21 @@ func TestDeletePolicyFiltersRealListAndHeldAdapter(t *testing.T) {
 	if err != nil || strings.Count(string(data), "\n") != 1 {
 		t.Fatal(string(data), err)
 	}
+	src.p.Enabled = []string{"delete_item"}
+	if err := os.WriteFile(log+".hidden", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.CallTool(t.Context(), cfg.Name, "delete_item", nil); err == nil {
+		t.Fatal("missing tool ran")
+	}
+	if err := os.Remove(log + ".hidden"); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(log+".updated", nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	tools, off, err = reg.GetToolsWithOffNames(cfg.Name)
-	if err != nil || !slices.Contains(off, OffTool{"purge_all", "Notebook"}) {
+	if err != nil || !slices.Contains(off, OffTool{"purge_all", "Notebook"}) || !slices.Contains(off, OffTool{"write_item", "Notebook"}) || len(tools) != 3 {
 		t.Fatal(off, err)
 	}
 	for _, tool := range tools {
