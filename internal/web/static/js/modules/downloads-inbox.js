@@ -308,7 +308,7 @@ export function openInbox({
     const latest = listing.lastReview;
     status.textContent = latest
       ? downloadResultText(latest, listing.sourceName)
-      : 'No recent Downloads review to show.';
+      : 'No recent Files review to show.';
     const undo = latest?.undo;
     if (undo && latest.moved) {
       const restore = button('Undo move', async () => {

@@ -59,7 +59,7 @@ export function downloadsAnswers(workspaceId, fetchImpl, changed) {
         if (slot.request !== request) return slot.request;
         const differs = JSON.stringify(slot.answer) !== JSON.stringify(answer);
         slot.answer = answer;
-        if (differs) changed?.();
+        if (differs) changed?.(link);
         return answer;
       });
     slot.request = request;

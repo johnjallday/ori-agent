@@ -174,10 +174,7 @@ export function bindMailroomTile(tile, ws, signal) {
     slot.textContent = mailroomSign(answer);
     slot.title = 'Open Downloads mailroom (M)';
     tile.setAttribute('aria-keyshortcuts', 'M');
-    tile.setAttribute(
-      'aria-description',
-      slot.textContent + '. Press M for the Downloads mailroom.'
-    );
+    tile.setAttribute('aria-description', slot.textContent);
   };
   const refresh = async () => {
     if (document.hidden || signal.aborted) return;

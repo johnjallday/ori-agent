@@ -1,21 +1,33 @@
-import { test, expect, type Page, type APIResponse } from '@playwright/test';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { test, expect, type Page } from '@playwright/test';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  truncateSync,
+  writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 
-const sandbox = process.env.ORI_MAILROOM_SANDBOX;
-const evidence = 'tasks/evidence-downloads-living-workspace';
-test.skip(!sandbox || process.platform !== 'darwin', 'Needs a fresh isolated Mac wt demo');
-async function json(r: APIResponse) {
-  expect(r.ok(), `${r.url()} ${r.status()}: ${(await r.text()).slice(0, 280)}`).toBeTruthy();
-  return r.json();
+import { demoHome, evidence, json, requireMailroomDemo } from './helpers/downloads-mailroom';
+
+requireMailroomDemo();
+
+async function settled(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.allSettled(
+      document
+        .getAnimations()
+        .filter(a => a instanceof CSSAnimation && a.animationName === 'ws-cmd-rise')
+        .map(a => a.finished)
+    );
+  });
 }
 
 async function setup(page: Page) {
-  expect(readFileSync(join(sandbox!, '.ori-demo-owner'), 'utf8').trim()).toBe(
-    `worktree=${realpathSync('.')}`
-  );
-  const home = sandbox!;
+  const home = await demoHome(page);
   const src = join(home, 'Downloads');
   const target = join(home, 'Night Drive');
   const other = join(home, 'Archive', 'Downloads');
@@ -52,8 +64,30 @@ async function setup(page: Page) {
   };
 }
 
-test('Downloads mailroom uses the actual link and returns to the map', async ({ page }) => {
-  const { src, station, room, lookalike } = await setup(page);
+test('Downloads mailroom uses the actual link, reviews one arrival and returns to the map', async ({
+  page
+}) => {
+  const {
+    src,
+    station,
+    room,
+    lookalike,
+    target,
+    post,
+    base,
+    link,
+    destination,
+    url,
+    directory,
+    folder
+  } = await setup(page);
+  const button = (name: string) => room.getByRole('button', { name, exact: true });
+  const capture = (name: string) =>
+    room.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' });
+  const open = async () => {
+    await station.press('Enter');
+    await room.locator('[data-inbox]').click();
+  };
   await expect(station).toContainText('No loose files');
   const other = page.locator(`[data-cmd-hq-station="folder:${lookalike.id}"]`).first();
   await expect(other).not.toContainText('loose files');
@@ -65,7 +99,9 @@ test('Downloads mailroom uses the actual link and returns to the map', async ({ 
   writeFileSync(join(src, 'Demo.pdf'), 'local');
   await page.reload();
   await expect(station).toContainText('1 loose file');
+  // Measure after the workspace has settled following the full page reload.
   await station.focus();
+  await settled(page);
   const before = await station.boundingBox();
   await station.press('Enter');
   await expect(room).toContainText('1 loose file');
@@ -73,19 +109,212 @@ test('Downloads mailroom uses the actual link and returns to the map', async ({ 
   await room.screenshot({ path: join(evidence, 'first-review.png') });
   await room.getByRole('button', { name: 'Back to map' }).click();
   await expect(station).toBeFocused();
-  expect(await station.boundingBox()).toEqual(before);
+  await expect.poll(() => station.boundingBox()).toEqual(before);
   await station.click();
   await room.getByRole('button', { name: 'All files' }).click();
   await expect(page.locator('#workspace-files-view')).toContainText('Demo.pdf');
-});
 
-test('partial and unavailable listings stay readable on a reduced-motion phone', async ({
-  page
-}) => {
+  const { folder: hq } = await post('/api/workspaces', { name: 'Zebra HQ', blank: true });
+  await post('/api/personal-hq/designate', { workspace_id: hq.id });
+  const zip = 'Night Drive - Vocals.zip';
+  const original = join(src, zip);
+  const into = join(target, zip);
+  const bytes = Buffer.from('504b0506000000000000000000000000000000000000', 'hex');
+  const checkOriginal = () => {
+    expect(readFileSync(original)).toEqual(bytes);
+    expect(existsSync(into)).toBe(false);
+  };
+  const row = room.locator('.dm-item').filter({ hasText: zip });
+  const preview = async () => {
+    await row.click();
+    await button('Review move to Night Drive').click();
+    await expect(room.locator('.dm-path')).toHaveText(into);
+  };
+  const title = 'Mix Night Drive vocals';
+  const tickets = async () =>
+    (await json(await page.request.get('/api/workspaces/' + hq.id + '/tickets'))).tickets.filter(
+      (ticket: { title: string }) => ticket.title === title
+    );
+  const suggestions: string[] = [];
+  page.on('request', r => {
+    if (r.url().includes('suggest-folders')) suggestions.push(r.url());
+  });
+  await test.step('establish a review and add one real arrival', async () => {
+    await page.goto(url);
+    await open();
+    await room.locator('.dm-item').filter({ hasText: 'Demo.pdf' }).click();
+    await button('Leave in Downloads').click();
+    await expect(room).toContainText('Left in Downloads.');
+    await button('Back to inbox').click();
+    await expect(room).toContainText('0 new files');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(station).toContainText('No new files');
+    await settled(page);
+    const previous = await station.elementHandle();
+    writeFileSync(original, bytes, { flag: 'wx' });
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(station).toContainText('1 new file');
+    expect(await previous!.evaluate(el => el.isConnected)).toBe(true);
+    await expect(station).toHaveAccessibleName(/1 new file/);
+    await page.screenshot({ path: join(evidence, 'one-arrival-map.png'), animations: 'disabled' });
+    await station.press('Enter');
+    await expect(room).toContainText('1 new file');
+    await expect(room.locator('.dm-arrival')).toHaveCount(1);
+    await capture('one-arrival');
+    await room.locator('[data-inbox]').click();
+    await expect(row).toContainText('Name matches Night Drive');
+    await expect(room.locator('.dm-item')).toHaveCount(1);
+    await capture('inbox');
+  });
+  await test.step('cancel, disconnect after preview and confirm a fresh link', async () => {
+    await preview();
+    await capture('preview');
+    await button('Cancel').click();
+    await expect(row).toBeVisible();
+    checkOriginal();
+    await preview();
+    await json(await page.request.delete(base + '/' + destination.id));
+    await button('Confirm move').click();
+    await expect(room).toContainText(/disconnected|changed/);
+    checkOriginal();
+    await capture('disconnect');
+    await link(target, 'Night Drive');
+    await button('Cancel').click();
+    await preview();
+    await button('Confirm move').click();
+    await expect(room).toContainText('Moved to ' + into);
+    expect(readFileSync(into)).toEqual(bytes);
+    expect(existsSync(original)).toBe(false);
+    expect(await tickets()).toHaveLength(0);
+    await capture('moved');
+  });
+  let ticketUrl = '';
+  await test.step('approve an edited HQ ticket and retry a lost response', async () => {
+    await button('Review ticket').click();
+    await expect(room.getByRole('combobox')).toHaveValue(hq.id);
+    await expect(room.locator('option:checked')).toContainText('Personal HQ');
+    await room.getByLabel('Title').fill(title);
+    await room.getByLabel('Details').fill('Balance the two vocal tracks.');
+    await capture('ticket');
+    await page.route(
+      '**/download-ticket',
+      async route => {
+        const accepted = await route.fetch();
+        expect(accepted.ok()).toBeTruthy();
+        await route.abort('failed');
+      },
+      { times: 1 }
+    );
+    await button('Create ticket').click();
+    await button('Retry ticket').click();
+    await expect(room).toContainText('Ticket already saved');
+    const saved = await tickets();
+    expect(saved).toHaveLength(1);
+    const href = await room.getByRole('link', { name: /Zebra HQ/ }).getAttribute('href');
+    expect(href).toContain(hq.folder_slug);
+    expect(href).toContain(saved[0].id);
+    ticketUrl = href!;
+    await capture('ticket-saved');
+  });
+  await test.step('Undo through History, verify the map, ticket and file', async () => {
+    await button('History').click();
+    await expect(button('Undo move')).toBeVisible();
+    await capture('history');
+    await button('Undo move').click();
+    await expect(row).toBeVisible();
+    checkOriginal();
+    expect(await tickets()).toHaveLength(1);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(station).toBeFocused();
+    await expect(station).toContainText('1 new file');
+    await settled(page);
+    await page.screenshot({ path: join(evidence, 'after-undo.png'), animations: 'disabled' });
+    await station.click();
+    await room.locator('[data-files]').click();
+    const files = page.locator('#workspace-files-view');
+    const download = files.getByRole('treeitem', { name: /^Downloads .*1 new file/ }).first();
+    await expect(files.getByRole('treeitem', { name: zip, exact: true })).toBeVisible();
+    await expect(download).toBeVisible();
+    await download.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await expect(download).toBeInViewport();
+    await page.screenshot({ path: join(evidence, 'files.png'), animations: 'disabled' });
+    await page.goto(ticketUrl);
+    await expect(page.locator('.ticket-detail-description:visible')).toContainText(
+      'Balance the two vocal tracks.'
+    );
+    await page.screenshot({
+      path: join(evidence, 'hq-ticket.png'),
+      animations: 'disabled',
+      fullPage: true
+    });
+    await page.goto(url);
+    await open();
+    await row.click();
+    await button('Review ticket').click();
+    await room.getByRole('combobox').selectOption(folder.id);
+    await room.getByLabel('Title').fill('Review this download later');
+    await button('Create ticket').click();
+    await expect(room).toContainText('Ticket created');
+    checkOriginal();
+    expect(suggestions).toEqual([]);
+  });
+  await test.step('a real anchor adds a door to one Home building', async () => {
+    const { folder: anchor } = await post('/api/workspaces', {
+      name: 'Downloads',
+      blank: true,
+      anchor_path: src
+    });
+    await page.goto('/?view=map');
+    const tile = page.locator(`.ws-map-tile[data-ws-id="${anchor.id}"]`);
+    await expect(tile).toHaveCount(1);
+    await expect(page.locator('[data-mailroom]')).toHaveCount(1);
+    await expect(tile.locator('[data-mailroom]')).toContainText('2 loose files');
+    await tile.focus();
+    await expect(tile.locator('[data-mailroom]')).toContainText('2 loose files');
+    await page.screenshot({ path: join(evidence, 'home.png'), animations: 'disabled' });
+    await tile.press('m');
+    await expect(room).toContainText('Downloads workspace');
+    await expect(room).toContainText('2 loose files');
+    await capture('anchor');
+    await page.keyboard.press('Escape');
+    await expect(tile).toBeFocused();
+    await tile.locator('[data-mailroom]').click();
+    await room.locator('[data-files]').click();
+    await expect(page.locator('#workspace-files-view')).toBeVisible();
+  });
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
-  const { src, station, room, url, base, directory } = await setup(page);
+  await page.goto(url);
+  await expect(station).toContainText('1 new file');
+  await station.click();
+  await expect(room.locator('.dm-arrival')).toHaveCount(1);
+  await expect(room.locator('.dm-pip')).toHaveCSS('animation-name', 'none');
+  await expect(room.locator('.dm-incoming')).toHaveCSS('animation-name', 'none');
+  await capture('phone-reduced-motion');
+  await page.keyboard.press('Escape');
+  await test.step('all four groups count each waiting file once', async () => {
+    for (const name of ['Notes.txt', 'Proof.pdf', 'Proof (1).pdf', 'Movie.mov'])
+      writeFileSync(join(src, name), name, { flag: 'wx' });
+    truncateSync(join(src, 'Movie.mov'), 100 * 1024 * 1024);
+    await open();
+    await expect(room).toContainText('5 new files');
+    await expect(room.locator('.dm-group h3')).toHaveText([
+      'Decisions · 1',
+      'Organize · 1',
+      'Possible copies · 2',
+      'Large files · 1'
+    ]);
+    await expect(room.locator('.dm-item')).toHaveCount(5);
+    await expect(room).toContainText('Similar names only. No duplicates verified.');
+    await capture('all-groups');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+  });
   for (let i = 0; i < 510; i++) writeFileSync(join(src, 'Photo ' + i + '.png'), 'photo');
   const writes: string[] = [];
   page.on('request', r => {
@@ -98,6 +327,7 @@ test('partial and unavailable listings stay readable on a reduced-motion phone',
   await room.getByRole('button', { name: 'Open inbox' }).click();
   await expect(room).toContainText('Some items could not be listed');
   expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(button('History')).toBeInViewport();
   await page.screenshot({ path: join(evidence, 'phone-partial.png') });
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
@@ -110,4 +340,13 @@ test('partial and unavailable listings stay readable on a reduced-motion phone',
   await station.click();
   await expect(room).toContainText('Check access');
   await room.screenshot({ path: join(evidence, 'unavailable.png') });
+  await page.keyboard.press('Escape');
+  renameSync(src, src + '-away');
+  try {
+    await page.reload();
+    await expect(station).toHaveAccessibleName(/Relink|missing|away/i);
+    await page.screenshot({ path: join(evidence, 'missing-link.png') });
+  } finally {
+    renameSync(src + '-away', src);
+  }
 });

@@ -787,9 +787,9 @@ export class WorkspaceDetailPage {
     const id = this.workspaceId;
     let states = new Map();
     this.linkedLooks = watchLinkedLooks(id, {
-      onDownloadsChange: () => {
+      onDownloadsChange: link => {
         if (!this._destroyed && this.workspaceId === id)
-          window.workspaceCommand?.refreshDownloads?.(id);
+          window.workspaceCommand?.refreshDownloads?.(id, link);
       },
       onChange: views => {
         if (this._destroyed || this.workspaceId !== id) return;

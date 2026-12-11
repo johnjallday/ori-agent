@@ -2724,9 +2724,34 @@ export class WorkspaceCommandView {
     this.refreshWorkspaceView(this.workspaceId());
   }
 
-  refreshDownloads(workspaceId) {
+  refreshDownloads(workspaceId, link) {
     if (workspaceId !== this.workspaceId()) return;
     this.filesView?.repaintLooks?.();
+    // Updating one sign must not restart the grounds' entrance animation,
+    // displace the camera or remove the focused building under the dialog.
+    const dir = this.page?.directories?.find(d => d.id === link && d.downloads && !d.missing);
+    if (dir) {
+      const key = folderStationKey(link);
+      const button = Array.from(
+        this.container?.querySelectorAll?.('.ws-cmd-map-hq-station[data-cmd-hq-station]') || []
+      ).find(el => el.getAttribute('data-cmd-hq-station') === key);
+      const sign = button?.querySelector('.ws-cmd-map-hq-station-state');
+      if (sign) {
+        const state = mailroomStation(
+          this.page.linkedLooks?.downloads?.get(link),
+          anchorFolder(this.page.workspace)?.id === link
+        );
+        sign.textContent = state.sign;
+        const name = dir.name || this.folderDisplayName(dir.path);
+        button.setAttribute(
+          'aria-label',
+          name + ' station, ' + state.value + ', ' + state.description
+        );
+        for (const tone of ['loading', 'degraded', 'attention'])
+          button.classList.toggle('is-' + tone, state.tone === tone);
+        return;
+      }
+    }
     this.refreshWorkspaceView(workspaceId);
   }
 
@@ -10945,7 +10970,7 @@ export class WorkspaceCommandView {
             return openMailroom({
               workspaceId,
               link: dir.id,
-              slug: page.workspace?.folder_slug,
+              slug: page.workspaceSlug || page.workspace?.folder_slug,
               anchored,
               opener,
               answers: page.linkedLooks?.downloads,
