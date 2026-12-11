@@ -33,9 +33,18 @@ that; `./scripts/release.sh status` shows where they stand.
      for that exact commit, then re-cuts the RC when the release branch is green.
 4. On ordinary PRs into `dev`, **Select and run PR unit scope** reports the
    unit gate used. `docs` omits Go units for Markdown under `docs/` or the root
-   README (architecture contracts are an exception). `affected` runs fresh
-   Linux race tests on the changed packages and their Go importers, including
-   test imports; the job log lists the packages. `full` runs the existing matrix
+   README (architecture contracts are an exception). `frontend` omits Go units
+   for independent browser specs, TypeScript helpers, Playwright configuration
+   and the exact lint, format and snapshot inputs in `scripts/pr-unit-scope.py`.
+   Neither mode skips the Mac build or frontend checks. Other fixtures can be
+   read by Go and remain full. Files under web/static, including `.test.js`,
+   and templates are embedded. A browser spec alongside them leaves those Go
+   dependencies intact. `affected` runs fresh Linux race tests on the changed
+   packages, source audits and Go importers (including test imports) from
+   both Linux and Darwin graphs. A test-only Go edit does not propagate to
+   its importers. The job log lists the packages. Both stages use the tested
+   merge's first-parent policy, as does `wt pr` with the fetched dev base.
+   `full` runs the existing matrix
    when the change is broad or uncertain (for example module files, workflows,
    or more than 12 affected packages). Both required Unit Tests checks still
    report the result; only full runs publish unit coverage. The same PR diff

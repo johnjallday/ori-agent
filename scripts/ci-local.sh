@@ -15,7 +15,7 @@
 #   wails-modes make check-wails-modes, as CI's Lint
 #   lint-new    make lint-new: golangci-lint ratcheted against the base, as CI's Lint
 #   pr-unit-tests  wt pr requests CI's dev-PR scope (ORI_CI_LOCAL_PR_UNITS=1):
-#               skip units for reviewed docs/devtools paths, race-test affected
+#               skip units for reviewed docs/frontend/devtools paths, race-test affected
 #               packages, or fall back to unit-tests. Set 0 to force full units.
 #   unit-tests  CI's canonical scripts/run-unit-tests.sh, with the full package
 #               scope, race detector and atomic coverage (not make test, which
@@ -446,7 +446,7 @@ ci_local_run_gate() {
         local selection package
         if selection="$(git show "$base:scripts/pr-unit-scope.py" | python3 - local-plan "$base")"; then
           case "$selection" in
-            docs | devtools) return 0 ;;
+            docs | frontend | devtools) return 0 ;;
             full) ;;
             affected$'\n'*)
               if [[ ! "$parallel" =~ ^[1-9][0-9]*$ || ! "$cache" =~ ^[01]$ ]]; then

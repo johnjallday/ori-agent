@@ -88,8 +88,8 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		stages[step.ID] = step.Run
 	}
 	for _, id := range []string{"paths", "affected"} {
-		if !strings.Contains(stages[id], `"$MERGE_BASE_PARENT"`) {
-			t.Fatalf("%s must use the tested merge's base", id)
+		if !strings.Contains(stages[id], `"$MERGE_BASE_PARENT"`) || !strings.Contains(stages[id], `git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py"`) {
+			t.Fatalf("%s must use the tested merge's base and its trusted selector", id)
 		}
 	}
 	// Lint must still report independently of (possibly slow) affected tests.
@@ -263,11 +263,11 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		t.Fatal("required gate must reject every non-success result before any other work")
 	}
 	for _, scope := range []string{"success", "failure", "skipped", "cancelled"} {
-		for _, mode := range []string{"full", "affected", "docs", "devtools", "candidate", ""} {
+		for _, mode := range []string{"full", "affected", "docs", "frontend", "devtools", "candidate", ""} {
 			for _, result := range []string{"success", "failure", "skipped", "cancelled"} {
 				cmd := exec.CommandContext(t.Context(), "bash", "-c", guard.Run)
 				cmd.Env = []string{"SCOPE_RESULT=" + scope, "MODE=" + mode, "UNIT_RESULT=" + result}
-				want := scope == "success" && result == "success" && (mode == "full" || mode == "docs" || mode == "affected" || mode == "devtools")
+				want := scope == "success" && result == "success" && (mode == "full" || mode == "docs" || mode == "frontend" || mode == "affected" || mode == "devtools")
 				if got := cmd.Run() == nil; got != want {
 					t.Fatalf("gate(%s,%s,%s) = %t; want %t", scope, mode, result, got, want)
 				}

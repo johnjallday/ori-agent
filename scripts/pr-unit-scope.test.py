@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('scope', Path(__file__).with_name('pr-unit-scope.py'))
 scope = importlib.util.module_from_spec(spec)
@@ -39,6 +40,47 @@ class PRScope(unittest.TestCase):
                       '.github/workflows/ci.yml', 'scripts/pr-unit-scope.py', 'scripts/unreviewed.py',
                       'docs/architecture/contract.md', 'docs/other.md']:
             self.assertEqual(scope.path_mode([*scripts, other]), 'full', other)
+
+    def test_only_reviewed_browser_inputs_are_independent(self):
+        independent = ['tests/workspace-chat-restore.spec.ts', 'tests/agents-roster.a11y.spec.js',
+                       'tests/helpers/notes-setup.ts', 'playwright.config.ts', 'playwright.files-map.config.ts',
+                       'eslint.config.js', 'tests/fixtures/workspace-command-map.snapshot.html']
+        for path in independent:
+            self.assertEqual(scope.path_mode([path, 'docs/testing/guide.md']), 'frontend', path)
+        for path in ['tests/fixtures/resource-studio/view.js', 'tests/fixtures/chat-setup-plugin/notebook.cjs',
+                     'tests/fixtures/new.snapshot.html', 'tests/fixtures/untrusted.spec.ts', 'tests/helpers/model_helper.go',
+                     'tests/integration/api_test.go', 'package.json', 'scripts/check-user-facing-task-copy.mjs',
+                     'docs/architecture/assistant-program-contract.md', 'internal/x/testdata/input.go',
+                     'internal/web/static/input/testdata/example.js']:
+            self.assertEqual(scope.path_mode([*independent, path]), 'full', path)
+        embedded = 'internal/web/static/js/modules/session-restore.test.js'
+        for changes in [independent + [embedded], [embedded] + independent]:
+            self.assertEqual(scope.path_mode(changes), 'candidate')
+            self.assertEqual(scope.affected(changes, [pkg('web'), pkg('app', TestImports=['web'])], ROOT),
+                             ['app', 'web'])
+
+    def test_embedded_assets_keep_source_audits_and_importers(self):
+        packages = [pkg('web'), pkg('server', Imports=['web']), pkg('app', XTestImports=['server']),
+                    pkg('agent'), pkg('projecttemplates'), pkg('personalassistant'), pkg('other', Imports=['app'])]
+        for path, reader in [('static/js/modules/personal-hq-knowledge.js', 'personalassistant'),
+                             ('templates/pages/workspace-assistant.tmpl', 'projecttemplates')]:
+            names = scope.affected(['internal/web/' + path], packages, ROOT)
+            self.assertEqual(names, sorted(['web', 'server', 'app', 'agent', reader]))
+
+    def test_both_platform_graphs_must_support_the_union(self):
+        paths = ['internal/web/static/site.css']
+        both = {'web', 'server', 'menubar'}
+        linux = both, ['web', 'server']
+        darwin = both, ['web', 'menubar']
+        with patch.object(scope, 'target_packages', side_effect=[linux, darwin]):
+            self.assertEqual(scope.affected_packages(paths), sorted(both))
+        for second in [({'web'}, ['web']), (both, None), ValueError('incomplete listing'),
+                       subprocess.CalledProcessError(2, 'go list')]:
+            with patch.object(scope, 'target_packages', side_effect=[linux, second]):
+                self.assertIsNone(scope.affected_packages(paths))
+        names = [str(i) for i in range(scope.MAX_PACKAGES + 1)]
+        with patch.object(scope, 'target_packages', side_effect=[(set(names), names[1:]), (set(names), names[:-1])]):
+            self.assertIsNone(scope.affected_packages(paths))
 
     def test_macos_adapter_scope(self):
         product = ['README.md', 'docs/guide.md', 'internal/web/static/page.js', 'cmd/server/main.go']
@@ -104,6 +146,15 @@ class PRScope(unittest.TestCase):
             commit()
             base = run('git', 'rev-parse', 'HEAD').stdout.strip()
             run('git', 'update-ref', 'refs/remotes/origin/dev', base)
+            (root / 'tests').mkdir()
+            (root / 'tests' / 'journey.spec.ts').write_text('// browser only\n')
+            commit()
+            run(sys.executable, script, 'paths', base)
+            self.assertIn('mode=frontend', output.read_text().splitlines())
+            log = local_gate()
+            self.assertIn('unit scope frontend', log)
+            self.assertNotIn('FULL', log)
+            self.assertNotIn('SCOPED', log)
             test = package / 'example_test.go'
             test.write_text('package example\nimport "testing"\nfunc TestGate(t *testing.T) {}\n')
             commit()

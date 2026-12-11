@@ -201,7 +201,8 @@ jobs:
       - name: Run affected packages or request the full matrix
         id: affected
         if: steps.paths.outputs.mode == 'candidate'
-        run: python3 scripts/pr-unit-scope.py test "$MERGE_BASE_PARENT"
+        shell: bash
+        run: git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py" | python3 - test "$MERGE_BASE_PARENT"
       - name: Report selected unit scope
         env:
           MODE: ${{ steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
@@ -444,7 +445,7 @@ jobs:
           UNIT_RESULT: ${{ needs.test-unit-run.result }}
         run: |
           case "$SCOPE_RESULT:$MODE:$UNIT_RESULT" in
-            success:full:success|success:affected:success|success:docs:success|success:devtools:success) ;;
+            success:full:success|success:affected:success|success:docs:success|success:frontend:success|success:devtools:success) ;;
             *) echo "::error::Unexpected unit results: $SCOPE_RESULT:$MODE:$UNIT_RESULT"; exit 1 ;;
           esac
 
