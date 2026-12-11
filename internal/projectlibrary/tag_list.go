@@ -97,12 +97,6 @@ type TagListEntry struct {
 	Starter bool   `json:"starter,omitempty"`
 }
 
-// tagListPlace is where the drawn list puts one word.
-type tagListPlace struct {
-	kind  string
-	value string
-}
-
 // TagListView draws the Base's list for its declared kinds; nil when the tags
 // field declares none, so such a Base answers exactly as before (R4).
 //
@@ -277,7 +271,7 @@ type TagListAdd struct {
 // applyListAdds records the typed words a tag write saved. saved holds, by tag
 // key, the spelling the write stored on at least one song. It changes only the
 // list; it reports whether it changed it.
-func applyListAdds(doc *Document, fieldID string, kinds *projecttemplates.ProjectCardTagKinds,
+func applyListAdds(doc *Document, kinds *projecttemplates.ProjectCardTagKinds,
 	adds []TagListAdd, saved map[string]string, before []TagUse) bool {
 	if len(adds) == 0 || kinds == nil {
 		return false

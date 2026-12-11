@@ -433,7 +433,7 @@ func (s *Store) CommitBulkFieldsByKind(scope Scope, entries []BulkFieldsEntry, p
 						saved[TagKey(tag)] = tag
 					}
 				}
-				applyListAdds(current, fieldID, kinds, listAdds, saved, before)
+				applyListAdds(current, kinds, listAdds, saved, before)
 			}
 			return "bulk-fields:" + digest[:40], nil
 		})
