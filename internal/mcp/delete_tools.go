@@ -134,6 +134,23 @@ func (s *Server) DeleteToolNames(ctx context.Context) ([]string, error) {
 	return slices.Compact(names), nil
 }
 
+// SwitchedOffReason is consulted after a named lookup misses. Only inspect
+// servers the caller actually resolved for this agent and workspace.
+func (r *Registry) SwitchedOffReason(servers []string, name string) string {
+	for _, server := range servers {
+		_, off, err := r.GetToolsWithOffNames(server)
+		if err != nil {
+			continue
+		}
+		for _, t := range off {
+			if t.Tool == name {
+				return t.Message()
+			}
+		}
+	}
+	return ""
+}
+
 // GetToolsWithOffNames returns the same callable set as GetToolsForServer,
 // plus inert names so a chat can explain a refusal without receiving a tool.
 func (r *Registry) GetToolsWithOffNames(name string) ([]toolapi.Tool, []OffTool, error) {

@@ -1477,6 +1477,12 @@ func (h *Handler) handleDirectToolCommand(w http.ResponseWriter, r *http.Request
 	}
 
 	if req.PlanBeforeAction && approvedActionPlanID == "" {
+		if _, found := h.findTool(ag, cmd.ToolName); !found {
+			if reason := h.switchedOffReason(ag, cmd.ToolName); reason != "" {
+				writeJSONResponse(w, formatDirectToolResponse(&DirectToolResult{ToolName: cmd.ToolName, ToolArgs: cmd.Args, Result: reason, Error: reason}))
+				return
+			}
+		}
 		// A `/tool` command is the canonical immediate action: the user named
 		// exactly one tool, so there is nothing to plan.
 		preview, err := directToolPreview(q, cmd)
@@ -1697,6 +1703,7 @@ func writeNeedsNewAgentReply(w http.ResponseWriter, planner *types.PlannerDecisi
 // except when an MCP tool should supersede a same-named utility tool. The
 // list is then filtered for an invoked skill and path-prioritized.
 func (h *Handler) buildChatToolList(ag *resolvedChatAgent, current string, invokedSkill *skillInvocation) []llm.Tool {
+	ag.offTools = nil
 	tools := []llm.Tool{}
 	toolIndex := make(map[string]int)
 	toolSource := make(map[string]string)
@@ -1759,11 +1766,12 @@ func (h *Handler) buildChatToolList(ag *resolvedChatAgent, current string, invok
 		logger.Debug("Loading MCP tools for agent", logger.Fields{"agent": current})
 		for _, serverName := range ag.MCPServers {
 			logger.Debug("Attempting to get tools for MCP server", logger.Fields{"server": serverName})
-			mcpTools, err := h.getMCPToolsForServer(serverName)
+			mcpTools, off, err := h.getMCPToolInventory(serverName)
 			if err != nil {
 				logger.Warn("Failed to get MCP tools for server", logger.Fields{"server": serverName, "error": err})
 				continue
 			}
+			ag.offTools = append(ag.offTools, offNamesForAgent(off, ag.MCPToolAllowlist, serverName)...)
 			mcpTools = filterAllowedMCPTools(mcpTools, ag.MCPToolAllowlist, serverName)
 			mcpTools = applyMCPRepoScope(mcpTools, ag.MCPRepoScope, serverName)
 			for _, mcpTool := range mcpTools {

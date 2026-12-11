@@ -243,6 +243,9 @@ func (h *Handler) resolveApprovedCall(p *pendingWriteCard, c writeProposal) (*co
 	resolved, _ := h.findTool(ag, c.requested)
 	bound, ok := resolved.(*connectedChatTool)
 	if !ok || bound.runtime != c.runtime || bound.Definition().Name != c.call.Tool {
+		if reason := h.switchedOffReason(ag, c.call.Tool); reason != "" {
+			return nil, errors.New(reason)
+		}
 		return nil, errors.New("this tool is no longer available on the connection")
 	}
 	args, err := preparedArguments(bound.Tool, c.call.Arguments)

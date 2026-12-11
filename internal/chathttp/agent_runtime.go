@@ -10,6 +10,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/mcp"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -48,6 +49,7 @@ type resolvedChatAgent struct {
 	appliedProvider string
 	appliedModel    string
 	route           normalizedChatRouteContext
+	offTools        []mcp.OffTool // inert names from this turn's tool discovery, never persisted
 	MCPServers      []string
 	EffectiveSkills []workspace.ResolvedSkill
 	// RoleSkills are the skills of a Base role the agent holds on top of its
