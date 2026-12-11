@@ -1526,6 +1526,12 @@ func (h *LLMTaskHandler) executeToolCall(ctx context.Context, ag *resolvedTaskAg
 			Error: fmt.Errorf("tool %s not found", toolCall.Name),
 		}
 
+		if r, ok := h.mcpRegistry.(interface{ SwitchedOffReason([]string, string) string }); ok && ag != nil {
+			if msg := r.SwitchedOffReason(ag.MCPServers, toolCall.Name); msg != "" {
+				result.Error = errors.New(msg)
+			}
+		}
+
 		// Publish tool result event (error)
 		if h.eventBus != nil {
 			event := NewTaskEvent(EventTaskToolResult, task.WorkspaceID, task.ID, agentName, map[string]any{
@@ -1716,6 +1722,14 @@ func (h *LLMTaskHandler) resolveNativeMCPSpecs(ag *resolvedTaskAgent) []llm.MCPS
 		cfg, ok := configByName[name]
 		if !ok || strings.TrimSpace(cfg.Command) == "" {
 			continue
+		}
+		// The CLI launches an independent process: it cannot enforce Ori's
+		// live veto if that server gains or reclassifies a tool during a run.
+		if source := cfg.DeletePolicySource; source != nil {
+			policy, err := source.CurrentDeletePolicy()
+			if err != nil || policy.Protected {
+				continue
+			}
 		}
 		specs = append(specs, llm.MCPServerSpec{
 			Name:    nativeMCPAlias(name),

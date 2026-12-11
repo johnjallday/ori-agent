@@ -517,6 +517,7 @@ func (h *HTTPHandler) GetToolboxWorkshop(w http.ResponseWriter, r *http.Request)
 
 	inventory := BuildWorkshopInventory(ws, instance, recipe, learned, h.toolboxLibrary, capacity, expertMode)
 	inventory.ToolboxID = toolboxID
+	h.addDeleteToolInventory(r.Context(), ws, inventory.WorkspaceProvided)
 
 	writeToolboxJSON(w, http.StatusOK, map[string]any{
 		"workshop":          inventory,

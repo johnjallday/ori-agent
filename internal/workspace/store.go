@@ -1626,6 +1626,7 @@ func (s *FileStore) Import(folderPath string) (*Workspace, string, error) {
 	if err := stripImportedLearningTree(targetPath); err != nil {
 		return nil, "", err
 	}
+	ResetImportedDeleteTools(ws)
 	StripLearningImportAuthority(ws)
 
 	// Compute relative path for storage

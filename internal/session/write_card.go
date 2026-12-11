@@ -23,6 +23,7 @@ type WriteCard struct {
 }
 
 type WriteCardCall struct {
+	CanDelete  bool     `json:"can_delete,omitempty"`
 	Connection string   `json:"connection"`
 	Tool       string   `json:"tool"`
 	Arguments  string   `json:"arguments"`

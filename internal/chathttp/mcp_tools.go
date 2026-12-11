@@ -6,34 +6,46 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/githubscope"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/mcp"
 	"github.com/johnjallday/ori-agent/internal/toolapi"
 )
 
 func (h *Handler) getMCPToolsForServer(serverName string) ([]toolapi.Tool, error) {
-	if h.mcpRegistry == nil {
-		return nil, fmt.Errorf("mcp registry is not configured")
-	}
+	tools, _, err := h.getMCPToolInventory(serverName)
+	return tools, err
+}
 
-	mcpTools, err := h.mcpRegistry.GetToolsForServer(serverName)
-	if err == nil {
-		return mcpTools, nil
+func (h *Handler) getMCPToolInventory(serverName string) ([]toolapi.Tool, []mcp.OffTool, error) {
+	if h.mcpRegistry == nil {
+		return nil, nil, fmt.Errorf("mcp registry is not configured")
 	}
+	list := func() ([]toolapi.Tool, []mcp.OffTool, error) {
+		if registry, ok := h.mcpRegistry.(interface {
+			GetToolsWithOffNames(string) ([]toolapi.Tool, []mcp.OffTool, error)
+		}); ok {
+			return registry.GetToolsWithOffNames(serverName)
+		}
+		tools, err := h.mcpRegistry.GetToolsForServer(serverName)
+		return tools, nil, err
+	}
+	tools, off, err := list()
 	if !isMCPServerNotRunningError(err) {
-		return nil, err
+		return tools, off, err
 	}
 
 	logger.Info("MCP server is not running; attempting lazy start", logger.Fields{"server": serverName})
 	if startErr := h.mcpRegistry.StartServer(serverName); startErr != nil {
-		return nil, fmt.Errorf("failed to start MCP server %q: %w", serverName, startErr)
+		return nil, nil, fmt.Errorf("failed to start MCP server %q: %w", serverName, startErr)
 	}
 
-	mcpTools, retryErr := h.mcpRegistry.GetToolsForServer(serverName)
-	if retryErr != nil {
-		return nil, fmt.Errorf("MCP server %q started but tool discovery failed: %w", serverName, retryErr)
-	}
+	return list()
+}
 
-	logger.Info("MCP server started and tools loaded", logger.Fields{"server": serverName, "tool_count": len(mcpTools)})
-	return mcpTools, nil
+func (h *Handler) switchedOffReason(ag *resolvedChatAgent, name string) string {
+	if r, ok := h.mcpRegistry.(interface{ SwitchedOffReason([]string, string) string }); ok {
+		return r.SwitchedOffReason(ag.MCPServers, name)
+	}
+	return ""
 }
 
 func isMCPServerNotRunningError(err error) bool {

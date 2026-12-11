@@ -136,5 +136,5 @@ func BindRepo(ws *agentworkspace.Workspace, fullName string) error {
 	// Re-apply the tool boundary on every bind, so a binding that predates
 	// hardening (or was widened by hand) is corrected the moment the
 	// workspace is configured.
-	return ws.UpsertMCPBinding(HardenBinding(binding))
+	return ws.UpsertProvisionedMCPBinding(HardenBinding(binding))
 }

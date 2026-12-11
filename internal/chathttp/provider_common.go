@@ -525,6 +525,9 @@ func (h *Handler) executeToolCallsCommonWithSession(
 
 		if !found {
 			result = fmt.Sprintf("❌ Error: Tool %q not found", name)
+			if reason := h.switchedOffReason(ag, name); reason != "" {
+				result = reason
+			}
 			logger.Warn("Tool not found", logger.Fields{"tool": name})
 			err = fmt.Errorf("tool not found: %s", name)
 		} else if err != nil {

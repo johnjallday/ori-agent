@@ -61,15 +61,17 @@ func applyAgentLocalConfig(ag *agent.Agent, data []byte) error {
 }
 
 type localMCPConfig struct {
-	ManagedFiles      bool                  `json:"managed_files,omitempty"`
-	ChatReadMarks     []string              `json:"chat_read_marks,omitempty"`
-	ServerName        string                `json:"server_name"`
-	RuntimeKind       BindingRuntimeKind    `json:"runtime_kind"`
-	Config            map[string]any        `json:"config"`
-	Scope             map[string]any        `json:"scope"`
-	AllowedTools      []string              `json:"allowed_tools"`
-	DefaultSideEffect SideEffect            `json:"default_side_effect"`
-	ToolOverrides     map[string]SideEffect `json:"tool_overrides"`
+	DeleteToolMode     DeleteToolMode        `json:"delete_tool_mode,omitempty"`
+	EnabledDeleteTools []string              `json:"enabled_delete_tools,omitempty"`
+	ManagedFiles       bool                  `json:"managed_files,omitempty"`
+	ChatReadMarks      []string              `json:"chat_read_marks,omitempty"`
+	ServerName         string                `json:"server_name"`
+	RuntimeKind        BindingRuntimeKind    `json:"runtime_kind"`
+	Config             map[string]any        `json:"config"`
+	Scope              map[string]any        `json:"scope"`
+	AllowedTools       []string              `json:"allowed_tools"`
+	DefaultSideEffect  SideEffect            `json:"default_side_effect"`
+	ToolOverrides      map[string]SideEffect `json:"tool_overrides"`
 }
 
 type localSkillConfig struct {
@@ -123,9 +125,11 @@ func splitWorkspaceLocalConfig(input *Workspace) (*Workspace, []byte, error) {
 			return nil, nil, ErrLocalConfigInvalid
 		}
 		private.MCP[binding.ID] = localMCPConfig{ServerName: binding.ServerName, RuntimeKind: binding.RuntimeKind, Config: binding.Config, Scope: binding.Scope,
+			DeleteToolMode: binding.DeleteToolMode, EnabledDeleteTools: binding.EnabledDeleteTools,
 			ManagedFiles: binding.ManagedFiles, ChatReadMarks: binding.ChatReadMarks, AllowedTools: binding.AllowedTools, DefaultSideEffect: binding.DefaultSideEffect, ToolOverrides: binding.ToolOverrides}
 		binding.Config, binding.Scope = nil, nil
 		binding.ManagedFiles = false
+		binding.EnabledDeleteTools = nil
 		binding.ChatReadMarks = nil
 		binding.AllowedTools = []string{}
 		binding.DefaultSideEffect, binding.ToolOverrides = "", nil
@@ -196,11 +200,12 @@ func applyBindingsLocalConfig(ws *Workspace, data []byte) error {
 	for i := range ws.MCPBindings {
 		binding := &ws.MCPBindings[i]
 		if value, exists := private.MCP[binding.ID]; exists {
-			if value.ServerName != binding.ServerName || value.RuntimeKind != binding.RuntimeKind {
+			if value.ServerName != binding.ServerName || value.RuntimeKind != binding.RuntimeKind || value.DeleteToolMode != binding.DeleteToolMode {
 				return ErrLocalConfigInvalid
 			}
 			binding.Config, binding.Scope = value.Config, value.Scope
 			binding.ManagedFiles = value.ManagedFiles
+			binding.EnabledDeleteTools = value.EnabledDeleteTools
 			binding.ChatReadMarks = value.ChatReadMarks
 			binding.AllowedTools = value.AllowedTools
 			binding.DefaultSideEffect, binding.ToolOverrides = value.DefaultSideEffect, value.ToolOverrides

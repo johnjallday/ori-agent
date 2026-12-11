@@ -1046,6 +1046,10 @@ type MCPBinding struct {
 	// ChatReadMarks records only the provenance of read overrides set on a chat card,
 	// so the toolbox can undo those without removing a setup-owned override.
 	ChatReadMarks []string `json:"chat_read_marks,omitempty"`
+	// Empty mode denotes a pre-policy connection. Opt-ins belong only to the
+	// local connection; a toolbox or an imported definition cannot grant one.
+	DeleteToolMode     DeleteToolMode `json:"delete_tool_mode,omitempty"`
+	EnabledDeleteTools []string       `json:"enabled_delete_tools,omitempty"`
 
 	// ToolOverrides maps individual tool names to a SideEffect classification,
 	// overriding DefaultSideEffect for that tool. Used for mixed-capability

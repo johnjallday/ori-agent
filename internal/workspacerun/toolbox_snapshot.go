@@ -3,6 +3,7 @@ package workspacerun
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -90,9 +91,12 @@ type SnapshotSkill struct {
 // SnapshotMCP is one binding the run was given, with the exact operations it
 // could actually call.
 type SnapshotMCP struct {
-	BindingID  string `json:"binding_id"`
-	ServerName string `json:"server_name,omitempty"`
-	Alias      string `json:"alias,omitempty"`
+	// Captured for audit, never used to override a current connection veto.
+	DeleteToolMode     string   `json:"delete_tool_mode,omitempty"`
+	EnabledDeleteTools []string `json:"enabled_delete_tools,omitempty"`
+	BindingID          string   `json:"binding_id"`
+	ServerName         string   `json:"server_name,omitempty"`
+	Alias              string   `json:"alias,omitempty"`
 	// RuntimeServerName is the materialized name the runtime used. It is what
 	// trace events carry, so it is the join key between the snapshot and what
 	// actually happened.
@@ -133,6 +137,12 @@ func (s *RunToolboxSnapshot) ComputeHash() string {
 	for _, binding := range s.MCPBindings {
 		tools := append([]string(nil), binding.AllowedTools...)
 		sort.Strings(tools)
+		if binding.DeleteToolMode != "" {
+			enabled := append([]string(nil), binding.EnabledDeleteTools...)
+			sort.Strings(enabled)
+			policy, _ := json.Marshal([]any{binding.BindingID, binding.DeleteToolMode, enabled})
+			parts = append(parts, "delete-policy:"+string(policy))
+		}
 		parts = append(parts, "mcp:"+strings.ToLower(binding.BindingID)+":"+strings.Join(tools, ","))
 	}
 	sort.Strings(parts)
@@ -162,6 +172,7 @@ func (s *RunToolboxSnapshot) Clone() *RunToolboxSnapshot {
 		cp.MCPBindings = make([]SnapshotMCP, len(s.MCPBindings))
 		for i, binding := range s.MCPBindings {
 			cp.MCPBindings[i] = binding
+			cp.MCPBindings[i].EnabledDeleteTools = append([]string(nil), binding.EnabledDeleteTools...)
 			cp.MCPBindings[i].AllowedTools = append([]string(nil), binding.AllowedTools...)
 			if binding.Scope != nil {
 				scope := make(map[string]any, len(binding.Scope))

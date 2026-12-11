@@ -445,6 +445,29 @@ test('core capabilities are locked and cost no skill space (FR-47, FR-48)', asyn
   assert.match(host.textContent, /Always available in this workspace/);
 });
 
+test('connection switches name the missing recipe and send only the selected tool choice', async () => {
+  const workshop = workshopFixture();
+  workshop.workspace_provided[0].delete_tools = [
+    { name: 'delete_item', on: true, missing_from: ['Writer (Ava)'] }
+  ];
+  workshop.workspace_provided[1].delete_tools_unavailable = true;
+  const { api, host, requests } = load({ workshop });
+  await api.init({ agentInstanceId: 'inst-1' });
+  const control = host.querySelector('[aria-label="delete_item on Notes"]');
+  assert.equal(control.getAttribute('aria-checked'), 'true');
+  assert.match(host.textContent, /Not ticked in: Writer \(Ava\)/);
+  assert.match(host.textContent, /could not list this connection/);
+  await control.listeners.click[0]();
+  const writes = requests.filter(r => r.method === 'POST');
+  assert.deepEqual(writes, [
+    {
+      url: '/api/workspaces/ws-1/mcp-bindings/mb-1/delete-tools',
+      method: 'POST',
+      body: { tool: 'delete_item', on: false }
+    }
+  ]);
+});
+
 test('an MCP card shows connection, scope, operations, and risk in text (FR-50)', async () => {
   const { api, host } = load();
   await api.init({ agentInstanceId: 'inst-1' });

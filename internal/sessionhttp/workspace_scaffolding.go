@@ -45,7 +45,8 @@ func provisionAnchoredScaffolding(ws *session.Workspace, path string) error {
 	}
 	binding := agentworkspace.MCPBinding{
 		ID: uuid.NewString(), ServerName: "filesystem", Alias: anchorFolderMCPAlias,
-		Enabled: true, Config: map[string]any{"roots": []string{path}},
+		DeleteToolMode: agentworkspace.DeleteToolsProvisioned,
+		Enabled:        true, Config: map[string]any{"roots": []string{path}},
 		DefaultSideEffect: agentworkspace.SideEffectRead,
 		AllowedTools:      append([]string(nil), anchorFolderReadTools[:]...),
 		CreatedAt:         now, UpdatedAt: now,
@@ -111,11 +112,12 @@ func newWorkspaceDirectoryReference(ws *session.Workspace, referencePath string,
 // binding rooted at the given directories.
 func newWorkspaceFilesMCPBinding(roots []string, now time.Time) agentworkspace.MCPBinding {
 	return agentworkspace.MCPBinding{
-		ID:           uuid.New().String(),
-		ServerName:   "filesystem",
-		Alias:        workspaceFilesMCPAlias,
-		ManagedFiles: true,
-		Enabled:      true,
+		ID:             uuid.New().String(),
+		ServerName:     "filesystem",
+		Alias:          workspaceFilesMCPAlias,
+		ManagedFiles:   true,
+		DeleteToolMode: agentworkspace.DeleteToolsProvisioned,
+		Enabled:        true,
 		Config: map[string]any{
 			"roots": append([]string(nil), roots...),
 		},

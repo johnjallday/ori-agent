@@ -38,7 +38,8 @@ func stripImportedLearningTree(root string) error {
 	if err != nil {
 		return fmt.Errorf("decode imported learning metadata: %w", err)
 	}
-	if StripLearningImportAuthority(ws) {
+	bindingsChanged := ResetImportedDeleteTools(ws)
+	if StripLearningImportAuthority(ws) || bindingsChanged {
 		projected, err := ws.ToJSON()
 		if err != nil {
 			return err

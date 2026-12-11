@@ -132,6 +132,9 @@ func (h *Handler) executeDirectTool(ctx context.Context, ag *resolvedChatAgent, 
 		availableTools := h.getAvailableToolNames(ag)
 		result.Success = false
 		result.Error = fmt.Sprintf("Tool '%s' not found. Available tools: %s", cmd.ToolName, strings.Join(availableTools, ", "))
+		if reason := h.switchedOffReason(ag, cmd.ToolName); reason != "" {
+			result.Error = reason
+		}
 		result.Result = fmt.Sprintf("❌ %s", result.Error)
 		result.ExecutionTimeMs = time.Since(startTime).Milliseconds()
 		return result

@@ -1003,6 +1003,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		// Unlinking a folder agents could change ends that access on the running
 		// connection too, not only in the record.
 		b.workspaceHandler.SetFilesystemConnectionRefresher(b.runtimeResolver)
+		b.workspaceHandler.SetDeleteToolCatalog(b.runtimeResolver)
 	}
 	// A folder linked from one of the two doors gets its lead's look; unlinking
 	// ends it (link-folder-look). The folder agent is looked up at call time.

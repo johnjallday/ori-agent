@@ -1938,6 +1938,7 @@ func registerWorkspaceRuntimeRoutes(mux *http.ServeMux, s *Server) {
 	// MCP binding routes (Go 1.22+ method patterns)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/mcp-bindings", s.Handlers.Workspace.CreateMCPBinding)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/mcp-bindings", s.Handlers.Workspace.ListMCPBindings)
+	mux.Handle("POST /api/workspaces/{workspaceID}/mcp-bindings/{bindingID}/delete-tools", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.Handlers.Workspace.SetDeleteTool)))
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/mcp-bindings/{bindingID}/ask-again", s.Handlers.Workspace.AskAgain)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/mcp-bindings/{bindingID}", s.Handlers.Workspace.GetMCPBinding)
 	mux.HandleFunc("PUT /api/workspaces/{workspaceID}/mcp-bindings/{bindingID}", s.Handlers.Workspace.UpdateMCPBinding)

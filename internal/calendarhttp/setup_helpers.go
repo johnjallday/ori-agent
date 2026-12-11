@@ -407,7 +407,7 @@ func (h *Handler) applySave(ctx context.Context, ws *agentworkspace.Workspace, u
 	binding.Config = calendar.WriteBindingSettings(binding.Config, settings)
 	binding.Enabled = true
 
-	if err := ws.UpsertMCPBinding(*binding); err != nil {
+	if err := ws.UpsertProvisionedMCPBinding(*binding); err != nil {
 		return err
 	}
 	return h.grantCalendarBindingToRoster(ws, binding.ID)

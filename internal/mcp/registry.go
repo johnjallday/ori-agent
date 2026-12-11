@@ -206,23 +206,11 @@ func (r *Registry) GetServerStatus(name string) (ServerStatus, error) {
 
 // GetAllTools returns all tools from all running servers as adapters
 func (r *Registry) GetAllTools() []toolapi.Tool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
 	var tools []toolapi.Tool
-
-	for _, server := range r.servers {
-		if server.GetStatus() != StatusRunning {
-			continue
-		}
-
-		mcpTools := server.GetTools()
-		for _, tool := range mcpTools {
-			if !toolAllowed(server.config.URL, tool.Name) {
-				continue
-			}
-			adapter := NewMCPAdapter(server, tool)
-			tools = append(tools, adapter)
+	for _, config := range r.ListServers() {
+		available, err := r.GetToolsForServer(config.Name)
+		if err == nil {
+			tools = append(tools, available...)
 		}
 	}
 
@@ -231,27 +219,8 @@ func (r *Registry) GetAllTools() []toolapi.Tool {
 
 // GetToolsForServer returns all tools from a specific server as adapters
 func (r *Registry) GetToolsForServer(serverName string) ([]toolapi.Tool, error) {
-	server, err := r.GetServer(serverName)
-	if err != nil {
-		return nil, err
-	}
-
-	if server.GetStatus() != StatusRunning {
-		return nil, fmt.Errorf("server %s is not running", serverName)
-	}
-
-	mcpTools := server.GetTools()
-	tools := make([]toolapi.Tool, 0, len(mcpTools))
-
-	for _, tool := range mcpTools {
-		if !toolAllowed(server.config.URL, tool.Name) {
-			continue
-		}
-		adapter := NewMCPAdapter(server, tool)
-		tools = append(tools, adapter)
-	}
-
-	return tools, nil
+	tools, _, err := r.GetToolsWithOffNames(serverName)
+	return tools, err
 }
 
 // CallTool calls a tool on a specific server

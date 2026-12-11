@@ -919,6 +919,30 @@
     );
   }
 
+  function deleteToolControl(item, text, payload, attrs) {
+    const control = el('button', {
+      className: 'btn btn-outline-secondary btn-sm ms-2',
+      text,
+      attrs: { type: 'button', ...attrs }
+    });
+    control.addEventListener('click', async () => {
+      control.disabled = true;
+      try {
+        await readJSON(
+          await api('/mcp-bindings/' + encodeURIComponent(item.binding_id) + '/delete-tools', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          })
+        );
+        await load();
+      } catch (error) {
+        state.error = error.message;
+        await load({ keepError: true });
+      }
+    });
+    return control;
+  }
+
   function mcpCard(item) {
     const editing = !!state.draft;
     const draftEntry = editing ? draftBinding(item.binding_id) : null;
@@ -993,6 +1017,35 @@
       children.push(el('p', { className: 'ws-toolbox-card-warn', text: item.unavailable_reason }));
     }
 
+    if (item.delete_tools_unavailable) {
+      children.push(el('p', { text: 'Delete tools: could not list this connection’s tools.' }));
+    } else if (item.legacy_delete_tools && item.delete_tools?.length) {
+      const names = item.delete_tools.map(tool => tool.name);
+      children.push(
+        el('p', {
+          text: `${names.length} delete ${names.length === 1 ? 'tool is' : 'tools are'} on: ${names.join(', ')}`
+        }),
+        deleteToolControl(item, 'Switch off delete tools', { adopt: true }, {})
+      );
+    } else if (item.delete_tools?.length) {
+      const off = item.delete_tools.filter(tool => !tool.on).length;
+      children.push(el('strong', { text: 'Delete tools · ' + off + ' off' }));
+      for (const tool of item.delete_tools) {
+        const toggle = deleteToolControl(
+          item,
+          tool.on ? 'On' : 'Off',
+          { tool: tool.name, on: !tool.on },
+          {
+            role: 'switch',
+            'aria-label': tool.name + ' on ' + item.display_name,
+            'aria-checked': tool.on
+          }
+        );
+        children.push(el('p', {}, [el('span', { text: tool.name }), toggle]));
+        if (tool.missing_from?.length)
+          children.push(el('p', { text: 'Not ticked in: ' + tool.missing_from.join(', ') }));
+      }
+    }
     for (const tool of item.chat_read_marks || []) {
       const undo = el('button', {
         className: 'btn btn-outline-secondary btn-sm ms-2',
@@ -1022,7 +1075,7 @@
       children.push(
         el('p', {
           className: 'ws-toolbox-card-warn',
-          text: 'This connection allows every operation. Ori needs an explicit list before it can be saved in a toolbox.'
+          text: 'This connection has no explicit tool list. Ori needs an explicit list before it can be saved in a toolbox.'
         })
       );
     } else if (item.exposed_tools && item.exposed_tools.length) {

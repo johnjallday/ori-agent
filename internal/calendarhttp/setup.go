@@ -178,7 +178,7 @@ func (h *Handler) Connector(w http.ResponseWriter, r *http.Request) {
 	if builtIn, ok := calendar.BuiltInMapping(serverName); ok {
 		binding.CapabilityMappings = []agentworkspace.CapabilityMapping{builtIn}
 	}
-	if err := ws.UpsertMCPBinding(*binding); err != nil {
+	if err := ws.UpsertProvisionedMCPBinding(*binding); err != nil {
 		orihttp.BadRequest(w, err.Error())
 		return
 	}

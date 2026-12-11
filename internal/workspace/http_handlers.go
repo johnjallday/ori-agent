@@ -62,6 +62,7 @@ type HTTPHandler struct {
 	// filesystemConnections brings running file connections in line after a
 	// link's access changed. Optional: without it the change takes effect when
 	// the next turn resolves the workspace's connections.
+	deleteCatalog         deleteToolCatalog
 	filesystemConnections filesystemConnectionRefresher
 	// linkedFolderLooks starts the lead's look at a folder linked from a door.
 	// Optional: without it a link is a plain link.
