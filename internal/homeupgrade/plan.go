@@ -37,9 +37,33 @@ func (s *Service) derivePlan(ctx context.Context, ownerID, pluginID string) (Pla
 	if len(homes) > maxHomes {
 		return Plan{}, Target{}, ErrTooLarge
 	}
-	target, err := s.plugins.Target(ctx, installed)
+	// The newest release this upgrade accepts, newest first: a release the
+	// upgrade refuses (a wording change with a changed dashboard) is passed
+	// over for an older one between, which moves the Base forward one review
+	// at a time (tags-by-kind 2.1). Commit walks again; landing on another
+	// release than the review's changes the plan digest, so it is stale.
+	var refused error
+	target, err := s.plugins.Target(ctx, installed, func(candidate Target) (bool, error) {
+		_, err := guidanceOnlyPrograms(installed, candidate)
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, ErrNotGuidanceOnly):
+			if refused == nil {
+				refused = err
+			}
+			return false, nil
+		case errors.Is(err, ErrCurrent):
+			return false, nil
+		default:
+			return false, err
+		}
+	})
 	if err != nil {
 		if errors.Is(err, ErrCurrent) {
+			if refused != nil {
+				return Plan{}, Target{}, refused
+			}
 			return Plan{}, Target{}, ErrCurrent
 		}
 		return Plan{}, Target{}, errors.Join(ErrUnavailable, err)
@@ -153,7 +177,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		return nil, ErrNotGuidanceOnly
 	}
 	programs := make([]PlanProgram, 0, len(currentHomes))
-	var addsProfile, addsResource, addsProjectCard, addsProjectSheet, addsDefaultName, addsTagsField bool
+	var addsProfile, addsResource, addsProjectCard, addsProjectSheet, addsDefaultName, addsTagsField, addsTagKinds bool
 	allowDisplayWords := slices.Contains(next.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeDisplayWordsV1)
 	var changesDisplayWords bool
 	for index := range currentHomes {
@@ -173,7 +197,16 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		addsProjectCard = addsProjectCard || change.AddsProjectCard
 		addsProjectSheet = addsProjectSheet || change.AddsProjectSheet
 		addsTagsField = addsTagsField || change.AddsTagsField
+		addsTagKinds = addsTagKinds || change.TagKinds != nil
 		addsResource = addsResource || len(change.AddedResourceAttachments) > 0
+		var tagKinds *PlanTagKinds
+		if kinds := change.TagKinds; kinds != nil {
+			tagKinds = &PlanTagKinds{FieldLabel: kinds.FieldLabel, Added: kinds.Added,
+				Kinds: append([]string(nil), kinds.Kinds...), Words: kinds.Words}
+			if card := nextHomes[index].ProjectCard; card != nil {
+				tagKinds.Noun = card.Noun
+			}
+		}
 		added := make([]PlanResourceAttachment, 0, len(change.AddedResourceAttachments))
 		for _, attachment := range change.AddedResourceAttachments {
 			added = append(added, PlanResourceAttachment{
@@ -212,6 +245,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 			RolePrompts:         change.RolePrompts,
 			AddsHomeProfile:     change.AddsHomeProfile, HomeProfileTitle: change.HomeProfileTitle,
 			AddsResourceAttachments: added,
+			TagKinds:                tagKinds,
 		})
 	}
 	// A type rename is not a vehicle for changing creation defaults or
@@ -265,6 +299,11 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	// tags field, appended to a card or inside an added one (home-songs-style).
 	if addsTagsField && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureProjectCardTagsFieldV1) {
 		setAside = append(setAside, plugin.HostFeatureProjectCardTagsFieldV1)
+	}
+	// project_card_tag_kinds_v1 likewise only with a release that brings kinds
+	// to the tags field (tags-by-kind R32).
+	if addsTagKinds && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureProjectCardTagKindsV1) {
+		setAside = append(setAside, plugin.HostFeatureProjectCardTagKindsV1)
 	}
 	// home_sheet_v1 likewise only with a release that adds the section.
 	if addsProjectSheet && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeSheetV1) {

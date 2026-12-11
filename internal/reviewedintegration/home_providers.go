@@ -42,6 +42,36 @@ type HomeProvider struct {
 	RequiredHostFeatures []string
 	ExpectedProtocol     int
 	ReleaseReady         bool
+	// EarlierFloors are floors this provider moved past, newest first. Only the
+	// reviewed Base upgrade may offer one, and only to a Base installed below
+	// MinimumVersion: an upgrade refuses some releases taken together (a
+	// wording release with a changed dashboard), so a Base on an old release
+	// needs the release between to move forward. Each is checked against its
+	// own features, as the floor it was. Written only by floor PRs.
+	EarlierFloors []HomeProviderFloor
+}
+
+// MaxHomeProviderEarlierFloors bounds the floors a provider keeps after moving
+// past them, so one upgrade read inspects a bounded number of releases.
+const MaxHomeProviderEarlierFloors = 4
+
+// HomeProviderFloor is one floor a provider moved past: the release's
+// version, the commit it was verified at, and the host features it requires.
+type HomeProviderFloor struct {
+	Version              string
+	FallbackCommit       string
+	RequiredHostFeatures []string
+}
+
+// AtEarlierFloor is the provider as it was when floor was its floor: that
+// version, commit and feature list, and no earlier floors. The Base upgrade
+// resolves and checks an earlier floor's release through it.
+func (provider HomeProvider) AtEarlierFloor(floor HomeProviderFloor) HomeProvider {
+	provider = provider.Clone()
+	provider.MinimumVersion, provider.FallbackCommit = floor.Version, floor.FallbackCommit
+	provider.RequiredHostFeatures = append([]string(nil), floor.RequiredHostFeatures...)
+	provider.EarlierFloors = nil
+	return provider
 }
 
 // ReleaseEntry carries only the provider's release identity — key, plugin,
@@ -60,6 +90,14 @@ func (provider HomeProvider) ReleaseEntry() Entry {
 
 func (provider HomeProvider) Clone() HomeProvider {
 	provider.RequiredHostFeatures = append([]string(nil), provider.RequiredHostFeatures...)
+	if provider.EarlierFloors != nil {
+		floors := make([]HomeProviderFloor, len(provider.EarlierFloors))
+		for index, floor := range provider.EarlierFloors {
+			floor.RequiredHostFeatures = append([]string(nil), floor.RequiredHostFeatures...)
+			floors[index] = floor
+		}
+		provider.EarlierFloors = floors
+	}
 	return provider
 }
 
@@ -183,23 +221,61 @@ func normalizeHomeProvider(provider HomeProvider) (HomeProvider, error) {
 	if provider.ReleaseReady && provider.FallbackCommit == "" {
 		return HomeProvider{}, errors.New("release-ready reviewed Base provider has no fallback commit")
 	}
-	if len(provider.RequiredHostFeatures) == 0 || len(provider.RequiredHostFeatures) > MaxHomeProviderHostFeatures {
-		return HomeProvider{}, errors.New("reviewed Base provider compatibility bounds are invalid")
+	features, err := normalizeHostFeatures(provider.RequiredHostFeatures)
+	if err != nil {
+		return HomeProvider{}, err
 	}
-	seen := make(map[string]struct{}, len(provider.RequiredHostFeatures))
-	for index, feature := range provider.RequiredHostFeatures {
+	provider.RequiredHostFeatures = features
+	// Earlier floors: each below the one after it (the floor first), with a
+	// verified commit and a feature list the newer floor's contains.
+	if len(provider.EarlierFloors) > MaxHomeProviderEarlierFloors {
+		return HomeProvider{}, errors.New("reviewed Base provider keeps too many earlier floors")
+	}
+	newer, newerFeatures := provider.MinimumVersion, provider.RequiredHostFeatures
+	for index := range provider.EarlierFloors {
+		floor := &provider.EarlierFloors[index]
+		floor.Version = strings.TrimSpace(floor.Version)
+		floor.FallbackCommit = strings.ToLower(strings.TrimSpace(floor.FallbackCommit))
+		if order, comparable := CompareVersions(floor.Version, newer); !versionPattern.MatchString(floor.Version) || !comparable || order >= 0 {
+			return HomeProvider{}, errors.New("reviewed Base provider earlier floors must be older than the floor, newest first")
+		}
+		if !ValidCommit(floor.FallbackCommit) {
+			return HomeProvider{}, errors.New("reviewed Base provider earlier floor commit is invalid")
+		}
+		if floor.RequiredHostFeatures, err = normalizeHostFeatures(floor.RequiredHostFeatures); err != nil {
+			return HomeProvider{}, err
+		}
+		for _, feature := range floor.RequiredHostFeatures {
+			if !containsString(newerFeatures, feature) {
+				return HomeProvider{}, errors.New("reviewed Base provider earlier floor requires a feature a newer floor does not")
+			}
+		}
+		newer, newerFeatures = floor.Version, floor.RequiredHostFeatures
+	}
+	return provider, nil
+}
+
+// normalizeHostFeatures checks a floor's feature list: 1 to the bound, each a
+// registry id, none twice; sorted.
+func normalizeHostFeatures(features []string) ([]string, error) {
+	if len(features) == 0 || len(features) > MaxHomeProviderHostFeatures {
+		return nil, errors.New("reviewed Base provider compatibility bounds are invalid")
+	}
+	normalized := make([]string, 0, len(features))
+	seen := make(map[string]struct{}, len(features))
+	for _, feature := range features {
 		feature = strings.ToLower(strings.TrimSpace(feature))
 		if !registryIDPattern.MatchString(feature) {
-			return HomeProvider{}, errors.New("reviewed Base provider host feature is invalid")
+			return nil, errors.New("reviewed Base provider host feature is invalid")
 		}
 		if _, duplicate := seen[feature]; duplicate {
-			return HomeProvider{}, errors.New("reviewed Base provider host feature is duplicated")
+			return nil, errors.New("reviewed Base provider host feature is duplicated")
 		}
 		seen[feature] = struct{}{}
-		provider.RequiredHostFeatures[index] = feature
+		normalized = append(normalized, feature)
 	}
-	sort.Strings(provider.RequiredHostFeatures)
-	return provider, nil
+	sort.Strings(normalized)
+	return normalized, nil
 }
 
 // mustHomeProviders validates the built-in list. A provider may not share a

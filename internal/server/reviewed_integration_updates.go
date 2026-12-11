@@ -177,15 +177,44 @@ func (u *reviewedIntegrationUpdates) lookupHomeProvider(pluginID string) (review
 // replacementFor call their hook after Manager.List has returned, and
 // blueprint recovery inspects before it installs.
 func (u *reviewedIntegrationUpdates) newestLoadable(ctx context.Context, target reviewedRelease, wanted func(version string) bool) (verifiedRelease, bool, error) {
-	entry := target.entry
-	candidates := u.releases.Candidates(ctx, entry)
+	return u.walk(u.candidateSteps(ctx, target), wanted, func(verifiedRelease) (bool, error) { return true, nil })
+}
+
+// releaseStep is one release a walk may try, with the reviewed rules it is
+// checked against: the floor's for every candidate the resolver lists, an
+// earlier floor's own for that floor's release.
+type releaseStep struct {
+	resolution integrationrelease.Resolution
+	release    reviewedRelease
+}
+
+// candidateSteps are the resolver's candidates for target, newest first, at
+// most MaxCandidates.
+func (u *reviewedIntegrationUpdates) candidateSteps(ctx context.Context, target reviewedRelease) []releaseStep {
+	candidates := u.releases.Candidates(ctx, target.entry)
 	if len(candidates) == 0 {
-		candidates = []integrationrelease.Resolution{u.releases.Resolve(ctx, entry)}
+		candidates = []integrationrelease.Resolution{u.releases.Resolve(ctx, target.entry)}
 	}
+	steps := make([]releaseStep, 0, min(len(candidates), integrationrelease.MaxCandidates))
 	for index, candidate := range candidates {
 		if index >= integrationrelease.MaxCandidates {
 			break
 		}
+		steps = append(steps, releaseStep{resolution: candidate, release: target})
+	}
+	return steps
+}
+
+// walk tries steps in order, newest first: it stops, offering nothing, at the
+// first release wanted refuses and at one that is not an exact official
+// commit at or above its own floor; it steps over a release this build cannot
+// load; it stops with an error at any other failed check. A loadable release
+// is offered to take, which may pass it over (false) for the next one or stop
+// the walk with an error.
+func (u *reviewedIntegrationUpdates) walk(steps []releaseStep, wanted func(version string) bool,
+	take func(verifiedRelease) (bool, error)) (verifiedRelease, bool, error) {
+	for _, step := range steps {
+		candidate, entry := step.resolution, step.release.entry
 		if !wanted(candidate.Version) {
 			return verifiedRelease{}, false, nil
 		}
@@ -196,10 +225,17 @@ func (u *reviewedIntegrationUpdates) newestLoadable(ctx context.Context, target 
 			return verifiedRelease{}, false, errNoReleaseInspector
 		}
 		descriptor, report, inspectErr := u.inspect(candidate.Source, entry.SourceFormat)
-		switch target.verify(candidate.Version, candidate.Source, descriptor, report, inspectErr) {
+		switch step.release.verify(candidate.Version, candidate.Source, descriptor, report, inspectErr) {
 		case releaseLoadable:
-			return verifiedRelease{version: candidate.Version, source: candidate.Source, report: report,
-				surfaces: descriptor.WorkspaceSurfaces, blueprints: descriptor.ResolvedBlueprints}, true, nil
+			release := verifiedRelease{version: candidate.Version, source: candidate.Source, report: report,
+				surfaces: descriptor.WorkspaceSurfaces, blueprints: descriptor.ResolvedBlueprints}
+			taken, err := take(release)
+			if err != nil {
+				return verifiedRelease{}, false, err
+			}
+			if taken {
+				return release, true, nil
+			}
 		case releaseNeedsNewerHost:
 			continue
 		default:
@@ -208,6 +244,42 @@ func (u *reviewedIntegrationUpdates) newestLoadable(ctx context.Context, target 
 		}
 	}
 	return verifiedRelease{}, false, nil
+}
+
+// homeUpgradeRelease walks the releases the reviewed Base upgrade may move an
+// installed Home provider onto, newest first, and stops at the first one take
+// accepts (tags-by-kind 2.1). These are the resolver's candidates newer than
+// the installed release and, only while the installed release is below the
+// floor, the provider's earlier floors newer than it, each checked against its
+// own features. So a Base offered two releases the upgrade refuses together
+// (a wording release, then one that changes the dashboard) takes the older
+// first and the newer in its own review. reviewed is false for a plugin the
+// host does not review; then the caller uses the recorded source. Nothing
+// here is offered to the Plugins page's update, availability or install.
+func (u *reviewedIntegrationUpdates) homeUpgradeRelease(ctx context.Context, installed plugin.InstalledPlugin,
+	take func(source string, format plugin.SourceFormat) (bool, error)) (reviewed, taken bool, err error) {
+	target, ok := u.reviewedEntry(installed)
+	if !ok {
+		return false, false, nil
+	}
+	steps := u.candidateSteps(ctx, target)
+	if provider, isProvider := u.lookupHomeProvider(installed.Name); isProvider {
+		if order, comparable := reviewedintegration.CompareVersions(installed.Version, provider.MinimumVersion); comparable && order < 0 {
+			for _, floor := range provider.EarlierFloors {
+				earlier := provider.AtEarlierFloor(floor)
+				steps = append(steps, releaseStep{resolution: integrationrelease.Floor(earlier.ReleaseEntry()),
+					release: homeProviderRelease(earlier)})
+			}
+		}
+	}
+	newer := func(version string) bool {
+		order, comparable := reviewedintegration.CompareVersions(version, installed.Version)
+		return comparable && order > 0
+	}
+	_, taken, err = u.walk(steps, newer, func(release verifiedRelease) (bool, error) {
+		return take(release.source, target.entry.SourceFormat)
+	})
+	return true, taken, err
 }
 
 // newerRelease reports the exact source of the newest loadable release that is

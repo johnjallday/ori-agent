@@ -920,3 +920,43 @@ facts it read (it does not hear the audio), and only the owner's press writes.
   library (twenty songs, none with tags: six in Album One, eleven in Sketches,
   three in no folder set up a year earlier) or `--scale N`, into a sandbox
   `reaper-demo.sh serve` prepared on music 0.9.0 or newer.
+
+## Tag kinds (tags-by-kind)
+
+A package's tags field may declare kinds with starter words
+(`project_card_tag_kinds_v1`; the declaration and its limits are in
+`independent-program-homes.md` §3.2). The music package declares Genre, Type
+and Mood with 19 words from 0.13.0. A field without kinds behaves, and answers,
+exactly as before.
+
+- **The Base's list.** Each Base keeps only what its owner changed:
+  `tag_list` in the library document (`projectlibrary.TagList`: the owner's own
+  words with their kind, in the order put there; the starter words removed; its
+  own `revision`). It is absent until the first change, and, like the other
+  fields added since #981, an older Ori refuses a library that holds it. The
+  list a page shows (`TagListView`) is drawn on every owner read from the
+  installed release's kinds, that record and the tags in use: each declared kind
+  in order (its starter words in declared order less those the owner removed or
+  put elsewhere, then the owner's words), then Ori's own Other (`id` `other`, no
+  label: the page says "Other"), most used first, then owner words no song holds
+  yet. Every word sits under one kind. A word in use that matches a starter word
+  sits under that kind in the Base's spelling, even if the owner removed it; a
+  word placed under a kind the release no longer declares sits under Other. A
+  later release's appended words arrive with no write; a removed starter word
+  stays removed. The list rides only on the owner's reads: `tag_list` beside
+  `tags` on the list answer with folder sections and on the round. Agents, the
+  Songs page and the words snapshot never get it.
+- **Picking by kind.** The round's Add to all shows one row per kind (12 words,
+  then "N more"; a "+" at the end of each declared kind's row; Other has none,
+  the typed field does that job); a song's row shows its picks and "More for
+  <song>" opens its own rows (open already in a batch of one). A song's name or
+  folder turns on any word of the list, starter words included, by the same
+  whole-word rule. The Tags panel's rows show the words the song does not hold;
+  the bar's Add to Tags lists the words in an option group per kind, then New.
+- **"+".** A word typed at a kind's "+" is used where it was typed (every song
+  in Add to all, one song in its rows, the selected song in the Tags panel). The
+  same tag write records it under that kind (`list_add`: each must be a tag the
+  write adds, under a declared kind) for each one a song got; one the list
+  already holds anywhere stays where it is and the line says where ("#dark is
+  under Mood."); a removed starter word comes back. The round writes nothing,
+  the list included, until Save.
