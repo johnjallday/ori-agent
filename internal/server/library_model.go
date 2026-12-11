@@ -41,3 +41,22 @@ func (b *ServerBuilder) libraryModel(id, lead string) filesearch.LibraryModel {
 		return response.Content, nil
 	}}
 }
+
+func (b *ServerBuilder) libraryDestinations(owner string) []filesearch.LibraryDestination {
+	projects := secondBrainProjectTickets{b: b}
+	var out []filesearch.LibraryDestination
+	for _, place := range projects.Choices(owner) {
+		if projects.Available(owner, place.ID) {
+			out = append(out, filesearch.LibraryDestination{ID: place.ID, Name: place.Name, Slug: place.Slug})
+		}
+	}
+	return out
+}
+func (b *ServerBuilder) libraryPreference(ctx context.Context, owner, id, lead string) string {
+	if b.folderAgentService != nil {
+		if p, err := b.folderAgentService.InterviewPreference(ctx, owner, id, lead); err == nil {
+			return p.Text
+		}
+	}
+	return ""
+}

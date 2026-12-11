@@ -20,11 +20,12 @@ import (
 // A library grant is local to the profile. No agent, workspace export or
 // filename query can use its content. Only the owner's library UI projects it.
 type LibraryRequest struct {
-	Passage  int    `json:"passage,omitempty"`
-	Document string `json:"document,omitempty"`
-	Version  string `json:"version,omitempty"`
-	Question string `json:"question,omitempty"`
-	Token    string `json:"token,omitempty"`
+	Passage  int          `json:"passage,omitempty"`
+	View     *LibraryEdit `json:"view,omitempty"`
+	Document string       `json:"document,omitempty"`
+	Version  string       `json:"version,omitempty"`
+	Question string       `json:"question,omitempty"`
+	Token    string       `json:"token,omitempty"`
 
 	Action     string   `json:"action"`
 	Workspace  string   `json:"workspace"`
@@ -62,6 +63,11 @@ type LibraryHit struct {
 	fileparser.Passage
 }
 type LibraryResult struct {
+	Preference   string               `json:"preference,omitempty"`
+	Views        []LibraryView        `json:"views,omitempty"`
+	Destinations []LibraryDestination `json:"destinations,omitempty"`
+	References   []LibraryReference   `json:"references,omitempty"`
+
 	Preview *LibraryPreview `json:"preview,omitempty"`
 	Answers []LibraryAnswer `json:"answers,omitempty"`
 
@@ -144,9 +150,12 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 	if s.Librarian == nil {
 		return out, ErrMissing
 	}
-	lead := s.Librarian(ctx, owner, r.Workspace)
-	if lead == "" {
-		return out, ErrMissing
+	var lead string
+	if r.Action != "references" {
+		lead = s.Librarian(ctx, owner, r.Workspace)
+		if lead == "" {
+			return out, ErrMissing
+		}
 	}
 	release, err := s.Gate.Enter()
 	if err != nil {
@@ -160,6 +169,8 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 		}
 	case "preview", "answer":
 		return s.libraryAsk(ctx, owner, lead, r)
+	case "collect", "shelves", "references":
+		return s.libraryShelves(ctx, owner, lead, r)
 	case "state", "answers":
 	case "search":
 		if strings.TrimSpace(r.Term) == "" || utf8.RuneCountInString(r.Term) > 128 {

@@ -46,12 +46,14 @@ func (b *ServerBuilder) initializeFileSearch() {
 		b.sessionHandler.SetGuidedDocumentsLook(localOwner, func(path string, at time.Time) string { return policy().DocumentsWitness(path, at) })
 	}
 	service, err := filesearch.New(context.Background(), filesearch.Options{
-		LibraryModel: b.libraryModel,
-		Librarian:    b.sessionHandler.DocumentsLibrarian,
-		DB:           b.sessionStore.DB().DB,
-		Gate:         b.resetWork,
-		Policy:       policy,
-		Pick:         pickSearchFolder,
+		LibraryDestinations: b.libraryDestinations,
+		LibraryPreference:   b.libraryPreference,
+		LibraryModel:        b.libraryModel,
+		Librarian:           b.sessionHandler.DocumentsLibrarian,
+		DB:                  b.sessionStore.DB().DB,
+		Gate:                b.resetWork,
+		Policy:              policy,
+		Pick:                pickSearchFolder,
 		ValidLink: func(owner, path string, m filesearch.WorkspaceMatch) bool {
 			if b.workspaceFileStore == nil {
 				return false

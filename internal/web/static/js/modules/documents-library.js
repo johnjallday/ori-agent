@@ -1,5 +1,6 @@
 import { request } from './file-search-api.js';
 
+import { libraryShelves } from './documents-library-shelves.js';
 import { libraryDesk } from './documents-library-desk.js';
 
 // Only static room furniture is markup. All user, document and model text
@@ -136,11 +137,7 @@ export function openDocumentsLibrary(page, trigger) {
   dialog.addEventListener('close', () => channel?.close(), { once: true });
   const rooms = {
     desk: desk.desk,
-    shelves() {
-      const reviews = window.FolderAgentCard?.savedReviews(document, id);
-      if (reviews) body.append(reviews);
-      else status.textContent = 'No saved organization views.';
-    },
+    shelves: libraryShelves(ui),
     cabinet() {
       body.append(
         node(

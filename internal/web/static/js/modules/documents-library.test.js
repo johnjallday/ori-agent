@@ -29,6 +29,7 @@ test('each place has a keyboard control with visible action text', () => {
 });
 
 import { passageLabel, libraryScope } from './documents-library-desk.js';
+import { relatedCopies } from './documents-library-shelves.js';
 
 test('citations retain the source version and original PDF page', () => {
   const doc = { id: 'object', path: 'private/title', version: 'digest' };
@@ -40,4 +41,15 @@ test('citations retain the source version and original PDF page', () => {
   });
   assert.match(passageLabel({ page: 7, passage: 2, ocr: true }), /Page 7 · Passage 2 · OCR/);
   assert.equal(passageLabel({ passage: 3 }), 'Passage 3');
+});
+test('related copies stay suggestions and unrelated names stay separate', () => {
+  assert.deepEqual(
+    relatedCopies([
+      { id: '1', related: 'Night Drive' },
+      { id: '2', related: 'night drive' },
+      { id: '3', related: 'Other booking' },
+      { id: '4' }
+    ]),
+    [{ title: 'Night Drive', members: ['1', '2'] }]
+  );
 });

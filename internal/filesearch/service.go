@@ -32,12 +32,14 @@ type Source struct {
 }
 
 type Options struct {
-	LibraryModel func(string, string) LibraryModel
-	Librarian    func(context.Context, string, string) string
-	DB           *sql.DB
-	Policy       func() Policy
-	Pick         func(context.Context) (string, bool, error)
-	Gate         *resetstate.WorkGate
+	LibraryDestinations func(string) []LibraryDestination
+	LibraryPreference   func(context.Context, string, string, string) string
+	LibraryModel        func(string, string) LibraryModel
+	Librarian           func(context.Context, string, string) string
+	DB                  *sql.DB
+	Policy              func() Policy
+	Pick                func(context.Context) (string, bool, error)
+	Gate                *resetstate.WorkGate
 	// ValidLink checks the live workspace sidecar against its SQL directory reference.
 	ValidLink func(owner, path string, match WorkspaceMatch) bool
 }

@@ -197,3 +197,69 @@ func TestLibraryAnswersBindExactEvidenceProviderAndSingleApproval(t *testing.T) 
 		t.Fatal(result)
 	}
 }
+
+func TestLibraryCollectionsSpanGrantsWithoutCopyOrWorkspaceAuthority(t *testing.T) {
+	f, r := librarySetup(t)
+	ctx := t.Context()
+	f.LibraryDestinations = func(owner string) []LibraryDestination {
+		return []LibraryDestination{{"library", "Documents", "documents"}, {"target", "Album", "album"}}
+	}
+	f.LibraryPreference = func(context.Context, string, string, string) string { return "Group invoices by studio" }
+	_, err := f.Library(ctx, "local", r)
+	must(t, err)
+	other := filepath.Join(f.home, "Downloads")
+	must(t, os.MkdirAll(other, 0700))
+	invoice := filepath.Join(other, "Night Drive invoice.txt")
+	must(t, os.WriteFile(invoice, []byte("Invoice due 2027-02-14"), 0600))
+	v, err := f.choose(t, "downloads")
+	must(t, err)
+	otherRequest := LibraryRequest{Workspace: "library", Action: "index", Source: v.ID, Generation: v.Generation}
+	_, err = f.Library(ctx, "local", otherRequest)
+	must(t, err)
+	result, err := f.Library(ctx, "local", LibraryRequest{Workspace: "library", Action: "shelves"})
+	must(t, err)
+	view := &LibraryEdit{Title: "Night Drive", Target: "target"}
+	for _, folder := range result.Folders {
+		for _, doc := range folder.Documents {
+			if strings.Contains(doc.Path, "invoice") && !strings.Contains(doc.Category, "preference") {
+				t.Fatal(doc)
+			}
+			view.Members = append(view.Members, doc.ID)
+		}
+	}
+	if len(view.Members) != 2 {
+		t.Fatal(result)
+	}
+	collect := LibraryRequest{Workspace: "library", Action: "collect", View: view}
+	result, err = f.Library(ctx, "local", collect)
+	must(t, err)
+	if len(result.Views) != 1 || !result.Views[0].Kept {
+		t.Fatal(result)
+	}
+	ref := LibraryRequest{Action: "references", Workspace: "target"}
+	links, err := f.Library(ctx, "local", ref)
+	must(t, err)
+	if len(links.References) != 1 || links.References[0].Name != view.Title || len(links.Folders) != 0 || len(links.Views) != 0 {
+		t.Fatal(links)
+	}
+	ref.Action = "shelves"
+	if _, err = f.Library(ctx, "local", ref); !errors.Is(err, ErrMissing) {
+		t.Fatal("target inherited access")
+	}
+	view.ID = result.Views[0].ID
+	view.Revision = result.Views[0].Revision
+	view.Members = view.Members[1:]
+	view.Title = "Corrected"
+	result, err = f.Library(ctx, "local", collect)
+	must(t, err)
+	if len(result.Views[0].Members) != 1 || result.Views[0].Title != "Corrected" {
+		t.Fatal(result)
+	}
+	if _, err = f.Library(ctx, "local", collect); !errors.Is(err, ErrMissing) {
+		t.Fatal("accepted outdated view")
+	}
+	raw, err := os.ReadFile(invoice)
+	if err != nil || string(raw) != "Invoice due 2027-02-14" {
+		t.Fatal("original changed", err)
+	}
+}
