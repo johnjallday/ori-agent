@@ -107,7 +107,9 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	}
 	unlock := lockLinkedMovePair(ref.WorkspaceID, ref.ID, into)
 	defer unlock()
-	if h.desktopLock != nil && req.Action != "project" && req.Approval != "" {
+	// The same physical Desktop can have links in several workspaces. Keep
+	// and removal through different links must see one another's result.
+	if h.desktopLock != nil && req.Action != "project" && (req.Approval != "" || req.Action == "keep" || req.Action == "unkeep") {
 		release := h.desktopLock()
 		defer release()
 	}

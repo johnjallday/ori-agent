@@ -173,9 +173,11 @@
   position: relative;
   flex: 0 0 clamp(68px, 18vw, 108px);
 }
-.desktop-desk img {
-  width: 86%;
-  margin-left: 7%;
+.desktop-desk .desktop-manager {
+  --aa-size: clamp(62px, 16vw, 88px);
+  width: var(--aa-size);
+  height: var(--aa-size);
+  margin: auto;
   display: block;
 }
 .desktop-desk::after {
@@ -201,7 +203,7 @@
     -1px -6px #fffce7;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .desktop-desk img {
+  .desktop-desk .desktop-manager {
     animation: desk-check 5s infinite ease-in-out;
   }
   @keyframes desk-check {

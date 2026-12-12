@@ -56,12 +56,15 @@ func (h *HTTPHandler) desktopWritable(ref DirectoryReference) bool {
 	return err == nil && current.Path == ref.Path && (ws.AnchorDirectoryReferenceID() == ref.ID || ws.ViewLinkedFolder(ref, "").Access == LinkedFolderWrite)
 }
 
-func (h *HTTPHandler) desktopPlaces(ref DirectoryReference, id string, expires int64) []desktopPlace {
+func (h *HTTPHandler) desktopPlaces(ref DirectoryReference, id string, expires int64) ([]desktopPlace, *LinkedMoveLine) {
 	var places []desktopPlace
+	var undo *LinkedMoveLine
 	refs, err := h.linkedFileSources(ref.WorkspaceID)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
+	record, found, err := h.linkedMoves.Get(ref)
+	canUndo := err == nil && found && record.Desktop && record.RootIdentity == id
 	for _, target := range refs {
 		if target.ID == ref.ID || !h.desktopWritable(target) {
 			continue
@@ -69,6 +72,10 @@ func (h *HTTPHandler) desktopPlaces(ref DirectoryReference, id string, expires i
 		refusal, witness := h.placeRefusal(ref, id, target, false)
 		if refusal != "" {
 			continue
+		}
+		// A new link to the same path cannot stand in for a removed destination.
+		if canUndo && record.matchesInto(target) && record.Into.RootIdentity == witness {
+			undo = record.Line()
 		}
 		place := desktopPlace{ID: target.ID, Name: linkLabel(target), Selection: h.destinationSelection(target, witness, "", witness, expires)}
 		place.Location = target.Path
@@ -86,7 +93,7 @@ func (h *HTTPHandler) desktopPlaces(ref DirectoryReference, id string, expires i
 		}
 		return compareNames(a.Name, b.Name)
 	})
-	return places
+	return places, undo
 }
 
 func (h *HTTPHandler) desktopMovable(ref DirectoryReference, id, name string, version SourceVersion, folder bool) bool {

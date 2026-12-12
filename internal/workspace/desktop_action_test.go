@@ -14,6 +14,7 @@ func TestDesktopClassification(t *testing.T) {
 		"Screenshot 2025-02-18 at 17.56.59.png":         "Screenshots",
 		"screenshot of the team.jpg":                    "", "photo.png": "", "Screenshot 2025-02-18 at 17.56.59.png.exe": "",
 		"export-data.pdf": "Temporary exports", "notes.PDF": "Loose documents",
+		"Screenshot 2025-18-95 at 63.41.02.png": "",
 	} {
 		entry := DirectoryEntry{Name: name, ModTime: cutoff.Add(-time.Second)}
 		if got := desktopFileGroup(entry, cutoff); got != want {

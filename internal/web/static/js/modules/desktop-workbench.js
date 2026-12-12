@@ -69,12 +69,12 @@ function previewObserver(endpoint, signal) {
   return observer;
 }
 
-export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
+export function openDesktopWorkbench({ workspace, dir, face, files, report, back }) {
   const endpoint = base(workspace, dir.id);
   const dialog = document.createElement('dialog');
   dialog.className = 'desktop-bench';
   dialog.setAttribute('aria-labelledby', 'desktop-bench-title');
-  dialog.innerHTML = `<header><div class="desktop-desk" aria-hidden="true"><img alt="" src="/characters/operations-keeper/static.svg"><i></i></div>
+  dialog.innerHTML = `<header><div class="desktop-desk" aria-hidden="true">${face || '<img class="desktop-manager" alt="" src="/characters/operations-keeper/static.svg">'}<i></i></div>
     <div><small>Desktop Manager</small><h2 id="desktop-bench-title">Desktop workbench</h2>
     <strong role="status">Checking…</strong></div></header>
     <section tabindex="-1"></section><div class="desktop-actions"></div><footer></footer>`;
@@ -99,8 +99,7 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
     controller.abort();
     previews.disconnect();
     dialog.remove();
-    if (leave) leave();
-    else back(view.status);
+    back(view.status, leave);
   });
   button(footer, 'Open Files', () => exit(files));
   if (report) button(footer, 'Folder report', () => exit(report));
@@ -118,7 +117,11 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
 
   function summary(message) {
     reset();
-    if (message) add(panel, 'p', message, 'desktop-message').setAttribute('role', 'status');
+    // A successful move already has a receipt next to Undo. Keep any extra
+    // detail (especially which items stayed) visible and announced.
+    const receipt = view.undo && message === `${view.undo.text}.`;
+    if (message && !receipt)
+      add(panel, 'p', message, 'desktop-message').setAttribute('role', 'status');
     const groups = desktopGroups(view);
     const note = {
       'Check incomplete': 'Only part of Desktop could be checked. Open Files to see more.',
@@ -135,6 +138,7 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
       );
     if (view.undo) {
       const line = add(panel, 'div', view.undo.text, 'desktop-count');
+      if (receipt) line.setAttribute('role', 'status');
       button(line, 'Undo', () => apply({ move_id: view.undo.move_id }, 'undo-move'));
     }
     for (const { group, rows } of groups) {
@@ -197,6 +201,12 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
         input.onchange = () => {
           if (input.checked) chosen.add(row);
           else chosen.delete(row);
+          const allChecked = checks.every(check => check.checked);
+          all.textContent = allChecked ? 'Clear selection' : 'Select all';
+          all.setAttribute(
+            'aria-label',
+            allChecked ? `Clear ${group} selection` : `Select all ${group}`
+          );
           update();
         };
         if (row.selection) checks.push(input);
@@ -306,15 +316,18 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
     if (busy) return;
     busy = true;
     reset();
+    const progress = add(panel, 'p', 'Checking your selection…');
+    progress.setAttribute('role', 'status');
     const items = rows.map(({ name, selection }) => ({ path: name, selection }));
     const body = { action, items, place, target };
     try {
       const { approval } = await post(`${endpoint}/desktop`, body, signal);
       if (!approval) throw new Error('Check the selection again.');
+      progress.remove();
       if (action === 'project') {
         const label = target ? `Connect to ${target.name}` : 'Create workspace';
         add(panel, 'h3', label);
-        add(panel, 'p', `Desktop → ${rows[0].name} stays in place.`);
+        add(panel, 'p', `${rows[0].name} stays on Desktop.`);
         add(
           panel,
           'p',

@@ -10887,6 +10887,29 @@ export class WorkspaceCommandView {
     return this.visibleStationRegistry().filter(entry => !isFolderStationKey(entry.key));
   }
 
+  // Only the sign changed. Keep the actual map (its focus, scroll and any
+  // in-progress drag) mounted. Never restart Files while a check finishes.
+  updateDesktopStation(dir) {
+    if (!this.active || !dir?.desktop || !['map', 'details'].includes(this.viewMode)) return;
+    const key = folderStationKey(dir.id);
+    const find = () =>
+      Array.from(this.container.querySelectorAll('[data-cmd-hq-station]')).find(
+        node => node.dataset.cmdHqStation === key && node.getClientRects().length
+      );
+    const building = find();
+    const sign = building?.querySelector('.ws-cmd-map-hq-station-state');
+    if (!sign) {
+      // The station list and Flow use their own wording and layout.
+      this.refresh();
+      return find();
+    }
+    const state = folderStationState(dir);
+    sign.textContent = state.sign;
+    building.setAttribute('aria-label', state.accessibleName);
+    building.classList.toggle('is-attention', state.tone === 'attention');
+    return building;
+  }
+
   // Each folder linked to this workspace as a building, the anchored folder
   // first, four at most, the rest behind "More folders" (PRD section C).
   // Drawn only from a successful read of the workspace's folders.
@@ -10929,6 +10952,9 @@ export class WorkspaceCommandView {
             return openDesktopWorkbench({
               workspace: this.workspaceId(),
               dir,
+              face: page
+                .commanderFacePresentation?.(this.commanderName())
+                ?.markup?.('desktop-manager'),
               files: () => this.openFilesAtFolder(dir.id),
               report: stationOpensLinkedReport(
                 this.linkedLookFor(dir.id),
@@ -10936,15 +10962,12 @@ export class WorkspaceCommandView {
               )
                 ? () => page.openLinkedReport(dir.id, trigger)
                 : null,
-              back: status => {
+              back: (status, leave) => {
                 const current = page.directories?.find(item => item.id === dir.id);
-                if (current?.desktop) current.desktopStatus = status;
-                this.refresh();
-                const key = folderStationKey(dir.id);
-                const building = Array.from(
-                  this.container.querySelectorAll('[data-cmd-hq-station]')
-                ).find(node => node.dataset.cmdHqStation === key && node.getClientRects().length);
-                (building || trigger)?.focus({ preventScroll: true });
+                if (!this.active) return;
+                if (current?.desktop && status !== 'Checking…') current.desktopStatus = status;
+                if (leave) return leave();
+                (this.updateDesktopStation(current) || trigger)?.focus({ preventScroll: true });
               }
             });
           }

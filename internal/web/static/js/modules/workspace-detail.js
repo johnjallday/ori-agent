@@ -17012,9 +17012,14 @@ export class WorkspaceDetailPage {
     });
     for (const dir of this.directories.filter(item => item.desktop && !item.on_map)) {
       void readDesktop(request.workspaceId, dir.id, request.controller.signal).then(view => {
-        if (!this.directories.includes(dir) || !this.isResourceRequestCurrent(request)) return;
+        if (
+          dir.desktopStatus ||
+          !this.directories.includes(dir) ||
+          !this.isResourceRequestCurrent(request)
+        )
+          return;
         dir.desktopStatus = view.status;
-        window.workspaceCommand?.refresh();
+        window.workspaceCommand?.updateDesktopStation?.(dir);
       });
     }
     // The map draws linked folders only from a read that succeeded.

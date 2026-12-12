@@ -51,6 +51,29 @@ func TestDesktopFolderProtectionIncludesNewDescendantsAndUndo(t *testing.T) {
 	desktopExpect(t, moved, "data.txt", "changed")
 }
 
+func TestDesktopKeepFollowsAnEditedFolderButNotANewFolderAtTheSamePath(t *testing.T) {
+	requireMacMove(t)
+	f := desktopFixture(t)
+	folder := desktopFolderAt(t, f.root, "Exports")
+	row := desktopRead(t, f, 200).Rows[0]
+	req := desktopRequest{Action: "keep", Items: []linkedMoveBodyItem{{row.Name, row.Selection}}}
+	if res, _ := f.send(t, f.h.DesktopAction, req); res.Code != 200 {
+		t.Fatal(res.Body)
+	}
+	desktopFile(t, folder, "mix.wav", "new work")
+	if view := desktopRead(t, f, 200); view.Status != "Clear" || !view.Rows[0].Kept {
+		t.Fatal(view)
+	}
+	if err := os.Rename(folder, filepath.Join(f.root, "Archive")); err != nil {
+		t.Fatal(err)
+	}
+	desktopFolderAt(t, f.root, "Exports")
+	view := desktopRead(t, f, 200)
+	if view.Suggestions != 1 || !view.Rows[0].Kept || view.Rows[1].Kept {
+		t.Fatal(view)
+	}
+}
+
 func TestDesktopTrashRequiresOneCompletelyEmptyFolder(t *testing.T) {
 	requireMacMove(t)
 	f := desktopFixture(t)

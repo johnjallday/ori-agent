@@ -91,10 +91,7 @@ func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, ex
 	}
 	view.Writable = h.desktopWritable(ref)
 	if view.Writable {
-		view.Places = h.desktopPlaces(ref, id, expires)
-		if record, found, err := h.linkedMoves.Get(ref); err == nil && found && record.Desktop && record.RootIdentity == id {
-			view.Undo = record.Line()
-		}
+		view.Places, view.Undo = h.desktopPlaces(ref, id, expires)
 	}
 	archives := map[string]bool{}
 	var protected map[string]bool
@@ -129,7 +126,7 @@ func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, ex
 				view.Rows = append(view.Rows, row)
 				continue
 			}
-			if row.Folder.Project != "" && !view.Setup && h.desktopProjects != nil && h.linkedDesktop {
+			if row.Folder.Project != "" && !view.Setup && h.desktopProjects != nil && view.Writable {
 				view.Setup = true
 				view.Targets = h.desktopProjects.DesktopTargets(ref.WorkspaceID)
 			}
@@ -186,7 +183,7 @@ func desktopKeepKey(root *os.Root, info os.FileInfo) string {
 
 // Require a timestamp-shaped capture name, not just an image extension, the
 // word "screenshot" or an old modification date. Never inspect image content.
-var desktopCapture = regexp.MustCompile(`(?i)^(screenshot|screen shot)[ _-]\d{4}[-_]\d{2}[-_]\d{2}( at |[ _-])\d{1,2}[.:_-]\d{2}[.:_-]\d{2}([ \x{202F}]?[ap]m)?( \(\d+\))?\.(png|jpe?g|heic)$`)
+var desktopCapture = regexp.MustCompile(`(?i)^(screenshot|screen shot)[ _-]\d{4}[-_](0[1-9]|1[0-2])[-_](0[1-9]|[12]\d|3[01])( at |[ _-])([01]?\d|2[0-3])[.:_-][0-5]\d[.:_-][0-5]\d([ \x{202F}]?[ap]m)?( \(\d+\))?\.(png|jpe?g|heic)$`)
 
 func desktopFileGroup(entry DirectoryEntry, cutoff time.Time) string {
 	if desktopCapture.MatchString(entry.Name) {

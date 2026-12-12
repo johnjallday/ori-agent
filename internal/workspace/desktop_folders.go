@@ -205,7 +205,7 @@ func (h *HTTPHandler) desktopProject(ctx context.Context, ref DirectoryReference
 			return false
 		}
 		current, err := h.desktopSnapshot(ref, id, expires)
-		if err != nil {
+		if err != nil || !current.Setup || ctx.Err() != nil {
 			return false
 		}
 		_, err = desktopSelection(current, req)

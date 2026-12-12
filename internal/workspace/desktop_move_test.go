@@ -78,6 +78,32 @@ func TestDesktopPreviewBindsDestinationAndOnlySuccessfulMovesUndo(t *testing.T) 
 	desktopExpect(t, f.root, "A.pdf", "approved")
 }
 
+func TestDesktopUndoRequiresTheOriginalDestination(t *testing.T) {
+	requireMacMove(t)
+	f := desktopFixture(t)
+	docs := desktopFolderAt(t, t.TempDir(), "Documents")
+	f.link(t, "docs", "Documents", docs)
+	desktopFile(t, f.root, "Record.pdf", "original")
+	req := desktopPreview(t, f, "move")
+	res, body := f.send(t, f.h.DesktopAction, req)
+	if res.Code != 200 || desktopRead(t, f, 200).Undo == nil {
+		t.Fatal(res.Body)
+	}
+	if err := os.Rename(docs, docs+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	desktopFolderAt(t, filepath.Dir(docs), "Documents")
+	desktopFile(t, docs, "Record.pdf", "replacement")
+	if desktopRead(t, f, 200).Undo != nil {
+		t.Fatal("offered Undo from a replaced destination")
+	}
+	if response, _ := undo(t, f, body["move_id"].(string)); response.Code != 409 {
+		t.Fatal("accepted Undo from a replaced destination")
+	}
+	desktopExpect(t, docs, "Record.pdf", "replacement")
+	desktopExpect(t, docs+"-old", "Record.pdf", "original")
+}
+
 func TestDesktopRechecksSourceAndDestinationAccess(t *testing.T) {
 	requireMacMove(t)
 	f := desktopFixture(t)

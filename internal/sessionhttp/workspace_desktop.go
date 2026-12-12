@@ -13,7 +13,7 @@ import (
 // project locator, team, MCP grant, plugin or Home membership. A managed file
 // connection is required so adding a reference cannot synthesize write access.
 func (h *Handler) desktopTarget(ws *workspace.Workspace, owner string) bool {
-	if !h.OrdinaryWorkspace(ws) || LinkedLookOwner(ws) != owner || ws.Shape() != "managed" || ws.ProjectPath != "" || (ws.Status != "" && ws.Status != workspace.StatusActive) {
+	if !h.OrdinaryWorkspace(ws) || LinkedLookOwner(ws) != owner || ws.Shape() != workspace.ShapeManaged || ws.ProjectPath != "" || (ws.Status != "" && ws.Status != workspace.StatusActive) {
 		return false
 	}
 	if project, err := workspace.GetProjectEntryLocator(ws.SharedData); err != nil || project != nil {
