@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -107,12 +108,19 @@ func readReviewPDF(ctx context.Context, data []byte) (ReviewExcerpt, error) {
 // RunReviewPDFWorker must precede all normal server startup. Parser diagnostics
 // must not share the structured result channel or leak document data to logs.
 func RunReviewPDFWorker(args []string) (bool, int) {
+	if len(args) == 2 && args[0] == libraryPDFMode {
+		n, err := strconv.Atoi(args[1])
+		if err != nil || n < 0 || n > 64 {
+			return true, 2
+		}
+		return true, reviewPDFWorker(n)
+	}
 	if len(args) != 1 || args[0] != reviewPDFMode {
 		return false, 0
 	}
-	return true, reviewPDFWorker()
+	return true, reviewPDFWorker(-1)
 }
-func reviewPDFWorker() (code int) {
+func reviewPDFWorker(page int) (code int) {
 	defer func() {
 		if recover() != nil {
 			code = 2
@@ -128,9 +136,16 @@ func reviewPDFWorker() (code int) {
 	defer func() { _ = sink.Close() }()
 	out := os.Stdout
 	os.Stdout = sink
-	data, err := io.ReadAll(io.LimitReader(os.Stdin, ReviewFileBytes+1))
-	if err != nil || len(data) > ReviewFileBytes {
+	limit := ReviewFileBytes
+	if page >= 0 {
+		limit = LibraryFileBytes
+	}
+	data, err := io.ReadAll(io.LimitReader(os.Stdin, int64(limit)+1))
+	if err != nil || len(data) > limit {
 		return 2
+	}
+	if page >= 0 {
+		return extractLibraryPDF(data, page, out)
 	}
 	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
