@@ -1,0 +1,111 @@
+package workspace
+
+import (
+	"crypto/hmac"
+	"encoding/json"
+	"io"
+	"mime"
+	"net/http"
+	"time"
+)
+
+// A read never writes history. Persist only opaque, name-independent identities
+// in the machine-local Files journal, independently of the last undoable move.
+func (s *LinkedMoveStore) desktopKeeps() (map[string]bool, error) {
+	if s == nil {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	return doc.DesktopKeeps, err
+}
+
+func (s *LinkedMoveStore) keepDesktop(rows []desktopRow, keep bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return err
+	}
+	if doc.DesktopKeeps == nil {
+		doc.DesktopKeeps = map[string]bool{}
+	}
+	for _, row := range rows {
+		if row.keepKey == "" || doc.DesktopKeeps[row.keepKey] == keep {
+			return ErrSourceChanged
+		}
+		if keep {
+			doc.DesktopKeeps[row.keepKey] = true
+		} else {
+			delete(doc.DesktopKeeps, row.keepKey)
+		}
+	}
+	return s.save(doc)
+}
+
+type desktopRequest struct {
+	Action string               `json:"action"`
+	Items  []linkedMoveBodyItem `json:"items"`
+}
+
+var errDesktopChanged = refuse(http.StatusConflict, "Desktop or your selection changed. Check the list again.")
+
+// A single bounded listing issues one expiry. Rebuild the signed choices from
+// live metadata; never use an item path from the request to open a file.
+func desktopSelection(view desktopView, req desktopRequest) ([]desktopRow, error) {
+	available := make(map[string]desktopRow, len(view.Rows))
+	for _, row := range view.Rows {
+		available[row.Name] = row
+	}
+	var selected []desktopRow
+	for _, item := range req.Items {
+		row := available[item.Path]
+		if row.Selection == "" || row.Kept != (req.Action == "unkeep") || !hmac.Equal([]byte(row.Selection), []byte(item.Selection)) {
+			return nil, errDesktopChanged
+		}
+		selected = append(selected, row)
+		delete(available, item.Path)
+	}
+	return selected, nil
+}
+
+func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !ExactLocalOrigin(r) || !h.linkedDesktop || h.linkedMoves == nil {
+		writeMoveRefusal(w, refuse(http.StatusForbidden, "Review Desktop on the local Mac."))
+		return
+	}
+	var req desktopRequest
+	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
+	d.DisallowUnknownFields()
+	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || len(req.Items) == 0 || len(req.Items) > maxLinkedMoveItems || (req.Action != "keep" && req.Action != "unkeep") {
+		writeMoveRefusal(w, refuse(http.StatusBadRequest, "Choose up to 200 items from Desktop."))
+		return
+	}
+	expires, valid := linkedExpiry(req.Items[0].Selection, time.Now())
+	ref, id, err := h.desktopSource(r.PathValue("workspaceID"), r.PathValue("dirId"))
+	if err != nil || !valid {
+		writeMoveRefusal(w, errDesktopChanged)
+		return
+	}
+	unlock := lockLinkedMoves(ref)
+	defer unlock()
+	view, err := h.desktopSnapshot(ref, id, expires)
+	if err != nil {
+		writeMoveRefusal(w, errDesktopChanged)
+		return
+	}
+	rows, err := desktopSelection(view, req)
+	fresh, witness, check := h.desktopSource(ref.WorkspaceID, ref.ID)
+	if err != nil || check != nil || fresh != ref || witness != id || r.Context().Err() != nil || time.Now().Unix() >= expires {
+		writeMoveRefusal(w, errDesktopChanged)
+		return
+	}
+	if err := h.linkedMoves.keepDesktop(rows, req.Action == "keep"); err != nil {
+		writeMoveRefusal(w, refuse(http.StatusConflict, "Could not save the choice. Check Desktop again."))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "Choice saved. No files moved."})
+}

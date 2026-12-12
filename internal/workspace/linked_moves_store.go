@@ -166,9 +166,10 @@ func itemCount(n int) string {
 }
 
 type linkedMovesDocument struct {
-	Version int                         `json:"version"`
-	Records map[string]LinkedMoveRecord `json:"records"`
-	Reviews map[string]downloadHistory  `json:"download_reviews,omitempty"`
+	Version      int                         `json:"version"`
+	Records      map[string]LinkedMoveRecord `json:"records"`
+	Reviews      map[string]downloadHistory  `json:"download_reviews,omitempty"`
+	DesktopKeeps map[string]bool             `json:"desktop_keeps,omitempty"`
 }
 
 // LinkedMoveStore keeps the records in one file. Every change is one atomic

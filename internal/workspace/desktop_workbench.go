@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -12,8 +13,19 @@ import (
 func (h *HTTPHandler) SetDesktopCheck(check func(string) bool) { h.ownDesktop = check }
 
 type desktopView struct {
-	Status      string `json:"status"`
-	Suggestions int    `json:"suggestions"`
+	Status      string       `json:"status"`
+	Suggestions int          `json:"suggestions"`
+	Rows        []desktopRow `json:"rows"`
+}
+
+type desktopRow struct {
+	Name      string `json:"name"`
+	Group     string `json:"group"`
+	Selection string `json:"selection,omitempty"`
+	Preview   string `json:"preview,omitempty"`
+	Kept      bool   `json:"kept,omitempty"`
+	entry     DirectoryEntry
+	keepKey   string
 }
 
 // Reopen the Files source on every read and approval. A presentation flag,
@@ -45,26 +57,68 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, refuse(http.StatusConflict, "Desktop is unavailable. Check its link in Files."))
 		return
 	}
-	listing, err := ListWitnessedPage(ref.Path, "", witness, witness)
+	view, err := h.desktopSnapshot(ref, witness, time.Now().Add(linkedSelectionTTL).Unix())
 	if err != nil {
 		writeMoveRefusal(w, refuse(http.StatusConflict, "Could not read Desktop. Check folder permissions."))
 		return
 	}
-	view := desktopView{Status: "Clear"}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, expires int64) (desktopView, error) {
+	view := desktopView{Status: "Clear", Rows: []desktopRow{}}
+	listing, err := ListWitnessedPage(ref.Path, "", witness, witness)
+	if err != nil {
+		return view, err
+	}
+	root, id, err := openLinkedRoot(ref.Path)
+	if err != nil {
+		return view, err
+	}
+	defer func() { _ = root.Close() }()
+	if id != witness {
+		return view, ErrSourceChanged
+	}
+	keeps, err := h.linkedMoves.desktopKeeps()
+	if err != nil {
+		return view, err
+	}
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	for _, entry := range listing.Entries {
 		if entry.Kind != "file" || !entry.mode.IsRegular() {
 			continue
 		}
-		if entry.Version.Placeholder {
+		if entry.Version.Placeholder || entry.Version.Identity == "" {
 			listing.Incomplete = true
 			continue
 		}
-		if desktopFileGroup(entry, cutoff) != "" {
-			view.Suggestions++
-		} else if !entry.ModTime.Before(cutoff) {
-			view.Status = "In use"
+		row := desktopRow{Name: entry.Name, entry: entry, Group: desktopFileGroup(entry, cutoff)}
+		info, err := root.Lstat(entry.Name)
+		if err != nil || sourceVersion(info) != entry.Version {
+			listing.Incomplete = true
+			continue
 		}
+		row.keepKey = desktopKeepKey(root, info)
+		row.Kept = keeps[row.keepKey]
+		if !row.Kept && row.Group == "" {
+			if !entry.ModTime.Before(cutoff) {
+				view.Status = "In use"
+			}
+			continue
+		}
+		actions := h.linkedActions(ref, witness, entry, expires)
+		if h.linkedDesktop && actions.TrashSelection != "" {
+			if row.keepKey != "" && h.linkedMoves != nil {
+				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{entry.Version, row.Group, row.Kept}, expires)
+			}
+			if linkedRaster(row.Name) != "" {
+				row.Preview = actions.PreviewSelection
+			}
+		}
+		if !row.Kept {
+			view.Suggestions++
+		}
+		view.Rows = append(view.Rows, row)
 	}
 	if view.Suggestions > 0 {
 		view.Status = "Needs attention"
@@ -72,7 +126,21 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 	if listing.Truncated || listing.Incomplete {
 		view.Status = "Check incomplete"
 	}
-	writeJSON(w, http.StatusOK, view)
+	return view, nil
+}
+
+// Keep follows the actual item, including folders edited or renamed in place.
+// Scope it to the physical Desktop, not the link or a name that can be reused.
+func desktopKeepKey(root *os.Root, info os.FileInfo) string {
+	parent, err := root.Stat(".")
+	if err != nil {
+		return ""
+	}
+	a, b := entryBirthIdentity(parent), entryBirthIdentity(info)
+	if a == "" || b == "" {
+		return ""
+	}
+	return a + "/" + b
 }
 
 // Require a timestamp-shaped capture name, not just an image extension, the
