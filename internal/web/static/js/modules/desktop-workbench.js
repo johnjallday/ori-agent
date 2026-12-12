@@ -146,10 +146,13 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
       );
       add(line, 'b', String(rows.length));
     }
-    if (groups.length) {
-      add(panel, 'p', 'Nothing moves without your approval.');
-      button(actions, 'Review cleanup', review, 'desktop-primary');
-      button(actions, 'Later', () => exit());
+    const folders = view.rows.filter(row => row.folder && !row.kept);
+    if (groups.length || folders.length) {
+      if (view.suggestions) add(panel, 'p', 'Nothing moves without your approval.');
+      if (groups.length) button(actions, 'Review cleanup', review, 'desktop-primary');
+      if (folders.length)
+        button(actions, `Review folders (${folders.length})`, () => folderList(folders));
+      if (view.suggestions) button(actions, 'Later', () => exit());
     }
     const kept = view.rows.filter(row => row.kept);
     if (kept.length)
@@ -212,7 +215,64 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
     update();
   }
 
-  function controls(selected, cancel) {
+  function folderList(folders) {
+    reset();
+    add(panel, 'h3', 'Folders on Desktop');
+    add(panel, 'p', 'Review one folder at a time. Files inside move together.');
+    for (const row of folders) {
+      const line = add(panel, 'div', null, 'desktop-count');
+      const label = add(line, 'div');
+      add(label, 'bdi', row.name);
+      add(label, 'div', row.folder.note, 'desktop-note');
+      if (row.selection)
+        button(line, 'Review', () => inspect(row, folders)).setAttribute(
+          'aria-label',
+          `Review ${row.name}`
+        );
+    }
+    button(actions, 'Back', () => summary());
+  }
+
+  function inspect(row, folders) {
+    reset();
+    const folder = row.folder;
+    const again = () => inspect(row, folders);
+    add(panel, 'h3', row.name);
+    add(panel, 'p', folder.note);
+    add(
+      panel,
+      'p',
+      folder.empty
+        ? 'Checked all entries: this folder contains no files or folders.'
+        : `${folder.count} entries at the top level`
+    );
+    const list = add(panel, 'ul');
+    for (const name of folder.contents || []) add(list, 'li', name);
+    if (folder.count > (folder.contents?.length || 0))
+      add(panel, 'p', 'Some entries are not shown. Open Files for more.');
+    if (folder.project && view.setup) {
+      button(
+        actions,
+        'Create workspace',
+        () => preview('project', [row], again),
+        'desktop-primary'
+      );
+      if (view.targets?.length)
+        button(actions, 'Connect to workspace…', () => {
+          reset();
+          add(panel, 'h3', `Connect ${row.name}`);
+          for (const target of view.targets)
+            button(add(panel, 'div', null, 'desktop-count'), target.name, () =>
+              preview('project', [row], again, null, target)
+            );
+          button(actions, 'Cancel', again);
+        });
+    }
+    controls(() => [row], again, folder);
+    button(actions, 'Back', () => folderList(folders));
+  }
+
+  function controls(selected, cancel, folder) {
     const choices = [
       button(
         actions,
@@ -223,7 +283,8 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
     ];
     if (view.writable) {
       choices.push(button(actions, 'Move to…', () => choosePlace(selected(), cancel)));
-      choices.push(button(actions, 'Send to Trash', () => preview('trash', selected(), cancel)));
+      if (!folder || folder.empty)
+        choices.push(button(actions, 'Send to Trash', () => preview('trash', selected(), cancel)));
     }
     return choices;
   }
@@ -241,15 +302,31 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
     button(actions, 'Cancel', cancel);
   }
 
-  async function preview(action, rows, cancel, place) {
+  async function preview(action, rows, cancel, place, target) {
     if (busy) return;
     busy = true;
     reset();
     const items = rows.map(({ name, selection }) => ({ path: name, selection }));
-    const body = { action, items, place };
+    const body = { action, items, place, target };
     try {
       const { approval } = await post(`${endpoint}/desktop`, body, signal);
       if (!approval) throw new Error('Check the selection again.');
+      if (action === 'project') {
+        const label = target ? `Connect to ${target.name}` : 'Create workspace';
+        add(panel, 'h3', label);
+        add(panel, 'p', `Desktop → ${rows[0].name} stays in place.`);
+        add(
+          panel,
+          'p',
+          target
+            ? `Add a read-only Files link in ${target.name}. Its anchor, agents and tools stay unchanged.`
+            : `Create a blank workspace named ${rows[0].name} with this folder as its read-only work folder. Choose a Manager when you open it.`
+        );
+        add(panel, 'p', 'No plugin is installed and no app opens.');
+        button(actions, `Confirm: ${label}`, () => apply({ ...body, approval }), 'desktop-primary');
+        button(actions, 'Cancel', cancel);
+        return;
+      }
       const label = place ? `Move to ${place.name}` : 'Send to Trash';
       add(panel, 'h3', `${label} · ${rows.length}`);
       add(
@@ -259,6 +336,14 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
           ? `Desktop → ${place.location}. Nothing will be replaced.`
           : 'Desktop → system Trash. To recover an item, open Trash in Finder and drag it back to Desktop.'
       );
+      if (rows[0].folder)
+        add(
+          panel,
+          'p',
+          place
+            ? 'The whole folder moves, including all contents.'
+            : 'Only this verified empty folder goes to Trash.'
+        );
       const list = add(panel, 'ul');
       for (const row of rows) add(list, 'li', row.name);
       button(

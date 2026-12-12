@@ -28,6 +28,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/pathselection"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/store"
@@ -1046,6 +1047,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		b.workspaceHandler.SetFolderProposalChat(chat)
 	}
 	if b.sessionHandler != nil {
+		b.workspaceHandler.SetDesktopProjects(b.sessionHandler, projectconnection.LockAttachCommit)
 		b.workspaceHandler.SetLinkedMoveSongs(projectlibrary.NewLinkedMoves(
 			projectlibrary.NewStore(b.workspaceStore).WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)))
 		b.sessionHandler.SetLinkedFolderSelections(b.workspaceHandler)

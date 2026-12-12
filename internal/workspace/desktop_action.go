@@ -49,6 +49,7 @@ type desktopRequest struct {
 	Items    []linkedMoveBodyItem `json:"items"`
 	Place    *desktopPlace        `json:"place,omitempty"`
 	Approval string               `json:"approval,omitempty"`
+	Target   DesktopTarget        `json:"target,omitempty"`
 }
 
 var errDesktopChanged = refuse(http.StatusConflict, "Desktop or your selection changed. Check the list again.")
@@ -64,6 +65,9 @@ func desktopSelection(view desktopView, req desktopRequest) ([]desktopRow, error
 	for _, item := range req.Items {
 		row := available[item.Path]
 		if row.Selection == "" || row.Kept != (req.Action == "unkeep") || !hmac.Equal([]byte(row.Selection), []byte(item.Selection)) {
+			return nil, errDesktopChanged
+		}
+		if row.Folder != nil && (len(req.Items) != 1 || (req.Action == "trash" && !row.Folder.Empty)) {
 			return nil, errDesktopChanged
 		}
 		selected = append(selected, row)
@@ -103,6 +107,10 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	}
 	unlock := lockLinkedMovePair(ref.WorkspaceID, ref.ID, into)
 	defer unlock()
+	if h.desktopLock != nil && req.Action != "project" && req.Approval != "" {
+		release := h.desktopLock()
+		defer release()
+	}
 	view, err := h.desktopSnapshot(ref, id, expires)
 	if err != nil {
 		writeMoveRefusal(w, errDesktopChanged)
@@ -112,6 +120,15 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	fresh, witness, check := h.desktopSource(ref.WorkspaceID, ref.ID)
 	if err != nil || check != nil || fresh != ref || witness != id || r.Context().Err() != nil || time.Now().Unix() >= expires {
 		writeMoveRefusal(w, errDesktopChanged)
+		return
+	}
+	if req.Action == "project" {
+		answer, err := h.desktopProject(r.Context(), ref, id, view, rows[0], req, expires)
+		if err != nil {
+			writeMoveRefusal(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, answer)
 		return
 	}
 	if req.Action == "move" || req.Action == "trash" {

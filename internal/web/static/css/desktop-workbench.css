@@ -95,6 +95,10 @@
   justify-content: space-between;
   border-bottom: 1px solid var(--border-color);
 }
+.desktop-note {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
 .desktop-count button {
   flex-shrink: 0;
   font-size: 0.85rem;

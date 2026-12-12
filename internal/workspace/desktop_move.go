@@ -26,7 +26,12 @@ type desktopPlace struct {
 var errDesktopDestination = refuse(http.StatusConflict, "The destination changed or is disconnected. Review Desktop again.")
 
 func (req desktopRequest) valid() bool {
+	if req.Action != "project" && req.Target != (DesktopTarget{}) {
+		return false
+	}
 	switch req.Action {
+	case "project":
+		return len(req.Items) == 1 && req.Place == nil && (req.Target.ID != "" || req.Target.Name == "")
 	case "keep", "unkeep":
 		return req.Place == nil && req.Approval == ""
 	case "trash":
@@ -85,8 +90,11 @@ func (h *HTTPHandler) desktopPlaces(ref DirectoryReference, id string, expires i
 }
 
 func (h *HTTPHandler) desktopMovable(ref DirectoryReference, id, name string, version SourceVersion, folder bool) bool {
-	if folder && !h.movableLinkedFolder(ref, name) {
-		return false
+	if folder {
+		protected, err := h.desktopProtected(ref.Path)
+		if err != nil || protected[strings.ToLower(name)] || !h.movableLinkedFolder(ref, name) {
+			return false
+		}
 	}
 	plan := &linkedMovePlan{ref: ref, rootID: id, items: []linkedMovePlanItem{{rel: name, name: name, folder: folder, version: version}}, carried: map[string]*carriedSong{}}
 	return h.reviewMoveSongs(plan) == nil && len(plan.review.Songs) == 0 && len(plan.carried) == 0
@@ -126,7 +134,14 @@ func (h *HTTPHandler) desktopChange(ctx context.Context, ref DirectoryReference,
 			return nil, errDesktopDestination
 		}
 	}
-	approval := h.signLinked(ref, id, "", "desktop-"+req.Action, []any{req.Items, req.Place}, expires)
+	var tree string
+	if rows[0].Folder != nil {
+		tree, err = desktopTree(root, rows[0].Name)
+		if err != nil || !h.desktopMovable(ref, id, rows[0].Name, rows[0].entry.Version, true) {
+			return nil, refuse(http.StatusConflict, "This folder contains a workspace or could not be fully checked. It stays on Desktop.")
+		}
+	}
+	approval := h.signLinked(ref, id, "", "desktop-"+req.Action, []any{req.Items, req.Place, tree}, expires)
 	if req.Approval == "" {
 		return map[string]string{"approval": approval}, nil
 	}
@@ -174,6 +189,12 @@ func (h *HTTPHandler) desktopItem(ctx context.Context, plan *linkedMovePlan, roo
 		plan.items = []linkedMovePlanItem{{name: row.Name, rel: row.Name, version: row.entry.Version, witness: row.entry.Version.Identity, birth: entryBirthIdentity(info), folder: info.IsDir()}}
 		h.moveAndRecord(plan, 0, root, into, record, answer)
 		return ""
+	}
+	if info.IsDir() {
+		remaining := 1
+		if !inspectDesktopFolder(root, row.entry, false, nil, &remaining).Empty {
+			return "The folder is no longer empty."
+		}
 	}
 	if err := trashLinkedItem(root, row.Name, row.entry.Version, info.IsDir()); err != nil {
 		if errors.Is(err, errTrashDirectoryDenied) {

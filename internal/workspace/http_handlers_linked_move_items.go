@@ -1137,6 +1137,10 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		defer func() { _ = second.root.Close() }()
 		into = second
 	}
+	if record.Desktop && h.desktopLock != nil {
+		release := h.desktopLock()
+		defer release()
+	}
 	if record.Desktop && (h.ownDesktop == nil || !h.ownDesktop(ref.Path) || !h.desktopWritable(ref) || !h.desktopWritable(into.ref)) {
 		orihttp.Forbidden(w, "Desktop or the linked destination is no longer writable. Nothing was put back.")
 		return
@@ -1310,6 +1314,11 @@ func (h *HTTPHandler) undoOneItem(ref DirectoryReference, root *os.Root, into un
 	if record.Into != nil {
 		// A Desktop move never carries a workspace or a song. Recheck the
 		// exact original and any new protections before reversing it.
+		if record.Desktop && item.Folder {
+			if _, err := desktopTree(at, name); err != nil {
+				return stay("The folder could not be fully checked.")
+			}
+		}
 		if record.Desktop && (item.Birth == "" || entryBirthIdentity(info) != item.Birth || !h.desktopMovable(into.ref, into.rootID, name, sourceVersion(info), item.Folder)) {
 			return stay("It was replaced or is protected now.")
 		}

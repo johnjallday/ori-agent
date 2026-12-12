@@ -19,14 +19,17 @@ type desktopView struct {
 	Writable    bool            `json:"writable"`
 	Places      []desktopPlace  `json:"places,omitempty"`
 	Undo        *LinkedMoveLine `json:"undo,omitempty"`
+	Setup       bool            `json:"setup,omitempty"`
+	Targets     []DesktopTarget `json:"targets,omitempty"`
 }
 
 type desktopRow struct {
-	Name      string `json:"name"`
-	Group     string `json:"group"`
-	Selection string `json:"selection,omitempty"`
-	Preview   string `json:"preview,omitempty"`
-	Kept      bool   `json:"kept,omitempty"`
+	Name      string         `json:"name"`
+	Group     string         `json:"group"`
+	Selection string         `json:"selection,omitempty"`
+	Preview   string         `json:"preview,omitempty"`
+	Kept      bool           `json:"kept,omitempty"`
+	Folder    *desktopFolder `json:"folder,omitempty"`
 	entry     DirectoryEntry
 	keepKey   string
 }
@@ -93,9 +96,24 @@ func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, ex
 			view.Undo = record.Line()
 		}
 	}
+	archives := map[string]bool{}
+	var protected map[string]bool
+	for _, entry := range listing.Entries {
+		if entry.Kind == "folder" && protected == nil {
+			protected, err = h.desktopProtected(ref.Path)
+			if err != nil {
+				return view, err
+			}
+		}
+		ext := strings.ToLower(filepath.Ext(entry.Name))
+		if entry.Kind == "file" && (ext == ".zip" || ext == ".rar" || ext == ".7z") {
+			archives[strings.TrimSuffix(strings.ToLower(entry.Name), ext)] = true
+		}
+	}
+	remaining := 2000
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	for _, entry := range listing.Entries {
-		if entry.Kind != "file" || !entry.mode.IsRegular() {
+		if entry.Kind != "folder" && (entry.Kind != "file" || !entry.mode.IsRegular()) {
 			continue
 		}
 		if entry.Version.Placeholder || entry.Version.Identity == "" {
@@ -103,6 +121,19 @@ func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, ex
 			continue
 		}
 		row := desktopRow{Name: entry.Name, entry: entry, Group: desktopFileGroup(entry, cutoff)}
+		if entry.Kind == "folder" {
+			row.Group = "Folders"
+			row.Folder = inspectDesktopFolder(root, entry, protected[strings.ToLower(entry.Name)], archives, &remaining)
+			if row.Folder.Protected || row.Folder.Incomplete {
+				listing.Incomplete = listing.Incomplete || row.Folder.Incomplete
+				view.Rows = append(view.Rows, row)
+				continue
+			}
+			if row.Folder.Project != "" && !view.Setup && h.desktopProjects != nil && h.linkedDesktop {
+				view.Setup = true
+				view.Targets = h.desktopProjects.DesktopTargets(ref.WorkspaceID)
+			}
+		}
 		info, err := root.Lstat(entry.Name)
 		if err != nil || sourceVersion(info) != entry.Version {
 			listing.Incomplete = true
@@ -119,13 +150,13 @@ func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, ex
 		actions := h.linkedActions(ref, witness, entry, expires)
 		if h.linkedDesktop && actions.TrashSelection != "" {
 			if row.keepKey != "" && h.linkedMoves != nil {
-				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{entry.Version, row.Group, row.Kept, row.keepKey}, expires)
+				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{entry.Version, row.Group, row.Kept, row.keepKey, row.Folder}, expires)
 			}
 			if linkedRaster(row.Name) != "" {
 				row.Preview = actions.PreviewSelection
 			}
 		}
-		if !row.Kept {
+		if !row.Kept && (row.Folder == nil || row.Folder.Suggest) {
 			view.Suggestions++
 		}
 		view.Rows = append(view.Rows, row)

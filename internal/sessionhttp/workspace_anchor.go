@@ -214,6 +214,9 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 	unlock := projectconnection.LockAttachCommit()
 	defer unlock()
 	path := req.AnchorPath
+	if check, ok := ctx.Value(desktopAnchorCheck{}).(func() bool); ok && !check() {
+		return anchorError("folder_review_changed", "Desktop changed. Review the folder again.", http.StatusConflict)
+	}
 	if req.FolderSelection != "" {
 		root, err := h.folderSearch.ReviewedRoot(ctx, ws.OwnerUserID, req.FolderSelection)
 		if err != nil || root != path {
