@@ -7,7 +7,8 @@ usage() {
 Usage: ./scripts/run-test-command.sh COMMAND [ARG ...]
 
 Run one test command inside an owned temporary sandbox: the lowest free
-ori-test-run.N slot under TMPDIR. A run that is alone on the machine always
+ori-test-run.N slot under TMPDIR (ori-test-ci.N for local unit gates).
+A run that is alone on the machine always
 gets slot 0, so tests see the same TMPDIR and GOTMPDIR from run to run and Go's
 test cache can serve packages whose inputs did not change. The sandbox is
 removed on success, failure, or interruption, then stale Ori temporary
@@ -54,9 +55,19 @@ esac
 # for every package using it. A numbered slot keeps the path stable for the
 # common case of one run at a time, and distinct for runs that overlap.
 run_root=""
+slot_prefix="$temp_parent/ori-test-run"
+if [[ "${ORI_CI_LOCAL_UNIT_SANDBOX:-0}" == 1 ]]; then
+	# A concurrent Node or focused test must not move the serialized unit
+	# gate to a different TMPDIR. Still allocate a fresh private directory.
+	slot_prefix="$temp_parent/ori-test-ci"
+	# resetfixture clears every key with testing.T.Setenv. Its implicit
+	# LookupEnv makes even launcher request IDs test inputs. Keep application,
+	# toolchain and test configuration intact.
+	unset CODEX_TOOL_CALL_ID CODEX_SESSION_ID CODEX_THREAD_ID
+fi
 slot=0
 while [[ -z "$run_root" ]]; do
-	candidate="$temp_parent/ori-test-run.$slot"
+	candidate="$slot_prefix.$slot"
 	if mkdir -m 700 "$candidate" 2>/dev/null; then
 		run_root="$candidate"
 		break
@@ -83,7 +94,7 @@ while [[ -z "$run_root" ]]; do
 	fi
 done
 case "$run_root" in
-"$temp_parent"/ori-test-run.*) ;;
+"$slot_prefix".*) ;;
 *)
 	printf 'Error: unexpected test sandbox path: %s\n' "$run_root" >&2
 	exit 2
@@ -114,7 +125,7 @@ finish_test_run() {
 		printf 'Test sandbox preserved: %s\n' "$run_root"
 	else
 		case "$run_root" in
-		"$temp_parent"/ori-test-run.*)
+		"$slot_prefix".*)
 			if ! rm -rf -- "$run_root"; then
 				printf 'Failed to remove test sandbox: %s\n' "$run_root" >&2
 				cleanup_failed=1

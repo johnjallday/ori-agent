@@ -135,6 +135,47 @@ invocation against the same selected packages/instrumentation. Record whether
 that invocation warmed the cache before the measured execution. Use only owned
 caches; never clear another session's shared cache to manufacture a cold run.
 
+### Local cache diagnostics
+
+For local full units, the report checks the package results against the run order
+and shows which of the 20 heaviest selections ran, failed, skipped or replayed.
+For affected units, read Go's per-package output. Use `ORI_UNIT_TEST_CACHE=0`
+to force fresh tests. To investigate a miss, run the same command twice with
+`GODEBUG=gocachetest=1` both times and compare test IDs and input IDs in the
+private `stderr.txt`. Changing GODEBUG itself changes the inputs. A different
+binary, toolchain, test flag, environment read or fixture can invalidate a result.
+
+The local unit gate takes its own numbered, private `ori-test-ci.N` slot. Node
+and other test runs can take `ori-test-run.0` without changing the unit tests'
+TMPDIR and GOTMPDIR. Kept or concurrent unit slots still force a different path.
+The reset fixture blanks inherited variables with `t.Setenv`, which looks up
+each previous value. That makes even changing launcher IDs inputs to Go. The
+local unit wrapper removes only `CODEX_TOOL_CALL_ID`, `CODEX_SESSION_ID` and
+`CODEX_THREAD_ID` before testing. It never edits Go's input log or reuses a
+test directory. A test depending on one of these IDs should set it explicitly.
+
+### Local package parallelism
+
+Use `ORI_UNIT_TEST_PARALLEL=N` for an explicit positive concurrency limit.
+The local default stays at half the online CPUs with a minimum of two, or
+two when the CPU count is unavailable. Hosted jobs retain their own settings.
+
+On 2026-12-11, ten bounded Go tests on Darwin arm64 (10 CPUs, Go 1.27.1)
+ran with a warm build cache, `-short -race -count=1 -covermode=atomic`, in
+three interleaved rounds per condition. Times below are elapsed seconds
+per command, excluding warm-up and queueing. The busy condition added two
+CPU workers. Other activity on the shared machine varied in both conditions.
+
+| Packages | No added load, median (range) | Busy, median (range) |
+| --- | --- | --- |
+| 3 | 12.66 (10.90–13.97) | 10.73 (10.35–11.75) |
+| 5 | 11.86 (10.18–14.12) | 12.88 (11.04–14.11) |
+| 6 | 14.37 (11.55–20.76) | 11.70 (9.66–11.81) |
+
+All 18 commands passed without timeouts. Overlapping ranges and different
+winners give insufficient evidence to adjust the default based on load.
+These samples cannot predict full-suite duration.
+
 ## Dedicated unit caches
 
 Only unit execution jobs disable setup-go caching. Other Go jobs retain their
@@ -276,13 +317,17 @@ on identical code, so a single run proves nothing.
 
 **3. Controlled local before/after** (fixture and test changes). Pin the toolchain CI uses:
 `GOTOOLCHAIN=go$(awk '/^go /{print $2}' go.mod)` (CI follows `go.mod`'s exact patch; a newer local Go is a different
-environment) and `TZ=UTC`. Take one sample per package, sequentially, never beside another
-test run: hold the machine-wide unit lock (source `scripts/ci-local.sh` and call
-`ci_local_with_unit_lock`, with `TZ=UTC` like the gates: the lock compares process start times as
-text, so a waiter and a holder in different zones make a live owner look dead), wait until no other
-`ori-test-run.*` test binary exists and the one-minute load is low, and record `uptime` and the top
-CPU processes before and after. Do not trust the lock alone: also watch for a second owned
-`ori-test-run.N` sandbox during the sample, and flag or repeat a sample taken under contention. Run each sample inside the owned sandbox with
+environment). Take one sample per package, sequentially. Source `scripts/ci-local.sh` in Bash
+and use `ci_local_with_unit_lock env TZ=UTC ./your-sample-script`. Let only the child
+set its time zone. Older worktrees compare raw local clock strings and can
+mistake a different time zone for a dead process. The new queue uses kernel
+locks and checks the actual process start against legacy acquisition time.
+Legacy waiters cannot participate in alternation or honor the new kernel lock.
+Keep the same system time zone across old gate callers until all worktrees update.
+Wait until no other `ori-test-run.*` or `ori-test-ci.*` test binary exists and the
+one-minute load is low. Record `uptime` and top CPU processes before and after.
+Watch for another active sandbox and flag or repeat samples taken under contention.
+Run each sample inside the owned sandbox with
 `ORI_SKIP_CACHE_PRUNE=1 ./scripts/run-test-command.sh bash -c 'exec go test "$@" > events.json' sample ...`
 so wrapper messages cannot corrupt the JSON, with the CI flags
 `-json -short -race -count=1 -covermode=atomic -coverprofile=<file> -timeout 30m [-run <regex>] <pkg>`,
@@ -300,8 +345,8 @@ migrations` / `Database initialized` events) and the covered production blocks a
 subtest names embed (for example `go-tmp/Test...<N>`), or every run looks different. Repeat the
 baseline to learn its own noise before judging a delta, and explain any remaining difference.
 
-**5. Sequencing.** Before opening the PR: offline contracts, controlled local comparisons and
-the full `make ci-local` gate. After `wt pr` pushes, the pull-request trigger supplies the first
+**5. Sequencing.** Complete offline contracts and controlled local comparisons,
+then run `wt pr` for the required `make ci-local` gate. After it pushes, the pull-request trigger supplies the first
 hosted candidate run (there is no dispatch trigger, and none is added to get one early). Collect at
 least three compatible candidate runs (normal pushes, or reruns an operator authorizes), compare
 medians as in step 2, and mark anything not yet observed NOT RUN. Never push early, never use

@@ -2,7 +2,6 @@ package authdiscovery
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"log"
 	"os"
@@ -15,18 +14,20 @@ import (
 )
 
 func TestClaudeReadOnlyDiscoveryUsesLoginKeychainHome(t *testing.T) {
-	loginUser, err := user.Current()
-	if err != nil {
-		t.Fatal("cannot resolve login user's home")
-	}
+	// CI users can lack a directory-service record. Exercise both paths
+	// independently of the machine's login and never execute the child.
+	loginUser := &user.User{HomeDir: t.TempDir()}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("ORI_CLAUDE_CREDENTIALS_DIR", "")
-	if cmd := claudeKeychainCommand(context.Background()); cmd.Env != nil {
+	if cmd := claudeKeychainCommand(t.Context(), func() (*user.User, error) {
+		t.Fatal("default discovery should not look up the login user")
+		return nil, nil
+	}); cmd.Env != nil {
 		t.Fatal("default discovery must inherit its HOME scope")
 	}
 	t.Setenv("ORI_CLAUDE_CREDENTIALS_DIR", filepath.Join(home, ".claude"))
-	cmd := claudeKeychainCommand(context.Background())
+	cmd := claudeKeychainCommand(t.Context(), func() (*user.User, error) { return loginUser, nil })
 	// Inspect the real command construction without starting a process. A fake
 	// child's startup can exceed the production one-second deadline under race
 	// suite load; scheduler speed is not the behavior this test verifies.
@@ -45,6 +46,29 @@ func TestClaudeReadOnlyDiscoveryUsesLoginKeychainHome(t *testing.T) {
 	}
 	if !found || os.Getenv("HOME") != home {
 		t.Fatal("discovery changed Ori's HOME or omitted the child HOME")
+	}
+}
+
+func TestClaudeReadOnlyDiscoveryInheritsHomeWhenLoginHomeIsUnavailable(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ORI_CLAUDE_CREDENTIALS_DIR", filepath.Join(home, ".claude"))
+	for _, tt := range []struct {
+		name  string
+		login *user.User
+		err   error
+	}{
+		{"unknown user", nil, user.UnknownUserIdError(1234)},
+		{"empty home", &user.User{}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := claudeKeychainCommand(t.Context(), func() (*user.User, error) {
+				return tt.login, tt.err
+			})
+			if cmd.Env != nil || os.Getenv("HOME") != home {
+				t.Fatal("missing login home must leave the sandbox environment intact")
+			}
+		})
 	}
 }
 
