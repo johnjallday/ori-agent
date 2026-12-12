@@ -15,8 +15,10 @@ func earlierFloorProvider() HomeProvider {
 	if !ok {
 		panic("music provider missing")
 	}
+	// The built-in floor is 0.12.0, whose list ends with home_display_words_v1;
+	// a 0.13.0 floor adds the tag kinds after it.
 	provider.MinimumVersion = "0.13.0"
-	provider.RequiredHostFeatures = append(provider.RequiredHostFeatures, "home_display_words_v1", "project_card_tag_kinds_v1")
+	provider.RequiredHostFeatures = append(provider.RequiredHostFeatures, "project_card_tag_kinds_v1")
 	provider.EarlierFloors = []HomeProviderFloor{
 		{Version: "0.12.0", FallbackCommit: strings.Repeat("e", 40),
 			RequiredHostFeatures: slices.Clone(provider.RequiredHostFeatures[:len(provider.RequiredHostFeatures)-1])},
