@@ -433,6 +433,7 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	homeAssistantRouteHandler.ReviewedIntegrationSetup = homeAssistantAskHandler.ReviewedIntegrationSetupOpen
 	homeAssistantRouteHandler.FolderPathNamed = homeAssistantAskHandler.FolderPathNamed
 	mux.HandleFunc("/api/home-assistant/ask", homeAssistantAskHandler.AskHandler)
+	mux.Handle("POST /api/chat/delegation", &chatDelegation{server: s, assistant: homeAssistantAskHandler})
 	mux.HandleFunc("POST /api/home-assistant/today/action", homeAssistantAskHandler.TodayActionHandler)
 	mux.HandleFunc("/api/home-assistant/model", homeAssistantAskHandler.ModelHandler)
 	// Assistant operations ("Operate Ori"): the asking tab reads an operation

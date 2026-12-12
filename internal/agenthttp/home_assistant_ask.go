@@ -14,6 +14,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/assistantcontext"
 	"github.com/johnjallday/ori-agent/internal/assistantdiscovery"
 	"github.com/johnjallday/ori-agent/internal/assistantops"
+	"github.com/johnjallday/ori-agent/internal/delegation"
 	"github.com/johnjallday/ori-agent/internal/foldercontext"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/linkcontext"
@@ -134,6 +135,7 @@ type HomeAssistantIdentity struct {
 }
 
 type HomeAssistantAskResponse struct {
+	Delegation           *delegation.Offer             `json:"delegation,omitempty"`
 	ServerReads          []session.ServerRead          `json:"server_reads,omitempty"`
 	WriteCard            *session.WriteCard            `json:"write_card,omitempty"`
 	WorkspaceContext     *assistantcontext.Attribution `json:"workspace_context,omitempty"`
@@ -496,6 +498,14 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 	if owner, ok := snoozeKey(workContext, scope, refs, conversation); ok && h.todayReviews != nil {
 		// Any unrelated current turn retires the live row selection.
 		h.todayReviews.forget(owner)
+	}
+
+	// Own this turn before a model, hire proposal or action can also offer it.
+	if conversation != nil && req.ConfirmedAction == nil && req.ResearchApproval == nil && req.FolderContext == nil && req.LinkContext == nil && req.Arrangement == nil && req.Draft == nil && req.resume == nil {
+		if offer := delegation.Recognize(prompt); offer != nil {
+			answer := offer.Answer()
+			return HomeAssistantAskResponse{Intent: homeAssistantConversationIntent.Key, Identity: identity, Response: answer, Delegation: offer, Conversation: h.storeTurn(ctx, conversation, prompt, answer)}
+		}
 	}
 
 	// This branch advertises only arrangement tools. It precedes path-resolving

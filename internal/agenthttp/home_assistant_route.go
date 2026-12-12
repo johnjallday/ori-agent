@@ -9,6 +9,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/assistantcontext"
+	"github.com/johnjallday/ori-agent/internal/delegation"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/types"
@@ -448,7 +449,7 @@ func (h *HomeAssistantRouteHandler) RoutePrompt(ctx context.Context, prompt stri
 		if asksForWorkspaceInOtherWords(prompt) {
 			intent = homeAssistantWorkspaceCreateIntent
 		}
-		if isAssistantTodayQuestion(prompt) || isAssistantSnoozePrompt(prompt) || isAssistantWorkspaceReviewRequest(prompt) {
+		if delegation.Recognize(prompt) != nil || isAssistantTodayQuestion(prompt) || isAssistantSnoozePrompt(prompt) || isAssistantWorkspaceReviewRequest(prompt) {
 			return assistantConversationRoute(workContext), nil
 		}
 		// One owner per request: where Ori can operate, "open the Album

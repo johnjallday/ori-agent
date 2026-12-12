@@ -784,6 +784,7 @@ func (b *ServerBuilder) createDomainFacades() {
 	)
 	// Trigger service shares the workflow facade's lifecycle (started during
 	// mission-bridge init; stopped on Shutdown).
+	b.server.Workflow.chatExecutor = b.taskHandler
 	b.server.Workflow.TriggerService = b.triggerService
 	b.server.Workflow.DailyBriefScheduler = b.dailyBriefScheduler
 	b.server.Workflow.MapActivityTracker = b.mapActivityTracker

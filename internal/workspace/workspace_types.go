@@ -914,7 +914,8 @@ const (
 
 // ScheduleConfig defines how a scheduled task should be executed
 type ScheduleConfig struct {
-	Type ScheduleType `json:"type"` // Type of schedule
+	TimeZone string       `json:"time_zone,omitempty"` // IANA civil time for reviewed daily/weekly schedules; blank preserves legacy behavior.
+	Type     ScheduleType `json:"type"`                // Type of schedule
 
 	// For "once" type
 	ExecuteAt *time.Time `json:"execute_at,omitempty"`

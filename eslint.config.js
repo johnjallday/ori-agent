@@ -262,6 +262,7 @@ export default defineConfig([
       'internal/web/static/js/modules/meet-assistant-home-prompt.js',
       'internal/web/static/js/modules/ori-spotlight.js',
       'internal/web/static/js/modules/personal-assistant-panel.js',
+      'internal/web/static/js/modules/chat-delegation.js',
       'internal/web/static/js/modules/personal-assistant-filing.js',
       'internal/web/static/js/modules/personal-assistant-model.js',
       'internal/web/static/js/modules/personal-assistant-recipient.js',

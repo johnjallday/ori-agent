@@ -862,10 +862,29 @@
     });
   }
 
+  var chatWork = Object.create(null);
+  function updateChatWork(snapshot) {
+    var before = chatWork;
+    chatWork = snapshot;
+    var container = activityContainer();
+    if (!container) return;
+    new Set(Object.keys(before).concat(Object.keys(snapshot))).forEach(function (id) {
+      if (!isSafeSelectorValue(id)) return;
+      var tile = activityElement(container, { kind: 'tile', id: id });
+      if (tile)
+        patchTileStatus(
+          tile,
+          id,
+          aggregateActivity({ key: 'ws:' + id, kind: 'tile', id: id }),
+          true
+        );
+    });
+  }
+
   function tileStatusText(ws) {
     var line = ws && ws.id ? folderAgentLines[ws.id] : '';
     if (line) return line;
-    return ws && ws.active ? 'Working' : 'Idle';
+    return ws && ws.active ? 'Working' : chatWork[ws?.id] || 'Idle';
   }
 
   function cleanWaitField(value, max) {
@@ -3572,7 +3591,10 @@
     // A tile with a wait mark says the mark's words (rule 5): the status the
     // owner is asked about replaces "Idle", the same words the mark shows.
     var statusText =
-      waitMarkText(ws.id) || folderAgentLines[ws.id] || (working ? 'Working' : 'Idle');
+      waitMarkText(ws.id) ||
+      folderAgentLines[ws.id] ||
+      (working ? 'Working' : chatWork[ws.id] || 'Idle');
+    if (chatWork[ws.id]) statusText += ', press B for work from chat';
     var agentsWorking = activity && activity.working && activity.agents ? activity.agents : [];
     if (agentsWorking.length) {
       statusText +=
@@ -3750,8 +3772,10 @@
       // Drawn on Home and on a group page alike: a group's host passes the same
       // bulk callbacks Home does, so its members check the same way.
       '></span>' +
-      '<span class="ws-map-tile-flag" title="' +
-      escapeHtml(statusText) +
+      '<span class="ws-map-tile-flag' +
+      (chatWork[ws.id] ? ' has-chat-work' : '') +
+      '" title="' +
+      escapeHtml(statusTitle(ws.id, statusText)) +
       '"><span class="ws-map-led' +
       (active ? ' is-working' : '') +
       '"></span><span class="ws-map-tile-status">' +
@@ -6865,6 +6889,11 @@
       //     double-click always opens.
       el.addEventListener('click', function (e) {
         var id = el.getAttribute('data-ws-id');
+        if (isTile && chatWork[id] && e.target?.closest?.('.ws-map-tile-flag')) {
+          e.stopPropagation();
+          window.OriChatDelegation?.openWork(id, el);
+          return;
+        }
         var onUpdate = e.target && e.target.closest && e.target.closest('[data-map-update-route]');
         if (isTile && onUpdate) {
           e.preventDefault();
@@ -6922,6 +6951,13 @@
           // Suppress the synthesized click so the tile does not also select.
           e.preventDefault();
           toggleMulti(container, el.getAttribute('data-ws-id'));
+        });
+        el.addEventListener('keydown', function (e) {
+          var id = el.getAttribute('data-ws-id');
+          if (!chatWork[id] || !['b', 'B'].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey)
+            return;
+          e.preventDefault();
+          window.OriChatDelegation?.openWork(id, el);
         });
         // Keyboard route to the harvest pile. The pile itself cannot be
         // focusable — it lives inside this <button> — so without a key of its
@@ -7826,6 +7862,10 @@
     else overlay.appendChild(fresh);
   }
 
+  function statusTitle(id, text) {
+    return chatWork[id] ? text + ' · Open work from chat (B)' : text;
+  }
+
   function patchTileStatus(el, workspaceId, agg, force) {
     if (!activityConnected && !force) return;
     var ws = findWs(activityWorkspaces(), workspaceId);
@@ -7840,13 +7880,15 @@
     var agentLine = ws && ws.id ? folderAgentLines[ws.id] : '';
     if (agentLine) working = true;
     if (el.classList) el.classList.toggle('is-agent-working', Boolean(agentLine));
-    var statusText = agentLine || (working ? 'Working' : 'Idle');
+    var statusText = agentLine || (working ? 'Working' : chatWork[workspaceId] || 'Idle');
+    flag?.classList?.toggle('has-chat-work', Boolean(chatWork[workspaceId]));
     if (flag && led && led.classList && flag.lastChild) {
       led.classList.toggle('is-working', working);
       if (flag.lastChild !== led && flag.lastChild.textContent !== statusText) {
         flag.lastChild.textContent = statusText;
-        flag.setAttribute('title', statusText);
       }
+      if (flag.getAttribute?.('title') !== statusTitle(workspaceId, statusText))
+        flag.setAttribute('title', statusTitle(workspaceId, statusText));
     }
     var label = tileAccessibleName(ws, !!selectedId && ws.id === selectedId, activity);
     if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
@@ -13215,6 +13257,7 @@
   window.OriWorkspaceMap = {
     mount: mount,
     unmount: unmount,
+    updateChatWork: updateChatWork,
     // Placement motion: the before/after bookkeeping (for tests) and the
     // moment the running motion ends (Home waits on it before it opens the
     // place a folder setup built).

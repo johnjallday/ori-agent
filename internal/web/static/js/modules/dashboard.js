@@ -10643,6 +10643,13 @@
         conversationRef && conversations && typeof conversations.applyReply === 'function'
           ? conversations.applyReply(data, { userRow: userRow, assistantRow: assistantRow })
           : null;
+      if (conversationResult?.stored && data.delegation) {
+        window.OriChatDelegation?.offerWork(assistantRow, data.delegation, {
+          conversation: data.conversation.id,
+          message: data.conversation.assistant_message_id,
+          workspace: data.workspace_context?.subject?.id || ''
+        });
+      }
       if (
         data?.write_card &&
         conversationResult?.stored &&
@@ -14151,6 +14158,12 @@
         // now, without reading the session again.
         row.dataset.leadMessageId = storedReplyId;
         row.dataset.leadSessionId = String(session.id);
+        window.OriChatDelegation?.offerWork(row, data.delegation, {
+          conversation: session.id,
+          message: storedReplyId,
+          workspace: recipient.workspaceId,
+          manager: name
+        });
       }
       // Keep on the new reply, the one offer the agent attached to it, and the
       // receipts of the notes its turn saved.

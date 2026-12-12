@@ -20,6 +20,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/client"
+	"github.com/johnjallday/ori-agent/internal/delegation"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/llm"
@@ -1114,6 +1115,20 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 			Reason: reason,
 		}))
 		return
+	}
+	if normalizedRouteContext.Origin == replyOfferPanelOrigin && normalizedRouteContext.TaskID == "" && sessionID != "" && h.sessionStore != nil && h.workspaceStore != nil && req.WorkflowResponse == nil && approvedActionPlanID == "" && len(req.Files) == 0 && q == strings.TrimSpace(req.TypedText) {
+		if offer := delegation.Recognize(q); offer != nil {
+			ws, err := h.workspaceStore.Get(normalizedRouteContext.WorkspaceID)
+			sess, sessionErr := h.sessionStore.GetSession(r.Context(), sessionID)
+			if err != nil || sessionErr != nil || ws == nil || sess == nil || ws.ID != sess.FolderID || ws.EntryAgentName() != executionAgent.Name || sess.AgentName != executionAgent.Name || req.AgentName != executionAgent.Name || !workspace.ExactLocalOrigin(r) {
+				orihttp.Conflict(w, "Reopen the workspace conversation to review this request.")
+				return
+			}
+			h.storeMessageInSession(r.Context(), sessionID, "user", q)
+			h.storeMessageInSession(r.Context(), sessionID, "assistant", offer.Answer())
+			writeJSONResponse(w, attachReplyRecord(r.Context(), map[string]any{"response": offer.Answer(), "delegation": offer}))
+			return
+		}
 	}
 	if h.maybeHandleAssistantSpecialistHandoff(w, r, originalQuery, sessionID, normalizedRouteContext, executionAgent) {
 		return

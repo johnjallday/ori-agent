@@ -521,6 +521,7 @@ async function resume(id, options = {}) {
         renderResearchSources(row, message.workspace_context, { historical: true });
       }
       attachMessage(row, conversation.id, message.id);
+      if (row) window.OriChatDelegation?.restoreOffer(row);
       if (
         message.role === 'assistant' &&
         Array.isArray(result.body.arrangements) &&

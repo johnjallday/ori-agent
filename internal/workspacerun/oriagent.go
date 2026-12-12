@@ -65,12 +65,16 @@ func (e *OriAgentExecutor) Execute(ctx context.Context, run *Run) error {
 	if strings.TrimSpace(task.ReferenceURL) == "" {
 		task.ReferenceURL = strings.TrimSpace(run.ReferenceURL)
 	}
-	memoryBefore := snapshotMemoryLines(e.folders, task.WorkspaceID)
+	folders := e.folders
+	if workspace.FirstTaskRecipe(&task) == workspace.ChatRecipe {
+		folders = nil
+	}
+	memoryBefore := snapshotMemoryLines(folders, task.WorkspaceID)
 	result, err := e.runner.ExecuteTask(ctx, run.Executor.Ref, task)
 	if err != nil {
 		return err
 	}
-	if diff := memoryDiffArtifact(run.ID, memoryBefore, snapshotMemoryLines(e.folders, task.WorkspaceID)); diff != nil {
+	if diff := memoryDiffArtifact(run.ID, memoryBefore, snapshotMemoryLines(folders, task.WorkspaceID)); diff != nil {
 		e.addArtifact(run.ID, *diff)
 	}
 	e.addArtifact(run.ID, NewArtifact(
