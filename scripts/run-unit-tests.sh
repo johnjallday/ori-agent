@@ -82,7 +82,9 @@ test_command_seconds="not run"
 finish() {
   local test_status="$1" report_status=1 output_status="${2:-0}"
   if [[ -x "$reporter" && -f "$artifacts/events.json" ]]; then
-    if "$reporter" < "$artifacts/events.json" > "$artifacts/summary.md" 2> "$artifacts/diagnostics.txt"; then
+    local order=""
+    if [[ "${ORI_CI_LOCAL_UNIT_SANDBOX:-0}" == 1 ]]; then order="$artifacts/run-order.txt"; fi
+    if "$reporter" ${order:+-local-order="$order"} < "$artifacts/events.json" > "$artifacts/summary.md" 2> "$artifacts/diagnostics.txt"; then
       report_status=0
     else
       report_status=$?

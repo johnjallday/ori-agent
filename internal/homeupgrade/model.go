@@ -84,9 +84,14 @@ type Target struct {
 // Plugins is the host's plugin manager seen by the upgrade.
 type Plugins interface {
 	List() ([]plugin.InstalledPlugin, error)
-	// Target resolves and inspects the replacement the Plugins page would
-	// offer. It returns ErrCurrent when there is nothing newer to install.
-	Target(ctx context.Context, installed plugin.InstalledPlugin) (Target, error)
+	// Target resolves and inspects, newest first, the releases newer than the
+	// installed one that the upgrade may move onto, offers each loadable one to
+	// accept, and returns the first accept takes. For a reviewed install these
+	// are its reviewed releases and, while it is below the floor, the floors
+	// its provider moved past; otherwise the recorded source. It returns
+	// ErrCurrent when nothing newer is taken, and accept's own error or a
+	// failed verification otherwise (tags-by-kind 2.1).
+	Target(ctx context.Context, installed plugin.InstalledPlugin, accept func(Target) (bool, error)) (Target, error)
 	// Replace installs exactly target through the ordinary replacement path,
 	// which consults the replacement guard.
 	Replace(ctx context.Context, name string, target Target) error
@@ -172,6 +177,23 @@ type PlanProgram struct {
 	// this Home have. Nothing is created, staffed or read by the upgrade; the
 	// owner sets one up afterwards.
 	AddsResourceAttachments []PlanResourceAttachment `json:"adds_resource_attachments,omitempty"`
+	// TagKinds says what the newer release brings to the card's tags field's
+	// kinds (tags-by-kind R31), for the review: "Tags get kinds: Genre, Type,
+	// Mood, with 19 starter words." Nothing is written for it: every song
+	// keeps its tags, and each Base draws its list from the installed release.
+	TagKinds *PlanTagKinds `json:"tag_kinds,omitempty"`
+}
+
+// PlanTagKinds is the kinds an upgrade brings to the tags field labelled
+// FieldLabel: Added when it had none, the labels of the kinds that arrive, and
+// how many starter words arrive.
+type PlanTagKinds struct {
+	FieldLabel string `json:"field_label"`
+	// Noun is the newer card's word for one project, for the review.
+	Noun  string   `json:"noun,omitempty"`
+	Added bool     `json:"added,omitempty"`
+	Kinds []string `json:"kinds,omitempty"`
+	Words int      `json:"words"`
 }
 
 // PlanProjectCardField is one appended card field, in the package's words.

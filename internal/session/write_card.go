@@ -13,6 +13,7 @@ import (
 // WriteCard is a local display receipt, not a queue. Executable continuations
 // live only in chathttp. Copies of this structure cannot authorize a call.
 type WriteCard struct {
+	ServerReads []ServerRead    `json:"server_reads,omitempty"` // reads already made before this pause, never proposals
 	ID          string          `json:"id"`
 	SessionID   string          `json:"session_id"`
 	WorkspaceID string          `json:"workspace_id"`

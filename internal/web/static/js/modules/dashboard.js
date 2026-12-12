@@ -10643,6 +10643,15 @@
         conversationRef && conversations && typeof conversations.applyReply === 'function'
           ? conversations.applyReply(data, { userRow: userRow, assistantRow: assistantRow })
           : null;
+      if (
+        data?.write_card &&
+        conversationResult?.stored &&
+        conversations.currentId() === data.write_card.session_id
+      ) {
+        inlineReview = true;
+        conversations.mountWriteCard(data.write_card);
+        return data;
+      }
       // The viewport owner settles once, after decorations AND final busy/status
       // teardown. No second near-bottom sample in the middle of this batch.
       if (

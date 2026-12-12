@@ -63,6 +63,11 @@ type fakePlugins struct {
 	replaceErr error
 	guard      func(plugin.InstalledPlugin, string, string) bool
 	replaced   int
+	// earlier are older releases, newest first, offered after target when
+	// the upgrade passes it over (tags-by-kind 2.1); installs are what Replace
+	// installs for a version other than next's.
+	earlier  []Target
+	installs map[string]plugin.InstalledPlugin
 }
 
 func (f *fakePlugins) List() ([]plugin.InstalledPlugin, error) {
@@ -71,16 +76,31 @@ func (f *fakePlugins) List() ([]plugin.InstalledPlugin, error) {
 	return []plugin.InstalledPlugin{f.installed}, nil
 }
 
-func (f *fakePlugins) Target(context.Context, plugin.InstalledPlugin) (Target, error) {
+// Target offers target, then each earlier release, to accept, newest first,
+// skipping the installed version, as the host's walk does.
+func (f *fakePlugins) Target(_ context.Context, _ plugin.InstalledPlugin, accept func(Target) (bool, error)) (Target, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if f.targetErr != nil {
-		return Target{}, f.targetErr
+		err := f.targetErr
+		f.mu.Unlock()
+		return Target{}, err
 	}
-	if f.installed.Version == f.target.Inspection.Descriptor.Version {
-		return Target{}, ErrCurrent
+	candidates := append([]Target{f.target}, f.earlier...)
+	installed := f.installed.Version
+	f.mu.Unlock()
+	for _, candidate := range candidates {
+		if candidate.Inspection.Descriptor.Version == installed {
+			continue
+		}
+		taken, err := accept(candidate)
+		if err != nil {
+			return Target{}, err
+		}
+		if taken {
+			return candidate, nil
+		}
 	}
-	return f.target, nil
+	return Target{}, ErrCurrent
 }
 
 func (f *fakePlugins) Replace(_ context.Context, name string, target Target) error {
@@ -93,6 +113,9 @@ func (f *fakePlugins) Replace(_ context.Context, name string, target Target) err
 		return errors.New("plugin replacement would strand existing Homes")
 	}
 	f.installed = f.next
+	if other, ok := f.installs[target.Inspection.Descriptor.Version]; ok {
+		f.installed = other
+	}
 	f.replaced++
 	return nil
 }

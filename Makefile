@@ -306,13 +306,14 @@ lint: ## Run the full linter (includes the pre-existing legacy baseline; see lin
 	golangci-lint run ./...
 	@echo "$(GREEN)✓ Lint passed$(NC)"
 
+LINT_BASE ?= origin/dev
 lint-new: ## Run the ratcheted linter: only issues new vs origin/dev (mirrors the CI gate)
-	@echo "$(BLUE)Running linter (new issues vs origin/dev only)...$(NC)"
+	@echo "$(BLUE)Running linter (new issues vs $(LINT_BASE) only)...$(NC)"
 	@if ! command -v golangci-lint > /dev/null; then \
 		echo "$(YELLOW)golangci-lint not found. Install from: https://golangci-lint.run/usage/install/$(NC)"; \
 		exit 1; \
 	fi
-	golangci-lint run --new-from-merge-base=origin/dev ./...
+	golangci-lint run --allow-serial-runners --new-from-merge-base="$(LINT_BASE)" ./...
 	@echo "$(GREEN)✓ No new lint findings$(NC)"
 
 lint-fix: ## Auto-fix lint issues where possible (gofmt rewrites + golangci-lint --fix)
@@ -350,13 +351,19 @@ test-unit-tools: ## Test unit timing, orchestration, and workflow contracts
 test-test-maintenance: test-clean-test-artifacts test-prune-test-cache test-run-test-command test-list-unit-packages test-unit-tools ## Test all test-maintenance helpers
 
 ci-local: ## Run CI's gates locally, in CI's order, with CI's pins (wt pr runs this first); CI_LOCAL_ARGS="--readme" etc.
-	@bash scripts/ci-local.sh $(CI_LOCAL_ARGS)
+	@bash -c 'source scripts/ci-local.sh && ci_local_main "$$@"' ci-local $(CI_LOCAL_ARGS)
 
-ci-local-quick: ## The fast subset of ci-local: gofmt, vet, lint-new, test-unit, JS tests, lint and format
+.PHONY: ci-local-focus
+ci-local-focus: ## Test one Go package/file (optional RUN regex) or JS module/test: FOCUS=path
+	@python3 scripts/ci-feedback.py focus
+
+ci-local-quick: ## Check branch and working changes, including new files, with affected or full short units
 	@bash scripts/ci-local.sh --quick $(CI_LOCAL_ARGS)
 
-test-ci-local: ## Test the local CI gate runner: gosec pin, README gate selection, plan order, unit-test lock
+test-ci-local: ## Exercise gate contracts and the offline development-to-delivery journey
 	@./scripts/ci-local.test.sh
+	@python3 scripts/ci-feedback.test.py
+	@python3 scripts/ci-unit-queue.test.py
 
 lint-js: ## Run ESLint on JavaScript files (requires npm install)
 	@echo "$(BLUE)Running ESLint on JavaScript...$(NC)"

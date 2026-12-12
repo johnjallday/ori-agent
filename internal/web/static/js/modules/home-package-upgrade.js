@@ -100,12 +100,19 @@ export function providerUpgradeSummary(review) {
     subject = `${homes.length} Bases and their linked projects move together`;
   }
   const moves = `${subject} from ${text(review?.from_version)} to ${text(review?.to_version)}.`;
-  if (review?.display_words?.length) return `${moves} Workspace names and folders stay the same.`;
-  if (!providerUpgradeAdditions(review).length) return `${moves} Only Base guidance changes.`;
+  // A newer release than this review's comes in a review of its own: the
+  // update moves one release at a time when two cannot be taken together.
+  const later = text(review?.later_version).trim()
+    ? ` ${text(review.later_version).trim()} comes in its own review after this one.`
+    : '';
+  if (review?.display_words?.length)
+    return `${moves} Workspace names and folders stay the same.${later}`;
+  if (!providerUpgradeAdditions(review).length)
+    return `${moves} Only Base guidance changes.${later}`;
   const guidance = Array.isArray(review?.roles) && review.roles.length > 0;
   return guidance
-    ? `${moves} It changes Base guidance and adds what is listed below. Nothing else changes.`
-    : `${moves} It adds what is listed below. Nothing else changes.`;
+    ? `${moves} It changes Base guidance and adds what is listed below. Nothing else changes.${later}`
+    : `${moves} It adds what is listed below. Nothing else changes.${later}`;
 }
 
 // providerUpgradeGuidanceNote says why no role prompt is shown. A release

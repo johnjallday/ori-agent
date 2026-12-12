@@ -47,6 +47,17 @@ printf '%s\n' "$$" > "$host_temp/ori-test-run.0/.owner"
 [[ "$(run_slot "$fixture_root/held" env ORI_SKIP_CACHE_PRUNE=1 TMPDIR="$host_temp")" == "$host_temp/ori-test-run.1" ]]
 [[ -f "$host_temp/ori-test-run.0/.owner" ]]
 [[ ! -e "$host_temp/ori-test-run.1" ]]
+# Local units have their own numbered slots even when another test owns 0.
+env ORI_SKIP_CACHE_PRUNE=1 ORI_CI_LOCAL_UNIT_SANDBOX=1 TMPDIR="$host_temp" \
+	CODEX_TOOL_CALL_ID=a CODEX_THREAD_ID=b CODEX_SESSION_ID=c ORI_REAL_INPUT=keep \
+	"$runner" bash -ec '
+		[[ "$ORI_TEST_RUN_DIR" == "$1/ori-test-ci.0" && -f "$1/ori-test-run.0/.owner" ]]
+		[[ -z "${CODEX_TOOL_CALL_ID+x}${CODEX_THREAD_ID+x}${CODEX_SESSION_ID+x}" && "$ORI_REAL_INPUT" == keep ]]
+	' _ "$host_temp"
+[[ ! -e "$host_temp/ori-test-ci.0" ]]
+mkdir "$host_temp/ori-test-ci.0"
+[[ "$(run_slot "$fixture_root/units" env ORI_CI_LOCAL_UNIT_SANDBOX=1 ORI_SKIP_CACHE_PRUNE=1 TMPDIR="$host_temp")" == "$host_temp/ori-test-ci.1" ]]
+rmdir "$host_temp/ori-test-ci.0"
 printf '%s\n' 2147483647 > "$host_temp/ori-test-run.0/.owner"
 [[ "$(run_slot "$fixture_root/reclaimed" env ORI_SKIP_CACHE_PRUNE=1 TMPDIR="$host_temp")" == "$host_temp/ori-test-run.0" ]]
 [[ ! -e "$host_temp/ori-test-run.0" ]]

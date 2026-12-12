@@ -52,14 +52,26 @@ and screenshots or terminal evidence for UI/CLI/workflow changes.
 
 ### Before opening a PR
 
-Run CI's gates locally in CI order and with CI's pins:
+Use focused checks during development. For delivery, commit the changes and
+run `wt pr` from the clean feature worktree. Its target `make ci-local` is the
+one required local validation. Report its actual scope and result after it
+finishes. A prior run grants no permission to push.
 
 ```bash
-make ci-local
-make ci-local-quick   # mid-work subset, not a substitute for the full gate
+make ci-local-focus FOCUS=internal/workspaceplan RUN=TestTaskPlanning
+make ci-local-focus FOCUS=internal/web/static/js/modules/activity-bubble-lines.js
+make ci-local         # optional standalone full validation
+make ci-local-quick   # mid-work checks on the branch and local edits
 ```
 
-`wt pr` runs target Ori `make ci-local` before pushing; a failure pushes nothing.
+Focus accepts a Go package or source path (optional Go test regex), a Node
+test file or a JS module with a matching test. Quick includes staged, unstaged
+and untracked paths, deletions and both sides of renames. It uses the checkout's
+selector for short units, including embedded assets and importers, and broadens
+uncertain changes to the canonical list. An empty selection is reported. Both
+commands are development feedback only.
+
+`wt pr` stops before push on failure, cancellation or a changed checkout.
 `--skip-checks` is an explicit exceptional bypass, never an automatic fallback.
 The full gate covers changed-package gofmt/vet, Wails modes, ratcheted lint,
 `go test -short -race` over `scripts/list-unit-packages.sh`, JS tests/lint/format,
@@ -67,20 +79,26 @@ character assets, fake-only devtools adapters, pinned scoped gosec, and local RE
 validation when photographed paths changed (Node tests, `make readme-check`,
 disposable capture and the tracked-files check). On GitHub, Frontend Lint always
 runs `make readme-check`; the separate README Capture workflow is path-filtered.
-`CI_LOCAL_ARGS="--readme"` forces capture; `--no-readme` skips it;
-`--keep-going` runs all gates. `make test` alone is not enough.
+`CI_LOCAL_ARGS="--readme"` forces capture. `--keep-going` runs all gates.
+These are the only additional options for delivery. Standalone runs also
+accept `--no-readme` to skip capture. `make test` alone is not enough.
 `wt pr` enables `ORI_CI_LOCAL_PR_UNITS=1`: **only the Go unit step** uses CI's
 `scripts/pr-unit-scope.py` from the fetched dev base. On a clean ordinary branch
 containing that base, it can omit units for reviewed docs, independent frontend
 or devtools changes, or run `-race` on up to 12 affected packages (including
-importers). The gate prints
-its decision before testing. Broad or uncertain diffs, dirty or behind branches,
-and unavailable scope information fall back to the full coverage-enabled suite.
+importers). The gate prints its decision before testing. Broad or uncertain
+diffs, behind branches and unavailable policy fall back to the full
+coverage-enabled suite. Delivery requires a clean checkout and successful
+fetch. Standalone PR scoping on a dirty checkout or after a failed fetch
+uses full units.
 `ORI_CI_LOCAL_PR_UNITS=0 wt pr` forces full units; standalone `make ci-local`
 still defaults to full. For less simultaneous load use `ORI_UNIT_TEST_PARALLEL=2 wt pr`.
-Worktrees share one machine, so the unit gate runs one at a time: it holds
-a lock in `$TMPDIR`, and another worktree's gate waits, naming the holder, and
-clears a lock whose gate has died (`ORI_CI_LOCAL_LOCK=0` turns the queue off).
+Worktrees sharing `$TMPDIR` run one unit gate at a time. The queue alternates
+affected and full runs when both are waiting, in arrival order within each
+class. Queue and execution seconds are separate. Duplicate, interrupted or
+superseded requests exit unsuccessfully. The queue recovers abandoned tickets
+and dead owners. Unavailable locking fails the run. Use `ORI_CI_LOCAL_LOCK=0`
+only for an intentionally isolated run.
 It tests half the CPUs' worth of packages at once (`ORI_UNIT_TEST_PARALLEL=N`
 overrides), starts the heaviest packages first on full runs, and lets packages whose inputs
 did not change come back from Go's test cache (`ORI_UNIT_TEST_CACHE=0` reruns

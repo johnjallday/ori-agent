@@ -5,6 +5,10 @@ package reviewedintegration
 // back to FallbackCommit when that release cannot be resolved. A fallback commit
 // is recorded only after verifying the published asset against that commit's
 // manifest. See docs/reaper-integration.md for the release verification evidence.
+//
+// When a Home provider's floor moves, the floor it replaces joins its
+// EarlierFloors (at most four), so a Base still below the new floor can step
+// through it in the reviewed Base upgrade (independent-program-homes.md §5.1).
 var builtInEntries = mustRegistry([]Entry{
 	{
 		Key: "ori_reaper", PluginID: "reaper-plugin", MinimumVersion: "0.14.0",

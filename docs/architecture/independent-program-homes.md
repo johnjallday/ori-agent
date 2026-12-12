@@ -322,6 +322,40 @@ never interprets (`projecttemplates.ProjectCardDeclaration`, PRD #792).
   manifest must require `project_card_tags_field_v1`; see `project-library.md`,
   "Song tags"). Values live in the library entry's `Fields.extra`
   (`project-library.md`).
+- **Tag kinds (`project_card_tag_kinds_v1`, tags-by-kind).** The tags field
+  may declare `tag_kinds`, the groups its words are offered in wherever the
+  owner picks tags, each with starter words:
+
+  ```json
+  { "id": "tags", "label": "Tags", "kind": "tags",
+    "tag_kinds": [
+      { "id": "genre", "label": "Genre", "words": ["hiphop", "r&b", "pop"] },
+      { "id": "type", "label": "Type", "words": ["beat", "song"] }
+    ] }
+  ```
+
+  1 to 6 kinds in display order (an explicit empty list is refused); `id` the
+  declaration id pattern, unique, never `other`; `label` one line of 1 to 24
+  characters by the rule above, unique ignoring capitals, never `Other`;
+  `words` 1 to 24 a kind, each already a stored tag (no leading `#`, no comma,
+  single spaces, at most 32 characters: `projecttemplates.NormalizeTag`, the
+  one rule every song write uses) and no word twice anywhere in the field,
+  capitals and spaces aside. `tag_kinds` on a field that is not `tags` is
+  refused, and so is a manifest that declares kinds without requiring
+  `project_card_tag_kinds_v1` beside `project_card_tags_field_v1`. A refusal
+  names the kind or word. An Ori without the feature reads the required
+  features before the strict decode, so it reports the release as needing a
+  newer host, naming the feature, and its resolver keeps the release it has.
+  "Other" is Ori's own kind for every word in no declared kind; it is always
+  last. Kinds are not part of the words snapshot below, so what agents and the
+  lead read about the card does not change. A field without `tag_kinds` encodes
+  and behaves exactly as before. Each Base keeps its own list of these words,
+  which only the owner changes (`project-library.md`, "Tag kinds"). An upgrade
+  may give an existing tags field kinds, or later append starter words to a
+  kind or a kind after the others, and nothing else (§6.1, seventh class).
+  The music package requires the feature from 0.13.0, as its sixteenth: a
+  manifest may require at most 16 (`maxRequiredHostFeatures`), so the next one
+  needs that bound raised first.
 - An unknown key or any failed rule rejects the whole contribution. A manifest
   whose Home declares the section must list `project_card_words_v1` in
   `requires_host_features` (`internal/plugin/surface_descriptor.go`); an older
@@ -561,6 +595,19 @@ reviewed Home provider follows its published releases on the Plugins page,
 just as a reviewed project integration does. A provider that is not on the list
 keeps the manual guidance: install it from the Plugins page, then return.
 
+**Earlier floors (tags-by-kind).** A provider may keep up to four floors it
+moved past (`HomeProvider.EarlierFloors`, newest first): each a version below
+the floor with its verified commit and the host features that release
+requires, contained in the newer floor's. Only the reviewed Base upgrade offers
+one, and only to a Base installed below the floor, checked against that floor's
+own features (`HomeProvider.AtEarlierFloor`); first installs, the Plugins page's
+update and its availability never do. It exists because a Base on an old
+release may need the release between to move forward one review at a time
+(§6.1, "One release at a time"). Rule for floor PRs: when the floor moves, the
+floor it replaces joins `EarlierFloors` (at most four). For Music Project
+Management, the 0.12.0 floor PR adds 0.11.0 (`b925062…`) and the 0.13.0 floor
+PR adds 0.12.0. The floor rule is the owner's to approve with each floor PR.
+
 The reviewed Home provider is Music Project Management with a floor of
 `0.11.0` and fallback commit `b925062ab9ff82f22abe47298c2e73f8f92d305b`.
 [Music v0.11.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.11.0)
@@ -713,6 +760,43 @@ The review lists, per field, "Adds the field “<label>” to each <noun, lower
 case>. Nothing is set until you add some." for tags, or "It stays empty until
 you fill it in." for another kind. Saved values are not touched.
 
+**Seventh accepted class: tag kinds (tags-by-kind).** A tags field both
+releases declare with the same id, label and kind may gain `tag_kinds` where it
+had none; a later release may append starter words to the end of a kind, or
+kinds after the others (`projecttemplates.AcceptedHomeChange`, which sets the
+old kinds back on a copy so the rest of the card is still compared byte for
+byte). Kinds inside an appended tags field or an added card count too. A
+removed, renamed, reordered or inserted kind, a removed or inserted word, a word
+moved to another kind, or kinds withdrawn are refused
+(`home_upgrade_not_guidance_only`). The release may start requiring
+`project_card_tag_kinds_v1` only when kinds arrive. The plan records
+`tag_kinds` (field label, the card's noun, whether the field had none, the
+labels of the kinds that arrive and how many starter words), and the review
+says "Tags get kinds: Genre, Type, Mood, with 19 starter words. Every song keeps
+its tags." Nothing is written for it: kinds are not in the words snapshot, so
+the lead and each song's agents read what they did, every song keeps its tags
+in their spelling and order, and each Base draws its list from the installed
+release (`project-library.md`, "Tag kinds"). A starter word the owner removed
+stays removed across releases.
+
+**One release at a time (tags-by-kind).** Some changes are refused together
+(a wording change with a changed dashboard declaration, below), so a Base
+offered two releases at once, such as the rename's 0.12.0 and tags-by-kind's
+0.13.0 seen from 0.11.0, would have no single release it could take. The
+upgrade therefore takes the **newest release newer than the installed one that
+it accepts**: `homeupgrade.Plugins.Target` walks the candidates newest first
+(the walk the Plugins page uses: a release this build cannot load is stepped
+over, any other failed check stops it, at most `MaxCandidates` releases) and
+offers each loadable one to the upgrade's own check. A Base below the floor is
+also offered the floors its provider moved past (`EarlierFloors`, §5.1), each
+checked against its own features. The Base then takes the newer release in its
+own review. The update notice and the Plugins page still name the newest
+release; the review names the one it moves to and adds "<newer> comes in its
+own review after this one." Commit walks again, and landing on another release
+than the review's is `home_upgrade_review_stale`; nothing is installed. A check
+that fails while choosing is `home_upgrade_unavailable`, never a slide to an
+older release.
+
 **Additive creation default (`home_creation_name_v1`).** An independent Home
 may add an optional `default_home_name`, a display name suggested by the reviewed
 group creator for a *new* Home. If omitted, the suggestion is `station_name`, as
@@ -739,9 +823,10 @@ continue to use a compatible release without the feature.
 
 **Review** (installs and rebinds nothing; it records the review, and like every
 upgrade read it may first settle an operation a crash interrupted). It resolves
-the same target the
-Plugins page would install — the reviewed release's pinned source, or a local
-install's recorded source — and inspects it without installing to learn its
+the newest release newer than the installed one that the upgrade accepts (see
+"One release at a time" above): a reviewed release's pinned source, an earlier
+floor's for a Base below the floor, or a local install's recorded source. It
+inspects it without installing to learn its
 version, trusted component fingerprint and Home declaration. It lists every
 affected Home, each Home's linked projects, each Home role whose prompt changes,
 and for each bound agent whether its prompt will be replaced (it still equals the

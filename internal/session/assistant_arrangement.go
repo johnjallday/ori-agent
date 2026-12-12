@@ -100,7 +100,7 @@ func (h *hybridStore) AppendArrangementTurn(ctx context.Context, id string, owne
 }
 
 func (s *SQLiteStore) AppendArrangementTurn(ctx context.Context, id string, owner assistantcontext.SaveOwner, event *foldercontext.Event, revision, user, answer string, attribution *assistantcontext.Attribution, record workspacearrangement.Record) ([]Message, error) {
-	return s.appendAttributedTurn(ctx, id, owner, event, revision, user, answer, attribution, &record)
+	return s.appendAttributedTurn(ctx, id, owner, event, revision, user, answer, attribution, &record, nil)
 }
 
 func validateNewArrangement(owner assistantcontext.SaveOwner, event *foldercontext.Event, user, answer string, record workspacearrangement.Record) error {

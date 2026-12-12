@@ -4628,6 +4628,21 @@ test('Operations Map renders units first and keeps support panels hidden by defa
   }
 });
 
+test('the HQ map opens the existing Workshop for the selected instance, not the Overview tab', () => {
+  const view = Object.create(WorkspaceCommandView.prototype);
+  view.activeMapWindow = 'workshop';
+  view.mapWindowOptions = () => [];
+  view.isPersonalHQ = () => true;
+  view.page = { workspace: { agent_instances: [{ name: 'Atlas', id: 'selected-hire' }] } };
+  assert.match(
+    view.renderMapWindow({ name: 'Atlas' }),
+    /id="workspace-toolbox-panel"[^>]*data-agent-instance-id="selected-hire"/
+  );
+  assert.equal(view.renderMapWindow(null), '');
+  view.isPersonalHQ = () => false;
+  assert.equal(view.renderMapWindow({ name: 'Atlas' }), '');
+});
+
 function makeLoadoutView(overrides = {}) {
   const view = Object.create(WorkspaceCommandView.prototype);
   Object.assign(

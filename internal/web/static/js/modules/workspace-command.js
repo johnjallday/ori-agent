@@ -13564,10 +13564,13 @@ export class WorkspaceCommandView {
         label: 'Open the Workshop',
         detail: loadoutDetail,
         icon: 'bi-sliders',
-        attrs:
-          'data-cmd-map-agent-tab="loadout" data-cmd-agent-name="' +
-          escapeHtml(agent.encodedName) +
-          '"'
+        // HQ Overview has no agent tab deck. Keep the Workshop reachable
+        // from the same unit-sheet button without navigating to an empty tab.
+        attrs: this.isPersonalHQ()
+          ? 'data-cmd-map-window="workshop"'
+          : 'data-cmd-map-agent-tab="loadout" data-cmd-agent-name="' +
+            escapeHtml(agent.encodedName) +
+            '"'
       })
     );
     if (detailTarget?.href) {
@@ -13894,9 +13897,11 @@ export class WorkspaceCommandView {
       this.mapWindowOptions().find(item => item.key === key) ||
       (key === 'inspector'
         ? { key: 'inspector', label: 'Unit Sheet', icon: 'bi-person-vcard' }
-        : key === 'needs-you' && this.isHQFlowMap()
-          ? { key: 'needs-you', label: HQ_LABELS.needsYou, icon: 'bi-bell' }
-          : null);
+        : key === 'workshop' && selectedAgent && this.isPersonalHQ()
+          ? { key, label: 'Workshop', icon: 'bi-sliders' }
+          : key === 'needs-you' && this.isHQFlowMap()
+            ? { key: 'needs-you', label: HQ_LABELS.needsYou, icon: 'bi-bell' }
+            : null);
     if (!option) return '';
     const body = {
       objective: () => this.renderMapMissionPanel(),
@@ -13905,6 +13910,7 @@ export class WorkspaceCommandView {
       inventory: () => this.renderMapInventory(),
       stations: () => this.renderMapStationsPanel(),
       inspector: () => this.renderMapInspector(selectedAgent),
+      workshop: () => this.toolboxWorkshopHTML(selectedAgent),
       // The Flow map's Needs you node opens the HQ's own Needs you panel
       // (PRD 767 FR14): the Details renderer, in the map's window frame.
       'needs-you': () =>

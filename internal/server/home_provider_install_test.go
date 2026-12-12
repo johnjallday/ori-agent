@@ -34,6 +34,10 @@ type homeReleases struct {
 	// roles and primaryName are the Home each release declares; none by default.
 	roles       []projecttemplates.AssistantProgramHomeRole
 	primaryName string
+	// versions names releases outside the candidate list (an earlier floor's
+	// commit) by source; features overrides the features a release requires.
+	versions map[string]string
+	features map[string][]string
 }
 
 func newHomeReleases(t *testing.T, versions ...string) *homeReleases {
@@ -65,13 +69,16 @@ func (releases *homeReleases) inspect(source string, _ plugin.SourceFormat) (plu
 	if err := releases.inspectErr[source]; err != nil {
 		return plugin.PluginDescriptor{}, plugin.TrustReport{}, err
 	}
-	version := ""
+	version := releases.versions[source]
 	for _, candidate := range releases.candidates {
 		if candidate.Source == source {
 			version = candidate.Version
 		}
 	}
 	provider := releases.provider
+	if features, ok := releases.features[source]; ok {
+		provider.RequiredHostFeatures = features
+	}
 	descriptor := plugin.PluginDescriptor{
 		Name: provider.PluginID, Version: version, SourceLocation: source, SourceFormat: provider.SourceFormat,
 		Skills: []plugin.SkillSpec{{Name: provider.PluginID}},

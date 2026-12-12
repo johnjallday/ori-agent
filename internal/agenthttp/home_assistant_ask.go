@@ -20,6 +20,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspacearrangement"
 )
 
@@ -100,6 +101,7 @@ type HomeActionConfirmation struct {
 
 // HomeAssistantAskRequest is the body for POST /api/home-assistant/ask.
 type HomeAssistantAskRequest struct {
+	resume          *hqCheckpoint              // process-local continuation, never accepted from JSON
 	Prompt          string                     `json:"prompt"`
 	Intent          string                     `json:"intent"`
 	Context         *HomeAssistantRouteContext `json:"context,omitempty"`
@@ -132,6 +134,8 @@ type HomeAssistantIdentity struct {
 }
 
 type HomeAssistantAskResponse struct {
+	ServerReads          []session.ServerRead          `json:"server_reads,omitempty"`
+	WriteCard            *session.WriteCard            `json:"write_card,omitempty"`
 	WorkspaceContext     *assistantcontext.Attribution `json:"workspace_context,omitempty"`
 	Response             string                        `json:"response"`
 	Intent               string                        `json:"intent"`
@@ -232,6 +236,7 @@ type homeAskTraceEmitter interface {
 // engineered system prompt, read-only tool registration, model execution, and
 // response/action generation. POST /api/home-assistant/ask.
 type HomeAssistantAskHandler struct {
+	HQConnections            HQConnectionBroker
 	Sources                  HomeSnapshotSources
 	LLMFactory               *llm.Factory
 	SystemModel              homeAskSystemModelReader
@@ -425,6 +430,16 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		return conversationRefusal(refusal, intent, identity)
 	}
 
+	if conversation != nil && conversation.id != "" && req.resume == nil && prompt != "" {
+		if cards, ok := h.HQConnections.(HQCardBroker); ok && cards.DismissHQCard(ctx, conversation.id) {
+			// Settling the receipt changed the canonical message epoch. Pin
+			// this new turn after that change, without relaxing its save CAS.
+			conversation, refusal = h.openConversation(ctx, req.Conversation, workContext)
+			if refusal != "" {
+				return conversationRefusal(refusal, intent, identity)
+			}
+		}
+	}
 	refs := req.Context
 	if req.Conversation != nil && refs != nil {
 		if refs.Origin == "" {
@@ -722,7 +737,15 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		// The saved draft the conversation is working on is read fresh for this
 		// turn, so the assistant revises what is stored now, not a stale reply.
 		savedDraft, draftContext := h.savedDraftPromptContext(req.Draft, workContext)
+		var connected *PersonalAssistantWorkContext
+		if conversation != nil && !simpleHQGreeting(prompt) {
+			connected = workContext
+		}
 		answer, err := h.runModel(ctx, modelTurn{
+			connected:      connected,
+			originalPrompt: prompt,
+			resume:         req.resume,
+			conversation:   conversation,
 			system:         buildAssistantConversationSystemPrompt(workContext),
 			history:        history,
 			user:           buildAssistantConversationUserPrompt(prompt, workContext) + savedDraft + linkTurnFrom(ctx).prompt(),
@@ -733,6 +756,10 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 			// Home's other answers.
 			secondBrainCapture: workContext.MayRecallExternalMemory(),
 		})
+		var pause *hqCheckpoint
+		if errors.As(err, &pause) {
+			return h.pauseHQTurn(ctx, req, prompt, intent, identity, workContext, conversation, pause)
+		}
 		if err != nil {
 			resp := h.conversationModelUnavailable(ctx, prompt, intent, workContext, conversation, err)
 			resp.DraftContext = draftContext
@@ -740,10 +767,20 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 		}
 		answer = withHostLeads(ctx, answer)
 		h.emitTrace(ctx, HomeAskTrace{Prompt: prompt, Intent: intent, Outcome: "answered"})
+		userText := prompt
+		if req.resume != nil {
+			userText = ""
+		} // already stored before the first card
 		reply := HomeAssistantAskResponse{
 			Response: answer, Intent: intent, Identity: identity,
-			Conversation: h.storeTurn(ctx, conversation, prompt, answer),
+			Conversation: h.storeTurn(ctx, conversation, userText, answer),
 			DraftContext: draftContext,
+		}
+		if conversation != nil {
+			reply.ServerReads = conversation.reads
+		}
+		if req.resume != nil && reply.Conversation != nil {
+			reply.Conversation.UserMessageID = req.resume.userMessageID
 		}
 		// Without tools the model cannot offer a hire; the host's chip can.
 		if chip := h.hireChipForRequest(prompt); chip != nil {
@@ -904,11 +941,15 @@ const plainTextReplies = "\nYour reply is shown to the user exactly as written, 
 // modelTurn is one prepared request to the system model: the system prompt,
 // the bounded history of the current conversation (if any), and this turn.
 type modelTurn struct {
-	system      string
-	history     []llm.Message
-	user        string
-	sources     HomeSnapshotSources
-	temperature float64
+	conversation   *openConversation
+	originalPrompt string
+	resume         *hqCheckpoint
+	connected      *PersonalAssistantWorkContext // set only by the attended, hired conversation path
+	system         string
+	history        []llm.Message
+	user           string
+	sources        HomeSnapshotSources
+	temperature    float64
 	// externalRecall offers memory_recall: set only for the hired, active
 	// assistant's own turns.
 	externalRecall bool
@@ -929,6 +970,9 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 	defer func() { scope.logDiagnostics(ctx, readers, files, overviewChars, err != nil) }()
 	var registry modelToolRegistry = newHomeToolRegistry(turn.sources)
 	if scope != nil {
+		if cp := turn.resume; cp != nil && cp.ledger != nil {
+			scope.ledger = cp.ledger
+		}
 		registry = &panelToolRegistry{handler: h, turn: scope, home: newHomeToolRegistry(h.scopedPanelSources(ctx, turn.sources, scope)), ledger: scope.ledger}
 	}
 	research := researchTurnFromContext(ctx)
@@ -952,6 +996,9 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 	}
 	capture := h.secondBrainCaptureTurn(ctx, turn.secondBrainCapture && provider.Capabilities().SupportsTools)
 	if capture != nil {
+		if cp := turn.resume; cp != nil && cp.captureID != "" {
+			capture.requestID, capture.saved = cp.captureID, cp.savedNote
+		}
 		registry = &secondBrainCaptureRegistry{base: registry, turn: capture}
 	}
 	// A reader is offered only on a path that can run it; the prompt then says
@@ -959,6 +1006,15 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 	var tools []llm.Tool
 	if provider.Capabilities().SupportsTools {
 		tools = registry.Definitions()
+	}
+	var inventory HQInventory
+	connectedTools := make(map[string]HQTool)
+	if owner, ok := conversationScope(turn.connected); ok && h.HQConnections != nil && provider.Capabilities().SupportsTools {
+		inventory = h.HQConnections.HQInventory(ctx, owner.workspaceID, owner.agentName)
+		for _, tool := range inventory.Tools {
+			connectedTools[tool.Definition.Name] = tool
+			tools = append(tools, tool.Definition)
+		}
 	}
 	// The operating skill is loaded only beside the operations it names. Tools
 	// must never reach a model without the rules for using them.
@@ -1009,7 +1065,25 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		systemText += "\nThis configured provider cannot execute Ori-brokered readers. Use the validated overview and review controls only; explain any deeper-read limitation without claiming a read happened."
 	}
 
-	for round := 0; round < homeMaxToolRounds; round++ {
+	rounds := homeMaxToolRounds
+	if extra := inventory.prompt(); extra != "" {
+		systemText += extra
+		rounds = 8
+	}
+	start := 0
+	servedAction := false
+	if cp := turn.resume; cp != nil {
+		if provider.Name() != cp.provider || model != cp.model {
+			return "", errAssistantWorkspaceScopeChanged
+		}
+		conversation, start = cp.messages, cp.next
+		turn.conversation.reads = cp.reads
+		if cp.settled {
+			tools = nil
+			systemText += "\nThe card decision is final. Do not propose another card. Tell the person which calls ran, failed, or did not run. Declined means nothing was changed by that call."
+		}
+	}
+	for round := start; round < rounds; round++ {
 		if research != nil && research.revalidate(ctx) != nil {
 			return "", assistantdiscovery.ErrReviewRefused
 		}
@@ -1052,6 +1126,11 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			return "", assistantdiscovery.ErrReviewRefused
 		}
 		if len(resp.ToolCalls) == 0 {
+			if !servedAction && turn.resume == nil && operations == nil && !hireProposalWithheld(ctx) {
+				if offer, ok := inventory.unansweredAction(ctx, proposal, turn.originalPrompt, resp.Content); ok {
+					return offer, nil
+				}
+			}
 			if strings.TrimSpace(resp.Content) == "" {
 				return capture.appendSaved("I couldn't find anything to report for that."), nil
 			}
@@ -1077,12 +1156,54 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			}
 			continue
 		}
-		for i, tc := range calls {
-			result, toolErr := registry.Execute(ctx, resp.ToolCalls[i].Name, resp.ToolCalls[i].Arguments)
+		cp := &hqCheckpoint{provider: provider.Name(), model: model, next: round + 1}
+		for _, tc := range calls {
+			if tool, ok := connectedTools[tc.Name]; ok {
+				servedAction = true
+				current, err := h.resolvePersonalAssistantContext(ctx)
+				if err != nil || !sameHQHire(turn.connected, current) {
+					return "", errAssistantWorkspaceScopeChanged
+				}
+				callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				call, err := tool.Prepare(callCtx, tc.Arguments)
+				var result string
+				if err == nil {
+					if call.Write != nil {
+						cp.writes = append(cp.writes, call.Write)
+						cp.positions = append(cp.positions, len(conversation))
+					} else if call.Read == nil {
+						err = errors.New("tool unavailable; nothing ran")
+					} else {
+						if !turn.conversation.recordRead(call) {
+							err = errors.New("read not run: arguments exceed the turn’s receipt limit")
+						} else {
+							result, err = call.Read(callCtx)
+						}
+					}
+				}
+				cancel()
+				conversation = append(conversation, llm.NewToolMessage(tc.ID, hqReference(result, err)))
+				continue
+			}
+			if tc.Name == secondBrainCaptureTool {
+				servedAction = true
+			}
+			result, toolErr := registry.Execute(ctx, tc.Name, tc.Arguments)
 			if toolErr != nil {
 				result = "ERROR: " + toolErr.Error()
 			}
 			conversation = append(conversation, llm.NewToolMessage(tc.ID, result))
+		}
+		if len(cp.writes) > 0 {
+			if scope != nil {
+				cp.ledger = scope.ledger
+			}
+			if capture != nil {
+				cp.captureID, cp.savedNote = capture.requestID, capture.saved
+			}
+			cp.reads = turn.conversation.reads
+			cp.messages = conversation
+			return "", cp
 		}
 	}
 	// Tool budget exhausted: make one final tool-free attempt for a summary.
@@ -1093,6 +1214,9 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		// Readers are gone for the rest of this turn. Say so, or the model may
 		// present what it managed to read as the whole picture.
 		systemText += readerRoundsExhausted
+	}
+	if len(connectedTools) > 0 {
+		systemText += "\nNo further server calls are available this turn. Say what you completed and what you did not get to."
 	}
 	// The closing reply of an operating turn still needs the skill's rules for
 	// reporting what Ori returned.

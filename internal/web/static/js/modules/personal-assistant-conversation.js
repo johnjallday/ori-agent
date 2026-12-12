@@ -490,6 +490,14 @@ async function resume(id, options = {}) {
     window.PersonalAssistantTranscript?.beginHydration?.();
     hydrationBatch = true;
     for (const message of messages) {
+      if (
+        message.role === 'write_card' &&
+        !message.imported &&
+        message.write_card?.session_id === target
+      ) {
+        mountWriteCard(message.write_card);
+        continue;
+      }
       if (message.role === 'folder_context' && message.folder_context) {
         window.PersonalAssistantFolderContext?.renderEvent?.(
           message.id,
@@ -508,6 +516,7 @@ async function resume(id, options = {}) {
         renderFolderFocus(row, message.folder_focus);
       // A saved reply lists what it read then; reloading reads nothing again.
       if (message.role === 'assistant') {
+        renderServerReads(row?.firstElementChild, message.server_reads);
         renderTurnSources(row, message.workspace_context, { historical: true });
         renderResearchSources(row, message.workspace_context, { historical: true });
       }
@@ -702,6 +711,7 @@ function applyReply(data, rows = {}) {
     renderTurnSources(rows.assistantRow, data.workspace_context);
     renderResearchSources(rows.assistantRow, data.workspace_context);
   }
+  renderServerReads(rows.assistantRow?.firstElementChild, data?.server_reads);
   const reply = data?.conversation;
   if (!reply) return { notice: '', stored: false, restoreInput: shouldRestoreInput(data) };
   if (reply.error === 'link_context_unavailable') window.PersonalAssistantLink?.lost?.();
@@ -822,8 +832,37 @@ function init() {
   render();
 }
 
+export function renderServerReads(host, reads) {
+  if (!host || !Array.isArray(reads)) return;
+  for (const read of reads) {
+    const details = document.createElement('details');
+    details.className = 'small text-muted mt-1';
+    const label = document.createElement('summary');
+    label.textContent = `Read with ${read.connection}: ${read.tool}`;
+    const values = document.createElement('pre');
+    values.textContent = read.arguments;
+    values.style.whiteSpace = 'pre-wrap';
+    details.style.overflowWrap = 'anywhere';
+    details.append(label, values);
+    host.append(details);
+  }
+}
+
+function mountWriteCard(card) {
+  const section = window.OriWriteCard?.mount(
+    document.getElementById('homeAssistantConversation'),
+    card,
+    async () => {
+      if (state.id === card.session_id && !state.loading) await resume(card.session_id);
+    }
+  );
+  if (section) section.dataset.messageId = card.id;
+}
+
 const api = {
   init,
+  mountWriteCard,
+  renderServerReads,
   request,
   applyReply,
   startNew,
