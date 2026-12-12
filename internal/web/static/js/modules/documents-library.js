@@ -145,14 +145,22 @@ export function openDocumentsLibrary(page, trigger) {
           'Review proposed moves in Filing. History shows what changed and what you can undo.'
         )
       );
-      if (window.FileJanitorConsole?.managedReferenceId()) {
+      const link = page.documentsManager.linkedFolder;
+      const managed = window.FileJanitorConsole?.managedReferenceId();
+      if (managed && (!link || managed === link)) {
         for (const tab of ['review', 'history'])
           body.append(
             button(tab === 'review' ? 'Review filing' : 'History', () =>
               handoff(trigger => window.FileJanitorConsole.open({ tab, trigger }))
             )
           );
-      } else
+      } else if (link)
+        body.append(
+          button('Review linked folder in Files', () =>
+            handoff(() => window.workspaceCommand.openFilesAtFolder(link))
+          )
+        );
+      else
         body.append(
           button('Filing setup', () =>
             handoff(el => window.FileJanitorConsole?.openStationBuild(id, el))

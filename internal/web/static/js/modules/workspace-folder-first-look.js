@@ -301,6 +301,21 @@ export function renderDocumentsLook(host, page, draft, current) {
   };
 }
 
+// New Workspace gives its Manager a linked-folder report. Keep that report's
+// own review actions and Commander cue instead of offering a second look.
+function linkedDocumentsManager(page, draft, current) {
+  return {
+    name: draft.manager.name,
+    linkedFolder: draft.documents_link,
+    open() {
+      if (current()) page.openLinkedReport(draft.documents_link);
+    },
+    ownsReport: () => false,
+    cue: () => null,
+    dispose() {}
+  };
+}
+
 export async function showAssignedFolderLook(page) {
   const host = globalThis.document?.getElementById?.('workspaceAssignedFolderLook');
   if (!host) return;
@@ -309,20 +324,31 @@ export async function showAssignedFolderLook(page) {
   const generation = (page.lookGeneration = (page.lookGeneration || 0) + 1);
   const current = () =>
     !page._destroyed && page.workspaceId === id && page.lookGeneration === generation;
-  const names = page.workspace?.shared_data?.anchor_directory_reference_id
-    ? page.getWorkspaceAgentNames()
-    : [];
-  if (!page.workspace?.shared_data?.anchor_directory_reference_id || !names.length) {
+  const anchor = page.workspace?.shared_data?.anchor_directory_reference_id;
+  const linked = page.workspace?.shape === 'managed' && page.linkedLooks?.views();
+  const names = anchor || linked?.length ? page.getWorkspaceAgentNames() : [];
+  if (!names.length) {
     host.hidden = true;
     setManager(null);
     return;
   }
   const draft = await folderStaffingDraft(id);
   if (!current()) return;
-  const managerOffer = guided && draft?.workspace_id === id && draft?.manager?.name;
+  const managerOffer =
+    guided &&
+    draft?.workspace_id === id &&
+    draft?.manager?.name &&
+    (draft.documents_link
+      ? linked &&
+        linked.some(v => v.link === draft.documents_link && v.agent_name === draft.manager.name)
+      : anchor);
   if (managerOffer) {
     host.hidden = true;
-    setManager(renderDocumentsLook(guided, page, draft, current));
+    setManager(
+      draft.documents_link
+        ? linkedDocumentsManager(page, draft, current)
+        : renderDocumentsLook(guided, page, draft, current)
+    );
     if (location.hash === '#documents-library' && !page.openedLibraryLink) {
       page.openedLibraryLink = true;
       openDocumentsLibrary(page, document.querySelector('[data-cmd-library]'));
@@ -334,11 +360,14 @@ export async function showAssignedFolderLook(page) {
   function setManager(next) {
     // An ordinary workspace has no Documents UI to retire or repaint.
     if (!next && !page.documentsManager) return;
-    const changed =
+    const replaced =
       page.documentsManager?.name !== next?.name ||
+      page.documentsManager?.linkedFolder !== next?.linkedFolder;
+    const changed =
+      replaced ||
       page.documentsManager?.ticket !== next?.ticket ||
       page.documentsManager?.savedAction !== next?.savedAction;
-    if (!next || page.documentsManager?.name !== next.name) page.library?.close();
+    if (!next || replaced) page.library?.close();
     page.documentsManager?.dispose();
     page.documentsManager = next;
     if (!next && guided?.open) guided.close();

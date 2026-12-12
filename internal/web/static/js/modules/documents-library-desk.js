@@ -15,6 +15,9 @@ export function libraryScope(folder, doc) {
 export function libraryDesk(ui) {
   const { body, node, button, load, run, page, id, input, status, notify, show } = ui;
   const overview = ui.dialog.querySelector('[data-overview]');
+  const link =
+    page.documentsManager.linkedFolder ||
+    page.workspace?.shared_data?.anchor_directory_reference_id;
   const files = node('a', 'Manage folders in Files');
   files.href = '/?view=tree';
   const version = (parent, doc) => {
@@ -136,7 +139,6 @@ export function libraryDesk(ui) {
     return `Last check · ${complete} of ${docs.length} readable${f.partial || complete < docs.length ? ' · incomplete' : ''} · ${new Date(f.checked * 1000).toLocaleString()}`;
   }
   function reviewNames() {
-    const link = page.workspace.shared_data.anchor_directory_reference_id;
     run(
       'desk',
       'Filename access',
@@ -180,10 +182,7 @@ export function libraryDesk(ui) {
   function folders(result) {
     const list = result.folders || [];
     const names = scopeNames(list);
-    if (
-      !list.some(f => f.workspace?.id === id) &&
-      page.workspace?.shared_data?.anchor_directory_reference_id
-    )
+    if (link && !list.some(f => f.workspace?.id === id && f.workspace.link === link))
       body.append(button('Review Documents filename access', reviewNames));
     body.append(
       files,

@@ -800,6 +800,13 @@ export class WorkspaceDetailPage {
             ['looking', 'setting_up'].includes(states.get(view.link) || '') &&
             states.get(view.link) !== view.state
         );
+        // A hire can supply the first Documents link after the workspace
+        // snapshot. Recheck the Manager when links change, not on every poll.
+        if (
+          this.workspace?.shape === 'managed' &&
+          (ended || states.size !== views.length || views.some(view => !states.has(view.link)))
+        )
+          void showAssignedFolderLook(this);
         states = new Map(views.map(view => [view.link, view.state]));
         if (ended) void this.loadTasks?.();
         window.workspaceCommand?.setLinkedLooks?.(id, views);
