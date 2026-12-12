@@ -74,9 +74,13 @@ func dispatch(ctx context.Context, v Source, r entry, reveal bool, send func(con
 func sendDocument(ctx context.Context, viewer, pin string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	args := []string{"-R", pin}
+	ref := fileReferenceURL(pin)
+	if ref == "" {
+		return ErrUnavailable
+	}
+	args := []string{"-R", ref}
 	if viewer != "" {
-		args = []string{"-a", "/System/Applications/" + viewer + ".app", pin}
+		args = []string{"-a", "/System/Applications/" + viewer + ".app", ref}
 	}
 	// #nosec G204 G702 -- fixed system reader or reveal, only a verified kernel file reference as document argument.
 	return exec.CommandContext(ctx, "/usr/bin/open", args...).Run()

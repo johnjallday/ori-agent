@@ -3,7 +3,7 @@ package filesearch
 import "github.com/johnjallday/ori-agent/internal/platform"
 
 func HostCapabilities() Capabilities {
-	return Capabilities{IndexedFilenames: true, ChangeTracking: true, NativeSearch: HostNativeSearch() != nil, DesktopActions: !platform.DesktopOpenDisabled()}
+	return Capabilities{IndexedFilenames: true, ChangeTracking: true, NativeSearch: HostNativeSearch() != nil, DesktopActions: hasFileReferences && !platform.DesktopOpenDisabled()}
 }
 
 // FSEvents.h: MustScanSubDirs, UserDropped, KernelDropped, EventIdsWrapped,
