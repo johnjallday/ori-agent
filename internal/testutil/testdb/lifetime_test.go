@@ -34,6 +34,20 @@ func TestIsolationMutationCloseAndLaterFixture(t *testing.T) {
 	}
 }
 
+func TestOpenWithCleanupClosesOnlyItsOwnConnection(t *testing.T) {
+	other := OpenWithCleanup(t)
+	var borrowed *database.DB
+	t.Run("borrower", func(t *testing.T) {
+		borrowed = OpenWithCleanup(t)
+		execSQL(t, borrowed, "CREATE TABLE private_row (id INTEGER)")
+		wantInt(t, other, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'private_row'", 0)
+	})
+	if borrowed == nil || borrowed.PingContext(t.Context()) == nil {
+		t.Fatal("borrowed database should have closed at subtest cleanup")
+	}
+	wantInt(t, other, "SELECT COUNT(*) FROM users WHERE id = 'local'", 1)
+}
+
 func TestConcurrentOpen(t *testing.T) {
 	var paths sync.Map
 	for i := range 8 {

@@ -33,14 +33,22 @@ that; `./scripts/release.sh status` shows where they stand.
      for that exact commit, then re-cuts the RC when the release branch is green.
 4. On ordinary PRs into `dev`, **Select and run PR unit scope** reports the
    unit gate used. `docs` omits Go units for Markdown under `docs/` or the root
-   README (architecture contracts are an exception). `affected` runs fresh
-   Linux race tests on the changed packages and their Go importers, including
-   test imports; the job log lists the packages. `full` runs the existing matrix
-   when the change is broad or uncertain (for example module files, workflows,
-   or more than 12 affected packages). Both required Unit Tests checks still
-   report the result; only full runs publish unit coverage. The same PR diff
-   also scopes the macOS workflow adapter check, independently of unit scope:
-   product/docs-only changes can skip it without requesting a hosted Mac.
+   README (architecture contracts are an exception). `frontend` omits Go units
+   for independent browser specs, TypeScript helpers, Playwright configuration
+   and the exact lint, format and snapshot inputs in `scripts/pr-unit-scope.py`.
+   Neither mode skips the Mac build or frontend checks. Other fixtures can be
+   read by Go and remain full. Files under web/static, including `.test.js`,
+   and templates are embedded. A browser spec alongside them leaves those Go
+   dependencies intact. `affected` runs fresh Linux race tests on the changed
+   packages, source audits and Go importers (including test imports) from
+   both Linux and Darwin graphs. A test-only Go edit does not propagate to
+   its importers. The job log lists the packages. Both stages use the tested
+   merge's first-parent policy, as does `wt pr` with the fetched dev base.
+   `full` runs four Linux shards and the Mac platform subset for broad or
+   uncertain changes such as module files, workflows or more than 12 affected
+   packages. Both required Unit Tests checks report a result. Only full runs
+   publish unit coverage. The same PR diff independently scopes the macOS
+   adapter step. Unrelated product or docs changes can omit that step.
    `devtools` means the diff touches only `scripts/lib/feature-claude-profile.py`
    and/or `scripts/devtools-project.test.py`, optionally with `docs/devtools.md`.
    Both Linux and macOS run `make test-devtools`. The Go unit matrix is omitted;
@@ -48,10 +56,38 @@ that; `./scripts/release.sh status` shows where they stand.
    Any other file alongside these scripts triggers full units and Go lint.
    Linux still runs the adapter contract on every CI run; pushes and release PRs
    keep both adapter checks. Security, build, README, and frontend are unchanged.
-5. All pushes and release PRs keep the full gate. For reproduction the full Linux suite runs
-   `go test -short -race -covermode=atomic -count=1` on a 2-core Ubuntu 24.04
-   runner with the Go version from the `go` line of `go.mod`, exactly that patch
-   (`go-version-file`). A test that fails only there is still a real failure.
+5. All pushes and release PRs keep the full gate. Reproduce Linux failures
+   with `go test -short -race -covermode=atomic -count=1` on Ubuntu 24.04 at
+   the exact Go patch from `go.mod`. CI uses Go's default parallelism.
+   Inspect the run's package start and end events to measure concurrency.
+   A test that fails only there is still a real failure.
+
+If Linux aggregation fails, compare each `unit-results-N` artifact with the
+tested merge or push SHA. Check the flags and exit status in `metadata.txt`,
+the partition in `packages.txt` and the digest and observed completions in
+`results.txt`. The corresponding timing artifact retains the raw events.
+Use the [unit timing guide](../scripts/testtiming/README.md) to reproduce
+the merge. Never submit partial coverage or combine different runs.
+
+## Reading the native checks and queues
+
+One **macOS execution** job builds the server, runs the platform subset on full
+changes and runs the adapter contract when required. Inspect its individual
+steps. The named Build, Mac Unit Tests and native adapter checks on Linux read
+the original step outcomes. The executor can finish green while a required
+check is red. A cancelled or missing executor cannot pass a required native
+check. The separately triggered installer build keeps its own runner.
+
+For a runner that never started, confirm the missing runner assignment and
+empty execution steps, then inspect every other failure before applying the
+one infrastructure rerun below. A failed test step is evidence to investigate,
+even alongside a lost runner. Rerunning just a reporting job reads the same
+outcomes. Do not retry assertions or races into a pass.
+
+On dev, different push SHAs can queue for runners independently. Measure time
+from workflow creation, including time before the first job, and separate
+runner wait from execution. Out-of-order completion is possible. Always check
+the push run for the exact commit required by the release operation.
 
 ## 1. Find what is red
 
@@ -77,7 +113,8 @@ and assertion lines, or the failing step. Classify:
 
 - **Infrastructure**: runner lost, out of memory, network or download failure,
   "Resource not accessible", artifact upload hiccup, rate limit, a job cancelled
-  by concurrency. If the run has a single attempt, rerun its failed jobs once
+  by concurrency. If the run has a single attempt, is still needed, and every
+  failure is infrastructure or its dependent guard, rerun its failed jobs once
   (`gh run rerun <id> --failed`) and stop with a report. If it was already
   rerun, treat it as code.
 - **Code**: a test, lint or build failure in the repository's own code or

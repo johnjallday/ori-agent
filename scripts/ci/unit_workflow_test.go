@@ -16,19 +16,14 @@ type unitStep struct {
 	Shell        string `yaml:"shell"`
 }
 
-type unitShard struct {
-	OS    string `yaml:"os"`
-	Shard string `yaml:"shard"`
-}
-
 type unitMatrix struct {
-	OS        []string    `yaml:"os"`
-	GoVersion []string    `yaml:"go-version"`
-	Include   []unitShard `yaml:"include"`
-	Shard     string      `yaml:"shard"`
+	OS        []string `yaml:"os"`
+	GoVersion []string `yaml:"go-version"`
+	Shard     []string `yaml:"shard"`
 }
 
 type unitJob struct {
+	Outputs         map[string]string `yaml:"outputs"`
 	Name            string            `yaml:"name"`
 	RunsOn          string            `yaml:"runs-on"`
 	Needs           any               `yaml:"needs"`
@@ -70,12 +65,12 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	if !reflect.DeepEqual(gate.Strategy.Matrix, wantMatrix) {
 		t.Fatalf("matrix renamed required contexts: %#v", gate.Strategy.Matrix)
 	}
-	if !reflect.DeepEqual(gate.Needs, []any{"unit-scope", "test-unit-run"}) || gate.If != "${{ always() }}" {
+	if !reflect.DeepEqual(gate.Needs, []any{"unit-scope", "test-unit-run", "macos-run"}) || gate.If != "${{ always() }}" {
 		t.Fatal("required gate must report failure for failed, cancelled or skipped executions")
 	}
 	job := workflow.Jobs["test-unit-run"]
 	scope := workflow.Jobs["unit-scope"]
-	if scope.Env["FAST_PR"] != "${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release-') }}" || job.Needs != "unit-scope" || job.If != "${{ !cancelled() }}" {
+	if scope.Env["FAST_PR"] != "${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release-') }}" || job.Needs != "unit-scope" || job.If != "needs.unit-scope.outputs.mode == 'full'" {
 		t.Fatal("fast unit path must be limited to ordinary dev PRs; full mode requires all shards")
 	}
 	// A depth-two checkout contains the tested merge and its parents, not
@@ -88,8 +83,8 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		stages[step.ID] = step.Run
 	}
 	for _, id := range []string{"paths", "affected"} {
-		if !strings.Contains(stages[id], `"$MERGE_BASE_PARENT"`) {
-			t.Fatalf("%s must use the tested merge's base", id)
+		if !strings.Contains(stages[id], `"$MERGE_BASE_PARENT"`) || !strings.Contains(stages[id], `git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py"`) {
+			t.Fatalf("%s must use the tested merge's base and its trusted selector", id)
 		}
 	}
 	// Lint must still report independently of (possibly slow) affected tests.
@@ -113,20 +108,12 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	if step := lintSteps["Check generated Wails binding file modes"]; step.If != "" || step.Run != "make check-wails-modes" {
 		t.Fatal("Wails mode check should still run")
 	}
-	wantExecution := unitMatrix{Shard: `${{ fromJSON(needs.unit-scope.outputs.mode == 'full' && '["1","2","3","4","platform"]' || '["platform"]') }}`}
-	if !reflect.DeepEqual(job.Strategy.Matrix, wantExecution) || job.RunsOn != unitShardRunner {
-		t.Fatal("only full scope may request the four Linux shards; every scope needs exactly one Mac for the build and platform tests")
+	wantExecution := unitMatrix{Shard: []string{"1", "2", "3", "4"}}
+	if !reflect.DeepEqual(job.Strategy.Matrix, wantExecution) || job.RunsOn != "ubuntu-24.04" || job.Name != "Unit execution (ubuntu-latest, ${{ matrix.shard }})" {
+		t.Fatal("full scope needs exactly the four Linux shards")
 	}
-	if job.Name != "${{ matrix.shard == 'platform' && 'Build (macos-latest, go.mod)' || format('Unit execution (ubuntu-latest, {0})', matrix.shard) }}" {
-		t.Fatal("the platform shard must report the original macOS Build check")
-	}
-	if job.Env["ORI_UNIT_SHARD"] != "${{ matrix.shard != 'platform' && matrix.shard || '' }}" || job.Env["ORI_UNIT_SHARD_COUNT"] != "${{ matrix.shard != 'platform' && '4' || '' }}" || job.Env["ORI_SKIP_CACHE_PRUNE"] != "1" {
-		t.Fatal("unit scope or cache ownership drift")
-	}
-	// Only the macOS leg, and only on pull requests, drops the race detector; the
-	// Ubuntu shards and every push keep it (the runner also refuses 0 elsewhere).
-	if job.Env["ORI_UNIT_RACE"] != "${{ matrix.shard == 'platform' && github.event_name == 'pull_request' && '0' || '1' }}" {
-		t.Fatalf("race detector scope drift: ORI_UNIT_RACE=%q", job.Env["ORI_UNIT_RACE"])
+	if job.Env["ORI_UNIT_SHARD"] != "${{ matrix.shard }}" || job.Env["ORI_UNIT_SHARD_COUNT"] != "4" || job.Env["ORI_SKIP_CACHE_PRUNE"] != "1" || job.Env["ORI_UNIT_RACE"] != "1" {
+		t.Fatal("Linux shard, race or cache ownership drift")
 	}
 	for _, j := range []unitJob{job, gate} {
 		if !reflect.DeepEqual(j.Permissions, map[string]string{"contents": "read"}) || j.ContinueOnError == true {
@@ -157,10 +144,6 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		if steps[name].If != "needs.unit-scope.outputs.mode == 'full'" {
 			t.Fatalf("build-only Mac should not run %s", name)
 		}
-	}
-	nativeBuild := steps["Build macOS server"]
-	if nativeBuild.If != "runner.os == 'macOS'" || nativeBuild.Run != "make build" || order[nativeBuild.Name] <= order["Download dependencies"] || order[nativeBuild.Name] >= order["Run unit tests"] {
-		t.Fatal("the same Mac must build the server in every scope, before any platform tests")
 	}
 	identity := steps["Resolve unit cache identity"]
 	for _, field := range []string{"go env GOVERSION", "go env GOOS", "go env GOARCH", "ImageOS", "go env GOMODCACHE", "go env GOCACHE", `echo "started=$(date +%s)"`} {
@@ -199,7 +182,7 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	prefix := strings.TrimSpace(build.With["restore-keys"].(string))
 	// The instrumentation is part of the identity, so race-free and race
 	// compilations never restore or overwrite each other.
-	if strings.Contains(prefix, "\n") || !strings.HasPrefix(prefix, "ori-unit-build-v2-") || !strings.HasSuffix(prefix, "-${{ env.ORI_UNIT_RACE == '0' && 'norace' || 'race' }}-cover-atomic-${{ matrix.shard }}-") {
+	if strings.Contains(prefix, "\n") || !strings.HasPrefix(prefix, "ori-unit-build-v2-") || !strings.HasSuffix(prefix, "-${{ env.ORI_UNIT_RACE == '0' && 'norace' || 'race' }}-cover-atomic-${{ env.CACHE_SHARD }}-") {
 		t.Fatal("unbounded build fallback or instrumentation drift")
 	}
 	wantKey := prefix + "${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
@@ -242,7 +225,7 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	if publication.If != "success() && runner.os == 'Linux'" || publication.Uses != "actions/upload-artifact@v4" || publication.With["name"] != "unit-results-${{ matrix.shard }}" || publication.With["overwrite"] != true || publication.With["if-no-files-found"] != "error" || publication.ContinueOnError == true {
 		t.Fatal("successful shard results must be mandatory, isolated and rerunnable")
 	}
-	for _, file := range []string{"packages.txt", "all-packages.txt", "metadata.txt", "coverage.txt"} {
+	for _, file := range []string{"packages.txt", "all-packages.txt", "metadata.txt", "results.txt", "coverage.txt"} {
 		if !strings.Contains(publication.With["path"].(string), "/"+file) {
 			t.Fatalf("shard results lack %s", file)
 		}
@@ -259,18 +242,36 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		}
 	}
 	guard := gateSteps["Require selected unit executions"]
-	if gateOrder[guard.Name] != 0 || guard.If != "" || guard.Env["UNIT_RESULT"] != "${{ needs.test-unit-run.result }}" || guard.Env["SCOPE_RESULT"] != "${{ needs.unit-scope.result }}" || guard.Env["MODE"] != "${{ needs.unit-scope.outputs.mode }}" {
-		t.Fatal("required gate must reject every non-success result before any other work")
+	wantEnv := map[string]string{
+		"MODE": "${{ needs.unit-scope.outputs.mode }}", "SCOPE_RESULT": "${{ needs.unit-scope.result }}",
+		"TARGET": "${{ matrix.os }}", "LINUX": "${{ needs.test-unit-run.result }}",
+		"MACOS": "${{ needs.macos-run.result }}", "PLATFORM": "${{ needs.macos-run.outputs.platform }}",
+		"BUILD": "${{ needs.macos-run.outputs.build }}",
 	}
-	for _, scope := range []string{"success", "failure", "skipped", "cancelled"} {
-		for _, mode := range []string{"full", "affected", "docs", "devtools", "candidate", ""} {
-			for _, result := range []string{"success", "failure", "skipped", "cancelled"} {
-				cmd := exec.CommandContext(t.Context(), "bash", "-c", guard.Run)
-				cmd.Env = []string{"SCOPE_RESULT=" + scope, "MODE=" + mode, "UNIT_RESULT=" + result}
-				want := scope == "success" && result == "success" && (mode == "full" || mode == "docs" || mode == "affected" || mode == "devtools")
-				if got := cmd.Run() == nil; got != want {
-					t.Fatalf("gate(%s,%s,%s) = %t; want %t", scope, mode, result, got, want)
+	if gateOrder[guard.Name] != 0 || guard.If != "" || !reflect.DeepEqual(guard.Env, wantEnv) {
+		t.Fatal("required gates must read the executor results and raw outcomes first")
+	}
+	for _, target := range wantMatrix.OS {
+		for _, mode := range []string{"full", "affected", "docs", "frontend", "devtools", "candidate", ""} {
+			linux, platform := "skipped", "skipped"
+			if mode == "full" {
+				linux, platform = "success", "success"
+			}
+			env := map[string]string{"MODE": mode, "SCOPE_RESULT": "success", "TARGET": target, "LINUX": linux, "MACOS": "success", "PLATFORM": platform, "BUILD": "success"}
+			checkGate(t, guard, env, mode != "candidate" && mode != "")
+			for key, good := range env {
+				if key == "TARGET" || key == "MODE" {
+					continue
 				}
+				for _, bad := range []string{"success", "failure", "skipped", "cancelled", ""} {
+					if good == bad {
+						continue
+					}
+					env[key] = bad
+					independent := mode == "full" && (key == "BUILD" || (target == "ubuntu-latest" && (key == "MACOS" || key == "PLATFORM")) || (target == "macos-latest" && key == "LINUX"))
+					checkGate(t, guard, env, independent)
+				}
+				env[key] = good
 			}
 		}
 	}
@@ -299,13 +300,24 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		t.Fatal("Linux coverage upload must follow successful full-suite verification")
 	}
 	artifacts := steps["Preserve unit timing evidence"]
-	if artifacts.If != "always() && steps.unit.outputs.artifact-dir != ''" || artifacts.Uses != "actions/upload-artifact@v4" || artifacts.With["retention-days"] != 7 || artifacts.ContinueOnError != true || !strings.Contains(artifacts.With["name"].(string), "matrix.shard") {
+	if artifacts.If != "always() && steps.unit.outputs.artifact-dir != ''" || artifacts.Uses != "actions/upload-artifact@v4" || artifacts.With["retention-days"] != 7 || artifacts.ContinueOnError != true || !strings.Contains(artifacts.With["name"].(string), "env.CACHE_SHARD") {
 		t.Fatal("timing evidence must survive test failures with bounded retention")
 	}
 	for _, name := range []string{"test-integration", "test-e2e"} {
 		if workflow.Jobs[name].Needs != "test-unit" {
 			t.Fatalf("%s no longer depends on unit tests", name)
 		}
+	}
+}
+
+func checkGate(t *testing.T, step unitStep, env map[string]string, want bool) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "bash", "-eo", "pipefail", "-c", step.Run)
+	for k, v := range env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	if got := cmd.Run() == nil; got != want {
+		t.Fatalf("%s(%v) = %t; want %t", step.Name, env, got, want)
 	}
 }
 

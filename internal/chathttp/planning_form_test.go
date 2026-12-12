@@ -13,20 +13,13 @@ import (
 	"github.com/openai/openai-go/v3"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
-	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 func TestChatHandler_WorkspaceManagerTravelRequest_ReturnsPlanningForm(t *testing.T) {
 	ctx := context.Background()
-	db, err := database.Open(ctx, &database.Config{InMemory: true})
-	if err != nil {
-		t.Fatalf("failed to open test database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
-
-	sessionStore := session.NewHybridStoreWithDB(db, 10)
+	sessionStore, _ := setupWorkspaceToolSessionStore(t)
 	now := time.Now()
 	if err := sessionStore.CreateWorkspace(ctx, &session.Workspace{
 		ID:        "workspace-spain",
@@ -224,13 +217,7 @@ func TestMaybeBuildWorkspacePlanningFormResponse_UsesWorkspaceBootstrapDates(t *
 
 func TestMaybeBuildWorkspacePlanningFormResponse_UsesTripIntakeNoteDates(t *testing.T) {
 	ctx := context.Background()
-	db, err := database.Open(ctx, &database.Config{InMemory: true})
-	if err != nil {
-		t.Fatalf("failed to open test database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
-
-	sessionStore := session.NewHybridStoreWithDB(db, 10)
+	sessionStore, _ := setupWorkspaceToolSessionStore(t)
 	now := time.Now()
 	if err := sessionStore.CreateWorkspace(ctx, &session.Workspace{
 		ID:        "workspace-spain",

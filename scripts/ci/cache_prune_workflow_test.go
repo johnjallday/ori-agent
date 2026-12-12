@@ -41,7 +41,7 @@ func TestUnitCachePruneIsTheOnlyDeleterAndRunsNoRepositoryCode(t *testing.T) {
 	if !ok {
 		t.Fatalf("job %s missing", pruneJob)
 	}
-	if job.Name != "Prune superseded unit caches" || job.RunsOn != "ubuntu-24.04" || job.Needs != "test-unit-run" ||
+	if job.Name != "Prune superseded unit caches" || job.RunsOn != "ubuntu-24.04" || !reflect.DeepEqual(job.Needs, []any{"test-unit-run", "macos-run"}) ||
 		job.If != "${{ github.event_name == 'push' && !cancelled() }}" || job.ContinueOnError != nil {
 		t.Fatalf("prune job identity, dependency or failure handling changed: %#v", job)
 	}

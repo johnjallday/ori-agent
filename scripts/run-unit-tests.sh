@@ -24,6 +24,10 @@ if [[ -n "${ORI_UNIT_TEST_CACHE:-}" && ! "${ORI_UNIT_TEST_CACHE}" =~ ^[01]$ ]]; 
   printf 'ORI_UNIT_TEST_CACHE must be 0 or 1\n' >&2
   exit 2
 fi
+if [[ -n "${ORI_UNIT_SHARD:-}" && "${ORI_UNIT_TEST_CACHE:-0}" == 1 ]]; then
+  printf 'Shards require a fresh test run\n' >&2
+  exit 2
+fi
 # Unset or 1 runs every package under the race detector. 0 drops it, and only
 # the macOS platform leg may ask for that: the Ubuntu shards are the race gate
 # for every package (the platform packages included), and their coverage merge
@@ -226,3 +230,7 @@ metadata_status=0
 test_command_seconds="$((SECONDS-start))"
 printf 'test_command_seconds=%s\ntest_exit=%s\n' "$test_command_seconds" "$test_status" >> "$artifacts/metadata.txt" || metadata_status=1
 finish "$test_status" "$metadata_status"
+if [[ -n "${ORI_UNIT_SHARD:-}" ]]; then
+  # Only a successful fresh shard can supply the required result artifact.
+  python3 "$script_dir/unit-shards.py" record --directory "$artifacts" > "$artifacts/results.txt"
+fi

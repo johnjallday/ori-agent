@@ -13,6 +13,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/testutil/testdb"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -166,12 +167,26 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	ctx := context.Background()
-	db, err := database.Open(ctx, &database.Config{InMemory: true})
+	return harnessWithDB(t, testdb.OpenWithCleanup(t))
+}
+
+// Interrupted operations keep a real, freshly initialized database.
+func newRecoveryHarness(t *testing.T) *harness {
+	t.Helper()
+	db, err := database.Open(t.Context(), &database.Config{InMemory: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return harnessWithDB(t, db)
+}
+
+func harnessWithDB(t *testing.T, db *database.DB) *harness {
+	t.Helper()
 	folders, err := workspace.NewFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -203,6 +218,14 @@ func newHarness(t *testing.T) *harness {
 	h.homeID = h.addHome(t, "local", from)
 	h.childID = h.addChild(t, h.homeID, "song-one", from)
 	return h
+}
+
+func TestUpgradeFixturesKeepRecoveryOnFreshStorage(t *testing.T) {
+	ordinary := newHarness(t)
+	recovery := newRecoveryHarness(t)
+	if ordinary.db.Path() == ":memory:" || recovery.db.Path() != ":memory:" {
+		t.Fatal("ordinary upgrades use private clones and recovery requires fresh initialization")
+	}
 }
 
 func (h *harness) addHome(t *testing.T, owner string, pin workspace.AssistantProgramHomeOwner) string {
@@ -512,9 +535,6 @@ func TestReviewRefusesWhatItCannotMoveSafely(t *testing.T) {
 	})
 }
 
-// A crash at every point between claim and success is settled by recovery:
-// before the replacement nothing changed and the operation is cancelled; after
-// it the idempotent rebind finishes the job.
 // An attempt names only its own review's operation: never an older one, never
 // another review's, and never a guess for a review that started nothing.
 func TestAttemptNamesOnlyTheReviewsOwnCommit(t *testing.T) {
@@ -594,7 +614,7 @@ func TestAttemptOfAnExpiredOrInterruptedReview(t *testing.T) {
 		}
 	})
 	t.Run("interrupted after its claim", func(t *testing.T) {
-		h := newHarness(t)
+		h := newRecoveryHarness(t)
 		review, err := h.service.Review(ctx, "local", testPlugin)
 		if err != nil {
 			t.Fatal(err)
@@ -611,6 +631,9 @@ func TestAttemptOfAnExpiredOrInterruptedReview(t *testing.T) {
 	})
 }
 
+// A crash at every point between claim and success is settled by recovery:
+// before the replacement nothing changed and the operation is cancelled; after
+// it the idempotent rebind finishes the job.
 func TestRecoverySettlesACrashAtEveryStep(t *testing.T) {
 	ctx := context.Background()
 	claimed := func(t *testing.T, h *harness) Operation {
@@ -647,7 +670,7 @@ func TestRecoverySettlesACrashAtEveryStep(t *testing.T) {
 	}
 
 	t.Run("after claim, before replacement", func(t *testing.T) {
-		h := newHarness(t)
+		h := newRecoveryHarness(t)
 		claimed(t, h)
 		if !h.service.AllowsReplacement(h.plugins.installed, "0.1.1", h.plugins.target.Inspection.Fingerprint) {
 			t.Fatal("a claimed operation does not allow its own replacement")
@@ -670,13 +693,13 @@ func TestRecoverySettlesACrashAtEveryStep(t *testing.T) {
 		}
 	})
 	t.Run("after replacement, before it was recorded", func(t *testing.T) {
-		h := newHarness(t)
+		h := newRecoveryHarness(t)
 		claimed(t, h)
 		h.plugins.set(h.plugins.next)
 		finished(t, h)
 	})
 	t.Run("after replacement was recorded, before rebind", func(t *testing.T) {
-		h := newHarness(t)
+		h := newRecoveryHarness(t)
 		operation := claimed(t, h)
 		if err := h.service.replace(ctx, &operation, &h.plugins.target); err != nil || operation.Status != StatusReplaced {
 			t.Fatalf("replace = %#v, %v", operation, err)
@@ -684,7 +707,7 @@ func TestRecoverySettlesACrashAtEveryStep(t *testing.T) {
 		finished(t, h)
 	})
 	t.Run("after the Home moved, before its child", func(t *testing.T) {
-		h := newHarness(t)
+		h := newRecoveryHarness(t)
 		operation := claimed(t, h)
 		if err := h.service.replace(ctx, &operation, &h.plugins.target); err != nil {
 			t.Fatal(err)
@@ -696,7 +719,7 @@ func TestRecoverySettlesACrashAtEveryStep(t *testing.T) {
 		finished(t, h)
 	})
 	t.Run("installed package is neither release", func(t *testing.T) {
-		h := newHarness(t)
+		h := newRecoveryHarness(t)
 		claimed(t, h)
 		other := h.plugins.next
 		other.Version, other.ComponentFingerprint = "0.2.0", strings.Repeat("c", 64)

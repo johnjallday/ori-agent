@@ -11,6 +11,7 @@ No external packages required.
 """
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -94,6 +95,46 @@ def partition(selected, count, weights):
     return [sorted(group) for group in groups]
 
 
+def record(root):
+    """Bind the observed package completions to the profile before upload.
+
+    The timing reporter has already checked the event stream. A selected
+    package with no events at all is invisible to it, so check membership too.
+    """
+    completed, empty, no_tests = [], set(), set()
+    with (root / "events.json").open() as events:
+        for line in events:
+            event = json.loads(line)
+            if event.get("Test"):
+                continue
+            name, action = event.get("Package"), event["Action"]
+            if action == "output":
+                # Go emits no blocks for e.g. a package of types without
+                # tests, or a package consisting entirely of test files.
+                output = " ".join(event["Output"].split())
+                if output == f"? {name} [no test files]":
+                    no_tests.add(name)
+                elif output == "coverage: [no statements]":
+                    empty.add(name)
+                elif output.startswith(f"ok {name} (cached)"):
+                    raise ValueError(f"cached shard result for {name}")
+            elif action == "pass" or (action == "skip" and name in no_tests):
+                completed.append(name)
+            elif action in ("fail", "skip"):
+                raise ValueError(f"unsuccessful shard result for {name}")
+    if sorted(completed) != packages((root / "packages.txt").read_text()):
+        raise ValueError("missing, duplicate or unexpected package completion")
+    profile = (root / "coverage.txt").read_bytes()
+    covered = {
+        line.split(":", 1)[0].rsplit("/", 1)[0]
+        for line in profile.decode().splitlines()[1:]
+    }
+    missing = set(completed) - covered - empty - no_tests
+    if missing:
+        raise ValueError(f"missing package coverage: {sorted(missing)}")
+    return "\n".join([hashlib.sha256(profile).hexdigest(), *sorted(completed)])
+
+
 def merge(directory, selected, count, weights, revision):
     expected = partition(selected, count, weights)
     names = {f"unit-results-{i}" for i in range(1, count + 1)}
@@ -113,9 +154,13 @@ def merge(directory, selected, count, weights, revision):
             f"flags={FLAGS}",
             "test_exit=0",
         ):
-            if metadata.count(field) != 1:
+            if [line for line in metadata if line.startswith(field.split("=", 1)[0] + "=")] != [field]:
                 raise ValueError(f"shard {index}: missing successful-run identity {field}")
-        lines = (root / "coverage.txt").read_text().splitlines()
+        profile = (root / "coverage.txt").read_bytes()
+        results = (root / "results.txt").read_text().splitlines()
+        if results != [hashlib.sha256(profile).hexdigest(), *group]:
+            raise ValueError(f"shard {index}: changed coverage or incomplete package results")
+        lines = profile.decode().splitlines()
         if not lines or lines[0] != "mode: atomic":
             raise ValueError(f"shard {index}: missing atomic coverage header")
         for line in lines[1:]:
@@ -148,6 +193,8 @@ def main():
     select.add_argument("--count", type=int, required=True)
     commands.add_parser("order", help="print the packages read from stdin heaviest first")
     commands.add_parser("weights", help="print package weights from a go test -json stream on stdin")
+    proof = commands.add_parser("record", help="verify observed completions and fingerprint the shard profile")
+    proof.add_argument("--directory", type=Path, required=True)
     combine = commands.add_parser("merge", help="verify all shards before emitting coverage")
     combine.add_argument("--directory", type=Path, required=True)
     combine.add_argument("--packages", type=Path, required=True)
@@ -155,6 +202,9 @@ def main():
     combine.add_argument("--revision", required=True)
     args = parser.parse_args()
     try:
+        if args.command == "record":
+            print(record(args.directory))
+            return 0
         if args.command == "weights":
             print(json.dumps(weights_from_events(sys.stdin.read()), indent=2))
             return 0

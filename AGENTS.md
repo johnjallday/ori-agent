@@ -84,12 +84,13 @@ These are the only additional options for delivery. Standalone runs also
 accept `--no-readme` to skip capture. `make test` alone is not enough.
 `wt pr` enables `ORI_CI_LOCAL_PR_UNITS=1`: **only the Go unit step** uses CI's
 `scripts/pr-unit-scope.py` from the fetched dev base. On a clean ordinary branch
-containing that base, it omits units for CI's docs/devtools exemptions or runs
-`-race` on at most 12 affected packages (including importers). The gate prints
-its decision before testing. Broad or uncertain diffs, behind branches and
-unavailable policy fall back to the full coverage-enabled suite. Delivery
-requires a clean checkout and successful fetch. Standalone PR scoping on
-a dirty checkout or after a failed fetch uses full units.
+containing that base, it can omit units for reviewed docs, independent frontend
+or devtools changes, or run `-race` on up to 12 affected packages (including
+importers). The gate prints its decision before testing. Broad or uncertain
+diffs, behind branches and unavailable policy fall back to the full
+coverage-enabled suite. Delivery requires a clean checkout and successful
+fetch. Standalone PR scoping on a dirty checkout or after a failed fetch
+uses full units.
 `ORI_CI_LOCAL_PR_UNITS=0 wt pr` forces full units; standalone `make ci-local`
 still defaults to full. For less simultaneous load use `ORI_UNIT_TEST_PARALLEL=2 wt pr`.
 Worktrees sharing `$TMPDIR` run one unit gate at a time. The queue alternates
