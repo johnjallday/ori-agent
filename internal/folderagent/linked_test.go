@@ -305,6 +305,30 @@ func TestStartLinked_AnchoredRecordIsUntouched(t *testing.T) {
 	}
 }
 
+func TestMatchesLinkedLookRequiresCurrentOwnerLeadAndFolder(t *testing.T) {
+	l := newLinkedHarness(t)
+	root := oneSong(t, "Night Drive")
+	key := l.link(t, "night", root)
+	match := func() bool { return l.svc.MatchesLinkedLook("me", key, "Studio Manager", root) }
+	if !match() || l.svc.MatchesLinkedLook("other", key, "Studio Manager", root) ||
+		l.svc.MatchesLinkedLook("me", key, "Other", root) ||
+		l.svc.MatchesLinkedLook("me", key, "Studio Manager", t.TempDir()) {
+		t.Fatal("a linked look must belong to this owner, lead and folder")
+	}
+	l.host.set(func() { l.host.lead = "Another Manager" })
+	if match() || l.svc.MatchesLinkedLook("me", key, "Another Manager", root) {
+		t.Fatal("a replacement lead inherited a linked look")
+	}
+	l.host.set(func() {
+		l.host.lead = "Studio Manager"
+		l.host.witness["night"] = "replaced"
+	})
+	if match() {
+		t.Fatal("a replacement folder inherited a linked look")
+	}
+	l.noWorkspaceWideEffects(t)
+}
+
 func TestLinked_RecheckRefusesAReplacedFolderOrAChangedLead(t *testing.T) {
 	l := newLinkedHarness(t)
 	root := oneSong(t, "Night Drive")

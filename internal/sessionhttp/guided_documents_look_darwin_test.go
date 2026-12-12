@@ -70,10 +70,31 @@ func TestDocumentsManagerVerifiedLook(t *testing.T) {
 		t.Fatalf("nonlocal start %d", code)
 	}
 	local = true
+	// A restart before accepting any first look projects the original
+	// unassigned Manager as an explicit Workspace Default.
+	if _, err := workspace.MigrateWorkspaceToolboxes(h.workspaceStore, id, nil, nil, "startup-migration"); err != nil {
+		t.Fatal(err)
+	}
+	if draft()["look_link"] != link || h.DocumentsLibrarian(t.Context(), "local", id) != "Documents Manager" ||
+		h.DocumentsLibrarian(t.Context(), "someone else", id) != "" {
+		t.Fatal("the original Manager must survive a restart for its owner only")
+	}
 	ws, _ := h.workspaceStore.Get(id)
-	for _, change := range []func(*workspace.Workspace){func(w *workspace.Workspace) { w.OwnerUserID = "another" }, func(w *workspace.Workspace) { w.Status = workspace.StatusTrashed }, func(w *workspace.Workspace) { w.AgentInstances[0].ID = "replacement" }, func(w *workspace.Workspace) { w.AgentInstances[0].RoleID = "other" }, func(w *workspace.Workspace) { w.MCPBindings[0].Enabled = false }, func(w *workspace.Workspace) { w.MCPBindings[0].Config["roots"] = []string{home} }, func(w *workspace.Workspace) { w.DirectoryReferences[0].ID = "relinked" }, func(w *workspace.Workspace) {
-		w.ToolboxAssignments = []workspace.AgentToolboxAssignment{{AgentInstanceID: w.AgentInstances[0].ID, ToolboxID: "my-tools"}}
-	}} {
+	for _, change := range []func(*workspace.Workspace){
+		func(w *workspace.Workspace) { w.ToolboxAssignments[0].Actor = "user" },
+		func(w *workspace.Workspace) { w.Toolboxes[0].Version++ },
+		func(w *workspace.Workspace) { w.Toolboxes[0].MCPBindings[0].AllowedTools = []string{"list_directory"} },
+		func(w *workspace.Workspace) { w.OwnerUserID = "another" },
+		func(w *workspace.Workspace) { w.Status = workspace.StatusTrashed },
+		func(w *workspace.Workspace) { w.AgentInstances[0].ID = "replacement" },
+		func(w *workspace.Workspace) { w.AgentInstances[0].RoleID = "other" },
+		func(w *workspace.Workspace) { w.MCPBindings[0].Enabled = false },
+		func(w *workspace.Workspace) { w.MCPBindings[0].Config["roots"] = []string{home} },
+		func(w *workspace.Workspace) { w.DirectoryReferences[0].ID = "relinked" },
+		func(w *workspace.Workspace) {
+			w.ToolboxAssignments = []workspace.AgentToolboxAssignment{{AgentInstanceID: w.AgentInstances[0].ID, ToolboxID: "my-tools"}}
+		},
+	} {
 		fresh, err := ws.ToJSON()
 		if err != nil {
 			t.Fatal(err)

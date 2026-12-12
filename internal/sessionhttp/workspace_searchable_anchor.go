@@ -51,6 +51,13 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 		// An existing folder hire keeps its ordinary report and decisions. Offer
 		// only the interview, not guided creation, a scan or a new grant.
 		if err == nil && ws != nil && ws.ID == id && ws.SharedData[guidedPurposeKey] != documentsPurpose && h.folderManager != nil && h.guidedLookAllowed != nil && h.guidedLookAllowed(r, ws.OwnerUserID) {
+			if link, manager := h.linkedDocumentsLibrary(ws); link != "" {
+				orihttp.WriteJSON(w, map[string]any{
+					"workspace_id": id, "owner": ws.OwnerUserID, "manager": map[string]string{"name": manager},
+					"documents_link": link,
+				})
+				return
+			}
 			lead := ws.EntryAgentName()
 			if question, state, ticket, ok := h.folderManager.HiredInterviewOffer(ws.OwnerUserID, id, lead); ok {
 				orihttp.WriteJSON(w, map[string]any{

@@ -217,6 +217,21 @@ func (s *Service) Unlinked(workspaceID, link string) {
 	}
 }
 
+// MatchesLinkedLook checks the saved lead and physical folder without opening
+// the report UI, loading a setup plan or starting a new look. A historical
+// report can still be displayed after a folder is replaced, but cannot match.
+func (s *Service) MatchesLinkedLook(owner string, key RecordKey, lead, root string) bool {
+	if s == nil || s.deps.Store == nil || owner == "" || key.Link == "" || lead == "" || root == "" {
+		return false
+	}
+	rec, err := s.deps.Store.ReadAt(key)
+	if err != nil || rec.OwnerUserID != owner || rec.AgentName != lead || rec.TicketID == "" {
+		return false
+	}
+	current, err := s.linkedRoot(rec)
+	return err == nil && current == root
+}
+
 // linkedRoot is the linked folder's path, checked again: still linked to the
 // owner's workspace, still the very folder that was linked, and the lead still
 // the agent the look belongs to. Called before the walk, before the turn and

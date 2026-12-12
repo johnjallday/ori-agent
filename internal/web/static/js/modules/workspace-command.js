@@ -236,6 +236,7 @@ import {
 import { clearTipsLooked, readTipsLooked, writeTipLooked } from './hq-tip-looked.js';
 import { WORK_LABELS, startFromBacklogLabel } from './work-labels.js';
 import { hqNeedsYouRows } from './hq-attention.js';
+import { openDocumentsLibrary } from './documents-library.js';
 import { builtHQStations, openStationCatalog, visibleHQStations } from './hq-station-catalog.js';
 import { hqStationCards, hqStationGroups, stationsNeedingYou } from './hq-stations-grid.js';
 import {
@@ -2295,7 +2296,7 @@ export class WorkspaceCommandView {
           (this.firstVisit?.headerHTML?.() || '')
         : '') +
       (this.page?.documentsManager
-        ? `<button type="button" class="ws-cmd-nav-btn" data-cmd-documents-manager aria-haspopup="dialog">${escapeHtml(this.page.documentsManager.name)}</button>`
+        ? `<button type="button" class="ws-cmd-nav-btn" data-cmd-library aria-haspopup="dialog"><i class="bi bi-book" aria-hidden="true"></i> Documents Library</button><button type="button" class="ws-cmd-nav-btn" data-cmd-documents-manager aria-haspopup="dialog">${escapeHtml(this.page.documentsManager.name)}</button>`
         : '') +
       (this.roleRoster?.workspace_id === ws.id &&
       this.roleRoster?.total_count === 1 &&
@@ -3442,6 +3443,7 @@ export class WorkspaceCommandView {
         'data-cmd-write-note',
         'data-cmd-ask-assistant',
         'data-cmd-documents-manager',
+        'data-cmd-library',
         'data-cmd-settings'
       ]) {
         if (active.hasAttribute?.(attribute))
@@ -3522,6 +3524,11 @@ export class WorkspaceCommandView {
       if (ask) {
         const panel = window.PersonalAssistantPanel;
         if (panel?.open(ask)) panel.choosePersonal();
+        return;
+      }
+      const library = event.target.closest('[data-cmd-library]');
+      if (library) {
+        openDocumentsLibrary(this.page, library);
         return;
       }
       if (event.target.closest('[data-cmd-documents-manager]')) {
@@ -13594,6 +13601,14 @@ export class WorkspaceCommandView {
     const actions = [];
     const manager = this.page?.documentsManager;
     if (manager && agent.name === manager.name) {
+      actions.push(
+        action({
+          label: 'Documents Library',
+          detail: 'Search and browse collections',
+          icon: 'bi-book',
+          attrs: 'data-map-library aria-haspopup="dialog"'
+        })
+      );
       if (manager.savedAction)
         actions.push(
           action({
@@ -14732,6 +14747,11 @@ export class WorkspaceCommandView {
       const blockedBubble = event.target.closest('[data-cmd-activity-open-task]');
       if (blockedBubble && page && typeof page.openTaskAssistModal === 'function') {
         page.openTaskAssistModal(blockedBubble.getAttribute('data-cmd-activity-open-task'));
+        return;
+      }
+      const library = event.target.closest('[data-map-library]');
+      if (library) {
+        openDocumentsLibrary(this.page, library);
         return;
       }
       const managerAction = event.target.closest(
