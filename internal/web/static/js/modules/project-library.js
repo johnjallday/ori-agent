@@ -72,6 +72,7 @@ import {
   tagAddChoices,
   tagBulkResultText,
   tagChoice,
+  tagKey,
   tagList,
   tagOffers,
   tagRemoveOptions,
@@ -83,13 +84,13 @@ import {
   underKindText
 } from './project-library-tags.js';
 import {
-  LIST_CHANGED_TEXT,
   LIST_UNDO_MS,
   editListButton,
   editTagList,
-  listEditText,
-  listFocusAfter,
+  keptText,
+  listChangeView,
   listFocusTarget,
+  listNouns,
   renderTagListEditor,
   typedListWord
 } from './project-library-tag-list.js';
@@ -6309,10 +6310,10 @@ export class ProjectLibraryPanel {
     }
   }
 
-  async refreshBrowserMetadata() {
+  async refreshBrowserMetadata({ say = true } = {}) {
     if (!document.getElementById('projectLibraryBrowser')) return;
     this.pendingBrowserIntent = this.browserIntent();
-    if (await this.restoreBrowserResults({ metadataOnly: true })) {
+    if ((await this.restoreBrowserResults({ metadataOnly: true })) && say) {
       this.status(
         'Saved results refreshed; rows that no longer match your filters are no longer shown. No folder scan ran.'
       );
@@ -6796,6 +6797,7 @@ export class ProjectLibraryPanel {
         this.tagListEditing = !this.tagListEditing;
         this.tagListMessage = '';
         this.tagListRefresh = false;
+        this.tagListAsk = null;
         this.redrawTagsPanel('[data-library-tag-list-switch]');
       });
       toggle.dataset.libraryTagListSwitch = '';
@@ -6811,7 +6813,9 @@ export class ProjectLibraryPanel {
             focus: this.tagListFocus,
             message: this.tagListMessage,
             undo: Boolean(this.tagListUndo),
-            refresh: this.tagListRefresh
+            refresh: this.tagListRefresh,
+            ask: this.tagListAsk || null,
+            noun: listNouns(this.projectWords(), field)
           },
           this.tagListEditorActions(field)
         );
@@ -6966,12 +6970,28 @@ export class ProjectLibraryPanel {
         this.tagListEditing = false;
         this.tagListMessage = '';
         this.tagListRefresh = false;
+        this.tagListAsk = null;
         this.redrawTagsPanel('[data-library-tag-list-switch]');
       },
       undo: () => {
         const undo = this.tagListUndo;
         this.clearTagListUndo();
         if (undo) void this.tagListChange(undo);
+      },
+      // The question's yes carries the number it showed (remove-used-tag).
+      takeOff: () => {
+        const ask = this.tagListAsk;
+        if (ask)
+          void this.tagListChange({ action: 'remove', value: ask.value, if_count: ask.count });
+      },
+      keep: () => {
+        const ask = this.tagListAsk;
+        if (!ask) return;
+        this.tagListAsk = null;
+        this.tagListMessage = keptText(ask.value);
+        this.tagListFocus = `remove:${tagKey(ask.value)}`;
+        this.redrawTagsPanel();
+        this.tagListFocus = '';
       },
       refresh: async () => {
         await this.refreshBrowserMetadata();
@@ -6985,40 +7005,45 @@ export class ProjectLibraryPanel {
     };
   }
 
-  // One Edit list change from the Tags panel, saved at once; it changes the
-  // list only. The panel and the bar's Add choice draw the new list.
+  // One Edit list change from the Tags panel, saved at once. × on a word songs
+  // hold asks first; its yes takes the word off those songs too, and then the
+  // songs, the open song's panel and the no-tags line are read again
+  // (remove-used-tag). The panel and the bar's Add choice draw the new list.
+  // Any change closes an open question.
   async tagListChange(edit) {
     if (this.tagListBusy || this.readOnly || !this.tagListView) return;
-    // A new change ends the last removal's Undo.
+    // A new change ends the last removal's Undo, and the question.
     this.clearTagListUndo();
+    this.tagListAsk = null;
     this.tagListBusy = true;
     this.redrawTagsPanel();
     const before = this.tagListView;
     const result = await editTagList(this, before, edit);
-    this.tagListBusy = false;
-    this.tagListRefresh = false;
-    if (result.changed) {
-      this.tagListMessage = LIST_CHANGED_TEXT;
-      this.tagListRefresh = true;
-      this.tagListFocus = 'refresh';
-    } else if (result.error) {
-      this.tagListMessage = result.error;
-    } else {
-      const outcome = result.outcome || {};
-      this.tagListFocus = listFocusAfter(edit, outcome);
-      if (outcome.list) this.tagListView = tagList({ tag_list: outcome.list });
-      this.tagListMessage = listEditText(outcome, edit, before, lowerNoun(this.projectWords()));
-      if (!outcome.refused && edit.action === 'remove') {
-        this.clearTagListUndo();
-        const undo = { action: 'restore', value: outcome.value || edit.value, kind: outcome.kind };
-        this.tagListUndo = undo;
-        this.tagListUndoTimer = globalThis.setTimeout?.(() => {
-          if (this.tagListUndo !== undo) return;
-          this.tagListUndo = null;
-          this.redrawTagsPanel();
-        }, LIST_UNDO_MS);
-      }
+    const shown = listChangeView(
+      result,
+      edit,
+      before,
+      listNouns(this.projectWords(), tagsField(this.projectWords()))
+    );
+    this.tagListRefresh = Boolean(shown.refresh);
+    this.tagListMessage = shown.message;
+    this.tagListFocus = shown.focus || '';
+    this.tagListAsk = shown.ask || null;
+    if (shown.list) this.tagListView = tagList({ tag_list: shown.list });
+    const undo = shown.undo;
+    if (undo) {
+      this.tagListUndo = undo;
+      this.tagListUndoTimer = globalThis.setTimeout?.(() => {
+        if (this.tagListUndo !== undo) return;
+        this.tagListUndo = null;
+        this.redrawTagsPanel();
+      }, LIST_UNDO_MS);
     }
+    // Songs' tags changed: the rows, the open song, the tags in use and the
+    // no-tags line are read again, with no status line of their own (the
+    // panel's line says what happened).
+    if (shown.songs) await this.refreshBrowserMetadata({ say: false });
+    this.tagListBusy = false;
     this.redrawTagsPanel();
     this.tagListFocus = '';
     this.renderBulkControls?.();

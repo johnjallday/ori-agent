@@ -81,18 +81,26 @@ type libraryTagListRequest struct {
 	IdempotencyKey string `json:"idempotency_key"`
 }
 
+// maxTagListActionBytes bounds an Edit list change. A put_back names every
+// song its removal took the word off, up to every song a library holds (5,000,
+// each at most ~450 bytes as sent), so it is larger than other library actions.
+const maxTagListActionBytes = 3 << 20
+
 // EditAssistantLibraryTagList is one Edit list change to the Base's list of tag
-// words by kind (tags-by-kind 3.0): add a word to a kind, remove one no song
-// holds, move one, or restore a removed one. It changes the list only, never a
-// song's tags. A page that read an older list is refused with reason
-// tag_list_changed; nothing is merged. Only the owner reaches it.
+// words by kind (tags-by-kind 3.0): add a word to a kind, remove one, move one,
+// or restore a removed one. Add, move and restore change the list only. Remove
+// of a word songs hold is refused as in_use (the question) until the owner's
+// yes carries if_count; then it takes the word off every song and off the list
+// in one write, and put_back (its Undo) puts it back (remove-used-tag). A page
+// that read an older list is refused with reason tag_list_changed; nothing is
+// merged. Only the owner reaches it.
 func (h *Handler) EditAssistantLibraryTagList(w http.ResponseWriter, r *http.Request) {
 	scope, station, ok := h.assistantLibraryScope(w, r)
 	if !ok {
 		return
 	}
 	var request libraryTagListRequest
-	if !decodeLibraryAction(w, r, &request) {
+	if !decodeStrictActionUpTo(w, r, &request, "Invalid library request", maxTagListActionBytes) {
 		return
 	}
 	if request.IdempotencyKey == "" || len(request.IdempotencyKey) > 160 {
