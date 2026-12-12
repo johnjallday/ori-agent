@@ -54,7 +54,7 @@ func (s *Service) libraryDocumentLocked(ctx context.Context, owner string, r Lib
 		return libraryIndex{}, no, err
 	}
 	for _, v := range ss {
-		if v.ID != r.Source || v.State == "unavailable" {
+		if v.ID != r.Source || v.State == "unavailable" || v.State == "offline" {
 			continue
 		}
 		f, idx, err := s.libraryFolderLocked(ctx, v)

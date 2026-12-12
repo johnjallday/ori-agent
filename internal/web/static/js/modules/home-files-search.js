@@ -21,6 +21,7 @@
 //
 // Pure parts are exported for home-files-search.test.js and run without a DOM.
 
+import { fileFacts, filingSummary, openFileWorkspace } from './file-result.js';
 import { iconHTML } from './home-tree-icons.js';
 
 /** The Results tab is virtual: it is never in the list of open tabs or stored. */
@@ -167,6 +168,9 @@ export function readSources(list) {
       // Filenames in the current index, and when it last finished (Unix seconds).
       count: Math.max(0, Number(source.count) || 0),
       mappedAt: Math.max(0, Number(source.mapped_at) || 0),
+      ...(typeof source.background === 'boolean'
+        ? { background: source.background, tracking: source.tracking, checked: source.checked || 0 }
+        : {}),
       generation: source.generation,
       workspaceId: String((source.workspace && source.workspace.id) || ''),
       workspaceName: String((source.workspace && source.workspace.name) || ''),
@@ -189,7 +193,8 @@ export function sourceNames(sources) {
 }
 
 /** One filename-index hit as a result row. */
-function indexItem(hit, source, names) {
+function indexItem(hit, source, names, capabilities) {
+  const facts = fileFacts(hit, source, capabilities);
   const parent = String(hit.parent || '');
   const relative = parent ? `${parent}/${hit.name}` : String(hit.name);
   const linked = source && source.workspaceId && source.link;
@@ -202,7 +207,13 @@ function indexItem(hit, source, names) {
     // only tells results apart.
     rowKey: `idx:${hit.id}`,
     // The row Show in tree goes to, when the folder is linked to a workspace.
-    treeKey: linked ? `${source.workspaceId}/lf/${source.link}/${relative}` : '',
+    treeKey:
+      linked && !facts.lastKnown ? `${source.workspaceId}/lf/${source.link}/${relative}` : '',
+    ...facts,
+    native: hit.native === true,
+    rank: hit.rank ?? 2,
+    link: source?.link,
+    historyName: hit.previous?.split('/').pop() || hit.name,
     workspaceId: source ? source.workspaceId : '',
     workspaceName: source ? source.workspaceName : '',
     location: [
@@ -212,7 +223,7 @@ function indexItem(hit, source, names) {
     modified: hit.modified ? String(hit.modified) : '',
     path: relative,
     size: null,
-    reader: hit.reader ? String(hit.reader) : '',
+    reader: facts.desktop && hit.reader ? String(hit.reader) : '',
     source: String(hit.source || '')
   };
 }
@@ -227,9 +238,8 @@ export function applyIndexAnswer(snapshot, answer, { append = false, only = null
   const bySource = new Map(sources.map(source => [source.id, source]));
   const items = (answer && Array.isArray(answer.hits) ? answer.hits : [])
     .filter(hit => hit && hit.id && hit.name)
-    .map(hit => indexItem(hit, bySource.get(hit.source), names))
-    // A workspace or group scope: the index has no such filter, so only the files
-    // of that scope's workspaces are kept.
+    .map(hit => indexItem(hit, bySource.get(hit.source), names, answer.capabilities))
+    // Also check the current tree membership before displaying a workspace hit.
     .filter(item => !only || only.includes(item.workspaceId));
   return {
     ...snapshot,
@@ -250,17 +260,17 @@ function time(value) {
   return Number.isFinite(at) ? at : 0;
 }
 
-function lastTime(items) {
-  return items.length ? time(items[items.length - 1].modified) : 0;
+// Exact and prefix hits precede the newest-first stream of other matches.
+// Keep each server's tie order; a later page cannot displace an earlier tie.
+function compareFiles(a, b) {
+  return (a.rank ?? 2) - (b.rank ?? 2) || time(b.modified) - time(a.modified);
 }
 
 /**
  * The Files group: the files stored inside workspaces (from the server) and the
- * files in searchable folders (from the filename index), newest first.
- *
- * Each stream arrives newest first and a page at a time, so a page of one can
- * hold files older than the next page of the other. Only rows at least as new
- * as the oldest row already fetched from a stream that has more are final, and
+ * files in searchable folders (from the filename index), best matches first.
+ * Each stream arrives a page at a time. Only rows at least as high as the
+ * lowest row already fetched from a stream that has more are final, and
  * only those are listed; the controller fetches more until a page of them is
  * ready or both streams are done.
  */
@@ -270,14 +280,14 @@ export function mergedFiles(snapshot) {
   const serverUsable = server.status === 'ok' || server.status === 'partial';
   const indexUsable = index.status === 'ok';
   const all = [...(serverUsable ? server.items : []), ...(indexUsable ? index.items : [])].sort(
-    (a, b) => time(b.modified) - time(a.modified) || a.label.localeCompare(b.label)
+    compareFiles
   );
   const serverMore = serverUsable && !!server.nextCursor;
   const indexMore = indexUsable && !!index.next;
-  let floor = -1;
-  if (serverMore) floor = Math.max(floor, lastTime(server.items));
-  if (indexMore) floor = Math.max(floor, lastTime(index.items));
-  const final = floor < 0 ? all : all.filter(item => time(item.modified) >= floor);
+  const floor = [serverMore && server.items.at(-1), indexMore && index.items.at(-1)]
+    .filter(Boolean)
+    .sort(compareFiles)[0];
+  const final = floor ? all.filter(item => compareFiles(item, floor) <= 0) : all;
   return { items: final, more: serverMore || indexMore, serverMore, indexMore };
 }
 
@@ -963,8 +973,27 @@ export function createFilesSearch({
       const gen = generation;
       let notice;
       try {
-        await indexAct(op, { id: item.id, generation: item.generation });
-        notice = op === 'open' ? 'Sent to the document reader.' : 'Requested in Finder.';
+        if (op === 'history' && item.link) {
+          notice = filingSummary(
+            await indexAct('history', { source: item.source, term: item.historyName })
+          );
+        } else if (op === 'workspace' && item.link && !item.lastKnown) {
+          await openFileWorkspace(
+            indexAct,
+            item,
+            item.workspaceId,
+            item.link,
+            () => gen === generation && current?.selected === rowKey
+          );
+          return;
+        } else {
+          if (!item.desktop || !['open', 'reveal'].includes(op)) return;
+          const link = getScope()?.workspaceId
+            ? { workspace: item.workspaceId, link: item.link }
+            : {};
+          await indexAct(op, { id: item.id, generation: item.generation, ...link });
+          notice = op === 'open' ? 'Sent to the document reader.' : 'Requested in Finder.';
+        }
       } catch (err) {
         notice = messageOf(err);
       }
@@ -1091,7 +1120,7 @@ function resultRowHTML(item, tabbable, snapshot = null) {
   // A top-level workspace or group has no groups above it: say what it is
   // rather than leaving the column empty.
   const where =
-    item.location.join(' › ') ||
+    (item.lastKnown ? 'Last known · ' : '') + item.location.join(' › ') ||
     (item.kind === 'group' ? 'Group' : item.kind === 'workspace' ? 'Workspace' : '');
   const revealButton = label =>
     `<button type="button" class="modern-btn modern-btn-quiet modern-btn-sm cockpit-result-reveal" ` +
@@ -1101,12 +1130,21 @@ function resultRowHTML(item, tabbable, snapshot = null) {
   // for it are shown under its row.
   const actions = selected
     ? `<div class="cockpit-result-actions" role="group" aria-label="Actions for ${esc(item.label)}">` +
+      `<small class="cockpit-result-facts">${esc([item.workspaceName, ...item.details].filter(Boolean).join(' · '))}</small>` +
       (item.reader
         ? `<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-act="open" ` +
           `data-result-key="${esc(item.rowKey)}">Open in ${esc(item.reader)}</button>`
         : '') +
-      `<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-act="reveal" ` +
-      `data-result-key="${esc(item.rowKey)}">Reveal in Finder</button>` +
+      (item.desktop
+        ? `<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-act="reveal" ` +
+          `data-result-key="${esc(item.rowKey)}">Reveal in Finder</button>`
+        : '') +
+      (item.link && !item.lastKnown
+        ? `<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-act="workspace" data-result-key="${esc(item.rowKey)}">Open workspace</button>`
+        : '') +
+      (item.link
+        ? `<button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-result-act="history" data-result-key="${esc(item.rowKey)}">Filing history</button>`
+        : '') +
       (item.treeKey ? revealButton('Show in tree') : '') +
       (noticeHere
         ? `<p class="cockpit-result-notice" role="status" data-results-notice>${esc(snapshot.notice)}</p>`

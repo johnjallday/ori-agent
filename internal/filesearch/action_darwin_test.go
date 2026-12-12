@@ -5,10 +5,12 @@ package filesearch
 import (
 	"context"
 	"errors"
-	"github.com/johnjallday/ori-agent/internal/platform"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/platform"
 )
 
 func TestDispatchPinsExactSavedFileAndRefusesChangedAuthority(t *testing.T) {
@@ -36,6 +38,12 @@ func TestDispatchPinsExactSavedFileAndRefusesChangedAuthority(t *testing.T) {
 		count++
 		if viewer != wantViewer {
 			t.Fatalf("wrong reader %s", viewer)
+		}
+		if hasFileReferences {
+			ref := fileReferenceURL(pin)
+			if !strings.HasPrefix(ref, "file:///.file/id=") || strings.Contains(ref, "Harbor") {
+				t.Fatal("desktop action requires an opaque file reference")
+			}
 		}
 		a, e := os.Stat(pin)
 		must(t, e)

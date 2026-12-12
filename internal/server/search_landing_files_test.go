@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,8 +9,27 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
 )
+
+func TestFindCapabilitiesAreIndependentAndLocal(t *testing.T) {
+	t.Setenv("ORI_NO_DESKTOP_OPEN", "1")
+	handler := newRoutesTestHandler(t)
+	for peer, want := range map[string]filesearch.Capabilities{
+		"127.0.0.1:43210": filesearch.HostCapabilities(),
+		"192.0.2.5:1010":  {},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "http://localhost/api/find-capabilities", nil)
+		req.RemoteAddr = peer
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		var got filesearch.Capabilities
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got != want || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("peer %s got %s; want %+v", peer, rec.Body.String(), want)
+		}
+	}
+}
 
 // When Files is the starting page and a workspace exists, a bare visit to Ori
 // opens the merged Files (Home's tree with its one search box). With no

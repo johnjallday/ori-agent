@@ -4,6 +4,9 @@ import {
   contentsStatus,
   takeFindArrival
 } from './find-contents.js';
+import { fileFilterButton } from './file-filters.js';
+import { request } from './search-desk.js';
+import { filingSummary, openFileWorkspace } from './file-result.js';
 import { tabFromResult } from './home-files-search.js';
 import { findWorkspaceNode, readWorkspaceTree } from './workspace-detail-members.js';
 import { loadOutputPreview } from './home-tree-sources.js';
@@ -44,12 +47,12 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
     body.replaceChildren();
     host.classList.remove('wf-search-reading');
   }
-  async function select(item, button) {
+  async function select(item, trigger) {
     const turn = selection.begin();
     selected = item.rowKey;
-    selectedButton = button;
+    selectedButton = trigger;
     for (const b of list.querySelectorAll('[aria-pressed]'))
-      b.setAttribute('aria-pressed', String(b === button));
+      b.setAttribute('aria-pressed', String(b === trigger));
     host.classList.add('wf-search-reading');
     crumb.textContent = item.location.join(' / ');
     title.textContent = item.label;
@@ -66,7 +69,49 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
           throw new Error('Membership changed');
       }
       if (item.kind === 'indexed') {
-        body.textContent = `Filename in a searchable folder${item.modified ? ` · Modified ${new Date(item.modified).toLocaleDateString()}` : ''}. Contents are not indexed.`;
+        body.textContent = `Filename in a searchable folder. Contents are not indexed. `;
+        const details = document.createElement('p');
+        details.textContent = [item.workspaceName, ...item.details].filter(Boolean).join(' · ');
+        const notice = document.createElement('p');
+        notice.setAttribute('role', 'status');
+        body.append(details);
+        const action = (label, op) =>
+          body.append(
+            button(
+              label,
+              async () => {
+                if (!turn.current()) return;
+                try {
+                  if (op === 'history')
+                    notice.textContent = filingSummary(
+                      await request(op, { source: item.source, term: item.historyName })
+                    );
+                  else if (op === 'workspace')
+                    await openFileWorkspace(request, item, item.workspaceId, item.link, () =>
+                      turn.current()
+                    );
+                  else {
+                    await request(op, {
+                      id: item.id,
+                      generation: item.generation,
+                      workspace: item.workspaceId,
+                      link: item.link
+                    });
+                    notice.textContent =
+                      op === 'reveal' ? 'Requested in Finder.' : 'Sent to the document reader.';
+                  }
+                } catch (e) {
+                  notice.textContent = e.message;
+                }
+              },
+              'modern-btn modern-btn-secondary modern-btn-sm me-2 mb-2'
+            )
+          );
+        if (item.reader) action(`Open in ${item.reader}`, 'open');
+        if (item.desktop) action('Reveal in Finder', 'reveal');
+        if (item.link && !item.lastKnown) action('Open workspace', 'workspace');
+        if (item.link) action('Filing history', 'history');
+        body.append(notice);
         return;
       }
       const options = { fetchImpl: (url, init) => fetch(url, { ...init, signal: turn.signal }) };
@@ -79,16 +124,25 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
       if (turn.current()) body.textContent = 'Preview unavailable. Select the result to retry.';
     }
   }
-  function button(text, action) {
+  function button(text, action, className = '') {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = text;
+    b.className = className;
     b.onclick = action;
     return b;
   }
+  const local = !!document.querySelector('#searchPaletteFiles');
+  const filters =
+    local &&
+    fileFilterButton(() => {
+      search.rescope();
+      input.focus();
+    });
+  if (filters) tools.append(filters.button);
   const search = contentsSearch(
     workspace,
-    !!document.querySelector('#searchPaletteFiles'),
+    local,
     (snapshot, reason) => {
       host.classList.toggle('wf-searching', !!snapshot);
       clear.hidden = !snapshot;
@@ -115,7 +169,13 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
           b.dataset.key = item.rowKey;
           b.setAttribute('aria-pressed', String(item.rowKey === selected));
           const location = document.createElement('small');
-          location.textContent = item.location.join(' / ');
+          location.textContent = [
+            item.lastKnown && 'Last known',
+            item.location.join(' / '),
+            item.native && 'Spotlight'
+          ]
+            .filter(Boolean)
+            .join(' · ');
           b.append(location);
           list.append(b);
           if (item.rowKey === focused) b.focus({ preventScroll: true });
@@ -144,8 +204,14 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
         );
         list.append(widen);
       } else if (summary.incomplete) list.append(button('Retry search', () => search.rescope()));
-    }
+    },
+    filters ? filters.read : {}
   );
+  const channel =
+    local && typeof BroadcastChannel === 'function'
+      ? new BroadcastChannel('ori-file-search-v1')
+      : null;
+  channel?.addEventListener('message', () => search.rescope());
   function clearSearch() {
     input.value = '';
     pendingRow = '';
@@ -179,6 +245,7 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
   signal.addEventListener(
     'abort',
     () => {
+      channel?.close();
       search.dispose();
       selection.cancel();
       host.classList.remove('wf-search-reading', 'wf-searching');
@@ -187,6 +254,7 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
   );
   const arrival = takeFindArrival();
   if (arrival) {
+    if (filters && arrival.filters) filters.set(arrival.filters);
     input.value = arrival.term;
     pendingRow = arrival.row;
     input.focus();

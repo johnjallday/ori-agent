@@ -192,11 +192,24 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 	return s.libraryResult(ctx, owner, r)
 }
 
+// Last-known results are a filename-only feature. A disconnected volume
+// remains unavailable to Documents, including saved answers and collections.
+func (s *Service) librarySourcesLocked(ctx context.Context, owner string) ([]Source, error) {
+	ss, err := s.visibleSourcesLocked(ctx, owner)
+	for i := range ss {
+		if ss[i].State == "offline" {
+			ss[i].State = "unavailable"
+			ss[i].Reason = "Reconnect the original drive to use Documents."
+		}
+	}
+	return ss, err
+}
+
 func (s *Service) libraryResult(ctx context.Context, owner string, r LibraryRequest) (LibraryResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out LibraryResult
-	ss, err := s.visibleSourcesLocked(ctx, owner)
+	ss, err := s.librarySourcesLocked(ctx, owner)
 	if err != nil {
 		return out, err
 	}

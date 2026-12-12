@@ -1079,12 +1079,9 @@ export function mountPane(host, state, callbacks, { focusTitle = false } = {}) {
           handlers.onResultAction('refresh-index', {});
         } else if (resultAct) {
           // Open in reader / Reveal in Finder under a selected file.
-          handlers.onResultAction(
-            resultAct.getAttribute('data-result-act') === 'open'
-              ? 'open-indexed'
-              : 'reveal-indexed',
-            { key: resultAct.getAttribute('data-result-key') }
-          );
+          handlers.onResultAction(`${resultAct.getAttribute('data-result-act')}-indexed`, {
+            key: resultAct.getAttribute('data-result-key')
+          });
         } else if (hit) {
           // A file in a searchable folder is selected, not opened in a tab.
           const action = resultReveal

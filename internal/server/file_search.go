@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/config"
@@ -19,7 +18,7 @@ import (
 )
 
 func (b *ServerBuilder) initializeFileSearch() {
-	if runtime.GOOS != "darwin" || b.sessionStore == nil || b.sessionStore.DB() == nil || b.configManager == nil {
+	if !filesearch.HostCapabilities().IndexedFilenames || b.sessionStore == nil || b.sessionStore.DB() == nil || b.configManager == nil {
 		return
 	}
 	policy := func() filesearch.Policy {
@@ -56,6 +55,19 @@ func (b *ServerBuilder) initializeFileSearch() {
 		Gate:                b.resetWork,
 		Policy:              policy,
 		Pick:                pickSearchFolder,
+		Native:              filesearch.HostNativeSearch(),
+		ResolveAgent:        b.resolveSearchRecipient,
+		Filing: func(ctx context.Context, owner string, m filesearch.WorkspaceMatch, path, term string) ([]filesearch.HistoryEvent, error) {
+			lookup, err := b.fileJanitorService.LookupLinkedHistory(ctx, owner, m.ID, m.Link, path, term)
+			if err != nil {
+				return nil, filesearch.ErrUnavailable
+			}
+			events := make([]filesearch.HistoryEvent, 0, len(lookup.Matches))
+			for _, e := range lookup.Matches {
+				events = append(events, filesearch.HistoryEvent{Name: e.Name, When: e.When, Outcome: e.Outcome, Undone: e.Undone})
+			}
+			return events, nil
+		},
 		ValidLink: func(owner, path string, m filesearch.WorkspaceMatch) bool {
 			if b.workspaceFileStore == nil {
 				return false
@@ -92,9 +104,13 @@ func (s *Server) registerFileSearch(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/find-capabilities", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]bool{"indexed_filenames": s.fileSearch != nil && localSearchPage(r)})
+		var caps filesearch.Capabilities
+		if s.fileSearch != nil && localSearchPage(r) {
+			caps = s.fileSearch.Capabilities()
+		}
+		_ = json.NewEncoder(w).Encode(caps)
 	})
-	if runtime.GOOS == "darwin" && s.Storage != nil {
+	if filesearch.HostCapabilities().IndexedFilenames && s.Storage != nil {
 		mux.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
 			// Once a workspace exists, searchable folders are managed in Files
 			// (merge-tree-into-files PR 2, requirement 41): /search opens it. A

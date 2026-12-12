@@ -1,9 +1,11 @@
+import { fileFacts, filingSummary, openFileWorkspace } from './file-result.js';
+import { fileFilterButton } from './file-filters.js';
 import { destinationPlace } from './destination-place.js';
 
 import { request, scopeNames } from './file-search-api.js';
 export { request, scopeNames };
 
-export function mountFileSearch(root, compact = false) {
+export function mountFileSearch(root, compact = false, sharedFilters = null) {
   const $ = id => root.querySelector(compact ? `[data-file-role="${id}"]` : `#${id}`),
     term = $('term'),
     notice = $('notice');
@@ -12,11 +14,20 @@ export function mountFileSearch(root, compact = false) {
     next = '',
     hits = [],
     sources = [],
+    capabilities,
     selected = '',
     scope = '',
     visibleTerm = '',
     busy = false;
   const place = compact ? null : destinationPlace('desk');
+  const filters =
+    sharedFilters ||
+    fileFilterButton(() => {
+      clear();
+      void query();
+      term.focus();
+    });
+  if (!compact) root.querySelector('.meta').append(filters.button);
   let restoring = false,
     leaving = false,
     pending = null;
@@ -231,9 +242,36 @@ export function mountFileSearch(root, compact = false) {
             );
         }
         if (s.reason) li.append(element('span', s.reason));
+        if (s.background)
+          li.append(
+            element(
+              'span',
+              s.tracking === 'checking'
+                ? `Checking · ${s.checked || 0} files`
+                : `Updates: ${s.tracking || 'waiting'}`
+            )
+          );
+        if (
+          capabilities?.change_tracking &&
+          (s.background || !['offline', 'unavailable'].includes(s.state))
+        )
+          li.append(
+            act(
+              s.background ? 'Stop background updates' : 'Enable background updates',
+              async () => {
+                await request('updates', {
+                  id: s.id,
+                  generation: s.generation,
+                  enabled: !s.background
+                });
+                channel?.postMessage('changed');
+                await query();
+              }
+            )
+          );
         if (s.mapped_at)
           li.append(
-            element('span', `Last mapped ${new Date(s.mapped_at * 1000).toLocaleString()}`)
+            element('span', `Last checked ${new Date(s.mapped_at * 1000).toLocaleString()}`)
           );
         if (!['queued', 'mapping'].includes(s.state))
           li.append(
@@ -257,6 +295,14 @@ export function mountFileSearch(root, compact = false) {
     );
   }
   async function dispatch(hit, op) {
+    if (
+      !fileFacts(
+        hit,
+        sources.find(s => s.id === hit.source),
+        capabilities
+      ).desktop
+    )
+      return;
     await request(op, { id: hit.id, generation: hit.generation });
     notice.textContent = op === 'open' ? 'Sent to the document reader.' : 'Requested in Finder.';
   }
@@ -285,7 +331,12 @@ export function mountFileSearch(root, compact = false) {
           badge.className = 'badge';
           badge.setAttribute('aria-hidden', 'true');
           file.append(badge, title);
-          const path = element('span', [names.get(h.source), h.parent].filter(Boolean).join(' / '));
+          const path = element(
+            'span',
+            [h.last_known && 'Last known', names.get(h.source), h.parent]
+              .filter(Boolean)
+              .join(' / ')
+          );
           path.className = 'path';
           const date = element(
             'time',
@@ -302,12 +353,7 @@ export function mountFileSearch(root, compact = false) {
           li.append(pick);
         } else {
           li.append(title);
-          li.append(
-            element(
-              'span',
-              `${names.get(h.source)}${h.parent ? ' / ' + h.parent : ''} · ${new Date(h.modified).toLocaleString()}`
-            )
-          );
+          li.append(element('span', [names.get(h.source), h.parent].filter(Boolean).join(' / ')));
           addActions(li, h);
         }
         return li;
@@ -317,6 +363,8 @@ export function mountFileSearch(root, compact = false) {
     if (!compact) {
       const hit = hits.find(h => h.id === selected),
         panel = $('selectedFile');
+      if ($('desktopKeys'))
+        $('desktopKeys').hidden = !capabilities?.desktop_actions || !!hit?.last_known;
       panel.hidden = !hit;
       panel.replaceChildren();
       if (hit) {
@@ -335,8 +383,29 @@ export function mountFileSearch(root, compact = false) {
     }
   }
   function addActions(host, hit) {
-    if (hit.reader) host.append(act(`Open in ${hit.reader}`, () => dispatch(hit, 'open')));
-    host.append(act('Reveal in Finder', () => dispatch(hit, 'reveal')));
+    const source = sources.find(s => s.id === hit.source);
+    const facts = fileFacts(hit, source, capabilities);
+    const ws = source?.workspace;
+    const current = () => hits.includes(hit);
+    host.append(element('small', [ws?.name, ...facts.details].filter(Boolean).join(' · ')));
+    if (facts.desktop) {
+      if (hit.reader) host.append(act(`Open in ${hit.reader}`, () => dispatch(hit, 'open')));
+      host.append(act('Reveal in Finder', () => dispatch(hit, 'reveal')));
+    }
+    if (ws && !facts.lastKnown)
+      host.append(
+        act('Open workspace', () => openFileWorkspace(request, hit, ws.id, ws.link, current))
+      );
+    if (ws)
+      host.append(
+        act('Filing history', async () => {
+          const events = await request('history', {
+            source: hit.source,
+            term: hit.previous?.split('/').pop() || hit.name
+          });
+          if (current()) notice.textContent = filingSummary(events);
+        })
+      );
   }
   function select(hit) {
     selected = hit.id;
@@ -358,6 +427,7 @@ export function mountFileSearch(root, compact = false) {
       for (let i = 0; i < pages; i++) {
         p = await request('query', {
           term: value,
+          ...filters.read(),
           ...(scope ? { source: scope } : {}),
           cursor,
           limit: 25
@@ -367,11 +437,16 @@ export function mountFileSearch(root, compact = false) {
         cursor = p.next;
         if (!cursor) break;
       }
-      const changed = JSON.stringify(updated) !== JSON.stringify(hits) || next !== (p.next || '');
+      const changed =
+        JSON.stringify(updated) !== JSON.stringify(hits) ||
+        next !== (p.next || '') ||
+        JSON.stringify(capabilities) !== JSON.stringify(p.capabilities) ||
+        JSON.stringify(sources) !== JSON.stringify(p.sources);
       pending = null;
       hits = updated;
       next = p.next || '';
       visibleTerm = value;
+      capabilities = p.capabilities;
       map(p.sources);
       if (saved?.selected) {
         selected =
@@ -380,7 +455,7 @@ export function mountFileSearch(root, compact = false) {
           ? 'Selection restored.'
           : 'The selected file is no longer in these results.';
       } else if (!hits.some(h => h.id === selected)) selected = '';
-      if (changed || saved) render();
+      if (changed || saved?.selected) render();
       checkpoint();
       if ($('retry')) $('retry').hidden = true;
       const included = sources.filter(s => !scope || s.id === scope);
@@ -397,9 +472,15 @@ export function mountFileSearch(root, compact = false) {
               ? `No matches in ${names}`
               : `No files in ${names}`
             : 'Choose a folder to search its filenames.') +
-        (partial ? ' · Coverage incomplete.' : '');
+        (included.some(s => s.state === 'offline')
+          ? ' · Offline drives show last known locations.'
+          : partial
+            ? ' · Coverage incomplete.'
+            : '');
       if (sources.some(s => ['mapping', 'queued'].includes(s.state)) && !append)
         timer = setTimeout(() => query(false, snapshot()), 250);
+      else if (!compact && sources.some(s => s.background) && !append)
+        timer = setTimeout(() => query(false, snapshot()), 3000);
     } catch (e) {
       if (stamp !== version) return;
       clear();
@@ -449,6 +530,7 @@ export function mountFileSearch(root, compact = false) {
       e.preventDefault();
       i = Math.min(hits.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)));
       select(hits[i]);
+      $('hits').children[i]?.scrollIntoView({ block: 'nearest' });
     }
     if (e.key === 'Enter' && i >= 0) {
       e.preventDefault();
@@ -477,7 +559,7 @@ export function mountFileSearch(root, compact = false) {
   $('more').addEventListener('click', () => query(true));
   if (!compact)
     window.addEventListener('keydown', e => {
-      if ($('folderConsent')?.open) return;
+      if (document.querySelector('dialog[open]')) return;
       if (
         ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') ||
         (e.key === '/' && e.target !== term && !e.metaKey && !e.ctrlKey && !e.altKey)
@@ -521,8 +603,10 @@ export function mountFileSearch(root, compact = false) {
   if (!compact && document.body.dataset.landing !== 'first') term.focus();
   void arrive();
   return {
-    show() {
-      invalidate();
+    show(text) {
+      term.value = text;
+      clear();
+      void query();
       term.focus();
     },
     hide() {

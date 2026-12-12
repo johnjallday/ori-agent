@@ -39,7 +39,7 @@ func libraryRead(v Source, f libraryFile, contents bool) ([]byte, int64, error) 
 	var st unix.Stat_t
 	matches := func() bool {
 		return unix.Fstat(fd, &st) == nil && eligible(&st) && st.Mode&unix.S_IFMT == unix.S_IFREG && st.Nlink == 1 &&
-			fmt.Sprintf("%s:%d:%d", witness(&st), st.Mode, st.Size) == f.Witness && st.Mtim.Nano() == f.Modified &&
+			fmt.Sprintf("%s:%d:%d", objectWitness(v.witness, &st), st.Mode, st.Size) == f.Witness && st.Mtim.Nano() == f.Modified &&
 			(f.Changed == 0 || st.Ctim.Nano() == f.Changed)
 	}
 	if !matches() {

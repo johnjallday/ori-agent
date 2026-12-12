@@ -47,7 +47,8 @@ func rootExistedAt(path, identity string, at time.Time) bool {
 		return false
 	}
 	defer func() { _ = f.Close() }()
-	return witness(&st) == identity && !time.Unix(st.Btim.Sec, st.Btim.Nsec).After(at)
+	w, err := pinnedRoot(f, &st)
+	return err == nil && w == identity && !time.Unix(st.Btim.Sec, st.Btim.Nsec).After(at)
 }
 
 func rootWitness(path string) (string, error) {
@@ -61,11 +62,59 @@ func rootWitness(path string) (string, error) {
 	if unix.Stat(filepath.Dir(path), &parent) != nil || parent.Dev != st.Dev {
 		return "", ErrRoot
 	}
+	return pinnedRoot(f, &st)
+}
+
+func pinnedRoot(f *os.File, st *unix.Stat_t) (string, error) {
 	var fs unix.Statfs_t
 	if unix.Fstatfs(int(f.Fd()), &fs) != nil || fs.Flags&unix.MNT_LOCAL == 0 || strings.TrimRight(string(fs.Fstypename[:]), "\x00") != "apfs" {
 		return "", ErrUnavailable
 	}
-	return witness(&st), nil
+	// Keep existing boot-volume grants and workspace witnesses byte-for-byte.
+	// A removable device number may be reused or change on reconnect. For
+	// other mounts require a UUID from the pinned descriptor, not its name.
+	mount := strings.TrimRight(string(fs.Mntonname[:]), "\x00")
+	if mount == "/" || mount == "/System/Volumes/Data" {
+		return witness(st), nil
+	}
+	id := volumeUUID(int(f.Fd()))
+	if id == "" {
+		return "", ErrUnavailable
+	}
+	return objectWitness("vol-"+id, st), nil
+}
+
+func objectWitness(root string, st *unix.Stat_t) string {
+	if !strings.HasPrefix(root, "vol-") {
+		return witness(st)
+	}
+	volume, _, _ := strings.Cut(root, ":")
+	return fmt.Sprintf("%s:%d:%d:%d", volume, st.Ino, st.Btim.Sec, st.Btim.Nsec)
+}
+
+// A missing external root is not proof of deletion. A visible replacement,
+// inaccessible directory, or policy denial is not an offline drive either.
+func disconnected(v Source) bool {
+	if !strings.HasPrefix(v.witness, "vol-") {
+		return false
+	}
+	_, err := os.Lstat(v.root)
+	if !os.IsNotExist(err) {
+		return false
+	}
+	// Only a missing mount is offline. A missing folder on a still-mounted
+	// disk is unavailable; do not imply that reconnecting will recover it.
+	for p := filepath.Dir(v.root); ; p = filepath.Dir(p) {
+		var fs unix.Statfs_t
+		err := unix.Statfs(p, &fs)
+		if err == nil {
+			mount := strings.TrimRight(string(fs.Mntonname[:]), "\x00")
+			return mount == "/" || mount == "/System/Volumes/Data"
+		}
+		if !os.IsNotExist(err) || p == filepath.Dir(p) {
+			return false
+		}
+	}
 }
 
 type directory struct {
@@ -86,6 +135,10 @@ func verifyDirectory(v Source, d directory, library bool) bool {
 	parts := strings.Split(d.chain, "/")
 	names := strings.Split(d.rel, "/")
 	p := v.root
+	if len(parts) != d.depth+1 || d.depth > 0 && len(names) != d.depth {
+		return false
+	}
+	var dev int32
 	for i, w := range parts {
 		if i > 0 {
 			p = filepath.Join(p, names[i-1])
@@ -94,9 +147,14 @@ func verifyDirectory(v Source, d directory, library bool) bool {
 		if e != nil {
 			return false
 		}
+		got := objectWitness(v.witness, &st)
+		if i == 0 {
+			dev = st.Dev
+			got, e = pinnedRoot(f, &st)
+		}
 		allowed := !library || libraryDirectory(f)
 		_ = f.Close()
-		if witness(&st) != w || !allowed {
+		if e != nil || dev != st.Dev || got != w || !allowed {
 			return false
 		}
 	}
@@ -141,7 +199,7 @@ func walkExcept(ctx context.Context, v Source, excluded []string, library bool, 
 					return nil
 				}
 			}
-			if witness(&st) != lastWitness(d.chain) || library && !verifyDirectory(v, d, true) {
+			if objectWitness(v.witness, &st) != lastWitness(d.chain) || library && !verifyDirectory(v, d, true) {
 				return ErrMissing
 			}
 			batch := make([]entry, 0, 64)
@@ -207,18 +265,18 @@ func walkExcept(ctx context.Context, v Source, excluded []string, library bool, 
 							continue
 						}
 						dirs++
-						q = append(q, directory{rel: rel, chain: d.chain + "/" + witness(&child), depth: d.depth + 1})
+						q = append(q, directory{rel: rel, chain: d.chain + "/" + objectWitness(v.witness, &child), depth: d.depth + 1})
 					case unix.S_IFREG:
 						if child.Nlink != 1 {
 							continue
 						}
-						w := fmt.Sprintf("%s:%d:%d", witness(&child), child.Mode, child.Size)
-						bytes += len(rel) + len(name) + len(folded(name)) + len(w) + len(d.chain) + 96
+						r := regularEntry(dir, rel, d.chain, &child)
+						bytes += len(rel) + len(name) + len(folded(name)) + len(r.witness) + len(d.chain) + 96
 						files++
 						if files > 25000 || bytes > 16<<20 {
 							return ErrLimit
 						}
-						batch = append(batch, entry{relative: rel, name: name, modified: child.Mtim.Nano(), witness: w, chain: d.chain})
+						batch = append(batch, r)
 						if first || len(batch) == 64 || time.Since(last) >= 50*time.Millisecond {
 							if e := flush(); e != nil {
 								return e

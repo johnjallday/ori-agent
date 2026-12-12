@@ -140,6 +140,9 @@ func TestOnlyLocalBrowserCanStartSearchChoice(t *testing.T) {
 		{"foreign token", "POST", "select", peer, host, origin, "", "application/json", "", `{"intent":"foreign"}`, 409},
 		{"null source", "POST", "query", peer, host, origin, "", "application/json", "", `{"source":null}`, 400},
 		{"empty source", "POST", "query", peer, host, origin, "", "application/json", "", `{"source":""}`, 400},
+		{"remote agent share", "POST", "agent-share", "192.0.2.5:12345", host, origin, "", "application/json", "", `{}`, 403},
+		{"query keeps workspace when source provided", "POST", "query", peer, host, origin, "", "application/json", "", `{"source":"s","workspace_id":"w"}`, 503},
+		{"null workspace with source", "POST", "query", peer, host, origin, "", "application/json", "", `{"source":"s","workspace_id":null}`, 400},
 		{"compact unrestricted", "POST", "query", peer, host, origin, "", "application/json", "", `{}`, 200},
 		{"oversize body", "POST", "query", peer, host, origin, "", "application/json", "", `{"term":"` + strings.Repeat("x", 2400) + `"}`, 400},
 	} {

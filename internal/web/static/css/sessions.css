@@ -6963,9 +6963,110 @@ html:has(.note-page) {
   flex-direction: column;
   min-height: 0;
 }
+.file-filter-button {
+  white-space: nowrap;
+}
+#searchPalette .file-filter-button {
+  margin-inline-start: auto;
+}
+.file-agent-review .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 1rem;
+}
+.file-agent-review button:not(.modern-btn) {
+  color: inherit;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 0.4rem;
+  padding: 0.4rem 0.75rem;
+}
+.file-agent-review h2 {
+  font-size: 1.2rem;
+  line-height: 1.35;
+  margin: 0;
+  font-family: inherit;
+}
+.file-agent-review :is(form, section) {
+  padding: 1rem;
+  border-top: 1px solid var(--border-color);
+}
+.file-agent-review [hidden] {
+  display: none;
+}
+.file-agent-review label,
+.file-filter-fields label {
+  display: grid;
+  gap: 0.25rem;
+  margin-block: 0.4rem;
+  font-size: 0.9rem;
+  min-width: 0;
+}
+.file-agent-review label:has(input[type="checkbox"]),
+.file-filter-fields .file-filter-local {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.file-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  column-gap: 0.75rem;
+}
+:is(.file-agent-review, .file-filter-fields) :is(input:not([type="checkbox"]), select) {
+  border: 1px solid var(--border-color);
+  border-radius: 0.4rem;
+  background: var(--bg-secondary);
+  color: inherit;
+  padding: 0.4rem 0.55rem;
+  min-width: 0;
+}
+.file-agent-review ol {
+  padding-inline-start: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.file-agent-review li {
+  padding: 0.6rem;
+}
+.file-agent-review li[aria-current] {
+  border-inline-start: 3px solid var(--accent-text);
+  background: var(--bg-secondary);
+}
+.file-agent-review :is(small, .file-review-note, li p) {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin: 0.35rem 0;
+}
+.file-agent-review [data-decisions] {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
 #searchPaletteFiles {
   overflow: auto;
   padding: 1rem;
+}
+#searchPaletteFiles > label {
+  display: block;
+}
+#searchPaletteFiles li button {
+  margin: 0.225rem 0.35rem 0.225rem 0;
+}
+#searchPaletteFiles [data-file-role="term"] {
+  display: block;
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  background: var(--bg-secondary);
+  color: inherit;
+  border: 1px solid var(--border-color);
+  border-radius: 0.4rem;
+}
+#searchPaletteFiles li small {
+  display: block;
+  color: var(--text-secondary);
+  margin-block: 0.35rem;
 }
 #searchPaletteFiles ul {
   list-style: none;

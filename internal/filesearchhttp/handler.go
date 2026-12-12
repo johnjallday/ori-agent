@@ -190,6 +190,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "query":
 		var in struct {
+			filesearch.Filters
 			Term      string          `json:"term"`
 			Source    json.RawMessage `json:"source"`
 			Workspace json.RawMessage `json:"workspace_id"`
@@ -205,12 +206,15 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid source.", http.StatusBadRequest)
 			return
 		}
+		q := filesearch.Request{Term: in.Term, Location: source, Cursor: in.Cursor, Limit: in.Limit, Filters: in.Filters}
 		if in.Workspace == nil {
-			out, e = h.Service.QueryLocation(r.Context(), owner, in.Term, source, in.Cursor, in.Limit)
+			out, e = h.Service.Search(r.Context(), owner, q)
 			break
 		}
 		var root string
-		if source != "" || json.Unmarshal(in.Workspace, &root) != nil || root == "" || len(root) > 256 {
+		// A linked row narrows to both a workspace and one source. An
+		// unlink must fail closed rather than fall back to the personal grant.
+		if json.Unmarshal(in.Workspace, &root) != nil || root == "" || len(root) > 256 {
 			e = filesearch.ErrRequest
 			break
 		}
@@ -223,7 +227,8 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			e = filesearch.ErrMissing
 			break
 		}
-		out, e = h.Service.QueryWorkspaces(r.Context(), owner, in.Term, in.Cursor, in.Limit, ids)
+		q.Workspaces = ids
+		out, e = h.Service.Search(r.Context(), owner, q)
 	case "remove":
 		var in struct {
 			ID string `json:"id"`
@@ -232,15 +237,82 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		e = h.Service.Remove(r.Context(), owner, in.ID)
-	case "open", "reveal":
+	case "agent-folders", "agent-review", "agent-share", "agent-decline":
+		if h.WorkspaceReady == nil || !h.WorkspaceReady() {
+			e = filesearch.ErrUnavailable
+			break
+		}
+		switch op {
+		case "agent-folders":
+			var in filesearch.AgentTarget
+			if !decode(&in) {
+				return
+			}
+			out, e = h.Service.AgentFolders(r.Context(), owner, in)
+		case "agent-review":
+			var in filesearch.AgentRequest
+			if !decode(&in) {
+				return
+			}
+			out, e = h.Service.ReviewAgentSearch(r.Context(), owner, in)
+		default:
+			var in struct {
+				Token string `json:"token"`
+			}
+			if !decode(&in) {
+				return
+			}
+			if op == "agent-share" {
+				out, e = h.Service.ShareAgentSearch(r.Context(), owner, in.Token)
+			} else {
+				h.Service.DeclineAgentSearch(owner, in.Token)
+			}
+		}
+	case "history":
 		var in struct {
-			ID         string `json:"id"`
-			Generation int    `json:"generation"`
+			Source string `json:"source"`
+			Term   string `json:"term"`
 		}
 		if !decode(&in) {
 			return
 		}
-		e = h.Service.Act(r.Context(), owner, in.ID, in.Generation, op == "reveal")
+		out, e = h.Service.History(r.Context(), owner, in.Source, in.Term)
+	case "open-workspace":
+		var in struct {
+			ID         string `json:"id"`
+			Generation int    `json:"generation"`
+			Workspace  string `json:"workspace"`
+			Link       string `json:"link"`
+		}
+		if !decode(&in) {
+			return
+		}
+		out, e = h.Service.OpenWorkspace(r.Context(), owner, in.ID, in.Generation, in.Workspace, in.Link)
+	case "open", "reveal":
+		var in struct {
+			ID         string `json:"id"`
+			Generation int    `json:"generation"`
+			Workspace  string `json:"workspace"`
+			Link       string `json:"link"`
+		}
+		if !decode(&in) {
+			return
+		}
+		e = h.Service.ActLinked(r.Context(), owner, in.ID, in.Generation, op == "reveal", in.Workspace, in.Link)
+	case "updates":
+		var in struct {
+			ID         string `json:"id"`
+			Generation int    `json:"generation"`
+			Enabled    *bool  `json:"enabled"`
+		}
+		if !decode(&in) {
+			return
+		}
+		if in.Enabled == nil {
+			e = filesearch.ErrRequest
+			break
+		}
+		e = h.Service.SetUpdates(r.Context(), owner, in.ID, in.Generation, *in.Enabled)
 	case "refresh":
 		var in struct {
 			ID         string `json:"id"`

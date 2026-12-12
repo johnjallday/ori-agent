@@ -28,6 +28,9 @@ type Source struct {
 	Count         int             `json:"count"`
 	MappedAt      int64           `json:"mapped_at,omitempty"`
 	Workspace     *WorkspaceMatch `json:"workspace,omitempty"`
+	Background    bool            `json:"background"`
+	Tracking      string          `json:"tracking,omitempty"`
+	Checked       int             `json:"checked,omitempty"`
 	root, witness string
 }
 
@@ -40,8 +43,11 @@ type Options struct {
 	Librarian           func(context.Context, string, string) string
 	DB                  *sql.DB
 	Policy              func() Policy
+	Native              NativeSearch // optional; nil keeps search entirely on Ori's index
 	Pick                func(context.Context) (string, bool, error)
 	Gate                *resetstate.WorkGate
+	Filing              HistoryLookup
+	ResolveAgent        ResolveRecipient
 	// ValidLink checks the live workspace sidecar against its SQL directory reference.
 	ValidLink func(owner, path string, match WorkspaceMatch) bool
 }
@@ -56,49 +62,63 @@ type choice struct {
 	root, witness string // only populated for a host-selected, unconfirmed review
 }
 type Service struct {
-	libraryApprovals map[string]libraryConsent
 	Options
-	setupMu       sync.Mutex           // serialize setup confirmation; never held while waiting for user input
-	mu            sync.Mutex           // serializes grant changes, publication, and snapshots
-	places        map[tabKey]*tabPlace // ephemeral view descriptors, never written to the index
-	intents       map[string]choice
-	jobs          map[string]context.CancelFunc
-	libraryJobs   map[string]context.CancelFunc
-	librarySerial chan struct{}
-	serial        chan struct{}
-	life          context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	dispatch      func(context.Context, string, string) error // nil uses the fixed native document adapter
-	afterPublish  func(context.Context)                       // deterministic test barrier, set before starting work
+	libraryApprovals map[string]libraryConsent
+	libraryJobs      map[string]context.CancelFunc
+	librarySerial    chan struct{}
+	setupMu          sync.Mutex           // serialize setup confirmation; never held while waiting for user input
+	mu               sync.Mutex           // serializes grant changes, publication, and snapshots
+	places           map[tabKey]*tabPlace // ephemeral view descriptors, never written to the index
+	intents          map[string]choice
+	shares           map[string]pendingShare
+	jobs             map[string]context.CancelFunc
+	trackers         map[string]*tracker
+	serial           chan struct{}
+	lookups          []lookup // bounded, short-lived native candidates and pagination state
+	nativeBusy       chan struct{}
+	life             context.Context
+	cancel           context.CancelFunc
+	wg               sync.WaitGroup
+	dispatch         func(context.Context, string, string) error // nil uses the fixed native document adapter
+	afterPublish     func(context.Context)                       // deterministic test barrier, set before starting work
 }
 
 func New(ctx context.Context, o Options) (*Service, error) {
 	if o.DB == nil || o.Policy == nil || o.Pick == nil {
 		return nil, ErrUnavailable
 	}
-	// Nothing enqueues on reopen. Retain any committed rows as interrupted coverage.
+	// Never resume an interrupted manual scan. Only an explicit background
+	// preference below starts a new watcher on reopen.
 	if _, err := o.DB.ExecContext(ctx, `UPDATE filename_sources SET state='interrupted',reason='Refresh to finish mapping.' WHERE state IN ('queued','mapping')`); err != nil {
 		return nil, ErrUnavailable
 	}
 	life, cancel := context.WithCancel(context.Background())
-	return &Service{
+	s := &Service{
 		Options:          o,
 		libraryApprovals: make(map[string]libraryConsent),
 		libraryJobs:      make(map[string]context.CancelFunc),
 		librarySerial:    make(chan struct{}, 1),
 		places:           make(map[tabKey]*tabPlace),
 		intents:          map[string]choice{},
+		shares:           map[string]pendingShare{},
 		jobs:             map[string]context.CancelFunc{},
+		trackers:         map[string]*tracker{},
 		serial:           make(chan struct{}, 1),
-		life:             life,
-		cancel:           cancel,
-	}, nil
+		nativeBusy:       make(chan struct{}, 1),
+		life:             life, cancel: cancel,
+	}
+	if err := s.resumeUpdates(ctx); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
 }
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.cancel()
 	clear(s.intents)
+	clear(s.shares)
+	s.lookups = nil
 	for _, v := range s.places {
 		v.expires.Stop()
 	}
@@ -428,7 +448,7 @@ func (s *Service) sourcesLocked(ctx context.Context, owner string, verify bool) 
 	if owner == "" || s.life.Err() != nil {
 		return nil, ErrUnavailable
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,root,witness,generation,state,reason,mapped_at,(SELECT COUNT(*) FROM filename_entries WHERE source=g.id AND generation=g.generation) FROM filename_sources g WHERE owner=? ORDER BY rowid LIMIT 9`, owner)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,root,witness,generation,state,reason,mapped_at,background,(SELECT COUNT(*) FROM filename_entries WHERE source=g.id AND generation=g.generation) FROM filename_sources g WHERE owner=? ORDER BY rowid LIMIT 9`, owner)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -436,11 +456,20 @@ func (s *Service) sourcesLocked(ctx context.Context, owner string, verify bool) 
 	out := []Source{}
 	for rows.Next() {
 		var v Source
-		if err = rows.Scan(&v.ID, &v.root, &v.witness, &v.Generation, &v.State, &v.Reason, &v.MappedAt, &v.Count); err != nil {
+		if err = rows.Scan(&v.ID, &v.root, &v.witness, &v.Generation, &v.State, &v.Reason, &v.MappedAt, &v.Background, &v.Count); err != nil {
 			return nil, ErrUnavailable
+		}
+		if t := s.trackers[v.ID]; t != nil {
+			v.Tracking, v.Checked = t.state, t.checked
 		}
 		v.Label = filepath.Base(v.root)
 		if verify && !s.current(v) {
+			if s.Policy().allows(v.root) && disconnected(v) {
+				v.State = "offline"
+				v.Reason = "Drive offline. Showing last known locations only."
+				out = append(out, v)
+				continue
+			}
 			v.State = "unavailable"
 			v.Reason = "Reconnect the original folder and refresh, or remove it and choose another."
 			v.Count = 0
@@ -486,6 +515,14 @@ func (s *Service) Remove(ctx context.Context, owner, id string) error {
 	}
 	delete(s.intents, owner)
 	s.cancelLibraryLocked(id)
+	s.forgetLocked(id)
+	s.stopTrackingLocked(id)
+	for key, place := range s.places {
+		if key.owner == owner {
+			place.desk = nil
+			place.files = nil
+		}
+	}
 	if cancel := s.jobs[id]; cancel != nil {
 		cancel()
 	}
@@ -513,7 +550,9 @@ func (s *Service) Refresh(ctx context.Context, owner, id string, gen int) error 
 		tx, e := s.DB.BeginTx(ctx, nil)
 		if e == nil {
 			defer func() { _ = tx.Rollback() }()
-			_, e = tx.ExecContext(ctx, `DELETE FROM filename_entries WHERE source=?`, v.ID)
+			// Retain only the previous generation for first-seen attribution while
+			// remapping. It is not queryable or actionable in the new generation.
+			_, e = tx.ExecContext(ctx, `DELETE FROM filename_entries WHERE source=? AND generation<>?`, v.ID, gen)
 			if e == nil {
 				_, e = tx.ExecContext(ctx, `UPDATE filename_sources SET generation=generation+1,state='queued',reason='' WHERE id=? AND owner=?`, id, owner)
 			}
@@ -525,8 +564,13 @@ func (s *Service) Refresh(ctx context.Context, owner, id string, gen int) error 
 			release()
 			return ErrUnavailable
 		}
+		s.forgetLocked(id)
 		v.Generation++
+		s.stopTrackingLocked(id)
 		s.startLocked(v, release)
+		if v.Background {
+			s.trackLocked(v)
+		}
 		return nil
 	}
 	return ErrMissing
@@ -590,5 +634,6 @@ func (s *Service) scan(ctx context.Context, v Source) {
 	case err != nil:
 		state, reason = "partial", "Not every entry fit within the search limits."
 	}
+	_, _ = s.DB.ExecContext(ctx, `DELETE FROM filename_entries WHERE source=? AND generation<?`, v.ID, v.Generation)
 	_ = update(state, reason, state == "ready" || state == "partial")
 }
