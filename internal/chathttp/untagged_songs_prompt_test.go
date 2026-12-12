@@ -182,7 +182,7 @@ func (f *untaggedFixture) line(turn *untaggedTurn) string {
 func TestUntaggedSongsPrompt_FirstMessageOnlyAndAFreshCountWhenAsked(t *testing.T) {
 	f := newUntaggedFixture(t)
 	first := f.line(f.turn("first", "What should I work on?"))
-	for _, want := range []string{"Ori's count for this message: 2 songs in this Base have no tags.",
+	for _, want := range []string{"Right now, 2 songs in this Base have no tags.",
 		"mention this once", "song list's Add tags", "You cannot set, suggest or remove tags"} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("first message line lacks %q:\n%s", want, first)
@@ -201,7 +201,7 @@ func TestUntaggedSongsPrompt_FirstMessageOnlyAndAFreshCountWhenAsked(t *testing.
 	// A later message that asks about tags: the count read now.
 	for _, question := range []string{"How many songs are still untagged?", "Which ones need tags?", "tagging: done yet?"} {
 		got := f.line(f.turn("later", question))
-		if !strings.Contains(got, "2 songs in this Base have no tags") || !strings.Contains(got, "replaces any number said earlier") {
+		if !strings.Contains(got, "2 songs in this Base have no tags") || !strings.Contains(got, "newer than any number said earlier") {
 			t.Fatalf("%q: %s", question, got)
 		}
 	}

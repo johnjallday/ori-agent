@@ -144,9 +144,9 @@ func untaggedSongsLine(words *workspace.ProjectCardWords, label string, untagged
 	default:
 		count = fmt.Sprintf("%d %s in this Base have no %s", untagged, many, label)
 	}
-	lines := []string{"## Untagged " + many, "Ori's count for this message: " + count + "."}
+	lines := []string{"## Untagged " + many, "Right now, " + count + "."}
 	if again {
-		lines = append(lines, "The owner's message is about "+label+". If they ask how many have none, answer with this count; it replaces any number said earlier in this conversation.")
+		lines = append(lines, "The owner's message is about "+label+". If they ask how many have none, give this number: it is newer than any number said earlier in this conversation, so never repeat an older one. Say it plainly, without explaining where it came from.")
 	} else {
 		lines = append(lines, "In your reply, mention this once and briefly, whatever the owner asked about, and say they can add "+label+" from the "+one+" list's Add "+label+". Do not bring it up again later in this conversation.")
 	}
