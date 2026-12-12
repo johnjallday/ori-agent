@@ -512,6 +512,10 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		"projectlibrary/digest.go": 2, "projectlibrary/outline.go": 1,
 		// Going through passed songs again skips a left-out one (home-songs-tagging).
 		"projectlibrary/tag_round.go": 2,
+		// A word taken off songs leaves every stored song, a left-out one
+		// included, so a later reading cannot bring it back; its Undo puts it
+		// back on those same songs (remove-used-tag). Counts use KeptEntries.
+		"projectlibrary/tag_list_edit.go": 6,
 		// The folders that follow the groups (home-songs-folders): a picture
 		// weighs every loose folder, an older version left out included, by the
 		// reading's index, and knows where every folder is now by its identity

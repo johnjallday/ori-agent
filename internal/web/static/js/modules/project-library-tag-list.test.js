@@ -211,7 +211,7 @@ test('a word removed mid-round is turned off for its songs and said; Undo puts i
   view.close('');
 });
 
-test('a refused removal changes nothing and keeps every pick', async () => {
+test('× on a word songs hold asks, changes nothing and keeps every pick', async () => {
   const { view } = roundView([
     {
       refused: 'in_use',
@@ -224,7 +224,9 @@ test('a refused removal changes nothing and keeps every pick', async () => {
   await view.begin();
   view.draft.setAll('house', true);
   await view.listChange({ action: 'remove', value: 'house' });
-  assert.equal(view.listMessage, '3 songs have #house, so it stays on your list.');
+  // remove-used-tag: the line asks instead of "so it stays on your list".
+  assert.equal(view.listMessage, '3 songs have #house. Take it off them too?');
+  assert.deepEqual(view.listAsk, { value: 'house', kind: 'genre', count: 3, untagged: 0 });
   assert.ok(view.draft.allOn('house'));
   assert.equal(view.listUndo, null);
   view.close('');

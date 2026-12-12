@@ -8,14 +8,14 @@
 // manager is part of a round. Tags and names are untrusted text, set as text.
 import { lowerNoun } from './library-open.js';
 import {
-  LIST_CHANGED_TEXT,
   LIST_UNDO_MS,
   droppedPicksText,
   editListButton,
   editTagList,
-  listEditText,
-  listFocusAfter,
+  keptText,
+  listChangeView,
   listFocusTarget,
+  listNouns,
   renderTagListEditor,
   typedListWord
 } from './project-library-tag-list.js';
@@ -949,6 +949,8 @@ export class TagRoundView {
     this.listRefresh = false;
     this.listOpenKinds = new Set();
     this.listFocus = '';
+    // The question × on a word songs hold asks (remove-used-tag), or null.
+    this.listAsk = null;
   }
 
   async begin() {
@@ -960,6 +962,7 @@ export class TagRoundView {
     this.listBusy = false;
     this.listMessage = '';
     this.listRefresh = false;
+    this.listAsk = null;
     this.clearListUndo();
     this.draft = null;
     this.pendingPress = null;
@@ -1040,7 +1043,9 @@ export class TagRoundView {
           focus: this.listFocus,
           message: this.listMessage,
           undo: Boolean(this.listUndo),
-          refresh: this.listRefresh
+          refresh: this.listRefresh,
+          ask: this.listAsk,
+          noun: listNouns(words, field)
         },
         plusOpen: this.plusOpen,
         moreOpen: this.moreOpen
@@ -1050,6 +1055,7 @@ export class TagRoundView {
           this.editing = !this.editing;
           this.listMessage = '';
           this.listRefresh = false;
+          this.listAsk = null;
           this.restore = 'edit-list';
           this.render();
           this.restore = '';
@@ -1081,6 +1087,7 @@ export class TagRoundView {
             this.editing = false;
             this.listMessage = '';
             this.listRefresh = false;
+            this.listAsk = null;
             this.restore = 'edit-list';
             this.render();
             this.restore = '';
@@ -1090,7 +1097,22 @@ export class TagRoundView {
             this.clearListUndo();
             if (undo) void this.listChange(undo);
           },
-          refresh: () => void this.refreshList()
+          refresh: () => void this.refreshList(),
+          // The question's yes carries the number it showed.
+          takeOff: () => {
+            const ask = this.listAsk;
+            if (ask)
+              void this.listChange({ action: 'remove', value: ask.value, if_count: ask.count });
+          },
+          keep: () => {
+            const ask = this.listAsk;
+            if (!ask) return;
+            this.listAsk = null;
+            this.listMessage = keptText(ask.value);
+            this.listFocus = `remove:${tagKey(ask.value)}`;
+            this.render();
+            this.listFocus = '';
+          }
         },
         expand: key => {
           this.kindOpen.add(key);
@@ -1164,15 +1186,18 @@ export class TagRoundView {
   }
 
   /**
-   * One Edit list change (3.0), saved at once: it changes the list only, and
-   * the round keeps every pick made so far. A word removed from the list is
+   * One Edit list change (3.0), saved at once, and the round keeps every pick
+   * made so far. × on a word songs hold asks first; its yes takes the word
+   * off those songs too (remove-used-tag). A word removed from the list is
    * turned off for the batch's songs and said (R27); a removal has Undo; a
-   * list changed somewhere else is refused and offers Refresh (R29).
+   * list changed somewhere else is refused and offers Refresh (R29). Any
+   * change closes an open question.
    */
   async listChange(edit) {
     if (this.listBusy || this.readOnly() || !this.draft?.list) return;
-    // A new change ends the last removal's Undo.
+    // A new change ends the last removal's Undo, and the question.
     this.clearListUndo();
+    this.listAsk = null;
     this.listBusy = true;
     this.render();
     const start = this.start;
@@ -1180,28 +1205,23 @@ export class TagRoundView {
     const result = await editTagList(this.host, before, edit);
     if (!this.open || this.start !== start) return;
     this.listBusy = false;
-    this.listRefresh = false;
-    if (result.changed) {
-      this.listMessage = LIST_CHANGED_TEXT;
-      this.listRefresh = true;
-      this.listFocus = 'refresh';
-    } else if (result.error) {
-      this.listMessage = result.error;
-    } else {
-      const outcome = result.outcome || {};
-      this.listFocus = listFocusAfter(edit, outcome);
-      if (outcome.list) this.setList(outcome.list);
-      this.listMessage = listEditText(outcome, edit, before, lowerNoun(this.host.words()));
-      if (!outcome.refused && edit.action === 'remove') {
-        const names = this.draft.dropWord(outcome.value || edit.value);
-        if (names.length)
-          this.listMessage += ` ${droppedPicksText(outcome.value || edit.value, names)}`;
-        this.setListUndo({
-          action: 'restore',
-          value: outcome.value || edit.value,
-          kind: outcome.kind
-        });
-      }
+    const shown = listChangeView(
+      result,
+      edit,
+      before,
+      listNouns(this.host.words(), this.host.field())
+    );
+    this.listRefresh = Boolean(shown.refresh);
+    this.listMessage = shown.message;
+    this.listFocus = shown.focus || '';
+    this.listAsk = shown.ask || null;
+    if (shown.list) this.setList(shown.list);
+    const outcome = result.outcome;
+    if (edit.action === 'remove' && outcome && !outcome.refused) {
+      const value = outcome.value || edit.value;
+      const names = this.draft.dropWord(value);
+      if (names.length) this.listMessage += ` ${droppedPicksText(value, names)}`;
+      if (shown.undo) this.setListUndo(shown.undo);
     }
     this.render();
     this.listFocus = '';
