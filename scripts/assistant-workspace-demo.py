@@ -716,6 +716,13 @@ def provider_handler(state_dir, folder_response=False, discovery_research=False,
                 if operate:
                     audit_operate_harness(state_dir, request)
                 worker = worker_reply(state_dir, request) if operate else None
+                messages = request.get('messages', [])
+                if messages and 'using only the reviewed brief' in messages[0].get('content', ''):
+                    prompt = messages[-1]['content']
+                    if (len(messages) != 2 or request.get('tools') or not all(marker in prompt for marker in (
+                            'Compare the quotes including installation.', 'North: $70', 'South: $90'))):
+                        raise ValueError('expected a tools-off comparison with both reviewed sources')
+                    worker = {'answer': 'North costs $20 less and includes installation.'}
                 if worker is not None:
                     if "error" in worker:
                         self.reply(500, {"error": worker["error"]})

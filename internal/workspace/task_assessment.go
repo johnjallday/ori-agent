@@ -381,7 +381,7 @@ func (h *LLMTaskHandler) runRecipeTask(ctx context.Context, agentName string, ta
 	}
 	current := recipeExecutor(task, agentName, chosen)
 	reviewed, _ := task.Context[TaskContextReviewedExecutor].(string)
-	if (recipe == FirstTaskRecipeFolderSummary || recipe == LearningDraftRecipe || reviewed != "") && reviewed != current.Digest {
+	if (recipe == FirstTaskRecipeFolderSummary || recipe == LearningDraftRecipe || recipe == ChatRecipe || reviewed != "") && reviewed != current.Digest {
 		return "", &TaskBlockedError{ReasonCode: "execution_changed", Reason: "Review the current ticket executor, model and permitted file scope before starting this summary. Nothing was read or sent to a model."}
 	}
 	maxTokens := 0
@@ -492,7 +492,7 @@ func withoutReservedTaskContext(context map[string]any) map[string]any {
 // ReservedTaskContextKey reports a context key only the server may write.
 func ReservedTaskContextKey(key string) bool {
 	switch strings.TrimSpace(key) {
-	case TaskContextFirstTaskRecipe, TaskContextFirstTaskRecipeVersion, TaskContextFirstTaskFailure, TaskContextFolderSummaryScope, TaskContextReviewedExecutor, TaskContextLearning, TaskContextLearningOriginal, TaskContextLearningStart, TaskContextLearningObservation:
+	case chatBinding, TaskContextFirstTaskRecipe, TaskContextFirstTaskRecipeVersion, TaskContextFirstTaskFailure, TaskContextFolderSummaryScope, TaskContextReviewedExecutor, TaskContextLearning, TaskContextLearningOriginal, TaskContextLearningStart, TaskContextLearningObservation:
 		return true
 	}
 	return false

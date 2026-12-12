@@ -687,6 +687,7 @@ func (b *ServerBuilder) initializeTaskExecution() {
 	// way. The runner reads the builder's stores when a task runs, not now.
 	b.taskHandler.SetRecipeRunner(workspace.FirstTaskRecipeSoftwareAssessment, softwareAssessmentRunner{builder: b})
 	b.taskHandler.SetRecipeRunner(workspace.FirstTaskRecipeFolderSummary, folderSummaryRunner{builder: b})
+	b.taskHandler.SetRecipeRunner(workspace.ChatRecipe, workspace.ChatRunner{Store: b.workspaceStore})
 	// Task runs record their tokens like every other LLM call (city-economy
 	// FR29). Before this, a scheduled run was invisible to the Usage page: only
 	// chat and CLI agents ever reached the cost tracker. Guarded rather than

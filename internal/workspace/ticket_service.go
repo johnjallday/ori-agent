@@ -82,6 +82,8 @@ func (s *TicketService) clock() time.Time {
 // a silent server-side default that would make the two paths
 // indistinguishable.
 type TicketCreateInput struct {
+	chat   *ChatAssignment
+	chatID string
 	// Only the source-bound Inbox bridge can mint this provenance.
 	inboxOwner    string
 	WorkspaceID   string
@@ -451,6 +453,12 @@ func (s *TicketService) CreateWithKey(input TicketCreateInput) (ticket *Ticket, 
 		if candidate.SourceType != requested.SourceType || candidate.SourceID != requested.SourceID {
 			return false, nil
 		}
+		if input.chat != nil {
+			bound, ok := ChatAssignmentOf(candidate)
+			if !ok || assignmentDigest(bound) != assignmentDigest(*input.chat) {
+				return false, ErrTicketSourceConflict
+			}
+		}
 		if input.inboxOwner == "" && candidate.Description != requested.Description {
 			return false, fmt.Errorf("%w: %s/%s", ErrTicketSourceConflict, requested.SourceType, requested.SourceID)
 		}
@@ -526,7 +534,12 @@ func (s *TicketService) createIdempotent(input TicketCreateInput, replay ticketR
 		if err := assignCreatedTicket(ws, &task, input); err != nil {
 			return err
 		}
-		if err := ws.AddTask(task); err != nil {
+		if input.chat != nil {
+			task.ID = input.chatID
+			if err := input.chat.insert(ws, task, task.ID); err != nil {
+				return err
+			}
+		} else if err := ws.AddTask(task); err != nil {
 			return err
 		}
 		got, err := ws.GetTask(task.ID)

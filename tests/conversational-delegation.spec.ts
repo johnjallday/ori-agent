@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
   drawer,
@@ -25,7 +25,6 @@ test('review work in the original conversation without creating it on suggestion
   const agent = await request.post('/api/agents', {
     data: {
       name: 'Mira',
-      catalog_role: 'orchestrator',
       model: FIXTURE_MODEL.model,
       llm_provider: FIXTURE_MODEL.provider
     }
@@ -51,6 +50,40 @@ test('review work in the original conversation without creating it on suggestion
   await shot('01-hq-offer');
   await page.getByRole('button', { name: 'Keep chatting' }).click();
   expect(await taskCount(request, ws.id)).toBe(0);
+  const quotes = join(sandbox!, 'quotes');
+  await mkdir(quotes);
+  await writeFile(join(quotes, 'North.txt'), 'North: $70, including installation');
+  await writeFile(join(quotes, 'South.txt'), 'South: $90, installation extra');
+  const linked = await request.post(`/api/workspaces/${ws.id}/directories`, {
+    data: { name: 'Quotes', path: quotes }
+  });
+  expect(linked.ok(), await linked.text()).toBeTruthy();
+  await assistant.send(compare);
+  await background.click();
+  const card = page.locator('.chat-delegation').last();
+  await card.getByLabel('Workspace').selectOption(ws.id);
+  await card.getByLabel('Agent').selectOption({ label: 'Mira' });
+  await card.getByLabel('Outcome').fill('Compare the quotes including installation.');
+  await card.getByLabel('Read from').selectOption({ label: 'Quotes' });
+  await card.getByLabel('North.txt').check();
+  await card.getByLabel('South.txt').check();
+  await page.locator('#personalAssistantInput').fill('An unsent thought');
+  const start = card.getByRole('button', { name: 'Start work' });
+  await expect(start).toBeEnabled();
+  await shot('02-review');
+  await start.click();
+  await expect(card.getByRole('link', { name: 'Open ticket' })).toBeVisible();
+  await expect(page.locator('#personalAssistantInput')).toHaveValue('An unsent thought');
+  expect(await taskCount(request, ws.id)).toBe(1);
+  await expect
+    .poll(
+      async () => (await (await request.get(`/api/workspaces/${ws.id}/runs`)).json()).runs?.length
+    )
+    .toBe(1);
+  const tasks = async () =>
+    (await (await request.get(`/api/orchestration/tasks?workspace_id=${ws.id}`)).json()).tasks;
+  await expect.poll(async () => (await tasks())[0].result).toContain('North costs $20 less');
+  await shot('02-saved');
   await page.goto(`/workspaces/${ws.folder_slug}`);
   await assistant.open();
   await page
@@ -64,5 +97,5 @@ test('review work in the original conversation without creating it on suggestion
   });
   await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toBeVisible();
   await shot('01-manager-offer');
-  expect(await taskCount(request, ws.id)).toBe(0);
+  expect(await taskCount(request, ws.id)).toBe(1);
 });
