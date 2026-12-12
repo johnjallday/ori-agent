@@ -1,6 +1,6 @@
 module github.com/johnjallday/ori-agent
 
-go 1.27.1
+go 1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.6.0
@@ -18,9 +18,9 @@ require (
 	github.com/openai/openai-go/v3 v3.111.0
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/wailsapp/wails/v2 v2.17.1
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
