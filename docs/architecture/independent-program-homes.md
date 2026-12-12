@@ -604,37 +604,40 @@ own features (`HomeProvider.AtEarlierFloor`); first installs, the Plugins page's
 update and its availability never do. It exists because a Base on an old
 release may need the release between to move forward one review at a time
 (§6.1, "One release at a time"). Rule for floor PRs: when the floor moves, the
-floor it replaces joins `EarlierFloors` (at most four). For Music Project
-Management, the 0.12.0 floor keeps 0.11.0 (`b925062…`), and the 0.13.0 floor
-PR adds 0.12.0. The floor rule is the owner's to approve with each floor PR.
+floor it replaces joins `EarlierFloors` (at most four); the owner approved the
+rule on 2026-12-12. For Music Project Management, the 0.13.0 floor keeps
+0.12.0 (`50842eb…`) and 0.11.0 (`b925062…`).
 
 The reviewed Home provider is Music Project Management with a floor of
-`0.12.0` and fallback commit `50842eb34da8cd76c329edb2bac84975962d6834`.
-[Music v0.12.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.12.0)
-calls the workspace type **Music Production Base** where it said Music
-Production Home: the type's name and description, the hiring title and
-description, the unavailable message, the Sample Library Manager's
-description, both role prompts, the skill and the Songs page say Base. A new
-Base is still proposed the name **Music Production**. Its program and role
-ids, `dashboard` declaration, card, sheet, profile, attachments, bridge,
-protocol range and Base schema/version (1/1) are byte-identical to `0.11.0`.
-An existing Base moves to the new words only through the reviewed Base
-upgrade, which renames no workspace (§6.1, "Reviewed display wording"). It
-requires Ori `v0.0.142`: `home_display_words_v1` joins the fourteen features
-of the `0.11.0` floor. The floor names all fifteen, so a release whose
-display words Ori cannot review cannot pass as reviewed.
+`0.13.0` and fallback commit `01662b98f1710582f6fff837fdaca71309ba80e9`.
+[Music v0.13.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.13.0)
+gives the card's **Tags** field kinds: Genre, Type and Mood, with 19 starter
+words (§3.2, "Tag kinds"), which Ori offers by kind wherever the owner picks
+tags; each Base keeps its own list ([project-library.md](project-library.md),
+"Tag kinds"). Its file tree keeps Last saved only; Tempo, Length and Tracks
+stay on the Songs page. Its program and role ids, role prompts, skill, Songs
+page, bridge, sheet, profile, attachments, protocol range and Base
+schema/version (1/1) are byte-identical to `0.12.0`. An existing Base takes
+the kinds only through the reviewed Base upgrade, which names them and keeps
+every song's tags (§6.1, "Seventh accepted class"); a Base still on `0.11.0`
+takes `0.12.0` in its own review first ("One release at a time"). It requires
+Ori `v0.0.142`: `project_card_tag_kinds_v1` joins the fifteen features of the
+`0.12.0` floor. The floor names all sixteen, the most a manifest may require,
+so a release whose kinds Ori cannot read cannot pass as reviewed.
 
-The floor brings `0.12.0` to nobody by itself: `v0.0.142` already installs it
-as the newest release it can load above the `0.11.0` floor, and `v0.0.141`,
-which lacks the feature, keeps `0.11.0`. What the floor changes: where Ori
-checks the floor, a copy below `0.12.0` reads as out of date (a folder's Base
+The floor brings `0.13.0` to nobody by itself: `v0.0.142` already installs it
+as the newest release it can load above the `0.12.0` floor, and `v0.0.141`,
+which lacks both features, keeps `0.11.0`. What the floor changes: where Ori
+checks the floor, a copy below `0.13.0` reads as out of date (a folder's Base
 recommendation says the Base provider needs an update through reviewed setup);
-a first install with the release listing unreachable takes `50842eb`; and no
-release below `0.12.0` is offered as a replacement, except `0.11.0` as an
-earlier floor in the reviewed Base upgrade (above). Music `v0.12.0` was
-released on 2026-12-12, after Ori `v0.0.142`.
+a first install with the release listing unreachable takes `01662b9`; and no
+release below `0.13.0` is offered as a replacement, except `0.12.0` and
+`0.11.0` as earlier floors in the reviewed Base upgrade (above). Music
+`v0.13.0` was released on 2026-12-12, after Ori `v0.0.142`.
 
 Earlier floors:
+
+- `0.12.0` at `50842eb34da8cd76c329edb2bac84975962d6834` (`v0.12.0`, 2026-12-12): the type is called **Music Production Base** where it said Music Production Home (its name and description, the hiring words, the unavailable message, the role descriptions and prompts, the skill and the Songs page); an existing Base moves to the words only through the reviewed Base upgrade (§6.1, "Reviewed display wording"). It required Ori `v0.0.142` (`home_display_words_v1`). Kept in `EarlierFloors` with its fifteen features.
 
 - `0.11.0` at `b925062ab9ff82f22abe47298c2e73f8f92d305b` (`v0.11.0`, 2026-12-09): the **Songs** page draws Tempo, Length and Tracks empty while the Base's songs wait to be filled in, and **Learn them** asks Ori to show Ori's own question about reading the project files (see [Filling in a Base's projects](../plugin-dashboards.md#filling-in-a-bases-projects)). It required an Ori release after `v0.0.140` (`plugin_dashboard_home_fill_v1`). Kept in `EarlierFloors` with its fourteen features.
 - `0.10.0` at `bd3d4362bcf356397c1df6aea601c5366a930863` (`v0.10.0`, 2026-12-08): the package's own **Songs** page, a tab on the Home beside the file tree (see [A page beside a file tree](../plugin-dashboards.md#a-page-beside-a-file-tree)). The page may ask Ori to show Ori's own song list, so Ori leaves its own Songs button off that Home's bar (see [One way into the list](../plugin-dashboards.md#one-way-into-the-list)). It required the first Ori release with `plugin_dashboard_list_screen_v1` (`v0.0.140`).
@@ -651,11 +654,11 @@ card's Tags field) reached every build that could load it as the newest release
 above the `0.8.0` floor; the floor then moved straight to `0.10.0`.
 
 The content-only release has no platform binary. Its annotated tag
-`62613e133d5877c24c68839c69823ec2b739772e` points to the fallback commit.
-The published archive (59,299 bytes) hashes to
-`495087755716655a9d23252818eaf8c6a4e2f267952f0569a3c12193aeb3e357`, as its
+`59be4a439e3b76e5aa85be63ae3ddc1109ebc843` points to the fallback commit.
+The published archive (61,467 bytes) hashes to
+`6fd7f9060e0d4b01ae3d985176c5c961ad168eced1561a5b302e5022d6a65581`, as its
 published `.sha256` says; its seventeen files are byte-identical to the
-fallback commit's tree, which is the tree of the tested candidate `7a9efd4`
+fallback commit's tree, which is the tree of the tested candidate `2eaedb8`
 (verified 2026-12-12). To load the fallback through Ori’s release check:
 
 ```bash

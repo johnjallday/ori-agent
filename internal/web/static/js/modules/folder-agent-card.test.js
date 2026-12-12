@@ -178,7 +178,7 @@ const basePlan = (overrides = {}) => ({
   lines: [],
   action: 'Set up Base',
   digest: 'a'.repeat(64),
-  version: '0.12.0',
+  version: '0.13.0',
   next: 'Your music files are not moved or changed.',
   plan: {
     workspace: 'Ori Music Demo',
@@ -300,7 +300,7 @@ test('a press that stopped after the conversion says where, and opens the Base o
 
 test('the plugin step shows its permissions before the press; a failed press retries from a fresh review', async () => {
   const doc = stubDocument();
-  const report = { Name: 'music-project-management', Version: '0.12.0' };
+  const report = { Name: 'music-project-management', Version: '0.13.0' };
   doc.defaultView = {
     PluginLifecycle: {
       renderTrustReport(value) {
@@ -323,7 +323,7 @@ test('the plugin step shows its permissions before the press; a failed press ret
               plan: {
                 ...basePlan().plan,
                 steps: [
-                  { kind: 'plugin', title: 'Install Music Project Management', chip: '0.12.0' },
+                  { kind: 'plugin', title: 'Install Music Project Management', chip: '0.13.0' },
                   ...basePlan().plan.steps
                 ]
               }
@@ -344,7 +344,7 @@ test('the plugin step shows its permissions before the press; a failed press ret
   const facts = card.all().find(n => n.dataset?.pluginFacts === 'true');
   assert.deepEqual(
     facts.children.map(chip => chip.textContent),
-    ['Version 0.12.0', 'by johnjallday on GitHub', 'Reviewed release']
+    ['Version 0.13.0', 'by johnjallday on GitHub', 'Reviewed release']
   );
   assert.equal(
     card.querySelectorAll('summary').filter(s => s.textContent === 'About this plugin').length,

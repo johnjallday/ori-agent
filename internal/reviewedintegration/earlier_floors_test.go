@@ -15,15 +15,17 @@ func earlierFloorProvider() HomeProvider {
 	if !ok {
 		panic("music provider missing")
 	}
-	// The built-in floor is 0.12.0, whose list ends with home_display_words_v1;
-	// a 0.13.0 floor adds the tag kinds after it.
-	provider.MinimumVersion = "0.13.0"
-	provider.RequiredHostFeatures = append(provider.RequiredHostFeatures, "project_card_tag_kinds_v1")
+	// The built-in floor is 0.13.0. Its earlier floors here drop the tag kinds
+	// (0.12.0) and then the display words too (0.11.0), with stand-in commits.
+	without := func(drop ...string) []string {
+		return slices.DeleteFunc(slices.Clone(provider.RequiredHostFeatures),
+			func(feature string) bool { return slices.Contains(drop, feature) })
+	}
 	provider.EarlierFloors = []HomeProviderFloor{
 		{Version: "0.12.0", FallbackCommit: strings.Repeat("e", 40),
-			RequiredHostFeatures: slices.Clone(provider.RequiredHostFeatures[:len(provider.RequiredHostFeatures)-1])},
+			RequiredHostFeatures: without("project_card_tag_kinds_v1")},
 		{Version: "0.11.0", FallbackCommit: strings.Repeat("d", 40),
-			RequiredHostFeatures: slices.Clone(provider.RequiredHostFeatures[:len(provider.RequiredHostFeatures)-2])},
+			RequiredHostFeatures: without("project_card_tag_kinds_v1", "home_display_words_v1")},
 	}
 	return provider
 }
@@ -56,8 +58,8 @@ func TestHomeProviderNormalizationRejectsInvalidEarlierFloors(t *testing.T) {
 				p.EarlierFloors = append(p.EarlierFloors, last)
 			}
 		},
-		"at the floor":    func(p *HomeProvider) { p.EarlierFloors[0].Version = "0.13.0" },
-		"above the floor": func(p *HomeProvider) { p.EarlierFloors[0].Version = "0.14.0" },
+		"at the floor":    func(p *HomeProvider) { p.EarlierFloors[0].Version = p.MinimumVersion },
+		"above the floor": func(p *HomeProvider) { p.EarlierFloors[0].Version = "99.0.0" },
 		"oldest first":    func(p *HomeProvider) { p.EarlierFloors[0], p.EarlierFloors[1] = p.EarlierFloors[1], p.EarlierFloors[0] },
 		"not a version":   func(p *HomeProvider) { p.EarlierFloors[1].Version = "latest" },
 		"no commit":       func(p *HomeProvider) { p.EarlierFloors[0].FallbackCommit = "" },

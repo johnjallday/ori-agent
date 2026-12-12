@@ -570,10 +570,12 @@ Music's floor later moved to 0.8.0 (`125e37c1755c923eb95938573ab7d1f682101280`,
 (`bd3d4362bcf356397c1df6aea601c5366a930863`, 2026-12-08), which adds the
 package's Songs page, then to 0.11.0
 (`b925062ab9ff82f22abe47298c2e73f8f92d305b`, 2026-12-09), whose page shows the
-sheet's empty numbers and asks Ori to fill them in, and then to 0.12.0
+sheet's empty numbers and asks Ori to fill them in, then to 0.12.0
 (`50842eb34da8cd76c329edb2bac84975962d6834`, 2026-12-12), which calls the type
-Music Production Base. All four keep the sheet unchanged; see
-[independent-program-homes.md](independent-program-homes.md).
+Music Production Base, and then to 0.13.0
+(`01662b98f1710582f6fff837fdaca71309ba80e9`, 2026-12-12), which gives the Tags
+field kinds and keeps Last saved only in the Files tree. All five keep the
+sheet unchanged; see [independent-program-homes.md](independent-program-homes.md).
 
 An older Ori that does not know `home_sheet_v1` steps down to the previous
 release of each plugin.
