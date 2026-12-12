@@ -112,7 +112,7 @@ func (p *GeminiProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	requestBody := p.buildRequest(req)
 
 	endpoint := fmt.Sprintf("%s/%s:generateContent", p.baseURL, geminiModelPath(req.Model))
-	respBody, err := p.doRequest(ctx, endpoint, requestBody)
+	respBody, err := p.doRequest(ctx, endpoint, requestBody, req.ProviderConfiguration)
 	if err != nil {
 		return nil, err
 	}
@@ -271,13 +271,13 @@ func (p *GeminiProvider) buildRequest(req ChatRequest) *geminiGenerateContentReq
 	return requestBody
 }
 
-func (p *GeminiProvider) doRequest(ctx context.Context, endpoint string, body *geminiGenerateContentRequest) (*geminiGenerateContentResponse, error) {
+func (p *GeminiProvider) doRequest(ctx context.Context, endpoint string, body *geminiGenerateContentRequest, configuration string) (*geminiGenerateContentResponse, error) {
 	httpReq, err := p.newRequest(ctx, endpoint, body)
 	if err != nil {
 		return nil, err
 	}
 
-	resp, err := p.httpClient.Do(httpReq)
+	resp, err := reviewedClient(p.httpClient, configuration).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("failed to send request: %w", err)
 	}

@@ -1,3 +1,4 @@
+import { request } from './file-search-api.js';
 import { openFolderInFiles } from './files-arrival.js';
 
 // Search grants are not workspace access. Project only current connections
@@ -19,7 +20,10 @@ async function connected() {
 let revision = 0;
 async function refresh() {
   const ticket = ++revision;
-  const sources = await connected().catch(() => []);
+  const [sources, links] = await Promise.all([
+    connected().catch(() => []),
+    request('library', { action: 'references', workspace }).catch(() => null)
+  ]);
   if (ticket !== revision) return;
   mount.replaceChildren(
     ...sources.map(source => {
@@ -45,7 +49,14 @@ async function refresh() {
       return button;
     })
   );
-  mount.hidden = !sources.length;
+  for (const ref of links?.references || []) {
+    const link = document.createElement('a');
+    link.className = 'btn btn-sm btn-outline-secondary me-2 mb-2';
+    link.textContent = 'Documents collection · ' + ref.name;
+    link.href = '/workspaces/' + encodeURIComponent(ref.slug) + '?mode=map#documents-library';
+    mount.append(link);
+  }
+  mount.hidden = !mount.childElementCount;
 }
 if (mount && workspace) {
   void refresh();

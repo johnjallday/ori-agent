@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -61,4 +64,47 @@ func (p *OllamaProvider) BoundedTextConfiguration() string {
 
 func (p *OpenAICompatibleLocalProvider) BoundedTextConfiguration() string {
 	return textConfiguration(p.Name(), p.baseURL)
+}
+
+// ReviewedTextDestination binds a visible origin to the same configuration
+// used for the request. Never display credentials, query strings or API paths.
+func ReviewedTextDestination(provider BoundedTextProvider) (string, string) {
+	var endpoint string
+	pin := provider.BoundedTextConfiguration()
+	switch p := provider.(type) {
+	case *ClaudeProvider:
+		return p.DirectTextDestination()
+	case *OpenAIProvider:
+		endpoint = os.Getenv("OPENAI_BASE_URL")
+		if pin != openAITextConfiguration() {
+			return "", ""
+		}
+		if endpoint == "" {
+			endpoint = "https://api.openai.com"
+		}
+	case *OllamaProvider:
+		endpoint = p.baseURL
+	case *OpenAICompatibleLocalProvider:
+		endpoint = p.baseURL
+	case *GeminiProvider:
+		endpoint = p.baseURL
+	default:
+		return "", ""
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback()) {
+		return "", ""
+	}
+	return provider.Name() + " (" + u.Scheme + "://" + u.Host + ")", pin
+}
+
+// Only the reviewed transport can receive a pinned request, including on
+// HTTP 307/308. Leave ordinary provider behavior unchanged.
+func reviewedClient(client *http.Client, configuration string) *http.Client {
+	if configuration == "" || client == nil {
+		return client
+	}
+	pinned := *client
+	pinned.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &pinned
 }

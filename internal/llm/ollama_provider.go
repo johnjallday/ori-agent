@@ -473,7 +473,7 @@ func (p *OllamaProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	}
 	ollamaReq := p.buildRequest(req, false)
 
-	ollamaResp, status, body, err := p.postChat(ctx, ollamaReq)
+	ollamaResp, status, body, err := p.postChat(ctx, ollamaReq, req.ProviderConfiguration)
 	if err != nil {
 		return nil, err
 	}
@@ -482,7 +482,7 @@ func (p *OllamaProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	// benefit from JSON-mode instead of failing outright (WS3.12).
 	if !req.SingleAttempt && status != http.StatusOK && len(ollamaReq.Format) > 0 && !bytes.Equal(ollamaReq.Format, ollamaJSONFormat) && looksLikeFormatUnsupported(status, body) {
 		ollamaReq.Format = ollamaJSONFormat
-		ollamaResp, status, body, err = p.postChat(ctx, ollamaReq)
+		ollamaResp, status, body, err = p.postChat(ctx, ollamaReq, req.ProviderConfiguration)
 		if err != nil {
 			return nil, err
 		}
@@ -522,7 +522,7 @@ func (p *OllamaProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 // postChat performs one /api/chat round-trip. On a transport error it returns a
 // non-nil error; on an HTTP error status it returns the status and body (no
 // error) so the caller can decide whether to retry (e.g. format downgrade).
-func (p *OllamaProvider) postChat(ctx context.Context, ollamaReq ollamaRequest) (*ollamaResponse, int, string, error) {
+func (p *OllamaProvider) postChat(ctx context.Context, ollamaReq ollamaRequest, configuration string) (*ollamaResponse, int, string, error) {
 	reqBody, err := json.Marshal(ollamaReq)
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("failed to marshal request: %w", err)
@@ -534,7 +534,7 @@ func (p *OllamaProvider) postChat(ctx context.Context, ollamaReq ollamaRequest) 
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := p.httpClient.Do(httpReq)
+	resp, err := reviewedClient(p.httpClient, configuration).Do(httpReq)
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("failed to send request: %w", err)
 	}
