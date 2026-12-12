@@ -29,7 +29,8 @@ export function folderBuildings({ directories, loaded, anchorId = '' }) {
   );
   const ordered = [
     ...linked.filter(dir => anchorId && dir.id === anchorId),
-    ...linked.filter(dir => !anchorId || dir.id !== anchorId)
+    ...linked.filter(dir => dir.downloads && dir.id !== anchorId),
+    ...linked.filter(dir => !dir.downloads && dir.id !== anchorId)
   ];
   return {
     shown: ordered.slice(0, FOLDER_BUILDING_LIMIT),

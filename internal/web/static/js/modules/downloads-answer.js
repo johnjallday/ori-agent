@@ -11,7 +11,9 @@ export function downloadsAnswer(page) {
   const count = rows.length;
   return {
     count,
-    heading: `${count} ${page.reviewed ? 'new' : 'loose'} file${count === 1 ? '' : 's'}`,
+    reviewed: !!page.reviewed,
+    partial: !!page.partial,
+    heading: `${count} ${page.reviewed ? 'new' : 'loose'} file${count === 1 ? '' : 's'}${page.partial ? ' · partial' : ''}`,
     names: rows.slice(0, 6).map(row => row.label),
     sourceName: page.sourceName,
     lastReview: page.lastReview
@@ -36,6 +38,17 @@ export function readDownloads(workspaceId, link, fetchImpl) {
 // answer; removing a link (or leaving the workspace) drops in-flight reads.
 export function downloadsAnswers(workspaceId, fetchImpl, changed) {
   const links = new Map();
+  let references = [];
+  let reports = [];
+  function sync() {
+    const eligible = new Set([...references, ...reports]);
+    for (const link of links.keys()) if (!eligible.has(link)) links.delete(link);
+    for (const link of eligible) {
+      if (links.has(link)) continue;
+      links.set(link, {});
+      void refresh(link);
+    }
+  }
   function observe(link, reading) {
     const slot = links.get(link);
     if (!slot) return null;
@@ -46,7 +59,7 @@ export function downloadsAnswers(workspaceId, fetchImpl, changed) {
         if (slot.request !== request) return slot.request;
         const differs = JSON.stringify(slot.answer) !== JSON.stringify(answer);
         slot.answer = answer;
-        if (differs) changed?.();
+        if (differs) changed?.(link);
         return answer;
       });
     slot.request = request;
@@ -68,13 +81,18 @@ export function downloadsAnswers(workspaceId, fetchImpl, changed) {
       if (links.has(link)) void observe(link, reading.then(downloadsAnswer));
     },
     sync(views) {
-      const eligible = new Set(views.filter(asksAboutDownloads).map(view => view.link));
-      for (const link of links.keys()) if (!eligible.has(link)) links.delete(link);
-      for (const link of eligible)
-        if (!links.has(link)) {
-          links.set(link, {});
-          void refresh(link);
-        }
+      reports = views.filter(asksAboutDownloads).map(view => view.link);
+      sync();
+    },
+    directories(dirs) {
+      references = (dirs || [])
+        .filter(dir => dir.downloads && !dir.missing && !dir.internal && !dir.on_map)
+        .map(dir => dir.id);
+      sync();
+    },
+    refreshDirectories() {
+      for (const link of references)
+        if (!globalThis.document?.hidden && links.has(link)) void refresh(link);
     },
     clear: () => links.clear()
   };

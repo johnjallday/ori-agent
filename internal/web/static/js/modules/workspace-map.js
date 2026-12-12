@@ -3444,6 +3444,22 @@
     );
   }
 
+  var mailroomTiles;
+  function bindMailrooms(container, workspaces) {
+    mailroomTiles?.abort();
+    var anchors = workspaces.filter(ws => ws.shape === 'anchored' && ws.downloads_directory_id);
+    if (!anchors.length) return;
+    mailroomTiles = new AbortController();
+    var signal = mailroomTiles.signal;
+    import('./downloads-mailroom.js').then(function ({ bindMailroomTile }) {
+      if (signal.aborted) return;
+      anchors.forEach(function (ws) {
+        var tile = container.querySelector('.ws-map-tile[data-ws-id="' + CSS.escape(ws.id) + '"]');
+        if (tile) bindMailroomTile(tile, ws, signal);
+      });
+    });
+  }
+
   var WORK_FOLDER_LABEL = 'Uses an existing work folder';
 
   function usesExistingWorkFolder(ws) {
@@ -3600,6 +3616,7 @@
       (ws.name || 'Workspace') +
       ', ' +
       tileMeta(ws) +
+      (ws.downloads_directory_id ? ', press M for the Downloads mailroom' : '') +
       ', ' +
       statusText +
       (ws.ops_mode ? ', ' + opsModeLabel(ws.ops_mode) : '') +
@@ -3757,6 +3774,9 @@
       '<span class="ws-map-tile-name">' +
       tileNameHTML(ws) +
       '</span>' +
+      (ws.shape === 'anchored' && ws.downloads_directory_id
+        ? '<span data-mailroom>Checking…</span>'
+        : '') +
       (scopeGroupId && ws.kind !== 'group'
         ? '<span class="ws-map-source-folder music-source-tag" data-source-folder' +
           (Number.isInteger(folder?.hue) ? ' style="--folder-hue:' + folder.hue + '"' : '') +
@@ -13049,6 +13069,7 @@
     settleRenderedBuildings(container, onScreen);
     bindCreate(container);
     bindTiles(container, workspaces, state);
+    bindMailrooms(container, workspaces);
     bindWaitMarks(container);
     bindContextMenu(container, workspaces, state);
     bindHQSite(container, state);
@@ -13136,6 +13157,7 @@
 
   /** Tear down the map view (called when switching away). */
   function unmount(container, options) {
+    mailroomTiles?.abort();
     if (!container) return;
     finishBuilds();
     if (

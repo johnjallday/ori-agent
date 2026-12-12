@@ -124,8 +124,9 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 	type listedEntry struct {
 		DirectoryEntry
 		linkedActions
-		Asks        bool   `json:"asks,omitempty"`
-		FolderStamp string `json:"folder_stamp,omitempty"`
+		Asks        bool               `json:"asks,omitempty"`
+		Ticket      *downloadTicketRef `json:"ticket,omitempty"`
+		FolderStamp string             `json:"folder_stamp,omitempty"`
 	}
 	var seen map[string]bool
 	var reviewed bool
@@ -148,10 +149,13 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		if local && (entry.Kind == "file" && entry.mode.IsRegular() || entry.Kind == "folder" && entry.folderVerified) {
 			item.linkedActions = h.linkedActions(source, listing.rootIdentity, entry, expires)
 			item.Asks = asking && item.SuggestFolders && item.MoveSelection != "" && !seen[entry.downloadID]
+			if item.Asks && entry.downloadID != "" && h.downloadOwner != nil {
+				item.Ticket = h.downloadTicketReference(source, listing.rootIdentity, entry.downloadID, expires)
+			}
 		}
 		entries = append(entries, item)
 	}
-	result := map[string]any{"entries": entries, "partial": listing.Truncated, "desktop_disabled": platform.DesktopOpenDisabled()}
+	result := map[string]any{"entries": entries, "partial": listing.Truncated || listing.Incomplete, "desktop_disabled": platform.DesktopOpenDisabled()}
 	if asking {
 		result["source_name"] = linkLabel(source)
 		result["reviewed"] = reviewed

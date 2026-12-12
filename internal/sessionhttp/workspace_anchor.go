@@ -235,6 +235,10 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 	return nil
 }
 
+func (h *Handler) downloadsReference(owner string, ref *agentworkspace.DirectoryReference) bool {
+	return ref != nil && ref.ID != "" && ref.WorkspaceID == owner && ref.Purpose == "" && h.folderManager.IsDownloads(ref.Path)
+}
+
 // Folder presentation is a local read-only projection, never portable state.
 // Linked folders are probed for existence only; a missing external folder is
 // never recreated.
@@ -258,6 +262,9 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 	if full == nil && id == "" || json.Unmarshal(ws.DirectoryReferencesJSON, &refs) != nil {
 		return
 	}
+	for _, ref := range refs {
+		delete(ref, "downloads")
+	}
 	if full != nil {
 		// What agents can do in a linked folder, and whether it is there. A
 		// folder the record of access does not know is left unmarked.
@@ -277,6 +284,9 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 				continue
 			}
 			view := full.ViewLinkedFolder(*stored, ownFolder)
+			if !view.Internal && !view.Missing && h.downloadsReference(full.ID, stored) {
+				ref["downloads"] = true
+			}
 			ref["access"], ref["missing"], ref["internal"] = view.Access, view.Missing, view.Internal
 			for _, path := range drawn {
 				if agentworkspace.SameFolder(path, stored.Path) {

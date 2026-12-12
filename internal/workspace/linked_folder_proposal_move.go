@@ -149,6 +149,11 @@ func (h *HTTPHandler) applyDownloads(ctx context.Context, ref DirectoryReference
 			}
 		}
 		if item.Folder.Name == "" {
+			// An explicit single-file Leave must still refer to the listed
+			// original. A stale press must not replace the last review or Undo.
+			if record.Review && len(body.Items) == 1 && item.originalID == "" && (!valid || !ok || source.folder || source.downloadID == "") {
+				return answer, errSuggestionStale
+			}
 			why := item.stay
 			if why == "" {
 				why = "Left in Downloads as reviewed."

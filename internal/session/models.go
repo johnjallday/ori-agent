@@ -451,6 +451,8 @@ type Workspace struct {
 	// SummaryShape is a read-only listing projection, never a database column
 	// or writable JSON field. Full records derive Shape from SharedData.
 	SummaryShape string `json:"-"`
+	// DownloadsDirectoryID is set only on a verified Downloads anchor at read time.
+	DownloadsDirectoryID string `json:"downloads_directory_id,omitempty"`
 
 	// Status is the current state of the workspace.
 	Status WorkspaceStatus `json:"status,omitempty"`

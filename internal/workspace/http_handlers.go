@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -72,6 +73,7 @@ type HTTPHandler struct {
 	// links is refused.
 	linkedMoveSongs LinkedMoveSongs
 	folderSuggester FolderSuggester
+	downloadOwner   func(context.Context) (string, error)
 	ownDownloads    func(string) bool // host-known Downloads identity, not the link name
 	// proposals are Files' folder proposals in memory; proposalChat posts
 	// their turns into the lead's conversation (optional: without it the
