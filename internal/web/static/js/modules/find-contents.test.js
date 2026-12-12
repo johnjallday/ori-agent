@@ -16,7 +16,7 @@ test('scope is present on both reads; an unavailable source is not a miss', asyn
     });
   });
   const ws = { id: 'one', kind: 'group' };
-  const search = contentsSearch(ws, true);
+  const search = contentsSearch(ws, true, undefined, { type: 'wav', local_only: true });
   const summary = () => contentsStatus(search.snapshot(), contentsGroups(search.snapshot(), ws));
   await search.restore({ term: 'Cue' });
   assert.deepEqual(posts, [
@@ -24,7 +24,10 @@ test('scope is present on both reads; an unavailable source is not a miss', asyn
       '/api/name-search',
       { term: 'Cue', scope: { workspace_id: 'one' }, kinds: ['notes', 'files'] }
     ],
-    ['/api/file-search/query', { term: 'Cue', cursor: '', limit: 25, workspace_id: 'one' }]
+    [
+      '/api/file-search/query',
+      { term: 'Cue', cursor: '', limit: 25, workspace_id: 'one', type: 'wav', local_only: true }
+    ]
   ]);
   assert.equal(summary().incomplete, true);
   assert.ok(!summary().miss);

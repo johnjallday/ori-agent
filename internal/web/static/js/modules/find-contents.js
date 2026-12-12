@@ -25,7 +25,7 @@ function hasIndex() {
   return capabilities;
 }
 
-export function contentsSearch(workspace, local, onChange) {
+export function contentsSearch(workspace, local, onChange, filters = {}) {
   if (workspace && !workspace.id) throw new Error('Workspace unavailable.');
   return createFilesSearch({
     onChange,
@@ -37,6 +37,7 @@ export function contentsSearch(workspace, local, onChange) {
         : async ({ term, cursor }) => {
             if (local == null && !(await hasIndex())) return { hits: [], sources: [] };
             return filenameIndex('query', {
+              ...(typeof filters === 'function' ? filters() : filters),
               term,
               cursor,
               limit: PAGE_SIZE,
@@ -83,21 +84,33 @@ export function contentsStatus(snapshot, groups) {
 export function takeFindArrival() {
   const el = document.getElementById('findFilesArrival');
   if (!el) return null;
-  const { term, row } = el.dataset;
+  const { term, row, filters } = el.dataset;
   el.remove();
+  if (filters) {
+    try {
+      return { term, row, filters: JSON.parse(filters) };
+    } catch {
+      return null;
+    }
+  }
   return { term, row };
 }
 
 // Never put terms or result keys (which can include filenames) in the URL,
 // window.name or browser storage. The receiving page resolves a key only
 // against the results of its own fresh search, not as a path or action token.
-export function openFilesResults(workspace, term, row = '') {
+export function openFilesResults(workspace, term, row = '', filters = '') {
   const form = document.createElement('form');
   form.method = 'post';
   form.action = workspace
     ? workspacePageURL(workspace.folder_slug, [], { search: 'mode=files' })
     : '/?view=tree';
-  for (const [name, value] of Object.entries({ workspace: workspace?.id || '', term, row })) {
+  for (const [name, value] of Object.entries({
+    workspace: workspace?.id || '',
+    term,
+    row,
+    ...(filters ? { filters } : {})
+  })) {
     const input = document.createElement('input');
     input.type = 'hidden';
     input.name = name;

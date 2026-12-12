@@ -51,11 +51,12 @@ const ROW_STATE_OF = {
   mapping: FOLDER_INDEXING,
   partial: FOLDER_PARTIAL,
   interrupted: FOLDER_PARTIAL,
+  offline: FOLDER_UNAVAILABLE,
   unavailable: FOLDER_UNAVAILABLE
 };
 
 // The index states whose filenames a search can find (filesearch QueryLocation).
-const SEARCHABLE_INDEX_STATES = new Set(['ready', 'partial', 'mapping', 'interrupted']);
+const SEARCHABLE_INDEX_STATES = new Set(['ready', 'partial', 'mapping', 'interrupted', 'offline']);
 
 /** The key a source and a linked-folder row are matched by. */
 export function linkKey(workspaceId, link) {
@@ -125,6 +126,9 @@ export function sameFolderSearch(a, b) {
       other.reason !== source.reason ||
       other.count !== source.count ||
       other.mappedAt !== source.mappedAt ||
+      other.background !== source.background ||
+      other.tracking !== source.tracking ||
+      other.checked !== source.checked ||
       other.generation !== source.generation ||
       other.workspaceId !== source.workspaceId ||
       other.link !== source.link
@@ -183,6 +187,8 @@ export function canSearchFolder(state) {
 export const FOLDER_ACTION_SEARCH_IN = 'search-in';
 export const FOLDER_ACTION_MAKE_SEARCHABLE = 'make-searchable';
 export const FOLDER_ACTION_REFRESH = 'refresh-index';
+export const FOLDER_ACTION_START = 'start-updates';
+export const FOLDER_ACTION_STOP = 'stop-updates';
 export const FOLDER_ACTION_REMOVE = 'remove-from-search';
 /** A search-only folder only: link it to a workspace, keeping its index. */
 export const FOLDER_ACTION_CONNECT = 'connect-workspace';
@@ -201,6 +207,9 @@ export function folderActions(state) {
   if (!state) return [];
   const actions = [];
   if (canSearchFolder(state)) actions.push(FOLDER_ACTION_SEARCH_IN);
+  if (state.source?.background === true) actions.push(FOLDER_ACTION_STOP);
+  else if (state.source?.background === false && state.key !== FOLDER_UNAVAILABLE)
+    actions.push(FOLDER_ACTION_START);
   if (state.searchOnly) {
     if (state.key === FOLDER_STATUS_UNKNOWN) return [];
     if (state.key !== FOLDER_UNAVAILABLE) actions.push(FOLDER_ACTION_CONNECT);
@@ -307,7 +316,16 @@ export function folderStatusLines(state, options = {}) {
   const source = state.source;
   const counted = () => {
     const when = indexedAt(source.mappedAt, options);
-    return [filenameCount(source.count, options.locale), when ? `indexed ${when}` : '']
+    const updates = source.background
+      ? source.tracking === 'checking'
+        ? `Checking · ${source.checked || 0} files`
+        : `Updates: ${source.tracking || 'waiting'}`
+      : '';
+    return [
+      filenameCount(source.count, options.locale),
+      when ? `${source.background ? 'checked' : 'indexed'} ${when}` : '',
+      updates
+    ]
       .filter(Boolean)
       .join(' · ');
   };
@@ -327,7 +345,7 @@ export function folderStatusLines(state, options = {}) {
       };
     case FOLDER_UNAVAILABLE:
       return {
-        title: state.label,
+        title: source.state === 'offline' ? 'Drive offline' : state.label,
         detail: String(source.reason || 'Ori cannot read this folder right now.'),
         reason: ''
       };

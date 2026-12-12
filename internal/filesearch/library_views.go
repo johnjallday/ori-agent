@@ -136,7 +136,7 @@ func (s *Service) libraryShelves(ctx context.Context, owner, lead string, r Libr
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ss, err := s.visibleSourcesLocked(ctx, owner)
+	ss, err := s.librarySourcesLocked(ctx, owner)
 	if err != nil {
 		return LibraryResult{}, err
 	}

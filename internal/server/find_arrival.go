@@ -36,5 +36,6 @@ func findArrival(w http.ResponseWriter, r *http.Request, data *web.TemplateData,
 	w.Header().Set("Cache-Control", "no-store")
 	data.Extra["FindArrivalTerm"] = term
 	data.Extra["FindArrivalKey"] = key
+	data.Extra["FindArrivalFilters"] = r.PostForm.Get("filters")
 	return true
 }

@@ -5,6 +5,7 @@ import { destinationPlace } from './destination-place.js';
 import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-result.js';
 import { contentsGroups, takeFindArrival } from './find-contents.js';
 import { arrivalSaved, arrivalSource } from './files-arrival.js';
+import { fileFilterButton } from './file-filters.js';
 import { request as filenameIndex } from './search-desk.js';
 import { showWorkspaceGuide } from './hq-workspace-guide.js';
 import { guidedHint, showHQReturnLinks } from './hq-guided-attempt.js';
@@ -1975,6 +1976,8 @@ import {
   MENU_OPEN_IN_WORKSPACE,
   MENU_REFRESH,
   MENU_REFRESH_INDEX,
+  MENU_START_UPDATES,
+  MENU_STOP_UPDATES,
   MENU_REMOVE_FROM_SEARCH,
   MENU_SEARCH_IN,
   MENU_SHOW_OUTPUTS,
@@ -3352,6 +3355,14 @@ import {
   // Mac that runs Ori, and the rail says whether this is it. Anywhere else the
   // search covers everything inside workspaces and says so (INDEX_OFF_WORDS).
   const localIndex = !!els.deskRail && els.deskRail.hasAttribute('data-desk-local');
+  const filters =
+    localIndex &&
+    els.filesSearchInput &&
+    fileFilterButton(() => {
+      filesSearch.rescope();
+      els.filesSearchInput.focus();
+    });
+  if (filters) els.filesSearchInput.closest('label').after(filters.button);
   const filesSearch = createFilesSearch({
     onChange: (snapshot, reason) => handleSearchChange(snapshot, reason),
     getScope: () => state.treeSearchScope,
@@ -3359,9 +3370,13 @@ import {
       ? {
           indexSearch: ({ term, cursor, source }) =>
             filenameIndex('query', {
+              ...filters.read(),
               term,
               cursor,
               limit: PAGE_SIZE,
+              ...(state.treeSearchScope?.workspaceId
+                ? { workspace_id: state.treeSearchScope.workspaceId }
+                : {}),
               ...(source ? { source } : {})
             }),
           indexAct: (op, body) => filenameIndex(op, body),
@@ -3685,6 +3700,19 @@ import {
     followIndexing();
   }
 
+  async function updateFolderTracking(row, enabled) {
+    const source = folderSearchState(row, state.folderSearch)?.source;
+    if (!source) return;
+    try {
+      await filenameIndex('updates', { id: source.id, generation: source.generation, enabled });
+      folderSearchChanged();
+      announce(`Background updates ${enabled ? 'enabled' : 'stopped'} for ${row.name}.`);
+    } catch (err) {
+      reportTreeFailure(err.message);
+    }
+    await refreshSearchSources();
+  }
+
   async function refreshFolderIndex(row) {
     const current = folderSearchState(row, state.folderSearch);
     const source = current && current.source;
@@ -3859,9 +3887,10 @@ import {
    */
   async function restoreFilesSearch() {
     if (findArrival) {
-      const { term, row } = findArrival;
+      const { term, row, filters: applied } = findArrival;
       findArrival = null;
       if (filesSearch.snapshot() || state.treeSearchScope) return;
+      if (applied && filters) filters.set(applied);
       els.filesSearchInput.value = term;
       await filesSearch.restore({ term });
       const snapshot = filesSearch.snapshot();
@@ -3987,6 +4016,9 @@ import {
     // A file in a searchable folder is selected, then opened in its reader or
     // revealed in Finder. It never becomes a tab, so never a remembered one.
     if (action === 'select') return void filesSearch.select(payload.key);
+    if (action === 'history-indexed' || action === 'workspace-indexed') {
+      return void filesSearch.dispatch(payload.key, action.split('-')[0]);
+    }
     if (action === 'open-indexed' || action === 'reveal-indexed') {
       const file = findResult(state.treeSearch, 'indexed', payload.key);
       if (!file) return undefined;
@@ -4249,6 +4281,8 @@ import {
     } else if (action === MENU_MAKE_SEARCHABLE) void makeFolderSearchable(row);
     else if (action === MENU_CONNECT_WORKSPACE) void connectSearchOnlyFolder(row);
     else if (action === MENU_REFRESH_INDEX) void refreshFolderIndex(row);
+    else if (action === MENU_START_UPDATES || action === MENU_STOP_UPDATES)
+      void updateFolderTracking(row, action === MENU_START_UPDATES);
     else if (action === MENU_REMOVE_FROM_SEARCH) void removeFolderFromSearch(row);
     else if (action === MENU_NEW_NOTE) startTreeDraft(workspaceId, 'notes', 'note');
     else if (action === MENU_NEW_TICKET) startTreeDraft(workspaceId, 'backlog', 'ticket');

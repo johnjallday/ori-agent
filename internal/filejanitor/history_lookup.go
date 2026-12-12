@@ -11,9 +11,10 @@ import (
 // History and chat render the same journal-derived account; neither needs a
 // fingerprint, a directory reference, an approval, or access to the disk filed into.
 type FilingHistoryMatch struct {
-	Name    string    `json:"name"`
-	When    time.Time `json:"when"`
-	Outcome string    `json:"outcome"`
+	Name    string     `json:"name"`
+	When    time.Time  `json:"when"`
+	Outcome string     `json:"outcome"`
+	Undone  *time.Time `json:"undone,omitempty"`
 }
 
 type FilingHistoryLookup struct {
@@ -27,6 +28,23 @@ const historyMatchLimit = 30
 // LookupFilingHistory searches the entire retained journal before bounding the
 // response. Words need not include the punctuation separating them in the name.
 func (s *Service) LookupFilingHistory(ctx context.Context, owner, workspaceID, query string) (FilingHistoryLookup, error) {
+	return s.lookupFilingHistory(ctx, owner, workspaceID, query, "")
+}
+
+// LookupLinkedHistory permits only the current reviewed root. Relinking
+// must not expose the journal from a different folder to filename search.
+func (s *Service) LookupLinkedHistory(ctx context.Context, owner, workspaceID, link, path, query string) (FilingHistoryLookup, error) {
+	if s == nil || s.store == nil || link == "" || path == "" {
+		return FilingHistoryLookup{}, ErrReviewUnavailable
+	}
+	settings, err := s.store.LoadSettings(workspaceID)
+	if err != nil || settings.RootID == "" || settings.DirectoryReferenceID != link || settings.RootPath != path {
+		return FilingHistoryLookup{}, ErrReviewUnavailable
+	}
+	return s.lookupFilingHistory(ctx, owner, workspaceID, query, settings.RootID)
+}
+
+func (s *Service) lookupFilingHistory(ctx context.Context, owner, workspaceID, query, rootID string) (FilingHistoryLookup, error) {
 	var empty FilingHistoryLookup
 	query = strings.TrimSpace(query)
 	if query == "" || len(query) > 512 {
@@ -48,6 +66,9 @@ func (s *Service) LookupFilingHistory(ctx context.Context, owner, workspaceID, q
 	for i := len(state.Actions) - 1; i >= 0; i-- {
 		a := state.Actions[i]
 		if a.WorkspaceID != workspaceID || a.ApprovedBy != owner || a.Operation == OperationTrash || !a.Result.Terminal() || a.CompletedAt.IsZero() {
+			continue
+		}
+		if rootID != "" && (a.RootID != rootID || a.Result != ResultApplied) {
 			continue
 		}
 		name := strings.ToLower(a.SourceName)
@@ -92,7 +113,12 @@ func (s *Service) LookupFilingHistory(ctx context.Context, owner, workspaceID, q
 				outcome += " Undo started; no return has been verified."
 			}
 		}
-		out.Matches = append(out.Matches, FilingHistoryMatch{Name: DisplayFileName(a.SourceName), When: a.CompletedAt.UTC(), Outcome: outcome})
+		match := FilingHistoryMatch{Name: DisplayFileName(a.SourceName), When: a.CompletedAt.UTC(), Outcome: outcome}
+		if a.Undo == UndoDone && !a.UndoneAt.IsZero() {
+			when := a.UndoneAt.UTC()
+			match.Undone = &when
+		}
+		out.Matches = append(out.Matches, match)
 	}
 	sort.SliceStable(out.Matches, func(i, j int) bool { return out.Matches[i].When.After(out.Matches[j].When) })
 	out.Total = len(out.Matches)

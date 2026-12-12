@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+func TestLinkedHistoryRequiresCurrentManagedRootAndKeepsUndoTime(t *testing.T) {
+	s, ws, root := curatorWelcomeFixture(t)
+	settings, err := s.store.LoadSettings(ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	_, err = s.store.UpdateScanState(ws.ID, func(st *ScanState) error {
+		for _, id := range []string{settings.RootID, "previous", ""} {
+			st.Actions = append(st.Actions, FileAction{WorkspaceID: ws.ID, RootID: id, ApprovedBy: "local", SourceName: "Voice.wav", Operation: OperationMove, DestinationRelative: "Filed/Audio/Voice.wav", CompletedAt: now, Result: ResultApplied, Undo: UndoDone, UndoneAt: now.Add(time.Hour)})
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LookupLinkedHistory(t.Context(), "local", ws.ID, settings.DirectoryReferenceID, root, "voice")
+	if err != nil || got.Total != 1 || got.Matches[0].Undone == nil || !got.Matches[0].Undone.Equal(now.Add(time.Hour)) {
+		t.Fatal(got, err)
+	}
+	if _, err := s.LookupLinkedHistory(t.Context(), "local", ws.ID, "another", root, "voice"); err == nil {
+		t.Fatal("unrelated link got history")
+	}
+}
+
 func TestLookupFilingHistorySearchesRetainedJournalNotTheFolder(t *testing.T) {
 	s, ws, root := curatorWelcomeFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)

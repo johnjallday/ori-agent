@@ -17,6 +17,8 @@ import {
   FOLDER_ACTION_CONNECT,
   FOLDER_ACTION_MAKE_SEARCHABLE,
   FOLDER_ACTION_REFRESH,
+  FOLDER_ACTION_START,
+  FOLDER_ACTION_STOP,
   FOLDER_ACTION_REMOVE,
   FOLDER_ACTION_SEARCH_IN,
   folderActions,
@@ -47,6 +49,8 @@ export const MENU_SEARCH_IN = FOLDER_ACTION_SEARCH_IN;
 // clear its index (home-folder-search.js).
 export const MENU_MAKE_SEARCHABLE = FOLDER_ACTION_MAKE_SEARCHABLE;
 export const MENU_REFRESH_INDEX = FOLDER_ACTION_REFRESH;
+export const MENU_START_UPDATES = FOLDER_ACTION_START;
+export const MENU_STOP_UPDATES = FOLDER_ACTION_STOP;
 export const MENU_REMOVE_FROM_SEARCH = FOLDER_ACTION_REMOVE;
 // A search-only folder: link it to a workspace through the existing review.
 export const MENU_CONNECT_WORKSPACE = FOLDER_ACTION_CONNECT;
@@ -58,6 +62,8 @@ const FOLDER_ITEMS = {
   [FOLDER_ACTION_MAKE_SEARCHABLE]: { label: 'Make searchable' },
   [FOLDER_ACTION_CONNECT]: { label: 'Connect to workspace' },
   [FOLDER_ACTION_REFRESH]: { label: 'Refresh index' },
+  [FOLDER_ACTION_START]: { label: 'Enable background updates' },
+  [FOLDER_ACTION_STOP]: { label: 'Stop background updates' },
   [FOLDER_ACTION_REMOVE]: { label: 'Remove from search', danger: true }
 };
 

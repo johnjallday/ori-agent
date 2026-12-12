@@ -113,7 +113,7 @@ func (s *Service) libraryBoard(ctx context.Context, owner string) (LibraryResult
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ss, err := s.visibleSourcesLocked(ctx, owner)
+	ss, err := s.librarySourcesLocked(ctx, owner)
 	if err != nil {
 		return LibraryResult{}, err
 	}

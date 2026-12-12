@@ -113,14 +113,18 @@
                 <option value="">All locations</option>
               </select></label
             >
-            <div class="meta"><span id="coverage" role="status"></span><span>Newest first ↓</span></div>
+            <div class="meta"><span id="coverage" role="status"></span><span>Best match · Newest first ↓</span></div>
             <div class="columns" aria-hidden="true">
               <small>Name</small><small>Location</small><small>Modified</small>
             </div>
             <ul id="hits" aria-label="Matching files"></ul>
             <button id="more" hidden>More results</button><button id="retry" hidden>Retry search</button>
             <section id="selectedFile" aria-label="Selected file actions" hidden></section>
-            <p class="keys">↑ ↓ Select &nbsp; · &nbsp; Enter Open or reveal &nbsp; · &nbsp; Shift Enter Reveal</p>
+            <p class="keys">
+              ↑ ↓ Select<span id="desktopKeys" hidden>
+                &nbsp; · &nbsp; Enter Open or reveal &nbsp; · &nbsp; Shift Enter Reveal</span
+              >
+            </p>
             <p id="notice" role="status" aria-live="polite"></p>
           </section>
           <p id="emptyMap">Checking your locations…</p>
