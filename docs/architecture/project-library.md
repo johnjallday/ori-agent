@@ -964,14 +964,49 @@ exactly as before.
   Tags panel (none on a read-only Base), turns the rows into an editor: each
   word with × and Move to (the other kinds, Other included), an "Add to <kind>"
   field per declared kind, then Done. Each change is its own owner-only write
-  (`POST …/library/tags/list`) that touches the list only, never a song's tags,
-  checked against the list's revision: a page that read an older list is
-  refused (`tag_list_changed`) and offers Refresh; nothing is merged. Add
-  refuses a word under another kind ("#dark is already under Mood. Use Move
-  to."). Remove takes off a word no song holds, with Undo for thirty seconds (a
-  removed starter word stays removed across releases); a word songs hold stays
-  ("3 songs have #house, so it stays on your list."; asking instead is PR 3).
-  Move puts the word under the chosen kind; songs keep the tag. In the round,
-  switching Edit list on and off keeps the picks made so far, and a word
-  removed meanwhile is turned off for its songs and said. A refusal writes
-  nothing, not even a receipt; a retry with the same key replays.
+  (`POST …/library/tags/list`) checked against the list's revision: a page
+  that read an older list is refused (`tag_list_changed`) and offers Refresh;
+  nothing is merged. Add, move and restore touch the list only, never a song's
+  tags. Add refuses a word under another kind ("#dark is already under Mood.
+  Use Move to."). Remove takes off a word no song holds, with Undo for thirty
+  seconds (a removed starter word stays removed across releases; typing it at
+  a kind's "+" brings it back). Move puts the word under the chosen kind; songs
+  keep the tag. In the round, switching Edit list on and off keeps the picks
+  made so far, and a word removed meanwhile is turned off for its songs and
+  said. A refusal writes nothing, not even a receipt; a retry with the same key
+  replays.
+- **Removing a word songs hold asks** (remove-used-tag). × on such a word is
+  refused as `in_use` with how many kept songs hold it and how many of them
+  hold no other tag, and the editor's own line (announced as it always is, not
+  a browser dialog) asks: "3 songs have #house. Take it off them too? 1 of them
+  will have no tags left." with "Take it off 3 songs" and "Keep it". Keep it,
+  Escape, Done and any other list change close the question and write nothing.
+  The yes is the same remove carrying `if_count`, the number the question
+  showed: when more kept songs hold the word by then, nothing is written and
+  the question comes back with the new number; when fewer do, it goes ahead.
+  It takes the word off every song the library stores (a song a reading leaves
+  out included, so a later reading cannot bring it back) and off the list in
+  one fenced write, however many songs that is: not bounded by the bulk tag
+  write's 100 songs, never a loop of bulk writes. Each changed song's fields
+  move to a new revision with the owner as author, so a Tags panel or bulk edit
+  read before is refused, not merged; a song's pass is kept, so a song left
+  with no tags joins the round where that pass puts it. The counts a person
+  reads are over the songs the Base keeps. The line then says "Took #house off
+  3 songs and off your list." and the page reads its songs again (the open
+  song, the tags in use, the "N songs have no tags" line).
+- **Its Undo** (`put_back`). The removal answers with `taken_from`: each song
+  it changed, the fields revision it left it at, where the word stood among its
+  tags and, when it differs, how it was spelled there. Only the page that
+  pressed holds it, for the thirty seconds of its Undo (like a round's pass
+  Undo), and sends it back unread; Ori keeps no second record, so after the
+  window nothing about the removal remains but the list's own record, and a
+  reload or another tab has no Undo. One write puts the word back on each song
+  still at that revision, spelled and placed as before, and on the list under
+  its kind (a starter word is no longer removed). A song that changed since
+  (the word typed back, other tags, eight tags) or left the library keeps what
+  it has, and the line says how many got it back: "#house is back on 2 of 3
+  songs and on your list. 1 song changed since and keeps what it has." A list
+  changed since refuses the Undo like any stale change; a new list change ends
+  it. Because a `put_back` names up to every song, this route alone takes a
+  body of up to 3 MiB; other library actions stay at 32 KiB. No agent tool,
+  model run or plugin route reaches either write.

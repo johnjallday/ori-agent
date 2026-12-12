@@ -22,12 +22,18 @@ func decodeLibraryAction(w http.ResponseWriter, r *http.Request, target any) boo
 // decodeStrictAction is the same strict decode for any owner action on a Home;
 // message is the one answer every malformed body gets.
 func decodeStrictAction(w http.ResponseWriter, r *http.Request, target any, message string) bool {
+	return decodeStrictActionUpTo(w, r, target, message, maxLibraryActionBytes)
+}
+
+// decodeStrictActionUpTo is decodeStrictAction for a body of at most limit
+// bytes.
+func decodeStrictActionUpTo(w http.ResponseWriter, r *http.Request, target any, message string, limit int) bool {
 	if r.Body == nil {
 		_ = orihttp.RespondBadRequest(w, message)
 		return false
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxLibraryActionBytes+1))
-	if err != nil || len(body) > maxLibraryActionBytes || len(body) == 0 {
+	body, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
+	if err != nil || len(body) > limit || len(body) == 0 {
 		_ = orihttp.RespondBadRequest(w, message)
 		return false
 	}
