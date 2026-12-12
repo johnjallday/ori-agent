@@ -21,26 +21,54 @@ test('review work in the original conversation without creating it on suggestion
   expect(basename(sandbox!)).toMatch(/^ori-demo\./);
   const evidence = join(process.cwd(), 'tasks/evidence-conversational-delegation');
   await mkdir(evidence, { recursive: true, mode: 0o750 });
+  const shot = (name: string) => page.screenshot({ path: join(evidence, `${name}.png`) });
+  const card = page.locator('.chat-delegation').last();
+  const contained = async () => {
+    await expect(card).toBeVisible();
+    expect(
+      await card.evaluate(
+        node =>
+          node.scrollWidth <= node.clientWidth + 1 &&
+          node.getBoundingClientRect().right <= window.innerWidth
+      )
+    ).toBe(true);
+  };
   if (process.env.ORI_DELEGATION_PHASE === 'reopen') {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
     const ws = (await listWorkspaces(request)).find(row => row.name === 'Downloads')!;
     await page.goto('/');
     const tile = page.locator(`.ws-map-tile[data-ws-id="${ws.id}"]`);
     await tile.locator('.ws-map-tile-flag.has-chat-work').click();
     const picker = page.getByRole('dialog', { name: 'Work from chat' });
     await expect(picker).toBeVisible();
-    await page.screenshot({ path: join(evidence, '04-picker.png') });
+    await shot('04-picker');
     await picker.getByRole('button', { name: /Friday/ }).click();
-    const card = page.locator('.chat-delegation').last();
     await expect(card).toContainText('Schedule cancelled', { timeout: 20000 });
     await card.locator('summary').filter({ hasText: 'Open result' }).click();
     await expect(card).toContainText('Downloads review');
-    await page.screenshot({ path: join(evidence, '04-restart.png') });
+    await contained();
+    await shot('04-restart');
     const tasks = (
       await (await request.get(`/api/orchestration/tasks?workspace_id=${ws.id}`)).json()
     ).tasks;
     expect(tasks).toHaveLength(2);
     expect(tasks.map((t: any) => t.execution_count).sort()).toEqual([1, 2]);
     expect(tasks.some((t: any) => t.next_run || t.schedule)).toBe(false);
+    await card.getByRole('link', { name: 'Open ticket' }).click();
+    await expect(page.locator('#hubTicketDetailTitle')).toContainText('Friday');
+    await page.goto(`/workspaces/${ws.folder_slug}`);
+    if (await page.locator('#personalAssistantPanel').isVisible())
+      await page.locator('#personalAssistantClose').click();
+    await page.locator('[data-cmd-give-work]').click();
+    await expect(page.locator('#giveWorkWhat')).toBeVisible();
+    await shot('05-give-work');
+    await page.locator('[data-give-work-cancel]').click();
+    await page.locator('[data-cmd-view-mode="tickets"]').click();
+    await page.locator('#hubTicketsViewBoard').click();
+    await expect(page.locator('.ticket-board-column-title').first()).toHaveText('Backlog');
+    await shot('05-backlog');
+    expect(await taskCount(request, ws.id)).toBe(2);
     return;
   }
   await seedHiredAssistant(request, 'delegate');
@@ -58,7 +86,7 @@ test('review work in the original conversation without creating it on suggestion
   expect(created.ok(), await created.text()).toBeTruthy();
   const ws = (await listWorkspaces(request)).find(row => row.name === 'Downloads')!;
   const assistant = drawer(page);
-  const shot = (name: string) => page.screenshot({ path: join(evidence, `${name}.png`) });
+  await page.addInitScript(() => localStorage.setItem('ori-theme', 'light'));
   await page.goto('/');
   await assistant.open();
   const answer = await assistant.send('What is a workspace?');
@@ -70,7 +98,8 @@ test('review work in the original conversation without creating it on suggestion
   const background = page.getByRole('button', { name: 'Work in background', exact: true });
   await expect(background).toHaveCount(1);
   await shot('01-hq-offer');
-  await page.getByRole('button', { name: 'Keep chatting' }).click();
+  await page.getByRole('button', { name: 'Keep chatting' }).press('Enter');
+  await expect(page.locator('#personalAssistantInput')).toBeFocused();
   expect(await taskCount(request, ws.id)).toBe(0);
   const quotes = join(sandbox!, 'quotes');
   await mkdir(quotes);
@@ -81,8 +110,8 @@ test('review work in the original conversation without creating it on suggestion
   });
   expect(linked.ok(), await linked.text()).toBeTruthy();
   await assistant.send(compare);
-  await background.click();
-  const card = page.locator('.chat-delegation').last();
+  await background.press('Enter');
+  await expect(card.getByLabel('Outcome')).toBeFocused();
   await card.getByLabel('Workspace').selectOption(ws.id);
   await card.getByLabel('Agent').selectOption({ label: 'Mira' });
   await card.getByLabel('Outcome').fill('Compare the quotes including installation.');
@@ -92,19 +121,36 @@ test('review work in the original conversation without creating it on suggestion
   await page.locator('#personalAssistantInput').fill('An unsent thought');
   const start = card.getByRole('button', { name: 'Start work' });
   await expect(start).toBeEnabled();
+  await contained();
   await shot('02-review');
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await contained();
+  await start.scrollIntoViewIfNeeded();
+  await shot('05-mobile-review');
+  await page.setViewportSize(desktop);
   let lost = false;
   await page.route('**/api/chat/delegation', async route => {
     if (!lost && route.request().postDataJSON().action === 'confirm') {
+      const changed = await route.fetch({
+        postData: { ...route.request().postDataJSON(), brief: 'Unreviewed change' }
+      });
+      expect(changed.status()).toBe(409);
+      expect(await taskCount(request, ws.id)).toBe(0);
       const saved = await route.fetch();
       expect(saved.ok(), await saved.text()).toBeTruthy();
+      const replay = await route.fetch();
+      expect((await replay.json()).ticket).toBe((await saved.json()).ticket);
       lost = true;
       return route.abort('failed');
     }
     return route.continue();
   });
   await start.click();
-  await card.getByRole('button', { name: 'Check saved work' }).click();
+  const check = card.getByRole('button', { name: 'Check saved work' });
+  await expect(check).toBeFocused();
+  await shot('05-lost-response');
+  await check.press('Enter');
   expect(lost).toBe(true);
   await expect(card.getByRole('link', { name: 'Open ticket' })).toBeVisible();
   await expect(page.locator('#personalAssistantInput')).toHaveValue('An unsent thought');
@@ -134,6 +180,7 @@ test('review work in the original conversation without creating it on suggestion
   await shot('04-result');
   await page.locator('#personalAssistantClose').click();
   expect((await tile.boundingBox())?.x).toBeCloseTo(pos!.x, 0);
+  expect((await tile.boundingBox())?.y).toBeCloseTo(pos!.y, 0);
   expect(await taskCount(request, ws.id)).toBe(1);
   expect((await (await request.get(`/api/workspaces/${ws.id}/runs`)).json()).runs).toHaveLength(1);
   const inbox = join(sandbox!, 'Downloads');
@@ -164,7 +211,13 @@ test('review work in the original conversation without creating it on suggestion
   const schedule = card.getByRole('button', { name: 'Schedule review', exact: true });
   await expect(schedule).toBeEnabled();
   await expect(card).toContainText('Next:');
+  await contained();
   await shot('03-friday');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await contained();
+  await schedule.scrollIntoViewIfNeeded();
+  await shot('05-mobile-schedule');
+  await page.setViewportSize(desktop);
   await schedule.click();
   const recurring = async () => (await tasks()).find((t: any) => t.schedule);
   await expect(card).toContainText('Scheduled');
@@ -201,6 +254,7 @@ test('review work in the original conversation without creating it on suggestion
     .poll(async () => (await recurring()).status, { timeout: 150000, intervals: [2000] })
     .toBe('failed');
   expect((await recurring()).execution_history).toHaveLength(2);
+  expect(await readFile(sample, 'utf8')).toBe('Keep this safe');
   await page.reload();
   await assistant.open();
   await expect(card).toContainText('Failed', { timeout: 20000 });

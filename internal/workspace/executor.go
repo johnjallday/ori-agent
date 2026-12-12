@@ -631,8 +631,11 @@ func (te *TaskExecutor) executeTask(ws *Workspace, task Task, profile TaskProvid
 	task.StartedAt = &now
 
 	if err := MutateTaskAndSave(te.workspaceStore, ws, task.ID, func(t *Task) error {
-		if FirstTaskRecipe(&task) == ChatRecipe && (!chatFiringQueued(t) || task.LastRun == nil || !t.LastRun.Equal(*task.LastRun)) {
-			return errChatAccess
+		if FirstTaskRecipe(&task) == ChatRecipe {
+			if !chatFiringQueued(t) || task.LastRun == nil || !t.LastRun.Equal(*task.LastRun) {
+				return errChatAccess
+			}
+			delete(t.Context, chatFiring)
 		}
 		if err := t.SetStatus(TaskStatusInProgress); err != nil {
 			return err

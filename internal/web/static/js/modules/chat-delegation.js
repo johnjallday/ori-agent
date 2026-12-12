@@ -62,12 +62,18 @@ function field(parent, label, tag = 'select') {
   return control;
 }
 async function request(action, data) {
-  const response = await fetch('/api/chat/delegation', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...data, action })
-  });
-  const result = await response.json();
+  let response, result;
+  try {
+    response = await fetch('/api/chat/delegation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data, action }),
+      signal: AbortSignal.timeout(30000)
+    });
+    result = await response.json();
+  } catch {
+    throw new Error('No reply from Ori. Check your connection.');
+  }
   if (!response.ok)
     throw new Error(
       result.message || result.error?.message || 'Check the saved request and try again.'
@@ -210,7 +216,12 @@ function receipt(host, data) {
   host.dataset.chatWork = data.ticket;
   const opened = Array.from(host.querySelectorAll('details[open]'));
   const link = element('a', 'Open ticket');
-  link.href = `/workspaces/${encodeURIComponent(data.slug)}/task/${encodeURIComponent(data.ticket)}`;
+  link.href = `/workspaces/${encodeURIComponent(data.slug)}?ticket=${encodeURIComponent(data.ticket)}`;
+  link.addEventListener('click', event => {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      window.PersonalAssistantPanel?.close({ restoreFocus: false });
+    }
+  });
   if (active?.host === host) active = null;
   const schedule = data.schedule
     ? data.enabled
@@ -222,18 +233,16 @@ function receipt(host, data) {
   const progress = element(
     'p',
     [
-      data.agent + ' · ' + data.status,
-      schedule && data.status !== 'Scheduled'
-        ? schedule
-        : data.next
-          ? 'Next: ' + nextLabel(data.next, data.schedule.time_zone)
-          : '',
+      data.agent,
+      ['Paused', 'Scheduled'].includes(data.status) ? '' : data.status,
+      schedule,
       data.reason
     ]
       .filter(Boolean)
       .join(' · ')
   );
   progress.setAttribute('role', 'status');
+  const focused = host.contains(document.activeElement);
   host.replaceChildren(element('strong', data.title), progress, link);
   showRuns(host, data);
   for (const disclosure of opened) {
@@ -243,6 +252,7 @@ function receipt(host, data) {
     same?.replaceWith(disclosure);
   }
   if (data.schedule) scheduleControls(host, data);
+  if (focused && !host.contains(document.activeElement)) link.focus({ preventScroll: true });
 }
 export function offerWork(row, offer, origin) {
   if (!row || !offer || offer.clarify || !origin.message || !origin.conversation) return;
@@ -286,7 +296,7 @@ export function offerWork(row, offer, origin) {
 
 function review(host, origin, data, status, dismiss, offer) {
   const form = element('fieldset');
-  form.append(element('legend', 'Review work'));
+  form.append(element('legend', offer.cadence ? 'Review schedule' : 'Review work'));
   const brief = field(form, 'Outcome', 'textarea');
   brief.maxLength = 4000;
   brief.rows = 3;
@@ -356,7 +366,7 @@ function review(host, origin, data, status, dismiss, offer) {
       try {
         receipt(host, await request('confirm', approval));
       } catch (error) {
-        status.textContent = error.message + ' Check before trying again.';
+        status.textContent = error.message + ' Check saved work before trying again.';
         check.hidden = false;
         check.focus();
       }
@@ -391,7 +401,7 @@ function review(host, origin, data, status, dismiss, offer) {
         const result = await request('preview', fields);
         if (key !== revision || !host.isConnected) return;
         const access = result.downloads
-          ? 'Local Downloads metadata only. No contents, model calls, moves or deletions.'
+          ? 'Only file sizes and dates in Downloads. No file contents, AI calls, moves or deletions.'
           : `${result.model} receives only this brief${fields.files.length ? ' and the selected text' : ''}. No tools or file changes.`;
         status.textContent =
           (result.next ? 'Next: ' + nextLabel(result.next, fields.zone) + '. No run now. ' : '') +
@@ -475,7 +485,7 @@ export function mapLabels(rows) {
   return labels;
 }
 async function refreshWork() {
-  if (document.hidden) return;
+  if (document.hidden || !document.getElementById('personalAssistantPanel')) return;
   const key = ++generation;
   try {
     const { work: rows } = await request('activity', {});
@@ -518,7 +528,10 @@ async function visit(data, trigger) {
   const panel = window.PersonalAssistantPanel;
   const conversations = window.PersonalAssistantConversation;
   const input = document.getElementById('personalAssistantInput');
-  if (input?.value && (data.manager || conversations?.currentId() !== data.conversation)) {
+  if (
+    (input?.value || window.OriAskRouting?.getState?.().busy) &&
+    (data.manager || conversations?.currentId() !== data.conversation)
+  ) {
     panel.open(trigger);
     conversations.notify('Finish your draft before switching conversations.');
     return;
@@ -541,8 +554,12 @@ async function visit(data, trigger) {
       await conversations.resume(data.conversation, { beforeNavigate: () => !input?.value });
   }
   const target = document.querySelector(`[data-chat-work="${CSS.escape(data.ticket)}"]`);
-  (target?.querySelector('summary') || target?.querySelector('a'))?.focus();
-  target?.scrollIntoView({ block: 'nearest' });
+  if (target) {
+    (target.querySelector('summary') || target.querySelector('a'))?.focus();
+    target.scrollIntoView({ block: 'nearest' });
+  } else if (!conversations?.isLoading?.()) {
+    conversations?.notify?.('This message isn’t available here. Check Tickets in the workspace.');
+  }
 }
 function openWork(id, trigger) {
   const rows = Array.from(work.values()).filter(row => row.workspace === id);

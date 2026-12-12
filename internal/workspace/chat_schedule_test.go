@@ -30,6 +30,7 @@ func TestChatDownloadsScheduledRead(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	dir := filepath.Join(home, "Downloads")
 	if err := os.Mkdir(dir, 0750); err != nil {
 		t.Fatal(err)
@@ -80,6 +81,19 @@ func TestChatDownloadsScheduledRead(t *testing.T) {
 	}
 	if err := change(read().ChatScheduleVersion(), "resume"); err != nil {
 		t.Fatal(err)
+	}
+	// Pause after the scheduler has enqueued, before the poller starts.
+	pending = read()
+	NewTaskScheduler(store, SchedulerConfig{}).executeTaskSchedule(ws, pending, *pending.NextRun)
+	queued := read()
+	if !chatFiringQueued(queued) {
+		t.Fatal("no scheduler intent")
+	}
+	if change(queued.ChatScheduleVersion(), "pause") != nil || change(read().ChatScheduleVersion(), "resume") != nil {
+		t.Fatal("pause queued run")
+	}
+	if got := read(); chatFiringQueued(got) || !got.AwaitingExecutionIntent || got.CanonicalState() != TicketStateReady {
+		t.Fatal("queued firing escaped pause on resume")
 	}
 	handler := NewLLMTaskHandler(nil, nil, store)
 	result, err := handler.ExecuteTask(context.Background(), a.Agent, *read())

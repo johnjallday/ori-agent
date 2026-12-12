@@ -503,7 +503,7 @@ func withoutReservedTaskContext(context map[string]any) map[string]any {
 // ReservedTaskContextKey reports a context key only the server may write.
 func ReservedTaskContextKey(key string) bool {
 	switch strings.TrimSpace(key) {
-	case chatBinding, chatScheduleRevision, TaskContextFirstTaskRecipe, TaskContextFirstTaskRecipeVersion, TaskContextFirstTaskFailure, TaskContextFolderSummaryScope, TaskContextReviewedExecutor, TaskContextLearning, TaskContextLearningOriginal, TaskContextLearningStart, TaskContextLearningObservation:
+	case chatBinding, chatFiring, chatScheduleRevision, TaskContextFirstTaskRecipe, TaskContextFirstTaskRecipeVersion, TaskContextFirstTaskFailure, TaskContextFolderSummaryScope, TaskContextReviewedExecutor, TaskContextLearning, TaskContextLearningOriginal, TaskContextLearningStart, TaskContextLearningObservation:
 		return true
 	}
 	return false

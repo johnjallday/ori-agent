@@ -9,7 +9,14 @@ func TestRecognize(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]Offer{
-		"Could you please compare the two authorized quotes?": {Day: 1}, "Every Friday, prepare a cleanup report": {Cadence: "weekly", Day: 5}, "Run a Downloads report on Sundays": {Cadence: "weekly", Day: 0}, "Check sales daily": {Cadence: "daily", Day: 1}, "Handle this": {Clarify: true}, "Run a report every Friday and Monday": {Clarify: true},
+		"Could you please compare the two authorized quotes?": {Day: 1},
+		"Every Friday, prepare a cleanup report":              {Cadence: "weekly", Day: 5},
+		"Every Friday at 9:30 am, please prepare a report":    {Cadence: "weekly", Day: 5},
+		"Run a Downloads report on Sundays":                   {Cadence: "weekly", Day: 0},
+		"Check sales daily":                                   {Cadence: "daily", Day: 1},
+		"Handle this":                                         {Clarify: true},
+		"Prepare a report every other week":                   {Clarify: true},
+		"Run a report every Friday and Monday":                {Clarify: true},
 	} {
 		if got := Recognize(text); got == nil || *got != want {
 			t.Errorf("%s: got %+v want %+v", text, got, want)

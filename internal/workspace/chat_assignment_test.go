@@ -6,11 +6,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
 func chatFixture(t *testing.T) (*InMemoryStore, *Workspace, ChatAssignment, string) {
 	t.Helper()
 	dir := t.TempDir()
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if directoryid.Witness(info) == "" {
+		t.Skip("witnessed file access is unavailable on this platform")
+	}
 	path := filepath.Join(dir, "Quote.txt")
 	if err := os.WriteFile(path, []byte("quote text"), 0600); err != nil {
 		t.Fatal(err)

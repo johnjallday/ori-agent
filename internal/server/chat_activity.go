@@ -135,8 +135,15 @@ func (h *chatDelegation) result(w http.ResponseWriter, q chatRequest, user, id s
 		t, _ := ws.GetTask(id)
 		if a, ok := workspace.ChatAssignmentOf(t); ok && a.Owner == user && a.Message == q.Message && a.Conversation == q.Conversation && a.Manager == q.Manager {
 			for _, run := range t.ExecutionHistory {
-				if runKey(run) == q.Run && run.Result != "" {
-					orihttp.WriteJSON(w, map[string]string{"result": run.Result})
+				if runKey(run) != q.Run {
+					continue
+				}
+				body := run.Result
+				if body == "" {
+					body = run.Error
+				}
+				if body != "" {
+					orihttp.WriteJSON(w, map[string]string{"result": body})
 					return
 				}
 			}

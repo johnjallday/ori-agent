@@ -11,9 +11,21 @@ import (
 	"github.com/johnjallday/ori-agent/internal/knownfolder"
 )
 
+// Only a scheduler firing can grant the poller one start. LastRun also exists
+// after a manual run, so assignment and timestamps alone cannot convey intent.
+const chatFiring = "chat_firing"
+
 func chatFiringQueued(t *Task) bool {
 	a, ok := ChatAssignmentOf(t)
-	return ok && a.Schedule != nil && t.Status == TaskStatusAssigned && t.LastRun != nil && t.ScheduleEnabled && t.Schedule != nil && t.CanonicalState() == TicketStateInProgress && !t.AwaitingExecutionIntent
+	return ok && a.Schedule != nil && t.Status == TaskStatusAssigned && t.LastRun != nil &&
+		t.ScheduleEnabled && t.Schedule != nil && t.CanonicalState() == TicketStateInProgress &&
+		!t.AwaitingExecutionIntent && t.Context[chatFiring] == t.LastRun.UTC().Format(time.RFC3339Nano)
+}
+
+func changedChatFiring(t, snapshot *Task) bool {
+	return FirstTaskRecipe(t) == ChatRecipe && (t.Schedule == nil || !t.ScheduleEnabled ||
+		t.NextRun == nil || snapshot.NextRun == nil || !t.NextRun.Equal(*snapshot.NextRun) ||
+		t.ChatScheduleVersion() != snapshot.ChatScheduleVersion() || t.CanonicalState().Terminal())
 }
 
 // NextChatRun uses civil days, not multiples of 24 hours. On a spring gap skip
@@ -65,6 +77,9 @@ func ChangeChatSchedule(store Store, wsID, id, owner, message, version, action s
 			if !ok || a.Owner != owner || a.Message != message || t.Schedule == nil || t.ChatScheduleVersion() != version {
 				return stale
 			}
+			// Pausing or editing between the scheduler and the executor must
+			// not leave an old firing to be picked up on resume.
+			queued := chatFiringQueued(t)
 			switch action {
 			case "pause":
 				t.ScheduleEnabled = false
@@ -89,6 +104,13 @@ func ChangeChatSchedule(store Store, wsID, id, owner, message, version, action s
 			default:
 				return stale
 			}
+			if queued {
+				if err := t.TransitionTicket(TicketStateReady, TicketStateChange{Actor: TicketActorUser, ActorID: owner, Reason: "Schedule changed before starting"}); err != nil {
+					return err
+				}
+				t.AwaitingExecutionIntent = true
+				delete(t.Context, chatFiring)
+			}
 			t.NextRun = nil
 			if t.ScheduleEnabled {
 				t.NextRun = NextChatRun(*t.Schedule, time.Now())
@@ -103,6 +125,9 @@ func ChangeChatSchedule(store Store, wsID, id, owner, message, version, action s
 // Downloads authority is an existing, user-visible link to the actual known
 // folder. Neither a workspace name nor a similarly named directory is a grant.
 func DownloadsLink(ws *Workspace) string {
+	if ws == nil || len(ws.DirectoryReferences) == 0 {
+		return ""
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
@@ -169,7 +194,11 @@ func downloadsSummary(page DirectoryListing, now time.Time) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Downloads review · %d visible files checked. %d older than 30 days; %d at least 100 MiB.\n", files, old, large)
+	noun := "files"
+	if files == 1 {
+		noun = "file"
+	}
+	fmt.Fprintf(&b, "Downloads review · %d visible %s checked. %d older than 30 days; %d at least 100 MiB.\n", files, noun, old, large)
 	if page.Truncated || page.Incomplete || skipped > 0 {
 		fmt.Fprintf(&b, "Incomplete coverage: the listing was limited, unreadable or skipped entries (%d skipped). ", skipped)
 	}

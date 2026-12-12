@@ -12,7 +12,7 @@
   min-width: 0;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: 0.65rem;
-  border-inline-start: 3px solid var(--bs-primary);
+  border-inline-start: 3px solid var(--accent-color, currentColor);
   padding-inline-start: 0.75rem;
 }
 .chat-delegation legend {
@@ -56,7 +56,20 @@
   max-height: 18rem;
   overflow: auto;
   padding: 0.75rem;
-  border-left: 2px solid currentColor;
+  border-inline-start: 2px solid currentColor;
+}
+.chat-delegation :is(a, summary) {
+  display: inline-block;
+  min-height: 1.75rem;
+  padding-block: 0.2rem;
+}
+.chat-delegation details > summary {
+  display: list-item;
+}
+.ws-map-tile[data-ws-id] > .ws-map-tile-flag.has-chat-work {
+  color: var(--ws-ink);
+  font-weight: 650;
+  letter-spacing: normal;
 }
 .chat-delegation summary,
 .ws-map-tile .ws-map-tile-flag.has-chat-work {

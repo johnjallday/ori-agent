@@ -375,6 +375,9 @@ func (ts *TaskScheduler) skipMissedTaskSchedule(ws *Workspace, task *Task, now t
 	var nextRun *time.Time
 
 	if err := MutateTaskAndSave(ts.workspaceStore, ws, task.ID, func(t *Task) error {
+		if changedChatFiring(t, task) {
+			return nil
+		}
 		if t.Schedule == nil {
 			return fmt.Errorf("task %q has no schedule", t.ID)
 		}
@@ -493,7 +496,7 @@ func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time
 
 	if err := MutateTaskAndSave(ts.workspaceStore, ws, task.ID, func(t *Task) error {
 		// A pause, edit, cancel or another firing may have won since the poll.
-		if FirstTaskRecipe(t) == ChatRecipe && (t.Schedule == nil || !t.ScheduleEnabled || t.NextRun == nil || task.NextRun == nil || !t.NextRun.Equal(*task.NextRun) || t.NextRun.After(now) || t.CanonicalState() == TicketStateDone) {
+		if changedChatFiring(t, task) || (FirstTaskRecipe(t) == ChatRecipe && t.NextRun.After(now)) {
 			return errChatFiringChanged
 		}
 		if t.Schedule == nil {
@@ -510,6 +513,9 @@ func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time
 		// its real outcome. Counting the firing too made one run read as two, and
 		// made MaxRuns stop at half.
 		t.LastRun = &now
+		if FirstTaskRecipe(t) == ChatRecipe {
+			t.Context[chatFiring] = now.UTC().Format(time.RFC3339Nano)
+		}
 		t.FailureCount = 0 // Reset failure count on successful trigger
 
 		// Calculate next run
@@ -559,6 +565,9 @@ func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time
 // switches a recurring schedule off.
 func (ts *TaskScheduler) skipBusyFiring(ws *Workspace, task *Task, now time.Time) {
 	if err := MutateTaskAndSave(ts.workspaceStore, ws, task.ID, func(t *Task) error {
+		if changedChatFiring(t, task) {
+			return nil
+		}
 		t.ExecutionHistory = append(t.ExecutionHistory, TaskExecution{
 			TaskID:     t.ID,
 			ExecutedAt: now,
@@ -591,6 +600,9 @@ func (ts *TaskScheduler) recordTaskScheduleFailure(ws *Workspace, task *Task, er
 	)
 
 	if mutErr := MutateTaskAndSave(ts.workspaceStore, ws, task.ID, func(t *Task) error {
+		if changedChatFiring(t, task) {
+			return nil
+		}
 		t.FailureCount++
 		t.ExecutionHistory = append(t.ExecutionHistory, TaskExecution{
 			TaskID:     t.ID,
