@@ -11,6 +11,7 @@ import {
   batchMonth,
   batchSentence,
   countWord,
+  newTagsLineView,
   planText,
   roundEndView,
   roundProgress,
@@ -54,6 +55,60 @@ test('the line says how many songs have no tags, with the button that opens a ro
   ]) {
     assert.deepEqual(tagsLineView(n, { words: WORDS, ...options }), { visible: false });
   }
+});
+
+test('the lead’s line says how many new songs have no tags, in the Base’s words', () => {
+  assert.deepEqual(newTagsLineView(3, { field: FIELD, words: WORDS }), {
+    visible: true,
+    text: '3 new songs have no tags. Tag them?',
+    button: 'Add tags'
+  });
+  assert.equal(
+    newTagsLineView(1, { field: FIELD, words: WORDS }).text,
+    '1 new song has no tags. Tag it?'
+  );
+  const projects = { ...WORDS, noun: 'Project', noun_plural: 'Projects' };
+  assert.equal(
+    newTagsLineView(2, { field: { id: 'labels', label: 'Labels', kind: 'tags' }, words: projects })
+      .text,
+    '2 new projects have no labels. Tag them?'
+  );
+  // None left, no tags field, a read-only Base: no line.
+  for (const [n, options] of [
+    [0, { field: FIELD }],
+    [undefined, { field: FIELD }],
+    [3, { field: null }],
+    [3, { field: FIELD, readOnly: true }]
+  ]) {
+    assert.deepEqual(newTagsLineView(n, { words: WORDS, ...options }), { visible: false });
+  }
+});
+
+test('a round the lead’s line opened asks for the new songs first on every read', async () => {
+  const asked = [];
+  const view = new TagRoundView({
+    request: async path => {
+      asked.push(path);
+      return { left: 0, passed: 0, tags: [], sitting: '2026-12-12T10:00:00Z' };
+    },
+    post: async () => ({}),
+    field: () => FIELD,
+    words: () => WORDS,
+    readOnly: () => false,
+    facts: () => [],
+    section: () => null,
+    timeZone: () => 'UTC',
+    closed: () => {}
+  });
+  await view.begin({ first: 'new' });
+  await view.load();
+  assert.match(asked[0], /^\/tags\/round\?time_zone=UTC&sitting=new&first=new$/);
+  assert.match(asked[1], /sitting=2026-12-12T10%3A00%3A00Z&first=new$/);
+  // Go through them again starts an ordinary sitting.
+  await view.begin();
+  assert.doesNotMatch(asked[2], /first=/);
+  await view.begin({ first: 'everything' });
+  assert.doesNotMatch(asked[3], /first=/);
 });
 
 test('a batch says what its songs share: the folder and the month, or the year', () => {

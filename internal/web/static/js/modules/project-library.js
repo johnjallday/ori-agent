@@ -96,6 +96,7 @@ import {
 import {
   TagRoundView,
   asksForTags,
+  newTagsLineView,
   renderTagAsk,
   tagsLineView,
   typedError
@@ -1151,14 +1152,18 @@ export const LIBRARY_SURFACES = Object.freeze(['folders', 'songs']);
 // songsDialogURL is the link that opens a Home's Songs dialog: on one song's
 // pane when `song` names one, on one of its tabs when `tab` does. The link
 // only opens the dialog and shows the pane; arriving never opens, sets up or
-// ticks anything (home-songs-list B14).
-export function songsDialogURL(workspaceSlug, { song = '', tab = '' } = {}) {
+// ticks anything (home-songs-list B14). `round: 'new'` (and no song) opens the
+// tagging round with the last scan's new songs first (lead-brings-up-tags): a
+// view of the dialog that writes nothing until the owner presses Save.
+export function songsDialogURL(workspaceSlug, { song = '', tab = '', round = '' } = {}) {
   const slug = String(workspaceSlug || '').trim();
   if (!slug) return '';
   const search = new URLSearchParams({ panel: 'songs' });
   if (/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(String(song || ''))) {
     search.set('song', song);
     if (['overview', 'files', 'sessions'].includes(tab)) search.set('tab', tab);
+  } else if (round === 'new') {
+    search.set('round', 'new');
   }
   return workspacePageURL(slug, [], { search });
 }
@@ -1415,6 +1420,14 @@ export class ProjectLibraryPanel {
     document
       .getElementById('projectLibraryTagsStart')
       ?.addEventListener('click', () => void this.startTagRound());
+    // The lead's suggestions list's line about new songs with no tags opens a
+    // round on them first: here when this page holds the list, else in the
+    // Base's Songs dialog (lead-brings-up-tags).
+    document.getElementById('projectLibraryNewTagsStart')?.addEventListener('click', () => {
+      if (this.readOnly) return;
+      if (this.hasSongs) void this.startTagRound({ first: 'new' });
+      else this.goToSongs({ round: 'new' });
+    });
     // The count line's button opens the one review: the songs ticked in the
     // list, or every song not on the map yet when none is ticked.
     document.getElementById('projectLibrarySetupStart')?.addEventListener('click', event => {
@@ -1595,7 +1608,7 @@ export class ProjectLibraryPanel {
   // so a Rescan or a switch changed on Team and settings shows now, and the
   // remembered filters, selection and tab come back. A link may name one song
   // and a tab: that song's pane is shown, and nothing else happens.
-  async open({ song = '', tab = '' } = {}) {
+  async open({ song = '', tab = '', round = '' } = {}) {
     if (!this.hasSongs) return;
     this.arrivalHandled = false;
     this.linkArrival = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(String(song || ''))
@@ -1620,6 +1633,9 @@ export class ProjectLibraryPanel {
     }
     await this.refresh({ waitForResume: false });
     await this.resumeFromIntegration();
+    // The lead's line about new songs with no tags asked for the round on
+    // them (lead-brings-up-tags); not over a song's pane.
+    if (round === 'new' && !this.linkArrival) await this.startTagRound({ first: 'new' });
   }
 
   // The link to this Home's Songs dialog, or '' without the Home's slug.
@@ -2830,8 +2846,9 @@ export class ProjectLibraryPanel {
   }
 
   // The round is a view of the Songs dialog: the list steps aside while it is
-  // open and comes back where it was, read again, when it closes.
-  async startTagRound() {
+  // open and comes back where it was, read again, when it closes. first: 'new'
+  // puts the last scan's new songs first (the lead's line opened it).
+  async startTagRound({ first = '' } = {}) {
     const section = document.getElementById('projectLibraryTagRound');
     if (!section || this.listAside() || !tagsField(this.projectWords()) || this.readOnly) return;
     this.hideTagAsk();
@@ -2849,7 +2866,7 @@ export class ProjectLibraryPanel {
       closed: message => void this.closeTagRound(message)
     });
     this.showTagRound(true);
-    await this.tagRound.begin();
+    await this.tagRound.begin({ first });
   }
 
   showTagRound(open) {
@@ -3345,6 +3362,22 @@ export class ProjectLibraryPanel {
       digestLine.textContent = digestText;
       digestLine.hidden = !digestText;
     }
+    // Ori's own line about the last scan's new songs that have no tags
+    // (lead-brings-up-tags), from the summary's count on every read. It is not
+    // a suggestion: no Dismiss, no expiry, and no model wrote it.
+    const newTags = newTagsLineView(summary?.new_untagged, {
+      field: tagsField(this.projectWords()),
+      words: summary?.words,
+      readOnly: this.readOnly
+    });
+    const newTagsRow = document.getElementById('projectLibraryNewTags');
+    if (newTagsRow) {
+      newTagsRow.hidden = !newTags.visible;
+      const newTagsText = document.getElementById('projectLibraryNewTagsText');
+      if (newTagsText) newTagsText.textContent = newTags.text || '';
+      const newTagsStart = document.getElementById('projectLibraryNewTagsStart');
+      if (newTagsStart) newTagsStart.textContent = newTags.button || '';
+    }
     let page = null;
     try {
       page = await this.request('/proposals');
@@ -3386,7 +3419,7 @@ export class ProjectLibraryPanel {
     const suggestionsNote = document.getElementById('projectLibraryProposalsNote');
     if (suggestionsNote) suggestionsNote.hidden = briefMode && !page?.total;
     if (!page?.total) {
-      if (!digestText && !head.brief) return;
+      if (!digestText && !head.brief && !newTags.visible) return;
       section.hidden = false;
       if (!briefMode)
         container.append(node('p', '', 'No Manager suggestions to review for this scan.'));

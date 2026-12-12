@@ -82,7 +82,8 @@ func libraryInstallationMatches(home *workspace.Workspace, state *workspace.Assi
 
 func (h *Handler) assistantLibraryStore() *projectlibrary.Store {
 	return projectlibrary.NewStore(h.workspaceTaskStore).WithProviderEvidence(h.assistantLibraryProviderEvidence).
-		WithInstalledPlugins(libraryInstalledPlugins{h: h}).WithEventBus(libraryEvents{h: h}).WithSheet(h.HomeDeclaresSheet)
+		WithInstalledPlugins(libraryInstalledPlugins{h: h}).WithEventBus(libraryEvents{h: h}).WithSheet(h.HomeDeclaresSheet).
+		WithTagsField(h.HomeTagsField)
 }
 
 // The library Roots are configured before the event system and plugin
@@ -184,8 +185,9 @@ const maxLibraryCards = 20
 
 // LibraryCards is the Action Center's project-library source: one
 // navigation-only card per Home the current owner holds whose last completed
-// scan left entries ready for a setup review, or whose Manager suggestions
-// are ready for review. It reads persisted Home state only.
+// scan left entries ready for a setup review or new songs with no tags, or
+// whose Manager suggestions are ready for review. It reads persisted Home
+// state only.
 func (h *Handler) LibraryCards(ctx context.Context) ([]actioncenterhttp.LibraryCard, error) {
 	if h == nil || h.workspaceTaskStore == nil || h.currentUserID == nil {
 		return nil, nil
@@ -244,11 +246,11 @@ func libraryCard(home *workspace.Workspace, summary projectlibrary.LibrarySummar
 		activatable = summary.Digest.Activatable
 	}
 	route := librarySuggestionsRoute(home)
-	if (activatable == 0 && summary.ReadyProposals == 0) || route == "" {
+	if (activatable == 0 && summary.ReadyProposals == 0 && summary.NewUntagged == 0) || route == "" {
 		return actioncenterhttp.LibraryCard{}, false
 	}
 	card := actioncenterhttp.LibraryCard{HomeID: home.ID, HomeName: home.Name, Route: route,
-		Activatable: activatable, ReadyProposals: summary.ReadyProposals}
+		Activatable: activatable, ReadyProposals: summary.ReadyProposals, NewUntagged: summary.NewUntagged}
 	if digest := summary.Digest; digest != nil {
 		scanned := digest.ScannedAt
 		card.ScannedAt, card.Coverage, card.Projects, card.New = &scanned, digest.Coverage, digest.Projects, digest.New

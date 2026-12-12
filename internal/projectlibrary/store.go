@@ -22,6 +22,24 @@ type Store struct {
 	installed        InstalledPluginSource
 	events           EventPublisher
 	hasSheet         func(Scope) bool
+	tagsField        func(Scope) string
+}
+
+// WithTagsField supplies the ID of the tags field a Home's installed, enabled
+// package declares ("" when none). With it a scan keeps its new songs' IDs and
+// the summary counts those still without tags (lead-brings-up-tags); with no
+// check bound no Home does. Call this before publishing the Store.
+func (s *Store) WithTagsField(field func(Scope) string) *Store {
+	s.tagsField = field
+	return s
+}
+
+// TagsField is the Home's declared tags field ID, or "".
+func (s *Store) TagsField(scope Scope) string {
+	if s == nil || s.tagsField == nil {
+		return ""
+	}
+	return s.tagsField(scope)
 }
 
 // WithSheet supplies whether a Home's installed package declares a sheet. A

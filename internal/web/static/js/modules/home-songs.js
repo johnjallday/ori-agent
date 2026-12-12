@@ -8,7 +8,9 @@
 //
 // Nothing here changes a song or reads a project file. A link may ask for the
 // dialog (`?panel=songs`), one song's pane (`&song=<id>`) and one of its tabs
-// (`&tab=…`); arriving opens the dialog and shows that pane, nothing more.
+// (`&tab=…`); arriving opens the dialog and shows that pane, nothing more. The
+// lead's line about new songs with no tags asks for the tagging round on them
+// (`&round=new`): a view of the dialog that writes nothing until Save.
 //
 // One way in, not two. When the plugin that declared the Home has a page that
 // may ask for this list (the `home.project_list` screen), that page's tab is
@@ -81,20 +83,24 @@ export function leaveFrame(doc) {
   if (inFrame()) frame.blur?.();
 }
 
-/** The dialog a link asks for, or null: { song, tab } with only valid parts. */
+/**
+ * The dialog a link asks for, or null: { song, tab, round } with only valid
+ * parts. round is 'new' when the lead's line about new songs with no tags
+ * asked for the tagging round on them (never with a song).
+ */
 export function songsLinkRequest(search) {
   const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
   if (params.get('panel') !== SONGS_PANEL) return null;
   const song = ENTRY.test(params.get('song') || '') ? params.get('song') : '';
   const tab = song && TABS.includes(params.get('tab')) ? params.get('tab') : '';
-  return { song, tab };
+  return !song && params.get('round') === 'new' ? { song, tab, round: 'new' } : { song, tab };
 }
 
 /** The same address without the dialog request, so a reload does not reopen it. */
 export function withoutSongsLink({ pathname = '', search = '', hash = '' } = {}) {
   const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
   if (params.get('panel') !== SONGS_PANEL) return `${pathname}${search || ''}${hash || ''}`;
-  for (const key of ['panel', 'song', 'tab']) params.delete(key);
+  for (const key of ['panel', 'song', 'tab', 'round']) params.delete(key);
   const query = params.toString();
   return `${pathname}${query ? `?${query}` : ''}${hash || ''}`;
 }
@@ -317,7 +323,7 @@ export class HomeSongs {
 
   // Opens the dialog, then reads the list into it (the list says it is
   // loading meanwhile). A second press while it opens joins the first.
-  open({ song = '', tab = '' } = {}) {
+  open({ song = '', tab = '', round = '' } = {}) {
     if (!this.active) return Promise.resolve();
     if (this.opening) return this.opening;
     this.opening = (async () => {
@@ -346,7 +352,7 @@ export class HomeSongs {
             status.textContent = 'The list could not be loaded. Close this and try again.';
           return;
         }
-        await panel.open({ song, tab });
+        await panel.open(round === 'new' ? { song, tab, round } : { song, tab });
       } finally {
         this.opening = null;
       }

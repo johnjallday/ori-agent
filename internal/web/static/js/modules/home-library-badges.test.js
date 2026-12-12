@@ -24,6 +24,31 @@ function summary(overrides = {}) {
   };
 }
 
+test('new songs with no tags join the one badge, in the Base’s words', () => {
+  const words = { noun: 'Song', noun_plural: 'Songs' };
+  assert.equal(
+    libraryBadgeView(summary({ new_untagged: 3, words }), 'Music Home').text,
+    '5 to put on the map · 3 to tag'
+  );
+  const alone = libraryBadgeView(
+    summary({ new_untagged: 1, words, digest: { new: 1, activatable: 0 } }),
+    'Music Home'
+  );
+  assert.equal(alone.text, '1 to tag');
+  assert.equal(alone.label, 'Music Home library: 1 new song to tag. Open the suggestions shelf.');
+  assert.equal(alone.route, ROUTE, 'it leads to the suggestions list');
+  assert.equal(alone.count, 0, 'nothing to put on the map');
+  assert.equal(
+    libraryBadgeView(summary({ new_untagged: 2, digest: { new: 2, activatable: 0 } }), 'Base')
+      .label,
+    'Base library: 2 new songs to tag. Open the suggestions shelf.'
+  );
+  assert.equal(
+    libraryBadgeView(summary({ new_untagged: 0, digest: { new: 2, activatable: 0 } }), 'Base'),
+    null
+  );
+});
+
 test('badge text names only the nonzero parts in a fixed order, never "new" or "ready"', () => {
   assert.equal(libraryBadgeView(summary(), 'Music Home').text, '5 to put on the map');
   assert.equal(

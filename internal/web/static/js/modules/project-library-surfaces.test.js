@@ -204,6 +204,20 @@ test('the dialog link names only a valid song and, with it, a known tab', () => 
     '/workspaces/music-home?panel=songs'
   );
   assert.equal(songsDialogURL('', { song: 'entry-1' }), '');
+  // The lead's line about new songs with no tags asks for the round on them.
+  assert.equal(
+    songsDialogURL('music-home', { round: 'new' }),
+    '/workspaces/music-home?panel=songs&round=new'
+  );
+  assert.equal(
+    songsDialogURL('music-home', { round: 'all' }),
+    '/workspaces/music-home?panel=songs'
+  );
+  assert.equal(
+    songsDialogURL('music-home', { song: 'entry-1', round: 'new' }),
+    '/workspaces/music-home?panel=songs&song=entry-1',
+    'never over a song'
+  );
 });
 
 test('on Team and settings a control that showed a song opens the Songs dialog on it', async t => {

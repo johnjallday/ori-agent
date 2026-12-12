@@ -54,6 +54,9 @@ type LibraryCard struct {
 	New            int        `json:"new"`
 	Activatable    int        `json:"activatable"`
 	ReadyProposals int        `json:"ready_proposals"`
+	// NewUntagged is how many songs the last scan found still have no tags
+	// (lead-brings-up-tags); a count only.
+	NewUntagged int `json:"new_untagged,omitempty"`
 }
 
 // LibraryCardSource derives the current owner's library cards from persisted

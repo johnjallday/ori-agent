@@ -50,6 +50,35 @@ type LibraryDigest struct {
 	LeftOut int `json:"left_out,omitempty"`
 }
 
+// NewSongs are the songs the digest's scan created, kept beside the digest on
+// a Base whose package declares a tags field (lead-brings-up-tags): the lead's
+// suggestions list says how many of them still have no tags, and the tagging
+// round can start with them. Opaque entry IDs only, never a name or a path;
+// never presented and never in a prompt. A newer scan replaces it with the
+// digest (nil when that scan created none). Like the fields added since #981,
+// an older Ori refuses a library that holds it.
+type NewSongs struct {
+	ScanID  string   `json:"scan_id"`
+	Entries []string `json:"entries"`
+}
+
+func (n *NewSongs) valid(digest *LibraryDigest) bool {
+	if n == nil {
+		return true
+	}
+	if digest == nil || n.ScanID != digest.ScanID || len(n.Entries) == 0 || len(n.Entries) != digest.New {
+		return false
+	}
+	seen := make(map[string]bool, len(n.Entries))
+	for _, id := range n.Entries {
+		if id == "" || !validText(id, 160) || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
+}
+
 // Setup notes. They name a missing piece of host evidence, never a remedy
 // the digest could perform.
 const (
@@ -139,6 +168,14 @@ func (e setupEvidence) supports(alternates []string) bool {
 // reconciliation. Every input is already persisted or about to be, in the
 // same Home update; nothing here touches the filesystem.
 func buildLibraryDigest(before, after []Entry, scan Scan, finishedAt time.Time, coverage string, evidence setupEvidence, readings readingIndex) LibraryDigest {
+	digest, _ := buildLibraryDigestWithNew(before, after, scan, finishedAt, coverage, evidence, readings)
+	return digest
+}
+
+// buildLibraryDigestWithNew is buildLibraryDigest with the IDs of the songs
+// the scan created (those its New counts), in catalog order.
+func buildLibraryDigestWithNew(before, after []Entry, scan Scan, finishedAt time.Time, coverage string, evidence setupEvidence, readings readingIndex) (LibraryDigest, []string) {
+	var created []string
 	digest := LibraryDigest{ScanID: scan.ID, RootID: scan.RootID, ScannedAt: finishedAt,
 		Coverage: coverage, SetupNote: evidence.note}
 	prior := make(map[string]Entry, len(before))
@@ -171,6 +208,7 @@ func buildLibraryDigest(before, after []Entry, scan Scan, finishedAt time.Time, 
 		switch {
 		case !existed:
 			digest.New++
+			created = append(created, entry.ID)
 		case current.MovedFrom != nil && current.MovedFrom.ScanID == scan.ID:
 			digest.Moved++
 		case previous == nil || observationChanged(*previous, *current):
@@ -193,7 +231,7 @@ func buildLibraryDigest(before, after []Entry, scan Scan, finishedAt time.Time, 
 			digest.UnsupportedFormat++
 		}
 	}
-	return digest
+	return digest, created
 }
 
 func observationFor(entry Entry, rootID string) *Observation {
@@ -257,6 +295,34 @@ type LibrarySummary struct {
 	// Reading says whether the Home has anything to show in its readings; the
 	// page reads them only then. Nil: none.
 	Reading *ReadingSummary `json:"reading,omitempty"`
+	// NewUntagged is how many of the songs the digest's scan created still have
+	// no tags and were not passed in a tagging round (lead-brings-up-tags): the
+	// lead's suggestions list, the map badge and the Action Center card say so.
+	// Drawn on every read, never stored; a count, never a name. Zero on a Base
+	// without a tags field, a read-only one, or one whose package is off.
+	NewUntagged int `json:"new_untagged,omitempty"`
+}
+
+// newSongsToTag are the songs the current digest's scan created that the Home
+// keeps, with no tags in fieldID and no pass (lead-brings-up-tags): the ones the
+// lead's suggestions list counts and a round opened from it puts first. None
+// without a tags field, new songs, or a digest whose root is still connected.
+func (d Document) newSongsToTag(state *workspace.AssistantProgramState, fieldID string) map[string]bool {
+	if fieldID == "" || d.NewSongs == nil || d.Digest == nil || d.NewSongs.ScanID != d.Digest.ScanID ||
+		!digestRootActive(d, state, d.Digest.RootID) {
+		return nil
+	}
+	wanted := make(map[string]bool, len(d.NewSongs.Entries))
+	for _, id := range d.NewSongs.Entries {
+		wanted[id] = true
+	}
+	found := map[string]bool{}
+	for _, entry := range d.KeptEntries() {
+		if wanted[entry.ID] && entry.TagsPassedAt == nil && len(storedTagValues(entry, fieldID)) == 0 {
+			found[entry.ID] = true
+		}
+	}
+	return found
 }
 
 // ReadingSummary is the Home's readings as counts.
@@ -314,6 +380,9 @@ func (s *Store) Summary(scope Scope) (LibrarySummary, error) {
 		if run, ok := findProposalRun(doc, current.ScanID); ok {
 			presented := s.presentRun(run)
 			summary.ProposalRun = &presented
+		}
+		if field := s.TagsField(scope); field != "" && doc.NewSongs != nil && s.writable(scope) {
+			summary.NewUntagged = len(doc.newSongsToTag(state, field))
 		}
 	}
 	for _, row := range s.managerProposalRows(scope, doc, state) {
