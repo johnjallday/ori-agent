@@ -15,12 +15,12 @@
 #   wails-modes make check-wails-modes, as CI's Lint
 #   lint-new    make lint-new: golangci-lint ratcheted against the base, as CI's Lint
 #   pr-unit-tests  wt pr requests CI's dev-PR scope (ORI_CI_LOCAL_PR_UNITS=1):
-#               skip units for reviewed docs/devtools paths, race-test affected
+#               skip units for reviewed docs/frontend/devtools paths, race-test affected
 #               packages, or fall back to unit-tests. Set 0 to force full units.
 #   unit-tests  CI's canonical scripts/run-unit-tests.sh, with the full package
 #               scope, race detector and atomic coverage (not make test, which
-#               also runs suites CI does not gate on); --quick runs make
-#               test-unit (the same packages without -race) instead. One full
+#               also runs suites CI does not gate on). --quick uses affected
+#               or full short units on branch and working changes. One full
 #               run at a time per machine: a lock in $TMPDIR queues other
 #               worktrees' gates (ORI_CI_LOCAL_LOCK=0 turns the queue off), and
 #               half the CPUs' worth of packages run at once
@@ -113,101 +113,20 @@ ci_local_gosec_bin() {
   printf '%s\n' "$bin"
 }
 
-# The full unit-test gate is the one heavy step: a -race run over every package.
-# Two at once on one machine starve each other's tests past their deadlines (a
-# package's 30m alarm, a child process's 20s), so the gate holds a machine-wide
-# lock and later worktrees queue behind it. The lock is a symlink whose target
-# records the owner, so taking it and saying who holds it are one atomic step:
-#   pid|start time|epoch|HH:MM|branch|worktree
-ci_local_unit_lock_path() {
-  local dir="${ORI_CI_LOCAL_LOCK_DIR:-${TMPDIR:-/tmp}}"
-  printf '%s/ori-ci-local-unit-tests.lock\n' "${dir%/}"
-}
-
-# ci_local_process_started prints when a process started, or nothing when it
-# is gone. Comparing it, not just the pid, keeps a reused pid from looking like
-# the owner.
-ci_local_process_started() {
-  local started=""
-  read -r started < <(ps -o lstart= -p "$1" 2>/dev/null) || true
-  printf '%s\n' "$started"
-}
-
-# ci_local_unit_lock_acquire waits until this process holds the unit-test lock,
-# clearing a lock whose gate is gone.
-ci_local_unit_lock_acquire() {
-  local lock started mine record pid owner_started clock branch worktree
-  lock="$(ci_local_unit_lock_path)"
-  started="$(ci_local_process_started "$$")"
-  if [[ -z "$started" ]]; then
-    echo "ci-local: cannot read process start times with ps; unit tests run without the machine-wide lock"
-    return 0
-  fi
-  mine="$$|$started|$(date +%s)|$(date +%H:%M)|$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)|$PWD"
-  local poll="${ORI_CI_LOCAL_LOCK_POLL:-15}" queued_at=$SECONDS reported_at=$SECONDS last_owner="" misses=0
-  while ! ln -sn "$mine" "$lock" 2>/dev/null; do
-    if ! record="$(readlink "$lock" 2>/dev/null)"; then
-      # Released between ln and readlink: try again straight away. Missing
-      # again and again means the lock cannot be created at all.
-      misses=$(( misses + 1 ))
-      if (( misses >= 3 )); then
-        echo "ci-local: cannot create $lock; unit tests run without the machine-wide lock"
-        return 0
-      fi
-      continue
-    fi
-    misses=0
-    IFS='|' read -r pid owner_started _ clock branch worktree <<<"$record"
-    if [[ "$pid" == "$$" && "$owner_started" == "$started" ]]; then
-      return 0
-    fi
-    if [[ -z "$owner_started" || "$(ci_local_process_started "$pid")" != "$owner_started" ]]; then
-      # Its gate crashed or was killed. Clear it only if nobody replaced it
-      # since it was read.
-      if [[ "$(readlink "$lock" 2>/dev/null)" == "$record" ]]; then
-        rm -f "$lock"
-        echo "ci-local: cleared a unit-test lock left by ${worktree##*/} ($branch); its gate (pid $pid) is gone"
-      fi
-      continue
-    fi
-    if [[ "$record" != "$last_owner" ]]; then
-      echo "ci-local: unit tests queued behind ${worktree##*/} ($branch), running since $clock (pid $pid); checking every ${poll}s"
-      last_owner="$record"
-      reported_at=$SECONDS
-    elif (( SECONDS - reported_at >= 300 )); then
-      echo "ci-local: still queued behind ${worktree##*/} ($branch), $(( (SECONDS - queued_at) / 60 ))m so far"
-      reported_at=$SECONDS
-    fi
-    sleep "$poll"
-  done
-  if [[ -n "$last_owner" ]]; then
-    echo "ci-local: waited $(( (SECONDS - queued_at) / 60 ))m $(( (SECONDS - queued_at) % 60 ))s for the unit-test lock"
-  fi
-}
-
-# ci_local_unit_lock_release removes the unit-test lock if this process holds
-# it, and leaves anyone else's alone.
-ci_local_unit_lock_release() {
-  local lock record pid owner_started rest
-  lock="$(ci_local_unit_lock_path)"
-  record="$(readlink "$lock" 2>/dev/null)" || return 0
-  IFS='|' read -r pid owner_started rest <<<"$record"
-  if [[ "$pid" == "$$" && -n "$owner_started" && "$owner_started" == "$(ci_local_process_started "$$")" ]]; then
-    rm -f "$lock"
-  fi
-}
-
-# ci_local_with_unit_lock runs a command holding the unit-test lock, unless
-# ORI_CI_LOCAL_LOCK=0 turns the queue off.
+# Let the queue own its ticket, lock and child process group. A foreground
+# command would defer Bash's traps until the entire wait or suite finished.
 ci_local_with_unit_lock() {
-  if [[ "${ORI_CI_LOCAL_LOCK:-1}" == "0" ]]; then
+  if [[ "${ORI_CI_LOCAL_LOCK:-1}" == 0 ]]; then
     "$@"
     return
   fi
-  ci_local_unit_lock_acquire
-  local status=0
-  "$@" || status=$?
-  ci_local_unit_lock_release
+  local queue_pid status=0
+  python3 -u "$CI_LOCAL_SCRIPT_DIR/ci-unit-queue.py" "${queue_kind:-full}" "${unit_snapshot:-}" "$@" &
+  queue_pid=$!
+  trap 'kill -TERM "$queue_pid" 2>/dev/null || :; wait "$queue_pid" || :; exit 130' INT
+  trap 'kill -TERM "$queue_pid" 2>/dev/null || :; wait "$queue_pid" || :; exit 143' TERM HUP
+  wait "$queue_pid" || status=$?
+  trap - INT TERM HUP
   return "$status"
 }
 
@@ -215,7 +134,15 @@ ci_local_with_unit_lock() {
 # once: half the CPUs, at least two. Go's default runs one -race binary per CPU,
 # each with a thread per CPU, which on its own oversubscribes a laptop.
 ci_local_unit_parallel() {
-  local cpus
+  local cpus override="${ORI_UNIT_TEST_PARALLEL:-}"
+  if [[ -n "$override" ]]; then
+    if [[ ! "$override" =~ ^[1-9][0-9]*$ ]]; then
+      echo 'ci-local: ORI_UNIT_TEST_PARALLEL must be a positive integer' >&2
+      return 2
+    fi
+    printf '%s\n' "$override"
+    return
+  fi
   cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)"
   [[ "$cpus" =~ ^[1-9][0-9]*$ ]] || cpus=4
   if (( cpus / 2 > 2 )); then
@@ -227,7 +154,14 @@ ci_local_unit_parallel() {
 
 ci_local_main() {
   local quick=0 readme="auto" base="origin/dev" keep_going=0 fetch=1 dry_run=0 arg
+  local begin=$SECONDS unit_snapshot=""
+  local delivery="${ORI_CI_LOCAL_DELIVERY:-0}"
+  unset ORI_CI_LOCAL_DELIVERY
   for arg in "$@"; do
+    if [[ "$delivery" == 1 && "$arg" != --readme && "$arg" != --keep-going ]]; then
+      echo "ci-local: refusing $arg at delivery" >&2
+      return 2
+    fi
     case "$arg" in
       --quick) quick=1 ;;
       --readme) readme="yes" ;;
@@ -259,7 +193,11 @@ ci_local_main() {
   }
   cd "$repo_root"
 
-  local unit_gate=unit-tests unit_revision=""
+  if (( ! dry_run )); then
+    unit_snapshot="$(python3 "$CI_LOCAL_SCRIPT_DIR/ci-unit-queue.py" snapshot)" || return 1
+  fi
+
+  local unit_gate=unit-tests
   case "${ORI_CI_LOCAL_PR_UNITS:-0}" in
     0) ;;
     1)
@@ -274,27 +212,72 @@ ci_local_main() {
     if ! git fetch -q origin "${base#origin/}" 2>/dev/null; then
       echo "ci-local: could not fetch ${base}; using full unit scope and ratcheting against the local ref" >&2
       unit_gate=unit-tests
-    elif [[ "$unit_gate" == pr-unit-tests ]] && ! unit_revision="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"; then
-      echo 'ci-local: unit scope full — could not resolve the fetched base' >&2
-      unit_gate=unit-tests
+      [[ "$delivery" != 1 ]] || return 1
+    else
+      # Pin every ratchet and the scope planner to this fetch. A fetch in
+      # another worktree may move the tracking ref while we wait for tests.
+      base="$(git rev-parse --verify 'FETCH_HEAD^{commit}')" || return 1
     fi
   fi
 
   local -a changed go_files go_packages
-  changed=()
-  while IFS= read -r line; do
-    [[ -n "$line" ]] && changed+=("$line")
-  done < <(git diff --name-only --diff-filter=ACMR "$base"...HEAD 2>/dev/null || true)
-  go_files=()
-  for line in "${changed[@]:-}"; do
-    [[ "$line" == *.go ]] && go_files+=("$line")
-  done
-  go_packages=()
-  if (( ${#go_files[@]} )); then
-    while IFS= read -r line; do
-      [[ -n "$line" && -d "$line" ]] && go_packages+=("./$line")
-    done < <(printf '%s\n' "${go_files[@]}" | xargs -n1 dirname | sort -u)
+  local diff_file line dir
+  diff_file="$(mktemp)" || return 1
+  local quick_scope="" selection="" diff_status=0
+  local -a quick_packages
+  quick_packages=()
+  if (( quick )); then
+    python3 "$CI_LOCAL_SCRIPT_DIR/ci-feedback.py" changes "$base" > "$diff_file" || diff_status=$?
+  else
+    git diff --no-renames --name-only -z "$base"...HEAD -- > "$diff_file" || diff_status=$?
   fi
+  if (( diff_status )); then
+    rm -f "$diff_file"
+    echo "ci-local: cannot determine changes against $base" >&2
+    return 1
+  fi
+  changed=()
+  while IFS= read -r -d '' line; do
+    [[ -n "$line" ]] && changed+=("$line")
+  done < "$diff_file"
+  if (( quick )); then
+    echo 'ci-local: quick feedback only · branch + staged + unstaged + untracked paths'
+    if (( ! ${#changed[@]} && dry_run )); then
+      echo 'ci-local: empty selection (dry run)'
+    elif ! selection="$(python3 "$CI_LOCAL_SCRIPT_DIR/ci-feedback.py" quick < "$diff_file")"; then
+      rm -f "$diff_file"
+      return 1
+    else
+      quick_scope="${selection%%$'\n'*}"
+      case "$quick_scope" in
+        affected|full)
+          while IFS= read -r line; do
+            [[ -n "$line" ]] && quick_packages+=("$line")
+          done <<< "${selection#*$'\n'}"
+          if [[ "$quick_scope" == affected ]]; then
+            echo "ci-local: affected short units including importers (${#quick_packages[@]})"
+            printf '  %s\n' "${quick_packages[@]}"
+          else
+            echo "ci-local: full short units (${#quick_packages[@]}) — broad or uncertain change"
+          fi ;;
+        docs|frontend|devtools) echo "ci-local: no Go units selected by $quick_scope policy" ;;
+        *) rm -f "$diff_file"; echo 'ci-local: invalid quick plan' >&2; return 1 ;;
+      esac
+    fi
+  fi
+  rm -f "$diff_file"
+  go_files=()
+  go_packages=()
+  for line in "${changed[@]:-}"; do
+    [[ "$line" == *.go && -f "$line" ]] || continue
+    go_files+=("./$line")
+    dir="$(dirname "./$line")"
+    local seen=0 existing
+    for existing in "${go_packages[@]:-}"; do
+      if [[ "$existing" == "$dir" ]]; then seen=1; break; fi
+    done
+    if (( ! seen )); then go_packages+=("$dir"); fi
+  done
 
   local readme_reason="" run_readme=0
   case "$readme" in
@@ -327,7 +310,7 @@ ci_local_main() {
   # The gates read the branch as committed, which is what a PR carries.
   local dirty
   dirty="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
-  if [[ "$dirty" != "0" ]]; then
+  if (( ! quick )) && [[ "$dirty" != "0" ]]; then
     echo "ci-local: note: $dirty uncommitted change(s) in the tree are not part of the branch these gates read"
   fi
   echo "ci-local: gates: ${plan[*]}"
@@ -341,22 +324,15 @@ ci_local_main() {
     return 0
   fi
 
-  # An interrupted or failed run must not leave other worktrees queued behind it.
-  trap 'ci_local_unit_lock_release' EXIT
-  trap 'ci_local_unit_lock_release; exit 130' INT
-  trap 'ci_local_unit_lock_release; exit 143' TERM
-
   local -a results
   results=()
-  local failed=0 gate gate_base started elapsed status
+  local failed=0 gate started elapsed status
   for gate in "${plan[@]}"; do
     started=$(date +%s)
     status="pass"
     echo
     echo "── ci-local: $gate ──"
-    gate_base="$base"
-    [[ "$gate" != pr-unit-tests ]] || gate_base="$unit_revision"
-    if ! ci_local_run_gate "$gate" "$gate_base" "${go_files[@]:-}" -- "${go_packages[@]:-}"; then
+    if ! ci_local_run_gate "$gate" "$base" "${go_files[@]:-}" -- "${go_packages[@]:-}"; then
       status="FAIL"
       failed=1
     fi
@@ -368,10 +344,17 @@ ci_local_main() {
   done
 
   echo
-  echo "ci-local summary"
+  if (( ! failed )); then
+    local final_snapshot
+    if ! final_snapshot="$(python3 "$CI_LOCAL_SCRIPT_DIR/ci-unit-queue.py" snapshot)" || [[ "$final_snapshot" != "$unit_snapshot" ]]; then
+      echo 'ci-local: stale checks — the checkout changed during validation' >&2
+      failed=1
+    fi
+  fi
+  echo "ci-local summary · $((SECONDS - begin))s end to end (including queue)"
   printf '  %s\n' "${results[@]}"
   if (( failed )); then
-    echo "ci-local: FAILED — fix the gate above and run again (wt pr --skip-checks bypasses this gate)"
+    echo "ci-local: FAILED — fix the gate above and run again"
     return 1
   fi
   echo "ci-local: all gates passed"
@@ -405,11 +388,11 @@ ci_local_run_gate() {
       # CI formats with the Go that go.mod pins; a newer local gofmt aligns
       # some literals differently and would pass what CI rejects.
       local unformatted gofmt_bin
-      gofmt_bin="$("$CI_LOCAL_SCRIPT_DIR/go-toolchain-gofmt.sh")"
-      unformatted="$("$gofmt_bin" -l "${go_files[@]}" 2>&1 || true)"
+      gofmt_bin="$("$CI_LOCAL_SCRIPT_DIR/go-toolchain-gofmt.sh")" || return 1
+      unformatted="$("$gofmt_bin" -l "${go_files[@]}")" || return 1
       if [[ -n "$unformatted" ]]; then
         echo "gofmt would change:"
-        printf '  %s\n' $unformatted
+        printf '  %s\n' "$unformatted"
         return 1
       fi
       echo "gofmt clean"
@@ -425,7 +408,7 @@ ci_local_run_gate() {
       make check-wails-modes
       ;;
     character-assets)
-      [[ -d node_modules ]] || npm ci
+      [[ -d node_modules ]] || npm ci || return 1
       npm run test:character-assets
       ;;
     lint-new)
@@ -433,12 +416,13 @@ ci_local_run_gate() {
         echo "golangci-lint is not installed: https://golangci-lint.run/usage/install/" >&2
         return 1
       }
-      make lint-new
+      make lint-new LINT_BASE="$base"
       ;;
     pr-unit-tests | unit-tests)
       # Full runs keep CI's canonical coverage flags and reporting.
       # A caller's hosted-runner scope or shard must not narrow the local gate.
-      local parallel="${ORI_UNIT_TEST_PARALLEL:-$(ci_local_unit_parallel)}"
+      local parallel
+      parallel="$(ci_local_unit_parallel)" || return 2
       local cache="${ORI_UNIT_TEST_CACHE:-1}"
       if [[ "$gate" == pr-unit-tests ]]; then
         # Use the fetched base's policy, not a classifier edited by this PR.
@@ -446,11 +430,11 @@ ci_local_run_gate() {
         local selection package
         if selection="$(git show "$base:scripts/pr-unit-scope.py" | python3 - local-plan "$base")"; then
           case "$selection" in
-            docs | devtools) return 0 ;;
+            docs | frontend | devtools) return 0 ;;
             full) ;;
             affected$'\n'*)
-              if [[ ! "$parallel" =~ ^[1-9][0-9]*$ || ! "$cache" =~ ^[01]$ ]]; then
-                echo 'ci-local: invalid unit parallelism or cache setting' >&2
+              if [[ ! "$cache" =~ ^[01]$ ]]; then
+                echo 'ci-local: invalid unit cache setting' >&2
                 return 2
               fi
               local -a args=(-short -race -timeout 30m -p "$parallel")
@@ -459,7 +443,8 @@ ci_local_run_gate() {
                 args+=("$package")
                 echo "  $package"
               done <<< "${selection#*$'\n'}"
-              ci_local_with_unit_lock ./scripts/run-test-command.sh go test "${args[@]}"
+              local queue_kind=short
+              ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 ./scripts/run-test-command.sh go test "${args[@]}"
               return $? ;;
             *) echo 'ci-local: unit scope full — unrecognized classifier output' ;;
           esac
@@ -473,11 +458,22 @@ ci_local_run_gate() {
       else
         echo "ci-local: every package reruns (ORI_UNIT_TEST_CACHE=$cache)"
       fi
-      ci_local_with_unit_lock env RUNNER_OS= ORI_UNIT_SHARD= ORI_UNIT_SHARD_COUNT= \
+      ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 RUNNER_OS= ORI_UNIT_SHARD= ORI_UNIT_SHARD_COUNT= \
         ORI_UNIT_TEST_PARALLEL="$parallel" ORI_UNIT_TEST_CACHE="$cache" ./scripts/run-unit-tests.sh
       ;;
     test-unit)
-      make test-unit
+      case "$quick_scope" in
+        docs|frontend|devtools) echo "No Go units required for $quick_scope changes"; return 0 ;;
+        affected|full) ;;
+        *) return 1 ;;
+      esac
+      local queue_kind=full
+      if [[ "$quick_scope" == affected ]]; then queue_kind=short; fi
+      local parallel
+      parallel="$(ci_local_unit_parallel)" || return 2
+      local -a flags=(-short -p "$parallel")
+      [[ "${ORI_UNIT_TEST_CACHE:-1}" != 0 ]] || flags+=(-count=1)
+      ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 ./scripts/run-test-command.sh go test "${flags[@]}" "${quick_packages[@]}"
       ;;
     devtools)
       make test-devtools
@@ -486,11 +482,11 @@ ci_local_run_gate() {
       make test-js
       ;;
     lint-js)
-      [[ -d node_modules ]] || npm ci
+      [[ -d node_modules ]] || npm ci || return 1
       npm run lint
       ;;
     format-js)
-      [[ -d node_modules ]] || npm ci
+      [[ -d node_modules ]] || npm ci || return 1
       npm run format:check
       ;;
     gosec-new)
@@ -499,13 +495,13 @@ ci_local_run_gate() {
       GOSEC_BIN="$gosec_bin" ./scripts/smoke.sh gosec-new "$base"
       ;;
     readme)
-      [[ -d node_modules ]] || npm ci
+      [[ -d node_modules ]] || npm ci || return 1
       if ! npx --no-install playwright --version >/dev/null 2>&1; then
         echo "Playwright is not installed; the README capture needs it: npm ci && npx playwright install chromium" >&2
         return 1
       fi
-      npm run readme:test
-      make readme-check
+      npm run readme:test || return 1
+      make readme-check || return 1
       local run_id="ci-local-$(date +%s)"
       local captured=0
       if bash scripts/readme-refresh.sh capture --run-id "$run_id"; then

@@ -74,6 +74,26 @@ func TestCachedReplaysAreNotFreshExecutionOrSlowTestEvidence(t *testing.T) {
 	}
 }
 
+func TestLocalCacheSummaryChecksEverySelectedPackage(t *testing.T) {
+	input := events(
+		event{Action: "start", Package: "server"},
+		event{Action: "output", Package: "server", Output: "ok  \tserver\t(cached)\n"},
+		event{Action: "pass", Package: "server"},
+		event{Action: "start", Package: "library"},
+		event{Action: "pass", Package: "library", Elapsed: 12},
+	)
+	var out bytes.Buffer
+	if run(strings.NewReader(input), &out, io.Discard, "server", "library") != 0 ||
+		!strings.Contains(out.String(), escaped("server")+" — cached\n- "+escaped("library")+" — ran (12.000s)") {
+		t.Fatal(out.String())
+	}
+	for _, order := range [][]string{{"server"}, {"server", "library", "missing"}, {"server", "server", "library"}} {
+		if run(strings.NewReader(input), io.Discard, io.Discard, order...) == 0 {
+			t.Errorf("accepted wrong order membership %v", order)
+		}
+	}
+}
+
 func TestFailureAndUnsafeLongOutputRemainReadableButCannotIssueCommands(t *testing.T) {
 	name := "TestUnsafe|<img>\n::error::\r\x1b[31m##[warning]"
 	input := events(

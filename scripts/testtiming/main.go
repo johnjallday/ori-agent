@@ -304,9 +304,43 @@ func diagnostics(w io.Writer, text string) error {
 	return nil
 }
 
-func run(input io.Reader, output, stderr io.Writer) int {
+// The local runner already orders the selected packages by weight. Show the
+// heaviest even on a warm run, when the slow table excludes cache replays.
+func (r *report) localSummary(order []string) string {
+	var b strings.Builder
+	b.WriteString("### Heaviest packages by run order (up to 20)\n\n")
+	seen := make(map[string]bool)
+	for i, name := range order {
+		p := r.Packages[name]
+		if p == nil || seen[name] {
+			r.problem("Missing or duplicate selected package: " + name)
+			continue
+		}
+		seen[name] = true
+		if i >= 20 {
+			continue
+		}
+		status := p.Status
+		if p.Cached && status == "pass" {
+			status = "cached"
+		} else if status == "pass" {
+			status = fmt.Sprintf("ran (%.3fs)", p.Elapsed)
+		}
+		_, _ = fmt.Fprintf(&b, "- %s — %s\n", escaped(name), status)
+	}
+	if len(seen) != len(r.Packages) || len(order) == 0 {
+		r.problem("Unexpected package results or empty local run order")
+	}
+	return b.String() + "\n"
+}
+
+func run(input io.Reader, output, stderr io.Writer, order ...string) int {
 	r := summarize(input)
-	if _, err := io.WriteString(output, r.markdown()); err != nil {
+	local := ""
+	if order != nil {
+		local = r.localSummary(order)
+	}
+	if _, err := io.WriteString(output, r.markdown()+local); err != nil {
 		return 1
 	}
 	if !r.failed() {
@@ -341,6 +375,7 @@ func run(input io.Reader, output, stderr io.Writer) int {
 
 func main() {
 	stderrMode := flag.Bool("stderr", false, "quote raw compiler/stderr diagnostics instead of parsing JSON")
+	localOrder := flag.String("local-order", "", "verify selected packages and show cache use in weight order")
 	flag.Parse()
 	if *stderrMode {
 		writeFailed := false
@@ -354,5 +389,14 @@ func main() {
 		}
 		return
 	}
-	os.Exit(run(os.Stdin, os.Stdout, os.Stderr))
+	var order []string
+	if *localOrder != "" {
+		data, err := os.ReadFile(*localOrder) // #nosec G304 -- explicit local CLI input, read only
+		if err != nil || len(strings.TrimSpace(string(data))) == 0 {
+			fmt.Fprintln(os.Stderr, "Cannot read a nonempty local unit run order")
+			os.Exit(1)
+		}
+		order = strings.Fields(string(data))
+	}
+	os.Exit(run(os.Stdin, os.Stdout, os.Stderr, order...))
 }

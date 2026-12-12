@@ -229,9 +229,8 @@ These apply to every feature and are not written into its task list.
   conventional commit; then tick the group and add its findings entry
   (_Findings log_).
 - **The delivery group:** the acceptance demo and complete user journeys; the
-  permission sweep; the manual test guide; the full `make ci-local` gate; the
-  PR body with evidence and limitations; then the _PR readiness gate_ and
-  `wt pr`.
+  permission sweep, manual test guide and PR body with evidence and limitations.
+  Complete the _PR readiness gate_ and use `wt pr` for delivery.
 - **After the PR is open:** the merge and `wt done <feature>` belong to a
   person. Their group stays unchecked.
 
@@ -534,14 +533,14 @@ Claude, Codex, and Pi; harness-specific entrypoints must not define another one.
   Reuse a passing result only while its relevant code, dependencies, fixtures,
   and environment are unchanged; otherwise rerun the affected checks. Do not run
   the same suite twice merely to tick a box.
-- At delivery, run broad regression, complete user journeys, the relevant
-  browser/layout/theme matrix, and the full required `make ci-local` gate
-  (including ratcheted lint, scoped security, and frontend checks). Keep these
-  out of routine group checkpoints unless coupling or an identified risk makes
-  earlier coverage necessary; record that reason.
-- The full repository gate belongs at delivery, not after each group. Rerun it
-  when subsequent changes invalidate its result. This does not bypass `wt pr`'s
-  mandatory pre-push checks or authorize `--skip-checks`.
+- At delivery, finish broad regression, complete user journeys and the relevant
+  browser/layout/theme matrix. Keep them out of routine group checkpoints
+  unless coupling or an identified risk makes earlier coverage necessary.
+- Run the full required `make ci-local` gate once through `wt pr`'s mandatory
+  pre-push checks. The target applies the trusted PR unit policy and conditional
+  README checks. Standalone `make ci-local` is optional and defaults to full
+  units. Use `ORI_CI_LOCAL_PR_UNITS=0 wt pr` when full units are explicitly
+  required. An earlier run never replaces delivery validation.
 - Scoped checks never replace the final gate. A failed check must be resolved or
   reported as an explicit blocker, not deferred silently to claim a group passed.
 
@@ -706,15 +705,17 @@ Before opening the PR, verify all of the following:
 - Required implementation and acceptance work is complete; no required dependency
   or acceptance check is silently skipped. Report NOT RUN checks as unresolved,
   not as evidence of readiness.
-- Required tests, demos, and the full repository gate (`make ci-local`) passed for
-  the current changes. Scope unrelated baseline findings according to AGENTS.md.
+- Required tests and demos passed for the committed changes. The worktree
+  is clean. Leave the pre-push gate pending in the evidence until it runs.
 - Required milestone commits, the permission sweep, manual test guide, and PR body
   are complete, with real evidence paths and any limitations recorded.
 
-Then open the PR with `wt pr` and end the assigned work with one readiness
-summary and the PR URL. `wt pr` runs `make ci-local` first and pushes nothing
-on failure; a failed gate is a blocker to fix, never a reason for
-`--skip-checks`. The merge and post-merge cleanup items stay unchecked: a
+Then open the PR with `wt pr`. Its target `make ci-local` is the one required local validation.
+Do not run a duplicate gate beforehand. A missing, failed, interrupted or stale
+check blocks the push. Fix the cause and run `wt pr` again. Never use
+`--skip-checks`. Record the actual scope and result in the findings and PR
+body after the gate succeeds. End with a readiness summary and PR URL.
+The merge and post-merge cleanup items stay unchecked: a
 person reviews the PR on GitHub and squash-merges it (`devops.sh merge` does so
 for a feature head), and `wt done` runs only after that. Opening the PR
 authorizes nothing else: no auto-merge, companion publication, installation,

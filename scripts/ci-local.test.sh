@@ -102,6 +102,12 @@ fail() {
   exit 1
 }
 
+# Concurrent worktrees must wait for the linter's own lock and still lint
+# against the base fetched at the start of their gate.
+lint_plan="$(make -C "$repo_root" -n lint-new LINT_BASE=selected-base)"
+grep -q '^golangci-lint run .*--allow-serial-runners .*--new-from-merge-base="selected-base"' <<<"$lint_plan" ||
+  fail 'lint-new must serialize with other worktrees and use the selected base' "$lint_plan"
+
 # Exercise the real planner wiring offline. Other worktrees may advance
 # origin/dev during a lint run, so the unit gate gets the fetched SHA, not a ref.
 pr_repo="$unit_sandbox/pr"
@@ -116,8 +122,26 @@ pr_main() (
 pr_result="$(pr_main)"
 grep -qx "run:pr-unit-tests:$(git -C "$pr_repo" rev-parse HEAD)" <<<"$pr_result" || fail 'unit planner did not get the fetched commit' "$pr_result"
 git -C "$pr_repo" remote remove origin
+git -C "$pr_repo" update-ref refs/remotes/origin/dev HEAD
 pr_result="$(pr_main 2>&1)"
 grep -qx 'run:unit-tests:origin/dev' <<<"$pr_result" || fail 'an unsuccessful fetch did not restore full units' "$pr_result"
+if (cd "$pr_repo" && ORI_CI_LOCAL_DELIVERY=1 ci_local_main --dry-run >/dev/null 2>&1); then
+  fail 'delivery accepted a dry run'
+fi
+if (cd "$pr_repo" && ci_local_main --base=missing --no-fetch --dry-run >/dev/null 2>&1); then
+  fail 'a missing diff was treated as an empty selection'
+fi
+# The gate runs under "if !", so errexit cannot propagate a failed sub-step.
+for failing in ci readme:test readme-check; do
+  (
+    cd "$pr_repo"
+    npm() { [[ "$*" != *"$failing"* ]]; }
+    make() { [[ "$*" != "$failing" ]]; }
+    npx() { return 0; }
+    bash() { return 0; }
+    if ci_local_run_gate readme origin/dev; then fail "ignored failed $failing"; fi
+  )
+done
 
 unit_result="$(
   export RUNNER_OS=macOS ORI_UNIT_SHARD=2 ORI_UNIT_SHARD_COUNT=4
@@ -129,6 +153,20 @@ grep -qx 'canonical full unit runner invoked' <<<"$unit_result" ||
 # Half the CPUs by default, the caller's number when given.
 grep -qx "parallel=$(ci_local_unit_parallel)" <<<"$unit_result" || fail "unit gate did not pass the default parallelism" "$unit_result"
 [[ "$(ci_local_unit_parallel)" -ge 2 ]] || fail "default parallelism below two"
+(
+  getconf() { echo 10; }
+  [[ "$(ci_local_unit_parallel)" == 5 ]]
+  getconf() { echo 1; }
+  [[ "$(ci_local_unit_parallel)" == 2 ]]
+  getconf() { return 1; }
+  [[ "$(ci_local_unit_parallel)" == 2 ]]
+  [[ "$(ORI_UNIT_TEST_PARALLEL=1 ci_local_unit_parallel)" == 1 ]]
+  for invalid in 0 -2 1.5 many; do
+    if ORI_UNIT_TEST_PARALLEL="$invalid" ci_local_unit_parallel 2>/dev/null; then
+      fail "accepted invalid package parallelism $invalid"
+    fi
+  done
+)
 unit_result="$(ORI_UNIT_TEST_PARALLEL=7 run_unit_gate)"
 grep -qx 'parallel=7' <<<"$unit_result" || fail "ORI_UNIT_TEST_PARALLEL was not passed through" "$unit_result"
 
@@ -138,8 +176,8 @@ grep -qx 'cache=1' <<<"$unit_result" || fail "unit gate did not let unchanged pa
 unit_result="$(ORI_UNIT_TEST_CACHE=0 run_unit_gate)"
 grep -qx 'cache=0' <<<"$unit_result" || fail "ORI_UNIT_TEST_CACHE=0 was not passed through" "$unit_result"
 
-# The runner holds the lock, recorded as this process, and leaves none behind.
-grep -q "^lock=$$|" <<<"$unit_result" || fail "the runner did not hold the unit-test lock" "$unit_result"
+# The runner holds the lock, recorded by the queue supervisor, and leaves none behind.
+grep -Eq "^lock=[0-9]+[|]" <<<"$unit_result" || fail "the runner did not hold the unit-test lock" "$unit_result"
 [[ ! -L "$lock" ]] || fail "the unit-test lock outlived the gate"
 
 # A failing run releases the lock and keeps its status.
@@ -152,7 +190,7 @@ UNIT_STATUS=3 run_unit_gate >/dev/null || status=$?
 # runs once it is released.
 sleep 30 &
 holder=$!
-ln -sn "$holder|$(ci_local_process_started "$holder")|0|09:00|feature/other|/x/worktrees/other" "$lock"
+ln -sn "$holder|$(ps -o lstart= -p "$holder")|$(date +%s)|09:00|feature/other|/x/worktrees/other" "$lock"
 run_unit_gate > "$unit_sandbox/queued.log" 2>&1 &
 queued=$!
 for ((i = 0; i < 100; i++)); do
@@ -169,7 +207,7 @@ wait "$queued" || fail "the queued gate failed after the lock was released" "$(c
 grep -q 'waited .* for the unit-test lock' "$unit_sandbox/queued.log" || fail "the queued gate did not say how long it waited"
 
 # With the queue turned off, a held lock is neither waited for nor touched.
-ln -sn "$holder|$(ci_local_process_started "$holder")|0|09:00|feature/other|/x/worktrees/other" "$lock"
+ln -sn "$holder|$(ps -o lstart= -p "$holder")|$(date +%s)|09:00|feature/other|/x/worktrees/other" "$lock"
 held="$(readlink "$lock")"
 ORI_CI_LOCAL_LOCK=0 run_unit_gate >/dev/null || fail "the unit gate failed with the queue turned off"
 [[ -e "$UNIT_RAN" && "$(readlink "$lock")" == "$held" ]] || fail "ORI_CI_LOCAL_LOCK=0 still used the lock"
@@ -188,10 +226,11 @@ unit_result="$(run_unit_gate)"
 grep -q 'cleared a unit-test lock left by reused (feature/reused)' <<<"$unit_result" || fail "a reused pid kept its lock" "$unit_result"
 [[ ! -L "$lock" ]] || fail "the unit-test lock outlived the gate"
 
-# A lock that cannot be created never hangs the gate.
-unit_result="$(ORI_CI_LOCAL_LOCK_DIR="$unit_sandbox/missing" run_unit_gate)" || fail "the unit gate failed without a lock directory" "$unit_result"
-grep -q 'unit tests run without the machine-wide lock' <<<"$unit_result" || fail "a missing lock directory was not reported" "$unit_result"
-[[ -e "$UNIT_RAN" ]] || fail "the unit gate did not run without a lock directory"
+# Never start another suite without a functioning queue.
+if ORI_CI_LOCAL_LOCK_DIR="$unit_sandbox/missing" run_unit_gate > /dev/null 2>&1; then
+  fail "a missing queue directory was ignored"
+fi
+[[ ! -e "$UNIT_RAN" ]] || fail "the unit gate ran without a lock directory"
 
 # The gofmt gate formats with the Go that go.mod pins, not the gofmt on PATH.
 # A newer local gofmt aligns some literals differently and passes what CI's

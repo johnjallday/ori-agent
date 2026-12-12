@@ -40,7 +40,7 @@ make test-js                                # JS unit tests (node --test)
 make fmt
 make vet
 make lint-new                               # CI's changed-code ratchet; not the whole-tree baseline
-make ci-local                               # The pre-PR gate; see AGENTS.md
+make ci-local                               # Optional full run. wt pr owns the required gate.
 ```
 
 `npm test` is the Playwright browser suite (`tests/*.spec.ts`), not the JS unit tests. Those are `make test-js`, or `npm run test:modules` for the module tests alone.

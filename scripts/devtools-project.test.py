@@ -32,7 +32,8 @@ class ProjectTests(unittest.TestCase):
         for key in list(self.env):
             if key.startswith(("HERDR_DEVFLOW_", "ORI_DEVTOOLS_", "ORI_DEMO_", "ORI_KEEP_DEMO_")):
                 self.env.pop(key)
-        for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "CODEX_HOME", "NO_BROWSER"):
+        for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "CODEX_HOME", "NO_BROWSER",
+                    "CI_LOCAL_ARGS", "ORI_CI_LOCAL_PR_UNITS", "ORI_CI_LOCAL_DELIVERY"):
             self.env.pop(key, None)
         self.command(["git", "init", "-q", "-b", "dev", self.dev])
         (self.dev / "go.mod").write_text("module github.com/johnjallday/ori-agent\n")
@@ -42,6 +43,7 @@ class ProjectTests(unittest.TestCase):
                      "lib/feature-claude-profile.py", "lib/plugin-worktrees.py", "demo-server.sh"):
             shutil.copy(ROOT / "scripts" / name, self.dev / "scripts" / name)
         (self.dev / "scripts/ci-local.sh").write_text("# fixture target CI marker\n")
+        (self.dev / "Makefile").write_text("ci-local:\n\t@bash scripts/ci-local.sh\n")
         (self.dev / "scripts/build-folder-picker.sh").write_text(
             'printf "picker:%s\\n" "$PWD" >> "$ADAPTER_EVENTS"\nexit 33\n')
         (self.dev / "package.json").write_text('{}\n')
@@ -51,7 +53,18 @@ class ProjectTests(unittest.TestCase):
         fake = self.root / "fake bin"
         fake.mkdir()
         self.executable(fake / "npm", '#!/bin/sh\nprintf "npm:%s:%s\\n" "$PWD" "$*" >> "$ADAPTER_EVENTS"\nexit 31\n')
-        self.executable(fake / "make", '#!/bin/sh\nprintf "make:%s:%s:pr_units=%s\\n" "$PWD" "$*" "$ORI_CI_LOCAL_PR_UNITS" >> "$ADAPTER_EVENTS"\nexit "${MAKE_EXIT:-0}"\n')
+        self.executable(fake / "make", '''#!/bin/sh
+printf "make:%s:%s:pr_units=%s\\n" "$PWD" "$*" "$ORI_CI_LOCAL_PR_UNITS" >> "$ADAPTER_EVENTS"
+if [ "$*" = ci-local ]; then
+  [ "$ORI_CI_LOCAL_DELIVERY" = 1 ] && [ -z "$MAKEFLAGS$MFLAGS$GNUMAKEFLAGS$MAKEFILES" ] || exit 15
+  case "$MAKE_CHANGE" in
+    head) git commit --allow-empty -qm newer ;;
+    branch) git switch -qc feature/other ;;
+    dirty) touch new-file ;;
+  esac
+fi
+exit "${MAKE_EXIT:-0}"
+''')
         # Working directories of "every process": one unrelated, plus FAKE_LSOF_CWD.
         self.executable(fake / "lsof", '''#!/bin/sh
 [ "${FAKE_LSOF_SILENT:-0}" = 1 ] && exit 1
@@ -632,6 +645,23 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         self.adapter("pre-pr", status=2)
         self.assertEqual((self.root / "events").read_bytes(), events)
         self.adapter("pre-pr", "unexpected", status=2)
+
+    def test_pre_pr_accepts_only_additive_options_and_one_real_invocation(self):
+        for option in ("--quick", "--help", "--dry-run", "--no-readme", "--no-fetch",
+                       "--base=HEAD", "--readme --quick", "--readme\n--dry-run"):
+            self.adapter("pre-pr", env={"CI_LOCAL_ARGS": option}, status=2)
+        self.adapter("pre-pr", env={"CI_LOCAL_ARGS": "--keep-going --readme",
+                                    "MAKEFLAGS": "ni", "MFLAGS": "-n", "GNUMAKEFLAGS": "-i",
+                                    "MAKEFILES": "other.mk"})
+        self.assertEqual(len((self.root / "events").read_text().splitlines()), 1)
+
+    def test_pre_pr_refuses_interruption_or_a_stale_checkout(self):
+        self.adapter("pre-pr", env={"MAKE_EXIT": "130"}, status=130)
+        for change in ("head", "branch", "dirty"):
+            result = self.adapter("pre-pr", env={"MAKE_CHANGE": change}, status=1)
+            self.assertIn("Stale pre-push", result.stderr)
+        self.adapter("pre-pr", status=1)  # remains dirty, no new make
+        self.assertEqual(len((self.root / "events").read_text().splitlines()), 4)
 
 
 if __name__ == "__main__":
