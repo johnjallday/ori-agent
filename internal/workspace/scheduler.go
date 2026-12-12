@@ -375,6 +375,9 @@ func (ts *TaskScheduler) skipMissedTaskSchedule(ws *Workspace, task *Task, now t
 	var nextRun *time.Time
 
 	if err := MutateTaskAndSave(ts.workspaceStore, ws, task.ID, func(t *Task) error {
+		if changedChatFiring(t, task) {
+			return nil
+		}
 		if t.Schedule == nil {
 			return fmt.Errorf("task %q has no schedule", t.ID)
 		}
@@ -462,6 +465,7 @@ func (ts *TaskScheduler) checkLegacyScheduledTasks(ws *Workspace, now time.Time)
 // executeTaskSchedule resets a task and queues it for re-execution based on its schedule.
 // This is the new approach where schedule is directly on the task.
 func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time.Time) {
+	errChatFiringChanged := errors.New("reviewed firing changed")
 	if err := RequireWorkspaceExecution(context.Background(), ts.workspaceStore, ws.ID, true); err != nil {
 		return
 	}
@@ -491,6 +495,10 @@ func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time
 	)
 
 	if err := MutateTaskAndSave(ts.workspaceStore, ws, task.ID, func(t *Task) error {
+		// A pause, edit, cancel or another firing may have won since the poll.
+		if changedChatFiring(t, task) || (FirstTaskRecipe(t) == ChatRecipe && t.NextRun.After(now)) {
+			return errChatFiringChanged
+		}
 		if t.Schedule == nil {
 			return fmt.Errorf("task %q has no schedule", t.ID)
 		}
@@ -505,6 +513,9 @@ func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time
 		// its real outcome. Counting the firing too made one run read as two, and
 		// made MaxRuns stop at half.
 		t.LastRun = &now
+		if FirstTaskRecipe(t) == ChatRecipe {
+			t.Context[chatFiring] = now.UTC().Format(time.RFC3339Nano)
+		}
 		t.FailureCount = 0 // Reset failure count on successful trigger
 
 		// Calculate next run
@@ -521,6 +532,9 @@ func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time
 		scheduleName = t.ScheduleName
 		return nil
 	}); err != nil {
+		if errors.Is(err, errChatFiringChanged) {
+			return
+		}
 		logger.Error("Failed to record scheduled task execution", logger.Fields{"error": err, "task_id": task.ID})
 		// A firing that could not start is a failure the ticket shows, never a
 		// silent skip.
@@ -551,6 +565,9 @@ func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time
 // switches a recurring schedule off.
 func (ts *TaskScheduler) skipBusyFiring(ws *Workspace, task *Task, now time.Time) {
 	if err := MutateTaskAndSave(ts.workspaceStore, ws, task.ID, func(t *Task) error {
+		if changedChatFiring(t, task) {
+			return nil
+		}
 		t.ExecutionHistory = append(t.ExecutionHistory, TaskExecution{
 			TaskID:     t.ID,
 			ExecutedAt: now,
@@ -583,6 +600,9 @@ func (ts *TaskScheduler) recordTaskScheduleFailure(ws *Workspace, task *Task, er
 	)
 
 	if mutErr := MutateTaskAndSave(ts.workspaceStore, ws, task.ID, func(t *Task) error {
+		if changedChatFiring(t, task) {
+			return nil
+		}
 		t.FailureCount++
 		t.ExecutionHistory = append(t.ExecutionHistory, TaskExecution{
 			TaskID:     t.ID,
@@ -832,6 +852,12 @@ var nowFunc = time.Now
 // CalculateNextRun calculates the next execution time based on the schedule configuration.
 func CalculateNextRun(config ScheduleConfig, lastRun time.Time) *time.Time {
 	now := nowFunc()
+	if config.TimeZone != "" && (config.Type == ScheduleDaily || config.Type == ScheduleWeekly) {
+		if lastRun.After(now) {
+			now = lastRun
+		}
+		return NextChatRun(config, now)
+	}
 	switch config.Type {
 	case ScheduleOnce:
 		// One-time execution: return ExecuteAt if task hasn't run yet, nil otherwise

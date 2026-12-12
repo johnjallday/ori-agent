@@ -28,6 +28,7 @@ MODEL = "ori-workspace-fixture"
 # The runs on plain wt demo, by flag: the spec, the variable that hands it the
 # sandbox path, and the log kept with the evidence. No flag runs DEFAULT_DEMO.
 PLAIN_DEMOS = {
+    "delegation": ("tests/conversational-delegation.spec.ts", "ORI_DELEGATION_SANDBOX", "delegation.log"),
     "discovery_interface": ("tests/personal-assistant-discovery-interface.spec.ts",
                             "ORI_DISCOVERY_INTERFACE_SANDBOX", "discovery-interface.log"),
     "discovery_continuity": ("tests/personal-assistant-discovery-continuity.spec.ts",
@@ -715,6 +716,13 @@ def provider_handler(state_dir, folder_response=False, discovery_research=False,
                 if operate:
                     audit_operate_harness(state_dir, request)
                 worker = worker_reply(state_dir, request) if operate else None
+                messages = request.get('messages', [])
+                if messages and 'using only the reviewed brief' in messages[0].get('content', ''):
+                    prompt = messages[-1]['content']
+                    if (len(messages) != 2 or request.get('tools') or not all(marker in prompt for marker in (
+                            'Compare the quotes including installation.', 'North: $70', 'South: $90'))):
+                        raise ValueError('expected a tools-off comparison with both reviewed sources')
+                    worker = {'answer': 'North costs $20 less and includes installation.'}
                 if worker is not None:
                     if "error" in worker:
                         self.reply(500, {"error": worker["error"]})
@@ -849,6 +857,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8954)
+    parser.add_argument("--delegation", action="store_true", help="wt demo: chat delegation in HQ and Manager conversations")
     parser.add_argument("--extra-spec", action="append", type=browser_spec, default=[],
                         help="Also run an explicit worktree-local browser regression against this same isolated host")
     parser.add_argument("--evidence-dir", type=evidence_directory,
@@ -948,9 +957,10 @@ def main():
         env.update(ORI_DEMO_NO_CODEX="1", ORI_DEMO_OPEN="0", ORI_DEMO_REQUIRE_FREE_PORT="1",
                    ORI_ASSISTANT_EVIDENCE_DIR=str(evidence),
                    OLLAMA_BASE_URL=f"http://127.0.0.1:{provider.server_port}")
-        # Two demos restart the same isolated host on the same data between two
+        # These demos restart the same isolated host on the same data between two
         # runs of their spec. Each has its own phase variable.
         restart_phase = ("ORI_DISCOVERY_CONTINUITY_PHASE" if args.discovery_continuity else
+                         "ORI_DELEGATION_PHASE" if args.delegation else
                          "ORI_OPERATE_RESULT_PHASE" if args.operate_result else None)
         if restart_phase:
             env.update({"ORI_KEEP_DEMO_SANDBOX": "1", restart_phase: "seed"})

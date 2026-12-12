@@ -1,0 +1,95 @@
+.chat-delegation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.75rem 0.25rem;
+  overflow-wrap: anywhere;
+}
+.chat-delegation fieldset {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.65rem;
+  border-inline-start: 3px solid var(--accent-color, currentColor);
+  padding-inline-start: 0.75rem;
+}
+.chat-delegation legend {
+  font-size: 1rem;
+  font-weight: 650;
+  margin: 0;
+}
+.chat-delegation label {
+  display: grid;
+  min-width: 0;
+  font-size: 0.875rem;
+  gap: 0.25rem;
+}
+.chat-delegation fieldset > :is(legend, div, label:has(textarea)),
+.chat-delegation p {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+}
+.chat-delegation fieldset > div {
+  max-height: 9rem;
+  overflow-y: auto;
+}
+.chat-delegation div > label {
+  grid-template-columns: auto 1fr;
+  padding: 0.3rem;
+}
+.chat-delegation :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+.chat-delegation [role="status"] {
+  font-size: 0.875rem;
+  margin: 0;
+}
+.chat-delegation :is(strong, details) {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.chat-delegation details p {
+  white-space: pre-wrap;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border-inline-start: 2px solid currentColor;
+}
+.chat-delegation :is(a, summary) {
+  display: inline-block;
+  min-height: 1.75rem;
+  padding-block: 0.2rem;
+}
+.chat-delegation details > summary {
+  display: list-item;
+}
+.ws-map-tile[data-ws-id] > .ws-map-tile-flag.has-chat-work {
+  color: var(--ws-ink);
+  font-weight: 650;
+  letter-spacing: normal;
+}
+.chat-delegation summary,
+.ws-map-tile .ws-map-tile-flag.has-chat-work {
+  cursor: pointer;
+  pointer-events: auto;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.chat-work-list {
+  max-width: min(28rem, 95vw);
+  padding: 1rem;
+  border-radius: 1rem;
+}
+.chat-work-list button {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  white-space: normal;
+  text-align: start;
+}
+.chat-delegation :is(p:empty, div:empty, [hidden]) {
+  display: none;
+}

@@ -1344,6 +1344,7 @@ async function openFolderReport(workspaceId, ref, trigger) {
     return false;
   }
   const transcript = document.getElementById('homeAssistantConversation');
+  if (target.chatWork) return hydrated;
   const row = attachFolderAgentChatCard(transcript, workspaceId);
   // A row that now carries the report's card offers no Keep (FR15).
   decorateEntryReplies(transcript);
@@ -1636,6 +1637,7 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
       if (element && row.id) {
         element.dataset.leadMessageId = row.id;
         element.dataset.leadSessionId = loaded.session.id;
+        window.OriChatDelegation?.restoreOffer(element);
       }
     }
     // The folder agent's report, when this thread holds it, carries its card.

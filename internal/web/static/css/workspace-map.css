@@ -2993,6 +2993,7 @@
    Working LEDs (including live feed changes) and wait marks stay explicit. */
 .ws-map-tile:not(:hover, :focus-visible, .is-selected, .is-multi) > [data-routine],
 .ws-map-tile:not(:hover, :focus-visible, .is-selected, .is-multi)
+  .ws-map-tile-flag:not(.has-chat-work)
   .ws-map-led:not(.is-working)
   + .ws-map-tile-status {
   visibility: hidden;

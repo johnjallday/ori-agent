@@ -331,6 +331,16 @@ async function installFixtureRoutes(page: Page) {
       await json(route, { profile: { timezone: 'UTC' } });
       return;
     }
+    // No work originates in a chat in this scenario. Only the read-only
+    // activity poll is expected; review and write requests must still fail.
+    if (
+      pathWithQuery === '/api/chat/delegation' &&
+      request.method() === 'POST' &&
+      request.postData() === JSON.stringify({ action: 'activity' })
+    ) {
+      await json(route, { work: [] });
+      return;
+    }
     // Home's README scenes use the established Personal HQ relationship so
     // the hero can intentionally photograph Today in its on-demand drawer.
     // Other routes keep the unbound state and avoid changing their scenes.

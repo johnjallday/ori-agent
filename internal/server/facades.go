@@ -134,6 +134,7 @@ type StorageSystemFacade struct {
 
 // WorkflowSystemFacade manages workspace orchestration dependencies
 type WorkflowSystemFacade struct {
+	chatExecutor          *workspace.LLMTaskHandler
 	TaskExecutor          *workspace.TaskExecutor
 	StepExecutor          *workspace.StepExecutor
 	TaskScheduler         *workspace.TaskScheduler
