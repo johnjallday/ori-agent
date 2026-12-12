@@ -957,9 +957,10 @@ def main():
         env.update(ORI_DEMO_NO_CODEX="1", ORI_DEMO_OPEN="0", ORI_DEMO_REQUIRE_FREE_PORT="1",
                    ORI_ASSISTANT_EVIDENCE_DIR=str(evidence),
                    OLLAMA_BASE_URL=f"http://127.0.0.1:{provider.server_port}")
-        # Two demos restart the same isolated host on the same data between two
+        # These demos restart the same isolated host on the same data between two
         # runs of their spec. Each has its own phase variable.
         restart_phase = ("ORI_DISCOVERY_CONTINUITY_PHASE" if args.discovery_continuity else
+                         "ORI_DELEGATION_PHASE" if args.delegation else
                          "ORI_OPERATE_RESULT_PHASE" if args.operate_result else None)
         if restart_phase:
             env.update({"ORI_KEEP_DEMO_SANDBOX": "1", restart_phase: "seed"})

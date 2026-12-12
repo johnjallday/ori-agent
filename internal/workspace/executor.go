@@ -484,10 +484,9 @@ func (te *TaskExecutor) checkAndExecuteTasks() {
 			if ws.Tasks[i].AwaitingExecutionIntent {
 				continue
 			}
-			// A task under a host recipe runs when the user starts it and at no
-			// other time. Being assigned (to another agent, or again after its
-			// ticket was reopened) is not a start.
-			if recipe := FirstTaskRecipe(&ws.Tasks[i]); recipe != "" && !(recipe == ChatRecipe && chatFiringQueued(&ws.Tasks[i])) {
+			// Assignment alone is not consent to run a recipe. Only a reviewed
+			// recurring assignment can be picked up from the scheduler here.
+			if FirstTaskRecipe(&ws.Tasks[i]) != "" && !chatFiringQueued(&ws.Tasks[i]) {
 				continue
 			}
 			task := ws.Tasks[i]

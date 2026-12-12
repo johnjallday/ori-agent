@@ -1,13 +1,41 @@
 // A suggestion belongs to one saved turn. Only pressing the enabled review
 // button submits a write; check, hydration and refresh are read-only.
 let active;
+const work = new Map();
+let poll;
+let generation = 0;
 export function restoreOffer(row) {
-  if (
-    active &&
-    row.dataset.leadMessageId === active.message &&
-    row.dataset.leadSessionId === active.conversation
-  )
-    row.firstElementChild?.append(active.host);
+  const message = row.dataset.leadMessageId || row.dataset.messageId;
+  const conversation = row.dataset.leadSessionId || row.dataset.conversationId;
+  const data = work.get(message);
+  const bubble = row.firstElementChild;
+  if (!bubble) return;
+  if (data && data.conversation === conversation) {
+    let host = bubble.querySelector('.chat-delegation');
+    if (!host) {
+      host = element('div');
+      host.className = 'chat-delegation';
+      bubble.append(host);
+    }
+    if (
+      !host.querySelector('input,textarea,fieldset:disabled') &&
+      host.dataset.snapshot !== snapshot(data)
+    )
+      receipt(host, data);
+  } else if (active && message === active.message && conversation === active.conversation)
+    bubble.append(active.host);
+}
+function snapshot(data) {
+  return JSON.stringify([
+    data.status,
+    data.version,
+    data.next,
+    data.runs,
+    data.title,
+    data.agent,
+    data.reason,
+    data.slug
+  ]);
 }
 function element(tag, text = '') {
   const node = document.createElement(tag);
@@ -142,7 +170,45 @@ function scheduleControls(host, data) {
     notice
   );
 }
+function showRuns(host, data) {
+  for (const run of [...data.runs].reverse()) {
+    const details = element('details');
+    details.dataset.run = run.key;
+    const label = run.status === 'success' ? 'Open result' : 'Run · ' + run.status;
+    const summary = element('summary', label + ' · ' + new Date(run.at).toLocaleString());
+    const body = element('p');
+    details.append(summary, body);
+    details.ontoggle = async () => {
+      if (!details.open || body.dataset.loaded) return;
+      body.textContent = 'Loading…';
+      try {
+        const result = await request('result', {
+          message: data.message,
+          manager: data.manager,
+          conversation: data.conversation,
+          workspace: data.workspace,
+          run: run.key
+        });
+        body.textContent = result.result;
+        body.dataset.loaded = 'yes';
+      } catch (error) {
+        body.textContent = error.message;
+      }
+    };
+    host.append(details);
+  }
+}
 function receipt(host, data) {
+  const previous = work.get(data.message);
+  work.set(data.message, data);
+  if (!previous || snapshot(previous) !== snapshot(data)) {
+    // A poll started before the write must not erase its receipt.
+    generation++;
+    schedulePoll(500);
+  }
+  host.dataset.snapshot = snapshot(data);
+  host.dataset.chatWork = data.ticket;
+  const opened = Array.from(host.querySelectorAll('details[open]'));
   const link = element('a', 'Open ticket');
   link.href = `/workspaces/${encodeURIComponent(data.slug)}/task/${encodeURIComponent(data.ticket)}`;
   if (active?.host === host) active = null;
@@ -153,14 +219,29 @@ function receipt(host, data) {
     : data.scheduled
       ? 'Schedule cancelled'
       : '';
-  host.replaceChildren(
-    element('strong', data.title),
-    element(
-      'p',
-      schedule || data.reason || `Saved for ${data.agent}. Check the ticket for progress.`
-    ),
-    link
+  const progress = element(
+    'p',
+    [
+      data.agent + ' · ' + data.status,
+      schedule && data.status !== 'Scheduled'
+        ? schedule
+        : data.next
+          ? 'Next: ' + nextLabel(data.next, data.schedule.time_zone)
+          : '',
+      data.reason
+    ]
+      .filter(Boolean)
+      .join(' · ')
   );
+  progress.setAttribute('role', 'status');
+  host.replaceChildren(element('strong', data.title), progress, link);
+  showRuns(host, data);
+  for (const disclosure of opened) {
+    const same = Array.from(host.querySelectorAll('details')).find(
+      d => d.dataset.run === disclosure.dataset.run
+    );
+    same?.replaceWith(disclosure);
+  }
   if (data.schedule) scheduleControls(host, data);
 }
 export function offerWork(row, offer, origin) {
@@ -368,4 +449,128 @@ function review(host, origin, data, status, dismiss, offer) {
   roster();
   brief.focus();
 }
-if (typeof window !== 'undefined') window.OriChatDelegation = { offerWork, restoreOffer };
+function schedulePoll(delay) {
+  clearTimeout(poll);
+  poll = setTimeout(refreshWork, delay);
+}
+export function mapLabels(rows) {
+  const labels = Object.create(null);
+  const priority = [
+    'Needs input',
+    'Blocked',
+    'Running',
+    'Failed',
+    'Starting',
+    'Queued',
+    'Scheduled',
+    'Paused',
+    'Finished'
+  ];
+  const rank = row => {
+    const idx = priority.indexOf(row.status);
+    return idx < 0 ? priority.length : idx;
+  };
+  for (const row of [...rows].sort((a, b) => rank(a) - rank(b)))
+    labels[row.workspace] ??= row.status;
+  return labels;
+}
+async function refreshWork() {
+  if (document.hidden) return;
+  const key = ++generation;
+  try {
+    const { work: rows } = await request('activity', {});
+    if (key !== generation) return;
+    work.clear();
+    for (const data of rows) work.set(data.message, data);
+    document.querySelectorAll('#homeAssistantConversation [data-chat-work]').forEach(host => {
+      if (!rows.some(data => data.ticket === host.dataset.chatWork)) host.remove();
+    });
+    document
+      .querySelectorAll(
+        '#homeAssistantConversation [data-message-id], #homeAssistantConversation [data-lead-message-id]'
+      )
+      .forEach(restoreOffer);
+    window.OriWorkspaceMap?.updateChatWork?.(mapLabels(rows));
+    const target = new URL(location.href).searchParams.get('chatWork');
+    if (target && window.PersonalAssistantPanel?.openFolderReport) {
+      const url = new URL(location.href);
+      url.searchParams.delete('chatWork');
+      history.replaceState(null, '', url);
+      const item = rows.find(row => row.ticket === target);
+      if (item) await visit(item);
+    }
+    const fast = rows.some(
+      data =>
+        ['Queued', 'Running', 'Starting'].includes(data.status) ||
+        (data.next && Date.parse(data.next) < Date.now() + 20000)
+    );
+    schedulePoll(fast ? 2500 : 15000);
+  } catch {
+    if (key !== generation) return;
+    document.querySelectorAll('[data-chat-work] > [role=status]').forEach(status => {
+      status.textContent = 'Reconnecting…';
+      status.closest('[data-chat-work]').dataset.snapshot = '';
+    });
+    schedulePoll(6000);
+  }
+}
+async function visit(data, trigger) {
+  const panel = window.PersonalAssistantPanel;
+  const conversations = window.PersonalAssistantConversation;
+  const input = document.getElementById('personalAssistantInput');
+  if (input?.value && (data.manager || conversations?.currentId() !== data.conversation)) {
+    panel.open(trigger);
+    conversations.notify('Finish your draft before switching conversations.');
+    return;
+  }
+  if (data.manager) {
+    const path = `/workspaces/${encodeURIComponent(data.slug)}`;
+    if (location.pathname !== path) {
+      location.assign(path + '?chatWork=' + encodeURIComponent(data.ticket));
+      return;
+    }
+    await panel.openFolderReport(
+      data.workspace,
+      { sessionID: data.conversation, messageID: data.message, chatWork: true },
+      trigger
+    );
+  } else {
+    panel.open(trigger);
+    if (!panel.choosePersonal()) return;
+    if (conversations.currentId() !== data.conversation)
+      await conversations.resume(data.conversation, { beforeNavigate: () => !input?.value });
+  }
+  const target = document.querySelector(`[data-chat-work="${CSS.escape(data.ticket)}"]`);
+  (target?.querySelector('summary') || target?.querySelector('a'))?.focus();
+  target?.scrollIntoView({ block: 'nearest' });
+}
+function openWork(id, trigger) {
+  const rows = Array.from(work.values()).filter(row => row.workspace === id);
+  if (rows.length === 1) {
+    void visit(rows[0], trigger);
+    return;
+  }
+  const dialog = element('dialog');
+  dialog.className = 'chat-work-list ui-section';
+  dialog.setAttribute('aria-label', 'Work from chat');
+  dialog.append(element('h2', 'Work from chat'));
+  for (const row of rows)
+    dialog.append(
+      button(row.status + ' · ' + row.title, () => {
+        dialog.close();
+        void visit(row, trigger);
+      })
+    );
+  dialog.append(button('Close', () => dialog.close()));
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+if (typeof window !== 'undefined') {
+  window.OriChatDelegation = { offerWork, restoreOffer, openWork };
+  document.addEventListener('visibilitychange', () => schedulePoll(0));
+  document.addEventListener('personal-assistant:opened', () => schedulePoll(0));
+  window.addEventListener('online', () => schedulePoll(0));
+  window.addEventListener('pageshow', () => schedulePoll(0));
+  schedulePoll(250);
+}

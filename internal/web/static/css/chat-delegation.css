@@ -47,6 +47,36 @@
   font-size: 0.875rem;
   margin: 0;
 }
+.chat-delegation :is(strong, details) {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.chat-delegation details p {
+  white-space: pre-wrap;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border-left: 2px solid currentColor;
+}
+.chat-delegation summary,
+.ws-map-tile .ws-map-tile-flag.has-chat-work {
+  cursor: pointer;
+  pointer-events: auto;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.chat-work-list {
+  max-width: min(28rem, 95vw);
+  padding: 1rem;
+  border-radius: 1rem;
+}
+.chat-work-list button {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  white-space: normal;
+  text-align: start;
+}
 .chat-delegation :is(p:empty, div:empty, [hidden]) {
   display: none;
 }

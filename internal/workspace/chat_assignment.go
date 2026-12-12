@@ -61,7 +61,7 @@ func (a ChatAssignment) member(ws *Workspace) bool {
 	return false
 }
 
-var errChatAccess = errors.New("Check the workspace, agent and linked files. Access or inputs changed or are unavailable.")
+var errChatAccess = errors.New("access or inputs changed or are unavailable; check the workspace, agent and linked files")
 
 // chatPage lists a single confirmed Files link, never a path from the brief.
 func chatPage(ws *Workspace, id string) (DirectoryReference, string, DirectoryListing, error) {
@@ -215,7 +215,7 @@ func (r ChatRunner) Ready(t Task) *TaskBlockedError {
 	return nil
 }
 func chatBlocked() *TaskBlockedError {
-	return &TaskBlockedError{ReasonCode: "delegation_changed", Reason: errChatAccess.Error()}
+	return &TaskBlockedError{ReasonCode: "delegation_changed", Reason: "Access or inputs changed or are unavailable. Check the workspace, agent and linked files."}
 }
 
 func (r ChatRunner) Brief(_ context.Context, t Task, _ int) (RecipeBrief, error) {

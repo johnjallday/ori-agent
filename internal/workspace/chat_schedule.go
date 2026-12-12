@@ -55,7 +55,7 @@ func (t *Task) ChatScheduleVersion() string {
 // ChangeChatSchedule never starts work. A stale receipt cannot resurrect or
 // override a later edit. Pausing/cancelling remains possible after revocation.
 func ChangeChatSchedule(store Store, wsID, id, owner, message, version, action string, config *ScheduleConfig) error {
-	stale := errors.New("This schedule changed. Check the ticket and try again.")
+	stale := errors.New("schedule changed; check the ticket and try again")
 	return store.Update(wsID, func(ws *Workspace) error {
 		if !InboxReviewDestination(ws, owner) {
 			return stale

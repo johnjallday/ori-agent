@@ -1344,6 +1344,7 @@ async function openFolderReport(workspaceId, ref, trigger) {
     return false;
   }
   const transcript = document.getElementById('homeAssistantConversation');
+  if (target.chatWork) return hydrated;
   const row = attachFolderAgentChatCard(transcript, workspaceId);
   // A row that now carries the report's card offers no Keep (FR15).
   decorateEntryReplies(transcript);

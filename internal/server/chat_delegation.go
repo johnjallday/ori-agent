@@ -49,6 +49,7 @@ type chatRequest struct {
 	Zone         string                 `json:"zone"`
 	Day          int                    `json:"day"`
 	Version      string                 `json:"version"`
+	Run          string                 `json:"run"`
 }
 type chatChoice struct {
 	ID   string `json:"id"`
@@ -122,6 +123,10 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		orihttp.Forbidden(w, "Reopen this conversation.")
 		return
 	}
+	if q.Action == "activity" {
+		h.activity(w, r, user)
+		return
+	}
 	// Serialize only confirmation with other confirmations and checks, including
 	// two tabs choosing different destinations for the same message.
 	if q.Action == "confirm" || q.Action == "check" {
@@ -134,6 +139,10 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte("ori:chat:"+q.Message)).String()
+	if q.Action == "result" {
+		h.result(w, q, user, id)
+		return
+	}
 	config := &workspace.ScheduleConfig{Type: q.Cadence, TimeOfDay: q.Clock, DayOfWeek: q.Day, TimeZone: q.Zone}
 	next := workspace.NextChatRun(*config, time.Now())
 	if q.Action == "edit" || q.Action == "pause" || q.Action == "resume" || q.Action == "cancel" || q.Action == "timing" {
@@ -309,12 +318,6 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	orihttp.WriteJSON(w, chatReceipt(fresh, task, reason))
-}
-
-func chatReceipt(ws *workspace.Workspace, t *workspace.Task, reason string) map[string]any {
-	a, _ := workspace.ChatAssignmentOf(t)
-	return map[string]any{"ticket": t.ID, "workspace": ws.ID, "slug": ws.FolderSlug, "title": t.Description, "agent": t.To, "status": t.Status, "reason": reason, "runs": t.ExecutionHistory,
-		"message": a.Message, "conversation": a.Conversation, "manager": a.Manager, "schedule": t.Schedule, "scheduled": a.Schedule != nil, "enabled": t.ScheduleEnabled, "next": t.NextRun, "version": t.ChatScheduleVersion()}
 }
 
 func downloadsRequest(text string) bool {
