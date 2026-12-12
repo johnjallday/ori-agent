@@ -151,7 +151,11 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespon
 	}
 
 	// Make API call
-	completion, err := client.Chat.Completions.New(ctx, params)
+	var options []option.RequestOption
+	if req.ProviderConfiguration != "" {
+		options = append(options, option.WithHTTPClient(reviewedClient(p.httpClient, req.ProviderConfiguration)))
+	}
+	completion, err := client.Chat.Completions.New(ctx, params, options...)
 	if err != nil {
 		// Classify at the boundary, where the structured status and error code
 		// still exist. The task layer must never re-derive this from message text.

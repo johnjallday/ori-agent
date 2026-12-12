@@ -53,6 +53,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Files' place carries a term, a scope and a list of page counts, which the
 	// page escapes into one JSON string: a full one is past the usual limit.
 	limit := int64(2048)
+	if op == "library" {
+		limit = 24 << 10
+	}
 	if op == "files-place" {
 		limit = 8192
 	}
@@ -67,6 +70,16 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var out any
 	switch op {
+	case "library":
+		if h.WorkspaceReady == nil || !h.WorkspaceReady() || r.Header.Get("X-Ori-Search") != "1" {
+			http.Error(w, "Local library only.", http.StatusForbidden)
+			return
+		}
+		var in filesearch.LibraryRequest
+		if !decode(&in) {
+			return
+		}
+		out, e = h.Service.Library(r.Context(), owner, in)
 	case "desk-place":
 		var in struct {
 			Tab   string                `json:"tab"`

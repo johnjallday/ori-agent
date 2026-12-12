@@ -35,13 +35,19 @@ type Source struct {
 }
 
 type Options struct {
-	DB           *sql.DB
-	Policy       func() Policy
-	Native       NativeSearch // optional; nil keeps search entirely on Ori's index
-	Pick         func(context.Context) (string, bool, error)
-	Gate         *resetstate.WorkGate
-	Filing       HistoryLookup
-	ResolveAgent ResolveRecipient
+	LibraryHQ           func(context.Context, string) string
+	LibraryTicket       func(context.Context, string, string, LibraryDeadline) (string, error)
+	LibraryDestinations func(string) []LibraryDestination
+	LibraryPreference   func(context.Context, string, string, string) string
+	LibraryModel        func(string, string) LibraryModel
+	Librarian           func(context.Context, string, string) string
+	DB                  *sql.DB
+	Policy              func() Policy
+	Native              NativeSearch // optional; nil keeps search entirely on Ori's index
+	Pick                func(context.Context) (string, bool, error)
+	Gate                *resetstate.WorkGate
+	Filing              HistoryLookup
+	ResolveAgent        ResolveRecipient
 	// ValidLink checks the live workspace sidecar against its SQL directory reference.
 	ValidLink func(owner, path string, match WorkspaceMatch) bool
 }
@@ -57,21 +63,24 @@ type choice struct {
 }
 type Service struct {
 	Options
-	setupMu      sync.Mutex           // serialize setup confirmation; never held while waiting for user input
-	mu           sync.Mutex           // serializes grant changes, publication, and snapshots
-	places       map[tabKey]*tabPlace // ephemeral view descriptors, never written to the index
-	intents      map[string]choice
-	shares       map[string]pendingShare
-	jobs         map[string]context.CancelFunc
-	trackers     map[string]*tracker
-	serial       chan struct{}
-	lookups      []lookup // bounded, short-lived native candidates and pagination state
-	nativeBusy   chan struct{}
-	life         context.Context
-	cancel       context.CancelFunc
-	wg           sync.WaitGroup
-	dispatch     func(context.Context, string, string) error // nil uses the fixed native document adapter
-	afterPublish func(context.Context)                       // deterministic test barrier, set before starting work
+	libraryApprovals map[string]libraryConsent
+	libraryJobs      map[string]context.CancelFunc
+	librarySerial    chan struct{}
+	setupMu          sync.Mutex           // serialize setup confirmation; never held while waiting for user input
+	mu               sync.Mutex           // serializes grant changes, publication, and snapshots
+	places           map[tabKey]*tabPlace // ephemeral view descriptors, never written to the index
+	intents          map[string]choice
+	shares           map[string]pendingShare
+	jobs             map[string]context.CancelFunc
+	trackers         map[string]*tracker
+	serial           chan struct{}
+	lookups          []lookup // bounded, short-lived native candidates and pagination state
+	nativeBusy       chan struct{}
+	life             context.Context
+	cancel           context.CancelFunc
+	wg               sync.WaitGroup
+	dispatch         func(context.Context, string, string) error // nil uses the fixed native document adapter
+	afterPublish     func(context.Context)                       // deterministic test barrier, set before starting work
 }
 
 func New(ctx context.Context, o Options) (*Service, error) {
@@ -84,7 +93,20 @@ func New(ctx context.Context, o Options) (*Service, error) {
 		return nil, ErrUnavailable
 	}
 	life, cancel := context.WithCancel(context.Background())
-	s := &Service{Options: o, places: make(map[tabKey]*tabPlace), intents: map[string]choice{}, shares: map[string]pendingShare{}, jobs: map[string]context.CancelFunc{}, trackers: map[string]*tracker{}, serial: make(chan struct{}, 1), nativeBusy: make(chan struct{}, 1), life: life, cancel: cancel}
+	s := &Service{
+		Options:          o,
+		libraryApprovals: make(map[string]libraryConsent),
+		libraryJobs:      make(map[string]context.CancelFunc),
+		librarySerial:    make(chan struct{}, 1),
+		places:           make(map[tabKey]*tabPlace),
+		intents:          map[string]choice{},
+		shares:           map[string]pendingShare{},
+		jobs:             map[string]context.CancelFunc{},
+		trackers:         map[string]*tracker{},
+		serial:           make(chan struct{}, 1),
+		nativeBusy:       make(chan struct{}, 1),
+		life:             life, cancel: cancel,
+	}
 	if err := s.resumeUpdates(ctx); err != nil {
 		s.Close()
 		return nil, err
@@ -492,6 +514,7 @@ func (s *Service) Remove(ctx context.Context, owner, id string) error {
 		return ErrUnavailable
 	}
 	delete(s.intents, owner)
+	s.cancelLibraryLocked(id)
 	s.forgetLocked(id)
 	s.stopTrackingLocked(id)
 	for key, place := range s.places {

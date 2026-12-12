@@ -281,3 +281,59 @@ func (h *Handler) handleVerifyDocumentsFolder(w http.ResponseWriter, r *http.Req
 	}
 	_ = orihttp.RespondError(w, http.StatusConflict, "This folder could not be verified. Reopen the workspace to check its current folder.")
 }
+
+// New Workspace keeps its own managed folder and links Documents read-only.
+// Hiring its Manager records a look against that link, not the workspace's
+// own folder. Recheck both the known Documents directory and that exact look
+// for the map and each Library request. Never turn a link into a guided anchor.
+func (h *Handler) linkedDocumentsLibrary(ws *workspace.Workspace) (link, manager string) {
+	if ws == nil || ws.Shape() != workspace.ShapeManaged || ws.OwnerUserID == "" || ws.SharedData[guidedPurposeKey] == documentsPurpose ||
+		h.documentsWitness == nil || h.folderManager == nil || h.agentStore == nil || !h.OrdinaryWorkspace(ws) ||
+		(ws.GetStatus() != "" && ws.GetStatus() != workspace.StatusActive) {
+		return "", ""
+	}
+	lead, ok := ws.FindUniqueAgentInstance(ws.EntryAgentName(), "")
+	if !ok || lead.ID == "" || !lead.EntryPoint || lead.RoleID != blankManagerRoleID {
+		return "", ""
+	}
+	if agent, ok := h.agentStore.GetAgent(lead.Name); !ok || agent == nil {
+		return "", ""
+	}
+	for _, ref := range ws.DirectoryReferences {
+		if ref.WorkspaceID != ws.ID || ref.ID == "" || ref.Purpose != "" || h.documentsWitness(ref.Path, time.Time{}) == "" {
+			continue
+		}
+		key := folderagent.RecordKey{WorkspaceID: ws.ID, Link: ref.ID}
+		if h.folderManager.MatchesLinkedLook(ws.OwnerUserID, key, lead.Name, ref.Path) {
+			return ref.ID, lead.Name
+		}
+	}
+	return "", ""
+}
+
+// DocumentsLibrarian identifies the current Manager. It is deliberately not a
+// content grant. Only Files' separately reviewed library sources supply bytes.
+func (h *Handler) DocumentsLibrarian(ctx context.Context, owner, id string) string {
+	if h == nil || h.workspaceStore == nil || h.folderManager == nil || owner == "" || id == "" {
+		return ""
+	}
+	ws, err := h.workspaceStore.Get(id)
+	if err != nil || ws == nil || ws.ID != id || ws.OwnerUserID != owner || (ws.GetStatus() != "" && ws.GetStatus() != workspace.StatusActive) {
+		return ""
+	}
+	if !ws.IsAnchored() {
+		_, manager := h.linkedDocumentsLibrary(ws)
+		return manager
+	}
+	if ws.SharedData[guidedPurposeKey] == documentsPurpose {
+		if look, ok := h.guidedDocumentsLook(ctx, ws); ok && look.verification == "" {
+			return look.agent
+		}
+		return ""
+	}
+	lead := ws.EntryAgentName()
+	if _, _, _, ok := h.folderManager.HiredInterviewOffer(owner, id, lead); ok {
+		return lead
+	}
+	return ""
+}

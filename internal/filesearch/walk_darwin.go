@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/workspace"
 	"golang.org/x/sys/unix"
 )
 
@@ -124,6 +125,13 @@ type directory struct {
 // Verify every indexed ancestor including the root, independently of whether a
 // path beneath a renamed/replaced parent happens to have the same spelling.
 func verifyChain(v Source, d directory) bool {
+	return verifyDirectory(v, d, false)
+}
+func libraryDirectory(dir *os.File) bool {
+	var record unix.Stat_t
+	return errors.Is(unix.Fstatat(int(dir.Fd()), workspace.WorkspaceConfigFile, &record, unix.AT_SYMLINK_NOFOLLOW), unix.ENOENT)
+}
+func verifyDirectory(v Source, d directory, library bool) bool {
 	parts := strings.Split(d.chain, "/")
 	names := strings.Split(d.rel, "/")
 	p := v.root
@@ -144,14 +152,19 @@ func verifyChain(v Source, d directory) bool {
 			dev = st.Dev
 			got, e = pinnedRoot(f, &st)
 		}
+		allowed := !library || libraryDirectory(f)
 		_ = f.Close()
-		if e != nil || dev != st.Dev || got != w {
+		if e != nil || dev != st.Dev || got != w || !allowed {
 			return false
 		}
 	}
 	return true
 }
 func walk(ctx context.Context, v Source, publish func([]entry) error) error {
+	return walkExcept(ctx, v, nil, false, publish)
+}
+
+func walkExcept(ctx context.Context, v Source, excluded []string, library bool, publish func([]entry) error) error {
 	q := []directory{{chain: v.witness}}
 	seen, dirs, files, bytes := 0, 1, 0, 0
 	var incomplete error
@@ -180,7 +193,13 @@ func walk(ctx context.Context, v Source, publish func([]entry) error) error {
 		// Inspect pinned directory entries only. ReadDir batches bound memory in a flat directory.
 		err = func() error {
 			defer func() { _ = dir.Close() }()
-			if objectWitness(v.witness, &st) != lastWitness(d.chain) {
+			if library && d.depth > 0 {
+				var marker unix.Stat_t
+				if unix.Fstatat(int(dir.Fd()), workspace.WorkspaceConfigFile, &marker, unix.AT_SYMLINK_NOFOLLOW) == nil {
+					return nil
+				}
+			}
+			if objectWitness(v.witness, &st) != lastWitness(d.chain) || library && !verifyDirectory(v, d, true) {
 				return ErrMissing
 			}
 			batch := make([]entry, 0, 64)
@@ -189,7 +208,7 @@ func walk(ctx context.Context, v Source, publish func([]entry) error) error {
 				if len(batch) == 0 {
 					return nil
 				}
-				if !verifyChain(v, d) {
+				if !verifyDirectory(v, d, library) {
 					return ErrMissing
 				}
 				if err := publish(batch); err != nil {
@@ -213,7 +232,7 @@ func walk(ctx context.Context, v Source, publish func([]entry) error) error {
 					if seen > 50000 {
 						return ErrLimit
 					}
-					if strings.HasPrefix(name, ".") {
+					if strings.HasPrefix(name, ".") || library && workspace.ContainedEntryExcluded(name) {
 						continue
 					}
 					if !goodName(name) || len(name) > 255 {
@@ -221,6 +240,9 @@ func walk(ctx context.Context, v Source, publish func([]entry) error) error {
 						continue
 					}
 					rel := filepath.Join(d.rel, name)
+					if excludedPath(rel, excluded) {
+						continue
+					}
 					if len(rel) > 4096 {
 						incomplete = ErrLimit
 						continue

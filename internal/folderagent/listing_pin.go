@@ -20,9 +20,7 @@ func ReleasedFirstLookRecipe(ws *workspace.Workspace, instanceID, bindingID stri
 	if a, assigned := ws.GetToolboxAssignment(instanceID); assigned {
 		// Startup may already have projected the released seat as the
 		// workspace default. Never substitute a user-selected toolbox.
-		const actor = "startup-migration"
-		m, ok := ws.GetToolbox(a.ToolboxID)
-		if !ok || a.Provenance != workspace.ToolboxProvenanceMigration || a.Actor != actor || a.ToolboxVersion != 1 || m.Version != 1 || m.Status != workspace.ToolboxStatusActive || !adviceRecipeMatches(m.CurrentRecipe(), bindingID, a.Provenance, actor, wide) {
+		if !startupAnchorDefault(ws, a, bindingID, wide) {
 			return false
 		}
 	}
@@ -31,6 +29,14 @@ func ReleasedFirstLookRecipe(ws *workspace.Workspace, instanceID, bindingID stri
 		return false
 	}
 	return d.History[0].Version == 1 && adviceRecipeMatches(d.History[0], bindingID, FirstLookProvenance, "Ori", ListingTools()) && adviceRecipeMatches(d.CurrentRecipe(), bindingID, FirstLookProvenance, "Ori", wide)
+}
+
+func startupAnchorDefault(ws *workspace.Workspace, a *workspace.AgentToolboxAssignment, bindingID string, tools []string) bool {
+	const actor = "startup-migration"
+	m, ok := ws.GetToolbox(a.ToolboxID)
+	return ok && a.Provenance == workspace.ToolboxProvenanceMigration && a.Actor == actor &&
+		a.ToolboxVersion == 1 && m.Version == 1 && m.Status == workspace.ToolboxStatusActive &&
+		adviceRecipeMatches(m.CurrentRecipe(), bindingID, a.Provenance, actor, tools)
 }
 
 func adviceRecipeMatches(recipe workspace.ToolboxRecipe, binding, provenance, actor string, want []string) bool {
@@ -44,13 +50,23 @@ func adviceRecipeMatches(recipe workspace.ToolboxRecipe, binding, provenance, ac
 	return !slices.ContainsFunc(want, func(name string) bool { return !slices.Contains(ref.AllowedTools, name) })
 }
 
-// ListingPinAllowed accepts an empty seat or our exact listing-only recipe.
+// ListingPinAllowed accepts a fresh seat or our exact listing-only recipe.
 // An unrelated assignment (or a conflicting definition under our ID) is not
 // consent to replace it. Check both when offering and under the pin write lock.
 func ListingPinAllowed(ws *workspace.Workspace, instanceID, bindingID string) bool {
 	id := "folder-agent-" + instanceID
 	a, assigned := ws.GetToolboxAssignment(instanceID)
 	d, exists := ws.GetToolbox(id)
+	// Restart before the first look gives the formerly empty seat a copy
+	// of the original anchor. Only the unchanged startup default may be
+	// narrowed to listing on an explicit first look. A released pin always
+	// has a definition and cannot qualify here.
+	if assigned && !exists && ws.ToolboxMigration.Migrated() {
+		purpose, _ := ws.GetSharedData("guided_purpose")
+		lead, unique := ws.FindUniqueAgentInstance(ws.EntryAgentName(), "")
+		wide := append(ListingTools(), "read_file", "read_text_file", "read_media_file", "read_multiple_files")
+		return purpose == "documents" && unique && lead.ID == instanceID && startupAnchorDefault(ws, a, bindingID, wide)
+	}
 	if assigned && (!exists || a.ToolboxID != id || a.Provenance != FirstLookProvenance || a.ToolboxVersion != d.Version) {
 		return false
 	}

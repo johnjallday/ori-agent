@@ -175,6 +175,10 @@ function ori_devtools_demo {
   local demo_root="$1" demo_port="${2:-8931}"
   echo "Building $demo_root ..."
   (cd "$demo_root" && go build -o bin/ori-agent ./cmd/server) || return 1
+  if [[ "${ORI_DEMO_SPLIT_PROFILE:-0}" == 1 && -n "${WORKSPACE_DIR:-}" ]]; then
+    echo "Split profile requires no WORKSPACE_DIR." >&2
+    return 2
+  fi
   local demo_parent
   demo_parent="$(cd "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)" || {
     echo "Could not resolve the demo temporary directory"
@@ -189,14 +193,21 @@ function ori_devtools_demo {
   echo "URL:          http://localhost:$demo_port   (Ctrl-C to stop)"
   wt_demo_codex_env
   [[ -z "$WT_DEMO_CODEX_NOTE" ]] || echo "$WT_DEMO_CODEX_NOTE"
+  # Match demo-server.sh. Files deliberately rejects roots inside app data.
+  local demo_home="$demo_dir" demo_data="$demo_dir"
+  if [[ "${ORI_DEMO_SPLIT_PROFILE:-0}" == 1 ]]; then
+    demo_home="$demo_dir/home"
+    demo_data="$demo_dir/data"
+    mkdir -m 700 "$demo_home" "$demo_data" || return 1
+  fi
   local demo_status=0
   local -a reset_launch_args=()
   [[ "${ORI_DEMO_MANAGED_RESTART:-0}" != "1" ]] || reset_launch_args=(-managed-restart)
   {
     if [[ "${ORI_DEMO_OPEN:-0}" == "1" ]]; then
-      (cd "$demo_dir" && env -u NO_BROWSER "${WT_DEMO_CODEX_ENV[@]}" HOME="$demo_dir" XDG_CONFIG_HOME="$demo_dir/.config" ORI_DATA_DIR="$demo_dir" PORT="$demo_port" ORI_NO_DESKTOP_OPEN=1 "$demo_root/bin/ori-agent" "${reset_launch_args[@]}") || demo_status=$?
+      (cd "$demo_dir" && env -u NO_BROWSER "${WT_DEMO_CODEX_ENV[@]}" HOME="$demo_home" XDG_CONFIG_HOME="$demo_home/.config" ORI_DATA_DIR="$demo_data" PORT="$demo_port" ORI_NO_DESKTOP_OPEN=1 "$demo_root/bin/ori-agent" "${reset_launch_args[@]}") || demo_status=$?
     else
-      (cd "$demo_dir" && env "${WT_DEMO_CODEX_ENV[@]}" HOME="$demo_dir" XDG_CONFIG_HOME="$demo_dir/.config" ORI_DATA_DIR="$demo_dir" PORT="$demo_port" NO_BROWSER=1 ORI_NO_DESKTOP_OPEN=1 "$demo_root/bin/ori-agent" "${reset_launch_args[@]}") || demo_status=$?
+      (cd "$demo_dir" && env "${WT_DEMO_CODEX_ENV[@]}" HOME="$demo_home" XDG_CONFIG_HOME="$demo_home/.config" ORI_DATA_DIR="$demo_data" PORT="$demo_port" NO_BROWSER=1 ORI_NO_DESKTOP_OPEN=1 "$demo_root/bin/ori-agent" "${reset_launch_args[@]}") || demo_status=$?
     fi
   } always {
     if [[ "${ORI_KEEP_DEMO_SANDBOX:-0}" == "1" ]]; then

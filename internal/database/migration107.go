@@ -5,17 +5,19 @@ import (
 	"database/sql"
 )
 
-// The last confirmed path change belongs to the local grant, not the Filing
-// journal. It disappears with the indexed file or the source.
-func (db *DB) migration107SearchLocations(ctx context.Context) error {
+// A legacy index has no evidence of a download or initial observation date.
+// Do not guess one, re-grant a source, or schedule a scan during an upgrade.
+func (db *DB) migration107SearchMetadata(ctx context.Context) error {
 	exists, err := db.tableExists(ctx, "filename_entries")
 	if err != nil || !exists {
 		return err
 	}
 	return db.InTransaction(ctx, func(tx *sql.Tx) error {
 		for _, stmt := range []string{
-			`ALTER TABLE filename_entries ADD COLUMN previous_relative TEXT NOT NULL DEFAULT ''`,
-			`ALTER TABLE filename_entries ADD COLUMN relocated INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE filename_entries ADD COLUMN first_seen INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE filename_entries ADD COLUMN downloaded INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE filename_entries ADD COLUMN identity TEXT NOT NULL DEFAULT ''`,
+			`CREATE INDEX IF NOT EXISTS filename_identity ON filename_entries(source,generation,identity)`,
 		} {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil && !isDuplicateColumnError(err) {
 				return err

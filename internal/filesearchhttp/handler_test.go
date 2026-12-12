@@ -162,3 +162,48 @@ func TestOnlyLocalBrowserCanStartSearchChoice(t *testing.T) {
 		})
 	}
 }
+
+func TestLibraryOnlyAcceptsLocalReviewedWorkspaceRequests(t *testing.T) {
+	db, err := database.Open(t.Context(), &database.Config{InMemory: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	service, err := filesearch.New(t.Context(), filesearch.Options{DB: db.DB, Policy: func() filesearch.Policy { return filesearch.Policy{} }, Pick: func(context.Context) (string, bool, error) { return "", false, nil },
+		Librarian: func(_ context.Context, owner, id string) string {
+			if owner == "local" && id == "verified" {
+				return "Manager"
+			}
+			return ""
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	h := Handler{Service: service, Users: userprofile.LocalUserProvider{}, WorkspaceReady: func() bool { return true }}
+	const origin = "http://localhost:8765"
+	const body = `{"workspace":"verified","action":"state"}`
+	for _, tc := range []struct {
+		peer, from, header, payload string
+		want                        int
+	}{
+		{"127.0.0.1:1234", origin, "1", body, 200},
+		{"127.0.0.1:1234", origin, "", body, 403},
+		{"127.0.0.1:1234", "https://unknown.invalid", "1", body, 403},
+		{"192.0.2.4:1234", origin, "1", body, 403},
+		{"127.0.0.1:1234", origin, "1", `{"workspace":"unverified","action":"state"}`, 409},
+		{"127.0.0.1:1234", origin, "1", `{"workspace":"verified","action":"index","path":"/tmp"}`, 400},
+	} {
+		r := httptest.NewRequest("POST", Prefix+"library", strings.NewReader(tc.payload))
+		r.RemoteAddr = tc.peer
+		r.Host = "localhost:8765"
+		r.Header.Set("Origin", tc.from)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Ori-Search", tc.header)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("expected %d got %d %s", tc.want, w.Code, w.Body.String())
+		}
+	}
+}

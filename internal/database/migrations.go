@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 108
+const schemaVersion = 109
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -323,10 +323,20 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		}
 		return err
 	case 106:
-		return db.migration106SearchMetadata(ctx)
+		// Explicit device-local consent only. Filename grants never seed this table.
+		return db.InTransaction(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS library_sources (
+    source TEXT PRIMARY KEY REFERENCES filename_sources(id) ON DELETE CASCADE,
+    epoch TEXT NOT NULL, exclusions TEXT NOT NULL, snapshot TEXT NOT NULL DEFAULT '{}');
+    CREATE TABLE IF NOT EXISTS library_views (
+    owner TEXT NOT NULL, id TEXT NOT NULL, revision TEXT NOT NULL, saved TEXT NOT NULL, PRIMARY KEY(owner,id));`)
+			return err
+		})
 	case 107:
-		return db.migration107SearchLocations(ctx)
+		return db.migration107SearchMetadata(ctx)
 	case 108:
+		return db.migration108SearchLocations(ctx)
+	case 109:
 		exists, err := db.tableExists(ctx, "filename_sources")
 		if err != nil || !exists {
 			return err
