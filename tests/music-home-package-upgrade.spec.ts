@@ -228,6 +228,10 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   );
   expect(homes).toHaveLength(1);
   const home = homes[0];
+  // Creation copies the type description into the Base's own description.
+  const oldTypeDescription = homeDeclaration(PLUGIN_PATH).station_description;
+  const newTypeDescription = homeDeclaration(UPGRADE_PATH).station_description;
+  expect(home.description).toBe(oldTypeDescription);
   const programURL = `/api/workspaces/${home.id}/assistant-program`;
   expect((await json(await request.get(programURL))).provider_upgrade).toMatchObject({
     plugin_id: PLUGIN,
@@ -277,6 +281,15 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     await expect(dialog).toContainText('Workspace names and folders stay the same.');
   }
   await evidence(page, '01-plugins-page-review');
+  if (oldTypeDescription !== newTypeDescription) {
+    // The Base's description is still the copy, so it changes with the type.
+    const descriptionLine = dialog.getByText(
+      `${HOME_NAME}: its description still matches the old type description, so it changes to the new one.`
+    );
+    await expect(descriptionLine).toBeVisible();
+    await descriptionLine.scrollIntoViewIfNeeded();
+    await evidence(page, '01b-review-base-description');
+  }
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   expect(await installedVersion(request)).toBe(VERSION);
@@ -479,8 +492,26 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   const foldersAfter = (await json(await request.get('/api/workspaces'))).folders;
   expect(foldersAfter.find((row: { id: string }) => row.id === home.id)).toMatchObject({
     name: HOME_NAME,
-    folder_slug: home.folder_slug
+    folder_slug: home.folder_slug,
+    description: newTypeDescription
   });
+  if (oldTypeDescription !== newTypeDescription) {
+    // The Base's page shows the new description under its unchanged name.
+    await page.goto(`/workspaces/${home.folder_slug}`);
+    const description = page.locator('.ws-cmd-description').first();
+    await expect(description).toHaveText(newTypeDescription);
+    await expect(description).toBeVisible();
+    // Let the page's opening fade finish before the picture.
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+          .map(animation => animation.finished.catch(() => undefined))
+      )
+    );
+    await evidence(page, '08-base-description-after-upgrade');
+  }
   const program = await json(await request.get(programURL));
   expect(program).toMatchObject({
     home_provider_available: true,

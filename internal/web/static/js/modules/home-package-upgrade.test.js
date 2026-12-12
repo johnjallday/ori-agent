@@ -15,6 +15,7 @@ import {
   renderUpgradeReview,
   safeHomeLink,
   upgradeDashboard,
+  upgradeDescriptionLine,
   upgradeRequest
 } from './home-package-upgrade.js';
 
@@ -278,6 +279,40 @@ test('wording review distinguishes the workspace type from the name and lists th
   assert.match(content, /Workspace type: Music Production Home → Music Production Base/);
   assert.match(content, /My Studio: 1 linked project \(Song One\)/);
   assert.doesNotMatch(content, /only packaged skill text changes/);
+  // The type description is unchanged here, so nothing is said about the
+  // Base's own description.
+  assert.doesNotMatch(content, /its description/);
+});
+
+test('each Base says whether its own description changes with the type description', () => {
+  assert.equal(
+    upgradeDescriptionLine({ name: 'My Studio', description: 'replace' }),
+    'My Studio: its description still matches the old type description, so it changes to the new one.'
+  );
+  assert.equal(
+    upgradeDescriptionLine({ name: 'Album Room', description: 'keep' }),
+    'Album Room: you edited its description, so it stays as you wrote it.'
+  );
+  assert.equal(upgradeDescriptionLine({ name: 'My Studio' }), '');
+  assert.equal(upgradeDescriptionLine({ name: 'My Studio', description: 'other' }), '');
+
+  const review = {
+    ...REVIEW,
+    roles: [],
+    homes: [
+      { name: 'My Studio', projects: ['Song One'], agents: [], description: 'replace' },
+      { name: 'Album Room', projects: [], agents: [], description: 'keep' }
+    ],
+    display_words: [
+      { label: 'Type description', old: 'A Home for songs.', new: 'A Base for songs.' }
+    ]
+  };
+  const content = renderUpgradeReview(review, fakeDocument()).textContent;
+  // Each line sits under its own Base, after that Base's projects.
+  assert.match(
+    content,
+    /Album Room: no linked projectsAlbum Room: you edited its description, so it stays as you wrote it\.My Studio: 1 linked project \(Song One\)My Studio: its description still matches the old type description, so it changes to the new one\./
+  );
 });
 
 test('an agent whose two copies are treated differently is said to be, both before and after', () => {

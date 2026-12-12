@@ -64,6 +64,18 @@ type HomeProviderUpgrade struct {
 	// `project_card` section writes with the pin (PRD #792 FR9, FR10); nil
 	// leaves the Home's snapshot as it is.
 	ProjectCardWords *ProjectCardWords
+	// RefreshDescription lets RebindHome give the Home the newer type
+	// description when the review said it would: only with ReviewedDeclarations
+	// whose station descriptions differ, and only while the Home's own
+	// description still equals the older one. An edited description is kept.
+	RefreshDescription bool
+}
+
+// DescriptionFollowsType reports whether a Home's own description is still
+// the type description it was created with, so a reviewed wording change may
+// replace it. Surrounding spaces do not count as an edit.
+func DescriptionFollowsType(description, typeDescription string) bool {
+	return strings.TrimSpace(description) == strings.TrimSpace(typeDescription)
 }
 
 func (u HomeProviderUpgrade) valid() bool {
@@ -143,6 +155,12 @@ func (u HomeProviderUpgrade) RebindHome(home *Workspace) (bool, error) {
 	to := u.To.Clone()
 	state.HomeProvider = &to
 	state.Declaration = after
+	// The description moves in the same write as the pin, so a rerun finds
+	// both moved or neither.
+	if u.RefreshDescription && u.ReviewedDeclarations != nil && before.StationDescription != after.StationDescription &&
+		DescriptionFollowsType(home.Description, before.StationDescription) {
+		home.Description = after.StationDescription
+	}
 	if u.ProjectCardWords != nil {
 		state.ProjectCardWords = u.ProjectCardWords.Clone()
 	}

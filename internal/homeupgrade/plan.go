@@ -481,6 +481,16 @@ func (s *Service) planHome(plan Plan, ownerID string, home *workspace.Workspace)
 		return PlanHome{}, ErrMirrorsDisagree
 	}
 	planned := PlanHome{HomeID: home.ID, Name: home.Name, ProgramID: program.ProgramID, StateRevision: state.StateRevision}
+	// A Base's description is copied from the type description when it is
+	// created. It follows a reviewed wording change only while it is still
+	// that copy, as an agent's prompt follows its role's.
+	if pair := program.ReviewedDeclarations; pair != nil && pair.Before != nil && pair.After != nil &&
+		pair.Before.StationDescription != pair.After.StationDescription {
+		planned.Description = DescriptionKeep
+		if workspace.DescriptionFollowsType(home.Description, pair.Before.StationDescription) {
+			planned.Description = DescriptionReplace
+		}
+	}
 	projects, err := workspace.NewAssistantProgramStore(s.workspaces).LinkedProjects(home.ID)
 	if err != nil {
 		return PlanHome{}, errors.Join(ErrUnavailable, err)

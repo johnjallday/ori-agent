@@ -823,6 +823,16 @@ for their pin; recovery does not reconstruct wording from a workspace name,
 a newer release on disk, or a partly updated declaration. Older hosts can
 continue to use a compatible release without the feature.
 
+A Base's own description is copied from `station_description` when the Base is
+created, and from then on it is the owner's. When a wording release changes
+`station_description`, the review says for each Base whether its description
+still equals the older type description (`PlanHome.Description` `replace`,
+ignoring surrounding spaces) or was edited (`keep`). The rebind gives a
+`replace` Base the newer description in the same write that moves its pin, and
+only while it still equals the older one; an edited description is never
+touched. An edit after the review changes the plan, so the commit refuses that
+review and asks for a new one. This is the rule agent prompts follow.
+
 **Review** (installs and rebinds nothing; it records the review, and like every
 upgrade read it may first settle an operation a crash interrupted). It resolves
 the newest release newer than the installed one that the upgrade accepts (see

@@ -147,6 +147,18 @@ func TestAssistantProviderUpgradeHTTP(t *testing.T) {
 		}
 	}
 	fake.review.Trust.Dashboard, fake.review.Plan.DashboardPageChange = nil, ""
+	// Each Base says what happens to its own description when the type
+	// description changes, and nothing when it does not.
+	for _, action := range []string{"", homeupgrade.DescriptionReplace, homeupgrade.DescriptionKeep} {
+		fake.review.Plan.Homes[0].Description = action
+		rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
+		review = providerUpgradeReviewView{}
+		if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &review) != nil || len(review.Homes) != 1 ||
+			review.Homes[0].Description != action || (action == "") == strings.Contains(rr.Body.String(), `"description"`) {
+			t.Fatalf("description %q review = %d %s", action, rr.Code, rr.Body.String())
+		}
+	}
+	fake.review.Plan.Homes[0].Description = ""
 	for title, want := range map[string]string{
 		"":         "Adds a profile card to this Base. Nothing is detected or read until you open it.",
 		"Our room": "Adds an Our room card to this Base. Nothing is detected or read until you open it.",
