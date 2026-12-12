@@ -1,0 +1,204 @@
+package workspace
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// SetDesktopCheck installs the folder manager's live known-folder policy.
+func (h *HTTPHandler) SetDesktopCheck(check func(string) bool) { h.ownDesktop = check }
+
+type desktopView struct {
+	Status      string          `json:"status"`
+	Suggestions int             `json:"suggestions"`
+	Rows        []desktopRow    `json:"rows"`
+	Writable    bool            `json:"writable"`
+	Places      []desktopPlace  `json:"places,omitempty"`
+	Undo        *LinkedMoveLine `json:"undo,omitempty"`
+	Setup       bool            `json:"setup,omitempty"`
+	Targets     []DesktopTarget `json:"targets,omitempty"`
+}
+
+type desktopRow struct {
+	Name      string         `json:"name"`
+	Group     string         `json:"group"`
+	Selection string         `json:"selection,omitempty"`
+	Preview   string         `json:"preview,omitempty"`
+	Kept      bool           `json:"kept,omitempty"`
+	Folder    *desktopFolder `json:"folder,omitempty"`
+	entry     DirectoryEntry
+	keepKey   string
+}
+
+// Reopen the Files source on every read and approval. A presentation flag,
+// folder name, saved report or a client-supplied path is never authority.
+func (h *HTTPHandler) desktopSource(owner, id string) (DirectoryReference, string, error) {
+	ref, err := h.linkedFileSource(owner, id)
+	if err != nil || h.ownDesktop == nil || !h.ownDesktop(ref.Path) {
+		return DirectoryReference{}, "", ErrSourceMissing
+	}
+	root, witness, err := openLinkedRoot(ref.Path)
+	if err != nil {
+		return DirectoryReference{}, "", err
+	}
+	defer func() { _ = root.Close() }()
+	if witness == "" || !h.ownDesktop(ref.Path) {
+		return DirectoryReference{}, "", ErrSourceChanged
+	}
+	return ref, witness, nil
+}
+
+func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !localProposalRead(r) || r.URL.RawQuery != "" {
+		writeMoveRefusal(w, refuse(http.StatusForbidden, "Check Desktop on this computer."))
+		return
+	}
+	ref, witness, err := h.desktopSource(r.PathValue("workspaceID"), r.PathValue("dirId"))
+	if err != nil {
+		writeMoveRefusal(w, refuse(http.StatusConflict, "Desktop is unavailable. Check its link in Files."))
+		return
+	}
+	view, err := h.desktopSnapshot(ref, witness, time.Now().Add(linkedSelectionTTL).Unix())
+	if err != nil {
+		writeMoveRefusal(w, refuse(http.StatusConflict, "Could not read Desktop. Check folder permissions."))
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, expires int64) (desktopView, error) {
+	view := desktopView{Status: "Clear", Rows: []desktopRow{}}
+	listing, err := ListWitnessedPage(ref.Path, "", witness, witness)
+	if err != nil {
+		return view, err
+	}
+	root, id, err := openLinkedRoot(ref.Path)
+	if err != nil {
+		return view, err
+	}
+	defer func() { _ = root.Close() }()
+	if id != witness {
+		return view, ErrSourceChanged
+	}
+	keeps, err := h.linkedMoves.desktopKeeps()
+	if err != nil {
+		return view, err
+	}
+	view.Writable = h.desktopWritable(ref)
+	if view.Writable {
+		view.Places, view.Undo = h.desktopPlaces(ref, id, expires)
+	}
+	archives := map[string]bool{}
+	var protected map[string]bool
+	for _, entry := range listing.Entries {
+		if entry.Kind == "folder" && protected == nil {
+			protected, err = h.desktopProtected(ref.Path)
+			if err != nil {
+				return view, err
+			}
+		}
+		ext := strings.ToLower(filepath.Ext(entry.Name))
+		if entry.Kind == "file" && (ext == ".zip" || ext == ".rar" || ext == ".7z") {
+			archives[strings.TrimSuffix(strings.ToLower(entry.Name), ext)] = true
+		}
+	}
+	remaining := 2000
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	for _, entry := range listing.Entries {
+		if entry.Kind != "folder" && (entry.Kind != "file" || !entry.mode.IsRegular()) {
+			continue
+		}
+		if entry.Version.Placeholder || entry.Version.Identity == "" {
+			listing.Incomplete = true
+			continue
+		}
+		row := desktopRow{Name: entry.Name, entry: entry, Group: desktopFileGroup(entry, cutoff)}
+		if entry.Kind == "folder" {
+			row.Group = "Folders"
+			row.Folder = inspectDesktopFolder(root, entry, protected[strings.ToLower(entry.Name)], archives, &remaining)
+			if row.Folder.Protected || row.Folder.Incomplete {
+				listing.Incomplete = listing.Incomplete || row.Folder.Incomplete
+				view.Rows = append(view.Rows, row)
+				continue
+			}
+			if row.Folder.Project != "" && !view.Setup && h.desktopProjects != nil && view.Writable {
+				view.Setup = true
+				view.Targets = h.desktopProjects.DesktopTargets(ref.WorkspaceID)
+			}
+		}
+		info, err := root.Lstat(entry.Name)
+		if err != nil || sourceVersion(info) != entry.Version {
+			listing.Incomplete = true
+			continue
+		}
+		row.keepKey = desktopKeepKey(root, info)
+		row.Kept = keeps[row.keepKey]
+		if !row.Kept && row.Group == "" {
+			if !entry.ModTime.Before(cutoff) {
+				view.Status = "In use"
+			}
+			continue
+		}
+		actions := h.linkedActions(ref, witness, entry, expires)
+		if h.linkedDesktop && actions.TrashSelection != "" {
+			if row.keepKey != "" && h.linkedMoves != nil {
+				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{entry.Version, row.Group, row.Kept, row.keepKey, row.Folder}, expires)
+			}
+			if linkedRaster(row.Name) != "" {
+				row.Preview = actions.PreviewSelection
+			}
+		}
+		if !row.Kept && (row.Folder == nil || row.Folder.Suggest) {
+			view.Suggestions++
+		}
+		view.Rows = append(view.Rows, row)
+	}
+	if view.Suggestions > 0 {
+		view.Status = "Needs attention"
+	}
+	if listing.Truncated || listing.Incomplete {
+		view.Status = "Check incomplete"
+	}
+	return view, nil
+}
+
+// Keep follows the actual item, including folders edited or renamed in place.
+// Scope it to the physical Desktop, not the link or a name that can be reused.
+func desktopKeepKey(root *os.Root, info os.FileInfo) string {
+	parent, err := root.Stat(".")
+	if err != nil {
+		return ""
+	}
+	a, b := entryBirthIdentity(parent), entryBirthIdentity(info)
+	if a == "" || b == "" {
+		return ""
+	}
+	return a + "/" + b
+}
+
+// Require a timestamp-shaped capture name, not just an image extension, the
+// word "screenshot" or an old modification date. Never inspect image content.
+var desktopCapture = regexp.MustCompile(`(?i)^(screenshot|screen shot)[ _-]\d{4}[-_](0[1-9]|1[0-2])[-_](0[1-9]|[12]\d|3[01])( at |[ _-])([01]?\d|2[0-3])[.:_-][0-5]\d[.:_-][0-5]\d([ \x{202F}]?[ap]m)?( \(\d+\))?\.(png|jpe?g|heic)$`)
+
+func desktopFileGroup(entry DirectoryEntry, cutoff time.Time) string {
+	if desktopCapture.MatchString(entry.Name) {
+		if entry.ModTime.Before(cutoff) {
+			return "Screenshots"
+		}
+		return ""
+	}
+	name := strings.ToLower(entry.Name)
+	if strings.HasPrefix(name, "export-") || strings.HasPrefix(name, "export ") || strings.HasPrefix(name, "export_") {
+		return "Temporary exports"
+	}
+	switch filepath.Ext(name) {
+	case ".pdf", ".doc", ".docx", ".xlsx", ".pptx", ".pages", ".numbers", ".txt", ".rtf", ".csv":
+		return "Loose documents"
+	}
+	return ""
+}

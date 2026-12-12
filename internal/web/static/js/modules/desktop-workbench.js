@@ -1,0 +1,410 @@
+// A modal over the existing map: no navigation, no second map or saved camera.
+const base = (workspace, link) =>
+  `/api/workspaces/${encodeURIComponent(workspace)}/directories/${encodeURIComponent(link)}`;
+
+export async function readDesktop(workspace, link, signal) {
+  try {
+    const res = await fetch(`${base(workspace, link)}/desktop`, { cache: 'no-store', signal });
+    if (res.ok) return await res.json();
+  } catch {
+    // Failed and cancelled checks must never look like an empty Desktop.
+  }
+  return { status: 'Unavailable', rows: [] };
+}
+
+export function desktopGroups(view) {
+  return ['Screenshots', 'Loose documents', 'Temporary exports']
+    .map(group => ({
+      group,
+      rows: view.rows.filter(row => !row.kept && row.group === group)
+    }))
+    .filter(({ rows }) => rows.length);
+}
+
+function add(parent, tag, text, cls) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text) node.textContent = text;
+  parent.append(node);
+  return node;
+}
+
+function button(parent, text, click, cls) {
+  const node = add(parent, 'button', text, cls);
+  node.type = 'button';
+  node.onclick = click;
+  return node;
+}
+
+async function post(path, body, signal) {
+  const result = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal
+  });
+  const json = await result.json();
+  if (!result.ok) throw new Error(json.message || 'Check Desktop and try again.');
+  return json;
+}
+
+// Use Files' bounded, version-checked preview only for visible rows and only
+// after Review. Unavailable or oversized images keep their filename and icon.
+function previewObserver(endpoint, signal) {
+  const observer = new IntersectionObserver(entries => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      observer.unobserve(target);
+      const { path, selection } = target.dataset;
+      void post(`${endpoint}/preview`, { path, selection }, signal)
+        .then(image => {
+          if (image.kind !== 'image' || !target.isConnected) return;
+          const img = add(target, 'img');
+          img.alt = '';
+          img.src = image.url;
+        })
+        .catch(() => {});
+    }
+  });
+  return observer;
+}
+
+export function openDesktopWorkbench({ workspace, dir, face, files, report, back }) {
+  const endpoint = base(workspace, dir.id);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'desktop-bench';
+  dialog.setAttribute('aria-labelledby', 'desktop-bench-title');
+  dialog.innerHTML = `<header><div class="desktop-desk" aria-hidden="true">${face || '<img class="desktop-manager" alt="" src="/characters/operations-keeper/static.svg">'}<i></i></div>
+    <div><small>Desktop Manager</small><h2 id="desktop-bench-title">Desktop workbench</h2>
+    <strong role="status">Checking…</strong></div></header>
+    <section tabindex="-1"></section><div class="desktop-actions"></div><footer></footer>`;
+  const panel = dialog.querySelector('section');
+  const actions = dialog.querySelector('.desktop-actions');
+  const footer = dialog.querySelector('footer');
+  const controller = new AbortController();
+  const { signal } = controller;
+  const previews = previewObserver(endpoint, signal);
+  let view = { status: dir.desktopStatus || 'Checking…', rows: [] };
+  let leave;
+  let busy = false;
+  const exit = action => {
+    if (busy) return;
+    leave = action;
+    dialog.close();
+  };
+  dialog.addEventListener('cancel', e => {
+    if (busy) e.preventDefault();
+  });
+  dialog.addEventListener('close', () => {
+    controller.abort();
+    previews.disconnect();
+    dialog.remove();
+    back(view.status, leave);
+  });
+  button(footer, 'Open Files', () => exit(files));
+  if (report) button(footer, 'Folder report', () => exit(report));
+  button(footer, 'Back to map', () => exit(), 'desktop-back').autofocus = true;
+  document.body.append(dialog);
+  dialog.showModal();
+
+  function reset() {
+    previews.disconnect();
+    panel.replaceChildren();
+    actions.replaceChildren();
+    panel.scrollTop = 0;
+    panel.focus({ preventScroll: true });
+  }
+
+  function summary(message) {
+    reset();
+    // A successful move already has a receipt next to Undo. Keep any extra
+    // detail (especially which items stayed) visible and announced.
+    const receipt = view.undo && message === `${view.undo.text}.`;
+    if (message && !receipt)
+      add(panel, 'p', message, 'desktop-message').setAttribute('role', 'status');
+    const groups = desktopGroups(view);
+    const note = {
+      'Check incomplete': 'Only part of Desktop could be checked. Open Files to see more.',
+      Unavailable: 'Check the link and folder permissions in Files.',
+      'In use': 'Recent work can stay right where it is.',
+      Clear: 'Nothing needs sorting. Kept items can stay here.'
+    }[view.status];
+    if (note) add(panel, 'p', note);
+    if (view.status !== 'Unavailable' && !view.writable)
+      add(
+        panel,
+        'p',
+        'Read only. You can review items, but cannot move them or send them to Trash.'
+      );
+    if (view.undo) {
+      const line = add(panel, 'div', view.undo.text, 'desktop-count');
+      if (receipt) line.setAttribute('role', 'status');
+      button(line, 'Undo', () => apply({ move_id: view.undo.move_id }, 'undo-move'));
+    }
+    for (const { group, rows } of groups) {
+      const line = add(
+        panel,
+        'div',
+        group === 'Screenshots' ? 'Screenshots older than 7 days' : group,
+        'desktop-count'
+      );
+      add(line, 'b', String(rows.length));
+    }
+    const folders = view.rows.filter(row => row.folder && !row.kept);
+    if (groups.length || folders.length) {
+      if (view.suggestions) add(panel, 'p', 'Nothing moves without your approval.');
+      if (groups.length) button(actions, 'Review cleanup', review, 'desktop-primary');
+      if (folders.length)
+        button(actions, `Review folders (${folders.length})`, () => folderList(folders));
+      if (view.suggestions) button(actions, 'Later', () => exit());
+    }
+    const kept = view.rows.filter(row => row.kept);
+    if (kept.length)
+      button(actions, `Kept (${kept.length})`, () => {
+        reset();
+        add(panel, 'h3', 'Kept on Desktop');
+        for (const row of kept) {
+          const line = add(panel, 'div', row.name, 'desktop-count');
+          if (row.selection)
+            button(line, 'Stop keeping', () => confirm('unkeep', [row], () => summary()));
+        }
+        button(actions, 'Back', () => summary());
+      });
+  }
+
+  function review() {
+    reset();
+    const chosen = new Set();
+    const choices = controls(() => [...chosen], review);
+    const count = add(actions, 'span');
+    function update() {
+      count.textContent = chosen.size > 200 ? 'Select up to 200 files' : `${chosen.size} selected`;
+      for (const choice of choices) choice.disabled = !chosen.size || chosen.size > 200;
+    }
+    for (const { group, rows } of desktopGroups(view)) {
+      const title = add(panel, 'div', null, 'desktop-count');
+      add(title, 'h3', `${group} (${rows.length})`);
+      const checks = [];
+      const all = button(title, 'Select all', () => {
+        const select = checks.some(input => !input.checked);
+        for (const input of checks) {
+          input.checked = select;
+          input.onchange();
+        }
+      });
+      all.setAttribute('aria-label', `Select all ${group}`);
+      for (const row of rows) {
+        const line = add(panel, 'label', null, 'desktop-row');
+        const input = add(line, 'input');
+        input.type = 'checkbox';
+        input.disabled = !row.selection;
+        input.onchange = () => {
+          if (input.checked) chosen.add(row);
+          else chosen.delete(row);
+          const allChecked = checks.every(check => check.checked);
+          all.textContent = allChecked ? 'Clear selection' : 'Select all';
+          all.setAttribute(
+            'aria-label',
+            allChecked ? `Clear ${group} selection` : `Select all ${group}`
+          );
+          update();
+        };
+        if (row.selection) checks.push(input);
+        if (row.preview) {
+          const frame = add(line, 'span', null, 'desktop-preview');
+          frame.dataset.path = row.name;
+          frame.dataset.selection = row.preview;
+          previews.observe(frame);
+        }
+        add(line, 'bdi', row.name);
+        if (!row.selection) add(line, 'span', 'Read only');
+      }
+      all.disabled = !checks.length;
+    }
+    button(actions, 'Back', () => summary());
+    update();
+  }
+
+  function folderList(folders) {
+    reset();
+    add(panel, 'h3', 'Folders on Desktop');
+    add(panel, 'p', 'Review one folder at a time. Files inside move together.');
+    for (const row of folders) {
+      const line = add(panel, 'div', null, 'desktop-count');
+      const label = add(line, 'div');
+      add(label, 'bdi', row.name);
+      add(label, 'div', row.folder.note, 'desktop-note');
+      if (row.selection)
+        button(line, 'Review', () => inspect(row, folders)).setAttribute(
+          'aria-label',
+          `Review ${row.name}`
+        );
+    }
+    button(actions, 'Back', () => summary());
+  }
+
+  function inspect(row, folders) {
+    reset();
+    const folder = row.folder;
+    const again = () => inspect(row, folders);
+    add(panel, 'h3', row.name);
+    add(panel, 'p', folder.note);
+    add(
+      panel,
+      'p',
+      folder.empty
+        ? 'Checked all entries: this folder contains no files or folders.'
+        : `${folder.count} entries at the top level`
+    );
+    const list = add(panel, 'ul');
+    for (const name of folder.contents || []) add(list, 'li', name);
+    if (folder.count > (folder.contents?.length || 0))
+      add(panel, 'p', 'Some entries are not shown. Open Files for more.');
+    if (folder.project && view.setup) {
+      button(
+        actions,
+        'Create workspace',
+        () => preview('project', [row], again),
+        'desktop-primary'
+      );
+      if (view.targets?.length)
+        button(actions, 'Connect to workspace…', () => {
+          reset();
+          add(panel, 'h3', `Connect ${row.name}`);
+          for (const target of view.targets)
+            button(add(panel, 'div', null, 'desktop-count'), target.name, () =>
+              preview('project', [row], again, null, target)
+            );
+          button(actions, 'Cancel', again);
+        });
+    }
+    controls(() => [row], again, folder);
+    button(actions, 'Back', () => folderList(folders));
+  }
+
+  function controls(selected, cancel, folder) {
+    const choices = [
+      button(
+        actions,
+        'Keep on Desktop',
+        () => confirm('keep', selected(), cancel),
+        'desktop-primary'
+      )
+    ];
+    if (view.writable) {
+      choices.push(button(actions, 'Move to…', () => choosePlace(selected(), cancel)));
+      if (!folder || folder.empty)
+        choices.push(button(actions, 'Send to Trash', () => preview('trash', selected(), cancel)));
+    }
+    return choices;
+  }
+
+  function choosePlace(rows, cancel) {
+    reset();
+    add(panel, 'h3', 'Move to a linked folder');
+    if (!view.places?.length)
+      add(panel, 'p', 'Link a writable folder on the same disk in Files, then review again.');
+    for (const place of view.places || []) {
+      const line = add(panel, 'div', null, 'desktop-count');
+      button(line, place.name, () => preview('move', rows, cancel, place));
+      add(line, 'bdi', place.location);
+    }
+    button(actions, 'Cancel', cancel);
+  }
+
+  async function preview(action, rows, cancel, place, target) {
+    if (busy) return;
+    busy = true;
+    reset();
+    const progress = add(panel, 'p', 'Checking your selection…');
+    progress.setAttribute('role', 'status');
+    const items = rows.map(({ name, selection }) => ({ path: name, selection }));
+    const body = { action, items, place, target };
+    try {
+      const { approval } = await post(`${endpoint}/desktop`, body, signal);
+      if (!approval) throw new Error('Check the selection again.');
+      progress.remove();
+      if (action === 'project') {
+        const label = target ? `Connect to ${target.name}` : 'Create workspace';
+        add(panel, 'h3', label);
+        add(panel, 'p', `${rows[0].name} stays on Desktop.`);
+        add(
+          panel,
+          'p',
+          target
+            ? `Add a read-only Files link in ${target.name}. Its anchor, agents and tools stay unchanged.`
+            : `Create a blank workspace named ${rows[0].name} with this folder as its read-only work folder. Choose a Manager when you open it.`
+        );
+        add(panel, 'p', 'No plugin is installed and no app opens.');
+        button(actions, `Confirm: ${label}`, () => apply({ ...body, approval }), 'desktop-primary');
+        button(actions, 'Cancel', cancel);
+        return;
+      }
+      const label = place ? `Move to ${place.name}` : 'Send to Trash';
+      add(panel, 'h3', `${label} · ${rows.length}`);
+      add(
+        panel,
+        'p',
+        place
+          ? `Desktop → ${place.location}. Nothing will be replaced.`
+          : 'Desktop → system Trash. To recover an item, open Trash in Finder and drag it back to Desktop.'
+      );
+      if (rows[0].folder)
+        add(
+          panel,
+          'p',
+          place
+            ? 'The whole folder moves, including all contents.'
+            : 'Only this verified empty folder goes to Trash.'
+        );
+      const list = add(panel, 'ul');
+      for (const row of rows) add(list, 'li', row.name);
+      button(
+        actions,
+        `Confirm: ${label}`,
+        () => apply({ ...body, approval }),
+        place ? 'desktop-primary' : 'desktop-trash'
+      );
+      button(actions, 'Cancel', cancel);
+    } catch (err) {
+      await refresh(err.message);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function confirm(action, rows, cancel) {
+    reset();
+    const label = action === 'keep' ? 'Keep on Desktop' : 'Stop keeping';
+    add(panel, 'h3', `${label} · ${rows.length}`);
+    add(panel, 'p', 'This only changes cleanup suggestions. The originals stay on Desktop.');
+    const list = add(panel, 'ul');
+    for (const row of rows) add(list, 'li', row.name);
+    const items = rows.map(({ name, selection }) => ({ path: name, selection }));
+    button(actions, `Confirm: ${label}`, () => apply({ action, items }), 'desktop-primary');
+    button(actions, 'Cancel', cancel);
+  }
+
+  async function apply(body, route = 'desktop') {
+    if (busy) return;
+    busy = true;
+    reset();
+    add(panel, 'p', 'Checking your selection…').setAttribute('role', 'status');
+    let message;
+    try {
+      message = (await post(`${endpoint}/${route}`, body, signal)).message;
+    } catch (err) {
+      message = err.message;
+    }
+    await refresh(message);
+    busy = false;
+  }
+
+  async function refresh(message) {
+    view = await readDesktop(workspace, dir.id, signal);
+    if (!dialog.open) return;
+    dialog.querySelector('strong').textContent = view.status;
+    summary(message);
+  }
+  void refresh();
+}
