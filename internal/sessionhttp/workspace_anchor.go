@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/config"
+	"github.com/johnjallday/ori-agent/internal/folderlook"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/knownfolder"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
@@ -214,6 +215,9 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 	unlock := projectconnection.LockAttachCommit()
 	defer unlock()
 	path := req.AnchorPath
+	if check, ok := ctx.Value(desktopAnchorCheck{}).(func() bool); ok && !check() {
+		return anchorError("folder_review_changed", "Desktop changed. Review the folder again.", http.StatusConflict)
+	}
 	if req.FolderSelection != "" {
 		root, err := h.folderSearch.ReviewedRoot(ctx, ws.OwnerUserID, req.FolderSelection)
 		if err != nil || root != path {
@@ -264,6 +268,7 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 	}
 	for _, ref := range refs {
 		delete(ref, "downloads")
+		delete(ref, "desktop")
 	}
 	if full != nil {
 		// What agents can do in a linked folder, and whether it is there. A
@@ -284,8 +289,13 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 				continue
 			}
 			view := full.ViewLinkedFolder(*stored, ownFolder)
-			if !view.Internal && !view.Missing && h.downloadsReference(full.ID, stored) {
-				ref["downloads"] = true
+			if !view.Internal && !view.Missing && stored.ID != "" && stored.WorkspaceID == full.ID && stored.Purpose == "" {
+				switch h.folderManager.KnownRootPolicy(stored.Path) {
+				case folderlook.RootDownloads:
+					ref["downloads"] = true
+				case folderlook.RootDesktop:
+					ref["desktop"] = true
+				}
 			}
 			ref["access"], ref["missing"], ref["internal"] = view.Access, view.Missing, view.Internal
 			for _, path := range drawn {

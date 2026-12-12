@@ -10,6 +10,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func desktopWriteAccess(path string) bool {
+	return unix.Access(path, unix.W_OK|unix.X_OK) == nil
+}
+
 // Trash exactly one entry relative to its held parent. Never traverse that
 // path again, overwrite a name in Trash, copy across volumes or unlink.
 func trashLinkedItem(parent *os.Root, name string, version SourceVersion, folder bool) error {

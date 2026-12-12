@@ -34,6 +34,7 @@ import { folderStaffingDraft, showAssignedFolderLook } from './workspace-folder-
 import { mountWorkspaceFolderAgent } from './folder-agent-card.js';
 import { commanderPresenter, workspaceCommanderMap } from './commander-map.js';
 import { linkedLookCue, openLinkedReport, watchLinkedLooks } from './linked-folder-looks.js';
+import { readDesktop } from './desktop-workbench.js';
 import { BASE_LEARNING_EVENT, baseLearning, baseLearningCue } from './base-learning.js';
 import { chatShowsFolderAgentReport } from './folder-agent-chat.js';
 import { answerTicket, commanderTicketItems } from './commander-tickets.js';
@@ -16985,6 +16986,7 @@ export class WorkspaceDetailPage {
           missing: ref.missing === true,
           access: ref.access || '',
           internal: ref.internal === true,
+          ...(ref.desktop === true ? { desktop: true } : {}),
           // A folder the map already draws as a workspace (a member's or a
           // fed folder) gets no second building (FR-22).
           on_map: ref.on_map === true,
@@ -17018,6 +17020,18 @@ export class WorkspaceDetailPage {
       if (normalizedPath) seenByPath.add(normalizedPath);
       this.directories.push(dir);
     });
+    for (const dir of this.directories.filter(item => item.desktop && !item.on_map)) {
+      void readDesktop(request.workspaceId, dir.id, request.controller.signal).then(view => {
+        if (
+          dir.desktopStatus ||
+          !this.directories.includes(dir) ||
+          !this.isResourceRequestCurrent(request)
+        )
+          return;
+        dir.desktopStatus = view.status;
+        window.workspaceCommand?.updateDesktopStation?.(dir);
+      });
+    }
     // The map draws linked folders only from a read that succeeded.
     this.directoriesLoaded = true;
     this.linkedLooks?.downloads?.directories(this.directories);
