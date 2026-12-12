@@ -260,9 +260,36 @@ export function mountFileSearch(root, compact = false) {
             );
         }
         if (s.reason) li.append(element('span', s.reason));
+        if (s.background)
+          li.append(
+            element(
+              'span',
+              s.tracking === 'checking'
+                ? `Checking · ${s.checked || 0} files`
+                : `Updates: ${s.tracking || 'waiting'}`
+            )
+          );
+        if (
+          capabilities?.change_tracking &&
+          (s.background || !['offline', 'unavailable'].includes(s.state))
+        )
+          li.append(
+            act(
+              s.background ? 'Stop background updates' : 'Enable background updates',
+              async () => {
+                await request('updates', {
+                  id: s.id,
+                  generation: s.generation,
+                  enabled: !s.background
+                });
+                channel?.postMessage('changed');
+                await query();
+              }
+            )
+          );
         if (s.mapped_at)
           li.append(
-            element('span', `Last mapped ${new Date(s.mapped_at * 1000).toLocaleString()}`)
+            element('span', `Last checked ${new Date(s.mapped_at * 1000).toLocaleString()}`)
           );
         if (!['queued', 'mapping'].includes(s.state))
           li.append(
@@ -470,6 +497,8 @@ export function mountFileSearch(root, compact = false) {
             : '');
       if (sources.some(s => ['mapping', 'queued'].includes(s.state)) && !append)
         timer = setTimeout(() => query(false, snapshot()), 250);
+      else if (!compact && sources.some(s => s.background) && !append)
+        timer = setTimeout(() => query(false, snapshot()), 3000);
     } catch (e) {
       if (stamp !== version) return;
       clear();

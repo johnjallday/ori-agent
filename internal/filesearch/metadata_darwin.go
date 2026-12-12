@@ -38,6 +38,21 @@ func regularEntry(dir *os.File, rel, chain string, st *unix.Stat_t) entry {
 	return entry{relative: rel, name: name, chain: chain, modified: st.Mtim.Nano(), witness: fmt.Sprintf("%s:%d:%d", objectWitness(chain, st), st.Mode, st.Size), downloaded: downloadDate(int(dir.Fd()), name, st)}
 }
 
+// Only a negative lookup in a readable, pinned parent can establish that a
+// leaf vanished. Permission errors and disconnected volumes are not removal.
+func confirmedMissing(v Source, rel string) bool {
+	if !allowedRelative(rel) {
+		return false
+	}
+	dir, _, err := openDirectory(filepath.Join(v.root, filepath.Dir(rel)))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = dir.Close() }()
+	var st unix.Stat_t
+	return unix.Fstatat(int(dir.Fd()), filepath.Base(rel), &st, unix.AT_SYMLINK_NOFOLLOW) == unix.ENOENT
+}
+
 // inspect walks *only* the named components, never a directory listing.
 // Check ancestors before inspecting the leaf and again after pinning it.
 func inspect(v Source, rel string) (entry, bool) {

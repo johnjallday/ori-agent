@@ -251,6 +251,20 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		e = h.Service.Act(r.Context(), owner, in.ID, in.Generation, op == "reveal")
+	case "updates":
+		var in struct {
+			ID         string `json:"id"`
+			Generation int    `json:"generation"`
+			Enabled    *bool  `json:"enabled"`
+		}
+		if !decode(&in) {
+			return
+		}
+		if in.Enabled == nil {
+			e = filesearch.ErrRequest
+			break
+		}
+		e = h.Service.SetUpdates(r.Context(), owner, in.ID, in.Generation, *in.Enabled)
 	case "refresh":
 		var in struct {
 			ID         string `json:"id"`

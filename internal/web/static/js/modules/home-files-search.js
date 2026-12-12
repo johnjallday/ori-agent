@@ -168,6 +168,9 @@ export function readSources(list) {
       // Filenames in the current index, and when it last finished (Unix seconds).
       count: Math.max(0, Number(source.count) || 0),
       mappedAt: Math.max(0, Number(source.mapped_at) || 0),
+      ...(typeof source.background === 'boolean'
+        ? { background: source.background, tracking: source.tracking, checked: source.checked || 0 }
+        : {}),
       generation: source.generation,
       workspaceId: String((source.workspace && source.workspace.id) || ''),
       workspaceName: String((source.workspace && source.workspace.name) || ''),

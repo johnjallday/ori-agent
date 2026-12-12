@@ -1975,6 +1975,8 @@ import {
   MENU_OPEN_IN_WORKSPACE,
   MENU_REFRESH,
   MENU_REFRESH_INDEX,
+  MENU_START_UPDATES,
+  MENU_STOP_UPDATES,
   MENU_REMOVE_FROM_SEARCH,
   MENU_SEARCH_IN,
   MENU_SHOW_OUTPUTS,
@@ -3685,6 +3687,19 @@ import {
     followIndexing();
   }
 
+  async function updateFolderTracking(row, enabled) {
+    const source = folderSearchState(row, state.folderSearch)?.source;
+    if (!source) return;
+    try {
+      await filenameIndex('updates', { id: source.id, generation: source.generation, enabled });
+      folderSearchChanged();
+      announce(`Background updates ${enabled ? 'enabled' : 'stopped'} for ${row.name}.`);
+    } catch (err) {
+      reportTreeFailure(err.message);
+    }
+    await refreshSearchSources();
+  }
+
   async function refreshFolderIndex(row) {
     const current = folderSearchState(row, state.folderSearch);
     const source = current && current.source;
@@ -4252,6 +4267,8 @@ import {
     } else if (action === MENU_MAKE_SEARCHABLE) void makeFolderSearchable(row);
     else if (action === MENU_CONNECT_WORKSPACE) void connectSearchOnlyFolder(row);
     else if (action === MENU_REFRESH_INDEX) void refreshFolderIndex(row);
+    else if (action === MENU_START_UPDATES || action === MENU_STOP_UPDATES)
+      void updateFolderTracking(row, action === MENU_START_UPDATES);
     else if (action === MENU_REMOVE_FROM_SEARCH) void removeFolderFromSearch(row);
     else if (action === MENU_NEW_NOTE) startTreeDraft(workspaceId, 'notes', 'note');
     else if (action === MENU_NEW_TICKET) startTreeDraft(workspaceId, 'backlog', 'ticket');

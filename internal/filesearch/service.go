@@ -28,6 +28,9 @@ type Source struct {
 	Count         int             `json:"count"`
 	MappedAt      int64           `json:"mapped_at,omitempty"`
 	Workspace     *WorkspaceMatch `json:"workspace,omitempty"`
+	Background    bool            `json:"background"`
+	Tracking      string          `json:"tracking,omitempty"`
+	Checked       int             `json:"checked,omitempty"`
 	root, witness string
 }
 
@@ -58,6 +61,7 @@ type Service struct {
 	places       map[tabKey]*tabPlace // ephemeral view descriptors, never written to the index
 	intents      map[string]choice
 	jobs         map[string]context.CancelFunc
+	trackers     map[string]*tracker
 	serial       chan struct{}
 	lookups      []lookup // bounded, short-lived native candidates and pagination state
 	nativeBusy   chan struct{}
@@ -72,12 +76,18 @@ func New(ctx context.Context, o Options) (*Service, error) {
 	if o.DB == nil || o.Policy == nil || o.Pick == nil {
 		return nil, ErrUnavailable
 	}
-	// Nothing enqueues on reopen. Retain any committed rows as interrupted coverage.
+	// Never resume an interrupted manual scan. Only an explicit background
+	// preference below starts a new watcher on reopen.
 	if _, err := o.DB.ExecContext(ctx, `UPDATE filename_sources SET state='interrupted',reason='Refresh to finish mapping.' WHERE state IN ('queued','mapping')`); err != nil {
 		return nil, ErrUnavailable
 	}
 	life, cancel := context.WithCancel(context.Background())
-	return &Service{Options: o, places: make(map[tabKey]*tabPlace), intents: map[string]choice{}, jobs: map[string]context.CancelFunc{}, serial: make(chan struct{}, 1), nativeBusy: make(chan struct{}, 1), life: life, cancel: cancel}, nil
+	s := &Service{Options: o, places: make(map[tabKey]*tabPlace), intents: map[string]choice{}, jobs: map[string]context.CancelFunc{}, trackers: map[string]*tracker{}, serial: make(chan struct{}, 1), nativeBusy: make(chan struct{}, 1), life: life, cancel: cancel}
+	if err := s.resumeUpdates(ctx); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
 }
 func (s *Service) Close() {
 	s.mu.Lock()
@@ -413,7 +423,7 @@ func (s *Service) sourcesLocked(ctx context.Context, owner string, verify bool) 
 	if owner == "" || s.life.Err() != nil {
 		return nil, ErrUnavailable
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,root,witness,generation,state,reason,mapped_at,(SELECT COUNT(*) FROM filename_entries WHERE source=g.id AND generation=g.generation) FROM filename_sources g WHERE owner=? ORDER BY rowid LIMIT 9`, owner)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,root,witness,generation,state,reason,mapped_at,background,(SELECT COUNT(*) FROM filename_entries WHERE source=g.id AND generation=g.generation) FROM filename_sources g WHERE owner=? ORDER BY rowid LIMIT 9`, owner)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -421,8 +431,11 @@ func (s *Service) sourcesLocked(ctx context.Context, owner string, verify bool) 
 	out := []Source{}
 	for rows.Next() {
 		var v Source
-		if err = rows.Scan(&v.ID, &v.root, &v.witness, &v.Generation, &v.State, &v.Reason, &v.MappedAt, &v.Count); err != nil {
+		if err = rows.Scan(&v.ID, &v.root, &v.witness, &v.Generation, &v.State, &v.Reason, &v.MappedAt, &v.Background, &v.Count); err != nil {
 			return nil, ErrUnavailable
+		}
+		if t := s.trackers[v.ID]; t != nil {
+			v.Tracking, v.Checked = t.state, t.checked
 		}
 		v.Label = filepath.Base(v.root)
 		if verify && !s.current(v) {
@@ -477,6 +490,13 @@ func (s *Service) Remove(ctx context.Context, owner, id string) error {
 	}
 	delete(s.intents, owner)
 	s.forgetLocked(id)
+	s.stopTrackingLocked(id)
+	for key, place := range s.places {
+		if key.owner == owner {
+			place.desk = nil
+			place.files = nil
+		}
+	}
 	if cancel := s.jobs[id]; cancel != nil {
 		cancel()
 	}
@@ -520,7 +540,11 @@ func (s *Service) Refresh(ctx context.Context, owner, id string, gen int) error 
 		}
 		s.forgetLocked(id)
 		v.Generation++
+		s.stopTrackingLocked(id)
 		s.startLocked(v, release)
+		if v.Background {
+			s.trackLocked(v)
+		}
 		return nil
 	}
 	return ErrMissing
