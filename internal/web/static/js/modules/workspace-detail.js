@@ -559,6 +559,8 @@ export class WorkspaceDetailPage {
     // longer carry them — which silently dropped the harvest popover's link and
     // a result card's "Open full result".
     this.arrivalSearch = typeof window !== 'undefined' ? window.location.search : '';
+    const reviewArrival = new URLSearchParams(this.arrivalSearch);
+    if (reviewArrival.get('from_review') === '1') this.suppressSetupPrompts = true;
     this.cacheElements();
     this.ensureScrollablePanelAccessibility();
     this.refreshHomeAssistantQuickPrompts();
@@ -603,6 +605,11 @@ export class WorkspaceDetailPage {
     // never buried under a first-open dialog.
     this.checkTaskResultDeepLink();
     void this.checkTaskScheduleDeepLink();
+    if (reviewArrival.get('from_review') === '1') {
+      const { arriveForReview } = await import('./hq-review.js');
+      if (this._destroyed) return;
+      arriveForReview(this, reviewArrival);
+    }
     const restoredBlockedTask = this.restoreTaskAssistPageFromRoute();
     if (!restoredBlockedTask) {
       this.maybeResumePendingAssistSpecialistHandoff();
@@ -11798,8 +11805,11 @@ export class WorkspaceDetailPage {
       needs: this.buildAssistNeedsSummary(workflowStep, question),
       next: this.buildAssistNextSummary(recommendation, workflowStep, currentAgent)
     };
+    const arrival = new URLSearchParams(this.arrivalSearch);
     this.currentBlockedTask = {
       taskId,
+      questionRevision:
+        arrival.get('blocked_task') === taskId ? arrival.get('question_revision') : '',
       blockId,
       currentAgent,
       reasonCode,
@@ -11812,6 +11822,12 @@ export class WorkspaceDetailPage {
       selectedFieldValues
     };
 
+    if (this.currentBlockedTask.questionRevision) {
+      const title = this.elements.taskAssistPage?.querySelector(
+        '#workspace-detail-task-assist-title'
+      );
+      if (title) title.textContent = question;
+    }
     this.setTaskModalHeaderId(this.elements.taskAssistId, task.id);
     if (this.elements.taskAssistAgentName) {
       this.elements.taskAssistAgentName.textContent = currentAgent || 'Unassigned';
@@ -11910,6 +11926,7 @@ export class WorkspaceDetailPage {
     const payload = {
       action,
       block_id: this.currentBlockedTask.blockId || undefined,
+      question_revision: this.currentBlockedTask.questionRevision || undefined,
       message: message || undefined,
       agent: selectedAgent || undefined,
       choice_id: selectedChoiceId || undefined,

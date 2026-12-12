@@ -35,6 +35,7 @@ func TestReviewNextRanksBeforeCapsAndDoesNotTrustTitles(t *testing.T) {
 	overdueAt, today, tomorrow := now.Add(-4*time.Hour), now.Add(20*time.Hour), now.Add(22*time.Hour)
 	hq.Tasks = append(hq.Tasks,
 		workspace.Task{ID: "finished", Status: workspace.TaskStatusCompleted, DueDate: &today, Description: "Success"},
+		workspace.Task{ID: "resumed", TicketState: workspace.TicketStateReview, Status: workspace.TaskStatusCompleted, Result: "Done", Description: "Answer received"},
 		workspace.Task{ID: "r", TicketState: workspace.TicketStateReview, Description: "Review"},
 		workspace.Task{ID: "failed", Status: workspace.TaskStatusFailed, Description: "Run"},
 		workspace.Task{ID: "question", Status: workspace.TaskStatusWaitingForChoice, Description: "Renew"},

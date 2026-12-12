@@ -1378,6 +1378,7 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("GET /api/personal-assistant", s.Handlers.PersonalAssistant.GetState)
 		mux.HandleFunc("GET /api/personal-assistant/today", s.Handlers.PersonalAssistant.GetToday)
 		mux.HandleFunc("GET /api/personal-hq/review", s.Handlers.PersonalAssistant.GetReview)
+		mux.HandleFunc("POST /api/personal-hq/review/reminder", s.Handlers.PersonalAssistant.ConfirmReminder)
 		mux.HandleFunc("POST /api/personal-assistant/today/backup-coverage/decline", s.Handlers.PersonalAssistant.DeclineBackupCoverage)
 		// A hired agent's first-look report: Start this and Not now.
 		mux.HandleFunc("POST /api/personal-assistant/first-look/{taskID}/start-suggestion", s.Handlers.PersonalAssistant.StartFirstLookSuggestion)

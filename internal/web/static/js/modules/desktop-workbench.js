@@ -69,7 +69,7 @@ function previewObserver(endpoint, signal) {
   return observer;
 }
 
-export function openDesktopWorkbench({ workspace, dir, face, files, report, back }) {
+export function openDesktopWorkbench({ workspace, dir, face, files, report, back, screenshots }) {
   const endpoint = base(workspace, dir.id);
   const dialog = document.createElement('dialog');
   dialog.className = 'desktop-bench';
@@ -101,9 +101,14 @@ export function openDesktopWorkbench({ workspace, dir, face, files, report, back
     dialog.remove();
     back(view.status, leave);
   });
-  button(footer, 'Open Files', () => exit(files));
+  if (files) button(footer, 'Open Files', () => exit(files));
   if (report) button(footer, 'Folder report', () => exit(report));
-  button(footer, 'Back to map', () => exit(), 'desktop-back').autofocus = true;
+  button(
+    footer,
+    screenshots ? 'Return to review' : 'Back to map',
+    () => exit(),
+    'desktop-back'
+  ).autofocus = true;
   document.body.append(dialog);
   dialog.showModal();
 
@@ -403,8 +408,23 @@ export function openDesktopWorkbench({ workspace, dir, face, files, report, back
   async function refresh(message) {
     view = await readDesktop(workspace, dir.id, signal);
     if (!dialog.open) return;
+    if (screenshots) {
+      // This entry point offers only the exact unkept screenshot group. No
+      // folder, unkeep or unrelated undo controls from the full workbench.
+      const current = view.screenshot_revision === screenshots && view.writable;
+      view.rows = current
+        ? view.rows.filter(row => row.group === 'Screenshots' && !row.folder && !row.kept)
+        : [];
+      view.undo = null;
+      view.suggestions = view.rows.length;
+      if (!current) {
+        view.status = 'Unavailable';
+        message ||= 'Desktop is read only, changed or unavailable. Request a new review.';
+      }
+    }
     dialog.querySelector('strong').textContent = view.status;
-    summary(message);
+    if (screenshots && view.rows.length && !message) review();
+    else summary(message);
   }
   void refresh();
 }

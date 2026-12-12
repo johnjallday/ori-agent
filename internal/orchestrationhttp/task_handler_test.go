@@ -1952,6 +1952,31 @@ func TestHandleAssistTask_PersistsSelectedChoice(t *testing.T) {
 	}
 }
 
+func TestHandleAssistTask_ReviewRefusesReplacedQuestion(t *testing.T) {
+	store := workspace.NewInMemoryStore()
+	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Proofs"})
+	task := workspace.Task{ID: "waiting", WorkspaceID: ws.ID, Description: "Which cover?", Status: workspace.TaskStatusWaitingForChoice, Context: map[string]any{"human_loop": map[string]any{"question": "Blue?"}}}
+	revision := workspace.QuestionRevision(task)
+	task.Context["human_loop"] = map[string]any{"question": "Green?"}
+	if err := ws.AddTask(task); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(ws); err != nil {
+		t.Fatal(err)
+	}
+	handler := &TaskHandler{workspaceStore: store, communicator: agentcomm.NewCommunicator(store)}
+	req := httptest.NewRequest(http.MethodPost, "/api/orchestration/tasks/waiting/assist", strings.NewReader(`{"action":"continue_with_instruction","message":"Yes","question_revision":"`+revision+`"}`))
+	rec := httptest.NewRecorder()
+	handler.handleAssistTask(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	fresh, err := store.Get(ws.ID)
+	if err != nil || fresh.Tasks[0].Status != workspace.TaskStatusWaitingForChoice || fresh.Tasks[0].Context["user_assist_message"] != nil {
+		t.Fatal("replaced question answered")
+	}
+}
+
 func TestHandleAssistTask_ContinuePersistsChoiceAndResumesSameTask(t *testing.T) {
 	store := workspace.NewInMemoryStore()
 	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Pollen"})

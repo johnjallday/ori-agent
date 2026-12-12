@@ -1,6 +1,24 @@
 package workspace
 
-import "strings"
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// QuestionRevision fences a reply against replacement of the question or
+// its run. It is not a capability and includes no answer or prompt text.
+func QuestionRevision(t Task) string {
+	if TaskAttentionState(t) != "needs_input" {
+		return ""
+	}
+	data, err := json.Marshal([]any{t.WorkspaceID, t.ID, t.CurrentRunID, t.To, t.Description, t.Status, t.TicketState, t.Context["human_loop"], t.Context["execution_step_waiting"], t.ExecutionSteps})
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
 
 // TaskAttentionState is the record-only presentation shared with task-presentation.js.
 // It never checks providers or changes Ticket/execution eligibility. See the matched

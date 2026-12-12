@@ -10106,20 +10106,38 @@ button.ws-cmd-rpg-class-card:focus-visible {
 .hq-review-count {
   color: var(--ws-ink-dim);
 }
-.hq-review-dialog {
-  width: min(28rem, calc(100% - 2rem));
-  border: 1px solid var(--bs-border-color);
-  border-radius: 12px;
-  background: var(--bs-body-bg);
-  color: var(--bs-body-color);
+.hq-review-return {
+  position: fixed;
+  top: 4rem;
+  right: 1rem;
+  z-index: 1030;
+}
+/* The existing answer surface is a sibling of the full-height command shell.
+   Hiding only its contents leaves a blank viewport above the question. */
+body:has(.hq-review-return):has(#workspace-detail-task-assist-page:not([hidden]))
+  > .main-content-wrapper {
+  display: none;
+}
+.hq-review-return ~ #workspace-detail-task-assist-page {
+  --text-primary: #fafafa;
+  --text-secondary: #d7dbe2;
+  --text-muted: #bfc5ce;
+  color: var(--text-primary);
+  margin: 6.5rem auto 4rem;
+  max-width: 76rem;
+  padding: 0 1rem;
   overflow-wrap: anywhere;
-  padding: 1.5rem;
 }
-.hq-review-dialog::backdrop {
-  background: rgb(0 0 0 / 45%);
+.hq-review-return ~ #workspace-detail-task-assist-page .workspace-detail-task-assist-back,
+.hq-review-return ~ #workspace-detail-task-assist-page .workspace-detail-task-modal-id-value {
+  color: var(--bs-body-color);
+  background: var(--bs-body-bg);
 }
-.hq-review-dialog h2 {
-  font: 600 1.3rem/1.35 var(--font-display, Georgia, serif);
+.hq-review-return ~ #workspace-detail-task-assist-page .workspace-detail-task-assist-content {
+  max-height: none;
+}
+.hq-review-return ~ #workspace-detail-task-assist-page .workspace-detail-task-assist-layout {
+  height: auto;
 }
 /* Main-column panels for Needs you and Stations. */
 .ws-hq-panel {

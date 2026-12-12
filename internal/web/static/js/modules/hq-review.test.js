@@ -16,6 +16,17 @@ test('entry nudges once per decision and only repeats for escalation or a remind
   assert.equal(reviewSummary(review, memory).nudge, 'one');
 });
 
+test('only an unchanged optional screenshot group can stay dismissed', () => {
+  const memory = { one: { dismissed: 'old' } };
+  const desktop = { ...item, kind: 'desktop', screenshots: 'old', priority: 5 };
+  assert.equal(reviewSummary({ rows: [desktop] }, memory).rows.length, 0);
+  assert.equal(
+    reviewSummary({ rows: [{ ...desktop, screenshots: 'changed' }] }, memory).rows.length,
+    1
+  );
+  assert.equal(reviewSummary({ rows: [item] }, memory).rows.length, 1);
+});
+
 test('routine is a count; an empty incomplete view cannot claim all clear', () => {
   const passive = reviewPanel(
     reviewSummary({ rows: [{ ...item, priority: 5 }] }, {}),

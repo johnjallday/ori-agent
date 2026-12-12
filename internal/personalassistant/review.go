@@ -23,6 +23,7 @@ type Review struct {
 	Rows     []Decision `json:"rows"`
 	Partial  bool       `json:"partial"`
 	Sleeping []string   `json:"sleeping,omitempty"`
+	Timezone string     `json:"timezone,omitempty"`
 }
 
 type Decision struct {
@@ -37,6 +38,8 @@ type Decision struct {
 	Reason    string    `json:"reason"`
 	Priority  int       `json:"priority"`
 	Waiting   bool      `json:"waiting,omitempty"`
+	Question  string    `json:"question_revision,omitempty"`
+	ReadOnly  bool      `json:"read_only,omitempty"`
 	Snoozable bool      `json:"snoozable,omitempty"`
 	Updated   time.Time `json:"-"`
 	State     string    `json:"-"`
@@ -142,6 +145,9 @@ func (s *TodayService) Review(ctx context.Context, user, hq string, cleanup bool
 	if err != nil {
 		loc, r.Partial = time.UTC, true
 	}
+	if err == nil && cfg.Timezone != "Local" {
+		r.Timezone = cfg.Timezone
+	}
 	now := s.now().In(loc)
 	links := s.reviewFollowUps(ctx, user, cfg, permitted, r, now)
 	for _, ws := range scope.Workspaces {
@@ -199,8 +205,14 @@ func (s *TodayService) Review(ctx context.Context, user, hq string, cleanup bool
 			}
 		}
 	}
+	readOnly := map[string]bool{}
 	for i := range r.Rows {
 		d := &r.Rows[i]
+		if _, checked := readOnly[d.Workspace]; !checked {
+			readOnly[d.Workspace] = workspace.RequireWorkspaceExecution(ctx, s.workspaces, d.Workspace, false) != nil
+		}
+		d.ReadOnly = readOnly[d.Workspace]
+		d.Snoozable = d.Snoozable && !d.ReadOnly && r.Timezone != ""
 		// Hash the final, linked decision. A changed question, date, owner or
 		// source revision invalidates an open review, not just the title.
 		data, err := json.Marshal([]any{d, d.State, d.Updated, d.day})
@@ -225,13 +237,33 @@ func (s *TodayService) Review(ctx context.Context, user, hq string, cleanup bool
 	return r, ctx.Err()
 }
 
+// ConfirmReminder re-resolves the displayed decision. Its revision is a
+// precondition, never authority to update a client-selected follow-up ID.
+func (s *TodayService) ConfirmReminder(ctx context.Context, user, hq, key, revision string, until time.Time) error {
+	writer, ok := s.followUps.(interface {
+		SnoozeInHQ(context.Context, string, string, string, time.Time, time.Time) error
+	})
+	if !ok {
+		return ErrReviewUnavailable
+	}
+	current, err := s.Review(ctx, user, hq, false)
+	if err != nil {
+		return err
+	}
+	for _, d := range current.Rows {
+		if d.Key == key && d.Revision == revision && d.Snoozable && d.Workspace == hq && d.Kind == "follow_up" {
+			return writer.SnoozeInHQ(ctx, user, hq, d.ID, d.Updated, until)
+		}
+	}
+	return ErrReviewUnavailable
+}
+
 func ticketDecision(t workspace.Task, now time.Time) (Decision, bool) {
 	d := Decision{Kind: "ticket", ID: t.ID, Title: t.Description, Priority: RoutineReview, Updated: taskSourceTime(t), Revision: t.CurrentRunID, State: string(t.CanonicalState())}
 	switch workspace.TaskAttentionState(t) {
 	case "needs_input":
 		d.Priority, d.Reason, d.Waiting = waiting, "Waiting for your answer", true
-		question, _ := json.Marshal(t.Context["human_loop"])
-		d.Revision = decisionKey(t.CurrentRunID, t.To, string(question))
+		d.Question = workspace.QuestionRevision(t)
 		if t.To != "" {
 			d.Reason = truncateRunes(t.To, 60) + " is waiting"
 		}
@@ -241,6 +273,11 @@ func ticketDecision(t workspace.Task, now time.Time) (Decision, bool) {
 		return d, false
 	default:
 		if t.CanonicalState() == workspace.TicketStateReview {
+			// A successful run also lands in Review. Keep its result on the
+			// ticket, not in the queue of decisions the user still owes.
+			if t.Status == workspace.TaskStatusCompleted && t.Result != "" {
+				return d, false
+			}
 			d.Reason = "Ready for review"
 		}
 	}
