@@ -28,4 +28,4 @@ node_modules/.bin/playwright test tests/downloads-living-workspace.spec.ts --wor
 node_modules/.bin/playwright test tests/downloads-mailroom-filing.spec.ts --workers=1
 ```
 
-If macOS refuses Chromium’s Mach rendezvous, set `ORI_TEST_SINGLE_PROCESS=1` for these tests and `make ci-local`. This launches a fresh Chromium process per test, including each isolated README scene. It keeps the normal viewport, assertions and repeat capture checks. The Filing fixture sets a synthetic model in the disposable profile and needs no provider key. Screenshots go to `tasks/evidence-downloads-living-workspace/` in this checkout. Stop each demo with Ctrl-C.
+The Filing fixture sets a synthetic model in the disposable profile and needs no provider key. Screenshots go to `tasks/evidence-downloads-living-workspace/` in this checkout. Stop each demo with Ctrl-C.

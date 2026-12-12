@@ -3,15 +3,12 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-import { configureIsolatedChromium } from './helpers/isolated-chromium';
 import screenshotManifest from '../docs/readme-screenshots.json' with { type: 'json' };
 import {
   assertReadmeSceneContract,
   README_CAPTURE_CLOCK,
   README_SCENES
 } from './fixtures/readme-scenes';
-
-configureIsolatedChromium();
 
 const runDirectory = process.env.README_CAPTURE_RUN_DIR;
 const rawDirectory = process.env.README_CAPTURE_RAW_DIR;
