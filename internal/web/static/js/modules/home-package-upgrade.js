@@ -44,6 +44,23 @@ export function providerUpgradeAgentLine(agent = {}, { done = false } = {}) {
   }
 }
 
+// upgradeDescriptionLine says what a release that rewords the type
+// description does to one Base's own description, which was copied from the
+// type description when the Base was created. Like an agent's prompt, it
+// changes only while it is still that copy. "" when the type description
+// stays the same.
+export function upgradeDescriptionLine(home = {}) {
+  const name = text(home.name).trim() || 'This Base';
+  switch (home.description) {
+    case 'replace':
+      return `${name}: its description still matches the old type description, so it changes to the new one.`;
+    case 'keep':
+      return `${name}: you edited its description, so it stays as you wrote it.`;
+    default:
+      return '';
+  }
+}
+
 function plural(count, one, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`;
 }
@@ -421,11 +438,13 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
   }
 
   const homes = reviewHomes(review);
-  const homeLines = homes.map(home => {
+  const homeLines = homes.flatMap(home => {
     const projects = Array.isArray(home.projects) ? home.projects : [];
-    return projects.length
+    const line = projects.length
       ? `${text(home.name)}: ${plural(projects.length, 'linked project')} (${projects.join(', ')})`
       : `${text(home.name)}: no linked projects`;
+    const description = upgradeDescriptionLine(home);
+    return description ? [line, description] : [line];
   });
   if (Number(review?.trashed_homes || 0) > 0) {
     homeLines.push(

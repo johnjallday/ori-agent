@@ -220,7 +220,19 @@ type PlanHome struct {
 	StateRevision int64         `json:"state_revision"`
 	Projects      []PlanProject `json:"projects"`
 	Agents        []PlanAgent   `json:"agents"`
+	// Description is what a wording release that changes the type description
+	// does to this Home's own description: DescriptionReplace while it still
+	// equals the older type description, DescriptionKeep once the owner edited
+	// it, and "" when the type description does not change.
+	Description string `json:"description,omitempty"`
 }
+
+// Description actions. The commit checks again at its write, so a
+// description edited after the review is kept.
+const (
+	DescriptionReplace = "replace"
+	DescriptionKeep    = "keep"
+)
 
 // PlanProject is one project linked to an affected Home.
 type PlanProject struct {

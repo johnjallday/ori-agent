@@ -84,6 +84,9 @@ func (s *Service) rebindAndStaff(ctx context.Context, operation *Operation) erro
 		if !live[planned.HomeID] {
 			continue // A Home removed or trashed since the review keeps its old pin.
 		}
+		// Only a description the review said would change may change; an
+		// operation recorded before reviews said so leaves it alone.
+		upgrade.RefreshDescription = planned.Description == DescriptionReplace
 		if err := s.update(planned.HomeID, func(current *workspace.Workspace) (bool, error) {
 			if upgrade.ReviewedDeclarations != nil && !homeMirrorsAgree(s.workspaces, current) {
 				return false, workspace.ErrHomeProviderPinUnexpected

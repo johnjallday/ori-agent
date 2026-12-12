@@ -81,6 +81,10 @@ type providerUpgradeHomeView struct {
 	Link     string                  `json:"link,omitempty"`
 	Projects []string                `json:"projects"`
 	Agents   []homeupgrade.PlanAgent `json:"agents"`
+	// Description is "replace" when the Base's description still matches the
+	// older type description and changes with it, "keep" when it was edited,
+	// and omitted when the type description does not change.
+	Description string `json:"description,omitempty"`
 }
 
 type providerUpgradeReviewView struct {
@@ -459,6 +463,7 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		agents := append([]homeupgrade.PlanAgent{}, home.Agents...)
 		view.Homes = append(view.Homes, providerUpgradeHomeView{
 			Name: home.Name, Link: h.providerUpgradeHomeLink(owner, home.HomeID), Projects: projects, Agents: agents,
+			Description: home.Description,
 		})
 	}
 	_ = orihttp.RespondSuccess(w, view)
