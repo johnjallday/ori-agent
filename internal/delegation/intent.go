@@ -65,6 +65,12 @@ func Recognize(text string) *Offer {
 	if d != "" && w != "" || len(weekday.FindAllString(s, -1)) > 1 || unsupported.MatchString(s) {
 		return &Offer{Clarify: true}
 	}
+	// Summarizing a note, document or linked file is an existing in-chat
+	// reader action. A source noun alone isn't a request to hand it off.
+	if o.Cadence == "" && (strings.HasPrefix(body, "summarize ") || strings.HasPrefix(body, "summarise ")) &&
+		!strings.Contains(body, "in the background") && !strings.Contains(body, "in depth") {
+		return nil
+	}
 	// A deliverable mentioned only in a later clause isn't enough to
 	// redirect an existing multi-step discussion or hire request.
 	first, _, _ := strings.Cut(body, " and ")

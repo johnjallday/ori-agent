@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { openFolderAttach, chooseAttach } from './helpers/assistant-menus';
+import { openFolderAttach } from './helpers/assistant-menus';
+import { drawer } from './helpers/operate-ori';
 
 // Production browser, Route/Ask, Ollama adapter, brokered file readers, the
 // real folder store and the real filesystem under `wt demo`. The loopback
@@ -84,8 +85,16 @@ test('wt demo: linked files and attachments are read with coverage; an attached 
   expect(hq.status(), await hq.text()).toBe(201);
 
   const workspaces = async () => (await (await request.get('/api/workspaces')).json()).folders;
+  // Unstaffed workspaces now open Manager setup, which has no conversation.
+  // Exercise the actual workspace drawer and choose the Personal Assistant.
+  const manager = await request.post('/api/agents', {
+    data: { name: 'Mira', model: 'ori-workspace-fixture', llm_provider: 'ollama' }
+  });
+  expect(manager.ok(), await manager.text()).toBeTruthy();
   const create = async (name: string) => {
-    const response = await request.post('/api/workspaces', { data: { name } });
+    const response = await request.post('/api/workspaces', {
+      data: { name, entry_agent_name: 'Mira' }
+    });
     expect(response.ok(), await response.text()).toBeTruthy();
     return (await workspaces()).find((row: any) => row.name === name);
   };
@@ -112,14 +121,27 @@ test('wt demo: linked files and attachments are read with coverage; an attached 
   const label = page.locator('#personalAssistantWorkspaceContext');
   const answers = page.locator('#homeAssistantConversation [data-message-role="assistant"]');
   const openDrawer = async () => {
-    await page.waitForFunction(() => Boolean((window as any).PersonalAssistantFolderContext));
-    if (!(await page.locator('#personalAssistantPanel').isVisible()))
-      await page.locator('#personalAssistantLauncher').click();
+    await drawer(page).open();
+    if (new URL(page.url()).pathname.startsWith('/workspaces/')) {
+      const recipient = page.locator('#personalAssistantRecipientButton');
+      await expect(recipient).toBeVisible();
+      const title = page.locator('#personalAssistantPanelTitle');
+      if ((await title.innerText()).trim() !== 'Atlas') {
+        await recipient.click();
+        await page
+          .locator('#personalAssistantRecipientMenu')
+          .getByRole('menuitemradio', { name: /Atlas/ })
+          .click();
+      }
+      await expect(title).toHaveText('Atlas');
+      await expect(label).toHaveText('Context · Project: Album-1 files fixture');
+    }
   };
   const send = async (prompt: string) => {
     await page.locator('#personalAssistantInput').fill(prompt);
     const response = page.waitForResponse(
-      response => new URL(response.url()).pathname === '/api/home-assistant/ask'
+      response => new URL(response.url()).pathname === '/api/home-assistant/ask',
+      { timeout: 20000 }
     );
     await page.locator('#personalAssistantSend').click();
     const body = await (await response).json();
@@ -134,9 +156,8 @@ test('wt demo: linked files and attachments are read with coverage; an attached 
       expect(text, `an absolute location leaked: ${location}`).not.toContain(location);
   };
 
-  await page.goto(`/workspaces/${project.folder_slug}/catalog`);
+  await page.goto(`/workspaces/${project.folder_slug}`);
   await openDrawer();
-  await expect(label).toHaveText('Context · Project: Album-1 files fixture');
 
   // 1. A greeting opens no file and claims no source.
   const greeting = await send('Hello there');
@@ -248,7 +269,7 @@ test('wt demo: linked files and attachments are read with coverage; an attached 
 
   // 6. Access removed during the conversation stops the next read. Earlier
   // replies keep what they read then; the user's files are untouched.
-  await page.goto(`/workspaces/${project.folder_slug}/catalog`);
+  await page.goto(`/workspaces/${project.folder_slug}`);
   await openDrawer();
   const removed = await request.delete(`/api/workspaces/${project.id}/directories/${directoryId}`);
   expect(removed.ok(), await removed.text()).toBeTruthy();
