@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/client"
-	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/store"
@@ -270,12 +269,7 @@ func TestChatHandler_CLITurnStoresTheUserMessageOnce(t *testing.T) {
 	for _, tc := range cliChatCases {
 		t.Run(tc.provider, func(t *testing.T) {
 			ctx := context.Background()
-			db, err := database.Open(ctx, &database.Config{InMemory: true})
-			if err != nil {
-				t.Fatalf("failed to open test database: %v", err)
-			}
-			defer func() { _ = db.Close() }()
-			sessionStore := session.NewHybridStoreWithDB(db, 10)
+			sessionStore, _ := setupWorkspaceToolSessionStore(t)
 			now := time.Now()
 			if err := sessionStore.CreateSession(ctx, &session.Session{ID: "turn-session", Title: "turn", AgentName: "cli-agent", CreatedAt: now, UpdatedAt: now}); err != nil {
 				t.Fatalf("failed to create session: %v", err)

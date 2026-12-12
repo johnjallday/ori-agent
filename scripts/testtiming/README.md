@@ -17,23 +17,51 @@ already run every package, the platform ones included, under it. Pushes to dev
 and release branches keep it on macOS too. The recorded `flags=` line is what
 actually ran.
 
-For full scope, `test-unit-run` starts four Ubuntu partitions and one Mac. The
-Mac runs `make build` and then the Darwin subset on the same runner, reporting
-as `Build (macos-latest, go.mod)`. Fast scopes allocate only the build leg here:
-it still builds the server, without running the Darwin suite or using unit caches.
-The separate native adapter and packaging checks retain their own scopes.
-The `test-unit` aggregation matrix retains both original
-`Unit Tests (OS, go.mod)` required names and downstream dependencies. Both gates
-run on pinned Linux (the names come from the matrix, not the runner); the
-Darwin gate only reads the executions' result, so it no longer waits for a
-macOS runner. Both gates require all executions to succeed; failure,
-cancellation or skipping is not a pass. The Linux gate additionally re-enumerates the canonical package list and
-verifies each shard's exact assignment, full list, revision, flags, success
-metadata and coverage before merging. It rejects absent/extra artifacts,
-duplicated packages/coverage blocks, foreign coverage and malformed profiles.
+For full scope, `test-unit-run` starts four Ubuntu partitions. A separate
+`macos-run` acquires one Mac for all scopes. It builds the server, runs the
+Darwin subset only in full scope and runs the offline adapter contract unless
+a successful classification explicitly exempts it. Build, platform and adapter
+steps continue so each can report its own raw outcome. The build and adapter
+checks run on pinned Linux and require both the executor and their own step to
+succeed. No second Mac is needed for the adapter or for reporting.
+
+Both `Unit Tests (OS, go.mod)` checks run on pinned Linux and require successful
+scope selection. The Mac gate requires successful native execution and its
+platform test result on full runs. The Ubuntu gate independently requires all
+Linux executions. On a fast PR both gates verify the intentional unit omissions
+and the required Mac build. Missing outputs, cancellations and unexpected
+skips cannot pass.
+
+After a successful Linux shard, `unit-shards.py record` compares package
+completions in `events.json` with the assigned packages. Every package must
+emit coverage unless Go reports no statements or no test files. A cached,
+failed, repeated or missing result fails the step. The required `results.txt`
+contains the SHA-256 of the atomic profile and the sorted observed packages.
+The Linux gate re-enumerates the canonical list and checks each assignment,
+revision, flags, successful exit, observed results and digest before merging.
+It rejects absent or extra artifacts, duplicated packages or coverage blocks,
+foreign coverage and malformed profiles.
 Only the merged Linux profile is sent to Codecov, never partial shard/Darwin
 coverage. Codecov delivery remains best-effort, but partition verification and
 successful-shard artifact transfer are required parts of the gate.
+
+To replay aggregation, use a Linux checkout of the exact tested revision
+and download the four successful `unit-results-N` directories from a single
+run into an otherwise empty directory. From that checkout, set `RESULTS`
+to the directory and run the same verifier as CI.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+./scripts/list-unit-packages.sh > "$out/packages.txt"
+python3 scripts/unit-shards.py merge --count 4 --directory "$RESULTS" \
+  --packages "$out/packages.txt" --revision "$(git rev-parse HEAD)" > "$out/coverage.txt"
+go tool cover -func="$out/coverage.txt" | tail -1
+```
+
+For the negative cases, `python3 -B scripts/unit-shards.test.py -v` removes
+and corrupts files in disposable artifacts. `make test-unit-tools` additionally
+exercises the Mac cancellation, missing outcome and provider eligibility paths.
 
 `../unit-shards.py` uses deterministic longest-processing-time placement with
 stable ties. `../unit-shard-weights.json` contains rounded-up package seconds
@@ -42,23 +70,37 @@ new package. Weights affect placement, not selection: the authoritative list
 remains `list-unit-packages.sh`. Package times overlap and are not predicted
 shard wall times.
 
-**Provenance of the current weights (provisional, 2026-11-12).** Hosted Linux
-package times from four successful runs (`dev` pushes 43253143983 and
-43234435294, pull-request runs 43245027953 and 43229866686, each with the
-canonical 210 packages exactly once): the median of each package's `go test
--json` Elapsed across the runs. Four packages whose fixtures this change
-converted (`personalassistant`, `personalhq`, `learningmissions`,
-`projectlibrary`) were then multiplied by their local before/after ratio, taken
-from one interleaved race + atomic-coverage package run per side on a Darwin
-arm64 machine with Go 1.26.0 (0.459, 0.097, 0.161 and 0.778). That scaling is an
-estimate of the post-change cost, **not hosted evidence**: the first hosted
-runs of this change measure the real times, and the weights should be refreshed
-from them with the command above. The previous file (52 entries from an older
-run, before the assistantops/setupjourney fixture improvement, with
-`learningmissions` absent) had four shards that differ by about 1.8x under the
-post-change estimate; the refreshed file brings the same estimate within about
-1%. That is a placement-balance indicator computed from overlapping package
-seconds, never a prediction of shard wall time or a CI saving.
+### Four or six Linux jobs (provisional weights, 2026-12-11)
+
+Use the median package `Elapsed` from seven successful first attempts on
+Go 1.27.1, each with all 228 packages. PR runs were 48852438695, 48843337990,
+48703226663 and 48685489253. Pushes to `dev` were 48857397677, 48782248312 and
+48689122914. Before rounding up, scale only the five changed packages by their
+[local whole-package after/before ratios](../../internal/testutil/testdb/README.md#ordinary-service-and-handler-fixtures-2026-12-11).
+Those ratios are estimates for Linux. Refresh from fresh hosted runs once
+available, using the `weights` command in `unit-shards.py`.
+
+All 28 jobs peaked at four concurrent packages. For each run, schedule packages
+in weight order onto four slots per job, using that run's individual elapsed
+times with the five adjustments. Add observed time outside the package span
+(including setup, compilation and cache transfer). Keep observed job creation,
+queue, other checks, Mac execution and downstream time, allowing the full
+eligible adapter duration on the shared Mac. Give two hypothetical extra jobs
+that run's median overhead and warm caches.
+
+| Event | Jobs | Estimated median slowest Linux job | Estimated median workflow including queues |
+| --- | ---: | ---: | ---: |
+| PR | 4 or 6 | 1,356 s | 1,421 s |
+| Push to `dev` | 4 or 6 | 1,308 s | 1,554 s |
+
+Keep four. Six did not shorten the modeled critical path in any replay.
+`internal/server` alone took a median 1,216.5 seconds. Each extra job needs
+another runner and cache transfer. Existing warm restores took 6–18 seconds
+for roughly 512–650 MB per job, with queues of 1–3 seconds. The two new build
+cache keys would start cold. Actual queue pressure, cold runs, and hosted
+post-change comparisons are **NOT RUN**. Collect at least three comparable
+runs per side and event, separate warm and cold runs and report first-attempt
+elapsed from creation to completion and the retry fraction separately.
 
 ### Initial local trial (2026-10-13)
 
@@ -281,7 +323,7 @@ restore/save seconds, hit rates, and whether the unit caches still hit), and rev
 eviction costs more than the compilation it saves.
 
 `scripts/ci/cache_ownership_workflow_test.go` keeps the existing ownership one-sided: only
-`test-unit-run` publishes caches with an explicit step, and only it uses the `ori-unit-` keys.
+`test-unit-run` and `macos-run` publish caches, with disjoint platform and shard identities.
 
 ## Reproducible baseline and comparison procedure
 
@@ -302,10 +344,11 @@ added into job time.
 and read job and step timestamps with
 `gh api 'repos/<owner>/<repo>/actions/runs/<run-id>/jobs?per_page=100'`. Keep these apart:
 
-- *queue delay*: a job's `started_at` minus the earliest job `created_at` in the run (a run can
-  also wait in the concurrency group before any job exists, so measure from the first job);
-- *active time*: `completed_at` minus `started_at`; the critical path is the slowest Linux
-  `Unit execution` job, then the `Unit Tests` aggregation, then E2E;
+- *queue delay*: each job's `started_at` minus its own `created_at`. Also report the lag from
+  workflow creation until the first job exists. Measure total elapsed time from workflow
+  creation through completion, including both waits and dependencies;
+- *active time*: `completed_at` minus `started_at`; compare the slowest Linux
+  `Unit execution` and `macOS execution` jobs, aggregation and eligible downstream work;
 - *compile versus execute*: the wrapper's `test_command_seconds` includes compilation, `events.json`
   has execution per package; cache restore/save/transfer come from the action logs;
 - *cold versus compatible-warm cache*: record the cache keys, hit/miss and archive bytes;
@@ -351,6 +394,21 @@ hosted candidate run (there is no dispatch trigger, and none is added to get one
 least three compatible candidate runs (normal pushes, or reruns an operator authorizes), compare
 medians as in step 2, and mark anything not yet observed NOT RUN. Never push early, never use
 `--skip-checks`, and never turn a local estimate into a claimed percentage.
+
+### Hosted baseline for CI performance and reliability (2026-12-11)
+
+The 100 CI runs from December 7–11 through [48857397677](https://github.com/johnjallday/ori-agent/actions/runs/48857397677)
+included 51 PR runs and 45 pushes to `dev`. For successful first attempts,
+median workflow creation to completion was 1,291 s for PRs (37 runs) and
+1,555 s for `dev` (27 runs). The corresponding targets are 900 s and 1,080 s.
+Of the 51 PR runs, 13 needed another attempt (25.5%, target below 5%).
+Five first attempts lacked a Mac runner, eight had Linux test failures,
+and one of those eight also had a dependency download failure.
+
+Compare new first attempts separately by event and cache condition. The
+seven runs used for the weight model above are a warm subset. The overall
+baseline includes all cache conditions. Post-change hosted medians and
+retry rates are **NOT RUN** until enough comparable runs are available.
 
 ### Hosted baseline before the throughput change (2026-11-12)
 

@@ -4,23 +4,42 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/testutil/testdb"
 )
 
 func setupWorkspaceToolSessionStore(t *testing.T) (session.HybridStore, func()) {
 	t.Helper()
 
-	db, err := database.Open(context.Background(), &database.Config{InMemory: true})
-	if err != nil {
-		t.Fatalf("failed to open test database: %v", err)
-	}
+	store := session.NewHybridStoreWithDB(testdb.Open(t), 10)
+	// The store flushes queued writes and owns its DB. Some callers need to
+	// close early, while others rely on cleanup even if fixture setup fails.
+	closeStore := sync.OnceFunc(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Cleanup(closeStore)
+	return store, closeStore
+}
 
-	store := session.NewHybridStoreWithDB(db, 10)
-	return store, func() { _ = store.Close() }
+func TestWorkspaceToolSessionStoresCloseIndependently(t *testing.T) {
+	first, closeFirst := setupWorkspaceToolSessionStore(t)
+	second, _ := setupWorkspaceToolSessionStore(t)
+	if first.DB().Path() == second.DB().Path() {
+		t.Fatal("session stores share a database")
+	}
+	closeFirst()
+	if first.DB().PingContext(t.Context()) == nil {
+		t.Fatal("closing the store left its database open")
+	}
+	if err := second.DB().PingContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestWorkspaceSessionDetailResolvesUniqueTitleFallback(t *testing.T) {

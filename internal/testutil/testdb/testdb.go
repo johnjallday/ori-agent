@@ -42,6 +42,19 @@ func Open(t testing.TB) *database.DB {
 	return db
 }
 
+// OpenWithCleanup is for direct callers and stores that borrow the connection.
+// Use Open instead if an owning store must flush and close the database itself.
+func OpenWithCleanup(t testing.TB) *database.DB {
+	t.Helper()
+	db := Open(t)
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close test database: %v", err)
+		}
+	})
+	return db
+}
+
 func buildImage(ctx context.Context) (image []byte, err error) {
 	dir, err := os.MkdirTemp("", "ori-testdb-template-")
 	if err != nil {
