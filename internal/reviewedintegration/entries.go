@@ -42,10 +42,10 @@ var builtInEntries = mustRegistry([]Entry{
 // tag. See docs/architecture/independent-program-homes.md for release evidence.
 var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 	{
-		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.11.0",
+		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.12.0",
 		DisplayName:      "Music Project Management",
 		SourceRepository: "https://github.com/johnjallday/music-project-management",
-		FallbackCommit:   "b925062ab9ff82f22abe47298c2e73f8f92d305b", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "50842eb34da8cd76c329edb2bac84975962d6834", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/music-project-management",
 		ProgramID: "music-producer-assistant", HomeSchemaVersion: 1,
 		RequiredHostFeatures: []string{
@@ -63,8 +63,30 @@ var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 			"plugin_dashboard_screens_v1",
 			"plugin_dashboard_list_screen_v1",
 			"plugin_dashboard_home_fill_v1",
+			"home_display_words_v1",
 		},
 		ExpectedProtocol: 1,
 		ReleaseReady:     true,
+		EarlierFloors: []HomeProviderFloor{
+			{
+				Version: "0.11.0", FallbackCommit: "b925062ab9ff82f22abe47298c2e73f8f92d305b",
+				RequiredHostFeatures: []string{
+					"independent_program_homes_v1",
+					"home_profile_v1",
+					"resource_workspaces_v1",
+					"project_card_words_v1",
+					"home_creation_name_v1",
+					"home_sheet_v1",
+					"plugin_dashboard_tree_v1",
+					"project_card_tags_field_v1",
+					"plugin_dashboard_v1",
+					"plugin_dashboard_page_and_tree_v1",
+					"plugin_dashboard_home_labels_v1",
+					"plugin_dashboard_screens_v1",
+					"plugin_dashboard_list_screen_v1",
+					"plugin_dashboard_home_fill_v1",
+				},
+			},
+		},
 	},
 }, builtInEntries)
