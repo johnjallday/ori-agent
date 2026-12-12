@@ -17,6 +17,8 @@ import {
   switchLockMessage,
   composerLabel
 } from './personal-assistant-recipient.js';
+import { fileQuestion } from './file-filters.js';
+import { reviewFileQuestion } from './file-agent-search.js';
 import { firstQuestionPresentation } from './commander-question-memory.js';
 import { createLeadWelcome } from './personal-assistant-lead-welcome.js';
 import { workspaceUpdates, exposedWelcomeMessages } from './workspace-updates.js';
@@ -71,6 +73,10 @@ function tabValue(key) {
 }
 function saveTabValue(key, value) {
   try {
+    if (key === PANEL_DRAFT_KEY && fileQuestion(value)) {
+      window.sessionStorage.removeItem(key);
+      return;
+    }
     window.sessionStorage.setItem(key, String(value || ''));
   } catch (_) {
     /* Storage may be disabled. */
@@ -2676,6 +2682,28 @@ async function deliver({ who, entry, text, composerDraft, typed, prepared = fals
     return false;
   }
   if (!who.personal && !entry) return false;
+  const search = !prepared && fileQuestion(typed);
+  if (search && document.getElementById('searchPaletteFiles')) {
+    if (
+      who.personal &&
+      (window.PersonalAssistantFolderContext?.hasFolder?.() ||
+        window.PersonalAssistantLink?.hasLink?.())
+    ) {
+      setStatus('Remove the attachment to search filenames. Nothing was sent.');
+      return false;
+    }
+    const target = who.personal
+      ? { kind: 'hq', session: window.PersonalAssistantConversation?.currentId?.() || '' }
+      : {
+          kind: 'manager',
+          workspace: entry.workspaceId,
+          agent: entry.name,
+          session: entry.sessionId
+        };
+    reviewFileQuestion(target, search);
+    clearComposer();
+    return true;
+  }
   if (!window.OriAskRouting || typeof window.OriAskRouting.submit !== 'function') {
     setStatus('The work controller is unavailable on this page. Nothing was submitted.');
     return false;

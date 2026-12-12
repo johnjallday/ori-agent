@@ -53,6 +53,7 @@ func (s *Service) publish(ctx context.Context, v Source, batch []entry) error {
 }
 
 type Hit struct {
+	proof      string     // device-only identity for a short-lived sharing review
 	Reader     string     `json:"reader,omitempty"`
 	ID         string     `json:"id"`
 	Source     string     `json:"source"`
@@ -126,6 +127,7 @@ func (s *Service) rankedLocked(ctx context.Context, q Request, view *lookup, aft
 			break
 		}
 		last = sortKey{rank, -ts, h.ID}
+		h.proof = jsonText([]string{rel, witness})
 		h.Relocated = optionalTime(relocated)
 		// Bound current-location checks to this page. Never enumerate a
 		// directory or touch an offline file to show a saved result.

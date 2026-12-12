@@ -330,6 +330,8 @@ export default defineConfig([
       'internal/web/static/js/modules/find-map.js',
       'internal/web/static/js/modules/search-desk.js',
       'internal/web/static/js/modules/file-result.js',
+      'internal/web/static/js/modules/file-filters.js',
+      'internal/web/static/js/modules/file-agent-search.js',
       'internal/web/static/js/modules/folder-search-review.js',
       'internal/web/static/js/modules/assistant-explore-folder.js',
       'internal/web/static/js/modules/workspace-search-links.js',

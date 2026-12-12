@@ -222,6 +222,37 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		e = h.Service.Remove(r.Context(), owner, in.ID)
+	case "agent-folders", "agent-review", "agent-share", "agent-decline":
+		if h.WorkspaceReady == nil || !h.WorkspaceReady() {
+			e = filesearch.ErrUnavailable
+			break
+		}
+		switch op {
+		case "agent-folders":
+			var in filesearch.AgentTarget
+			if !decode(&in) {
+				return
+			}
+			out, e = h.Service.AgentFolders(r.Context(), owner, in)
+		case "agent-review":
+			var in filesearch.AgentRequest
+			if !decode(&in) {
+				return
+			}
+			out, e = h.Service.ReviewAgentSearch(r.Context(), owner, in)
+		default:
+			var in struct {
+				Token string `json:"token"`
+			}
+			if !decode(&in) {
+				return
+			}
+			if op == "agent-share" {
+				out, e = h.Service.ShareAgentSearch(r.Context(), owner, in.Token)
+			} else {
+				h.Service.DeclineAgentSearch(owner, in.Token)
+			}
+		}
 	case "history":
 		var in struct {
 			Source string `json:"source"`

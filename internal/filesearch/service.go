@@ -35,12 +35,13 @@ type Source struct {
 }
 
 type Options struct {
-	DB     *sql.DB
-	Policy func() Policy
-	Native NativeSearch // optional; nil keeps search entirely on Ori's index
-	Pick   func(context.Context) (string, bool, error)
-	Gate   *resetstate.WorkGate
-	Filing HistoryLookup
+	DB           *sql.DB
+	Policy       func() Policy
+	Native       NativeSearch // optional; nil keeps search entirely on Ori's index
+	Pick         func(context.Context) (string, bool, error)
+	Gate         *resetstate.WorkGate
+	Filing       HistoryLookup
+	ResolveAgent ResolveRecipient
 	// ValidLink checks the live workspace sidecar against its SQL directory reference.
 	ValidLink func(owner, path string, match WorkspaceMatch) bool
 }
@@ -60,6 +61,7 @@ type Service struct {
 	mu           sync.Mutex           // serializes grant changes, publication, and snapshots
 	places       map[tabKey]*tabPlace // ephemeral view descriptors, never written to the index
 	intents      map[string]choice
+	shares       map[string]pendingShare
 	jobs         map[string]context.CancelFunc
 	trackers     map[string]*tracker
 	serial       chan struct{}
@@ -82,7 +84,7 @@ func New(ctx context.Context, o Options) (*Service, error) {
 		return nil, ErrUnavailable
 	}
 	life, cancel := context.WithCancel(context.Background())
-	s := &Service{Options: o, places: make(map[tabKey]*tabPlace), intents: map[string]choice{}, jobs: map[string]context.CancelFunc{}, trackers: map[string]*tracker{}, serial: make(chan struct{}, 1), nativeBusy: make(chan struct{}, 1), life: life, cancel: cancel}
+	s := &Service{Options: o, places: make(map[tabKey]*tabPlace), intents: map[string]choice{}, shares: map[string]pendingShare{}, jobs: map[string]context.CancelFunc{}, trackers: map[string]*tracker{}, serial: make(chan struct{}, 1), nativeBusy: make(chan struct{}, 1), life: life, cancel: cancel}
 	if err := s.resumeUpdates(ctx); err != nil {
 		s.Close()
 		return nil, err
@@ -93,6 +95,7 @@ func (s *Service) Close() {
 	s.mu.Lock()
 	s.cancel()
 	clear(s.intents)
+	clear(s.shares)
 	s.lookups = nil
 	for _, v := range s.places {
 		v.expires.Stop()

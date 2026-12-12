@@ -111,6 +111,11 @@ type lookup struct {
 }
 
 func (s *Service) forgetLocked(id string) {
+	for owner, p := range s.shares {
+		if p.request.Source == id || time.Now().After(p.expires) {
+			delete(s.shares, owner)
+		}
+	}
 	s.lookups = slices.DeleteFunc(s.lookups, func(v lookup) bool { return slices.Contains(v.ids, id) || time.Now().After(v.expires) })
 }
 
