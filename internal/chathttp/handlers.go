@@ -88,6 +88,7 @@ type Handler struct {
 	defaultModel             func() (provider, model string) // Ori's default model, for an agent with none (SetDefaultModel)
 	projectLibraryEvidence   func(projectlibrary.Scope, *workspace.Workspace) bool
 	homeSheet                func(projectlibrary.Scope) bool
+	homeTagsField            func(projectlibrary.Scope) string // the lead's untagged-songs line (SetHomeTagsField)
 	homeFiller               func() HomeFiller
 	resourceCatalogs         func() *resourcecatalog.Service
 	recentProjects           recentManagerProjection
@@ -1412,6 +1413,13 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// as a hired holder's own instructions do: nothing above suppresses it.
 	if role := h.equippedRolePrompt(normalizedRouteContext); role != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + role)
+	}
+	// The Base's own lead, in the owner's own Base chat, is told how many songs
+	// have no tags with the conversation's first message, and again only when a
+	// later message asks about tags (lead-brings-up-tags). Nothing otherwise.
+	if untagged := h.untaggedSongsPrompt(ctx, r, req.RouteContext, normalizedRouteContext, executionAgent, ag,
+		sessionID, originalQuery); untagged != "" {
+		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + untagged)
 	}
 	providerName, providerErr := resolveChatProviderName(current, ag, h.llmFactory)
 	if providerErr != nil {

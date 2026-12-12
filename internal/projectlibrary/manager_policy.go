@@ -89,6 +89,31 @@ func boundManager(state *workspace.AssistantProgramState, home *workspace.Worksp
 	return matched == 1
 }
 
+// UntaggedForManager is the song list's own count of songs with no tags
+// (every kept song with none, passed or not) and the tags field it counted,
+// for the Home's own bound primary Manager in the owner's chat
+// (lead-brings-up-tags). It is read on each call, never cached; a count only.
+// A scan-review turn gets nothing, and a Home without a tags field, a
+// read-only one or one whose package is off counts none.
+func (s *Store) UntaggedForManager(authority ManagerAuthority) (int, string, error) {
+	if authority.Run != (ManagerRunContext{}) {
+		return 0, "", ErrUnavailable
+	}
+	scope, err := s.authorizeManager(authority)
+	if err != nil {
+		return 0, "", err
+	}
+	field := s.TagsField(scope)
+	if field == "" {
+		return 0, "", nil
+	}
+	doc, _, err := s.readSnapshot(scope)
+	if err != nil {
+		return 0, "", err
+	}
+	return doc.songsToTag(field), field, nil
+}
+
 // CanReadAsManager is only a conservative tool-exposure hint. Every tool
 // invocation must repeat this authorization before reading any records.
 func (s *Store) CanReadAsManager(authority ManagerAuthority) bool {
