@@ -528,7 +528,10 @@ it is a count only (no ID, name or path rides on the summary). It brings:
   other songs; the rest follows in its own order. Go through them again
   starts an ordinary sitting;
 - "N to tag" on the map badge and the Action Center's Home libraries card,
-  which come for it alone and lead to that list.
+  which come for it alone and lead to that list. A badge that also counts songs
+  to put on the map still opens the setup sheet beside the district; one with
+  nothing to put on the map (only songs to tag, suggestions to review or an
+  old scan) goes to the list instead of an empty sheet.
 
 A song tagged or passed leaves the count (the song list's "N songs have no
 tags" still counts passed songs). Read-only, package off or no tags field: no
