@@ -45,8 +45,10 @@ func (s *LinkedMoveStore) keepDesktop(rows []desktopRow, keep bool) error {
 }
 
 type desktopRequest struct {
-	Action string               `json:"action"`
-	Items  []linkedMoveBodyItem `json:"items"`
+	Action   string               `json:"action"`
+	Items    []linkedMoveBodyItem `json:"items"`
+	Place    *desktopPlace        `json:"place,omitempty"`
+	Approval string               `json:"approval,omitempty"`
 }
 
 var errDesktopChanged = refuse(http.StatusConflict, "Desktop or your selection changed. Check the list again.")
@@ -80,7 +82,7 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
 	d.DisallowUnknownFields()
-	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || len(req.Items) == 0 || len(req.Items) > maxLinkedMoveItems || (req.Action != "keep" && req.Action != "unkeep") {
+	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || len(req.Items) == 0 || len(req.Items) > maxLinkedMoveItems || !req.valid() {
 		writeMoveRefusal(w, refuse(http.StatusBadRequest, "Choose up to 200 items from Desktop."))
 		return
 	}
@@ -90,7 +92,16 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, errDesktopChanged)
 		return
 	}
-	unlock := lockLinkedMoves(ref)
+	into := ""
+	if req.Place != nil {
+		target, err := h.linkedFileSource(ref.WorkspaceID, req.Place.ID)
+		if err != nil || target.ID == ref.ID {
+			writeMoveRefusal(w, errDesktopDestination)
+			return
+		}
+		into = target.ID
+	}
+	unlock := lockLinkedMovePair(ref.WorkspaceID, ref.ID, into)
 	defer unlock()
 	view, err := h.desktopSnapshot(ref, id, expires)
 	if err != nil {
@@ -101,6 +112,15 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	fresh, witness, check := h.desktopSource(ref.WorkspaceID, ref.ID)
 	if err != nil || check != nil || fresh != ref || witness != id || r.Context().Err() != nil || time.Now().Unix() >= expires {
 		writeMoveRefusal(w, errDesktopChanged)
+		return
+	}
+	if req.Action == "move" || req.Action == "trash" {
+		answer, err := h.desktopChange(r.Context(), ref, id, view, req, rows, expires)
+		if err != nil {
+			writeMoveRefusal(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, answer)
 		return
 	}
 	if err := h.linkedMoves.keepDesktop(rows, req.Action == "keep"); err != nil {

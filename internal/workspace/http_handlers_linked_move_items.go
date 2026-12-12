@@ -117,6 +117,7 @@ type linkedMovePlanItem struct {
 	name       string
 	version    SourceVersion
 	downloadID string
+	birth      string
 	folder     bool
 	witness    string
 	songs      []LinkedMoveSong
@@ -797,7 +798,7 @@ func (h *HTTPHandler) moveAndRecord(plan *linkedMovePlan, i int, root, into *os.
 		answer.SongsFollowed += step.followed
 		answer.Unmatched = append(answer.Unmatched, step.unmatched...)
 		record.Items = append(record.Items, LinkedMovedEntry{Name: item.name, From: item.rel,
-			To: path.Join(plan.targetOf(i), item.name), Folder: item.folder, Witness: item.witness, Home: step.home})
+			To: path.Join(plan.targetOf(i), item.name), Folder: item.folder, Witness: item.witness, Birth: item.birth, Home: step.home})
 		if h.linkedMoves != nil {
 			// Saved after each item, so a move that stops part-way can still be
 			// undone for the items that moved (C9).
@@ -1136,6 +1137,10 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		defer func() { _ = second.root.Close() }()
 		into = second
 	}
+	if record.Desktop && (h.ownDesktop == nil || !h.ownDesktop(ref.Path) || !h.desktopWritable(ref) || !h.desktopWritable(into.ref)) {
+		orihttp.Forbidden(w, "Desktop or the linked destination is no longer writable. Nothing was put back.")
+		return
+	}
 	now := time.Now().UTC()
 	if _, err := h.linkedMoves.Update(ref, func(current LinkedMoveRecord, found bool) (LinkedMoveRecord, bool, error) {
 		if !found || current.ID != record.ID || current.UndoClaimedAt != nil {
@@ -1303,8 +1308,11 @@ func (h *HTTPHandler) undoOneItem(ref DirectoryReference, root *os.Root, into un
 		return stay("It changed while Ori was putting it back.")
 	}
 	if record.Into != nil {
-		// Between two links only files moved, and never one a song held
-		// (moveReviewedGroup), so the way back carries nothing.
+		// A Desktop move never carries a workspace or a song. Recheck the
+		// exact original and any new protections before reversing it.
+		if record.Desktop && (item.Birth == "" || entryBirthIdentity(info) != item.Birth || !h.desktopMovable(into.ref, into.rootID, name, sourceVersion(info), item.Folder)) {
+			return stay("It was replaced or is protected now.")
+		}
 		if err := moveLinkedItem(at, name, back, sourceVersion(info), item.Folder); err != nil {
 			return stay(undoFailure(err))
 		}

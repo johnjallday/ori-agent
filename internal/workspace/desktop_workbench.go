@@ -13,9 +13,12 @@ import (
 func (h *HTTPHandler) SetDesktopCheck(check func(string) bool) { h.ownDesktop = check }
 
 type desktopView struct {
-	Status      string       `json:"status"`
-	Suggestions int          `json:"suggestions"`
-	Rows        []desktopRow `json:"rows"`
+	Status      string          `json:"status"`
+	Suggestions int             `json:"suggestions"`
+	Rows        []desktopRow    `json:"rows"`
+	Writable    bool            `json:"writable"`
+	Places      []desktopPlace  `json:"places,omitempty"`
+	Undo        *LinkedMoveLine `json:"undo,omitempty"`
 }
 
 type desktopRow struct {
@@ -83,6 +86,13 @@ func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, ex
 	if err != nil {
 		return view, err
 	}
+	view.Writable = h.desktopWritable(ref)
+	if view.Writable {
+		view.Places = h.desktopPlaces(ref, id, expires)
+		if record, found, err := h.linkedMoves.Get(ref); err == nil && found && record.Desktop && record.RootIdentity == id {
+			view.Undo = record.Line()
+		}
+	}
 	cutoff := time.Now().Add(-7 * 24 * time.Hour)
 	for _, entry := range listing.Entries {
 		if entry.Kind != "file" || !entry.mode.IsRegular() {
@@ -109,7 +119,7 @@ func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, ex
 		actions := h.linkedActions(ref, witness, entry, expires)
 		if h.linkedDesktop && actions.TrashSelection != "" {
 			if row.keepKey != "" && h.linkedMoves != nil {
-				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{entry.Version, row.Group, row.Kept}, expires)
+				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{entry.Version, row.Group, row.Kept, row.keepKey}, expires)
 			}
 			if linkedRaster(row.Name) != "" {
 				row.Preview = actions.PreviewSelection

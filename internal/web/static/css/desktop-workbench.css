@@ -140,6 +140,10 @@
   border-color: transparent;
   font-weight: 600;
 }
+.desktop-bench .desktop-trash {
+  background: #9d3329;
+  color: white;
+}
 .desktop-bench button:disabled {
   opacity: 0.55;
   cursor: not-allowed;

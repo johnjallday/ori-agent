@@ -4,6 +4,8 @@ package workspace
 
 import "os"
 
+func desktopWriteAccess(string) bool { return false }
+
 func trashLinkedItem(*os.Root, string, SourceVersion, bool) error { return ErrSourceUnreadable }
 func moveLinkedItem(*os.Root, string, *os.Root, SourceVersion, bool) error {
 	return ErrSourceUnreadable

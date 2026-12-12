@@ -127,6 +127,16 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
       Clear: 'Nothing needs sorting. Kept items can stay here.'
     }[view.status];
     if (note) add(panel, 'p', note);
+    if (view.status !== 'Unavailable' && !view.writable)
+      add(
+        panel,
+        'p',
+        'Read only. You can review items, but cannot move them or send them to Trash.'
+      );
+    if (view.undo) {
+      const line = add(panel, 'div', view.undo.text, 'desktop-count');
+      button(line, 'Undo', () => apply({ move_id: view.undo.move_id }, 'undo-move'));
+    }
     for (const { group, rows } of groups) {
       const line = add(
         panel,
@@ -158,16 +168,11 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
   function review() {
     reset();
     const chosen = new Set();
-    const keep = button(
-      actions,
-      'Keep on Desktop',
-      () => confirm('keep', [...chosen], review),
-      'desktop-primary'
-    );
+    const choices = controls(() => [...chosen], review);
     const count = add(actions, 'span');
     function update() {
       count.textContent = chosen.size > 200 ? 'Select up to 200 files' : `${chosen.size} selected`;
-      keep.disabled = !chosen.size || chosen.size > 200;
+      for (const choice of choices) choice.disabled = !chosen.size || chosen.size > 200;
     }
     for (const { group, rows } of desktopGroups(view)) {
       const title = add(panel, 'div', null, 'desktop-count');
@@ -207,6 +212,69 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
     update();
   }
 
+  function controls(selected, cancel) {
+    const choices = [
+      button(
+        actions,
+        'Keep on Desktop',
+        () => confirm('keep', selected(), cancel),
+        'desktop-primary'
+      )
+    ];
+    if (view.writable) {
+      choices.push(button(actions, 'Move to…', () => choosePlace(selected(), cancel)));
+      choices.push(button(actions, 'Send to Trash', () => preview('trash', selected(), cancel)));
+    }
+    return choices;
+  }
+
+  function choosePlace(rows, cancel) {
+    reset();
+    add(panel, 'h3', 'Move to a linked folder');
+    if (!view.places?.length)
+      add(panel, 'p', 'Link a writable folder on the same disk in Files, then review again.');
+    for (const place of view.places || []) {
+      const line = add(panel, 'div', null, 'desktop-count');
+      button(line, place.name, () => preview('move', rows, cancel, place));
+      add(line, 'bdi', place.location);
+    }
+    button(actions, 'Cancel', cancel);
+  }
+
+  async function preview(action, rows, cancel, place) {
+    if (busy) return;
+    busy = true;
+    reset();
+    const items = rows.map(({ name, selection }) => ({ path: name, selection }));
+    const body = { action, items, place };
+    try {
+      const { approval } = await post(`${endpoint}/desktop`, body, signal);
+      if (!approval) throw new Error('Check the selection again.');
+      const label = place ? `Move to ${place.name}` : 'Send to Trash';
+      add(panel, 'h3', `${label} · ${rows.length}`);
+      add(
+        panel,
+        'p',
+        place
+          ? `Desktop → ${place.location}. Nothing will be replaced.`
+          : 'Desktop → system Trash. To recover an item, open Trash in Finder and drag it back to Desktop.'
+      );
+      const list = add(panel, 'ul');
+      for (const row of rows) add(list, 'li', row.name);
+      button(
+        actions,
+        `Confirm: ${label}`,
+        () => apply({ ...body, approval }),
+        place ? 'desktop-primary' : 'desktop-trash'
+      );
+      button(actions, 'Cancel', cancel);
+    } catch (err) {
+      await refresh(err.message);
+    } finally {
+      busy = false;
+    }
+  }
+
   function confirm(action, rows, cancel) {
     reset();
     const label = action === 'keep' ? 'Keep on Desktop' : 'Stop keeping';
@@ -219,14 +287,14 @@ export function openDesktopWorkbench({ workspace, dir, files, report, back }) {
     button(actions, 'Cancel', cancel);
   }
 
-  async function apply(body) {
+  async function apply(body, route = 'desktop') {
     if (busy) return;
     busy = true;
     reset();
     add(panel, 'p', 'Checking your selection…').setAttribute('role', 'status');
     let message;
     try {
-      message = (await post(`${endpoint}/desktop`, body, signal)).message;
+      message = (await post(`${endpoint}/${route}`, body, signal)).message;
     } catch (err) {
       message = err.message;
     }

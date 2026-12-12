@@ -36,6 +36,7 @@ type LinkedMovedEntry struct {
 	To      string `json:"to"`
 	Folder  bool   `json:"folder,omitempty"`
 	Witness string `json:"witness"`
+	Birth   string `json:"birth,omitempty"`
 	// Home is what the Home kept of this item's move, given back on Undo
 	// (home-songs-folders). Omitted when there is none.
 	Home json.RawMessage `json:"home,omitempty"`
@@ -115,6 +116,7 @@ type LinkedMoveRecord struct {
 	CreatedFolders  []LinkedMovedEntry `json:"created_folders,omitempty"`
 	Answer          LinkedMoveAnswer   `json:"answer"`
 	UndoClaimedAt   *time.Time         `json:"undo_claimed_at,omitempty"`
+	Desktop         bool               `json:"desktop,omitempty"`
 	Review          bool               `json:"download_review,omitempty"` // a root-level review of the person's Downloads
 	reviewedIDs     map[string]string  // collected for one atomic finish, never serialized here
 	UndoCompletedAt *time.Time         `json:"undo_completed_at,omitempty"`
