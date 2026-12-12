@@ -1,8 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reviewSummary, reviewPanel } from './hq-review.js';
+import {
+  reviewSummary,
+  reviewPanel,
+  reviewLine,
+  personalHandoff,
+  takeHandoff
+} from './hq-review.js';
 
 const item = { key: 'one', title: 'Renew', priority: 2, revision: '1', reason: 'Due tomorrow' };
+
+test('a handoff is explicit, bound to the intended HQ, and cannot reopen from history', t => {
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: key => store.get(key) || null,
+    setItem: (k, v) => store.set(k, v),
+    removeItem: key => store.delete(key)
+  };
+  t.after(() => delete globalThis.localStorage);
+  const card = { mode: 'cleanup', hq: 'personal', handoff: 'my-hq' };
+  assert.equal(personalHandoff({ ...card, handoff: '//other' }), '');
+  const path = personalHandoff(card);
+  assert.match(path, /^\/workspaces\/my-hq\?mode=map&personal_review=/);
+  const search = path.split('?')[1];
+  assert.equal(takeHandoff('wrong', search), '');
+  assert.equal(takeHandoff(card.hq, search), 'cleanup');
+  assert.equal(takeHandoff(card.hq, search), '');
+});
+
+test('chat summarizes the same priority and never calls an incomplete review clear', () => {
+  assert.equal(
+    reviewLine({ rows: [{ ...item, owner: 'HQ' }] }, 'next'),
+    'Due tomorrow · Renew · HQ'
+  );
+  assert.equal(
+    reviewLine({ rows: [{ ...item, priority: 5 }], passive: 1 }, 'next'),
+    '1 for review'
+  );
+  assert.equal(reviewLine({ rows: [], partial: true }, 'waiting'), 'Some sources unavailable.');
+  assert.match(reviewLine({ rows: [] }, 'waiting'), /No agents/);
+});
 
 test('entry nudges once per decision and only repeats for escalation or a reminder', () => {
   const memory = {};

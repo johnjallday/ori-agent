@@ -192,6 +192,7 @@ type HomeAssistantAskResponse struct {
 	// OperationCapability is set on a panel turn so the drawer can offer or
 	// explain the Watch control.
 	OperationCapability *AssistantOperationCapability `json:"operation_capability,omitempty"`
+	ReviewNext          *assistantReviewNext          `json:"review_next,omitempty"`
 	Today               *assistantTodayAnswer         `json:"today,omitempty"`
 	Snooze              *assistantSnoozeView          `json:"snooze,omitempty"`
 }
@@ -489,8 +490,16 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 	}
 
 	if conversation != nil && refs != nil && refs.Origin == "personal_assistant_panel" &&
-		req.ConfirmedAction == nil && req.Arrangement == nil && req.FolderContext == nil && req.LinkContext == nil && isAssistantTodayQuestion(prompt) {
-		return h.answerAssistantToday(ctx, prompt, refs, workContext, scope, conversation)
+		req.ConfirmedAction == nil && req.Arrangement == nil && req.ResearchApproval == nil && isAssistantTodayQuestion(prompt) {
+		if mode := personalReviewMode(prompt); mode != "" {
+			if owner, ok := snoozeKey(workContext, scope, refs, conversation); ok && h.todayReviews != nil {
+				h.todayReviews.forget(owner)
+			}
+			return h.answerPersonalReview(ctx, req, mode, refs, workContext, scope, conversation)
+		}
+		if req.FolderContext == nil && req.LinkContext == nil {
+			return h.answerAssistantToday(ctx, prompt, refs, workContext, scope, conversation)
+		}
 	}
 	if refs != nil && refs.Origin == "personal_assistant_panel" && isAssistantSnoozePrompt(req.Prompt) {
 		return h.answerAssistantSnooze(ctx, req, refs, workContext, scope, conversation)

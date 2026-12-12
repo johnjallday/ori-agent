@@ -38,6 +38,10 @@ export function reviewSummary(data, memory, quiet = false) {
   };
 }
 
+export function savedReviewSummary(data) {
+  return reviewSummary(data, readMemory(data.hq), true);
+}
+
 export async function readReview(hq, mode = '') {
   const query = new URLSearchParams({ workspace_id: hq, mode });
   const response = await fetch('/api/personal-hq/review?' + query, { cache: 'no-store' });
@@ -93,10 +97,59 @@ export function reviewRows(review) {
   }));
 }
 
+// A copied URL or a reload must not open a dialog or request Desktop.
+// Bridge a single explicit click across noopener tabs, never any row data.
+export function personalHandoff({ hq, mode, handoff }) {
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/i.test(handoff) || !hq || !reviewMode(mode)) return '';
+  const path = `/workspaces/${handoff}?mode=map`;
+  try {
+    const token = crypto.randomUUID();
+    localStorage.setItem(prefix + 'visit:' + hq, JSON.stringify({ token, mode, at: Date.now() }));
+    return `${path}&personal_review=${token}`;
+  } catch {
+    return path;
+  }
+}
+
+function reviewMode(mode) {
+  return ['next', 'waiting', 'cleanup'].includes(mode);
+}
+
+export function takeHandoff(hq, search) {
+  const token = new URLSearchParams(search).get('personal_review');
+  if (!token) return '';
+  try {
+    const key = prefix + 'visit:' + hq;
+    const visit = JSON.parse(localStorage.getItem(key));
+    if (visit?.token !== token) return '';
+    localStorage.removeItem(key);
+    return reviewMode(visit.mode) && Date.now() - visit.at < 60000 ? visit.mode : '';
+  } catch {
+    return '';
+  }
+}
+
+export function reviewLine(data, mode) {
+  const first = data.rows[0];
+  const gap = data.partial ? 'Some sources unavailable.' : '';
+  if (!first) {
+    if (gap) return gap;
+    if (mode === 'waiting') return 'No agents are waiting for you.';
+    if (mode === 'cleanup') return 'No cleanup suggestions right now.';
+    return 'Nothing needs you right now.';
+  }
+  const lead =
+    first.priority === routine && mode !== 'cleanup'
+      ? `${data.passive} for review`
+      : `${first.reason} · ${first.title} · ${first.owner}`;
+  return [lead, gap].filter(Boolean).join(' ');
+}
+
 export function createHQReview(view, hq) {
   let sequence = 0;
   const current = () =>
     view.isPersonalHQ() && view.watchtowerWorkspaceID() === hq && view.hqReview === review;
+  let handoff = takeHandoff(hq, view.page?.arrivalSearch || window.location?.search);
   const review = {
     hq,
     rows: [],
@@ -109,6 +162,7 @@ export function createHQReview(view, hq) {
         if (!current() || request !== sequence) return;
         const memory = readMemory(hq);
         const quiet =
+          handoff ||
           window.PersonalAssistantPanel?.isOpen?.() ||
           view.activeMapWindow ||
           !['map', 'details'].includes(view.viewMode);
@@ -122,6 +176,11 @@ export function createHQReview(view, hq) {
       }
       review.loading = false;
       view.paintHQLive();
+      if (handoff) {
+        const mode = handoff;
+        handoff = '';
+        startReview({ hq, mode, current, refresh: review.refresh, handoff: true });
+      }
     },
     run(key, trigger) {
       if (!current()) return;
@@ -151,7 +210,7 @@ export function createHQReview(view, hq) {
 // A review has one in-memory cursor. Following a decision opens its existing
 // workspace surface separately: the camera, pinned subject, reply and composer
 // never leave the original page and aren't copied into browser storage.
-export function startReview({ hq, mode = '', selected, current, trigger, refresh }) {
+export function startReview({ hq, mode = '', selected, current, trigger, refresh, handoff }) {
   if (!current() || document.querySelector('.hq-review-dialog')) return;
   const seen = new Set();
   const dialog = document.createElement('dialog');
@@ -304,7 +363,8 @@ export function startReview({ hq, mode = '', selected, current, trigger, refresh
     try {
       const data = await readReview(hq, mode);
       if (!active()) return stop();
-      const rows = reviewSummary(data, readMemory(hq), true).rows.filter(row => !seen.has(row.key));
+      const summary = savedReviewSummary(data);
+      const rows = summary.rows.filter(row => !seen.has(row.key));
       const row = target
         ? rows.find(item => item.key === target.key && item.revision === target.revision)
         : rows[0];
@@ -319,6 +379,7 @@ export function startReview({ hq, mode = '', selected, current, trigger, refresh
       if (!row) {
         if (data.partial)
           return message('Some sources unavailable. No more verified decisions.', true);
+        if (handoff && !seen.size) return message(reviewLine(summary, mode));
         const end = [feedback, 'No more decisions in this review.'].filter(Boolean).join('. ');
         window.Toast?.info?.(end);
         return stop();
@@ -338,6 +399,7 @@ export function startReview({ hq, mode = '', selected, current, trigger, refresh
   dialog.onclose = () => {
     window.removeEventListener('focus', returned);
     dialog.remove();
+    if (handoff) window.close();
     if (current()) {
       void refresh?.();
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });

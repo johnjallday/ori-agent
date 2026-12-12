@@ -3,11 +3,44 @@ package server
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/followup"
 )
+
+func TestHQReviewConversationOnlyOffersHandoffOutsidePersonalScope(t *testing.T) {
+	f := newWorkspaceReaderFixture(t)
+	if _, err := f.builder.followUpService.Capture(t.Context(), followup.CaptureInput{UserID: "local", WorkspaceID: f.hqID, Title: "Private renewal", Category: followup.CategoryNeedsDecision}); err != nil {
+		t.Fatal(err)
+	}
+	for prompt, mode := range map[string]string{"What needs me?": "next", "Who’s waiting?": "waiting", "Let's clean up!": "cleanup"} {
+		for _, pinned := range []bool{false, true} {
+			refs := map[string]string{"origin": "personal_assistant_panel", "page_path": "/"}
+			if pinned {
+				refs["subject_workspace_id"] = f.project.ID
+			}
+			code, route := f.call(t, http.MethodPost, "/api/home-assistant/route", map[string]any{"prompt": prompt, "context": refs})
+			if code != http.StatusOK || route["intent"] != "assistant_conversation" {
+				t.Fatal(route)
+			}
+			code, reply := f.call(t, http.MethodPost, "/api/home-assistant/ask", map[string]any{"prompt": prompt, "context": refs, "conversation": map[string]string{}})
+			card, _ := reply["review_next"].(map[string]any)
+			if code != http.StatusOK || card["mode"] != mode || card["hq"] != f.hqID || (card["handoff"] != nil) != pinned || strings.Contains(mustJSON(t, reply), "Private renewal") {
+				t.Fatalf("%s (pinned %t): %v", prompt, pinned, reply)
+			}
+			id := reply["conversation"].(map[string]any)["id"].(string)
+			saved := mustJSON(t, reloadedConversation(t, f.draftServerFixture, id))
+			if strings.Contains(saved, "review_next") || strings.Contains(saved, "Private renewal") {
+				t.Fatal("live review persisted")
+			}
+		}
+	}
+	if reply := f.ask(t, "", "Who's waiting?"); reply["review_next"].(map[string]any)["handoff"] == nil || len(f.provider.requests) != 0 {
+		t.Fatal(reply)
+	}
+}
 
 func TestHQReviewReminderRequiresCurrentConfirmedHQDecision(t *testing.T) {
 	f := newWorkspaceReaderFixture(t)

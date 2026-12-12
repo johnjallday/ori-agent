@@ -10476,6 +10476,7 @@
     var conversations = window.PersonalAssistantConversation || null;
     var normalizedContext = normalizeHomeRouteContext(routeContext);
     var todayController = window.PersonalAssistantTodayAnswer;
+    todayController?.retirePersonalReview?.();
     var todayPage = function () {
       return JSON.stringify(window.PersonalAssistantWorkspaceContext?.current?.());
     };
@@ -10682,6 +10683,15 @@
       // Arrangement replies are inert, canonical discussion only. Never feed
       // them into legacy setup suggestions, research or operation execution.
       if (options.arrangement) return data;
+      if (data?.review_next && conversationRef) {
+        setHomeAssistantRoutingSummary('', '');
+        renderHomeAssistantActions([]);
+        inlineReview = true;
+        if (conversationResult?.stored && todayReplyIsCurrent()) {
+          todayController?.personalReview(assistantRow, data.review_next, todayReplyIsCurrent);
+        }
+        return data;
+      }
       if (data?.today && conversationRef) {
         setHomeAssistantRoutingSummary('', '');
         renderHomeAssistantActions([]);
