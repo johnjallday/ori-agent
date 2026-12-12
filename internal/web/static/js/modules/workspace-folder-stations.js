@@ -27,9 +27,11 @@ export function folderBuildings({ directories, loaded, anchorId = '' }) {
       // member's folder): never a second building.
       dir.on_map !== true
   );
+  const anchor = linked.find(dir => dir.id === anchorId);
+  const desktop = anchor?.desktop ? anchor : linked.find(dir => dir.desktop);
   const ordered = [
-    ...linked.filter(dir => anchorId && dir.id === anchorId),
-    ...linked.filter(dir => !anchorId || dir.id !== anchorId)
+    ...new Set([anchor, desktop].filter(Boolean)),
+    ...linked.filter(dir => dir !== anchor && !dir.desktop)
   ];
   return {
     shown: ordered.slice(0, FOLDER_BUILDING_LIMIT),
@@ -54,6 +56,15 @@ export function folderStationState(
       tone: 'attention'
     };
   const sign = anchored ? 'Anchored folder' : linkedFolderSign(dir.access);
+  if (dir.desktop) {
+    const status = dir.desktopStatus || 'Checking…';
+    return {
+      sign: status,
+      value: `${sign} · Desktop workbench · ${status}`,
+      accessibleName: `Desktop workbench, ${status}`,
+      tone: status === 'Needs attention' ? 'attention' : undefined
+    };
+  }
   if (look && !anchored)
     return {
       sign: look,

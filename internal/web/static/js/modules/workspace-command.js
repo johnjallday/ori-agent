@@ -137,6 +137,7 @@ import {
   STORED_FILES_STATION,
   storedFilesState
 } from './workspace-folder-stations.js';
+import { openDesktopWorkbench } from './desktop-workbench.js';
 import { isFolderStationKey } from './hq-map-flow.js';
 import { mountDailyBrief } from './home-daily-brief.js';
 import { openParcelByRef } from './parcel-open.js';
@@ -10924,6 +10925,29 @@ export class WorkspaceCommandView {
         // the look; otherwise Files opens at the folder.
         action: trigger => {
           if (dir.missing) return void this.relinkFolderBuilding(dir.id, trigger);
+          if (dir.desktop) {
+            return openDesktopWorkbench({
+              workspace: this.workspaceId(),
+              dir,
+              files: () => this.openFilesAtFolder(dir.id),
+              report: stationOpensLinkedReport(
+                this.linkedLookFor(dir.id),
+                page.linkedLooks?.downloads
+              )
+                ? () => page.openLinkedReport(dir.id, trigger)
+                : null,
+              back: status => {
+                const current = page.directories?.find(item => item.id === dir.id);
+                if (current?.desktop) current.desktopStatus = status;
+                this.refresh();
+                const key = folderStationKey(dir.id);
+                const building = Array.from(
+                  this.container.querySelectorAll('[data-cmd-hq-station]')
+                ).find(node => node.dataset.cmdHqStation === key && node.getClientRects().length);
+                (building || trigger)?.focus({ preventScroll: true });
+              }
+            });
+          }
           if (stationOpensLinkedReport(this.linkedLookFor(dir.id), page.linkedLooks?.downloads))
             return void this.page?.openLinkedReport?.(dir.id, trigger);
           if (this.lookAroundOffered(dir.id)) return void this.lookAroundFolder(dir.id, trigger);

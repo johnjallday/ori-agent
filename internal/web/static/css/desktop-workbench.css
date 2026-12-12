@@ -1,0 +1,114 @@
+/* The Desktop Manager sits at a little wooden desk above the working list. */
+.desktop-bench {
+  color: var(--text-primary);
+  background: var(--surface-solid);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  padding: 0;
+  width: min(38rem, 95vw);
+  max-height: 90dvh;
+  box-shadow: 0 20px 80px #0004;
+  overflow: hidden;
+}
+.desktop-bench[open] {
+  display: flex;
+  flex-direction: column;
+}
+.desktop-bench::backdrop {
+  background: #0d181b88;
+}
+.desktop-bench header,
+.desktop-bench footer {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.4rem;
+  background: var(--bg-secondary);
+}
+.desktop-bench h2 {
+  margin: 0.15rem 0;
+  font-size: clamp(1.2rem, 4vw, 1.6rem);
+  font-weight: 720;
+}
+.desktop-bench small {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+.desktop-bench header strong {
+  color: var(--accent-text);
+}
+.desktop-bench section {
+  padding: 1.4rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.desktop-bench footer {
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.desktop-bench button,
+.desktop-bench select {
+  padding: 0.5rem 0.8rem;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 0.65rem;
+  min-height: 42px;
+  max-width: 100%;
+}
+.desktop-bench button:hover {
+  border-color: var(--accent-text);
+}
+.desktop-bench button:focus-visible,
+.desktop-bench input:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.desktop-bench [data-back] {
+  margin-left: auto;
+}
+.desktop-desk {
+  position: relative;
+  flex: 0 0 clamp(68px, 18vw, 108px);
+}
+.desktop-desk img {
+  width: 86%;
+  margin-left: 7%;
+  display: block;
+}
+.desktop-desk::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 8%;
+  height: 19%;
+  background: linear-gradient(#f0bb74 28%, #81462c 30% 42%, #b66839 44%);
+  border: 2px solid #56342b;
+  border-radius: 4px;
+  box-shadow: 0 3px 0 #56342b;
+}
+.desktop-desk i {
+  position: absolute;
+  bottom: 27%;
+  left: 2%;
+  width: 29%;
+  height: 6%;
+  background: #fffce7;
+  border: 1px solid #60402e;
+  box-shadow:
+    1px -3px #f2c771,
+    -1px -6px #fffce7;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .desktop-desk img {
+    animation: desk-check 5s infinite ease-in-out;
+  }
+  @keyframes desk-check {
+    40%,
+    65% {
+      transform: translateY(3px) rotate(-3deg);
+    }
+  }
+}

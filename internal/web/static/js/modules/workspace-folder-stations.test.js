@@ -40,6 +40,21 @@ test('which folders get a building, anchored folder first', () => {
   assert.equal(more, 0);
 });
 
+test('one verified Desktop building, even with aliases or more than four folders', () => {
+  const desktop = { desktop: true, desktopStatus: 'In use' };
+  const directories = ['a', 'b', 'c', 'd'].map(id => dir(id));
+  directories.push(dir('alias', desktop), dir('desk', desktop));
+  const { shown, more } = folderBuildings({ loaded: true, directories, anchorId: 'desk' });
+  assert.deepEqual(
+    shown.map(d => d.id),
+    ['desk', 'a', 'b', 'c']
+  );
+  assert.equal(more, 1);
+  assert.equal(folderStationState(shown[0], { lookAround: true }).sign, 'In use');
+  assert.equal(folderStationState(dir('Desktop')).sign, 'Linked folder');
+  assert.equal(folderBuildings({ loaded: true, directories }).shown[0].id, 'alias');
+});
+
 // FR-25: at most four, the rest behind "More folders".
 test('a fifth folder goes behind More folders', () => {
   const directories = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => dir(id));

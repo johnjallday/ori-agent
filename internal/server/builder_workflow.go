@@ -1033,6 +1033,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	// row get the listing's own selections from the same handler.
 	b.workspaceHandler.SetLinkedMoveStore(workspace.NewLinkedMoveStore(config.DefaultDataDir()))
 	b.workspaceHandler.SetFolderSuggester(b.suggestDownloadFolders)
+	b.workspaceHandler.SetDesktopCheck(func(path string) bool { return b.folderAgentService.IsDesktop(path) })
 	b.workspaceHandler.SetOwnDownloads(func(path string) bool {
 		if b.personalAssistantFolderDigest == nil {
 			return false

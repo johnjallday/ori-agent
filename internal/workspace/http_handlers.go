@@ -73,6 +73,7 @@ type HTTPHandler struct {
 	linkedMoveSongs LinkedMoveSongs
 	folderSuggester FolderSuggester
 	ownDownloads    func(string) bool // host-known Downloads identity, not the link name
+	ownDesktop      func(string) bool
 	// proposals are Files' folder proposals in memory; proposalChat posts
 	// their turns into the lead's conversation (optional: without it the
 	// proposal works in Files alone).

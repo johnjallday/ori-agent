@@ -276,7 +276,11 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 			if err != nil {
 				continue
 			}
+			delete(ref, "desktop") // never accept a saved or imported identity flag
 			view := full.ViewLinkedFolder(*stored, ownFolder)
+			if !view.Missing && !view.Internal && stored.Purpose == "" && h.folderManager.IsDesktop(stored.Path) {
+				ref["desktop"] = true
+			}
 			ref["access"], ref["missing"], ref["internal"] = view.Access, view.Missing, view.Internal
 			for _, path := range drawn {
 				if agentworkspace.SameFolder(path, stored.Path) {

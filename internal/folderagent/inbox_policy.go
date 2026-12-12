@@ -70,6 +70,11 @@ func ResolveRootIdentity(root string, known func(string) (string, error)) RootId
 	return RootIdentity{Policy: policy, Binding: hex.EncodeToString(sum[:])}
 }
 
+// IsDesktop checks the live host location, not the link's label or a saved report.
+func (s *Service) IsDesktop(path string) bool {
+	return s != nil && ResolveRootIdentity(path, s.deps.KnownFolderRoot).Policy == folderlook.RootDesktop
+}
+
 func completed(rec *Record) bool {
 	return rec.State == StateSetUp && rec.Setup != nil && rec.Setup.Status == personalassistant.FolderSetupDone
 }
