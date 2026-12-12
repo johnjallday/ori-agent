@@ -2341,6 +2341,13 @@ body.home-command-page .home-command-main:has(> .map-desk-shell) {
   padding: 4px 8px 10px 40px;
 }
 
+.cockpit-result-facts {
+  flex-basis: 100%;
+  color: var(--hc-ink-dim);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
 /* Drawn inside the row, so it never reaches the heading above the first one. */
 .cockpit-result-open:focus-visible {
   outline-offset: -2px;

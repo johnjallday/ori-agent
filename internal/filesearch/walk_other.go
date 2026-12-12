@@ -13,6 +13,8 @@ func fileIdentity(string) string           { return "" }
 func indexedReader(string, string) string  { return "" }
 func inspect(Source, string) (entry, bool) { return entry{}, false }
 
+func disconnected(Source) bool { return false }
+
 func rootExistedAt(string, string, time.Time) bool { return false }
 
 func dispatch(context.Context, Source, entry, bool, func(context.Context, string, string) error) error {

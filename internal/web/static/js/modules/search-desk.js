@@ -1,3 +1,4 @@
+import { fileFacts, filingSummary, openFileWorkspace } from './file-result.js';
 import { destinationPlace } from './destination-place.js';
 
 const base = '/api/file-search/';
@@ -39,6 +40,7 @@ export function mountFileSearch(root, compact = false) {
     next = '',
     hits = [],
     sources = [],
+    capabilities,
     selected = '',
     scope = '',
     visibleTerm = '',
@@ -284,6 +286,14 @@ export function mountFileSearch(root, compact = false) {
     );
   }
   async function dispatch(hit, op) {
+    if (
+      !fileFacts(
+        hit,
+        sources.find(s => s.id === hit.source),
+        capabilities
+      ).desktop
+    )
+      return;
     await request(op, { id: hit.id, generation: hit.generation });
     notice.textContent = op === 'open' ? 'Sent to the document reader.' : 'Requested in Finder.';
   }
@@ -312,7 +322,12 @@ export function mountFileSearch(root, compact = false) {
           badge.className = 'badge';
           badge.setAttribute('aria-hidden', 'true');
           file.append(badge, title);
-          const path = element('span', [names.get(h.source), h.parent].filter(Boolean).join(' / '));
+          const path = element(
+            'span',
+            [h.last_known && 'Last known', names.get(h.source), h.parent]
+              .filter(Boolean)
+              .join(' / ')
+          );
           path.className = 'path';
           const date = element(
             'time',
@@ -344,6 +359,8 @@ export function mountFileSearch(root, compact = false) {
     if (!compact) {
       const hit = hits.find(h => h.id === selected),
         panel = $('selectedFile');
+      if ($('desktopKeys'))
+        $('desktopKeys').hidden = !capabilities?.desktop_actions || !!hit?.last_known;
       panel.hidden = !hit;
       panel.replaceChildren();
       if (hit) {
@@ -362,8 +379,29 @@ export function mountFileSearch(root, compact = false) {
     }
   }
   function addActions(host, hit) {
-    if (hit.reader) host.append(act(`Open in ${hit.reader}`, () => dispatch(hit, 'open')));
-    host.append(act('Reveal in Finder', () => dispatch(hit, 'reveal')));
+    const source = sources.find(s => s.id === hit.source);
+    const facts = fileFacts(hit, source, capabilities);
+    const ws = source?.workspace;
+    const current = () => hits.includes(hit);
+    host.append(element('small', [ws?.name, ...facts.details].filter(Boolean).join(' · ')));
+    if (facts.desktop) {
+      if (hit.reader) host.append(act(`Open in ${hit.reader}`, () => dispatch(hit, 'open')));
+      host.append(act('Reveal in Finder', () => dispatch(hit, 'reveal')));
+    }
+    if (ws && !facts.lastKnown)
+      host.append(
+        act('Open workspace', () => openFileWorkspace(request, hit, ws.id, ws.link, current))
+      );
+    if (ws)
+      host.append(
+        act('Filing history', async () => {
+          const events = await request('history', {
+            source: hit.source,
+            term: hit.previous?.split('/').pop() || hit.name
+          });
+          if (current()) notice.textContent = filingSummary(events);
+        })
+      );
   }
   function select(hit) {
     selected = hit.id;
@@ -399,6 +437,7 @@ export function mountFileSearch(root, compact = false) {
       hits = updated;
       next = p.next || '';
       visibleTerm = value;
+      capabilities = p.capabilities;
       map(p.sources);
       if (saved?.selected) {
         selected =
@@ -424,7 +463,11 @@ export function mountFileSearch(root, compact = false) {
               ? `No matches in ${names}`
               : `No files in ${names}`
             : 'Choose a folder to search its filenames.') +
-        (partial ? ' · Coverage incomplete.' : '');
+        (included.some(s => s.state === 'offline')
+          ? ' · Offline drives show last known locations.'
+          : partial
+            ? ' · Coverage incomplete.'
+            : '');
       if (sources.some(s => ['mapping', 'queued'].includes(s.state)) && !append)
         timer = setTimeout(() => query(false, snapshot()), 250);
     } catch (e) {

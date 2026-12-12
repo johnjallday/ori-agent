@@ -24,10 +24,13 @@ func (s *Service) publish(ctx context.Context, v Source, batch []entry) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO filename_entries
-		(id,source,generation,relative,basename,folded,modified,witness,ancestors,identity,downloaded,first_seen)
-		SELECT ?,id,generation,?,?,?,?,?,?,?,?,COALESCE((SELECT NULLIF(first_seen,0) FROM filename_entries
-		 WHERE source=g.id AND generation=g.generation-1 AND identity=?),?)
-		FROM filename_sources g WHERE id=? AND generation=? AND state='mapping'`)
+		(id,source,generation,relative,basename,folded,modified,witness,ancestors,identity,downloaded,first_seen,previous_relative,relocated)
+		SELECT ?1,g.id,g.generation,?2,?3,?4,?5,?6,?7,?8,?9,COALESCE(NULLIF(old.first_seen,0),?10),
+		CASE WHEN old.relative<>?2 THEN old.relative ELSE COALESCE(old.previous_relative,'') END,
+		CASE WHEN old.relative<>?2 THEN ?10 ELSE COALESCE(old.relocated,0) END
+		FROM filename_sources g LEFT JOIN filename_entries old ON old.id=(SELECT id FROM filename_entries
+		 WHERE source=g.id AND generation=g.generation-1 AND identity=?8 AND identity<>'' LIMIT 1)
+		WHERE g.id=?11 AND g.generation=?12 AND g.state='mapping'`)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -35,7 +38,7 @@ func (s *Service) publish(ctx context.Context, v Source, batch []entry) error {
 	now := time.Now().UnixNano()
 	for _, r := range batch {
 		key := fileIdentity(r.witness)
-		res, e := stmt.ExecContext(ctx, rand.Text(), r.relative, r.name, folded(r.name), r.modified, r.witness, r.chain, key, r.downloaded, key, now, v.ID, v.Generation)
+		res, e := stmt.ExecContext(ctx, rand.Text(), r.relative, r.name, folded(r.name), r.modified, r.witness, r.chain, key, r.downloaded, now, v.ID, v.Generation)
 		if e != nil {
 			return ErrUnavailable
 		}
@@ -60,6 +63,9 @@ type Hit struct {
 	FirstSeen  *time.Time `json:"first_seen,omitempty"`
 	Downloaded *time.Time `json:"downloaded,omitempty"`
 	Native     bool       `json:"native,omitempty"`
+	LastKnown  bool       `json:"last_known,omitempty"`
+	Previous   string     `json:"previous,omitempty"`
+	Relocated  *time.Time `json:"relocated,omitempty"`
 }
 
 type Page struct {
@@ -81,18 +87,18 @@ func optionalTime(ns int64) *time.Time {
 // A hint never overwrites a saved row. The rowid fence freezes the portion
 // already published while a long-running initial scan finishes in batches.
 const rankedSQL = `WITH candidates AS (
- SELECT e.id,e.source,e.generation,e.relative,e.basename,e.folded,e.modified,e.witness,e.first_seen,e.downloaded,0 AS native
+ SELECT e.id,e.source,e.generation,e.relative,e.basename,e.folded,e.modified,e.witness,e.first_seen,e.downloaded,0 AS native,e.ancestors,e.previous_relative,e.relocated
  FROM filename_entries e JOIN filename_sources g ON g.id=e.source AND g.generation=e.generation
  WHERE g.owner=?1 AND e.source IN (SELECT value FROM json_each(?2)) AND e.rowid<=?3
  UNION ALL
  SELECT value->>'ID',value->>'Source',value->>'Generation',value->>'Relative',value->>'Name',value->>'Folded',
-        value->>'Modified',value->>'Witness',value->>'FirstSeen',value->>'Downloaded',1 FROM json_each(?4)
+        value->>'Modified',value->>'Witness',value->>'FirstSeen',value->>'Downloaded',1,'','',0 FROM json_each(?4)
 ), ranked AS (
  SELECT *, CASE WHEN folded=?5 THEN 0 WHEN instr(folded,?5)=1 THEN 1 ELSE 2 END AS priority,
  CASE ?6 WHEN 'downloaded' THEN downloaded WHEN 'first_seen' THEN first_seen ELSE modified END AS stamp
  FROM candidates WHERE instr(folded,?5)>0 AND (?7='' OR substr(folded,-length(?7))=?7)
 )
-SELECT id,source,generation,relative,basename,modified,witness,first_seen,downloaded,native,priority
+SELECT id,source,generation,relative,basename,modified,witness,first_seen,downloaded,native,priority,ancestors,previous_relative,relocated
 FROM ranked WHERE (?8 IS NULL OR stamp>=?8) AND (?9 IS NULL OR stamp<?9)
  AND ((?8 IS NULL AND ?9 IS NULL) OR ?6='modified' OR stamp<>0)
  AND (priority,-modified,id)>(?10,?11,?12)
@@ -108,10 +114,10 @@ func (s *Service) rankedLocked(ctx context.Context, q Request, view *lookup, aft
 	var last sortKey
 	for rows.Next() {
 		var h Hit
-		var rel, witness string
-		var ts, seen, downloaded int64
+		var rel, witness, chain string
+		var ts, seen, downloaded, relocated int64
 		var rank int
-		if err := rows.Scan(&h.ID, &h.Source, &h.Generation, &rel, &h.Name, &ts, &witness, &seen, &downloaded, &h.Native, &rank); err != nil {
+		if err := rows.Scan(&h.ID, &h.Source, &h.Generation, &rel, &h.Name, &ts, &witness, &seen, &downloaded, &h.Native, &rank, &chain, &h.Previous, &relocated); err != nil {
 			return ErrUnavailable
 		}
 		if len(page.Hits) == q.Limit {
@@ -120,7 +126,20 @@ func (s *Service) rankedLocked(ctx context.Context, q Request, view *lookup, aft
 			break
 		}
 		last = sortKey{rank, -ts, h.ID}
-		if page.Capabilities.DesktopActions {
+		h.Relocated = optionalTime(relocated)
+		// Bound current-location checks to this page. Never enumerate a
+		// directory or touch an offline file to show a saved result.
+		if !h.Native {
+			h.LastKnown = true
+			for _, v := range page.Sources {
+				if v.ID == h.Source && v.State != "offline" {
+					r, ok := inspect(v, rel)
+					h.LastKnown = !ok || r.chain != chain || r.witness != witness || r.modified != ts
+					break
+				}
+			}
+		}
+		if page.Capabilities.DesktopActions && !h.LastKnown {
 			h.Reader = indexedReader(h.Name, witness)
 		}
 		h.Parent = filepath.Dir(rel)

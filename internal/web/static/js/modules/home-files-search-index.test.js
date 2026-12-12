@@ -77,6 +77,19 @@ const local = term => searchingSnapshot(term, { index: true });
 
 // ---- the model ----------------------------------------------------------------
 
+test('last known matches retain details but cannot launch or navigate', () => {
+  const snapshot = withIndex(
+    local('mix'),
+    [hit('h1', 'mix.wav', day(7), { last_known: true, previous: 'Before.wav', relocated: day(8) })],
+    { sources: [source('s1', 'Songs', { state: 'offline' })] }
+  );
+  const [row] = snapshot.index.items;
+  assert.equal(row.treeKey, '');
+  assert.equal(row.reader, '');
+  assert.equal(row.desktop, false);
+  assert.match(row.details.join(' '), /Drive offline.*Renamed from Before.wav/);
+});
+
 test('a hit becomes a result row with where it lives, its reader, and its tree row', () => {
   const snapshot = withIndex(local('plan'), [
     hit('h1', 'plan.pdf', day(9), { parent: 'docs/2026' })

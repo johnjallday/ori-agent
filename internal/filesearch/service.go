@@ -37,6 +37,7 @@ type Options struct {
 	Native NativeSearch // optional; nil keeps search entirely on Ori's index
 	Pick   func(context.Context) (string, bool, error)
 	Gate   *resetstate.WorkGate
+	Filing HistoryLookup
 	// ValidLink checks the live workspace sidecar against its SQL directory reference.
 	ValidLink func(owner, path string, match WorkspaceMatch) bool
 }
@@ -425,6 +426,12 @@ func (s *Service) sourcesLocked(ctx context.Context, owner string, verify bool) 
 		}
 		v.Label = filepath.Base(v.root)
 		if verify && !s.current(v) {
+			if s.Policy().allows(v.root) && disconnected(v) {
+				v.State = "offline"
+				v.Reason = "Drive offline. Showing last known locations only."
+				out = append(out, v)
+				continue
+			}
 			v.State = "unavailable"
 			v.Reason = "Reconnect the original folder and refresh, or remove it and choose another."
 			v.Count = 0

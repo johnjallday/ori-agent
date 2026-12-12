@@ -3987,6 +3987,9 @@ import {
     // A file in a searchable folder is selected, then opened in its reader or
     // revealed in Finder. It never becomes a tab, so never a remembered one.
     if (action === 'select') return void filesSearch.select(payload.key);
+    if (action === 'history-indexed' || action === 'workspace-indexed') {
+      return void filesSearch.dispatch(payload.key, action.split('-')[0]);
+    }
     if (action === 'open-indexed' || action === 'reveal-indexed') {
       const file = findResult(state.treeSearch, 'indexed', payload.key);
       if (!file) return undefined;

@@ -35,7 +35,7 @@ func indexedReader(name, witness string) string {
 
 func regularEntry(dir *os.File, rel, chain string, st *unix.Stat_t) entry {
 	name := filepath.Base(rel)
-	return entry{relative: rel, name: name, chain: chain, modified: st.Mtim.Nano(), witness: fmt.Sprintf("%s:%d:%d", witness(st), st.Mode, st.Size), downloaded: downloadDate(int(dir.Fd()), name, st)}
+	return entry{relative: rel, name: name, chain: chain, modified: st.Mtim.Nano(), witness: fmt.Sprintf("%s:%d:%d", objectWitness(chain, st), st.Mode, st.Size), downloaded: downloadDate(int(dir.Fd()), name, st)}
 }
 
 // inspect walks *only* the named components, never a directory listing.
@@ -55,7 +55,7 @@ func inspect(v Source, rel string) (entry, bool) {
 		if i == 0 {
 			dev = st.Dev
 		}
-		if st.Dev != dev || witness(&st) != lastWitness(d.chain) {
+		if st.Dev != dev || objectWitness(v.witness, &st) != lastWitness(d.chain) {
 			_ = dir.Close()
 			return entry{}, false
 		}
@@ -77,7 +77,8 @@ func inspect(v Source, rel string) (entry, bool) {
 			return entry{}, false
 		}
 		d.rel = filepath.Join(d.rel, name)
-		d.chain += "/" + witness(&child)
+		d.depth++
+		d.chain += "/" + objectWitness(v.witness, &child)
 	}
 	return entry{}, false
 }

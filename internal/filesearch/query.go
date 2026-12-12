@@ -135,9 +135,9 @@ func (s *Service) scopeLocked(ctx context.Context, owner string, q Request) (Pag
 		}
 		found = true
 		switch v.State {
-		case "ready", "partial", "mapping", "interrupted", "queued":
+		case "ready", "partial", "mapping", "interrupted", "queued", "offline":
 			view.ids = append(view.ids, v.ID)
-			_, _ = fmt.Fprintf(h, ":%s:%d:%s", v.ID, v.Generation, jsonText(v.Workspace))
+			_, _ = fmt.Fprintf(h, ":%s:%d:%t:%s", v.ID, v.Generation, v.State == "offline", jsonText(v.Workspace))
 		}
 	}
 	if !found {
@@ -177,7 +177,7 @@ func (s *Service) Search(ctx context.Context, owner string, q Request) (Page, er
 		if s.Native != nil && !q.LocalOnly && q.Term != "" {
 			roots := make([]string, 0, len(view.ids))
 			for _, v := range page.Sources {
-				if slices.Contains(view.ids, v.ID) {
+				if v.State != "offline" && slices.Contains(view.ids, v.ID) {
 					roots = append(roots, v.root)
 				}
 			}

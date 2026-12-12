@@ -21,6 +21,7 @@
 //
 // Pure parts are exported for home-files-search.test.js and run without a DOM.
 
+import { fileFacts, filingSummary, openFileWorkspace } from './file-result.js';
 import { iconHTML } from './home-tree-icons.js';
 
 /** The Results tab is virtual: it is never in the list of open tabs or stored. */
@@ -189,7 +190,8 @@ export function sourceNames(sources) {
 }
 
 /** One filename-index hit as a result row. */
-function indexItem(hit, source, names) {
+function indexItem(hit, source, names, capabilities) {
+  const facts = fileFacts(hit, source, capabilities);
   const parent = String(hit.parent || '');
   const relative = parent ? `${parent}/${hit.name}` : String(hit.name);
   const linked = source && source.workspaceId && source.link;
@@ -202,7 +204,11 @@ function indexItem(hit, source, names) {
     // only tells results apart.
     rowKey: `idx:${hit.id}`,
     // The row Show in tree goes to, when the folder is linked to a workspace.
-    treeKey: linked ? `${source.workspaceId}/lf/${source.link}/${relative}` : '',
+    treeKey:
+      linked && !facts.lastKnown ? `${source.workspaceId}/lf/${source.link}/${relative}` : '',
+    ...facts,
+    link: source?.link,
+    historyName: hit.previous?.split('/').pop() || hit.name,
     workspaceId: source ? source.workspaceId : '',
     workspaceName: source ? source.workspaceName : '',
     location: [
@@ -212,7 +218,7 @@ function indexItem(hit, source, names) {
     modified: hit.modified ? String(hit.modified) : '',
     path: relative,
     size: null,
-    reader: hit.reader ? String(hit.reader) : '',
+    reader: facts.desktop && hit.reader ? String(hit.reader) : '',
     source: String(hit.source || '')
   };
 }
@@ -227,7 +233,7 @@ export function applyIndexAnswer(snapshot, answer, { append = false, only = null
   const bySource = new Map(sources.map(source => [source.id, source]));
   const items = (answer && Array.isArray(answer.hits) ? answer.hits : [])
     .filter(hit => hit && hit.id && hit.name)
-    .map(hit => indexItem(hit, bySource.get(hit.source), names))
+    .map(hit => indexItem(hit, bySource.get(hit.source), names, answer.capabilities))
     // A workspace or group scope: the index has no such filter, so only the files
     // of that scope's workspaces are kept.
     .filter(item => !only || only.includes(item.workspaceId));
@@ -963,8 +969,24 @@ export function createFilesSearch({
       const gen = generation;
       let notice;
       try {
-        await indexAct(op, { id: item.id, generation: item.generation });
-        notice = op === 'open' ? 'Sent to the document reader.' : 'Requested in Finder.';
+        if (op === 'history' && item.link) {
+          notice = filingSummary(
+            await indexAct('history', { source: item.source, term: item.historyName })
+          );
+        } else if (op === 'workspace' && item.link && !item.lastKnown) {
+          await openFileWorkspace(
+            indexAct,
+            item,
+            item.workspaceId,
+            item.link,
+            () => gen === generation && current?.selected === rowKey
+          );
+          return;
+        } else {
+          if (!item.desktop || !['open', 'reveal'].includes(op)) return;
+          await indexAct(op, { id: item.id, generation: item.generation });
+          notice = op === 'open' ? 'Sent to the document reader.' : 'Requested in Finder.';
+        }
       } catch (err) {
         notice = messageOf(err);
       }
@@ -1091,7 +1113,7 @@ function resultRowHTML(item, tabbable, snapshot = null) {
   // A top-level workspace or group has no groups above it: say what it is
   // rather than leaving the column empty.
   const where =
-    item.location.join(' › ') ||
+    (item.lastKnown ? 'Last known · ' : '') + item.location.join(' › ') ||
     (item.kind === 'group' ? 'Group' : item.kind === 'workspace' ? 'Workspace' : '');
   const revealButton = label =>
     `<button type="button" class="modern-btn modern-btn-quiet modern-btn-sm cockpit-result-reveal" ` +
@@ -1101,12 +1123,21 @@ function resultRowHTML(item, tabbable, snapshot = null) {
   // for it are shown under its row.
   const actions = selected
     ? `<div class="cockpit-result-actions" role="group" aria-label="Actions for ${esc(item.label)}">` +
+      `<small class="cockpit-result-facts">${esc([item.workspaceName, ...item.details].filter(Boolean).join(' · '))}</small>` +
       (item.reader
         ? `<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-act="open" ` +
           `data-result-key="${esc(item.rowKey)}">Open in ${esc(item.reader)}</button>`
         : '') +
-      `<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-act="reveal" ` +
-      `data-result-key="${esc(item.rowKey)}">Reveal in Finder</button>` +
+      (item.desktop
+        ? `<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-act="reveal" ` +
+          `data-result-key="${esc(item.rowKey)}">Reveal in Finder</button>`
+        : '') +
+      (item.link && !item.lastKnown
+        ? `<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-act="workspace" data-result-key="${esc(item.rowKey)}">Open workspace</button>`
+        : '') +
+      (item.link
+        ? `<button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-result-act="history" data-result-key="${esc(item.rowKey)}">Filing history</button>`
+        : '') +
       (item.treeKey ? revealButton('Show in tree') : '') +
       (noticeHere
         ? `<p class="cockpit-result-notice" role="status" data-results-notice>${esc(snapshot.notice)}</p>`

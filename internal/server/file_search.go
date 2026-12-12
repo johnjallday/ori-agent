@@ -44,7 +44,17 @@ func (b *ServerBuilder) initializeFileSearch() {
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetGuidedDocumentsLook(localOwner, func(path string, at time.Time) string { return policy().DocumentsWitness(path, at) })
 	}
-	service, err := filesearch.New(context.Background(), filesearch.Options{DB: b.sessionStore.DB().DB, Gate: b.resetWork, Policy: policy, Pick: pickSearchFolder, Native: filesearch.HostNativeSearch(), ValidLink: func(owner, path string, m filesearch.WorkspaceMatch) bool {
+	service, err := filesearch.New(context.Background(), filesearch.Options{DB: b.sessionStore.DB().DB, Gate: b.resetWork, Policy: policy, Pick: pickSearchFolder, Native: filesearch.HostNativeSearch(), Filing: func(ctx context.Context, owner string, m filesearch.WorkspaceMatch, path, term string) ([]filesearch.HistoryEvent, error) {
+		lookup, err := b.fileJanitorService.LookupLinkedHistory(ctx, owner, m.ID, m.Link, path, term)
+		if err != nil {
+			return nil, filesearch.ErrUnavailable
+		}
+		events := make([]filesearch.HistoryEvent, 0, len(lookup.Matches))
+		for _, e := range lookup.Matches {
+			events = append(events, filesearch.HistoryEvent{Name: e.Name, When: e.When, Outcome: e.Outcome, Undone: e.Undone})
+		}
+		return events, nil
+	}, ValidLink: func(owner, path string, m filesearch.WorkspaceMatch) bool {
 		if b.workspaceFileStore == nil {
 			return false
 		}

@@ -41,7 +41,7 @@ func dispatch(ctx context.Context, v Source, r entry, reveal bool, send func(con
 	defer func() { _ = unix.Close(fd) }()
 	var st unix.Stat_t
 	matches := func(observed *unix.Stat_t) bool {
-		return eligible(observed) && observed.Mode&unix.S_IFMT == unix.S_IFREG && observed.Nlink == 1 && fmt.Sprintf("%s:%d:%d", witness(observed), observed.Mode, observed.Size) == r.witness && observed.Mtim.Nano() == r.modified
+		return eligible(observed) && observed.Mode&unix.S_IFMT == unix.S_IFREG && observed.Nlink == 1 && fmt.Sprintf("%s:%d:%d", objectWitness(v.witness, observed), observed.Mode, observed.Size) == r.witness && observed.Mtim.Nano() == r.modified
 	}
 	if unix.Fstat(fd, &st) != nil || !matches(&st) {
 		return ErrMissing

@@ -27,6 +27,9 @@ func (c candidate) entry() entry {
 // A wedged provider must not serialize local searches, grant changes or
 // shutdown. Admit only one native call at a time, and discard late replies.
 func (s *Service) nativePaths(ctx context.Context, roots []string, term string) []string {
+	if len(roots) == 0 {
+		return nil
+	}
 	select {
 	case s.nativeBusy <- struct{}{}:
 	default:
@@ -81,7 +84,7 @@ func (s *Service) verifyHints(ctx context.Context, view *lookup, sources []Sourc
 			continue
 		}
 		for _, v := range sources {
-			if !slices.Contains(view.ids, v.ID) {
+			if v.State == "offline" || !slices.Contains(view.ids, v.ID) {
 				continue
 			}
 			rel, err := filepath.Rel(v.root, path)

@@ -222,6 +222,26 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		e = h.Service.Remove(r.Context(), owner, in.ID)
+	case "history":
+		var in struct {
+			Source string `json:"source"`
+			Term   string `json:"term"`
+		}
+		if !decode(&in) {
+			return
+		}
+		out, e = h.Service.History(r.Context(), owner, in.Source, in.Term)
+	case "open-workspace":
+		var in struct {
+			ID         string `json:"id"`
+			Generation int    `json:"generation"`
+			Workspace  string `json:"workspace"`
+			Link       string `json:"link"`
+		}
+		if !decode(&in) {
+			return
+		}
+		out, e = h.Service.OpenWorkspace(r.Context(), owner, in.ID, in.Generation, in.Workspace, in.Link)
 	case "open", "reveal":
 		var in struct {
 			ID         string `json:"id"`
