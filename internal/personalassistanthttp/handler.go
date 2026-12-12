@@ -294,6 +294,29 @@ func (h *Handler) GetToday(w http.ResponseWriter, r *http.Request) {
 	orihttp.Success(w, map[string]any{"today": projection})
 }
 
+// GetReview reads decisions only for the current user's designated HQ.
+func (h *Handler) GetReview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	reader, ok := h.today.(interface {
+		Review(context.Context, string, string, bool) (*personalassistant.Review, error)
+	})
+	if !ok || h.provider == nil {
+		orihttp.ServiceUnavailable(w, "Personal review is unavailable")
+		return
+	}
+	user, ok := h.currentUserID(w, r)
+	if !ok {
+		return
+	}
+	query := r.URL.Query()
+	review, err := reader.Review(r.Context(), user, query.Get("workspace_id"), query.Get("mode") == "cleanup")
+	if err != nil {
+		orihttp.Forbidden(w, "Open this review in your Personal HQ")
+		return
+	}
+	orihttp.Success(w, review)
+}
+
 // WorkspaceProtectionReader is one workspace's read-only Protection fact.
 type WorkspaceProtectionReader interface {
 	WorkspaceProtection(ctx context.Context, userID, workspaceID string) (*dailybrief.ProtectionFact, error)

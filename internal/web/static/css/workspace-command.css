@@ -10078,6 +10078,49 @@ button.ws-cmd-rpg-class-card:focus-visible {
   font-size: 1.15rem;
 }
 
+/* One quiet line above the HQ map; it never sits on top of the camera. */
+[data-hq-review-strip]:not(:empty) {
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--ws-accent);
+  background: var(--ws-panel-2);
+  margin-bottom: 8px;
+}
+.ws-hq-panel-head.hq-review-head {
+  flex-wrap: wrap;
+  margin: 0;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+.hq-review-head .ws-cmd-mini-btn + .ws-cmd-mini-btn {
+  margin-left: 0;
+}
+.hq-review-head + ul {
+  margin-top: 12px;
+}
+.hq-review-line {
+  flex: 1 1 174px;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+.hq-review-gap,
+.hq-review-count {
+  color: var(--ws-ink-dim);
+}
+.hq-review-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  border: 1px solid var(--bs-border-color);
+  border-radius: 12px;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  overflow-wrap: anywhere;
+  padding: 1.5rem;
+}
+.hq-review-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.hq-review-dialog h2 {
+  font: 600 1.3rem/1.35 var(--font-display, Georgia, serif);
+}
 /* Main-column panels for Needs you and Stations. */
 .ws-hq-panel {
   padding: 12px 14px 14px;

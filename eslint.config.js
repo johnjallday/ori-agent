@@ -193,6 +193,7 @@ export default defineConfig([
       'internal/web/static/js/modules/hq-note-inventory-view.js',
       'internal/web/static/js/modules/work-labels.js',
       'internal/web/static/js/modules/hq-attention.js',
+      'internal/web/static/js/modules/hq-review.js',
       'internal/web/static/js/modules/hq-stations-grid.js',
       'internal/web/static/js/modules/hq-map-flow.js',
       'internal/web/static/js/modules/hq-grounds-layout.js',

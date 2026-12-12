@@ -295,6 +295,9 @@ type FolderDigestReader interface {
 // TodayService reads canonical stores independently; it never generates a
 // brief, mutates a Ticket, or changes a follow-up.
 type TodayService struct {
+	reviewHQ           PersonalHQReader
+	reviewConfig       BriefConfigReader
+	reviewFolders      FolderReviews
 	relationship       todayRelationshipReader
 	briefs             todayBriefReader
 	workspaces         workspace.Store

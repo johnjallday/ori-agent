@@ -236,6 +236,7 @@ import {
 import { clearTipsLooked, readTipsLooked, writeTipLooked } from './hq-tip-looked.js';
 import { WORK_LABELS, startFromBacklogLabel } from './work-labels.js';
 import { hqNeedsYouRows } from './hq-attention.js';
+import { createHQReview, reviewPanel, reviewRows } from './hq-review.js';
 import { openDocumentsLibrary } from './documents-library.js';
 import { builtHQStations, openStationCatalog, visibleHQStations } from './hq-station-catalog.js';
 import { hqStationCards, hqStationGroups, stationsNeedingYou } from './hq-stations-grid.js';
@@ -3245,6 +3246,21 @@ export class WorkspaceCommandView {
       this.destroyCommandTagInput();
     }
     const ws = (this.page && this.page.workspace) || {};
+    if (!this.isPersonalHQ() || this.hqReview?.hq !== this.watchtowerWorkspaceID()) {
+      this.hqReview = null;
+      this.hqNeedsYouExpanded = false;
+    }
+    if (
+      this.isPersonalHQ() &&
+      !this.hqReview &&
+      this.watchtowerWorkspaceID() &&
+      typeof window !== 'undefined' &&
+      window.fetch
+    ) {
+      this.hqReview = createHQReview(this, this.watchtowerWorkspaceID());
+      this.watchHQSources();
+      void this.hqReview.refresh();
+    }
     // The workspace kind may arrive after activation; request a group's
     // template status once per workspace the first time it is known.
     if (this.isGroupWorkspace() && this.groupTemplateStatusFor !== this.workspaceId()) {
@@ -14017,7 +14033,7 @@ export class WorkspaceCommandView {
         ? { key: 'inspector', label: 'Unit Sheet', icon: 'bi-person-vcard' }
         : key === 'workshop' && selectedAgent && this.isPersonalHQ()
           ? { key, label: 'Workshop', icon: 'bi-sliders' }
-          : key === 'needs-you' && this.isHQFlowMap()
+          : key === 'needs-you' && this.isPersonalHQ()
             ? { key: 'needs-you', label: HQ_LABELS.needsYou, icon: 'bi-bell' }
             : null);
     if (!option) return '';
@@ -14077,6 +14093,9 @@ export class WorkspaceCommandView {
       (hq ? ' is-hq' : '') +
       (flow ? ' is-flow' : '') +
       '">' +
+      (hq && this.hqReview && this.activeMapWindow !== 'needs-you'
+        ? '<div data-hq-review-strip>' + this.hqReviewStrip() + '</div>'
+        : '') +
       this.renderMapToolTray() +
       '<div class="ws-cmd-opmap" role="region" aria-label="Workspace operations map">' +
       (hq ? this.mapArrangementRowHTML(flow) : '') +
@@ -14191,6 +14210,8 @@ export class WorkspaceCommandView {
       counts: {
         needsYou: needs.total,
         needsYouFrom: needs.rows.map(row => row.category),
+        incomplete: this.hqReview?.partial,
+        checking: this.hqReview?.loading,
         followUps: this.hqFollowUpsCount(),
         openTickets: known ? TicketCounts.openCount(counts) : null,
         ticketLine: known ? TicketCounts.format(counts) : ''
@@ -17968,21 +17989,37 @@ export class WorkspaceCommandView {
       });
   }
 
+  hqReviewStrip() {
+    const review = this.hqReview;
+    return review && (review.rows.length || review.partial)
+      ? reviewPanel(review, false, escapeHtml)
+      : '';
+  }
+
   hqNeedsYou({ all = false } = {}) {
-    // Flow keeps its existing inbox/station/notes count. Tickets and today's
-    // brief have their own nodes there; only Overview merges those sources.
-    const overview = this.viewMode !== 'map';
-    return hqNeedsYouRows({
-      ...(overview ? this.hqAttentionState() : {}),
+    const review = this.hqReview;
+    const state = review || this.viewMode !== 'map' ? this.hqAttentionState() : {};
+    // Local setup and station shortcuts stay accessible but are not extra
+    // decisions. In particular Watchtower and Brief aren't queue entries.
+    const local = hqNeedsYouRows({
+      ...(review ? { setup: state.setup, goal: state.goal, github: state.github } : state),
       mail: this.hqMailRows(),
-      stations: stationsNeedingYou(this.hqCards()),
+      stations: stationsNeedingYou(this.hqCards()).filter(
+        card => !review || !['watchtower', 'daily-brief'].includes(card.key)
+      ),
       notes: notesNudge(this.notesState().secondBrain),
       ...(all ? { limit: Infinity } : {})
     });
+    if (!review) return local;
+    const rows = all ? [...reviewRows(review), ...local.rows] : local.rows;
+    return { rows, total: review.rows.length, more: 0 };
   }
 
   hqNeedsYouHTML() {
-    const hidden = this.firstVisit?.view().layout.hideEmptyNeeds && !this.hqNeedsYou().total;
+    const hidden =
+      this.firstVisit?.view().layout.hideEmptyNeeds &&
+      !this.hqNeedsYou().total &&
+      !this.hqReview?.partial;
     return (
       '<section class="ws-hq-panel ws-hq-needs" data-cmd-hq-needs aria-labelledby="ws-hq-needs-title"' +
       (hidden ? ' hidden' : '') +
@@ -18001,23 +18038,25 @@ export class WorkspaceCommandView {
     const needs = this.hqNeedsYou({ all: this.hqNeedsYouExpanded === true });
     const rows = needs.rows;
     this._hqNeedsYouRows = rows;
-    const head =
-      '<header class="ws-hq-panel-head">' +
-      '<h3 class="ws-hq-panel-title" id="ws-hq-needs-title">' +
-      escapeHtml(HQ_LABELS.needsYou) +
-      '</h3>' +
-      '<span class="ws-hq-panel-count">' +
-      needs.total +
-      '</span>' +
-      (needs.more && !this.hqNeedsYouExpanded
-        ? '<button type="button" class="ws-cmd-mini-btn" data-cmd-hq-needs-all>' +
-          escapeHtml(HQ_LABELS.showAll) +
-          ' (' +
-          needs.total +
-          ')</button>'
-        : '') +
-      '</header>';
+    const head = this.hqReview
+      ? reviewPanel(this.hqReview, this.hqNeedsYouExpanded, escapeHtml)
+      : '<header class="ws-hq-panel-head">' +
+        '<h3 class="ws-hq-panel-title" id="ws-hq-needs-title">' +
+        escapeHtml(HQ_LABELS.needsYou) +
+        '</h3>' +
+        '<span class="ws-hq-panel-count">' +
+        needs.total +
+        '</span>' +
+        (needs.more && !this.hqNeedsYouExpanded
+          ? '<button type="button" class="ws-cmd-mini-btn" data-cmd-hq-needs-all>' +
+            escapeHtml(HQ_LABELS.showAll) +
+            ' (' +
+            needs.total +
+            ')</button>'
+          : '') +
+        '</header>';
     if (!rows.length) {
+      if (this.hqReview) return head;
       return head + '<p class="ws-hq-empty">' + escapeHtml(HQ_LABELS.nothingNeedsYou) + '</p>';
     }
     return (
@@ -18056,6 +18095,7 @@ export class WorkspaceCommandView {
 
   runHQNeedsYouAction(key, trigger) {
     const [rowKey, indexText = '0'] = String(key || '').split('#');
+    if (rowKey.startsWith('review:')) return this.hqReview?.run(rowKey.slice(7), trigger);
     const row = (this._hqNeedsYouRows || []).find(item => item.key === rowKey);
     const action = row && row.actions[Number(indexText)];
     if (!action) return;
@@ -18616,13 +18656,31 @@ export class WorkspaceCommandView {
   // (setup mounts, the goal, follow-ups, portability) without a full render,
   // so nothing else on the page moves. Focus stays on the same action.
   paintHQLive() {
-    if (!this.active || this.viewMode !== 'details' || !this.isPersonalHQ()) return;
+    if (!this.active || !['details', 'map'].includes(this.viewMode) || !this.isPersonalHQ()) return;
     const root = this.container;
     if (!root || typeof root.querySelector !== 'function') return;
+    const strip = root.querySelector('[data-hq-review-strip]');
+    if (strip && strip.innerHTML !== this.hqReviewStrip()) {
+      this.rememberHQFocus();
+      strip.innerHTML = this.hqReviewStrip();
+      this.restoreHQFocus();
+    }
+    const flow = root.querySelector('[data-cmd-flow-node="needs-you"]');
+    if (flow && this.hqReview) {
+      const node = this.hqFlowModel([]).needs.find(item => item.key === 'needs-you');
+      const fresh = document.createElement('template');
+      fresh.innerHTML = this.flowNodeHTML(node);
+      const button = fresh.content.querySelector('button');
+      flow.innerHTML = button.innerHTML;
+      flow.className = button.className;
+      flow.setAttribute('aria-label', node.accessibleName);
+    }
     const needsPanel = root.querySelector('[data-cmd-hq-needs]');
     if (needsPanel) {
       needsPanel.hidden = Boolean(
-        this.firstVisit?.view().layout.hideEmptyNeeds && !this.hqNeedsYou().total
+        this.firstVisit?.view().layout.hideEmptyNeeds &&
+        !this.hqNeedsYou().total &&
+        !this.hqReview?.partial
       );
       const html = this.hqNeedsYouInnerHTML();
       if (needsPanel.innerHTML !== html) {
@@ -18682,6 +18740,14 @@ export class WorkspaceCommandView {
     this._hqSourcesWatched = true;
     const repaint = () => this.scheduleHQLivePaint();
     document.addEventListener('ori:followups-changed', () => this.settleFollowUpsVisibility());
+    const refresh = () => {
+      if (this.active) void this.hqReview?.refresh();
+    };
+    document.addEventListener('ori:followups-changed', refresh);
+    if (typeof window !== 'undefined') {
+      window.addEventListener?.('ori:tickets-changed', refresh);
+      window.addEventListener?.('focus', refresh);
+    }
     [
       'ori:workspace-goal-state',
       'ori:followups-changed',
