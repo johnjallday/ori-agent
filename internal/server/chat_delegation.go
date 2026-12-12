@@ -34,22 +34,28 @@ type chatReview struct {
 	digest [32]byte
 }
 type chatRequest struct {
-	Action       string   `json:"action"`
-	Conversation string   `json:"conversation"`
-	Message      string   `json:"message"`
-	Manager      string   `json:"manager"`
-	Workspace    string   `json:"workspace"`
-	Instance     string   `json:"instance"`
-	Brief        string   `json:"brief"`
-	Directory    string   `json:"directory"`
-	Files        []string `json:"files"`
-	Token        string   `json:"token"`
+	Action       string                 `json:"action"`
+	Conversation string                 `json:"conversation"`
+	Message      string                 `json:"message"`
+	Manager      string                 `json:"manager"`
+	Workspace    string                 `json:"workspace"`
+	Instance     string                 `json:"instance"`
+	Brief        string                 `json:"brief"`
+	Directory    string                 `json:"directory"`
+	Files        []string               `json:"files"`
+	Token        string                 `json:"token"`
+	Cadence      workspace.ScheduleType `json:"cadence"`
+	Clock        string                 `json:"clock"`
+	Zone         string                 `json:"zone"`
+	Day          int                    `json:"day"`
+	Version      string                 `json:"version"`
 }
 type chatChoice struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 type chatDestination struct {
+	Downloads string `json:"downloads,omitempty"`
 	chatChoice
 	Agents  []chatChoice `json:"agents"`
 	Folders []chatChoice `json:"folders"`
@@ -128,6 +134,23 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := uuid.NewSHA1(uuid.NameSpaceOID, []byte("ori:chat:"+q.Message)).String()
+	config := &workspace.ScheduleConfig{Type: q.Cadence, TimeOfDay: q.Clock, DayOfWeek: q.Day, TimeZone: q.Zone}
+	next := workspace.NextChatRun(*config, time.Now())
+	if q.Action == "edit" || q.Action == "pause" || q.Action == "resume" || q.Action == "cancel" || q.Action == "timing" {
+		if q.Action == "timing" {
+			if next == nil {
+				orihttp.BadRequest(w, "Choose a valid time and time zone.")
+				return
+			}
+			orihttp.WriteJSON(w, map[string]any{"next": next})
+			return
+		}
+		if err := workspace.ChangeChatSchedule(st.WorkspaceStore, q.Workspace, id, user, q.Message, q.Version, q.Action, config); err != nil {
+			orihttp.Conflict(w, err.Error())
+			return
+		}
+		q.Action = "check"
+	}
 	if q.Action == "check" || q.Action == "confirm" || q.Action == "choices" {
 		ids, err := st.WorkspaceStore.List()
 		if err != nil {
@@ -156,7 +179,7 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if q.Action != "choices" {
 				continue
 			}
-			dest := chatDestination{chatChoice: chatChoice{wid, ws.Name}}
+			dest := chatDestination{chatChoice: chatChoice{wid, ws.Name}, Downloads: workspace.DownloadsLink(ws)}
 			for _, agent := range ws.GetAgentInstances() {
 				if agent.ID != "" && agent.Name != "" {
 					dest.Agents = append(dest.Agents, chatChoice{agent.ID, agent.Name})
@@ -195,7 +218,7 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q.Brief = strings.TrimSpace(q.Brief)
-	if offer.Cadence != "" || q.Brief == "" || utf8.RuneCountInString(q.Brief) > 4000 {
+	if (offer.Cadence != "" && next == nil) || (offer.Cadence == "" && q.Cadence != "") || q.Brief == "" || utf8.RuneCountInString(q.Brief) > 4000 {
 		orihttp.BadRequest(w, "Review the outcome and timing first.")
 		return
 	}
@@ -205,17 +228,28 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.Node, a.Agent = instance.NodeID, instance.Name
 		}
 	}
+	if offer.Cadence != "" {
+		a.Schedule = config
+		a.FirstRun = next
+	}
+	a.Downloads = downloadsRequest(prompt) || downloadsRequest(q.Brief) || (a.Directory != "" && a.Directory == workspace.DownloadsLink(ws))
 	if err := a.Review(ws, q.Brief); err != nil {
 		orihttp.Conflict(w, err.Error())
 		return
 	}
 	candidate := workspace.Task{ID: id, WorkspaceID: ws.ID, To: a.Agent, AssignedNodeID: a.Node, Context: map[string]any{workspace.TaskContextFirstTaskRecipe: workspace.ChatRecipe}}
-	executor, reason := s.Workflow.chatExecutor.RecipeExecutorDisclosure(candidate)
-	if reason != "" || executor == nil {
-		orihttp.Conflict(w, "Choose an agent with a model that can run without tools.")
-		return
+	model := ""
+	if a.Downloads {
+		a.Executor = "local-downloads-v1"
+	} else {
+		executor, reason := s.Workflow.chatExecutor.RecipeExecutorDisclosure(candidate)
+		if reason != "" || executor == nil {
+			orihttp.Conflict(w, "Choose an agent with a model that can run without tools.")
+			return
+		}
+		a.Executor = executor.Digest
+		model = executor.Provider + " · " + executor.Model
 	}
-	a.Executor = executor.Digest
 	raw, _ := json.Marshal([]any{a, ws.Name})
 	digest := sha256.Sum256(raw)
 	if q.Action == "preview" {
@@ -236,7 +270,7 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.reviews[id] = chatReview{token, now.Add(10 * time.Minute), digest}
-		orihttp.WriteJSON(w, map[string]any{"token": token, "model": executor.Provider + " · " + executor.Model})
+		orihttp.WriteJSON(w, map[string]any{"token": token, "model": model, "next": a.FirstRun, "downloads": a.Downloads})
 		return
 	}
 	review, ok := h.reviews[id]
@@ -252,8 +286,8 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		orihttp.Conflict(w, "Could not verify the save. Check this request before retrying.")
 		return
 	}
-	reason = ""
-	if created {
+	reason := ""
+	if created && a.Schedule == nil {
 		// A response lost after the write is resolved by the receipt above. Never
 		// translate replay, reload or an ambiguous error into a second Start.
 		if err := s.Handlers.Orchestration.OperationTaskHost().Start(context.WithoutCancel(r.Context()), ws.ID, id); err != nil {
@@ -278,5 +312,12 @@ func (h *chatDelegation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func chatReceipt(ws *workspace.Workspace, t *workspace.Task, reason string) map[string]any {
-	return map[string]any{"ticket": t.ID, "workspace": ws.ID, "slug": ws.FolderSlug, "title": t.Description, "agent": t.To, "status": t.Status, "reason": reason, "runs": t.ExecutionHistory}
+	a, _ := workspace.ChatAssignmentOf(t)
+	return map[string]any{"ticket": t.ID, "workspace": ws.ID, "slug": ws.FolderSlug, "title": t.Description, "agent": t.To, "status": t.Status, "reason": reason, "runs": t.ExecutionHistory,
+		"message": a.Message, "conversation": a.Conversation, "manager": a.Manager, "schedule": t.Schedule, "scheduled": a.Schedule != nil, "enabled": t.ScheduleEnabled, "next": t.NextRun, "version": t.ChatScheduleVersion()}
+}
+
+func downloadsRequest(text string) bool {
+	text = strings.ToLower(text)
+	return strings.Contains(text, "downloads") || strings.Contains(text, "cleanup") || strings.Contains(text, "clean up")
 }

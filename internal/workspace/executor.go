@@ -487,7 +487,7 @@ func (te *TaskExecutor) checkAndExecuteTasks() {
 			// A task under a host recipe runs when the user starts it and at no
 			// other time. Being assigned (to another agent, or again after its
 			// ticket was reopened) is not a start.
-			if FirstTaskRecipe(&ws.Tasks[i]) != "" {
+			if recipe := FirstTaskRecipe(&ws.Tasks[i]); recipe != "" && !(recipe == ChatRecipe && chatFiringQueued(&ws.Tasks[i])) {
 				continue
 			}
 			task := ws.Tasks[i]
@@ -632,6 +632,9 @@ func (te *TaskExecutor) executeTask(ws *Workspace, task Task, profile TaskProvid
 	task.StartedAt = &now
 
 	if err := MutateTaskAndSave(te.workspaceStore, ws, task.ID, func(t *Task) error {
+		if FirstTaskRecipe(&task) == ChatRecipe && (!chatFiringQueued(t) || task.LastRun == nil || !t.LastRun.Equal(*task.LastRun)) {
+			return errChatAccess
+		}
 		if err := t.SetStatus(TaskStatusInProgress); err != nil {
 			return err
 		}
@@ -639,6 +642,10 @@ func (te *TaskExecutor) executeTask(ws *Workspace, task Task, profile TaskProvid
 		return nil
 	}); err != nil {
 		logger.Error("Failed to mark task in_progress", logger.Fields{"task_id": task.ID, "error": err})
+		if FirstTaskRecipe(&task) == ChatRecipe {
+			cleanup()
+			return
+		}
 	}
 
 	// Publish task started event
@@ -881,6 +888,9 @@ func AutoStoreResult(ws *Workspace, task *Task, result string, workspaceStore St
 // active output spec exists, it can perform one bounded normalize/repair pass
 // before CSV projection.
 func AutoStoreResultWithAssistant(ctx context.Context, ws *Workspace, task *Task, result string, workspaceStore Store, assistant TaskOutputSpecAssistant) {
+	if FirstTaskRecipe(task) == ChatRecipe {
+		return
+	} // Results stay on the run; no file output or follow-up model.
 	if task.ResultStorage != nil && task.ResultStorage.Enabled {
 		autoStoreTaskResult(ctx, ws, task, result, workspaceStore, assistant)
 	}

@@ -43,7 +43,7 @@ func Recognize(text string) *Offer {
 	if d != "" {
 		o.Cadence = "daily"
 	}
-	if w != "" {
+	if w != "" || (weekday.MatchString(s) && strings.Contains(s, "cleanup report")) {
 		o.Cadence = "weekly"
 		if day := weekday.FindStringSubmatch(s); day != nil {
 			for i, name := range []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"} {

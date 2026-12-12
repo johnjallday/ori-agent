@@ -462,6 +462,7 @@ func (ts *TaskScheduler) checkLegacyScheduledTasks(ws *Workspace, now time.Time)
 // executeTaskSchedule resets a task and queues it for re-execution based on its schedule.
 // This is the new approach where schedule is directly on the task.
 func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time.Time) {
+	errChatFiringChanged := errors.New("reviewed firing changed")
 	if err := RequireWorkspaceExecution(context.Background(), ts.workspaceStore, ws.ID, true); err != nil {
 		return
 	}
@@ -491,6 +492,10 @@ func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time
 	)
 
 	if err := MutateTaskAndSave(ts.workspaceStore, ws, task.ID, func(t *Task) error {
+		// A pause, edit, cancel or another firing may have won since the poll.
+		if FirstTaskRecipe(t) == ChatRecipe && (t.Schedule == nil || !t.ScheduleEnabled || t.NextRun == nil || task.NextRun == nil || !t.NextRun.Equal(*task.NextRun) || t.NextRun.After(now) || t.CanonicalState() == TicketStateDone) {
+			return errChatFiringChanged
+		}
 		if t.Schedule == nil {
 			return fmt.Errorf("task %q has no schedule", t.ID)
 		}
@@ -521,6 +526,9 @@ func (ts *TaskScheduler) executeTaskSchedule(ws *Workspace, task *Task, now time
 		scheduleName = t.ScheduleName
 		return nil
 	}); err != nil {
+		if errors.Is(err, errChatFiringChanged) {
+			return
+		}
 		logger.Error("Failed to record scheduled task execution", logger.Fields{"error": err, "task_id": task.ID})
 		// A firing that could not start is a failure the ticket shows, never a
 		// silent skip.
@@ -832,6 +840,12 @@ var nowFunc = time.Now
 // CalculateNextRun calculates the next execution time based on the schedule configuration.
 func CalculateNextRun(config ScheduleConfig, lastRun time.Time) *time.Time {
 	now := nowFunc()
+	if config.TimeZone != "" && (config.Type == ScheduleDaily || config.Type == ScheduleWeekly) {
+		if lastRun.After(now) {
+			now = lastRun
+		}
+		return NextChatRun(config, now)
+	}
 	switch config.Type {
 	case ScheduleOnce:
 		// One-time execution: return ExecuteAt if task hasn't run yet, nil otherwise

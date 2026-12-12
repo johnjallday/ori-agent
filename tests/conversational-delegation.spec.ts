@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
   drawer,
@@ -84,6 +84,15 @@ test('review work in the original conversation without creating it on suggestion
     (await (await request.get(`/api/orchestration/tasks?workspace_id=${ws.id}`)).json()).tasks;
   await expect.poll(async () => (await tasks())[0].result).toContain('North costs $20 less');
   await shot('02-saved');
+  const inbox = join(sandbox!, 'Downloads');
+  await mkdir(inbox, { recursive: true });
+  const sample = join(inbox, 'Original.txt');
+  await writeFile(sample, 'Keep this safe');
+  const access = await request.post(`/api/workspaces/${ws.id}/directories`, {
+    data: { name: 'Downloads', path: inbox }
+  });
+  expect(access.ok(), await access.text()).toBeTruthy();
+  const directory = (await access.json()).directory.id;
   await page.goto(`/workspaces/${ws.folder_slug}`);
   await assistant.open();
   await page
@@ -98,4 +107,47 @@ test('review work in the original conversation without creating it on suggestion
   await expect(page.getByRole('button', { name: 'Review schedule', exact: true })).toBeVisible();
   await shot('01-manager-offer');
   expect(await taskCount(request, ws.id)).toBe(1);
+  await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
+  await expect(card.getByRole('combobox', { name: 'Day', exact: true })).toHaveValue('5');
+  const schedule = card.getByRole('button', { name: 'Schedule review', exact: true });
+  await expect(schedule).toBeEnabled();
+  await expect(card).toContainText('Next:');
+  await shot('03-friday');
+  await schedule.click();
+  const recurring = async () => (await tasks()).find((t: any) => t.schedule);
+  await expect(card).toContainText('Scheduled');
+  expect((await recurring()).execution_count || 0).toBe(0);
+  test.setTimeout(360000);
+  const change = async () => {
+    await card.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(card).toContainText('Schedule paused');
+    await shot('03-paused');
+    await card.getByRole('button', { name: 'Edit schedule' }).click();
+    await card.getByLabel('Repeat').selectOption('daily');
+    await card.getByLabel('Time zone').fill('UTC');
+    await card
+      .getByLabel('Time', { exact: true })
+      .fill(new Date(Date.now() + 70000).toISOString().slice(11, 16));
+    await card.getByRole('button', { name: 'Save schedule' }).click();
+    await card.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect(card).toContainText('Scheduled');
+  };
+  await change();
+  await expect
+    .poll(async () => (await recurring()).result, { timeout: 150000, intervals: [2000] })
+    .toContain('Downloads review');
+  expect(await readFile(sample, 'utf8')).toBe('Keep this safe');
+  await change();
+  expect(
+    (await request.delete(`/api/workspaces/${ws.id}/directories/${directory}`)).ok()
+  ).toBeTruthy();
+  await expect
+    .poll(async () => (await recurring()).status, { timeout: 150000, intervals: [2000] })
+    .toBe('failed');
+  expect((await recurring()).execution_history).toHaveLength(2);
+  await card.getByRole('button', { name: 'Cancel schedule' }).click();
+  await expect(card).toContainText('Schedule cancelled');
+  expect(await recurring()).toBeUndefined();
+  expect(await taskCount(request, ws.id)).toBe(2);
+  await shot('03-cancelled');
 });

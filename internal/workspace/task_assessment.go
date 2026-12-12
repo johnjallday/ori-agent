@@ -375,6 +375,17 @@ func recipeFailureCode(category llm.ErrorCategory) string {
 // fallback to another provider and no second attempt. A reply that asks to use
 // a tool is not acted on: the run fails.
 func (h *LLMTaskHandler) runRecipeTask(ctx context.Context, agentName string, task Task, recipe string) (string, error) {
+	if recipe == ChatRecipe {
+		binding, ok := ChatAssignmentOf(&task)
+		if !ok || binding.Agent != agentName {
+			return "", chatBlocked()
+		}
+		if binding.Downloads {
+			// No model call, tools, or file contents for a Downloads report.
+			brief, err := (ChatRunner{Store: h.workspaceStore}).Brief(ctx, task, 0)
+			return brief.User, err
+		}
+	}
 	chosen, blocked := h.resolveRecipeProvider(agentName, task, recipe)
 	if blocked != nil {
 		return "", blocked
@@ -492,7 +503,7 @@ func withoutReservedTaskContext(context map[string]any) map[string]any {
 // ReservedTaskContextKey reports a context key only the server may write.
 func ReservedTaskContextKey(key string) bool {
 	switch strings.TrimSpace(key) {
-	case chatBinding, TaskContextFirstTaskRecipe, TaskContextFirstTaskRecipeVersion, TaskContextFirstTaskFailure, TaskContextFolderSummaryScope, TaskContextReviewedExecutor, TaskContextLearning, TaskContextLearningOriginal, TaskContextLearningStart, TaskContextLearningObservation:
+	case chatBinding, chatScheduleRevision, TaskContextFirstTaskRecipe, TaskContextFirstTaskRecipeVersion, TaskContextFirstTaskFailure, TaskContextFolderSummaryScope, TaskContextReviewedExecutor, TaskContextLearning, TaskContextLearningOriginal, TaskContextLearningStart, TaskContextLearningObservation:
 		return true
 	}
 	return false

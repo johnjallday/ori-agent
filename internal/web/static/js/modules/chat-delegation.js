@@ -46,14 +46,122 @@ async function request(action, data) {
     );
   return result;
 }
+function nextLabel(next, zone) {
+  return (
+    new Date(next).toLocaleString(undefined, {
+      timeZone: zone,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit'
+    }) +
+    ' · ' +
+    zone
+  );
+}
+function timing(parent, initial, changed) {
+  const cadence = field(parent, 'Repeat');
+  cadence.add(new Option('Daily', 'daily'));
+  cadence.add(new Option('Weekly', 'weekly'));
+  cadence.value = initial.type;
+  const day = field(parent, 'Day');
+  ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].forEach(
+    (name, i) => day.add(new Option(name, String(i)))
+  );
+  day.value = String(initial.day_of_week || 0);
+  const clock = field(parent, 'Time', 'input');
+  clock.type = 'time';
+  clock.value = initial.time_of_day;
+  const zone = field(parent, 'Time zone', 'input');
+  zone.value = initial.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  day.parentElement.hidden = cadence.value === 'daily';
+  cadence.onchange = () => {
+    day.parentElement.hidden = cadence.value === 'daily';
+    changed();
+  };
+  day.onchange = clock.oninput = zone.oninput = changed;
+  return () => ({
+    cadence: cadence.value,
+    day: Number(day.value),
+    clock: clock.value,
+    zone: zone.value
+  });
+}
+function scheduleControls(host, data) {
+  const origin = {
+    conversation: data.conversation,
+    message: data.message,
+    manager: data.manager,
+    workspace: data.workspace,
+    version: data.version
+  };
+  const controls = element('fieldset');
+  host.append(controls);
+  const notice = element('p');
+  notice.setAttribute('role', 'status');
+  const update = async (action, fields = {}) => {
+    controls.disabled = true;
+    try {
+      receipt(host, await request(action, { ...origin, ...fields }));
+    } catch (error) {
+      notice.textContent = error.message;
+      controls.disabled = false;
+    }
+  };
+  function edit() {
+    controls.replaceChildren();
+    const save = button('Save schedule', () => update('edit', values()), true);
+    let revision = 0;
+    const refresh = async () => {
+      const key = ++revision;
+      save.disabled = true;
+      try {
+        const { next } = await request('timing', { ...origin, ...values() });
+        if (key !== revision) return;
+        notice.textContent =
+          (data.enabled ? 'Next: ' : 'If resumed: ') + nextLabel(next, values().zone);
+        save.disabled = false;
+      } catch (error) {
+        if (key === revision) notice.textContent = error.message;
+      }
+    };
+    const values = timing(controls, data.schedule, refresh);
+    controls.append(
+      notice,
+      save,
+      button('Back', () => receipt(host, data))
+    );
+    refresh();
+    controls.querySelector('select').focus();
+  }
+  controls.append(
+    button(data.enabled ? 'Pause' : 'Resume', () => update(data.enabled ? 'pause' : 'resume')),
+    button('Edit schedule', edit),
+    button('Cancel schedule', () => update('cancel')),
+    notice
+  );
+}
 function receipt(host, data) {
   const link = element('a', 'Open ticket');
   link.href = `/workspaces/${encodeURIComponent(data.slug)}/task/${encodeURIComponent(data.ticket)}`;
+  if (active?.host === host) active = null;
+  const schedule = data.schedule
+    ? data.enabled
+      ? 'Scheduled · Next: ' + nextLabel(data.next, data.schedule.time_zone)
+      : 'Schedule paused'
+    : data.scheduled
+      ? 'Schedule cancelled'
+      : '';
   host.replaceChildren(
     element('strong', data.title),
-    element('p', data.reason || `Saved for ${data.agent}. Check the ticket for progress.`),
+    element(
+      'p',
+      schedule || data.reason || `Saved for ${data.agent}. Check the ticket for progress.`
+    ),
     link
   );
+  if (data.schedule) scheduleControls(host, data);
 }
 export function offerWork(row, offer, origin) {
   if (!row || !offer || offer.clarify || !origin.message || !origin.conversation) return;
@@ -82,7 +190,7 @@ export function offerWork(row, offer, origin) {
           status.textContent = 'Add an agent to an active workspace first.';
           return;
         }
-        review(host, origin, data, status, dismiss);
+        review(host, origin, data, status, dismiss, offer);
       } catch (error) {
         status.textContent = error.message;
       } finally {
@@ -95,7 +203,7 @@ export function offerWork(row, offer, origin) {
   bubble.append(host);
 }
 
-function review(host, origin, data, status, dismiss) {
+function review(host, origin, data, status, dismiss, offer) {
   const form = element('fieldset');
   form.append(element('legend', 'Review work'));
   const brief = field(form, 'Outcome', 'textarea');
@@ -110,12 +218,29 @@ function review(host, origin, data, status, dismiss) {
   const folder = field(form, 'Read from');
   const sources = element('div');
   form.append(sources);
+  const downloads = /\b(downloads|clean ?up)\b/i.test(data.brief);
+  const clock = data.brief.match(/\b(?:at |@)(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  const hour = clock
+    ? (clock[3] ? Number(clock[1]) % 12 : Number(clock[1])) + (/pm/i.test(clock[3]) ? 12 : 0)
+    : 9;
+  const when = offer.cadence
+    ? timing(
+        form,
+        {
+          type: offer.cadence,
+          day_of_week: offer.day,
+          time_of_day: `${String(hour).padStart(2, '0')}:${clock?.[2] || '00'}`
+        },
+        refresh
+      )
+    : () => ({});
   let revision = 0;
   let approval;
   let timer;
   function input() {
     return {
       ...origin,
+      ...when(),
       brief: brief.value,
       workspace: destination.value,
       instance: agent.value,
@@ -140,7 +265,7 @@ function review(host, origin, data, status, dismiss) {
   });
   check.hidden = true;
   const start = button(
-    'Start work',
+    offer.cadence ? 'Schedule review' : 'Start work',
     async () => {
       if (!approval || form.disabled) return;
       form.disabled = true;
@@ -171,7 +296,11 @@ function review(host, origin, data, status, dismiss) {
       status.textContent = 'Choose a workspace, agent and outcome.';
       return;
     }
-    if (fields.directory && (!fields.files.length || fields.files.length > 2)) {
+    if (downloads && !fields.directory) {
+      status.textContent = 'Link Downloads in Files first. No access was granted.';
+      return;
+    }
+    if (!downloads && fields.directory && (!fields.files.length || fields.files.length > 2)) {
       status.textContent = 'Choose one or two files.';
       return;
     }
@@ -180,7 +309,12 @@ function review(host, origin, data, status, dismiss) {
       try {
         const result = await request('preview', fields);
         if (key !== revision || !host.isConnected) return;
-        status.textContent = `${result.model} receives only this brief${fields.files.length ? ' and the selected text' : ''}. No tools or file changes.`;
+        const access = result.downloads
+          ? 'Local Downloads metadata only. No contents, model calls, moves or deletions.'
+          : `${result.model} receives only this brief${fields.files.length ? ' and the selected text' : ''}. No tools or file changes.`;
+        status.textContent =
+          (result.next ? 'Next: ' + nextLabel(result.next, fields.zone) + '. No run now. ' : '') +
+          access;
         approval = { ...fields, token: result.token };
         start.disabled = false;
       } catch (error) {
@@ -192,7 +326,15 @@ function review(host, origin, data, status, dismiss) {
     const choice = data.choices.find(item => item.id === destination.value);
     options(agent, choice?.agents, 'Choose an agent');
     if (choice?.agents.length === 1) agent.selectedIndex = 1;
-    options(folder, choice?.folders, 'Brief only');
+    options(
+      folder,
+      choice?.folders?.filter(dir => dir.id !== choice.downloads),
+      'Brief only'
+    );
+    folder.disabled = downloads;
+    if (downloads) {
+      folder.replaceChildren(new Option('Downloads · metadata only', choice?.downloads || ''));
+    }
     sources.replaceChildren();
     refresh();
   }
