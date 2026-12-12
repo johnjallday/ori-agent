@@ -15,7 +15,7 @@ func (b *ServerBuilder) folderReviews(ctx context.Context, user string, ws *work
 	partial := false
 	if ws.HasInstalledCapability(workspace.CapabilityFileJanitor) {
 		review, err := b.fileJanitorService.ReadFilingReview(ctx, user, ws.ID)
-		if err != nil {
+		if err != nil || review.Revoked {
 			partial = true
 		} else if review.State == "ready" && review.ReviewCounts != nil && review.Pending > 0 {
 			label := "files"

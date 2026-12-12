@@ -393,6 +393,10 @@ export function startReview({ hq, mode = '', selected, current, trigger, refresh
     if (active()) pendingReturn?.();
   };
   window.addEventListener('focus', returned);
+  // Escape belongs to the topmost review, not the panel or map under it.
+  dialog.onkeydown = event => {
+    if (event.key === 'Escape') event.stopPropagation();
+  };
   dialog.oncancel = event => {
     if (busy) event.preventDefault();
   };
@@ -400,10 +404,19 @@ export function startReview({ hq, mode = '', selected, current, trigger, refresh
     window.removeEventListener('focus', returned);
     dialog.remove();
     if (handoff) window.close();
-    if (current()) {
-      void refresh?.();
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    }
+    if (!current()) return;
+    // A live paint can replace the opener while this modal owns focus.
+    // Re-find only that action, and never take focus from another control.
+    const action = trigger?.dataset.cmdHqNeedsAction;
+    const restore = () => {
+      if (!current() || document.activeElement !== document.body) return;
+      const target = action
+        ? document.querySelector(`[data-cmd-hq-needs-action="${CSS.escape(action)}"]`)
+        : trigger;
+      target?.focus({ preventScroll: true });
+    };
+    restore();
+    void Promise.resolve(refresh?.()).then(restore);
   };
   document.body.append(dialog);
   dialog.showModal();

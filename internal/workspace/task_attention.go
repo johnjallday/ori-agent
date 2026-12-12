@@ -13,7 +13,9 @@ func QuestionRevision(t Task) string {
 	if TaskAttentionState(t) != "needs_input" {
 		return ""
 	}
-	data, err := json.Marshal([]any{t.WorkspaceID, t.ID, t.CurrentRunID, t.To, t.Description, t.Status, t.TicketState, t.Context["human_loop"], t.Context["execution_step_waiting"], t.ExecutionSteps})
+	// Answering persists the ticket, not just its human-loop block. Fence
+	// unrelated edits (notably deadline changes) in the same comparison.
+	data, err := json.Marshal(t)
 	if err != nil {
 		return ""
 	}

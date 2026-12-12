@@ -62,7 +62,7 @@ func personalReviewMode(prompt string) string {
 
 func (h *HomeAssistantAskHandler) answerPersonalReview(ctx context.Context, req HomeAssistantAskRequest, mode string, refs *HomeAssistantRouteContext, work *PersonalAssistantWorkContext, scope *assistantWorkspaceTurn, conversation *openConversation) HomeAssistantAskResponse {
 	reply := HomeAssistantAskResponse{Intent: homeAssistantConversationIntent.Key, Identity: homeAssistantIdentity(work), Conversation: unstoredConversation(conversation), Response: "Personal review is unavailable. Open Needs you in your Personal HQ."}
-	if work == nil || work.State != "active" || scope == nil || scope.hq == "" || h.WorkspaceContext.Source == nil {
+	if work == nil || work.State != "active" || scope == nil || scope.hq == "" || h.WorkspaceContext == nil || h.WorkspaceContext.Source == nil {
 		return reply
 	}
 	card := &assistantReviewNext{Mode: mode, HQ: scope.hq}
