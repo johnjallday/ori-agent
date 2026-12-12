@@ -1636,6 +1636,7 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
       if (element && row.id) {
         element.dataset.leadMessageId = row.id;
         element.dataset.leadSessionId = loaded.session.id;
+        window.OriChatDelegation?.restoreOffer(element);
       }
     }
     // The folder agent's report, when this thread holds it, carries its card.

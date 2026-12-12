@@ -28,6 +28,7 @@ MODEL = "ori-workspace-fixture"
 # The runs on plain wt demo, by flag: the spec, the variable that hands it the
 # sandbox path, and the log kept with the evidence. No flag runs DEFAULT_DEMO.
 PLAIN_DEMOS = {
+    "delegation": ("tests/conversational-delegation.spec.ts", "ORI_DELEGATION_SANDBOX", "delegation.log"),
     "discovery_interface": ("tests/personal-assistant-discovery-interface.spec.ts",
                             "ORI_DISCOVERY_INTERFACE_SANDBOX", "discovery-interface.log"),
     "discovery_continuity": ("tests/personal-assistant-discovery-continuity.spec.ts",
@@ -849,6 +850,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8954)
+    parser.add_argument("--delegation", action="store_true", help="wt demo: chat delegation in HQ and Manager conversations")
     parser.add_argument("--extra-spec", action="append", type=browser_spec, default=[],
                         help="Also run an explicit worktree-local browser regression against this same isolated host")
     parser.add_argument("--evidence-dir", type=evidence_directory,
