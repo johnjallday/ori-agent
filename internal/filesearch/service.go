@@ -34,6 +34,7 @@ type Source struct {
 type Options struct {
 	DB     *sql.DB
 	Policy func() Policy
+	Native NativeSearch // optional; nil keeps search entirely on Ori's index
 	Pick   func(context.Context) (string, bool, error)
 	Gate   *resetstate.WorkGate
 	// ValidLink checks the live workspace sidecar against its SQL directory reference.
@@ -57,6 +58,8 @@ type Service struct {
 	intents      map[string]choice
 	jobs         map[string]context.CancelFunc
 	serial       chan struct{}
+	lookups      []lookup // bounded, short-lived native candidates and pagination state
+	nativeBusy   chan struct{}
 	life         context.Context
 	cancel       context.CancelFunc
 	wg           sync.WaitGroup
@@ -73,12 +76,13 @@ func New(ctx context.Context, o Options) (*Service, error) {
 		return nil, ErrUnavailable
 	}
 	life, cancel := context.WithCancel(context.Background())
-	return &Service{Options: o, places: make(map[tabKey]*tabPlace), intents: map[string]choice{}, jobs: map[string]context.CancelFunc{}, serial: make(chan struct{}, 1), life: life, cancel: cancel}, nil
+	return &Service{Options: o, places: make(map[tabKey]*tabPlace), intents: map[string]choice{}, jobs: map[string]context.CancelFunc{}, serial: make(chan struct{}, 1), nativeBusy: make(chan struct{}, 1), life: life, cancel: cancel}, nil
 }
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.cancel()
 	clear(s.intents)
+	s.lookups = nil
 	for _, v := range s.places {
 		v.expires.Stop()
 	}
@@ -465,6 +469,7 @@ func (s *Service) Remove(ctx context.Context, owner, id string) error {
 		return ErrUnavailable
 	}
 	delete(s.intents, owner)
+	s.forgetLocked(id)
 	if cancel := s.jobs[id]; cancel != nil {
 		cancel()
 	}
@@ -492,7 +497,9 @@ func (s *Service) Refresh(ctx context.Context, owner, id string, gen int) error 
 		tx, e := s.DB.BeginTx(ctx, nil)
 		if e == nil {
 			defer func() { _ = tx.Rollback() }()
-			_, e = tx.ExecContext(ctx, `DELETE FROM filename_entries WHERE source=?`, v.ID)
+			// Retain only the previous generation for first-seen attribution while
+			// remapping. It is not queryable or actionable in the new generation.
+			_, e = tx.ExecContext(ctx, `DELETE FROM filename_entries WHERE source=? AND generation<>?`, v.ID, gen)
 			if e == nil {
 				_, e = tx.ExecContext(ctx, `UPDATE filename_sources SET generation=generation+1,state='queued',reason='' WHERE id=? AND owner=?`, id, owner)
 			}
@@ -504,6 +511,7 @@ func (s *Service) Refresh(ctx context.Context, owner, id string, gen int) error 
 			release()
 			return ErrUnavailable
 		}
+		s.forgetLocked(id)
 		v.Generation++
 		s.startLocked(v, release)
 		return nil
@@ -569,5 +577,6 @@ func (s *Service) scan(ctx context.Context, v Source) {
 	case err != nil:
 		state, reason = "partial", "Not every entry fit within the search limits."
 	}
+	_, _ = s.DB.ExecContext(ctx, `DELETE FROM filename_entries WHERE source=? AND generation<?`, v.ID, v.Generation)
 	_ = update(state, reason, state == "ready" || state == "partial")
 }

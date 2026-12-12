@@ -190,13 +190,13 @@ func walk(ctx context.Context, v Source, publish func([]entry) error) error {
 						if child.Nlink != 1 {
 							continue
 						}
-						w := fmt.Sprintf("%s:%d:%d", witness(&child), child.Mode, child.Size)
-						bytes += len(rel) + len(name) + len(folded(name)) + len(w) + len(d.chain) + 96
+						r := regularEntry(dir, rel, d.chain, &child)
+						bytes += len(rel) + len(name) + len(folded(name)) + len(r.witness) + len(d.chain) + 96
 						files++
 						if files > 25000 || bytes > 16<<20 {
 							return ErrLimit
 						}
-						batch = append(batch, entry{relative: rel, name: name, modified: child.Mtim.Nano(), witness: w, chain: d.chain})
+						batch = append(batch, r)
 						if first || len(batch) == 64 || time.Since(last) >= 50*time.Millisecond {
 							if e := flush(); e != nil {
 								return e

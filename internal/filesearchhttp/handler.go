@@ -177,6 +177,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "query":
 		var in struct {
+			filesearch.Filters
 			Term      string          `json:"term"`
 			Source    json.RawMessage `json:"source"`
 			Workspace json.RawMessage `json:"workspace_id"`
@@ -192,8 +193,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid source.", http.StatusBadRequest)
 			return
 		}
+		q := filesearch.Request{Term: in.Term, Location: source, Cursor: in.Cursor, Limit: in.Limit, Filters: in.Filters}
 		if in.Workspace == nil {
-			out, e = h.Service.QueryLocation(r.Context(), owner, in.Term, source, in.Cursor, in.Limit)
+			out, e = h.Service.Search(r.Context(), owner, q)
 			break
 		}
 		var root string
@@ -210,7 +212,8 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			e = filesearch.ErrMissing
 			break
 		}
-		out, e = h.Service.QueryWorkspaces(r.Context(), owner, in.Term, in.Cursor, in.Limit, ids)
+		q.Workspaces = ids
+		out, e = h.Service.Search(r.Context(), owner, q)
 	case "remove":
 		var in struct {
 			ID string `json:"id"`
