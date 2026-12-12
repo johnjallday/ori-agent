@@ -5,6 +5,7 @@ import { destinationPlace } from './destination-place.js';
 import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-result.js';
 import { contentsGroups, takeFindArrival } from './find-contents.js';
 import { arrivalSaved, arrivalSource } from './files-arrival.js';
+import { fileFilterButton } from './file-filters.js';
 import { request as filenameIndex } from './search-desk.js';
 import { showWorkspaceGuide } from './hq-workspace-guide.js';
 import { guidedHint, showHQReturnLinks } from './hq-guided-attempt.js';
@@ -3354,6 +3355,14 @@ import {
   // Mac that runs Ori, and the rail says whether this is it. Anywhere else the
   // search covers everything inside workspaces and says so (INDEX_OFF_WORDS).
   const localIndex = !!els.deskRail && els.deskRail.hasAttribute('data-desk-local');
+  const filters =
+    localIndex &&
+    els.filesSearchInput &&
+    fileFilterButton(() => {
+      filesSearch.rescope();
+      els.filesSearchInput.focus();
+    });
+  if (filters) els.filesSearchInput.closest('label').after(filters.button);
   const filesSearch = createFilesSearch({
     onChange: (snapshot, reason) => handleSearchChange(snapshot, reason),
     getScope: () => state.treeSearchScope,
@@ -3361,9 +3370,13 @@ import {
       ? {
           indexSearch: ({ term, cursor, source }) =>
             filenameIndex('query', {
+              ...filters.read(),
               term,
               cursor,
               limit: PAGE_SIZE,
+              ...(state.treeSearchScope?.workspaceId
+                ? { workspace_id: state.treeSearchScope.workspaceId }
+                : {}),
               ...(source ? { source } : {})
             }),
           indexAct: (op, body) => filenameIndex(op, body),
@@ -3874,9 +3887,10 @@ import {
    */
   async function restoreFilesSearch() {
     if (findArrival) {
-      const { term, row } = findArrival;
+      const { term, row, filters: applied } = findArrival;
       findArrival = null;
       if (filesSearch.snapshot() || state.treeSearchScope) return;
+      if (applied && filters) filters.set(applied);
       els.filesSearchInput.value = term;
       await filesSearch.restore({ term });
       const snapshot = filesSearch.snapshot();

@@ -109,10 +109,27 @@ func (s *Service) verifyHints(ctx context.Context, view *lookup, sources []Sourc
 			if !errors.Is(err, sql.ErrNoRows) {
 				return ErrUnavailable
 			}
-			view.hints = append(view.hints, candidate{ID: rand.Text(), Source: v.ID, Generation: v.Generation, Relative: rel, Name: r.name, Folded: folded(r.name), Witness: r.witness, Modified: r.modified, Downloaded: r.downloaded, chain: r.chain})
+			id := s.hintID(view.owner, v, r)
+			view.hints = append(view.hints, candidate{ID: id, Source: v.ID, Generation: v.Generation, Relative: rel, Name: r.name, Folded: folded(r.name), Witness: r.witness, Modified: r.modified, Downloaded: r.downloaded, chain: r.chain})
 		}
 	}
 	return nil
+}
+
+// Find hands a selection to Files by opaque ID. Retain that ID across a
+// fresh lookup only for an identical, independently verified observation.
+func (s *Service) hintID(owner string, v Source, r entry) string {
+	for _, view := range s.lookups {
+		if view.owner != owner || time.Now().After(view.expires) {
+			continue
+		}
+		for _, h := range view.hints {
+			if h.Source == v.ID && h.Generation == v.Generation && h.entry() == r {
+				return h.ID
+			}
+		}
+	}
+	return rand.Text()
 }
 
 func (view lookup) stillVerified(sources []Source) bool {

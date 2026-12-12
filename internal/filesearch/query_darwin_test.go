@@ -133,6 +133,11 @@ func TestHybridVerifiesHintsAndPinsPagination(t *testing.T) {
 	if !slices.Equal(parents, []string{"a", "b"}) {
 		t.Fatal(parents)
 	}
+	repeated, err := f.Query(ctx, "local", "vocals", "", 25)
+	must(t, err)
+	if len(repeated.Hits) != 2 || repeated.Hits[0].ID != one.Hits[0].ID || repeated.Hits[1].ID != two.Hits[0].ID {
+		t.Fatal("Find to Files lost the verified selection", repeated)
+	}
 	must(t, f.Remove(ctx, "local", v.ID))
 	if len(f.lookups) != 0 {
 		t.Fatal("retained revoked cache")

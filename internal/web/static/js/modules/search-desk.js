@@ -1,4 +1,5 @@
 import { fileFacts, filingSummary, openFileWorkspace } from './file-result.js';
+import { fileFilterButton } from './file-filters.js';
 import { destinationPlace } from './destination-place.js';
 
 const base = '/api/file-search/';
@@ -31,7 +32,7 @@ export function scopeNames(sources) {
     ])
   );
 }
-export function mountFileSearch(root, compact = false) {
+export function mountFileSearch(root, compact = false, sharedFilters = null) {
   const $ = id => root.querySelector(compact ? `[data-file-role="${id}"]` : `#${id}`),
     term = $('term'),
     notice = $('notice');
@@ -46,6 +47,14 @@ export function mountFileSearch(root, compact = false) {
     visibleTerm = '',
     busy = false;
   const place = compact ? null : destinationPlace('desk');
+  const filters =
+    sharedFilters ||
+    fileFilterButton(() => {
+      clear();
+      void query();
+      term.focus();
+    });
+  if (!compact) root.querySelector('.meta').append(filters.button);
   let restoring = false,
     leaving = false,
     pending = null;
@@ -371,12 +380,7 @@ export function mountFileSearch(root, compact = false) {
           li.append(pick);
         } else {
           li.append(title);
-          li.append(
-            element(
-              'span',
-              `${names.get(h.source)}${h.parent ? ' / ' + h.parent : ''} · ${new Date(h.modified).toLocaleString()}`
-            )
-          );
+          li.append(element('span', [names.get(h.source), h.parent].filter(Boolean).join(' / ')));
           addActions(li, h);
         }
         return li;
@@ -450,6 +454,7 @@ export function mountFileSearch(root, compact = false) {
       for (let i = 0; i < pages; i++) {
         p = await request('query', {
           term: value,
+          ...filters.read(),
           ...(scope ? { source: scope } : {}),
           cursor,
           limit: 25
@@ -459,7 +464,11 @@ export function mountFileSearch(root, compact = false) {
         cursor = p.next;
         if (!cursor) break;
       }
-      const changed = JSON.stringify(updated) !== JSON.stringify(hits) || next !== (p.next || '');
+      const changed =
+        JSON.stringify(updated) !== JSON.stringify(hits) ||
+        next !== (p.next || '') ||
+        JSON.stringify(capabilities) !== JSON.stringify(p.capabilities) ||
+        JSON.stringify(sources) !== JSON.stringify(p.sources);
       pending = null;
       hits = updated;
       next = p.next || '';
@@ -473,7 +482,7 @@ export function mountFileSearch(root, compact = false) {
           ? 'Selection restored.'
           : 'The selected file is no longer in these results.';
       } else if (!hits.some(h => h.id === selected)) selected = '';
-      if (changed || saved) render();
+      if (changed || saved?.selected) render();
       checkpoint();
       if ($('retry')) $('retry').hidden = true;
       const included = sources.filter(s => !scope || s.id === scope);
@@ -548,6 +557,7 @@ export function mountFileSearch(root, compact = false) {
       e.preventDefault();
       i = Math.min(hits.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)));
       select(hits[i]);
+      $('hits').children[i]?.scrollIntoView({ block: 'nearest' });
     }
     if (e.key === 'Enter' && i >= 0) {
       e.preventDefault();
@@ -576,7 +586,7 @@ export function mountFileSearch(root, compact = false) {
   $('more').addEventListener('click', () => query(true));
   if (!compact)
     window.addEventListener('keydown', e => {
-      if ($('folderConsent')?.open) return;
+      if (document.querySelector('dialog[open]')) return;
       if (
         ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') ||
         (e.key === '/' && e.target !== term && !e.metaKey && !e.ctrlKey && !e.altKey)
@@ -620,8 +630,10 @@ export function mountFileSearch(root, compact = false) {
   if (!compact && document.body.dataset.landing !== 'first') term.focus();
   void arrive();
   return {
-    show() {
-      invalidate();
+    show(text) {
+      term.value = text;
+      clear();
+      void query();
       term.focus();
     },
     hide() {

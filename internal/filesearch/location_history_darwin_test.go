@@ -41,8 +41,13 @@ func TestHistoryAndWorkspaceActionsRequireCurrentLinkAndObject(t *testing.T) {
 		return err
 	}
 	must(t, open())
+	t.Setenv("ORI_NO_DESKTOP_OPEN", "0")
+	f.dispatch = func(context.Context, string, string) error { return nil }
+	reveal := func() error { return f.ActLinked(ctx, "local", h.ID, h.Generation, true, "music", "ref-music") }
+	must(t, reveal())
 	linked = false
-	if history() != ErrMissing || open() != ErrMissing {
+	must(t, f.Act(ctx, "local", h.ID, h.Generation, true))
+	if history() != ErrMissing || open() != ErrMissing || reveal() != ErrMissing {
 		t.Fatal("unlinked workspace retained access")
 	}
 	linked = true

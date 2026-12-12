@@ -5,6 +5,7 @@ import {
   contentsStatus,
   openFilesResults
 } from './find-contents.js';
+import { fileFilterButton } from './file-filters.js';
 import { mountFileSearch } from './search-desk.js';
 import { notePath } from './note-routes.js';
 import { STAGE_LABELS } from './field-labels.js';
@@ -82,6 +83,23 @@ function mount(dialog) {
     widen = $('[data-find-widen]'),
     preview = $('[data-find-preview]'),
     files = $('#searchPaletteFiles');
+  const filters =
+    files &&
+    fileFilterButton(() => {
+      if (type === 'files') fileSearch.show(files.querySelector('input').value);
+      else {
+        void search();
+        input.focus();
+      }
+    });
+  // A removed grant must also disappear from the mixed results, not just
+  // the dedicated Files tab. Do not re-run a closed dialog's last query.
+  if (files && typeof BroadcastChannel === 'function') {
+    const channel = new BroadcastChannel('ori-file-search-v1');
+    channel.onmessage = () => {
+      if (dialog.open && names) void search();
+    };
+  }
   const directory = new ReadEpoch(),
     read = new ReadEpoch();
   let contexts = [],
@@ -115,6 +133,7 @@ function mount(dialog) {
     directory.cancel();
     reset();
     if (files) files.hidden = true;
+    filters?.set();
     fileSearch?.hide();
     if (dialog.open) dialog.close();
     if (restore) {
@@ -128,9 +147,8 @@ function mount(dialog) {
     workspace = contexts.find(w => w.id === id) || (id ? { id, unavailable: true } : null);
     picker.value = id;
     stage.value = initialStage;
-    if (type === 'files') input.value = files.querySelector('input').value;
     const supported = workspace?.unavailable ? [] : resultTypes(workspace, !!files);
-    type = supported.includes(preferred) ? preferred : supported[0];
+    const chosen = supported.includes(preferred) ? preferred : supported[0];
     types.replaceChildren(
       ...supported.map(t => {
         const b = element('button', typeNames[t]);
@@ -140,19 +158,26 @@ function mount(dialog) {
         return b;
       })
     );
-    setType(type);
+    if (filters) types.append(filters.button);
+    setType(chosen);
   }
   function setType(t) {
+    if (type === 'files') input.value = files.querySelector('input').value;
+    // Do not copy private filename text into the separate GET-based notes or project searches.
+    const usesFiles = kind => ['names', 'contents', 'files'].includes(kind);
+    if (usesFiles(type) && !usesFiles(t)) input.value = '';
+    if (filters) filters.button.hidden = !usesFiles(t);
     reset();
     type = t;
-    for (const b of types.children) b.setAttribute('aria-pressed', String(b.dataset.scope === t));
+    for (const b of types.querySelectorAll('[data-scope]'))
+      b.setAttribute('aria-pressed', String(b.dataset.scope === t));
     stage.parentElement.hidden = t !== 'projects';
     if (t !== 'projects') stage.value = '';
     if (files) files.hidden = t !== 'files';
     $('#searchPaletteNotes').hidden = t === 'files';
     if (t === 'files') {
-      fileSearch ??= mountFileSearch(files, true);
-      fileSearch.show();
+      fileSearch ??= mountFileSearch(files, true, filters);
+      fileSearch.show(input.value);
       const field = files.querySelector('input');
       field.oninput = () => {
         $('[data-find-all]').hidden = !field.value.trim();
@@ -210,39 +235,54 @@ function mount(dialog) {
       }
       const turn = read.begin();
       $('[data-find-all]').hidden = false;
-      names = contentsSearch(workspace, files ? true : null, snapshot => {
-        if (!turn.current() || !snapshot) return;
-        const groups = contentsGroups(snapshot, workspace);
-        const summary = contentsStatus(snapshot, groups);
-        const selectedKey = rows[selected]?.item.rowKey;
-        const focused =
-          results.contains(document.activeElement) && document.activeElement.dataset.index;
-        const focusedKey = rows[focused]?.item.rowKey;
-        rows = groups.flatMap(g =>
-          g.items.slice(0, 5).map(item => ({
-            item,
-            section: g.label,
-            label: item.label,
-            meta: item.location.join(' / '),
-            action: 'View in Files'
-          }))
-        );
-        selected = Math.max(
-          0,
-          rows.findIndex(r => r.item.rowKey === selectedKey)
-        );
-        results.replaceChildren();
-        render(0);
-        if (focusedKey) {
-          const index = rows.findIndex(r => r.item.rowKey === focusedKey);
-          (results.querySelector(`[data-index="${index}"]`) || input).focus({
-            preventScroll: true
-          });
-        }
-        status.textContent = summary.text;
-        widen.hidden = !workspace || !summary.miss;
-        if (!widen.hidden) widen.textContent = `Search Everywhere for “${text}”`;
-      });
+      names = contentsSearch(
+        workspace,
+        files ? true : null,
+        snapshot => {
+          if (!turn.current() || !snapshot) return;
+          const groups = contentsGroups(snapshot, workspace);
+          const summary = contentsStatus(snapshot, groups);
+          const selectedKey = rows[selected]?.item.rowKey;
+          const focused =
+            results.contains(document.activeElement) && document.activeElement.dataset.index;
+          const focusedKey = rows[focused]?.item.rowKey;
+          rows = groups.flatMap(g =>
+            g.items.slice(0, 5).map(item => ({
+              item,
+              section: g.label,
+              label: item.label,
+              meta: [
+                item.lastKnown && 'Last known',
+                item.workspaceName,
+                item.location.join(' / '),
+                item.native && 'Spotlight',
+                item.kind === 'indexed' &&
+                  item.modified &&
+                  `Modified ${new Date(item.modified).toLocaleDateString()}`
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              action: 'View in Files'
+            }))
+          );
+          selected = Math.max(
+            0,
+            rows.findIndex(r => r.item.rowKey === selectedKey)
+          );
+          results.replaceChildren();
+          render(0);
+          if (focusedKey) {
+            const index = rows.findIndex(r => r.item.rowKey === focusedKey);
+            (results.querySelector(`[data-index="${index}"]`) || input).focus({
+              preventScroll: true
+            });
+          }
+          status.textContent = summary.text;
+          widen.hidden = !workspace || !summary.miss;
+          if (!widen.hidden) widen.textContent = `Search Everywhere for “${text}”`;
+        },
+        filters?.read()
+      );
       await names.restore({ term: text });
       return;
     }
@@ -300,7 +340,7 @@ function mount(dialog) {
     const row = rows[i];
     if (!row) return;
     if (type === 'names' || type === 'contents') {
-      openFilesResults(workspace, input.value.trim(), row.item.rowKey);
+      openFilesResults(workspace, input.value.trim(), row.item.rowKey, filters?.serialize());
       return;
     }
     if (type === 'global') {
@@ -403,7 +443,7 @@ function mount(dialog) {
       if (active && !choices.some(w => w.id === active))
         picker.add(new Option('Unavailable workspace', active));
       picker.value = active;
-      if (active) context(active, undefined, saved?.stage);
+      if (active) context(active, type, saved?.stage);
     } catch {
       if (turn.current()) {
         contextStatus.textContent = 'Workspace list unavailable. Close Find and try again.';
@@ -423,7 +463,9 @@ function mount(dialog) {
   $('[data-find-all]').onclick = () =>
     openFilesResults(
       workspace,
-      (type === 'files' ? files.querySelector('input') : input).value.trim()
+      (type === 'files' ? files.querySelector('input') : input).value.trim(),
+      '',
+      filters?.serialize()
     );
   more.onclick = () => search(true);
   $('form').onsubmit = e => {
@@ -481,6 +523,7 @@ function mount(dialog) {
     else void open();
   }
   document.addEventListener('keydown', e => {
+    if (document.querySelector('.file-filter-dialog[open]')) return;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       if (!dialog.open && document.querySelector('dialog[open]')) return;
       e.preventDefault();

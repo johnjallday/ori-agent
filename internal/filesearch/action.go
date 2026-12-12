@@ -51,11 +51,22 @@ func (s *Service) resolveLocked(ctx context.Context, owner, id string, gen int) 
 // Act serializes final validation and handoff against withdrawal. No path,
 // viewer or executable is supplied by the browser.
 func (s *Service) Act(ctx context.Context, owner, id string, gen int, reveal bool) error {
+	return s.ActLinked(ctx, owner, id, gen, reveal, "", "")
+}
+
+// ActLinked binds a workspace result to its original link. After unlinking,
+// an independent personal grant must not keep that workspace action alive.
+func (s *Service) ActLinked(ctx context.Context, owner, id string, gen int, reveal bool, workspace, link string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, r, err := s.resolveLocked(ctx, owner, id, gen)
 	if err != nil {
 		return err
+	}
+	if workspace != "" || link != "" {
+		if v.Workspace == nil || v.Workspace.ID != workspace || v.Workspace.Link != link {
+			return ErrMissing
+		}
 	}
 	return dispatch(ctx, v, r, reveal, s.dispatch)
 }

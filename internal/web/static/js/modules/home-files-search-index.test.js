@@ -71,11 +71,20 @@ const withServer = (snapshot, items, extra) =>
   applyAnswer(snapshot, { kinds: [filesKind(items, extra)] });
 
 const withIndex = (snapshot, hits, { next = '', sources = [source('s1', 'Projects')] } = {}) =>
-  applyIndexAnswer(snapshot, { hits, next, sources });
+  applyIndexAnswer(snapshot, { hits, next, sources, capabilities: { desktop_actions: true } });
 
 const local = term => searchingSnapshot(term, { index: true });
 
 // ---- the model ----------------------------------------------------------------
+
+test('missing host capabilities cannot offer desktop actions', () => {
+  const snapshot = applyIndexAnswer(local('plan'), {
+    hits: [hit('h1', 'plan.pdf', day(7))],
+    sources: [source('s1', 'Docs')]
+  });
+  const html = renderResultsHTML({ ...snapshot, selected: 'idx:h1' });
+  assert.doesNotMatch(html, /Reveal in Finder|Open in Preview/);
+});
 
 test('last known matches retain details but cannot launch or navigate', () => {
   const snapshot = withIndex(
@@ -172,6 +181,30 @@ test('folders that are not ready are reported, ready ones are not', () => {
 });
 
 // ---- the merge ----------------------------------------------------------------
+
+test('ranked pages do not hide an older exact match behind a newer substring', () => {
+  let snapshot = withServer(local('vocals'), [serverFile('s', 'my vocals.txt', day(10))]);
+  snapshot = withIndex(snapshot, [hit('one', 'vocals', day(1), { rank: 0 })], { next: 'more' });
+  assert.deepEqual(
+    mergedFiles(snapshot).items.map(item => item.id),
+    ['one']
+  );
+  snapshot = applyIndexAnswer(
+    snapshot,
+    {
+      hits: [
+        hit('two', 'vocals.wav', day(9), { rank: 1 }),
+        hit('three', 'new vocals.wav', day(11), { rank: 2 })
+      ],
+      sources: [source('s1', 'Songs')]
+    },
+    { append: true }
+  );
+  assert.deepEqual(
+    mergedFiles(snapshot).items.map(item => item.id),
+    ['one', 'two', 'three', 's']
+  );
+});
 
 test('the Files group is both streams, newest first', () => {
   let snapshot = local('plan');
@@ -500,7 +533,13 @@ function makeIndex() {
     acts,
     refreshes,
     indexSearch: params =>
-      new Promise((resolve, reject) => queries.push({ params, resolve, reject })),
+      new Promise((resolve, reject) =>
+        queries.push({
+          params,
+          resolve: page => resolve({ capabilities: { desktop_actions: true }, ...page }),
+          reject
+        })
+      ),
     indexAct: (op, body) =>
       new Promise((resolve, reject) => acts.push({ op, body, resolve, reject })),
     indexRefresh: body =>

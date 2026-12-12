@@ -28,7 +28,7 @@ export function fileFacts(hit, source, capabilities) {
       `${what} from ${hit.previous} · Observed ${new Date(hit.relocated).toLocaleString()}`
     );
   }
-  return { lastKnown, desktop: !lastKnown && capabilities?.desktop_actions !== false, details };
+  return { lastKnown, desktop: !lastKnown && capabilities?.desktop_actions === true, details };
 }
 
 export function filingSummary(events) {

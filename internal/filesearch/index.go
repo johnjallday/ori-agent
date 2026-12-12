@@ -64,6 +64,7 @@ type Hit struct {
 	FirstSeen  *time.Time `json:"first_seen,omitempty"`
 	Downloaded *time.Time `json:"downloaded,omitempty"`
 	Native     bool       `json:"native,omitempty"`
+	Rank       int        `json:"rank"`
 	LastKnown  bool       `json:"last_known,omitempty"`
 	Previous   string     `json:"previous,omitempty"`
 	Relocated  *time.Time `json:"relocated,omitempty"`
@@ -117,8 +118,7 @@ func (s *Service) rankedLocked(ctx context.Context, q Request, view *lookup, aft
 		var h Hit
 		var rel, witness, chain string
 		var ts, seen, downloaded, relocated int64
-		var rank int
-		if err := rows.Scan(&h.ID, &h.Source, &h.Generation, &rel, &h.Name, &ts, &witness, &seen, &downloaded, &h.Native, &rank, &chain, &h.Previous, &relocated); err != nil {
+		if err := rows.Scan(&h.ID, &h.Source, &h.Generation, &rel, &h.Name, &ts, &witness, &seen, &downloaded, &h.Native, &h.Rank, &chain, &h.Previous, &relocated); err != nil {
 			return ErrUnavailable
 		}
 		if len(page.Hits) == q.Limit {
@@ -126,7 +126,7 @@ func (s *Service) rankedLocked(ctx context.Context, q Request, view *lookup, aft
 			view.next, view.after = page.Next, last
 			break
 		}
-		last = sortKey{rank, -ts, h.ID}
+		last = sortKey{h.Rank, -ts, h.ID}
 		h.proof = jsonText([]string{rel, witness})
 		h.Relocated = optionalTime(relocated)
 		// Bound current-location checks to this page. Never enumerate a

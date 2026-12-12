@@ -210,6 +210,8 @@ function indexItem(hit, source, names, capabilities) {
     treeKey:
       linked && !facts.lastKnown ? `${source.workspaceId}/lf/${source.link}/${relative}` : '',
     ...facts,
+    native: hit.native === true,
+    rank: hit.rank ?? 2,
     link: source?.link,
     historyName: hit.previous?.split('/').pop() || hit.name,
     workspaceId: source ? source.workspaceId : '',
@@ -237,8 +239,7 @@ export function applyIndexAnswer(snapshot, answer, { append = false, only = null
   const items = (answer && Array.isArray(answer.hits) ? answer.hits : [])
     .filter(hit => hit && hit.id && hit.name)
     .map(hit => indexItem(hit, bySource.get(hit.source), names, answer.capabilities))
-    // A workspace or group scope: the index has no such filter, so only the files
-    // of that scope's workspaces are kept.
+    // Also check the current tree membership before displaying a workspace hit.
     .filter(item => !only || only.includes(item.workspaceId));
   return {
     ...snapshot,
@@ -259,17 +260,17 @@ function time(value) {
   return Number.isFinite(at) ? at : 0;
 }
 
-function lastTime(items) {
-  return items.length ? time(items[items.length - 1].modified) : 0;
+// Exact and prefix hits precede the newest-first stream of other matches.
+// Keep each server's tie order; a later page cannot displace an earlier tie.
+function compareFiles(a, b) {
+  return (a.rank ?? 2) - (b.rank ?? 2) || time(b.modified) - time(a.modified);
 }
 
 /**
  * The Files group: the files stored inside workspaces (from the server) and the
- * files in searchable folders (from the filename index), newest first.
- *
- * Each stream arrives newest first and a page at a time, so a page of one can
- * hold files older than the next page of the other. Only rows at least as new
- * as the oldest row already fetched from a stream that has more are final, and
+ * files in searchable folders (from the filename index), best matches first.
+ * Each stream arrives a page at a time. Only rows at least as high as the
+ * lowest row already fetched from a stream that has more are final, and
  * only those are listed; the controller fetches more until a page of them is
  * ready or both streams are done.
  */
@@ -279,14 +280,14 @@ export function mergedFiles(snapshot) {
   const serverUsable = server.status === 'ok' || server.status === 'partial';
   const indexUsable = index.status === 'ok';
   const all = [...(serverUsable ? server.items : []), ...(indexUsable ? index.items : [])].sort(
-    (a, b) => time(b.modified) - time(a.modified) || a.label.localeCompare(b.label)
+    compareFiles
   );
   const serverMore = serverUsable && !!server.nextCursor;
   const indexMore = indexUsable && !!index.next;
-  let floor = -1;
-  if (serverMore) floor = Math.max(floor, lastTime(server.items));
-  if (indexMore) floor = Math.max(floor, lastTime(index.items));
-  const final = floor < 0 ? all : all.filter(item => time(item.modified) >= floor);
+  const floor = [serverMore && server.items.at(-1), indexMore && index.items.at(-1)]
+    .filter(Boolean)
+    .sort(compareFiles)[0];
+  const final = floor ? all.filter(item => compareFiles(item, floor) <= 0) : all;
   return { items: final, more: serverMore || indexMore, serverMore, indexMore };
 }
 
@@ -987,7 +988,10 @@ export function createFilesSearch({
           return;
         } else {
           if (!item.desktop || !['open', 'reveal'].includes(op)) return;
-          await indexAct(op, { id: item.id, generation: item.generation });
+          const link = getScope()?.workspaceId
+            ? { workspace: item.workspaceId, link: item.link }
+            : {};
+          await indexAct(op, { id: item.id, generation: item.generation, ...link });
           notice = op === 'open' ? 'Sent to the document reader.' : 'Requested in Finder.';
         }
       } catch (err) {

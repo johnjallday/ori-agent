@@ -199,7 +199,9 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		var root string
-		if source != "" || json.Unmarshal(in.Workspace, &root) != nil || root == "" || len(root) > 256 {
+		// A linked row narrows to both a workspace and one source. An
+		// unlink must fail closed rather than fall back to the personal grant.
+		if json.Unmarshal(in.Workspace, &root) != nil || root == "" || len(root) > 256 {
 			e = filesearch.ErrRequest
 			break
 		}
@@ -277,11 +279,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ID         string `json:"id"`
 			Generation int    `json:"generation"`
+			Workspace  string `json:"workspace"`
+			Link       string `json:"link"`
 		}
 		if !decode(&in) {
 			return
 		}
-		e = h.Service.Act(r.Context(), owner, in.ID, in.Generation, op == "reveal")
+		e = h.Service.ActLinked(r.Context(), owner, in.ID, in.Generation, op == "reveal", in.Workspace, in.Link)
 	case "updates":
 		var in struct {
 			ID         string `json:"id"`
