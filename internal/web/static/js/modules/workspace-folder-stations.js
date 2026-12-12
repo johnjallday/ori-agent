@@ -30,8 +30,8 @@ export function folderBuildings({ directories, loaded, anchorId = '' }) {
   const anchor = linked.find(dir => dir.id === anchorId);
   const desktop = anchor?.desktop ? anchor : linked.find(dir => dir.desktop);
   const ordered = [
-    ...new Set([anchor, desktop].filter(Boolean)),
-    ...linked.filter(dir => dir !== anchor && !dir.desktop)
+    ...new Set([anchor, ...linked.filter(dir => dir.downloads), desktop].filter(Boolean)),
+    ...linked.filter(dir => dir !== anchor && !dir.downloads && !dir.desktop)
   ];
   return {
     shown: ordered.slice(0, FOLDER_BUILDING_LIMIT),

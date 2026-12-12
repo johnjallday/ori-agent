@@ -713,6 +713,7 @@ export class WorkspaceDetailPage {
       { isActive: () => !this._destroyed, presenter: this.commanderPresenter, onOwnPage: true }
     );
     this.watchLinkedLooks();
+    this.linkedLooks?.downloads?.directories(this.directories);
     // Give work… on the Agents page arrives here with the agent named; its
     // task form opens once nothing of the blueprint's own goes first.
     if (!restoredBlockedTask && !setupOwned && !startedSetupTask) {
@@ -787,9 +788,9 @@ export class WorkspaceDetailPage {
     const id = this.workspaceId;
     let states = new Map();
     this.linkedLooks = watchLinkedLooks(id, {
-      onDownloadsChange: () => {
+      onDownloadsChange: link => {
         if (!this._destroyed && this.workspaceId === id)
-          window.workspaceCommand?.refreshDownloads?.(id);
+          window.workspaceCommand?.refreshDownloads?.(id, link);
       },
       onChange: views => {
         if (this._destroyed || this.workspaceId !== id) return;
@@ -16981,6 +16982,7 @@ export class WorkspaceDetailPage {
           // A folder the map already draws as a workspace (a member's or a
           // fed folder) gets no second building (FR-22).
           on_map: ref.on_map === true,
+          ...(ref.downloads === true ? { downloads: true } : {}),
           source: 'reference'
         }))
       : [];
@@ -17024,6 +17026,7 @@ export class WorkspaceDetailPage {
     }
     // The map draws linked folders only from a read that succeeded.
     this.directoriesLoaded = true;
+    this.linkedLooks?.downloads?.directories(this.directories);
     this.renderDirectories();
     this.syncProjectActionState();
     this.renderWorkspaceMCPBindings();

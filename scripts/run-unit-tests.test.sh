@@ -43,7 +43,8 @@ case "$1" in
     printf '%s\n' "$@" > "$TEST_ARGUMENTS"
     printf '%s\n' "$ORI_TEST_RUN_DIR" > "$TEST_SANDBOX"
     umask > "$TEST_UMASK"
-    printf '%s\n' '{"Action":"start","Package":"fixture"}'
+    package="${!#}"
+    printf '{"Action":"start","Package":"%s"}\n' "$package"
     printf 'synthetic compiler diagnostic\n' >&2
     if [[ "${WAIT_FOR_SIGNAL:-0}" -eq 1 ]]; then
       printf '%s\n' "$$" > "$TEST_CHILD_PID"
@@ -51,7 +52,12 @@ case "$1" in
       sleep 60 &
       wait "$!"
     fi
-    printf '%s\n' '{"Action":"pass","Package":"fixture","Elapsed":0.01}'
+    for arg in "$@"; do
+      if [[ "$arg" == -coverprofile=* ]]; then
+        printf 'mode: atomic\n%s/file.go:1.2,3.4 1 1\n' "$package" > "${arg#-coverprofile=}"
+      fi
+    done
+    printf '{"Action":"pass","Package":"%s","Elapsed":0.01}\n' "$package"
     exit "${TEST_STATUS:-0}"
     ;;
   *) exit 99 ;;
@@ -137,6 +143,8 @@ ORI_UNIT_SHARD=1 ORI_UNIT_SHARD_COUNT=2 check_case shard-one 0 0 0
 grep -qx 'github.com/johnjallday/ori-agent/internal/two' "$TEST_ARGUMENTS"
 if grep -qx 'github.com/johnjallday/ori-agent/internal/one' "$TEST_ARGUMENTS"; then exit 1; fi
 ORI_UNIT_SHARD=2 ORI_UNIT_SHARD_COUNT=2 check_case shard-two 0 0 0
+grep -qx 'github.com/johnjallday/ori-agent/internal/one' "$root/artifacts"/ori-unit.*/results.txt
+grep -qx 'github.com/johnjallday/ori-agent/internal/two' "$root/artifacts"/ori-unit.*/results.txt
 grep -qx 'github.com/johnjallday/ori-agent/internal/one' "$TEST_ARGUMENTS"
 if grep -qx 'github.com/johnjallday/ori-agent/internal/two' "$TEST_ARGUMENTS"; then exit 1; fi
 for flag in -json -short -race -timeout 30m -count=1 -covermode=atomic; do
@@ -144,6 +152,7 @@ for flag in -json -short -race -timeout 30m -count=1 -covermode=atomic; do
 done
 ORI_UNIT_SHARD=1 ORI_UNIT_SHARD_COUNT=2 check_case shard-failure 17 1 17
 for settings in 'ORI_UNIT_SHARD=0 ORI_UNIT_SHARD_COUNT=2' \
+  'ORI_UNIT_SHARD=1 ORI_UNIT_SHARD_COUNT=2 ORI_UNIT_TEST_CACHE=1' \
   'ORI_UNIT_SHARD=3 ORI_UNIT_SHARD_COUNT=2' \
   'ORI_UNIT_SHARD=1' 'ORI_UNIT_SHARD_COUNT=2' \
   'ORI_UNIT_SHARD=1 ORI_UNIT_SHARD_COUNT=3' \

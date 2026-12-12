@@ -55,6 +55,24 @@ test('one verified Desktop building, even with aliases or more than four folders
   assert.equal(folderBuildings({ loaded: true, directories }).shown[0].id, 'alias');
 });
 
+test('the Downloads mailroom and Desktop workbench both fit beside an unrelated anchor', () => {
+  const directories = [
+    dir('a'),
+    dir('b'),
+    dir('c'),
+    dir('anchor'),
+    dir('desk', { desktop: true }),
+    dir('mail', { downloads: true })
+  ];
+  for (const anchorId of ['anchor', 'desk', 'mail']) {
+    const { shown, more } = folderBuildings({ loaded: true, directories, anchorId });
+    assert.equal(shown[0].id, anchorId);
+    assert.equal(shown.filter(row => row.downloads).length, 1);
+    assert.equal(shown.filter(row => row.desktop).length, 1);
+    assert.equal(more, 2);
+  }
+});
+
 // FR-25: at most four, the rest behind "More folders".
 test('a fifth folder goes behind More folders', () => {
   const directories = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => dir(id));

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/session"
 )
@@ -69,12 +68,7 @@ func TestChat_SongAssistantGetsFactsEveryTurnAndOtherAgentsNone(t *testing.T) {
 	for _, tc := range cliChatCases {
 		t.Run(tc.provider, func(t *testing.T) {
 			ctx := context.Background()
-			db, err := database.Open(ctx, &database.Config{InMemory: true})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = db.Close() }()
-			sessions := session.NewHybridStoreWithDB(db, 10)
+			sessions, _ := setupWorkspaceToolSessionStore(t)
 			now := time.Now()
 			if err := sessions.CreateSession(ctx, &session.Session{ID: "song-chat", Title: "song", AgentName: "cli-agent", CreatedAt: now, UpdatedAt: now}); err != nil {
 				t.Fatal(err)

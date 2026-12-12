@@ -70,9 +70,23 @@ func ResolveRootIdentity(root string, known func(string) (string, error)) RootId
 	return RootIdentity{Policy: policy, Binding: hex.EncodeToString(sum[:])}
 }
 
-// IsDesktop checks the live host location, not the link's label or a saved report.
+// KnownRootPolicy resolves all the station hints in a single live identity
+// check, never from a folder name or a saved report.
+func (s *Service) KnownRootPolicy(path string) folderlook.RootPolicy {
+	if s == nil {
+		return folderlook.RootUnresolved
+	}
+	return ResolveRootIdentity(path, s.deps.KnownFolderRoot).Policy
+}
+
 func (s *Service) IsDesktop(path string) bool {
-	return s != nil && ResolveRootIdentity(path, s.deps.KnownFolderRoot).Policy == folderlook.RootDesktop
+	return s.KnownRootPolicy(path) == folderlook.RootDesktop
+}
+
+// IsDownloads is a presentation hint for an existing reference. Files still
+// rechecks the current owner, link and physical folder on every local read.
+func (s *Service) IsDownloads(path string) bool {
+	return s.KnownRootPolicy(path) == folderlook.RootDownloads
 }
 
 func completed(rec *Record) bool {

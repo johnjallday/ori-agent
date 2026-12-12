@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -12,26 +13,46 @@ MAX_PACKAGES = 12
 # scripts/ exemption. Keep docs-only PR behavior unchanged.
 DEVTOOLS_PROFILE_FILES = {'scripts/lib/feature-claude-profile.py', 'scripts/devtools-project.test.py'}
 
+# These inputs are outside the embedded trees and have no Go consumers.
+# Other fixtures include executable plugins and data read by Go unit tests.
+FRONTEND_FILES = {
+    'eslint.config.js', '.prettierrc', '.prettierignore',
+    'tests/fixtures/workspace-command-details.snapshot.html',
+    'tests/fixtures/workspace-command-map.snapshot.html',
+    'tests/fixtures/workspace-command-map-hq-free.snapshot.html',
+}
+
+
+def frontend_only(path):
+    return path in FRONTEND_FILES or bool(re.fullmatch(
+        r'tests/[\w-]+(?:\.[\w-]+)*\.spec\.(?:ts|js)|tests/helpers/[\w-]+\.ts|'
+        r'playwright(?:\.[\w-]+)?\.config\.ts', path))
+
 
 def path_mode(paths):
     changed = set(paths)
     if changed & DEVTOOLS_PROFILE_FILES and changed <= DEVTOOLS_PROFILE_FILES | {'docs/devtools.md'}:
         return 'devtools'
-    candidate = False
+    mode = 'docs'
     for path in paths:
         # Architecture contracts can be inputs to Go tests that inspect prose
         # directly, e.g. TestNoReaperDomainLanguageOutsidePlugin.
-        if path.startswith('docs/architecture/'):
+        if path.startswith('docs/architecture/') or '/testdata/' in path:
             return 'full'
         if path == 'README.md' or (path.startswith('docs/') and path.endswith('.md')):
             continue
-        if path.startswith('internal/') and path.endswith('.go'):
-            candidate = True
+        if frontend_only(path):
+            if mode == 'docs':
+                mode = 'frontend'
+        elif path.startswith('internal/') and path.endswith('.go'):
+            mode = 'candidate'
+        elif path.startswith('cmd/') and path.endswith('_test.go'):
+            mode = 'candidate'
         elif path.startswith(('internal/web/templates/', 'internal/web/static/')):
-            candidate = True  # Embedded by internal/web.
+            mode = 'candidate'  # Includes embedded *.test.js.
         else:
             return 'full'
-    return ('candidate' if candidate else 'docs') if paths else 'full'
+    return mode if paths else 'full'
 
 
 def needs_macos_adapter(paths):
@@ -48,18 +69,35 @@ def needs_macos_adapter(paths):
     return not paths  # An empty diff is not evidence for narrowing the gate.
 
 
+def source_readers(path):
+    """Tests that read source directly. These edges do not propagate to importers."""
+    # The retired-type audit includes tests under internal/ and cmd/.
+    readers = {'internal/agent'}
+    if path in ('internal/web/static/js/modules/personal-hq-knowledge.js',
+                'internal/web/static/js/modules/file-janitor-protection.js'):
+        readers.add('internal/personalassistant')
+    if (path.startswith(('internal/web/static/js/modules/assistant-program',
+                         'internal/workspace/assistant_')) or path in {
+            'internal/web/static/css/assistant-program.css',
+            'internal/web/templates/pages/workspace-assistant.tmpl',
+            'internal/sessionhttp/assistant_program.go', 'internal/server/assistant_reflection_model.go'}):
+        readers.add('internal/projecttemplates')
+    return readers
+
+
 def affected(paths, packages, root):
     by_dir = {Path(p['Dir']).relative_to(root).as_posix(): p for p in packages}
     selected, production = set(), set()
     for path in paths:
-        if path.startswith('docs/') or path == 'README.md':
+        if path.startswith('docs/') or path == 'README.md' or frontend_only(path):
             continue
         directory, name = path.rsplit('/', 1)
         embedded = path.startswith(('internal/web/static/', 'internal/web/templates/'))
         p = by_dir.get('internal/web' if embedded else directory)
-        if not p:
+        if not p or (embedded and path.endswith('.go')):
             return None
         selected.add(p['ImportPath'])
+        selected.update(by_dir[d]['ImportPath'] for d in source_readers(path) if d in by_dir)
         if not embedded:
             # Unknown (including removed, tagged-out, or native) sources and
             # packages with platform variants are not a safe Linux-only change.
@@ -92,12 +130,13 @@ def changed_paths(base):
     return list(map(os.fsdecode, raw.rstrip(b'\0').split(b'\0'))) if raw else []
 
 
-def affected_packages(paths):
+def target_packages(paths, goos, arch):
     fields = 'Dir,ImportPath,Imports,TestImports,XTestImports,GoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles,CgoFiles'
-    units = subprocess.check_output(['./scripts/list-unit-packages.sh'], text=True).splitlines()
-    if not units:
-        raise ValueError('empty canonical unit package list')
-    data = subprocess.check_output(['go', 'list', '-race', '-json=' + fields, *units], text=True)
+    env = dict(os.environ, GOOS=goos, GOARCH=arch, CGO_ENABLED='1')
+    units = subprocess.check_output(['./scripts/list-unit-packages.sh'], text=True, env=env).splitlines()
+    if not units or len(set(units)) != len(units):
+        raise ValueError('empty or duplicate canonical unit package list')
+    data = subprocess.check_output(['go', 'list', '-race', '-json=' + fields, *units], text=True, env=env)
     decoder, packages = json.JSONDecoder(), []
     pos = 0
     while pos < len(data):
@@ -106,7 +145,24 @@ def affected_packages(paths):
             continue
         p, pos = decoder.raw_decode(data, pos)
         packages.append(p)
-    return affected(paths, packages, Path.cwd())
+    if sorted(p['ImportPath'] for p in packages) != sorted(units):
+        raise ValueError('incomplete package graph')
+    return set(units), affected(paths, packages, Path.cwd())
+
+
+def affected_packages(paths):
+    # Use the same graph on both hosts. For example cmd/menubar reaches web
+    # only on Darwin. A native-only source or package needs the full matrix.
+    try:
+        linux, linux_names = target_packages(paths, 'linux', 'amd64')
+        darwin, darwin_names = target_packages(paths, 'darwin', 'arm64')
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(f'Cannot determine package impact: {error}', file=sys.stderr)
+        return None
+    if not linux_names or not darwin_names:
+        return None
+    names = set(linux_names) | set(darwin_names)
+    return sorted(names) if names <= (linux & darwin) and len(names) <= MAX_PACKAGES else None
 
 
 def local_plan(base):
@@ -128,6 +184,8 @@ def local_plan(base):
         return ['full'], f'package impact is uncertain or exceeds {MAX_PACKAGES} packages'
     if mode == 'docs':
         return [mode], 'only documentation covered by the CI exemption changed'
+    if mode == 'frontend':
+        return [mode], 'only independent frontend inputs and optional documentation changed'
     if mode == 'devtools':
         return [mode], 'only inputs covered by the devtools contract changed'
     return ['full'], 'empty diff or a path outside the narrow CI policy'

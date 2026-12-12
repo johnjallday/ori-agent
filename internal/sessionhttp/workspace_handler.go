@@ -2751,6 +2751,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 	}
 	// A previous projection is not proof that this read succeeded.
 	workspace.TaskSummaryAvailable = false
+	workspace.DownloadsDirectoryID = ""
 	if h.workspaceStore == nil {
 		return
 	}
@@ -2760,6 +2761,11 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 		return
 	}
 
+	if id := diskWorkspace.AnchorDirectoryReferenceID(); id != "" && diskWorkspace.Kind != "group" {
+		if ref, err := diskWorkspace.GetDirectoryReference(id); err == nil && h.downloadsReference(diskWorkspace.ID, ref) {
+			workspace.DownloadsDirectoryID = id
+		}
+	}
 	fallback := session.ConvertAgentWorkspace(diskWorkspace)
 	if fallback == nil {
 		return

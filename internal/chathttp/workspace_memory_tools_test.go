@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
+	"github.com/johnjallday/ori-agent/internal/testutil/testdb"
 	"github.com/johnjallday/ori-agent/internal/toolapi"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -159,12 +159,7 @@ func TestMemoryWriteTool_TaskProvenance(t *testing.T) {
 
 func TestProfileSetTool_UpdatesBehavioralFields(t *testing.T) {
 	ctx := context.Background()
-	db, err := database.Open(ctx, &database.Config{InMemory: true, WALMode: false})
-	if err != nil {
-		t.Fatalf("database.Open: %v", err)
-	}
-	defer func() { _ = db.Close() }()
-	store := userprofile.NewSQLiteStore(db)
+	store := userprofile.NewSQLiteStore(testdb.OpenWithCleanup(t))
 
 	p := NewWorkspaceToolProvider(nil, nil, "ws-profile")
 	p.SetUserProfileDeps(store, userprofile.LocalUserProvider{})
@@ -182,12 +177,7 @@ func TestProfileSetTool_UpdatesBehavioralFields(t *testing.T) {
 
 func TestProfileSetTool_GuardedWriteCannotRaceUserForget(t *testing.T) {
 	ctx := context.Background()
-	db, err := database.Open(ctx, &database.Config{InMemory: true, WALMode: false})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	store := userprofile.NewSQLiteStore(db)
+	store := userprofile.NewSQLiteStore(testdb.OpenWithCleanup(t))
 	if err := store.Upsert(ctx, &userprofile.UserProfile{
 		ID: "local", Preferences: map[string]string{"response_style": "concise"},
 	}); err != nil {
@@ -220,12 +210,7 @@ func TestProfileSetTool_GuardedWriteCannotRaceUserForget(t *testing.T) {
 
 func TestProfileSetTool_RejectsIdentityFields(t *testing.T) {
 	ctx := context.Background()
-	db, err := database.Open(ctx, &database.Config{InMemory: true, WALMode: false})
-	if err != nil {
-		t.Fatalf("database.Open: %v", err)
-	}
-	defer func() { _ = db.Close() }()
-	store := userprofile.NewSQLiteStore(db)
+	store := userprofile.NewSQLiteStore(testdb.OpenWithCleanup(t))
 
 	p := NewWorkspaceToolProvider(nil, nil, "ws-profile")
 	p.SetUserProfileDeps(store, userprofile.LocalUserProvider{})

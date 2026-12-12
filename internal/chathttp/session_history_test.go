@@ -16,7 +16,6 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/client"
-	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/store"
@@ -82,11 +81,8 @@ func TestBuildLLMConversationMessages_IncludesHistoryAndCurrentTurn(t *testing.T
 
 func TestImportedSystemHistoryIsNotRehydratedAsSystemAuthority(t *testing.T) {
 	ctx := t.Context()
-	db, err := database.Open(ctx, &database.Config{InMemory: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
+	sessions, _ := setupWorkspaceToolSessionStore(t)
+	db := sessions.DB()
 	if _, err := db.ExecContext(ctx, `INSERT INTO sessions(id,title,agent_name,created_at,updated_at) VALUES('imported','History','synthetic',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +92,7 @@ func TestImportedSystemHistoryIsNotRehydratedAsSystemAuthority(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO messages(id,session_id,role,content,created_at) VALUES('native-system','imported','system','Native history',CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{sessionStore: session.NewHybridStoreWithDB(db, 10)}
+	h := &Handler{sessionStore: sessions}
 	ag := &resolvedChatAgent{Agent: &agent.Agent{}}
 	h.rehydrateSessionHistory(ctx, "imported", ag)
 	got := buildLLMConversationMessages(ag.Messages, "new explicit turn", nil)
@@ -107,13 +103,7 @@ func TestImportedSystemHistoryIsNotRehydratedAsSystemAuthority(t *testing.T) {
 
 func TestChatHandler_ClaudeCodeUsesSessionHistoryPerSession(t *testing.T) {
 	ctx := context.Background()
-	db, err := database.Open(ctx, &database.Config{InMemory: true})
-	if err != nil {
-		t.Fatalf("failed to open test database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
-
-	sessionStore := session.NewHybridStoreWithDB(db, 10)
+	sessionStore, _ := setupWorkspaceToolSessionStore(t)
 	seedSession := func(id, contentA, contentB string) {
 		t.Helper()
 		now := time.Now()

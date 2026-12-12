@@ -18,22 +18,16 @@ application state, nor does it consult native credentials.
 
 ## Shutdown ownership
 
-**The caller owns connection shutdown.** Open registers directory removal through
-`t.TempDir`, but does not automatically close the database: a store may need to
-join workers and flush queued changes first. Register its sole owner immediately
-so early setup failures also close it, and check close errors:
+For direct use or a store that borrows its connection, `OpenWithCleanup`
+registers a checked close immediately. Test cleanup runs before `t.TempDir`
+removes the database directory.
 
 ```go
-db := testdb.Open(t)
-t.Cleanup(func() {
-    if err := db.Close(); err != nil {
-        t.Error(err)
-    }
-})
-store := personalassistant.NewSQLiteStore(db) // Does not own shutdown.
+store := personalassistant.NewSQLiteStore(testdb.OpenWithCleanup(t))
 ```
 
-For a hybrid store, register **only the store's close**, never both:
+For an owning store that joins workers and flushes queued writes, use `Open`.
+It registers directory removal only. Register **only the store's close**.
 
 ```go
 db := testdb.Open(t)
@@ -160,10 +154,38 @@ timings, not Ubuntu CI evidence and not whole-job savings: package executions
 overlap and compilation is excluded. The hosted comparison stays a review
 criterion.
 
-**Follow-up candidates, not changed here:** `internal/database`,
-`internal/settingsreset`, `internal/workspacemap`, `internal/chathttp`,
-`internal/assistantsetup` and `internal/server` also show migration events in
-their logs. Each needs its own caller audit before conversion; none was touched.
+### Ordinary service and handler fixtures (2026-12-11)
+
+Home upgrade reviews and commits use a private clone per harness. Interrupted
+claims, recovery and the display-word recovery test use `newRecoveryHarness`
+with fresh in-memory initialization. The chat handler fixtures let the hybrid
+session store own its clone and use the same idempotent close for explicit
+shutdown and test cleanup. Profile stores borrow their connection.
+
+Map layout edits (including position reset), daily brief CRUD and ledger
+transfers use separate clones. The map file-lock test needs a real non-WAL
+file. The daily brief reset admission test retains fresh in-memory storage.
+Migration, startup, installation reset and reopen tests still exercise their
+original initialization paths.
+
+Measured on Darwin arm64 with Go 1.27.1, comparing an export of `ba41895f0`
+with the fixture changes under the shared unit lock. Each package ran alone
+once per side after a compile warmup with `-short -race -count=1 -covermode=atomic`.
+The last column is the median of three additional fresh runs of three ordinary
+tests in the package, including the cost of building the template each time.
+
+| Package | Migrations | Whole package (s) | Three tests (s) |
+| --- | ---: | ---: | ---: |
+| `homeupgrade` | 123 → 10 | 358.51 → 70.03 | 9.75 → 5.22 |
+| `chathttp` | 100 → 1 | 263.42 → 25.80 | 9.29 → 5.75 |
+| `workspacemap` | 54 → 2 | 158.38 → 14.56 | 8.80 → 4.46 |
+| `dailybrief` | 63 → 2 | 157.09 → 14.67 | 8.78 → 4.44 |
+| `economy` | 58 → 1 | 141.06 → 10.63 | 8.67 → 4.27 |
+
+All 1,235 previous test and subtest outcomes matched, including the single
+skipped live conversation test. Two new guard tests passed. Both runs covered
+the same 6,472 of 8,962 production blocks. Package times exclude compilation
+and queueing. They overlap in CI, so measure hosted duration separately.
 
 ## Measurement
 

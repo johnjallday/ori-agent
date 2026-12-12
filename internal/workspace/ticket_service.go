@@ -505,7 +505,7 @@ func (s *TicketService) createIdempotent(input TicketCreateInput, replay ticketR
 	var persisted Task
 	err = s.store.Update(workspaceID, func(ws *Workspace) error {
 		if input.inboxOwner != "" && !InboxReviewDestination(ws, input.inboxOwner) {
-			return invalidTicketField("workspace_id", "not an active workspace for this notebook owner")
+			return invalidTicketField("workspace_id", "not an active workspace for this owner")
 		}
 		for i := range ws.Tasks {
 			candidate := &ws.Tasks[i]
@@ -662,6 +662,9 @@ func buildTicketRecord(workspaceID string, state TicketState, input TicketCreate
 		return Task{}, &TicketValidationError{Field: "source", Message: err.Error()}
 	}
 
+	if source == TicketSourceDownload && input.inboxOwner == "" {
+		return Task{}, invalidTicketField("source", "confirm this ticket in Downloads")
+	}
 	if source == TicketSourceInboxReview && input.inboxOwner == "" {
 		return Task{}, invalidTicketField("source", "confirm this suggestion in My Notes")
 	}

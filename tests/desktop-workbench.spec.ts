@@ -150,6 +150,17 @@ test('Desktop cleanup, disconnection, Undo and retained choices', async ({
   await link(ws.id, downloads);
   await page.goto(url);
   await expect(station).toContainText('Needs attention');
+  const mailroom = page
+    .locator('[data-cmd-hq-station^="folder:"]:visible')
+    .filter({ hasText: 'Downloads' });
+  await expect(mailroom).toContainText('No loose files');
+  await mailroom.press('Enter');
+  const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+  await expect(room).toContainText('No loose files');
+  await expect(bench).toHaveCount(0);
+  await shot('acceptance-mailroom');
+  await page.keyboard.press('Escape');
+  await expect(mailroom).toBeFocused();
   // Measure the saved map position, not the page's animated entrance transform.
   const position = () =>
     station.evaluate(el => [

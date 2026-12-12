@@ -244,6 +244,8 @@ export function watchLinkedLooks(
   { onChange, onDownloadsChange, fetchImpl, pollMs = POLL_MS } = {}
 ) {
   const downloads = downloadsAnswers(workspaceID, fetchImpl, onDownloadsChange);
+  const arrivals = globalThis.window?.setInterval?.(downloads.refreshDirectories, 30000);
+  globalThis.window?.addEventListener?.('focus', downloads.refreshDirectories);
   let views = [];
   let signature = '';
   let timer = 0;
@@ -285,6 +287,8 @@ export function watchLinkedLooks(
     downloads,
     stop() {
       stopped = true;
+      globalThis.window?.clearInterval?.(arrivals);
+      globalThis.window?.removeEventListener?.('focus', downloads.refreshDirectories);
       downloads.clear();
       if (timer) clearTimeout(timer);
       timer = 0;

@@ -37,6 +37,10 @@ test('the Downloads station opens file choices, including after a report is clos
   await row.screenshot({ path: join(evidence, 'files-row.png') });
   await tab('map').click();
   await station.press('Enter');
+  await page
+    .getByRole('dialog', { name: 'Downloads mailroom' })
+    .getByRole('button', { name: 'View report' })
+    .press('Enter');
   await expect(report).toContainText('Acme contract.pdf');
   await expect(report).toContainText('and 5 more');
   await report.screenshot({ path: join(evidence, 'station-choices.png') });
@@ -44,6 +48,10 @@ test('the Downloads station opens file choices, including after a report is clos
   await expect.poll(state).toBe('kept');
   await expect(station).toContainText('11 loose files');
   await station.press('Enter');
+  await page
+    .getByRole('dialog', { name: 'Downloads mailroom' })
+    .getByRole('button', { name: 'View report' })
+    .press('Enter');
   await report.getByRole('button', { name: 'Choose a folder…' }).press('Enter');
   await page
     .getByRole('dialog', { name: 'Choose a folder', exact: true })
@@ -77,6 +85,10 @@ test('the Downloads station opens file choices, including after a report is clos
   await tab('map').click();
   await expect(station).not.toContainText('loose files');
   await station.press('Enter');
+  await page
+    .getByRole('dialog', { name: 'Downloads mailroom' })
+    .getByRole('button', { name: 'All files' })
+    .press('Enter');
   await expect(files).toBeVisible();
   await expect(report).toHaveCount(0);
   await tab('map').click();
@@ -85,6 +97,10 @@ test('the Downloads station opens file choices, including after a report is clos
   await page.reload();
   await expect(station).toContainText('3 new files');
   await station.press('Enter');
+  await page
+    .getByRole('dialog', { name: 'Downloads mailroom' })
+    .getByRole('button', { name: 'View report' })
+    .press('Enter');
   for (const name of arrivals) await expect(report).toContainText(name);
   await expect(report).toContainText('moved to Documents');
   await expect(report.getByRole('button', { name: 'Documents', exact: true })).toBeVisible();

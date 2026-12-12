@@ -25,6 +25,7 @@ import {
   shortenWorkspacePath,
   filesystemBindingSubtitle
 } from './workspace-folder-shape.js';
+import { mailroomSign, mailroomStation, openMailroom } from './downloads-mailroom.js';
 import { WorkspaceExecutionController, RUN_PHASE } from './workspace-execution-controller.js';
 import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-result.js';
 import {
@@ -2724,9 +2725,34 @@ export class WorkspaceCommandView {
     this.refreshWorkspaceView(this.workspaceId());
   }
 
-  refreshDownloads(workspaceId) {
+  refreshDownloads(workspaceId, link) {
     if (workspaceId !== this.workspaceId()) return;
     this.filesView?.repaintLooks?.();
+    // Updating one sign must not restart the grounds' entrance animation,
+    // displace the camera or remove the focused building under the dialog.
+    const dir = this.page?.directories?.find(d => d.id === link && d.downloads && !d.missing);
+    if (dir) {
+      const key = folderStationKey(link);
+      const button = Array.from(
+        this.container?.querySelectorAll?.('.ws-cmd-map-hq-station[data-cmd-hq-station]') || []
+      ).find(el => el.getAttribute('data-cmd-hq-station') === key);
+      const sign = button?.querySelector('.ws-cmd-map-hq-station-state');
+      if (sign) {
+        const state = mailroomStation(
+          this.page.linkedLooks?.downloads?.get(link),
+          anchorFolder(this.page.workspace)?.id === link
+        );
+        sign.textContent = state.sign;
+        const name = dir.name || this.folderDisplayName(dir.path);
+        button.setAttribute(
+          'aria-label',
+          name + ' station, ' + state.value + ', ' + state.description
+        );
+        for (const tone of ['loading', 'degraded', 'attention'])
+          button.classList.toggle('is-' + tone, state.tone === tone);
+        return;
+      }
+    }
     this.refreshWorkspaceView(workspaceId);
   }
 
@@ -2745,6 +2771,8 @@ export class WorkspaceCommandView {
   }
 
   folderLookSign(dirId) {
+    if (this.page?.directories?.some(dir => dir.id === dirId && dir.downloads))
+      return mailroomSign(this.page?.linkedLooks?.downloads?.get(dirId));
     return linkedLookSign(this.linkedLookFor(dirId), this.page?.linkedLooks?.downloads);
   }
 
@@ -4234,6 +4262,8 @@ export class WorkspaceCommandView {
       moveChanged: (owner, link) => {
         if (page?.workspaceId === owner) void page.linkedLooks?.downloads?.refresh(link);
       },
+      isDownloads: (id, link) =>
+        id === page?.workspaceId && page.directories?.some(dir => dir.id === link && dir.downloads),
       downloadsListing: (link, reading) => page.linkedLooks?.downloads?.fromFiles(link, reading),
       // A linked folder's look: its sign on the row and its one action.
       lookSign: dirId => this.folderLookSign(dirId),
@@ -10923,11 +10953,12 @@ export class WorkspaceCommandView {
     });
     const stations = shown.map((dir, index) => {
       const anchored = dir.id === anchorId;
+      const mailroom = dir.downloads && !dir.missing;
       const spot = folderStationPosition(index);
       return {
         key: folderStationKey(dir.id),
         label: dir.name || this.folderDisplayName(dir.path),
-        icon: 'bi-folder2',
+        icon: mailroom ? 'bi-mailbox' : 'bi-folder2',
         visualVariant: 'folder',
         defaultX: spot.x,
         defaultY: spot.y,
@@ -10935,12 +10966,14 @@ export class WorkspaceCommandView {
         // (link-folder-look PRD 16, 17). A folder nobody looked at, in a
         // workspace with a lead, is signed Look around (hire-starts-look).
         state: () =>
-          folderStationState(dir, {
-            anchored,
-            look: this.folderLookSign(dir.id),
-            lookAround: this.lookAroundOffered(dir.id),
-            lookAroundError: this.lookAroundErrors?.[dir.id] || ''
-          }),
+          mailroom
+            ? mailroomStation(page.linkedLooks?.downloads?.get(dir.id), anchored)
+            : folderStationState(dir, {
+                anchored,
+                look: this.folderLookSign(dir.id),
+                lookAround: this.lookAroundOffered(dir.id),
+                lookAroundError: this.lookAroundErrors?.[dir.id] || ''
+              }),
         // A folder that is away offers Relink, the action it already has. It
         // disables its trigger while the picker is open, so focus is put back
         // on the building (found again: the map may have repainted). A report
@@ -10969,6 +11002,29 @@ export class WorkspaceCommandView {
                 if (leave) return leave();
                 (this.updateDesktopStation(current) || trigger)?.focus({ preventScroll: true });
               }
+            });
+          }
+          if (mailroom) {
+            const workspaceId = this.workspaceId();
+            const opener = () =>
+              trigger?.isConnected
+                ? trigger
+                : Array.from(
+                    this.container?.querySelectorAll?.('[data-cmd-hq-station]') || []
+                  ).find(
+                    node => node.getAttribute('data-cmd-hq-station') === folderStationKey(dir.id)
+                  );
+            return openMailroom({
+              workspaceId,
+              link: dir.id,
+              slug: page.workspaceSlug || page.workspace?.folder_slug,
+              anchored,
+              opener,
+              answers: page.linkedLooks?.downloads,
+              openFiles: () => this.openFilesAtFolder(dir.id),
+              report: this.linkedLookFor(dir.id)
+                ? button => page.openLinkedReport(dir.id, button)
+                : null
             });
           }
           if (stationOpensLinkedReport(this.linkedLookFor(dir.id), page.linkedLooks?.downloads))

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/config"
+	"github.com/johnjallday/ori-agent/internal/folderlook"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/knownfolder"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
@@ -238,6 +239,10 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 	return nil
 }
 
+func (h *Handler) downloadsReference(owner string, ref *agentworkspace.DirectoryReference) bool {
+	return ref != nil && ref.ID != "" && ref.WorkspaceID == owner && ref.Purpose == "" && h.folderManager.IsDownloads(ref.Path)
+}
+
 // Folder presentation is a local read-only projection, never portable state.
 // Linked folders are probed for existence only; a missing external folder is
 // never recreated.
@@ -261,6 +266,10 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 	if full == nil && id == "" || json.Unmarshal(ws.DirectoryReferencesJSON, &refs) != nil {
 		return
 	}
+	for _, ref := range refs {
+		delete(ref, "downloads")
+		delete(ref, "desktop")
+	}
 	if full != nil {
 		// What agents can do in a linked folder, and whether it is there. A
 		// folder the record of access does not know is left unmarked.
@@ -279,10 +288,14 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 			if err != nil {
 				continue
 			}
-			delete(ref, "desktop") // never accept a saved or imported identity flag
 			view := full.ViewLinkedFolder(*stored, ownFolder)
-			if !view.Missing && !view.Internal && stored.Purpose == "" && h.folderManager.IsDesktop(stored.Path) {
-				ref["desktop"] = true
+			if !view.Internal && !view.Missing && stored.ID != "" && stored.WorkspaceID == full.ID && stored.Purpose == "" {
+				switch h.folderManager.KnownRootPolicy(stored.Path) {
+				case folderlook.RootDownloads:
+					ref["downloads"] = true
+				case folderlook.RootDesktop:
+					ref["desktop"] = true
+				}
 			}
 			ref["access"], ref["missing"], ref["internal"] = view.Access, view.Missing, view.Internal
 			for _, path := range drawn {
