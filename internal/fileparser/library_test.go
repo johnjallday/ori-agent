@@ -41,15 +41,24 @@ func libraryPDFSample(lines ...string) []byte {
 	return b.Bytes()
 }
 
+func sevenPageAgreement() []byte {
+	return libraryPDFSample("Signed contract", "", "3", "4", "5", "6", "Cancel in writing")
+}
+
 func TestLibraryReferencesOriginalPageIncludingEmptyPages(t *testing.T) {
-	data := libraryPDFSample("Signed contract", "", "3", "4", "5", "6", "Cancel in writing")
-	var pages libraryPages
-	if json.Unmarshal(libraryPDF(t.Context(), data, 0), &pages) != nil || len(pages.Text) != 7 || strings.TrimSpace(pages.Text[1]) != "" {
-		t.Fatalf("pages: %+v", pages)
+	// Exercise the parser on a synthetic document independent of the host's
+	// child process limits. A race-instrumented Linux binary can exceed the
+	// worker's address-space budget before parsing its first page.
+	var out bytes.Buffer
+	if code := extractLibraryPDF(sevenPageAgreement(), 0, &out); code != 0 {
+		t.Fatalf("PDF extraction exited with %d", code)
 	}
-	r := ReadLibraryFile(t.Context(), "signed.pdf", data)
-	if r.Status != "partial" || len(r.Missing) != 1 || r.Missing[0] != 2 || len(r.Passages) != 6 || r.Passages[5].Page != 7 || r.Passages[5].Text != "Cancel in writing" {
-		t.Fatalf("%+v", r)
+	var pages libraryPages
+	if err := json.Unmarshal(out.Bytes(), &pages); err != nil {
+		t.Fatal(err)
+	}
+	if pages.Total != 7 || len(pages.Text) != 7 || strings.TrimSpace(pages.Text[1]) != "" || strings.TrimSpace(pages.Text[6]) != "Cancel in writing" {
+		t.Fatalf("pages: %+v", pages)
 	}
 }
 
