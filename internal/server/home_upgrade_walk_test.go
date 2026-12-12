@@ -22,8 +22,13 @@ func steppingReleases(t *testing.T) (*homeReleases, *reviewedIntegrationUpdates,
 	t.Helper()
 	releases := newHomeReleases(t, "0.13.0")
 	provider := releases.provider.Clone()
-	older := append([]string(nil), provider.RequiredHostFeatures...)
-	rename := append(slices.Clone(older), plugin.HostFeatureHomeDisplayWordsV1)
+	// The rename's list is the built-in one without the kinds, with the display
+	// words; the floor's adds the kinds back. Neither names a feature twice.
+	rename := slices.DeleteFunc(slices.Clone(provider.RequiredHostFeatures),
+		func(feature string) bool { return feature == plugin.HostFeatureProjectCardTagKindsV1 })
+	if !slices.Contains(rename, plugin.HostFeatureHomeDisplayWordsV1) {
+		rename = append(rename, plugin.HostFeatureHomeDisplayWordsV1)
+	}
 	provider.MinimumVersion = "0.13.0"
 	provider.FallbackCommit = releases.candidates[0].Commit
 	provider.RequiredHostFeatures = append(slices.Clone(rename), plugin.HostFeatureProjectCardTagKindsV1)
