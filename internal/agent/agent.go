@@ -22,11 +22,11 @@ type AssistantSetupProvenance struct {
 // the workspace, and a name match can never transfer it.
 //
 // It is creation provenance only. It grants no privilege: protection guards,
-// chat preflight and confirmation rules never consult it. It decides exactly
-// two things — which workspace may delete the profile when that workspace is
-// removed, and which workspace chat may address it by name.
+// chat preflight and confirmation rules never consult it. It ties cleanup,
+// workspace chat routing and interrupted Quick setup hires to the original workspace.
 type WorkspaceManagerProvenance struct {
-	WorkspaceID string `json:"workspace_id"`
+	WorkspaceID    string `json:"workspace_id"`
+	EverydayReview string `json:"everyday_review,omitempty"`
 }
 
 // ManagesWorkspace reports whether the provenance names workspaceID.

@@ -30,6 +30,7 @@ func everydayFixture(t *testing.T) (*Handler, map[string]string) {
 		}
 	}
 	h.SetFolderManagerService(folderagent.NewService(folderagent.Deps{
+		Store:           folderagent.NewStore(h.workspaceStore.GetFolderPath),
 		KnownFolderRoot: func(key string) (string, error) { return roots[key], nil },
 		ActiveHQ: func(_ context.Context, owner string) string {
 			if owner == userprofile.LocalUserID {

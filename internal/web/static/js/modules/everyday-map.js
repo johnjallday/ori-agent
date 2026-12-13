@@ -1,3 +1,40 @@
+import { portrait } from './everyday-team.js';
+
+// Use the two rendered tiles, not guessed map coordinates. A missing endpoint
+// falls back to the textual introduction in the receipt.
+export function walkFromHQ(hq, row) {
+  const bounds = id =>
+    document
+      .querySelector(`.ws-map-tile[data-ws-id="${CSS.escape(id)}"] .ws-map-struct`)
+      ?.getBoundingClientRect();
+  const from = bounds(hq);
+  const to = bounds(row.workspace_id);
+  if (!from?.width || !to?.width) return null;
+  const walker = portrait(row.manager, row.character);
+  walker.classList.add('everyday-walker');
+  document.body.append(walker);
+  const steps = Array.from({ length: 13 }, (_, i) => {
+    const t = i / 12;
+    const x = (from.left + from.width / 2) * (1 - t) + (to.left + to.width / 2) * t;
+    const y = from.bottom * (1 - t) + to.bottom * t - (i % 2 ? 6 : 0);
+    return {
+      transform: `translate(${x - 25}px, ${y - 38}px) rotate(${i % 2 ? 5 : -5}deg)`,
+      offset: t * 0.8
+    };
+  });
+  steps.push({ ...steps.at(-1), offset: 1 });
+  const action = walker.animate(steps, { duration: 2200, fill: 'both' });
+  const done = action.finished.catch(() => {}).finally(() => walker.remove());
+  return {
+    done,
+    skip: () => action.cancel(),
+    get paused() {
+      return action.playState === 'paused';
+    },
+    pause: value => (value ? action.pause() : action.play())
+  };
+}
+
 // Presentation only: even Replay has no access to creation, layout or hire writes.
 export async function playEveryday({ steps, version, current, frame, start }) {
   const transition = window.OriCreationTransition;

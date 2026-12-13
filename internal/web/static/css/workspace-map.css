@@ -2288,6 +2288,21 @@
   pointer-events: none;
 }
 
+/* Leave the clock and folder emblems clear. The team portrait already
+   carries the commander's star. */
+.ws-map-tile:has(
+    [data-building-variant]:is(
+      [data-building-variant="hq"],
+      [data-building-variant="documents"],
+      [data-building-variant="downloads"],
+      [data-building-variant="desktop"]
+    )
+  )
+  .ws-map-tile-crest {
+  left: 25%;
+  top: 18px;
+}
+
 /* Personal HQ landmark badge (PRD FR43/FR44): a restrained pill, not a
    color-only cue — the "HQ" text label is the actual signal. Authority
    comes entirely from the fetched designation (workspace-map.js), never

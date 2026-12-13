@@ -1114,6 +1114,85 @@ body.home-command-page .home-command-bridge * {
   outline: 2px solid var(--hc-signal);
   outline-offset: 3px;
 }
+.everyday-role,
+.everyday-receipt {
+  display: grid;
+  grid-template-columns: auto 3.2rem minmax(0, 1fr);
+  gap: 0.15rem 0.75rem;
+  align-items: start;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--hc-line);
+}
+.everyday-role > input[type="checkbox"] {
+  margin-top: 0.6rem;
+}
+.everyday-role strong {
+  margin-left: 0.6rem;
+}
+.everyday-role summary {
+  display: list-item;
+  width: fit-content;
+  padding-top: 0.25rem;
+  color: var(--hc-signal);
+  cursor: pointer;
+}
+.everyday-role input[type="text"],
+.everyday-role select {
+  max-width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--hc-line-bright);
+  border-radius: 0.45rem;
+  color: var(--hc-ink);
+  background: var(--hc-panel-raised);
+}
+.everyday-role input[type="text"] {
+  width: 9rem;
+  font-weight: 650;
+}
+.everyday-role details label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  margin-block: 0.45rem;
+}
+.pa-everyday .everyday-error {
+  color: var(--bs-danger-text-emphasis);
+}
+.everyday-face {
+  display: grid;
+  place-items: center;
+  height: 3.2rem;
+  width: 3.2rem;
+  background: var(--hc-signal-deep);
+  border-radius: 50%;
+}
+.everyday-face img {
+  width: 100%;
+  height: 100%;
+}
+.everyday-walker {
+  position: fixed;
+  z-index: 1034;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 2px rgb(28 33 18 / 24%));
+}
+.everyday-receipt {
+  grid-template-columns: 3.2rem minmax(0, 1fr);
+  align-items: center;
+}
+.everyday-receipt .everyday-face {
+  grid-row: span 2;
+}
+.everyday-receipt :is(strong, small) {
+  grid-column: 2;
+}
+@media (max-width: 600px) {
+  .everyday-role strong {
+    display: block;
+    margin: 0.3rem 0 0;
+  }
+}
 #everydayActions {
   display: flex;
   gap: 0.45rem;

@@ -34,17 +34,32 @@ type everydayFolder struct {
 	Added       bool   `json:"added,omitempty"`
 	LookReview  string `json:"look_review,omitempty"`
 	HireReview  string `json:"hire_review,omitempty"`
+	HireProblem string `json:"hire_problem,omitempty"`
+	Hired       bool   `json:"hired,omitempty"`
+	Character   string `json:"character,omitempty"`
 	identity    string
 }
 
 type everydayRequest struct {
-	HQ       string            `json:"hq"`
-	Action   string            `json:"action"`
-	Selected map[string]string `json:"selected,omitempty"`
+	HQ       string                  `json:"hq"`
+	Action   string                  `json:"action"`
+	Selected map[string]string       `json:"selected,omitempty"`
+	Hires    map[string]everydayHire `json:"hires,omitempty"`
 }
 
 func (r everydayRequest) valid() bool {
 	if r.HQ == "" {
+		return false
+	}
+	if r.Action == "hire" {
+		for key, hire := range r.Hires {
+			if !slices.Contains(everydayKeys[:], key) || hire.WorkspaceID == "" || len(hire.Review) != 64 {
+				return false
+			}
+		}
+		return r.Selected == nil && len(r.Hires) > 0
+	}
+	if r.Hires != nil {
 		return false
 	}
 	if r.Action == "review" {
@@ -76,6 +91,10 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	rows := h.everydayFolders(owner, req.HQ, "")
+	models := h.folderManager.EverydayModels(r.Context())
+	if req.Action == "hire" {
+		h.hireEveryday(r.Context(), owner, req, rows, models)
+	}
 	for i := range rows {
 		row := &rows[i]
 		if row.WorkspaceID == "" && row.Problem == "" {
@@ -84,13 +103,16 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 		if review, selected := req.Selected[row.Key]; selected {
 			h.setupEveryday(r.Context(), owner, req.HQ, row, review)
 		}
+		if row.HireReview != "" {
+			row.Character = folderagent.PreferredCharacter(h.folderManager.KnownRootPolicy(row.Path))
+		}
 		if row.Key == "downloads" && row.WorkspaceID != "" && row.Manager != "" {
 			if look, ok := h.everydayLook(owner, row.WorkspaceID); ok && look.Identity == row.identity {
 				row.LookReview = look.Review()
 			}
 		}
 	}
-	orihttp.WriteJSON(w, map[string]any{"folders": rows})
+	orihttp.WriteJSON(w, map[string]any{"folders": rows, "models": models})
 }
 
 // Resolve all three even for a single selection: a redirected Desktop can
@@ -148,6 +170,13 @@ func (h *Handler) everydayLook(owner, id string) (folderagent.EverydayLook, bool
 	var no folderagent.EverydayLook
 	ws, err := h.anchorStore().Get(id)
 	if err != nil || ws == nil || ws.OwnerUserID != owner || !h.OrdinaryWorkspace(ws) {
+		return no, false
+	}
+	if h.agentStore == nil {
+		return no, false
+	}
+	profile, ok := h.agentStore.GetAgent(ws.EntryAgentName())
+	if !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(id) {
 		return no, false
 	}
 	if _, err := h.folderManager.Record(owner, id); !errors.Is(err, folderagent.ErrNoRecord) {
@@ -236,9 +265,11 @@ func (h *Handler) checkEverydayOwner(row *everydayFolder, owner, hq, ignoreID st
 		if !unique || !lead.EntryPoint || lead.ID == "" || h.agentStore == nil || ws.SharedData[workspace.EverydayVacancyKey] != nil {
 			return conflict
 		}
-		if profile, ok := h.agentStore.GetAgent(manager); !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(id) {
+		profile, ok := h.agentStore.GetAgent(manager)
+		if !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(id) {
 			return conflict
 		}
+		row.Character = profile.Appearance.CharacterCatalogID()
 	}
 	row.WorkspaceID, row.Manager, row.HireReview = id, manager, vacancy
 	return ""

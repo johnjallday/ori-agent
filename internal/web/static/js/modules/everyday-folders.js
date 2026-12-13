@@ -1,4 +1,5 @@
-import { playEveryday } from './everyday-map.js';
+import { playEveryday, walkFromHQ } from './everyday-map.js';
+import { openRoles, portrait, renderTeam, roles, teamDraft } from './everyday-team.js';
 
 // A host-written chat card, never a message or an attachment. Only the
 // server's opaque reviews go back on confirmation; paths are display only.
@@ -68,7 +69,7 @@ async function request(hq, action, extra = {}) {
   if (!response.ok) throw new Error('Quick setup unavailable');
   const result = await response.json();
   if (!Array.isArray(result.folders)) throw new Error('Could not check folders');
-  return result.folders;
+  return result.folders.map(row => ({ ...row, models: result.models || [] }));
 }
 
 function init() {
@@ -140,7 +141,7 @@ function init() {
     control.type = 'button';
     control.className = `modern-btn modern-btn-sm modern-btn-${primary ? 'primary' : 'secondary'}`;
     control.textContent = label;
-    control.addEventListener('click', run);
+    if (run) control.addEventListener('click', run);
     actions.append(control);
     return control;
   }
@@ -218,6 +219,7 @@ function init() {
         () =>
           void place(rows, setupResult(rows, {}, new Set(unplaced.map(row => row.workspace_id))))
       );
+    if (openRoles(rows).length) button('Meet your team', () => team(rows), true);
     if (ready) offerNext(rows, () => review(rows));
     button(ready ? 'Done' : 'Maybe later', later);
     button('Show me a project folder', () => {
@@ -226,9 +228,120 @@ function init() {
     });
     present();
   }
+  function team(rows, previous, outcome) {
+    const drafts = teamDraft(rows, previous);
+    choices.replaceChildren();
+    actions.replaceChildren();
+    access.hidden = false;
+    const problem = rows.some(row => row.hire_problem);
+    title.textContent = problem ? 'Check your team' : 'Meet your team';
+    const filled = rows
+      .filter(row => row.manager)
+      .map(row => `${folders[row.key][0]}: ${row.manager}`);
+    status.textContent = [
+      `${drafts.length} open role${drafts.length === 1 ? '' : 's'}. Choose who to hire now.`,
+      ...filled,
+      ...rows
+        .filter(row => row.hire_problem && !row.hire_review)
+        .map(row => `${folders[row.key][0]}: ${row.hire_problem}`)
+    ].join(' ');
+    const submit = button('', null, true);
+    renderTeam(choices, submit, drafts, hires => void hire(hires));
+    button('Maybe later', () => summary(rows));
+    if (outcome) replayBuild(rows, outcome);
+    present();
+  }
+  async function hire(hires) {
+    if (pending) return;
+    pending = true;
+    const version = generation;
+    for (const field of card.querySelectorAll('input, button, select')) field.disabled = true;
+    status.textContent = 'Checking names and roles…';
+    try {
+      const rows = await request(hq, 'hire', { hires });
+      if (generation !== version) return;
+      await introduce(rows, true);
+      if (generation !== version || !panel.isOpen()) return;
+      if (rows.some(row => row.hire_problem) && openRoles(rows).length) team(rows, hires);
+      else summary(rows);
+    } catch (_) {
+      if (generation !== version) return;
+      status.textContent = 'Couldn’t confirm the hires. Retry to check the same roles.';
+      actions.replaceChildren();
+      button('Retry hires', () => void hire(hires), true);
+      button('Close', later);
+      present();
+    } finally {
+      if (generation === version) pending = false;
+    }
+  }
+  async function introduce(rows, refresh = false) {
+    const version = generation;
+    const steps = rows
+      .filter(row => row.hired && row.manager)
+      .map(row => ({
+        ...row,
+        title: `${row.manager} · ${roles[row.key].title}`,
+        detail: `Hi, I’m ${row.manager}. ${roles[row.key].intro}`
+      }));
+    try {
+      const home = window.OriHomeCockpit;
+      const map = window.OriWorkspaceMap;
+      if (refresh && !(await home.refreshQuietly())) return;
+      if (!steps.length || version !== generation || !map.canPresentHQCreation() || !panel.isOpen())
+        return;
+      home.setView('map');
+      await playEveryday({
+        steps,
+        version,
+        current: () => generation === version,
+        frame: () => map.framePlaced([hq, ...steps.map(row => row.workspace_id)]),
+        start: row => walkFromHQ(hq, row)
+      });
+    } catch (_) {
+      // The receipt below also works without motion, portraits or a mounted map.
+    }
+  }
+  function summary(rows) {
+    choices.replaceChildren();
+    actions.replaceChildren();
+    access.hidden = true;
+    const count = openRoles(rows).length;
+    title.textContent = 'Your team';
+    status.textContent = count
+      ? `${count} open role${count === 1 ? '' : 's'}. Return to Quick setup anytime.`
+      : 'Your saved workspaces and managers.';
+    for (const row of rows) {
+      if (!row.workspace_id && !row.hire_problem) continue;
+      const line = document.createElement('div');
+      line.className = 'everyday-receipt';
+      const heading = document.createElement('strong');
+      heading.textContent = `${folders[row.key][0]} · ${row.manager || (row.hire_review ? 'Open role' : 'Check workspace')}`;
+      if (row.manager) line.append(portrait(row.manager, row.character));
+      line.append(heading);
+      if (row.hired || row.hire_problem) {
+        const note = document.createElement('small');
+        note.textContent = row.hire_problem || roles[row.key].intro;
+        line.append(note);
+      }
+      choices.append(line);
+    }
+    if (count) button('Meet your team', () => team(rows));
+    if (
+      rows.some(row => row.hired) &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      button('Replay introductions', async () => {
+        await introduce(rows);
+        if (!card.hidden) present();
+      });
+    offerNext(rows, () => summary(rows));
+    button('Done', later);
+    present();
+  }
   function offerNext(rows, back) {
     const downloads = rows.find(row => row.key === 'downloads' && row.look_review);
-    if (downloads) button('Take a look', () => reviewLook(downloads, back), true);
+    if (downloads) button('Review Downloads first look', () => reviewLook(downloads, back));
     const ids = rows.map(row => row.workspace_id).filter(Boolean);
     if (ids.length)
       button('Explore my map', () => {
@@ -271,7 +384,16 @@ function init() {
     button('Not now', back);
     present();
   }
+  function replayBuild(rows, outcome) {
+    if (outcome.additions.size && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      button(
+        'Replay construction',
+        () => void construction(rows.filter(row => outcome.additions.has(row.workspace_id)))
+      );
+  }
   function result(rows, outcome, layoutFailed = false) {
+    if (!layoutFailed && !Object.keys(outcome.retry).length && openRoles(rows).length)
+      return team(rows, null, outcome);
     title.textContent = Object.keys(outcome.retry).length
       ? 'Some folders still need attention'
       : 'Your map is ready';
@@ -293,21 +415,13 @@ function init() {
       status.textContent += ' Placement couldn’t be confirmed. Retry just the layout.';
       button('Retry layout', () => void place(rows, outcome), true);
     }
-    if (
-      !layoutFailed &&
-      outcome.additions.size &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
-      button('Replay construction', () => void construction(rows, outcome));
+    if (!layoutFailed) replayBuild(rows, outcome);
+    if (openRoles(rows).length) button('Meet your team', () => team(rows));
     offerNext(rows, () => result(rows, outcome, layoutFailed));
     button('Done', later);
     present();
   }
-  async function construction(
-    rows,
-    outcome,
-    built = rows.filter(row => outcome.additions.has(row.workspace_id))
-  ) {
+  async function construction(built) {
     const version = generation;
     const map = window.OriWorkspaceMap;
     const ids = built.map(row => row.workspace_id);
@@ -330,7 +444,7 @@ function init() {
       // A missing renderer never changes the saved result.
     } finally {
       map?.queueBuildings([]);
-      if (version === generation && panel.isOpen()) result(rows, outcome);
+      if (version === generation && panel.isOpen()) present();
     }
   }
   async function place(rows, outcome, built = []) {
@@ -354,11 +468,9 @@ function init() {
       // Layout and presentation can never turn a confirmed workspace into
       // a second creation request. Retry reads the shared layout first.
     } finally {
-      if (saved && current()) await construction(rows, outcome, built);
-      else {
-        map?.queueBuildings([]);
-        if (version === generation && panel.isOpen()) result(rows, outcome, !saved);
-      }
+      if (saved && current()) await construction(built);
+      else map?.queueBuildings([]);
+      if (version === generation && panel.isOpen()) result(rows, outcome, !saved);
     }
   }
   async function confirm(selected, additions) {
@@ -388,6 +500,7 @@ function init() {
   }
   async function open(manual = false) {
     if (pending || !hq || otherPresentation() || (!manual && !allowed())) return;
+    void window.CharacterCatalog?.load();
     const version = ++generation;
     pending = true;
     try {

@@ -27,6 +27,15 @@ func (s *Service) EverydayRoot(key string) (string, error) {
 	return s.deps.KnownFolderRoot(key)
 }
 
+// EverydayModels reuses the folder card's vetted choices, without changing
+// the system default or starting the ordinary folder hire's automatic look.
+func (s *Service) EverydayModels(ctx context.Context) []HireModel {
+	if s == nil || s.deps.Hiring == nil {
+		return nil
+	}
+	return s.deps.Hiring.Models(ctx)
+}
+
 const EverydayRootKey = "everyday_folder_identity"
 
 // EverydayLook names the exact dormant connection and seat the owner may
@@ -44,7 +53,7 @@ func (look EverydayLook) Review() string {
 // a customized connection, override another toolbox or grant another seat.
 func ReviewEverydayLook(ws *workspace.Workspace) (EverydayLook, bool) {
 	var no EverydayLook
-	if ws == nil || ws.OwnerUserID == "" || ws.ParentID != "" || ws.Kind == "group" || ws.GetStatus() != workspace.StatusActive || len(ws.AgentInstances) != 1 || len(ws.MCPBindings) != 1 {
+	if ws == nil || ws.OwnerUserID == "" || ws.ParentID != "" || ws.Kind == "group" || ws.GetStatus() != workspace.StatusActive || ws.SharedData[workspace.EverydayVacancyKey] != nil || len(ws.AgentInstances) != 1 || len(ws.MCPBindings) != 1 {
 		return no, false
 	}
 	lead, ok := ws.FindUniqueAgentInstance(ws.EntryAgentName(), "")
