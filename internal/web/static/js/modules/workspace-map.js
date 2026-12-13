@@ -12308,13 +12308,12 @@
     if (district) {
       bounds = placedBounds(lastWorldLayout.nodes.concat(district), workspaceIds.concat(groupId));
     }
-    var framed = fitBounds(
-      bounds,
-      viewportSize(container.querySelector('[data-ws-map-viewport]')),
-      48
-    );
+    // The Home dock wraps on phones. Fit inside the unobscured canvas just
+    // like Fit all, so even a tall stack of new tiles stays reachable.
+    var viewport = framedViewport(container.querySelector('[data-ws-map-viewport]'));
+    var framed = fitBounds(bounds, viewport, 32);
     framed.zoom = Math.min(1, framed.zoom);
-    setCamera(framed, container, { persist: false });
+    setCamera(liftAboveControls(framed, viewport.strip), container, { persist: false });
     var count = 0;
     (Array.isArray(workspaceIds) ? workspaceIds : []).forEach(function (id) {
       var tile = container.querySelector('.ws-map-tile[data-ws-id="' + cssEscape(id) + '"]');
