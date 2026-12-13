@@ -376,6 +376,15 @@
           {{template "ask-ori-activity.tmpl" .}}
         </div>
         {{template "personal-assistant-folder.tmpl" .}}
+        {{if eq .CurrentPage "index"}}
+        <section id="everydayFolders" class="pa-thread pa-everyday" aria-labelledby="everydayTitle" hidden>
+          <h3 id="everydayTitle" tabindex="-1">Quick setup</h3>
+          <p id="everydayStatus" role="status"></p>
+          <div id="everydayChoices" role="group" aria-label="Everyday folders"></div>
+          <p id="everydayAccess">Each new workspace gets a manager with the folder’s name and purpose, not access to its files. Exploring, indexing or changing files needs separate approval.</p>
+          <div id="everydayActions"></div>
+        </section>
+        {{end}}
       </div>
       <section id="personalAssistantContextChooser" class="personal-assistant-folder-context" aria-labelledby="personalAssistantFolderChooserTitle" hidden>
         <h3 id="personalAssistantFolderChooserTitle">Add folder context</h3>

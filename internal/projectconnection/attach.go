@@ -174,6 +174,47 @@ func FindFolderOwner(store FolderOwnerStore, selected, ignoreWorkspaceID string)
 	return nil, nil
 }
 
+// UniqueFolderOwner is the stricter check for an automatic setup. A first
+// match is not enough to reuse a workspace, and an unreadable record is not
+// evidence that a folder is free. Never infer ownership from a display name.
+func UniqueFolderOwner(store FolderOwnerStore, selected, ignoreID string) (string, error) {
+	info, err := os.Stat(selected) // #nosec G304 G703 -- host-resolved known directory, identity only
+	if err != nil || !info.IsDir() {
+		return "", ErrFolderUnavailable
+	}
+	ids, err := store.List()
+	if err != nil {
+		return "", err
+	}
+	var owner string
+	for _, id := range ids {
+		if id == ignoreID {
+			continue
+		}
+		ws, err := store.Get(id)
+		if err != nil || ws == nil || ws.ID != id {
+			return "", ErrUnavailable
+		}
+		if !ownsFolders(ws) {
+			continue
+		}
+		if ws.IsAnchored() {
+			if ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID()); err != nil || ref == nil || ref.Path == "" {
+				return "", ErrUnavailable
+			}
+		}
+		for _, path := range claimedFolders(store, ws, true) {
+			if sameFolder(info, path) {
+				if owner != "" && owner != id {
+					return "", ErrUnavailable
+				}
+				owner = id
+			}
+		}
+	}
+	return owner, nil
+}
+
 // FindRestoreFolderConflict reports the live workspace that took one of a
 // trashed workspace's project folders while it was in the Trash, so a restore
 // can refuse instead of bringing back a second owner. The trashed workspace's
