@@ -330,12 +330,24 @@ type AssistantProgramState struct {
 	ProjectLibraryInactiveRoots []string `json:"project_library_inactive_roots,omitempty"`
 	// ProjectStaffingConsent is the user's standing agreement that a project
 	// role is filled, on every project opened in this Home, by the one agent the
-	// consent created. Written only through ProjectStaffingConsents.
+	// consent created. It is the Base's first agreement, for whichever song team
+	// it was made. Written only through ProjectStaffingConsents.
 	ProjectStaffingConsent *ProjectStaffingConsent `json:"project_staffing_consent,omitempty"`
+	// MoreProjectStaffingConsents are the Base's agreements for its other song
+	// teams, one per team (plain-song-team): the Song Assistant beside the
+	// REAPER assistant. It stays absent until a second team's agreement exists,
+	// so a Base with one stays readable by the Ori it was written with.
+	MoreProjectStaffingConsents []*ProjectStaffingConsent `json:"more_project_staffing_consents,omitempty"`
 	// ProjectStaffingOfferDismissedAt is when the owner said "Not now" to the
-	// Home's one offer to add its shared assistant (a Home set up before Homes
-	// hired it at setup). The offer is not shown again; the switch stays.
+	// Home's offer to add the shared assistant of its Base-level team (the one
+	// team another package provides, or the Base's own when alone; a Home set up
+	// before Homes hired it at setup). The offer is not shown again; the switch
+	// stays.
 	ProjectStaffingOfferDismissedAt *time.Time `json:"project_staffing_offer_dismissed_at,omitempty"`
+	// MoreProjectStaffingOffersDismissed is the same "Not now" for the Base's
+	// other song teams, by team ("<plugin>/<blueprint>"), written only for such a
+	// team (plain-song-team).
+	MoreProjectStaffingOffersDismissed map[string]time.Time `json:"more_project_staffing_offers_dismissed,omitempty"`
 	// SongDetailsConsent lets each scan read tempo, length and track count from
 	// the Home's project files and, when its Scope is names, the track names,
 	// markers and regions typed into them. Granted by a folder card that created
@@ -401,9 +413,20 @@ func CloneAssistantProgramState(source *AssistantProgramState) *AssistantProgram
 	clone.ProjectLibraryInitReviews = append([]AssistantProjectLibraryInitReview(nil), source.ProjectLibraryInitReviews...)
 	clone.ProjectLibraryInactiveRoots = append([]string(nil), source.ProjectLibraryInactiveRoots...)
 	clone.ProjectStaffingConsent = source.ProjectStaffingConsent.Clone()
+	clone.MoreProjectStaffingConsents = nil
+	for _, consent := range source.MoreProjectStaffingConsents {
+		clone.MoreProjectStaffingConsents = append(clone.MoreProjectStaffingConsents, consent.Clone())
+	}
 	if source.ProjectStaffingOfferDismissedAt != nil {
 		value := *source.ProjectStaffingOfferDismissedAt
 		clone.ProjectStaffingOfferDismissedAt = &value
+	}
+	clone.MoreProjectStaffingOffersDismissed = nil
+	if len(source.MoreProjectStaffingOffersDismissed) > 0 {
+		clone.MoreProjectStaffingOffersDismissed = make(map[string]time.Time, len(source.MoreProjectStaffingOffersDismissed))
+		for team, at := range source.MoreProjectStaffingOffersDismissed {
+			clone.MoreProjectStaffingOffersDismissed[team] = at
+		}
 	}
 	clone.SongDetailsConsent = source.SongDetailsConsent.Clone()
 	if source.SongDetailsOfferDismissedAt != nil {

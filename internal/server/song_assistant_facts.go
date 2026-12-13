@@ -68,6 +68,13 @@ func (b *ServerBuilder) songFactsWith(ctx context.Context, workspaceID, agentNam
 	if err != nil || home == nil || home.GetAssistantProgramState() == nil {
 		return ""
 	}
+	// A song of the Base's own team (the plain song team) was put on the map by
+	// a team that reads nothing: its assistant is given no song facts, so it
+	// never seems to know what is inside the project (plain-song-team R19).
+	if owner := home.GetAssistantProgramState().HomeProvider; owner != nil &&
+		strings.EqualFold(owner.PluginID, link.ProjectProvider.PluginID) {
+		return ""
+	}
 	// And the one the Home recorded as its shared assistant, whether or not its
 	// switch adds it to songs right now: the two switches are independent.
 	recorded, err := b.projectStaffing.HomeAssistant(home.ID, link.ProjectProvider.PluginID, link.ProjectProvider.BlueprintID)

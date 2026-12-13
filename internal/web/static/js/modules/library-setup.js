@@ -327,9 +327,13 @@ export function staffingResultLabel(staffing) {
  * (the first one makes it), join (it exists), or a reason it cannot be added.
  * Reads only. A failed read is a blocker, never a guess that staffing works.
  */
-export async function loadStaffingPlan(client) {
+export async function loadStaffingPlan(client, entryID = '') {
   try {
-    const plan = await client.request('/staffing');
+    // One song's plan is its own team's: an Ableton set gets the Song
+    // Assistant, a REAPER song REAPER's (plain-song-team R16).
+    const plan = await client.request(
+      entryID ? `/staffing?entry_id=${encodeURIComponent(entryID)}` : '/staffing'
+    );
     return {
       plan: String(plan?.plan || ''),
       agentName: String(plan?.agent_name || ''),

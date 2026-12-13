@@ -959,7 +959,7 @@ export function openLibrarySheet({
     } catch (_) {
       // Another tab may have granted it; the plan read below says.
     }
-    const plan = await loadStaffingPlan(api);
+    const plan = await loadStaffingPlan(api, entryID);
     const usable =
       plan.teamDigest === shown.teamDigest &&
       (plan.plan === 'join' || (plan.plan === 'create' && plan.agentName === shown.agentName));
@@ -981,7 +981,7 @@ export function openLibrarySheet({
   // looked.
   async function staffingForPress(count) {
     const shown = state.staffingPlan;
-    const fresh = await loadStaffingPlan(api);
+    const fresh = await loadStaffingPlan(api, entryID);
     if (current !== handle) return null;
     let plan = fresh;
     if (!samePlan(fresh, shown) || !assistantRow(fresh, count, { noun: state.noun }).can) {
@@ -1775,7 +1775,7 @@ export function openLibrarySheet({
               rootID: intakeRootID,
               cursor: more ? state.nextCursor : ''
             }),
-        loadStaffingPlan(api),
+        loadStaffingPlan(api, entryID),
         readNoun()
       ]);
       if (current !== handle) return;

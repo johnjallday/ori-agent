@@ -879,14 +879,19 @@ export function librarySharingView(sharing, readOnly = false, songDetails = null
   // The Home has its assistant (assistant-reads-projects FR13): listed here,
   // with what it does, and never chatted with on the Home. The two switches
   // are independent (FR15): joining songs is this one, reading is song details.
+  // The Base's own team's assistant (the Song Assistant) never reads a project
+  // file and says so (plain-song-team R4, R19).
+  const readsNothing = sharing.reads_nothing === true;
   if (sharing.hired && agent) {
     view.hired = {
       name: agent,
       notes: [
         state === 'on' ? 'Joins each song you open' : 'Not added to songs you open',
-        songDetails?.state === 'on'
-          ? 'Reads your songs'
-          : 'Reads your songs once song details are on'
+        readsNothing
+          ? 'Works with notes, tasks and tags; cannot see inside the projects'
+          : songDetails?.state === 'on'
+            ? 'Reads your songs'
+            : 'Reads your songs once song details are on'
       ]
     };
   }
@@ -908,7 +913,9 @@ export function librarySharingView(sharing, readOnly = false, songDetails = null
       // A Home set up before Homes hired their assistant: one offer, until it is
       // answered (assistant-reads-projects FR16). Nothing is granted silently.
       if (!sharing.offer_dismissed) {
-        view.note = `This Base has no ${role} yet. Add it now and it joins each song you open, and reads your songs when song details are on.`;
+        view.note = readsNothing
+          ? `This Base has no ${role} yet. Add it now and it joins each song you open from another app. It works with the songs' notes, tasks and tags, and cannot see inside the projects.`
+          : `This Base has no ${role} yet. Add it now and it joins each song you open, and reads your songs when song details are on.`;
         view.action = { id: 'hire', label: `Add your ${role}` };
         view.dismiss = { id: 'dismiss_offer', label: 'Not now' };
       }
@@ -1863,6 +1870,7 @@ export class ProjectLibraryPanel {
   renderSharing() {
     const section = document.getElementById('projectLibrarySharing');
     if (!section) return;
+    this.renderMoreSharing(section);
     const view = librarySharingView(this.state?.sharing, this.readOnly, this.state?.song_details);
     // An Open label promises an assistant only while one will be added
     // (FR19): it follows the switch without fetching the songs again.
@@ -1914,6 +1922,72 @@ export class ProjectLibraryPanel {
       dismiss.dataset.sharingAction = view.dismiss?.id || '';
       dismiss.disabled = this.busy;
     }
+  }
+
+  // Each other song team's shared assistant, with its own switch and its own
+  // offer (plain-song-team R17): the Song Assistant beside REAPER's. The same
+  // words as the Base-level one's; every request names the team by its digest.
+  renderMoreSharing(anchor) {
+    let holder = document.getElementById('projectLibrarySharingMore');
+    if (!holder) {
+      holder = node('div', 'project-library-sharing-more');
+      holder.id = 'projectLibrarySharingMore';
+      anchor.after(holder);
+    }
+    const sections = [];
+    for (const sharing of this.state?.more_sharing || []) {
+      const view = librarySharingView(sharing, this.readOnly, this.state?.song_details);
+      if (view.visible) sections.push(this.moreSharingSection(sharing, view));
+    }
+    holder.replaceChildren(...sections);
+  }
+
+  moreSharingSection(sharing, view) {
+    const id = `projectLibrarySharing-${String(sharing.team_digest || '').slice(0, 12)}`;
+    const section = node('section', 'project-library-sharing');
+    section.dataset.teamDigest = sharing.team_digest || '';
+    const head = node('div', 'project-library-sharing-head');
+    head.append(node('h3', '', sharing.role_label || 'Shared assistant'));
+    const wrap = node('div', 'form-check form-switch project-library-sharing-switch');
+    const toggle = node('input', 'form-check-input');
+    toggle.type = 'checkbox';
+    toggle.id = `${id}-switch`;
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-describedby', `${id}-note`);
+    toggle.checked = view.checked;
+    toggle.disabled = this.busy || view.switchDisabled;
+    toggle.addEventListener('change', event => void this.setSharing(event.currentTarget, sharing));
+    const label = node('label', 'form-check-label', view.switchLabel);
+    label.htmlFor = toggle.id;
+    wrap.append(toggle, label);
+    head.append(wrap);
+    section.append(head);
+    if (view.hired) {
+      const hired = node('div', 'project-library-sharing-hired');
+      const notes = node('ul', 'project-library-sharing-hired-notes');
+      notes.append(...view.hired.notes.map(text => node('li', '', text)));
+      hired.append(node('span', 'project-library-sharing-hired-name', view.hired.name), notes);
+      section.append(hired);
+    }
+    const note = node('p', 'project-library-sharing-note', view.note);
+    note.id = `${id}-note`;
+    section.append(note);
+    for (const [entry, kind] of [
+      [view.action, 'modern-btn modern-btn-primary'],
+      [view.dismiss, 'modern-btn modern-btn-secondary']
+    ]) {
+      if (!entry) continue;
+      const button = node('button', kind, entry.label);
+      button.type = 'button';
+      button.dataset.sharingAction = entry.id;
+      button.disabled = this.busy;
+      button.addEventListener(
+        'click',
+        event => void this.runSharingAction(event.currentTarget, sharing)
+      );
+      section.append(button);
+    }
+    return section;
   }
 
   // The Home's song-details switch and the intro that says what a scan reads.
@@ -2051,17 +2125,35 @@ export class ProjectLibraryPanel {
     this.status(songDetailsStatus(enabled));
   }
 
-  async postSharing(path, body) {
+  // team is one of more_sharing's views (another song team's assistant), or
+  // null for the Base-level one: its requests name it by its digest, and its
+  // answers never replace the Base-level view (plain-song-team R17).
+  async postSharing(path, body, team = null) {
     const result = await this.post(path, {
       request_id: `sharing-${globalThis.crypto.randomUUID()}`,
+      ...(team ? { team_digest: team.team_digest } : {}),
       ...body
     });
     if (this.state && result?.sharing) this.state.sharing = result.sharing;
+    if (this.state && Array.isArray(result?.more_sharing))
+      this.state.more_sharing = result.more_sharing;
     return result;
   }
 
-  async setSharing(toggle) {
-    const sharing = this.state?.sharing;
+  // A refused change's fresh view, put where it belongs.
+  keepSharingAnswer(payload, team) {
+    if (!payload?.sharing || !this.state) return;
+    if (!team) {
+      this.state.sharing = payload.sharing;
+      return;
+    }
+    this.state.more_sharing = (this.state.more_sharing || []).map(view =>
+      view.team_digest === team.team_digest ? payload.sharing : view
+    );
+  }
+
+  async setSharing(toggle, team = null) {
+    const sharing = team || this.state?.sharing;
     if (!sharing || this.busy) return;
     const enabled = Boolean(toggle?.checked);
     await this.run(
@@ -2071,7 +2163,8 @@ export class ProjectLibraryPanel {
         try {
           await this.postSharing(
             '/sharing',
-            enabled ? { enabled, team_digest: sharing.team_digest } : { enabled }
+            enabled ? { enabled, team_digest: sharing.team_digest } : { enabled },
+            team
           );
           this.status(
             enabled
@@ -2079,7 +2172,7 @@ export class ProjectLibraryPanel {
               : 'Songs you open from now on get no agent. Songs already open keep theirs.'
           );
         } catch (error) {
-          if (error.payload?.sharing && this.state) this.state.sharing = error.payload.sharing;
+          this.keepSharingAnswer(error.payload, team);
           throw error;
         } finally {
           this.renderSharing();
@@ -2088,8 +2181,8 @@ export class ProjectLibraryPanel {
     );
   }
 
-  async runSharingAction(trigger) {
-    const sharing = this.state?.sharing;
+  async runSharingAction(trigger, team = null) {
+    const sharing = team || this.state?.sharing;
     const id = trigger?.dataset?.sharingAction || '';
     if (!sharing || this.busy || !id) return;
     if (id === 'review') {
@@ -2108,7 +2201,11 @@ export class ProjectLibraryPanel {
       if (!accepted) return;
       await this.run(trigger, 'Saving your answer…', async () => {
         try {
-          await this.postSharing('/sharing', { enabled: true, team_digest: sharing.team_digest });
+          await this.postSharing(
+            '/sharing',
+            { enabled: true, team_digest: sharing.team_digest },
+            team
+          );
           this.status(`Your ${role} joins the songs you open again.`);
         } finally {
           this.renderSharing();
@@ -2119,7 +2216,7 @@ export class ProjectLibraryPanel {
     if (id === 'readd') {
       await this.run(trigger, 'Getting a new assistant ready…', async () => {
         try {
-          await this.postSharing('/sharing/assistant', {});
+          await this.postSharing('/sharing/assistant', {}, team);
           this.status(`The next song you open gets a new ${sharing.role_label || 'assistant'}.`);
         } finally {
           this.renderSharing();
@@ -2132,15 +2229,18 @@ export class ProjectLibraryPanel {
       const role = sharing.role_label || 'assistant';
       await this.run(trigger, `Adding your ${role}…`, async () => {
         try {
-          const result = await this.postSharing('/sharing', {
-            enabled: true,
-            hire: true,
-            team_digest: sharing.team_digest
-          });
-          const name = result?.sharing?.agent_name || `Your ${role}`;
+          const result = await this.postSharing(
+            '/sharing',
+            { enabled: true, hire: true, team_digest: sharing.team_digest },
+            team
+          );
+          const hired = team
+            ? (result?.more_sharing || []).find(view => view.team_digest === team.team_digest)
+            : result?.sharing;
+          const name = hired?.agent_name || `Your ${role}`;
           this.status(`${name} is hired. It joins each song you open.`);
         } catch (error) {
-          if (error.payload?.sharing && this.state) this.state.sharing = error.payload.sharing;
+          this.keepSharingAnswer(error.payload, team);
           throw error;
         } finally {
           this.renderSharing();
@@ -2151,7 +2251,7 @@ export class ProjectLibraryPanel {
     if (id === 'dismiss_offer') {
       await this.run(trigger, 'Saving your answer…', async () => {
         try {
-          await this.postSharing('/sharing/offer', {});
+          await this.postSharing('/sharing/offer', {}, team);
           this.status('Not now. The switch stays here if you change your mind.');
         } finally {
           this.renderSharing();

@@ -297,7 +297,13 @@ func (h *Handler) openLibraryProject(ctx context.Context, scope projectlibrary.S
 		// D6: a plugin update changed the assistant the user agreed to. They are
 		// asked once, on the Home (before any file question); until then no song
 		// is opened half-staffed.
-		if h.projectStaffing != nil && h.librarySharing(scope, home).State == sharingStale {
+		// The song's own team's assistant (plain-song-team R16); the Base-level
+		// team's when the song's cannot be told.
+		shared, found := h.blueprintSharingTeam(scope, home, eligible.BlueprintID)
+		if !found {
+			shared, found = h.sharingTeamFor(scope, home, "")
+		}
+		if h.projectStaffing != nil && found && h.librarySharingFor(home, shared).State == sharingStale {
 			return LibraryOpenResult{}, &LibraryOpenStop{Reason: LibraryOpenConsentStale,
 				Message: "Your assistant changed in a plugin update. Review the updated assistant on this Base, then open the song."}
 		}
@@ -310,7 +316,7 @@ func (h *Handler) openLibraryProject(ctx context.Context, scope projectlibrary.S
 		}
 		// A song whose assistant would be created now needs a model first; the
 		// workspace is not made half-staffed (needs_model).
-		if h.createNeedsModel(scope, home) {
+		if found && h.createNeedsModel(home, shared) {
 			return LibraryOpenResult{}, &LibraryOpenStop{Reason: LibraryOpenNeedsModel,
 				Message: "Set up a model so the assistant can work on this song, then open it again."}
 		}
@@ -442,16 +448,16 @@ func (h *Handler) activateLibrarySong(ctx context.Context, activator *projectlib
 
 // createNeedsModel is true when opening a song now would create the Home's
 // shared assistant and no model is set up for a new agent.
-func (h *Handler) createNeedsModel(scope projectlibrary.Scope, home *workspace.Workspace) bool {
+func (h *Handler) createNeedsModel(home *workspace.Workspace, shared sharingTeam) bool {
 	if h.projectStaffing == nil || h.staffingModelReady == nil || h.staffingModelReady() {
 		return false
 	}
-	consent := home.GetAssistantProgramState().GetProjectStaffingConsent()
+	team := shared.team
+	consent := home.GetAssistantProgramState().StaffingConsentFor(team.PluginID, team.BlueprintID)
 	if !consent.Active() {
 		return false
 	}
-	team, ok := h.projectTeamFor(scope, home)
-	if !ok || !consent.Covers(team.PluginID, team.BlueprintID) || consent.TeamDigest != team.Digest {
+	if !consent.Covers(team.PluginID, team.BlueprintID) || consent.TeamDigest != team.Digest {
 		return false // nothing would be created: the open adds no agent
 	}
 	for _, role := range team.Roles {

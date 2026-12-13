@@ -548,8 +548,9 @@ func (h *Handler) ListAssistantLibraryRoots(w http.ResponseWriter, r *http.Reque
 		"picker_available": h.assistantLibraryRoots.PickerAvailable(),
 		// The shared-assistant and song-details switches ride this read: no
 		// extra fetch on load.
-		"sharing": h.librarySharing(scope, station), "song_details": h.librarySongDetailsFor(station),
-		"columns": h.libraryColumns(station)})
+		"sharing": h.librarySharing(scope, station), "more_sharing": h.librarySharingMore(scope, station),
+		"song_details": h.librarySongDetailsFor(station),
+		"columns":      h.libraryColumns(station)})
 }
 
 // libraryColumns are the columns a Home's Songs list shows after Name

@@ -489,6 +489,22 @@ test('loadStaffingPlan reads the plan and turns a failed read into a blocker', a
   assert.equal(staffingDisclosure(broken, 2).canStaff, false);
 });
 
+test('one song asks for its own team’s plan (plain-song-team R16)', async () => {
+  const plan = await loadStaffingPlan(
+    fakeClient({
+      '/staffing?entry_id=set%2F1': {
+        plan: 'join',
+        agent_name: 'Song Assistant',
+        role_label: 'Song Assistant',
+        sharing: { state: 'on', team_digest: DIGEST }
+      }
+    }),
+    'set/1'
+  );
+  assert.equal(plan.roleLabel, 'Song Assistant');
+  assert.equal(staffingDisclosure(plan, 1).staffLabel, 'Also add your shared Song Assistant');
+});
+
 test('staffingDisclosure names the effect, or the reason there is none', () => {
   const create = staffingDisclosure(
     {

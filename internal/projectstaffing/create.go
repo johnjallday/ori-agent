@@ -48,8 +48,8 @@ func (s *Service) PreviewCreate(in CreatePreview) []CreatedFill {
 	}
 	free := s.freeNames(in.Home, nil)
 	var consent *workspace.ProjectStaffingConsent
-	if in.Home != nil {
-		consent = in.Home.GetAssistantProgramState().GetProjectStaffingConsent()
+	if in.Home != nil && in.Provider != nil {
+		consent = in.Home.GetAssistantProgramState().StaffingConsentFor(in.Provider.PluginID, in.Provider.BlueprintID)
 		if consent != nil && consent.Validate() != nil {
 			consent = nil
 		}
@@ -202,7 +202,7 @@ func (s *Service) sharedCreatedFill(projectID string, role workspace.AssistantPr
 		return Fill{}, err
 	}
 	provider := song.Provider
-	consent, err := s.consents.Read(song.Home.ID)
+	consent, err := s.consents.ReadFor(song.Home.ID, provider.PluginID, provider.BlueprintID)
 	if err != nil {
 		consent = nil
 	}

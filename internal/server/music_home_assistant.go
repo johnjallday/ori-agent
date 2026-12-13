@@ -6,8 +6,12 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/foldermap"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
+	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projectstaffing"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
@@ -27,6 +31,82 @@ type baseAssistant struct {
 	Name string
 	// TeamDigest is the song team the Base's approval is for.
 	TeamDigest string
+	// Own says the team ships in the Base's own package (the plain song team):
+	// it needs no tools, so the press hires it once the Base exists
+	// (plain-song-team R17, R27).
+	Own bool
+}
+
+// ownTeam is the Base package's own song team (the plain song team), read from
+// exactly the copy the plan uses: the installed copy at the plan's version
+// when it is ready, else the reviewed release the plugin step installs. false
+// when the package ships none or it cannot be read.
+func (c *musicHomeChoices) ownTeam(ctx context.Context, provider reviewedintegration.HomeProvider, version string, ready bool) (projectstaffing.Team, projectlibrary.ProjectTeam, bool) {
+	b := c.b
+	if b == nil || b.pluginHandler == nil || version == "" {
+		return projectstaffing.Team{}, projectlibrary.ProjectTeam{}, false
+	}
+	var blueprints []plugin.ResolvedBlueprint
+	if ready {
+		installed, err := b.pluginHandler.Manager().List()
+		if err != nil {
+			return projectstaffing.Team{}, projectlibrary.ProjectTeam{}, false
+		}
+		for _, candidate := range installed {
+			if candidate.Name == provider.PluginID && candidate.Version == version {
+				blueprints = candidate.ResolvedBlueprints
+			}
+		}
+	} else {
+		if b.server == nil || b.server.reviewedReleases == nil {
+			return projectstaffing.Team{}, projectlibrary.ProjectTeam{}, false
+		}
+		release, ok, err := b.server.reviewedReleases.homeProviderInstall(ctx, provider)
+		if err != nil || !ok || release.version != version {
+			return projectstaffing.Team{}, projectlibrary.ProjectTeam{}, false
+		}
+		blueprints = release.blueprints
+	}
+	for _, blueprint := range blueprints {
+		template := blueprint.Template
+		if !plugin.IsOwnHomeTeam(provider.PluginID, template) || template.AssistantProject.Home.ProgramID != provider.ProgramID ||
+			template.ProjectConnection == nil || template.ProjectConnection.AttachExisting == nil {
+			continue
+		}
+		team, ok := teamFromBlueprints(provider.PluginID, blueprint.ID, blueprints)
+		opens := projectlibrary.ProjectTeam{EntryExtensions: template.ProjectConnection.AttachExisting.EntryExtensions}
+		return team, opens, ok
+	}
+	return projectstaffing.Team{}, projectlibrary.ProjectTeam{}, false
+}
+
+// ownAssistant is the Base's own team's shared assistant (the Song Assistant)
+// the press would hire, when the folder holds songs of a file type that team
+// opens; nil otherwise. It needs no tools: its team ships with the Base.
+func (c *musicHomeChoices) ownAssistant(ctx context.Context, provider reviewedintegration.HomeProvider, version string, ready bool, facts foldermap.Facts) *baseAssistant {
+	b := c.b
+	if b == nil || b.projectStaffing == nil {
+		return nil
+	}
+	team, opens, ok := c.ownTeam(ctx, provider, version, ready)
+	if !ok {
+		return nil
+	}
+	holds := false
+	for _, shape := range facts.Shapes {
+		if fileType, _, known := folderdigest.ProjectFormatFileType(shape.Format); known && shape.Count > 0 {
+			holds = holds || opens.Opens(fileType)
+		}
+	}
+	if !holds {
+		return nil
+	}
+	plan, err := b.projectStaffing.PlanShared("", team)
+	if err != nil || plan.State != projectstaffing.SharedHire || strings.TrimSpace(plan.Name) == "" {
+		return nil
+	}
+	return &baseAssistant{RoleID: plan.Role.ID, Label: strings.TrimSpace(plan.Role.Label), AgentRole: plan.Role.Role,
+		Description: strings.TrimSpace(plan.Role.Description), Name: plan.Name, TeamDigest: team.Digest, Own: true}
 }
 
 // toolsTeam is the song team the tools give the Base's songs: from the
@@ -100,13 +180,27 @@ func (a *baseAssistant) step(model string) folderagenthttp.HomeSetupStep {
 
 // card is the assistant's row on the card: what the approval covers, where it
 // is turned off, and what leaving it out means.
-func (a *baseAssistant) card() *folderagenthttp.HomeSetupAssistant {
-	return &folderagenthttp.HomeSetupAssistant{Name: a.Name, Label: a.Label, AgentRole: a.AgentRole,
-		Title: "Hire " + a.Name + " with the Base",
-		Detail: "One " + a.Label + " for the Base. It joins the songs you put on the map from this Base, now and later. " +
-			"Turn that off any time in Team and settings. Nothing starts: no ticket runs and no model is called.",
-		OffTitle:  "No " + a.Label,
-		OffDetail: "Nothing is approved and nobody is hired. The Base offers to add it later.",
+//
+// With a second assistant (a folder of both kinds of songs, plain-song-team)
+// the one row and its one switch cover both: each joins the songs of its own
+// kind.
+func (a *baseAssistant) card(also *baseAssistant) *folderagenthttp.HomeSetupAssistant {
+	if also == nil {
+		return &folderagenthttp.HomeSetupAssistant{Name: a.Name, Label: a.Label, AgentRole: a.AgentRole,
+			Title: "Hire " + a.Name + " with the Base",
+			Detail: "One " + a.Label + " for the Base. It joins the songs you put on the map from this Base, now and later. " +
+				"Turn that off any time in Team and settings. Nothing starts: no ticket runs and no model is called.",
+			OffTitle:  "No " + a.Label,
+			OffDetail: "Nothing is approved and nobody is hired. The Base offers to add it later.",
+		}
+	}
+	return &folderagenthttp.HomeSetupAssistant{Name: a.Name + " and " + also.Name, Label: a.Label + " and " + also.Label,
+		AgentRole: a.AgentRole,
+		Title:     "Hire " + a.Name + " and " + also.Name + " with the Base",
+		Detail: "One " + a.Label + " and one " + also.Label + " for the Base. Each joins the songs of its kind you put on the map " +
+			"from this Base, now and later. Turn either off any time in Team and settings. Nothing starts: no ticket runs and no model is called.",
+		OffTitle:  "No " + a.Label + " or " + also.Label,
+		OffDetail: "Nothing is approved and nobody is hired. The Base offers to add them later.",
 	}
 }
 
@@ -118,7 +212,7 @@ func (a *baseAssistant) agent() folderagenthttp.HomeSetupAgent {
 // hireAssistant hires the Base's shared assistant through the Base's own
 // approval and hire, under the name the card showed. It returns "" when the
 // Base has it, or the sentence that says why not and how to add it later.
-func (c *musicHomeChoices) hireAssistant(ctx context.Context, owner, homeID string, a *baseAssistant, receipt string) string {
+func (c *musicHomeChoices) hireAssistant(ctx context.Context, owner, homeID string, a *baseAssistant, receipt, line string) string {
 	if a == nil {
 		return ""
 	}
@@ -126,7 +220,7 @@ func (c *musicHomeChoices) hireAssistant(ctx context.Context, owner, homeID stri
 	if b == nil || b.sessionHandler == nil {
 		return a.Name + " could not be hired. Finish it from the Map."
 	}
-	_, err := b.sessionHandler.HireBaseAssistant(ctx, owner, homeID, a.TeamDigest, a.Name, "base-setup:"+receipt[:24]+":assistant")
+	_, err := b.sessionHandler.HireBaseAssistant(ctx, owner, homeID, a.TeamDigest, a.Name, "base-setup:"+receipt[:24]+":"+line)
 	if err == nil {
 		return ""
 	}

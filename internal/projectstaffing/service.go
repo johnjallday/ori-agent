@@ -153,7 +153,7 @@ func (s *Service) fill(projectID string, roleIDs []string, grant *Grant) ([]Fill
 	if err != nil {
 		return nil, err
 	}
-	consent, err := s.consents.Read(song.Home.ID)
+	consent, err := s.consents.ReadFor(song.Home.ID, song.Provider.PluginID, song.Provider.BlueprintID)
 	if err != nil {
 		consent = nil // An unreadable record is no consent; a grant replaces it.
 	}
@@ -175,7 +175,7 @@ func (s *Service) Plan(projectID string, roleIDs []string) ([]Fill, error) {
 	if err != nil {
 		return nil, err
 	}
-	consent, err := s.consents.Read(song.Home.ID)
+	consent, err := s.consents.ReadFor(song.Home.ID, song.Provider.PluginID, song.Provider.BlueprintID)
 	if err != nil {
 		consent = nil
 	}
@@ -280,7 +280,7 @@ func (s *Service) settle(projectID string) error {
 	if err != nil {
 		return nil
 	}
-	consent, err := s.consents.Read(song.Home.ID)
+	consent, err := s.consents.ReadFor(song.Home.ID, song.Provider.PluginID, song.Provider.BlueprintID)
 	if err != nil || consent == nil || !consent.Covers(song.Provider.PluginID, song.Provider.BlueprintID) ||
 		consent.TeamDigest != song.Provider.ProjectTeamDigest {
 		return nil
@@ -320,12 +320,8 @@ func (s *Service) recoverHome(homeID string) error {
 	if err := s.settleShared(homeID); err != nil {
 		return err
 	}
-	consent, err := s.consents.Read(homeID)
-	if err != nil || consent == nil {
-		return nil
-	}
 	pending := false
-	for _, role := range consent.Roles {
+	for _, role := range s.consentRoles(homeID) {
 		if role.AgentName == "" && role.PendingName != "" {
 			pending = true
 		}
@@ -373,14 +369,12 @@ func (s *Service) unrecordedHolder(homeID string, roleIDs []string) string {
 	if s == nil {
 		return ""
 	}
-	consent, err := s.consents.Read(homeID)
-	if err != nil || consent == nil {
-		return ""
-	}
+	roles := s.consentRoles(homeID)
 	for _, roleID := range roleIDs {
-		role, found := consent.Role(roleID)
-		if found && role.AgentName == "" && role.PendingName != "" && s.agentExists(role.PendingName) {
-			return role.PendingName
+		for _, role := range roles {
+			if role.RoleID == roleID && role.AgentName == "" && role.PendingName != "" && s.agentExists(role.PendingName) {
+				return role.PendingName
+			}
 		}
 	}
 	return ""
