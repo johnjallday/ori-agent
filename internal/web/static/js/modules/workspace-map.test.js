@@ -49,6 +49,26 @@ const cockpitCSS = readFileSync(
   'utf8'
 );
 
+test('batch placement preserves saved and automatic anchors, even on a layout-only retry', () => {
+  const map = loadOriWorkspaceMap();
+  const ws = ['old', 'hq', 'docs', 'downloads', 'desk'].map(id => ({ id, name: id }));
+  const positions = { old: { x: -65, y: 100 } };
+  const before = map.computeWorldLayout(ws.slice(0, 2), { positions });
+  const ids = ['docs', 'downloads', 'desk'];
+  const pins = map.additionPins(ws, ids, positions);
+  assert.equal(pins.old, undefined);
+  const after = map.computeWorldLayout(ws, { positions: { ...positions, ...pins } });
+  for (const node of before.nodes) {
+    const now = after.nodes.find(n => n.id === node.id);
+    assert.equal(now.x, node.x);
+    assert.equal(now.y, node.y);
+  }
+  assert.equal(new Set(ids.map(id => pins[id].x)).size, 3);
+  assert.ok(ids.every(id => pins[id].y > before.bounds.maxY));
+  assert.equal(Object.keys(map.additionPins(ws, ids, { ...positions, ...pins })).length, 0);
+  assert.equal(map.additionPins(ws, ['missing'], positions), null);
+});
+
 // Load the IIFE in a sandbox and grab the exposed pure layout function.
 function loadComputeLayout() {
   // The ES module that mounts the map imports ticket-count-line.js first,

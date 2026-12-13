@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/folderagent"
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -109,6 +110,29 @@ func TestEverydaySetupOnlySelectedAndRetryUnresolved(t *testing.T) {
 		if entries, err := os.ReadDir(roots[row.Key]); err != nil || len(entries) != 0 {
 			t.Fatalf("modified original: %v %v", entries, err)
 		}
+	}
+}
+
+func TestEverydayNoAutomaticMailroomReadsOnHomeOrInWorkspace(t *testing.T) {
+	h, roots := everydayFixture(t)
+	if !h.folderManager.IsDownloads(roots["downloads"]) {
+		t.Fatal("expected a known Downloads root")
+	}
+	row := everydaySetup(t, h, map[string]string{"downloads": everydayReview(t, h)[1].Review})[1]
+	ws, err := h.workspaceStore.Get(row.WorkspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projection := session.ConvertAgentWorkspace(ws)
+	h.hydrateWorkspaceMetadataInto(projection)
+	if projection.DownloadsDirectoryID != "" {
+		t.Fatal("Home would poll Downloads")
+	}
+	payload := map[string]any{}
+	h.addWorkspaceFolderPresentation(payload, projection)
+	refs, ok := payload["directory_references"].([]map[string]any)
+	if !ok || len(refs) != 1 || refs[0]["downloads"] != nil {
+		t.Fatalf("expected a plain reference without mailroom polling: %+v", refs)
 	}
 }
 

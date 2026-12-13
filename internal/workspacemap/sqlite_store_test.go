@@ -72,6 +72,25 @@ func TestLoadReturnsDefaultLayoutWithoutWriting(t *testing.T) {
 	}
 }
 
+func TestAutomaticPlacementCannotOverwriteANewerLayout(t *testing.T) {
+	store, db := newTestStore(t)
+	seedWorkspace(t, db, "old", "new")
+	ctx := t.Context()
+	var initial int64
+	plan := Patch{IfRevision: &initial, Operations: []Operation{SetPositions(map[string]Point{"old": {X: 10}})}}
+	if _, err := store.Apply(ctx, "local", plan); err != nil {
+		t.Fatal(err)
+	}
+	plan.Operations[0].Positions = map[string]Point{"old": {}, "new": {X: 10}}
+	if _, err := store.Apply(ctx, "local", plan); !errors.Is(err, ErrStaleLayout) {
+		t.Fatalf("stale placement: %v", err)
+	}
+	got, err := store.Load(ctx, "local")
+	if err != nil || got.Revision != 1 || len(got.Positions) != 1 || got.Positions["old"].X != 10 {
+		t.Fatalf("partial write: %+v, %v", got, err)
+	}
+}
+
 func TestApplySetPositionsRoundTrips(t *testing.T) {
 	store, db := newTestStore(t)
 	ctx := context.Background()

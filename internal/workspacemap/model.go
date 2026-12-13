@@ -142,6 +142,8 @@ var (
 	// ErrInvalidPatch marks a structurally invalid patch: no operations, an
 	// unknown operation kind, or fields that do not belong to the stated kind.
 	ErrInvalidPatch = errors.New("invalid workspace map patch")
+	// ErrStaleLayout protects placement plans computed from free space.
+	ErrStaleLayout = errors.New("workspace map layout changed")
 	// ErrPatchTooLarge marks a patch that exceeds a documented bound.
 	ErrPatchTooLarge = errors.New("workspace map patch exceeds size limit")
 	// ErrInvalidCoordinate marks a non-finite or out-of-safe-range coordinate.
@@ -470,6 +472,7 @@ func ResetGroupAppearance(groupID string) Operation {
 // Patch is one bounded partial update. Operations apply in order within a
 // single transaction and produce a single new revision (FR-97).
 type Patch struct {
+	IfRevision *int64      `json:"if_revision,omitempty"`
 	Operations []Operation `json:"operations"`
 }
 
@@ -506,7 +509,7 @@ func NormalizePatch(patch Patch) (Patch, error) {
 	if len(patch.Operations) > MaxOperationsPerPatch {
 		return Patch{}, fmt.Errorf("%w: %d operations exceeds %d", ErrPatchTooLarge, len(patch.Operations), MaxOperationsPerPatch)
 	}
-	normalized := Patch{Operations: make([]Operation, 0, len(patch.Operations))}
+	normalized := Patch{IfRevision: patch.IfRevision, Operations: make([]Operation, 0, len(patch.Operations))}
 	for i, op := range patch.Operations {
 		normalizedOp, err := NormalizeOperation(op)
 		if err != nil {

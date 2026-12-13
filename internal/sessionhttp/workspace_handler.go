@@ -2773,7 +2773,9 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 		return
 	}
 
-	if id := diskWorkspace.AnchorDirectoryReferenceID(); id != "" && diskWorkspace.Kind != "group" {
+	// The Downloads mailroom lists files on mount and every 30 seconds.
+	// Neither Quick setup nor a single first look opts into that polling.
+	if id := diskWorkspace.AnchorDirectoryReferenceID(); id != "" && diskWorkspace.Kind != "group" && diskWorkspace.SharedData[everydayRootKey] == nil {
 		if ref, err := diskWorkspace.GetDirectoryReference(id); err == nil && h.downloadsReference(diskWorkspace.ID, ref) {
 			workspace.DownloadsDirectoryID = id
 		}

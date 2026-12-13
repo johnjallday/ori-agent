@@ -78,6 +78,8 @@ function init() {
   const access = document.getElementById('everydayAccess');
   const actions = document.getElementById('everydayActions');
   const panel = window.PersonalAssistantPanel;
+  const launcher = document.getElementById('cockpitQuickSetup');
+  const transition = window.OriCreationTransition;
   const input = document.getElementById('personalAssistantInput');
   let hq = '';
   let welcome = '';
@@ -96,6 +98,11 @@ function init() {
     }
   }
 
+  // The compact HQ receipt itself owns the drawer until finishWelcome.
+  // Only that handoff may retire an existing presentation.
+  function otherPresentation() {
+    return transition?.blocksReveal() && !(welcome === hq && transition.owner() === 'personal-hq');
+  }
   function allowed() {
     return welcomeAllowed({
       hq,
@@ -105,6 +112,7 @@ function init() {
       hash: location.hash,
       busy:
         document.hidden ||
+        otherPresentation() ||
         panel.conversationLocked() ||
         window.PersonalAssistantRecipient?.current()?.kind !== 'personal' ||
         window.PersonalAssistantFolderContext?.hasFolder?.() ||
@@ -193,6 +201,7 @@ function init() {
       choices.append(label);
     }
     update();
+    if (ready) offerNext(rows, () => review(rows));
     button(ready ? 'Done' : 'Maybe later', later);
     button('Show me a project folder', () => {
       close();
@@ -200,7 +209,52 @@ function init() {
     });
     present();
   }
-  function result(rows, outcome) {
+  function offerNext(rows, back) {
+    const downloads = rows.find(row => row.key === 'downloads' && row.look_review);
+    if (downloads) button('Take a look', () => reviewLook(downloads, back), true);
+    const ids = rows.map(row => row.workspace_id).filter(Boolean);
+    if (ids.length)
+      button('Explore my map', () => {
+        panel.close({ restoreFocus: false });
+        window.OriHomeCockpit.setView('map');
+        window.OriWorkspaceMap.framePlaced(ids);
+        document.getElementById('cockpitMap')?.focus();
+      });
+  }
+  function reviewLook(row, back) {
+    title.textContent = 'Let your manager look around Downloads?';
+    status.textContent = `${row.manager} will get listing tools for ${row.path}. A first-look ticket checks names, structure and metadata. A configured model may receive those details. No file contents, indexing, monitoring or changes.`;
+    access.hidden = true;
+    choices.replaceChildren();
+    actions.replaceChildren();
+    button(
+      'Allow and start first look',
+      async () => {
+        const version = generation;
+        actions.replaceChildren();
+        status.textContent = 'Opening the first-look ticket…';
+        const response = await fetch(
+          `/api/workspaces/${encodeURIComponent(row.workspace_id)}/folder-manager-look`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ agent: row.manager, link: row.look_review })
+          }
+        ).catch(() => null);
+        if (version !== generation) return;
+        title.textContent = response?.ok ? 'First look started' : 'Couldn’t confirm the first look';
+        status.textContent =
+          'Check the Downloads workspace for the saved ticket before trying again.';
+        row.look_review = '';
+        button('Back to setup', back);
+        present();
+      },
+      true
+    );
+    button('Not now', back);
+    present();
+  }
+  function result(rows, outcome, layoutFailed = false) {
     title.textContent = Object.keys(outcome.retry).length
       ? 'Some folders still need attention'
       : 'Your map is ready';
@@ -217,8 +271,51 @@ function init() {
         true
       );
     }
+    if (layoutFailed) {
+      title.textContent = 'Workspaces saved';
+      status.textContent += ' Placement couldn’t be confirmed. Retry just the layout.';
+      button('Retry layout', () => void place(rows, outcome), true);
+    }
+    offerNext(rows, () => result(rows, outcome, layoutFailed));
     button('Done', later);
     present();
+  }
+  async function place(rows, outcome) {
+    const ids = rows.map(row => row.workspace_id).filter(id => outcome.additions.has(id));
+    if (!ids.length) return result(rows, outcome);
+    const version = generation;
+    const current = () => generation === version && panel.isOpen() && !transition?.blocksReveal();
+    const map = window.OriWorkspaceMap;
+    const home = window.OriHomeCockpit;
+    for (const field of actions.querySelectorAll('button')) field.disabled = true;
+    status.textContent = 'Finding room on your map…';
+    let saved = false;
+    try {
+      if (!current() || !map?.canPresentHQCreation()) return;
+      home.setView('map');
+      if (!(await home.refreshQuietly()) || !current()) return;
+      saved = await map.placeAdditions(ids, current);
+      if (!saved || !current() || document.hidden || !transition) return;
+      const handle = transition.enter({
+        owner: 'everyday',
+        generation: version,
+        token: ids.join(',')
+      });
+      try {
+        transition.accept(handle);
+        if (map.framePlaced(ids)) {
+          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          await new Promise(resolve => setTimeout(resolve, reduced ? 950 : 1750));
+        }
+      } finally {
+        transition.release(handle, { reveal: version === generation });
+      }
+    } catch (_) {
+      // Layout and presentation can never turn a confirmed workspace into
+      // a second creation request. Retry reads the shared layout first.
+    } finally {
+      if (version === generation && panel.isOpen()) result(rows, outcome, !saved);
+    }
   }
   async function confirm(selected, additions) {
     if (pending || !Object.keys(selected).length) return;
@@ -228,7 +325,7 @@ function init() {
     status.textContent = 'Checking your selections…';
     try {
       const rows = await request(hq, 'setup', { selected });
-      if (version === generation) result(rows, setupResult(rows, selected, additions));
+      if (version === generation) await place(rows, setupResult(rows, selected, additions));
     } catch (_) {
       if (version !== generation) return;
       status.textContent = 'Couldn’t confirm the result. Retry to check these same folders.';
@@ -240,15 +337,25 @@ function init() {
       if (version === generation) pending = false;
     }
   }
-  async function open() {
-    if (pending || !allowed()) return;
+  async function open(manual = false) {
+    if (pending || !hq || otherPresentation() || (!manual && !allowed())) return;
     const version = ++generation;
     pending = true;
     try {
+      if (manual) {
+        if (welcome === hq) window.PersonalAssistantHQCard.finishWelcome();
+        if (!panel.isOpen() && !panel.open(launcher, { focus: false, preserveConversation: true }))
+          return;
+        title.textContent = 'Quick setup';
+        status.textContent = 'Checking your folders…';
+        choices.replaceChildren();
+        actions.replaceChildren();
+        access.hidden = true;
+        present();
+      }
       const rows = await request(hq, 'review');
-      if (version !== generation || !allowed()) return;
-      seen(hq, true);
-      window.PersonalAssistantHQCard.finishWelcome();
+      if (version !== generation || (!manual && !allowed())) return;
+      if (!manual) window.PersonalAssistantHQCard.finishWelcome();
       if (
         !panel.isOpen() &&
         !panel.open(document.getElementById('personalAssistantLauncher'), {
@@ -257,9 +364,16 @@ function init() {
         })
       )
         return;
+      seen(hq, true);
       review(rows);
     } catch (_) {
       // The existing HQ welcome remains usable when the review is unavailable.
+      if (manual && version === generation) {
+        status.textContent =
+          'Couldn’t check folders. Open Quick setup on the computer running Ori.';
+        button('Retry', () => void open(true));
+        button('Close', later);
+      }
     } finally {
       if (version === generation) pending = false;
     }
@@ -275,6 +389,7 @@ function init() {
     const next = pa?.state === 'active' ? pa.hq_workspace_id : '';
     if (next !== hq) close();
     hq = next;
+    if (launcher) launcher.hidden = !hq;
     schedule();
   }
   document.addEventListener('personal-assistant:hq-receipt', event => {
@@ -284,7 +399,9 @@ function init() {
   document.addEventListener('personal-assistant:status', event =>
     relationship(event.detail.personalAssistant)
   );
+  launcher?.addEventListener('click', () => void open(true));
   for (const event of [
+    'personal-assistant:conversation-loading',
     'personal-assistant:sent',
     'personal-assistant:folder-started',
     'personal-assistant:closed'

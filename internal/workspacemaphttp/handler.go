@@ -91,7 +91,8 @@ func (h *Handler) PatchLayout(w http.ResponseWriter, r *http.Request) {
 		// UserID exists in this struct only so a client that supplies one is
 		// told plainly that it is refused, rather than having it silently
 		// ignored and believing it targeted someone else's layout (FR-98).
-		UserID string `json:"user_id,omitempty"`
+		UserID     string `json:"user_id,omitempty"`
+		IfRevision *int64 `json:"if_revision,omitempty"`
 		// Operations stay raw until each one is decoded strictly below.
 		Operations []json.RawMessage `json:"operations"`
 	}
@@ -108,7 +109,7 @@ func (h *Handler) PatchLayout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.service.Apply(r.Context(), userID, workspacemap.Patch{Operations: operations})
+	result, err := h.service.Apply(r.Context(), userID, workspacemap.Patch{Operations: operations, IfRevision: req.IfRevision})
 	if err != nil {
 		h.respondError(w, err, "Failed to save the workspace map layout")
 		return
@@ -217,6 +218,8 @@ func (h *Handler) respondError(w http.ResponseWriter, err error, fallback string
 		// forbidden, so the API never confirms that another user's workspace
 		// exists.
 		_ = orihttp.RespondNotFound(w, "workspace not found")
+	case errors.Is(err, workspacemap.ErrStaleLayout):
+		_ = orihttp.RespondConflict(w, "the map changed; check available space again")
 	case errors.Is(err, workspacemap.ErrUnsupportedSchemaVersion):
 		_ = orihttp.RespondConflict(w, "this map layout was saved by a newer version of Ori")
 	case errors.Is(err, workspacemap.ErrServiceUnavailable),
