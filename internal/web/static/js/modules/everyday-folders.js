@@ -151,8 +151,14 @@ function init() {
   }
   function present() {
     card.hidden = false;
-    title.focus({ preventScroll: true });
-    card.scrollIntoView({ block: 'start' });
+    // Let the drawer own scrolling. Following the conversation tail would
+    // hide the heading or the first refused hire on short screens.
+    const issue = card.querySelector('.everyday-error:not([hidden])')?.closest('.everyday-role');
+    const focus = issue?.querySelector('input[type="text"]') || title;
+    focus.focus({ preventScroll: true });
+    if (window.PersonalAssistantTranscript)
+      window.PersonalAssistantTranscript.revealControl(issue || card, true);
+    else (issue || card).scrollIntoView({ block: 'start' });
   }
   function review(rows) {
     const checked = new Set();
@@ -168,7 +174,7 @@ function init() {
       : 'Choose the folders you want on Home. Your files stay where they are.';
     const selected = () => selectedReviews(rows, checked);
     const submit = button('', () => void confirm(selected()), true);
-    submit.hidden = ready;
+    submit.hidden = !rows.some(row => row.review && !row.problem && !row.workspace_id);
     const update = () => {
       const count = Object.keys(selected()).length;
       submit.textContent = setupLabel(count);
@@ -237,7 +243,7 @@ function init() {
     title.textContent = problem ? 'Check your team' : 'Meet your team';
     const filled = rows
       .filter(row => row.manager)
-      .map(row => `${folders[row.key][0]}: ${row.manager}`);
+      .map(row => `${folders[row.key][0]}: ${row.manager}.`);
     status.textContent = [
       `${drafts.length} open role${drafts.length === 1 ? '' : 's'}. Choose who to hire now.`,
       ...filled,
@@ -388,7 +394,11 @@ function init() {
     if (outcome.additions.size && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
       button(
         'Replay construction',
-        () => void construction(rows.filter(row => outcome.additions.has(row.workspace_id)))
+        () =>
+          void construction(
+            rows.filter(row => outcome.additions.has(row.workspace_id)),
+            true
+          )
       );
   }
   function result(rows, outcome, layoutFailed = false) {
@@ -421,7 +431,7 @@ function init() {
     button('Done', later);
     present();
   }
-  async function construction(built) {
+  async function construction(built, replay = false) {
     const version = generation;
     const map = window.OriWorkspaceMap;
     const ids = built.map(row => row.workspace_id);
@@ -444,7 +454,7 @@ function init() {
       // A missing renderer never changes the saved result.
     } finally {
       map?.queueBuildings([]);
-      if (version === generation && panel.isOpen()) present();
+      if (replay && version === generation && panel.isOpen()) present();
     }
   }
   async function place(rows, outcome, built = []) {
