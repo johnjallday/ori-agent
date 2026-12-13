@@ -290,22 +290,35 @@ function init() {
         title: `${row.manager} · ${roles[row.key].title}`,
         detail: `Hi, I’m ${row.manager}. ${roles[row.key].intro}`
       }));
+    const map = window.OriWorkspaceMap;
+    const ids = steps.map(row => row.workspace_id);
+    const animate =
+      ids.length &&
+      map?.queueManagers &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     try {
       const home = window.OriHomeCockpit;
-      const map = window.OriWorkspaceMap;
+      // The refresh draws the saved team. Stage just these new arrivals first
+      // so no portrait flashes into place before its walk, even on replay.
+      if (animate) map.queueManagers(ids);
       if (refresh && !(await home.refreshQuietly())) return;
-      if (!steps.length || version !== generation || !map.canPresentHQCreation() || !panel.isOpen())
+      if (!animate || version !== generation || !map.canPresentHQCreation() || !panel.isOpen())
         return;
       home.setView('map');
       await playEveryday({
         steps,
         version,
         current: () => generation === version,
-        frame: () => map.framePlaced([hq, ...steps.map(row => row.workspace_id)]),
-        start: row => walkFromHQ(hq, row)
+        frame: () => map.framePlaced([hq, ...ids]),
+        start: (row, index) => {
+          if (index) map.queueManagers(ids.slice(index));
+          return walkFromHQ(hq, row);
+        }
       });
     } catch (_) {
       // The receipt below also works without motion, portraits or a mounted map.
+    } finally {
+      if (animate) map.queueManagers([]);
     }
   }
   function summary(rows) {

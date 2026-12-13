@@ -5311,6 +5311,9 @@
   outline: none;
   box-shadow: none;
 }
+/* Keep the portrait slot measurable: the walker lands in it before the
+   saved portrait, name and commander's star take its place. */
+.ws-map-tile.is-awaiting-manager > :is(.ws-map-tile-team, .ws-map-tile-face, .ws-map-tile-crest),
 .ws-map-tile[data-build-reveal="playing"] .ws-map-tile-face,
 .ws-map-tile[data-build-reveal="playing"] .ws-map-tile-team {
   opacity: 0;

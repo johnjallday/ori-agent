@@ -3737,6 +3737,7 @@
       multiCls +
       (isHQ ? ' is-hq' : '') +
       (queuedBuildings.has(ws.id) ? ' is-awaiting-build' : '') +
+      (queuedManagers.has(ws.id) ? ' is-awaiting-manager' : '') +
       // A folder agent is working on this tile: the same line that lights its
       // LED also marks the tile, so the mark ends when the look ends, fails or
       // reports (visual-hire FR18).
@@ -5164,6 +5165,7 @@
   var arrivingBuilds = new Map();
   var activeBuilds = new Map();
   var queuedBuildings = new Set();
+  var queuedManagers = new Set();
   var settledBuilds = new Set();
 
   // Keeping the view centred when the container resizes.
@@ -11969,6 +11971,17 @@
     return true;
   }
 
+  // Update mounted tiles immediately. tileHTML reads the same queue when
+  // Home remounts the map (including when a new portrait finishes loading).
+  function queueTiles(ids, className) {
+    const queued = new Set(ids);
+    const container = lastMount && lastMount.container;
+    container?.querySelectorAll('.ws-map-tile[data-ws-id]').forEach(tile => {
+      tile.classList.toggle(className, queued.has(tile.dataset.wsId));
+    });
+    return queued;
+  }
+
   // Post-success flourish only. Remounted tiles inherit elapsed time, never a
   // second entrance. The coordinator owns eligibility, never the SVG.
   function playHQAssembly(workspaceId) {
@@ -13443,11 +13456,10 @@
     // Hide only the artwork while confirmed additions wait their turn. The
     // tile and its keyboard targets remain available across map refreshes.
     queueBuildings: function (ids) {
-      queuedBuildings = new Set(ids);
-      const container = lastMount && lastMount.container;
-      container?.querySelectorAll('.ws-map-tile[data-ws-id]').forEach(tile => {
-        tile.classList.toggle('is-awaiting-build', queuedBuildings.has(tile.dataset.wsId));
-      });
+      queuedBuildings = queueTiles(ids, 'is-awaiting-build');
+    },
+    queueManagers: function (ids) {
+      queuedManagers = queueTiles(ids, 'is-awaiting-manager');
     },
     needsPlacement: id => layoutState.status === 'ready' && !layoutState.positions[id],
     buildOnArrival: buildOnArrival,
