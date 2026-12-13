@@ -74,6 +74,7 @@ type Handler struct {
 	arrangementPlanning func(context.Context, projectlibrary.ArrangementPlanningRequest) (projectlibrary.ArrangementPlanningResult, error)
 	// libraryReader starts a read the owner asked for (home-songs-habits).
 	libraryReader                 func(context.Context, string, string) (projectlibrary.ProposalRun, error)
+	libraryTagAsker               func(context.Context, projectlibrary.Scope, projectlibrary.TagAsk) (projectlibrary.TagAnswer, error)
 	arrangementContext            func(context.Context, string, string) (projectlibrary.ArrangementPlanningContext, error)
 	workspaceTaskStore            workspace.Store
 	assistantLibraryRoots         *projectlibrary.Roots // host native chooser; never accepts a browser path

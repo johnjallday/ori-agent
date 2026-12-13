@@ -4,8 +4,8 @@
 // folder, newest first; songs in no folder by the year saved) and the round is
 // a view of the Songs dialog, not a dialog over it. Only the owner's press
 // writes: Save gives each song its own tags in one press of the tag write, a
-// song left without one is passed, Skip passes the batch. No model and no
-// manager is part of a round. Tags and names are untrusted text, set as text.
+// song left without one is passed, Skip passes the batch. Only Ask calls the
+// lead, for this draft alone. Tags and names are untrusted text, set as text.
 import { lowerNoun } from './library-open.js';
 import {
   LIST_UNDO_MS,
@@ -175,6 +175,8 @@ export class TagRoundDraft {
     // Per song: tag key -> the spelling shown; and the keys its name says.
     this.on = new Map(this.rows.map(row => [row.id, new Map()]));
     this.named = new Map(this.rows.map(row => [row.id, new Set()]));
+    this.suggested = new Map(this.rows.map(row => [row.id, new Set()]));
+    this.touched = new Map(this.rows.map(row => [row.id, new Set()]));
     // Tags this batch brought into play that the offers do not hold.
     this.extra = new Map();
     for (const row of this.rows) {
@@ -185,6 +187,40 @@ export class TagRoundDraft {
         this.named.get(row.id).add(key);
       }
     }
+  }
+
+  // An answer is for this draft only. The server already checked its words;
+  // check our list too in case the owner was editing it while the lead looked.
+  applySuggestions(suggestions, lead) {
+    const picks = new Map();
+    for (const { id } of this.rows) {
+      const row = new Map();
+      for (const tag of Array.isArray(suggestions?.[id]) ? suggestions[id] : []) {
+        const key = tagKey(tag);
+        const word = this.list
+          ? listSpelling(this.list, tag)
+          : this.uses.find(use => tagKey(use.value) === key)?.value;
+        if (word) row.set(key, word);
+        if (row.size === TAGS_PER_SONG) break;
+      }
+      if (row.size) picks.set(id, row);
+    }
+    if (!picks.size) return 0;
+    this.lead = lead;
+    for (const { id } of this.rows) {
+      const tags = this.on.get(id);
+      const touched = this.touched.get(id);
+      const previous = this.suggested.get(id);
+      for (const key of previous) {
+        if (!touched.has(key) && !this.named.get(id).has(key)) tags.delete(key);
+      }
+      previous.clear();
+      for (const [key, value] of picks.get(id) || []) {
+        if (!touched.has(key) && tags.size < TAGS_PER_SONG) tags.set(key, value);
+        if (tags.has(key) || touched.has(key)) previous.add(key);
+      }
+    }
+    return picks.size;
   }
 
   /** The spelling a tag is shown in: the Home's, else the first given. */
@@ -242,6 +278,8 @@ export class TagRoundDraft {
     const names = [];
     for (const row of this.rows) {
       if (this.on.get(row.id)?.delete(key)) names.push(text(row.name) || 'a song');
+      this.named.get(row.id)?.delete(key);
+      this.suggested.get(row.id)?.delete(key);
     }
     this.plus.delete(key);
     this.extra.delete(key);
@@ -287,7 +325,8 @@ export class TagRoundDraft {
         keys.add(key);
       }
     }
-    for (const key of named) {
+    const suggested = this.suggested.get(id) || new Set();
+    for (const key of [...named, ...suggested]) {
       if (!keys.has(key)) {
         values.push(this.spelling(key));
         keys.add(key);
@@ -297,7 +336,8 @@ export class TagRoundDraft {
       value,
       key: tagKey(value),
       on: on.has(tagKey(value)),
-      fromName: named.has(tagKey(value))
+      fromName: named.has(tagKey(value)),
+      ...(suggested.has(tagKey(value)) ? { fromLead: this.lead } : {})
     }));
   }
 
@@ -328,6 +368,7 @@ export class TagRoundDraft {
     const tags = this.on.get(id);
     if (!tags || !text(tag)) return false;
     const { key, spelled } = this.bring(tag);
+    this.touched.get(id).add(key);
     if (!on) {
       tags.delete(key);
       return true;
@@ -533,6 +574,8 @@ function chipButton(chip, { label, focusKey, onPress, disabled }) {
   hash.setAttribute('aria-hidden', 'true');
   element.append(hash, chip.value);
   if (chip.fromName) element.append(' ', node('span', 'tag-round-from-name', 'From the name'));
+  if (chip.fromLead)
+    element.append(' ', node('span', 'tag-round-from-name', `From ${chip.fromLead}`));
   element.addEventListener('click', onPress);
   return element;
 }
@@ -626,7 +669,17 @@ export function renderTagRound(section, view, on) {
   const { round, draft, field, words } = view;
   const name = field.label.toLowerCase();
   const disabled = Boolean(view.busy || view.readOnly);
-  section.replaceChildren();
+  // Keep the live region mounted across redraws so changes are announced even
+  // when the owner is working in a song's row when the answer arrives.
+  let status = section.querySelector('.tag-round-lead-status');
+  if (!status) {
+    status = node('p', 'tag-round-lead-status');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    section.append(status);
+  }
+  while (status.previousSibling) status.previousSibling.remove();
+  while (status.nextSibling) status.nextSibling.remove();
   const head = node('div', 'tag-round-head');
   const title = node('h3', '', `Add ${name}, ${countWord(ROUND_BATCH)} at a time`);
   title.id = 'projectLibraryTagRoundTitle';
@@ -636,17 +689,42 @@ export function renderTagRound(section, view, on) {
   stop.dataset.roundFocus = 'stop';
   stop.addEventListener('click', () => on.stop());
   head.append(title, stop);
-  section.append(head);
-  if (view.progress) section.append(node('p', 'tag-round-progress', view.progress));
-  section.append(resultLine(view, on));
-  section.append(
-    node(
+  status.before(head);
+  if (view.progress) status.before(node('p', 'tag-round-progress', view.progress));
+  status.before(resultLine(view, on));
+  const batch = round?.batch;
+  const lead = batch && !view.readOnly && text(round.lead);
+  if (lead) {
+    const ask = button(`Ask ${lead} for ${name}`);
+    ask.dataset.roundFocus = 'ask';
+    ask.setAttribute('aria-disabled', String(Boolean(disabled || view.asking)));
+    ask.addEventListener('click', () => on.ask());
+    const line = node('div', 'tag-round-lead');
+    const details = round.names
+      ? ' It also uses tempo, length, track count, track names, markers and regions where available.'
+      : round.details
+        ? ' It also uses tempo, length and track count where available.'
+        : '';
+    const note = node(
       'p',
       'tag-round-note',
-      'Ori goes by folders, save dates and what it read from each project file. It does not hear the songs, and it writes nothing until you press Save.'
-    )
-  );
-  const batch = round?.batch;
+      `${lead} goes by names, folders, save dates and how you use ${name}.${details} No audio is sent. Only Save adds ${name}.`
+    );
+    note.id = 'tagRoundLeadNote';
+    ask.setAttribute('aria-describedby', note.id);
+    line.append(ask, note);
+    status.before(line);
+  } else {
+    status.before(
+      node(
+        'p',
+        'tag-round-note',
+        'Ori goes by folders, save dates and what it read from each project file. It does not hear the songs, and it writes nothing until you press Save.'
+      )
+    );
+  }
+  const announcement = lead ? view.leadMessage || '' : '';
+  if (status.textContent !== announcement) status.textContent = announcement;
   if (!batch || !draft?.rows.length) {
     const end = roundEndView(round, { field, words });
     const box = node('div', 'tag-round-end');
@@ -760,7 +838,7 @@ export function renderTagRound(section, view, on) {
       for (const chip of draft.chips(row.id)) {
         chips.append(
           chipButton(chip, {
-            label: `${chip.value} for ${text(row.name) || 'this song'}${chip.fromName ? ', from the name' : ''}`,
+            label: `${chip.value} for ${text(row.name) || 'this song'}${chip.fromName ? ', from the name' : ''}${chip.fromLead ? `, from ${chip.fromLead}` : ''}`,
             focusKey: `chip:${row.id}:${chip.key}`,
             disabled,
             onPress: () => on.toggle(row.id, chip.value)
@@ -1026,6 +1104,8 @@ export class TagRoundView {
     }
     if (!this.open || this.start !== start) return;
     this.round = round;
+    this.asking = false;
+    this.leadMessage = '';
     if (!start.sitting)
       Object.assign(start, { left: round.left, passed: round.passed, sitting: round.sitting });
     this.pendingPress = null;
@@ -1059,6 +1139,8 @@ export class TagRoundView {
         field,
         words,
         progress: roundProgress(this.start, this.round),
+        asking: this.asking,
+        leadMessage: this.leadMessage,
         readOnly: this.readOnly(),
         busy: this.busy,
         message:
@@ -1084,6 +1166,7 @@ export class TagRoundView {
         moreOpen: this.moreOpen
       },
       {
+        ask: () => void this.ask(),
         editList: () => {
           this.editing = !this.editing;
           this.listMessage = '';
@@ -1248,7 +1331,6 @@ export class TagRoundView {
     this.listMessage = shown.message;
     this.listFocus = shown.focus || '';
     this.listAsk = shown.ask || null;
-    if (shown.list) this.setList(shown.list);
     const outcome = result.outcome;
     if (edit.action === 'remove' && outcome && !outcome.refused) {
       const value = outcome.value || edit.value;
@@ -1256,6 +1338,7 @@ export class TagRoundView {
       if (names.length) this.listMessage += ` ${droppedPicksText(value, names)}`;
       if (shown.undo) this.setListUndo(shown.undo);
     }
+    if (shown.list) this.setList(shown.list);
     this.render();
     this.listFocus = '';
   }
@@ -1263,6 +1346,11 @@ export class TagRoundView {
   setList(view) {
     if (this.round) this.round.tag_list = view;
     this.draft.list = tagList({ tag_list: view });
+    for (const keys of this.draft.suggested.values()) {
+      for (const key of keys) {
+        if (!listSpelling(this.draft.list, key)) this.draft.dropWord(key);
+      }
+    }
   }
 
   setListUndo(edit) {
@@ -1308,10 +1396,56 @@ export class TagRoundView {
     this.message = `${names.join(', ') || 'That song'} already ${names.length === 1 ? 'has' : 'have'} ${TAGS_PER_SONG} ${field.label.toLowerCase()}.`;
   }
 
+  // An asynchronous answer can arrive in the middle of typing a new tag.
+  renderAsk() {
+    const inputs = () => this.host.section()?.querySelectorAll('input[data-round-focus]') || [];
+    const typed = new Map([...inputs()].map(input => [input.dataset.roundFocus, input.value]));
+    this.render();
+    for (const input of inputs()) {
+      if (typed.has(input.dataset.roundFocus)) input.value = typed.get(input.dataset.roundFocus);
+    }
+  }
+
+  async ask() {
+    const draft = this.draft;
+    const lead = this.round?.lead;
+    if (!this.open || this.asking || this.busy || this.readOnly() || !lead || !draft?.rows.length)
+      return;
+    const name = this.host.field().label.toLowerCase();
+    const rows = draft.rows.map(({ id, entry_revision, fields_revision }) => ({
+      id,
+      entry_revision,
+      fields_revision
+    }));
+    this.asking = true;
+    this.leadMessage = `${lead} is looking at this batch…`;
+    this.renderAsk();
+    let answer, refusal;
+    try {
+      answer = await this.host.post(`/tags/round/ask?${this.roundQuery()}`, {
+        lead,
+        rows,
+        details: this.round.details,
+        names: this.round.names
+      });
+    } catch (error) {
+      if (error?.reason) refusal = error.message;
+    }
+    if (!this.open || this.draft !== draft || !this.asking) return;
+    this.asking = false;
+    const n = this.readOnly() ? 0 : draft.applySuggestions(answer?.suggestions, lead);
+    this.leadMessage = n
+      ? `${lead} suggested ${name} for ${n} of ${songs(this.host.words(), rows.length)}. Nothing is saved until you press Save.`
+      : refusal || 'Nothing was suggested. Your choices are unchanged.';
+    this.renderAsk();
+  }
+
   async press(entries, skip, listAdds = []) {
     const field = this.host.field();
     if (this.busy || this.readOnly() || !field || !entries.length) return;
     this.busy = true;
+    this.asking = false;
+    this.leadMessage = '';
     // Keyboard focus comes back to the pressed button once the next batch is
     // drawn, so Save, Save, Save goes on by keyboard alone.
     this.restore = skip ? 'skip' : 'save';
@@ -1357,6 +1491,8 @@ export class TagRoundView {
     const undo = this.undo;
     const start = this.start;
     if (!undo || this.busy) return;
+    this.asking = false;
+    this.leadMessage = '';
     this.clearUndo();
     this.busy = true;
     this.restore = 'title';

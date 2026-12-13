@@ -267,6 +267,112 @@ test('a tag in use keeps its spelling, and one the name says starts on, marked',
   });
 });
 
+test('lead picks respect the list, the cap, name matches and all owner presses', () => {
+  const uses = ['Pop', 'rock', 'jazz', 'beat'].map(value => ({ value, count: 1 }));
+  const draft = new TagRoundDraft(
+    { rows: [row('a', '', { from_name: ['Pop', 'jazz'] }), row('b', '')] },
+    uses
+  );
+  draft.toggle('a', 'jazz');
+  draft.setAll('rock', true);
+  draft.setAll('rock', false);
+  draft.set('b', 'beat', true);
+  assert.equal(
+    draft.applySuggestions({ a: ['#pop', 'jazz', 'rock', 'made up'], outside: ['beat'] }, 'Rowan'),
+    1
+  );
+  assert.deepEqual(draft.tagsOf('a'), ['Pop']);
+  assert.deepEqual(draft.tagsOf('b'), ['beat']);
+  assert.deepEqual(draft.chips('a')[0], {
+    value: 'Pop',
+    key: 'pop',
+    on: true,
+    fromName: true,
+    fromLead: 'Rowan'
+  });
+  draft.applySuggestions({ a: ['beat'], b: ['Pop'] }, 'Rowan');
+  assert.deepEqual(draft.tagsOf('a'), ['Pop', 'beat']);
+  assert.equal(draft.applySuggestions({ a: ['invented'] }, 'Rowan'), 0);
+  assert.deepEqual(draft.tagsOf('a'), ['Pop', 'beat']);
+  draft.toggle('b', 'Pop');
+  draft.toggle('b', 'Pop');
+  draft.applySuggestions({ a: ['jazz'] }, 'Rowan');
+  assert.deepEqual(draft.tagsOf('a'), ['Pop']);
+  assert.deepEqual(draft.tagsOf('b'), ['beat', 'Pop']);
+  draft.addTyped('1,2,3,4,5,6,7', 'a');
+  draft.applySuggestions({ a: ['beat'] }, 'Rowan');
+  assert.equal(draft.tagsOf('a').length, 8);
+});
+
+test('only Ask starts a turn; a late answer stays with its draft and Save remains the bulk write', async () => {
+  const posts = [];
+  let reply;
+  const view = new TagRoundView({
+    section: () => null,
+    field: () => FIELD,
+    words: () => WORDS,
+    readOnly: () => false,
+    timeZone: () => 'UTC',
+    request: async () => ({
+      sitting: '2026-12-12T10:00:00Z',
+      lead: 'Rowan',
+      details: true,
+      names: true,
+      batch: { rows: [row('a', '', { entry_revision: 4 })] },
+      tag_list: {
+        kinds: [{ id: 'type', label: 'Type', words: [{ value: 'Song' }, { value: 'Beat' }] }]
+      }
+    }),
+    post: async (path, body) => {
+      posts.push({ path, body });
+      if (path.startsWith('/tags/round/ask'))
+        return new Promise(resolve => {
+          reply = resolve;
+        });
+      return { updated: [] };
+    }
+  });
+  await view.begin({ first: 'new' });
+  assert.equal(posts.length, 0);
+  const late = view.ask();
+  assert.match(view.leadMessage, /Rowan is looking/);
+  await view.ask();
+  assert.equal(posts.length, 1);
+  assert.match(posts[0].path, /^\/tags\/round\/ask\?.*first=new$/);
+  assert.deepEqual(posts[0].body, {
+    lead: 'Rowan',
+    details: true,
+    names: true,
+    rows: [{ id: 'a', entry_revision: 4, fields_revision: 0 }]
+  });
+  await view.begin();
+  reply({ suggestions: { a: ['Song'] } });
+  await late;
+  assert.deepEqual(view.draft.tagsOf('a'), []);
+  const pending = view.ask();
+  view.draft.toggle('a', 'Beat');
+  view.draft.toggle('a', 'Beat');
+  reply({ suggestions: { a: ['Song', 'Beat'] } });
+  await pending;
+  assert.deepEqual(view.draft.tagsOf('a'), ['Song']);
+  assert.match(
+    view.leadMessage,
+    /Rowan suggested tags for 1 of 1 song\. Nothing is saved until you press Save/
+  );
+  view.setList({ kinds: [{ id: 'type', label: 'Type', words: [{ value: 'Beat' }] }] });
+  assert.deepEqual(view.draft.tagsOf('a'), []);
+  assert.equal(
+    view.draft.chips('a').some(chip => chip.value === 'Song'),
+    false
+  );
+  view.draft.toggle('a', 'Beat');
+  await view.press(view.draft.entries(FIELD), false);
+  assert.equal(posts[2].path, '/projects/fields/bulk');
+  assert.deepEqual(posts[2].body.entries, [
+    { entry_id: 'a', if_fields_revision: 0, tags: { id: 'tags', add: ['Beat'] } }
+  ]);
+});
+
 test('a song holds at most eight tags', () => {
   const draft = new TagRoundDraft({ rows: [row('a', '')] }, []);
   assert.deepEqual(draft.addTyped('1,2,3,4,5,6,7,8'), { full: [] });

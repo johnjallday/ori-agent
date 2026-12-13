@@ -82,12 +82,12 @@ type ManagerRunContext struct {
 // RunModeBrief marks a receipt whose turn writes a collection brief.
 const RunModeBrief = "brief"
 
-// ProposalRun is the one durable receipt per scan's review turn.
+// ProposalRun is the durable receipt of a scan review or owner-requested turn.
 type ProposalRun struct {
 	ScanID    string `json:"scan_id"`
 	Status    string `json:"status"` // started, finished, skipped
 	Reason    string `json:"reason,omitempty"`
-	Mode      string `json:"mode,omitempty"` // "" (suggestions) or "brief"
+	Mode      string `json:"mode,omitempty"` // "" (proposals), "brief", "read" or "tags"
 	AgentName string `json:"agent_name,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Proposals int    `json:"proposals"`
@@ -121,10 +121,11 @@ func proposalRunsValid(runs []ProposalRun, scans map[string]bool) bool {
 	}
 	seen := make(map[string]bool, len(runs))
 	for _, run := range runs {
-		if run.ScanID == "" || !validText(run.ScanID, 160) || seen[run.ScanID] || (!scans[run.ScanID] && !readRun(run)) ||
+		if run.ScanID == "" || !validText(run.ScanID, 160) || seen[run.ScanID] || (!scans[run.ScanID] && !readRun(run) && !tagRun(run)) ||
 			!validText(run.AgentName, 160) || !validText(run.Model, 160) || run.Proposals < 0 ||
 			run.Proposals > maxRunProposals || run.Tokens < 0 || !validRuleCount(run.Rules) || run.StartedAt.IsZero() ||
-			(run.Mode != "" && run.Mode != RunModeBrief && run.Mode != RunModeRead) || (run.Mode == RunModeRead) != readRun(run) ||
+			(run.Mode != "" && run.Mode != RunModeBrief && !readRun(run) && !tagRun(run)) ||
+			run.Mode == RunModeTags && (run.Proposals != 0 || run.AfterFill != nil) ||
 			!run.AfterFill.valid() ||
 			(run.FinishedAt != nil && run.FinishedAt.Before(run.StartedAt)) {
 			return false
@@ -182,7 +183,7 @@ func admitRunProposal(doc *Document, proposal *ManagerProposal, authority Manage
 		return ErrConflict
 	}
 	receipt, ok := findProposalRun(*doc, run.ScanID)
-	if !ok || receipt.Status != runStarted {
+	if !ok || receipt.Status != runStarted || tagRun(receipt) {
 		return ErrConflict // The turn ended (or was swept); nothing more may be filed under it.
 	}
 	if proposal.Kind == "project_review" {
@@ -264,13 +265,12 @@ func (s *Store) claimProposalRun(scope Scope, run ProposalRun) (ProposalRun, boo
 				if _, ok := findProposalRun(*current, run.ScanID); ok {
 					return "", ErrConflict
 				}
-				if readRun(run) {
-					// An asked read names no scan, and starts only while no other
-					// turn of the Manager runs.
-					for _, other := range current.ProposalRuns {
-						if s.presentRun(other).Status == runStarted {
-							return "", ErrReadBusy
-						}
+				asked := readRun(run) || tagRun(run)
+				if asked {
+					// Neither owner request names a scan. Check under the write
+					// fence too: another process may have claimed the turn.
+					if s.liveTurnReceipt(*current) {
+						return "", ErrReadBusy
 					}
 				} else {
 					known := false
@@ -282,7 +282,7 @@ func (s *Store) claimProposalRun(scope Scope, run ProposalRun) (ProposalRun, boo
 					}
 				}
 				candidate := run
-				if candidate.Status == runStarted && !readRun(run) && (current.Digest == nil || current.Digest.ScanID != run.ScanID) {
+				if candidate.Status == runStarted && !asked && (current.Digest == nil || current.Digest.ScanID != run.ScanID || s.tagTurnLive(*current)) {
 					at := s.now().UTC()
 					candidate.Status, candidate.Reason, candidate.FinishedAt = runSkipped, "superseded", &at
 				}
@@ -314,7 +314,7 @@ func pruneProposalRuns(doc *Document) {
 	for len(doc.ProposalRuns) >= maxProposalRuns {
 		dropped := false
 		for i, run := range doc.ProposalRuns {
-			if run.Status != runStarted {
+			if run.Status != runStarted && !run.AfterFill.live() {
 				doc.ProposalRuns = append(doc.ProposalRuns[:i], doc.ProposalRuns[i+1:]...)
 				dropped = true
 				break
@@ -456,6 +456,8 @@ type ManagerRunHost struct {
 	// Tools builds the instance-bearing tools for exactly this authority
 	// (including its Run context); the turn filters them to the allowlist.
 	Tools func(authority ManagerAuthority) []toolapi.Tool
+	// TagField resolves the enabled package's current tags field only for an owner's ask.
+	TagField func(home *workspace.Workspace) (WordsField, bool)
 	// Guidance is the Manager's own skill text from its installed package, or
 	// "" when it cannot be resolved exactly. The judgement of a reading is the
 	// package's: without it the turn gets no reading tools.
@@ -816,6 +818,9 @@ type managerTurnPrompt struct {
 	reading, fill bool
 	steps         int
 	answered      func(result string)
+	// A one-shot answer tool is local to this request, never registered in chat.
+	// It replaces the entire tool set, including the usual reads.
+	onlyTool toolapi.Tool
 }
 
 // The only write tool of a brief turn. It exists only inside that turn.
@@ -869,12 +874,18 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 	prompt managerTurnPrompt, spent *turnSpend) (status, reason string, saved int) {
 	available := make(map[string]toolapi.Tool)
 	var specs []llm.Tool
-	for _, tool := range r.host.Tools(authority) {
+	var tools []toolapi.Tool
+	if prompt.onlyTool != nil {
+		tools = []toolapi.Tool{prompt.onlyTool}
+	} else {
+		tools = r.host.Tools(authority)
+	}
+	for _, tool := range tools {
 		if tool == nil {
 			continue
 		}
 		definition := tool.Definition()
-		if !prompt.tools[definition.Name] && (prompt.reading || prompt.fill || !managerRunReadTools[definition.Name]) {
+		if prompt.onlyTool == nil && !prompt.tools[definition.Name] && (prompt.reading || prompt.fill || !managerRunReadTools[definition.Name]) {
 			continue
 		}
 		if _, dup := available[definition.Name]; dup {
@@ -945,6 +956,10 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 					encoded, _ := json.Marshal(map[string]string{"error": callErr.Error()})
 					result = string(encoded)
 				default:
+					if prompt.onlyTool != nil {
+						spent.steps++
+						return runFinished, "", 1
+					}
 					result = out
 					if prompt.answered != nil {
 						prompt.answered(out)

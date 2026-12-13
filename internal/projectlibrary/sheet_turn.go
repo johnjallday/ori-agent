@@ -253,7 +253,7 @@ func (s *Store) claimBriefAfterFill(scope Scope, scanID, fillID, model string) (
 				return s.providerWritable(scope, home)
 			},
 			func(current *Document) (string, error) {
-				if current.Digest == nil || current.Digest.ScanID != scanID {
+				if current.Digest == nil || current.Digest.ScanID != scanID || s.tagTurnLive(*current) {
 					return "", errNoRunChange
 				}
 				for i := range current.ProposalRuns {

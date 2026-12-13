@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/homesheet"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -49,8 +50,8 @@ const NotReadNoGrammar = "no_grammar"
 // SongLearned is what a song's own page shows under "Learned from the project
 // file": the names read from the file that dates it, or why it was not read
 // (NotReadTooLarge, NotReadUnreadable or NotReadNoGrammar). It is shown to the
-// person only, on the song card and the shelf's detail; rows, the roster and
-// everything the Manager is given carry numbers only.
+// person on the song card and the shelf's detail. Only an explicit batch tag
+// ask also uses learnedFrom for the lead; rows, roster and tools stay numeric.
 type SongLearned struct {
 	SongNames
 	NotRead string `json:"not_read,omitempty"`
@@ -98,13 +99,31 @@ func learnedFrom(entry Entry, roots map[string]Root, inactive map[string]bool, c
 // LearnedSong is one song of one folder as that folder's own agent may be given
 // it for a turn: its name, the numbers, and, under a consent that covers names,
 // the names read from its project file, or why it was not read (NotRead). It is
-// read by no one but the folder agent's own turns; rows, the roster and the
+// projected only into scoped song references; rows, the roster and the
 // Manager's tools never carry it.
 type LearnedSong struct {
 	Name    string
 	Facts   *SongFacts
 	Names   *SongNames
 	NotRead string
+}
+
+// ReferenceSong adapts an already consent-checked projection for the shared
+// bounded, fenced reference. It never looks up more information about a song.
+func (s LearnedSong) ReferenceSong() folderlook.Song {
+	turn := folderlook.Song{Name: s.Name, NotRead: s.NotRead}
+	if f := s.Facts; f != nil {
+		turn.TempoBPM, turn.TempoVaries = f.TempoBPM, f.TempoVaries
+		turn.LengthSeconds, turn.TrackCount = f.LengthSeconds, f.TrackCount
+	}
+	if n := s.Names; n != nil {
+		turn.Tracks, turn.TracksLeftOut = slices.Clone(n.Tracks), n.TracksLeftOut
+		turn.MarkersLeftOut = n.MarkersLeftOut
+		for _, m := range n.Markers {
+			turn.Markers = append(turn.Markers, folderlook.SongMarker{Name: m.Name, At: m.At, End: m.End})
+		}
+	}
+	return turn
 }
 
 // Empty says the song's file was read under a names consent and held nothing

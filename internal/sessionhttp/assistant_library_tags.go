@@ -1,58 +1,74 @@
 package sessionhttp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // A tagging round in the Songs dialog (home-songs-tagging): the songs with no
 // tags, a batch at a time. Its saves are the one tag write
-// (CommitAssistantLibraryBulkFields with a patch per song); these two routes
-// read the round and take its passes back. A Home whose words declare no tags
+// (CommitAssistantLibraryBulkFields with a patch per song). Asking for words
+// returns a draft only. A Home whose words declare no tags
 // field (none declared, or its package turned off) has no round.
 
-// GetAssistantLibraryTagRound answers the round as it stands now: how many
-// songs are left and passed, the next batch, the tags in use, and whether the
-// Home can be changed now. It never scans or writes.
-func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Request) {
-	scope, station, ok := h.assistantLibraryScope(w, r)
-	if !ok {
-		return
-	}
+// The ask redraws the same sitting, including first=new, on the server.
+func tagRoundQuery(w http.ResponseWriter, r *http.Request) (start time.Time, newFirst, ok bool) {
 	values := r.URL.Query()
 	for name, list := range values {
 		if (name != "time_zone" && name != "sitting" && name != "first") || len(list) != 1 {
 			_ = orihttp.RespondBadRequest(w, "Invalid tagging round request")
-			return
+			return start, false, false
 		}
 	}
 	// first=new: a round opened from the lead's line about new songs with no
 	// tags puts those songs first (lead-brings-up-tags).
-	newFirst := values.Has("first")
+	newFirst = values.Has("first")
 	if newFirst && values.Get("first") != "new" {
 		_ = orihttp.RespondBadRequest(w, "Invalid tagging round request")
-		return
+		return start, false, false
 	}
 	// The browser echoes the server clock verbatim (including sub-millisecond
 	// precision). It never compares device clocks or stores a sitting.
-	var start time.Time
 	sitting := values.Get("sitting")
-	if sitting == "new" {
+	if sitting == "new" && r.Method == http.MethodGet {
 		start = time.Now().UTC()
-		sitting = start.Format(time.RFC3339Nano)
 	} else if values.Has("sitting") {
 		var err error
 		start, err = time.Parse(time.RFC3339Nano, sitting)
 		if err != nil || start.IsZero() || start.After(time.Now()) {
 			_ = orihttp.RespondBadRequest(w, "Invalid tagging round sitting")
-			return
+			return start, false, false
 		}
 	}
-	tags, declared := h.projectCardWords(station).TagsField()
+	return start, newFirst, true
+}
+
+// LibraryTagField resolves the current enabled package's field for an ask.
+func (h *Handler) LibraryTagField(home *workspace.Workspace) (projectlibrary.WordsField, bool) {
+	return h.projectCardWords(home).TagsField()
+}
+
+// GetAssistantLibraryTagRound draws the next batch. It never scans or writes.
+func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Request) {
+	scope, station, ok := h.assistantLibraryScope(w, r)
+	if !ok {
+		return
+	}
+	start, newFirst, ok := tagRoundQuery(w, r)
+	if !ok {
+		return
+	}
+	sitting := ""
+	if !start.IsZero() {
+		sitting = start.Format(time.RFC3339Nano)
+	}
+	tags, declared := h.LibraryTagField(station)
 	if !declared {
 		_ = orihttp.RespondConflict(w, "This Base has no tags to add")
 		return
@@ -61,7 +77,7 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 	if newFirst {
 		read = h.assistantLibraryStore().TagRoundNewFirst
 	}
-	round, err := read(scope, tags.ID, tags.TagKinds, values.Get("time_zone"), start)
+	round, err := read(scope, tags.ID, tags.TagKinds, r.URL.Query().Get("time_zone"), start)
 	if err != nil {
 		respondLibraryReadError(w, err)
 		return
@@ -69,11 +85,64 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 	if round.Batch != nil && round.Batch.Rows == nil {
 		round.Batch.Rows = []projectlibrary.TagRoundRow{}
 	}
+	readOnly := !h.assistantLibraryProviderEvidence(scope, station)
+	lead := ""
+	if !readOnly && h.libraryTagAsker != nil {
+		lead = projectlibrary.TagLead(station)
+	}
+	consent := station.GetAssistantProgramState().GetSongDetailsConsent()
 	_ = orihttp.RespondSuccess(w, struct {
 		projectlibrary.TagRound
 		ReadOnly bool   `json:"read_only"`
 		Sitting  string `json:"sitting,omitempty"`
-	}{round, !h.assistantLibraryProviderEvidence(scope, station), sitting})
+		Lead     string `json:"lead,omitempty"`
+		Details  bool   `json:"details,omitempty"`
+		Names    bool   `json:"names,omitempty"`
+	}{round, readOnly, sitting, lead, consent.Active(), consent.CoversNames()})
+}
+
+func (h *Handler) SetLibraryTagAsker(ask func(context.Context, projectlibrary.Scope, projectlibrary.TagAsk) (projectlibrary.TagAnswer, error)) {
+	h.libraryTagAsker = ask
+}
+
+// AskAssistantLibraryTags handles the owner's POST only. No other route
+// launches this turn, and its result has no confirm or write endpoint.
+func (h *Handler) AskAssistantLibraryTags(w http.ResponseWriter, r *http.Request) {
+	scope, home, ok := h.assistantLibraryScope(w, r)
+	if !ok {
+		return
+	}
+	start, first, ok := tagRoundQuery(w, r)
+	if !ok {
+		return
+	}
+	var ask projectlibrary.TagAsk
+	if !decodeLibraryAction(w, r, &ask) {
+		return
+	}
+	ask.Sitting, ask.NewFirst, ask.TimeZone = start, first, r.URL.Query().Get("time_zone")
+	refuse := func(reason, message string) {
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"error": message, "reason": reason})
+	}
+	if _, declared := h.LibraryTagField(home); !declared || !h.assistantLibraryProviderEvidence(scope, home) || h.libraryTagAsker == nil {
+		refuse("unavailable", "This Base can’t be changed right now. Nothing was suggested.")
+		return
+	}
+	answer, err := h.libraryTagAsker(r.Context(), scope, ask)
+	switch {
+	case err == nil:
+		_ = orihttp.RespondSuccess(w, answer)
+	case errors.Is(err, projectlibrary.ErrNoManager):
+		refuse("no_manager", "This Base has no manager yet. Hire one on Team and settings, then ask again.")
+	case errors.Is(err, projectlibrary.ErrNoManagerModel):
+		refuse("no_model", "Your manager has no model it can use. Choose one for it on Team and settings, then ask again.")
+	case errors.Is(err, projectlibrary.ErrReadBusy):
+		refuse("busy", "Your manager is already reading. Try again when it is done.")
+	case errors.Is(err, projectlibrary.ErrConflict):
+		refuse("changed", "This batch changed. Reopen the round to ask again.")
+	default:
+		refuse("unavailable", "Your manager could not be asked just now. Nothing was suggested.")
+	}
 }
 
 type libraryTagListRequest struct {

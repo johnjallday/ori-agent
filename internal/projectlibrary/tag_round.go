@@ -19,8 +19,8 @@ import (
 // the server draws it again on every read, from every song the Home keeps:
 // the same read on another computer opens the same batch, a song tagged
 // elsewhere is simply not in the next one, and a song a reading leaves out is
-// never in one. Ori goes by folders, save dates and the facts it read; no
-// model and no manager is part of a round, and only the owner's press writes.
+// never in one. Drawing a round never calls a model. The owner can separately
+// ask the lead for words for this batch; only Save writes tags.
 
 // TagRoundBatch is the most songs one batch shows.
 const TagRoundBatch = 8
@@ -64,7 +64,8 @@ type TagBatch struct {
 // shows on until the owner turns them off.
 type TagRoundRow struct {
 	SearchRow
-	FromName []string `json:"from_name,omitempty"`
+	EntryRevision int64    `json:"entry_revision"`
+	FromName      []string `json:"from_name,omitempty"`
 }
 
 // songsToTag counts every kept song with no tags, regardless of its last pass,
@@ -92,6 +93,7 @@ type roundGroup struct {
 
 type roundCandidate struct {
 	row      SearchRow
+	revision int64
 	group    *roundGroup
 	passedAt time.Time // zero sorts never-passed songs first
 	first    bool      // a new song a round opened from the lead's line puts first
@@ -132,6 +134,13 @@ func (s *Store) tagRound(scope Scope, fieldID string, kinds *projecttemplates.Pr
 	if err != nil {
 		return TagRound{}, err
 	}
+	return s.drawTagRound(scope, doc, state, fieldID, kinds, timeZone, startedAt, newFirst), nil
+}
+
+// drawTagRound also lets an ask check the batch and build its reference from
+// one snapshot, without accepting names, facts or list words from the client.
+func (s *Store) drawTagRound(scope Scope, doc Document, state *workspace.AssistantProgramState, fieldID string,
+	kinds *projecttemplates.ProjectCardTagKinds, timeZone string, startedAt time.Time, newFirst bool) TagRound {
 	round := TagRound{Tags: doc.TagUses(fieldID), Revision: doc.Revision}
 	round.TagList = drawListFor(fieldID, kinds, doc.TagList, round.Tags)
 	known := round.Tags
@@ -145,7 +154,7 @@ func (s *Store) tagRound(scope Scope, fieldID string, kinds *projecttemplates.Pr
 	groups, songs, passed := s.roundCandidates(scope, doc, state, fieldID, timeZone, startedAt, first)
 	round.Left, round.Passed = len(songs), passed
 	if len(songs) == 0 {
-		return round, nil
+		return round
 	}
 	group := songs[0].group
 	batch := &TagBatch{By: group.by, Label: group.label, Left: group.left}
@@ -163,10 +172,11 @@ func (s *Store) tagRound(scope Scope, fieldID string, kinds *projecttemplates.Pr
 		if song.group != group || song.passedAt.IsZero() != songs[0].passedAt.IsZero() || song.first != songs[0].first {
 			break // never mix fresh songs with the pass queue, or new songs with the rest, in one batch
 		}
-		batch.Rows = append(batch.Rows, TagRoundRow{SearchRow: song.row, FromName: tagsFromName(song.row.Name, folder, known)})
+		batch.Rows = append(batch.Rows, TagRoundRow{SearchRow: song.row, EntryRevision: song.revision,
+			FromName: tagsFromName(song.row.Name, folder, known)})
 	}
 	round.Batch = batch
-	return round, nil
+	return round
 }
 
 func (s *Store) roundCandidates(scope Scope, doc Document, state *workspace.AssistantProgramState, fieldID, timeZone string,
@@ -213,7 +223,7 @@ func (s *Store) roundCandidates(scope Scope, doc Document, state *workspace.Assi
 		if len(row.Tags) != 0 {
 			continue
 		}
-		song := roundCandidate{group: group, row: row, first: first[entry.ID]}
+		song := roundCandidate{group: group, row: row, revision: entry.Revision, first: first[entry.ID]}
 		if at := entry.TagsPassedAt; at != nil {
 			if !at.Before(startedAt) {
 				passed++

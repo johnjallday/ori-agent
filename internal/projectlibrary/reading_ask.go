@@ -75,7 +75,7 @@ func (s *Store) lastAsked(doc Document) *ReadingAsked {
 // receipt started and not past its deadline.
 func (s *Store) liveTurnReceipt(doc Document) bool {
 	for _, run := range doc.ProposalRuns {
-		if s.presentRun(run).Status == runStarted {
+		if current := s.presentRun(run); current.Status == runStarted || current.AfterFill.live() {
 			return true
 		}
 	}

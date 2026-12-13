@@ -241,19 +241,7 @@ func (f folderAgentSongs) Facts(_ context.Context, rec folderagent.Record, homeI
 func learnedSongs(in []projectlibrary.LearnedSong) []folderlook.Song {
 	out := make([]folderlook.Song, 0, len(in))
 	for _, song := range in {
-		turn := folderlook.Song{Name: song.Name, NotRead: song.NotRead}
-		if song.Facts != nil {
-			turn.TempoBPM, turn.TempoVaries = song.Facts.TempoBPM, song.Facts.TempoVaries
-			turn.LengthSeconds, turn.TrackCount = song.Facts.LengthSeconds, song.Facts.TrackCount
-		}
-		if song.Names != nil {
-			turn.Tracks, turn.TracksLeftOut = append([]string(nil), song.Names.Tracks...), song.Names.TracksLeftOut
-			turn.MarkersLeftOut = song.Names.MarkersLeftOut
-			for _, m := range song.Names.Markers {
-				turn.Markers = append(turn.Markers, folderlook.SongMarker{Name: m.Name, At: m.At, End: m.End})
-			}
-		}
-		out = append(out, turn)
+		out = append(out, song.ReferenceSong())
 	}
 	return out
 }
