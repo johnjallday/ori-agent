@@ -43,6 +43,8 @@ type Handler struct {
 	// linkedFolderMover moves the folders a picture names (home-songs-folders).
 	// Optional: without it no folder moves from the Songs list.
 	linkedFolderMover       LinkedFolderMover
+	everydayMu              sync.Mutex // serialize quick setup, including manager reservation and replay
+	everydayAllowed         func(*http.Request, string) bool
 	folderManager           *folderagent.Service
 	folderSearch            *filesearch.Service
 	folderSearchAllowed     func(*http.Request, string) bool

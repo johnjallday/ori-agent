@@ -224,7 +224,7 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 			return anchorError("folder_review_changed", "The selected folder changed. Choose it again.", http.StatusConflict)
 		}
 	}
-	if _, err := h.validateAnchorPath(path, ws.ID); err != nil {
+	if _, err := h.validateCreationAnchor(ctx, path, ws.ID); err != nil {
 		return err
 	}
 	var err error
@@ -292,7 +292,10 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 			if !view.Internal && !view.Missing && stored.ID != "" && stored.WorkspaceID == full.ID && stored.Purpose == "" {
 				switch h.folderManager.KnownRootPolicy(stored.Path) {
 				case folderlook.RootDownloads:
-					ref["downloads"] = true
+					// The workspace's mailroom also polls on a directory hint.
+					if refID != id || full.SharedData[everydayRootKey] == nil {
+						ref["downloads"] = true
+					}
 				case folderlook.RootDesktop:
 					ref["desktop"] = true
 				}

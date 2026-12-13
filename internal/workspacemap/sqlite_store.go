@@ -328,6 +328,9 @@ func (s *SQLiteStore) Apply(ctx context.Context, userID string, patch Patch) (Re
 		if err != nil {
 			return err
 		}
+		if expected := normalized.IfRevision; expected != nil && *expected != state.revision {
+			return ErrStaleLayout
+		}
 		for i, op := range normalized.Operations {
 			if err := s.applyOperation(ctx, tx, userID, now, op, members, state); err != nil {
 				return fmt.Errorf("operation %d (%s): %w", i, op.Kind, err)

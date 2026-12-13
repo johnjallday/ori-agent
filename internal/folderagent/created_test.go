@@ -1,11 +1,27 @@
 package folderagent
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
 	"testing"
 )
+
+func TestEverydayCancelledLookDoesNotLeaveARecordOrTicket(t *testing.T) {
+	l := newLinkedHarness(t)
+	root := oneSong(t, "Downloads")
+	l.ws.anchors["studio"] = root
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	look := EverydayLook{Owner: "me", WorkspaceID: "studio", Agent: "Studio Manager", Root: root, Identity: folderWitness(root)}
+	if err := l.svc.StartEverydayLook(ctx, look); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled look: %v", err)
+	}
+	if _, err := l.svc.Record("me", "studio"); !errors.Is(err, ErrNoRecord) || len(l.tickets.opened) != 0 {
+		t.Fatalf("record error = %v, tickets = %v", err, l.tickets.opened)
+	}
+}
 
 // PRD 5: a workspace created on an existing folder through the reviewed create
 // starts its lead's first look on its own, proven by the folder's identity at

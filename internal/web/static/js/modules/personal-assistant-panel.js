@@ -3220,6 +3220,8 @@ const api = {
   },
   // The `panel` value this page load arrived with ('today', 'assistant' or '').
   arrival: () => state.arrival || '',
+  arrivalSearch: () => panelArrivalSearch,
+  conversationLocked: () => Boolean(switchLock()),
   // Whether this opening came from a link to what needs the user
   // (`/?panel=today`), so Home's Today opens its strip.
   todayRequested: () => state.open && state.todayRequested === true,

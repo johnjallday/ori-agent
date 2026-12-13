@@ -51,6 +51,12 @@ func provisionAnchoredScaffolding(ws *session.Workspace, path string) error {
 		AllowedTools:      append([]string(nil), anchorFolderReadTools[:]...),
 		CreatedAt:         now, UpdatedAt: now,
 	}
+	// Quick setup records an anchor, not a grant. Even the very first
+	// primary row and sidecar must be inert, including across migration.
+	if _, quick := ws.SharedData[everydayRootKey]; quick {
+		binding.Enabled = false
+		binding.ExplicitAccess = true
+	}
 	bindings, err := json.Marshal([]agentworkspace.MCPBinding{binding})
 	if err != nil {
 		return err

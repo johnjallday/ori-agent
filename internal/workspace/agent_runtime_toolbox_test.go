@@ -146,6 +146,34 @@ func TestToolboxRuntime_AnchorGrantNarrowedAfterPinCannotReadContents(t *testing
 	assertStringsEqual(t, "current binding authority", resolved.MCPToolAllowlist[name], []string{"list_directory"})
 }
 
+func TestEverydayAnchorRuntimeRequiresExplicitListingPin(t *testing.T) {
+	ws := newToolboxRuntimeWorkspace()
+	root := t.TempDir()
+	ws.SharedData = map[string]any{AnchorDirectoryReferenceIDKey: "folder"}
+	ws.DirectoryReferences = []DirectoryReference{{ID: "folder", WorkspaceID: ws.ID, Path: root}}
+	ws.MCPBindings = []MCPBinding{{ID: "anchor", Alias: AnchorFolderMCPAlias, ServerName: "filesystem", ExplicitAccess: true, Config: map[string]any{"roots": []string{root}}, AllowedTools: []string{"list_directory", "read_text_file"}}}
+	resolve := func(node string) *ResolvedAgentRuntime {
+		t.Helper()
+		resolved, err := newToolboxRuntimeResolver(t, ws).ResolveAgentForWorkspace("Coder", ws.ID, node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resolved
+	}
+	if len(resolve("coder-1").MCPServers) != 0 {
+		t.Fatal("dormant anchor synthesized a filesystem connection")
+	}
+	ws.MCPBindings[0].Enabled = true
+	assignToolbox(t, ws, "inst-1", "First look", nil, []ToolboxMCPRef{{BindingID: "anchor", AllowedTools: []string{"list_directory"}, Required: true}})
+	name := RuntimeMCPServerName(ws.ID, "filesystem", "anchor")
+	look := resolve("coder-1")
+	assertStringsEqual(t, "first-look server", look.MCPServers, []string{name})
+	assertStringsEqual(t, "first-look tools", look.MCPToolAllowlist[name], []string{"list_directory"})
+	if len(resolve("coder-2").MCPServers) != 0 {
+		t.Fatal("unassigned seat inherited the first look")
+	}
+}
+
 // An explicit EMPTY tool list is a real selection: the binding is present but
 // exposes no operations.
 func TestToolboxRuntime_EmptyToolListExposesNoOperations(t *testing.T) {

@@ -879,7 +879,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			respondAnchorError(w, anchorError("anchor_incompatible_options", "Anchors require a non-group workspace with no custom sidecar location or project connection.", http.StatusBadRequest))
 			return
 		}
-		path, anchorErr := h.validateAnchorPath(req.AnchorPath, "")
+		path, anchorErr := h.validateCreationAnchor(r.Context(), req.AnchorPath, "")
 		if anchorErr != nil {
 			if req.FolderSelection != "" {
 				anchorErr = searchableAnchorRefusal(anchorErr)
@@ -1103,6 +1103,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			if req.GuidedPurpose == documentsPurpose && h.guidedLookAllowed != nil && h.guidedLookAllowed(r, op.Owner) && h.documentsWitness != nil {
 				op.documentsWitness = h.documentsWitness(req.AnchorPath, time.Time{})
 			}
+		}
+		if quick, ok := r.Context().Value(everydayCreateKey{}).(everydayCreate); ok {
+			ws.ID, ws.OwnerUserID = quick.id, quick.owner
+			ws.SharedData[everydayRootKey] = quick.folder.identity
 		}
 		if err := provisionAnchoredScaffolding(ws, req.AnchorPath); err != nil {
 			_ = orihttp.RespondInternalError(w, "Failed to prepare the anchored workspace")
@@ -1373,7 +1377,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.FolderSelection != "" {
 		h.finishSearchableAnchor(r.Context(), ws, req, response)
-	} else if req.AnchorPath != "" && creationOperationFrom(r.Context()) != nil && req.BuildSessionID == "" && req.FolderOfferID == "" {
+	} else if req.AnchorPath != "" && r.Context().Value(everydayCreateKey{}) == nil && creationOperationFrom(r.Context()) != nil && req.BuildSessionID == "" && req.FolderOfferID == "" {
 		// Use an existing folder, typed or chosen in the create's own review:
 		// its lead looks around it now (link-folder-look PRD 5).
 		h.startCreatedAnchorLook(r.Context(), ws.ID, response)
@@ -1523,6 +1527,14 @@ func buildCreateWorkspace(req createWorkspaceRequest, kind session.WorkspaceKind
 // Returns ok=false when an error response has already been written.
 func (h *Handler) selectCreateWorkspaceEntryAgent(ctx context.Context, w http.ResponseWriter, ws *session.Workspace, req createWorkspaceRequest, kind session.WorkspaceKind, tmpl projecttemplates.Template, templateResolved bool, strictTemplate, strictFreshTemplate *projecttemplates.Template) (seedAgentsResult, bool) {
 	var seed seedAgentsResult
+	if quick, ok := ctx.Value(everydayCreateKey{}).(everydayCreate); ok {
+		if err := h.seedEverydayManager(ctx, ws, quick, &seed); err != nil {
+			h.rollbackSeededAgents(seed)
+			_ = orihttp.RespondError(w, http.StatusConflict, "The folder manager could not be verified.")
+			return seedAgentsResult{}, false
+		}
+		return seed, true
+	}
 	usesExistingAgentRoster := req.ExistingAgentNames != nil
 
 	// A Blank workspace's manager records the workspace it was made for, so
@@ -2761,7 +2773,9 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 		return
 	}
 
-	if id := diskWorkspace.AnchorDirectoryReferenceID(); id != "" && diskWorkspace.Kind != "group" {
+	// The Downloads mailroom lists files on mount and every 30 seconds.
+	// Neither Quick setup nor a single first look opts into that polling.
+	if id := diskWorkspace.AnchorDirectoryReferenceID(); id != "" && diskWorkspace.Kind != "group" && diskWorkspace.SharedData[everydayRootKey] == nil {
 		if ref, err := diskWorkspace.GetDirectoryReference(id); err == nil && h.downloadsReference(diskWorkspace.ID, ref) {
 			workspace.DownloadsDirectoryID = id
 		}

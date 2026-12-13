@@ -115,6 +115,23 @@ func (p folderAgentPins) Release(workspaceID, agentName string) error {
 	})
 }
 
+// Activate the dormant connection and pin the listing-only recipe in the
+// same update. Never make an enabled, unpinned intermediate state durable.
+func (p folderAgentPins) PinEveryday(review folderagent.EverydayLook) error {
+	return p.store.Update(review.WorkspaceID, func(ws *workspace.Workspace) error {
+		current, ok := folderagent.ReviewEverydayLook(ws)
+		if !ok || current != review {
+			return errFolderAgentNoAnchorBinding
+		}
+		binding := ws.MCPBindings[0]
+		binding.Enabled = true
+		if err := ws.UpsertProvisionedMCPBinding(binding); err != nil {
+			return err
+		}
+		return pinFolderAgentToolbox(ws, review.Agent, false)
+	})
+}
+
 // The workspace can change after the start request and before this write.
 func (p folderAgentPins) PinAssigned(workspaceID, agentName string) error {
 	return p.store.Update(workspaceID, func(ws *workspace.Workspace) error {

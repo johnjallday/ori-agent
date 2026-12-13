@@ -1059,6 +1059,73 @@ body.home-command-page .home-command-bridge * {
   margin: 0.35rem 0;
 }
 
+.pa-everyday {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--hc-line);
+  border-radius: 16px;
+  background: var(--hc-paper, var(--bs-body-bg));
+  color: var(--hc-ink);
+  overflow-wrap: anywhere;
+  font-size: 0.88rem;
+}
+.pa-everyday h3 {
+  font-size: 1.08rem;
+  font-weight: 700;
+  margin: 0 0 0.4rem;
+}
+.pa-everyday p {
+  margin: 0 0 0.8rem;
+}
+.pa-everyday label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.65rem;
+  padding-block: 0.7rem;
+  border-top: 1px solid var(--hc-line);
+  cursor: pointer;
+}
+.pa-everyday label:has(:disabled) {
+  cursor: default;
+}
+.pa-everyday label:has(:checked) strong {
+  color: var(--hc-signal);
+}
+.pa-everyday input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-block-start: 0.12rem;
+  accent-color: var(--hc-signal);
+}
+.pa-everyday small {
+  display: block;
+  color: var(--hc-ink-dim);
+  font-size: 0.8rem;
+}
+.pa-everyday :focus-visible {
+  outline: 2px solid var(--hc-signal);
+  outline-offset: 3px;
+}
+#everydayActions {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+#everydayAccess {
+  font-size: 0.82rem;
+  border-top: 1px solid var(--hc-line);
+  padding-top: 0.7rem;
+}
+/* Automatic Notes questions wait for this welcome; explicit turns and
+   unfinished reviews are never hidden. */
+#personalAssistantScroll:has(.pa-everyday:not([hidden]))
+  #personalAssistantSecondBrain[data-placement="needs"]:is(
+    [data-phase="fillin"],
+    [data-phase="project"]
+  ) {
+  display: none;
+}
+
 .pa-hq-card {
   min-width: 0;
   overflow-wrap: anywhere;

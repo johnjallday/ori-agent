@@ -38,6 +38,8 @@ func WorkspaceManagerBrief(kind string) string {
 		policy = folderlook.RootDownloads
 	case "documents":
 		policy = folderlook.RootDocuments
+	case "desktop":
+		policy = folderlook.RootDesktop
 	}
 	_, brief := knownFolderHire(policy)
 	return brief

@@ -1412,6 +1412,17 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("GET /api/personal-assistant/knowledge/{item_id}/copies", s.Handlers.PersonalAssistant.GetGlobalFactCopies)
 		mux.HandleFunc("DELETE /api/personal-assistant/knowledge/{item_id}/copies/{workspace_id}", s.Handlers.PersonalAssistant.RemoveGlobalFactCopy)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/{item_id}/{action}", s.Handlers.PersonalAssistant.MutateKnowledgeReview)
+		if s.Handlers.Session != nil {
+			mux.HandleFunc("POST /api/personal-assistant/everyday-folders", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store")
+				owner, ok := s.chatFolderOwner(r)
+				if !ok {
+					http.Error(w, "Open Quick setup locally in Ori.", http.StatusForbidden)
+					return
+				}
+				s.Handlers.Session.HandleEverydayFolders(w, r, owner)
+			})
+		}
 		// Hire an agent for <folder>: a server-held choice token, never a path.
 		if s.Handlers.FolderAgent != nil {
 			const folderAgent = "/api/personal-assistant/folder-agent"

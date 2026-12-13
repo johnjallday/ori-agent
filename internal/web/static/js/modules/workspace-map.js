@@ -397,7 +397,7 @@
    * request — is what updates local state, so the revision and coordinates the
    * client believes are always the ones actually stored (FR-102).
    */
-  function patchLayout(operations) {
+  function patchLayout(operations, ifRevision) {
     if (typeof fetch !== 'function') {
       return Promise.reject(new Error('workspace map layout is unavailable'));
     }
@@ -407,7 +407,7 @@
     return fetch(LAYOUT_ENDPOINT, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ operations: operations })
+      body: JSON.stringify({ operations: operations, if_revision: ifRevision })
     })
       .then(function (response) {
         if (!response || !response.ok) throw new Error('workspace map layout save failed');
@@ -9218,20 +9218,69 @@
    * in the same atomic request. The reserved HQ site is deliberately absent
    * from nodes/districts and is never persisted.
    */
-  function automaticLayoutPins() {
+  function automaticLayoutPins(world = lastWorldLayout, saved = layoutState.positions) {
     var positions = {};
     var pin = function (record) {
-      if (!record || !record.id || layoutState.positions[record.id]) return;
+      if (!record || !record.id || saved[record.id]) return;
       positions[record.id] = { x: record.x, y: record.y };
     };
-    if (!lastWorldLayout) return positions;
-    (lastWorldLayout.nodes || []).forEach(pin);
-    (lastWorldLayout.hiddenNodes || []).forEach(pin);
-    (lastWorldLayout.districts || []).forEach(pin);
+    if (!world) return positions;
+    (world.nodes || []).forEach(pin);
+    (world.hiddenNodes || []).forEach(pin);
+    (world.districts || []).forEach(pin);
+    (world.hiddenDistricts || []).forEach(pin);
     // A unit's automatic spot follows the members, so it is pinned for the
     // same reason: moving one building must not walk the agents.
-    (lastWorldLayout.units || []).forEach(pin);
+    (world.units || []).forEach(pin);
     return positions;
+  }
+
+  // Reconstruct the world BEFORE the new buildings entered the fallback
+  // grid, even when a realtime refresh already drew them. Keep its automatic
+  // anchors and reserve one free row beyond the full (even folded) districts.
+  function additionPins(workspaces, ids, saved) {
+    const pending = new Set(ids.filter(id => !saved[id]));
+    if (!pending.size) return {};
+    for (const id of pending) {
+      const ws = workspaces.find(row => row.id === id);
+      if (!ws || ws.parent_id || ws.kind === 'group') return null;
+    }
+    const world = computeWorldLayout(
+      workspaces.filter(ws => !pending.has(ws.id)),
+      {
+        positions: saved
+      }
+    );
+    const pins = automaticLayoutPins(world, saved);
+    const bounds = worldBounds(
+      world.nodes.concat(world.hiddenNodes),
+      world.districts.map(d => d.expandedFrame || d)
+    );
+    const x = Math.round((bounds.minX + bounds.maxX - pending.size * CELL_W) / 2);
+    const y = Math.ceil(Math.max(bounds.maxY, world.bounds.maxY) + SNAP_STEP);
+    if (
+      !isSafeCoordinate(x) ||
+      !isSafeCoordinate(x + pending.size * CELL_W) ||
+      !isSafeCoordinate(y + CELL_H)
+    )
+      return null;
+    Array.from(pending).forEach((id, index) => {
+      pins[id] = { x: x + index * CELL_W, y };
+    });
+    return pins;
+  }
+
+  async function placeAdditions(ids, current) {
+    const ready = () => current() && lastMount && !scopeGroupId && !placementSession && !moveState;
+    if (!ready() || !(await refreshLayout({ current: ready })) || !ready()) return false;
+    const pins = additionPins(lastMount.state.workspaces, ids, layoutState.positions);
+    if (!pins) return false;
+    if (Object.keys(pins).length) {
+      await patchLayout([{ op: 'set_positions', positions: pins }], layoutState.revision);
+      if (!ready()) return false;
+      settleLayout();
+    }
+    return ids.every(id => layoutState.positions[id]);
   }
 
   // renderedUnit returns the agent unit currently drawn for an anchor id.
@@ -12259,13 +12308,12 @@
     if (district) {
       bounds = placedBounds(lastWorldLayout.nodes.concat(district), workspaceIds.concat(groupId));
     }
-    var framed = fitBounds(
-      bounds,
-      viewportSize(container.querySelector('[data-ws-map-viewport]')),
-      48
-    );
+    // The Home dock wraps on phones. Fit inside the unobscured canvas just
+    // like Fit all, so even a tall stack of new tiles stays reachable.
+    var viewport = framedViewport(container.querySelector('[data-ws-map-viewport]'));
+    var framed = fitBounds(bounds, viewport, 32);
     framed.zoom = Math.min(1, framed.zoom);
-    setCamera(framed, container, { persist: false });
+    setCamera(liftAboveControls(framed, viewport.strip), container, { persist: false });
     var count = 0;
     (Array.isArray(workspaceIds) ? workspaceIds : []).forEach(function (id) {
       var tile = container.querySelector('.ws-map-tile[data-ws-id="' + cssEscape(id) + '"]');
@@ -13391,6 +13439,8 @@
     // Frame workspaces that were just put on the map and mark their tiles for
     // a moment (map-library-setup FR-17). placedBounds is its pure half.
     framePlaced: framePlaced,
+    additionPins: additionPins,
+    placeAdditions: placeAdditions,
     placedBounds: placedBounds,
     districtMenuItems: districtMenuItems,
     scopedEmptyHTML: scopedEmptyHTML,

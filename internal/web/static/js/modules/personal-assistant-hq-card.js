@@ -425,7 +425,16 @@ function render() {
     el('Build').classList.toggle('btn-outline-secondary', !!view.folder?.change);
   }
   el('Status').textContent = view.folder && !state.busy ? '' : view.status;
-  document.dispatchEvent(new CustomEvent('personal-assistant:hq-receipt'));
+  document.dispatchEvent(
+    new CustomEvent('personal-assistant:hq-receipt', {
+      detail: {
+        welcome:
+          plan.firstAction && view.receipt && !state.busy && !notesNeedsYou
+            ? plan.receiptWorkspaceID
+            : ''
+      }
+    })
+  );
   if (plan.compact && adoptingResult) {
     // One reframe after the compact surface has its real dimensions. Neither
     // polling, editor changes nor restoring a tab may recenter the map.
@@ -822,6 +831,7 @@ function init() {
 
 const api = {
   load,
+  finishWelcome: () => endFirstAction({ focus: false }),
   receiptRows: () =>
     state.relationship?.state === 'active' ? plan.receipt.map(row => ({ ...row })) : [],
   show: () => {

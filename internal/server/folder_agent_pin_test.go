@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -65,6 +66,53 @@ func TestPinFolderAgentToolbox_ListingUntilTheOwnerChooses(t *testing.T) {
 	}
 	if !sameSet(pinnedTools(t, ws), want) {
 		t.Fatal("a later look narrowed the pin")
+	}
+}
+
+func TestEverydayPinMakesOnlyListingToolsReachableAfterOptIn(t *testing.T) {
+	root := t.TempDir()
+	ws := folderAgentPinWorkspace()
+	ws.OwnerUserID, ws.Status = "me", workspace.StatusActive
+	ws.AgentInstances[0].EntryPoint = true
+	ws.SharedData = map[string]any{workspace.AnchorDirectoryReferenceIDKey: "dir", "entry_agent_name": "Songs Manager", folderagent.EverydayRootKey: directoryid.At(root)}
+	ws.DirectoryReferences = []workspace.DirectoryReference{{ID: "dir", WorkspaceID: ws.ID, Path: root}}
+	b := &ws.MCPBindings[0]
+	b.Enabled, b.ExplicitAccess = false, true
+	b.DefaultSideEffect, b.DeleteToolMode = workspace.SideEffectRead, workspace.DeleteToolsProvisioned
+	b.Config = map[string]any{"roots": []string{root}}
+	look, ok := folderagent.ReviewEverydayLook(ws)
+	if !ok {
+		t.Fatal("no review")
+	}
+	pins := folderAgentPins{store: &singleWorkspaceStore{ws: ws}}
+	if pins.PinAssigned(ws.ID, look.Agent) == nil {
+		t.Fatal("unreviewed activation")
+	}
+	plan := workspace.PlanToolboxMigration(ws, nil, nil)
+	if err := workspace.ApplyToolboxMigrationPlan(ws, plan, "startup-migration"); err != nil {
+		t.Fatal(err)
+	}
+	if _, recipe, _, err := ws.ResolveAssignedToolbox(look.Instance); err != nil || len(recipe.MCPBindings) != 0 {
+		t.Fatal("startup gave the manager access")
+	}
+	wrong := look
+	wrong.Reference = "another"
+	if pins.PinEveryday(wrong) == nil || ws.MCPBindings[0].Enabled {
+		t.Fatal("stale review activated connection")
+	}
+	if err := pins.PinEveryday(look); err != nil {
+		t.Fatal(err)
+	}
+	if !ws.MCPBindings[0].Enabled || !sameSet(pinnedTools(t, ws), folderAgentListingTools) {
+		t.Fatal("missing listing-only tools")
+	}
+	for _, tool := range pinnedTools(t, ws) {
+		if !ws.MCPBindings[0].ToolAllowed(tool) {
+			t.Fatalf("binding blocks %s", tool)
+		}
+	}
+	if pins.PinEveryday(look) == nil {
+		t.Fatal("replay activated a changed connection")
 	}
 }
 

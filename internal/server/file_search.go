@@ -18,6 +18,18 @@ import (
 )
 
 func (b *ServerBuilder) initializeFileSearch() {
+	localOwner := func(r *http.Request, owner string) bool {
+		if !localSearchPage(r) || !b.server.folderSearchReady() {
+			return false
+		}
+		current, e := learningmissionshttp.LocalOwner(r, b.userProvider, r.Method != http.MethodGet)
+		site := r.Header.Get("Sec-Fetch-Site")
+		return e == nil && current == owner && (site == "" || site == "same-origin")
+	}
+	// Ordinary folder looks need a local owner, not filename indexing.
+	if b.sessionHandler != nil {
+		b.sessionHandler.SetEverydayLookCheck(localOwner)
+	}
 	if !filesearch.HostCapabilities().IndexedFilenames || b.sessionStore == nil || b.sessionStore.DB() == nil || b.configManager == nil {
 		return
 	}
@@ -32,14 +44,6 @@ func (b *ServerBuilder) initializeFileSearch() {
 			protected = append(protected, filepath.Dir(abs))
 		}
 		return filesearch.Policy{Home: home, Protected: protected}
-	}
-	localOwner := func(r *http.Request, owner string) bool {
-		if !localSearchPage(r) || !b.server.folderSearchReady() {
-			return false
-		}
-		current, e := learningmissionshttp.LocalOwner(r, b.userProvider, r.Method != http.MethodGet)
-		site := r.Header.Get("Sec-Fetch-Site")
-		return e == nil && current == owner && (site == "" || site == "same-origin")
 	}
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetGuidedDocumentsLook(localOwner, func(path string, at time.Time) string { return policy().DocumentsWitness(path, at) })
