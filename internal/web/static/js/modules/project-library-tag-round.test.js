@@ -316,6 +316,8 @@ test('only Ask starts a turn; a late answer stays with its draft and Save remain
     request: async () => ({
       sitting: '2026-12-12T10:00:00Z',
       lead: 'Rowan',
+      details: true,
+      names: true,
       batch: { rows: [row('a', '', { entry_revision: 4 })] },
       tag_list: {
         kinds: [{ id: 'type', label: 'Type', words: [{ value: 'Song' }, { value: 'Beat' }] }]
@@ -339,6 +341,8 @@ test('only Ask starts a turn; a late answer stays with its draft and Save remain
   assert.match(posts[0].path, /^\/tags\/round\/ask\?.*first=new$/);
   assert.deepEqual(posts[0].body, {
     lead: 'Rowan',
+    details: true,
+    names: true,
     rows: [{ id: 'a', entry_revision: 4, fields_revision: 0 }]
   });
   await view.begin();

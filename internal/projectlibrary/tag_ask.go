@@ -42,11 +42,14 @@ func TagLead(home *workspace.Workspace) string {
 // TagAsk names only the songs on screen and the view that drew them. No
 // prompt material, tool, model or authority comes from the browser.
 type TagAsk struct {
-	Rows     []TagAskRow `json:"rows"`
-	Lead     string      `json:"lead"`
-	TimeZone string      `json:"-"`
-	Sitting  time.Time   `json:"-"`
-	NewFirst bool        `json:"-"`
+	Rows []TagAskRow `json:"rows"`
+	Lead string      `json:"lead"`
+	// The disclosure the owner saw, never a grant. Refuse a stale disclosure.
+	Details  bool      `json:"details,omitempty"`
+	Names    bool      `json:"names,omitempty"`
+	TimeZone string    `json:"-"`
+	Sitting  time.Time `json:"-"`
+	NewFirst bool      `json:"-"`
 }
 
 type TagAskRow struct {
@@ -85,7 +88,8 @@ func (r *ManagerRunner) AskTags(ctx context.Context, scope Scope, ask TagAsk) (T
 	if !bound {
 		return TagAnswer{}, ErrNoManager
 	}
-	if authority.AgentName != ask.Lead {
+	grant, details := songFactsGrantOf(state)
+	if authority.AgentName != ask.Lead || ask.Details != details || ask.Names != grant.names {
 		return TagAnswer{}, ErrConflict
 	}
 	if _, err := r.library.authorizeManager(authority); err != nil {
@@ -114,7 +118,7 @@ func (r *ManagerRunner) AskTags(ctx context.Context, scope Scope, ask TagAsk) (T
 	defer cancel()
 	spent := &turnSpend{rules: r.rulesForTurn(scope.HomeID)}
 	authority.Run = ManagerRunContext{ScanID: run.ScanID, Model: model}
-	tool := &tagAnswerTool{store: r.library, scope: scope, authority: authority}
+	tool := &tagAnswerTool{runner: r, scope: scope, authority: authority, grant: grant}
 	status, reason, turnErr := r.suggestTags(ctx, tool, chat, field, ask, spent)
 	finished, err := r.library.finishProposalRun(scope, run.ScanID, status, reason, spent.tokens, spent.rulesGiven())
 	if err != nil {
@@ -132,16 +136,22 @@ func (r *ManagerRunner) suggestTags(ctx context.Context, tool *tagAnswerTool, ch
 	if err != nil {
 		return runSkipped, "unavailable", err
 	}
+	if grant, _ := songFactsGrantOf(state); grant != tool.grant {
+		return runSkipped, "superseded", ErrConflict
+	}
 	round := r.library.drawTagRound(tool.scope, doc, state, field.ID, field.TagKinds, ask.TimeZone, ask.Sitting, ask.NewFirst)
 	if !ask.matches(round.Batch) {
 		return runSkipped, "superseded", ErrConflict
 	}
-	tool.batch, tool.field, tool.consent = round.Batch, field, state.GetSongDetailsConsent()
+	tool.batch, tool.field = round.Batch, field
 	prompt := tagPrompt(doc, state, round, field.ID, tool)
 	if len(tool.words) == 0 {
 		return runFinished, "", nil
 	}
-	if current, err := r.library.authorizeManager(tool.authority); err != nil || current != tool.scope {
+	if !tool.authorized(ctx) {
+		if ctx.Err() != nil {
+			return runSkipped, "time_limit", nil
+		}
 		return runSkipped, "unavailable", ErrUnavailable
 	}
 	status, reason, _ := r.turn(ctx, tool.authority, chat, tool.authority.Run.Model, prompt, spent)
@@ -157,15 +167,30 @@ func (r *ManagerRunner) suggestTags(ctx context.Context, tool *tagAnswerTool, ch
 // This tool exists only in the request. It has no write method, no public
 // registration and no prose result. The turn discards the model's own text.
 type tagAnswerTool struct {
-	store     *Store
+	runner    *ManagerRunner
 	scope     Scope
 	authority ManagerAuthority
 	field     WordsField
 	batch     *TagBatch
-	consent   *workspace.SongDetailsConsent
+	grant     songFactsGrant
 	words     map[string]string
 	answer    TagAnswer
 	refused   bool
+}
+
+// Check the exact instance and the disclosure again immediately before the
+// model call and before accepting its answer. Off and back on is a new grant.
+func (t *tagAnswerTool) authorized(ctx context.Context) bool {
+	if scope, err := t.runner.library.authorizeManager(t.authority); err != nil || scope != t.scope || ctx.Err() != nil {
+		return false
+	}
+	home, state, scope, err := t.runner.homeScope(t.scope.HomeID)
+	if err != nil || scope != t.scope || !boundManager(state, home, t.authority) ||
+		(!t.grant.grantedAt.IsZero() && !t.grant.activeIn(state)) {
+		return false
+	}
+	field, ok := t.runner.host.TagField(home)
+	return ok && field.ID == t.field.ID && field.TagKinds.Equal(t.field.TagKinds)
 }
 
 func (*tagAnswerTool) Definition() toolapi.ToolDefinition {
@@ -187,15 +212,14 @@ func (t *tagAnswerTool) Call(ctx context.Context, raw string) (string, error) {
 	if len(raw) > managerToolResultBytes || json.Unmarshal([]byte(raw), &input) != nil {
 		return "", ErrConflict
 	}
-	if scope, err := t.store.authorizeManager(t.authority); err != nil || scope != t.scope || ctx.Err() != nil {
+	if !t.authorized(ctx) {
 		t.refused = true
 		return "", ErrUnavailable
 	}
-	doc, state, err := t.store.readSnapshot(t.scope)
+	doc, state, err := t.runner.library.readSnapshot(t.scope)
 	run, ok := findProposalRun(doc, t.authority.Run.ScanID)
-	consent := state.GetSongDetailsConsent()
-	if err != nil || !ok || !tagRun(run) || t.store.presentRun(run).Status != runStarted ||
-		(t.consent.Active() && (!consent.Active() || !consent.GrantedAt.Equal(t.consent.GrantedAt))) {
+	if err != nil || !ok || !tagRun(run) || t.runner.library.presentRun(run).Status != runStarted ||
+		(!t.grant.grantedAt.IsZero() && !t.grant.activeIn(state)) {
 		t.refused = true
 		return "", ErrUnavailable
 	}

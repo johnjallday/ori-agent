@@ -700,11 +700,15 @@ export function renderTagRound(section, view, on) {
     ask.setAttribute('aria-disabled', String(Boolean(disabled || view.asking)));
     ask.addEventListener('click', () => on.ask());
     const line = node('div', 'tag-round-lead');
-    const details = round.details ? ', tempo, length and track count' : '';
+    const details = round.names
+      ? ' It also uses tempo, length, track count, track names, markers and regions where available.'
+      : round.details
+        ? ' It also uses tempo, length and track count where available.'
+        : '';
     const note = node(
       'p',
       'tag-round-note',
-      `${lead} goes by names, folders, save dates${details} and how you use ${name}. No audio is sent. Only Save adds ${name}.`
+      `${lead} goes by names, folders, save dates and how you use ${name}.${details} No audio is sent. Only Save adds ${name}.`
     );
     note.id = 'tagRoundLeadNote';
     ask.setAttribute('aria-describedby', note.id);
@@ -1418,7 +1422,12 @@ export class TagRoundView {
     this.renderAsk();
     let answer, refusal;
     try {
-      answer = await this.host.post(`/tags/round/ask?${this.roundQuery()}`, { lead, rows });
+      answer = await this.host.post(`/tags/round/ask?${this.roundQuery()}`, {
+        lead,
+        rows,
+        details: this.round.details,
+        names: this.round.names
+      });
     } catch (error) {
       if (error?.reason) refusal = error.message;
     }

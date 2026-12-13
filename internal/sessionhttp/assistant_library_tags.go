@@ -97,7 +97,8 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 		Sitting  string `json:"sitting,omitempty"`
 		Lead     string `json:"lead,omitempty"`
 		Details  bool   `json:"details,omitempty"`
-	}{round, readOnly, sitting, lead, consent.Active()})
+		Names    bool   `json:"names,omitempty"`
+	}{round, readOnly, sitting, lead, consent.Active(), consent.CoversNames()})
 }
 
 func (h *Handler) SetLibraryTagAsker(ask func(context.Context, projectlibrary.Scope, projectlibrary.TagAsk) (projectlibrary.TagAnswer, error)) {
