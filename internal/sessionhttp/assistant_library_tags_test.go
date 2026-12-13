@@ -1,6 +1,7 @@
 package sessionhttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -128,6 +129,41 @@ func tagRound(t *testing.T, handler *Handler, homeID, query string) (int, tagRou
 // The tagging round (home-songs-tagging): read over the whole Home, saved by
 // one per-song press of the tag write, passes taken back by "again"; none of
 // it on a Home without tags or with its package turned off.
+func TestLibraryTagRoundHTTP_AskIsOwnerOnlyAndCannotSupplyReferenceData(t *testing.T) {
+	h, station, installed := tagsHome(t, true)
+	calls := 0
+	h.SetLibraryTagAsker(func(_ context.Context, scope projectlibrary.Scope, ask projectlibrary.TagAsk) (projectlibrary.TagAnswer, error) {
+		calls++
+		if scope.HomeID != station.ID || ask.TimeZone != "UTC" || !ask.NewFirst || ask.Sitting.IsZero() || len(ask.Rows) != 1 {
+			t.Fatalf("wrong sitting: %+v %+v", scope, ask)
+		}
+		return projectlibrary.TagAnswer{}, projectlibrary.ErrNoManagerModel
+	})
+	if _, _, body := tagRound(t, h, station.ID, "?sitting=new"); strings.Contains(body, `"lead"`) || calls != 0 {
+		t.Fatal("reading the unstaffed round offered or started an ask")
+	}
+	post := func(body string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		h.AskAssistantLibraryTags(response, assistantProgramRequest(http.MethodPost, "/library/tags/round/ask?sitting=2026-01-01T00:00:00Z&time_zone=UTC&first=new", station.ID, body))
+		return response
+	}
+	const body = `{"lead":"Rowan","rows":[{"id":"fast","entry_revision":1,"fields_revision":0}]}`
+	if res := post(body); res.Code != http.StatusConflict || !strings.Contains(res.Body.String(), "no_model") || calls != 1 {
+		t.Fatalf("no model: %d %s", res.Code, res.Body.String())
+	}
+	if res := post(`{"rows":[{"id":"fast","tags":["word"]}]}`); res.Code != http.StatusBadRequest || calls != 1 {
+		t.Fatalf("took tags from request: %d", res.Code)
+	}
+	(*installed)[0].Enabled = false
+	if res := post(body); res.Code != http.StatusConflict || calls != 1 {
+		t.Fatal("disabled package reached the runner")
+	}
+	h.currentUserID = func(context.Context) (string, error) { return "elsewhere", nil }
+	if res := post(body); res.Code != http.StatusNotFound || calls != 1 {
+		t.Fatal("foreign owner reached the round")
+	}
+}
+
 func TestLibraryTagRoundHTTP_ReadSavePassAndAgain(t *testing.T) {
 	handler, station, installed := tagsHome(t, true)
 	code, round, body := tagRound(t, handler, station.ID, "?time_zone=UTC&sitting=new")

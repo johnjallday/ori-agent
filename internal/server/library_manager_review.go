@@ -27,6 +27,7 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 		WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence).WithSheet(b.sessionHandler.HomeDeclaresSheet)
 	runner := projectlibrary.NewManagerRunner(library, projectlibrary.ManagerRunHost{
 		Tools:    b.libraryManagerReviewTools,
+		TagField: b.sessionHandler.LibraryTagField,
 		Model:    b.libraryManagerModel,
 		Guidance: b.libraryManagerGuidance,
 		Fills:    managerFills{b},
@@ -42,6 +43,7 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 	// A read the owner asks for from the Home's list is the same runner's
 	// reading phase, under the same caps and receipt.
 	b.sessionHandler.SetLibraryReader(runner.AskReading)
+	b.sessionHandler.SetLibraryTagAsker(runner.AskTags)
 	b.eventBus.Subscribe(runner.HandleScanCompleted, func(event workspace.Event) bool {
 		return event.Type == workspace.EventLibraryScanCompleted
 	})
