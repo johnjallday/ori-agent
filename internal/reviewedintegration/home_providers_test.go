@@ -2,6 +2,7 @@ package reviewedintegration
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -285,6 +286,70 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 
 	if got := provider.CheckRelease(version, source, plugin.PluginDescriptor{}, plugin.TrustReport{}, errors.New("clone failed")); got != ReleaseRejected {
 		t.Fatalf("failed read = %v, want rejected", got)
+	}
+}
+
+// A reviewed Base package may ship one team for its own Base, and only with
+// home_project_teams_v1 (plain-song-team). Every other blueprint is refused as
+// before, and so is a team that is not resolved, joins another Base or brings
+// a capability.
+func TestHomeProviderCheckReleaseAcceptsTheBasesOwnTeamOnlyWithTheFeature(t *testing.T) {
+	provider := HomeProviders()[0]
+	version := "0.14.0"
+	source := provider.ReleaseEntry().PinnedSource(strings.Repeat("b", 40))
+	features := append(slices.Clone(provider.RequiredHostFeatures),
+		plugin.HostFeatureTemplateGroupRequirementsV1, plugin.HostFeatureHomeProjectTeamsV1)
+	withTeam := func() (plugin.PluginDescriptor, plugin.TrustReport) {
+		team := projecttemplates.Template{AssistantProject: &projecttemplates.AssistantProjectDeclaration{
+			SchemaVersion: 1, Version: 1, ID: "plain-song-team",
+			Home: projecttemplates.AssistantProjectHomeReference{
+				ProviderPluginID: provider.PluginID, ProgramID: provider.ProgramID, HomeSchemaVersion: provider.HomeSchemaVersion,
+				MinHomeVersion: 1, MaxHomeVersion: 1,
+			},
+		}}
+		descriptor := plugin.PluginDescriptor{
+			Name: provider.PluginID, Version: version, SourceLocation: source, SourceFormat: provider.SourceFormat,
+			ResolvedBlueprints: []plugin.ResolvedBlueprint{{ID: "plain-song", Version: 1, Template: team}},
+			WorkspaceSurfaces: &plugin.SurfaceContribution{
+				Name: provider.PluginID, Version: version, Protocol: plugin.ProtocolRange{Min: 1, Max: 1},
+				RequiresHostFeatures:  slices.Clone(features),
+				Blueprints:            []plugin.ContributedBlueprint{{ID: "plain-song", Version: 1}},
+				AssistantProgramHomes: []projecttemplates.AssistantProgramHome{{ID: provider.ProgramID, SchemaVersion: provider.HomeSchemaVersion, Version: 1}},
+			},
+		}
+		return descriptor, plugin.TrustReport{Name: provider.PluginID, Format: provider.SourceFormat}
+	}
+	descriptor, report := withTeam()
+	if got := provider.CheckRelease(version, source, descriptor, report, nil); got != ReleaseLoadable {
+		t.Fatalf("a release with the Base's own team = %v, want loadable", got)
+	}
+	cases := map[string]func(*plugin.PluginDescriptor){
+		"without the feature": func(d *plugin.PluginDescriptor) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = slices.DeleteFunc(d.WorkspaceSurfaces.RequiresHostFeatures,
+				func(feature string) bool { return feature == plugin.HostFeatureHomeProjectTeamsV1 })
+		},
+		"not resolved": func(d *plugin.PluginDescriptor) { d.ResolvedBlueprints = nil },
+		"a team for another provider's Base": func(d *plugin.PluginDescriptor) {
+			d.ResolvedBlueprints[0].Template.AssistantProject.Home.ProviderPluginID = "reaper-plugin"
+		},
+		"a team for another Base": func(d *plugin.PluginDescriptor) {
+			d.ResolvedBlueprints[0].Template.AssistantProject.Home.ProgramID = "another-base"
+		},
+		"a blueprint with no team": func(d *plugin.PluginDescriptor) {
+			d.ResolvedBlueprints[0].Template.AssistantProject = nil
+		},
+		"a capability": func(d *plugin.PluginDescriptor) {
+			d.WorkspaceSurfaces.Blueprints[0].Capabilities = []string{"live-control"}
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			descriptor, report := withTeam()
+			mutate(&descriptor)
+			if got := provider.CheckRelease(version, source, descriptor, report, nil); got != ReleaseRejected {
+				t.Fatalf("CheckRelease = %v, want rejected", got)
+			}
+		})
 	}
 }
 

@@ -488,6 +488,78 @@ closed. Project creation review binds both providers and is stale if either
 generation, fingerprint, declaration digest/version, target Home, or owner state
 changes.
 
+### 3.6 A Base's own song team (`home_project_teams_v1`)
+
+Settled on 2026-12-13, before code, for songs made in apps that have no plugin
+of their own (`tasks/prd-plain-song-team.md`, PR 6a).
+
+**The Base's own package may provide a team for that same Base.** The
+reciprocal join (§3.5) resolves the project side and the Home side separately,
+each against its own pinned evidence, and never asks that the two plugin IDs
+differ (`plugin.IndependentProviderEvidenceAvailable`,
+`server.resolveIndependentProgramHome`). When one package is both, every
+condition of §3.5 still holds: both sides name the same installed package,
+generation and fingerprint; role IDs stay unique across the Base and the team;
+every role's skills ship in the package (a role with no skills passes). Nothing
+is merged: the Base declaration and the team remain two declarations with two
+digests, and a linked project still records Home provenance and project
+provenance separately, which here name the same package. Two host rules refused
+such a package before this change and keep refusing it without the feature: the
+reviewed Home provider check (§5.1) and the reviewed Base upgrade (§6.1).
+
+**The feature.** `home_project_teams_v1` means a Base's package may ship one
+project team for that Base, and a host that advertises it picks each project's
+team by its file type when a Base allows more than one. A package with a
+blueprint whose `assistant_project.home` names a Base the same package declares
+must require it. An older Ori does not know the name, refuses the release
+(`host_feature_unsupported`) and its resolver steps down to the release before.
+The same change raises the bound on required host features from 16 to 24
+(`maxRequiredHostFeatures`; a reviewed floor's bound is the same number).
+
+**What a song team declares** (any provider; what `compatibleProjectBlueprint`
+reads):
+
+1. `assistant_project` schema 1 whose `home` names the Base's provider and
+   program and accepts its version, with no `workspace_kind`;
+2. `group_requirement` schema 2, policy `required`, `assistant_project_id` set
+   to the team's ID, so the manifest requires `template_group_requirements_v1`;
+3. `project_connection` schema 1 supporting `existing_project`, whose
+   `attach_existing.entry_extensions` (at most 8) are the file types the team
+   opens;
+4. and, on the Base's side, an `allowed_project_attachments` entry naming its
+   provider, blueprint, team, schema and version range, with no
+   `workspace_kind`.
+
+**What a Base's own team may not declare.** A Base's package still contributes
+nothing a project runs (§5.1), and its own team is held to that: no capability,
+runtime requirements, setup wizard, setup quest, intake, inputs or standalone
+composition; no `new_project` mode; not a resource; and `missing_home` is
+`existing_only`, so the team is reached only from a Base that exists and never
+offers to create one. A package declares at most one such team per Base it
+declares. These rules are checked when the package is loaded
+(`plugin.ResolvePluginBlueprints`), so a release that breaks one is refused
+before install on every path.
+
+**One team per song.** When more than one installed and allowed song team fits
+a Base, each song gets the team whose entry file types include the project file
+type of the format its listing gives (`Candidate.Format`, through the host
+table). Two teams that declare that file type leave that one song
+`provider_ambiguous`; other songs are not affected. A song no team takes stays
+listed with today's words. With one team installed every answer is today's
+([project-library.md](project-library.md)).
+
+**Music Project Management 0.14.0** is the first package to use this. Its
+`requires_host_features` appends `template_group_requirements_v1` and
+`home_project_teams_v1`, in that order (18 in all). Its Base declaration keeps
+schema 1 and version 1, and appends a third allowed attachment:
+`music-project-management`, blueprint `plain-song`, team `plain-song-team`,
+team schema 1, versions 1 to 1. Its one blueprint, `plain-song` version 1,
+connects existing projects only (entry file types `.als`, `.flp`, `.logicx`,
+`.ptx`), has one required primary role, `song-assistant` ("Song Assistant"),
+with no skills, and a placeholder skeleton, which an existing-project connection
+never copies. Like every plugin blueprint it is listed in the creation catalog,
+where it needs an existing Base.
+
 ## 4. Strict validation and limits
 
 V1 uses the existing conservative identifier grammar and text controls. All

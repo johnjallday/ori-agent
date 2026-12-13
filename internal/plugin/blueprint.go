@@ -115,6 +115,9 @@ func ResolvePluginBlueprints(descriptor PluginDescriptor) ([]ResolvedBlueprint, 
 	if err := validateQuestBlueprints(contribution, resolved); err != nil {
 		return nil, err
 	}
+	if err := validateOwnHomeTeams(contribution, descriptor.Name, resolved); err != nil {
+		return nil, err
+	}
 	return resolved, nil
 }
 
