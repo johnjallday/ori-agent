@@ -1,9 +1,11 @@
+import { playEveryday } from './everyday-map.js';
+
 // A host-written chat card, never a message or an attachment. Only the
 // server's opaque reviews go back on confirmation; paths are display only.
 const folders = {
-  documents: ['Documents', 'Projects and records'],
-  downloads: ['Downloads', 'An inbox for new files'],
-  desktop: ['Desktop', 'Screenshots and work in progress']
+  documents: ['Documents', 'Library', 'Find projects and records'],
+  downloads: ['Downloads', 'Mailroom', 'Sort new arrivals'],
+  desktop: ['Desktop', 'Workbench', 'Organize screenshots and loose files']
 };
 
 export function welcomeAllowed({ hq, welcome, seen, search, hash, busy, draft, conversation }) {
@@ -172,8 +174,13 @@ function init() {
       submit.disabled = count === 0;
     };
     for (const row of rows) {
-      const [name, purpose] = folders[row.key];
+      const [name, building, purpose] = folders[row.key];
       const label = document.createElement('label');
+      label.className = 'everyday-folder';
+      const preview = document.createElement('span');
+      preview.innerHTML = window.OriWorkspaceBuildingArt.svgForVariant(row.key, {
+        context: 'chat'
+      });
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.value = row.key;
@@ -187,20 +194,30 @@ function init() {
       });
       const copy = document.createElement('span');
       const heading = document.createElement('strong');
-      heading.textContent = name;
-      copy.append(heading, ` · ${purpose}`);
-      const existing =
-        row.workspace_id && `Already connected${row.manager ? ` · ${row.manager}` : ''}`;
+      heading.textContent = `${name} · ${building}`;
+      copy.append(heading);
+      if (!row.workspace_id && !row.problem) copy.append(document.createElement('br'), purpose);
+      const role = row.hire_review ? 'Open role' : row.manager;
+      const existing = row.workspace_id && `Already connected${role ? ` · ${role}` : ''}`;
       for (const line of [row.path, row.problem || existing]) {
         if (!line) continue;
         const note = document.createElement('small');
         note.textContent = line;
         copy.append(note);
       }
-      label.append(box, copy);
+      label.append(box, preview, copy);
       choices.append(label);
     }
     update();
+    const unplaced = rows.filter(
+      row => row.hire_review && window.OriWorkspaceMap?.needsPlacement(row.workspace_id)
+    );
+    if (unplaced.length)
+      button(
+        'Retry layout',
+        () =>
+          void place(rows, setupResult(rows, {}, new Set(unplaced.map(row => row.workspace_id))))
+      );
     if (ready) offerNext(rows, () => review(rows));
     button(ready ? 'Done' : 'Maybe later', later);
     button('Show me a project folder', () => {
@@ -276,11 +293,47 @@ function init() {
       status.textContent += ' Placement couldn’t be confirmed. Retry just the layout.';
       button('Retry layout', () => void place(rows, outcome), true);
     }
+    if (
+      !layoutFailed &&
+      outcome.additions.size &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      button('Replay construction', () => void construction(rows, outcome));
     offerNext(rows, () => result(rows, outcome, layoutFailed));
     button('Done', later);
     present();
   }
-  async function place(rows, outcome) {
+  async function construction(
+    rows,
+    outcome,
+    built = rows.filter(row => outcome.additions.has(row.workspace_id))
+  ) {
+    const version = generation;
+    const map = window.OriWorkspaceMap;
+    const ids = built.map(row => row.workspace_id);
+    try {
+      await playEveryday({
+        steps: built.map(row => ({
+          ...row,
+          title: `Building ${folders[row.key][0]}`,
+          detail: folders[row.key][1]
+        })),
+        version,
+        current: () => generation === version,
+        frame: () => map.framePlaced([hq, ...ids]),
+        start: (row, index) => {
+          map.queueBuildings(ids.slice(index + 1));
+          return map.playAssembly(row.workspace_id);
+        }
+      });
+    } catch (_) {
+      // A missing renderer never changes the saved result.
+    } finally {
+      map?.queueBuildings([]);
+      if (version === generation && panel.isOpen()) result(rows, outcome);
+    }
+  }
+  async function place(rows, outcome, built = []) {
     const ids = rows.map(row => row.workspace_id).filter(id => outcome.additions.has(id));
     if (!ids.length) return result(rows, outcome);
     const version = generation;
@@ -293,28 +346,19 @@ function init() {
     try {
       if (!current() || !map?.canPresentHQCreation()) return;
       home.setView('map');
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        map.queueBuildings(built.map(row => row.workspace_id));
       if (!(await home.refreshQuietly()) || !current()) return;
       saved = await map.placeAdditions(ids, current);
-      if (!saved || !current() || document.hidden || !transition) return;
-      const handle = transition.enter({
-        owner: 'everyday',
-        generation: version,
-        token: ids.join(',')
-      });
-      try {
-        transition.accept(handle);
-        if (map.framePlaced(ids)) {
-          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          await new Promise(resolve => setTimeout(resolve, reduced ? 950 : 1750));
-        }
-      } finally {
-        transition.release(handle, { reveal: version === generation });
-      }
     } catch (_) {
       // Layout and presentation can never turn a confirmed workspace into
       // a second creation request. Retry reads the shared layout first.
     } finally {
-      if (version === generation && panel.isOpen()) result(rows, outcome, !saved);
+      if (saved && current()) await construction(rows, outcome, built);
+      else {
+        map?.queueBuildings([]);
+        if (version === generation && panel.isOpen()) result(rows, outcome, !saved);
+      }
     }
   }
   async function confirm(selected, additions) {
@@ -325,7 +369,12 @@ function init() {
     status.textContent = 'Checking your selections…';
     try {
       const rows = await request(hq, 'setup', { selected });
-      if (version === generation) await place(rows, setupResult(rows, selected, additions));
+      if (version === generation)
+        await place(
+          rows,
+          setupResult(rows, selected, additions),
+          rows.filter(row => row.added && !additions?.has(row.workspace_id))
+        );
     } catch (_) {
       if (version !== generation) return;
       status.textContent = 'Couldn’t confirm the result. Retry to check these same folders.';

@@ -1,6 +1,6 @@
 // Curated, inert building silhouettes shared by the Build Catalog and Workspace Map.
-// A silhouette communicates only the originating built-in blueprint. It never
-// infers identity from a workspace name and never encodes live state.
+// Silhouettes use built-in blueprint or host-verified known folder hints,
+// never a name, access level or live activity.
 (function () {
   'use strict';
 
@@ -70,6 +70,44 @@
           </g>
           <path d="M60 16V2" stroke="#86542b" stroke-width="2"/>
           <path fill="#f39a32" d="M61 2q5-2 10 0t10 0l-4 4 4 4q-5 2-10 0t-10 0z"/>
+        </g>`
+    }),
+    documents: Object.freeze({
+      color: '#ac94df',
+      markup: `
+        <g data-build-part="foundation"><path fill="#69578c" d="M7 63l53-18 53 18-53 22z"/><path fill="#d4c7f4" d="M7 60l53-18 53 18-53 21z"/></g>
+        <g data-build-part="walls">
+          <path fill="#eee5ff" d="M20 36h80v28l-40 12-40-12z"/><path fill="#bcaae9" d="M60 42l40-6v28L60 76z"/>
+          <path fill="#51457c" d="M26 44l17 5v16l-17-5zm51 5l17-5v16l-17 5zM51 73V59a9 9 0 0 1 18 0v14l-9 3z"/>
+        </g>
+        <g data-build-part="roof"><path fill="#8971c4" d="M13 38l47-27 47 27-47 12z"/><path fill="#ba9fea" d="M13 38l47-27v39z"/></g>
+        <g data-build-part="finish" data-building-emblem="library">
+          <path stroke="#fbce84" stroke-width="3" d="M30 48v11m5-8v10m4-8v9m42-9v10m5-13v11m4-13v11"/>
+          <path fill="#fff8e9" stroke="#604c93" stroke-width="2" d="M60 31q-7-6-17-4v14q10-2 17 4 7-6 17-4V27q-10-2-17 4v14z"/>
+        </g>`
+    }),
+    downloads: Object.freeze({
+      color: '#50b8af',
+      markup: `
+        <g data-build-part="foundation"><path fill="#245f64" d="M5 63l55-17 55 17-55 22z"/><path fill="#a0e2da" d="M5 60l55-17 55 17-55 21z"/></g>
+        <g data-build-part="walls"><path fill="#d0f3e8" d="M18 35h84v28L60 76 18 63z"/><path fill="#82c6bc" d="M60 40l42-5v28L60 76z"/><path fill="#204b51" d="M25 46l21 6v11l-21-6zm43 8l23-7v19l-23 7z"/></g>
+        <g data-build-part="roof"><path fill="#217e81" d="M11 32l49-16 49 16v8L60 54 11 40z"/><path fill="#55c4b3" d="M11 32l49-16 49 16-49 14z"/></g>
+        <g data-build-part="finish" data-building-emblem="mailroom">
+          <rect x="43" y="15" width="34" height="24" rx="3" fill="#fffaed" stroke="#205f61" stroke-width="2"/>
+          <path d="M44 18l16 12 16-12" fill="none" stroke="#205f61" stroke-width="2.5"/>
+          <path fill="#eab864" d="M83 62h15v10H83z"/><path stroke="#fff1c4" stroke-width="3" d="M90 62v5"/>
+        </g>`
+    }),
+    desktop: Object.freeze({
+      color: '#d57551',
+      markup: `
+        <g data-build-part="foundation"><path fill="#784632" d="M5 62l55-18 55 18-55 23z"/><path fill="#f8cfa8" d="M5 59l55-18 55 18-55 23z"/></g>
+        <g data-build-part="walls"><path fill="#ffe1bd" d="M20 37h80v26L60 76 20 63z"/><path fill="#d89570" d="M60 46l40-9v26L60 76z"/><path fill="#724437" d="M27 46l26 9v17l-26-7zm45 8l20-7v11l-20 7z"/></g>
+        <g data-build-part="roof"><path fill="#ae5037" d="M78 14h12v23H78zM12 40l22-24 51 8 23 16-48 14z"/><path fill="#e48158" d="M12 40l22-24 26 12 25-4-25 30z"/></g>
+        <g data-build-part="finish" data-building-emblem="workbench">
+          <path stroke="#f6a560" stroke-width="4" d="M26 56l27 8m-23-6v8m19-3v9"/>
+          <circle cx="59" cy="35" r="13" fill="#fff5d8" stroke="#92482e" stroke-width="2"/>
+          <path stroke="#8e482c" stroke-width="4" stroke-linecap="round" d="M53 30l12 8m-6-4-5 8"/>
         </g>`
     }),
     briefing: Object.freeze({
@@ -280,6 +318,8 @@
 
   function variantForWorkspace(workspace) {
     if (!workspace) return '';
+    if (['documents', 'downloads', 'desktop'].includes(workspace.everyday_folder))
+      return workspace.everyday_folder;
     const variant = variantForBlueprint(
       workspace.blueprint_id,
       workspace.blueprint_builtin === true

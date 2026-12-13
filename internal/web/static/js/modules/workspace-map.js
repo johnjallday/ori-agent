@@ -3736,6 +3736,7 @@
       selected +
       multiCls +
       (isHQ ? ' is-hq' : '') +
+      (queuedBuildings.has(ws.id) ? ' is-awaiting-build' : '') +
       // A folder agent is working on this tile: the same line that lights its
       // LED also marks the tile, so the mark ends when the look ends, fails or
       // reports (visual-hire FR18).
@@ -5162,6 +5163,7 @@
   // Entrance intent is page-local, never saved with a workspace or camera.
   var arrivingBuilds = new Map();
   var activeBuilds = new Map();
+  var queuedBuildings = new Set();
   var settledBuilds = new Set();
 
   // Keeping the view centred when the container resizes.
@@ -13438,6 +13440,16 @@
     frameHQCreation: frameHQCreation,
     playHQAssembly: playHQAssembly,
     playAssembly: playAssembly,
+    // Hide only the artwork while confirmed additions wait their turn. The
+    // tile and its keyboard targets remain available across map refreshes.
+    queueBuildings: function (ids) {
+      queuedBuildings = new Set(ids);
+      const container = lastMount && lastMount.container;
+      container?.querySelectorAll('.ws-map-tile[data-ws-id]').forEach(tile => {
+        tile.classList.toggle('is-awaiting-build', queuedBuildings.has(tile.dataset.wsId));
+      });
+    },
+    needsPlacement: id => layoutState.status === 'ready' && !layoutState.positions[id],
     buildOnArrival: buildOnArrival,
     finishAssemblies: finishBuilds,
     isAssembling: function (id) {

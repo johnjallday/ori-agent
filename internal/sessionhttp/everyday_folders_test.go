@@ -83,12 +83,12 @@ func TestEverydaySetupOnlySelectedAndRetryUnresolved(t *testing.T) {
 	}
 	move(roots["desktop"], roots["desktop"]+".away")
 	first := everydaySetup(t, h, selected)
-	if first[0].WorkspaceID != "" || !first[1].Added || first[2].Problem == "" || len(h.agentStore.ListAgents()) != before+1 {
+	if first[0].WorkspaceID != "" || !first[1].Added || first[2].Problem == "" || len(h.agentStore.ListAgents()) != before {
 		t.Fatalf("partial result: %+v agents %v", first, h.agentStore.ListAgents())
 	}
 	move(roots["desktop"]+".away", roots["desktop"])
 	second := everydaySetup(t, h, selected)
-	if second[1].WorkspaceID != first[1].WorkspaceID || !second[2].Added || len(h.agentStore.ListAgents()) != before+2 {
+	if second[1].WorkspaceID != first[1].WorkspaceID || !second[2].Added || len(h.agentStore.ListAgents()) != before {
 		t.Fatalf("replay: %+v", second)
 	}
 	for _, row := range second[1:] {
@@ -99,12 +99,11 @@ func TestEverydaySetupOnlySelectedAndRetryUnresolved(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !ws.IsAnchored() || row.Manager == "" || ws.EntryAgentName() != row.Manager || len(ws.AgentInstances) != 1 || len(ws.MCPBindings) != 1 || ws.MCPBindings[0].Enabled || !ws.MCPBindings[0].ExplicitAccess || len(ws.Tasks) != 0 {
+			if !ws.IsAnchored() || row.Manager != "" || row.HireReview == "" || row.LookReview != "" || ws.EntryAgentName() != "" || len(ws.AgentInstances) != 0 || len(ws.MCPBindings) != 1 || ws.MCPBindings[0].Enabled || !ws.MCPBindings[0].ExplicitAccess || len(ws.Tasks) != 0 {
 				t.Fatalf("unexpected setup: manager %q, bindings %+v, tickets %d", ws.EntryAgentName(), ws.MCPBindings, len(ws.Tasks))
 			}
-			profile, ok := h.agentStore.GetAgent(row.Manager)
-			if !ok || !profile.WorkspaceManager.ManagesWorkspace(row.WorkspaceID) {
-				t.Fatal("unverified manager")
+			if !h.NeedsManagerSetup(ws) || ws.SharedData[workspace.EverydayVacancyKey] != row.HireReview {
+				t.Fatal("unverified vacancy")
 			}
 		}
 		if entries, err := os.ReadDir(roots[row.Key]); err != nil || len(entries) != 0 {
@@ -125,7 +124,7 @@ func TestEverydayNoAutomaticMailroomReadsOnHomeOrInWorkspace(t *testing.T) {
 	}
 	projection := session.ConvertAgentWorkspace(ws)
 	h.hydrateWorkspaceMetadataInto(projection)
-	if projection.DownloadsDirectoryID != "" {
+	if projection.DownloadsDirectoryID != "" || projection.EverydayFolder != "downloads" {
 		t.Fatal("Home would poll Downloads")
 	}
 	payload := map[string]any{}
@@ -209,8 +208,28 @@ func TestEverydayDoubleSubmitAndLateFailure(t *testing.T) {
 	}
 	wg.Wait()
 	ids, err := h.workspaceStore.List()
-	if err != nil || len(ids) != 1 || len(h.agentStore.ListAgents()) != before+1 {
+	if err != nil || len(ids) != 1 || len(h.agentStore.ListAgents()) != before {
 		t.Fatal("duplicate manager or sidecar")
+	}
+}
+
+func TestEverydayVacancyRequiresOriginalReviewAndBothStores(t *testing.T) {
+	h, _ := everydayFixture(t)
+	row := everydaySetup(t, h, map[string]string{"documents": everydayReview(t, h)[0].Review})[0]
+	if row.HireReview == "" || everydayReview(t, h)[0].HireReview != row.HireReview {
+		t.Fatal("vacancy lost across review")
+	}
+	if other := h.everydayFolders(userprofile.LocalUserID, "other", "")[0]; other.HireReview != "" || other.Problem == "" {
+		t.Fatal("new HQ inherited the vacancy")
+	}
+	if err := h.workspaceStore.Update(row.WorkspaceID, func(ws *workspace.Workspace) error {
+		delete(ws.SharedData, workspace.EverydayVacancyKey)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stale := everydayReview(t, h)[0]; stale.HireReview != "" || stale.Problem == "" || stale.Review != "" {
+		t.Fatal("a missing manager became an offer")
 	}
 }
 

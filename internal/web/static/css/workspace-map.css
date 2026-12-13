@@ -2488,6 +2488,9 @@
   line-height: 1.4;
 }
 
+.ws-map-tile.is-awaiting-build .ws-map-struct {
+  visibility: hidden;
+}
 /* A confirmed building assembles once, without replacing its canonical artwork.
    All stages are decorative; controls and the final workspace are live now. */
 .ws-map-tile[data-build-reveal="playing"] {
