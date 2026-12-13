@@ -610,7 +610,8 @@ The initial root `SKILL.md` content is moved, not copied, to
 `skills/music-project-management/SKILL.md`; that file is the single canonical
 skill source. `README.md` links to it and explains both portable skill use and
 Ori package installation. The package contains the one Home contribution, no
-project blueprint or skeleton, no MCP server, no Workspace Surface service, no
+project blueprint or skeleton (from 0.14.0, one: its own plain song team, which
+runs nothing, §3.6), no MCP server, no Workspace Surface service, no
 binary/artifact, no runtime process, and no setup quest. Its validation script
 uses repository-local, non-installing checks for manifest identity, strict
 shape/versions, skill frontmatter/name, contained paths, cross-references, and
@@ -653,8 +654,11 @@ comes from the allowlist.
 2. A candidate is loadable only if it is exactly the resolved plugin, version,
    source, and format, and its surface protocol covers this build. It must
    declare every required host feature and contribute exactly one Home with the
-   reviewed program ID and schema. It must contribute no blueprint, service,
-   capability, setup quest, MCP server, or unsupported component. A newer
+   reviewed program ID and schema. It must contribute no service, capability,
+   setup quest, MCP server, or unsupported component, and no blueprint except,
+   with `home_project_teams_v1`, the Base's own team (§3.6; a resolved
+   blueprint that joins this provider's own Base and installs no capability).
+   A newer
    protocol or missing host feature steps down to an older release. Anything
    else refuses the install outright.
 3. The confirmation must echo the disclosed version. If a newer release has

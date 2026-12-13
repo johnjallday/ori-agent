@@ -35,7 +35,8 @@ folders are projects it opens) → the Home from its reviewed Group Template →
 the Home's required agents (`needs_model` first, so nothing is hired without a
 model) → library start → folder connect → one metadata scan → the Home's
 standing staffing consent. Both record that consent, so the song's project role
-is filled by the Home's one shared assistant (created once, bound afterwards).
+is filled by the shared assistant of the song's team (created once, bound
+afterwards; a Base holds one per song team, plain-song-team).
 Listing makes no song workspace; a song gets one when it is opened from the
 library. Stop reasons (`needs_model`, `install_failed`, `plan_changed`,
 `consent_stale`, `assistant_missing`, `interrupted`) leave what finished in
