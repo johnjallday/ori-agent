@@ -49,20 +49,27 @@
       color: '#e8b54b',
       markup: `
         <g data-build-part="foundation">
-          <path fill="#55674e" d="M2 61l48-23 68 20-53 29z"/><path fill="#95a080" d="M2 58l48-23 68 20-53 29z"/>
-          <path fill="#b8ac80" d="M9 55l44-19 58 17-47 25z"/>
-          <path fill="#405b43" d="M20 37l-5 11h3l-5 7 8 3 6-4-5-7h2zM98 38l-5 11h3l-4 6 7 3 5-3-4-8h2z"/>
+          <path fill="#77573a" d="M5 65l55-18 55 18-55 22z"/>
+          <path fill="#f5d592" d="M5 62l55-18 55 18-55 21z"/>
         </g>
-        <g data-build-part="walls"><path fill="#c59c57" d="M31 41l26 11v17L31 58z"/><path fill="#94753f" d="M57 52l25-12v16L57 69z"/>
-          <path fill="#e4be78" d="M28 41l10-15 23 10-4 17z"/><path fill="#bc9757" d="M38 26l24-12 25 12-26 10z"/>
-          <path fill="#dcb974" d="M54 32l13 6v22l-13-6z"/><path fill="#9c7944" d="M67 38l12-6v22l-12 6z"/>
+        <g data-build-part="walls">
+          <path fill="#ffedbc" d="M19 44h82v21l-41 11-41-11z"/>
+          <path fill="#c99552" d="M60 48l41-6v23L60 76z"/>
         </g>
-        <g data-build-part="roof"><path fill="#f2cf82" d="M51 31l16-17 1 25z"/><path fill="#b38c47" d="M67 14l15 16-14 9z"/>
-          <path d="M67 15V2" stroke="#f3db96"/><path fill="#efcb77" d="M68 2q3-2 6 0t7-1l-3 3 3 2q-4 2-7 0t-6 1z"/>
+        <g data-build-part="roof">
+          <path fill="#da8622" d="M12 44l20-18h56l20 18-48 13z"/>
+          <path fill="#ffd262" d="M12 44l20-18h56L60 57z"/>
+          <path fill="#fff2c4" d="M46 29h28v42l-14 5-14-5z"/>
+          <path fill="#efbd69" d="M40 30l20-16 20 16z"/>
+          <path stroke="#965327" stroke-width="2" d="M40 30h40"/>
         </g>
-        <g data-build-part="finish"><path fill="#5c4b33" d="M35 46l3 1v5l-3-1zm7 3l3 1v5l-3-1zm7 3l3 1v5l-3-1zm21 6v-7q2-4 5-4v9z"/>
-          <path fill="#dfc788" d="M69 59l8-4 5 2-8 4zm4 4l9-5 3 2-9 5z"/>
-          <path data-building-emblem="hq" fill="#795b34" d="M60 39l1.2 3.3 3.2 2-3.2.7-1.2 3-1.1-3.6-3-2.1 3-.6z"/>
+        <g data-build-part="finish">
+          <path fill="#60422c" d="M25 52l5 1v9l-5-1zm10 3l5 1v9l-5-1zm45 1l5-1v9l-5 1zm10-3l5-1v9l-5 1zM54 74V62a6 6 0 0 1 12 0v12l-6 2z"/>
+          <g data-building-emblem="hq" stroke="#714320" stroke-width="2.5" stroke-linecap="round">
+            <circle cx="60" cy="42" r="9" fill="#fffef6"/><path d="M60 36v6l4 2" fill="none"/>
+          </g>
+          <path d="M60 16V2" stroke="#86542b" stroke-width="2"/>
+          <path fill="#f39a32" d="M61 2q5-2 10 0t10 0l-4 4 4 4q-5 2-10 0t-10 0z"/>
         </g>`
     }),
     briefing: Object.freeze({

@@ -11999,11 +11999,24 @@
     var observer = null;
     var settled = false;
     var started = Date.now();
-    var controller = { skip: skip, done: done };
+    var elapsed = 0;
+    var controller = { skip: skip, done: done, pause: pause, paused: false };
+    function progress() {
+      return elapsed + (controller.paused ? 0 : Date.now() - started);
+    }
+    function pause(value) {
+      if (settled || controller.paused === value) return;
+      elapsed = progress();
+      started = Date.now();
+      controller.paused = value;
+      clearTimeout(timer);
+      art.classList.toggle('is-paused', value);
+      if (!value) timer = setTimeout(skip, 1600 - elapsed);
+    }
     activeBuilds.set(workspaceId, { controller: controller, bind: rebindArt });
     function rebindArt() {
       var replacement = findTile();
-      if (!replacement || Date.now() - started >= 1600) {
+      if (!replacement || progress() >= 1600) {
         skip();
         return;
       }
@@ -12014,7 +12027,8 @@
     function bindArt() {
       tile.classList.remove('is-growing-in');
       tile.dataset.buildReveal = 'playing';
-      art.style.setProperty('--build-assembly-offset', '-' + (Date.now() - started) + 'ms');
+      art.style.setProperty('--build-assembly-offset', '-' + progress() + 'ms');
+      art.classList.toggle('is-paused', controller.paused);
       art.classList.add('is-assembling');
     }
     function skip() {
@@ -12022,7 +12036,7 @@
       settled = true;
       clearTimeout(timer);
       if (observer) observer.disconnect();
-      art.classList.remove('is-assembling');
+      art.classList.remove('is-assembling', 'is-paused');
       art.style.removeProperty('--build-assembly-offset');
       tile.dataset.buildReveal = 'settled';
       tile.classList.add('is-settled');

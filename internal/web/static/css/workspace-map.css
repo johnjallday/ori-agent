@@ -2504,6 +2504,9 @@
   animation-timing-function: ease-out;
   animation-fill-mode: both;
 }
+.ws-map-struct.is-assembling.is-paused [data-build-part] {
+  animation-play-state: paused;
+}
 .is-assembling [data-build-part="foundation"] {
   animation-name: build-foundation;
 }

@@ -62,6 +62,18 @@ test('does not infer a curated silhouette for custom, unknown, or name-only work
   );
 });
 
+test('HQ finishes with the clock and flag after the gold roof', () => {
+  const svg = loadBuildingArt().svgForVariant('hq');
+  assert.deepEqual(
+    [...svg.matchAll(/data-build-part="(\w+)"/g)].map(m => m[1]),
+    ['foundation', 'walls', 'roof', 'finish']
+  );
+  assert.match(
+    svg.split('data-build-part="finish"')[1],
+    /data-building-emblem="hq"[\s\S]*<circle[\s\S]*M60 16V2/
+  );
+});
+
 test('GitHub Ops and Travels use distinct repository and flight emblems', () => {
   const art = loadBuildingArt();
   const githubSVG = art.svgForVariant('github', { context: 'map' });
