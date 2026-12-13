@@ -59,7 +59,12 @@ function harness({ reduced = false } = {}) {
     const art = {
       classList: {
         add: c => classes.add(c),
-        remove: c => classes.delete(c),
+        remove: (...names) => names.forEach(c => classes.delete(c)),
+        toggle(c, force = !classes.has(c)) {
+          if (force) classes.add(c);
+          else classes.delete(c);
+          return classes.has(c);
+        },
         contains: c => classes.has(c)
       },
       style: {
@@ -249,6 +254,26 @@ test('reduced motion settles immediately', async () => {
   await h.api.playAssembly('generic').done;
   assert.equal(tile.dataset.buildReveal, 'settled');
   assert.equal(tile.art.classList.contains('is-assembling'), false);
+});
+
+test('a paused assembly survives a map refresh and resumes with only active time counted', async () => {
+  const h = harness();
+  const old = h.tile('documents');
+  const motion = h.api.playAssembly('documents');
+  h.advance(600);
+  motion.pause(true);
+  h.advance(2000);
+  const next = h.tile('documents');
+  h.replace(old, next);
+  assert.equal(next.art.classList.contains('is-paused'), true);
+  assert.equal(next.properties.get('--build-assembly-offset'), '-600ms');
+  motion.pause(false);
+  assert.equal(next.art.classList.contains('is-paused'), false);
+  h.advance(999);
+  assert.equal(next.dataset.buildReveal, 'playing');
+  h.advance(1);
+  await motion.done;
+  assert.equal(next.dataset.buildReveal, 'settled');
 });
 
 test('a halfway re-mount carries elapsed time, and skip resolves once on the replacement', async () => {
