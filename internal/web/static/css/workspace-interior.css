@@ -119,6 +119,26 @@
   padding-block: 10px;
   font-size: 15px;
 }
+[data-interior="documents"] .wi-desk [role="status"] {
+  flex-basis: 100%;
+}
+.ws-interior input[type="search"] {
+  flex: 1;
+  min-width: min(160px, 100%);
+  padding: 8px 12px;
+  font-size: 16px;
+  background: var(--ws-panel-2);
+  color: var(--ws-ink);
+  border: 1px solid var(--ws-line);
+  border-radius: 8px;
+}
+.wi-list button {
+  text-align: start;
+  margin-bottom: 14px;
+  margin-inline-end: 6px;
+  max-width: 100%;
+  white-space: normal;
+}
 .wi-list li bdi {
   font-weight: 550;
 }

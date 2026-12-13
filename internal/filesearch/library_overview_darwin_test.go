@@ -1,0 +1,54 @@
+//go:build darwin
+
+package filesearch
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLibraryOverviewProjectsOnlyCurrentApprovedFacts(t *testing.T) {
+	f, req := librarySetup(t)
+	ctx := t.Context()
+	read := func() *LibraryOverview {
+		t.Helper()
+		result, err := f.Library(ctx, "local", LibraryRequest{Action: "overview", Workspace: "library"})
+		must(t, err)
+		body, err := json.Marshal(result)
+		must(t, err)
+		if result.Overview == nil || strings.Contains(string(body), "cobalt") || len(result.Folders)+len(result.Deadlines)+len(result.Hits) != 0 {
+			t.Fatalf("unsafe overview: %s", body)
+		}
+		return result.Overview
+	}
+	if view := read(); !view.Filenames || view.Content || len(view.Recent) != 0 {
+		t.Fatal("implicit indexing", view)
+	}
+	path := filepath.Join(f.docs, "trip.txt")
+	must(t, os.WriteFile(path, []byte("cobalt payment due 2030-01-07"), 0o600))
+	result, err := f.Library(ctx, "local", req)
+	must(t, err)
+	var id string
+	for _, doc := range result.Folders[0].Documents {
+		if doc.Path == "trip.txt" {
+			id = doc.ID
+		}
+	}
+	_, err = f.Library(ctx, "local", LibraryRequest{Action: "collect", Workspace: "library", View: &LibraryEdit{Title: "Travel", Members: []string{id}}})
+	must(t, err)
+	if view := read(); !view.Content || len(view.Recent) != 2 || len(view.Dates) != 1 || len(view.Collections) != 1 {
+		t.Fatal(view)
+	}
+	f.LibraryReviewed = func(context.Context, string, string) bool { return true }
+	if len(read().Dates) != 0 {
+		t.Fatal("already confirmed date offered")
+	}
+	must(t, os.Remove(path))
+	if view := read(); !view.Partial || len(view.Recent) != 1 || len(view.Collections) != 0 {
+		t.Fatal("stale document in overview", view)
+	}
+}

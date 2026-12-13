@@ -19,7 +19,7 @@ export function libraryBoard(ui, handoff) {
       ([result, protection]) => {
         const folders = result.folders || [];
         body.append(node('p', libraryProtection(protection)));
-        if (page.documentsManager.savedAction)
+        if (page.documentsManager?.savedAction)
           body.append(
             button(page.documentsManager.savedAction, () =>
               handoff(el => page.documentsManager.review(el))

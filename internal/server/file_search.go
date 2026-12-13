@@ -51,6 +51,7 @@ func (b *ServerBuilder) initializeFileSearch() {
 	service, err := filesearch.New(context.Background(), filesearch.Options{
 		LibraryHQ:           b.libraryHQ,
 		LibraryTicket:       b.libraryTicket,
+		LibraryReviewed:     b.libraryReviewed,
 		LibraryDestinations: b.libraryDestinations,
 		LibraryPreference:   b.libraryPreference,
 		LibraryModel:        b.libraryModel,

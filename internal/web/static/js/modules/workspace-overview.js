@@ -278,7 +278,8 @@ export function captureOverview(c) {
     'data-cmd-home-feed',
     'data-cmd-setup-projects',
     'data-cmd-first-folder',
-    'data-interior-action'
+    'data-interior-action',
+    'data-interior-search'
   ]) {
     if (active.hasAttribute?.(attribute))
       c.overviewFocus = { attribute, value: active.getAttribute(attribute) };

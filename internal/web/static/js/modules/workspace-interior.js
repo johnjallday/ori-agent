@@ -2,6 +2,8 @@ import { chromeText as text } from './workspace-command-chrome.js';
 import { readDownloads } from './downloads-answer.js';
 import { matchPlace, downloadRequest } from './downloads-inbox.js';
 import { openMailroom } from './downloads-mailroom.js';
+import { openDocumentsLibrary } from './documents-library.js';
+import { request } from './file-search-api.js';
 
 // Never infer a room from a title, a path, the first link or the selected agent.
 export function interiorFor(page) {
@@ -16,11 +18,29 @@ export function interiorFor(page) {
     ws.designation === 'personal_hq'
   )
     return null;
-  const link = ws.shared_data?.anchor_directory_reference_id;
+  const librarian = page.documentsManager;
+  const anchor = ws.shared_data?.anchor_directory_reference_id;
+  const link = librarian?.linkedFolder || anchor;
   const dir = page.directories?.find(d => d.id === link && d.source === 'reference');
   if (!link || !dir || dir.internal || dir.on_map || dir.missing) return null;
+  // Guided and hired anchors, and a managed workspace's exact linked look,
+  // are verified by the Library owner, not the generic folder presentation.
+  if (librarian) {
+    if (
+      librarian.needsVerification ||
+      (librarian.linkedFolder && (anchor || ws.shape !== 'managed')) ||
+      !page.isWorkspaceEntryAgent?.(librarian.name)
+    )
+      return null;
+    return { kind: 'documents', manager: librarian.name, dir, id: page.workspaceId };
+  }
   const { kind, manager } = dir.overview_room || {};
-  if (kind !== 'downloads' || !manager || !page.isWorkspaceEntryAgent?.(manager)) return null;
+  if (
+    !['downloads', 'documents'].includes(kind) ||
+    !manager ||
+    !page.isWorkspaceEntryAgent?.(manager)
+  )
+    return null;
   return { kind, manager, dir, id: page.workspaceId };
 }
 
@@ -71,7 +91,44 @@ async function mailroomSummary({ id, dir }, page, initial) {
   return incoming(answer, places?.places);
 }
 
+export function librarySummary(view) {
+  if (!view || view.unavailable) return null;
+  const note = !view.filenames
+    ? 'Review filename access at the reading desk. Content search stays off until you approve it.'
+    : !view.content
+      ? 'Filenames only. Content search is off.'
+      : 'Search locally by filename or passage.';
+  return {
+    title: 'Search documents',
+    note: view.partial ? `Some sources are incomplete. ${note}` : note,
+    rows: (view.recent || []).map(name => [name, 'Recently modified']),
+    links: [
+      ['shelves', 'Collections', view.collections],
+      ['board', 'Dates to review', view.dates]
+    ]
+  };
+}
+
 const rooms = {
+  documents: {
+    title: 'Library',
+    art: 'library',
+    action: 'Search',
+    async read({ id }) {
+      const { overview } = await request('library', { workspace: id, action: 'overview' });
+      return librarySummary(overview);
+    },
+    open(c, room, opener, back, action) {
+      const origin = () => opener(action) || opener();
+      openDocumentsLibrary(c.page, origin(), {
+        quickManager: room.dir.overview_room?.kind === 'documents' ? { name: room.manager } : null,
+        term: action === 'open' ? room.query?.trim() : '',
+        room: action,
+        opener: origin,
+        onReturn: back
+      });
+    }
+  },
   downloads: {
     title: 'Mailroom',
     art: 'mailroom',
@@ -102,7 +159,9 @@ export function interiorHTML(c) {
     <img class="wi-scene" src="/icons/interiors/${art}.svg" alt="">
     <header>${face}<div><h2 id="interior-title">${title}</h2><span>${text(room.manager)}</span></div>
       <button type="button" data-interior-action="chat" hidden aria-label="Chat with ${text(room.manager)}"><i class="bi bi-chat-dots" aria-hidden="true"></i> Chat</button></header>
-    <div class="wi-desk"><div role="status"></div><div class="wi-controls"></div></div>
+    <div class="wi-desk"><div role="status"></div>
+    ${room.kind === 'documents' ? '<input data-interior-search type="search" maxlength="128" aria-label="Search documents" placeholder="Filename or passage">' : ''}
+    <div class="wi-controls"></div></div>
     <div class="wi-list"></div></section>`;
 }
 
@@ -123,6 +182,20 @@ function paint(host, room) {
         .map(([name, hint]) => `<li><bdi>${text(name)}</bdi><span>${text(hint)}</span></li>`)
         .join('')}</ul>`
     : '';
+  for (const [key, title, items] of view.links || []) {
+    if (!items?.length) continue;
+    host
+      .querySelector('.wi-list')
+      .insertAdjacentHTML(
+        'beforeend',
+        `<button type="button" data-interior-action="${key}">${title} · ${text(items.join(' · '))} →</button>`
+      );
+  }
+  const input = host.querySelector('input');
+  if (input) {
+    input.disabled = !!view.disabled;
+    input.value = room.query || '';
+  }
   host.querySelector('.wi-controls').innerHTML =
     `<button type="button" class="wi-primary" data-interior-action="open" ${view.disabled ? 'disabled' : ''}>${text(view.action || rooms[kind].action)}</button>
     ${!view.first ? '<button type="button" data-interior-action="refresh" aria-label="Refresh folder" title="Refresh"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>' : ''}`;
@@ -148,6 +221,18 @@ export function bindInterior(c) {
   room.host = host;
   paint(host, room);
   room.chat();
+  const search = host.querySelector('input');
+  if (search) {
+    search.oninput = () => {
+      room.query = search.value;
+    };
+    search.onkeydown = event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        room.activate('open');
+      }
+    };
+  }
   host.addEventListener('click', event => {
     const button = event.target.closest('[data-interior-action]');
     if (button && !button.disabled) room.activate(button.dataset.interiorAction);
@@ -178,11 +263,11 @@ function mount(c, room) {
   let generation = 0;
   async function update(action) {
     if (room.opening) return;
-    room.opening = action === 'open';
+    room.opening = ['open', 'shelves', 'board'].includes(action);
     const run = ++generation;
     const valid = () => current() && run === generation;
     try {
-      if (action !== 'initial') {
+      if (kind !== 'documents' && action !== 'initial') {
         const ws = await downloadRequest(`/api/workspaces/${encodeURIComponent(id)}`);
         if (!valid()) return;
         const ref = ws.directory_references?.find(d => d.id === dir.id);
@@ -193,10 +278,20 @@ function mount(c, room) {
         )
           throw Error();
       }
-      if (action === 'open' && !room.summary?.first) {
-        spec.open(c, room, opener, () => {
-          if (current()) void update('return');
-        });
+      if (room.opening && !room.summary?.first) {
+        if (kind === 'documents') {
+          if (!(await spec.read(room))) throw Error();
+          if (!valid()) return;
+        }
+        spec.open(
+          c,
+          room,
+          opener,
+          () => {
+            if (current()) void update('return');
+          },
+          action
+        );
         return;
       }
       if (dir.downloads) room.answer = page.linkedLooks?.downloads?.get(dir.id);
@@ -221,10 +316,16 @@ function mount(c, room) {
     if (current() && !room.summary?.first && !document.querySelector('dialog[open]'))
       void update('refresh');
   };
+  const channel =
+    kind === 'documents' && typeof BroadcastChannel === 'function'
+      ? new BroadcastChannel('ori-file-search-v1')
+      : null;
+  channel?.addEventListener('message', refresh);
   const stopChat = window.PersonalAssistantRecipient?.onChange?.(chat);
   window.addEventListener('focus', refresh);
   room.dispose = () => {
     window.removeEventListener('focus', refresh);
+    channel?.close();
     stopChat?.();
   };
   room.chat = chat;

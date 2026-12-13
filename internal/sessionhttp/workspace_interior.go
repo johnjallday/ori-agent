@@ -1,6 +1,8 @@
 package sessionhttp
 
 import (
+	"time"
+
 	"github.com/johnjallday/ori-agent/internal/directoryid"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspaceroles"
@@ -52,4 +54,26 @@ func (h *Handler) overviewAnchor(ws *workspace.Workspace, ref *workspace.Directo
 		return "", ""
 	}
 	return kind, lead.Name
+}
+
+// Quick setup has neither a guided creation receipt nor a linked look. Only
+// its own original manager and still-identical Documents root can substitute
+// for that identity proof. This never grants an index or a manager tool.
+func (h *Handler) quickLibrarian(ws *workspace.Workspace) string {
+	if ws.SharedData[everydayRootKey] == nil || ws.OwnerUserID == "" || ws.ParentID != "" || h.agentStore == nil || h.documentsWitness == nil {
+		return ""
+	}
+	ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
+	if err != nil || ref == nil || h.documentsWitness(ref.Path, time.Time{}) == "" {
+		return ""
+	}
+	kind, name := h.overviewAnchor(ws, ref)
+	if kind != "documents" {
+		return ""
+	}
+	profile, ok := h.agentStore.GetAgent(name)
+	if !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(ws.ID) {
+		return ""
+	}
+	return name
 }

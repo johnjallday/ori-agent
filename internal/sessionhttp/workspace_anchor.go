@@ -292,7 +292,8 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 			view := full.ViewLinkedFolder(*stored, ownFolder)
 			if !view.Internal && !view.Missing && stored.ID != "" && stored.WorkspaceID == full.ID && stored.Purpose == "" {
 				if refID == id && stored.Path == ref["path"] {
-					if kind, lead := h.overviewAnchor(full, stored); kind == "downloads" {
+					kind, lead := h.overviewAnchor(full, stored)
+					if kind == "downloads" || (kind == "documents" && h.quickLibrarian(full) == lead) {
 						ref["overview_room"] = map[string]string{"kind": kind, "manager": lead}
 					}
 				}

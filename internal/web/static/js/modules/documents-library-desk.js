@@ -16,8 +16,7 @@ export function libraryDesk(ui) {
   const { body, node, button, load, run, page, id, input, status, notify, show } = ui;
   const overview = ui.dialog.querySelector('[data-overview]');
   const link =
-    page.documentsManager.linkedFolder ||
-    page.workspace?.shared_data?.anchor_directory_reference_id;
+    ui.manager.linkedFolder || page.workspace?.shared_data?.anchor_directory_reference_id;
   const files = node('a', 'Manage folders in Files');
   files.href = '/?view=tree';
   const version = (parent, doc) => {

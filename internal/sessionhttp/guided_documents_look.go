@@ -331,6 +331,9 @@ func (h *Handler) DocumentsLibrarian(ctx context.Context, owner, id string) stri
 		}
 		return ""
 	}
+	if ws.SharedData[everydayRootKey] != nil {
+		return h.quickLibrarian(ws)
+	}
 	lead := ws.EntryAgentName()
 	if _, _, _, ok := h.folderManager.HiredInterviewOffer(owner, id, lead); ok {
 		return lead

@@ -250,6 +250,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     );
   return {
     name: draft.manager.name,
+    needsVerification: Boolean(verify),
     open,
     ownsReport,
     savedAction,
@@ -365,6 +366,7 @@ export async function showAssignedFolderLook(page) {
       page.documentsManager?.linkedFolder !== next?.linkedFolder;
     const changed =
       replaced ||
+      page.documentsManager?.needsVerification !== next?.needsVerification ||
       page.documentsManager?.ticket !== next?.ticket ||
       page.documentsManager?.savedAction !== next?.savedAction;
     if (!next || replaced) page.library?.close();

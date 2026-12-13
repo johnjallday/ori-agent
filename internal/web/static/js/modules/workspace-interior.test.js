@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { interiorFor, interiorHTML, incoming, bindInterior } from './workspace-interior.js';
+import {
+  interiorFor,
+  interiorHTML,
+  incoming,
+  bindInterior,
+  librarySummary
+} from './workspace-interior.js';
 
 function fixture(kind = 'downloads') {
   const manager = 'Jo <Lee>';
@@ -37,6 +43,44 @@ test('the host-verified anchor and its live manager, never the title or incident
   for (const ws of [{ kind: 'group' }, { designation: 'personal_hq' }])
     assert.equal(interiorFor({ ...page, workspace: { ...page.workspace, ...ws } }), null);
   assert.equal(interiorFor({ ...page, directoriesLoadFailed: true }), null);
+});
+
+test('Library keeps guided, hired and exact linked owners without accepting incidental links', () => {
+  const { page, dir, manager } = fixture('documents');
+  assert.equal(interiorFor(page).kind, 'documents');
+  delete dir.overview_room;
+  assert.equal(interiorFor(page), null);
+  page.documentsManager = { name: manager, needsVerification: true };
+  assert.equal(interiorFor(page), null);
+  page.documentsManager.needsVerification = false;
+  assert.equal(interiorFor(page).kind, 'documents');
+  page.workspace = { shape: 'managed' };
+  page.documentsManager.linkedFolder = 'other';
+  assert.equal(interiorFor(page), null);
+  page.documentsManager.linkedFolder = 'd';
+  assert.equal(interiorFor(page).dir, dir);
+  page.documentsManager.name = 'Former manager';
+  assert.equal(interiorFor(page), null);
+});
+
+test('Library uses approved recent names, collections and proposed dates; an unavailable index does not look empty', () => {
+  assert.equal(librarySummary({ unavailable: true }), null);
+  assert.match(librarySummary({}).note, /Review filename access/);
+  assert.match(librarySummary({ filenames: true }).note, /Filenames only/);
+  const view = librarySummary({
+    filenames: true,
+    content: true,
+    partial: true,
+    recent: ['Invoice'],
+    collections: ['Travel'],
+    dates: ['2030-05-01']
+  });
+  assert.match(view.note, /incomplete/);
+  assert.equal(view.rows[0][0], 'Invoice');
+  assert.deepEqual(
+    view.links.map(l => l[0]),
+    ['shelves', 'board']
+  );
 });
 
 test('Downloads lists only display facts, caps rows and uses the inbox’s unique linked match', () => {

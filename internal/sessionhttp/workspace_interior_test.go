@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -64,4 +65,35 @@ func TestOverviewRequiresVerifiedAnchorAndOneCurrentManager(t *testing.T) {
 		t.Fatal(err)
 	}
 	reject(other)
+}
+
+func TestQuickLibraryNeedsOriginalDocumentsAndManager(t *testing.T) {
+	h, roots := everydayFixture(t)
+	row := everydaySetup(t, h, map[string]string{"documents": everydayReview(t, h)[0].Review})[0]
+	ws, err := h.workspaceStore.Get(row.WorkspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() string { return h.DocumentsLibrarian(t.Context(), ws.OwnerUserID, ws.ID) }
+	if read() != "" {
+		t.Fatal("missing Files witness admitted a librarian")
+	}
+	h.documentsWitness = func(path string, _ time.Time) string {
+		if path == roots["documents"] {
+			return "verified"
+		}
+		return ""
+	}
+	if read() != row.Manager || h.DocumentsLibrarian(t.Context(), "someone else", ws.ID) != "" {
+		t.Fatal("wrong Documents manager or owner")
+	}
+	if err := os.Rename(roots["documents"], roots["documents"]+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(roots["documents"], 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if read() != "" {
+		t.Fatal("a replacement inherited the Library")
+	}
 }
