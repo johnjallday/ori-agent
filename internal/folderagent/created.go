@@ -10,7 +10,6 @@ package folderagent
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
@@ -23,11 +22,7 @@ const CreatedAnchorLink = "created-anchor"
 // folderWitness is a folder's physical identity, read without following a
 // symlink; "" when nothing, or not a folder, is there.
 func folderWitness(path string) string {
-	info, err := os.Lstat(path) // #nosec G304 G703 -- the workspace's own anchor; only its identity is read
-	if err != nil || !info.IsDir() {
-		return ""
-	}
-	return directoryid.Witness(info)
+	return directoryid.At(path)
 }
 
 // StartCreatedAnchor starts the first look of a workspace just created on an
@@ -35,6 +30,10 @@ func folderWitness(path string) string {
 // ordinary one with that lead, the anchor cannot be identified, or the
 // workspace already has a record.
 func (s *Service) StartCreatedAnchor(ctx context.Context, owner, id, agent string) error {
+	return s.startCreatedAnchor(ctx, owner, id, agent, nil)
+}
+
+func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent string, reviewed *EverydayLook) error {
 	if s == nil || s.deps.Store == nil || s.deps.Tickets == nil || s.deps.Workspaces == nil || s.deps.LinkedLead == nil {
 		return ErrUnavailable
 	}
@@ -47,7 +46,7 @@ func (s *Service) StartCreatedAnchor(ctx context.Context, owner, id, agent strin
 		return ErrNotOwner
 	}
 	witness := folderWitness(root)
-	if witness == "" {
+	if witness == "" || (reviewed != nil && (root != reviewed.Root || witness != reviewed.Identity)) {
 		return ErrNotOwner
 	}
 	if _, err := s.deps.Store.Read(id); !errors.Is(err, ErrNoRecord) {
@@ -73,14 +72,22 @@ func (s *Service) StartCreatedAnchor(ctx context.Context, owner, id, agent strin
 	}
 	// The same first look as Look around: the lead's own runtime sees the
 	// anchor's listing tools only while it looks.
-	if pins, ok := s.deps.Pins.(interface{ PinAssigned(string, string) error }); ok {
-		if err = pins.PinAssigned(id, agent); err != nil {
-			const failure = "The folder binding or agent toolbox changed. Nothing was scanned."
-			_, saveErr := s.deps.Store.Update(id, func(r *Record) error { r.State, r.Failure = StateFailed, failure; return nil })
-			return errors.Join(err, saveErr, s.deps.Tickets.Finish(id, ticket, failure, true))
+	if reviewed != nil {
+		pins, ok := s.deps.Pins.(interface{ PinEveryday(EverydayLook) error })
+		if !ok {
+			err = ErrUnavailable
+		} else {
+			err = pins.PinEveryday(*reviewed)
 		}
+	} else if pins, ok := s.deps.Pins.(interface{ PinAssigned(string, string) error }); ok {
+		err = pins.PinAssigned(id, agent)
 	} else {
 		s.pin(id, agent, false)
+	}
+	if err != nil {
+		const failure = "The folder binding or agent toolbox changed. Nothing was scanned."
+		_, saveErr := s.deps.Store.Update(id, func(r *Record) error { r.State, r.Failure = StateFailed, failure; return nil })
+		return errors.Join(err, saveErr, s.deps.Tickets.Finish(id, ticket, failure, true))
 	}
 	s.startLook(rec.Key(), nil)
 	return nil

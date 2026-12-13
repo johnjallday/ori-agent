@@ -35,6 +35,10 @@ func (h *Handler) resolveSearchableAnchor(r *http.Request, owner string, req cre
 	return h.folderSearch.ReviewedRoot(r.Context(), owner, req.FolderSelection)
 }
 
+func (h *Handler) SetEverydayLookCheck(allowed func(*http.Request, string) bool) {
+	h.everydayAllowed = allowed
+}
+
 // Only a reviewed, still-linked folder supplies manager defaults. A missing
 // suggestion leaves ordinary workspace staffing available; no model is called.
 func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Request, id string) {
@@ -64,6 +68,12 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 					"workspace_id": id, "owner": ws.OwnerUserID, "manager": map[string]string{"name": lead},
 					"look_state": state, "look_ticket": ticket, "existing_report": true, "organizing_interview": question,
 				})
+				return
+			}
+		}
+		if err == nil && ws != nil && ws.ID == id && ws.SharedData[everydayRootKey] != nil && h.everydayAllowed != nil && h.everydayAllowed(r, ws.OwnerUserID) {
+			if look, ok := h.everydayLook(ws.OwnerUserID, id); ok {
+				orihttp.WriteJSON(w, map[string]string{"workspace_id": id, "name": look.Agent, "look_link": look.Review()})
 				return
 			}
 		}
@@ -150,6 +160,21 @@ func (h *Handler) handleFolderManagerLook(w http.ResponseWriter, r *http.Request
 		Brief string `json:"brief"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &choice) {
+		return
+	}
+	if strings.HasPrefix(choice.Link, "everyday:") {
+		if h.everydayAllowed == nil || !h.everydayAllowed(r, ws.OwnerUserID) {
+			_ = orihttp.RespondForbidden(w, "This folder is not available here.")
+			return
+		}
+		h.everydayMu.Lock()
+		defer h.everydayMu.Unlock()
+		look, ok := h.everydayLook(ws.OwnerUserID, id)
+		if !ok || look.Agent != choice.Agent || look.Review() != choice.Link || !h.everydayStillOwned(look) || h.folderManager.StartEverydayLook(r.Context(), look) != nil {
+			_ = orihttp.RespondError(w, http.StatusConflict, "Check the folder and manager again before starting a look.")
+			return
+		}
+		orihttp.WriteJSON(w, map[string]string{"workspace_id": id})
 		return
 	}
 	allowed := h.folderSearchAllowed

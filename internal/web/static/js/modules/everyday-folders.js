@@ -29,6 +29,34 @@ export function setupLabel(count) {
   return `Set up ${count} workspace${count === 1 ? '' : 's'}`;
 }
 
+// Retry only the original witnesses that still lack a verified workspace.
+// A replacement at the same location must never inherit the old selection.
+export function setupResult(rows, selected, additions = new Set()) {
+  const retry = {};
+  const added = [];
+  const existing = [];
+  const problems = [];
+  const next = new Set(additions);
+  for (const row of rows) {
+    const name = folders[row.key][0];
+    if (row.workspace_id) {
+      if (row.added) next.add(row.workspace_id);
+      (next.has(row.workspace_id) ? added : existing).push(name);
+    } else if (selected[row.key]) {
+      retry[row.key] = selected[row.key];
+      problems.push(`${name}: ${row.problem || 'Not confirmed.'}`);
+    }
+  }
+  const summary = [
+    added.length && `Added: ${added.join(', ')}.`,
+    existing.length && `Already connected: ${existing.join(', ')}.`,
+    ...problems
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return { summary, retry, additions: next };
+}
+
 async function request(hq, action, extra = {}) {
   const response = await fetch('/api/personal-assistant/everyday-folders', {
     method: 'POST',
@@ -172,7 +200,27 @@ function init() {
     });
     present();
   }
-  async function confirm(selected) {
+  function result(rows, outcome) {
+    title.textContent = Object.keys(outcome.retry).length
+      ? 'Some folders still need attention'
+      : 'Your map is ready';
+    choices.replaceChildren();
+    actions.replaceChildren();
+    status.textContent = outcome.summary;
+    access.hidden = true;
+    if (Object.keys(outcome.retry).length) {
+      button(
+        `Retry ${Object.keys(outcome.retry)
+          .map(key => folders[key][0])
+          .join(', ')}`,
+        () => void confirm(outcome.retry, outcome.additions),
+        true
+      );
+    }
+    button('Done', later);
+    present();
+  }
+  async function confirm(selected, additions) {
     if (pending || !Object.keys(selected).length) return;
     pending = true;
     const version = generation;
@@ -180,13 +228,14 @@ function init() {
     status.textContent = 'Checking your selections…';
     try {
       const rows = await request(hq, 'setup', { selected });
-      if (version === generation) review(rows);
+      if (version === generation) result(rows, setupResult(rows, selected, additions));
     } catch (_) {
       if (version !== generation) return;
       status.textContent = 'Couldn’t confirm the result. Retry to check these same folders.';
       actions.replaceChildren();
-      button('Retry', () => void confirm(selected), true);
+      button('Retry', () => void confirm(selected, additions), true);
       button('Close', later);
+      present();
     } finally {
       if (version === generation) pending = false;
     }

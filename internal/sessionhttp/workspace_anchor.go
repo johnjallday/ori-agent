@@ -224,7 +224,7 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 			return anchorError("folder_review_changed", "The selected folder changed. Choose it again.", http.StatusConflict)
 		}
 	}
-	if _, err := h.validateAnchorPath(path, ws.ID); err != nil {
+	if _, err := h.validateCreationAnchor(ctx, path, ws.ID); err != nil {
 		return err
 	}
 	var err error
