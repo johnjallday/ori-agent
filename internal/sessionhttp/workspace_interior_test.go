@@ -42,6 +42,10 @@ func TestOverviewRequiresVerifiedAnchorAndOneCurrentManager(t *testing.T) {
 	ws.Designation = ""
 	ws.AgentInstances = append(ws.AgentInstances, ws.AgentInstances[0])
 	reject(anchor)
+	ws.AgentInstances[1] = workspace.AgentInstance{Name: "Another", ID: ws.AgentInstances[0].ID}
+	reject(anchor) // even a non-manager may not share the lead's identity
+	ws.AgentInstances[1] = workspace.AgentInstance{Name: "Another", ID: "second", RoleID: blankManagerRoleID}
+	reject(anchor)
 	ws.AgentInstances = ws.AgentInstances[:1]
 	was := roots["desktop"]
 	roots["desktop"] = roots["downloads"]

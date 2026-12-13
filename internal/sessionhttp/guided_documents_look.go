@@ -332,7 +332,13 @@ func (h *Handler) DocumentsLibrarian(ctx context.Context, owner, id string) stri
 		return ""
 	}
 	if ws.SharedData[everydayRootKey] != nil {
-		return h.quickLibrarian(ws)
+		ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
+		if err == nil {
+			if kind, manager := h.overviewAnchor(ws, ref); kind == "documents" {
+				return manager
+			}
+		}
+		return ""
 	}
 	lead := ws.EntryAgentName()
 	if _, _, _, ok := h.folderManager.HiredInterviewOffer(owner, id, lead); ok {

@@ -1,3 +1,16 @@
+.wi-first-look:has(> [hidden]) {
+  display: none;
+}
+.wi-first-look > summary {
+  width: fit-content;
+  cursor: pointer;
+  padding-block: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ws-interior[aria-busy="true"] button {
+  cursor: progress;
+}
 /* A cutaway above the existing Overview, never a second navigation surface. */
 .ws-interior {
   --wi-accent: #ffca80;

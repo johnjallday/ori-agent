@@ -386,13 +386,17 @@ export async function showAssignedFolderLook(page) {
   if (names.includes(selected)) select.value = selected;
   host.querySelector('[data-look-description]').textContent = draft.look_state
     ? 'This workspace already has a first look.'
-    : 'Open one ticket to review folder names and structure and suggest setup. File contents stay unread. Nothing is moved or installed.';
+    : draft.look_link?.startsWith('everyday:')
+      ? 'Allow the manager to list this folder and start a first-look ticket? A configured model may receive names, structure and metadata. No file contents, indexing or changes.'
+      : 'Open one ticket to review folder names and structure and suggest setup. File contents stay unread. Nothing is moved or installed.';
   host.querySelector('[data-look-picker]').hidden = Boolean(draft.look_state);
   action.textContent = draft.look_state
     ? draft.look_state === 'looking'
       ? 'View progress'
       : 'View report'
-    : 'Look around';
+    : draft.look_link?.startsWith('everyday:')
+      ? 'Allow and start first look'
+      : 'Look around';
   action.disabled = Boolean(draft.look_state && !page.folderAgentPhase);
   status.textContent = action.disabled ? 'Loading saved first look…' : '';
   action.onclick = async () => {

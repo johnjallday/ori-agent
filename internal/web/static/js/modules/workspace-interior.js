@@ -22,13 +22,17 @@ export function interiorFor(page) {
   const librarian = page.documentsManager;
   const anchor = ws.shared_data?.anchor_directory_reference_id;
   const link = librarian?.linkedFolder || anchor;
+  if (ws.id && ws.id !== page.workspaceId) return null;
   const dir = page.directories?.find(d => d.id === link && d.source === 'reference');
   if (!link || !dir || dir.internal || dir.on_map || dir.missing) return null;
   // Guided and hired anchors, and a managed workspace's exact linked look,
   // are verified by the Library owner, not the generic folder presentation.
   if (librarian) {
     if (
+      !librarian.name ||
       librarian.needsVerification ||
+      (dir.overview_room &&
+        (dir.overview_room.kind !== 'documents' || dir.overview_room.manager !== librarian.name)) ||
       (librarian.linkedFolder && (anchor || ws.shape !== 'managed')) ||
       !page.isWorkspaceEntryAgent?.(librarian.name)
     )
@@ -43,6 +47,20 @@ export function interiorFor(page) {
   )
     return null;
   return { kind, manager, dir, id: page.workspaceId };
+}
+
+// Collection references arrive on Map. Quick setup has no guided report
+// to handle that link, and must not manufacture one or switch views.
+export function openQuickLibraryLink(page) {
+  if (page.openedLibraryLink || page.documentsManager) return;
+  const room = interiorFor(page);
+  if (room?.kind !== 'documents') return;
+  page.openedLibraryLink = true;
+  openDocumentsLibrary(page, null, {
+    quickManager: { name: room.manager },
+    room: 'shelves',
+    opener: () => document.querySelector('[data-cmd-view-mode][aria-pressed="true"]')
+  });
 }
 
 export function incoming(answer, places) {
@@ -235,7 +253,11 @@ export function bindInterior(c) {
   let room = c.interior;
   if (
     room &&
-    (!next || room.dir !== next.dir || room.manager !== next.manager || room.id !== next.id)
+    (!next ||
+      room.kind !== next.kind ||
+      room.dir !== next.dir ||
+      room.manager !== next.manager ||
+      room.id !== next.id)
   ) {
     room.dispose();
     c.interior = room = null;
@@ -265,6 +287,20 @@ export function bindInterior(c) {
   });
 }
 
+// The separate first-look owner stays mounted, with its existing consent
+// controls. Fold the optional offer above the toolbar only while in a room.
+function foldLook(doc) {
+  const offer = doc?.getElementById('workspaceAssignedFolderLook');
+  if (!offer) return;
+  const details = doc.createElement('details');
+  details.className = 'wi-first-look';
+  const summary = doc.createElement('summary');
+  summary.textContent = 'Manager’s first look';
+  offer.before(details);
+  details.append(summary, offer);
+  return () => details.replaceWith(offer);
+}
+
 function mount(c, room) {
   const { id, dir, kind, manager } = room;
   const spec = rooms[kind];
@@ -290,6 +326,7 @@ function mount(c, room) {
   async function update(action) {
     if (room.opening) return;
     room.opening = ['open', 'shelves', 'board'].includes(action);
+    if (room.opening) room.host.setAttribute?.('aria-busy', 'true');
     const run = ++generation;
     const valid = () => current() && run === generation;
     try {
@@ -328,18 +365,27 @@ function mount(c, room) {
       if (!valid()) return;
       room.summary = null;
     } finally {
-      if (run === generation) room.opening = false;
+      if (run === generation) {
+        room.opening = false;
+        room.host?.removeAttribute?.('aria-busy');
+      }
     }
     const focused =
       room.host.contains(document.activeElement) && document.activeElement.dataset.interiorAction;
     paint(room.host, room);
-    if (focused)
-      opener(room.summary?.disabled || !room.summary ? 'refresh' : focused)?.focus({
-        preventScroll: true
-      });
+    if (focused) {
+      const target = opener(focused);
+      (target && !target.disabled ? target : opener('refresh'))?.focus({ preventScroll: true });
+    }
   }
   const refresh = () => {
-    if (current() && !room.summary?.first && !document.querySelector('dialog[open]'))
+    // Ordinary Downloads already refreshes on focus through linkedLooks.
+    if (
+      current() &&
+      !dir.downloads &&
+      !room.summary?.first &&
+      !document.querySelector('dialog[open]')
+    )
       void update('refresh');
   };
   const channel =
@@ -347,11 +393,13 @@ function mount(c, room) {
       ? new BroadcastChannel('ori-file-search-v1')
       : null;
   channel?.addEventListener('message', refresh);
+  const restoreLook = foldLook(c.container.ownerDocument);
   const stopChat = window.PersonalAssistantRecipient?.onChange?.(chat);
   window.addEventListener('focus', refresh);
   room.dispose = () => {
     window.removeEventListener('focus', refresh);
     channel?.close();
+    restoreLook?.();
     stopChat?.();
   };
   room.chat = chat;

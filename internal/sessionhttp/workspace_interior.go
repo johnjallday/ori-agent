@@ -44,7 +44,7 @@ func (h *Handler) overviewAnchor(ws *workspace.Workspace, ref *workspace.Directo
 		return "", ""
 	}
 	for _, other := range ws.GetAgentInstances() {
-		if other.ID != lead.ID && (other.EntryPoint || other.RoleID == blankManagerRoleID) {
+		if other.Name != lead.Name && (other.ID == lead.ID || other.EntryPoint || other.RoleID == blankManagerRoleID) {
 			return "", ""
 		}
 	}
@@ -53,27 +53,18 @@ func (h *Handler) overviewAnchor(ws *workspace.Workspace, ref *workspace.Directo
 	if workspaceroles.Build(in).EntryAgentName != lead.Name {
 		return "", ""
 	}
+	// Guided Documents and linked looks use their own receipt checks. Quick
+	// setup instead requires the original manager profile and Files witness,
+	// both here and on each Library request. Neither is an indexing grant.
+	if kind == "documents" {
+		if ws.SharedData[everydayRootKey] == nil || ws.OwnerUserID == "" || ws.ParentID != "" || h.agentStore == nil ||
+			h.documentsWitness == nil || h.documentsWitness(ref.Path, time.Time{}) == "" {
+			return "", ""
+		}
+		profile, ok := h.agentStore.GetAgent(lead.Name)
+		if !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(ws.ID) {
+			return "", ""
+		}
+	}
 	return kind, lead.Name
-}
-
-// Quick setup has neither a guided creation receipt nor a linked look. Only
-// its own original manager and still-identical Documents root can substitute
-// for that identity proof. This never grants an index or a manager tool.
-func (h *Handler) quickLibrarian(ws *workspace.Workspace) string {
-	if ws.SharedData[everydayRootKey] == nil || ws.OwnerUserID == "" || ws.ParentID != "" || h.agentStore == nil || h.documentsWitness == nil {
-		return ""
-	}
-	ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
-	if err != nil || ref == nil || h.documentsWitness(ref.Path, time.Time{}) == "" {
-		return ""
-	}
-	kind, name := h.overviewAnchor(ws, ref)
-	if kind != "documents" {
-		return ""
-	}
-	profile, ok := h.agentStore.GetAgent(name)
-	if !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(ws.ID) {
-		return ""
-	}
-	return name
 }

@@ -35,6 +35,7 @@ import { mountWorkspaceFolderAgent } from './folder-agent-card.js';
 import { commanderPresenter, workspaceCommanderMap } from './commander-map.js';
 import { linkedLookCue, openLinkedReport, watchLinkedLooks } from './linked-folder-looks.js';
 import { desktopOverview, readDesktop } from './desktop-workbench.js';
+import { openQuickLibraryLink } from './workspace-interior.js';
 import { BASE_LEARNING_EVENT, baseLearning, baseLearningCue } from './base-learning.js';
 import { chatShowsFolderAgentReport } from './folder-agent-chat.js';
 import { answerTicket, commanderTicketItems } from './commander-tickets.js';
@@ -606,6 +607,8 @@ export class WorkspaceDetailPage {
     // never buried under a first-open dialog.
     this.checkTaskResultDeepLink();
     void this.checkTaskScheduleDeepLink();
+    if (!this.suppressSetupPrompts && window.location.hash === '#documents-library')
+      openQuickLibraryLink(this);
     if (reviewArrival.get('from_review') === '1') {
       const { arriveForReview } = await import('./hq-review.js');
       if (this._destroyed) return;

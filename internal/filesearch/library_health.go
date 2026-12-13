@@ -166,27 +166,31 @@ func (s *Service) libraryBoard(ctx context.Context, owner string, r LibraryReque
 		if v.State == "unavailable" {
 			continue
 		}
-		out.Folders = append(out.Folders, f)
+		if out.Overview == nil {
+			out.Folders = append(out.Folders, f)
+		}
 		for _, d := range idx.Files {
 			if excludedPath(d.Path, f.Exclude) {
 				continue
 			}
 			path := v.Label + " / " + d.Path
-			if _, _, err := libraryRead(v, d, false); err != nil {
-				if out.Overview != nil {
-					out.Overview.Partial = true
-				}
+			_, _, err := libraryRead(v, d, false)
+			if view := out.Overview; view != nil {
+				view.Partial = view.Partial || err != nil || d.Status != "readable"
+			}
+			if err != nil {
 				out.Health = append(out.Health, "Changed or unavailable · "+path)
 				continue
 			}
 			live[d.ID] = true
+			if d.Version != "" && len(out.Deadlines) < 100 {
+				out.Deadlines = append(out.Deadlines, deadlines(v.ID, d)...)
+			}
 			if out.Overview != nil {
 				docs = append(docs, recent{path, d.Modified})
+				continue
 			}
 			if d.Status != "readable" {
-				if out.Overview != nil {
-					out.Overview.Partial = true
-				}
 				out.Health = append(out.Health, d.Status+" · "+path)
 			}
 			if d.Version == "" {
@@ -199,9 +203,6 @@ func (s *Service) libraryBoard(ctx context.Context, owner string, r LibraryReque
 			}
 			if d.Modified > 0 && time.Since(time.Unix(0, d.Modified)) > 365*24*time.Hour {
 				out.Health = append(out.Health, "Archive candidate · unchanged for over a year · "+path)
-			}
-			if len(out.Deadlines) < 100 {
-				out.Deadlines = append(out.Deadlines, deadlines(v.ID, d)...)
 			}
 		}
 	}
@@ -222,6 +223,7 @@ func (s *Service) libraryBoard(ctx context.Context, owner string, r LibraryReque
 				}
 			}
 		}
+		return out, nil
 	}
 	for _, v := range views {
 		for _, member := range v.Members {

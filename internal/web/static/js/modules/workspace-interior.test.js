@@ -5,6 +5,7 @@ import {
   interiorHTML,
   incoming,
   bindInterior,
+  openQuickLibraryLink,
   librarySummary
 } from './workspace-interior.js';
 
@@ -40,7 +41,7 @@ test('the host-verified anchor and its live manager, never the title or incident
   page.directories = [{ id: 'd', source: 'reference', downloads: true }];
   assert.equal(interiorFor(page), null);
   page.directories = [dir];
-  for (const ws of [{ kind: 'group' }, { designation: 'personal_hq' }])
+  for (const ws of [{ kind: 'group' }, { designation: 'personal_hq' }, { id: 'previous' }])
     assert.equal(interiorFor({ ...page, workspace: { ...page.workspace, ...ws } }), null);
   assert.equal(interiorFor({ ...page, directoriesLoadFailed: true }), null);
 });
@@ -48,6 +49,10 @@ test('the host-verified anchor and its live manager, never the title or incident
 test('Library keeps guided, hired and exact linked owners without accepting incidental links', () => {
   const { page, dir, manager } = fixture('documents');
   assert.equal(interiorFor(page).kind, 'documents');
+  page.documentsManager = { name: manager };
+  dir.overview_room.kind = 'downloads';
+  assert.equal(interiorFor(page), null);
+  delete page.documentsManager;
   delete dir.overview_room;
   assert.equal(interiorFor(page), null);
   page.documentsManager = { name: manager, needsVerification: true };
@@ -61,6 +66,21 @@ test('Library keeps guided, hired and exact linked owners without accepting inci
   assert.equal(interiorFor(page).dir, dir);
   page.documentsManager.name = 'Former manager';
   assert.equal(interiorFor(page), null);
+});
+
+test('a collection link cannot open a second Library or take over a guided or unverifiable one', () => {
+  const { page, dir, manager } = fixture('documents');
+  for (const state of [
+    { openedLibraryLink: true },
+    { documentsManager: { name: manager } },
+    { directories: [{ ...dir, missing: true }] },
+    { directories: [{ ...dir, overview_room: { kind: 'desktop', manager } }] }
+  ]) {
+    const visit = { ...page, ...state };
+    openQuickLibraryLink(visit);
+    assert.equal(visit.openedLibraryLink, state.openedLibraryLink);
+    assert.equal(visit.library, undefined);
+  }
 });
 
 test('Library uses approved recent names, collections and proposed dates; an unavailable index does not look empty', () => {
