@@ -52,6 +52,11 @@ func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent strin
 	if _, err := s.deps.Store.Read(id); !errors.Is(err, ErrNoRecord) {
 		return err
 	}
+	// A separate opt-in can be cancelled before any ticket or pin is
+	// recorded. Ordinary creation keeps its existing completion semantics.
+	if reviewed != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	folder := filepath.Base(root)
 	rec := &Record{WorkspaceID: id, OwnerUserID: owner, WorkspaceName: workspaceName, FolderName: folder, AgentName: agent,
 		AssignedLink: CreatedAnchorLink, LinkWitness: witness, Brief: DefaultBrief, State: StateLooking, AsksPremise: true}
