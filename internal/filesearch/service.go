@@ -37,6 +37,7 @@ type Source struct {
 type Options struct {
 	LibraryHQ           func(context.Context, string) string
 	LibraryTicket       func(context.Context, string, string, LibraryDeadline) (string, error)
+	LibraryReviewed     func(context.Context, string, string) bool
 	LibraryDestinations func(string) []LibraryDestination
 	LibraryPreference   func(context.Context, string, string, string) string
 	LibraryModel        func(string, string) LibraryModel

@@ -65,6 +65,7 @@ type LibraryHit struct {
 	fileparser.Passage
 }
 type LibraryResult struct {
+	Overview     *LibraryOverview     `json:"overview,omitempty"`
 	Deadlines    []LibraryDeadline    `json:"deadlines,omitempty"`
 	Health       []string             `json:"health,omitempty"`
 	Ticket       string               `json:"ticket,omitempty"`
@@ -177,8 +178,21 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 		return s.libraryAsk(ctx, owner, lead, r)
 	case "collect", "shelves", "references":
 		return s.libraryShelves(ctx, owner, lead, r)
-	case "board":
-		return s.libraryBoard(ctx, owner)
+	case "board", "overview":
+		board, err := s.libraryBoard(ctx, owner, r)
+		if err != nil || r.Action == "board" {
+			return board, err
+		}
+		// Never send passages, document versions or decision IDs to Overview.
+		for _, date := range board.Deadlines {
+			if s.LibraryReviewed == nil || !s.LibraryReviewed(ctx, owner, date.ID) {
+				board.Overview.Dates = append(board.Overview.Dates, date.Date)
+				if len(board.Overview.Dates) == 3 {
+					break
+				}
+			}
+		}
+		return LibraryResult{Overview: board.Overview}, nil
 	case "confirm":
 		return s.confirmDeadline(ctx, owner, r)
 	case "state", "answers":

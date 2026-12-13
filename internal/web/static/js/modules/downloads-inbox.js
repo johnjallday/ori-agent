@@ -99,6 +99,7 @@ export function openInbox({
   slug,
   anchored,
   room,
+  backLabel = '← Mailroom',
   files,
   answers,
   onChange
@@ -151,7 +152,7 @@ export function openInbox({
     const id = ++revision;
     const header = node('header');
     header.append(
-      button(back === room ? '← Mailroom' : '← Inbox', back),
+      button(back === room ? backLabel : '← Inbox', back),
       button('All files ↗', files)
     );
     const panel = node('section', '', 'dm-panel');

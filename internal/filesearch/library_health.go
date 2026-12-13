@@ -1,8 +1,10 @@
 package filesearch
 
 import (
+	"cmp"
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -106,9 +108,28 @@ func (s *Service) confirmDeadline(ctx context.Context, owner string, r LibraryRe
 	return out, ErrChoice
 }
 
-func (s *Service) libraryBoard(ctx context.Context, owner string) (LibraryResult, error) {
+// LibraryOverview contains only display facts from already approved sources.
+// Like the notice board, verify each indexed version without reading contents.
+type LibraryOverview struct {
+	Filenames   bool     `json:"filenames"`
+	Content     bool     `json:"content"`
+	Partial     bool     `json:"partial"`
+	Unavailable bool     `json:"unavailable"`
+	Recent      []string `json:"recent,omitempty"`
+	Collections []string `json:"collections,omitempty"`
+	Dates       []string `json:"dates,omitempty"`
+}
+
+func (s *Service) libraryBoard(ctx context.Context, owner string, r LibraryRequest) (LibraryResult, error) {
 	var out LibraryResult
-	if s.LibraryHQ != nil {
+	type recent struct {
+		path     string
+		modified int64
+	}
+	var docs []recent
+	if r.Action == "overview" {
+		out.Overview = &LibraryOverview{}
+	} else if s.LibraryHQ != nil {
 		out.HQ = s.LibraryHQ(ctx, owner)
 	}
 	s.mu.Lock()
@@ -124,6 +145,18 @@ func (s *Service) libraryBoard(ctx context.Context, owner string) (LibraryResult
 		if err != nil {
 			return LibraryResult{}, err
 		}
+		if view := out.Overview; view != nil {
+			if v.State == "unavailable" {
+				view.Partial = true
+				if v.Workspace != nil && v.Workspace.ID == r.Workspace {
+					view.Unavailable = true
+				}
+				continue
+			}
+			view.Filenames = true
+			view.Content = view.Content || f.Epoch != ""
+			view.Partial = view.Partial || f.Indexing || f.Partial
+		}
 		if f.Epoch == "" {
 			continue
 		}
@@ -133,17 +166,30 @@ func (s *Service) libraryBoard(ctx context.Context, owner string) (LibraryResult
 		if v.State == "unavailable" {
 			continue
 		}
-		out.Folders = append(out.Folders, f)
+		if out.Overview == nil {
+			out.Folders = append(out.Folders, f)
+		}
 		for _, d := range idx.Files {
 			if excludedPath(d.Path, f.Exclude) {
 				continue
 			}
 			path := v.Label + " / " + d.Path
-			if _, _, err := libraryRead(v, d, false); err != nil {
+			_, _, err := libraryRead(v, d, false)
+			if view := out.Overview; view != nil {
+				view.Partial = view.Partial || err != nil || d.Status != "readable"
+			}
+			if err != nil {
 				out.Health = append(out.Health, "Changed or unavailable · "+path)
 				continue
 			}
 			live[d.ID] = true
+			if d.Version != "" && len(out.Deadlines) < 100 {
+				out.Deadlines = append(out.Deadlines, deadlines(v.ID, d)...)
+			}
+			if out.Overview != nil {
+				docs = append(docs, recent{path, d.Modified})
+				continue
+			}
 			if d.Status != "readable" {
 				out.Health = append(out.Health, d.Status+" · "+path)
 			}
@@ -158,14 +204,26 @@ func (s *Service) libraryBoard(ctx context.Context, owner string) (LibraryResult
 			if d.Modified > 0 && time.Since(time.Unix(0, d.Modified)) > 365*24*time.Hour {
 				out.Health = append(out.Health, "Archive candidate · unchanged for over a year · "+path)
 			}
-			if len(out.Deadlines) < 100 {
-				out.Deadlines = append(out.Deadlines, deadlines(v.ID, d)...)
-			}
 		}
 	}
 	views, err := s.savedViews(ctx, owner)
 	if err != nil {
 		return LibraryResult{}, err
+	}
+	if view := out.Overview; view != nil {
+		slices.SortStableFunc(docs, func(a, b recent) int { return cmp.Compare(b.modified, a.modified) })
+		for _, doc := range docs[:min(3, len(docs))] {
+			view.Recent = append(view.Recent, doc.path)
+		}
+		for _, collection := range views {
+			if collection.Library == r.Workspace && slices.ContainsFunc(collection.Members, func(id string) bool { return live[id] }) {
+				view.Collections = append(view.Collections, collection.Title)
+				if len(view.Collections) == 3 {
+					break
+				}
+			}
+		}
+		return out, nil
 	}
 	for _, v := range views {
 		for _, member := range v.Members {

@@ -34,7 +34,8 @@ import { folderStaffingDraft, showAssignedFolderLook } from './workspace-folder-
 import { mountWorkspaceFolderAgent } from './folder-agent-card.js';
 import { commanderPresenter, workspaceCommanderMap } from './commander-map.js';
 import { linkedLookCue, openLinkedReport, watchLinkedLooks } from './linked-folder-looks.js';
-import { readDesktop } from './desktop-workbench.js';
+import { desktopOverview, readDesktop } from './desktop-workbench.js';
+import { openQuickLibraryLink } from './workspace-interior.js';
 import { BASE_LEARNING_EVENT, baseLearning, baseLearningCue } from './base-learning.js';
 import { chatShowsFolderAgentReport } from './folder-agent-chat.js';
 import { answerTicket, commanderTicketItems } from './commander-tickets.js';
@@ -500,6 +501,7 @@ export class WorkspaceDetailPage {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    if (window.workspaceCommand?.page === this) window.workspaceCommand.interior?.dispose();
     this.library?.close();
     this.documentsManager?.dispose();
     this.linkedLooks?.stop();
@@ -605,6 +607,8 @@ export class WorkspaceDetailPage {
     // never buried under a first-open dialog.
     this.checkTaskResultDeepLink();
     void this.checkTaskScheduleDeepLink();
+    if (!this.suppressSetupPrompts && window.location.hash === '#documents-library')
+      openQuickLibraryLink(this);
     if (reviewArrival.get('from_review') === '1') {
       const { arriveForReview } = await import('./hq-review.js');
       if (this._destroyed) return;
@@ -17008,6 +17012,7 @@ export class WorkspaceDetailPage {
           // fed folder) gets no second building (FR-22).
           on_map: ref.on_map === true,
           ...(ref.downloads === true ? { downloads: true } : {}),
+          ...(ref.overview_room ? { overview_room: ref.overview_room } : {}),
           source: 'reference'
         }))
       : [];
@@ -17038,7 +17043,11 @@ export class WorkspaceDetailPage {
       this.directories.push(dir);
     });
     for (const dir of this.directories.filter(item => item.desktop && !item.on_map)) {
-      void readDesktop(request.workspaceId, dir.id, request.controller.signal).then(view => {
+      const reading = readDesktop(request.workspaceId, dir.id, request.controller.signal);
+      if (dir.overview_room?.kind === 'desktop')
+        dir.desktopOverview = reading.then(desktopOverview);
+      void reading.then(view => {
+        delete dir.desktopOverview;
         if (
           dir.desktopStatus ||
           !this.directories.includes(dir) ||

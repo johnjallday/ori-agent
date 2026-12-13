@@ -37,8 +37,9 @@ export function libraryRoom() {
     .join('');
 }
 
-export function openDocumentsLibrary(page, trigger) {
-  if (!page?.documentsManager || !page.workspaceId || page.library?.open) return;
+export function openDocumentsLibrary(page, trigger, options = {}) {
+  const manager = page?.documentsManager || options.quickManager;
+  if (!manager || !page.workspaceId || page.library?.open) return;
   const id = page.workspaceId;
   const dialog = document.createElement('dialog');
   dialog.className = 'documents-library';
@@ -75,9 +76,14 @@ export function openDocumentsLibrary(page, trigger) {
     return ++revision;
   }
   const current = n =>
-    dialog.open && n === revision && page.workspaceId === id && page.documentsManager;
+    dialog.open &&
+    n === revision &&
+    page.workspaceId === id &&
+    (page.documentsManager || options.quickManager);
   const origin = () =>
-    trigger?.isConnected ? trigger : document.querySelector('[data-cmd-library]');
+    trigger?.isConnected
+      ? trigger
+      : options.opener?.() || document.querySelector('[data-cmd-library]');
   let restore = true;
   function handoff(fn) {
     restore = false;
@@ -88,16 +94,21 @@ export function openDocumentsLibrary(page, trigger) {
     revision++;
     if (page.library === dialog) page.library = null;
     dialog.remove();
-    if (restore && !page._destroyed && page.workspaceId === id)
+    if (restore && !page._destroyed && page.workspaceId === id) {
       origin()?.focus({ preventScroll: true });
+      options.onReturn?.();
+    }
   };
   $('[data-close]').onclick = () => dialog.close();
-  $('[data-librarian]').textContent = `${page.documentsManager.name} · Librarian`;
-  $('[data-librarian]').onclick = () =>
-    handoff(el => {
-      el?.focus({ preventScroll: true });
-      page.documentsManager.open();
-    });
+  $('[data-librarian]').textContent = `${manager.name} · Librarian`;
+  if (!manager.open)
+    $('[data-librarian]').replaceWith(node('strong', manager.name + ' · Librarian'));
+  else
+    $('[data-librarian]').onclick = () =>
+      handoff(el => {
+        el?.focus({ preventScroll: true });
+        page.documentsManager.open();
+      });
   const channel =
     typeof BroadcastChannel === 'function' ? new BroadcastChannel('ori-file-search-v1') : null;
   const notify = () => channel?.postMessage('changed');
@@ -118,7 +129,21 @@ export function openDocumentsLibrary(page, trigger) {
       body.append(button('Return to the desk', desk.desk));
     }
   }
-  const ui = { page, dialog, id, node, button, body, status, show, run, notify, load, input };
+  const ui = {
+    page,
+    manager,
+    dialog,
+    id,
+    node,
+    button,
+    body,
+    status,
+    show,
+    run,
+    notify,
+    load,
+    input
+  };
   const desk = libraryDesk(ui);
   function refresh() {
     desk.desk();
@@ -145,7 +170,7 @@ export function openDocumentsLibrary(page, trigger) {
           'Review proposed moves in Filing. History shows what changed and what you can undo.'
         )
       );
-      const link = page.documentsManager.linkedFolder;
+      const link = manager.linkedFolder;
       const managed = window.FileJanitorConsole?.managedReferenceId();
       if (managed && (!link || managed === link)) {
         for (const tab of ['review', 'history'])
@@ -181,5 +206,11 @@ export function openDocumentsLibrary(page, trigger) {
   page.library = dialog;
   document.body.append(dialog);
   dialog.showModal();
-  refresh();
+  if (options.term) {
+    input.value = options.term;
+    desk.search();
+  } else if (options.room === 'shelves' || options.room === 'board') {
+    show(options.room);
+    rooms[options.room]();
+  } else refresh();
 }

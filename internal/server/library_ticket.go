@@ -22,13 +22,23 @@ func (b *ServerBuilder) libraryHQ(ctx context.Context, owner string) string {
 	return status.WorkspaceID
 }
 
+const libraryDateSource = "document_deadline"
+
+func (b *ServerBuilder) libraryReviewed(ctx context.Context, owner, id string) bool {
+	if b.followUpService == nil {
+		return false
+	}
+	item, err := b.followUpService.FindBySource(ctx, owner, libraryDateSource, id)
+	return err == nil && item != nil && item.RelatedTask != nil
+}
+
 // Only the reviewed title and date cross into Personal HQ. A retry after an
 // interrupted link uses the same source and the same ticket creation key.
 func (b *ServerBuilder) libraryTicket(ctx context.Context, owner, hq string, d filesearch.LibraryDeadline) (string, error) {
 	if hq == "" || hq != b.libraryHQ(ctx, owner) {
 		return "", filesearch.ErrMissing
 	}
-	const source = "document_deadline"
+	const source = libraryDateSource
 	due, err := time.ParseInLocation("2006-01-02", d.Date, time.Local)
 	if err != nil {
 		return "", err

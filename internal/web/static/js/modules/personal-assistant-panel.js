@@ -3251,8 +3251,15 @@ const api = {
   // The Home manager's offer changed (Not now, the press, a new read): brief
   // mode follows it.
   syncBriefMode: () => renderIdentity(),
-  // Notes asks for the hired assistant through the guarded switch.
+  // Notes and workspace rooms use the same guarded switch as the drawer menu.
   choosePersonal,
+  openManager(trigger, workspaceId, name) {
+    const entry = recipients()
+      ?.resolution?.()
+      .options.find(o => o.kind === RECIPIENT_WORKSPACE_ENTRY);
+    if (!entry?.available || entry.workspaceId !== workspaceId || entry.name !== name) return;
+    if (open(trigger)) chooseRecipient(RECIPIENT_WORKSPACE_ENTRY);
+  },
   // The face the drawer's header draws for a workspace's Commander (see
   // commanderAvatarMarkup), at any size: the line above a message in the thread
   // draws the same one. '' when no renderer is loaded.

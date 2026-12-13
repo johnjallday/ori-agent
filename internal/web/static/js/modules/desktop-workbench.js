@@ -1,4 +1,4 @@
-// A modal over the existing map: no navigation, no second map or saved camera.
+// A modal over the current view: no navigation, no second map or saved camera.
 const base = (workspace, link) =>
   `/api/workspaces/${encodeURIComponent(workspace)}/directories/${encodeURIComponent(link)}`;
 
@@ -16,9 +16,37 @@ export function desktopGroups(view) {
   return ['Screenshots', 'Loose documents', 'Temporary exports']
     .map(group => ({
       group,
-      rows: view.rows.filter(row => !row.kept && row.group === group)
+      rows: view.rows.filter(row => !row.kept && !row.folder && row.group === group)
     }))
     .filter(({ rows }) => rows.length);
+}
+
+// Display only counts. Neither preview nor selection tokens belong on the
+// page; the dialog reopens the source and builds its own fresh selection.
+export function desktopOverview(view) {
+  if (!view || view.status === 'Unavailable' || !Array.isArray(view.rows)) return null;
+  const rows = desktopGroups(view).map(({ group, rows }) => [
+    group === 'Screenshots' ? 'Screenshots older than 7 days' : group,
+    String(rows.length)
+  ]);
+  const folders = view.rows.filter(row => row.folder && !row.kept).length;
+  const kept = view.rows.filter(row => row.kept).length;
+  if (folders) rows.push(['Folders · review separately', String(folders)]);
+  if (kept) rows.push(['Kept on Desktop', String(kept)]);
+  const incomplete = view.status === 'Check incomplete';
+  const note = [];
+  if (incomplete) note.push('Only part of Desktop could be checked.');
+  if (!view.writable) note.push('Read only. Moving and Trash are unavailable.');
+  if (view.undo) note.push('Undo is available at the workbench.');
+  return {
+    title: view.status,
+    rows,
+    note:
+      note.join(' ') ||
+      (view.suggestions
+        ? 'Choose what to keep, move or send to Trash.'
+        : 'Nothing needs sorting right now.')
+  };
 }
 
 function add(parent, tag, text, cls) {
@@ -69,7 +97,16 @@ function previewObserver(endpoint, signal) {
   return observer;
 }
 
-export function openDesktopWorkbench({ workspace, dir, face, files, report, back, screenshots }) {
+export function openDesktopWorkbench({
+  workspace,
+  dir,
+  face,
+  files,
+  report,
+  back,
+  screenshots,
+  overview
+}) {
   const endpoint = base(workspace, dir.id);
   const dialog = document.createElement('dialog');
   dialog.className = 'desktop-bench';
@@ -105,7 +142,7 @@ export function openDesktopWorkbench({ workspace, dir, face, files, report, back
   if (report) button(footer, 'Folder report', () => exit(report));
   button(
     footer,
-    screenshots ? 'Return to review' : 'Back to map',
+    screenshots ? 'Return to review' : overview ? 'Back to Overview' : 'Back to map',
     () => exit(),
     'desktop-back'
   ).autofocus = true;

@@ -1,5 +1,6 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { linkedAgents, placesLine } from './linked-agents.js';
+import { interiorHTML, bindInterior } from './workspace-interior.js';
 
 // Presentation and delegation only. Agent, member, work and resource state stay
 // with WorkspaceCommandView and WorkspaceDetailPage's canonical owners.
@@ -238,6 +239,7 @@ export function capabilityAccessHTML(c) {
 export function overviewHTML(c) {
   return (
     '<div class="ws-cmd-layout ws-cmd-overview"><main class="ws-cmd-main">' +
+    interiorHTML(c) +
     c.firstFolderHTML() +
     c.renderMissionPanel() +
     c.renderFollowUpsHost() +
@@ -275,7 +277,9 @@ export function captureOverview(c) {
     'data-cmd-member-inventory',
     'data-cmd-home-feed',
     'data-cmd-setup-projects',
-    'data-cmd-first-folder'
+    'data-cmd-first-folder',
+    'data-interior-action',
+    'data-interior-search'
   ]) {
     if (active.hasAttribute?.(attribute))
       c.overviewFocus = { attribute, value: active.getAttribute(attribute) };
@@ -286,6 +290,7 @@ export function captureOverview(c) {
 }
 
 export function bindOverview(c) {
+  bindInterior(c);
   if (c.viewMode !== 'details' || c.isPersonalHQ()) return;
   const root = c.container?.querySelector?.('.ws-cmd-overview');
   if (!root) return;
