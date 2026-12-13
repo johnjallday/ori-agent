@@ -732,6 +732,7 @@ func (b *ServerBuilder) initializeHandlers() {
 			if b.chatHandler != nil {
 				b.chatHandler.SetProjectLibraryEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
 				b.chatHandler.SetHomeSheet(b.sessionHandler.HomeDeclaresSheet)
+				b.chatHandler.SetHomeTagsField(b.sessionHandler.HomeTagsField)
 				b.chatHandler.SetHomeFiller(b.homeFiller)
 				// Catalog lookups from a linked song or the Studio itself.
 				b.chatHandler.SetResourceCatalogs(b.sessionHandler.ResourceCatalogs)

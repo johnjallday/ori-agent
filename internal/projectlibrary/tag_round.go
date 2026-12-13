@@ -94,6 +94,7 @@ type roundCandidate struct {
 	row      SearchRow
 	group    *roundGroup
 	passedAt time.Time // zero sorts never-passed songs first
+	first    bool      // a new song a round opened from the lead's line puts first
 }
 
 // TagRound reads a sitting without storing it. Passes before startedAt go to
@@ -108,6 +109,22 @@ func (s *Store) TagRound(scope Scope, fieldID, timeZone string, startedAt time.T
 // any word of that list, starter words included (tags-by-kind R13).
 func (s *Store) TagRoundByKind(scope Scope, fieldID string, kinds *projecttemplates.ProjectCardTagKinds, timeZone string,
 	startedAt time.Time) (TagRound, error) {
+	return s.tagRound(scope, fieldID, kinds, timeZone, startedAt, false)
+}
+
+// TagRoundNewFirst is TagRoundByKind for a round opened from the lead's line
+// about new songs with no tags (lead-brings-up-tags): the songs the newest
+// scan created that still have no tags and no pass come first, in the round's
+// own order among themselves and never in a batch with other songs; the rest
+// follows in its own order. Nothing about the order is stored: each read draws
+// it again, so a song tagged or passed meanwhile simply leaves it.
+func (s *Store) TagRoundNewFirst(scope Scope, fieldID string, kinds *projecttemplates.ProjectCardTagKinds, timeZone string,
+	startedAt time.Time) (TagRound, error) {
+	return s.tagRound(scope, fieldID, kinds, timeZone, startedAt, true)
+}
+
+func (s *Store) tagRound(scope Scope, fieldID string, kinds *projecttemplates.ProjectCardTagKinds, timeZone string,
+	startedAt time.Time, newFirst bool) (TagRound, error) {
 	if !extraFieldIDPattern.MatchString(fieldID) || (timeZone != "" && !timeZoneName.MatchString(timeZone)) {
 		return TagRound{}, ErrConflict
 	}
@@ -121,7 +138,11 @@ func (s *Store) TagRoundByKind(scope Scope, fieldID string, kinds *projecttempla
 	if round.TagList != nil {
 		known = listCandidates(round.Tags, round.TagList)
 	}
-	groups, songs, passed := s.roundCandidates(scope, doc, state, fieldID, timeZone, startedAt)
+	var first map[string]bool
+	if newFirst {
+		first = doc.newSongsToTag(state, fieldID)
+	}
+	groups, songs, passed := s.roundCandidates(scope, doc, state, fieldID, timeZone, startedAt, first)
 	round.Left, round.Passed = len(songs), passed
 	if len(songs) == 0 {
 		return round, nil
@@ -139,8 +160,8 @@ func (s *Store) TagRoundByKind(scope Scope, fieldID string, kinds *projecttempla
 		}
 	}
 	for _, song := range songs[:min(TagRoundBatch, len(songs))] {
-		if song.group != group || song.passedAt.IsZero() != songs[0].passedAt.IsZero() {
-			break // never mix fresh songs with the pass queue in one batch
+		if song.group != group || song.passedAt.IsZero() != songs[0].passedAt.IsZero() || song.first != songs[0].first {
+			break // never mix fresh songs with the pass queue, or new songs with the rest, in one batch
 		}
 		batch.Rows = append(batch.Rows, TagRoundRow{SearchRow: song.row, FromName: tagsFromName(song.row.Name, folder, known)})
 	}
@@ -149,7 +170,7 @@ func (s *Store) TagRoundByKind(scope Scope, fieldID string, kinds *projecttempla
 }
 
 func (s *Store) roundCandidates(scope Scope, doc Document, state *workspace.AssistantProgramState, fieldID, timeZone string,
-	startedAt time.Time) (map[string]*roundGroup, []roundCandidate, int) {
+	startedAt time.Time, first map[string]bool) (map[string]*roundGroup, []roundCandidate, int) {
 	linked := make(map[string]bool, len(state.LinkedProjectIDs))
 	for _, id := range state.LinkedProjectIDs {
 		linked[id] = true
@@ -192,7 +213,7 @@ func (s *Store) roundCandidates(scope Scope, doc Document, state *workspace.Assi
 		if len(row.Tags) != 0 {
 			continue
 		}
-		song := roundCandidate{group: group, row: row}
+		song := roundCandidate{group: group, row: row, first: first[entry.ID]}
 		if at := entry.TagsPassedAt; at != nil {
 			if !at.Before(startedAt) {
 				passed++
@@ -205,6 +226,9 @@ func (s *Store) roundCandidates(scope Scope, doc Document, state *workspace.Assi
 	}
 	sort.Slice(songs, func(i, j int) bool {
 		x, y := songs[i], songs[j]
+		if x.first != y.first {
+			return x.first
+		}
 		if !x.passedAt.Equal(y.passedAt) {
 			return x.passedAt.Before(y.passedAt)
 		}

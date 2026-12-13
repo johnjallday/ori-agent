@@ -25,10 +25,17 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 	}
 	values := r.URL.Query()
 	for name, list := range values {
-		if (name != "time_zone" && name != "sitting") || len(list) != 1 {
+		if (name != "time_zone" && name != "sitting" && name != "first") || len(list) != 1 {
 			_ = orihttp.RespondBadRequest(w, "Invalid tagging round request")
 			return
 		}
+	}
+	// first=new: a round opened from the lead's line about new songs with no
+	// tags puts those songs first (lead-brings-up-tags).
+	newFirst := values.Has("first")
+	if newFirst && values.Get("first") != "new" {
+		_ = orihttp.RespondBadRequest(w, "Invalid tagging round request")
+		return
 	}
 	// The browser echoes the server clock verbatim (including sub-millisecond
 	// precision). It never compares device clocks or stores a sitting.
@@ -50,7 +57,11 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 		_ = orihttp.RespondConflict(w, "This Base has no tags to add")
 		return
 	}
-	round, err := h.assistantLibraryStore().TagRoundByKind(scope, tags.ID, tags.TagKinds, values.Get("time_zone"), start)
+	read := h.assistantLibraryStore().TagRoundByKind
+	if newFirst {
+		read = h.assistantLibraryStore().TagRoundNewFirst
+	}
+	round, err := read(scope, tags.ID, tags.TagKinds, values.Get("time_zone"), start)
 	if err != nil {
 		respondLibraryReadError(w, err)
 		return

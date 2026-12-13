@@ -105,7 +105,10 @@ type Document struct {
 	Entries       []Entry        `json:"entries,omitempty"`
 	Scans         []Scan         `json:"scans,omitempty"`
 	Digest        *LibraryDigest `json:"library_digest,omitempty"`
-	ProposalRuns  []ProposalRun  `json:"proposal_runs,omitempty"`
+	// NewSongs are the songs the digest's scan created, on a Base with a tags
+	// field (lead-brings-up-tags); nil otherwise.
+	NewSongs     *NewSongs     `json:"new_songs,omitempty"`
+	ProposalRuns []ProposalRun `json:"proposal_runs,omitempty"`
 	// FactsReads are an earlier Ori's read turns: decoded, never written or shown.
 	FactsReads   []FactsReadRun           `json:"facts_reads,omitempty"`
 	Dismissals   []ProposalDismissal      `json:"proposal_dismissals,omitempty"`
@@ -678,6 +681,9 @@ func (d Document) valid(scope Scope) bool {
 		}
 	}
 	if d.Digest != nil && !d.Digest.valid(d.Scans) {
+		return false
+	}
+	if !d.NewSongs.valid(d.Digest) {
 		return false
 	}
 	if !proposalRunsValid(d.ProposalRuns, scans) || !dismissalsValid(d.Dismissals) || !factsReadsValid(d.FactsReads) {

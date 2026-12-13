@@ -65,15 +65,20 @@ export function libraryToSetUp(summary) {
  * A library whose newest complete scan is older than STALE_SCAN_MS also says
  * how old it is ("Scanned 3 days ago", library-upkeep FR3), with or without
  * the counts. The badge still only opens the shelf; the Rescan is there.
+ *
+ * The songs the last scan found that still have no tags (`new_untagged`,
+ * lead-brings-up-tags) join the same badge ("3 to tag"): the shelf's line
+ * about them opens the round.
  */
 export function libraryBadgeView(summary, homeName = 'Base', now = Date.now()) {
   if (!summary || typeof summary !== 'object') return null;
   const ready = libraryToSetUp(summary);
   const review = count(summary.ready_proposals);
+  const untagged = count(summary.new_untagged);
   const route = libraryShelfRoute(summary.route);
   const freshness = libraryFreshness(summary, now);
   const age = freshness.stale ? scanAgeText(freshness.age_ms, summary.last_complete_scan_at) : '';
-  if ((ready === 0 && review === 0 && !age) || !route) return null;
+  if ((ready === 0 && review === 0 && untagged === 0 && !age) || !route) return null;
   const text = [];
   const spoken = [];
   if (age) {
@@ -87,6 +92,14 @@ export function libraryBadgeView(summary, homeName = 'Base', now = Date.now()) {
   if (review) {
     text.push(`${review} to review`);
     spoken.push(`${review} ${review === 1 ? 'suggestion' : 'suggestions'} to review`);
+  }
+  if (untagged) {
+    // The Base's own noun for one of its songs, as its summary's words say it.
+    const words = summary.words && typeof summary.words === 'object' ? summary.words : {};
+    const one = String(words.noun || '').trim() || 'song';
+    const many = String(words.noun_plural || '').trim() || `${one}s`;
+    text.push(`${untagged} to tag`);
+    spoken.push(`${untagged} new ${(untagged === 1 ? one : many).toLowerCase()} to tag`);
   }
   const name = String(homeName || 'Base').trim() || 'Base';
   return {

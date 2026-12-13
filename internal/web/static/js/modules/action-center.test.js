@@ -348,6 +348,21 @@ test('a Home library card only links to that Home’s suggestions shelf', () => 
     '',
     'nothing ready: no card'
   );
+  // New songs with no tags (lead-brings-up-tags) bring the card on their own.
+  assert.match(
+    api.libraryCardHTML({
+      ...LIBRARY_CARD,
+      new: 3,
+      activatable: 0,
+      ready_proposals: 0,
+      new_untagged: 3
+    }),
+    /3 new · 3 to tag</
+  );
+  assert.match(
+    api.libraryCardHTML({ ...LIBRARY_CARD, new_untagged: 2 }),
+    /6 new · 5 ready to set up · 2 to tag · 1 suggestion to review/
+  );
 });
 
 test('renderLibrary shows the section only with a card and respects the workspace filter', () => {

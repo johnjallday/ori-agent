@@ -273,10 +273,13 @@
     const fresh = libraryCount(card.new);
     const ready = libraryCount(card.activatable);
     const review = libraryCount(card.ready_proposals);
-    if (!ready && !review) return '';
+    // New songs the last scan found that still have no tags (lead-brings-up-tags).
+    const untagged = libraryCount(card.new_untagged);
+    if (!ready && !review && !untagged) return '';
     const parts = [];
     if (fresh) parts.push(`${fresh} new`);
     if (ready) parts.push(`${ready} ready to set up`);
+    if (untagged) parts.push(`${untagged} to tag`);
     if (review) parts.push(`${review} ${review === 1 ? 'suggestion' : 'suggestions'} to review`);
     const name = String(card.home_name || '').trim() || 'Base';
     const scanned = card.scanned_at ? ` · scanned ${fmtTime(card.scanned_at)}` : '';

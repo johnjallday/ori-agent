@@ -230,6 +230,16 @@ test('a link asks for the dialog, one valid song and, with it, one known tab', (
   });
   assert.deepEqual(songsLinkRequest('?panel=songs&song=e-1&tab=other'), { song: 'e-1', tab: '' });
   assert.deepEqual(songsLinkRequest('?panel=songs&song=a/b&tab=files'), { song: '', tab: '' });
+  // The lead's line about new songs with no tags asks for the round on them;
+  // never over a song's pane, and nothing but "new".
+  assert.deepEqual(songsLinkRequest('?panel=songs&round=new'), { song: '', tab: '', round: 'new' });
+  assert.deepEqual(songsLinkRequest('?panel=songs&round=all'), { song: '', tab: '' });
+  assert.deepEqual(songsLinkRequest('?panel=songs&song=e-1&round=new'), { song: 'e-1', tab: '' });
+  assert.equal(
+    withoutSongsLink({ pathname: '/workspaces/h', search: '?panel=songs&round=new' }),
+    '/workspaces/h',
+    'a reload does not open the round again'
+  );
   assert.equal(
     withoutSongsLink({
       pathname: '/workspaces/h',

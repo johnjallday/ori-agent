@@ -64,6 +64,25 @@ export function tagsLineView(untagged, { field, words, readOnly = false, open = 
   };
 }
 
+/**
+ * The lead's suggestions list's line about the songs the last scan found that
+ * still have no tags (lead-brings-up-tags): "3 new songs have no tags. Tag
+ * them?" with the button that opens a round on them first. Ori writes it from
+ * the summary's count; nothing on a Home without tags or a read-only one, or
+ * when none are left.
+ */
+export function newTagsLineView(newUntagged, { field, words, readOnly = false } = {}) {
+  const n = count(newUntagged);
+  if (!field || readOnly || !n) return { visible: false };
+  const name = field.label.toLowerCase();
+  const one = n === 1;
+  return {
+    visible: true,
+    text: `${n} new ${noun(words, n)} ${one ? 'has' : 'have'} no ${name}. Tag ${one ? 'it' : 'them'}?`,
+    button: `Add ${name}`
+  };
+}
+
 function savedAt(row) {
   const at = text(row?.last_saved_at) ? new Date(row.last_saved_at) : null;
   return at && !Number.isNaN(at.getTime()) ? at : null;
@@ -931,6 +950,7 @@ export class TagRoundView {
     this.round = null;
     this.draft = null;
     this.start = null;
+    this.first = '';
     this.busy = false;
     this.message = '';
     this.undo = null;
@@ -953,9 +973,15 @@ export class TagRoundView {
     this.listAsk = null;
   }
 
-  async begin() {
+  /**
+   * Opens a new sitting. first: 'new' when the lead's line about new songs
+   * with no tags opened it: the server puts those songs first on every read
+   * of this sitting (lead-brings-up-tags). Go through them again does not.
+   */
+  async begin({ first = '' } = {}) {
     this.open = true;
     this.busy = false;
+    this.first = first === 'new' ? 'new' : '';
     this.start = {};
     this.round = null;
     this.editing = false;
@@ -972,15 +998,22 @@ export class TagRoundView {
     if (this.open) this.host.section()?.querySelector?.('#projectLibraryTagRoundTitle')?.focus();
   }
 
+  // The round's read for this sitting: the viewer's zone, the server's start
+  // time once it has one, and first=new for a round the lead's line opened.
+  roundQuery() {
+    const query = new URLSearchParams({
+      time_zone: this.host.timeZone() || 'UTC',
+      sitting: this.start?.sitting || 'new'
+    });
+    if (this.first) query.set('first', this.first);
+    return query;
+  }
+
   async load({ message } = {}) {
     const start = this.start;
     let round = null;
     try {
-      const query = new URLSearchParams({
-        time_zone: this.host.timeZone() || 'UTC',
-        sitting: this.start?.sitting || 'new'
-      });
-      round = await this.host.request(`/tags/round?${query}`);
+      round = await this.host.request(`/tags/round?${this.roundQuery()}`);
     } catch (error) {
       if (!this.open || this.start !== start) return;
       if (error?.status === 409) {
@@ -1251,11 +1284,7 @@ export class TagRoundView {
   async refreshList() {
     const start = this.start;
     try {
-      const query = new URLSearchParams({
-        time_zone: this.host.timeZone() || 'UTC',
-        sitting: this.start?.sitting || 'new'
-      });
-      const round = await this.host.request(`/tags/round?${query}`);
+      const round = await this.host.request(`/tags/round?${this.roundQuery()}`);
       if (!this.open || this.start !== start) return;
       if (round?.tag_list) this.setList(round.tag_list);
       this.listMessage = 'Your list is as it is now.';

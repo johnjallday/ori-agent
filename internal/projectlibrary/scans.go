@@ -475,6 +475,9 @@ func (r *Roots) recordScanFinish(scope Scope, started Scan, observed Discovery, 
 	if r.library.installed != nil && (status == "complete" || status == "partial") {
 		installed, listErr = r.library.installed.List()
 	}
+	// Whether the Base declares a tags field, read before the Home lock too:
+	// only then does the digest keep its new songs' IDs.
+	keepNew := (status == "complete" || status == "partial") && r.library.TagsField(scope) != ""
 	// Finalizing a failed/interrupted scan must remain possible after provider
 	// loss; check installed evidence inside the Home update before publishing
 	// candidates, not against a snapshot captured ahead of the update.
@@ -564,9 +567,15 @@ func (r *Roots) recordScanFinish(scope Scope, started Scan, observed Discovery, 
 			if status == "complete" || status == "partial" {
 				// Written in this same fenced update, so the digest can never
 				// describe results the Home did not also record.
-				digest := buildLibraryDigest(before, current.Entries, *scan, now, status, evidence, current.readingIndex())
+				digest, created := buildLibraryDigestWithNew(before, current.Entries, *scan, now, status, evidence, current.readingIndex())
 				digest.RelinkConflicts = min(outcome.RelinkConflicts, maxEntries)
 				current.Digest = &digest
+				// The new songs go with the digest they belong to: a newer scan
+				// replaces them, or clears them when it created none.
+				current.NewSongs = nil
+				if keepNew && len(created) > 0 {
+					current.NewSongs = &NewSongs{ScanID: digest.ScanID, Entries: created}
+				}
 				completed = &digest
 			}
 			return scan.ID, nil

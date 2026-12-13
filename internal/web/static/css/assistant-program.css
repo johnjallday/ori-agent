@@ -1740,6 +1740,18 @@ html:has(.assistant-program-body) {
   color: var(--assistant-muted);
   overflow-wrap: anywhere;
 }
+/* Ori's line about the last scan's new songs with no tags, with Add tags
+   (lead-brings-up-tags): a plain line under the digest, not a suggestion card. */
+.project-library-new-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -0.5rem 0 1rem;
+}
+.project-library-new-tags[hidden] {
+  display: none;
+}
 .project-library-resume-card button + .project-library-dismiss {
   margin-left: 0.5rem;
 }

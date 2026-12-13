@@ -502,6 +502,66 @@ This is the first instance of Ori's proactive-work harness: a durable **signal**
 
 The Home map draws a navigation-only badge on a program Home's district header when something is ready (`activatable > 0` or ready suggestions); it takes its own line above the header row and world bounds reserve room for it. The cockpit reads summaries on refresh, on tab-visible (reused inside 30 s) and on back/forward return — never on a timer. `GET /api/action-center/library` derives one owner-scoped "Home libraries" card per such Home; cards are not opportunities and have no dismiss, snooze or resolve. Both open `/workspaces/<slug>/assistant#projectLibraryProposals`, where the shelf focuses its heading once it has rendered.
 
+### New songs with no tags (lead-brings-up-tags)
+
+On a Base whose installed, enabled package declares a tags field, a completed
+or partial scan also keeps the IDs of the songs it **created** beside its
+digest, in the same fenced update: `new_songs` (`projectlibrary.NewSongs`:
+`scan_id`, `entries`; opaque entry IDs only, one per `new`). A newer scan
+replaces it, or clears it when it created nothing, so the line about them
+goes with the scan it belonged to; a failed or cancelled scan changes nothing.
+A Base without a tags field never gets it. Like the fields added since #981,
+an older Ori refuses a library that holds it. The digest itself, its event and
+the scan review's prompt are unchanged: no new count reaches the Manager.
+
+The summary's `new_untagged` counts those songs that the Home keeps, with no
+tags and no pass, while the digest's folder is connected, on a writable Base
+whose tags field is declared; it is drawn on every read and never stored, and
+it is a count only (no ID, name or path rides on the summary). It brings:
+
+- the suggestions list's line, written by Ori and not a suggestion (no Dismiss,
+  no expiry, no model turn, so it shows with no lead or no model): "3 new
+  songs have no tags. Tag them?" with Add tags, in the Base's own nouns. Add
+  tags opens the tagging round (`…/tags/round?first=new`; on Team and settings
+  through the Songs dialog link `?panel=songs&round=new`) with those songs
+  first, in the round's own order among themselves and never in a batch with
+  other songs; the rest follows in its own order. Go through them again
+  starts an ordinary sitting;
+- "N to tag" on the map badge and the Action Center's Home libraries card,
+  which come for it alone and lead to that list. A badge that also counts songs
+  to put on the map still opens the setup sheet beside the district; one with
+  nothing to put on the map (only songs to tag, suggestions to review or an
+  old scan) goes to the list instead of an empty sheet.
+
+A song tagged or passed leaves the count (the song list's "N songs have no
+tags" still counts passed songs). Read-only, package off or no tags field: no
+line, no badge part, no card part.
+
+### The lead mentions untagged songs in chat (lead-brings-up-tags)
+
+When the owner talks to the Base's own bound primary lead in the Base's own
+chat (`ownerHomeChat`: the Base's chat surface, no ticket, no task run, no
+scan review, exact local origin, a conversation of this Base with this agent,
+the workspace-local copy), Ori appends one host-written line to the turn's
+instructions with the song list's own count (`songsToTag`: every kept song
+with no tags, passed or not), read for that turn through
+`Store.UntaggedForManager`, which repeats the Manager authorization:
+
+- with the conversation's **first** owner message, when songs have no tags:
+  the count, "mention this once", where to tag (the song list's Add tags), and
+  that the lead cannot set, suggest or remove tags;
+- with a **later** message only when it asks about tags (the field's own word
+  or "tag" as a whole word: tags, tagged, untagged, tagging), the count read
+  now, which replaces any number said earlier; none included, so a stale
+  number never stands.
+
+Nothing else: another agent of the Base, a song's workspace, a global agent of
+the same name, a scan review, a ticket, a mission or a task run, a read-only
+Base, a package turned off, a Base without a tags field, an unreadable library,
+or a Base with nothing untagged (outside a later tags question) gets exactly
+the instructions it had. The line holds a count and the Base's words only: no
+song name, tag, tag kind or path, and no new tool.
+
 ### Bounded Manager review turn (contract written before implementation; task 3.1)
 
 - **Trigger.** Only `library.scan_completed`, delivered in-process. The event is a notification, never authority; the run re-reads the Home.

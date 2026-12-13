@@ -6681,7 +6681,9 @@ import {
     // (map-library-setup FR-1). It is a sibling of the district tag, so it never
     // selects or opens the group. When the sheet cannot open (read-only map, no
     // Home found) it navigates to the suggestions shelf as it always did (FR-4,
-    // FR-5).
+    // FR-5). A badge with nothing to put on the map (only suggestions to review,
+    // new songs to tag or an old scan; lead-brings-up-tags) goes to the shelf
+    // too, rather than to an empty sheet.
     els.map.addEventListener('click', event => {
       const badge = event.target?.closest?.('[data-library-badge]');
       if (!badge) return;
@@ -6689,10 +6691,10 @@ import {
       if (!route) return;
       event.preventDefault();
       event.stopPropagation();
-      const opened = openLibrarySetupSheet(badge.getAttribute('data-library-badge'), {
-        anchor: badge,
-        route
-      });
+      const homeId = badge.getAttribute('data-library-badge');
+      const opened =
+        (state.libraryBadges?.[homeId]?.count || 0) > 0 &&
+        openLibrarySetupSheet(homeId, { anchor: badge, route });
       if (!opened) window.location.assign(route);
     });
     els.map.addEventListener('click', event => {
