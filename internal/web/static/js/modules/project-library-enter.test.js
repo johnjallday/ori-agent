@@ -65,6 +65,44 @@ test('a song not on the map that no app on the Base opens says so in place of th
   assert.equal(songRowNote({ ...setUp, format: 'logic' }, writable), '');
 });
 
+test('each song is offered by its own team: the formats exactly one team takes', () => {
+  // A Base with REAPER's team and the plain team (plain-song-team R8, R9).
+  const formats = { one: ['studio', 'logic', 'ableton'] };
+  const writable = { readOnly: false, app, formats };
+  const logic = { ...notSetUp, format: 'logic' };
+  assert.deepEqual(songRowAction(logic, writable), { kind: 'setup', label: 'Put on the map' });
+  assert.equal(songRowNote(logic, writable), '');
+  assert.deepEqual(songRowAction({ ...notSetUp, format: 'studio' }, writable), {
+    kind: 'setup',
+    label: 'Put on the map'
+  });
+  // A format no team takes keeps today's words (R11).
+  const other = { ...notSetUp, format: 'other' };
+  assert.equal(songRowAction(other, writable), null);
+  assert.equal(songRowNote(other, writable), 'No app on this Base opens it');
+  // Without the REAPER team, a REAPER song is the one no app opens.
+  const plainOnly = { readOnly: false, app: null, formats: { one: ['logic', 'ableton'] } };
+  assert.equal(
+    songRowNote({ ...notSetUp, format: 'studio' }, plainOnly),
+    'No app on this Base opens it'
+  );
+  // Open on a song on the map still follows the Base's app (section D is later).
+  assert.equal(songRowAction({ ...setUp, format: 'logic' }, writable), null);
+});
+
+test('a song whose format two teams take is held and says so (R10)', () => {
+  const formats = { one: ['studio'], ambiguous: ['ableton'] };
+  const writable = { readOnly: false, app, formats };
+  const live = { ...notSetUp, format: 'ableton' };
+  assert.equal(songRowAction(live, writable), null);
+  assert.equal(songRowNote(live, writable), 'More than one plugin on this Base opens it');
+  assert.match(songRowBlocked(live, writable), /More than one plugin .* turned off/);
+  assert.deepEqual(
+    songRowAction({ ...notSetUp, format: 'studio' }, writable).label,
+    'Put on the map'
+  );
+});
+
 test('a row with no button says why', () => {
   assert.match(songRowBlocked(setUp, { readOnly: true, app }), /read-only/);
   assert.match(

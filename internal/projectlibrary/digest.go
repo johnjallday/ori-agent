@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -121,13 +122,25 @@ func (d LibraryDigest) valid(scans []Scan) bool {
 }
 
 // setupEvidence is the persisted-state half of activation eligibility: the
-// file extensions the one compatible installed blueprint can attach, or why
-// none applies. It reads no folder, project file or folder owner, so a
-// setup review must still repeat every check before anything is created.
+// file types the Base's compatible installed teams attach, with how many teams
+// open each, or why none applies. It reads no folder, project file or folder
+// owner, so a setup review must still repeat every check before anything is
+// created.
 type setupEvidence struct {
-	extensions []string
-	note       string
+	fileTypes map[string]int // ".ext", lower case -> how many teams open it
+	note      string
 }
+
+// songFit is how one song's project files meet the Base's teams.
+type songFit int
+
+const (
+	fitNone songFit = iota // no team opens them: an unsupported format
+	fitOne                 // exactly one team does: the song can go on the map
+	// fitHeld is neither: two teams open them, or several project folders of
+	// one app sit side by side (plain-song-team R10, R41).
+	fitHeld
+)
 
 func (s *Store) setupEvidence(scope Scope, state *workspace.AssistantProgramState, installed []plugin.InstalledPlugin, listErr error) setupEvidence {
 	if s == nil || s.installed == nil || state == nil {
@@ -143,25 +156,58 @@ func (s *Store) setupEvidence(scope Scope, state *workspace.AssistantProgramStat
 	if listErr != nil || owner == nil || !plugin.IndependentHomeProviderEvidenceAvailable(installed, owner) {
 		return setupEvidence{note: setupNoteHomeProviderUnavailable}
 	}
-	chosen, _, ambiguous := compatibleProjectBlueprint(installed, owner, scope)
-	switch {
-	case ambiguous:
-		return setupEvidence{note: setupNoteProviderAmbiguous}
-	case chosen == nil:
+	teams := compatibleProjectTeams(installed, owner, scope)
+	if len(teams) == 0 {
 		return setupEvidence{note: setupNoteProjectProviderMissing}
 	}
-	return setupEvidence{extensions: slices.Clone(chosen.Template.ProjectConnection.AttachExisting.EntryExtensions)}
+	fileTypes := map[string]int{}
+	for _, team := range teams {
+		for _, ext := range team.blueprint.Template.ProjectConnection.AttachExisting.EntryExtensions {
+			fileTypes[strings.ToLower(ext)]++
+		}
+	}
+	// Each song is counted by its own team. Only when every file type any team
+	// opens is claimed twice does the Base as a whole need review, as it did
+	// whenever two teams fitted before songs were picked by file type.
+	for _, teamsOpening := range fileTypes {
+		if teamsOpening == 1 {
+			return setupEvidence{fileTypes: fileTypes}
+		}
+	}
+	return setupEvidence{note: setupNoteProviderAmbiguous}
+}
+
+// fit is how one song's project files (one format's, by discovery) meet the
+// Base's teams.
+func (e setupEvidence) fit(alternates []string) songFit {
+	fit := fitNone
+	for _, name := range alternates {
+		ext := strings.ToLower(filepath.Ext(name))
+		switch teams := e.fileTypes[ext]; {
+		case teams == 0:
+		case teams > 1:
+			fit = fitHeld
+		case folderdigest.IsProjectBundle(name) && sameFileTypeCount(alternates, ext) > 1:
+			fit = fitHeld
+		default:
+			return fitOne
+		}
+	}
+	return fit
 }
 
 func (e setupEvidence) supports(alternates []string) bool {
-	for _, name := range alternates {
-		for _, ext := range e.extensions {
-			if strings.EqualFold(filepath.Ext(name), ext) {
-				return true
-			}
+	return e.fit(alternates) == fitOne
+}
+
+func sameFileTypeCount(names []string, ext string) int {
+	count := 0
+	for _, name := range names {
+		if strings.EqualFold(filepath.Ext(name), ext) {
+			count++
 		}
 	}
-	return false
+	return count
 }
 
 // buildLibraryDigest compares the catalog before and after one scan's
@@ -222,12 +268,13 @@ func buildLibraryDigestWithNew(before, after []Entry, scan Scan, finishedAt time
 			(current.Availability != "available" && current.Availability != "ambiguous") {
 			continue
 		}
-		if evidence.supports(current.Alternates) {
+		switch evidence.fit(current.Alternates) {
+		case fitOne:
 			digest.Activatable++
 			if current.Availability == "ambiguous" {
 				digest.NeedsFileChoice++
 			}
-		} else {
+		case fitNone:
 			digest.UnsupportedFormat++
 		}
 	}

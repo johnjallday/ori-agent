@@ -194,7 +194,8 @@ const ACTIVATION_STATE_LABELS = {
   project_provider_unavailable: 'Needs a project integration',
   home_provider_unavailable: 'Base package unavailable',
   provider_ambiguous: 'Integration needs review',
-  folder_owned: 'Folder already used by another workspace'
+  folder_owned: 'Folder already used by another workspace',
+  projects_side_by_side: 'Several projects side by side'
 };
 
 export function activationStateLabel(state) {
@@ -438,7 +439,7 @@ export function rangeLabel(column, typed) {
 // map opens in the Home's app where the app opens its format; a song not on
 // the map is put there where it was found at the last scan. Null on a
 // read-only Home and for every other row, which keeps its pane.
-export function songRowAction(row, { readOnly = true, app = null } = {}) {
+export function songRowAction(row, { readOnly = true, app = null, formats = null } = {}) {
   if (!row?.id || readOnly) return null;
   if (row.connection === 'connected') {
     if (!row.workspace_id || !app?.name) return null;
@@ -446,30 +447,44 @@ export function songRowAction(row, { readOnly = true, app = null } = {}) {
     return { kind: 'open', label: `Open in ${app.name}`, app: app.name };
   }
   const found = ['available', 'ambiguous'].includes(row.last_observed_availability);
-  if (row.connection === 'catalog_only' && found && !unopenable(row, app))
+  if (row.connection === 'catalog_only' && found && !unopenable(row, app, formats))
     return { kind: 'setup', label: 'Put on the map' };
   return null;
 }
 
 // unopenable is a song not on the map whose format the row already says no
-// app on the Base opens. Only what the row carries: no request per row.
-function unopenable(row, app) {
-  return Boolean(row?.format && app?.format && row.format !== app.format);
+// team on the Base takes alone. The Base's list says which formats exactly one
+// team takes (song_formats.one; plain-song-team R8); a list without it keeps
+// the Base's one app. Only what the row carries: no request per row.
+function unopenable(row, app, formats) {
+  if (!row?.format) return false;
+  if (Array.isArray(formats?.one)) return !formats.one.includes(row.format);
+  return Boolean(app?.format && row.format !== app.format);
+}
+
+// heldForReview is a song whose format two teams on the Base take (R10).
+function heldForReview(row, formats) {
+  return Boolean(
+    row?.format && Array.isArray(formats?.ambiguous) && formats.ambiguous.includes(row.format)
+  );
 }
 
 // songRowNote is what a row without a button says in its place: a song not on
-// the map that no app on the Base opens. '' otherwise.
-export function songRowNote(row, { readOnly = true, app = null } = {}) {
-  if (readOnly || row?.connection !== 'catalog_only' || !unopenable(row, app)) return '';
+// the map that no app on the Base opens, or that two plugins do. '' otherwise.
+export function songRowNote(row, { readOnly = true, app = null, formats = null } = {}) {
+  if (readOnly || row?.connection !== 'catalog_only' || !unopenable(row, app, formats)) return '';
+  if (heldForReview(row, formats)) return 'More than one plugin on this Base opens it';
   return 'No app on this Base opens it';
 }
 
 // songRowBlocked says why a row has no main button, for Enter on it (B4).
-export function songRowBlocked(row, { readOnly = true, app = null } = {}) {
+export function songRowBlocked(row, { readOnly = true, app = null, formats = null } = {}) {
   const name = String(row?.name || 'This one');
   if (readOnly)
     return 'This Base is read-only right now, so nothing can be opened or put on the map here.';
-  if (row?.connection === 'catalog_only' && unopenable(row, app))
+  if (row?.connection === 'catalog_only' && heldForReview(row, formats))
+    return `More than one plugin on this Base opens ${name}, so it cannot be put on the map until one of them is turned off.`;
+  if (row?.connection === 'catalog_only' && unopenable(row, app, formats))
     return `No app on this Base opens ${name}, so it cannot be put on the map here.`;
   if (row?.connection === 'needs_review')
     return `${name} has a link to review first. Its pane says what changed.`;
@@ -2823,6 +2838,7 @@ export class ProjectLibraryPanel {
     if (!row) return;
     const content = document.getElementById('projectLibraryContent');
     const app = this.projectApp;
+    const formats = this.songFormats;
     const view = setupLineView({
       kept: this.summary?.kept,
       linked: this.linkedCount,
@@ -2831,7 +2847,7 @@ export class ProjectLibraryPanel {
       selected: this.selectedProjects?.size || 0,
       // The ticked songs the review can take, as far as the rows already say.
       ticked: this.queueIds().filter(
-        id => !songRowNote(this.selectedRows.get(id), { readOnly: false, app })
+        id => !songRowNote(this.selectedRows.get(id), { readOnly: false, app, formats })
       ).length
     });
     row.hidden = !view.visible || this.listAside() || Boolean(content?.hidden);
@@ -4372,6 +4388,7 @@ export class ProjectLibraryPanel {
       if (this.state) this.state.provider_read_only = page.provider_read_only;
       if (this.surface === 'songs') {
         this.projectApp = page.project_app || null;
+        this.songFormats = page.song_formats || null;
         const hint = document.getElementById('projectLibrarySearchHint');
         if (hint) hint.hidden = page.provider_read_only !== false;
       }
@@ -4841,7 +4858,7 @@ export class ProjectLibraryPanel {
   }
 
   rowActionOptions() {
-    return { readOnly: this.readOnly, app: this.projectApp };
+    return { readOnly: this.readOnly, app: this.projectApp, formats: this.songFormats };
   }
 
   rowActionCell(row) {

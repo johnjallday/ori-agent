@@ -462,6 +462,42 @@ func (h *Handler) createNeedsModel(scope projectlibrary.Scope, home *workspace.W
 	return false
 }
 
+// songFormats are the listed formats the Base's installed song teams take:
+// One, those exactly one team opens (a song of one can go on the map), and
+// Ambiguous, those two or more do (such a song is held for review).
+type songFormats struct {
+	One       []string `json:"one"`
+	Ambiguous []string `json:"ambiguous,omitempty"`
+}
+
+// songTeamFormats reads songFormats from the installed plugins only. ok is
+// false when they cannot be read, and then nothing is offered.
+func (h *Handler) songTeamFormats(scope projectlibrary.Scope, home *workspace.Workspace) (songFormats, bool) {
+	formats := songFormats{One: []string{}}
+	if h.installedPluginLister == nil || home == nil {
+		return formats, false
+	}
+	state := home.GetAssistantProgramState()
+	owner := state.HomeProvider
+	if owner == nil && state.GroupTemplate != nil {
+		owner = state.GroupTemplate.ProgramHomeOwner
+	}
+	installed, err := h.installedPluginLister.List()
+	if err != nil || owner == nil {
+		return formats, false
+	}
+	teams := projectlibrary.CompatibleProjectTeams(installed, owner, scope)
+	for _, option := range folderdigest.ProjectFormatOptions() {
+		switch _, ambiguous, one := projectlibrary.ProjectTeamForFormat(teams, option.ID); {
+		case one:
+			formats.One = append(formats.One, option.ID)
+		case ambiguous:
+			formats.Ambiguous = append(formats.Ambiguous, option.ID)
+		}
+	}
+	return formats, true
+}
+
 // installedProjectTeam is the blueprint the Home opens its songs with.
 func (h *Handler) installedProjectTeam(scope projectlibrary.Scope, home *workspace.Workspace) (projectlibrary.ProjectTeam, bool) {
 	if h.installedPluginLister == nil || home == nil {
@@ -491,13 +527,18 @@ func (h *Handler) staffOpenedSong(ctx context.Context, scope projectlibrary.Scop
 
 // seedOpenedSongTask gives the song the same first read-only task a folder's
 // project gets; the user starts it with Start first look. Seeding skips a
-// workspace that already has it, so a retry adds nothing.
+// workspace that already has it, so a retry adds nothing. A song whose format
+// the host table gives no saved-file summary gets none: its first look would
+// ask its assistant for a session it cannot see inside (plain-song-team R4).
 func (h *Handler) seedOpenedSongTask(songID, format string) bool {
-	shape := folderdigest.Shape("")
+	shape, summarized := folderdigest.Shape(""), false
 	for _, marker := range folderdigest.Markers {
 		if marker.ProjectFormat != "" && marker.ProjectFormat == format {
-			shape = marker.Shape
+			shape, summarized = marker.Shape, marker.SummaryTitle != ""
 		}
+	}
+	if !summarized {
+		return false
 	}
 	description, details := personalassistant.FolderFirstTask(shape)
 	seeded, err := h.SeedStarterTasks(songID, projecttemplates.Template{

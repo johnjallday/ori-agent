@@ -30,6 +30,11 @@ var (
 	// ErrEntryNotFound means a requested project file is not one of the scanned
 	// candidates (or is not a bare file name).
 	ErrEntryNotFound = errors.New("requested project file is not in the selected folder")
+	// ErrProjectsSideBySide means the folder directly holds several project
+	// folders of one app (Logic projects side by side). Each is its own song,
+	// and Ori does not yet give each its own workspace, so the folder is not
+	// attached as one (plain-song-team R41).
+	ErrProjectsSideBySide = errors.New("folder holds several project folders side by side")
 )
 
 // ExistingProjectScan is one bounded, no-follow read of a folder chosen with
@@ -49,7 +54,9 @@ type ExistingProjectScan struct {
 
 // ScanExistingProject lists the project files a blueprint could attach from
 // selected. It never follows a symlinked root or candidate and never reads
-// file contents.
+// file contents. A candidate is a regular file, or a project folder the host
+// table recognizes (a Logic project is a folder named <song>.logicx), which is
+// bound by its identity as a file is and never read inside.
 func ScanExistingProject(selected string, declaration *projecttemplates.AttachExistingDeclaration) (ExistingProjectScan, error) {
 	if declaration == nil || len(declaration.EntryExtensions) == 0 {
 		return ExistingProjectScan{}, ErrFolderUnavailable
@@ -74,6 +81,7 @@ func ScanExistingProject(selected string, declaration *projecttemplates.AttachEx
 	rootIdentity := directoryid.Witness(info)
 	fileIdentities := make(map[string]string)
 	facts := []string{root, rootIdentity, info.ModTime().UTC().Format(time.RFC3339Nano)}
+	bundles := map[string]int{}
 	for _, entry := range entries {
 		if len(candidates) >= maxEntryCandidates {
 			return ExistingProjectScan{}, ErrFolderUnavailable
@@ -82,8 +90,15 @@ func ScanExistingProject(selected string, declaration *projecttemplates.AttachEx
 			continue
 		}
 		entryInfo, statErr := os.Lstat(filepath.Join(root, entry.Name())) // #nosec G304 -- one direct child of the checked root
-		if statErr != nil || entryInfo.Mode()&os.ModeSymlink != 0 || !entryInfo.Mode().IsRegular() {
+		if statErr != nil || entryInfo.Mode()&os.ModeSymlink != 0 {
 			continue
+		}
+		bundle := entryInfo.IsDir() && folderdigest.IsProjectBundle(entry.Name())
+		if !entryInfo.Mode().IsRegular() && !bundle {
+			continue
+		}
+		if bundle {
+			bundles[strings.ToLower(filepath.Ext(entry.Name()))]++
 		}
 		candidates = append(candidates, entry.Name())
 		fileIdentities[entry.Name()] = directoryid.Witness(entryInfo)
@@ -92,6 +107,11 @@ func ScanExistingProject(selected string, declaration *projecttemplates.AttachEx
 	sort.Strings(candidates)
 	if len(candidates) == 0 {
 		return ExistingProjectScan{}, ErrNoProjectEntry
+	}
+	for _, count := range bundles {
+		if count > 1 {
+			return ExistingProjectScan{}, ErrProjectsSideBySide
+		}
 	}
 	return ExistingProjectScan{Root: root, Candidates: candidates, Digest: digestStrings(facts...), rootIdentity: rootIdentity, fileIdentities: fileIdentities}, nil
 }

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -746,10 +746,19 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 	if !page.ProviderReadOnly {
 		h.markOpenableRows(scope, station, page.Rows)
 	}
+	// The owner's list says which formats a song can go on the map in: each
+	// song by its own team (plain-song-team R8 to R11).
+	var formats *songFormats
+	if values.Has("folder_sections") {
+		if read, ok := h.songTeamFormats(scope, station); ok {
+			formats = &read
+		}
+	}
 	_ = orihttp.RespondSuccess(w, struct {
 		projectlibrary.SearchPage
-		ProjectApp *projectAppDisplay `json:"project_app,omitempty"`
-	}{page, app})
+		ProjectApp  *projectAppDisplay `json:"project_app,omitempty"`
+		SongFormats *songFormats       `json:"song_formats,omitempty"`
+	}{page, app, formats})
 }
 
 // rangeParam reads a range parameter's column and end: "min_tempo_bpm" is the
@@ -763,25 +772,13 @@ func rangeParam(name string) (column, end string, ok bool) {
 	return "", "", false
 }
 
-// markOpenableRows sets CanOpen from one read of the installed project
-// blueprint: a connected row opens its workspace, a catalog-only row with an
-// available source in a format the blueprint opens gets one. Nothing is read
-// from disk; the open action itself repeats every check.
+// markOpenableRows sets CanOpen from one read of the installed song teams: a
+// connected row opens its workspace, a catalog-only row with an available
+// source in a format exactly one team opens gets one (plain-song-team R8, R10).
+// Nothing is read from disk; the open action itself repeats every check.
 func (h *Handler) markOpenableRows(scope projectlibrary.Scope, station *workspace.Workspace, rows []projectlibrary.SearchRow) {
-	team, ok := h.installedProjectTeam(scope, station)
-	opens := map[string]bool{}
-	if ok {
-		for _, marker := range folderdigest.Markers {
-			if marker.ProjectFormat == "" || marker.Kind != folderdigest.MarkerGlob {
-				continue
-			}
-			for _, ext := range team.EntryExtensions {
-				if strings.EqualFold(filepath.Ext(marker.Name), ext) {
-					opens[marker.ProjectFormat] = true
-				}
-			}
-		}
-	}
+	formats, _ := h.songTeamFormats(scope, station)
+	opens := formats.One
 	for i := range rows {
 		row := &rows[i]
 		switch row.Connection {
@@ -789,7 +786,7 @@ func (h *Handler) markOpenableRows(scope projectlibrary.Scope, station *workspac
 			row.CanOpen = true
 		case "catalog_only":
 			available := row.Availability == "available" || row.Availability == "ambiguous"
-			row.CanOpen = opens[row.Format] && available
+			row.CanOpen = slices.Contains(opens, row.Format) && available
 			row.CanCheckTools = available && !row.CanOpen && libraryFormatOffer(row.Format, hostPlatform()) != nil
 		}
 	}
