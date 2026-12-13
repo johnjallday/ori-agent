@@ -131,6 +131,19 @@ func ProjectFormatLabel(format string) string {
 	return ""
 }
 
+// ToolNameForFileType is the table's name for the app whose project files are
+// of this type (".als" → the Ableton tool's name), or "" when the table names
+// none, so a sentence about a team's file types names no app in code.
+func ToolNameForFileType(fileType string) string {
+	fileType = strings.ToLower(strings.TrimSpace(fileType))
+	for _, tool := range Tools {
+		if tool.Match == ToolByExtension && strings.ToLower(tool.Value) == fileType && tool.ToolName != "" {
+			return tool.ToolName
+		}
+	}
+	return ""
+}
+
 // IsProjectBundle reports whether name is a project folder the table
 // recognizes: a format whose projects are folders (a Logic project is a folder
 // named <song>.logicx). Only such a folder may stand where a project file does,

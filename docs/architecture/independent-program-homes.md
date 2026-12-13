@@ -856,6 +856,29 @@ in their spelling and order, and each Base draws its list from the installed
 release (`project-library.md`, "Tag kinds"). A starter word the owner removed
 stays removed across releases.
 
+**Eighth accepted class: the Base's own team (plain-song-team).** The newer
+release may add exactly one blueprint, the package's own team for a Base it
+declares (§3.6), when the installed release has none, and must then require
+`home_project_teams_v1`; that feature and `template_group_requirements_v1` are
+set aside only when the team arrives. The same Base declaration must append
+exactly one song attachment, last, naming that blueprint and team
+(`projecttemplates.AcceptedHomeChange` reports it in `AddedProjectAttachments`
+and `homeupgrade` checks it against the added team). With the team and its
+attachment set aside, the release must pass every comparison above. A second
+blueprint, a blueprint for another Base or with a capability, an attachment
+with no team or for another provider or blueprint, one not appended last, or a
+wording release that also adds a team is refused
+(`home_upgrade_not_guidance_only`). Blueprints the same in both releases are no
+change, so a later guidance release keeps the team. The plan records
+`adds_project_team` (the blueprint, its role labels and the apps of its file
+types by the host table's names; a type the table does not know names no app),
+and the review says "Adds a team for songs made in Ableton Live and Logic Pro,
+with a Song Assistant you can add later. Songs keep the team they have, and
+nothing is put on the map until you press it." The rebind writes nothing for
+it: songs already on the map keep their pins and teams, no agreement or
+assistant is made, and an open put-on-the-map review goes stale as for any
+provider change.
+
 **One release at a time (tags-by-kind).** Some changes are refused together
 (a wording change with a changed dashboard declaration, below), so a Base
 offered two releases at once, such as the rename's 0.12.0 and tags-by-kind's

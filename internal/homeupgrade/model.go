@@ -182,6 +182,19 @@ type PlanProgram struct {
 	// Mood, with 19 starter words." Nothing is written for it: every song
 	// keeps its tags, and each Base draws its list from the installed release.
 	TagKinds *PlanTagKinds `json:"tag_kinds,omitempty"`
+	// AddsProjectTeam is the song team the newer release adds for this Base
+	// (plain-song-team R31, R32): songs of the apps it names can be put on the
+	// map. Nothing is put on the map, created or hired by the upgrade.
+	AddsProjectTeam *PlanProjectTeam `json:"adds_project_team,omitempty"`
+}
+
+// PlanProjectTeam is an added song team as the review names it: its role
+// labels and, by the host table's names for its file types, the apps whose
+// songs it takes.
+type PlanProjectTeam struct {
+	BlueprintID string   `json:"blueprint_id"`
+	RoleLabels  []string `json:"role_labels,omitempty"`
+	Apps        []string `json:"apps,omitempty"`
 }
 
 // PlanTagKinds is the kinds an upgrade brings to the tags field labelled

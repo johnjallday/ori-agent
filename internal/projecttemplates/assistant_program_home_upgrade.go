@@ -64,6 +64,11 @@ type HomeUpgradeChange struct {
 	// AddedResourceAttachments are resource attachments the newer release
 	// appends after every existing attachment, in declaration order.
 	AddedResourceAttachments []AssistantProgramAllowedProjectAttachment
+	// AddedProjectAttachments are song-team attachments the newer release
+	// appends after every existing attachment (plain-song-team). Accepting the
+	// change is the caller's to decide: the Base update takes only one, and only
+	// when it names the one team the release itself adds for this Base.
+	AddedProjectAttachments []AssistantProgramAllowedProjectAttachment
 	// TagKinds says what the newer release brings to the card's tags field's
 	// kinds (tags-by-kind R30, R31): kinds where there were none (on a field
 	// both declare, an appended field or an added card), or starter words and
@@ -245,11 +250,12 @@ func AcceptedHomeChange(current, next AssistantProgramHome, allowDisplayWords bo
 	if added := len(next.AllowedProjectAttachments) - len(current.AllowedProjectAttachments); added > 0 {
 		appended := next.AllowedProjectAttachments[len(current.AllowedProjectAttachments):]
 		for _, attachment := range appended {
-			if !attachment.IsResource() {
-				return HomeUpgradeChange{}, ErrHomeUpgradeNotGuidanceOnly
+			if attachment.IsResource() {
+				change.AddedResourceAttachments = append(change.AddedResourceAttachments, attachment)
+			} else {
+				change.AddedProjectAttachments = append(change.AddedProjectAttachments, attachment)
 			}
 		}
-		change.AddedResourceAttachments = append([]AssistantProgramAllowedProjectAttachment(nil), appended...)
 		// The existing entries are compared byte for byte below with the
 		// rest of the declaration, so only an append is set aside.
 		next.AllowedProjectAttachments = next.AllowedProjectAttachments[:len(current.AllowedProjectAttachments):len(current.AllowedProjectAttachments)]
