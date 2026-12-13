@@ -2,6 +2,7 @@ import { chromeText as text } from './workspace-command-chrome.js';
 import { readDownloads } from './downloads-answer.js';
 import { matchPlace, downloadRequest } from './downloads-inbox.js';
 import { openMailroom } from './downloads-mailroom.js';
+import { desktopOverview, openDesktopWorkbench, readDesktop } from './desktop-workbench.js';
 import { openDocumentsLibrary } from './documents-library.js';
 import { request } from './file-search-api.js';
 
@@ -36,7 +37,7 @@ export function interiorFor(page) {
   }
   const { kind, manager } = dir.overview_room || {};
   if (
-    !['downloads', 'documents'].includes(kind) ||
+    !['downloads', 'documents', 'desktop'].includes(kind) ||
     !manager ||
     !page.isWorkspaceEntryAgent?.(manager)
   )
@@ -110,6 +111,31 @@ export function librarySummary(view) {
 }
 
 const rooms = {
+  desktop: {
+    title: 'Workbench',
+    art: 'workbench',
+    action: 'Open workbench',
+    async read({ id, dir }) {
+      // Share the in-flight station read, never a result from an earlier visit.
+      return dir.desktopOverview || desktopOverview(await readDesktop(id, dir.id));
+    },
+    open(c, { id, dir, manager }, opener, back) {
+      openDesktopWorkbench({
+        workspace: id,
+        dir,
+        overview: true,
+        face: c.page.commanderFacePresentation?.(manager)?.markup?.('desktop-manager'),
+        files: () => c.openFilesAtFolder(dir.id),
+        back(status, leave) {
+          if (!opener()) return;
+          dir.desktopStatus = status;
+          if (leave) return leave();
+          opener().focus({ preventScroll: true });
+          back();
+        }
+      });
+    }
+  },
   documents: {
     title: 'Library',
     art: 'library',

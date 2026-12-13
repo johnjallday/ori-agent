@@ -1,6 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { desktopGroups } from './desktop-workbench.js';
+import { desktopGroups, desktopOverview } from './desktop-workbench.js';
+
+test('Overview has disjoint workbench counts, never picks, previews, names or receipts', () => {
+  const view = {
+    status: 'Check incomplete',
+    writable: false,
+    undo: { move_id: 'secret' },
+    rows: [
+      { group: 'Screenshots', preview: 'secret', name: 'secret', selection: 'secret' },
+      { group: 'Temporary exports' },
+      { group: 'Screenshots', kept: true },
+      { group: 'Screenshots', folder: {} },
+      { group: 'Folders', folder: {}, kept: true }
+    ]
+  };
+  const summary = desktopOverview(view);
+  assert.deepEqual(summary.rows, [
+    ['Screenshots older than 7 days', '1'],
+    ['Temporary exports', '1'],
+    ['Folders · review separately', '1'],
+    ['Kept on Desktop', '2']
+  ]);
+  assert.match(summary.note, /Only part.*Read only.*Undo/);
+  assert.doesNotMatch(JSON.stringify(summary), /secret/);
+  assert.equal(desktopOverview({ ...view, status: 'Unavailable' }), null);
+  assert.equal(desktopOverview({ status: 'Clear', rows: [], writable: true }).title, 'Clear');
+});
 
 test('review counts include each suggestion once and exclude kept files and folders', () => {
   const view = {
