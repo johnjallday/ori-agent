@@ -183,7 +183,8 @@ func TestUntaggedSongsPrompt_FirstMessageOnlyAndAFreshCountWhenAsked(t *testing.
 	f := newUntaggedFixture(t)
 	first := f.line(f.turn("first", "What should I work on?"))
 	for _, want := range []string{"Right now, 2 songs in this Base have no tags.",
-		"mention this once", "song list's Add tags", "You cannot set, suggest or remove tags"} {
+		"mention this once", "song list's Add tags", "You cannot set, suggest or remove tags in chat",
+		"only their Save applies them", "You cannot see an individual song's tags in chat"} {
 		if !strings.Contains(first, want) {
 			t.Fatalf("first message line lacks %q:\n%s", want, first)
 		}
@@ -209,6 +210,9 @@ func TestUntaggedSongsPrompt_FirstMessageOnlyAndAFreshCountWhenAsked(t *testing.
 		if got := f.line(f.turn("later", question)); got != "" {
 			t.Fatalf("%q is not about tags: %s", question, got)
 		}
+	}
+	if got := f.line(f.turn("later", "What tags are on Midnight Drive?")); !strings.Contains(got, "tools omit them even when saved") || strings.Contains(got, "darkwave") {
+		t.Fatalf("chat should explain its limit without naming any saved tags: %s", got)
 	}
 	// One song left (a passed song still counts).
 	if _, err := f.library.CommitBulkFields(f.scope, []projectlibrary.BulkFieldsEntry{

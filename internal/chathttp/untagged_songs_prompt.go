@@ -20,7 +20,7 @@ import (
 // restraint alone: the line goes with the conversation's first message only.
 // A later message gets it again only when it asks about tags, with the count
 // read for that turn, so the lead never repeats a stale number. It is guidance:
-// the lead still cannot set, propose or remove a tag. Only the Base's own bound
+// chat cannot see, set, suggest or remove a tag. Only the Base's own bound
 // lead in the owner's own Base chat gets it; with nothing untagged, no tags
 // field, a read-only Base or its package off, the instructions are byte for
 // byte what they were.
@@ -151,8 +151,9 @@ func untaggedSongsLine(words *workspace.ProjectCardWords, label string, untagged
 		lines = append(lines, "In your reply, mention this once and briefly, whatever the owner asked about, and say they can add "+label+" from the "+one+" list's Add "+label+". Do not bring it up again later in this conversation.")
 	}
 	if untagged > 0 {
-		lines = append(lines, "You cannot set, suggest or remove "+label+"; only the owner's press in the "+one+" list does.")
+		lines = append(lines, "You cannot set, suggest or remove "+label+" in chat. The owner can ask for suggestions in Add "+label+" and only their Save applies them.")
 	}
+	lines = append(lines, "You cannot see an individual "+one+"'s "+label+" in chat. The tools omit them even when saved. If asked, say you cannot see them; do not infer them from a missing field.")
 	return strings.Join(lines, "\n")
 }
 

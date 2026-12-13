@@ -549,7 +549,8 @@ with no tags, passed or not), read for that turn through
 
 - with the conversation's **first** owner message, when songs have no tags:
   the count, "mention this once", where to tag (the song list's Add tags), and
-  that the lead cannot set, suggest or remove tags;
+  that the lead cannot set, suggest or remove tags **in chat**. The owner can
+  ask for suggestions in Add tags; only Save applies them;
 - with a **later** message only when it asks about tags (the field's own word
   or "tag" as a whole word: tags, tagged, untagged, tagging), the count read
   now, which replaces any number said earlier; none included, so a stale
@@ -560,7 +561,8 @@ the same name, a scan review, a ticket, a mission or a task run, a read-only
 Base, a package turned off, a Base without a tags field, an unreadable library,
 or a Base with nothing untagged (outside a later tags question) gets exactly
 the instructions it had. The line holds a count and the Base's words only: no
-song name, tag, tag kind or path, and no new tool.
+song name, tag, tag kind or path, and no new tool. It reminds the lead that
+chat tools omit saved tags, so a missing field does not mean a song has none.
 
 ### Bounded Manager review turn (contract written before implementation; task 3.1)
 
@@ -921,9 +923,9 @@ linked folder.
 ## Tagging the songs that have none (home-songs-tagging)
 
 The owner of a Home whose package declares tags goes through the songs with no
-tags, eight at a time, in the Songs dialog, and stops whenever they like. No
-model and no manager is part of it: Ori goes by folders, save dates and the
-facts it read (it does not hear the audio), and only the owner's press writes.
+tags, eight at a time, in the Songs dialog, and stops whenever they like.
+Drawing, editing and saving a round need no model or manager. Only **Ask
+\<lead\> for tags** calls the Base's lead, and only the owner's Save writes tags.
 
 - **The line.** While any kept song has no tags, passed or not, the Songs list
   has one quiet line beside the reading line: "20 songs have no tags." with
@@ -950,6 +952,26 @@ facts it read (it does not hear the audio), and only the owner's press writes.
   punctuation aside, never inside a longer word: "lo fi" is in "lo-fi idea 3",
   "beat" is not in "heartbeat"). It is only ever a suggestion: Save writes it,
   and the line above Save says everything Save will write.
+- **Ask for tags** (lead-suggests-tags). When the Base has a bound lead,
+  the owner can ask it about just the batch on screen. Ori redraws and checks
+  the batch, then sends a fenced reference with IDs, names, folders, last saves,
+  a bounded list of words by kind (tags in use without kinds), and aggregate
+  counts for the folder and Base (top 12 each). No other song's individual tags
+  are sent. Song details add tempo, length and track count; consent covering
+  names also allows the shared 12 KiB reference from the files that date these
+  songs. No audio. A cut can omit names, not rows from the batch.
+- **One answer, no proposal.** This owner-only turn shares the Manager's
+  authority, approved rules, time and token limits and one-turn lock. It needs
+  no sheet or package instructions. Its sole tool, `home_library_suggest_tags`,
+  is private to this request. Ori rechecks the lead, consent, songs and list,
+  keeping at most eight distinct words per unchanged song in the Base's
+  spelling. Only a `tags` run receipt persists, first written on an ask; it
+  contains neither picks nor reference data. No scan, chat or timer asks.
+- **Draft only.** The round marks picks “From <lead>”. The owner's edits win;
+  a word also found in the name appears once. A new answer replaces untouched
+  lead picks. Empty or failed answers leave the draft alone. Leaving the batch
+  drops it, including late answers. Suggestions do not change song revisions,
+  passes, counts or chips on other pages.
 - **One press.** Save is the one tag write (`CommitBulkFields`) with a patch per
   song: each song gets its own tags in one fenced write under one request key,
   updated or skipped on its own (a song changed or removed elsewhere is named
@@ -1003,9 +1025,10 @@ exactly as before.
   sits under that kind in the Base's spelling, even if the owner removed it; a
   word placed under a kind the release no longer declares sits under Other. A
   later release's appended words arrive with no write; a removed starter word
-  stays removed. The list rides only on the owner's reads: `tag_list` beside
-  `tags` on the list answer with folder sections and on the round. Agents, the
-  Songs page and the words snapshot never get it.
+  stays removed. Only the owner's reads carry `tag_list` beside `tags` on the
+  list answer with folder sections and on the round. The explicit Ask above
+  gives the lead a bounded vocabulary for that turn only. Agent reads, chat,
+  the plugin's Songs page and the words snapshot never get the list.
 - **Picking by kind.** The round's Add to all shows one row per kind (12 words,
   then "N more"; a "+" at the end of each declared kind's row; Other has none,
   the typed field does that job); a song's row shows its picks and "More for

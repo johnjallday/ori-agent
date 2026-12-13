@@ -69,6 +69,9 @@ func TestAskTagsOnlyReturnsBatchWordsWithoutChangingSongs(t *testing.T) {
 			t.Errorf("missing %s in %s", want, user)
 		}
 	}
+	if strings.Index(user, "counts_in_folder") > strings.Index(user, "counts_in_base") || !strings.Contains(req.SystemPrompt, "Project details are off") {
+		t.Error("missing the folder-first guidance for a round without project details")
+	}
 	for _, forbidden := range []string{"outside", "tagged", "/Music", "tempo_bpm"} {
 		if strings.Contains(user, forbidden) {
 			t.Errorf("unexpected %s in reference", forbidden)
@@ -95,7 +98,7 @@ func TestAskTagsOnlyReturnsBatchWordsWithoutChangingSongs(t *testing.T) {
 }
 
 func TestAskTagsRechecksSongsListAndAuthority(t *testing.T) {
-	for _, change := range []string{"remove word and tag elsewhere", "unbind", "no kinds", "change revision"} {
+	for _, change := range []string{"remove word and tag elsewhere", "unbind", "no kinds", "change revision", "fill without revision", "removed"} {
 		t.Run(change, func(t *testing.T) {
 			f, ask := tagAskFixture(t)
 			if change == "no kinds" {
@@ -110,9 +113,17 @@ func TestAskTagsRechecksSongsListAndAuthority(t *testing.T) {
 					}
 				case "unbind":
 					bindTestManager(t, f.file, f.scope.HomeID, nil, nil)
-				case "change revision":
+				case "change revision", "fill without revision", "removed":
 					_, _, err := f.library.mutate(f.scope, f.doc(t).Revision, operation{key: "changed", action: "seed", digest: "test"}, func(doc *Document) (string, error) {
-						sessionEntry(*doc, "first").Revision++
+						switch change {
+						case "removed":
+							doc.Entries = doc.Entries[1:]
+						case "fill without revision":
+							o := &sessionEntry(*doc, "first").Observations[0]
+							o.Facts = tagFacts(*o, "new")
+						default:
+							sessionEntry(*doc, "first").Revision++
+						}
 						return "changed", nil
 					})
 					if err != nil {
@@ -131,7 +142,7 @@ func TestAskTagsRechecksSongsListAndAuthority(t *testing.T) {
 				if len(got) != 0 {
 					t.Fatalf("unbound lead: %v", got)
 				}
-			case "change revision":
+			case "change revision", "fill without revision", "removed":
 				if len(got) != 1 || len(got["second"]) != MaxTags {
 					t.Fatalf("changed song: %v", got)
 				}

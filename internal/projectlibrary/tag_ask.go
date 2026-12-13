@@ -2,6 +2,7 @@ package projectlibrary
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -143,7 +144,11 @@ func (r *ManagerRunner) suggestTags(ctx context.Context, tool *tagAnswerTool, ch
 	if !ask.matches(round.Batch) {
 		return runSkipped, "superseded", ErrConflict
 	}
-	tool.batch, tool.field = round.Batch, field
+	tool.field = field
+	tool.songs = make(map[string][sha256.Size]byte, len(round.Batch.Rows))
+	for _, row := range round.Batch.Rows {
+		tool.songs[row.ID] = tagSongStamp(sessionEntry(doc, row.ID))
+	}
 	prompt := tagPrompt(doc, state, round, field.ID, tool)
 	if len(tool.words) == 0 {
 		return runFinished, "", nil
@@ -171,11 +176,18 @@ type tagAnswerTool struct {
 	scope     Scope
 	authority ManagerAuthority
 	field     WordsField
-	batch     *TagBatch
+	songs     map[string][sha256.Size]byte
 	grant     songFactsGrant
 	words     map[string]string
 	answer    TagAnswer
 	refused   bool
+}
+
+// A pass or a fill need not bump either song revision. Compare the whole
+// saved entry for the few requested songs without keeping any name in the tool.
+func tagSongStamp(entry *Entry) [sha256.Size]byte {
+	data, _ := json.Marshal(entry)
+	return sha256.Sum256(data)
 }
 
 // Check the exact instance and the disclosure again immediately before the
@@ -234,23 +246,22 @@ func (t *tagAnswerTool) Call(ctx context.Context, raw string) (string, error) {
 		}
 	}
 	picks := make(map[string][]string)
-	for _, row := range t.batch.Rows {
-		entry := sessionEntry(doc, row.ID)
-		if entry == nil || doc.LeftOut(*entry) || entry.Revision != row.EntryRevision || entry.Fields.Revision != row.FieldsRevision ||
-			(entry.TagsPassedAt != nil) != row.TagsPassed || len(storedTagValues(*entry, t.field.ID)) != 0 {
+	for id, stamp := range t.songs {
+		entry := sessionEntry(doc, id)
+		if entry == nil || doc.LeftOut(*entry) || tagSongStamp(entry) != stamp {
+			delete(t.songs, id)
+		}
+	}
+	for _, song := range input.Songs {
+		if _, eligible := t.songs[song.ID]; !eligible {
 			continue
 		}
-		for _, song := range input.Songs {
-			if song.ID != row.ID {
-				continue
+		for _, value := range song.Tags {
+			if len(picks[song.ID]) == MaxTags {
+				break
 			}
-			for _, value := range song.Tags {
-				if len(picks[row.ID]) == MaxTags {
-					break
-				}
-				if word := words[TagKey(value)]; word != "" && !slices.Contains(picks[row.ID], word) {
-					picks[row.ID] = append(picks[row.ID], word)
-				}
+			if word := words[TagKey(value)]; word != "" && !slices.Contains(picks[song.ID], word) {
+				picks[song.ID] = append(picks[song.ID], word)
 			}
 		}
 	}
