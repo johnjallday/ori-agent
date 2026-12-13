@@ -13,6 +13,7 @@ export function downloadsAnswer(page) {
     count,
     reviewed: !!page.reviewed,
     partial: !!page.partial,
+    ...(page.readOnly ? { readOnly: true } : {}),
     heading: `${count} ${page.reviewed ? 'new' : 'loose'} file${count === 1 ? '' : 's'}${page.partial ? ' · partial' : ''}`,
     names: rows.slice(0, 6).map(row => row.label),
     sourceName: page.sourceName,

@@ -158,6 +158,7 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 	result := map[string]any{"entries": entries, "partial": listing.Truncated || listing.Incomplete, "desktop_disabled": platform.DesktopOpenDisabled()}
 	if asking {
 		result["source_name"] = linkLabel(source)
+		result["read_only"] = !desktopWriteAccess(source.Path)
 		result["reviewed"] = reviewed
 		result["last_review"] = h.downloadResult(source, record)
 	}

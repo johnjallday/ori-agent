@@ -269,6 +269,7 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 	for _, ref := range refs {
 		delete(ref, "downloads")
 		delete(ref, "desktop")
+		delete(ref, "overview_room")
 	}
 	if full != nil {
 		// What agents can do in a linked folder, and whether it is there. A
@@ -290,6 +291,11 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 			}
 			view := full.ViewLinkedFolder(*stored, ownFolder)
 			if !view.Internal && !view.Missing && stored.ID != "" && stored.WorkspaceID == full.ID && stored.Purpose == "" {
+				if refID == id && stored.Path == ref["path"] {
+					if kind, lead := h.overviewAnchor(full, stored); kind == "downloads" {
+						ref["overview_room"] = map[string]string{"kind": kind, "manager": lead}
+					}
+				}
 				switch h.folderManager.KnownRootPolicy(stored.Path) {
 				case folderlook.RootDownloads:
 					// The workspace's mailroom also polls on a directory hint.

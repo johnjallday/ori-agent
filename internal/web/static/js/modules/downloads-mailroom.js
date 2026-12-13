@@ -83,7 +83,8 @@ export function openMailroom({
   openFiles,
   report,
   answers,
-  onChange
+  onChange,
+  onOverviewReturn
 }) {
   if (document.querySelector('dialog.dm-room[open]')) return;
   const dialog = document.createElement('dialog');
@@ -98,7 +99,10 @@ export function openMailroom({
     generation++;
     const trigger = opener?.();
     if (action) action(trigger);
-    else trigger?.focus({ preventScroll: true });
+    else {
+      trigger?.focus({ preventScroll: true });
+      onOverviewReturn?.();
+    }
   }
   function room() {
     dialog.oncancel = e => {
@@ -157,8 +161,24 @@ export function openMailroom({
         find('p').textContent = 'Check access on your Mac or relink the folder in Files.';
       });
   }
-  room();
-  dialog.showModal();
+  if (onOverviewReturn) {
+    dialog.showModal();
+    openInbox({
+      dialog,
+      workspaceId,
+      slug,
+      anchored,
+      link,
+      room: () => leave(),
+      backLabel: '← Overview',
+      files: () => leave(openFiles),
+      answers,
+      onChange
+    });
+  } else {
+    room();
+    dialog.showModal();
+  }
 }
 
 // Home and group maps keep their normal selection and camera. Only a

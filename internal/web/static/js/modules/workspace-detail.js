@@ -500,6 +500,7 @@ export class WorkspaceDetailPage {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    if (window.workspaceCommand?.page === this) window.workspaceCommand.interior?.dispose();
     this.library?.close();
     this.documentsManager?.dispose();
     this.linkedLooks?.stop();
@@ -17008,6 +17009,7 @@ export class WorkspaceDetailPage {
           // fed folder) gets no second building (FR-22).
           on_map: ref.on_map === true,
           ...(ref.downloads === true ? { downloads: true } : {}),
+          ...(ref.overview_room ? { overview_room: ref.overview_room } : {}),
           source: 'reference'
         }))
       : [];

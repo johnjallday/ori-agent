@@ -866,6 +866,7 @@ export async function loadLinkedPage(parent, { fetchImpl, asking = false } = {})
       ? {
           partial: payload.partial === true,
           sourceName: payload.source_name,
+          ...(payload.read_only ? { readOnly: true } : {}),
           reviewed: !!payload.reviewed,
           lastReview: payload.last_review
         }

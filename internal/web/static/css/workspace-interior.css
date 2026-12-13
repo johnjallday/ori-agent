@@ -1,0 +1,150 @@
+/* A cutaway above the existing Overview, never a second navigation surface. */
+.ws-interior {
+  --wi-accent: #ffca80;
+  --wi-on-accent: #39230f;
+  container-type: inline-size;
+  min-width: 0;
+  border: 1px solid var(--ws-line);
+  border-radius: 12px;
+  background: var(--ws-panel);
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+[data-bs-theme="light"] .ws-interior {
+  --wi-accent: #91441f;
+  --wi-on-accent: #fffaf3;
+}
+.wi-scene {
+  display: block;
+  width: 100%;
+  aspect-ratio: 720 / 228;
+  max-height: 248px;
+  object-fit: cover;
+  border-radius: 11px 11px 0 0;
+}
+[data-bs-theme="dark"] .wi-scene {
+  filter: brightness(0.83) saturate(0.9);
+}
+.ws-interior > header,
+.wi-desk,
+.wi-controls,
+.wi-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ws-interior > header,
+.wi-desk,
+.wi-list {
+  padding-inline: clamp(14px, 4cqi, 26px);
+}
+.ws-interior > header {
+  position: relative;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--ws-line);
+}
+.ws-interior > header > div,
+.wi-desk > [role="status"] {
+  flex: 1;
+  min-width: 0;
+}
+.ws-interior .ws-cmd-character.is-roster {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--wi-accent) 18%, var(--ws-panel));
+}
+.ws-interior h2 {
+  font:
+    700 clamp(23px, 5cqi, 31px)/1.1 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  margin: 0 0 3px;
+}
+.ws-interior header > div > span,
+.wi-desk p,
+.wi-list li span {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ws-ink-dim);
+}
+.wi-desk {
+  padding-block: 18px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.wi-desk strong {
+  font-size: 17px;
+}
+.wi-desk p {
+  margin: 3px 0 0;
+}
+.wi-controls {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ws-interior button {
+  min-height: 40px;
+  padding: 7px 13px;
+  color: var(--ws-ink);
+  font-weight: 600;
+  font-size: 14px;
+  background: var(--ws-panel-2);
+  border: 1px solid var(--ws-line);
+  border-radius: 8px;
+}
+.ws-interior button.wi-primary {
+  background: var(--wi-accent);
+  color: var(--wi-on-accent);
+  border-color: transparent;
+}
+.ws-interior button:disabled {
+  opacity: 0.55;
+}
+.ws-interior button:enabled:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.ws-interior :focus-visible {
+  outline: 3px solid var(--wi-accent);
+  outline-offset: 3px;
+}
+.wi-list ul {
+  margin: 0;
+  padding: 0 0 14px;
+}
+.wi-list li {
+  border-top: 1px solid var(--ws-line);
+  justify-content: space-between;
+  padding-block: 10px;
+  font-size: 15px;
+}
+.wi-list li bdi {
+  font-weight: 550;
+}
+.wi-list li span {
+  text-align: end;
+}
+@container (max-width: 480px) {
+  .wi-desk,
+  .wi-list li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .wi-list li {
+    gap: 2px;
+  }
+  .wi-list li span {
+    text-align: start;
+  }
+  .ws-interior > header {
+    gap: 8px;
+  }
+  .ws-interior .ws-cmd-character.is-roster {
+    width: 40px;
+    height: 40px;
+  }
+  .ws-interior button.wi-primary {
+    flex: 1;
+  }
+}
