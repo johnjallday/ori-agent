@@ -1,3 +1,11 @@
+import {
+  personalHandoff,
+  readReview,
+  reviewLine,
+  startReview,
+  savedReviewSummary
+} from './hq-review.js';
+
 // Only the live, saved personal conversation receives this list. Transcript
 // replay renders plain history, never current row controls.
 export const NEEDS_YOU = '/?panel=today';
@@ -215,11 +223,76 @@ export function renderSnoozeCard(host, view, options = {}) {
 export function createTodayAnswerController() {
   let current;
   let reviewHost;
+  let personal;
+  function retirePersonalReview() {
+    personal?.remove();
+    personal = null;
+  }
   function retireReview() {
     for (const button of reviewHost?.querySelectorAll('button') || []) button.disabled = true;
     reviewHost = null;
   }
   return {
+    retirePersonalReview,
+    personalReview(row, card, isCurrent) {
+      if (!row || !isCurrent()) return;
+      retireReview();
+      retirePersonalReview();
+      for (const button of current?.card.querySelectorAll('button') || []) button.disabled = true;
+      current = null;
+      const doc = row.ownerDocument;
+      const host = doc.createElement('section');
+      personal = host;
+      host.className = 'pa-today-answer pa-personal-review';
+      host.setAttribute('aria-label', 'Personal HQ review');
+      (row.firstElementChild || row).append(host);
+      const valid = () => personal === host && host.isConnected && isCurrent();
+      if (card.handoff) {
+        host.append(
+          control(
+            doc,
+            'Review in Personal HQ',
+            () => {
+              if (!valid()) return;
+              const path = personalHandoff(card);
+              if (path) window.open(path, '_blank', 'noopener');
+            },
+            true
+          )
+        );
+        return;
+      }
+      const { hq, mode } = card;
+      const status = doc.createElement('p');
+      status.setAttribute('role', 'status');
+      const refresh = async () => {
+        if (!valid()) return;
+        host.replaceChildren(status);
+        status.textContent = 'Checking decisions…';
+        try {
+          const data = savedReviewSummary(await readReview(hq, mode));
+          if (!valid()) return;
+          status.textContent = reviewLine(data, mode);
+          if (data.rows.length) {
+            const trigger = control(
+              doc,
+              'Review next',
+              () => {
+                if (valid()) startReview({ hq, mode, current: valid, trigger, refresh });
+              },
+              true
+            );
+            host.append(trigger);
+          }
+          if (!data.partial) return;
+        } catch {
+          if (!valid()) return;
+          status.textContent = 'Personal review unavailable.';
+        }
+        host.append(control(doc, 'Retry', refresh));
+      };
+      void refresh();
+    },
     render(row, data, options) {
       retireReview();
       for (const button of current?.card.querySelectorAll('button') || []) button.disabled = true;
@@ -274,5 +347,10 @@ export function createTodayAnswerController() {
   };
 }
 
-if (typeof window !== 'undefined')
-  window.PersonalAssistantTodayAnswer = createTodayAnswerController();
+if (typeof window !== 'undefined') {
+  const controller = createTodayAnswerController();
+  window.PersonalAssistantTodayAnswer = controller;
+  window.document?.addEventListener?.('personal-assistant:recipient', event => {
+    if (event.detail?.recipient?.kind !== 'personal') controller.retirePersonalReview();
+  });
+}

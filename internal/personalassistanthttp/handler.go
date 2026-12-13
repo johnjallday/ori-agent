@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -292,6 +293,105 @@ func (h *Handler) GetToday(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	orihttp.Success(w, map[string]any{"today": projection})
+}
+
+// GetReview reads decisions only for the current user's designated HQ.
+func (h *Handler) GetReview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	reader, ok := h.today.(interface {
+		Review(context.Context, string, string, bool) (*personalassistant.Review, error)
+	})
+	if !ok || h.provider == nil {
+		orihttp.ServiceUnavailable(w, "Personal review is unavailable")
+		return
+	}
+	user, ok := h.currentUserID(w, r)
+	if !ok {
+		return
+	}
+	query := r.URL.Query()
+	review, err := reader.Review(r.Context(), user, query.Get("workspace_id"), query.Get("mode") == "cleanup")
+	if err != nil {
+		orihttp.Forbidden(w, "Open this review in your Personal HQ")
+		return
+	}
+	if query.Has("open") {
+		// Re-resolve on arrival, not when the originating list was painted.
+		// Accept neither a path nor a destination ID from the browser.
+		for _, d := range review.Rows {
+			if d.Key != query.Get("open") || d.Revision != query.Get("revision") || d.ReadOnly {
+				continue
+			}
+			params := url.Values{"from_review": {"1"}}
+			switch d.Kind {
+			case "ticket":
+				if d.Waiting {
+					if d.Question == "" {
+						continue
+					}
+					params.Set("blocked_task", d.ID)
+					params.Set("question_revision", d.Question)
+				} else {
+					params.Set("ticket", d.ID)
+				}
+			case "follow_up":
+				params.Set("mode", "details")
+				params.Set("follow_up", d.ID)
+			case "filing":
+				params.Set("panel", "file-janitor")
+				params.Set("batch_id", d.ID)
+			case "schedule":
+				params.Set("review_schedule", d.ID)
+			case "desktop":
+				if len(query.Get("screenshots")) != 64 {
+					continue
+				}
+				params.Set("review_desktop", d.ID)
+				params.Set("screenshots", query.Get("screenshots"))
+			default:
+				continue
+			}
+			http.Redirect(w, r, "/workspaces/"+d.Slug+"?"+params.Encode(), http.StatusSeeOther)
+			return
+		}
+		http.Error(w, "This decision changed or its source is unavailable. Close this tab to return to your review.", http.StatusConflict)
+		return
+	}
+	orihttp.Success(w, review)
+}
+
+// ConfirmReminder is the direct HQ control, not a conversation command.
+func (h *Handler) ConfirmReminder(w http.ResponseWriter, r *http.Request) {
+	writer, ok := h.today.(interface {
+		ConfirmReminder(context.Context, string, string, string, string, time.Time) error
+	})
+	if !ok || h.provider == nil {
+		orihttp.ServiceUnavailable(w, "Personal review is unavailable")
+		return
+	}
+	user, ok := h.currentUserID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		HQ        string    `json:"hq"`
+		Key       string    `json:"key"`
+		Revision  string    `json:"revision"`
+		Until     time.Time `json:"until"`
+		Confirmed bool      `json:"confirmed"`
+	}
+	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if !req.Confirmed || req.Until.IsZero() || req.Key == "" || req.Revision == "" {
+		orihttp.BadRequest(w, "Confirm a current reminder first")
+		return
+	}
+	if err := writer.ConfirmReminder(r.Context(), user, req.HQ, req.Key, req.Revision, req.Until); err != nil {
+		_ = orihttp.RespondError(w, http.StatusConflict, "Could not verify this reminder. Check the current follow-up.")
+		return
+	}
+	orihttp.Success(w, map[string]bool{"saved": true})
 }
 
 // WorkspaceProtectionReader is one workspace's read-only Protection fact.

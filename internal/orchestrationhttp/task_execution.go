@@ -429,14 +429,15 @@ func (th *TaskHandler) handleAssistTask(w http.ResponseWriter, r *http.Request) 
 	taskID := strings.TrimSpace(pathParts[0])
 
 	var req struct {
-		BlockID      string                            `json:"block_id"`
-		Action       string                            `json:"action"`
-		Agent        string                            `json:"agent"`
-		Message      string                            `json:"message"`
-		ChoiceID     string                            `json:"choice_id"`
-		ChoiceLabel  string                            `json:"choice_label"`
-		ChoiceNumber string                            `json:"choice_number"`
-		FieldValues  []workspace.TaskBlockedFieldValue `json:"field_values"`
+		QuestionRevision string                            `json:"question_revision"`
+		BlockID          string                            `json:"block_id"`
+		Action           string                            `json:"action"`
+		Agent            string                            `json:"agent"`
+		Message          string                            `json:"message"`
+		ChoiceID         string                            `json:"choice_id"`
+		ChoiceLabel      string                            `json:"choice_label"`
+		ChoiceNumber     string                            `json:"choice_number"`
+		FieldValues      []workspace.TaskBlockedFieldValue `json:"field_values"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
@@ -453,6 +454,10 @@ func (th *TaskHandler) handleAssistTask(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if req.QuestionRevision != "" && (workspace.QuestionRevision(*task) != req.QuestionRevision || workspace.RequireWorkspaceExecution(r.Context(), th.workspaceStore, ws.ID, false) != nil) {
+		_ = orihttp.RespondError(w, http.StatusConflict, "That question changed or is read only. Open a fresh review.")
+		return
+	}
 	if task.Context == nil {
 		task.Context = map[string]any{}
 	}
@@ -583,7 +588,22 @@ func (th *TaskHandler) handleAssistTask(w http.ResponseWriter, r *http.Request) 
 		orihttp.RespondErrorWithErr(w, http.StatusInternalServerError, "Failed to update task", err)
 		return
 	}
-	if err := th.persistTasks(ws.ID, *task); err != nil {
+	if req.QuestionRevision != "" {
+		err = workspace.CanonicalUpdate(th.workspaceStore, ws.ID, func(fresh *workspace.Workspace) error {
+			if fresh.Status == workspace.StatusActive && fresh.OwnerUserID == ws.OwnerUserID {
+				for _, current := range fresh.Tasks {
+					if current.ID == taskID && workspace.QuestionRevision(current) == req.QuestionRevision {
+						return fresh.UpdateTask(*task)
+					}
+				}
+			}
+			return errors.New("question changed")
+		})
+		if err != nil {
+			_ = orihttp.RespondError(w, http.StatusConflict, "Could not save that answer. Open a fresh review.")
+			return
+		}
+	} else if err := th.persistTasks(ws.ID, *task); err != nil {
 		orihttp.RespondErrorWithErr(w, http.StatusInternalServerError, "Failed to save workspace", err)
 		return
 	}

@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,14 +15,15 @@ import (
 func (h *HTTPHandler) SetDesktopCheck(check func(string) bool) { h.ownDesktop = check }
 
 type desktopView struct {
-	Status      string          `json:"status"`
-	Suggestions int             `json:"suggestions"`
-	Rows        []desktopRow    `json:"rows"`
-	Writable    bool            `json:"writable"`
-	Places      []desktopPlace  `json:"places,omitempty"`
-	Undo        *LinkedMoveLine `json:"undo,omitempty"`
-	Setup       bool            `json:"setup,omitempty"`
-	Targets     []DesktopTarget `json:"targets,omitempty"`
+	ScreenshotRevision string          `json:"screenshot_revision,omitempty"`
+	Status             string          `json:"status"`
+	Suggestions        int             `json:"suggestions"`
+	Rows               []desktopRow    `json:"rows"`
+	Writable           bool            `json:"writable"`
+	Places             []desktopPlace  `json:"places,omitempty"`
+	Undo               *LinkedMoveLine `json:"undo,omitempty"`
+	Setup              bool            `json:"setup,omitempty"`
+	Targets            []DesktopTarget `json:"targets,omitempty"`
 }
 
 type desktopRow struct {
@@ -68,6 +71,15 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, refuse(http.StatusConflict, "Could not read Desktop. Check folder permissions."))
 		return
 	}
+	// Workbench selection tokens expire and are reissued on every read.
+	// Only a material change to eligible screenshots revives a dismissal.
+	digest := sha256.New()
+	for _, row := range view.Rows {
+		if row.Group == "Screenshots" && !row.Kept && row.Folder == nil {
+			_, _ = fmt.Fprintf(digest, "%q:%v\n", row.Name, row.entry.Version)
+		}
+	}
+	view.ScreenshotRevision = fmt.Sprintf("%x", digest.Sum(nil))
 	writeJSON(w, http.StatusOK, view)
 }
 

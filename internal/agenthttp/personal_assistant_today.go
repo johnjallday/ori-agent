@@ -39,10 +39,59 @@ type assistantTodayAnswer struct {
 	View      string              `json:"view,omitempty"`
 }
 
+// A review is a live host control. Neither a project thread nor saved history
+// receives the queue, source IDs, titles, or reusable action references.
+type assistantReviewNext struct {
+	Mode    string `json:"mode"`
+	HQ      string `json:"hq"`
+	Handoff string `json:"handoff,omitempty"`
+}
+
+func personalReviewMode(prompt string) string {
+	words := strings.Join(strings.Fields(strings.ToLower(prompt)), " ")
+	switch strings.TrimRight(strings.ReplaceAll(words, "’", "'"), "?.!") {
+	case "what needs me", "what needs my attention", "review next":
+		return "next"
+	case "who's waiting", "who is waiting", "who's waiting for me", "who is waiting for me":
+		return "waiting"
+	case "let's clean up", "lets clean up", "let us clean up":
+		return "cleanup"
+	}
+	return ""
+}
+
+func (h *HomeAssistantAskHandler) answerPersonalReview(ctx context.Context, req HomeAssistantAskRequest, mode string, refs *HomeAssistantRouteContext, work *PersonalAssistantWorkContext, scope *assistantWorkspaceTurn, conversation *openConversation) HomeAssistantAskResponse {
+	reply := HomeAssistantAskResponse{Intent: homeAssistantConversationIntent.Key, Identity: homeAssistantIdentity(work), Conversation: unstoredConversation(conversation), Response: "Personal review is unavailable. Open Needs you in your Personal HQ."}
+	if work == nil || work.State != "active" || scope == nil || scope.hq == "" || h.WorkspaceContext == nil || h.WorkspaceContext.Source == nil {
+		return reply
+	}
+	card := &assistantReviewNext{Mode: mode, HQ: scope.hq}
+	if !assistantTodayScope(scope, refs) || req.FolderContext != nil || req.LinkContext != nil || req.Draft != nil {
+		hq, err := h.WorkspaceContext.Source.Get(scope.hq)
+		if err != nil || !workspaceReadable(hq, scope.userID) || hq.ID != scope.hq || !workspaceReferenceToken.MatchString(hq.FolderSlug) {
+			return reply
+		}
+		card.Handoff = hq.FolderSlug
+		reply.Response = "Open your personal review in HQ. This conversation will stay here."
+	} else {
+		reply.Response = map[string]string{"next": "Here’s what needs you in Personal HQ.", "waiting": "Here’s who’s waiting for an answer.", "cleanup": "Let’s review cleanup suggestions. Nothing moves without your confirmation."}[mode]
+	}
+	reply.Conversation = h.storeTurn(ctx, conversation, req.Prompt, reply.Response)
+	if reply.Conversation == nil || !reply.Conversation.Stored {
+		reply.Response = "The review couldn’t be saved. Reopen the conversation or open Needs you in HQ."
+		return reply
+	}
+	reply.ReviewNext = card
+	return reply
+}
+
 func isAssistantTodayQuestion(prompt string) bool {
+	if personalReviewMode(prompt) != "" {
+		return true
+	}
 	words := strings.Join(strings.Fields(strings.ToLower(prompt)), " ")
 	switch strings.TrimRight(words, "?.!") {
-	case "what needs me today", "what needs my attention today", "what needs me", "what needs my attention":
+	case "what needs me today", "what needs my attention today":
 		return true
 	}
 	return false

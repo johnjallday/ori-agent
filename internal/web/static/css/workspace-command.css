@@ -10078,6 +10078,67 @@ button.ws-cmd-rpg-class-card:focus-visible {
   font-size: 1.15rem;
 }
 
+/* One quiet line above the HQ map; it never sits on top of the camera. */
+[data-hq-review-strip]:not(:empty) {
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--ws-accent);
+  background: var(--ws-panel-2);
+  margin-bottom: 8px;
+}
+.ws-hq-panel-head.hq-review-head {
+  flex-wrap: wrap;
+  margin: 0;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+.hq-review-head .ws-cmd-mini-btn + .ws-cmd-mini-btn {
+  margin-left: 0;
+}
+.hq-review-head + ul {
+  margin-top: 12px;
+}
+.hq-review-line {
+  flex: 1 1 174px;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+.hq-review-gap,
+.hq-review-count {
+  color: var(--ws-ink-dim);
+}
+.hq-review-return {
+  position: fixed;
+  top: 4rem;
+  right: 1rem;
+  z-index: 1030;
+}
+/* The existing answer surface is a sibling of the full-height command shell.
+   Hiding only its contents leaves a blank viewport above the question. */
+body:has(.hq-review-return):has(#workspace-detail-task-assist-page:not([hidden]))
+  > .main-content-wrapper {
+  display: none;
+}
+.hq-review-return ~ #workspace-detail-task-assist-page {
+  --text-primary: #fafafa;
+  --text-secondary: #d7dbe2;
+  --text-muted: #bfc5ce;
+  color: var(--text-primary);
+  margin: 6.5rem auto 4rem;
+  max-width: 76rem;
+  padding: 0 1rem;
+  overflow-wrap: anywhere;
+}
+.hq-review-return ~ #workspace-detail-task-assist-page .workspace-detail-task-assist-back,
+.hq-review-return ~ #workspace-detail-task-assist-page .workspace-detail-task-modal-id-value {
+  color: var(--bs-body-color);
+  background: var(--bs-body-bg);
+}
+.hq-review-return ~ #workspace-detail-task-assist-page .workspace-detail-task-assist-content {
+  max-height: none;
+}
+.hq-review-return ~ #workspace-detail-task-assist-page .workspace-detail-task-assist-layout {
+  height: auto;
+}
 /* Main-column panels for Needs you and Stations. */
 .ws-hq-panel {
   padding: 12px 14px 14px;

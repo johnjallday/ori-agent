@@ -459,6 +459,7 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		todayService.SetInterviewPreferences(interviewReader)
 	}
 	todayService.SetFollowUpWorkspaceSource(workspaceSource)
+	todayService.SetReviewSources(b.personalHQService, briefService, b.folderReviews)
 	todayService.SetBackupReader(dailyBriefBackupSource{reader: b.backupRecoveryService})
 	// Managed-root facts are independent of the optional entry-agent/Today
 	// line and of whether a companion is attached. Both consumers use one read.

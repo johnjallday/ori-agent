@@ -120,7 +120,7 @@ func TestFilingReview_DistinguishesZeroUnconfiguredAndAbsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err = s.ReadFilingReview(t.Context(), "local", ws.ID)
-	if err != nil || got.State != "unconfigured" || got.ReviewCounts != nil || got.RootID != "" {
+	if err != nil || got.State != "unconfigured" || !got.Revoked || got.ReviewCounts != nil || got.RootID != "" {
 		t.Fatalf("unconfigured: %+v %v", got, err)
 	}
 	ws.RemoveInstalledCapability(workspace.CapabilityFileJanitor)

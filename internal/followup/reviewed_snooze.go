@@ -16,6 +16,32 @@ type ReviewedSnooze struct {
 	ExpectedUpdatedAt, Until                                       time.Time
 }
 
+// SnoozeInHQ is the direct, confirmed workspace action. Unlike a chat
+// selection it has no conversation and cannot act on a specialist's record.
+// Check the current designation, owner, state and revision in one write.
+func (s *Service) SnoozeInHQ(ctx context.Context, user, hq, id string, expected, until time.Time) error {
+	store, ok := s.store.(*SQLiteStore)
+	now := s.now()
+	if !ok || user == "" || hq == "" || id == "" || expected.IsZero() || !until.After(now) {
+		return ErrConflict
+	}
+	result, err := store.db.ExecContext(ctx, `UPDATE personal_hq_followup
+		SET status=?, snoozed_until=?, updated_at=?
+		WHERE user_id=? AND workspace_id=? AND id=? AND updated_at=? AND status IN (?,?)
+		AND EXISTS (SELECT 1 FROM users u JOIN workspaces w ON w.id=u.personal_workspace_id
+			WHERE u.id=? AND w.id=? AND w.status='active' AND w.deleted_at IS NULL
+			AND (w.owner_user_id=u.id OR (w.owner_user_id='' AND u.id='local')))`,
+		StatusSnoozed, until.UTC(), nextUpdatedAt(now, expected), user, hq, id, expected, StatusActive, StatusReopened, user, hq)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return ErrConflict
+	}
+	s.notifyChanged(user)
+	return nil
+}
+
 // nextUpdatedAt also advances under coarse or frozen clocks. UpdatedAt is
 // the row revision: no two successful transitions from it may reuse it.
 func nextUpdatedAt(now, expected time.Time) time.Time {

@@ -16,6 +16,9 @@ var ErrReviewUnavailable = errors.New("saved filing review is unavailable")
 // saved batch and domain summarizer as Review. No content, paths, grants,
 // approval tokens or readiness probes belong in this projection.
 type FilingReview struct {
+	// Revoked distinguishes a withdrawn grant from first-time setup for
+	// host coverage checks. Keep the public Filing state unconfigured.
+	Revoked           bool       `json:"-"`
 	State             string     `json:"state"`
 	CapabilityID      string     `json:"capability_id,omitempty"`
 	CapabilityVersion int        `json:"capability_version,omitempty"`
@@ -97,6 +100,7 @@ func (s *Service) ReadFilingReview(ctx context.Context, owner, id string) (Filin
 		if err != nil || settings.IsSetUp() {
 			return unavailable()
 		}
+		out.Revoked = !settings.AccessRevokedAt.IsZero()
 	}
 	return out, nil
 }

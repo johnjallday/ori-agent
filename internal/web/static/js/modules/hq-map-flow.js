@@ -184,9 +184,21 @@ function needsNodes(stations, counts) {
     node({
       key: 'needs-you',
       label: HQ_LABELS.needsYou,
-      stateWord: needs ? String(needs) : 'Clear',
-      subtitle: needs ? unique(counts.needsYouFrom).join(', ') : HQ_LABELS.nothingNeedsYou,
-      tone: needs ? 'attention' : 'ready'
+      stateWord: counts.checking
+        ? CHECKING
+        : counts.incomplete
+          ? 'Partial'
+          : needs
+            ? String(needs)
+            : 'Clear',
+      subtitle: counts.checking
+        ? 'Checking decisions'
+        : counts.incomplete
+          ? 'Some sources unavailable'
+          : needs
+            ? unique(counts.needsYouFrom).slice(0, 3).join(', ')
+            : HQ_LABELS.nothingNeedsYou,
+      tone: counts.checking || counts.incomplete ? 'muted' : needs ? 'attention' : 'ready'
     }),
     node({
       key: 'follow-ups',
