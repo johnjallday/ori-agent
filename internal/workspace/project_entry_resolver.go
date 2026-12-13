@@ -112,8 +112,8 @@ func verifiedProjectEntryTarget(workspaceRoot, projectPath, entryPath string) (s
 
 // inspectProjectRelativePath checks each component of a relative path under
 // root. The last one must be a directory (wantDirectory) or a regular file,
-// or, with allowBundle, a project folder the host table recognizes (a Logic
-// project is a folder named <song>.logicx), which is never read inside.
+// or, with allowBundle, a project folder the host table recognizes (a format
+// whose projects are folders), which is never read inside.
 func inspectProjectRelativePath(root, portablePath string, wantDirectory, allowBundle bool) (string, error) {
 	current := filepath.Clean(root)
 	segments := strings.Split(portablePath, "/")

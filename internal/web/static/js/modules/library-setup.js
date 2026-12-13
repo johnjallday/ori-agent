@@ -329,8 +329,9 @@ export function staffingResultLabel(staffing) {
  */
 export async function loadStaffingPlan(client, entryID = '') {
   try {
-    // One song's plan is its own team's: an Ableton set gets the Song
-    // Assistant, a REAPER song REAPER's (plain-song-team R16).
+    // One song's plan is its own team's: a song from an app with no plugin
+    // gets the Song Assistant, an app plugin's song that plugin's
+    // (plain-song-team R16).
     const plan = await client.request(
       entryID ? `/staffing?entry_id=${encodeURIComponent(entryID)}` : '/staffing'
     );

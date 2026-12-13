@@ -62,7 +62,7 @@ func (h *Handler) projectTeamFor(scope projectlibrary.Scope, home *workspace.Wor
 
 // sharingTeam is one song team whose shared assistant the Base may have.
 // Additional is a team beside the Base-level one, such as the plain song team
-// beside REAPER's: it keeps its own "Not now" (plain-song-team).
+// beside an app plugin's: it keeps its own "Not now" (plain-song-team).
 type sharingTeam struct {
 	team       projectlibrary.ProjectTeam
 	additional bool
@@ -231,7 +231,7 @@ type sharedAssistantOffer struct {
 }
 
 // sharedAssistantOffer is the Base's first open offer to add a team's shared
-// assistant, the Base-level team's first ("Add your Song Assistant" once REAPER's
+// assistant, the Base-level team's first ("Add your Song Assistant" once the app's
 // is answered; plain-song-team R17).
 func (h *Handler) sharedAssistantOffer(scope projectlibrary.Scope, home *workspace.Workspace) *sharedAssistantOffer {
 	for _, team := range h.sharingTeams(scope, home) {

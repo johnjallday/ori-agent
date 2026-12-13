@@ -150,8 +150,8 @@ func (h *Handler) finishSharedStaffingLocked(ctx context.Context, scope projectl
 	if opts.providers && !h.staffingProvidersReady(scope, home, song) {
 		return sharedStaffingOutcome{State: staffingReadOnly}
 	}
-	// The song's own team's consent and assistant: a REAPER song gets REAPER's,
-	// a song from another app the Song Assistant (plain-song-team R16).
+	// The song's own team's consent and assistant: an app plugin's song gets
+	// that plugin's, a song from another app the Song Assistant (plain-song-team R16).
 	consent, err := staffs.Consents().ReadFor(home.ID, song.Provider.PluginID, song.Provider.BlueprintID)
 	if err != nil {
 		return sharedStaffingOutcome{State: staffingInvalid}
@@ -464,7 +464,8 @@ func (h *Handler) assistantLibraryProviderEvidenceOrOverride(scope projectlibrar
 // connected.
 //
 // With ?entry_id= it is the plan for that song's own team (plain-song-team:
-// an Ableton set gets the Song Assistant, a REAPER song REAPER's). The answer
+// a song from an app with no plugin gets the Song Assistant, an app plugin's
+// song that plugin's). The answer
 // also carries the other teams' plans, so a review of several songs can say
 // what each kind of song gets.
 func (h *Handler) GetAssistantLibraryStaffing(w http.ResponseWriter, r *http.Request) {

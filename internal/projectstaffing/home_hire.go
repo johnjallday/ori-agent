@@ -35,7 +35,7 @@ type Team struct {
 	Roles []workspace.AssistantProgramRoleSpec
 	// Additional says the team is not the Base-level team (the one team another
 	// package provides, or the Base's own when alone) but one beside it, such as
-	// the plain song team beside REAPER's (plain-song-team). Its "Not now" is
+	// the plain song team beside an app plugin's (plain-song-team). Its "Not now" is
 	// kept for it alone; the Base-level team keeps the Base's original one.
 	Additional bool
 }

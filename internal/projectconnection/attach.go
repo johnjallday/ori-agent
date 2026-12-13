@@ -31,7 +31,7 @@ var (
 	// candidates (or is not a bare file name).
 	ErrEntryNotFound = errors.New("requested project file is not in the selected folder")
 	// ErrProjectsSideBySide means the folder directly holds several project
-	// folders of one app (Logic projects side by side). Each is its own song,
+	// folders of one app, side by side. Each is its own song,
 	// and Ori does not yet give each its own workspace, so the folder is not
 	// attached as one (plain-song-team R41).
 	ErrProjectsSideBySide = errors.New("folder holds several project folders side by side")
@@ -55,7 +55,7 @@ type ExistingProjectScan struct {
 // ScanExistingProject lists the project files a blueprint could attach from
 // selected. It never follows a symlinked root or candidate and never reads
 // file contents. A candidate is a regular file, or a project folder the host
-// table recognizes (a Logic project is a folder named <song>.logicx), which is
+// table recognizes (a format whose projects are folders), which is
 // bound by its identity as a file is and never read inside.
 func ScanExistingProject(selected string, declaration *projecttemplates.AttachExistingDeclaration) (ExistingProjectScan, error) {
 	if declaration == nil || len(declaration.EntryExtensions) == 0 {

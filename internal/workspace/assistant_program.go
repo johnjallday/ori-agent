@@ -334,8 +334,8 @@ type AssistantProgramState struct {
 	// it was made. Written only through ProjectStaffingConsents.
 	ProjectStaffingConsent *ProjectStaffingConsent `json:"project_staffing_consent,omitempty"`
 	// MoreProjectStaffingConsents are the Base's agreements for its other song
-	// teams, one per team (plain-song-team): the Song Assistant beside the
-	// REAPER assistant. It stays absent until a second team's agreement exists,
+	// teams, one per team (plain-song-team): the Song Assistant beside an app
+	// plugin's assistant. It stays absent until a second team's agreement exists,
 	// so a Base with one stays readable by the Ori it was written with.
 	MoreProjectStaffingConsents []*ProjectStaffingConsent `json:"more_project_staffing_consents,omitempty"`
 	// ProjectStaffingOfferDismissedAt is when the owner said "Not now" to the

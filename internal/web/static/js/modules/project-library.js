@@ -1925,7 +1925,7 @@ export class ProjectLibraryPanel {
   }
 
   // Each other song team's shared assistant, with its own switch and its own
-  // offer (plain-song-team R17): the Song Assistant beside REAPER's. The same
+  // offer (plain-song-team R17): the Song Assistant beside an app plugin's. The same
   // words as the Base-level one's; every request names the team by its digest.
   renderMoreSharing(anchor) {
     let holder = document.getElementById('projectLibrarySharingMore');
