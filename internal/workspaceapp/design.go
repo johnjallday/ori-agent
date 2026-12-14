@@ -14,8 +14,11 @@ import (
 )
 
 type Design struct {
-	Collection string  `json:"collection"`
-	Fields     []Field `json:"fields"`
+	Collection string   `json:"collection"`
+	Fields     []Field  `json:"fields"`
+	Dashboard  bool     `json:"dashboard,omitempty"`
+	Form       string   `json:"form,omitempty"`
+	Program    *Program `json:"program,omitempty"`
 }
 type Field struct {
 	Name     string `json:"name"`
@@ -32,6 +35,7 @@ type Record struct {
 type State struct {
 	Active   *Design  `json:"active,omitempty"`
 	Previous *Design  `json:"previous,omitempty"`
+	ToolMode string   `json:"tool_mode,omitempty"`
 	Records  []Record `json:"records,omitempty"`
 }
 
@@ -195,7 +199,10 @@ func localDesign(goal string, current *Design) (Design, error) {
 		}
 		break
 	}
-	if current != nil && len(d.Fields) == before {
+	if err := d.extend(text); err != nil {
+		return Design{}, err
+	}
+	if current != nil && len(d.Fields) == before && d.Program == current.Program && d.Dashboard == current.Dashboard && d.Form == current.Form {
 		return Design{}, errors.New("Which field should I add? Try “Add field author” or edit the proposal.")
 	}
 	if len(d.Fields) == 1 {

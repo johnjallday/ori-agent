@@ -142,7 +142,9 @@ function compose() {
   const goal = el('textarea');
   goal.maxLength = 1200;
   goal.value = state.active ? '' : info.goal || '';
-  goal.placeholder = state.active ? 'Add field author' : 'Track borrowed books with due dates';
+  goal.placeholder = state.active
+    ? 'Add a dashboard, return form and calculate days remaining'
+    : 'Track borrowed books with due dates';
   const propose = async (destination = '') => {
     const review = await request('propose', { goal: goal.value, destination });
     showReview(review);
@@ -184,6 +186,22 @@ function showReview(review) {
   preview.append(el('strong', 'Fictional example'));
   for (const [k, v] of Object.entries(review.sample))
     preview.append(el('p', `${k} · ${v || 'Not set'}`));
+  if (d.dashboard) preview.append(el('p', 'Dashboard · filter and completion chart'));
+  if (d.form) preview.append(el('p', `Form · set ${d.form} to Yes on one selected record`));
+  if (d.program)
+    preview.append(
+      el(
+        'p',
+        `New calculation · the list cannot compute lead time. Read ${d.program.inputs.join(', ')} only. Output on May 25, 2030: ${review.example}. Normal, missing and invalid input tests passed. No other access. Starts off.`
+      ),
+      el('pre', d.program.code.join(' → '))
+    );
+  if (state.active)
+    preview.append(
+      note(
+        `Replaces the current view. Keeps ${state.records?.length || 0} records and resets automation to off. No access restored.`
+      )
+    );
   pane.append(preview);
   const editor = details('Edit fields or omit optional items');
   const name = input(d.collection);
@@ -206,6 +224,14 @@ function showReview(review) {
     editor.append(line);
   }
   d.fields.forEach(add);
+  const options = {};
+  for (const key of ['program', 'dashboard', 'form'])
+    if (d[key]) {
+      const box = input('', 'checkbox');
+      box.checked = true;
+      options[key] = box;
+      editor.append(field(`Include ${key}`, box));
+    }
   editor.append(
     row(
       button('Add field', () => add({ name: '', kind: 'text' })),
@@ -216,7 +242,18 @@ function showReview(review) {
             .filter(c => c.line.isConnected)
             .map(c => ({ name: c.label.value, kind: c.kind.value, required: c.required.checked }));
           showReview(
-            await request('propose', { proposal: { ...d, collection: name.value, fields } })
+            await request('propose', {
+              proposal: {
+                ...d,
+                collection: name.value,
+                fields,
+                ...Object.fromEntries(
+                  Object.entries(options)
+                    .filter(([, v]) => !v.checked)
+                    .map(([k]) => [k, undefined])
+                )
+              }
+            })
           );
         },
         true
@@ -291,6 +328,21 @@ function records() {
       button('Add record', () => recordEditor(), true)
     )
   );
+  if (state.active.dashboard) {
+    const filter = input('', 'search');
+    const key = state.active.fields.find(f => f.kind === 'check')?.name;
+    filter.oninput = () => {
+      for (const a of pane.querySelectorAll('article'))
+        a.hidden = !a.textContent.toLowerCase().includes(filter.value.toLowerCase());
+    };
+    pane.append(field('Filter records', filter));
+    if (key && rows.length) {
+      const meter = el('meter');
+      meter.max = rows.length;
+      meter.value = rows.filter(r => r.values[key] === 'true').length;
+      pane.append(row(el('span', `${key}: ${meter.value} of ${rows.length}`), meter));
+    }
+  }
   if (!rows.length) pane.append(el('p', 'No records yet. Start with one entry.'));
   for (const record of rows) {
     const article = el('article');
@@ -316,6 +368,16 @@ function records() {
         })
       )
     );
+    if (state.results?.[record.id]) article.append(el('strong', state.results[record.id]));
+    const key = state.active.form;
+    if (key && record.values[key] !== 'true') {
+      const form = details(key === 'Returned' ? 'Return form' : `Complete ${key}`);
+      form.append(
+        el('p', `Set ${key} to Yes for this entry only.`),
+        button(`Mark ${key.toLowerCase()}`, () => change('complete', { id: record.id }), true)
+      );
+      article.append(form);
+    }
     pane.append(article);
   }
   return pane;
@@ -323,8 +385,35 @@ function records() {
 function draw() {
   byId('close').hidden = false;
   root.replaceChildren(note(`LOCAL ONLY / Revision ${state.revision}`));
+  if (state.active?.program) {
+    const program = state.active.program;
+    const panel = details('Calculation · ' + state.tool_mode);
+    panel.append(
+      el('p', `Days remaining · uses ${program.inputs.join(', ')}. Missing data is not zero.`),
+      el('pre', program.code.join(' → '))
+    );
+    const mode = select(
+      [
+        ['off', 'Off'],
+        ['ask', 'Ask each time'],
+        ['automatic', 'Automatic within this app']
+      ],
+      state.tool_mode
+    );
+    panel.append(
+      row(
+        field('Calculation access', mode),
+        button('Save access', () => change('tool', { mode: mode.value }))
+      )
+    );
+    if (state.tool_mode !== 'off')
+      panel.append(button('Calculate now', () => change('calculate'), true));
+    root.append(panel);
+  }
   if (state.active) root.append(records());
   root.append(compose());
+  if (state.previous)
+    root.append(button('Review rollback', async () => showReview(await request('rollback'))));
 }
 byId('close').onclick = choose;
 window.addEventListener('pagehide', clear);

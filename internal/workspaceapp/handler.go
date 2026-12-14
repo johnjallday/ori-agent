@@ -28,11 +28,12 @@ type Handler struct {
 	Gate        *resetstate.WorkGate
 	Design      Designer
 	Destination func() string
+	Isolation   bool
 	secret      [32]byte
 }
 
 func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, gate *resetstate.WorkGate) *Handler {
-	h := &Handler{Users: users, Workspaces: store, Vault: v, Gate: gate}
+	h := &Handler{Users: users, Workspaces: store, Vault: v, Gate: gate, Isolation: true}
 	rand.Read(h.secret[:])
 	return h
 }
@@ -48,6 +49,7 @@ type command struct {
 	Review      string            `json:"review"`
 	ID          string            `json:"id"`
 	Values      map[string]string `json:"values"`
+	Mode        string            `json:"mode"`
 }
 type choice struct {
 	ID   string `json:"id"`
@@ -58,6 +60,8 @@ type response struct {
 	Revision int64             `json:"revision"`
 	Proposal *Design           `json:"proposal,omitempty"`
 	Sample   map[string]string `json:"sample,omitempty"`
+	Results  map[string]string `json:"results,omitempty"`
+	Example  string            `json:"example,omitempty"`
 	Review   string            `json:"review,omitempty"`
 }
 
@@ -146,17 +150,36 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		conflict(w)
 		return
 	}
-	if c.Action == "propose" {
+	if c.Action == "calculate" {
+		results, e := out.calculate(ctx, time.Now(), h.Isolation)
+		if e != nil {
+			bad(w, 422, e.Error())
+			return
+		}
+		out.Results = results
+		send(w, out)
+		return
+	}
+	if c.Action == "propose" || c.Action == "rollback" {
+		if c.Action == "rollback" {
+			if out.Previous == nil {
+				conflict(w)
+				return
+			}
+			c.Proposal = out.Previous
+		}
 		d, err := h.propose(ctx, c, out.State)
 		if err != nil {
 			bad(w, 422, err.Error())
 			return
 		}
-		out.Proposal = &d
-		out.Sample = d.sample()
-		out.Review = h.sign(owner, ws, c, d)
-		// Do not return an old snapshot after an inference wait.
-		send(w, response{Revision: n, Proposal: &d, Sample: out.Sample, Review: out.Review})
+		example, e := d.test(ctx, h.Isolation)
+		if e != nil {
+			bad(w, 422, e.Error())
+			return
+		}
+		// Do not return an old record snapshot after an inference wait.
+		send(w, response{Revision: n, Proposal: &d, Sample: d.sample(), Review: h.sign(owner, ws, c, d), Example: example})
 		return
 	}
 	switch c.Action {
@@ -168,7 +191,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err = c.Proposal.validate(out.Active); err == nil {
 			err = out.checkRows(*c.Proposal)
 		}
+		if err == nil {
+			_, err = c.Proposal.test(ctx, h.Isolation)
+		}
 		out.Previous, out.Active = out.Active, c.Proposal
+		out.ToolMode = "off"
+	case "complete":
+		err = out.complete(c.ID)
+	case "tool":
+		if out.Active == nil || out.Active.Program == nil || (c.Mode != "off" && c.Mode != "ask" && c.Mode != "automatic") {
+			bad(w, 422, "Choose a tool setting.")
+			return
+		}
+		if c.Mode != "off" {
+			_, err = out.Active.test(ctx, h.Isolation)
+		}
+		out.ToolMode = c.Mode
 	case "save":
 		err = out.put(c.ID, c.Values)
 	case "delete":
