@@ -305,7 +305,7 @@ export function inboxBatches({
     draw();
   }
   async function confirm(rows, items, scope, cancel) {
-    const { panel, status, current, footer, busy } = view('Confirm changes', cancel);
+    const { panel, status, current, footer, busy } = view('Confirm changes', cancel, '← Review');
     const body = { id: crypto.randomUUID(), items };
     footer.replaceChildren(button('Cancel', cancel));
     status.textContent = 'Checking originals and destinations…';
@@ -346,6 +346,7 @@ export function inboxBatches({
             if (current()) await showResult(receipt, rows);
             else await refresh();
           } catch (error) {
+            void refresh().catch(() => {});
             if (current())
               status.textContent = error.status
                 ? error.message
@@ -394,6 +395,7 @@ export function inboxBatches({
           if (screen.current()) await showResult(result, [], true);
           else await refresh();
         } catch (error) {
+          void refresh().catch(() => {});
           if (screen.current())
             screen.status.textContent = error.status
               ? error.message
@@ -410,7 +412,8 @@ export function inboxBatches({
     const screen = view(undo ? 'Undo results' : 'Batch results', () => load());
     screen.footer.prepend(button('Back to inbox', () => load()));
     showReceipt(receipt, screen.panel, screen);
-    if (rows.length === 1) ticketButton(rows[0], screen.panel);
+    if (rows.length === 1 && ['kept', 'moved'].includes(receipt.outcomes[0]?.result))
+      ticketButton(rows[0], screen.panel);
     try {
       const answer = downloadsAnswer(await refresh());
       if (screen.current())

@@ -104,7 +104,10 @@ export function openInbox({
       request: body => downloadRequest(base + '/download-batch', body),
       back: list,
       load,
-      refresh,
+      refresh: () => {
+        page = null;
+        return refresh();
+      },
       link,
       places: places || [],
       ticketButton: actions.ticketButton
@@ -124,12 +127,12 @@ export function openInbox({
       if (current()) status.textContent = message + ' Refresh to check the latest listing.';
     }
   }
-  function view(title, back = list) {
+  function view(title, back = list, backText = '← Inbox') {
     const id = ++revision;
     const header = node('header');
     const allFiles = button('All files ↗', files);
     allFiles.dataset.files = '';
-    header.append(button(back === room ? backLabel : '← Inbox', back), allFiles);
+    header.append(button(back === room ? backLabel : backText, back), allFiles);
     const panel = node('section', '', 'dm-panel');
     const heading = node('h2', title);
     heading.tabIndex = -1;
@@ -178,7 +181,7 @@ export function openInbox({
       page = listing;
       state = { selected: new Set(), expanded: new Set() };
       returnTo = null;
-      places = destinations?.places || [];
+      places = (destinations?.places || []).filter(place => !place.read_only);
       list(
         [message, !destinations && 'Linked destinations are unavailable.'].filter(Boolean).join(' ')
       );
@@ -197,7 +200,7 @@ export function openInbox({
     const answer = downloadsAnswer(page);
     status.textContent = [
       typeof message === 'string' && message,
-      answer.heading,
+      !answer.count && !answer.reviewed && !answer.partial ? 'No loose files' : answer.heading,
       page.partial && 'Some items could not be listed.'
     ]
       .filter(Boolean)
@@ -214,6 +217,7 @@ export function openInbox({
       .classList.toggle('dm-arrival', answer.reviewed && answer.count > 0);
     desk.append(illustration, title);
     panel.append(desk);
+    title.querySelector('h2').focus({ preventScroll: true });
     if (page.readOnly) panel.append(node('p', 'Read-only. Check folder permissions in Files.'));
     if (!answer.count && !page.partial) panel.append(node('h3', 'All caught up'));
     const tools = node('div', '', 'dm-tools');
@@ -251,13 +255,11 @@ export function openInbox({
       ? 'Name matches the linked folder “' + match.name + '”.'
       : 'Choose what happens to this file.';
     void showPreview({ base, request: downloadRequest, row, panel, node, current });
-    actions.choices(
-      { row, match: page.readOnly ? null : match },
-      panel,
-      current,
-      page.readOnly ? [] : places
-    );
-    if (page.readOnly) return;
+    if (page.readOnly) {
+      status.textContent = 'Read-only. Check folder permissions in Files.';
+      return;
+    }
+    actions.choices({ row, match }, panel, current, places);
     const controls = node('div', '', 'dm-selection');
     batches().controls(controls, [row], [row], 0);
     panel.append(controls);
@@ -266,7 +268,8 @@ export function openInbox({
     const { panel, status, footer, current, busy } = view('History', () => load());
     footer.replaceChildren(button('Back to inbox', () => load()));
     void batches().history({ panel, status, current, busy });
-    if (anchored && slug) void actions.filingHistory(sendID, panel, current, busy);
+    if (anchored && slug && !page?.readOnly)
+      void actions.filingHistory(sendID, panel, current, busy);
     status.textContent = 'Checking the last Files review…';
     let listing;
     try {
@@ -281,7 +284,7 @@ export function openInbox({
       ? downloadResultText(latest, listing.sourceName)
       : 'No recent Files review to show.';
     const undo = latest?.undo;
-    if (undo && latest.moved) {
+    if (undo && latest.moved && !listing.readOnly) {
       const restore = button('Undo move', async () => {
         restore.disabled = true;
         busy(true);

@@ -91,7 +91,7 @@ func (h *HTTPHandler) CanSuggestDownloads(workspaceID, link string) bool {
 // selections as Files. A report read is never a suggestion request.
 func (h *HTTPHandler) ListAskingDownloads(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !localProposalRead(r) || r.URL.RawQuery != "" || !h.linkedDesktop || h.openFile == nil || h.linkedMoves == nil {
+	if !localProposalRead(r) || !linkedOpenLocal(r) || r.URL.RawQuery != "" || !h.linkedDesktop || h.openFile == nil || h.linkedMoves == nil || len(h.linkedSelectionKey) == 0 {
 		orihttp.Forbidden(w, "Use Files on the local Mac for this action")
 		return
 	}

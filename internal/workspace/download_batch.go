@@ -49,7 +49,7 @@ func (h *HTTPHandler) DownloadBatch(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, err)
 		return
 	}
-	if h.ownDownloads == nil || !h.ownDownloads(ref.Path) || !desktopWriteAccess(ref.Path) {
+	if h.ownDownloads == nil || !h.ownDownloads(ref.Path) || (req.Action != "history" && !desktopWriteAccess(ref.Path)) {
 		writeMoveRefusal(w, refuse(http.StatusForbidden, "Check Downloads access on this Mac."))
 		return
 	}
@@ -112,8 +112,11 @@ func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, e
 	}
 	if req.Action == "history" {
 		receipts := make([]inboxReceipt, 0, len(history))
+		writable := desktopWriteAccess(ref.Path)
 		for _, b := range history {
-			receipts = append(receipts, b.receipt())
+			receipt := b.receipt()
+			receipt.CanUndo = writable && receipt.CanUndo
+			receipts = append(receipts, receipt)
 		}
 		return receipts, nil
 	}
@@ -332,7 +335,7 @@ func (h *HTTPHandler) inboxItem(ref DirectoryReference, root *os.Root, id string
 		if err := h.checkMoveDestination(plan, destRoot, c.Folder, c.Destination); err != nil {
 			return err
 		}
-		if !sameDisk(id, plan.destWitness) {
+		if !sameDisk(id, plan.destWitness) || !desktopWriteAccess(filepath.Join(plan.destRef().Path, c.Folder)) {
 			return errSuggestionStale
 		}
 		d := plan.destRef()

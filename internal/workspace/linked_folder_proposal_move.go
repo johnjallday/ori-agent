@@ -139,14 +139,11 @@ func (h *HTTPHandler) applyDownloads(ctx context.Context, ref DirectoryReference
 	for _, item := range body.Items {
 		expires, valid := linkedExpiry(item.Selection, time.Now())
 		source, ok := h.checkMoveItem(ref, root, id, item.Path, item.Selection, expires)
-		if record.Review {
-			identity := item.originalID
-			if identity == "" && valid && ok {
-				identity = source.downloadID
-			}
-			if identity != "" {
-				record.reviewedIDs[item.Path] = identity
-			}
+		// Files also calls a refused move "stayed". Only an affirmative
+		// leave decision on the listed original should clear the Inbox.
+		if record.Review && valid && ok && !source.folder && item.Folder.Name == "" && item.stay == "" &&
+			(item.originalID == "" || item.originalID == source.downloadID) {
+			record.reviewedIDs[item.Path] = source.downloadID
 		}
 		if item.Folder.Name == "" {
 			// An explicit single-file Leave must still refer to the listed

@@ -21,9 +21,10 @@ const placeFolderMax = 200
 
 // suggestPlace is one folder the list under Suggest folders… offers.
 type suggestPlace struct {
-	DirID  string `json:"dir_id"`
-	Name   string `json:"name"`
-	Access string `json:"access"`
+	DirID    string `json:"dir_id"`
+	Name     string `json:"name"`
+	Access   string `json:"access"`
+	ReadOnly bool   `json:"read_only,omitempty"` // on disk, distinct from the agent's access
 }
 
 // placeRefusal says why place cannot be the chosen folder for files in source
@@ -121,7 +122,7 @@ func (h *HTTPHandler) SuggestPlaces(w http.ResponseWriter, r *http.Request) {
 			if refusal, _ := h.placeRefusal(source, sourceRootID, ref, false); refusal != "" {
 				continue
 			}
-			places = append(places, suggestPlace{DirID: ref.ID, Name: linkLabel(ref), Access: ws.ViewLinkedFolder(ref, "").Access})
+			places = append(places, suggestPlace{DirID: ref.ID, Name: linkLabel(ref), Access: ws.ViewLinkedFolder(ref, "").Access, ReadOnly: !desktopWriteAccess(ref.Path)})
 		}
 	}
 	slices.SortStableFunc(places, func(a, b suggestPlace) int { return compareNames(a.Name, b.Name) })
