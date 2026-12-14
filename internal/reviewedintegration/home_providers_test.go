@@ -23,7 +23,7 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 			provider.ProgramID, provider.HomeSchemaVersion, integration.ExpectedProgramID, integration.ExpectedProgramSchema)
 	}
 	// The fallback is the commit the published tag peels to, not the candidate.
-	if provider.MinimumVersion != "0.13.0" || provider.FallbackCommit != "01662b98f1710582f6fff837fdaca71309ba80e9" ||
+	if provider.MinimumVersion != "0.14.0" || provider.FallbackCommit != "e7b68c200e04151a833f8cbcac675d1e3fffcbb9" ||
 		provider.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed Home provider floor drifted: %#v", provider)
 	}
@@ -38,26 +38,35 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 	// Music 0.12.0 adds the type's display words, sorted after the creation name.
 	features0120 := append([]string{features0110[0], plugin.HostFeatureHomeDisplayWordsV1}, features0110[1:]...)
 	// Music 0.13.0 adds the tags field's kinds, sorted just before the tags
-	// field itself: sixteen, the most a manifest may require.
+	// field itself: sixteen, then the most a manifest might require.
 	tagsField := len(features0120) - 3
 	if features0120[tagsField] != plugin.HostFeatureProjectCardTagsFieldV1 {
 		t.Fatalf("features0120[%d] = %q", tagsField, features0120[tagsField])
 	}
 	features0130 := append(append(append([]string(nil), features0120[:tagsField]...),
 		plugin.HostFeatureProjectCardTagKindsV1), features0120[tagsField:]...)
-	if strings.Join(provider.RequiredHostFeatures, ",") != strings.Join(features0130, ",") {
+	// Music 0.14.0 ships the Base's own team: home_project_teams_v1 sorts just
+	// before the sheet and template_group_requirements_v1 last. Eighteen.
+	const sheet = 3
+	if features0130[sheet] != plugin.HostFeatureHomeSheetV1 {
+		t.Fatalf("features0130[%d] = %q", sheet, features0130[sheet])
+	}
+	features0140 := append(append(append(append([]string(nil), features0130[:sheet]...),
+		plugin.HostFeatureHomeProjectTeamsV1), features0130[sheet:]...), plugin.HostFeatureTemplateGroupRequirementsV1)
+	if strings.Join(provider.RequiredHostFeatures, ",") != strings.Join(features0140, ",") {
 		t.Fatalf("required host features = %v", provider.RequiredHostFeatures)
 	}
-	// The floors it replaced are kept, newest first, so a Base still on 0.11.0
-	// or 0.10.0 can step through them when the upgrade refuses a jump taken
-	// together. Each commit is the one its published tag peels to.
-	if len(provider.EarlierFloors) != 2 {
+	// The floors it replaced are kept, newest first, so a Base still on 0.12.0,
+	// 0.11.0 or 0.10.0 can step through them when the upgrade refuses a jump
+	// taken together. Each commit is the one its published tag peels to.
+	if len(provider.EarlierFloors) != 3 {
 		t.Fatalf("earlier floors = %#v", provider.EarlierFloors)
 	}
 	for index, want := range []struct {
 		version, commit string
 		features        []string
 	}{
+		{"0.13.0", "01662b98f1710582f6fff837fdaca71309ba80e9", features0130},
 		{"0.12.0", "50842eb34da8cd76c329edb2bac84975962d6834", features0120},
 		{"0.11.0", "b925062ab9ff82f22abe47298c2e73f8f92d305b", features0110},
 	} {
@@ -67,15 +76,15 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 			t.Fatalf("earlier floor %d = %#v, want %s at %s", index, floor, want.version, want.commit)
 		}
 	}
-	// Versions compare as numbers, so 0.9.0 through 0.12.0 sit below the floor
-	// and 0.13.1 above it.
-	for _, older := range []string{"0.9.0", "0.10.0", "0.11.0", "0.12.0"} {
+	// Versions compare as numbers, so 0.9.0 through 0.13.0 sit below the floor
+	// and 0.14.1 above it.
+	for _, older := range []string{"0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0"} {
 		if below, ok := CompareVersions(older, provider.MinimumVersion); !ok || below >= 0 {
 			t.Fatalf("%s does not sit below the floor %s", older, provider.MinimumVersion)
 		}
 	}
-	if above, ok := CompareVersions("0.13.1", provider.MinimumVersion); !ok || above <= 0 {
-		t.Fatalf("0.13.1 does not sit above the floor %s", provider.MinimumVersion)
+	if above, ok := CompareVersions("0.14.1", provider.MinimumVersion); !ok || above <= 0 {
+		t.Fatalf("0.14.1 does not sit above the floor %s", provider.MinimumVersion)
 	}
 	release := provider.ReleaseEntry()
 	if release.FallbackSource() != provider.SourceRepository+"#sha="+provider.FallbackCommit ||
@@ -161,7 +170,8 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 	// What each release requires, in its manifest's own order: 0.8.0 ends with
 	// the tree, 0.9.0 adds the card's Tags field, 0.10.0 the Songs page,
 	// 0.11.0 the page's read of how the filling in stands, 0.12.0 the type's
-	// display words and 0.13.0 the tags field's kinds.
+	// display words, 0.13.0 the tags field's kinds and 0.14.0 the two features
+	// of the Base's own team.
 	shape080 := []string{
 		plugin.HostFeatureIndependentProgramHomesV1, plugin.HostFeatureHomeProfileV1,
 		plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureHomeCreationNameV1,
@@ -175,6 +185,8 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 	shape0110 := append(append([]string(nil), shape0100...), plugin.HostFeaturePluginDashboardHomeFillV1)
 	shape0120 := append(append([]string(nil), shape0110...), plugin.HostFeatureHomeDisplayWordsV1)
 	shape0130 := append(append([]string(nil), shape0120...), plugin.HostFeatureProjectCardTagKindsV1)
+	shape0140 := append(append([]string(nil), shape0130...),
+		plugin.HostFeatureTemplateGroupRequirementsV1, plugin.HostFeatureHomeProjectTeamsV1)
 	loadable := func() (plugin.PluginDescriptor, plugin.TrustReport) {
 		descriptor := plugin.PluginDescriptor{
 			Name: provider.PluginID, Version: version, SourceLocation: source, SourceFormat: provider.SourceFormat,
@@ -182,7 +194,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 			WorkspaceSurfaces: &plugin.SurfaceContribution{
 				Name: provider.PluginID, Version: version,
 				Protocol:              plugin.ProtocolRange{Min: 1, Max: 1},
-				RequiresHostFeatures:  append([]string(nil), shape0130...),
+				RequiresHostFeatures:  append([]string(nil), shape0140...),
 				AssistantProgramHomes: []projecttemplates.AssistantProgramHome{{ID: provider.ProgramID, SchemaVersion: provider.HomeSchemaVersion, Version: 1}},
 			},
 		}
@@ -258,6 +270,11 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 		"previous fifteen-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.RequiresHostFeatures = append([]string(nil), shape0120...)
 		}, ReleaseRejected},
+		// The 0.13.0 shape requires neither feature of the Base's own team, so
+		// it cannot pass as the 0.14.0 floor.
+		"previous sixteen-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = append([]string(nil), shape0130...)
+		}, ReleaseRejected},
 		"another Home": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.AssistantProgramHomes[0].ID = "another-home"
 		}, ReleaseRejected},
@@ -295,10 +312,15 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 // a capability.
 func TestHomeProviderCheckReleaseAcceptsTheBasesOwnTeamOnlyWithTheFeature(t *testing.T) {
 	provider := HomeProviders()[0]
-	version := "0.14.0"
+	version := provider.MinimumVersion
 	source := provider.ReleaseEntry().PinnedSource(strings.Repeat("b", 40))
-	features := append(slices.Clone(provider.RequiredHostFeatures),
-		plugin.HostFeatureTemplateGroupRequirementsV1, plugin.HostFeatureHomeProjectTeamsV1)
+	// The 0.14.0 floor names both features of the Base's own team itself.
+	features := slices.Clone(provider.RequiredHostFeatures)
+	for _, feature := range []string{plugin.HostFeatureTemplateGroupRequirementsV1, plugin.HostFeatureHomeProjectTeamsV1} {
+		if !slices.Contains(features, feature) {
+			t.Fatalf("the floor does not require %s: %v", feature, features)
+		}
+	}
 	withTeam := func() (plugin.PluginDescriptor, plugin.TrustReport) {
 		team := projecttemplates.Template{AssistantProject: &projecttemplates.AssistantProjectDeclaration{
 			SchemaVersion: 1, Version: 1, ID: "plain-song-team",
