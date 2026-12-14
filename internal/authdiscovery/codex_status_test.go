@@ -29,7 +29,7 @@ func TestReadCodexLoginStatus(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, err := readCodexLoginStatus(home, func() ([]byte, error) {
+			got, binding, err := readCodexLoginStatus(home, func() ([]byte, error) {
 				if tt.file != "" {
 					t.Fatal("file login must not query keychain")
 				}
@@ -38,6 +38,9 @@ func TestReadCodexLoginStatus(t *testing.T) {
 				}
 				return []byte(tt.keychain), nil
 			})
+			if (binding != "") != (tt.want.SignedIn && !tt.want.APIKey) {
+				t.Fatal("only a subscription login may be bound to a review")
+			}
 			if (err != nil) != tt.wantErr || got != tt.want {
 				t.Fatalf("got %+v, %v; want %+v error=%v", got, err, tt.want, tt.wantErr)
 			}
@@ -46,7 +49,7 @@ func TestReadCodexLoginStatus(t *testing.T) {
 }
 
 func TestCodexLoginStatusErrorsAreSanitized(t *testing.T) {
-	_, err := readCodexLoginStatus(t.TempDir(), func() ([]byte, error) { return nil, errors.New("private diagnostic") })
+	_, _, err := readCodexLoginStatus(t.TempDir(), func() ([]byte, error) { return nil, errors.New("private diagnostic") })
 	if err == nil || err.Error() != "codex login status is unavailable" {
 		t.Fatalf("got %v", err)
 	}

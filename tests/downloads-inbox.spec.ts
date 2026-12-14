@@ -636,12 +636,7 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
   }
 });
 
-test('live long document renews an expired attachment, preserves the draft and reads page 120', async ({
-  page
-}) => {
-  const model = process.env.ORI_INBOX_LIVE_MODEL;
-  test.skip(!model, 'Needs direct Claude API');
-  const { src, station, room, button, capture, select } = await desk(page, model);
+function screenplay(src: string) {
   const name = '시나리오.pdf';
   const lines = Array.from(
     { length: 120 },
@@ -649,6 +644,91 @@ test('live long document renews an expired attachment, preserves the draft and r
   );
   lines[119] = 'Final scene. A courier leaves a blue envelope bearing the code SPRUCE-84.';
   writeFileSync(join(src, name), textPDF(lines), { flag: 'wx' });
+  return name;
+}
+
+test('live Codex Inbox chat uses the saved lead model and reads only an approved PDF', async ({
+  page
+}) => {
+  const model = process.env.ORI_INBOX_CODEX_MODEL;
+  test.skip(!model, 'Requires a fresh demo with the signed-in Codex CLI');
+  test.setTimeout(210000);
+  const { src, station, room, button, capture, select, folder, unchanged } = await desk(
+    page,
+    '',
+    'Finn'
+  );
+  const name = screenplay(src);
+  await json(
+    await page.request.patch(`/api/workspaces/${folder.id}/agents/Finn`, {
+      data: { llm_provider: 'codex', model }
+    })
+  );
+  const turns: boolean[] = [];
+  page.on('request', r => {
+    if (!r.url().endsWith('/download-chat')) return;
+    const data = r.postDataJSON();
+    if (data.question && data.codex_cli) turns.push(data.read_documents);
+  });
+  await station.press('Enter');
+  await select(name).check();
+  await button('Ask agent').click();
+  await expect(room.locator('.dm-chat-lead')).toContainText(`Codex CLI (OpenAI) · ${model}`);
+  await expect(room.getByRole('heading', { name: 'Ask Finn' })).toBeVisible();
+  await expect(room).toContainText('Codex sign-in');
+  await expect(room).toContainText('limit generated tokens');
+  const question = room.getByLabel('Question', { exact: true });
+  const consent = room.getByLabel('Allow agent to read these files');
+  await expect(consent).not.toBeChecked();
+  await expect(consent).toBeEnabled();
+  const draft = 'What is the code on the envelope in the final scene?';
+  await question.fill(draft);
+  await expect(button('Send')).toBeEnabled();
+  await capture('codex-review');
+  expect(turns).toEqual([]);
+  const replies = room.locator('.dm-reply');
+  const send = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith('/download-chat'), {
+      timeout: 65000
+    });
+    await button('Send').click();
+    expect((await response).status()).toBe(200);
+  };
+  await send();
+  await expect(replies.first()).toContainText(
+    /cannot|can’t|can't|unable|no access|only (?:see|have)|don't have|do not have|allow.*read/i
+  );
+  await expect(replies.first()).not.toContainText('SPRUCE-84');
+  await capture('codex-metadata');
+  await consent.check();
+  await question.fill(draft);
+  await send();
+  await expect(replies.nth(1)).toContainText('SPRUCE-84');
+  await expect(replies.nth(1)).toContainText('120 PDF pages total');
+  await capture('codex-read');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await question.fill('What color was it?');
+  await send();
+  await expect(replies.nth(2)).toContainText(/blue/i);
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture('codex-follow-up');
+  await button('New conversation').click();
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(replies).toHaveCount(0);
+  await capture('codex-reset');
+  expect(turns).toEqual([false, true, true]);
+  unchanged();
+});
+
+test('live long document renews an expired attachment, preserves the draft and reads page 120', async ({
+  page
+}) => {
+  const model = process.env.ORI_INBOX_LIVE_MODEL;
+  test.skip(!model, 'Needs direct Claude API');
+  const { src, station, room, button, capture, select } = await desk(page, model);
+  const name = screenplay(src);
   let stale = true;
   await page.route('**/asking-files', async route => {
     if (!stale) return route.continue();

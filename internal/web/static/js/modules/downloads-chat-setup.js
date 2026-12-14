@@ -1,6 +1,6 @@
 import { workspaceRootURL } from './workspace-routes.js';
 
-// The server checks isolation and the actual destination. The general catalog
+// The server checks isolation and the API destination or CLI sign-in. The catalog
 // supplies labels and models only, never permission to use another provider.
 export function inboxModelChoices(allowed, catalog) {
   const names = new Set(allowed);
@@ -93,7 +93,7 @@ export function offerInboxModel(
     if (!active()) return;
     if (!choices.length) {
       note.textContent =
-        'No compatible models are available. Add an API key or set up a local model, then check again.';
+        'No compatible models are available. Check your Codex sign-in, add an API key or set up a local model, then check again.';
       recovery.append(recheck);
       return;
     }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,7 +111,54 @@ func TestInboxModelExplainsExplicitCodexWithoutFallingBack(t *testing.T) {
 	}
 }
 
-func TestInboxModelRejectsCLIsAndUnreviewedDestinations(t *testing.T) {
+func TestInboxModelApprovesOnlyIsolatedUncappedCodex(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(`{"tokens":{"access_token":"fixture"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "codex"), []byte("#!/bin/sh\n[ \"$1\" = features ] || exit 1\necho 'shell_tool stable true'\necho 'unified_exec stable true'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := llm.NewCodexProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, id := suggestionLead(t, "codex", "gpt-6.3-astra")
+	b.llmFactory.Register("codex", p)
+	m := b.inboxModel(id, "Avery")
+	if m.Send == nil || !m.CodexCLI || m.Model != "gpt-6.3-astra" || m.AppDefault || m.Pin == "" || !slices.Contains(m.Setup.Providers, "codex") {
+		t.Fatal("did not offer the reviewed CLI")
+	}
+	ag, ok, err := b.workspaceStore.GetWorkspaceAgent(id, "Avery")
+	if err != nil || !ok {
+		t.Fatal("missing agent")
+	}
+	ag.Settings.MaxOutputTokens = 500
+	m = b.inboxModel(id, "Avery")
+	if m.Send != nil || !strings.Contains(m.Setup.Reason, "token limit") || slices.Contains(m.Setup.Providers, "codex") {
+		t.Fatal("ignored a configured output budget")
+	}
+	ag.Settings = types.Settings{}
+	b.configManager = config.NewManagerWithSecretStore(filepath.Join(t.TempDir(), "settings.json"), vault.NewMemorySecretStore())
+	if err := b.configManager.SetSystemModel("codex", "gpt-6.3-astra"); err != nil {
+		t.Fatal(err)
+	}
+	m = b.inboxModel(id, "Avery")
+	if m.Send == nil || !m.CodexCLI || !m.AppDefault {
+		t.Fatal("did not disclose the app default")
+	}
+	if err := os.WriteFile(filepath.Join(home, "AGENTS.md"), []byte("not for Inbox"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m = b.inboxModel(id, "Avery")
+	if m.Send != nil || !strings.Contains(m.Setup.Reason, "AGENTS.md") || slices.Contains(m.Setup.Providers, "codex") {
+		t.Fatal("offered Codex with global instructions")
+	}
+}
+
+func TestInboxModelRejectsUntrustedCLIsAndUnreviewedDestinations(t *testing.T) {
 	for _, name := range []string{"codex", "claude_code", "unknown"} {
 		b, id := suggestionLead(t, name, "model")
 		b.llmFactory.Register(name, &isolatedCLIProvider{})

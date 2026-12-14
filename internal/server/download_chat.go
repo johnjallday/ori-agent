@@ -30,8 +30,8 @@ func (b *ServerBuilder) inboxProvider(name string) (llm.BoundedTextProvider, str
 }
 
 // Reuse the lead's effective model, not its prompts, tools, memory or sessions.
-// Unlike folder suggestions there is no names-only CLI exception: this same
-// reviewed recipient must safely handle an opt-in turn later in the chat.
+// Codex has its own disclosed CLI review. Other providers still need both
+// an enforceable output cap and a reviewed network destination.
 func (b *ServerBuilder) inboxModel(id, lead string) workspace.InboxModel {
 	var none workspace.InboxModel
 	if b.llmFactory == nil || b.workspaceStore == nil || lead == "" {
@@ -50,7 +50,6 @@ func (b *ServerBuilder) inboxModel(id, lead string) workspace.InboxModel {
 		name = "claude"
 	}
 	model := strings.TrimSpace(settings.Model)
-	p, destination, pin := b.inboxProvider(name)
 	setup := &workspace.InboxModelSetup{Lead: lead, WorkspaceCopy: definition.FromWorkspaceCopy, ProviderID: name}
 	// As in ListWorkspaceAgentProfiles, workspace-owned images must not
 	// resolve to a same-named global profile. Omit inactive image choices.
@@ -67,24 +66,31 @@ func (b *ServerBuilder) inboxModel(id, lead string) workspace.InboxModel {
 		}
 	}
 	for _, candidate := range config.ValidProviders() {
-		if provider, _, _ := b.inboxProvider(candidate); provider != nil {
+		if provider, _, _ := b.inboxProvider(candidate); candidate != "codex" && provider != nil {
 			setup.Providers = append(setup.Providers, candidate)
 		}
 	}
+	source := lead + " uses "
+	if inherited {
+		source = lead + " uses the app default, "
+	}
+	// The exception is specific to the real Codex provider. Do not check
+	// anyone's Codex login just to review a different provider.
+	raw, _ := b.llmFactory.GetProvider("codex")
+	codex, _ := raw.(*llm.CodexProvider)
+	if name == "codex" && model != "" {
+		return inboxCodexModel(codex, setup, settings, inherited, source)
+	}
+	if codex != nil && settings.MaxOutputTokens <= 0 && codex.CanReviewIsolated() == nil {
+		setup.Providers = append(setup.Providers, "codex")
+	}
+	p, destination, pin := b.inboxProvider(name)
 	if p == nil || model == "" {
-		source := lead + " uses "
-		if inherited {
-			source = lead + " uses the app default, "
-		}
 		switch {
 		case settings.UsesDefaultModel():
 			setup.Reason = lead + " has no model and there’s no app default. Choose a model to enable Send."
-		case name == "codex" || name == "claude_code":
-			cli := "Codex CLI"
-			if name == "claude_code" {
-				cli = "Claude Code CLI"
-			}
-			setup.Reason = source + cli + " (" + model + "). Inbox chat needs a direct API or local model."
+		case name == "claude_code":
+			setup.Reason = source + "Claude Code CLI (" + model + "). Choose a supported model for Inbox chat."
 		case name == "":
 			setup.Reason = lead + " has a model but no provider. Choose a model with a provider to enable Send."
 		default:
@@ -106,4 +112,38 @@ func (b *ServerBuilder) inboxModel(id, lead string) workspace.InboxModel {
 		}
 		return response.Content, nil
 	}}
+}
+
+func inboxCodexModel(p *llm.CodexProvider, setup *workspace.InboxModelSetup, settings types.Settings, inherited bool, source string) workspace.InboxModel {
+	model := strings.TrimSpace(settings.Model)
+	var binding string
+	var err error
+	if p != nil && settings.MaxOutputTokens <= 0 {
+		binding, err = p.IsolatedReviewBinding()
+	}
+	if binding == "" {
+		setup.Reason = source + "Codex CLI (" + model + "). "
+		switch {
+		case settings.MaxOutputTokens > 0:
+			setup.Reason += "Codex can’t enforce this agent’s output token limit. Choose a direct API or local model."
+		case errors.Is(err, llm.ErrCodexUserInstructions):
+			setup.Reason += "Codex would add global AGENTS.md instructions. Choose another model for isolated chat."
+		case p == nil || errors.Is(err, llm.ErrCodexReviewLogin):
+			setup.Reason += "Check your Codex installation and subscription sign-in or choose another model."
+		default:
+			setup.Reason += "This installation can’t run without tools. Update Codex or choose another model."
+		}
+		return workspace.InboxModel{Setup: setup}
+	}
+	setup.Providers = append(setup.Providers, "codex")
+	return workspace.InboxModel{
+		Provider: "Codex CLI (OpenAI)", Model: model, AppDefault: inherited, Setup: setup,
+		CodexCLI: true, Pin: binding + ":" + settings.ReasoningEffort,
+		Send: func(ctx context.Context, payload string) (string, error) {
+			return p.SendIsolatedReview(ctx, binding, llm.ChatRequest{
+				Model: model, ReasoningEffort: settings.ReasoningEffort, Isolated: true, SingleAttempt: true,
+				SystemPrompt: inboxInstructions, Messages: []llm.Message{llm.NewUserMessage(payload)},
+			}, workspace.InboxReplyBytes)
+		},
+	}
 }

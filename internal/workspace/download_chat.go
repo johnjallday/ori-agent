@@ -22,6 +22,7 @@ import (
 type InboxModel struct {
 	Provider, Model, Pin string
 	AppDefault           bool
+	CodexCLI             bool
 	Setup                *InboxModelSetup
 	Send                 func(context.Context, string) (string, error)
 }
@@ -45,8 +46,10 @@ func (h *HTTPHandler) SetInboxModel(resolve func(workspaceID, lead string) Inbox
 }
 
 const (
-	inboxChatFiles = 8
-	inboxChatTurns = 6
+	// InboxReplyBytes limits the accepted reply, not tokens generated remotely.
+	InboxReplyBytes = 12 << 10
+	inboxChatFiles  = 8
+	inboxChatTurns  = 6
 )
 
 type inboxExchange struct {
@@ -64,6 +67,9 @@ type inboxChatRequest struct {
 	// An old tab that disclosed only a short excerpt sends `read`, not this
 	// field. Strict request decoding must never widen that older consent.
 	Read bool `json:"read_documents,omitempty"`
+	// Old tabs did not disclose CLI processing. Never accept a turn from
+	// one of them for this transport, even a metadata-only turn.
+	CodexCLI bool `json:"codex_cli,omitempty"`
 }
 
 type inboxEvidence struct {
@@ -82,6 +88,7 @@ type inboxChatReview struct {
 	Provider     string           `json:"provider"`
 	Model        string           `json:"model"`
 	AppDefault   bool             `json:"app_default,omitempty"`
+	CodexCLI     bool             `json:"codex_cli,omitempty"`
 	Setup        *InboxModelSetup `json:"setup,omitempty"`
 	Files        []inboxEvidence  `json:"files"`
 	Turn         *inboxExchange   `json:"turn,omitempty"`
@@ -167,7 +174,7 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 	}
 	initial := req.Conversation == ""
 	if initial {
-		if req.Token != "" || req.Question != "" || req.History != nil || req.Read {
+		if req.Token != "" || req.Question != "" || req.History != nil || req.Read || req.CodexCLI {
 			return nil, errInboxChatChanged
 		}
 		req.Conversation = uuid.NewString()
@@ -188,10 +195,10 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 	// A changed destination, added file, edited transcript or cross-conversation
 	// replay invalidates the review. Never extend the original expiry.
 	sign := func(lead string, m InboxModel) string {
-		return h.signLinked(ref, id, req.Conversation, "inbox-chat", []any{lead, m.Provider, m.Model, m.Pin, m.AppDefault, req.Items, req.History}, expires)
+		return h.signLinked(ref, id, req.Conversation, "inbox-chat", []any{lead, m.Provider, m.Model, m.Pin, m.AppDefault, m.CodexCLI, req.Items, req.History}, expires)
 	}
-	review := &inboxChatReview{Conversation: req.Conversation, Token: sign(lead, model), Expires: expires, Lead: lead, Provider: model.Provider, Model: model.Model, AppDefault: model.AppDefault}
-	if !initial && !hmac.Equal([]byte(req.Token), []byte(review.Token)) {
+	review := &inboxChatReview{Conversation: req.Conversation, Token: sign(lead, model), Expires: expires, Lead: lead, Provider: model.Provider, Model: model.Model, AppDefault: model.AppDefault, CodexCLI: model.CodexCLI}
+	if !initial && (req.CodexCLI != model.CodexCLI || !hmac.Equal([]byte(req.Token), []byte(review.Token))) {
 		return nil, errInboxChatChanged
 	}
 	if len(req.History) > 0 && req.History[len(req.History)-1].Read && !req.Read {
@@ -230,10 +237,13 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 		return nil, errInboxChatChanged
 	}
 	answer, err := current.Send(ctx, string(payload))
-	if err != nil || strings.TrimSpace(answer) == "" || !utf8.ValidString(answer) || len(answer) > 12<<10 {
+	if err != nil || strings.TrimSpace(answer) == "" || !utf8.ValidString(answer) || len(answer) > InboxReplyBytes {
 		// A failed response does not mean the processor received nothing.
 		// Keep the receipt visible, but never expose a provider error or payload.
 		message := "The lead could not answer. Try again or continue manual review."
+		if current.CodexCLI {
+			message = "Codex couldn’t return a complete reply. Check your sign-in and model, ask for a shorter answer or choose Edit model."
+		}
 		if req.Read {
 			for _, file := range review.Files {
 				message += "\n" + file.Name + ": " + file.Status

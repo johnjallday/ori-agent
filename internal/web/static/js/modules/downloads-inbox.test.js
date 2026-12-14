@@ -31,6 +31,9 @@ test('model recovery offers only available, reviewed providers and keeps each pr
     { label: 'local · same', provider: 'local', model: 'same' },
     { label: 'claude · same', provider: 'claude', model: 'same' }
   ]);
+  assert.deepEqual(inboxModelChoices(['codex'], catalog), [
+    { label: 'codex · same', provider: 'codex', model: 'same' }
+  ]);
   assert.deepEqual(inboxModelChoices([], catalog), []);
 });
 

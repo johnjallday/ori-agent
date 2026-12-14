@@ -59,6 +59,7 @@ export function askDownloads(
   const allow = node('label', '', 'dm-line dm-consent');
   allow.append(consent, node('span', 'Allow agent to read these files'));
   const disclosure = node('p', '', 'dm-note');
+  const cliNotice = node('p', '', 'dm-note');
   const feedback = node('p');
   feedback.setAttribute('role', 'status');
   function describe() {
@@ -78,7 +79,7 @@ export function askDownloads(
   });
   const actions = node('div', '', 'dm-tools');
   actions.append(restart, send);
-  form.append(shortcuts, field, allow, disclosure, feedback, actions);
+  form.append(shortcuts, field, allow, disclosure, cliNotice, feedback, actions);
   const recovery = node('div', '', 'dm-recovery');
   panel.append(recovery, summary, files, thread, form);
   footer.replaceChildren();
@@ -160,6 +161,11 @@ export function askDownloads(
       const result = await ask({});
       if (!current()) return;
       review = result;
+      if (result.codex_cli) {
+        cliNotice.hidden = false;
+        cliNotice.textContent =
+          'Each Send starts one tool-free run using your Codex sign-in. Codex controls the connection and may retry. Ori can’t verify the final endpoint or limit generated tokens. Timeout: 60 seconds. Replies up to 12 KiB.';
+      }
       const until = new Date(result.expires * 1000).toLocaleTimeString();
       if (result.setup) showLead(result.setup, result.model);
       else heading.textContent = `Ask ${result.lead}`;
@@ -174,6 +180,8 @@ export function askDownloads(
   }
   async function check(notice = '') {
     review = null;
+    cliNotice.hidden = true;
+    cliNotice.textContent = '';
     history.length = 0;
     editing(false);
     heading.textContent = 'Ask agent';
@@ -234,7 +242,8 @@ export function askDownloads(
         token: review.token,
         ...(history.length ? { history } : {}),
         question: question.value.trim(),
-        read_documents: read
+        read_documents: read,
+        ...(review.codex_cli ? { codex_cli: true } : {})
       });
       if (!current()) return;
       review = result;

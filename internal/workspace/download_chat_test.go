@@ -185,6 +185,35 @@ func TestInboxChatFailedProviderStillReportsReads(t *testing.T) {
 	}
 }
 
+func TestInboxChatCodexRequiresDisclosureAndSeparateReadConsent(t *testing.T) {
+	f := newInboxChat(t)
+	f.model.CodexCLI = true
+	req := inboxChatRequest{Items: []linkedMoveBodyItem{f.items["A.txt"]}}
+	start := f.send(t, req, 200)
+	if !start.CodexCLI || len(f.calls) != 0 {
+		t.Fatal("Codex review must disclose the transport without sending")
+	}
+	req.Conversation, req.Token, req.Question = start.Conversation, start.Token, "Summarize"
+	f.send(t, req, 409) // stale client, even for a names-only turn
+	req.Read = true
+	f.send(t, req, 409)
+	req.CodexCLI, req.Read = true, false
+	first := f.send(t, req, 200)
+	if !first.CodexCLI || len(f.calls) != 1 || strings.Contains(f.calls[0], "PRIVATE") {
+		t.Fatal("acknowledging the CLI authorized a read")
+	}
+	req.History, req.Token, req.Read = []inboxExchange{*first.Turn}, first.Token, true
+	f.model.CodexCLI = false
+	f.send(t, req, 409)
+	req.CodexCLI = false
+	f.send(t, req, 409) // changing the acknowledgement cannot change the signed recipient
+	f.model.CodexCLI, req.CodexCLI = true, true
+	f.send(t, req, 200)
+	if len(f.calls) != 2 || !strings.Contains(f.calls[1], "PRIVATE") || !strings.Contains(f.calls[1], "first answer") {
+		t.Fatal("unexpected Codex follow-up")
+	}
+}
+
 func TestInboxChatSetupIsNotPermissionAndInvalidatesAnOldGrant(t *testing.T) {
 	f := newInboxChat(t)
 	req := inboxChatRequest{Items: []linkedMoveBodyItem{f.items["A.txt"]}}

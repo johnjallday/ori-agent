@@ -2,6 +2,8 @@ package authdiscovery
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -19,6 +21,19 @@ type CodexLoginStatus struct {
 
 // ReadCodexLoginStatus checks the CLI's local stores with a caller-owned deadline.
 func ReadCodexLoginStatus(ctx context.Context, home string) (CodexLoginStatus, error) {
+	status, _, err := codexLocalLogin(ctx, home)
+	return status, err
+}
+
+// CodexReviewLoginBinding is an opaque, in-memory comparison for a reviewed
+// subscription call. Never switch to API-key billing or carry a review across
+// a sign-in change. Even a token refresh can require a fresh review.
+func CodexReviewLoginBinding(ctx context.Context, home string) string {
+	_, binding, _ := codexLocalLogin(ctx, home)
+	return binding
+}
+
+func codexLocalLogin(ctx context.Context, home string) (CodexLoginStatus, string, error) {
 	return readCodexLoginStatus(home, func() ([]byte, error) {
 		if runtime.GOOS != "darwin" {
 			return nil, os.ErrNotExist
@@ -38,26 +53,26 @@ func ReadCodexLoginStatus(ctx context.Context, home string) (CodexLoginStatus, e
 	})
 }
 
-func readCodexLoginStatus(home string, keychain func() ([]byte, error)) (CodexLoginStatus, error) {
+func readCodexLoginStatus(home string, keychain func() ([]byte, error)) (CodexLoginStatus, string, error) {
 	// #nosec G304 -- caller supplies the trusted local Codex home; filename is fixed.
 	data, fileErr := os.ReadFile(filepath.Join(home, CodexCliAuthFilename))
 	if fileErr == nil {
 		return parseCodexLoginStatus(data)
 	}
 	if !errors.Is(fileErr, os.ErrNotExist) {
-		return CodexLoginStatus{}, errors.New("codex login file is unreadable")
+		return CodexLoginStatus{}, "", errors.New("codex login file is unreadable")
 	}
 	data, err := keychain()
 	if errors.Is(err, os.ErrNotExist) {
-		return CodexLoginStatus{}, nil
+		return CodexLoginStatus{}, "", nil
 	}
 	if err != nil {
-		return CodexLoginStatus{}, errors.New("codex login status is unavailable")
+		return CodexLoginStatus{}, "", errors.New("codex login status is unavailable")
 	}
 	return parseCodexLoginStatus(data)
 }
 
-func parseCodexLoginStatus(data []byte) (CodexLoginStatus, error) {
+func parseCodexLoginStatus(data []byte) (CodexLoginStatus, string, error) {
 	var auth struct {
 		Mode   string `json:"auth_mode"`
 		APIKey string `json:"OPENAI_API_KEY"`
@@ -66,8 +81,13 @@ func parseCodexLoginStatus(data []byte) (CodexLoginStatus, error) {
 		} `json:"tokens"`
 	}
 	if json.Unmarshal(data, &auth) != nil {
-		return CodexLoginStatus{}, errors.New("codex login data is unreadable")
+		return CodexLoginStatus{}, "", errors.New("codex login data is unreadable")
 	}
 	apiKey := auth.Mode == "apikey" || auth.APIKey != ""
-	return CodexLoginStatus{SignedIn: apiKey || auth.Tokens.AccessToken != "", APIKey: apiKey}, nil
+	status := CodexLoginStatus{SignedIn: apiKey || auth.Tokens.AccessToken != "", APIKey: apiKey}
+	if !status.SignedIn || status.APIKey {
+		return status, "", nil
+	}
+	digest := sha256.Sum256(data)
+	return status, hex.EncodeToString(digest[:]), nil
 }
