@@ -369,6 +369,10 @@ type librarySetupPlan struct {
 	AgentName        string             `json:"agent_name,omitempty"`
 	RoleLabel        string             `json:"role_label,omitempty"`
 	Message          string             `json:"message,omitempty"`
+	// BlueprintID names the plan's team as a song's activation read does
+	// ("plugin:<plugin>:<blueprint>"), so a review of several songs can say
+	// which assistant each one gets.
+	BlueprintID string `json:"blueprint_id,omitempty"`
 }
 
 // homeStaffingPlan is the plan for the Base-level team's songs.
@@ -385,6 +389,9 @@ func (h *Handler) homeStaffingPlan(scope projectlibrary.Scope, home *workspace.W
 func (h *Handler) homeStaffingPlanFor(scope projectlibrary.Scope, home *workspace.Workspace, shared sharingTeam) librarySetupPlan {
 	view := h.librarySharingFor(home, shared)
 	plan := librarySetupPlan{Sharing: view, RoleLabel: view.RoleLabel}
+	if shared.team.PluginID != "" && shared.team.BlueprintID != "" {
+		plan.BlueprintID = "plugin:" + shared.team.PluginID + ":" + shared.team.BlueprintID
+	}
 	finish := func(state string) librarySetupPlan {
 		plan.Plan = state
 		if state != staffingCreate && state != staffingJoin {

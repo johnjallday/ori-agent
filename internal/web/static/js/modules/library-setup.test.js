@@ -466,7 +466,17 @@ test('loadStaffingPlan reads the plan and turns a failed read into a blocker', a
         plan: 'create',
         agent_name: 'REAPER Assistant',
         role_label: 'REAPER Assistant',
-        sharing: { state: 'on', team_digest: DIGEST }
+        blueprint_id: 'plugin:reaper-plugin:reaper-song',
+        sharing: { state: 'on', team_digest: DIGEST },
+        others: [
+          {
+            plan: 'join',
+            agent_name: 'Song Assistant',
+            role_label: 'Song Assistant',
+            blueprint_id: 'plugin:music-project-management:plain-song',
+            sharing: { state: 'on', team_digest: 'e'.repeat(64) }
+          }
+        ]
       }
     })
   );
@@ -476,7 +486,20 @@ test('loadStaffingPlan reads the plan and turns a failed read into a blocker', a
     roleLabel: 'REAPER Assistant',
     message: '',
     teamDigest: DIGEST,
-    canReviewSharing: false
+    blueprintId: 'plugin:reaper-plugin:reaper-song',
+    canReviewSharing: false,
+    // The other teams' plans, read the same way (plain-song-team R16).
+    others: [
+      {
+        plan: 'join',
+        agentName: 'Song Assistant',
+        roleLabel: 'Song Assistant',
+        message: '',
+        teamDigest: 'e'.repeat(64),
+        blueprintId: 'plugin:music-project-management:plain-song',
+        canReviewSharing: false
+      }
+    ]
   });
   const broken = await loadStaffingPlan(
     fakeClient({
