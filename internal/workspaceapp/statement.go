@@ -1,0 +1,255 @@
+package workspaceapp
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Statement reconciliation is a trusted host capability, not generated math.
+// The regular collection, record list and forms remain the UI. A manual entry
+// is never evidence of posting. Only a supervised issuer observation can supply
+// payment or reversal events, and a refresh replaces (never adds) its snapshot.
+var statementFields = []Field{{"Account", "text", true}, {"Period", "text", true}, {"Balance", "number", false}, {"Minimum", "number", false}, {"Due date", "date", false}, {"Reviewed", "check", false}}
+var errStatement = errors.New("Check account, statement month, due date and amounts. Use nonnegative amounts with at most two decimals.")
+
+type Payment struct {
+	Ref    string `json:"ref"`
+	Status string `json:"status"`
+	Cents  int64  `json:"cents"`
+}
+type Charge struct {
+	Ref      string `json:"ref"`
+	Merchant string `json:"merchant"`
+	Date     string `json:"date"`
+	Cents    int64  `json:"cents"`
+	Pending  bool   `json:"pending,omitempty"`
+}
+type Evidence struct {
+	Payments    []Payment         `json:"payments,omitempty"`
+	Charges     []Charge          `json:"charges,omitempty"`
+	Corrections map[string]string `json:"corrections,omitempty"`
+	DueOverride string            `json:"due_override,omitempty"`
+}
+
+func cents(v string) (int64, bool) {
+	if !number.MatchString(v) || strings.HasPrefix(v, "-") {
+		return 0, false
+	}
+	whole, frac, _ := strings.Cut(v, ".")
+	if len(frac) > 2 {
+		return 0, false
+	}
+	n, e := strconv.ParseInt(whole+(frac + "00")[:2], 10, 64)
+	return n, e == nil
+}
+func money(n int64) string { return fmt.Sprintf("%d.%02d", n/100, n%100) }
+func (r Record) remaining() (int64, bool) {
+	n, ok := cents(r.Values["Balance"])
+	if !ok || r.Evidence == nil {
+		return 0, false
+	}
+	for _, p := range r.Evidence.Payments {
+		if p.Status == "posted" {
+			n -= p.Cents
+		}
+	}
+	return max(0, n), true
+}
+func (r Record) outstanding() bool {
+	n, known := r.remaining()
+	return !known || n > 0 || r.Values["Reviewed"] != "true"
+}
+func (s *State) statement(id, source string, values map[string]string, proof Evidence) error {
+	if s.Active == nil || !s.Active.Statements || len(values) != 5 {
+		return errStatement
+	}
+	for _, f := range statementFields[:5] {
+		if _, ok := values[f.Name]; !ok {
+			return errStatement
+		}
+		values[f.Name] = strings.TrimSpace(values[f.Name])
+		if len(values[f.Name]) > 80 {
+			return errStatement
+		}
+	}
+	account, period := values["Account"], values["Period"]
+	if _, e := time.Parse("2006-01", period); e != nil || account == "" {
+		return errStatement
+	}
+	if due := values["Due date"]; due != "" {
+		if _, e := time.Parse(time.DateOnly, due); e != nil {
+			return errStatement
+		}
+	}
+	for _, k := range []string{"Balance", "Minimum"} {
+		if values[k] != "" {
+			n, ok := cents(values[k])
+			if !ok {
+				return errStatement
+			}
+			values[k] = money(n)
+		}
+	}
+	next := Record{ID: uuid.NewString(), Values: values, Updated: time.Now().UTC(), Source: source, Evidence: &proof}
+	values["Reviewed"] = "false"
+	for i, old := range s.Records {
+		same := strings.EqualFold(old.Values["Account"], account) && old.Values["Period"] == period
+		if id != "" && old.ID == id && !same {
+			return errStatement
+		}
+		if !same {
+			continue
+		}
+		if old.Source != source || id != "" && old.ID != id || source == "Manual" && id == "" {
+			return errors.New("A statement already exists. Correct the original instead.")
+		}
+		if old.Values["Balance"] != "" && values["Balance"] == "" {
+			return errors.New("Incomplete statement. Keep the last good record.")
+		}
+		next.ID = old.ID
+		next.Corrected = old.Corrected
+		proof.Corrections = old.Evidence.Corrections
+		if old.Evidence.DueOverride != "" {
+			proof.DueOverride = old.Evidence.DueOverride
+			values["Due date"] = proof.DueOverride
+		}
+		if old.Values["Due date"] == values["Due date"] && old.Values["Balance"] == values["Balance"] && old.Values["Minimum"] == values["Minimum"] && slices.Equal(old.Evidence.Payments, proof.Payments) && slices.Equal(old.Evidence.Charges, proof.Charges) {
+			values["Reviewed"] = old.Values["Reviewed"]
+		}
+		s.Records[i] = next
+		return nil
+	}
+	if id != "" || len(s.Records) >= 500 {
+		return errStatement
+	}
+	s.Records = append(s.Records, next)
+	return nil
+}
+func (s *State) correct(c command) error {
+	for i := range s.Records {
+		r := &s.Records[i]
+		if r.ID != c.ID || r.Evidence == nil {
+			continue
+		}
+		switch c.Action {
+		case "reviewed":
+			if r.Values["Balance"] == "" || r.Values["Due date"] == "" {
+				return errors.New("A missing statement cannot be reviewed.")
+			}
+			r.Values["Reviewed"] = "true"
+		case "due":
+			v := c.Values["Due date"]
+			if _, e := time.Parse(time.DateOnly, v); e != nil {
+				return errStatement
+			}
+			if v != r.Values["Due date"] {
+				r.Values["Reviewed"] = "false"
+				r.Values["Due date"] = v
+				r.Evidence.DueOverride = v
+				r.Corrected = true
+			}
+		case "merchant":
+			for _, charge := range r.Evidence.Charges {
+				if charge.Ref != c.Values["ref"] {
+					continue
+				}
+				v := strings.TrimSpace(c.Values["merchant"])
+				if len(v) > 80 {
+					return errStatement
+				}
+				if r.Evidence.Corrections == nil {
+					r.Evidence.Corrections = map[string]string{}
+				}
+				if s.Preferences == nil {
+					s.Preferences = map[string]string{}
+				}
+				switch c.Mode {
+				case "once":
+					r.Evidence.Corrections[charge.Ref] = v
+				case "remember":
+					s.Preferences[charge.Merchant] = v
+					delete(r.Evidence.Corrections, charge.Ref)
+				case "forget":
+					delete(s.Preferences, charge.Merchant)
+					delete(r.Evidence.Corrections, charge.Ref)
+				default:
+					return errStatement
+				}
+				r.Corrected = true
+				return nil
+			}
+			return errStatement
+		default:
+			return errStatement
+		}
+		return nil
+	}
+	return errStatement
+}
+func (s State) merchant(r Record, c Charge) string {
+	if v := r.Evidence.Corrections[c.Ref]; v != "" {
+		return v
+	}
+	if v := s.Preferences[c.Merchant]; v != "" {
+		return v
+	}
+	return c.Merchant
+}
+
+// Only compare adjacent, reviewed months with a unique comparable posting.
+func (s State) insights(r Record) []string {
+	var lines []string
+	if r.Evidence == nil {
+		return nil
+	}
+	if amount, ok := r.remaining(); ok {
+		lines = append(lines, "Still owed · "+money(amount))
+	} else {
+		lines = append(lines, "Missing statement · not included in totals")
+	}
+	for _, p := range r.Evidence.Payments {
+		lines = append(lines, p.Ref+" · "+p.Status+" · "+money(p.Cents))
+	}
+	month, _ := time.Parse("2006-01", r.Values["Period"])
+	previous := month.AddDate(0, -1, 0).Format("2006-01")
+	for i, c := range r.Evidence.Charges {
+		if c.Pending {
+			continue
+		}
+		name := s.merchant(r, c)
+		unique := true
+		for j, other := range r.Evidence.Charges {
+			if i == j || other.Pending || name != s.merchant(r, other) {
+				continue
+			}
+			unique = false
+			if j < i && other.Date == c.Date && other.Cents == c.Cents {
+				lines = append(lines, "Possible duplicate · "+other.Ref+" / "+c.Ref)
+			}
+		}
+		if !unique || r.Values["Reviewed"] != "true" {
+			continue
+		}
+		for _, old := range s.Records {
+			if old.Evidence == nil || old.Values["Account"] != r.Values["Account"] || old.Values["Period"] != previous || old.Values["Reviewed"] != "true" {
+				continue
+			}
+			var matches []Charge
+			for _, before := range old.Evidence.Charges {
+				if !before.Pending && s.merchant(old, before) == name {
+					matches = append(matches, before)
+				}
+			}
+			if len(matches) == 1 && c.Cents > matches[0].Cents {
+				lines = append(lines, fmt.Sprintf("Price increase · %s · %s %s (%s) → %s (%s)", name, previous, money(matches[0].Cents), matches[0].Ref, money(c.Cents), c.Ref))
+			}
+		}
+	}
+	return lines
+}

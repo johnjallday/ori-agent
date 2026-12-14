@@ -1,5 +1,8 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
+import { evidenceControls } from './workspace-app-evidence.js';
 const byId = id => document.getElementById(id);
+const evidenceUI = () =>
+  evidenceControls({ el, field, row, note, button, details, input, select, change }, info, state);
 const root = byId('app');
 const workspace = decodeURIComponent(location.hash.slice(1));
 let info,
@@ -183,6 +186,13 @@ function showReview(review) {
     )
   );
   const preview = el('aside');
+  if (d.statements)
+    preview.append(
+      el(
+        'p',
+        'Reuse local statement reconciliation. Manual entry available; optional fictional issuer reads require separate approval. No live accounts or payments.'
+      )
+    );
   preview.append(el('strong', 'Fictional example'));
   for (const [k, v] of Object.entries(review.sample))
     preview.append(el('p', `${k} · ${v || 'Not set'}`));
@@ -205,6 +215,12 @@ function showReview(review) {
   pane.append(preview);
   const editor = details('Edit fields or omit optional items');
   const name = input(d.collection);
+  if (d.statements)
+    editor.append(
+      note(
+        'Statement reconciliation requires the listed fields. Edit the collection name or optional views.'
+      )
+    );
   name.disabled = Boolean(state.active);
   editor.append(field('Collection', name));
   const controls = [];
@@ -216,7 +232,7 @@ function showReview(review) {
     );
     const required = input('', 'checkbox');
     required.checked = f.required;
-    const fixed = state.active?.fields.some(old => old.name === f.name);
+    const fixed = d.statements || state.active?.fields.some(old => old.name === f.name);
     for (const c of [label, kind, required]) c.disabled = Boolean(fixed);
     const line = row(field('Field', label), field('Type', kind), field('Required', required));
     if (!fixed) line.append(button('Omit', () => line.remove()));
@@ -234,7 +250,7 @@ function showReview(review) {
     }
   editor.append(
     row(
-      button('Add field', () => add({ name: '', kind: 'text' })),
+      ...(d.statements ? [] : [button('Add field', () => add({ name: '', kind: 'text' }))]),
       button(
         'Review edits',
         async () => {
@@ -276,6 +292,7 @@ function recordEditor(record) {
   const grid = el('div', null, 'grid');
   const controls = [];
   for (const f of state.active.fields) {
+    if (state.active.statements && f.name === 'Reviewed') continue;
     const value = record?.values[f.name] || '';
     let control;
     if (f.kind === 'check')
@@ -297,6 +314,9 @@ function recordEditor(record) {
         value
       );
     else control = input(value, f.kind === 'date' ? 'date' : 'text');
+    if (state.active.statements && f.name === 'Period') control.type = 'month';
+    if (state.active.statements && record && ['Account', 'Period'].includes(f.name))
+      control.disabled = true;
     grid.append(field(f.name + (f.required ? ' *' : ''), control));
     controls.push([f.name, control]);
   }
@@ -361,13 +381,14 @@ function records() {
         `${record.source} · ${new Date(record.updated).toLocaleString()}${record.corrected ? ' · Corrected' : ''}`
       ),
       row(
-        button('Correct', () => recordEditor(record)),
+        ...(record.source === 'Manual' ? [button('Correct', () => recordEditor(record))] : []),
         button('Delete', () => {
           if (window.confirm('Delete this record permanently? Rollback cannot restore it.'))
             return change('delete', { id: record.id });
         })
       )
     );
+    if (record.evidence) evidenceUI().evidence(article, record);
     if (state.results?.[record.id]) article.append(el('strong', state.results[record.id]));
     const key = state.active.form;
     if (key && record.values[key] !== 'true') {
@@ -411,6 +432,7 @@ function draw() {
     root.append(panel);
   }
   if (state.active) root.append(records());
+  if (state.active?.statements) root.append(evidenceUI().sources());
   root.append(compose());
   if (state.previous)
     root.append(button('Review rollback', async () => showReview(await request('rollback'))));

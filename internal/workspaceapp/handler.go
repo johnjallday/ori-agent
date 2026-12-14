@@ -39,6 +39,8 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Issuer      Issuer            `json:"issuer"`
+	Fields      []string          `json:"fields"`
 	Action      string            `json:"action"`
 	Workspace   string            `json:"workspace"`
 	Vault       string            `json:"vault"`
@@ -57,12 +59,14 @@ type choice struct {
 }
 type response struct {
 	State
-	Revision int64             `json:"revision"`
-	Proposal *Design           `json:"proposal,omitempty"`
-	Sample   map[string]string `json:"sample,omitempty"`
-	Results  map[string]string `json:"results,omitempty"`
-	Example  string            `json:"example,omitempty"`
-	Review   string            `json:"review,omitempty"`
+	Pages    map[string]map[string]string `json:"pages,omitempty"`
+	Insights map[string][]string          `json:"insights,omitempty"`
+	Revision int64                        `json:"revision"`
+	Proposal *Design                      `json:"proposal,omitempty"`
+	Sample   map[string]string            `json:"sample,omitempty"`
+	Results  map[string]string            `json:"results,omitempty"`
+	Example  string                       `json:"example,omitempty"`
+	Review   string                       `json:"review,omitempty"`
 }
 
 func (h *Handler) resolve(ctx context.Context, owner, id string, auto bool) (*workspace.Workspace, error) {
@@ -81,6 +85,21 @@ func (h *Handler) sign(owner string, ws *workspace.Workspace, c command, d Desig
 	mac := hmac.New(sha256.New, h.secret[:])
 	_ = json.NewEncoder(mac).Encode([]any{owner, ws.ID, ws.CreatedAt, ws.Version, c.Vault, c.Revision, d})
 	return hex.EncodeToString(mac.Sum(nil))
+}
+func (out response) render(w http.ResponseWriter) {
+	if out.Active != nil && out.Active.Statements {
+		out.Insights = map[string][]string{}
+		out.Pages = map[string]map[string]string{}
+		for _, r := range out.Records {
+			out.Insights[r.ID] = out.insights(r)
+		}
+		for _, p := range out.Sources {
+			if p.Phase == "observing" {
+				out.Pages[p.Account], _ = readArea(p.document())
+			}
+		}
+	}
+	send(w, out)
 }
 func bad(w http.ResponseWriter, status int, text string) { http.Error(w, text, status) }
 func send(w http.ResponseWriter, v any) {
@@ -132,7 +151,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if h.Destination != nil {
 			destination = h.Destination()
 		}
-		send(w, map[string]any{"vaults": choices, "name": ws.Name, "slug": ws.FolderSlug, "goal": goal, "destination": destination})
+		send(w, map[string]any{"vaults": choices, "name": ws.Name, "slug": ws.FolderSlug, "goal": goal, "destination": destination, "issuers": issuers, "columns": columns})
 		return
 	}
 	data, n, err := h.Vault.WorkspaceApp(ctx, c.Vault, owner, ws.ID, 0, nil)
@@ -143,7 +162,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Action == "open" {
-		send(w, out)
+		out.render(w)
 		return
 	}
 	if n != c.Revision {
@@ -157,7 +176,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Results = results
-		send(w, out)
+		out.render(w)
 		return
 	}
 	if c.Action == "propose" || c.Action == "rollback" {
@@ -209,6 +228,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out.ToolMode = c.Mode
 	case "save":
 		err = out.put(c.ID, c.Values)
+	case "reviewed", "due", "merchant":
+		err = out.correct(c)
+	case "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke":
+		err = out.procedure(c, time.Now().UTC())
 	case "delete":
 		for _, rec := range out.Records {
 			for _, f := range out.Active.Fields {
@@ -253,7 +276,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		bad(w, 423, "Not saved. Check the Vault and reopen the app.")
 		return
 	}
-	send(w, out)
+	out.render(w)
 }
 func conflict(w http.ResponseWriter) {
 	bad(w, 409, "The workspace changed. Reopen and review the latest version.")

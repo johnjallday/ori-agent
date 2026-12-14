@@ -87,6 +87,7 @@ export default defineConfig([
   },
   {
     files: [
+      'internal/web/static/js/modules/workspace-app*.js',
       'internal/web/static/js/modules/agent-picker-dialog.js',
       'internal/web/static/js/modules/assistant-program-entry.js',
       'internal/web/static/js/modules/assistant-program.js',

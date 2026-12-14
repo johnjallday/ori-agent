@@ -1,0 +1,209 @@
+// Trusted evidence controls, separate from proposed views. No raw document,
+// browser URL or generated markup is inserted into the host.
+export function evidenceControls(
+  { el, field, row, note, button, details, input, select, change },
+  info,
+  state
+) {
+  const price = cents => (cents / 100).toFixed(2);
+  const modes = [
+    ['off', 'Off'],
+    ['ask', 'Ask each time'],
+    ['automatic', 'Automatic · preview only']
+  ];
+  function evidence(article, r) {
+    const proof = r.evidence;
+    for (const line of state.insights[r.id]) article.append(el('p', line));
+    if (r.values.Reviewed !== 'true' && r.values.Balance && r.values['Due date'])
+      article.append(button('Mark reviewed', () => change('reviewed', { id: r.id })));
+    if (r.source !== 'Manual') {
+      const due = input(r.values['Due date'], 'date');
+      article.append(
+        row(
+          field('Correct due date', due),
+          button('Save date', () => change('due', { id: r.id, values: { 'Due date': due.value } }))
+        )
+      );
+    }
+    for (const charge of proof.charges || []) {
+      const shown =
+        proof.corrections?.[charge.ref] || state.preferences?.[charge.merchant] || charge.merchant;
+      const edit = details(
+        `${charge.ref} · ${shown} · ${price(charge.cents)} · ${charge.pending ? 'Pending' : 'Posted'}`
+      );
+      const merchant = input(shown);
+      const correct = mode =>
+        change('merchant', {
+          id: r.id,
+          mode,
+          values: { ref: charge.ref, merchant: merchant.value }
+        });
+      edit.append(
+        note(`Statement ${r.values.Period} / ${charge.date} / Original: ${charge.merchant}`),
+        field('Merchant', merchant),
+        row(
+          button('This charge only', () => correct('once')),
+          button('Remember in this workspace', () => correct('remember')),
+          button('Forget correction', () => correct('forget'))
+        )
+      );
+      article.append(edit);
+    }
+  }
+  function preview(p, panel, act) {
+    const data = p.preview;
+    const controls = [];
+    panel.append(
+      el(
+        'h3',
+        p.phase === 'tested' ? 'Supervised result · not saved' : 'Import preview · not accepted'
+      )
+    );
+    for (const [k, v] of Object.entries(data.values)) {
+      if (k === 'Account' || k === 'Period' || p.phase === 'tested') {
+        panel.append(el('p', `${k} · ${v || 'Missing'}`));
+        continue;
+      }
+      const c = input(v, k === 'Due date' ? 'date' : 'text');
+      controls.push([k, c]);
+      panel.append(field(k, c));
+    }
+    for (const x of data.proof.payments || [])
+      panel.append(el('p', `${x.ref} · ${x.status} · ${price(x.cents)}`));
+    for (const x of data.proof.charges || [])
+      panel.append(
+        el(
+          'p',
+          `${x.ref} · ${x.merchant} · ${price(x.cents)} · ${x.pending ? 'Pending' : 'Posted'}`
+        )
+      );
+    if (p.phase === 'tested')
+      panel.append(button('Save procedure · replay off', () => act('keep'), true));
+    else
+      panel.append(
+        row(
+          button(
+            'Approve import',
+            () =>
+              act('import', { values: Object.fromEntries(controls.map(([k, v]) => [k, v.value])) }),
+            true
+          ),
+          button('Reject preview', () => act('reject'))
+        )
+      );
+  }
+  function procedure(p) {
+    const panel = el('article');
+    const issuer = { site: p.site, account: p.account };
+    const act = (action, extra) => change(action, { issuer, ...extra });
+    panel.append(
+      el('h3', `${p.account} · ${p.phase}`),
+      note(
+        `${p.site} / Statements only · ${p.method === 'explore' ? 'Read-only exploration' : 'Demonstration'}`
+      )
+    );
+    if (p.last_good)
+      panel.append(note('Last successful read: ' + new Date(p.last_good).toLocaleString()));
+    if (p.stop) panel.append(el('strong', 'Stale · ' + p.stop));
+    if (p.phase === 'observing') {
+      const doc = el('div');
+      doc.append(el('h3', `${p.site} / Statements`));
+      for (const k of info.columns)
+        doc.append(el('p', `${k}: ${state.pages[p.account][k] || 'Missing'}`));
+      const frame = el('iframe');
+      frame.title = 'Isolated fictional issuer';
+      frame.setAttribute('sandbox', '');
+      frame.referrerPolicy = 'no-referrer';
+      frame.srcdoc = doc.outerHTML;
+      panel.append(
+        el('strong', 'Observation active · point out the fields below. No typing or recordings.'),
+        frame
+      );
+    }
+    if (['observing', 'proposed', 'tested'].includes(p.phase)) {
+      const edit = p.phase === 'observing' ? el('div') : details('Edit steps');
+      const fields = [];
+      for (const k of info.columns) {
+        const c = input('', 'checkbox');
+        c.checked = p.select?.includes(k) || false;
+        fields.push([k, c]);
+        edit.append(field(k, c));
+      }
+      edit.append(
+        note('Select the five statement fields. Payment and charge evidence are optional.'),
+        button(p.phase === 'observing' ? 'Stop and review' : 'Review changed steps', () =>
+          act('steps', { fields: fields.filter(([, c]) => c.checked).map(([k]) => k) })
+        )
+      );
+      panel.append(edit);
+    }
+    if (p.select)
+      panel.append(
+        el(
+          'p',
+          `1. Open ${p.site} → Statements. 2. Match ${p.account}. 3. Read ${p.select.join(', ')}. Stop on sign-in, changed layout or ambiguity.`
+        )
+      );
+    if (p.phase === 'proposed')
+      panel.append(button('Approve supervised test', () => act('test'), true));
+    if (p.phase === 'saved') {
+      const mode = select(modes, p.mode);
+      panel.append(
+        row(
+          field('Replay', mode),
+          button('Set replay access', () => act('source', { mode: mode.value }))
+        )
+      );
+      const portal = select(
+        [
+          ['current', 'Current period'],
+          ['prior', 'Prior period'],
+          ['next', 'Next period'],
+          ['expired', 'Sign-in expired'],
+          ['changed', 'Changed page']
+        ],
+        p.condition
+      );
+      panel.append(
+        row(
+          field('Fictional portal', portal),
+          button('Update portal', () => act('portal', { mode: portal.value }))
+        )
+      );
+      if (p.mode !== 'off') panel.append(button('Read for preview', () => act('replay'), true));
+    }
+    if (p.preview) preview(p, panel, act);
+    panel.append(
+      row(
+        button(p.phase === 'saved' ? 'Disconnect · keep records' : 'Discard steps', () =>
+          act('revoke')
+        )
+      )
+    );
+    return panel;
+  }
+  function sources() {
+    const pane = el('section');
+    pane.append(
+      el('h2', 'Read-only sources'),
+      note(
+        'Fictional sites only. No live sign-in, remote browsing, payments, transfers or account changes. Manual entry always works.'
+      )
+    );
+    const choices = info.issuers.filter(i => !state.sources?.[i.account]);
+    if (choices.length) {
+      const site = select(choices.map((v, i) => [String(i), `${v.site} / ${v.account}`]));
+      const begin = action => change(action, { issuer: choices[Number(site.value)] });
+      pane.append(
+        field('Site and account · read statement fields only', site),
+        row(
+          button('Start demonstration', () => begin('observe')),
+          button('Allow read-only exploration', () => begin('explore'))
+        )
+      );
+    }
+    for (const p of Object.values(state.sources || {})) pane.append(procedure(p));
+    return pane;
+  }
+  return { sources, evidence };
+}

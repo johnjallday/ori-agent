@@ -14,6 +14,7 @@ import (
 )
 
 type Design struct {
+	Statements bool     `json:"statements,omitempty"`
 	Collection string   `json:"collection"`
 	Fields     []Field  `json:"fields"`
 	Dashboard  bool     `json:"dashboard,omitempty"`
@@ -26,6 +27,7 @@ type Field struct {
 	Required bool   `json:"required"`
 }
 type Record struct {
+	Evidence  *Evidence         `json:"evidence,omitempty"`
 	ID        string            `json:"id"`
 	Values    map[string]string `json:"values"`
 	Source    string            `json:"source"`
@@ -33,10 +35,12 @@ type Record struct {
 	Corrected bool              `json:"corrected"`
 }
 type State struct {
-	Active   *Design  `json:"active,omitempty"`
-	Previous *Design  `json:"previous,omitempty"`
-	ToolMode string   `json:"tool_mode,omitempty"`
-	Records  []Record `json:"records,omitempty"`
+	Sources     map[string]*Procedure `json:"sources,omitempty"`
+	Preferences map[string]string     `json:"preferences,omitempty"`
+	Active      *Design               `json:"active,omitempty"`
+	Previous    *Design               `json:"previous,omitempty"`
+	ToolMode    string                `json:"tool_mode,omitempty"`
+	Records     []Record              `json:"records,omitempty"`
 }
 
 var (
@@ -48,6 +52,12 @@ var (
 )
 
 func (d Design) validate(current *Design) error {
+	if d.Statements && (!slices.Equal(d.Fields, statementFields) || d.Form != "") {
+		return errStatement
+	}
+	if current != nil && current.Statements != d.Statements {
+		return errChange
+	}
 	if !label.MatchString(d.Collection) || len(d.Fields) < 1 || len(d.Fields) > 16 {
 		return errDesign
 	}
@@ -81,6 +91,9 @@ func (d Design) sample() map[string]string {
 }
 
 func (s *State) put(id string, values map[string]string) error {
+	if s.Active != nil && s.Active.Statements {
+		return s.statement(id, "Manual", values, Evidence{})
+	}
 	if s.Active == nil || values == nil || len(values) > len(s.Active.Fields) {
 		return errRecord
 	}
@@ -159,6 +172,16 @@ func localDesign(goal string, current *Design) (Design, error) {
 		if label.MatchString(name) {
 			d.Collection = strings.ToUpper(name[:1]) + name[1:]
 		}
+	}
+	if current == nil && (strings.Contains(text, "statement") || strings.Contains(text, "credit card")) {
+		d.Statements = true
+		d.Fields = slices.Clone(statementFields)
+	}
+	if d.Statements {
+		if e := d.extend(text); e != nil {
+			return Design{}, e
+		}
+		return d, nil
 	}
 	before := len(d.Fields)
 	add := func(name, kind string) {
