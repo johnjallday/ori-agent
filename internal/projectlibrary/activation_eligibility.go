@@ -206,10 +206,10 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 			result.State, result.Reason = "unsupported_format", "No observed project file uses the installed blueprint's supported format."
 			continue
 		}
-		// Several project folders of one app side by side are several songs.
-		// Until each can be its own, the folder is not put on the map, so
-		// nothing is made that would have to be split (R41).
-		if fileType, bundle, _ := folderdigest.ProjectFormatFileType(observed.Format); bundle && len(usable) > 1 {
+		// Several project folders of one app side by side are several songs. A
+		// row that still lists them as one is not put on the map: its scan
+		// lists each as its own song first (side-by-side-songs 22).
+		if fileType, bundle, _ := folderdigest.ProjectFormatFileType(observed.Format); bundle && len(usable) > 1 && observed.Project == nil {
 			result.State, result.Reason = "projects_side_by_side", sideBySideReason(observed.Format, len(usable), fileType)
 			return result, nil
 		}
@@ -225,7 +225,9 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		var newest DirectoryRow
 		for _, name := range usable {
 			for _, row := range rows {
-				if row.Name == name && projectEntryRow(row) {
+				// A side-by-side song is its very project folder, by identity.
+				if row.Name == name && projectEntryRow(row) &&
+					(observed.Project == nil || (row.IsDir && row.Identity == observed.Project.Identity)) {
 					if len(verified) == 0 || row.ModifiedAt.After(newest.ModifiedAt) ||
 						(row.ModifiedAt.Equal(newest.ModifiedAt) && row.Name < newest.Name) {
 						newest = row
@@ -238,10 +240,26 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		if len(verified) != len(usable) {
 			continue // An observed entry disappeared or changed; do not guess a replacement.
 		}
+		// A row whose folder holds projects side by side now is not put on the
+		// map, whatever it listed before: its review lists each first (22).
+		if observed.Project == nil {
+			if live, recognized := recognizedProject(observed.RelativeFolder, observed.FileIdentity, rows); recognized {
+				if projects := live.sideBySideProjects(); len(projects) > 0 {
+					fileType, _, _ := folderdigest.ProjectFormatFileType(projects[0].Format)
+					result.State, result.Reason = "projects_side_by_side", sideBySideReason(projects[0].Format, len(projects), fileType)
+					result.BlueprintID, result.ProjectRoleLabels = "", nil
+					return result, nil
+				}
+			}
+		}
 		// This path is derived only from the pinned approved root and exact
 		// observed relative folder. It is an inert owner check, not a grant or
-		// a selection to pass to the project creator.
+		// a selection to pass to the project creator. A side-by-side song's work
+		// folder is its project folder: that is what one workspace owns.
 		folder := filepath.Join(root.Path, observed.RelativeFolder)
+		if observed.Project != nil {
+			folder = filepath.Join(folder, observed.Project.Name)
+		}
 		owner, ownerErr := projectconnection.FindFolderOwner(a.owners, folder, "")
 		if ownerErr != nil {
 			continue
@@ -265,7 +283,7 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		// folder as it is now is asked as well as the last scan, which may be
 		// older than a second app's file (or than this rule).
 		mixed := observed.Availability == "ambiguous"
-		if live, recognized := recognizedProject(observed.RelativeFolder, observed.FileIdentity, rows); recognized {
+		if live, recognized := recognizedProject(observed.RelativeFolder, observed.FileIdentity, rows); recognized && observed.Project == nil {
 			mixed = mixed || live.Ambiguous
 		}
 		if mixed {
@@ -456,7 +474,7 @@ func sideBySideReason(format string, count int, fileType string) string {
 	if label == "" {
 		label = fileType + " project"
 	}
-	return fmt.Sprintf("This folder holds %d %ss side by side. Ori cannot yet put each on the map as its own song, so this folder is not put on the map.", count, label)
+	return fmt.Sprintf("This folder holds %d %ss side by side, so it is not put on the map as one song. A scan lists each as its own song, and each can then go on the map by itself.", count, label)
 }
 
 // compatibleProjectTeams is shared by the inert read and the reviewed creator

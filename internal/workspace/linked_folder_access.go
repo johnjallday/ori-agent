@@ -139,7 +139,8 @@ func liveLinkedFolderRoots(refs []DirectoryReference, b MCPBinding) []string {
 	var roots []string
 	for _, ref := range refs {
 		grant, ok := grants[ref.ID]
-		if !ok || strings.TrimSpace(ref.Purpose) != "" || filepath.Clean(ref.Path) != filepath.Clean(grant.Path) {
+		if !ok || strings.TrimSpace(ref.Purpose) != "" || filepath.Clean(ref.Path) != filepath.Clean(grant.Path) ||
+			pathInProjectFolder(grant.Path) {
 			continue
 		}
 		path := filepath.Clean(grant.Path)
@@ -492,6 +493,9 @@ type LinkedFolderView struct {
 	Missing bool `json:"missing,omitempty"`
 	// Internal marks the workspace's own folder, which is not a linked folder.
 	Internal bool `json:"internal,omitempty"`
+	// Project marks a link that is itself one project folder: Files shows it as
+	// one row and never opens it.
+	Project bool `json:"project,omitempty"`
 }
 
 // ViewLinkedFolder describes one link. ownFolder is the workspace's own folder.
@@ -500,6 +504,7 @@ func (w *Workspace) ViewLinkedFolder(ref DirectoryReference, ownFolder string) L
 	view.Internal = ownFolder != "" && isPathWithin(filepath.Clean(ref.Path), filepath.Clean(ownFolder))
 	info, err := os.Stat(ref.Path) // #nosec G304 G703 -- a folder the user linked; existence-only presentation
 	view.Missing = err != nil || !info.IsDir()
+	view.Project = pathInProjectFolder(ref.Path)
 	// A folder that is away keeps the access it was given: the label must not
 	// change because a drive is unplugged.
 	if w.AgentsCanChangeFolder(ref.Path) || (view.Missing && w.linkedFolderGrantReached(ref.ID)) {

@@ -59,7 +59,8 @@ func summaryDirectoryMatches(ws *workspace.Workspace, scope workspace.FolderSumm
 		return false
 	}
 	info, err := os.Lstat(ref.Path) // #nosec G304 G703 -- exact persisted grant, no content access
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+	// A grant that is itself a project folder is never summarized from inside.
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || folderdigest.IsProjectBundle(info.Name()) {
 		return false
 	}
 	identity, err := projectlibrary.DirectoryIdentity(info)

@@ -198,6 +198,35 @@ const ACTIVATION_STATE_LABELS = {
   projects_side_by_side: 'Several projects side by side'
 };
 
+// The review of rows a scan would list as their songs (side-by-side songs):
+// "<row>: 1 song becomes N songs." and what happens to what is written on the
+// row. Nothing is applied until the owner confirms it.
+export function splitReviewLines(splits) {
+  const lines = [];
+  for (const split of Array.isArray(splits) ? splits : []) {
+    if (!split || typeof split.line !== 'string') continue;
+    lines.push(split.line);
+    const songs = Array.isArray(split.songs) ? split.songs.filter(Boolean) : [];
+    const tags = Array.isArray(split.tags) ? split.tags.filter(Boolean) : [];
+    if (split.continues) {
+      const others = songs.filter(name => name !== split.continues);
+      lines.push(`${split.continues} keeps everything written on the row.`);
+      if (others.length)
+        lines.push(
+          `New: ${others.join(', ')}${tags.length ? `, with the tags ${tags.join(', ')}` : ''}.`
+        );
+      continue;
+    }
+    if (songs.length) lines.push(`The songs: ${songs.join(', ')}.`);
+    if (tags.length) lines.push(`Each song gets the row's tags: ${tags.join(', ')}.`);
+    const dropped = (Array.isArray(split.dropped) ? split.dropped : [])
+      .map(item => item?.label)
+      .filter(Boolean);
+    if (dropped.length) lines.push(`Dropped from the row: ${dropped.join(', ')}.`);
+  }
+  return lines;
+}
+
 export function activationStateLabel(state) {
   // Own properties only: a state like "__proto__" or "toString" must not resolve
   // to something inherited from Object.prototype.
@@ -6180,7 +6209,13 @@ export class ProjectLibraryPanel {
     rootID,
     trigger,
     scopeID = '',
-    { confirmed = false, includeSubfolders = false, reviewTree, openPicker = true } = {}
+    {
+      confirmed = false,
+      includeSubfolders = false,
+      reviewTree,
+      openPicker = true,
+      redrawn = false
+    } = {}
   ) {
     // The one-click Rescan keeps its shallow consent. Nested discovery always
     // has its own server-bound review; a narrower choice stays narrow.
@@ -6216,9 +6251,30 @@ export class ProjectLibraryPanel {
     } else {
       review = await askReview();
     }
+    // Rows this scan would list as their songs. Rescan, which skips the
+    // confirmation page, stops for them, and nothing is applied before the
+    // owner confirms (side-by-side songs).
+    const splits = Array.isArray(review.splits) ? review.splits : [];
+    const splitLines = splits.length
+      ? [...splitReviewLines(splits), 'Nothing changes until you confirm.']
+      : [];
+    if (confirmed && splits.length) {
+      if (
+        !(await this.confirm(
+          'Some rows become songs of their own',
+          splitLines,
+          'List them as songs',
+          trigger
+        ))
+      ) {
+        await this.refresh(); // The inert review still advances the Home document revision.
+        this.status('Nothing changed. Each row stays one row until you confirm its songs.');
+        return null;
+      }
+    }
     if (
       !confirmed &&
-      !(tree && reviewTree
+      !(tree && reviewTree && !splits.length
         ? await reviewTree(review)
         : await this.confirm(
             tree
@@ -6238,7 +6294,8 @@ export class ProjectLibraryPanel {
               `At most ${review.max_entries} entries. Partial or skipped coverage will remain visible.`,
               ...(review.interrupts_prior_scan
                 ? ['This also marks an interrupted prior scan as interrupted.']
-                : [])
+                : []),
+              ...splitLines
             ],
             tree ? 'Scan folder and subfolders' : 'Scan metadata',
             trigger
@@ -6248,18 +6305,33 @@ export class ProjectLibraryPanel {
       this.status('Scan canceled. The folder was not read.');
       return null;
     }
+    // A folder that changed since its review: nothing was applied; draw the
+    // review again, once.
+    const redraw = () =>
+      this.scanRootFlow(rootID, trigger, scopeID, {
+        confirmed,
+        includeSubfolders,
+        reviewTree,
+        openPicker,
+        redrawn: true
+      });
     const idempotencyKey = operationKey('scan');
     const commit = () =>
       this.post(`/roots/${encodeURIComponent(rootID)}/scans/commit`, {
         review_token: review.token,
         idempotency_key: idempotencyKey,
         confirm: true,
+        ...(splits.length ? { apply_splits: true } : {}),
         ...selection
       });
     let receipt;
     try {
       receipt = await commit();
     } catch (error) {
+      if (error.reason === 'split_changed' && !redrawn) {
+        await this.refresh();
+        return redraw();
+      }
       // A definite refusal (4xx) is final. No answer at all (a dropped
       // connection) or a server error is uncertain: the scan may have been
       // recorded. The same review and key are a replay on the server, which
@@ -6280,6 +6352,7 @@ export class ProjectLibraryPanel {
       }
     }
     await this.refresh();
+    if (receipt.partial_reason === 'split_changed' && !redrawn) return redraw();
     this.status(
       `${label(receipt.status)} scan · ${receipt.entries_seen} entries seen · ${receipt.skipped_links + receipt.skipped_other} skipped${receipt.partial_reason ? ` · ${receipt.partial_reason}` : ''}.`
     );

@@ -19,7 +19,8 @@ func folderSummaryScope(ws *workspace.Workspace) (workspace.FolderSummaryScope, 
 		return workspace.FolderSummaryScope{}, false
 	}
 	if locator != nil {
-		if locator.Kind != workspace.ProjectEntryDirectoryReference {
+		// A grant that is itself one project folder is never summarized from inside.
+		if locator.Kind != workspace.ProjectEntryDirectoryReference || locator.IsReference() {
 			return workspace.FolderSummaryScope{}, false
 		}
 		id, entry = locator.DirectoryReferenceID, locator.RelativePath

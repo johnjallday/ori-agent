@@ -218,7 +218,10 @@ func (s *Service) childProjectRoot(childID string) (string, error) {
 		return "", ErrOperationFailed
 	}
 	entry, err := workspace.ResolveProjectEntry(child, workspaceRoot)
-	if err != nil {
+	// A song whose work folder is its one project folder has no folder of its
+	// own beside the project to copy into: never inside the project, never
+	// the folder it shares with other songs.
+	if err != nil || entry.Locator.IsReference() {
 		return "", ErrOperationFailed
 	}
 	return filepath.Dir(entry.AbsolutePath), nil
@@ -294,7 +297,8 @@ func (s *Service) buildCopyPlan(ctx context.Context, homeID, childID string, ent
 		return copyPlan{}, ErrOperationFailed
 	}
 	projectEntry, err := workspace.ResolveProjectEntry(child, workspaceRoot)
-	if err != nil {
+	// No copies for a song whose work folder is its one project folder (above).
+	if err != nil || projectEntry.Locator.IsReference() {
 		return copyPlan{}, ErrOperationFailed
 	}
 	projectRoot := filepath.Dir(projectEntry.AbsolutePath)

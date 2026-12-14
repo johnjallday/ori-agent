@@ -48,8 +48,8 @@ func forgetImpact(doc Document, state *workspace.AssistantProgramState, entryID 
 		SourceCount: len(entry.Observations)}
 	if impact.ProjectName == "" {
 		for _, source := range entry.Observations {
-			if source.RelativeFolder != "" {
-				impact.ProjectName = filepath.Base(source.RelativeFolder)
+			if source.RelativeFolder != "" || source.Project != nil {
+				impact.ProjectName = source.songName("")
 				break
 			}
 			for _, root := range doc.Roots {
@@ -180,37 +180,7 @@ func (s *Store) CommitForget(scope Scope, entryID, token, key string) (bool, err
 					receipt.Revision == current.Revision && receipt.ConsumedAt == nil && receipt.ExpiresAt.After(s.now().UTC()) {
 					at := s.now().UTC()
 					receipt.ConsumedAt = &at
-					for i := range current.Entries {
-						if current.Entries[i].ID == entryID {
-							current.Entries = append(current.Entries[:i], current.Entries[i+1:]...)
-							break
-						}
-					}
-					if current.Queue != nil && current.Queue.Status != "active" {
-						for _, id := range current.Queue.IDs {
-							if id == entryID {
-								archiveTerminalQueue(current)
-								break
-							}
-						}
-					} else {
-						redactHandledQueueEntry(current, entryID, s.now().UTC())
-					}
-					kept := current.Sessions[:0]
-					for _, session := range current.Sessions {
-						if session.EntryID != entryID {
-							kept = append(kept, session)
-						}
-					}
-					current.Sessions = kept
-					remaining := current.Proposals[:0]
-					for _, proposal := range current.Proposals {
-						if proposal.EntryID != entryID {
-							remaining = append(remaining, proposal)
-						}
-					}
-					current.Proposals = remaining
-					forgetArrangements(current, entryID, at)
+					removeEntryRecords(current, entryID, at)
 					return entryID, nil
 				}
 			}

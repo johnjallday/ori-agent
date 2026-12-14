@@ -195,6 +195,10 @@ test('each song that stays says why', () => {
     [
       { reason: 'limit' },
       'one move takes at most 500 folders; make the folders match again for the rest'
+    ],
+    [
+      { reason: 'side_by_side' },
+      'its project sits beside others in one folder, and moving that folder would move them too'
     ]
   ];
   for (const [stay, words] of cases) assert.equal(stayReason(stay, WORDS), words);

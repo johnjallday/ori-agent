@@ -491,9 +491,16 @@ func TestReadingRefusesWhatItCannotMean(t *testing.T) {
 func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 	want := map[string]int{
 		// Reconcile, link, validate, store, forget. model.go also reads every
-		// stored observation's earlier "ambiguous" as it is decoded.
-		"projectlibrary/reconcile.go": 20, "projectlibrary/link_association.go": 7, "projectlibrary/model.go": 6,
-		"projectlibrary/scans.go": 7, "projectlibrary/forget.go": 5,
+		// stored observation's earlier "ambiguous" as it is decoded. Reconcile
+		// also reads every stored song, a left-out one included, to decide
+		// whether a folder's project folders are songs of their own
+		// (side-by-side-songs): a left-out song still holds its place, and the
+		// songs a confirmed split made take its row's tags. split.go plans a
+		// row's split and removes a replaced row the way Forget does (Forget
+		// now calls it): a left-out row is split like any other, and its songs
+		// stay left out by their folder (requirement 25).
+		"projectlibrary/reconcile.go": 23, "projectlibrary/link_association.go": 7, "projectlibrary/model.go": 6,
+		"projectlibrary/scans.go": 7, "projectlibrary/split.go": 4,
 		"projectlibrary/arrangements.go": 1, "projectlibrary/collection_effects.go": 3,
 		"projectlibrary/collection_correction.go": 2, "projectlibrary/collection_review_page.go": 2,
 		"projectlibrary/fields.go": 3, "projectlibrary/fields_bulk.go": 6, "projectlibrary/song_details.go": 3,
@@ -520,8 +527,9 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		// weighs every loose folder, an older version left out included, by the
 		// reading's index, and knows where every folder is now by its identity
 		// (a scan's listing may predate a move); the choices that follow a moved folder keep each
-		// song's place on the list, read from the same index.
-		"projectlibrary/folders_match.go": 4, "projectlibrary/folders_choices.go": 4,
+		// song's place on the list, read from the same index. A side-by-side
+		// song stays, named from its own entry (side-by-side-songs 30).
+		"projectlibrary/folders_match.go": 5, "projectlibrary/folders_choices.go": 4,
 		// Outside the package: a saved entry's own fields, format or link.
 		"sessionhttp/assistant_library_open.go": 3, "sessionhttp/assistant_library_actions.go": 1,
 		"sessionhttp/project_card_words.go": 1,

@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -31,6 +32,9 @@ var (
 	ErrBrowserChanged     = errors.New("the project folder, file or permission changed. Refresh Files")
 	ErrBrowserMissing     = errors.New("the project folder or file is missing")
 	ErrBrowserLarge       = errors.New("this file exceeds the preview limit")
+	// ErrBrowserProject: the song's work folder is its one project folder,
+	// which is never listed or read inside (side-by-side-songs 12).
+	ErrBrowserProject = errors.New("this song is one project folder, which Ori never opens")
 )
 
 type BrowserEntry struct {
@@ -96,9 +100,17 @@ func (s *Store) browserSource(scope Scope, entryID string) (browserSource, error
 		return fail, ErrBrowserDenied
 	}
 	entry := sessionEntry(doc, entryID)
+	// A song that is one project folder has nothing to browse, on the map or
+	// not: say that, rather than that its folder is not granted.
+	if entry != nil && slices.ContainsFunc(entry.Observations, func(o Observation) bool { return o.Project != nil }) {
+		return fail, ErrBrowserProject
+	}
 	source, err := s.linkedReference(scope, state, entry)
 	if err != nil {
 		return fail, err
+	}
+	if source.Locator.IsReference() {
+		return fail, ErrBrowserProject
 	}
 	identity := ""
 	for _, observed := range entry.Observations {

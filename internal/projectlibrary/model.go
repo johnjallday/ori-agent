@@ -178,6 +178,73 @@ type Observation struct {
 	// its folder here (a relink, library-upkeep FR8). Nil: it did not move, or
 	// the observation was stored before relinks existed.
 	MovedFrom *MovedFrom `json:"moved_from,omitempty"`
+	// Project is set when this song is one project folder of several that sit
+	// side by side in RelativeFolder (side-by-side-songs): the song is that
+	// project folder alone, known by its own identity. RelativeFolder and
+	// FileIdentity stay the folder's, the place the song is listed from, so no
+	// reader lists inside the project. Alternates is then exactly its name. Nil
+	// for every other song: the song is the folder, as before.
+	Project *ObservedProject `json:"project,omitempty"`
+}
+
+// ObservedProject is the one project folder a side-by-side song is: its name
+// in the folder and the identity the listing saw. A same-named replacement is
+// another project, never this song.
+type ObservedProject struct {
+	Name     string `json:"name"`
+	Identity string `json:"identity"`
+}
+
+func (p *ObservedProject) valid(o Observation) bool {
+	if p == nil {
+		return true
+	}
+	fileType, bundle, ok := folderdigest.ProjectFormatFileType(o.Format)
+	return ok && bundle && p.Name != "" && filepath.Base(p.Name) == p.Name && validText(p.Name, 240) &&
+		strings.EqualFold(filepath.Ext(p.Name), fileType) && folderdigest.IsProjectBundle(p.Name) &&
+		p.Identity != "" && validText(p.Identity, 160) && len(o.Alternates) == 1 && o.Alternates[0] == p.Name &&
+		!o.MixedFormats && o.Facts == nil && len(o.OtherFacts) == 0
+}
+
+// placeKey is where an observation's song is listed: its folder, and for a
+// side-by-side song the project folder in it. Two songs never share one.
+func (o Observation) placeKey() string {
+	key := o.RootID + "\x00" + o.RelativeFolder + "\x00" + o.FileIdentity
+	if o.Project != nil {
+		key += "\x00" + o.Project.Name + "\x00" + o.Project.Identity
+	}
+	return key
+}
+
+// songPath is the song's own place below its root, in slash form: its folder,
+// or for a side-by-side song its project folder in that folder. Grouping by
+// folder reads it, so the side-by-side folder is its songs' folder.
+func (o Observation) songPath() string {
+	folder := filepath.ToSlash(o.RelativeFolder)
+	if o.Project == nil {
+		return folder
+	}
+	if folder == "" {
+		return o.Project.Name
+	}
+	return folder + "/" + o.Project.Name
+}
+
+// SongName is songName for a caller outside the package: the name the list
+// gives this song when the owner typed none.
+func (o Observation) SongName(rootPath string) string { return o.songName(rootPath) }
+
+// songName is the name a song is listed under when the owner typed none: a
+// side-by-side song's project folder without its file type, else its folder's
+// name (the root's own for a song at the root).
+func (o Observation) songName(rootPath string) string {
+	if o.Project != nil {
+		return strings.TrimSuffix(o.Project.Name, filepath.Ext(o.Project.Name))
+	}
+	if o.RelativeFolder == "" {
+		return filepath.Base(rootPath)
+	}
+	return filepath.Base(o.RelativeFolder)
 }
 
 // MovedFrom is the previous place of a relinked observation and the scan that
@@ -433,6 +500,11 @@ type ActivationBinding struct {
 	// Goal is the normalized goal the project is created with, part of the
 	// creator's reviewed input; empty creates it without one, as before.
 	Goal string `json:"goal,omitempty"`
+	// ProjectFolder says the song is one project folder of several side by
+	// side: ProjectFile is that folder (bound by ProjectFileIdentity) and the
+	// workspace's work folder is the project folder itself, never the folder it
+	// sits in. Absent for every other song.
+	ProjectFolder bool `json:"project_folder,omitempty"`
 }
 
 // maxActivationGoalRunes is the creator's own bound on a project's goal.
@@ -476,6 +548,9 @@ type ReviewReceipt struct {
 	Handoff          *ManagerHandoffReceipt   `json:"handoff_citation,omitempty"`
 	ExpiresAt        time.Time                `json:"expires_at"`
 	ConsumedAt       *time.Time               `json:"consumed_at,omitempty"`
+	// SplitDigest binds a scan review to the rows it showed would become their
+	// songs (side-by-side-songs). Absent when the review showed none.
+	SplitDigest string `json:"split_digest,omitempty"`
 }
 
 type OperationReceipt struct {
@@ -610,7 +685,7 @@ func (d Document) valid(scope Scope) bool {
 			if !roots[o.RootID] || seenRoots[o.RootID] || !validRelative(o.RelativeFolder) ||
 				o.FileIdentity == "" || !validText(o.FileIdentity, 160) || o.ScanID == "" || o.ScannedAt.IsZero() ||
 				len(o.Alternates) > 64 || (o.Facts != nil && !o.Facts.valid(o)) || !o.otherFactsValid() ||
-				(o.MovedFrom != nil && !o.MovedFrom.valid(o)) {
+				(o.MovedFrom != nil && !o.MovedFrom.valid(o)) || !o.Project.valid(o) {
 				return false
 			}
 			if !folderdigest.KnownProjectFormat(o.Format) {
@@ -804,7 +879,8 @@ func (d Document) valid(scope Scope) bool {
 			(review.Action == "activate_project" && (review.Activation == nil || !review.Activation.valid() || review.TargetID == "")) ||
 			(review.Activation != nil && (review.Action != "activate_project" || !review.Activation.valid())) ||
 			(review.SharedFrom != nil && (review.Action != "accept_session_recap" || !validHistoricalLink(scope.HomeID, review.SharedFrom))) ||
-			(review.Handoff != nil && (review.SharedFrom == nil || !validHandoffCitation(review.Handoff, review.SharedFrom))) {
+			(review.Handoff != nil && (review.SharedFrom == nil || !validHandoffCitation(review.Handoff, review.SharedFrom))) ||
+			(review.SplitDigest != "" && (!validDigest(review.SplitDigest) || !strings.HasPrefix(review.Action, "scan_"))) {
 			return false
 		}
 		used[review.Token] = true

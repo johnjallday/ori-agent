@@ -136,6 +136,14 @@ func (a *Adapter) Call(ctx context.Context, args string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// The filesystem server reads anywhere inside its roots; a project folder in
+	// one is named, never listed or read inside.
+	guarded := a.StandardFilesystem() || filesystemServer(a.server.GetConfig())
+	if guarded {
+		if err := refuseInsideProjectFolder(a.tool.Name, arguments); err != nil {
+			return "", err
+		}
+	}
 
 	// Call the MCP tool
 	result, err := a.server.CallTool(ctx, a.tool.Name, arguments)
@@ -158,6 +166,11 @@ func (a *Adapter) Call(ctx context.Context, args string) (string, error) {
 	formatted, err := a.formatResult(result)
 	if err != nil {
 		return "", err
+	}
+	if guarded {
+		if formatted, err = pruneProjectFolders(a.tool.Name, formatted); err != nil {
+			return "", err
+		}
 	}
 	return annotateGetFileInfoResult(a.tool.Name, formatted, arguments), nil
 }

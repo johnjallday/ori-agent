@@ -458,6 +458,54 @@ func TestFacts_PortfolioNeedsAHomeProviderShape(t *testing.T) {
 	}
 }
 
+// Project folders of one app side by side are a project each, counted as the
+// Base's own scan lists them (side-by-side-songs 27): a fed folder that holds
+// seven is a portfolio of seven, never one project, and none is walked into.
+func TestFacts_ProjectFoldersSideBySideAreProjectsOfTheirOwn(t *testing.T) {
+	var paths []string
+	for i := 1; i <= 7; i++ {
+		paths = append(paths, fmt.Sprintf("Song %d.logicx/Alternatives/ProjectData", i))
+	}
+	paths = append(paths, "bounce.wav")
+	m, facts := walk(t, build(t, paths...))
+	if facts.RootProject != nil || len(facts.Members) != 7 || facts.Portfolio == nil || facts.Portfolio.Count != 7 {
+		t.Fatalf("seven side by side: root %+v members %d portfolio %+v", facts.RootProject, len(facts.Members), facts.Portfolio)
+	}
+	for _, member := range facts.Members {
+		if member.Depth != 1 || member.Format != "logic" || strings.HasSuffix(member.Name, ".logicx") || !strings.HasPrefix(member.Path, "Song ") {
+			t.Fatalf("member: %+v", member)
+		}
+	}
+	for _, folder := range m.Folders {
+		if strings.Contains(folder.Path, ".logicx") {
+			t.Fatalf("walked into a project folder: %+v", folder)
+		}
+	}
+
+	_, nested := walk(t, build(t, "Sessions/A.logicx/x", "Sessions/B.logicx/x", "Sessions/C.logicx/x",
+		"One/One.logicx/x", "Two/Two.logicx/x"))
+	if len(nested.Members) != 5 || nested.Portfolio == nil || nested.Portfolio.Count != 5 ||
+		len(nested.ProjectAreas) != 1 || nested.ProjectAreas[0] != "Sessions" {
+		t.Fatalf("a side-by-side folder beside two song folders: %+v", nested)
+	}
+
+	// Beside another app's project file the folder stays one project.
+	_, mixed := walk(t, build(t, "Mixed/A.logicx/x", "Mixed/B.logicx/x", "Mixed/Song.rpp"))
+	if len(mixed.Members) != 1 {
+		t.Fatalf("a folder of two apps: %+v", mixed.Members)
+	}
+
+	// Short of a portfolio the facts are as before: a fed folder of three is one
+	// project (no stage makes a workspace of a project folder).
+	_, few := walk(t, build(t, "A.logicx/x", "B.logicx/x", "C.logicx/x"))
+	if few.RootProject == nil || len(few.Members) != 0 || few.Portfolio != nil || StageFor(few) != StageTools {
+		t.Fatalf("three side by side, no portfolio: %+v", few)
+	}
+	if StageFor(facts) != StageHome {
+		t.Fatalf("seven side by side: stage %s", StageFor(facts))
+	}
+}
+
 func TestCleanRel_RefusesEscapes(t *testing.T) {
 	for _, bad := range []string{"/etc", "..", "../x", "a/../../b", "a//b", "a/./b", `a\b`, "./a"} {
 		if _, err := CleanRel(bad); err == nil {

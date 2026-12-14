@@ -64,7 +64,8 @@ func TestFolderLibraryReview_ExactAlbumsStayDraftOnlyForBuildAndExplicitSupport(
 		t.Fatal(err)
 	}
 	observation, err := observations.Observe(ctx, target, "chip", "music")
-	if err != nil || observation.Files != 8 || observation.Entries != 15 {
+	// 14 entries: the Logic sketch is a project folder, never walked into.
+	if err != nil || observation.Files != 8 || observation.Entries != 14 {
 		t.Fatalf("exact build observation: %+v %v", observation, err)
 	}
 	recognized, err := observations.Recognize(ctx, target, observation.ID)

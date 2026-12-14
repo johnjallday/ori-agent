@@ -15,7 +15,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 seed <server-url> <ori-demo-sandbox> [--update]" >&2
+  echo "usage: $0 seed <server-url> <ori-demo-sandbox> [--update|--side-by-side]" >&2
   exit 2
 }
 [[ "${1:-}" == seed && -n "${2:-}" && -n "${3:-}" && -d "${3:-}" ]] || usage
@@ -24,10 +24,16 @@ sandbox="$(cd "$3" && pwd)"
 # --update: journey 3's Base instead, on the release the sandbox installed
 # (stage it with --music-ref v0.13.0): REAPER songs in "Album One", one of
 # them on the map, and songs with tags and a key.
+# --side-by-side: the side-by-side-songs acceptance Base: "Logic Sessions"
+# listed as one row with tags, a Key and a pass; "Low Tide" (one Logic project,
+# tagged, with a Key); "Harbor Lights" (one Logic project) on the map; REAPER
+# and Ableton songs. A new folder of seven Logic projects is made at
+# <sandbox>/side-by-side-new/New Sessions for the owner to link.
 journey=both
 case "${4:-}" in
   "") ;;
   --update) journey=update ;;
+  --side-by-side) journey=side-by-side ;;
   *) usage ;;
 esac
 case "$(basename "$sandbox")" in
@@ -62,7 +68,7 @@ for dir in "$root"/exports/*/; do
   curl -sf -X POST "$url/api/workspaces/import" -H 'Content-Type: application/json' -d "$body" >/dev/null
 done
 # The song on the map belongs to the Base, as a real Set up leaves it.
-if [[ "$journey" == update ]]; then
+if [[ "$journey" == update || "$journey" == side-by-side ]]; then
   curl -sf -X PATCH "$url/api/workspaces/song-000-workspace" -H 'Content-Type: application/json' \
     -d '{"parent_id":"songs-home"}' >/dev/null
 fi

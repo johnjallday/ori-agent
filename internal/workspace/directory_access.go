@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 // Bounds for one listing of a linked directory (FR54).
@@ -34,9 +36,46 @@ type DirectoryEntry struct {
 	folderVerified bool          // admitted and witnessed by openContainedDir
 	Name           string        `json:"name"`
 	RelativePath   string        `json:"path"`
-	Kind           string        `json:"kind"` // file | folder | link
+	Kind           string        `json:"kind"` // file | folder | link | project | other
 	Size           int64         `json:"size,omitempty"`
 	ModTime        time.Time     `json:"modified"`
+}
+
+// DirectoryEntryProject is the kind of a listed project folder (a folder the
+// host table marks as one project): it is named as one row and never entered,
+// listed or read inside.
+const DirectoryEntryProject = "project"
+
+// ErrDirectoryProject refuses a listing or read inside a project folder.
+var ErrDirectoryProject = errors.New("access denied: a project folder is not opened")
+
+// insideProjectFolder reports whether root, or any component of root or of
+// rel below it, is a project folder the host table marks.
+func insideProjectFolder(root, rel string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(root)), "/") {
+		if folderdigest.IsProjectBundle(part) {
+			return true
+		}
+	}
+	if rel == "" || rel == "." {
+		return false
+	}
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(rel)), "/") {
+		if folderdigest.IsProjectBundle(part) {
+			return true
+		}
+	}
+	return false
+}
+
+// pathInProjectFolder is insideProjectFolder for one path as it is named and
+// as its links resolve: a link given a plain name still leads into a project.
+func pathInProjectFolder(path string) bool {
+	if insideProjectFolder(path, "") {
+		return true
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	return err == nil && insideProjectFolder(resolved, "")
 }
 
 // DirectoryListing is a bounded listing.
@@ -70,12 +109,19 @@ func (w *Workspace) ResolveDirectoryPath(dirID, relativePath string) (*Directory
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve directory path: %w", err)
 	}
+	if insideProjectFolder(root, rel) || pathInProjectFolder(root) {
+		return nil, "", ErrDirectoryProject
+	}
 	abs := root
 	if rel != "" {
 		abs = filepath.Join(root, rel)
 	}
 	if !pathWithinRootAfterSymlinks(abs, root) {
 		return nil, "", ErrDirectoryPathOutside
+	}
+	// A link inside the folder may name a project folder under a plain name.
+	if pathInProjectFolder(abs) {
+		return nil, "", ErrDirectoryProject
 	}
 	return dir, abs, nil
 }
@@ -156,6 +202,8 @@ func (w *Workspace) ListDirectoryEntries(dirID, relativePath string, depth int) 
 			switch {
 			case mode&os.ModeSymlink != 0:
 				item.Kind = "link"
+			case entry.IsDir() && folderdigest.IsProjectBundle(name):
+				item.Kind = DirectoryEntryProject // named, never listed inside
 			case entry.IsDir():
 				item.Kind = "folder"
 			default:
@@ -209,6 +257,10 @@ func (w *Workspace) OpenDirectoryFile(dirID, relativePath string) (*DirectoryRef
 	}
 	if !isPathWithin(resolved, root) {
 		return nil, "", nil, ErrDirectoryPathOutside
+	}
+	// A link inside the folder may lead into a project folder under a plain name.
+	if inside, relErr := filepath.Rel(root, resolved); relErr != nil || insideProjectFolder(root, inside) {
+		return nil, "", nil, ErrDirectoryProject
 	}
 	info, err := os.Stat(resolved) // #nosec G304 G703 -- symlink-resolved and contained in the linked directory just above
 	if err != nil {

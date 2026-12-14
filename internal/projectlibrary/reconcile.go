@@ -3,6 +3,7 @@ package projectlibrary
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -26,6 +27,14 @@ type reconcileResult struct {
 // needs the same folder identity, the same format and a shared project-file
 // name, and never a guess between several.
 func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root, store workspace.Store, scope Scope) (reconcileResult, error) {
+	return reconcileCandidatesSplitting(doc, scan, observed, root, store, scope, nil)
+}
+
+// reconcileCandidatesSplitting is reconcileCandidates with the owner's
+// confirmed split, if any (side-by-side-songs 16 to 25): applied first, in this
+// same scratch document, and only by a complete listing. A refused split
+// returns ErrSplitChanged and the caller keeps nothing.
+func reconcileCandidatesSplitting(doc *Document, scan Scan, observed Discovery, root Root, store workspace.Store, scope Scope, consent *splitConsent) (reconcileResult, error) {
 	var result reconcileResult
 	if doc == nil || store == nil || observed.RootID != scan.RootID || observed.Scope != scan.Scope ||
 		observed.StartedAt.IsZero() || len(observed.Candidates) > maxEntries {
@@ -54,11 +63,42 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 				return result, ErrCorrupt
 			}
 		}
+		if candidate.Project != nil || len(candidate.Projects) > 64 {
+			return result, ErrCorrupt
+		}
+		seenProjects := map[string]bool{}
+		for _, project := range candidate.Projects {
+			if project.Name == "" || filepath.Base(project.Name) != project.Name || !validText(project.Name, 240) ||
+				!folderdigest.IsProjectBundle(project.Name) || seenProjects[project.Name] ||
+				project.Identity == "" || !validText(project.Identity, 160) {
+				return result, ErrCorrupt
+			}
+			if _, bundle, ok := folderdigest.ProjectFormatFileType(project.Format); !ok || !bundle {
+				return result, ErrCorrupt
+			}
+			seenProjects[project.Name] = true
+		}
 		// A candidate that moved or was replaced after the scan cannot become
 		// an association even if its former name still appears in the result.
 		if !directoryMatches(root, candidate.RelativeFolder, candidate.FileIdentity) {
 			return result, ErrUnavailable
 		}
+	}
+	// A confirmed split turns its rows into their songs' starting point first.
+	// A partial listing splits nothing (25): the rows stay as they are.
+	var splitTags map[string][]string
+	if consent != nil && observed.PartialReason == "" {
+		var err error
+		if splitTags, err = applySplits(doc, root, observed.Candidates, consent); err != nil {
+			return result, err
+		}
+	}
+	// The songs this listing found: a folder is one song, except where its
+	// project folders are songs of their own (side-by-side-songs). That shape
+	// is the Base's record's to decide, never the walk's.
+	observed.Candidates = songCandidates(*doc, root, observed.Candidates)
+	if len(observed.Candidates) > maxEntries {
+		return result, ErrLimit
 	}
 	// Read Home membership once, not for every discovered folder. The exact
 	// child link is still rechecked when a link-only entry could be adopted.
@@ -79,31 +119,36 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 		}
 		break
 	}
-	// Every folder this scan saw, before any entry is written: a relink may
-	// only take a prior observation this scan did not see again.
+	// Every song this scan saw, before any entry is written: a relink may only
+	// take a prior observation this scan did not see again.
 	observedKeys := map[string]bool{}
 	for _, candidate := range observed.Candidates {
-		observedKeys[candidate.RelativeFolder+"\x00"+candidate.FileIdentity] = true
+		observedKeys[candidate.observation(root, scan, observed).placeKey()] = true
 	}
 	relinks := planRelinks(*doc, scan, observed, root, observedKeys)
 	result.RelinkConflicts = relinks.conflicts
+	var created []int
 	for index, candidate := range observed.Candidates {
-		observation := Observation{RootID: root.ID, RelativeFolder: candidate.RelativeFolder,
-			FileIdentity: candidate.FileIdentity, Format: candidate.Format,
-			Alternates: append([]string(nil), candidate.Alternates...),
-			ScanID:     scan.ID, ScannedAt: observed.StartedAt, LastCheckedAt: observed.StartedAt,
-			FileModifiedAt: candidate.FileModifiedAt.UTC(), Availability: "available"}
-		if candidate.Ambiguous {
-			observation.Availability, observation.MixedFormats = "ambiguous", true
-		}
+		observation := candidate.observation(root, scan, observed)
 		entryIndex, observationIndex, err := findExactObservation(*doc, observation)
 		if err != nil {
 			return result, err
 		}
 		if entryIndex >= 0 {
-			// Facts stay only while the file that dates the song is the very
-			// file they were read from; otherwise the fact pass reads it again.
-			keepFacts(&observation, doc.Entries[entryIndex].Observations[observationIndex], candidate)
+			prior := doc.Entries[entryIndex].Observations[observationIndex]
+			if doc.Entries[entryIndex].Link == nil && prior.Project == nil && len(candidate.sideBySideProjects()) > 0 &&
+				slices.ContainsFunc(prior.Alternates, folderdigest.IsProjectBundle) {
+				// A row that listed a project folder and whose folder now holds
+				// several side by side keeps the project files it listed until its
+				// review splits it (side-by-side-songs 20, 22): a row that held one
+				// project folder is still known as that project's row when the
+				// review comes. Everything else is the listing's, as for any song.
+				observation.Format, observation.Alternates = prior.Format, prior.Alternates
+			} else {
+				// Facts stay only while the file that dates the song is the very
+				// file they were read from; otherwise the fact pass reads it again.
+				keepFacts(&observation, prior, candidate)
+			}
 			doc.Entries[entryIndex].Observations[observationIndex] = observation
 			doc.Entries[entryIndex].Revision++
 			continue
@@ -146,7 +191,9 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 		}
 		doc.Entries = append(doc.Entries, Entry{ID: newID(), Revision: 1,
 			Observations: []Observation{observation}})
+		created = append(created, len(doc.Entries)-1)
 	}
+	carrySplitTags(doc, created, splitTags, consent)
 	// A partial scan has not covered every prior observation. Even an empty
 	// partial result may not erase or mark any unvisited project as missing.
 	if observed.PartialReason != "" {
@@ -155,8 +202,7 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 	for i := range doc.Entries {
 		for j := range doc.Entries[i].Observations {
 			prior := &doc.Entries[i].Observations[j]
-			if prior.RootID != root.ID || !scan.covers(prior.RelativeFolder) ||
-				observedKeys[prior.RelativeFolder+"\x00"+prior.FileIdentity] {
+			if prior.RootID != root.ID || !scan.covers(prior.RelativeFolder) || observedKeys[prior.placeKey()] {
 				continue
 			}
 			if prior.Availability != "unavailable" {
@@ -167,6 +213,86 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 		}
 	}
 	return result, nil
+}
+
+// observation is what one listed song records: where it was listed, its
+// format and files, and when.
+func (c Candidate) observation(root Root, scan Scan, observed Discovery) Observation {
+	observation := Observation{RootID: root.ID, RelativeFolder: c.RelativeFolder,
+		FileIdentity: c.FileIdentity, Format: c.Format,
+		Alternates: append([]string(nil), c.Alternates...),
+		ScanID:     scan.ID, ScannedAt: observed.StartedAt, LastCheckedAt: observed.StartedAt,
+		FileModifiedAt: c.FileModifiedAt.UTC(), Availability: "available"}
+	if c.Project != nil {
+		project := *c.Project
+		observation.Project = &project
+		return observation
+	}
+	if c.Ambiguous {
+		observation.Availability, observation.MixedFormats = "ambiguous", true
+	}
+	return observation
+}
+
+// songCandidates turns a listing's folder candidates into the songs it found.
+// A folder is one song, as before, unless its project folders are songs of
+// their own (side-by-side-songs requirements 1 and 6):
+//   - a folder the Base already lists as one song stays one song: one on the
+//     map keeps its shape (6.1), and one that is not is replaced only through
+//     its own review, never by a scan alone (22);
+//   - otherwise its project folders are songs of their own when two or more
+//     of one app sit side by side, when the Base already lists a project
+//     folder there as its own song (the last one left stays so, 6.2), or when
+//     one of them is a song of its own that moved here.
+//
+// Files beside the project folders belong to no song (8); a project file of
+// another app saved beside songs of their own does not turn them back into
+// one folder song.
+func songCandidates(doc Document, root Root, folders []Candidate) []Candidate {
+	folderSong, projectSongs, knownProjects := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	// Folder songs by folder identity: one moved or renamed is still the row the
+	// Base holds, carried by today's relink rule, never split by a scan.
+	folderRows := map[string][]Observation{}
+	for _, entry := range doc.Entries {
+		for _, observed := range entry.Observations {
+			if observed.Project != nil {
+				knownProjects[observed.Format+"\x00"+observed.Project.Identity] = true
+			} else {
+				folderRows[observed.FileIdentity] = append(folderRows[observed.FileIdentity], observed)
+			}
+			if observed.RootID != root.ID {
+				continue
+			}
+			folder := observed.RelativeFolder + "\x00" + observed.FileIdentity
+			if observed.Project != nil {
+				projectSongs[folder] = true
+			} else {
+				folderSong[folder] = true
+			}
+		}
+	}
+	songs := make([]Candidate, 0, len(folders))
+	for _, candidate := range folders {
+		folder := candidate.RelativeFolder + "\x00" + candidate.FileIdentity
+		moved := slices.ContainsFunc(folderRows[candidate.FileIdentity], func(prior Observation) bool {
+			return prior.Format == candidate.Format && sharesName(prior.Alternates, candidate.Alternates)
+		})
+		split := false
+		if len(candidate.Projects) > 0 && !folderSong[folder] && !moved {
+			split = len(candidate.sideBySideProjects()) > 0 || projectSongs[folder]
+			for _, project := range candidate.Projects {
+				split = split || knownProjects[project.Format+"\x00"+project.Identity]
+			}
+		}
+		if !split {
+			songs = append(songs, candidate)
+			continue
+		}
+		for _, project := range candidate.Projects {
+			songs = append(songs, candidate.projectCandidate(project))
+		}
+	}
+	return songs
 }
 
 // keepFacts carries a prior observation's facts over to the one a listing just
@@ -234,7 +360,8 @@ func planRelinks(doc Document, scan Scan, observed Discovery, root Root, observe
 	sources := map[int][]observationRef{}
 	claims := map[observationRef][]int{}
 	for index, candidate := range observed.Candidates {
-		probe := Observation{RootID: root.ID, RelativeFolder: candidate.RelativeFolder, FileIdentity: candidate.FileIdentity}
+		probe := Observation{RootID: root.ID, RelativeFolder: candidate.RelativeFolder, FileIdentity: candidate.FileIdentity,
+			Project: candidate.Project}
 		if entryIndex, _, err := findExactObservation(doc, probe); err != nil || entryIndex >= 0 {
 			continue
 		}
@@ -270,7 +397,18 @@ func relinkSources(doc Document, scan Scan, observed Discovery, root Root, candi
 	complete := observed.PartialReason == ""
 	for i, entry := range doc.Entries {
 		for j, prior := range entry.Observations {
-			if prior.FileIdentity != candidate.FileIdentity || prior.Format != candidate.Format ||
+			// A side-by-side song is its project folder: it moves only as that
+			// project folder (its identity), and a folder song only as a folder.
+			if (prior.Project == nil) != (candidate.Project == nil) {
+				continue
+			}
+			if candidate.Project != nil {
+				if prior.Project.Identity != candidate.Project.Identity || prior.Format != candidate.Format ||
+					prior.Project.Name != candidate.Project.Name ||
+					(prior.RootID == root.ID && prior.RelativeFolder == candidate.RelativeFolder) {
+					continue
+				}
+			} else if prior.FileIdentity != candidate.FileIdentity || prior.Format != candidate.Format ||
 				!sharesName(prior.Alternates, candidate.Alternates) ||
 				(prior.RootID == root.ID && prior.RelativeFolder == candidate.RelativeFolder) {
 				continue
@@ -284,8 +422,9 @@ func relinkSources(doc Document, scan Scan, observed Discovery, root Root, candi
 			}
 			gone := prior.Availability == "unavailable" ||
 				(prior.RootID == root.ID && complete && scan.covers(prior.RelativeFolder) &&
-					!observedKeys[prior.RelativeFolder+"\x00"+prior.FileIdentity]) ||
-				!directoryMatches(source, prior.RelativeFolder, prior.FileIdentity)
+					!observedKeys[prior.placeKey()]) ||
+				!directoryMatches(source, prior.RelativeFolder, prior.FileIdentity) ||
+				(prior.Project != nil && !projectFolderMatches(source, prior.RelativeFolder, prior.FileIdentity, *prior.Project))
 			if gone {
 				refs = append(refs, observationRef{entry: i, observation: j})
 			}
@@ -330,10 +469,10 @@ func scanCoversFolder(scanScope, relative string) bool {
 
 func findExactObservation(doc Document, candidate Observation) (int, int, error) {
 	foundEntry, foundObservation := -1, -1
+	key := candidate.placeKey()
 	for i, entry := range doc.Entries {
 		for j, prior := range entry.Observations {
-			if prior.RootID == candidate.RootID && prior.RelativeFolder == candidate.RelativeFolder &&
-				prior.FileIdentity == candidate.FileIdentity {
+			if prior.placeKey() == key {
 				if foundEntry >= 0 {
 					return -1, -1, ErrConflict
 				}
@@ -350,7 +489,9 @@ func findOverlappingObservation(doc Document, root Root, candidate Observation) 
 	for i, entry := range doc.Entries {
 		for _, prior := range entry.Observations {
 			if prior.RootID == root.ID || prior.FileIdentity != candidate.FileIdentity ||
-				(prior.Availability != "available" && prior.Availability != "ambiguous") {
+				(prior.Availability != "available" && prior.Availability != "ambiguous") ||
+				(prior.Project == nil) != (candidate.Project == nil) ||
+				(prior.Project != nil && *prior.Project != *candidate.Project) {
 				continue
 			}
 			for _, otherRoot := range doc.Roots {
@@ -374,6 +515,9 @@ func findExactLinkedEntry(doc Document, root Root, candidate Candidate, store wo
 		return -1, nil
 	}
 	selectedPath := filepath.Join(root.Path, candidate.RelativeFolder)
+	if candidate.Project != nil {
+		selectedPath = filepath.Join(selectedPath, candidate.Project.Name)
+	}
 	found := -1
 	key := workspace.AssistantProgramKey{OwnerUserID: scope.OwnerUserID, PluginID: scope.ProviderID, ProgramID: scope.ProgramID}
 	for i, entry := range doc.Entries {
@@ -412,13 +556,22 @@ func findExactLinkedEntry(doc Document, root Root, candidate Candidate, store wo
 		if err != nil || filepath.Clean(canonical) != selectedPath {
 			continue
 		}
-		entrySelected := false
-		for _, alternative := range candidate.Alternates {
-			entrySelected = entrySelected || alternative == locator.RelativePath
+		// A side-by-side song's workspace holds its project folder itself.
+		selected, folderEntry := locator.RelativePath, false
+		if candidate.Project != nil {
+			selected, folderEntry = candidate.Project.Name, true
 		}
-		selectedMarker, markerOK := folderdigest.MatchMarker(locator.RelativePath, false)
+		entrySelected := locator.IsReference() == (candidate.Project != nil)
+		if entrySelected {
+			entrySelected = false
+			for _, alternative := range candidate.Alternates {
+				entrySelected = entrySelected || alternative == selected
+			}
+		}
+		selectedMarker, markerOK := folderdigest.MatchMarker(selected, folderEntry)
 		if !entrySelected || !markerOK || selectedMarker.ProjectFormat != candidate.Format ||
-			!directoryMatches(root, candidate.RelativeFolder, candidate.FileIdentity) {
+			!directoryMatches(root, candidate.RelativeFolder, candidate.FileIdentity) ||
+			(candidate.Project != nil && !projectFolderMatches(root, candidate.RelativeFolder, candidate.FileIdentity, *candidate.Project)) {
 			return -1, ErrConflict
 		}
 		if found >= 0 {

@@ -109,6 +109,8 @@ export function songRow(rootId, song) {
       workspaceId: place.workspace_id,
       meta: { dirId: place.dir_id, dirName: song.name || '', path: place.path || '' }
     };
+  // A side-by-side song is its project folder: one row, never opened.
+  if (song.project === true) row.meta.projectFolder = true;
   if (workspaceId) row.song = workspaceId;
   else if (song.connection === 'catalog_only') row.project = song.entry_id;
   // A song that is here, on a Home that can record a move, moves its folder
@@ -135,6 +137,10 @@ const AWAY = {
     line: 'The folder is not linked for browsing.'
   }
 };
+
+// What a side-by-side song's row says when opened: it is its project folder,
+// which is listed as one row and never opened.
+export const PROJECT_FOLDER_LINE = 'One project folder. Ori never lists or reads inside it.';
 
 export function songAway(row) {
   return row?.kind === 'song' ? AWAY[row.meta?.state] || null : null;

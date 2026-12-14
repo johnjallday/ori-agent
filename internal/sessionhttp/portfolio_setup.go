@@ -242,7 +242,13 @@ func (h *Handler) FindPortfolioSong(ownerUserID, homeID, folder string) (string,
 	found := ""
 	for _, entry := range doc.KeptEntries() {
 		for _, observed := range entry.Observations {
-			if observed.RootID == root.ID && observed.RelativeFolder == relative {
+			// A folder of side-by-side songs is no one song; each song is found
+			// by its own project folder.
+			place := observed.RelativeFolder
+			if observed.Project != nil {
+				place = filepath.Join(observed.RelativeFolder, observed.Project.Name)
+			}
+			if observed.RootID == root.ID && place == relative {
 				if found != "" && found != entry.ID {
 					return "", ErrLibrarySongNotListed
 				}

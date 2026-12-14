@@ -61,6 +61,7 @@ import {
   OTHER_FOLDERS,
   groupRow,
   onlySongsLine,
+  PROJECT_FOLDER_LINE,
   readSongsPage,
   songAway,
   songMark,
@@ -104,7 +105,13 @@ const sections = [
   ['notes', 'Notes']
 ];
 
-const linkedBranch = row => row.kind === 'linked' || row.kind === 'linkedFolder';
+// A row a song's mark can name: a folder, or a project folder listed as one
+// row (a song that sits beside others is its project folder).
+const markable = row =>
+  row.kind === 'linkedFolder' || (row.kind === 'linkedFile' && row.meta?.project === true);
+// A link that is itself one project folder is one row, never a branch.
+const linkedBranch = row =>
+  (row.kind === 'linked' && !row.meta?.project) || row.kind === 'linkedFolder';
 // A song row lists its folder through the place its row names, like a linked
 // folder; a song that is away has no place and lists nothing.
 const songFolder = row => row.kind === 'song' && !!row.contentsSource;
@@ -371,7 +378,7 @@ export class WorkspaceFilesView {
     const source = row.contentsSource || row;
     if (marks.songs?.[source.workspaceId] && marks.songs[source.workspaceId] === source.meta?.dirId)
       return true;
-    const stamp = row.kind === 'linkedFolder' && row.meta?.folderStamp;
+    const stamp = markable(row) && row.meta?.folderStamp;
     return !!stamp && Object.hasOwn(marks.projects || {}, stamp);
   }
 
@@ -518,6 +525,8 @@ export class WorkspaceFilesView {
   songChildren(row, child, entriesOf) {
     const away = songAway(row);
     if (away) child({ id: `${row.id}/away`, kind: 'status', label: away.line });
+    else if (row.meta?.projectFolder)
+      child({ id: `${row.id}/project`, kind: 'status', label: PROJECT_FOLDER_LINE });
     else if (songFolder(row)) entriesOf(row);
     if (!row.song) return;
     child({
@@ -739,7 +748,7 @@ export class WorkspaceFilesView {
       row.contentsSource &&
       this.marks?.songs?.[source.workspaceId] === source.meta.dirId &&
       this.members.has(source.workspaceId);
-    const project = row.kind === 'linkedFolder' && this.marks?.projects?.[row.meta.folderStamp];
+    const project = markable(row) && this.marks?.projects?.[row.meta.folderStamp];
     if (inSong) return { ...row, song: source.workspaceId };
     if (project) return { ...row, project };
     return row;
@@ -1000,7 +1009,7 @@ export class WorkspaceFilesView {
             : r.kind === 'stored' || SONG_BRANCHES.includes(r.kind)
               ? 'folder'
               : rowIconName(r);
-        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(icon)}<span>${esc(r.label)}</span>${this.rowMarkHTML(r)}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : esc([this.isAnchorRow(r) ? 'Anchored folder' : linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
+        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(icon)}<span>${esc(r.label)}</span>${this.rowMarkHTML(r)}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : r.meta.project ? 'Project, not opened here' : esc([this.isAnchorRow(r) ? 'Anchored folder' : linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
       })
       .join('');
     if (focused) this.focusRow(this.focusKey);

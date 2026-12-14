@@ -35,6 +35,10 @@ type ScanReview struct {
 	ReadsSongFacts bool      `json:"reads_song_facts,omitempty"`
 	ExpiresAt      time.Time `json:"expires_at"`
 	Revision       int64     `json:"revision"`
+	// Splits are the rows this scan would list as their songs, for the owner
+	// to confirm first (side-by-side-songs 17, 18). The scan applies them only
+	// when its commit says the owner confirmed this review.
+	Splits []ScanSplit `json:"splits,omitempty"`
 }
 
 // What a scan review says the scan reads. It follows the Home's consent: the
@@ -225,8 +229,12 @@ func (r *Roots) reviewScan(scope Scope, rootID, scopeID string, expected int64, 
 		action = "scan_scope"
 		relative = selected.RelativeFolder
 	}
+	// Rows the scan would list as their songs, read without writing anything,
+	// so the owner sees them before anything is applied.
+	plan := r.reviewSplitPlan(scope, doc, root, selected, tree)
 	review := ReviewReceipt{Token: newID(), Action: action, Digest: scanDigest(scope, root, expected, selected, tree),
-		Revision: expected + 1, ProviderRevision: providerRevision, ExpiresAt: at.Add(10 * time.Minute)}
+		Revision: expected + 1, ProviderRevision: providerRevision, ExpiresAt: at.Add(10 * time.Minute),
+		SplitDigest: splitDigest(plan)}
 	_, _, err = r.library.mutateWithPolicy(scope, expected,
 		operation{key: review.Token, action: "review_scan", digest: review.Digest},
 		func(state *workspace.AssistantProgramState) bool {
@@ -254,7 +262,21 @@ func (r *Roots) reviewScan(scope Scope, rootID, scopeID string, expected int64, 
 	if tree {
 		disclosed.Scope, disclosed.MaxEntries = TreeScanDisclosure(consent)
 	}
+	if len(plan) > 0 {
+		disclosed.Splits = splitReviews(doc, root, plan, r.library.TagsField(scope))
+	}
 	return disclosed, nil
+}
+
+// reviewSplitPlan is splitPlan for the coverage a scan of this kind will have.
+func (r *Roots) reviewSplitPlan(scope Scope, doc Document, root Root, selected *ScanScope, tree bool) []splitPlanItem {
+	probe := Scan{IncludeSubfolders: tree}
+	if selected != nil {
+		probe.Scope = selected.RelativeFolder
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), r.budget())
+	defer cancel()
+	return r.splitPlan(ctx, scope, doc, root, probe.covers)
 }
 
 // CommitScan first records running+receipt in one Home update, then scans
@@ -262,21 +284,33 @@ func (r *Roots) reviewScan(scope Scope, rootID, scopeID string, expected int64, 
 // visible running record, never a falsely complete inventory. A retry of the
 // same operation key returns that record without silently scanning again.
 func (r *Roots) CommitScan(ctx context.Context, scope Scope, rootID, token, key string) (Scan, bool, error) {
-	return r.commitScan(ctx, scope, rootID, "", token, key, false)
+	return r.commitScan(ctx, scope, rootID, "", token, key, false, false)
 }
 
 func (r *Roots) CommitTreeScan(ctx context.Context, scope Scope, rootID, token, key string) (Scan, bool, error) {
-	return r.commitScan(ctx, scope, rootID, "", token, key, true)
+	return r.commitScan(ctx, scope, rootID, "", token, key, true, false)
 }
 
 func (r *Roots) CommitScopedScan(ctx context.Context, scope Scope, rootID, scopeID, token, key string) (Scan, bool, error) {
 	if scopeID == "" {
 		return Scan{}, false, ErrConflict
 	}
-	return r.commitScan(ctx, scope, rootID, scopeID, token, key, false)
+	return r.commitScan(ctx, scope, rootID, scopeID, token, key, false, false)
 }
 
-func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, token, key string, tree bool) (Scan, bool, error) {
+// CommitReviewedScan is the owner's commit of a scan review of either kind.
+// applySplits says the owner confirmed the rows the review showed would become
+// their songs: only then does the scan apply them, and only as reviewed.
+// Without it a scan leaves such a row one row, as every scan a caller runs on
+// its own does.
+func (r *Roots) CommitReviewedScan(ctx context.Context, scope Scope, rootID, scopeID string, tree bool, token, key string, applySplits bool) (Scan, bool, error) {
+	if tree && scopeID != "" {
+		return Scan{}, false, ErrConflict
+	}
+	return r.commitScan(ctx, scope, rootID, scopeID, token, key, tree, applySplits)
+}
+
+func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, token, key string, tree, applySplits bool) (Scan, bool, error) {
 	doc, err := r.writable(scope)
 	if err != nil {
 		return Scan{}, false, err
@@ -328,6 +362,19 @@ func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, to
 	providerRevision, err := r.currentProviderRevision(scope)
 	if err != nil || providerRevision != review.ProviderRevision {
 		return Scan{}, false, ErrConflict
+	}
+	// A confirmed split applies exactly what its review showed: the rows and
+	// folders are listed again now, and any change draws the review again.
+	var consent *splitConsent
+	if applySplits {
+		if review.SplitDigest == "" {
+			return Scan{}, false, ErrConflict
+		}
+		live := r.reviewSplitPlan(scope, doc, root, selected, tree)
+		if splitDigest(live) != review.SplitDigest {
+			return Scan{}, false, ErrSplitChanged
+		}
+		consent = &splitConsent{items: live, tagsField: r.library.TagsField(scope)}
 	}
 	scan := Scan{ID: newID(), IncludeSubfolders: tree, RootID: rootID, RootRevision: root.Revision,
 		RootDigest:       rootDigest(scope, "scan_source", root.Path, root.FileIdentity, root.Revision),
@@ -411,7 +458,7 @@ func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, to
 	} else if reason != "" {
 		status = "partial"
 	}
-	finished, completed, finishErr := r.recordScanFinish(scope, scan, observed, status, reason)
+	finished, completed, finishErr := r.recordScanFinish(scope, scan, observed, status, reason, consent)
 	if finishErr != nil {
 		// A failed finalization leaves a durable running/interrupted record;
 		// never claim the client-visible result was persisted.
@@ -437,7 +484,7 @@ func currentRootMatches(doc *Document, root Root) bool {
 
 // finishScan records a scan's outcome and publishes it when it completed.
 func (r *Roots) finishScan(scope Scope, started Scan, observed Discovery, status, reason string) (Scan, error) {
-	finished, completed, err := r.recordScanFinish(scope, started, observed, status, reason)
+	finished, completed, err := r.recordScanFinish(scope, started, observed, status, reason, nil)
 	if err == nil && completed != nil {
 		r.library.publishScanCompleted(scope, *completed)
 	}
@@ -446,8 +493,9 @@ func (r *Roots) finishScan(scope Scope, started Scan, observed Discovery, status
 
 // recordScanFinish is the fenced write that finishes a scan. It returns the
 // digest to publish when this call recorded a complete or partial scan, and
-// nil for a replay or any other outcome; it publishes nothing itself.
-func (r *Roots) recordScanFinish(scope Scope, started Scan, observed Discovery, status, reason string) (Scan, *LibraryDigest, error) {
+// nil for a replay or any other outcome; it publishes nothing itself. With a
+// confirmed split it applies that split in this same write, or nothing.
+func (r *Roots) recordScanFinish(scope Scope, started Scan, observed Discovery, status, reason string, consent *splitConsent) (Scan, *LibraryDigest, error) {
 	if status != "complete" && status != "partial" && status != "failed" && status != "cancelled" {
 		return Scan{}, nil, ErrConflict
 	}
@@ -535,22 +583,41 @@ func (r *Roots) recordScanFinish(scope Scope, started Scan, observed Discovery, 
 							}
 						}
 						entries, cloneErr := cloneEntries(current.Entries)
+						preparedDoc := *current
+						if cloneErr == nil && consent != nil {
+							// A split also writes the records that refer to a row:
+							// they are prepared apart too, and kept only on success.
+							cloneErr = cloneSplitRecords(&preparedDoc)
+						}
 						if cloneErr != nil {
 							status, reason = "failed", "catalog_evidence_invalid_or_limit"
 						} else {
-							preparedDoc := *current
 							preparedDoc.Entries = entries
 							covered := observed
 							if status == "partial" {
 								covered.PartialReason = reason
 							}
-							reconciled, reconcileErr := reconcileCandidates(&preparedDoc, started, covered, *source,
-								r.library.workspaces, scope)
-							if reconcileErr != nil {
+							var splits *splitConsent
+							if consent != nil {
+								at := *consent
+								at.at = r.library.now().UTC()
+								splits = &at
+							}
+							reconciled, reconcileErr := reconcileCandidatesSplitting(&preparedDoc, started, covered, *source,
+								r.library.workspaces, scope, splits)
+							switch {
+							case errors.Is(reconcileErr, ErrSplitChanged):
+								status, reason = "failed", "split_changed"
+							case reconcileErr != nil:
 								status, reason = "failed", "catalog_evidence_invalid_or_limit"
-							} else {
+							default:
 								before = current.Entries
 								current.Entries = preparedDoc.Entries
+								if consent != nil {
+									current.Sessions, current.Proposals = preparedDoc.Sessions, preparedDoc.Proposals
+									current.Queue, current.QueueHistory = preparedDoc.Queue, preparedDoc.QueueHistory
+									current.Collections, current.Arrangements = preparedDoc.Collections, preparedDoc.Arrangements
+								}
 								scan.KnownScopes = prepared.KnownScopes
 								outcome = reconciled
 							}

@@ -145,7 +145,9 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 	expires := time.Now().Add(linkedSelectionTTL).Unix()
 	for _, entry := range listing.Entries {
 		item := listedEntry{DirectoryEntry: entry}
-		if entry.folderVerified {
+		// A project folder is stamped from the listing's own no-follow stat: it
+		// is never opened, and a song's mark finds it by that identity.
+		if entry.folderVerified || entry.Kind == DirectoryEntryProject {
 			item.FolderStamp = directoryid.ListingStamp(source.WorkspaceID, source.ID, entry.RelativePath, listing.rootIdentity, entry.Version.Identity)
 		}
 		if local && (entry.Kind == "file" && entry.mode.IsRegular() || entry.Kind == "folder" && entry.folderVerified) {

@@ -73,6 +73,8 @@ export function stayReason(stay, words) {
       return `a project folder is already named ${into || 'that'}`;
     case 'limit':
       return 'one move takes at most 500 folders; make the folders match again for the rest';
+    case 'side_by_side':
+      return 'its project sits beside others in one folder, and moving that folder would move them too';
     default:
       return 'it stays where it is';
   }
@@ -176,7 +178,7 @@ export function pictureSummary(picture, unticked, words) {
   );
   const stays = (picture?.stays || []).length;
   return `Now ${label} holds ${now.join(', ') || 'no songs'}. After the move: ${after.join('; ')}.${
-    stays ? ` ${songs(words, stays)} stay loose.` : ''
+    stays ? ` ${songs(words, stays)} stay where they are.` : ''
   }`;
 }
 

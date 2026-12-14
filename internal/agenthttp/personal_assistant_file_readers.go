@@ -160,6 +160,13 @@ func (r *panelToolRegistry) listFiles(subject *assistantcontext.WorkspaceRef, ws
 	}
 	if _, rel, ok := r.handler.Files.ProjectEntry(ws); ok {
 		result["project_file"] = map[string]any{"name": workspaceContextText(path.Base(rel), 200), "readable": fileReadability(rel)}
+	} else if locator, err := workspace.GetProjectEntryLocator(ws.SharedData); err == nil && locator != nil && locator.IsReference() {
+		// The work folder is the song's one project folder: named, never read.
+		name := ""
+		if ref, refErr := ws.GetDirectoryReference(locator.DirectoryReferenceID); refErr == nil && ref != nil {
+			name = path.Base(strings.ReplaceAll(ref.Path, `\`, "/"))
+		}
+		result["project_file"] = map[string]any{"name": workspaceContextText(name, 200), "readable": "project_folder"}
 	} else if locator, err := workspace.GetProjectEntryLocator(ws.SharedData); err == nil && locator != nil {
 		// The workspace records a project file that cannot be resolved right now.
 		// That is a file that could not be reached, not a workspace without one.

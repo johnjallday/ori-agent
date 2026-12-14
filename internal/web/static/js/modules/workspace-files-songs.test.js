@@ -41,6 +41,23 @@ test('a page read asks for one level in one sort', async () => {
   );
 });
 
+// A song that is one project folder of several side by side is one row: no
+// place to list (never inside its project, never its shared folder), no move.
+test('a side-by-side song is one row that opens nothing', () => {
+  const row = songRow('home', {
+    entry_id: 'e-9',
+    name: 'Night Drive',
+    connection: 'catalog_only',
+    state: 'available',
+    project: true,
+    values: { entry_id: 'e-9' }
+  });
+  assert.equal(row.contentsSource, undefined);
+  assert.equal(row.move, undefined);
+  assert.equal(row.meta.projectFolder, true);
+  assert.equal(row.project, 'e-9', 'it can still be put on the map');
+});
+
 // A4 to A6, A10 to A12: rows in the shapes Files already draws.
 test('song and group rows carry what Files draws and nothing to open on their own', () => {
   const setUp = songRow('home', {

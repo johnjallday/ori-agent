@@ -119,14 +119,26 @@ func exactAssociation(doc Document, state *workspace.AssistantProgramState, ref 
 		}
 		for _, observed := range entry.Observations {
 			for _, root := range doc.Roots {
-				if root.ID != observed.RootID || filepath.Join(root.Path, observed.RelativeFolder) != canonical {
+				// A side-by-side song's work folder is its project folder, which
+				// the reference names itself.
+				place := filepath.Join(root.Path, observed.RelativeFolder)
+				if observed.Project != nil {
+					place = filepath.Join(place, observed.Project.Name)
+				}
+				if root.ID != observed.RootID || place != canonical {
 					continue
 				}
-				marker, markerOK := folderdigest.MatchMarker(locator.RelativePath, false)
+				selected, folderEntry := locator.RelativePath, false
+				if observed.Project != nil {
+					selected, folderEntry = observed.Project.Name, true
+				}
+				marker, markerOK := folderdigest.MatchMarker(selected, folderEntry)
 				if root.RevokedAt != nil || slices.Contains(state.ProjectLibraryInactiveRoots, root.ID) ||
-					!slices.Contains(observed.Alternates, locator.RelativePath) || !markerOK || marker.ProjectFormat != observed.Format ||
-					!directoryMatches(root, observed.RelativeFolder, observed.FileIdentity) || entry.Link != nil ||
-					(found != "" && found != entry.ID) {
+					locator.IsReference() != (observed.Project != nil) ||
+					!slices.Contains(observed.Alternates, selected) || !markerOK || marker.ProjectFormat != observed.Format ||
+					!directoryMatches(root, observed.RelativeFolder, observed.FileIdentity) ||
+					(observed.Project != nil && !projectFolderMatches(root, observed.RelativeFolder, observed.FileIdentity, *observed.Project)) ||
+					entry.Link != nil || (found != "" && found != entry.ID) {
 					return "", 0, ErrConflict
 				}
 				found, revision = entry.ID, entry.Revision

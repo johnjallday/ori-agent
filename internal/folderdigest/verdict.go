@@ -252,7 +252,7 @@ func IsCollection(r Result, now time.Time) bool {
 	projects := 0
 	for _, candidate := range r.Subfolders() {
 		if projectSignal(candidate, now) && ShapeFor(candidate) != ShapeCode {
-			projects++
+			projects += candidate.Projects()
 		}
 	}
 	return projects >= CollectionMinProjects
@@ -299,8 +299,10 @@ func portfolioFromScan(r Result, now time.Time) *PortfolioSignal {
 		if !projectSignal(candidate, now) {
 			continue
 		}
+		// A folder of project folders side by side is that many projects, as
+		// the Base's own scan lists them (side-by-side-songs 27).
 		if shape := ShapeFor(candidate); shape != "" {
-			counts[shape]++
+			counts[shape] += candidate.Projects()
 		}
 	}
 	var best *PortfolioSignal
@@ -331,7 +333,7 @@ func IntegrationProjects(r Result, shape Shape, now time.Time) (string, int) {
 		}
 		if row, ok := ProjectCapabilityFor(shape, markerName, candidate.DominantExtension); ok && row.Offer.IntegrationKey != "" {
 			key = row.Offer.IntegrationKey
-			count++
+			count += candidate.Projects()
 		}
 	}
 	return key, count

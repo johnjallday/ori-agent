@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -62,6 +63,10 @@ type Folder struct {
 	MarkerFiles int                `json:"marker_files,omitempty"`
 	Shape       folderdigest.Shape `json:"shape,omitempty"`
 	Format      string             `json:"format,omitempty"`
+	// ProjectFolders names the project folders directly inside when two or
+	// more of one app sit side by side and no other app's project file is
+	// there: each is a project (a song) of its own. Never walked into.
+	ProjectFolders []string `json:"project_folders,omitempty"`
 }
 
 // Name is the folder's own name ("" for the fed folder).
@@ -418,6 +423,8 @@ func (w *walker) list(rel string) (Folder, error) {
 	var bestMarker folderdigest.Marker
 	extensions := make(map[string]bool)
 	var children []string
+	formats := make(map[string]bool)
+	projectFolders := make(map[string][]string)
 	for _, entry := range entries {
 		name := entry.Name()
 		isLink := entry.Type()&os.ModeSymlink != 0
@@ -429,6 +436,12 @@ func (w *walker) list(rel string) (Folder, error) {
 				f.HasVault = true
 			}
 			if marker, ok := folderdigest.MatchMarker(name, isDir); ok {
+				if marker.ProjectFormat != "" && !strings.HasPrefix(name, ".") && !strings.HasSuffix(name, ".icloud") {
+					formats[marker.ProjectFormat] = true
+					if isDir && marker.ProjectBundle {
+						projectFolders[marker.ProjectFormat] = append(projectFolders[marker.ProjectFormat], name)
+					}
+				}
 				rank := w.rank(marker)
 				if bestRank < 0 || rank < bestRank {
 					bestRank, bestMarker = rank, marker
@@ -481,6 +494,12 @@ func (w *walker) list(rel string) (Folder, error) {
 		f.Marker = bestMarker.Name
 		f.Shape = bestMarker.Shape
 		f.Format = bestMarker.ProjectFormat
+		// Project folders of one app side by side are a project each, as the
+		// Base's own scan lists them (side-by-side-songs 27).
+		if side := projectFolders[f.Format]; len(formats) == 1 && bestMarker.ProjectBundle && len(side) >= 2 {
+			sort.Strings(side)
+			f.ProjectFolders = side
+		}
 		return f, nil
 	}
 	for _, child := range children {

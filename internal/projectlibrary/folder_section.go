@@ -54,7 +54,7 @@ func readingGroup(source *Observation, index readingIndex) (group string, ruled 
 	if !ok {
 		return "", false
 	}
-	return reading.group(filepath.ToSlash(source.RelativeFolder))
+	return reading.group(source.songPath())
 }
 
 // sourceSection is the reading's group where a confirmed reading names one, and
@@ -67,7 +67,7 @@ func sourceSection(source *Observation, roots map[string]Root, index readingInde
 		if group == "" {
 			return nil
 		}
-		relative := filepath.ToSlash(source.RelativeFolder)
+		relative := source.songPath()
 		name, crumb := group, ""
 		if cut := strings.LastIndexByte(group, '/'); cut >= 0 {
 			name = group[cut+1:]
@@ -81,7 +81,7 @@ func sourceSection(source *Observation, roots map[string]Root, index readingInde
 		return &FolderSection{ID: hex.EncodeToString(id[:]), RootLabel: folderRootLabel(roots[source.RootID]), Label: name, Breadcrumb: strings.ReplaceAll(crumb, "/", " / "),
 			rootID: source.RootID, folder: group}
 	}
-	label, crumb := foldermap.ProjectSection(filepath.ToSlash(source.RelativeFolder))
+	label, crumb := foldermap.ProjectSection(source.songPath())
 	if label == "" {
 		return nil
 	}

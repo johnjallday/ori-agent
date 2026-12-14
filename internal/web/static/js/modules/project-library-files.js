@@ -11,6 +11,8 @@ export function fileFailure(error) {
         'No authorized project folder is available. Discovery metadata is not a file-read grant. Use the explicit workspace or setup options in Overview.',
       unsupported:
         'Preview is not supported for this file or folder reference. Legacy references without a saved folder identity cannot be browsed here; use the existing workspace access options.',
+      project_folder:
+        'This song is one project folder. Ori never lists or reads inside a project, so there is nothing to browse here.',
       changed: 'The file, folder or permission changed. Refresh Files before continuing.',
       missing:
         'The project folder or file is missing. Reconnect the drive or review the existing workspace access.',
@@ -114,7 +116,12 @@ export class LibraryFiles {
       this.folders.set(path, { status: 'ready', ...listing });
     } catch (error) {
       if (!turn.current() || this.dead) return;
-      this.folders.set(path, { status: 'error', error: fileFailure(error) });
+      // A project folder is never listed: trying again cannot change that.
+      this.folders.set(path, {
+        status: 'error',
+        error: fileFailure(error),
+        retry: error?.code !== 'project_folder'
+      });
       this.previewRead.cancel();
       this.preview = null;
     }
@@ -218,6 +225,10 @@ export function mountLibraryFiles(container, options) {
         if (folder.status === 'error') {
           const error = element('li', folder.error);
           error.setAttribute('role', 'status');
+          if (!folder.retry) {
+            parent.append(error);
+            return;
+          }
           const retry = button('Retry folder', () => state.load(path));
           retry.className = 'modern-btn modern-btn-secondary';
           const retryRow = element('li');

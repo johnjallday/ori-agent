@@ -107,6 +107,10 @@ type FilesSong struct {
 	// listing's own selection for it, added by the Files read on the local Mac.
 	Move          *FilesSongPlace `json:"move,omitempty"`
 	MoveSelection string          `json:"move_selection,omitempty"`
+	// Project marks a song that is one project folder of several side by side:
+	// it is one row with no place to list, since nothing inside a project
+	// folder is listed, and its folder is not moved for it.
+	Project bool `json:"project,omitempty"`
 }
 
 // FilesSongPlace is where Files lists a song's folder: a workspace's directory
@@ -272,11 +276,18 @@ func filesSongRowsFrom(doc Document, state *workspace.AssistantProgramState, in 
 			feed := in.feeds[browse.RootID]
 			place = &FilesSongPlace{WorkspaceID: feed.workspaceID, DirID: feed.dirID, Path: filepath.ToSlash(browse.RelativeFolder)}
 		}
+		for _, observed := range entry.Observations {
+			song.Project = song.Project || observed.Project != nil
+		}
 		switch {
 		case shelf.Availability == "revoked_source":
 			song.State = SongNotConnected
 		case shelf.Availability == "unavailable" || missing:
 			song.State = SongUnavailable
+		case song.Project:
+			// Its place would be inside its project folder, or the folder it
+			// shares with the songs beside it: it has none.
+			song.State = SongAvailable
 		case place == nil:
 			song.State = SongNotBrowsable
 		default:

@@ -313,12 +313,13 @@ func (r *Roots) saveRowsWith(scope Scope, key string, reads []rowRead, grant fil
 }
 
 // rowObservation is the observation a row was resolved from, whatever scan last
-// listed it, or nil.
+// listed it, or nil. A row is always a folder song's: a side-by-side song is a
+// project folder, which no fill reads, even when it shares the row's folder.
 func rowObservation(doc *Document, row fillRow) *Observation {
 	for i := range doc.Entries {
 		for j := range doc.Entries[i].Observations {
 			o := &doc.Entries[i].Observations[j]
-			if o.RootID == row.RootID && o.RelativeFolder == row.Relative && o.FileIdentity == row.FolderIdentity {
+			if o.RootID == row.RootID && o.RelativeFolder == row.Relative && o.FileIdentity == row.FolderIdentity && o.Project == nil {
 				return o
 			}
 		}

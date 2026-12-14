@@ -34,6 +34,24 @@ type Candidate struct {
 	// and at most maxSongFiles of them. DatedFile, when there is one, is the
 	// first. A consenting Home's fact pass reads these files and no others.
 	Files []FactsSource `json:"files,omitempty"`
+	// Projects are the project folders directly in this folder, of any format
+	// the host table marks as a project folder, by name. Each is evidence only:
+	// whether they are listed as songs of their own is decided where the Base's
+	// record is known (reconcile), never here. None are read inside.
+	Projects []CandidateProject `json:"projects,omitempty"`
+	// Project is set on a candidate reconcile made for one project folder of a
+	// side-by-side folder: the song is that project folder alone. Discovery
+	// never sets it.
+	Project *ObservedProject `json:"-"`
+}
+
+// CandidateProject is one project folder a listing saw: its name, its format,
+// and the identity and save time from the same no-follow stat.
+type CandidateProject struct {
+	Name       string    `json:"name"`
+	Format     string    `json:"format"`
+	Identity   string    `json:"identity"`
+	ModifiedAt time.Time `json:"modified_at"`
 }
 
 // maxSongFiles is how many of one song's project files a fact pass reads: the
@@ -202,6 +220,7 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 	groups := map[string][]string{}
 	newest := map[string]DirectoryRow{}
 	files := map[string][]FactsSource{}
+	var projects []CandidateProject
 	for _, row := range rows {
 		if row.IsLink || row.Unreadable || strings.HasPrefix(row.Name, ".") || strings.HasSuffix(row.Name, ".icloud") {
 			continue
@@ -209,6 +228,10 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 		marker, ok := folderdigest.MatchMarker(row.Name, row.IsDir)
 		if ok && marker.ProjectFormat != "" {
 			groups[marker.ProjectFormat] = append(groups[marker.ProjectFormat], row.Name)
+			if row.IsDir && marker.ProjectBundle && row.Identity != "" {
+				projects = append(projects, CandidateProject{Name: row.Name, Format: marker.ProjectFormat,
+					Identity: row.Identity, ModifiedAt: row.ModifiedAt.UTC()})
+			}
 			if !row.IsDir && row.Identity != "" {
 				files[marker.ProjectFormat] = append(files[marker.ProjectFormat], FactsSource{File: row.Name,
 					Identity: row.Identity, Size: row.Size, ModifiedAt: row.ModifiedAt.UTC()})
@@ -245,7 +268,34 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 	}
 	sort.Strings(candidate.Alternates)
 	candidate.Ambiguous = len(groups) > 1
+	sort.Slice(projects, func(i, j int) bool { return projects[i].Name < projects[j].Name })
+	candidate.Projects = projects
 	return candidate, true
+}
+
+// sideBySideProjects are the project folders of a folder whose projects sit
+// side by side: two or more project folders of one app and no other app's
+// project file (requirement 9 keeps a folder of two apps one row). Nil
+// otherwise.
+func (c Candidate) sideBySideProjects() []CandidateProject {
+	if c.Ambiguous || len(c.Projects) < 2 {
+		return nil
+	}
+	for _, project := range c.Projects {
+		if project.Format != c.Format {
+			return nil
+		}
+	}
+	return c.Projects
+}
+
+// projectCandidate is the candidate for one project folder of this folder:
+// listed from the same folder, the project folder its only file, dated by its
+// own save time. Nothing inside it was read.
+func (c Candidate) projectCandidate(project CandidateProject) Candidate {
+	return Candidate{RelativeFolder: c.RelativeFolder, FileIdentity: c.FileIdentity, Format: project.Format,
+		Alternates: []string{project.Name}, FileModifiedAt: project.ModifiedAt.UTC(),
+		Project: &ObservedProject{Name: project.Name, Identity: project.Identity}}
 }
 
 // newestFiles orders a song's project files by the rule that dates it (newest

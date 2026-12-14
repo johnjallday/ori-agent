@@ -146,6 +146,12 @@ func (h *Handler) libraryRootExists(w http.ResponseWriter, scope projectlibrary.
 
 func respondLibraryActionError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, projectlibrary.ErrSplitChanged):
+		// A folder or row changed since the review that showed it becoming its
+		// songs: nothing was applied, and the browser draws the review again.
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
+			"error": "A folder changed since its review; nothing was changed", "reason": "split_changed",
+		})
 	case errors.Is(err, projectlibrary.ErrConflict):
 		// The Home moved on while a review was open. The reason lets the browser
 		// re-read the current revision instead of retrying the stale one.
@@ -341,6 +347,9 @@ type libraryScanCommitRequest struct {
 	IncludeSubfolders bool `json:"include_subfolders,omitempty"`
 	libraryCommitRequest
 	ScopeID string `json:"scope_id,omitempty"`
+	// ApplySplits says the owner confirmed the rows the review showed becoming
+	// their songs (side-by-side-songs 17).
+	ApplySplits bool `json:"apply_splits,omitempty"`
 }
 
 func (h *Handler) ReviewAssistantLibraryScan(w http.ResponseWriter, r *http.Request) {
@@ -376,6 +385,22 @@ func (h *Handler) ReviewAssistantLibraryScan(w http.ResponseWriter, r *http.Requ
 		respondLibraryActionError(w, err)
 		return
 	}
+	if len(review.Splits) > 0 {
+		// A dropped field the package declares is named as the package names it.
+		labels := map[string]string{}
+		if home, homeErr := h.workspaceStore.Get(scope.HomeID); homeErr == nil {
+			for _, field := range h.projectCardWords(home).Fields {
+				labels["extra:"+field.ID] = field.Label
+			}
+		}
+		for i := range review.Splits {
+			for j, dropped := range review.Splits[i].Dropped {
+				if label := labels[dropped.Field]; label != "" {
+					review.Splits[i].Dropped[j].Label = label
+				}
+			}
+		}
+	}
 	_ = orihttp.RespondSuccess(w, review)
 }
 
@@ -406,13 +431,9 @@ func (h *Handler) CommitAssistantLibraryScan(w http.ResponseWriter, r *http.Requ
 	if request.IncludeSubfolders && request.ScopeID != "" {
 		_ = orihttp.RespondBadRequest(w, "Choose either the folder tree or one smaller folder")
 		return
-	} else if request.IncludeSubfolders {
-		scan, replay, err = h.assistantLibraryRoots.CommitTreeScan(r.Context(), scope, rootID, request.ReviewToken, request.IdempotencyKey)
-	} else if request.ScopeID == "" {
-		scan, replay, err = h.assistantLibraryRoots.CommitScan(r.Context(), scope, rootID, request.ReviewToken, request.IdempotencyKey)
-	} else {
-		scan, replay, err = h.assistantLibraryRoots.CommitScopedScan(r.Context(), scope, rootID, request.ScopeID, request.ReviewToken, request.IdempotencyKey)
 	}
+	scan, replay, err = h.assistantLibraryRoots.CommitReviewedScan(r.Context(), scope, rootID, request.ScopeID,
+		request.IncludeSubfolders, request.ReviewToken, request.IdempotencyKey, request.ApplySplits)
 	if err != nil {
 		respondLibraryActionError(w, err)
 		return

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -421,7 +422,8 @@ func collectWorkspaceDirectoryRoots(ws *Workspace) []string {
 			continue
 		}
 		cleaned := filepath.Clean(path)
-		if !filepath.IsAbs(cleaned) {
+		// A project folder is never a tool server's root: nothing reads inside it.
+		if !filepath.IsAbs(cleaned) || pathInProjectFolder(cleaned) {
 			continue
 		}
 		key := strings.ToLower(cleaned)
@@ -575,6 +577,8 @@ func (r *AgentRuntimeResolver) bindingConfig(workspaceID string, binding MCPBind
 
 	if strings.EqualFold(templateName, "filesystem") {
 		roots := dedupeStringsPreserveOrder(append(extractFilesystemRootsFromBinding(binding), linkedRoots...))
+		// A project folder is never a root, whichever record named it.
+		roots = slices.DeleteFunc(roots, pathInProjectFolder)
 		if len(roots) == 0 {
 			return mcp.ServerConfig{}, fmt.Errorf("filesystem binding %s has no workspace roots", binding.ID)
 		}

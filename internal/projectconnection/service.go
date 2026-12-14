@@ -247,7 +247,13 @@ func (s *Service) Preview(_ context.Context, scope Scope, request Request) (Prev
 		if resolveErr != nil {
 			return Preview{}, ErrUnavailable
 		}
-		scan, scanErr := ScanExistingProject(selectedRoot, scope.Template.ProjectConnection.AttachExisting)
+		var scan ExistingProjectScan
+		var scanErr error
+		if selector, ok := s.selections.(ProjectFolderSelector); ok && selector.SelectsProjectFolder(request.SelectionToken) {
+			scan, scanErr = ScanProjectFolder(selectedRoot, scope.Template.ProjectConnection.AttachExisting)
+		} else {
+			scan, scanErr = ScanExistingProject(selectedRoot, scope.Template.ProjectConnection.AttachExisting)
+		}
 		if scanErr != nil {
 			return Preview{}, ErrUnavailable
 		}

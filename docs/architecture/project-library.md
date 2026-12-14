@@ -289,9 +289,8 @@ their own ([independent-program-homes.md](independent-program-homes.md) §3.6).
   replaced, never read inside, never followed through a link
   (eligibility, `ScanExistingProject`, `ResolveProjectEntry`). Any other folder
   is refused. A folder that directly holds several project folders of one app
-  is `projects_side_by_side` and is not put on the map (R41), so nothing is made
-  that giving each its own song later would have to split. Several `.als` or
-  `.rpp` files in one folder stay one song.
+  lists each as its own song (next section). Several `.als` or `.rpp` files in
+  one folder stay one song.
 - **One shared assistant per team.** The Base keeps one standing agreement per
   team: the first in `project_staffing_consent` as before, the others in
   `more_project_staffing_consents` (absent until a second exists), each with
@@ -304,6 +303,55 @@ their own ([independent-program-homes.md](independent-program-homes.md) §3.6).
 - **Set up Base** hires the Song Assistant when the folder holds songs its team
   opens, with no tools step; a folder of both kinds hires both (one row, one
   switch, both in the plan's digest).
+
+### Side-by-side songs
+
+A folder that directly holds two or more project folders of one app, and no
+other app's project file, lists each project folder as a song of its own
+(side-by-side-songs).
+
+- **Record.** The song's observation keeps its folder (`RelativeFolder`,
+  `FileIdentity`: where it is listed from and pinned by) and adds
+  `project {name, identity}`; `Alternates` is exactly that name. Its key is
+  the folder plus the project's name and identity, so a same-named replacement
+  is another song; a project folder moved elsewhere keeps its song by today's
+  relink rule. The field is absent for every other song. Its name is the
+  project's without the file type; its date is the project folder's own.
+- **Shape**, decided in reconcile (`songCandidates`), where the record is
+  known: a folder the Base lists as one song stays one song (on the map, or
+  until its review splits it); otherwise its project folders are songs when two
+  or more sit side by side, when one is already a song there (the last one left
+  stays its own song), or when one is a song that moved here. Discovery adds
+  only `Candidate.Projects` as evidence.
+- **On the map.** The workspace's work folder is the project folder itself: one
+  directory reference whose locator entry is `"."`
+  (`workspace.ProjectEntryIsReference`), attached by `ScanProjectFolder` with
+  one stat. Ownership is the project folder's, so two songs of one folder each
+  go on the map. Nothing lists or reads inside a project folder, also through
+  a link with a plain name or from a linked folder inside one: the contained
+  reader and the older directory readers list one as a row of kind `project`
+  and refuse a path into it, a filesystem tool server never gets one as a root
+  and never answers from inside one, and the Base's project browser, the
+  folder summary, the first look and library listings stop at it. Files draws
+  such a link as one row (`project`).
+- **A Base that exists.** A scan review lists, read-only, the rows its scan
+  would split (`ScanReview.splits`: "<row>: 1 song becomes N songs.", the
+  songs, the tags each gets, what is dropped) and binds them
+  (`split_digest`). Only the owner's commit with `apply_splits` applies them,
+  in the scan's own fenced finish, exactly as reviewed (`split_changed`
+  otherwise); Rescan stops for the review. A row that held one project folder
+  continues as its song; any other row is replaced, its tags go to every song,
+  and the rest goes as Forget removes it (`removeEntryRecords`). A scan nobody
+  reviewed keeps such a row and what it listed; a partial listing splits
+  nothing.
+- **Counts and groups.** Every reader takes each as a song: the scan digest,
+  "N of M on the map.", the first look behind Set up Base (a folder of N
+  project folders is N projects, the fed folder included), Group by Folder
+  (`songPath`: the side-by-side folder is their folder), Group by Year, the
+  tagging round, the Base's Files (one row each, marked by the project
+  folder's own identity). "The folders follow the groups" leaves them where
+  they are (`side_by_side`); a Files move of the folder they share carries
+  each song's record; a project folder itself is not moved from Files.
 
 ## Reviewed Map grouping
 

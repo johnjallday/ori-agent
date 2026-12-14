@@ -132,6 +132,21 @@ type Candidate struct {
 	LooseFiles int
 	// LooseExtensions counts the root's loose files per extension. Root only.
 	LooseExtensions map[string]int
+	// SideBySide counts the project folders directly inside when two or more
+	// of one app sit side by side and no other app's project file is there:
+	// each is a project of its own. 0 otherwise.
+	SideBySide int `json:",omitempty"`
+	formats    map[string]bool
+	bundles    map[string]int
+}
+
+// Projects is how many projects the candidate is: each side-by-side project
+// folder, or one.
+func (c Candidate) Projects() int {
+	if c.SideBySide >= 2 {
+		return c.SideBySide
+	}
+	return 1
 }
 
 // RepositoryMarker is how a candidate's version-control marker appears on disk.
@@ -372,6 +387,9 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 		if markerOwner != nil && !isLink {
 			if m, ok := MatchMarker(name, isDir); ok {
 				markerOwner.noteMarker(m, isDir)
+				if m.ProjectFormat != "" && !strings.HasPrefix(name, ".") && !strings.HasSuffix(name, ".icloud") {
+					markerOwner.noteProject(m, isDir)
+				}
 			}
 		}
 		if isLink {
@@ -382,6 +400,24 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 			continue
 		}
 
+		if isDir && IsProjectBundle(name) {
+			// A project folder is one project, counted as its one project file
+			// and never walked into: nothing inside it is listed or read.
+			info, err := entry.Info()
+			if err != nil {
+				s.incomplete = true
+				continue
+			}
+			s.noteEntry(parentID, depth, name, "file")
+			ext := strings.ToLower(filepath.Ext(name))
+			for _, owner := range owners {
+				owner.addFile(ext, info.ModTime())
+			}
+			if depth == 0 {
+				s.root.addLoose(ext)
+			}
+			continue
+		}
 		if isDir {
 			if skippedFolders[name] {
 				continue
@@ -480,6 +516,18 @@ func (a *accumulator) noteMarker(m Marker, isDir bool) {
 	}
 }
 
+// noteProject counts one project-format entry directly inside the candidate:
+// its format, and a project folder of it.
+func (a *accumulator) noteProject(m Marker, isDir bool) {
+	if a.cand.formats == nil {
+		a.cand.formats, a.cand.bundles = map[string]bool{}, map[string]int{}
+	}
+	a.cand.formats[m.ProjectFormat] = true
+	if isDir && m.ProjectBundle {
+		a.cand.bundles[m.ProjectFormat]++
+	}
+}
+
 func (a *accumulator) addFile(ext string, modTime time.Time) {
 	a.cand.FileCount++
 	a.cand.Extensions[ext]++
@@ -506,5 +554,13 @@ func (a *accumulator) finish() Candidate {
 	if c.FileCount > 0 {
 		c.DominantShare = float64(c.DominantCount) / float64(c.FileCount)
 	}
+	if len(c.formats) == 1 {
+		for format := range c.formats {
+			if c.bundles[format] >= 2 {
+				c.SideBySide = c.bundles[format]
+			}
+		}
+	}
+	c.formats, c.bundles = nil, nil
 	return c
 }

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 // AddDirectoryReference adds a directory reference to the workspace
@@ -136,6 +138,9 @@ func (w *Workspace) ListDirectoryFiles(dirID string) ([]FileInfo, error) {
 	if dir.Purpose == "sample_library" {
 		return nil, fmt.Errorf("sample library roots are available only through bounded catalog actions")
 	}
+	if pathInProjectFolder(dir.Path) {
+		return nil, ErrDirectoryProject
+	}
 
 	var files []FileInfo
 	err = filepath.Walk(dir.Path, func(path string, info os.FileInfo, err error) error {
@@ -161,6 +166,10 @@ func (w *Workspace) ListDirectoryFiles(dirID string) ([]FileInfo, error) {
 			IsDir:        info.IsDir(),
 			ModTime:      info.ModTime(),
 		})
+		// A project folder is listed by its name and never walked into.
+		if info.IsDir() && folderdigest.IsProjectBundle(info.Name()) {
+			return filepath.SkipDir
+		}
 
 		return nil
 	})

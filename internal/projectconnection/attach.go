@@ -50,6 +50,47 @@ type ExistingProjectScan struct {
 
 	rootIdentity   string
 	fileIdentities map[string]string // from the same stats as Digest, not a later name lookup
+	// projectFolder says Root is itself the one project (ScanProjectFolder):
+	// the attachment's entry is the folder it records, and nothing inside it
+	// was or will be listed.
+	projectFolder bool
+}
+
+// ProjectFolderSelector is a SelectionResolver whose selection may be one
+// project folder itself, not a folder that holds a project: a song that sits
+// beside others gets a workspace that holds only its own project.
+type ProjectFolderSelector interface {
+	SelectsProjectFolder(token string) bool
+}
+
+// ScanProjectFolder is ScanExistingProject for a selection that is itself one
+// project folder the host table marks (a folder-format project): the folder is
+// its own one candidate, bound by its identity as a file is. Only the folder's
+// own metadata is read; it is never listed or read inside.
+func ScanProjectFolder(selected string, declaration *projecttemplates.AttachExistingDeclaration) (ExistingProjectScan, error) {
+	if declaration == nil || len(declaration.EntryExtensions) == 0 {
+		return ExistingProjectScan{}, ErrFolderUnavailable
+	}
+	root, err := filepath.Abs(filepath.Clean(strings.TrimSpace(selected)))
+	if err != nil || !filepath.IsAbs(root) {
+		return ExistingProjectScan{}, ErrFolderUnavailable
+	}
+	info, err := os.Lstat(root) // #nosec G304 -- root came only from a reviewed library selection; metadata only
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() || !folderdigest.IsProjectBundle(info.Name()) {
+		return ExistingProjectScan{}, ErrFolderUnavailable
+	}
+	declared := false
+	for _, extension := range declaration.EntryExtensions {
+		declared = declared || strings.EqualFold(extension, filepath.Ext(info.Name()))
+	}
+	if !declared {
+		return ExistingProjectScan{}, ErrNoProjectEntry
+	}
+	name, identity := info.Name(), directoryid.Witness(info)
+	facts := []string{root, identity, info.ModTime().UTC().Format(time.RFC3339Nano), "project-folder", name,
+		info.Mode().String(), strconv.FormatInt(info.Size(), 10)}
+	return ExistingProjectScan{Root: root, Candidates: []string{name}, Digest: digestStrings(facts...),
+		rootIdentity: identity, fileIdentities: map[string]string{name: identity}, projectFolder: true}, nil
 }
 
 // ScanExistingProject lists the project files a blueprint could attach from
@@ -325,6 +366,26 @@ func (scan ExistingProjectScan) RecordAttachment(ws *workspace.Workspace, name, 
 		return ErrEntryNotFound
 	}
 	ref := workspace.DirectoryReference{ID: referenceID, Name: name, Path: scan.Root, WorkspaceID: ws.ID}
+	if scan.projectFolder {
+		// The reference is the project itself: its entry names that folder.
+		if entry != filepath.Base(scan.Root) {
+			return ErrEntryNotFound
+		}
+		if ws.SharedData == nil {
+			ws.SharedData = map[string]any{}
+		}
+		if err := ws.AddDirectoryReference(ref); err != nil {
+			return ErrUnavailable
+		}
+		if err := workspace.SetProjectEntryLocator(ws.SharedData, workspace.ProjectEntryLocator{
+			SchemaVersion: workspace.ProjectEntryLocatorSchemaVersion,
+			Kind:          workspace.ProjectEntryDirectoryReference, DirectoryReferenceID: referenceID,
+			RelativePath: workspace.ProjectEntryIsReference,
+		}); err != nil {
+			return ErrInvalid
+		}
+		return nil
+	}
 	if folderdigest.IsTargetedProjectFile(entry) {
 		// Filesystems without a witness can still attach, but cannot later
 		// launch a file solely because its name matches.

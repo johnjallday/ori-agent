@@ -1,7 +1,6 @@
 package projectlibrary
 
 import (
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -83,15 +82,20 @@ func (s *Store) ReadFilesMarks(scope Scope, home *workspace.Workspace) (FilesMar
 }
 
 func addFilesProjects(marks map[string]string, owner, link string, root Root, entries []Entry) {
+	// A side-by-side song is marked on its own project folder's row, by that
+	// folder's identity; the folder it sits in is no song's (requirement 29).
 	stampOf := func(obs Observation) string {
-		rel := filepath.ToSlash(obs.RelativeFolder)
+		rel, identity := obs.songPath(), obs.FileIdentity
+		if obs.Project != nil {
+			identity = obs.Project.Identity
+		}
 		if obs.RootID != root.ID {
 			return ""
 		}
 		if clean, err := workspace.ContainedRelativePath(rel); err != nil || clean != rel {
 			return ""
 		}
-		return directoryid.ListingStamp(owner, link, rel, root.FileIdentity, obs.FileIdentity)
+		return directoryid.ListingStamp(owner, link, rel, root.FileIdentity, identity)
 	}
 	for _, entry := range entries {
 		for _, obs := range entry.Observations {

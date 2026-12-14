@@ -48,6 +48,8 @@ func browserReadError(w http.ResponseWriter, err error) {
 		status, code, message = http.StatusRequestEntityTooLarge, "oversized", err.Error()
 	case errors.Is(err, projectlibrary.ErrBrowserUnsupported):
 		status, code, message = http.StatusUnsupportedMediaType, "unsupported", err.Error()
+	case errors.Is(err, projectlibrary.ErrBrowserProject):
+		status, code, message = http.StatusUnsupportedMediaType, "project_folder", err.Error()
 	}
 	_ = orihttp.RespondJSON(w, status, map[string]string{"error": message, "code": code})
 }

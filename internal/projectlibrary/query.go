@@ -314,8 +314,9 @@ func (s *Store) detail(scope Scope, entryID string, words Words, withLearned boo
 			if len(alternates) > maxDetailAlternates {
 				alternates = alternates[:maxDetailAlternates]
 			}
+			// A side-by-side song's place is its project folder in its folder.
 			source := DetailSource{RootID: observed.RootID,
-				RelativeFolder: observed.RelativeFolder, Format: observed.Format,
+				RelativeFolder: filepath.FromSlash(observed.songPath()), Format: observed.Format,
 				Alternates: append([]string(nil), alternates...), TotalAlternates: len(observed.Alternates),
 				Availability: availability, ScannedAt: observed.ScannedAt,
 				FileModifiedAt: observed.FileModifiedAt}
@@ -780,11 +781,7 @@ func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[strin
 			chosenRank, chosenAt = rank, observed.ScannedAt
 			row.Format, row.Alternatives = observed.Format, len(observed.Alternates)
 			if entry.Fields.DisplayName == "" {
-				if observed.RelativeFolder == "" {
-					row.Name = filepath.Base(root.Path)
-				} else {
-					row.Name = filepath.Base(observed.RelativeFolder)
-				}
+				row.Name = observed.songName(root.Path)
 			}
 		}
 		if observed.ScannedAt.After(row.LastScannedAt) {
