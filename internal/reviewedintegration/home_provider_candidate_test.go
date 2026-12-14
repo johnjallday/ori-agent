@@ -32,6 +32,11 @@ func TestReviewedHomeProviderPublishedRelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load reviewed Home provider release: %v", err)
 	}
+	// As the manager's inspection does: a Base's own team is resolved, and
+	// held to its contract, before the check reads it.
+	if descriptor.ResolvedBlueprints, err = plugin.ResolvePluginBlueprints(descriptor); err != nil {
+		t.Fatalf("resolve the release's blueprints: %v", err)
+	}
 	if !AtLeast(descriptor.Version, provider.MinimumVersion) {
 		t.Fatalf("release %q is below the reviewed floor %q", descriptor.Version, provider.MinimumVersion)
 	}

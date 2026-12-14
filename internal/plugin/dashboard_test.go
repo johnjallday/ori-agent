@@ -174,8 +174,8 @@ func TestSchemaDescribesTheDashboardAndEveryHostFeature(t *testing.T) {
 	if got, want := schema.Properties.RequiresHostFeatures.Items.Enum, HostFeatures(); !slices.Equal(got, want) {
 		t.Fatalf("schema host features = %v, host = %v", got, want)
 	}
-	if got := schema.Properties.RequiresHostFeatures.MaxItems; got != maxRequiredHostFeatures {
-		t.Fatalf("schema allows %d required features, host %d", got, maxRequiredHostFeatures)
+	if got := schema.Properties.RequiresHostFeatures.MaxItems; got != MaxRequiredHostFeatures {
+		t.Fatalf("schema allows %d required features, host %d", got, MaxRequiredHostFeatures)
 	}
 	if schema.Properties.Dashboard == nil {
 		t.Fatal("schema has no top-level dashboard property")

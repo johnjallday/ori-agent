@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 var (
@@ -93,11 +95,11 @@ func verifiedProjectEntryTarget(workspaceRoot, projectPath, entryPath string) (s
 		return "", fmt.Errorf("workspace root is not a directory")
 	}
 
-	projectRoot, err := inspectProjectRelativePath(root, projectPath, true)
+	projectRoot, err := inspectProjectRelativePath(root, projectPath, true, false)
 	if err != nil {
 		return "", err
 	}
-	target, err := inspectProjectRelativePath(projectRoot, entryPath, false)
+	target, err := inspectProjectRelativePath(projectRoot, entryPath, false, false)
 	if err != nil {
 		return "", err
 	}
@@ -108,7 +110,11 @@ func verifiedProjectEntryTarget(workspaceRoot, projectPath, entryPath string) (s
 	return target, nil
 }
 
-func inspectProjectRelativePath(root, portablePath string, wantDirectory bool) (string, error) {
+// inspectProjectRelativePath checks each component of a relative path under
+// root. The last one must be a directory (wantDirectory) or a regular file,
+// or, with allowBundle, a project folder the host table recognizes (a format
+// whose projects are folders), which is never read inside.
+func inspectProjectRelativePath(root, portablePath string, wantDirectory, allowBundle bool) (string, error) {
 	current := filepath.Clean(root)
 	segments := strings.Split(portablePath, "/")
 	for index, segment := range segments {
@@ -133,7 +139,8 @@ func inspectProjectRelativePath(root, portablePath string, wantDirectory bool) (
 		if last && wantDirectory && !info.IsDir() {
 			return "", fmt.Errorf("project_path is not a directory")
 		}
-		if last && !wantDirectory && !info.Mode().IsRegular() {
+		if last && !wantDirectory && !info.Mode().IsRegular() &&
+			(!allowBundle || !info.IsDir() || !folderdigest.IsProjectBundle(info.Name())) {
 			return "", fmt.Errorf("project entry is not a regular file")
 		}
 	}
@@ -152,7 +159,8 @@ func verifiedDirectoryReferenceEntry(referenceRoot, relativePath string) (string
 	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
 		return "", ErrProjectEntryUnsafe
 	}
-	target, err := inspectProjectRelativePath(root, relativePath, false)
+	// An existing project's entry may be a recognized project folder (R13).
+	target, err := inspectProjectRelativePath(root, relativePath, false, true)
 	if err != nil {
 		return "", err
 	}

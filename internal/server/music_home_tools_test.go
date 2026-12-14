@@ -210,6 +210,74 @@ func TestBaseSetupChoiceDrawsTheAssistantBesideTheLead(t *testing.T) {
 	}
 }
 
+func songAssistant() *baseAssistant {
+	return &baseAssistant{RoleID: "song-assistant", Label: "Song Assistant", AgentRole: "orchestrator",
+		Name: "Song Assistant", TeamDigest: strings.Repeat("e", 64), Own: true}
+}
+
+// A folder of only songs from apps with no plugin of their own (plain-song-team
+// R26 to R29): no tools step, the Base's own team's Song Assistant beside the
+// lead, and no app named that the folder does not hold.
+func TestBaseSetupChoiceForAFolderWithoutAnAppPlugin(t *testing.T) {
+	p, decl := baseSetupIntent()
+	p.Tools, p.Assistant = nil, songAssistant()
+	got := (&musicHomeChoices{}).setupChoice(p, decl)
+	var kinds []string
+	for _, step := range got.Plan.Steps {
+		kinds = append(kinds, step.Kind)
+	}
+	if strings.Join(kinds, " ") != "base lead assistant songs" || got.Plan.Tools != nil {
+		t.Fatalf("steps = %v, tools = %+v", kinds, got.Plan.Tools)
+	}
+	if row := got.Plan.Assistant; row == nil || row.Title != "Hire Song Assistant with the Base" {
+		t.Fatalf("assistant row = %+v", got.Plan.Assistant)
+	}
+	encoded, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(string(encoded)), "reaper") {
+		t.Fatalf("the card names an app the folder does not hold: %s", encoded)
+	}
+}
+
+// A folder of both kinds hires both assistants: one row and one switch cover
+// both, each has its step and its face, and the digest binds the second.
+func TestBaseSetupChoiceForAFolderOfBothKinds(t *testing.T) {
+	p, decl := baseSetupIntent()
+	p.Tools, p.Assistant, p.SongAssistant = reaperTools(personalassistant.FolderInstallInstall), reaperAssistant(), songAssistant()
+	got := (&musicHomeChoices{}).setupChoice(p, decl)
+	hires := 0
+	for _, step := range got.Plan.Steps {
+		if step.Kind == "assistant" {
+			hires++
+		}
+	}
+	row := got.Plan.Assistant
+	if hires != 2 || row == nil || row.Title != "Hire REAPER Assistant and Song Assistant with the Base" ||
+		row.OffTitle != "No REAPER Assistant or Song Assistant" {
+		t.Fatalf("hires = %d, row = %+v", hires, row)
+	}
+	faces := 0
+	for _, agent := range got.Plan.After.Agents {
+		if agent.Optional {
+			faces++
+		}
+	}
+	if faces != 2 {
+		t.Fatalf("after = %+v", got.Plan.After.Agents)
+	}
+	without := p
+	without.SongAssistant = nil
+	if without.setupDigest() == p.setupDigest() {
+		t.Fatal("the second assistant is not in the digest")
+	}
+	// A card with no second assistant keeps the digest it always had.
+	if without.setupDigest() != func() string { q := without; return q.setupDigest() }() {
+		t.Fatal("digest is not stable")
+	}
+}
+
 // The press is bound to the assistant the card showed, and the Base's record
 // names what the Map can finish: the tools the card installs and the assistant
 // it approved (never with the switch off).

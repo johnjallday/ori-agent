@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# The plain-song-team demo: a Music Production Base whose library holds REAPER
+# songs, Ableton sets, one Logic project in its own folder and one folder of
+# Logic projects side by side, none on the map (tasks/tasks-plain-song-team.md,
+# acceptance demo journey 1).
+#
+#   ./scripts/reaper-demo.sh serve --reaper-source <reaper checkout> \
+#     --music-source <music candidate worktree> --sandbox "$TMPDIR/ori-demo.plain" --port 8931 --keep
+#   ./scripts/plain-song-team-demo.sh seed http://localhost:8931 "$TMPDIR/ori-demo.plain"
+#
+# seed: model-free. TestExportPlainSongTeamFixture writes the Base into the
+#   sandbox, pinned to the installed music candidate, and the server's own
+#   import API brings it in. Running it again once the Base exists changes
+#   nothing. Nothing outside the sandbox is written.
+set -euo pipefail
+
+usage() {
+  echo "usage: $0 seed <server-url> <ori-demo-sandbox> [--update]" >&2
+  exit 2
+}
+[[ "${1:-}" == seed && -n "${2:-}" && -n "${3:-}" && -d "${3:-}" ]] || usage
+url="$2"
+sandbox="$(cd "$3" && pwd)"
+# --update: journey 3's Base instead, on the release the sandbox installed
+# (stage it with --music-ref v0.13.0): REAPER songs in "Album One", one of
+# them on the map, and songs with tags and a key.
+journey=both
+case "${4:-}" in
+  "") ;;
+  --update) journey=update ;;
+  *) usage ;;
+esac
+case "$(basename "$sandbox")" in
+  ori-demo.*) ;;
+  *)
+    echo "refusing: $sandbox is not a disposable ori-demo sandbox" >&2
+    exit 2
+    ;;
+esac
+repo="$(git rev-parse --show-toplevel)"
+curl -fsS -o /dev/null "$url/health" || { echo "no server answers at $url" >&2; exit 2; }
+
+home_slug() {
+  curl -sf "$url/api/workspaces/songs-home" |
+    python3 -c 'import json, sys; w = json.load(sys.stdin); w = w.get("workspace", w); print(w.get("folder_slug") or w.get("slug") or "")'
+}
+if slug="$(home_slug 2>/dev/null)" && [[ -n "$slug" ]]; then
+  echo "ok   already seeded: $url/workspaces/$slug"
+  exit 0
+fi
+
+owner="$sandbox/.ori-demo-owner"
+[[ -e "$owner" ]] || printf 'worktree=%s\n' "$repo" >"$owner"
+root="$sandbox/plain-song-team-fixture"
+if [[ ! -d "$root" ]]; then
+  (cd "$repo" && ORI_PLAIN_SONG_TEAM_SANDBOX="$sandbox" ORI_PLAIN_SONG_TEAM_JOURNEY="$journey" \
+    go test ./internal/projectlibrary -count=1 -run '^TestExportPlainSongTeamFixture$' >/dev/null)
+fi
+curl -sf -X POST "$url/api/onboarding/skip" >/dev/null || true
+for dir in "$root"/exports/*/; do
+  body="$(python3 -c 'import json, sys; print(json.dumps({"path": sys.argv[1]}))' "${dir%/}")"
+  curl -sf -X POST "$url/api/workspaces/import" -H 'Content-Type: application/json' -d "$body" >/dev/null
+done
+# The song on the map belongs to the Base, as a real Set up leaves it.
+if [[ "$journey" == update ]]; then
+  curl -sf -X PATCH "$url/api/workspaces/song-000-workspace" -H 'Content-Type: application/json' \
+    -d '{"parent_id":"songs-home"}' >/dev/null
+fi
+slug="$(home_slug)"
+echo "ok   plain-song-team demo seeded: $url/workspaces/$slug"

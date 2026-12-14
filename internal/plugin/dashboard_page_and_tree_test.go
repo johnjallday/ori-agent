@@ -119,17 +119,17 @@ func TestAManifestMayRequireUpToSixteenHostFeatures(t *testing.T) {
 			root["requires_host_features"] = features
 		})
 	}
-	for _, count := range []int{9, 10, maxRequiredHostFeatures} {
+	for _, count := range []int{9, 10, MaxRequiredHostFeatures} {
 		if _, err := ParseSurfaceContribution(requiring(count)); err != nil {
 			t.Fatalf("%d required features: %v", count, err)
 		}
 	}
-	_, err := ParseSurfaceContribution(requiring(maxRequiredHostFeatures + 1))
+	_, err := ParseSurfaceContribution(requiring(MaxRequiredHostFeatures + 1))
 	if !ContributionErrorIs(err, CodeHostFeatureUnsupported) || !strings.Contains(err.Error(), "too many host features") {
-		t.Fatalf("%d required features: %v", maxRequiredHostFeatures+1, err)
+		t.Fatalf("%d required features: %v", MaxRequiredHostFeatures+1, err)
 	}
-	if len(HostFeatures()) <= maxRequiredHostFeatures {
-		t.Fatalf("this build has %d features; the bound of %d cannot be reached", len(HostFeatures()), maxRequiredHostFeatures)
+	if len(HostFeatures()) <= MaxRequiredHostFeatures {
+		t.Fatalf("this build has %d features; the bound of %d cannot be reached", len(HostFeatures()), MaxRequiredHostFeatures)
 	}
 }
 

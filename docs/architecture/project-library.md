@@ -266,6 +266,45 @@ The statements above that project staffing is "separate" from activation still h
 - **The switch.** `GET …/library/roots` carries `sharing` (`none|on|off|stale|unavailable`). `POST …/library/sharing` `{request_id, enabled, team_digest}` turns it off (`revoked_at`) or on (a fresh consent, `source: home_switch`); `POST …/library/sharing/assistant` re-arms the consent after its profile was deleted. Off, Open still makes the File-only workspace and adds no agent.
 - Never: a live mode, live REAPER access, or staffing a project that already has its own profile (D5, D8).
 
+## Songs from other apps: one team per song (plain-song-team, PR 6a)
+
+A Base may allow more than one song team: an app plugin's (REAPER's), and the
+Base package's own plain song team for songs made in apps with no plugin of
+their own ([independent-program-homes.md](independent-program-homes.md) §3.6).
+
+- **Each song's team.** A song's listed format names a file type through the
+  host table (`folderdigest.ProjectFormatFileType`); the song's team is the one
+  installed, allowed team that declares it (`projectlibrary.compatibleProjectTeams`,
+  `teamForFormat`). Eligibility, the activation review and commit, the scan
+  digest (each song counted by its own team), `can_open`, the owner list's
+  `song_formats` and the Songs dialog's "No app on this Base opens it" read it.
+  Two teams that declare one type hold only those songs (`provider_ambiguous`,
+  "More than one plugin on this Base opens it"). With one team every answer is
+  what it was. Base-level readers (the sheet fill, the folder setup's sharing)
+  use `CompatibleProjectTeam`: the one team another package provides, or the
+  Base's own when it is alone.
+- **Project folders.** A Logic project is a folder named `<song>.logicx`. It is
+  a song's project entry only because the host table marks the type a project
+  folder (`ProjectBundle`): bound by identity in the review, refused when
+  replaced, never read inside, never followed through a link
+  (eligibility, `ScanExistingProject`, `ResolveProjectEntry`). Any other folder
+  is refused. A folder that directly holds several project folders of one app
+  is `projects_side_by_side` and is not put on the map (R41), so nothing is made
+  that giving each its own song later would have to split. Several `.als` or
+  `.rpp` files in one folder stay one song.
+- **One shared assistant per team.** The Base keeps one standing agreement per
+  team: the first in `project_staffing_consent` as before, the others in
+  `more_project_staffing_consents` (absent until a second exists), each with
+  its own switch and "Not now" (`more_project_staffing_offers_dismissed`). A
+  team's assistant joins only songs of its team. The library page draws one
+  switch per team (`more_sharing`); requests name the team by `team_digest`. The
+  Song Assistant (the Base's own team's, `reads_nothing`) is given no song facts
+  and its words never say it reads the songs; the sheet fill runs only with the
+  reader plugin's team, so plain rows stay not readable.
+- **Set up Base** hires the Song Assistant when the folder holds songs its team
+  opens, with no tools step; a folder of both kinds hires both (one row, one
+  switch, both in the plan's digest).
+
 ## Reviewed Map grouping
 
 The Songs dialog's folder headings are not Map groups. In the post-scan turn the Home manager can attach an optional `group_reason` to a project-review suggestion when at least two current scan candidates share a source section. The manager receives bounded sets of opaque entry IDs, not paths or a group creator. Only a ready, matching proposal supplies an attributed reason. Without one the owner can still group by folder.

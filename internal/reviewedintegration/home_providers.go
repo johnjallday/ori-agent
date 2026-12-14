@@ -15,11 +15,13 @@ const MaxHomeProviders = 16
 // MaxHomeProviderHostFeatures bounds the host features one reviewed floor
 // names. It is the most a package's own manifest may require (the plugin
 // loader's limit), so a floor can name every feature its release does.
-const MaxHomeProviderHostFeatures = 16
+const MaxHomeProviderHostFeatures = plugin.MaxRequiredHostFeatures
 
 // HomeProvider is one host-reviewed plugin that contributes an independent
-// Assistant Program Home and nothing a project runs: no blueprint, service,
-// MCP server, or platform artifact. A project blueprint names its Home provider
+// Assistant Program Home and nothing a project runs: no service, MCP server,
+// capability or platform artifact, and no blueprint except, with
+// home_project_teams_v1, one team for its own Base that runs nothing
+// (independent-program-homes.md §3.6). A project blueprint names its Home provider
 // only by plugin ID. This allowlist is what lets Ori offer to install that
 // provider from a reviewed release instead of sending the user to find it.
 //
@@ -166,10 +168,9 @@ func (provider HomeProvider) CheckRelease(version, source string, descriptor plu
 			return ReleaseRejected
 		}
 	}
-	if len(descriptor.MCPServers) != 0 || len(descriptor.ResolvedBlueprints) != 0 ||
+	if len(descriptor.MCPServers) != 0 || !provider.shipsOnlyItsOwnTeam(descriptor) ||
 		len(contribution.Services) != 0 || len(contribution.Capabilities) != 0 ||
-		len(contribution.Blueprints) != 0 || len(contribution.SetupQuests) != 0 ||
-		len(report.Unsupported) != 0 {
+		len(contribution.SetupQuests) != 0 || len(report.Unsupported) != 0 {
 		return ReleaseRejected
 	}
 	homes := 0
@@ -182,6 +183,36 @@ func (provider HomeProvider) CheckRelease(version, source string, descriptor plu
 		return ReleaseRejected
 	}
 	return ReleaseLoadable
+}
+
+// shipsOnlyItsOwnTeam reports whether every blueprint the release ships is the
+// reviewed Base's own team (home_project_teams_v1). A release with none passes.
+// One with any must require the feature and be an inspected descriptor whose
+// blueprints were resolved, so the plugin loader has already held each team to
+// "runs nothing" (plugin.ResolvePluginBlueprints); here each must also join
+// this provider's own reviewed Base and install no capability.
+func (provider HomeProvider) shipsOnlyItsOwnTeam(descriptor plugin.PluginDescriptor) bool {
+	contribution := descriptor.WorkspaceSurfaces
+	if len(contribution.Blueprints) == 0 && len(descriptor.ResolvedBlueprints) == 0 {
+		return true
+	}
+	if !containsString(contribution.RequiresHostFeatures, plugin.HostFeatureHomeProjectTeamsV1) ||
+		len(descriptor.ResolvedBlueprints) != len(contribution.Blueprints) {
+		return false
+	}
+	for _, blueprint := range contribution.Blueprints {
+		if len(blueprint.Capabilities) != 0 {
+			return false
+		}
+	}
+	for _, blueprint := range descriptor.ResolvedBlueprints {
+		if !plugin.IsOwnHomeTeam(provider.PluginID, blueprint.Template) ||
+			blueprint.Template.AssistantProject.Home.ProgramID != provider.ProgramID ||
+			blueprint.Template.AssistantProject.Home.HomeSchemaVersion != provider.HomeSchemaVersion {
+			return false
+		}
+	}
+	return true
 }
 
 func containsString(values []string, want string) bool {

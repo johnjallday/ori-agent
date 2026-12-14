@@ -49,6 +49,28 @@ func sharingState(payload map[string]any) string {
 	return state
 }
 
+// The staffing read names its team as a song's activation read does
+// ("plugin:<plugin>:<blueprint>"), so a review of several songs can match
+// each song to its team's assistant (plain-song-team R16).
+func TestLibraryStaffing_ThePlanNamesItsTeamAsTheActivationReadDoes(t *testing.T) {
+	f := newOpenFixture(t)
+	f.withTeam(openDigest)
+	request := httptest.NewRequest(http.MethodGet, "/staffing", nil)
+	request.SetPathValue("workspaceID", openHomeID)
+	recorder := httptest.NewRecorder()
+	f.handler.GetAssistantLibraryStaffing(recorder, request)
+	var plan struct {
+		BlueprintID string            `json:"blueprint_id"`
+		Others      []json.RawMessage `json:"others"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &plan); err != nil || recorder.Code != http.StatusOK {
+		t.Fatalf("staffing = %d %s", recorder.Code, recorder.Body.String())
+	}
+	if plan.BlueprintID != "plugin:reaper-plugin:reaper-song" || len(plan.Others) != 0 {
+		t.Fatalf("plan = %+v", plan)
+	}
+}
+
 // D7, and how a Home built before this work opts in: the switch turns the
 // shared assistant on (a fresh consent from the Home) and off (revoked).
 func TestLibrarySharing_TheSwitchTurnsTheSharedAssistantOnAndOff(t *testing.T) {

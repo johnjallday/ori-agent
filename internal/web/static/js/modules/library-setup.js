@@ -223,10 +223,13 @@ export async function loadSetupRows(
     async row => {
       const name = String(row.name || '').trim() || 'This project';
       let bucket;
+      let blueprintId = '';
       try {
         // Even a connected row is asked: the list row carries no workspace id,
         // and the eligibility answer names the exact linked workspace.
         const eligibility = await client.request(`${entryPath(row.id)}/activation`);
+        // The song's own team, which decides its assistant (plain-song-team).
+        blueprintId = String(eligibility?.blueprint_id || '');
         bucket = bucketProject(row, eligibility);
         if (eligibility.map_move) bucket.mapMove = eligibility.map_move;
         if (Array.isArray(eligibility.map_groups) && eligibility.map_groups.length)
@@ -245,6 +248,7 @@ export async function loadSetupRows(
         id: row.id,
         name,
         ...(sections && row.folder_section ? { section: row.folder_section } : {}),
+        ...(blueprintId ? { blueprintId } : {}),
         ...bucket
       };
     },
@@ -327,20 +331,27 @@ export function staffingResultLabel(staffing) {
  * (the first one makes it), join (it exists), or a reason it cannot be added.
  * Reads only. A failed read is a blocker, never a guess that staffing works.
  */
-export async function loadStaffingPlan(client) {
+export async function loadStaffingPlan(client, entryID = '') {
   try {
-    const plan = await client.request('/staffing');
-    return {
-      plan: String(plan?.plan || ''),
-      agentName: String(plan?.agent_name || ''),
-      roleLabel: String(plan?.role_label || ''),
-      message: String(plan?.message || ''),
-      teamDigest: String(plan?.sharing?.team_digest || ''),
+    // One song's plan is its own team's: a song from an app with no plugin
+    // gets the Song Assistant, an app plugin's song that plugin's
+    // (plain-song-team R16).
+    const plan = await client.request(
+      entryID ? `/staffing?entry_id=${encodeURIComponent(entryID)}` : '/staffing'
+    );
+    const read = raw => ({
+      plan: String(raw?.plan || ''),
+      agentName: String(raw?.agent_name || ''),
+      roleLabel: String(raw?.role_label || ''),
+      message: String(raw?.message || ''),
+      teamDigest: String(raw?.sharing?.team_digest || ''),
+      blueprintId: String(raw?.blueprint_id || ''),
       canReviewSharing:
-        plan?.can_review_sharing === true &&
-        plan?.sharing?.state === 'none' &&
-        plan?.plan === 'none'
-    };
+        raw?.can_review_sharing === true && raw?.sharing?.state === 'none' && raw?.plan === 'none'
+    });
+    // The Base's other teams' plans, so a review of several songs can say
+    // which assistant each kind of song gets.
+    return { ...read(plan), others: (Array.isArray(plan?.others) ? plan.others : []).map(read) };
   } catch (error) {
     return {
       plan: 'unreadable',

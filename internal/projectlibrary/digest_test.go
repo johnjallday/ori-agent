@@ -364,7 +364,7 @@ func TestShelfToSetUp_SkipsLinkedUnavailableUnsupportedAndDisconnected(t *testin
 			{ID: "revoked root", Observations: []Observation{obs("gone", "available", "Song.rpp")}},
 		},
 	}
-	evidence := setupEvidence{extensions: []string{".rpp"}}
+	evidence := setupEvidence{fileTypes: map[string]int{".rpp": 1}}
 	if tally := countShelfSetup(doc, nil, evidence, map[string]string{"a": "/Music", "b": "/Music/Nested"}); tally.ready != 3 || tally.choice != 1 || tally.byRoot["a"] != 1 || tally.byRoot["b"] != 2 || tally.remainder != 0 {
 		t.Fatalf("wrong total or nested root attribution: %+v", tally)
 	}
@@ -392,7 +392,7 @@ func TestDigest_BucketsAreDisjointAndFileChoiceIsASubsetOfSetup(t *testing.T) {
 		{ID: "logic", Observations: observed("available", "Song.logicx")},
 		{ID: "gone", Observations: observed("unavailable", "Song.rpp")},
 	}
-	evidence := setupEvidence{extensions: []string{".rpp"}}
+	evidence := setupEvidence{fileTypes: map[string]int{".rpp": 1}}
 	digest := buildLibraryDigest(nil, entries, Scan{ID: scanID, RootID: "root"}, time.Now(), "complete", evidence, readingIndex{})
 	if digest.Projects != 5 || digest.Connected != 1 || digest.Activatable != 2 ||
 		digest.NeedsFileChoice != 1 || digest.UnsupportedFormat != 1 {
@@ -406,6 +406,53 @@ func TestDigest_BucketsAreDisjointAndFileChoiceIsASubsetOfSetup(t *testing.T) {
 	unchecked := buildLibraryDigest(nil, entries, Scan{ID: scanID, RootID: "root"}, time.Now(), "complete", setupEvidence{note: setupNoteUnchecked}, readingIndex{})
 	if unchecked.Activatable != 0 || unchecked.UnsupportedFormat != 0 || unchecked.NeedsFileChoice != 0 || unchecked.Connected != 1 {
 		t.Fatalf("no evidence: %+v", unchecked)
+	}
+	// With a second team that opens Logic projects, the Logic song can go on
+	// the map too; each song is counted by its own team (plain-song-team R12).
+	both := setupEvidence{fileTypes: map[string]int{".rpp": 1, ".logicx": 1, ".als": 1}}
+	digest = buildLibraryDigest(nil, entries, Scan{ID: scanID, RootID: "root"}, time.Now(), "complete", both, readingIndex{})
+	if digest.Activatable != 3 || digest.UnsupportedFormat != 0 || digest.SetupNote != "" ||
+		!digest.valid([]Scan{{ID: scanID, RootID: "root", Status: "complete"}}) {
+		t.Fatalf("two teams: %+v", digest)
+	}
+}
+
+// A song whose file type two teams open is held for review and counted in
+// neither bucket; so is a folder of several Logic projects side by side. The
+// other songs keep their counts (plain-song-team R10, R41).
+func TestDigest_HeldSongsAreNeitherReadyNorUnsupported(t *testing.T) {
+	const scanID = "scan-1"
+	observed := func(alternates ...string) []Observation {
+		return []Observation{{RootID: "root", ScanID: scanID, Availability: "available", Alternates: alternates}}
+	}
+	entries := []Entry{
+		{ID: "reaper", Observations: observed("Song.rpp")},
+		{ID: "live", Observations: observed("Song.als")},
+		{ID: "logic", Observations: observed("Song.logicx")},
+		{ID: "side-by-side", Observations: observed("A.logicx", "B.logicx")},
+		{ID: "two-sets", Observations: observed("A.als", "B.als")},
+	}
+	twoLive := setupEvidence{fileTypes: map[string]int{".rpp": 1, ".logicx": 1, ".als": 2}}
+	digest := buildLibraryDigest(nil, entries, Scan{ID: scanID, RootID: "root"}, time.Now(), "complete", twoLive, readingIndex{})
+	// REAPER and the one Logic project are ready; both Live songs and the
+	// side-by-side folder are held.
+	if digest.Activatable != 2 || digest.UnsupportedFormat != 0 || digest.SetupNote != "" {
+		t.Fatalf("held songs: %+v", digest)
+	}
+	plain := setupEvidence{fileTypes: map[string]int{".logicx": 1, ".als": 1}}
+	digest = buildLibraryDigest(nil, entries, Scan{ID: scanID, RootID: "root"}, time.Now(), "complete", plain, readingIndex{})
+	// Several Live sets in one folder stay one song that can go on the map.
+	if digest.Activatable != 3 || digest.UnsupportedFormat != 1 {
+		t.Fatalf("plain team only: %+v", digest)
+	}
+	// Two teams that both open every file type leave the Base as a whole for
+	// review, as two fitting teams did before songs were picked by file type.
+	overlap := setupEvidence{fileTypes: map[string]int{".rpp": 2}}
+	if got := (&Store{}).setupEvidence(Scope{}, nil, nil, nil); got.note == "" {
+		t.Fatalf("no state: %+v", got)
+	}
+	if overlap.fit([]string{"Song.rpp"}) != fitHeld {
+		t.Fatal("a file type two teams open is not held")
 	}
 }
 

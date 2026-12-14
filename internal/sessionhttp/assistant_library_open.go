@@ -297,7 +297,13 @@ func (h *Handler) openLibraryProject(ctx context.Context, scope projectlibrary.S
 		// D6: a plugin update changed the assistant the user agreed to. They are
 		// asked once, on the Home (before any file question); until then no song
 		// is opened half-staffed.
-		if h.projectStaffing != nil && h.librarySharing(scope, home).State == sharingStale {
+		// The song's own team's assistant (plain-song-team R16); the Base-level
+		// team's when the song's cannot be told.
+		shared, found := h.blueprintSharingTeam(scope, home, eligible.BlueprintID)
+		if !found {
+			shared, found = h.sharingTeamFor(scope, home, "")
+		}
+		if h.projectStaffing != nil && found && h.librarySharingFor(home, shared).State == sharingStale {
 			return LibraryOpenResult{}, &LibraryOpenStop{Reason: LibraryOpenConsentStale,
 				Message: "Your assistant changed in a plugin update. Review the updated assistant on this Base, then open the song."}
 		}
@@ -310,7 +316,7 @@ func (h *Handler) openLibraryProject(ctx context.Context, scope projectlibrary.S
 		}
 		// A song whose assistant would be created now needs a model first; the
 		// workspace is not made half-staffed (needs_model).
-		if h.createNeedsModel(scope, home) {
+		if found && h.createNeedsModel(home, shared) {
 			return LibraryOpenResult{}, &LibraryOpenStop{Reason: LibraryOpenNeedsModel,
 				Message: "Set up a model so the assistant can work on this song, then open it again."}
 		}
@@ -442,16 +448,16 @@ func (h *Handler) activateLibrarySong(ctx context.Context, activator *projectlib
 
 // createNeedsModel is true when opening a song now would create the Home's
 // shared assistant and no model is set up for a new agent.
-func (h *Handler) createNeedsModel(scope projectlibrary.Scope, home *workspace.Workspace) bool {
+func (h *Handler) createNeedsModel(home *workspace.Workspace, shared sharingTeam) bool {
 	if h.projectStaffing == nil || h.staffingModelReady == nil || h.staffingModelReady() {
 		return false
 	}
-	consent := home.GetAssistantProgramState().GetProjectStaffingConsent()
+	team := shared.team
+	consent := home.GetAssistantProgramState().StaffingConsentFor(team.PluginID, team.BlueprintID)
 	if !consent.Active() {
 		return false
 	}
-	team, ok := h.projectTeamFor(scope, home)
-	if !ok || !consent.Covers(team.PluginID, team.BlueprintID) || consent.TeamDigest != team.Digest {
+	if !consent.Covers(team.PluginID, team.BlueprintID) || consent.TeamDigest != team.Digest {
 		return false // nothing would be created: the open adds no agent
 	}
 	for _, role := range team.Roles {
@@ -460,6 +466,42 @@ func (h *Handler) createNeedsModel(scope projectlibrary.Scope, home *workspace.W
 		}
 	}
 	return false
+}
+
+// songFormats are the listed formats the Base's installed song teams take:
+// One, those exactly one team opens (a song of one can go on the map), and
+// Ambiguous, those two or more do (such a song is held for review).
+type songFormats struct {
+	One       []string `json:"one"`
+	Ambiguous []string `json:"ambiguous,omitempty"`
+}
+
+// songTeamFormats reads songFormats from the installed plugins only. ok is
+// false when they cannot be read, and then nothing is offered.
+func (h *Handler) songTeamFormats(scope projectlibrary.Scope, home *workspace.Workspace) (songFormats, bool) {
+	formats := songFormats{One: []string{}}
+	if h.installedPluginLister == nil || home == nil {
+		return formats, false
+	}
+	state := home.GetAssistantProgramState()
+	owner := state.HomeProvider
+	if owner == nil && state.GroupTemplate != nil {
+		owner = state.GroupTemplate.ProgramHomeOwner
+	}
+	installed, err := h.installedPluginLister.List()
+	if err != nil || owner == nil {
+		return formats, false
+	}
+	teams := projectlibrary.CompatibleProjectTeams(installed, owner, scope)
+	for _, option := range folderdigest.ProjectFormatOptions() {
+		switch _, ambiguous, one := projectlibrary.ProjectTeamForFormat(teams, option.ID); {
+		case one:
+			formats.One = append(formats.One, option.ID)
+		case ambiguous:
+			formats.Ambiguous = append(formats.Ambiguous, option.ID)
+		}
+	}
+	return formats, true
 }
 
 // installedProjectTeam is the blueprint the Home opens its songs with.
@@ -491,13 +533,18 @@ func (h *Handler) staffOpenedSong(ctx context.Context, scope projectlibrary.Scop
 
 // seedOpenedSongTask gives the song the same first read-only task a folder's
 // project gets; the user starts it with Start first look. Seeding skips a
-// workspace that already has it, so a retry adds nothing.
+// workspace that already has it, so a retry adds nothing. A song whose format
+// the host table gives no saved-file summary gets none: its first look would
+// ask its assistant for a session it cannot see inside (plain-song-team R4).
 func (h *Handler) seedOpenedSongTask(songID, format string) bool {
-	shape := folderdigest.Shape("")
+	shape, summarized := folderdigest.Shape(""), false
 	for _, marker := range folderdigest.Markers {
 		if marker.ProjectFormat != "" && marker.ProjectFormat == format {
-			shape = marker.Shape
+			shape, summarized = marker.Shape, marker.SummaryTitle != ""
 		}
+	}
+	if !summarized {
+		return false
 	}
 	description, details := personalassistant.FolderFirstTask(shape)
 	seeded, err := h.SeedStarterTasks(songID, projecttemplates.Template{

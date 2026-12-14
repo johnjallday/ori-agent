@@ -347,6 +347,8 @@ func TestHireShared_RevokedOrStaleHiresNobody(t *testing.T) {
 			t.Fatalf("Set up renewed the approval or hired: %+v, creates %d", consent, calls)
 		}
 	})
+	// A Base holds one shared assistant per song team (plain-song-team R16):
+	// another team's approval neither blocks this team's hire nor is replaced.
 	t.Run("another blueprint", func(t *testing.T) {
 		_, service, roster := hiredFixture(t)
 		if _, err := service.Consents().Grant("home", workspace.ProjectStaffingConsentGrant{
@@ -356,11 +358,14 @@ func TestHireShared_RevokedOrStaleHiresNobody(t *testing.T) {
 			t.Fatal(err)
 		}
 		calls := 0
-		if _, err := hire(t, service, true, creator(roster, &calls)); !errors.Is(err, ErrNotShared) {
-			t.Fatalf("hire on a Home that shares another blueprint: %v", err)
+		if _, err := hire(t, service, true, creator(roster, &calls)); err != nil || calls != 1 {
+			t.Fatalf("hire beside another team's assistant: %v, creates %d", err, calls)
 		}
-		if consent, _ := service.Consents().Read("home"); consent.PluginID != "ori-other" || calls != 0 {
+		if consent, _ := service.Consents().Read("home"); consent.PluginID != "ori-other" {
 			t.Fatalf("the other blueprint's approval was replaced: %+v", consent)
+		}
+		if consent, _ := service.Consents().ReadFor("home", "ori-reaper", "reaper-song"); consent == nil || consent.Roles[0].AgentName == "" {
+			t.Fatalf("this team's approval and assistant were not recorded: %+v", consent)
 		}
 	})
 }
@@ -545,8 +550,10 @@ func TestPlanShared_SaysWhatTheHireWouldDo(t *testing.T) {
 			PluginID: "ori-other", BlueprintID: "other-song", TeamDigest: digest, RoleIDs: []string{"other"}}); err != nil {
 			t.Fatal(err)
 		}
-		if got := plan(t, service, "home"); got.State != SharedNotOurs {
-			t.Fatalf("not ours = %+v", got)
+		// Another team's approval is that team's: this team's hire is still
+		// open (plain-song-team R16).
+		if got := plan(t, service, "home"); got.State != SharedHire {
+			t.Fatalf("beside another team's = %+v", got)
 		}
 	})
 	t.Run("held by a stranger, or by the reservation's own stopped create", func(t *testing.T) {

@@ -179,6 +179,62 @@ export function assistantRow(plan, count, { on = true, noun = NEUTRAL_NOUN } = {
   };
 }
 
+/**
+ * Which team's assistant each song of the take gets (plain-song-team R16). A
+ * song's team is its activation read's `blueprintId`; `plan.others` are the
+ * Base's other teams' plans. The press asks for `main` (its switch); a song of
+ * another team joins that team's assistant only when the Base already has it
+ * and it is switched on. A take of one other team's songs alone is that team's
+ * own review, as for one song. Pure.
+ *
+ *   { main, mainCount, others: [{ plan, count }] }
+ */
+export function teamSplit(plan, take) {
+  const items = Array.isArray(take) ? take : [];
+  const others = (Array.isArray(plan?.others) ? plan.others : []).filter(
+    other => other?.blueprintId
+  );
+  if (!others.length) return { main: plan, mainCount: items.length, others: [] };
+  const counts = new Map(others.map(other => [other, 0]));
+  let mainCount = 0;
+  for (const item of items) {
+    const other = item?.blueprintId && others.find(o => o.blueprintId === item.blueprintId);
+    if (other) counts.set(other, counts.get(other) + 1);
+    else mainCount += 1;
+  }
+  const counted = others
+    .filter(other => counts.get(other) > 0)
+    .map(other => ({ plan: other, count: counts.get(other) }));
+  if (!mainCount && counted.length === 1) {
+    return { main: counted[0].plan, mainCount: counted[0].count, others: [] };
+  }
+  return { main: plan, mainCount, others: counted };
+}
+
+/**
+ * The line for another team's songs in a review whose press asks for the main
+ * team's assistant: it joins them only when the Base already has it and the
+ * press asks for an assistant at all (`on`). Pure.
+ */
+export function otherTeamLine(plan, count, { on = true, noun = NEUTRAL_NOUN } = {}) {
+  const role = plan?.roleLabel || 'assistant';
+  const name = plan?.agentName || role;
+  const these = count === 1 ? `this ${noun.one}` : `these ${count}`;
+  if (on && plan?.plan === 'join') {
+    const called = name !== role ? ` (“${name}”)` : '';
+    return {
+      joins: true,
+      name,
+      title: `${role} joins ${these}`,
+      detail: `Your Base already has it${called}. No new agent is made.`
+    };
+  }
+  let detail = 'You can add it later from the Base.';
+  if (on && plan?.plan === 'create') detail = 'It is not hired yet. Add it in Team and settings.';
+  else if (on) detail = plan?.message || 'Add it in Team and settings.';
+  return { joins: false, name: '', title: `No ${role} on ${these}`, detail };
+}
+
 /** The review's title and press label for n songs. Pure. */
 export function reviewWords(take, noun = NEUTRAL_NOUN) {
   const n = Array.isArray(take) ? take.length : 0;

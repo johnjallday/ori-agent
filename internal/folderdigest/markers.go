@@ -104,6 +104,55 @@ func ReviewedAppName() string {
 	return ""
 }
 
+// ProjectFormatFileType is the file type (".ext", lower case) of one recognized
+// project format, and whether the table marks it as a project folder
+// (ProjectBundle). It is how a song's listed format names the file type a song
+// team must declare (plain-song-team). False for a format the table does not
+// know or does not give one file type.
+func ProjectFormatFileType(format string) (fileType string, bundle bool, ok bool) {
+	for _, marker := range Markers {
+		if marker.ProjectFormat == "" || marker.ProjectFormat != format || marker.Kind != MarkerGlob ||
+			!strings.HasPrefix(marker.Name, "*.") || strings.ContainsAny(marker.Name[1:], "*?[") {
+			continue
+		}
+		return strings.ToLower(marker.Name[1:]), marker.ProjectBundle, true
+	}
+	return "", false, false
+}
+
+// ProjectFormatLabel is the table's plain words for one project of a format
+// ("Logic Pro project"), so a sentence about it names no app in code.
+func ProjectFormatLabel(format string) string {
+	for _, marker := range Markers {
+		if marker.ProjectFormat != "" && marker.ProjectFormat == format {
+			return marker.Label
+		}
+	}
+	return ""
+}
+
+// ToolNameForFileType is the table's name for the app whose project files are
+// of this type (".als" → the Ableton tool's name), or "" when the table names
+// none, so a sentence about a team's file types names no app in code.
+func ToolNameForFileType(fileType string) string {
+	fileType = strings.ToLower(strings.TrimSpace(fileType))
+	for _, tool := range Tools {
+		if tool.Match == ToolByExtension && strings.ToLower(tool.Value) == fileType && tool.ToolName != "" {
+			return tool.ToolName
+		}
+	}
+	return ""
+}
+
+// IsProjectBundle reports whether name is a project folder the table
+// recognizes: a format whose projects are folders (a Logic project is a folder
+// named <song>.logicx). Only such a folder may stand where a project file does,
+// and Ori never reads inside it or follows a link to it.
+func IsProjectBundle(name string) bool {
+	marker, ok := MatchMarker(name, true)
+	return ok && marker.ProjectBundle && marker.ProjectFormat != ""
+}
+
 // The Markers table itself lives in tables.go, the package's data-only file.
 
 // matches reports whether one directory entry satisfies the marker row.

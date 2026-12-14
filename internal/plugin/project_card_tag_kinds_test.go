@@ -72,10 +72,12 @@ func TestProjectCardTagKindsAreAccepted(t *testing.T) {
 	if err != nil || string(encoded) != `{"id":"tags","label":"Tags","kind":"tags"}` {
 		t.Fatalf("snapshot tags field = %s (%v)", encoded, err)
 	}
-	// Advertised last, after every feature before it.
+	// Advertised after every feature before it; only home_project_teams_v1
+	// (plain-song-team) came later.
 	features := HostFeatures()
-	if features[len(features)-1] != HostFeatureProjectCardTagKindsV1 || !HostSupportsFeatures(contribution.RequiresHostFeatures) {
-		t.Fatalf("this build does not advertise %s last: %v", HostFeatureProjectCardTagKindsV1, features)
+	if index := slices.Index(features, HostFeatureProjectCardTagKindsV1); index != len(features)-2 ||
+		features[len(features)-1] != HostFeatureHomeProjectTeamsV1 || !HostSupportsFeatures(contribution.RequiresHostFeatures) {
+		t.Fatalf("this build does not advertise %s before %s, last: %v", HostFeatureProjectCardTagKindsV1, HostFeatureHomeProjectTeamsV1, features)
 	}
 }
 
@@ -237,8 +239,10 @@ func TestProjectCardTagKindsAreRefusedByAnOlderHostThatNamesTheFeature(t *testin
 	}
 }
 
-// With the rename's fifteen features, kinds make sixteen: the most a manifest
-// may list. The sixteenth is accepted; a seventeenth would not be.
+// With the rename's fifteen features, kinds made sixteen, which was the bound
+// until the plain song team needed two more (plain-song-team). The sixteen are
+// still accepted, the eighteen of music 0.14.0 are too, and a host that does
+// not know home_project_teams_v1 refuses the eighteen by naming it.
 func TestProjectCardTagKindsFillTheFeatureList(t *testing.T) {
 	sixteen := []any{
 		"independent_program_homes_v1", "home_profile_v1", "resource_workspaces_v1", "project_card_words_v1",
@@ -247,21 +251,32 @@ func TestProjectCardTagKindsFillTheFeatureList(t *testing.T) {
 		"plugin_dashboard_screens_v1", "plugin_dashboard_list_screen_v1", "plugin_dashboard_home_fill_v1",
 		"home_display_words_v1", HostFeatureProjectCardTagKindsV1,
 	}
-	if len(sixteen) != maxRequiredHostFeatures {
-		t.Fatalf("the list has %d features, the bound is %d", len(sixteen), maxRequiredHostFeatures)
+	eighteen := append(slices.Clone(sixteen), HostFeatureTemplateGroupRequirementsV1, HostFeatureHomeProjectTeamsV1)
+	if len(eighteen) > MaxRequiredHostFeatures {
+		t.Fatalf("the list has %d features, the bound is %d", len(eighteen), MaxRequiredHostFeatures)
+	}
+	for _, features := range [][]any{sixteen, eighteen} {
+		data := projectCardContributionJSON(t, func(root, home, card map[string]any) {
+			withTagKinds(root, home, card)
+			root["requires_host_features"] = features
+		})
+		if _, err := ParseSurfaceContribution(data); err != nil {
+			t.Fatalf("%d features: %v", len(features), err)
+		}
 	}
 	data := projectCardContributionJSON(t, func(root, home, card map[string]any) {
 		withTagKinds(root, home, card)
-		root["requires_host_features"] = sixteen
+		root["requires_host_features"] = eighteen
 	})
 	contribution, err := ParseSurfaceContribution(data)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	contribution.RequiresHostFeatures = append(contribution.RequiresHostFeatures, HostFeatureProjectFactsV1)
+	older := slices.DeleteFunc(HostFeatures(), func(feature string) bool { return feature == HostFeatureHomeProjectTeamsV1 })
 	var contributionErr *ContributionError
-	if err := contribution.Validate(); !errors.As(err, &contributionErr) || contributionErr.Code != CodeHostFeatureUnsupported {
-		t.Fatalf("17 features: err = %v, want host_feature_unsupported", err)
+	if err := contribution.ValidateForHost(SurfaceProtocolVersion, older); !errors.As(err, &contributionErr) ||
+		contributionErr.Code != CodeHostFeatureUnsupported || !strings.Contains(contributionErr.Reason, HostFeatureHomeProjectTeamsV1) {
+		t.Fatalf("an older host: err = %v, want host_feature_unsupported naming %s", err, HostFeatureHomeProjectTeamsV1)
 	}
 }
 

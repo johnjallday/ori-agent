@@ -39,32 +39,32 @@ func (r AssistantPortfolioSetupOpenReceipt) Validate() error {
 // RecordSetupOpen adds the receipt to the Home's portfolio state. A replay of
 // the same offer and entry keeps the first record; the list is bounded like
 // the Home's other portfolio receipts.
-func (s *AssistantProgramState) RecordSetupOpen(receipt AssistantPortfolioSetupOpenReceipt) error {
-	if s == nil {
+func (state *AssistantProgramState) RecordSetupOpen(receipt AssistantPortfolioSetupOpenReceipt) error {
+	if state == nil {
 		return ErrSetupOpenReceiptInvalid
 	}
 	if err := receipt.Validate(); err != nil {
 		return err
 	}
-	for _, prior := range s.Portfolio.SetupOpenReceipts {
+	for _, prior := range state.Portfolio.SetupOpenReceipts {
 		if prior.OfferID == receipt.OfferID && prior.EntryID == receipt.EntryID {
 			return nil
 		}
 	}
-	out := append(append([]AssistantPortfolioSetupOpenReceipt(nil), s.Portfolio.SetupOpenReceipts...), receipt)
+	out := append(append([]AssistantPortfolioSetupOpenReceipt(nil), state.Portfolio.SetupOpenReceipts...), receipt)
 	if len(out) > assistantPortfolioMaxReceipts {
 		out = out[len(out)-assistantPortfolioMaxReceipts:]
 	}
-	s.Portfolio.SetupOpenReceipts = out
+	state.Portfolio.SetupOpenReceipts = out
 	return nil
 }
 
 // SetupOpenReceipt is the Home's record of the song an offer's Set up opened.
-func (s *AssistantProgramState) SetupOpenReceipt(offerID string) (AssistantPortfolioSetupOpenReceipt, bool) {
-	if s == nil {
+func (state *AssistantProgramState) SetupOpenReceipt(offerID string) (AssistantPortfolioSetupOpenReceipt, bool) {
+	if state == nil {
 		return AssistantPortfolioSetupOpenReceipt{}, false
 	}
-	for _, receipt := range s.Portfolio.SetupOpenReceipts {
+	for _, receipt := range state.Portfolio.SetupOpenReceipts {
 		if receipt.OfferID == offerID {
 			return receipt, true
 		}

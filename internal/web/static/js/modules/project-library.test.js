@@ -3800,6 +3800,24 @@ test('Open posts one request ID per song, keeps it for a retry, and goes to the 
   }
 });
 
+test('the Song Assistant never says it reads the songs (plain-song-team R4, R19)', () => {
+  const song = { role_label: 'Song Assistant', team_digest: 'd2', reads_nothing: true };
+  const offer = librarySharingView({ ...song, state: 'none' });
+  assert.match(offer.note, /cannot see inside the projects/);
+  assert.doesNotMatch(offer.note, /reads your songs/);
+  assert.deepEqual(offer.action, { id: 'hire', label: 'Add your Song Assistant' });
+  const hired = librarySharingView(
+    { ...song, state: 'on', hired: true, agent_name: 'Song Assistant' },
+    false,
+    { state: 'on' }
+  );
+  assert.deepEqual(hired.hired.notes, [
+    'Joins each song you open',
+    'Works with notes, tickets and tags; cannot see inside the projects'
+  ]);
+  assert.equal(hired.switchLabel, 'Add my Song Assistant to songs I open');
+});
+
 test('the shared-assistant switch says where the Base stands and offers the one fix', () => {
   const base = { role_label: 'REAPER Assistant', team_digest: 'd1' };
   assert.equal(librarySharingView({ ...base, state: 'unavailable' }).visible, false);

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // How one workspace copy of an agent relates to the record a Home's standing
@@ -52,19 +53,20 @@ func (s *Service) CopyTracking(agentName, workspaceID string, library, copyAgent
 		// Only a linked project's copy is ever tracked.
 		return CopyUntracked, nil
 	}
-	consent, err := s.consents.Read(link.StationWorkspaceID)
+	consents, err := s.consents.ReadAll(link.StationWorkspaceID)
 	if err != nil {
 		return CopyUnknown, errors.New("the Base's staffing record could not be read")
 	}
-	if consent == nil {
-		return CopyUntracked, nil
+	var roles []workspace.ProjectStaffingConsentRole
+	for _, consent := range consents {
+		roles = append(roles, consent.Roles...)
 	}
 	// Every role of this agent that records this project counts: Validate
 	// allows one agent in several roles, and Carry visits each of them. A
 	// revoked consent is still carried, so revocation is not checked here.
 	type record struct{ roleID, digest string }
 	var records []record
-	for _, role := range consent.Roles {
+	for _, role := range roles {
 		if role.AgentName != agentName {
 			continue
 		}

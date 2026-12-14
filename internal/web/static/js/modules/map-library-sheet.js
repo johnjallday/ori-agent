@@ -27,9 +27,11 @@ import {
   assistantRow,
   countNoun,
   leftOutLine,
+  otherTeamLine,
   reviewTake,
   reviewWords,
-  takenLine
+  takenLine,
+  teamSplit
 } from './map-library-review.js';
 import { lowerNoun } from './library-open.js';
 import {
@@ -947,7 +949,7 @@ export function openLibrarySheet({
   // repeated; the plan is read again and the run goes ahead only when the
   // assistant can now be made or joined for the same team (and, if it is to be
   // made, under the name the person saw).
-  async function approveFirst(shown) {
+  async function approveFirst(shown, take = null) {
     status.textContent = 'Recording the Base’s sharing approval…';
     try {
       await api.post('/sharing', {
@@ -959,7 +961,8 @@ export function openLibrarySheet({
     } catch (_) {
       // Another tab may have granted it; the plan read below says.
     }
-    const plan = await loadStaffingPlan(api);
+    const base = await loadStaffingPlan(api, entryID);
+    const plan = take ? teamSplit(base, take).main : base;
     const usable =
       plan.teamDigest === shown.teamDigest &&
       (plan.plan === 'join' || (plan.plan === 'create' && plan.agentName === shown.agentName));
@@ -976,20 +979,37 @@ export function openLibrarySheet({
     );
   }
 
+  // What the other teams' lines said, so a change to one of them is shown
+  // again before the press runs.
+  function othersShown(split) {
+    return (split?.others || [])
+      .map(o => [o.plan.blueprintId, o.plan.plan, o.plan.agentName, o.count].join('|'))
+      .join(';');
+  }
+
   // The digest the run staffs with, after any first approval; null with a
   // message drawn when what happens to the assistant changed since the person
-  // looked.
-  async function staffingForPress(count) {
+  // looked. With the review's take, the plan is the take's own team's and the
+  // other teams' lines are checked too (plain-song-team R16).
+  async function staffingForPress(count, take = null) {
     const shown = state.staffingPlan;
-    const fresh = await loadStaffingPlan(api);
+    const base = await loadStaffingPlan(api, entryID);
     if (current !== handle) return null;
+    const split = take ? teamSplit(base, take) : null;
+    const fresh = split ? split.main : base;
+    const n = split ? split.mainCount : count;
     let plan = fresh;
-    if (!samePlan(fresh, shown) || !assistantRow(fresh, count, { noun: state.noun }).can) {
+    if (
+      !samePlan(fresh, shown) ||
+      (split && othersShown(split) !== othersShown(state.reviewSplit)) ||
+      !assistantRow(fresh, n, { noun: state.noun }).can
+    ) {
+      state.basePlan = base;
       state.staffingPlan = fresh;
       return null;
     }
-    if (assistantRow(fresh, count, { noun: state.noun }).first) {
-      const granted = await approveFirst(fresh);
+    if (assistantRow(fresh, n, { noun: state.noun }).first) {
+      const granted = await approveFirst(fresh, take);
       if (current !== handle) return null;
       state.staffingPlan = granted.plan;
       if (!granted.usable) return null;
@@ -1120,6 +1140,21 @@ export function openLibrarySheet({
     return box;
   }
 
+  // Another team's songs in the review: who joins them, or why nobody does.
+  // It has no switch: the press asks for an assistant or not, as the row says.
+  function renderOtherTeamLine(line) {
+    const box = el(doc, 'div', `${SHEET_CLASS}-mate${line.joins ? '' : ' is-off'}`);
+    box.setAttribute('data-sheet-other-team', line.joins ? 'joins' : 'none');
+    const text = el(doc, 'span', `${SHEET_CLASS}-mate-text`);
+    text.append(el(doc, 'strong', null, line.title), el(doc, 'small', null, line.detail));
+    if (line.joins) {
+      const plain = el(doc, 'div', `${SHEET_CLASS}-mate-row`);
+      plain.append(faceNode(line.name, 40, `${SHEET_CLASS}-mate-face`), text);
+      box.append(plain);
+    } else box.append(text);
+    return box;
+  }
+
   // The manager's pick of which songs to take, one press away.
   function renderReviewAdvice(take) {
     if (!manager || single || !take.length) return null;
@@ -1230,21 +1265,56 @@ export function openLibrarySheet({
       );
       body.append(box);
     }
-    const staffPlan = state.staffingPlan;
+    // Each song gets its own team's assistant (plain-song-team R16): the row
+    // is the press's team, and each other team has a line of its own.
+    const split = teamSplit(state.basePlan || state.staffingPlan, take);
+    if (take.length && split.main !== state.staffingPlan) {
+      state.staffingPlan = split.main;
+      state.staffOn = assistantRow(split.main, Math.max(1, split.mainCount), {
+        noun: state.noun
+      }).can;
+    }
+    state.reviewSplit = split;
     const row = take.length
-      ? assistantRow(staffPlan, take.length, { on: state.staffOn, noun: state.noun })
+      ? assistantRow(split.main, split.mainCount, { on: state.staffOn, noun: state.noun })
       : null;
     if (take.length) {
-      body.append(renderAssistantRow(row));
+      if (split.mainCount) body.append(renderAssistantRow(row));
+      const lines = split.others.map(other => ({
+        ...other,
+        line: otherTeamLine(other.plan, other.count, {
+          on: Boolean(row?.on && row.can),
+          noun: state.noun
+        })
+      }));
+      for (const { line } of lines) body.append(renderOtherTeamLine(line));
       const groups = reviewPlacement(take);
+      const joining = [
+        ...(row?.on && split.mainCount ? [row.name] : []),
+        ...lines.filter(o => o.line.joins).map(o => o.line.name)
+      ];
+      // The picture puts on each song the face of the assistant it gets.
+      const faceFor = song => {
+        const other = lines.find(
+          o => o.plan.blueprintId && o.plan.blueprintId === song.blueprintId
+        );
+        const name = other ? (other.line.joins ? other.line.name : '') : row?.on ? row.name : '';
+        return name ? faceMarkup(name, 20) : '';
+      };
       body.append(
         renderPlacementReview(doc, el, {
           take,
           groups,
           choices: state.placement,
           homeName,
-          staff: row?.on
-            ? { name: row.name, face: faceMarkup(row.name, 28), badge: faceMarkup(row.name, 20) }
+          staff: joining.length
+            ? {
+                name: joining.join(' and '),
+                crew: joining.map(name => ({ name, face: faceMarkup(name, 28) })),
+                badgeFor: lines.length ? faceFor : null,
+                badge: faceMarkup(joining[0], 20),
+                spoken: lines.length ? ` ${joining.join(' and ')} join their songs.` : ''
+              }
             : null,
           noun: state.noun,
           onChange: selector => rerender(selector)
@@ -1305,7 +1375,7 @@ export function openLibrarySheet({
     button.disabled = true;
     let staffing = null;
     if (row?.on && row.can) {
-      staffing = await staffingForPress(take.length);
+      staffing = await staffingForPress(take.length, take);
       if (current !== handle) return;
       if (!staffing) {
         changedMessage();
@@ -1775,7 +1845,7 @@ export function openLibrarySheet({
               rootID: intakeRootID,
               cursor: more ? state.nextCursor : ''
             }),
-        loadStaffingPlan(api),
+        loadStaffingPlan(api, entryID),
         readNoun()
       ]);
       if (current !== handle) return;
@@ -1789,6 +1859,7 @@ export function openLibrarySheet({
       state.missing = mode === 'review' ? result.missing || 0 : 0;
       state.unread = mode === 'review' ? result.unread || 0 : 0;
       state.staffingPlan = plan;
+      state.basePlan = plan;
       const tools = songSetup && songToolsPrerequisite(state.rows, state, checkedTools);
       if (tools) {
         // Only the installer is on screen. It has its own consent; closing it
@@ -1825,7 +1896,11 @@ export function openLibrarySheet({
           state.loadMode = 'list';
           return load();
         }
-        state.staffOn = assistantRow(plan, Math.max(1, view.take.length), {
+        // The press asks for the take's own team when it holds one other
+        // team's songs alone (plain-song-team R16).
+        const split = teamSplit(plan, view.take);
+        state.staffingPlan = split.main;
+        state.staffOn = assistantRow(split.main, Math.max(1, split.mainCount), {
           noun: state.noun
         }).can;
         state.phase = 'review';

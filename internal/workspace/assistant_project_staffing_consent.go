@@ -169,6 +169,18 @@ func consentText(value string, limit int, optional bool) bool {
 	return len(value) <= limit && strings.TrimSpace(value) == value && !strings.ContainsAny(value, "\r\n\x00")
 }
 
+// reserves reports whether the consent holds roleID's pending name agentName.
+func (c *ProjectStaffingConsent) reserves(roleID, agentName string) bool {
+	role, found := c.Role(roleID)
+	return found && agentName != "" && role.AgentName == "" && role.PendingName == agentName
+}
+
+// records reports whether the consent recorded agentName for roleID.
+func (c *ProjectStaffingConsent) records(roleID, agentName string) bool {
+	role, found := c.Role(roleID)
+	return found && agentName != "" && role.AgentName == agentName
+}
+
 // Active is true for a valid consent that has not been switched off.
 func (c *ProjectStaffingConsent) Active() bool {
 	return c != nil && c.RevokedAt == nil && c.Validate() == nil
@@ -302,12 +314,116 @@ func FirstFreeAgentName(label string, taken func(name string) bool) string {
 	return ""
 }
 
-// GetProjectStaffingConsent returns the Home's consent, or nil.
+// maxProjectStaffingConsents bounds a Base's agreements: one per song team it
+// allows, and a Base allows at most 8 attachments.
+const maxProjectStaffingConsents = 8
+
+// StaffingConsentFor returns the Base's agreement for one song team (its
+// project blueprint), or nil. A Base holds one per team (plain-song-team).
+func (state *AssistantProgramState) StaffingConsentFor(pluginID, blueprintID string) *ProjectStaffingConsent {
+	for _, consent := range state.staffingConsents() {
+		if consent.Covers(pluginID, blueprintID) {
+			return consent.Clone()
+		}
+	}
+	return nil
+}
+
+// GetProjectStaffingConsent returns the Base's first agreement, or nil: for a
+// Base with one song team, its only one. A reader with a song or a team uses
+// StaffingConsentFor (plain-song-team).
 func (state *AssistantProgramState) GetProjectStaffingConsent() *ProjectStaffingConsent {
 	if state == nil {
 		return nil
 	}
 	return state.ProjectStaffingConsent.Clone()
+}
+
+// StaffingConsents returns copies of every agreement the Base holds, its first
+// first.
+func (state *AssistantProgramState) StaffingConsents() []*ProjectStaffingConsent {
+	stored := state.staffingConsents()
+	consents := make([]*ProjectStaffingConsent, 0, len(stored))
+	for _, consent := range stored {
+		consents = append(consents, consent.Clone())
+	}
+	return consents
+}
+
+func (state *AssistantProgramState) staffingConsents() []*ProjectStaffingConsent {
+	if state == nil {
+		return nil
+	}
+	var consents []*ProjectStaffingConsent
+	if state.ProjectStaffingConsent != nil {
+		consents = append(consents, state.ProjectStaffingConsent)
+	}
+	for _, consent := range state.MoreProjectStaffingConsents {
+		if consent != nil {
+			consents = append(consents, consent)
+		}
+	}
+	return consents
+}
+
+// putStaffingConsent stores an agreement in its team's place: the place that
+// already covers that team, else the first place while it is empty (or holds an
+// unreadable record), else a new place among the others. Only a Base's second
+// agreement writes the others, so a Base with one keeps its old shape.
+func (state *AssistantProgramState) putStaffingConsent(next *ProjectStaffingConsent) error {
+	first := state.ProjectStaffingConsent
+	if first == nil || first.Validate() != nil || first.Covers(next.PluginID, next.BlueprintID) {
+		state.ProjectStaffingConsent = next.Clone()
+		return nil
+	}
+	for index, consent := range state.MoreProjectStaffingConsents {
+		if consent.Covers(next.PluginID, next.BlueprintID) {
+			state.MoreProjectStaffingConsents[index] = next.Clone()
+			return nil
+		}
+	}
+	if 1+len(state.MoreProjectStaffingConsents) >= maxProjectStaffingConsents {
+		return fmt.Errorf("%w: too many agreements", ErrProjectStaffingConsentInvalid)
+	}
+	state.MoreProjectStaffingConsents = append(state.MoreProjectStaffingConsents, next.Clone())
+	return nil
+}
+
+// StaffingTeamKey names one song team in MoreProjectStaffingOffersDismissed.
+func StaffingTeamKey(pluginID, blueprintID string) string {
+	return strings.TrimSpace(pluginID) + "/" + strings.TrimSpace(blueprintID)
+}
+
+// StaffingOfferDismissed reports whether the owner said "Not now" to adding
+// one team's shared assistant. baseTeam says the team is the Base-level team,
+// whose answer is the one a Base kept before it had two teams.
+func (state *AssistantProgramState) StaffingOfferDismissed(pluginID, blueprintID string, baseTeam bool) bool {
+	if state == nil {
+		return false
+	}
+	if baseTeam {
+		return state.ProjectStaffingOfferDismissedAt != nil
+	}
+	_, dismissed := state.MoreProjectStaffingOffersDismissed[StaffingTeamKey(pluginID, blueprintID)]
+	return dismissed
+}
+
+// DismissStaffingOffer records one team's "Not now". It reports false when it
+// was already recorded.
+func (state *AssistantProgramState) DismissStaffingOffer(pluginID, blueprintID string, baseTeam bool, at time.Time) bool {
+	if state == nil || state.StaffingOfferDismissed(pluginID, blueprintID, baseTeam) {
+		return false
+	}
+	if baseTeam {
+		value := at.UTC()
+		state.ProjectStaffingOfferDismissedAt = &value
+		return true
+	}
+	if state.MoreProjectStaffingOffersDismissed == nil {
+		state.MoreProjectStaffingOffersDismissed = map[string]time.Time{}
+	}
+	state.MoreProjectStaffingOffersDismissed[StaffingTeamKey(pluginID, blueprintID)] = at.UTC()
+	return true
 }
 
 // ProjectStaffingConsentGrant is a fresh consent to record.
@@ -333,8 +449,24 @@ func NewProjectStaffingConsents(store Store) *ProjectStaffingConsents {
 	return &ProjectStaffingConsents{store: store, now: time.Now}
 }
 
-// Read returns the Home's consent (nil when there is none). A stored record that
-// fails validation is reported as ErrProjectStaffingConsentInvalid.
+// ReadFor returns the Home's consent for one song team (nil when there is
+// none). A stored record that fails validation is reported as
+// ErrProjectStaffingConsentInvalid.
+func (c *ProjectStaffingConsents) ReadFor(homeID, pluginID, blueprintID string) (*ProjectStaffingConsent, error) {
+	home, err := c.home(homeID)
+	if err != nil {
+		return nil, err
+	}
+	consent := home.GetAssistantProgramState().StaffingConsentFor(pluginID, blueprintID)
+	if consent != nil && consent.Validate() != nil {
+		return nil, ErrProjectStaffingConsentInvalid
+	}
+	return consent, nil
+}
+
+// Read returns the Home's first consent (nil when there is none): for a Base
+// with one song team, its only one. A reader with a song or a team uses
+// ReadFor (plain-song-team).
 func (c *ProjectStaffingConsents) Read(homeID string) (*ProjectStaffingConsent, error) {
 	home, err := c.home(homeID)
 	if err != nil {
@@ -345,6 +477,23 @@ func (c *ProjectStaffingConsents) Read(homeID string) (*ProjectStaffingConsent, 
 		return nil, ErrProjectStaffingConsentInvalid
 	}
 	return consent, nil
+}
+
+// ReadAll returns every valid consent the Home holds, its first first. An
+// unreadable one is left out, as no consent.
+func (c *ProjectStaffingConsents) ReadAll(homeID string) ([]*ProjectStaffingConsent, error) {
+	home, err := c.home(homeID)
+	if err != nil {
+		return nil, err
+	}
+	stored := home.GetAssistantProgramState().StaffingConsents()
+	consents := make([]*ProjectStaffingConsent, 0, len(stored))
+	for _, consent := range stored {
+		if consent.Validate() == nil {
+			consents = append(consents, consent)
+		}
+	}
+	return consents, nil
 }
 
 func (c *ProjectStaffingConsents) home(homeID string) (*Workspace, error) {
@@ -358,9 +507,23 @@ func (c *ProjectStaffingConsents) home(homeID string) (*Workspace, error) {
 	return home, nil
 }
 
-// update applies fn to the Home's current consent in one fenced Home write.
-// fn returns the consent to store and whether anything changed.
-func (c *ProjectStaffingConsents) update(homeID string, fn func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error)) (*ProjectStaffingConsent, error) {
+// updateFor applies fn to the Home's current consent for one song team in one
+// fenced Home write. fn returns the consent to store and whether anything
+// changed; what it stores must stay that team's.
+func (c *ProjectStaffingConsents) updateFor(homeID, pluginID, blueprintID string, fn func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error)) (*ProjectStaffingConsent, error) {
+	return c.updateWhere(homeID, func(consent *ProjectStaffingConsent) bool { return consent.Covers(pluginID, blueprintID) },
+		func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+			next, changed, err := fn(current)
+			if err == nil && changed && !next.Covers(pluginID, blueprintID) {
+				return nil, false, ErrProjectStaffingConsentInvalid
+			}
+			return next, changed, err
+		})
+}
+
+// updateWhere applies fn, in one fenced Home write, to the first consent the
+// Home holds that find matches (nil when none does).
+func (c *ProjectStaffingConsents) updateWhere(homeID string, find func(*ProjectStaffingConsent) bool, fn func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error)) (*ProjectStaffingConsent, error) {
 	if _, err := c.home(homeID); err != nil {
 		return nil, err
 	}
@@ -370,7 +533,13 @@ func (c *ProjectStaffingConsents) update(homeID string, fn func(current *Project
 		if state == nil || home.GetAssistantProjectLink() != nil {
 			return ErrAssistantStationNotFound
 		}
-		current := state.GetProjectStaffingConsent()
+		var current *ProjectStaffingConsent
+		for _, consent := range state.StaffingConsents() {
+			if find(consent) {
+				current = consent
+				break
+			}
+		}
 		if current != nil && current.Validate() != nil {
 			current = nil // An unreadable record is replaced, never extended.
 		}
@@ -385,7 +554,9 @@ func (c *ProjectStaffingConsents) update(homeID string, fn func(current *Project
 		if err := next.Validate(); err != nil {
 			return err
 		}
-		state.ProjectStaffingConsent = next.Clone()
+		if err := state.putStaffingConsent(next); err != nil {
+			return err
+		}
 		home.SetAssistantProgramState(state)
 		return nil
 	})
@@ -405,8 +576,11 @@ var errConsentUnchanged = errors.New("project staffing consent unchanged")
 // grant). A consent replaced for the same blueprint keeps the agents it already
 // created for roles still declared, so the Home never gets a second shared
 // assistant for a role it already has one for.
+//
+// Each song team has its own consent (plain-song-team): a grant for one team
+// leaves another team's consent as it is.
 func (c *ProjectStaffingConsents) Grant(homeID string, grant ProjectStaffingConsentGrant) (*ProjectStaffingConsent, error) {
-	return c.update(homeID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+	return c.updateFor(homeID, grant.PluginID, grant.BlueprintID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
 		if current.Active() && current.Covers(grant.PluginID, grant.BlueprintID) && current.TeamDigest == grant.TeamDigest {
 			return current, false, nil
 		}
@@ -452,7 +626,7 @@ func (c *ProjectStaffingConsents) ReserveAgent(homeID, pluginID, blueprintID, te
 	if err != nil {
 		return err
 	}
-	_, err = c.update(homeID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+	_, err = c.updateFor(homeID, pluginID, blueprintID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
 		if current == nil || !current.Covers(pluginID, blueprintID) || current.TeamDigest != teamDigest {
 			return current, false, ErrProjectStaffingConsentInvalid
 		}
@@ -486,7 +660,7 @@ func (c *ProjectStaffingConsents) ReserveAgent(homeID, pluginID, blueprintID, te
 // and only while the role has no agent: a recorded name is never replaced. The
 // caller has seen that exact name created in a project for this role.
 func (c *ProjectStaffingConsents) RecordAgent(homeID, pluginID, blueprintID, teamDigest, roleID, agentName string) error {
-	_, err := c.update(homeID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+	_, err := c.updateFor(homeID, pluginID, blueprintID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
 		if current == nil || !current.Covers(pluginID, blueprintID) || current.TeamDigest != teamDigest {
 			return current, false, nil
 		}
@@ -508,20 +682,21 @@ func (c *ProjectStaffingConsents) RecordAgent(homeID, pluginID, blueprintID, tea
 // create picks the next free name. It writes only while the role has no agent
 // and agentName is still the pending name.
 func (c *ProjectStaffingConsents) ReleaseReservation(homeID, roleID, agentName string) error {
-	_, err := c.update(homeID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
-		if current == nil || agentName == "" {
-			return current, false, nil
-		}
-		next := current.Clone()
-		for i := range next.Roles {
-			role := &next.Roles[i]
-			if role.RoleID == roleID && role.AgentName == "" && role.PendingName == agentName {
-				role.PendingName, role.ReservedAt, role.ReservationID = "", nil, ""
-				return next, true, nil
+	_, err := c.updateWhere(homeID, func(consent *ProjectStaffingConsent) bool { return consent.reserves(roleID, agentName) },
+		func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+			if current == nil || agentName == "" {
+				return current, false, nil
 			}
-		}
-		return current, false, nil
-	})
+			next := current.Clone()
+			for i := range next.Roles {
+				role := &next.Roles[i]
+				if role.RoleID == roleID && role.AgentName == "" && role.PendingName == agentName {
+					role.PendingName, role.ReservedAt, role.ReservationID = "", nil, ""
+					return next, true, nil
+				}
+			}
+			return current, false, nil
+		})
 	return err
 }
 
@@ -529,7 +704,7 @@ func (c *ProjectStaffingConsents) ReleaseReservation(homeID, roleID, agentName s
 // caller checked), so the next project opened creates a fresh one and records
 // it. A different recorded name is never touched.
 func (c *ProjectStaffingConsents) ForgetAgent(homeID, pluginID, blueprintID, roleID, agentName string) (*ProjectStaffingConsent, error) {
-	return c.update(homeID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+	return c.updateFor(homeID, pluginID, blueprintID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
 		if current == nil || !current.Covers(pluginID, blueprintID) {
 			return current, false, ErrProjectStaffingConsentInvalid
 		}
@@ -554,26 +729,27 @@ func (c *ProjectStaffingConsents) ForgetAgent(homeID, pluginID, blueprintID, rol
 // record: a later read of the copy could be the user's own edit. Nothing is
 // written when agentName is not the role's agent, or the limit is reached.
 func (c *ProjectStaffingConsents) TrackCopy(homeID, roleID, agentName, workspaceID, digest string) error {
-	_, err := c.update(homeID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
-		if current == nil || agentName == "" {
-			return current, false, nil
-		}
-		next := current.Clone()
-		for i := range next.Roles {
-			role := &next.Roles[i]
-			if role.RoleID != roleID || role.AgentName != agentName || len(role.Copies) >= ProjectStaffingMaxCopies {
-				continue
+	_, err := c.updateWhere(homeID, func(consent *ProjectStaffingConsent) bool { return consent.records(roleID, agentName) },
+		func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+			if current == nil || agentName == "" {
+				return current, false, nil
 			}
-			for _, entry := range role.Copies {
-				if entry.WorkspaceID == workspaceID {
-					return current, false, nil
+			next := current.Clone()
+			for i := range next.Roles {
+				role := &next.Roles[i]
+				if role.RoleID != roleID || role.AgentName != agentName || len(role.Copies) >= ProjectStaffingMaxCopies {
+					continue
 				}
+				for _, entry := range role.Copies {
+					if entry.WorkspaceID == workspaceID {
+						return current, false, nil
+					}
+				}
+				role.Copies = append(role.Copies, ProjectStaffingCopy{WorkspaceID: workspaceID, Digest: digest})
+				return next, true, nil
 			}
-			role.Copies = append(role.Copies, ProjectStaffingCopy{WorkspaceID: workspaceID, Digest: digest})
-			return next, true, nil
-		}
-		return current, false, nil
-	})
+			return current, false, nil
+		})
 	return err
 }
 
@@ -582,43 +758,56 @@ func (c *ProjectStaffingConsents) TrackCopy(homeID, roleID, agentName, workspace
 // longer tracked (it no longer has the agent). Projects not tracked are never
 // added here, and nothing is written when agentName is no longer the role's.
 func (c *ProjectStaffingConsents) SetCopyDigests(homeID, roleID, agentName string, digests map[string]string, drop []string) error {
-	_, err := c.update(homeID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
-		if current == nil || agentName == "" {
-			return current, false, nil
-		}
-		dropped := make(map[string]bool, len(drop))
-		for _, id := range drop {
-			dropped[id] = true
-		}
-		next := current.Clone()
-		changed := false
-		for i := range next.Roles {
-			role := &next.Roles[i]
-			if role.RoleID != roleID || role.AgentName != agentName {
-				continue
+	_, err := c.updateWhere(homeID, func(consent *ProjectStaffingConsent) bool { return consent.records(roleID, agentName) },
+		func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+			if current == nil || agentName == "" {
+				return current, false, nil
 			}
-			kept := role.Copies[:0]
-			for _, entry := range role.Copies {
-				if dropped[entry.WorkspaceID] {
-					changed = true
+			dropped := make(map[string]bool, len(drop))
+			for _, id := range drop {
+				dropped[id] = true
+			}
+			next := current.Clone()
+			changed := false
+			for i := range next.Roles {
+				role := &next.Roles[i]
+				if role.RoleID != roleID || role.AgentName != agentName {
 					continue
 				}
-				if digest, found := digests[entry.WorkspaceID]; found && digest != entry.Digest {
-					entry.Digest, changed = digest, true
+				kept := role.Copies[:0]
+				for _, entry := range role.Copies {
+					if dropped[entry.WorkspaceID] {
+						changed = true
+						continue
+					}
+					if digest, found := digests[entry.WorkspaceID]; found && digest != entry.Digest {
+						entry.Digest, changed = digest, true
+					}
+					kept = append(kept, entry)
 				}
-				kept = append(kept, entry)
+				role.Copies = kept
 			}
-			role.Copies = kept
-		}
-		return next, changed, nil
-	})
+			return next, changed, nil
+		})
 	return err
 }
 
-// Revoke switches the consent off (D7). Songs opened afterwards get no agent; the
-// record and its agent stay, so switching it back on reuses the same agent.
+// Revoke switches the Home's first consent off: for a Base with one song team,
+// its only one. A switch with a team uses RevokeFor.
 func (c *ProjectStaffingConsents) Revoke(homeID string) (*ProjectStaffingConsent, error) {
-	return c.update(homeID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+	first, err := c.Read(homeID)
+	if err != nil || first == nil {
+		return first, err
+	}
+	return c.RevokeFor(homeID, first.PluginID, first.BlueprintID)
+}
+
+// RevokeFor switches one song team's consent off (D7): each team's assistant
+// has its own switch (plain-song-team). Songs of that team opened afterwards
+// get no agent; the record and its agent stay, so switching it back on reuses
+// the same agent.
+func (c *ProjectStaffingConsents) RevokeFor(homeID, pluginID, blueprintID string) (*ProjectStaffingConsent, error) {
+	return c.updateFor(homeID, pluginID, blueprintID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
 		if current == nil || current.RevokedAt != nil {
 			return current, false, nil
 		}

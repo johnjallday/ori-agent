@@ -33,6 +33,11 @@ type Team struct {
 	Digest string
 	// Roles are the project roles the blueprint requires.
 	Roles []workspace.AssistantProgramRoleSpec
+	// Additional says the team is not the Base-level team (the one team another
+	// package provides, or the Base's own when alone) but one beside it, such as
+	// the plain song team beside an app plugin's (plain-song-team). Its "Not now" is
+	// kept for it alone; the Base-level team keeps the Base's original one.
+	Additional bool
 }
 
 // SharedCreate creates the user's agent for one shared role under name,
@@ -43,10 +48,9 @@ type SharedCreate func(ctx context.Context, role workspace.AssistantProgramRoleS
 	marker *agent.AssistantSetupProvenance) (created bool, err error)
 
 // offerDismissed says the owner answered "Not now" to the Home's offer to add
-// its shared assistant.
-func offerDismissed(home *workspace.Workspace) bool {
-	state := home.GetAssistantProgramState()
-	return state != nil && state.ProjectStaffingOfferDismissedAt != nil
+// this team's shared assistant.
+func offerDismissed(home *workspace.Workspace, team Team) bool {
+	return home.GetAssistantProgramState().StaffingOfferDismissed(team.PluginID, team.BlueprintID, !team.Additional)
 }
 
 // sharedRoleOperation is the setup marker's operation for a shared hire of one
@@ -83,20 +87,22 @@ func (s *Service) settleShared(homeID string) error {
 	if s == nil || s.workspaces == nil || s.agents == nil {
 		return nil
 	}
-	consent, err := s.consents.Read(homeID)
-	if err != nil || consent == nil {
+	consents, err := s.consents.ReadAll(homeID)
+	if err != nil {
 		return nil
 	}
-	for _, role := range consent.Roles {
-		if role.AgentName != "" || role.PendingName == "" || role.ReservationID == "" {
-			continue
-		}
-		if !s.holdsMarker(role.PendingName, homeID, role.RoleID, role.ReservationID) {
-			continue
-		}
-		if err := s.consents.RecordAgent(homeID, consent.PluginID, consent.BlueprintID, consent.TeamDigest,
-			role.RoleID, role.PendingName); err != nil {
-			return err
+	for _, consent := range consents {
+		for _, role := range consent.Roles {
+			if role.AgentName != "" || role.PendingName == "" || role.ReservationID == "" {
+				continue
+			}
+			if !s.holdsMarker(role.PendingName, homeID, role.RoleID, role.ReservationID) {
+				continue
+			}
+			if err := s.consents.RecordAgent(homeID, consent.PluginID, consent.BlueprintID, consent.TeamDigest,
+				role.RoleID, role.PendingName); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -119,13 +125,11 @@ func (s *Service) RecoverShared() error {
 		if getErr != nil || home == nil || home.GetAssistantProjectLink() != nil {
 			continue
 		}
-		consent := home.GetAssistantProgramState().GetProjectStaffingConsent()
-		if consent == nil {
-			continue
-		}
 		pending := false
-		for _, role := range consent.Roles {
-			pending = pending || (role.AgentName == "" && role.PendingName != "" && role.ReservationID != "")
+		for _, consent := range home.GetAssistantProgramState().StaffingConsents() {
+			for _, role := range consent.Roles {
+				pending = pending || (role.AgentName == "" && role.PendingName != "" && role.ReservationID != "")
+			}
 		}
 		if !pending {
 			continue
@@ -147,7 +151,7 @@ func (s *Service) HomeAssistant(homeID, pluginID, blueprintID string) (string, e
 	if s == nil || s.workspaces == nil {
 		return "", ErrNoConsent
 	}
-	consent, err := s.consents.Read(homeID)
+	consent, err := s.consents.ReadFor(homeID, pluginID, blueprintID)
 	if err != nil || consent == nil || !consent.Covers(pluginID, blueprintID) {
 		return "", ErrNoConsent
 	}
@@ -221,12 +225,12 @@ func (s *Service) PlanShared(homeID string, team Team) (SharedPlan, error) {
 		freeName()
 		return plan, nil
 	}
-	consent := home.GetAssistantProgramState().GetProjectStaffingConsent()
+	consent := home.GetAssistantProgramState().StaffingConsentFor(team.PluginID, team.BlueprintID)
 	if consent != nil && consent.Validate() != nil {
 		consent = nil
 	}
 	switch {
-	case consent == nil && offerDismissed(home):
+	case consent == nil && offerDismissed(home, team):
 		// The owner said "Not now" to the Home's offer: like a switch turned off.
 		plan.State = SharedOff
 		return plan, nil
@@ -302,12 +306,12 @@ func (tx *Tx) HireSharedNamed(ctx context.Context, team Team, grant Grant, model
 	if err := s.settleShared(tx.home); err != nil {
 		return nil, err
 	}
-	consent, err := s.consents.Read(tx.home)
+	consent, err := s.consents.ReadFor(tx.home, team.PluginID, team.BlueprintID)
 	if err != nil {
 		consent = nil // An unreadable record is no consent; the grant replaces it.
 	}
 	switch {
-	case consent == nil && offerDismissed(home):
+	case consent == nil && offerDismissed(home, team):
 		// The owner said "Not now" to the Home's offer: Set up does not overrule it.
 		return nil, ErrNoConsent
 	case consent == nil && !modelReady:
@@ -377,7 +381,7 @@ func (tx *Tx) HireSharedNamed(ctx context.Context, team Team, grant Grant, model
 			continue
 		}
 		// The reservation decideTeam just wrote carries the ID the create stamps.
-		reserved, err := s.consents.Read(tx.home)
+		reserved, err := s.consents.ReadFor(tx.home, team.PluginID, team.BlueprintID)
 		if err != nil || reserved == nil {
 			return fills, ErrNoConsent
 		}
@@ -406,7 +410,7 @@ func (tx *Tx) HireSharedNamed(ctx context.Context, team Team, grant Grant, model
 			return fills, err
 		}
 		fills = append(fills, fill)
-		if consent, err = s.consents.Read(tx.home); err != nil || consent == nil {
+		if consent, err = s.consents.ReadFor(tx.home, team.PluginID, team.BlueprintID); err != nil || consent == nil {
 			return fills, ErrNoConsent
 		}
 	}

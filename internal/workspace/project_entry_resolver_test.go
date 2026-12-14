@@ -111,6 +111,44 @@ func TestResolveProjectEntryManagedAndDirectoryReference(t *testing.T) {
 	}
 }
 
+// An existing project's entry may be a project folder the host table marks
+// as one (a Logic project, <song>.logicx), never another folder and never a
+// link to one (plain-song-team R13).
+func TestResolveProjectEntryAcceptsOnlyARecognizedProjectFolder(t *testing.T) {
+	externalRoot := t.TempDir()
+	for _, folder := range []string{"Night.logicx", "Set.als"} {
+		if err := os.Mkdir(filepath.Join(externalRoot, folder), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(externalRoot, "Night.logicx"), filepath.Join(externalRoot, "Linked.logicx")); err != nil {
+		t.Fatal(err)
+	}
+	resolve := func(entry string) (*ResolvedProjectEntry, error) {
+		ws := NewWorkspace(CreateWorkspaceParams{Name: "Night"})
+		ws.ID = "night"
+		ws.SharedData = map[string]any{}
+		if err := ws.AddDirectoryReference(DirectoryReference{ID: "reference-1", Name: "Night", Path: externalRoot}); err != nil {
+			t.Fatal(err)
+		}
+		if err := SetProjectEntryLocator(ws.SharedData, ProjectEntryLocator{
+			SchemaVersion: ProjectEntryLocatorSchemaVersion, Kind: ProjectEntryDirectoryReference,
+			DirectoryReferenceID: "reference-1", RelativePath: entry,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return ResolveProjectEntry(ws, t.TempDir())
+	}
+	if resolved, err := resolve("Night.logicx"); err != nil || resolved.AbsolutePath != filepath.Join(externalRoot, "Night.logicx") {
+		t.Fatalf("a Logic project folder: %#v %v", resolved, err)
+	}
+	for _, entry := range []string{"Set.als", "Linked.logicx"} {
+		if _, err := resolve(entry); !errors.Is(err, ErrProjectEntryUnsafe) {
+			t.Fatalf("%s resolved: %v", entry, err)
+		}
+	}
+}
+
 func TestResolveProjectEntryRejectsRevocationSymlinksAndChangedOwnership(t *testing.T) {
 	externalRoot := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "outside.rpp")

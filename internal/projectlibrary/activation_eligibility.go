@@ -2,9 +2,11 @@ package projectlibrary
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
@@ -145,12 +147,8 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		result.State, result.Reason = "home_provider_unavailable", "The exact installed Base provider is required for project setup."
 		return result, nil
 	}
-	chosen, selectedProject, providerAmbiguous := compatibleProjectBlueprint(installed, homeOwner, scope)
-	if providerAmbiguous {
-		result.State, result.Reason = "provider_ambiguous", "More than one compatible installed blueprint needs review."
-		return result, nil
-	}
-	if chosen == nil {
+	teams := compatibleProjectTeams(installed, homeOwner, scope)
+	if len(teams) == 0 {
 		result.State, result.Reason = "project_provider_unavailable", "A compatible installed project integration with existing-project support is required; browsing never installs it."
 		for _, observed := range entry.Observations {
 			if observed.Availability == "available" || observed.Availability == "ambiguous" {
@@ -161,9 +159,16 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		}
 		return result, nil
 	}
-	result.BlueprintID = chosen.QualifiedID
-	for _, role := range selectedProject.Roles {
-		result.ProjectRoleLabels = append(result.ProjectRoleLabels, role.Label)
+	pick := func(team songTeam) {
+		result.BlueprintID, result.ProjectRoleLabels = team.blueprint.QualifiedID, nil
+		for _, role := range team.project.Roles {
+			result.ProjectRoleLabels = append(result.ProjectRoleLabels, role.Label)
+		}
+	}
+	// With one team the answer names it whatever the song's format, as before
+	// a Base could have two (plain-song-team R15).
+	if len(teams) == 1 {
+		pick(teams[0])
 	}
 	for _, observed := range entry.Observations {
 		if observed.Availability != "available" && observed.Availability != "ambiguous" {
@@ -179,18 +184,34 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		if !approved {
 			continue
 		}
+		// Each song gets the team its listed format's file type names. Two teams
+		// that both open it leave this one song for review; other songs are not
+		// affected (R8 to R10).
+		chosen, match := teamForFormat(teams, observed.Format)
+		if match == teamAmbiguous {
+			result.State, result.Reason = "provider_ambiguous", "More than one installed team opens this song's project file; it needs review."
+			result.BlueprintID, result.ProjectRoleLabels = "", nil
+			return result, nil
+		}
 		usable := make([]string, 0, len(observed.Alternates))
-		for _, name := range observed.Alternates {
-			for _, ext := range chosen.Template.ProjectConnection.AttachExisting.EntryExtensions {
-				if strings.EqualFold(filepath.Ext(name), ext) {
+		if match == teamOne {
+			pick(chosen)
+			for _, name := range observed.Alternates {
+				if chosen.opens(filepath.Ext(name)) {
 					usable = append(usable, name)
-					break
 				}
 			}
 		}
 		if len(usable) == 0 {
 			result.State, result.Reason = "unsupported_format", "No observed project file uses the installed blueprint's supported format."
 			continue
+		}
+		// Several project folders of one app side by side are several songs.
+		// Until each can be its own, the folder is not put on the map, so
+		// nothing is made that would have to be split (R41).
+		if fileType, bundle, _ := folderdigest.ProjectFormatFileType(observed.Format); bundle && len(usable) > 1 {
+			result.State, result.Reason = "projects_side_by_side", sideBySideReason(observed.Format, len(usable), fileType)
+			return result, nil
 		}
 		root, verifyErr := a.roots.VerifyConnectedRoot(scope, observed.RootID)
 		if verifyErr != nil {
@@ -204,7 +225,7 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		var newest DirectoryRow
 		for _, name := range usable {
 			for _, row := range rows {
-				if row.Name == name && !row.IsDir && !row.IsLink && !row.Unreadable {
+				if row.Name == name && projectEntryRow(row) {
 					if len(verified) == 0 || row.ModifiedAt.After(newest.ModifiedAt) ||
 						(row.ModifiedAt.Equal(newest.ModifiedAt) && row.Name < newest.Name) {
 						newest = row
@@ -272,35 +293,177 @@ type ProjectTeam struct {
 	EntryExtensions []string
 }
 
-// CompatibleProjectTeam reads, from the host's installed plugins only, the
-// project blueprint the Home's projects would be opened with. It reports false
-// when none or more than one is installed.
+// Opens reports whether the team's blueprint opens a project file of this type
+// (".ext", any case).
+func (t ProjectTeam) Opens(fileType string) bool {
+	for _, ext := range t.EntryExtensions {
+		if strings.EqualFold(ext, fileType) {
+			return true
+		}
+	}
+	return false
+}
+
+// CompatibleProjectTeam is the team a Base-level reader means by "the Base's
+// team" (its stored assistant agreement, its sheet fill): the one installed song
+// team another package provides, or the Base's own team when it is the only
+// one (plain-song-team). It reports false when none fits, or when two other
+// packages' teams do. A reader that has a song picks that song's team by its
+// file type instead (CompatibleProjectTeams, ProjectTeamForFormat).
 func CompatibleProjectTeam(installed []plugin.InstalledPlugin, homeOwner *workspace.AssistantProgramHomeOwner, scope Scope) (ProjectTeam, bool) {
-	blueprint, project, ambiguous := compatibleProjectBlueprint(installed, homeOwner, scope)
-	if ambiguous || blueprint == nil || project == nil || blueprint.Template.PluginOwner == nil {
+	team, ok := baseAppTeam(compatibleProjectTeams(installed, homeOwner, scope), scope)
+	if !ok {
 		return ProjectTeam{}, false
 	}
+	projected := team.projectTeam()
+	return projected, len(projected.Roles) > 0
+}
+
+// CompatibleProjectTeams reads, from the host's installed plugins only, every
+// song team the Base's songs can be put on the map with now, in installed
+// order. Each song takes the one whose file types include its own.
+func CompatibleProjectTeams(installed []plugin.InstalledPlugin, homeOwner *workspace.AssistantProgramHomeOwner, scope Scope) []ProjectTeam {
+	teams := compatibleProjectTeams(installed, homeOwner, scope)
+	projected := make([]ProjectTeam, 0, len(teams))
+	for _, team := range teams {
+		if candidate := team.projectTeam(); len(candidate.Roles) > 0 {
+			projected = append(projected, candidate)
+		}
+	}
+	return projected
+}
+
+// ProjectTeamForFormat is the one team of teams that opens a song of this
+// listed format, through the host table's file type for it. ambiguous: more
+// than one does, and that one song is refused.
+func ProjectTeamForFormat(teams []ProjectTeam, format string) (team ProjectTeam, ambiguous, ok bool) {
+	fileType, _, known := folderdigest.ProjectFormatFileType(format)
+	if !known {
+		return ProjectTeam{}, false, false
+	}
+	found := 0
+	for _, candidate := range teams {
+		if candidate.Opens(fileType) {
+			team = candidate
+			found++
+		}
+	}
+	switch found {
+	case 0:
+		return ProjectTeam{}, false, false
+	case 1:
+		return team, false, true
+	}
+	return ProjectTeam{}, true, false
+}
+
+// songTeam is one installed song team the Base allows now.
+type songTeam struct {
+	blueprint *plugin.ResolvedBlueprint
+	project   *projecttemplates.AssistantProjectDeclaration
+}
+
+func (t songTeam) opens(fileType string) bool {
+	for _, ext := range t.blueprint.Template.ProjectConnection.AttachExisting.EntryExtensions {
+		if strings.EqualFold(ext, fileType) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t songTeam) projectTeam() ProjectTeam {
 	team := ProjectTeam{
-		PluginID: blueprint.Template.PluginOwner.PluginID, BlueprintID: blueprint.ID,
-		Digest: projecttemplates.AssistantProjectDigest(project),
+		PluginID: t.blueprint.Template.PluginOwner.PluginID, BlueprintID: t.blueprint.ID,
+		Digest:          projecttemplates.AssistantProjectDigest(t.project),
+		EntryExtensions: append([]string(nil), t.blueprint.Template.ProjectConnection.AttachExisting.EntryExtensions...),
 	}
-	if connection := blueprint.Template.ProjectConnection; connection != nil && connection.AttachExisting != nil {
-		team.EntryExtensions = append([]string(nil), connection.AttachExisting.EntryExtensions...)
-	}
-	for _, role := range project.ProgramRoles() {
+	for _, role := range t.project.ProgramRoles() {
 		if role.Required {
 			team.Roles = append(team.Roles, role)
 		}
 	}
-	return team, len(team.Roles) > 0
+	return team
 }
 
-// compatibleProjectBlueprint is shared by the inert read and the reviewed
-// creator boundary. Only the host's live enabled provider declarations count;
-// a browser-supplied blueprint ID can never select or weaken this roster.
-func compatibleProjectBlueprint(installed []plugin.InstalledPlugin, homeOwner *workspace.AssistantProgramHomeOwner, scope Scope) (*plugin.ResolvedBlueprint, *projecttemplates.AssistantProjectDeclaration, bool) {
-	var chosen *plugin.ResolvedBlueprint
-	var selectedProject *projecttemplates.AssistantProjectDeclaration
+// teamMatch is how one song's file type meets the Base's teams.
+type teamMatch int
+
+const (
+	teamNone      teamMatch = iota // no team opens it
+	teamOne                        // exactly one does: the song's team
+	teamAmbiguous                  // two or more do: this song is refused
+)
+
+// teamForFileType is the one team that opens project files of this type.
+func teamForFileType(teams []songTeam, fileType string) (songTeam, teamMatch) {
+	var chosen songTeam
+	found := 0
+	for _, team := range teams {
+		if team.opens(fileType) {
+			chosen = team
+			found++
+		}
+	}
+	switch found {
+	case 0:
+		return songTeam{}, teamNone
+	case 1:
+		return chosen, teamOne
+	}
+	return songTeam{}, teamAmbiguous
+}
+
+// teamForFormat is teamForFileType for a song's listed format, through the
+// host table. A format the table gives no file type has no team.
+func teamForFormat(teams []songTeam, format string) (songTeam, teamMatch) {
+	fileType, _, ok := folderdigest.ProjectFormatFileType(format)
+	if !ok {
+		return songTeam{}, teamNone
+	}
+	return teamForFileType(teams, fileType)
+}
+
+// baseAppTeam is CompatibleProjectTeam's choice: the one team another package
+// provides, else the Base's own team when it is the only team.
+func baseAppTeam(teams []songTeam, scope Scope) (songTeam, bool) {
+	var others []songTeam
+	for _, team := range teams {
+		if !strings.EqualFold(team.blueprint.Template.PluginOwner.PluginID, scope.ProviderID) {
+			others = append(others, team)
+		}
+	}
+	switch {
+	case len(others) == 1:
+		return others[0], true
+	case len(others) == 0 && len(teams) == 1:
+		return teams[0], true
+	}
+	return songTeam{}, false
+}
+
+// projectEntryRow is a listed entry that may stand as a song's project entry:
+// a regular file, or a project folder the host table recognizes (R13). Never a
+// link, never unreadable, and never any other folder.
+func projectEntryRow(row DirectoryRow) bool {
+	return !row.IsLink && !row.Unreadable && (!row.IsDir || folderdigest.IsProjectBundle(row.Name))
+}
+
+// sideBySideReason says why a folder of several project folders of one app is
+// not put on the map, in the host table's words for the format.
+func sideBySideReason(format string, count int, fileType string) string {
+	label := folderdigest.ProjectFormatLabel(format)
+	if label == "" {
+		label = fileType + " project"
+	}
+	return fmt.Sprintf("This folder holds %d %ss side by side. Ori cannot yet put each on the map as its own song, so this folder is not put on the map.", count, label)
+}
+
+// compatibleProjectTeams is shared by the inert read and the reviewed creator
+// boundary. Only the host's live enabled provider declarations count; a
+// browser-supplied blueprint ID can never select or weaken a roster.
+func compatibleProjectTeams(installed []plugin.InstalledPlugin, homeOwner *workspace.AssistantProgramHomeOwner, scope Scope) []songTeam {
+	var teams []songTeam
 	for _, candidate := range installed {
 		if !candidate.Enabled || candidate.WorkspaceSurfaces == nil || candidate.EvidenceGeneration() == 0 || candidate.ComponentFingerprint == "" {
 			continue
@@ -332,11 +495,8 @@ func compatibleProjectBlueprint(installed []plugin.InstalledPlugin, homeOwner *w
 			if !plugin.IndependentProviderEvidenceAvailable(installed, homeOwner, owner) {
 				continue
 			}
-			if chosen != nil {
-				return nil, nil, true
-			}
-			chosen, selectedProject = blueprint, project
+			teams = append(teams, songTeam{blueprint: blueprint, project: project})
 		}
 	}
-	return chosen, selectedProject, false
+	return teams
 }
