@@ -71,6 +71,13 @@ type hqRegistry interface {
 	ToolInventory(context.Context, string) ([]toolapi.Tool, []mcp.OffTool, error)
 }
 
+// hqInventoryBudget is how long one turn waits, in total, for the hire's
+// granted connections to start and list their tools. A connection that is not
+// ready in time is reported as unavailable for that turn. It is a variable so
+// that a test which starts a real server process can allow for a loaded
+// machine.
+var hqInventoryBudget = 3 * time.Second
+
 func (h *Handler) HQInventory(ctx context.Context, hq, hire string) (inv agenthttp.HQInventory) {
 	if h.workspaceStore == nil {
 		return
@@ -87,7 +94,7 @@ func (h *Handler) HQInventory(ctx context.Context, hq, hire string) (inv agentht
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, hqInventoryBudget)
 	defer cancel()
 	for _, b := range ws.AssistantConnections(hire) {
 		label := b.Alias

@@ -5,11 +5,24 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
+// allowSlowFixtureStart lifts the turn's budget for a test whose connection is
+// a real node process. A loaded CI runner can take longer than three seconds
+// to start one, which made the test fail with the connection reported as
+// unavailable. No test in this package runs in parallel.
+func allowSlowFixtureStart(t *testing.T) {
+	t.Helper()
+	budget := hqInventoryBudget
+	hqInventoryBudget = time.Minute
+	t.Cleanup(func() { hqInventoryBudget = budget })
+}
+
 func TestHQInventoryUsesOnlyGrantedConnectionsAndLiveChatPolicy(t *testing.T) {
+	allowSlowFixtureStart(t)
 	f, reg, log := setupCardFixture(t, "claude")
 	if err := f.h.workspaceStore.Update(f.ws, func(ws *workspace.Workspace) error {
 		for _, b := range []workspace.MCPBinding{{ID: "a", ServerName: "notebook", Alias: "Notebook", Enabled: true, DeleteToolMode: workspace.DeleteToolsOptIn}, {ID: "fs", ServerName: "filesystem", Alias: workspace.WorkspaceFilesBindingAlias, Enabled: true}, {ID: "private", ServerName: "other", ExplicitAccess: true, Enabled: true}, {ID: "unreachable", ServerName: "not-configured", Alias: "Absent Notebook", Enabled: true}} {
