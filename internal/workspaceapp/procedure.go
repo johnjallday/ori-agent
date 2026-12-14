@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/net/html"
 )
 
@@ -23,6 +24,7 @@ var issuers = []Issuer{{"pine.invalid", "Pine Green"}, {"pine.invalid", "Pine Bl
 var columns = []string{"Account", "Period", "Balance", "Minimum", "Due date", "Payments", "Charges"}
 
 type Procedure struct {
+	ID string `json:"id"`
 	Issuer
 	Phase     string     `json:"phase"`
 	Method    string     `json:"method"`
@@ -207,7 +209,7 @@ func (s *State) procedure(c command, now time.Time) error {
 		if p != nil && p.Phase != "stopped" {
 			return errProcedure
 		}
-		p = &Procedure{Issuer: c.Issuer, Phase: "observing", Method: c.Action, Mode: "off", Condition: "current"}
+		p = &Procedure{ID: uuid.NewString(), Issuer: c.Issuer, Phase: "observing", Method: c.Action, Mode: "off", Condition: "current"}
 		s.Sources[p.Account] = p
 		if c.Action == "explore" {
 			if _, e := readArea(p.document()); e != nil {

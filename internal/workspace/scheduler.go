@@ -41,6 +41,7 @@ type TaskScheduler struct {
 	wakeScheduler              WakeScheduler
 	missionTrigger             MissionTrigger
 	assistantReflectionTrigger AssistantReflectionTrigger
+	privateAppPoll             func([]*Workspace, time.Time)
 
 	stopChan chan struct{}
 	wg       sync.WaitGroup
@@ -121,6 +122,11 @@ func (ts *TaskScheduler) SetAssistantReflectionTrigger(trigger AssistantReflecti
 	ts.assistantReflectionTrigger = trigger
 }
 
+// SetPrivateAppPoll adds a bounded local-only poll before the scheduler starts.
+func (ts *TaskScheduler) SetPrivateAppPoll(poll func([]*Workspace, time.Time)) {
+	ts.privateAppPoll = poll
+}
+
 // Start begins the scheduler polling loop
 func (ts *TaskScheduler) Start() {
 	release, err := ts.admissionGate.Enter()
@@ -191,6 +197,9 @@ func (ts *TaskScheduler) checkScheduledTasks() {
 
 	now := time.Now()
 	wakeCandidates := make([]WakeCandidate, 0)
+	if ts.privateAppPoll != nil {
+		defer ts.privateAppPoll(workspaces, now)
+	}
 
 	for _, ws := range workspaces {
 		if ws == nil {

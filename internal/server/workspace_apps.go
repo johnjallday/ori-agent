@@ -47,6 +47,20 @@ func (b *ServerBuilder) initializeWorkspaceApps() {
 		}
 		return d, nil
 	}
+	h.FollowUps = b.followUpService
+	h.HQ = func(ctx context.Context, owner string) string {
+		if b.personalHQService == nil {
+			return ""
+		}
+		status, e := b.personalHQService.Status(ctx, owner)
+		if e != nil || status == nil || !status.Valid || status.UserID != owner {
+			return ""
+		}
+		return status.WorkspaceID
+	}
+	if b.taskScheduler != nil {
+		b.taskScheduler.SetPrivateAppPoll(h.Poll)
+	}
 	b.server.workspaceApps = h
 }
 

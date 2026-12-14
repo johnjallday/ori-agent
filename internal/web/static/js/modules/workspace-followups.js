@@ -219,6 +219,13 @@ export function safeNoteLink(link) {
 // It reads only the server's presentation; the detail text is never parsed.
 export function sourceLine(view) {
   if (!view) return null;
+  if (view.source?.type === 'private_app' && /^[a-f0-9-]{36}$/.test(view.privateApp)) {
+    return {
+      name: 'Open private app',
+      label: 'Vault required',
+      href: `/workspace-app#${view.privateApp}`
+    };
+  }
   const presentation = view.presentation || {};
   switch (groupKeyOf(view)) {
     case 'note_item': {

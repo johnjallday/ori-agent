@@ -35,6 +35,11 @@ type Record struct {
 	Corrected bool              `json:"corrected"`
 }
 type State struct {
+	Routine     *Routine              `json:"routine,omitempty"`
+	Runs        []Run                 `json:"runs,omitempty"`
+	Calculated  map[string]string     `json:"calculated,omitempty"`
+	Wanted      map[string]bool       `json:"wanted,omitempty"`
+	Pending     map[string]bool       `json:"pending,omitempty"`
 	Sources     map[string]*Procedure `json:"sources,omitempty"`
 	Preferences map[string]string     `json:"preferences,omitempty"`
 	Active      *Design               `json:"active,omitempty"`

@@ -42,8 +42,7 @@ func (s *Store) WorkspaceApp(ctx context.Context, id, owner, workspace string, r
 	if err != nil {
 		return nil, 0, err
 	}
-	scope, _ := json.Marshal([4]string{"ori/workspace-app/v1", id, owner, workspace})
-	index := sha256.Sum256(scope)
+	index := appScope(id, owner, workspace)
 	aad := func(n int64) []byte { b, _ := json.Marshal(n); return append(index[:], b...) }
 	if data == nil {
 		var exists bool
@@ -79,4 +78,50 @@ func (s *Store) WorkspaceApp(ctx context.Context, id, owner, workspace string, r
 		return nil, 0, ErrAppChanged
 	}
 	return nil, revision + 1, nil
+}
+func appScope(id, owner, workspace string) [32]byte {
+	scope, _ := json.Marshal([4]string{"ori/workspace-app/v1", id, owner, workspace})
+	return sha256.Sum256(scope)
+}
+
+// WorkspaceAppScopes intersects the scheduler's candidates with the opaque
+// index in each unlocked Vault. The result does not authorize a read or run.
+func (s *Store) WorkspaceAppScopes(ctx context.Context, owner string, ids []string) map[string][]string {
+	s.mu.RLock()
+	var unlocked []string
+	for id := range s.cachedDEKs {
+		unlocked = append(unlocked, id)
+	}
+	s.mu.RUnlock()
+	out := map[string][]string{}
+	for _, id := range unlocked {
+		if ctx.Err() != nil {
+			break
+		}
+		db, e := s.openVaultContentDB(ctx, id)
+		if e != nil {
+			continue
+		}
+		rows, e := db.QueryContext(ctx, `SELECT scope FROM workspace_apps`)
+		if e == nil {
+			keys := map[string]bool{}
+			for rows.Next() {
+				var k []byte
+				if rows.Scan(&k) == nil {
+					keys[string(k)] = true
+				}
+			}
+			_ = rows.Close()
+			if rows.Err() == nil {
+				for _, ws := range ids {
+					index := appScope(id, owner, ws)
+					if keys[string(index[:])] {
+						out[id] = append(out[id], ws)
+					}
+				}
+			}
+		}
+		_ = db.Close()
+	}
+	return out
 }

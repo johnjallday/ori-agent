@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/followup"
 	"github.com/johnjallday/ori-agent/internal/learningmissionshttp"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
@@ -22,6 +23,8 @@ import (
 )
 
 type Handler struct {
+	HQ          func(context.Context, string) string
+	FollowUps   *followup.Service
 	Users       userprofile.UserProvider
 	Workspaces  workspace.Store
 	Vault       *vault.Store
@@ -39,6 +42,9 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	At          string            `json:"at"`
+	Zone        string            `json:"zone"`
+	Monthly     bool              `json:"monthly"`
 	Issuer      Issuer            `json:"issuer"`
 	Fields      []string          `json:"fields"`
 	Action      string            `json:"action"`
@@ -161,6 +167,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		bad(w, 423, "Unlock the selected Vault, then reopen the app.")
 		return
 	}
+	if c.Action == "access" {
+		send(w, map[string]int64{"revision": n})
+		return
+	}
 	if c.Action == "open" {
 		out.render(w)
 		return
@@ -201,7 +211,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(w, response{Revision: n, Proposal: &d, Sample: d.sample(), Review: h.sign(owner, ws, c, d), Example: example})
 		return
 	}
+	out.Calculated = nil
 	switch c.Action {
+	case "schedule", "pause", "resume", "cancel":
+		err = out.schedule(c, time.Now().UTC())
+	case "run":
+		err = h.run(ctx, owner, c, &out.State, time.Now().UTC(), false)
 	case "apply":
 		if c.Proposal == nil || !hmac.Equal([]byte(c.Review), []byte(h.sign(owner, ws, c, *c.Proposal))) {
 			conflict(w)
@@ -215,6 +230,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Previous, out.Active = out.Active, c.Proposal
 		out.ToolMode = "off"
+		out.Routine = nil
+		for _, p := range out.Sources {
+			p.Mode = "off"
+			p.Preview = nil
+		}
 	case "complete":
 		err = out.complete(c.ID)
 	case "tool":
@@ -262,12 +282,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		conflict(w)
 		return
 	}
-	data, err = json.Marshal(out.State)
-	if err != nil || len(data) > 4<<20 {
-		bad(w, 422, "Private storage limit reached.")
-		return
-	}
-	_, out.Revision, err = h.Vault.WorkspaceApp(ctx, c.Vault, owner, ws.ID, n, data)
+	out.notices(time.Now(), c.Action == "run")
+	out.Revision, err = h.store(ctx, owner, c, &out.State, false)
 	if errors.Is(err, vault.ErrAppChanged) {
 		conflict(w)
 		return
@@ -275,6 +291,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		bad(w, 423, "Not saved. Check the Vault and reopen the app.")
 		return
+	}
+	c.Revision = out.Revision
+	if h.flush(ctx, owner, c, &out.State, false) {
+		out.Revision, err = h.store(ctx, owner, c, &out.State, false)
+		if err != nil {
+			conflict(w)
+			return
+		}
 	}
 	out.render(w)
 }

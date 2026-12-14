@@ -389,7 +389,8 @@ function records() {
       )
     );
     if (record.evidence) evidenceUI().evidence(article, record);
-    if (state.results?.[record.id]) article.append(el('strong', state.results[record.id]));
+    const result = (state.results || state.calculated)?.[record.id];
+    if (result) article.append(el('strong', result));
     const key = state.active.form;
     if (key && record.values[key] !== 'true') {
       const form = details(key === 'Returned' ? 'Return form' : `Complete ${key}`);
@@ -401,6 +402,74 @@ function records() {
     }
     pane.append(article);
   }
+  return pane;
+}
+function routine() {
+  const r = state.routine;
+  const pane = details(
+    'Reminder routine · ' +
+      (r?.paused ? 'paused' : r?.waiting ? 'waiting for approval' : r?.mode || 'off')
+  );
+  const mode = select(
+    [
+      ['off', 'Off'],
+      ['ask', 'Ask each time'],
+      ['automatic', 'Automatic within approved limits']
+    ],
+    r?.mode || 'off'
+  );
+  const at = input(r?.at || '09:00', 'time');
+  const zone = input(r?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const frequency = select(
+    [
+      ['day', 'Daily'],
+      ['month', 'First of each month']
+    ],
+    r?.monthly ? 'month' : 'day'
+  );
+  pane.append(
+    el(
+      'p',
+      'Check due or unreviewed entries and post private decision links to Personal HQ. Only automatic tools and sources can run. Read-only retrieval prepares previews, never imports. A locked Vault or paused workspace blocks the run.'
+    ),
+    row(
+      field('Routine access', mode),
+      field('Trigger', frequency),
+      field('Time', at),
+      field('Time zone', zone)
+    ),
+    button('Save routine', () =>
+      change('schedule', {
+        mode: mode.value,
+        at: at.value,
+        zone: zone.value,
+        monthly: frequency.value === 'month'
+      })
+    )
+  );
+  for (const [i, issuer] of info.issuers.entries()) {
+    const p = state.sources?.[issuer.account];
+    if (p) pane.append(note(`Source ${i + 1} · ${p.account} · ${p.mode}`));
+  }
+  if (r) {
+    pane.append(
+      note(
+        r.paused
+          ? 'Paused · no scheduled runs'
+          : `Next: ${new Date(r.next).toLocaleString(undefined, { timeZone: r.zone })} · ${r.zone}`
+      ),
+      row(
+        button(r.paused ? 'Resume' : 'Pause', () => change(r.paused ? 'resume' : 'pause')),
+        button('Cancel pending run', () => change('cancel'))
+      )
+    );
+    if (!r.paused)
+      pane.append(button(r.waiting ? 'Approve this run' : 'Run now', () => change('run'), true));
+  }
+  if (state.pending)
+    pane.append(note('Follow-up sync pending. Check Personal HQ and Vault access.'));
+  for (const run of state.runs || [])
+    pane.append(note(`${new Date(run.when).toLocaleString()} · ${run.summary.join(' / ')}`));
   return pane;
 }
 function draw() {
@@ -431,13 +500,26 @@ function draw() {
       panel.append(button('Calculate now', () => change('calculate'), true));
     root.append(panel);
   }
-  if (state.active) root.append(records());
+  if (state.active) root.append(routine(), records());
   if (state.active?.statements) root.append(evidenceUI().sources());
   root.append(compose());
   if (state.previous)
     root.append(button('Review rollback', async () => showReview(await request('rollback'))));
 }
 byId('close').onclick = choose;
+async function checkAccess() {
+  if (!vault || busy) return;
+  const version = epoch;
+  try {
+    const current = await request('access');
+    if (!busy && current.revision !== state.revision)
+      warn('Updated elsewhere. Close and reopen to see changes.');
+  } catch {
+    if (version === epoch) choose();
+  }
+}
+window.setInterval(checkAccess, 10000);
+window.addEventListener('focus', checkAccess);
 window.addEventListener('pagehide', clear);
 window.addEventListener('pageshow', e => {
   if (e.persisted) location.reload();
