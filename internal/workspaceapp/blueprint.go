@@ -21,7 +21,7 @@ type Requirements struct {
 	Columns   []string `json:"statement_columns,omitempty"`
 }
 
-var errPackage = errors.New("Cannot separate this design safely. Use only standard labels and reviewed, unbound steps.")
+var errPackage = errors.New("cannot separate this design safely. Use only standard labels and reviewed, unbound steps")
 var portableLabels = []string{"Items", "Books", "Borrowed books", "Library loans", "Loans", "Credit cards", "Cards", "Credit card statements", "Statements", "Accounts", "Plants", "Projects", "Name", "Title", "Author", "Due date", "Related", "Notes", "Returned", "Reviewed", "Account", "Period", "Balance", "Minimum", "Amount", "Price", "Date", "Count", "Completed", "Status", "Category"}
 
 func (d Design) portable(ctx context.Context, available bool) error {
@@ -36,12 +36,16 @@ func (d Design) portable(ctx context.Context, available bool) error {
 	if _, e := d.test(ctx, available); e != nil {
 		return errPackage
 	}
+	return nil
+}
+
+func (d Design) validRequirements() bool {
 	if !slices.Contains([]string{"", "daily", "monthly"}, d.Requires.Frequency) {
-		return errPackage
+		return false
 	}
 	if len(d.Requires.Columns) > 0 {
 		if !d.Statements || len(d.Requires.Columns) < 5 || len(d.Requires.Columns) > len(columns) {
-			return errPackage
+			return false
 		}
 		// Ordered subset only. No room for hidden strings in step instructions.
 		var canonical []string
@@ -51,10 +55,10 @@ func (d Design) portable(ctx context.Context, available bool) error {
 			}
 		}
 		if !slices.Equal(canonical, d.Requires.Columns) {
-			return errPackage
+			return false
 		}
 	}
-	return nil
+	return true
 }
 func (s State) pack(ctx context.Context, available bool) ([]byte, error) {
 	if s.Active == nil {

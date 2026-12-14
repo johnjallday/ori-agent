@@ -94,6 +94,7 @@ export function evidenceControls(
   }
   function procedure(p) {
     const panel = el('article');
+    panel.dataset.decision = p.id;
     const issuer = { site: p.site, account: p.account };
     const act = (action, extra) => change(action, { issuer, ...extra });
     panel.append(

@@ -96,6 +96,18 @@ func TestWorkspaceAppProcedureStops(t *testing.T) {
 	}
 	connect(t, &s, 0)
 	p := s.Sources[issuers[0].Account]
+	area, e := readArea(p.document())
+	if e != nil || len(area) != 7 {
+		t.Fatal("expected statement area")
+	}
+	for _, v := range area {
+		if strings.Contains(v, "transfer") || strings.Contains(v, "elsewhere") {
+			t.Fatal("page instructions crossed the boundary")
+		}
+	}
+	if _, e := readArea(strings.Replace(p.document(), "</main>", `<output aria-label="Account">duplicate</output></main>`, 1)); e == nil {
+		t.Fatal("ambiguous field accepted")
+	}
 	if _, e := readArea(p.document() + `<input type="password">`); e == nil {
 		t.Fatal("login page")
 	}

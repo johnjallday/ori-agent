@@ -13,10 +13,15 @@ type Scenario = {
 // Use only an isolated app with LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1
 // and LM_STUDIO_MODEL=ori-synthetic-model. Never change production settings.
 export async function startJanitorBuildModel(
-  options: { nonBuildReply?: Record<string, unknown>; nonBuildText?: string } = {}
+  options: {
+    nonBuildReply?: Record<string, unknown>;
+    nonBuildText?: string;
+    forbiddenMarker?: string;
+  } = {}
 ) {
   let sequence = 0;
   let buildCalls = 0;
+  let markerSeen = false;
   let scenario: Scenario = {};
   let barrier: { started: () => void; wait: Promise<void>; release: () => void } | undefined;
   const server = createServer(async (request, response) => {
@@ -34,6 +39,7 @@ export async function startJanitorBuildModel(
     // use this synthetic endpoint; count it separately from build inference.
     let payload = '';
     for await (const chunk of request) payload += chunk.toString();
+    if (options.forbiddenMarker && payload.includes(options.forbiddenMarker)) markerSeen = true;
     const isBuild =
       payload.includes('workspace_build_reply') ||
       payload.includes('Right now you are setting up a new workspace');
@@ -134,6 +140,7 @@ export async function startJanitorBuildModel(
     );
   };
   return Object.assign(stop, {
+    markerSeen: () => markerSeen,
     calls: () => buildCalls,
     totalCalls: () => sequence,
     scenario(value: Scenario = {}) {

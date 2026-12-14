@@ -14,10 +14,12 @@ import (
 )
 
 func (b *ServerBuilder) initializeWorkspaceApps() {
-	if b.workspaceStore == nil || b.vaultStore == nil || b.userProvider == nil {
+	if b.workspaceFileStore == nil || b.vaultStore == nil || b.userProvider == nil {
 		return
 	}
-	h := workspaceapp.New(b.userProvider, b.workspaceStore, b.vaultStore, b.resetWork)
+	// Use the canonical file store, as the creator does: the session adapter
+	// omits the reviewed BuildSummary and file version.
+	h := workspaceapp.New(b.userProvider, b.workspaceFileStore, b.vaultStore, b.resetWork)
 	// Only API text providers; never hand the design request to an agent CLI.
 	h.Destination = func() string {
 		if b.configManager == nil || b.llmFactory == nil || !b.configManager.IsSystemModelConfigured() {
@@ -25,7 +27,7 @@ func (b *ServerBuilder) initializeWorkspaceApps() {
 		}
 		p, m := b.configManager.GetSystemModel()
 		switch p {
-		case "claude", "openai", "gemini", "ollama":
+		case "claude", "openai", "gemini", "ollama", "lmstudio":
 			return p + " / " + m
 		}
 		return ""
@@ -73,7 +75,7 @@ func serveWorkspaceApp(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	page, e := web.Static.ReadFile("static/workspace-app.html")
 	if e != nil {
-		http.Error(w, "Private app unavailable", 503)
+		http.Error(w, "Private app unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	_, _ = w.Write(page)

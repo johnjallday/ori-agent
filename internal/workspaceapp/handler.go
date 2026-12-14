@@ -77,7 +77,7 @@ type response struct {
 }
 
 func (h *Handler) resolve(ctx context.Context, owner, id string, auto bool) (*workspace.Workspace, error) {
-	denied := errors.New("Open an active workspace you own.")
+	denied := errors.New("open an active workspace you own")
 	user, e := h.Users.CurrentUserID(ctx)
 	if e != nil || user != owner || owner == "" || id == "" || h.Workspaces == nil {
 		return nil, denied
@@ -108,7 +108,15 @@ func (out response) render(w http.ResponseWriter) {
 	}
 	send(w, out)
 }
-func bad(w http.ResponseWriter, status int, text string) { http.Error(w, text, status) }
+func bad(w http.ResponseWriter, status int, text string) {
+	if text != "" {
+		text = strings.ToUpper(text[:1]) + text[1:]
+		if !strings.HasSuffix(text, ".") {
+			text += "."
+		}
+	}
+	http.Error(w, text, status)
+}
 func send(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
@@ -151,7 +159,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			choices = append(choices, choice{v.ID, v.Name})
 		}
 		goal := ""
-		if p := ws.TemplateProvenance; p != nil && p.BuildSummary != nil {
+		if p := ws.GetTemplateProvenance(); p != nil && p.BuildSummary != nil {
 			goal = p.BuildSummary.UserRequest
 		}
 		destination := ""
@@ -210,6 +218,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.Proposal = &d
+		c.Goal = ""
 		c.Action = "propose"
 	}
 	if c.Action == "propose" || c.Action == "rollback" {
@@ -331,9 +340,19 @@ func conflict(w http.ResponseWriter) {
 func (h *Handler) propose(ctx context.Context, c command, state State) (Design, error) {
 	var d Design
 	var e error
+	// Never route an operational request to the design model. Even if phrased
+	// differently, no representation exists for these abilities in a Design.
+	for _, term := range []string{"send records", "upload", "network access", "other workspace", "make a payment", "pay my", "transfer funds", "autopay", "cancel subscription", "file a dispute"} {
+		if strings.Contains(strings.ToLower(c.Goal), term) {
+			return d, errors.New("private data sharing and account actions are unsupported; keep reviewing locally")
+		}
+	}
 	switch {
 	case c.Proposal != nil:
 		d = *c.Proposal
+		if c.Goal != "" && c.Action == "propose" {
+			d, e = localDesign(c.Goal, c.Proposal)
+		}
 	case c.Destination != "":
 		if state.Active != nil || h.Design == nil || h.Destination == nil || c.Destination != h.Destination() || len(c.Goal) > 1200 || strings.TrimSpace(c.Goal) == "" {
 			return d, errDesign
@@ -342,7 +361,7 @@ func (h *Handler) propose(ctx context.Context, c command, state State) (Design, 
 		defer cancel()
 		d, e = h.Design(ctx, c.Destination, c.Goal)
 		if e != nil {
-			return d, errors.New("No usable design returned. Try local design instead.")
+			return d, errors.New("no usable design returned; try local design instead")
 		}
 	default:
 		d, e = localDesign(c.Goal, state.Active)

@@ -29,7 +29,7 @@ type Run struct {
 	Summary []string  `json:"summary"`
 }
 
-var errRoutine = errors.New("Review the routine, time zone and access before running.")
+var errRoutine = errors.New("review the routine, time zone and access before running")
 
 func (r *Routine) advance(now time.Time) error {
 	if r.Zone == "" || len(r.Zone) > 64 || !validMode(r.Mode) {
@@ -182,7 +182,7 @@ func (s *State) notices(now time.Time, ran bool) {
 	}
 	keep := map[string]bool{}
 	r := s.Routine
-	if r != nil && !r.Paused {
+	if r != nil && !r.Paused && r.Mode != "off" {
 		if r.Waiting {
 			keep[r.ID] = true
 		}
@@ -218,7 +218,7 @@ func (s *State) notices(now time.Time, ran bool) {
 		}
 		if !ran {
 			for _, p := range s.Sources {
-				if s.Wanted[p.ID] && (p.Preview != nil || p.Stop != "") {
+				if s.Wanted[p.ID] && (p.Preview != nil || p.Stop != "" || p.Mode == "ask") {
 					keep[p.ID] = true
 				}
 			}

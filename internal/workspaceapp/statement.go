@@ -16,7 +16,7 @@ import (
 // is never evidence of posting. Only a supervised issuer observation can supply
 // payment or reversal events, and a refresh replaces (never adds) its snapshot.
 var statementFields = []Field{{"Account", "text", true}, {"Period", "text", true}, {"Balance", "number", false}, {"Minimum", "number", false}, {"Due date", "date", false}, {"Reviewed", "check", false}}
-var errStatement = errors.New("Check account, statement month, due date and amounts. Use nonnegative amounts with at most two decimals.")
+var errStatement = errors.New("check account, statement month, due date and amounts. Use nonnegative amounts with at most two decimals")
 
 type Payment struct {
 	Ref    string `json:"ref"`
@@ -107,10 +107,10 @@ func (s *State) statement(id, source string, values map[string]string, proof Evi
 			continue
 		}
 		if old.Source != source || id != "" && old.ID != id || source == "Manual" && id == "" {
-			return errors.New("A statement already exists. Correct the original instead.")
+			return errors.New("a statement already exists. Correct the original instead")
 		}
 		if old.Values["Balance"] != "" && values["Balance"] == "" {
-			return errors.New("Incomplete statement. Keep the last good record.")
+			return errors.New("incomplete statement. Keep the last good record")
 		}
 		next.ID = old.ID
 		next.Corrected = old.Corrected
@@ -140,7 +140,7 @@ func (s *State) correct(c command) error {
 		switch c.Action {
 		case "reviewed":
 			if r.Values["Balance"] == "" || r.Values["Due date"] == "" {
-				return errors.New("A missing statement cannot be reviewed.")
+				return errors.New("a missing statement cannot be reviewed")
 			}
 			r.Values["Reviewed"] = "true"
 		case "due":
@@ -210,6 +210,18 @@ func (s State) insights(r Record) []string {
 	}
 	if amount, ok := r.remaining(); ok {
 		lines = append(lines, "Still owed · "+money(amount))
+		balance, _ := cents(r.Values["Balance"])
+		minimum, known := cents(r.Values["Minimum"])
+		switch {
+		case amount == 0:
+			lines = append(lines, "Statement covered · review is separate")
+		case len(r.Evidence.Payments) == 0:
+			lines = append(lines, "No payment evidence · verify with issuer")
+		case known && minimum > 0 && balance-amount >= minimum:
+			lines = append(lines, "Minimum covered · balance outstanding")
+		default:
+			lines = append(lines, "Only issuer-posted payments reduce the balance")
+		}
 	} else {
 		lines = append(lines, "Missing statement · not included in totals")
 	}
@@ -237,7 +249,7 @@ func (s State) insights(r Record) []string {
 			continue
 		}
 		for _, old := range s.Records {
-			if old.Evidence == nil || old.Values["Account"] != r.Values["Account"] || old.Values["Period"] != previous || old.Values["Reviewed"] != "true" {
+			if old.Evidence == nil || old.Source != r.Source || old.Values["Account"] != r.Values["Account"] || old.Values["Period"] != previous || old.Values["Reviewed"] != "true" {
 				continue
 			}
 			var matches []Charge

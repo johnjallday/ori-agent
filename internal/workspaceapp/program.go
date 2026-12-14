@@ -19,7 +19,7 @@ type Program struct {
 	Code   []string `json:"code"`
 }
 
-var errProgram = errors.New("The calculation failed its isolated tests. Keep the current version or remove the calculation.")
+var errProgram = errors.New("the calculation failed its isolated tests. Keep the current version or remove the calculation")
 var days = regexp.MustCompile(`\b([0-9]{1,3}) days?\b`)
 
 func (d Design) first(kind string) string {
@@ -34,16 +34,19 @@ func (d *Design) extend(text string) error {
 	if strings.Contains(text, "form") || strings.Contains(text, "mark returned") {
 		d.Form = d.first("check")
 		if d.Form == "" {
-			return errors.New("Which check field should the form complete? Add one first.")
+			return errors.New("which check field should the form complete? Add one first")
 		}
 	}
-	if strings.Contains(text, "view") || strings.Contains(text, "dashboard") || strings.Contains(text, "chart") || strings.Contains(text, "first") {
+	if strings.Contains(text, "first") && d.first("check") != "" {
+		d.PendingFirst = true
+	}
+	if strings.Contains(text, " view") || strings.Contains(text, "dashboard") || strings.Contains(text, "chart") || strings.Contains(text, "first") {
 		d.Dashboard = true
 	}
 	if strings.Contains(text, "days") || strings.Contains(text, "calculate") || strings.Contains(text, "overdue") {
 		date := d.first("date")
 		if date == "" {
-			return errors.New("Add a date field to calculate time remaining.")
+			return errors.New("add a date field to calculate time remaining")
 		}
 		p := &Program{Inputs: []string{date}, Code: []string{"input0", "today", "subtract"}}
 		if m := days.FindStringSubmatch(text); m != nil {

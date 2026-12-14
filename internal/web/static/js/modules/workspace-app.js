@@ -4,7 +4,7 @@ const byId = id => document.getElementById(id);
 const evidenceUI = () =>
   evidenceControls({ el, field, row, note, button, details, input, select, change }, info, state);
 const root = byId('app');
-const workspace = decodeURIComponent(location.hash.slice(1));
+const [workspace, decision] = decodeURIComponent(location.hash.slice(1)).split(':');
 let info,
   vault = '',
   state = {},
@@ -150,7 +150,7 @@ function compose() {
     : 'Track borrowed books with due dates';
   const propose = async (destination = '') => {
     const review = await request('propose', { goal: goal.value, destination });
-    showReview(review);
+    showReview(review, goal.value);
   };
   pane.append(
     el('h2', state.active ? 'What should change?' : 'What would you like to track?'),
@@ -174,11 +174,12 @@ function compose() {
   }
   return pane;
 }
-function showReview(review) {
+function showReview(review, requestText = '') {
   const d = review.proposal;
   const pane = el('section');
   pane.append(
     note('PROPOSAL / Nothing applied'),
+    ...(requestText ? [el('p', `You asked: ${requestText}`)] : []),
     el('h2', d.collection),
     el(
       'p',
@@ -211,6 +212,7 @@ function showReview(review) {
   for (const [k, v] of Object.entries(review.sample))
     preview.append(el('p', `${k} · ${v || 'Not set'}`));
   if (d.dashboard) preview.append(el('p', 'Dashboard · filter and completion chart'));
+  if (d.pending_first) preview.append(el('p', 'Show unfinished entries first.'));
   if (d.form) preview.append(el('p', `Form · set ${d.form} to Yes on one selected record`));
   if (d.program)
     preview.append(
@@ -255,12 +257,12 @@ function showReview(review) {
   }
   d.fields.forEach(add);
   const options = {};
-  for (const key of ['program', 'dashboard', 'form'])
+  for (const key of ['program', 'dashboard', 'form', 'pending_first'])
     if (d[key]) {
       const box = input('', 'checkbox');
       box.checked = true;
       options[key] = box;
-      editor.append(field(`Include ${key}`, box));
+      editor.append(field(`Include ${key.replace('_', ' ')}`, box));
     }
   editor.append(
     row(
@@ -295,10 +297,26 @@ function showReview(review) {
     () => change('apply', { proposal: d, review: review.review }),
     true
   );
-  editor.ontoggle = () => {
-    if (editor.open) apply.disabled = true;
+  const followup = el('textarea');
+  followup.placeholder = 'Add a dashboard or change the order';
+  followup.maxLength = 1200;
+  const refine = button('Update proposal', async () =>
+    showReview(await request('propose', { goal: followup.value, proposal: d }), followup.value)
+  );
+  const changed = () => {
+    apply.disabled = true;
+    refine.disabled = true;
   };
-  pane.append(editor, row(apply, button('Cancel', draw)));
+  editor.addEventListener('input', changed);
+  editor.addEventListener('click', event => {
+    if (event.target.tagName === 'BUTTON') changed();
+  });
+  pane.append(
+    editor,
+    row(apply, button('Cancel', draw)),
+    field('Refine this proposal locally', followup),
+    refine
+  );
   root.replaceChildren(pane);
 }
 function recordEditor(record) {
@@ -355,7 +373,11 @@ function recordEditor(record) {
 }
 function records() {
   const pane = el('section');
-  const rows = state.records || [];
+  const rows = [...(state.records || [])];
+  if (state.active.pending_first) {
+    const key = state.active.fields.find(f => f.kind === 'check')?.name;
+    rows.sort((a, b) => Number(a.values[key] === 'true') - Number(b.values[key] === 'true'));
+  }
   pane.append(
     row(
       el('h2', state.active.collection),
@@ -380,6 +402,7 @@ function records() {
   if (!rows.length) pane.append(el('p', 'No records yet. Start with one entry.'));
   for (const record of rows) {
     const article = el('article');
+    article.dataset.decision = record.id;
     const grid = el('div', null, 'grid');
     for (const f of state.active.fields) {
       const col = el('div');
@@ -424,6 +447,10 @@ function routine() {
     'Reminder routine · ' +
       (r?.paused ? 'paused' : r?.waiting ? 'waiting for approval' : r?.mode || 'off')
   );
+  if (r?.id && r.id === decision) {
+    pane.open = true;
+    pane.dataset.decision = decision;
+  }
   const mode = select(
     [
       ['off', 'Off'],
@@ -550,6 +577,19 @@ function draw() {
   }
   if (state.active) root.append(routine(), records());
   if (state.active?.statements) root.append(evidenceUI().sources());
+  if (decision) {
+    const target = Array.from(root.querySelectorAll('[data-decision]')).find(
+      n => n.dataset.decision === decision
+    );
+    if (!state.wanted?.[decision])
+      root.prepend(
+        note('No pending decision here. Check the selected Vault or return to Personal HQ.')
+      );
+    else if (target) {
+      target.prepend(el('strong', 'Needs your review'));
+      target.scrollIntoView();
+    }
+  }
   root.append(compose(), blueprintPanel());
   if (state.previous)
     root.append(button('Review rollback', async () => showReview(await request('rollback'))));

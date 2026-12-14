@@ -14,13 +14,14 @@ import (
 )
 
 type Design struct {
-	Requires   Requirements `json:"requires"`
-	Statements bool         `json:"statements,omitempty"`
-	Collection string       `json:"collection"`
-	Fields     []Field      `json:"fields"`
-	Dashboard  bool         `json:"dashboard,omitempty"`
-	Form       string       `json:"form,omitempty"`
-	Program    *Program     `json:"program,omitempty"`
+	Requires     Requirements `json:"requires"`
+	Statements   bool         `json:"statements,omitempty"`
+	Collection   string       `json:"collection"`
+	Fields       []Field      `json:"fields"`
+	Dashboard    bool         `json:"dashboard,omitempty"`
+	PendingFirst bool         `json:"pending_first,omitempty"`
+	Form         string       `json:"form,omitempty"`
+	Program      *Program     `json:"program,omitempty"`
 }
 type Field struct {
 	Name     string `json:"name"`
@@ -50,14 +51,17 @@ type State struct {
 }
 
 var (
-	errDesign = errors.New("Use a collection and 1–16 distinct fields: text, date, number, check or link. Use short labels, not personal details.")
-	errChange = errors.New("Keep existing fields and types. A conversion would need separate review.")
-	errRecord = errors.New("Check required fields, dates, numbers and links to other records.")
+	errDesign = errors.New("use a collection and 1–16 distinct fields: text, date, number, check or link. Use short labels, not personal details")
+	errChange = errors.New("keep existing fields and types. A conversion would need separate review")
+	errRecord = errors.New("check required fields, dates, numbers and links to other records")
 	label     = regexp.MustCompile(`^[\pL][\pL -]{0,39}$`)
 	number    = regexp.MustCompile(`^-?[0-9]{1,10}(\.[0-9]{1,4})?$`)
 )
 
 func (d Design) validate(current *Design) error {
+	if !d.validRequirements() || d.PendingFirst && d.first("check") == "" {
+		return errDesign
+	}
 	if d.Statements && (!slices.Equal(d.Fields, statementFields) || d.Form != "") {
 		return errStatement
 	}
@@ -139,7 +143,7 @@ func (s *State) put(id string, values map[string]string) error {
 	}
 	if id == "" {
 		if len(s.Records) >= 500 {
-			return errors.New("This collection is full.")
+			return errors.New("this collection is full")
 		}
 		next.ID = uuid.NewString()
 		s.Records = append(s.Records, next)
@@ -231,8 +235,8 @@ func localDesign(goal string, current *Design) (Design, error) {
 	if err := d.extend(text); err != nil {
 		return Design{}, err
 	}
-	if current != nil && len(d.Fields) == before && d.Program == current.Program && d.Dashboard == current.Dashboard && d.Form == current.Form {
-		return Design{}, errors.New("Which field should I add? Try “Add field author” or edit the proposal.")
+	if current != nil && len(d.Fields) == before && d.Program == current.Program && d.Dashboard == current.Dashboard && d.Form == current.Form && d.PendingFirst == current.PendingFirst {
+		return Design{}, errors.New("which field should I add? Try “Add field author” or edit the proposal")
 	}
 	if len(d.Fields) == 1 {
 		add("Notes", "text")

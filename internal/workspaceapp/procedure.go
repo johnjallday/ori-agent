@@ -40,12 +40,12 @@ type Preview struct {
 	Proof  Evidence          `json:"proof"`
 }
 
-var errProcedure = errors.New("Review the site, statement area and steps first. No other destinations or actions are supported.")
+var errProcedure = errors.New("review the site, statement area and steps first. No other destinations or actions are supported")
 
 // Synthetic issuer pages, not pre-filled user records. Page selection is made
 // at the fictional portal, never by interpreting page text as instructions.
 func (p Procedure) document() string {
-	if !slices.Contains(issuers, p.Issuer) || p.Condition == "expired" {
+	if !slices.Contains(issuers, p.Issuer) || !slices.Contains([]string{"prior", "current", "next", "changed"}, p.Condition) {
 		return ""
 	}
 	period, due := "2030-05", "2030-06-20"
@@ -59,9 +59,9 @@ func (p Procedure) document() string {
 	switch p.Account {
 	case "Pine Green":
 		payments = "pay1 posted 2000"
-		charges = "a1 pending 1200 CloudMusic;a1 posted 1200 CloudMusic;a2 posted 540 Cafe;a3 posted 540 Cafe"
+		charges = fmt.Sprintf("a1 pending 1200 CloudMusic %[1]s-14;a1 posted 1200 CloudMusic %[1]s-15;a2 posted 540 Cafe %[1]s-18;a3 posted 540 Cafe %[1]s-18", period)
 		if p.Condition == "prior" {
-			charges = "b1 posted 900 CloudMusic"
+			charges = "b1 posted 900 CloudMusic 2030-04-15"
 			payments = "pay0 posted 12000"
 		}
 	case "Pine Blue":
@@ -78,7 +78,7 @@ func (p Procedure) document() string {
 		if p.Condition == "changed" && name == "Balance" {
 			name = "New balance"
 		}
-		fmt.Fprintf(&b, `<output aria-label="%s">%s</output>`, name, v)
+		_, _ = fmt.Fprintf(&b, `<output aria-label="%s">%s</output>`, name, html.EscapeString(v))
 	}
 	return b.String() + `</main>`
 }
@@ -163,10 +163,13 @@ func (p Procedure) extract() (Preview, error) {
 				result.Proof.Payments = append(result.Proof.Payments, Payment{a[0], a[1], n})
 				continue
 			}
-			if len(a) != 4 || a[1] != "posted" && a[1] != "pending" {
+			if len(a) != 5 || a[1] != "posted" && a[1] != "pending" {
 				return result, errProcedure
 			}
-			c := Charge{Ref: a[0], Merchant: a[3], Date: v["Period"] + "-15", Cents: n, Pending: a[1] == "pending"}
+			if _, err := time.Parse(time.DateOnly, a[4]); err != nil {
+				return result, errProcedure
+			}
+			c := Charge{Ref: a[0], Merchant: a[3], Date: a[4], Cents: n, Pending: a[1] == "pending"}
 			if seen {
 				if !result.Proof.Charges[idx].Pending || c.Pending {
 					return result, errProcedure
