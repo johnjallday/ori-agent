@@ -1,6 +1,6 @@
 import { expect, test, type APIResponse } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, realpathSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -115,16 +115,42 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await expect(card.locator('[data-step="hire"]')).toHaveCount(0);
   // base-hires-assistant: the same press hires the Base's assistant, drawn
   // beside the lead with a switch that leaves out exactly its hire and face.
+  // A music release with its own song team (plain-song-team) also opens the
+  // fixture's Logic project: the Base then hires its Song Assistant too, under
+  // the same switch. A staged release says so in its manifest; a downloaded
+  // one by what the card offers.
+  const stagedMusic = join(root, 'plugin-source', 'music-project-management');
+  const plainTeam = existsSync(stagedMusic)
+    ? (
+        JSON.parse(readFileSync(join(stagedMusic, '.ori-plugin', 'plugin.json'), 'utf8'))
+          .blueprints || []
+      ).some((blueprint: { id: string }) => blueprint.id === 'plain-song')
+    : (await card.locator('[data-step="assistant"]', { hasText: 'Hire Song Assistant' }).count()) >
+      0;
+  const assistants = plainTeam ? 2 : 1;
   const assistantRow = card.locator('.music-setup-mate');
-  await expect(card.locator('[data-step="assistant"]')).toContainText('Hire REAPER Assistant');
-  await expect(card.locator('figure[data-place="base"]')).toContainText('Hired with the Base');
-  await expect(assistantRow).toContainText('Turn that off any time in Team and settings');
+  await expect(card.locator('[data-step="assistant"]').first()).toContainText(
+    'Hire REAPER Assistant'
+  );
+  await expect(card.locator('[data-step="assistant"]')).toHaveCount(assistants);
+  if (plainTeam)
+    await expect(card.locator('[data-step="assistant"]').nth(1)).toContainText(
+      'Hire Song Assistant'
+    );
+  await expect(card.locator('figure[data-place="base"]').first()).toContainText(
+    'Hired with the Base'
+  );
+  await expect(assistantRow).toContainText(
+    plainTeam
+      ? 'Turn either off any time in Team and settings'
+      : 'Turn that off any time in Team and settings'
+  );
   await card.locator('.music-setup-mate__switch').uncheck();
   await expect(card.locator('[data-step="assistant"]')).toHaveCount(0);
   await expect(card.locator('figure[data-place="base"]')).not.toContainText('Hired with the Base');
   await expect(assistantRow).toContainText('Nothing is approved and nobody is hired');
   await card.locator('.music-setup-mate__switch').check();
-  await expect(card.locator('[data-step="assistant"]')).toHaveCount(1);
+  await expect(card.locator('[data-step="assistant"]')).toHaveCount(assistants);
   const plugin = async (name = 'music-project-management') =>
     (await get('/api/plugins')).plugins.find((p: { name: string }) => p.name === name);
   if (testDownload) {
@@ -187,6 +213,13 @@ test('review the same workspace, then set up one song or the eligible songs toge
   const hired = (await get(library + '/staffing')).sharing;
   expect([hired.state, hired.hired, hired.agent_name]).toEqual(['on', true, 'REAPER Assistant']);
   const listed = await get(library + '/roots');
+  // The Base's own team's Song Assistant, hired by the same press with its
+  // own switch, and said to read nothing.
+  if (plainTeam)
+    expect(
+      (listed.more_sharing || []).map((s: any) => [s.state, s.hired, s.agent_name, s.reads_nothing])
+    ).toEqual([['on', true, 'Song Assistant', true]]);
+  else expect(listed.more_sharing ?? null).toBeNull();
   expect(listed.initialized).toBe(true);
   expect(listed.roots.map((r: { path: string }) => r.path)).toEqual([path]);
   expect(listed.roots[0].last_scan.include_subfolders).toBe(true);
@@ -266,10 +299,21 @@ test('review the same workspace, then set up one song or the eligible songs toge
   // The press put the songs' tools in place, so the first press here opens
   // the one review on every song not on the map yet, drawn as on the Map,
   // with no tools review before it; the Base's assistant joins them.
-  await expect(sheet).toContainText('Put 7 songs on the map');
-  await expect(sheet.locator('[data-map-district="Albums"]')).toContainText('5 · new group');
+  // With the plain team Logic Sketch goes too, and its line says the Song
+  // Assistant joins it while the REAPER Assistant joins the REAPER songs.
+  await expect(sheet).toContainText(
+    plainTeam ? 'Put 8 songs on the map' : 'Put 7 songs on the map'
+  );
+  await expect(sheet.locator('[data-map-district="Albums"]')).toContainText(
+    plainTeam ? '6 · new group' : '5 · new group'
+  );
   await expect(sheet.locator('[data-map-district="Picker Songs"]')).toContainText('2 · new group');
-  await expect(sheet).toContainText('Logic Sketch (no app on this Base opens it)');
+  if (plainTeam) {
+    await expect(sheet).not.toContainText('no app on this Base opens it');
+    await expect(sheet.locator('[data-sheet-other-team="joins"]')).toContainText(
+      'Song Assistant joins this song'
+    );
+  } else await expect(sheet).toContainText('Logic Sketch (no app on this Base opens it)');
   await expect(sheet).toContainText('REAPER Assistant joins these 7');
   await expect(modal).toBeHidden();
   await sheet.screenshot({ path: join(evidence, 'review-seven.png') });
@@ -323,8 +367,14 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await dialog.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await expect(setup).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: /^Put on the map: / }).first()).toBeVisible();
-  // Logic Sketch's row says why in place of the button.
-  await expect(dialog).toContainText('No app on this Base opens it');
+  // Logic Sketch's row says why in place of the button; with the plain team
+  // it has the button like every other song.
+  if (plainTeam) {
+    await expect(dialog).not.toContainText('No app on this Base opens it');
+    await expect(
+      dialog.getByRole('button', { name: 'Put on the map: Logic Sketch', exact: true })
+    ).toBeVisible();
+  } else await expect(dialog).toContainText('No app on this Base opens it');
   await dialog.locator('#projectLibraryDialogClose').click();
   // The list was opened from the Songs tab, so the Map is one press away.
   await page.locator('[data-cmd-view-mode="map"]').click();
@@ -334,17 +384,27 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await openSongsList(page);
   // The Home offers one review, never an automatic fan-out on scan. Album-1
   // already has a workspace; Album-5 has two project files and asks for no
-  // choice (the review takes the newest); Logic Sketch has no provider.
+  // choice (the review takes the newest); Logic Sketch has no provider, or,
+  // with the plain team, goes too with the Song Assistant.
   await batch.click();
-  const putSix = sheet.getByRole('button', { name: 'Put 6 on the map', exact: true });
+  const left = plainTeam ? 7 : 6;
+  const putSix = sheet.getByRole('button', { name: `Put ${left} on the map`, exact: true });
   const pickerSwitch = sheet.getByRole('switch', { name: /^Picker Songs: / });
   const reviewSix = async () => {
-    await expect(sheet).toContainText('Put 6 songs on the map');
+    await expect(sheet).toContainText(`Put ${left} songs on the map`);
     await expect(putSix).toBeEnabled();
     await expect(sheet.getByRole('radiogroup', { name: /^Project file for / })).toHaveCount(0);
-    await expect(sheet).toContainText('Logic Sketch (no app on this Base opens it)');
-    // Grouped by folder from the start: Albums (4) and Picker Songs (2).
-    await expect(sheet.locator('[data-map-district="Albums"]')).toContainText('4 · new group');
+    if (plainTeam) {
+      await expect(sheet).not.toContainText('no app on this Base opens it');
+      await expect(sheet.locator('[data-sheet-other-team="joins"]')).toContainText(
+        'Song Assistant joins this song'
+      );
+    } else await expect(sheet).toContainText('Logic Sketch (no app on this Base opens it)');
+    // Grouped by folder from the start: Albums (4, or 5 with Logic Sketch)
+    // and Picker Songs (2).
+    await expect(sheet.locator('[data-map-district="Albums"]')).toContainText(
+      `${plainTeam ? 5 : 4} · new group`
+    );
     await expect(sheet.locator('[data-map-district="Picker Songs"]')).toBeVisible();
     // Switch Picker Songs off: its songs sit directly in the Base.
     await pickerSwitch.uncheck();
@@ -369,14 +429,15 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await reviewSix();
   await sheet.screenshot({ path: join(evidence, 'review-six.png') });
   // One press: the six workspaces, each joined by the one REAPER Assistant the
-  // Base hired at set-up; no second assistant is made.
+  // Base hired at set-up; no second assistant is made. With the plain team
+  // Logic Sketch's workspace is the seventh, joined by the Song Assistant.
   await putSix.click();
-  await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(6, {
+  await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(left, {
     timeout: 60_000
   });
   await page.reload();
   await openSongsList(page);
-  await expect(onTheMap).toContainText('7 of 8 on the map.');
+  await expect(onTheMap).toContainText(plainTeam ? 'All 8 on the map.' : '7 of 8 on the map.');
   const after = await get(
     library + '/projects?connection=connected&folder_sections=1&page_size=25'
   );
@@ -412,7 +473,10 @@ test('review the same workspace, then set up one song or the eligible songs toge
     if (song.name === 'Album-1') expect(roster.filled).toBe(false);
     else {
       expect(roster.shared).toBe(true);
-      expect(roster.agent_name).toBe(shared.agent_name);
+      // Each song has its own team's assistant.
+      expect(roster.agent_name).toBe(
+        song.name === 'Logic Sketch' ? 'Song Assistant' : shared.agent_name
+      );
     }
   }
   await dialog.locator('#projectLibraryDialogClose').click();
