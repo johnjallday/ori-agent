@@ -140,7 +140,7 @@ func inspectProjectRelativePath(root, portablePath string, wantDirectory, allowB
 			return "", fmt.Errorf("project_path is not a directory")
 		}
 		if last && !wantDirectory && !info.Mode().IsRegular() &&
-			!(allowBundle && info.IsDir() && folderdigest.IsProjectBundle(info.Name())) {
+			(!allowBundle || !info.IsDir() || !folderdigest.IsProjectBundle(info.Name())) {
 			return "", fmt.Errorf("project entry is not a regular file")
 		}
 	}
