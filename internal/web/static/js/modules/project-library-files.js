@@ -116,7 +116,12 @@ export class LibraryFiles {
       this.folders.set(path, { status: 'ready', ...listing });
     } catch (error) {
       if (!turn.current() || this.dead) return;
-      this.folders.set(path, { status: 'error', error: fileFailure(error) });
+      // A project folder is never listed: trying again cannot change that.
+      this.folders.set(path, {
+        status: 'error',
+        error: fileFailure(error),
+        retry: error?.code !== 'project_folder'
+      });
       this.previewRead.cancel();
       this.preview = null;
     }
@@ -220,6 +225,10 @@ export function mountLibraryFiles(container, options) {
         if (folder.status === 'error') {
           const error = element('li', folder.error);
           error.setAttribute('role', 'status');
+          if (!folder.retry) {
+            parent.append(error);
+            return;
+          }
           const retry = button('Retry folder', () => state.load(path));
           retry.className = 'modern-btn modern-btn-secondary';
           const retryRow = element('li');

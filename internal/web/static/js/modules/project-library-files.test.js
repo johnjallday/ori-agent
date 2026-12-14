@@ -85,6 +85,29 @@ test('lost permission clears source names and preview bytes; partial listings re
   assert.match(fileFailure({ code: 'oversized' }), /512 KiB/);
 });
 
+test('a song that is one project folder says so and offers no retry', async () => {
+  let calls = 0;
+  const state = new LibraryFiles({
+    request: async () => {
+      calls++;
+      throw { code: 'project_folder' };
+    }
+  });
+  await state.load();
+  const folder = state.folders.get('');
+  assert.equal(folder.status, 'error');
+  assert.match(folder.error, /one project folder/);
+  assert.equal(folder.retry, false);
+  assert.equal(calls, 1);
+  const other = new LibraryFiles({
+    request: async () => {
+      throw { code: 'timeout' };
+    }
+  });
+  await other.load();
+  assert.equal(other.folders.get('').retry, true);
+});
+
 test('bounded previews check header, stream bytes and MIME; HTML remains literal text', async () => {
   const html = '<script>execute()</script>';
   const preview = await boundedPreview(
