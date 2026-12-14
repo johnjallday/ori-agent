@@ -594,6 +594,15 @@ async function installFixtureRoutes(page: Page) {
       await json(route, { count: 0, vaults: [] });
       return;
     }
+    // Overview checks for an existing design on the same vault-free profile.
+    // Only the metadata lookup is expected, never a draft or record operation.
+    if (url.pathname === '/api/workspace-app' && request.method() === 'POST') {
+      const lookup = request.postDataJSON();
+      if (lookup.action === 'start' && lookup.workspace === README_SCENES.workspace_command.workspace_id) {
+        await json(route, { vaults: [], goal: '', advisor: null });
+        return;
+      }
+    }
     if (
       [
         '/api/updates/check',
