@@ -25,6 +25,10 @@ type pdfPages struct {
 	Text      []string
 	Truncated bool
 	Problem   string
+	// The parent fills only empty page slots. The native worker cannot
+	// assert successful recognition or change the OCR budget.
+	recognized  map[int]bool
+	unprocessed map[int]bool
 }
 
 const (
@@ -62,6 +66,11 @@ func readPDFText(ctx context.Context, data []byte, limits pdfLimits) pdfPages {
 	if json.Unmarshal(raw, &pages) != nil || len(pages.Text) > min(limits.pages, pages.Total) || (pages.Total < 1 && pages.Problem == "") {
 		return pdfPages{Problem: PDFUnreadable}
 	}
+	if pages.Problem == "" {
+		pages.fillScans(ctx, limits.text, func(page int) ocrResult {
+			return readScan(ctx, data, limits.mode, page)
+		})
+	}
 	return pages
 }
 
@@ -83,6 +92,9 @@ func collectPDFPages(total int, limits pdfLimits, pageText func(int) string) pdf
 		if len(text) > remaining {
 			text = utf8Prefix(text, remaining)
 			pages.Truncated = true
+			if text == "" {
+				break // clipped UTF-8 scalar, not a scan candidate
+			}
 		}
 		pages.Text = append(pages.Text, text)
 		remaining -= len(text)

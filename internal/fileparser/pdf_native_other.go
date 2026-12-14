@@ -10,6 +10,8 @@ import (
 
 func withinPDFMemory() bool { return true }
 
+func recognizePDFPage([]byte, int) ocrResult { return ocrResult{Problem: OCRUnavailable} }
+
 // Only for builds without PDFKit. Never retry a protection decision or
 // parser failure with a less strict decoder.
 func openPDFPages(data []byte, limits pdfLimits) pdfPages {

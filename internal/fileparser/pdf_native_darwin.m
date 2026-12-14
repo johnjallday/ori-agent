@@ -1,6 +1,7 @@
 //go:build darwin && cgo
 
 #import <PDFKit/PDFKit.h>
+#import <Vision/Vision.h>
 
 // The worker has only the approved bytes. No URL, password prompt, PDFView,
 // annotation action or external document is involved. NSData owns its copy.
@@ -41,6 +42,61 @@ size_t oriPageText(void *doc, long page, void *out, size_t cap) {
             return copyText(p.string, out, cap);
         } @catch (NSException *exception) {
             return 0;
+        }
+    }
+}
+
+// Render the crop box (including rotation) on a fixed canvas, independent
+// of dimensions declared by the PDF. Keep the bitmap inside this worker.
+static CGImageRef renderPage(CGPDFPageRef page) {
+    if (!page) return NULL;
+    const size_t edge = 1800;
+    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+    if (!gray) return NULL;
+    CGContextRef ctx = CGBitmapContextCreate(NULL, edge, edge, 8, 0, gray, (CGBitmapInfo)kCGImageAlphaNone);
+    CGColorSpaceRelease(gray);
+    if (!ctx) return NULL;
+    CGRect bounds = CGRectMake(0, 0, edge, edge);
+    CGContextSetGrayFillColor(ctx, 1, 1);
+    CGContextFillRect(ctx, bounds);
+    CGContextConcatCTM(ctx, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, bounds, 0, true));
+    CGContextDrawPDFPage(ctx, page);
+    CGImageRef image = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    return image;
+}
+
+// -1: language support unavailable; -2: failed read; 0: no recognized text.
+long oriScanPDF(void *doc, long page, void *out, size_t cap) {
+    @autoreleasepool {
+        CGImageRef image = NULL;
+        @try {
+            if (@available(macOS 13.0, *)) {
+                VNRecognizeTextRequest *request = [[[VNRecognizeTextRequest alloc] init] autorelease];
+                request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+                NSArray *languages = [request supportedRecognitionLanguagesAndReturnError:nil];
+                if (![languages containsObject:@"ko-KR"] || ![languages containsObject:@"en-US"]) return -1;
+                request.recognitionLanguages = @[@"ko-KR", @"en-US"];
+                PDFPage *p = [(PDFDocument *)doc pageAtIndex:page-1];
+                image = renderPage(p.pageRef);
+                if (!image) return -2;
+                VNImageRequestHandler *handler = [[[VNImageRequestHandler alloc] initWithCGImage:image options:@{}] autorelease];
+                if (![handler performRequests:@[request] error:nil]) return -2;
+                NSMutableString *text = [NSMutableString string];
+                for (VNRecognizedTextObservation *line in request.results) {
+                    NSString *candidate = [line topCandidates:1].firstObject.string;
+                    if (!candidate.length) continue;
+                    if (text.length) [text appendString:@"\n"];
+                    [text appendString:candidate];
+                    if (text.length >= cap) break;
+                }
+                return (long)copyText(text, out, cap);
+            }
+            return -1;
+        } @catch (NSException *exception) {
+            return -2;
+        } @finally {
+            if (image) CGImageRelease(image);
         }
     }
 }
