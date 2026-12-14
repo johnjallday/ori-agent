@@ -3270,6 +3270,24 @@ const api = {
   // Notes and workspace rooms use the same guarded switch as the drawer menu.
   choosePersonal,
   recipientName: () => identity().name,
+  // Overview belongs to this workspace's existing manager. Use the normal
+  // guarded handoff rather than silently starting a personal HQ thread.
+  openWorkspaceConversation(trigger, workspaceId) {
+    if (!open(trigger, { preserveConversation: true })) return false;
+    const resolution = recipients()?.resolution?.();
+    const entry = resolution?.options?.find(
+      option =>
+        option.kind === RECIPIENT_WORKSPACE_ENTRY &&
+        option.workspaceId === workspaceId &&
+        option.available &&
+        !option.disabled
+    );
+    if (!entry) return choosePersonal();
+    return (
+      resolution.current?.kind === RECIPIENT_WORKSPACE_ENTRY ||
+      chooseRecipient(RECIPIENT_WORKSPACE_ENTRY)
+    );
+  },
   openManager(trigger, workspaceId, name) {
     const entry = recipients()
       ?.resolution?.()

@@ -187,7 +187,34 @@ func localDesign(goal string, current *Design) (Design, error) {
 	}
 	if current == nil && (strings.Contains(text, "statement") || strings.Contains(text, "credit card")) {
 		d.Statements = true
+		d.Collection = "Statements"
 		d.Fields = slices.Clone(statementFields)
+		if strings.Contains(text, "monthly") || strings.Contains(text, "each month") {
+			d.Requires.Frequency = "monthly"
+		}
+	}
+	if current != nil {
+		switch text {
+		case "remove the dashboard", "remove dashboard", "list only", "use a list instead":
+			d.Dashboard = false
+			return d, nil
+		case "remove the return form", "remove return form", "remove form":
+			d.Form = ""
+			return d, nil
+		case "remove the calculation", "remove calculation":
+			d.Program = nil
+			return d, nil
+		case "remove pending first":
+			d.PendingFirst = false
+			return d, nil
+		}
+		if name, ok := strings.CutPrefix(text, "remove field "); ok {
+			d.Fields = slices.DeleteFunc(d.Fields, func(f Field) bool { return strings.EqualFold(f.Name, strings.TrimSpace(name)) })
+			if len(current.Fields) == len(d.Fields) {
+				return Design{}, errDesign
+			}
+			return d, nil
+		}
 	}
 	if d.Statements {
 		if strings.Contains(text, "manual only") {
@@ -198,6 +225,9 @@ func localDesign(goal string, current *Design) (Design, error) {
 		}
 		if e := d.extend(text); e != nil {
 			return Design{}, e
+		}
+		if current != nil && d.ManualOnly == current.ManualOnly && d.Program == current.Program && d.Dashboard == current.Dashboard && d.PendingFirst == current.PendingFirst {
+			return Design{}, errors.New("choose manual only, show sample issuers, add a dashboard or put unreviewed statements first")
 		}
 		return d, nil
 	}

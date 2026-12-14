@@ -71,6 +71,31 @@ func TestGuidedDesignHasOneReviewedVersionAndNoRecordProjection(t *testing.T) {
 		t.Fatal("cancel affected active design")
 	}
 }
+func TestGuidedChangesPreserveFieldsAndReportOnlyReviewedChanges(t *testing.T) {
+	h, c := fixture(t)
+	guided(t, h, &c, "begin", "Track borrowed books with due dates. I only borrow.", 200)
+	guided(t, h, &c, "revise", "Add field author", 200)
+	preview := guided(t, h, &c, "revise", "Remove field author", 200)
+	if len(preview.Proposal.Fields) != 3 {
+		t.Fatal("optional field retained")
+	}
+	guided(t, h, &c, "activate", "", 200)
+	guided(t, h, &c, "status", "", 200)
+	guided(t, h, &c, "begin", "Remove field name", 422)
+	review := guided(t, h, &c, "begin", "Add a return form and calculate days remaining", 200)
+	if len(review.Changes) != 2 || review.Example == "" || review.Proposal.Form != "Returned" {
+		t.Fatal(review)
+	}
+	noCalc := guided(t, h, &c, "revise", "Remove calculation", 200)
+	if noCalc.Proposal.Program != nil || len(noCalc.Changes) != 1 || noCalc.Proposal.Form == "" {
+		t.Fatal(noCalc)
+	}
+	guided(t, h, &c, "revise", "Calculate 999 days early", 422)
+	guided(t, h, &c, "revise", "Send records to another workspace", 422)
+	if saved := guided(t, h, &c, "resume", "", 200); saved.Proposal.Program != nil || saved.Proposal.Form == "" {
+		t.Fatal("lost reviewed form")
+	}
+}
 func TestGuidedDesignAnswersChangeWhatShips(t *testing.T) {
 	for _, example := range []struct {
 		goal, answer string

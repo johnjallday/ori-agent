@@ -3550,7 +3550,9 @@ export class WorkspaceCommandView {
       const ask = event.target.closest('[data-cmd-ask-assistant]');
       if (ask) {
         const panel = window.PersonalAssistantPanel;
-        if (panel?.open(ask)) panel.choosePersonal();
+        if (isOrdinaryWorkspace(this.page?.workspace) && panel?.openWorkspaceConversation)
+          panel.openWorkspaceConversation(ask, this.page.workspace.id);
+        else if (panel?.open(ask)) panel.choosePersonal();
         return;
       }
       const library = event.target.closest('[data-cmd-library]');

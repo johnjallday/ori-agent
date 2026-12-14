@@ -162,7 +162,9 @@ async function start() {
   if (proof) {
     state = await request('open');
     if (!state.active) {
-      choose();
+      root.replaceChildren(blueprintPanel());
+      root.querySelector('details').open = true;
+      report('blueprint');
       return;
     }
     draw();
@@ -237,7 +239,9 @@ function showReview(review, requestText = '') {
     preview.append(
       el(
         'p',
-        'Reuse local statement reconciliation. Manual entry available; optional fictional issuer reads require separate approval. No live accounts or payments.'
+        d.manual_only
+          ? 'Reuse local statement reconciliation. Manual entry only.'
+          : 'Reuse local statement reconciliation. Manual entry available; optional fictional issuer reads require separate approval. No live accounts or payments.'
       )
     );
   preview.append(el('strong', 'Fictional example'));
@@ -415,6 +419,8 @@ function recordEditor(record) {
     )
   );
   root.replaceChildren(pane);
+  if (proof)
+    window.requestAnimationFrame(() => grid.querySelector('input:not(:disabled)')?.focus());
 }
 function entryAction() {
   const d = state.active;
@@ -485,7 +491,23 @@ function records() {
       button(proof ? entryAction() : 'Add record', () => recordEditor(), true)
     )
   );
-  if (proof) loanSummary(pane, rows);
+  if (proof && state.active.statements) {
+    const stats = el('div', null, 'tally');
+    const known = rows.filter(r => r.values.Balance && r.values['Due date']);
+    for (const [label, value] of [
+      ['Statements', rows.length],
+      ['To review', rows.filter(r => r.values.Reviewed !== 'true').length],
+      ['Incomplete', rows.length - known.length]
+    ]) {
+      const cell = el('div');
+      cell.append(el('strong', value), el('span', label));
+      stats.append(cell);
+    }
+    pane.append(
+      stats,
+      note('Payment and review are separate. Only issuer-confirmed postings reduce what is owed.')
+    );
+  } else if (proof) loanSummary(pane, rows);
   if (state.active.dashboard) {
     const filter = input('', 'search');
     const key = state.active.fields.find(f => f.kind === 'check')?.name;
@@ -731,7 +753,7 @@ function draw() {
       note(`Encrypted locally · version ${state.revision}`),
       button('Close records', choose)
     );
-    report('active');
+    report(state.active ? 'active' : 'blueprint');
   }
 }
 byId('close').onclick = choose;

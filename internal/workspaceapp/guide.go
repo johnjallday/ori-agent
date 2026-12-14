@@ -39,6 +39,7 @@ type guideReply struct {
 	Example  string            `json:"example,omitempty"`
 	Review   string            `json:"review,omitempty"`
 	Changing bool              `json:"changing,omitempty"`
+	Changes  []string          `json:"changes,omitempty"`
 	Applied  bool              `json:"applied,omitempty"`
 	Decision *decisionStats    `json:"decision,omitempty"`
 }
@@ -272,6 +273,13 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		reply.ID, reply.Focus = pending.ID, pending.Focus
 		if pending.Focus == "" {
 			reply.Proposal, reply.Sample, reply.Example = &d, d.sample(), example
+			if out.Active != nil {
+				reply.Changes = designChanges(*out.Active, d)
+				if len(reply.Changes) == 0 {
+					bad(w, 422, "That design is already active. No change needed.")
+					return
+				}
+			}
 			c.ID, c.Draft = pending.ID, version+1
 			reply.Review = h.sign(owner, ws, c, d)
 		}
@@ -300,6 +308,39 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 	}
 	reply.Draft = revision
 	send(w, reply)
+}
+
+// A concise diff of the reviewed definitions, never a diff of user data.
+func designChanges(old, next Design) []string {
+	var changes []string
+	for _, f := range next.Fields {
+		if !slices.Contains(old.Fields, f) {
+			changes = append(changes, "Add field: "+f.Name)
+		}
+	}
+	for _, item := range []struct {
+		name          string
+		before, after bool
+	}{
+		{"search and chart", old.Dashboard, next.Dashboard},
+		{"unfinished entries first", old.PendingFirst, next.PendingFirst},
+		{"completion form", old.Form != "", next.Form != ""},
+		{"manual-only restriction", old.ManualOnly, next.ManualOnly},
+	} {
+		if item.after != item.before {
+			verb := "Remove "
+			if item.after {
+				verb = "Add "
+			}
+			changes = append(changes, verb+item.name)
+		}
+	}
+	if old.Program != nil && next.Program == nil {
+		changes = append(changes, "Remove calculation")
+	} else if next.Program != nil && (old.Program == nil || !slices.Equal(old.Program.Code, next.Program.Code) || !slices.Equal(old.Program.Inputs, next.Program.Inputs)) {
+		changes = append(changes, "Set days remaining calculation")
+	}
+	return changes
 }
 
 func forbiddenGoal(goal string) bool {

@@ -14,7 +14,7 @@ export function designIntent(text) {
     return '';
   if (
     /^(?:please )?(?:add|remove|change|show|put|calculate|sort|include|hide)\b/i.test(goal) &&
-    /\b(?:dashboard|form|field|calculation|chart|days remaining|days early|first|sample issuers)\b/i.test(
+    /\b(?:dashboard|form|field|calculation|chart|days remaining|days early|(?:unfinished|unreviewed|pending|need review|statements|cards) first|sample issuers)\b/i.test(
       goal
     )
   )
@@ -235,7 +235,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     /^(?:cancel|pause|yes|approve|apply|build it|create it|confirm)$/i.test(text) ||
     (draft?.focus && !/^(?:what|when|who|why|how|show me|mark|save|write|create)\b/i.test(text)) ||
     Boolean(designIntent(text)) ||
-    /^(?:add|remove|include|also|make it|change|instead|i would like|i’d like|i'd like|put|use|without|calculate|send records)\b/i.test(
+    /^(?:add|remove|include|also|make it|change|instead|i would like|i’d like|i'd like|put|use|without|calculate|send records|scan|read barcodes|manual only|just build)\b/i.test(
       text
     );
   const cancel = () =>
@@ -295,18 +295,52 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
           `I’ll put ${both ? 'Borrowed and Lent lists' : d.collection} on Overview, with ${d.dashboard ? 'a searchable dashboard' : 'a list'} and an entry form.`
         )
       );
+      if (draft.changes?.length)
+        body.append(
+          node(
+            'p',
+            `Changes: ${draft.changes.join(' · ')}. Other fields and views stay as they are.`
+          )
+        );
       const preview = node('details', '');
       preview.open = true;
       preview.append(node('summary', 'Preview · fictional example'));
-      for (const f of d.fields)
-        preview.append(node('div', `${f.name} · ${draft.sample[f.name] || 'Not set'}`));
+      for (const f of d.fields) {
+        const name = f.name === 'Lent out' ? 'Direction' : f.name;
+        const value =
+          f.name === 'Lent out'
+            ? 'Borrowed'
+            : f.kind === 'check'
+              ? 'No'
+              : draft.sample[f.name] || 'Not set';
+        preview.append(node('div', `${name} · ${value}`));
+      }
+      if (both) {
+        const sample = node('p', 'Borrowed · fictional example');
+        preview.append(
+          sample,
+          action('Try Lent', () => {
+            sample.textContent = 'Lent · fictional example';
+          }),
+          action('Try Borrowed', () => {
+            sample.textContent = 'Borrowed · fictional example';
+          })
+        );
+      }
+      if (d.requires?.frequency)
+        preview.append(
+          node(
+            'p',
+            `Suggested frequency: ${d.requires.frequency}. Choose a time and grant access separately.`
+          )
+        );
       if (d.form) preview.append(node('p', `Form · Mark ${d.form.toLowerCase()}`));
       if (d.pending_first) preview.append(node('p', 'Unfinished entries first.'));
       if (d.program)
         preview.append(
           node(
             'p',
-            `New calculation: ${d.program.inputs.join(', ')} → ${draft.example}. Isolated tests passed. Starts off.`
+            `The list can’t calculate lead time. New calculation: ${d.program.inputs.join(', ')} → ${draft.example} on May 25, 2030. Isolated tests passed. No network or file access. Starts off.`
           )
         );
       if (d.statements)
@@ -325,6 +359,9 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
           `Reuse encrypted storage in ${name}. ${draft.changing ? 'Keep records; automation and replay reset to off.' : 'Reminders are available but off.'} No purchases or new access.`
         )
       );
+      if (d.program)
+        controls.append(action('Omit calculation', () => respond('Remove calculation')));
+      if (d.dashboard) controls.append(action('Use a list instead', () => respond('List only')));
       status.textContent = 'Nothing applied. Tell me what to change below or approve this version.';
       controls.append(
         action('Build it', () => run(apply), true),
@@ -509,6 +546,10 @@ function mountSurface(host, ws, choice, receipt) {
       );
       return;
     }
+    if (e.data.event === 'blueprint' && !receipt) {
+      msg.hidden = true;
+      return;
+    }
     if (e.data.event !== 'active') return;
     if (receipt && e.data.design !== receipt.design) {
       unavailable();
@@ -549,7 +590,7 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
   host.replaceChildren();
   function open(vault, resume) {
     const panel = window.PersonalAssistantPanel;
-    if (!panel?.open(host, { preserveConversation: true })) return;
+    if (!panel?.openWorkspaceConversation(host, ws.id)) return;
     beginDesign(ws, resume ? '' : goal, panel.recipientName(), vault, resume);
   }
   const selected =
@@ -575,8 +616,19 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
     } else {
       if (status.id) host.append(action('Resume workspace design', () => open(selected, true)));
       if (status.changing) mountSurface(host, ws, choice, receipt);
-      if (!status.id && !status.changing && (carry || designIntent(goal) === 'build'))
-        host.append(action('Continue designing this workspace', () => open(selected, false), true));
+      if (!status.id && !status.changing) {
+        if (carry || designIntent(goal) === 'build')
+          host.append(
+            action('Continue designing this workspace', () => open(selected, false), true)
+          );
+        else
+          host.append(
+            action('Use a private blueprint', () => {
+              host.replaceChildren();
+              mountSurface(host, ws, choice);
+            })
+          );
+      }
     }
   } else if (carry || designIntent(goal) === 'build')
     host.append(action('Continue designing this workspace', () => open('', false), true));

@@ -88,7 +88,9 @@ func (s *State) schedule(c command, now time.Time) error {
 		if r == nil {
 			return errRoutine
 		}
-		r.Paused = c.Action == "pause"
+		if c.Action != "cancel" {
+			r.Paused = c.Action == "pause"
+		}
 		r.Waiting = false
 		if c.Action == "cancel" {
 			s.log(now, "Cancelled · no pending run")

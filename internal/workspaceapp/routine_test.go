@@ -87,9 +87,10 @@ func TestWorkspaceAppAskPauseCancel(t *testing.T) {
 	if e := h.run(ctx, "local", c, &s, next, true); e != nil || !s.Routine.Waiting {
 		t.Fatal("ask", e)
 	}
-	for _, a := range []string{"cancel", "pause", "resume"} {
+	for _, a := range []string{"cancel", "pause", "cancel", "resume"} {
+		wantPaused := a == "pause" || (a == "cancel" && s.Routine.Paused)
 		c.Action = a
-		if s.schedule(c, next) != nil || s.Routine.Waiting || s.Routine.Paused != (a == "pause") {
+		if s.schedule(c, next) != nil || s.Routine.Waiting || s.Routine.Paused != wantPaused {
 			t.Fatal(a)
 		}
 	}
