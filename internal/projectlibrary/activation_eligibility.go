@@ -240,6 +240,18 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		if len(verified) != len(usable) {
 			continue // An observed entry disappeared or changed; do not guess a replacement.
 		}
+		// A row whose folder holds projects side by side now is not put on the
+		// map, whatever it listed before: its review lists each first (22).
+		if observed.Project == nil {
+			if live, recognized := recognizedProject(observed.RelativeFolder, observed.FileIdentity, rows); recognized {
+				if projects := live.sideBySideProjects(); len(projects) > 0 {
+					fileType, _, _ := folderdigest.ProjectFormatFileType(projects[0].Format)
+					result.State, result.Reason = "projects_side_by_side", sideBySideReason(projects[0].Format, len(projects), fileType)
+					result.BlueprintID, result.ProjectRoleLabels = "", nil
+					return result, nil
+				}
+			}
+		}
 		// This path is derived only from the pinned approved root and exact
 		// observed relative folder. It is an inert owner check, not a grant or
 		// a selection to pass to the project creator. A side-by-side song's work

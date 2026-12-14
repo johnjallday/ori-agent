@@ -29,8 +29,80 @@ import {
   songDetailsQuestion,
   songDetailsReaderNotice,
   songDetailsStatus,
-  songDetailsSwitchView
+  songDetailsSwitchView,
+  splitReviewLines
 } from './project-library.js';
+
+test('a row that becomes songs is reviewed with what happens to everything written on it', () => {
+  assert.deepEqual(
+    splitReviewLines([
+      {
+        line: 'Logic Sessions: 1 song becomes 3 songs.',
+        songs: ['Glass Hours', 'Low Tide', 'Night Drive'],
+        tags: ['synthwave', 'night'],
+        dropped: [
+          { field: 'extra:key', label: 'Key' },
+          { field: 'pass', label: 'its pass in the tagging round' }
+        ]
+      },
+      {
+        line: 'Low Tide: 1 song becomes 2 songs.',
+        songs: ['Low Tide', 'Low Tide alt'],
+        continues: 'Low Tide',
+        tags: ['ambient']
+      }
+    ]),
+    [
+      'Logic Sessions: 1 song becomes 3 songs.',
+      'The songs: Glass Hours, Low Tide, Night Drive.',
+      "Each song gets the row's tags: synthwave, night.",
+      'Dropped from the row: Key, its pass in the tagging round.',
+      'Low Tide: 1 song becomes 2 songs.',
+      'Low Tide keeps everything written on the row.',
+      'New: Low Tide alt, with the tags ambient.'
+    ]
+  );
+  assert.deepEqual(splitReviewLines(undefined), []);
+  assert.deepEqual(splitReviewLines([{ songs: ['x'] }]), []);
+});
+
+test('Rescan stops for a row that becomes songs and applies nothing when cancelled', async () => {
+  const posts = [];
+  const panel = new ProjectLibraryPanel({ workspaceId: 'home' });
+  panel.state = { revision: 4, roots: [{ id: 'root', last_scan: null }] };
+  panel.request = async () => ({ revision: 4 });
+  panel.refresh = async () => {};
+  panel.status = () => {};
+  const review = {
+    token: 't',
+    splits: [{ line: 'Logic Sessions: 1 song becomes 3 songs.', songs: ['A', 'B', 'C'] }]
+  };
+  panel.post = async (path, body) => {
+    posts.push({ path, body });
+    return path.endsWith('/review')
+      ? review
+      : { status: 'complete', entries_seen: 3, skipped_links: 0, skipped_other: 0 };
+  };
+  const asked = [];
+  panel.confirm = async (title, lines) => {
+    asked.push({ title, lines });
+    return false;
+  };
+  assert.equal(await panel.scanRootFlow('root', null, '', { confirmed: true }), null);
+  assert.equal(asked.length, 1);
+  assert.ok(asked[0].lines.includes('Logic Sessions: 1 song becomes 3 songs.'));
+  assert.deepEqual(
+    posts.map(post => post.path),
+    ['/roots/root/scans/review']
+  );
+  // Confirmed: the commit says so; without rows to split it never does.
+  panel.confirm = async () => true;
+  await panel.scanRootFlow('root', null, '', { confirmed: true });
+  assert.equal(posts.at(-1).body.apply_splits, true);
+  review.splits = [];
+  await panel.scanRootFlow('root', null, '', { confirmed: true });
+  assert.equal(posts.at(-1).body.apply_splits, undefined);
+});
 
 test('Show project folder requires a fresh connected Home link and never sends a path or starts a DAW', async () => {
   const requests = [];

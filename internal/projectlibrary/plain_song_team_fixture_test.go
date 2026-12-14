@@ -24,6 +24,7 @@ type plainSongTeamSong struct {
 	tags    []string
 	key     string
 	setUp   bool
+	passed  bool
 }
 
 // TestExportPlainSongTeamFixture exports the plain-song-team acceptance demo's
@@ -129,6 +130,41 @@ func TestExportPlainSongTeamFixture(t *testing.T) {
 			{rel: "Paper Moons", format: "ableton", entries: []string{"Paper Moons.als"}},
 		}
 	}
+	// The side-by-side journeys (side-by-side-songs acceptance demo): a Base as
+	// PR 6a left it, whose one row for a folder of Logic projects carries tags,
+	// a Key and a pass (journey 2); a tagged Logic song with a Key in its own
+	// folder, not on the map, and one on the map (journey 3); REAPER and
+	// Ableton songs (journey 4). Journey 1's new folder is made outside the
+	// linked folder, for the owner to link.
+	if os.Getenv("ORI_PLAIN_SONG_TEAM_JOURNEY") == "side-by-side" {
+		songs = []plainSongTeamSong{
+			{rel: "Harbor Lights", format: "logic", entries: []string{"Harbor Lights.logicx"}, folder: true, setUp: true},
+			{rel: "Logic Sessions", format: "logic", entries: []string{"Second Wind.logicx", "Summer Rain.logicx", "Velvet Echoes.logicx"},
+				folder: true, tags: []string{"synthwave", "night"}, key: "D minor", passed: true},
+			{rel: "Low Tide", format: "logic", entries: []string{"Low Tide.logicx"}, folder: true, tags: []string{"ambient"}, key: "F major"},
+			{rel: "Night Drive", format: "reaper", entries: []string{"Night Drive.rpp"}},
+			{rel: "Glass Hours", format: "ableton", entries: []string{"Glass Hours.als", "Glass Hours v2.als"}},
+		}
+		fresh := filepath.Join(sandbox, "side-by-side-new", "New Sessions")
+		for i := 1; i <= 7; i++ {
+			project := filepath.Join(fresh, fmt.Sprintf("Song %d.logicx", i))
+			if err = os.MkdirAll(filepath.Join(project, "Alternatives", "000"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			saved := now.Add(-time.Duration(i) * time.Hour)
+			if err = os.Chtimes(project, saved, saved); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for path, body := range map[string]string{
+			filepath.Join(fresh, "Song 1.logicx", "Alternatives", "000", "planted-secret-take.txt"): "never named\n",
+			filepath.Join(fresh, "bounce.wav"): "a bounce beside the projects\n",
+		} {
+			if err = os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	var linked []string
 	for i, song := range songs {
 		dir := filepath.Join(source, song.rel)
@@ -165,6 +201,10 @@ func TestExportPlainSongTeamFixture(t *testing.T) {
 			if song.key != "" {
 				entry.Fields.Extra["key"] = []string{song.key}
 			}
+		}
+		if song.passed {
+			passed := now.Add(-time.Hour)
+			entry.TagsPassedAt = &passed
 		}
 		if song.setUp {
 			// On the map, as a real Set up leaves it (the seed script parents

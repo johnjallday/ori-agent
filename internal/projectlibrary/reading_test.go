@@ -494,9 +494,13 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		// stored observation's earlier "ambiguous" as it is decoded. Reconcile
 		// also reads every stored song, a left-out one included, to decide
 		// whether a folder's project folders are songs of their own
-		// (side-by-side-songs): a left-out song still holds its place.
-		"projectlibrary/reconcile.go": 21, "projectlibrary/link_association.go": 7, "projectlibrary/model.go": 6,
-		"projectlibrary/scans.go": 7, "projectlibrary/forget.go": 5,
+		// (side-by-side-songs): a left-out song still holds its place, and the
+		// songs a confirmed split made take its row's tags. split.go plans a
+		// row's split and removes a replaced row the way Forget does (Forget
+		// now calls it): a left-out row is split like any other, and its songs
+		// stay left out by their folder (requirement 25).
+		"projectlibrary/reconcile.go": 23, "projectlibrary/link_association.go": 7, "projectlibrary/model.go": 6,
+		"projectlibrary/scans.go": 7, "projectlibrary/split.go": 4,
 		"projectlibrary/arrangements.go": 1, "projectlibrary/collection_effects.go": 3,
 		"projectlibrary/collection_correction.go": 2, "projectlibrary/collection_review_page.go": 2,
 		"projectlibrary/fields.go": 3, "projectlibrary/fields_bulk.go": 6, "projectlibrary/song_details.go": 3,

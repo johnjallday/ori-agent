@@ -26,6 +26,14 @@ type reconcileResult struct {
 // needs the same folder identity, the same format and a shared project-file
 // name, and never a guess between several.
 func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root, store workspace.Store, scope Scope) (reconcileResult, error) {
+	return reconcileCandidatesSplitting(doc, scan, observed, root, store, scope, nil)
+}
+
+// reconcileCandidatesSplitting is reconcileCandidates with the owner's
+// confirmed split, if any (side-by-side-songs 16 to 25): applied first, in this
+// same scratch document, and only by a complete listing. A refused split
+// returns ErrSplitChanged and the caller keeps nothing.
+func reconcileCandidatesSplitting(doc *Document, scan Scan, observed Discovery, root Root, store workspace.Store, scope Scope, consent *splitConsent) (reconcileResult, error) {
 	var result reconcileResult
 	if doc == nil || store == nil || observed.RootID != scan.RootID || observed.Scope != scan.Scope ||
 		observed.StartedAt.IsZero() || len(observed.Candidates) > maxEntries {
@@ -75,6 +83,15 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 			return result, ErrUnavailable
 		}
 	}
+	// A confirmed split turns its rows into their songs' starting point first.
+	// A partial listing splits nothing (25): the rows stay as they are.
+	var splitTags map[string][]string
+	if consent != nil && observed.PartialReason == "" {
+		var err error
+		if splitTags, err = applySplits(doc, root, observed.Candidates, consent); err != nil {
+			return result, err
+		}
+	}
 	// The songs this listing found: a folder is one song, except where its
 	// project folders are songs of their own (side-by-side-songs). That shape
 	// is the Base's record's to decide, never the walk's.
@@ -109,6 +126,7 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 	}
 	relinks := planRelinks(*doc, scan, observed, root, observedKeys)
 	result.RelinkConflicts = relinks.conflicts
+	var created []int
 	for index, candidate := range observed.Candidates {
 		observation := candidate.observation(root, scan, observed)
 		entryIndex, observationIndex, err := findExactObservation(*doc, observation)
@@ -116,9 +134,20 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 			return result, err
 		}
 		if entryIndex >= 0 {
-			// Facts stay only while the file that dates the song is the very
-			// file they were read from; otherwise the fact pass reads it again.
-			keepFacts(&observation, doc.Entries[entryIndex].Observations[observationIndex], candidate)
+			prior := doc.Entries[entryIndex].Observations[observationIndex]
+			if doc.Entries[entryIndex].Link == nil && prior.Project == nil && len(candidate.sideBySideProjects()) > 0 {
+				// A row whose folder now holds projects side by side keeps what
+				// it listed until its review splits it (side-by-side-songs 20,
+				// 22): a row that held one project folder is still known as that
+				// project's row when the review comes.
+				observation.Format, observation.Alternates = prior.Format, prior.Alternates
+				observation.FileModifiedAt, observation.Facts, observation.OtherFacts = prior.FileModifiedAt, prior.Facts, prior.OtherFacts
+				observation.Availability, observation.MixedFormats = prior.Availability, prior.MixedFormats
+			} else {
+				// Facts stay only while the file that dates the song is the very
+				// file they were read from; otherwise the fact pass reads it again.
+				keepFacts(&observation, prior, candidate)
+			}
 			doc.Entries[entryIndex].Observations[observationIndex] = observation
 			doc.Entries[entryIndex].Revision++
 			continue
@@ -161,7 +190,9 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 		}
 		doc.Entries = append(doc.Entries, Entry{ID: newID(), Revision: 1,
 			Observations: []Observation{observation}})
+		created = append(created, len(doc.Entries)-1)
 	}
+	carrySplitTags(doc, created, splitTags, consent)
 	// A partial scan has not covered every prior observation. Even an empty
 	// partial result may not erase or mark any unvisited project as missing.
 	if observed.PartialReason != "" {

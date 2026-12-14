@@ -548,6 +548,9 @@ type ReviewReceipt struct {
 	Handoff          *ManagerHandoffReceipt   `json:"handoff_citation,omitempty"`
 	ExpiresAt        time.Time                `json:"expires_at"`
 	ConsumedAt       *time.Time               `json:"consumed_at,omitempty"`
+	// SplitDigest binds a scan review to the rows it showed would become their
+	// songs (side-by-side-songs). Absent when the review showed none.
+	SplitDigest string `json:"split_digest,omitempty"`
 }
 
 type OperationReceipt struct {
@@ -876,7 +879,8 @@ func (d Document) valid(scope Scope) bool {
 			(review.Action == "activate_project" && (review.Activation == nil || !review.Activation.valid() || review.TargetID == "")) ||
 			(review.Activation != nil && (review.Action != "activate_project" || !review.Activation.valid())) ||
 			(review.SharedFrom != nil && (review.Action != "accept_session_recap" || !validHistoricalLink(scope.HomeID, review.SharedFrom))) ||
-			(review.Handoff != nil && (review.SharedFrom == nil || !validHandoffCitation(review.Handoff, review.SharedFrom))) {
+			(review.Handoff != nil && (review.SharedFrom == nil || !validHandoffCitation(review.Handoff, review.SharedFrom))) ||
+			(review.SplitDigest != "" && (!validDigest(review.SplitDigest) || !strings.HasPrefix(review.Action, "scan_"))) {
 			return false
 		}
 		used[review.Token] = true

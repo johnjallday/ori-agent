@@ -221,8 +221,10 @@ func TestSideBySide_AFolderAlreadyListedAsOneSongStaysOneRow(t *testing.T) {
 	}
 	after := songsIn(scanSideBySide(t, r, scope, root, "second"), root, "One Logic")
 	row := observationFor(after["One Logic"], root.ID)
+	// It also keeps what it listed, so its review knows it held one project
+	// folder (20).
 	if len(after) != 1 || after["One Logic"].ID != before["One Logic"].ID || row.Project != nil ||
-		row.Availability != "available" || len(row.Alternates) != 2 {
+		row.Availability != "available" || len(row.Alternates) != 1 || row.Alternates[0] != "Only.logicx" {
 		t.Fatalf("a row the Base holds must stay one row until its review (22): %+v", after)
 	}
 }

@@ -172,7 +172,8 @@ func TestSongTeams_ALogicProjectFolderGoesOnTheMapBoundByIdentity(t *testing.T) 
 		t.Fatalf("review: %+v %v", review, err)
 	}
 	// The folder replaced by another of the same name is not the reviewed one.
-	if err := os.Rename(filepath.Join(folder, "Night.logicx"), filepath.Join(folder, "Night-old.logicx")); err != nil {
+	// (The old one leaves the folder: two side by side would be two songs.)
+	if err := os.Rename(filepath.Join(folder, "Night.logicx"), filepath.Join(tree.root, "Night-old.logicx")); err != nil {
 		t.Fatal(err)
 	}
 	logicProject(t, folder, "Night.logicx")
