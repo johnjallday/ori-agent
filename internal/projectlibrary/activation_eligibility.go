@@ -206,6 +206,10 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 			result.State, result.Reason = "unsupported_format", "No observed project file uses the installed blueprint's supported format."
 			continue
 		}
+		if observed.Project != nil {
+			result.State, result.Reason = "projects_side_by_side", "This song is one of several projects side by side. Ori cannot yet put it on the map by itself."
+			return result, nil
+		}
 		// Several project folders of one app side by side are several songs.
 		// Until each can be its own, the folder is not put on the map, so
 		// nothing is made that would have to be split (R41).

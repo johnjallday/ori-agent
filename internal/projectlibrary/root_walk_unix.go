@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 func unixIdentity(info *unix.Stat_t) string {
@@ -46,6 +48,12 @@ func openPinnedDirectory(root Root, relative, expectedIdentity string) (int, err
 	}
 	if relative != "" {
 		for _, part := range strings.Split(relative, string(os.PathSeparator)) {
+			// A project folder is one song's project, never a folder to list or
+			// read inside (side-by-side-songs requirement 12).
+			if folderdigest.IsProjectBundle(part) {
+				_ = unix.Close(fd)
+				return -1, ErrUnavailable
+			}
 			child, openErr := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 			_ = unix.Close(fd)
 			if openErr != nil {
@@ -61,6 +69,23 @@ func openPinnedDirectory(root Root, relative, expectedIdentity string) (int, err
 		return -1, ErrUnavailable
 	}
 	return fd, nil
+}
+
+// projectFolderMatches says the project folder a side-by-side song is still
+// sits in its pinned folder: the same name, a folder, not a link, and the
+// same identity. It stats the one name; it never opens or lists the project.
+func projectFolderMatches(root Root, relative, folderIdentity string, project ObservedProject) bool {
+	if project.Name == "" || filepath.Base(project.Name) != project.Name || strings.ContainsAny(project.Name, "/\\\x00") {
+		return false
+	}
+	fd, err := openPinnedDirectory(root, relative, folderIdentity)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = unix.Close(fd) }()
+	var st unix.Stat_t
+	return unix.Fstatat(fd, project.Name, &st, unix.AT_SYMLINK_NOFOLLOW) == nil &&
+		st.Mode&unix.S_IFMT == unix.S_IFDIR && unixIdentity(&st) == project.Identity
 }
 
 // recentFileIdentity stats exactly one catalogued basename relative to its

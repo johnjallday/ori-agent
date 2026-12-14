@@ -491,8 +491,11 @@ func TestReadingRefusesWhatItCannotMean(t *testing.T) {
 func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 	want := map[string]int{
 		// Reconcile, link, validate, store, forget. model.go also reads every
-		// stored observation's earlier "ambiguous" as it is decoded.
-		"projectlibrary/reconcile.go": 20, "projectlibrary/link_association.go": 7, "projectlibrary/model.go": 6,
+		// stored observation's earlier "ambiguous" as it is decoded. Reconcile
+		// also reads every stored song, a left-out one included, to decide
+		// whether a folder's project folders are songs of their own
+		// (side-by-side-songs): a left-out song still holds its place.
+		"projectlibrary/reconcile.go": 21, "projectlibrary/link_association.go": 7, "projectlibrary/model.go": 6,
 		"projectlibrary/scans.go": 7, "projectlibrary/forget.go": 5,
 		"projectlibrary/arrangements.go": 1, "projectlibrary/collection_effects.go": 3,
 		"projectlibrary/collection_correction.go": 2, "projectlibrary/collection_review_page.go": 2,

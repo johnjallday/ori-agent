@@ -780,11 +780,7 @@ func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[strin
 			chosenRank, chosenAt = rank, observed.ScannedAt
 			row.Format, row.Alternatives = observed.Format, len(observed.Alternates)
 			if entry.Fields.DisplayName == "" {
-				if observed.RelativeFolder == "" {
-					row.Name = filepath.Base(root.Path)
-				} else {
-					row.Name = filepath.Base(observed.RelativeFolder)
-				}
+				row.Name = observed.songName(root.Path)
 			}
 		}
 		if observed.ScannedAt.After(row.LastScannedAt) {

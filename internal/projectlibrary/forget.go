@@ -48,8 +48,8 @@ func forgetImpact(doc Document, state *workspace.AssistantProgramState, entryID 
 		SourceCount: len(entry.Observations)}
 	if impact.ProjectName == "" {
 		for _, source := range entry.Observations {
-			if source.RelativeFolder != "" {
-				impact.ProjectName = filepath.Base(source.RelativeFolder)
+			if source.RelativeFolder != "" || source.Project != nil {
+				impact.ProjectName = source.songName("")
 				break
 			}
 			for _, root := range doc.Roots {

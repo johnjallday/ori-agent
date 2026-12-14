@@ -101,10 +101,7 @@ func moveSongName(entry Entry, observed Observation, root Root) string {
 	if entry.Fields.DisplayName != "" {
 		return entry.Fields.DisplayName
 	}
-	if observed.RelativeFolder == "" {
-		return filepath.Base(root.Path)
-	}
-	return filepath.Base(observed.RelativeFolder)
+	return observed.songName(root.Path)
 }
 
 // usableRoots are the Home's connected, active roots.

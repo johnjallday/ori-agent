@@ -120,7 +120,9 @@ func (d Document) versionPairs(rootID string, index readingIndex, skip func(fold
 			continue
 		}
 		for _, observed := range entry.Observations {
-			if observed.RootID != rootID || !usableObservation(observed) {
+			// Project folders listed side by side share their folder: they are
+			// never versions of one another by its name.
+			if observed.RootID != rootID || !usableObservation(observed) || observed.Project != nil {
 				continue
 			}
 			folder := filepath.ToSlash(observed.RelativeFolder)

@@ -146,7 +146,7 @@ func rowsToFill(doc Document, inactive map[string]bool, fillers map[string]fille
 	var rows []fillRow
 	for _, entry := range doc.KeptEntries() {
 		dated := datedObservation(entry, roots)
-		if dated == nil {
+		if dated == nil || dated.Project != nil { // a project folder is never read inside
 			continue
 		}
 		with, covered := fillers[dated.Format]

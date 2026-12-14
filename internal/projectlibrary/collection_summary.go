@@ -2,7 +2,6 @@ package projectlibrary
 
 import (
 	"fmt"
-	"path/filepath"
 	"sort"
 	"time"
 )
@@ -96,10 +95,7 @@ func summarizeCollection(doc Document, inactive map[string]bool, factsOn bool, n
 		summary.Songs++
 		name := entry.Fields.DisplayName
 		if name == "" {
-			name = filepath.Base(dated.RelativeFolder)
-			if dated.RelativeFolder == "" {
-				name = filepath.Base(roots[dated.RootID].Path)
-			}
+			name = dated.songName(roots[dated.RootID].Path)
 		}
 		current := song{id: entry.ID, name: name, saved: dated.FileModifiedAt}
 		if !current.saved.IsZero() {

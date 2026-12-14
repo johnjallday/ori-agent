@@ -21,6 +21,8 @@ type DirectoryRow struct {
 func directoryMatches(Root, string, string) bool             { return false }
 func recentFileIdentity(Root, string, string, string) string { return "" }
 
+func projectFolderMatches(Root, string, string, ObservedProject) bool { return false }
+
 // Without a descriptor-anchored no-follow open, the fact pass opens nothing.
 func openPinnedProjectFile(Root, string, string, FactsSource) (*os.File, error) {
 	return nil, ErrUnavailable

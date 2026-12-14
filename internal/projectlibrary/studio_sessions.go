@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"path/filepath"
 	"sort"
 	"time"
 
@@ -132,8 +131,8 @@ func (s *Store) Resume(scope Scope) (ResumeView, error) {
 		}
 		if name == "" {
 			for _, observed := range entry.Observations {
-				if observed.RelativeFolder != "" {
-					name = filepath.Base(observed.RelativeFolder)
+				if observed.RelativeFolder != "" || observed.Project != nil {
+					name = observed.songName("")
 					break
 				}
 			}
