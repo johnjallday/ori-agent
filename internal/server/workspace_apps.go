@@ -21,6 +21,18 @@ func (b *ServerBuilder) initializeWorkspaceApps() {
 	// omits the reviewed BuildSummary and file version.
 	h := workspaceapp.New(b.userProvider, b.workspaceFileStore, b.vaultStore, b.resetWork)
 	// Only API text providers; never hand the design request to an agent CLI.
+	h.Advisor = func() workspaceapp.Advisor {
+		if b.configManager == nil || b.llmFactory == nil || !b.configManager.IsSystemModelConfigured() {
+			return workspaceapp.Advisor{}
+		}
+		p, m := b.configManager.GetSystemModel()
+		provider, err := b.llmFactory.GetProvider(p)
+		if err != nil {
+			return workspaceapp.Advisor{}
+		}
+		bounded, _ := provider.(llm.BoundedTextProvider)
+		return workspaceapp.Advisor{Provider: bounded, Model: m}
+	}
 	h.Destination = func() string {
 		if b.configManager == nil || b.llmFactory == nil || !b.configManager.IsSystemModelConfigured() {
 			return ""

@@ -152,10 +152,15 @@ export function routeDesignTurn(text, context, entry, who) {
     active.reply &&
     !/^(?:\/|(?:write|save|create|make|add) (?:a |an )?(?:note|ticket|task)\b)/i.test(text)
   ) {
-    active.reply(text);
-    return true;
+    if (active.pending) return 'pending';
+    if (active.accepts?.(text)) {
+      active.reply(text);
+      return true;
+    }
+    active.pause?.();
   }
   if (!intent) return false;
+  if (active?.pending && active.card.isConnected) return 'pending';
   beginDesign(ws, text, who.name);
   return true;
 }
@@ -200,6 +205,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   async function run(fn) {
     if (!current() || busy) return;
     busy = true;
+    visit.pending = true;
     controls.inert = true;
     try {
       await fn();
@@ -212,6 +218,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       );
     } finally {
       busy = false;
+      visit.pending = false;
       controls.inert = false;
       if (current()) {
         window.PersonalAssistantTranscript?.changed?.();
@@ -219,7 +226,18 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       }
     }
   }
-  const pause = () => finish('Paused. Resume from Overview when you’re ready.');
+  const pause = () => {
+    finish('Paused. Resume from Overview when you’re ready.');
+    document.dispatchEvent(new CustomEvent('ori:workspace-design-changed'));
+  };
+  visit.pause = pause;
+  visit.accepts = text =>
+    /^(?:cancel|pause|yes|approve|apply|build it|create it|confirm)$/i.test(text) ||
+    (draft?.focus && !/^(?:what|when|who|why|how|show me|mark|save|write|create)\b/i.test(text)) ||
+    Boolean(designIntent(text)) ||
+    /^(?:add|remove|include|also|make it|change|instead|i would like|i’d like|i'd like|put|use|without|calculate|send records)\b/i.test(
+      text
+    );
   const cancel = () =>
     run(async () => {
       await call('cancel');
@@ -235,9 +253,13 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     }
     void run(() => turn(draft.focus ? 'answer' : 'revise', text));
   }
-  async function turn(mode, text = '') {
-    status.textContent = 'Checking your design…';
-    const next = await call(mode, { goal: text });
+  async function turn(mode, text = '', consented = false) {
+    const model = info.advisor;
+    const useModel = text && model && (model.local || consented);
+    status.textContent = useModel
+      ? `Checking one design choice with ${model.label}…`
+      : 'Checking your design…';
+    const next = await call(mode, { goal: text, destination: useModel ? model.pin : undefined });
     if (!current()) return;
     draft = next;
     sessionStorage.removeItem(carryKey(id));
@@ -246,6 +268,15 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     controls.replaceChildren();
     const name = info.vaults.find(v => v.id === vault)?.name;
     body.append(node('h3', ws.name));
+    if (draft.decision?.fallback)
+      body.append(
+        node(
+          'p',
+          'The model couldn’t make a safe choice. This is a local suggestion; your active version hasn’t changed.'
+        )
+      );
+    else if (draft.decision)
+      body.append(node('small', `${model.label} · one design choice · no tools`));
     if (draft.focus) {
       const [question, ...options] = questions[draft.focus];
       body.append(node('p', question));
@@ -365,6 +396,19 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
           })
         ),
         action('Pause', pause)
+      );
+    } else if (goal && info.advisor && !info.advisor.local) {
+      body.replaceChildren(
+        node(
+          'p',
+          `Optional: ask ${info.advisor.label} to choose a design question. This sends only “${goal}” and the available choices. Cost unknown; provider fees may apply. No history, tools or records.`
+        )
+      );
+      status.textContent = 'You can finish the design locally.';
+      controls.replaceChildren(
+        action('Keep local', () => run(() => turn('begin', goal)), true),
+        action('Send this sentence', () => run(() => turn('begin', goal, true))),
+        action('Cancel', () => finish('Nothing sent.'))
       );
     } else if (goal) await turn('begin', goal);
     else finish('No pending draft. Tell me what you’d like to track.');

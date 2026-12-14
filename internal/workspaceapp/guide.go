@@ -40,7 +40,7 @@ type guideReply struct {
 	Review   string            `json:"review,omitempty"`
 	Changing bool              `json:"changing,omitempty"`
 	Applied  bool              `json:"applied,omitempty"`
-	Advice   string            `json:"advice,omitempty"`
+	Decision *decisionStats    `json:"decision,omitempty"`
 }
 
 var (
@@ -187,13 +187,15 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		bad(w, 422, "That access is unsupported. No change applied.")
 		return
 	}
+	decision, stats := h.advice(ctx, c, out.Active, pending)
+	reply.Decision = stats
 	switch c.Mode {
 	case "begin":
 		if pending != nil {
 			conflict(w)
 			return
 		}
-		proposal, err := localDesign(text, out.Active)
+		proposal, err := guidedChange(text, decision, out.Active)
 		if err != nil {
 			bad(w, 422, err.Error())
 			return
@@ -201,6 +203,12 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		pending = &designDraft{ID: uuid.NewString(), Base: out.Revision, Created: ws.CreatedAt, Design: proposal}
 		if out.Active == nil {
 			pending.Focus = discoveryFocus(text, proposal)
+			if pending.Focus == "layout" && decision == "direction" {
+				pending.Focus = decision
+			}
+			if pending.Focus == "layout" && decision == "preview" {
+				pending.Focus = ""
+			}
 			if borrowing.MatchString(text) {
 				loanDirections(&pending.Design, lending.MatchString(text) && !onlyBorrow.MatchString(text))
 			}
@@ -217,13 +225,18 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		}
 		if c.Mode == "answer" {
 			e = pending.answer(text)
+			if e != nil {
+				if answer := map[string]string{"both": "both", "borrow": "only borrow", "dashboard": "dashboard", "list": "simple list", "manual": "manual only", "samples": "sample issuers"}[decision]; answer != "" {
+					e = pending.answer(answer)
+				}
+			}
 		}
 		if c.Mode == "revise" {
 			if pending.Focus != "" {
 				conflict(w)
 				return
 			}
-			pending.Design, e = localDesign(text, &pending.Design)
+			pending.Design, e = guidedChange(text, decision, &pending.Design)
 		}
 		if e != nil {
 			bad(w, 422, e.Error())
@@ -237,6 +250,9 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		if pending.Base != out.Revision && c.Mode != "resume" {
 			conflict(w)
 			return
+		}
+		if stats != nil {
+			pending.Turns += stats.Calls
 		}
 		pending.Base = out.Revision
 		d := pending.Design
@@ -259,6 +275,13 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			c.ID, c.Draft = pending.ID, version+1
 			reply.Review = h.sign(owner, ws, c, d)
 		}
+	}
+	h.draftMu.Lock()
+	defer h.draftMu.Unlock()
+	_, latest, err := h.Vault.WorkspaceApp(ctx, c.Vault, owner, c.Workspace, 0, nil)
+	if err != nil || latest != out.Revision {
+		conflict(w)
+		return
 	}
 	current, err := h.resolve(ctx, owner, c.Workspace, false)
 	if err != nil || current.Version != ws.Version || !current.CreatedAt.Equal(ws.CreatedAt) {

@@ -1,6 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { installLocalCdn } from './helpers/offline-cdn';
+import { watchDesignModel } from './helpers/workspace-design-model';
+const marker = 'LOCAL-BOOK-98765';
+let model: Awaited<ReturnType<typeof watchDesignModel>>;
+test.afterEach(() => model?.close());
 
 // Mutates a disposable wt demo's settings. Never run against a personal server.
 test.skip(process.env.ORI_DESIGN_DEMO !== '1', 'Requires an isolated workspace design demo');
@@ -18,6 +22,7 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
   const base = new URL(testInfo.project.use.baseURL!);
   if (!['localhost', '127.0.0.1'].includes(base.hostname) || base.port === '8765')
     throw new Error('Use a disposable loopback wt demo only');
+  model = await watchDesignModel(localModel, marker);
   await installLocalCdn(p);
   await request.post('/api/onboarding/skip');
   async function post(path: string, data: object) {
@@ -48,6 +53,15 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
     });
   if (!(await (await request.get('/api/vault/vaults')).json()).vaults?.length)
     await post('/api/vault/vaults', { name: 'Demo ledger', vault_password: randomUUID() });
+  const decisions: any[] = [];
+  p.on('response', async r => {
+    if (!r.url().endsWith('/api/workspace-app') || !r.ok()) return;
+    const { decision } = await r.json().catch(() => ({}));
+    if (decision) {
+      decisions.push(decision);
+      console.log('decision', JSON.stringify(decision));
+    }
+  });
   const snap = (name: string) => p.screenshot({ path: testInfo.outputPath(name + '.png') });
   const suffix = Date.now().toString().slice(-6);
   const create = async (name: string) => {
@@ -79,10 +93,16 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
   const card = p.locator('.workspace-design').last();
   await expect(card).toContainText('Do you only borrow', { timeout: 40000 });
   await snap('discovery');
-  await say(p, 'Both. I also lend books.');
-  await expect(card).toContainText('Borrowed and Lent');
+  await say(p, 'Friends take mine home as well.');
+  await expect(card).toContainText('Borrowed and Lent', { timeout: 35000 });
   await say(p, 'Add a field for author');
-  await expect(card).toContainText('Author');
+  await expect(card).toContainText('Author', { timeout: 35000 });
+  expect(decisions.length).toBe(3);
+  for (const d of decisions) {
+    expect(d.calls).toBe(1);
+    expect(d.fallback).toBe(false);
+    expect(d.input_tokens + d.reserve).toBeLessThanOrEqual(d.window);
+  }
   await snap('proposal');
   await click(p, 'Pause');
   await p.reload();
@@ -99,4 +119,6 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
   await click(p, 'Continue designing this workspace');
   await expect(card).toContainText('fictional issuers', { timeout: 40000 });
   await snap('home-handoff');
+  expect(model.observed).toMatchObject({ unexpected: false, leaked: false });
+  expect(model.observed.calls).toBeGreaterThanOrEqual(4);
 });

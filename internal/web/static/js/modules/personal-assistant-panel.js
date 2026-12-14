@@ -2716,11 +2716,17 @@ async function deliver({ who, entry, text, composerDraft, typed, prepared = fals
   if (
     !prepared &&
     !window.PersonalAssistantFolderContext?.hasFolder?.() &&
-    !window.PersonalAssistantLink?.hasLink?.() &&
-    routeDesignTurn(typed, routeContext(), entry, who)
+    !window.PersonalAssistantLink?.hasLink?.()
   ) {
-    clearComposer();
-    return true;
+    const design = routeDesignTurn(typed, routeContext(), entry, who);
+    if (design === 'pending') {
+      setStatus('Wait for the current design choice. Your message is still here.');
+      return false;
+    }
+    if (design) {
+      clearComposer();
+      return true;
+    }
   }
   // Inspect the next-message choice before routing, without changing the
   // draft or allowing a second Send/recipient switch during this bounded read.

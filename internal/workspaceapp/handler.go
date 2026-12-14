@@ -32,6 +32,7 @@ type Handler struct {
 	Vault       *vault.Store
 	Gate        *resetstate.WorkGate
 	Design      Designer
+	Advisor     func() Advisor
 	Destination func() string
 	Isolation   bool
 	secret      [32]byte
@@ -189,10 +190,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if h.Destination != nil {
 			destination = h.Destination()
 		}
-		send(w, map[string]any{"vaults": choices, "name": ws.Name, "slug": ws.FolderSlug, "goal": goal, "destination": destination, "issuers": issuers, "columns": columns})
+		send(w, map[string]any{"vaults": choices, "name": ws.Name, "slug": ws.FolderSlug, "goal": goal, "destination": destination, "advisor": h.assistant().offer(), "issuers": issuers, "columns": columns})
 		return
 	}
-	if c.Action == "guide" || c.Action == "activate" {
+	if c.Action == "activate" {
 		h.draftMu.Lock()
 		defer h.draftMu.Unlock()
 	}
