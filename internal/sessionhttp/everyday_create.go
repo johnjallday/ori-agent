@@ -3,15 +3,10 @@ package sessionhttp
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/google/uuid"
-	"github.com/johnjallday/ori-agent/internal/agent"
-	"github.com/johnjallday/ori-agent/internal/agentappearance"
-	"github.com/johnjallday/ori-agent/internal/folderagent"
-	"github.com/johnjallday/ori-agent/internal/session"
 )
 
 // Internal only. The public workspace creator has no switch for choosing a
@@ -43,7 +38,7 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 		return
 	}
 	row.Problem = "Couldn’t finish setup. Retry to check this folder."
-	if ctx.Err() != nil || h.agentStore == nil || h.folderManager.EverydayHQ(ctx, owner) != hq {
+	if ctx.Err() != nil || h.folderManager.EverydayHQ(ctx, owner) != hq {
 		return
 	}
 	base := map[string]string{"documents": "Documents", "downloads": "Downloads", "desktop": "Desktop"}[row.Key]
@@ -56,11 +51,11 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 	}
 	// Finish one confirmed entry even if the connection drops. Do not start
 	// later entries on a cancelled request. A late error (e.g. welcome
-	// registration) cannot undo a durable row, sidecar and manager.
+	// registration) cannot undo a durable row and sidecar.
 	quick := everydayCreate{id: id, owner: owner, hq: hq, folder: *row}
 	createCtx := context.WithValue(context.WithoutCancel(ctx), everydayCreateKey{}, quick)
 	_, createErr := h.createFromTemplate(createCtx, createWorkspaceRequest{Name: name, AnchorPath: row.Path})
-	for _, result := range h.everydayFolders(owner, "") {
+	for _, result := range h.everydayFolders(owner, hq, "") {
 		if result.Key != row.Key || result.witness(owner, hq) != review || result.WorkspaceID == "" || result.Problem != "" {
 			continue
 		}
@@ -82,7 +77,7 @@ func (h *Handler) validateCreationAnchor(ctx context.Context, path, ignoreID str
 		return h.validateAnchorPath(path, ignoreID)
 	}
 	if (ignoreID == "" || ignoreID == quick.id) && h.folderManager.EverydayHQ(ctx, quick.owner) == quick.hq {
-		for _, row := range h.everydayFolders(quick.owner, ignoreID) {
+		for _, row := range h.everydayFolders(quick.owner, quick.hq, ignoreID) {
 			if row.Key == quick.folder.Key && row.Path == path && row.identity == quick.folder.identity && row.Problem == "" && row.WorkspaceID == "" {
 				return path, nil
 			}
@@ -91,46 +86,8 @@ func (h *Handler) validateCreationAnchor(ctx context.Context, path, ignoreID str
 	return "", anchorError("folder_review_changed", "The folder changed. Review it again.", http.StatusConflict)
 }
 
-func (h *Handler) seedEverydayManager(ctx context.Context, ws *session.Workspace, quick everydayCreate, seed *seedAgentsResult) error {
-	// An interrupted operation can have saved the profile before its row.
-	// Only the workspace's own provenance can reconcile that gap, not a
-	// matching display name. Ambiguous evidence is never a reason to hire.
-	var name string
-	for _, candidate := range h.agentStore.ListAgents() {
-		profile, ok := h.agentStore.GetAgent(candidate)
-		if !ok || profile == nil {
-			return errors.New("unavailable agent profile")
-		}
-		if profile.WorkspaceManager.ManagesWorkspace(quick.id) {
-			if name != "" {
-				return errors.New("ambiguous folder manager")
-			}
-			name = candidate
-		}
-	}
-	if name == "" {
-		name = h.proposeWorkspaceManagerName(ws.Name)
-		if name == "" {
-			return errors.New("no free folder manager name")
-		}
-		character := folderagent.PreferredCharacter(h.folderManager.KnownRootPolicy(quick.folder.Path))
-		version, err := agentappearance.ResolveAssignableCharacter(character)
-		if err != nil {
-			return err
-		}
-		brief := folderagent.WorkspaceManagerBrief(quick.folder.Key)
-		config := folderAgentConfig(ws.Name, FolderAgentWorkspaceRequest{Mandate: brief, Character: character, CharacterVersion: version})
-		config.SystemPrompt = blankWorkspaceManagerPrompt + " Your purpose: " + brief + ". No file access is implied. Never claim to have explored the folder without a reviewed look."
-		config.WorkspaceManager = &agent.WorkspaceManagerProvenance{WorkspaceID: quick.id}
-		if h.systemModelReader != nil {
-			config.LLMProvider, config.Model = h.systemModelReader.GetSystemModel()
-		}
-		if err := h.createSeededProfile(ctx, seed, name, config); err != nil {
-			return err
-		}
-	}
-	setWorkspaceEntryAgent(ws, name)
-	markBlankManagerAttachment(ws, name, true)
-	seed.EntrySet = true
-	return nil
+// A recreated anchor (even for the same physical directory) must not
+// inherit an old hiring decision. The review also binds the active HQ.
+func vacancyReview(witness, reference string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("vacancy\x00"+witness+"\x00"+reference)))
 }

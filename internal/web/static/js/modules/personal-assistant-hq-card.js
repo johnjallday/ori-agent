@@ -331,6 +331,8 @@ function render() {
   el('Eyebrow').hidden = plan.compact;
   el('Details').hidden = !view.receipt;
   el('Skip').hidden = !plan.compact || !intent?.motion;
+  el('Pause').hidden = !plan.compact || !intent?.motion?.pause;
+  el('Pause').textContent = intent?.motion?.paused ? 'Resume' : 'Pause';
   if (plan.compact) {
     el('WelcomeCopy').textContent = `${view.name} has a home base. Welcome to your HQ.`;
     const avatar = window.AgentAvatar;
@@ -429,7 +431,13 @@ function render() {
     new CustomEvent('personal-assistant:hq-receipt', {
       detail: {
         welcome:
-          plan.firstAction && view.receipt && !state.busy && !notesNeedsYou
+          plan.firstAction &&
+          view.receipt &&
+          !state.busy &&
+          !notesNeedsYou &&
+          !intent?.motion &&
+          !intent?.yielded &&
+          intent?.outcome === 'ready'
             ? plan.receiptWorkspaceID
             : ''
       }
@@ -771,6 +779,11 @@ function init() {
     endFirstAction({ focus: false });
   });
   el('Dismiss')?.addEventListener('click', () => endFirstAction());
+  el('Pause')?.addEventListener('click', () => {
+    const motion = currentHQIntent()?.motion;
+    motion?.pause?.(!motion.paused);
+    el('Pause').textContent = motion?.paused ? 'Resume' : 'Pause';
+  });
   el('Skip')?.addEventListener('click', () => hqPresentation()?.skip(currentHQIntent()));
   document.addEventListener('personal-hq:presentation', render);
   const fitResult = () => {

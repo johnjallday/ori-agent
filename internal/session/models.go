@@ -453,6 +453,8 @@ type Workspace struct {
 	SummaryShape string `json:"-"`
 	// DownloadsDirectoryID is set only on a verified Downloads anchor at read time.
 	DownloadsDirectoryID string `json:"downloads_directory_id,omitempty"`
+	// EverydayFolder selects inert Home artwork only, never a Files surface.
+	EverydayFolder string `json:"everyday_folder,omitempty"`
 
 	// Status is the current state of the workspace.
 	Status WorkspaceStatus `json:"status,omitempty"`
