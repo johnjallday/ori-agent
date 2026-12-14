@@ -42,6 +42,7 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Package     string            `json:"package"`
 	At          string            `json:"at"`
 	Zone        string            `json:"zone"`
 	Monthly     bool              `json:"monthly"`
@@ -188,6 +189,28 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out.Results = results
 		out.render(w)
 		return
+	}
+	if c.Action == "package" {
+		b, e := out.pack(ctx, h.Isolation)
+		if e != nil {
+			bad(w, 422, errPackage.Error())
+			return
+		}
+		send(w, map[string]string{"package": string(b)})
+		return
+	}
+	if c.Action == "unpack" {
+		if out.Active != nil || n != 0 {
+			conflict(w)
+			return
+		}
+		d, e := unpack(ctx, []byte(c.Package), h.Isolation)
+		if e != nil {
+			bad(w, 422, e.Error())
+			return
+		}
+		c.Proposal = &d
+		c.Action = "propose"
 	}
 	if c.Action == "propose" || c.Action == "rollback" {
 		if c.Action == "rollback" {

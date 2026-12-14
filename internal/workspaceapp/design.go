@@ -14,12 +14,13 @@ import (
 )
 
 type Design struct {
-	Statements bool     `json:"statements,omitempty"`
-	Collection string   `json:"collection"`
-	Fields     []Field  `json:"fields"`
-	Dashboard  bool     `json:"dashboard,omitempty"`
-	Form       string   `json:"form,omitempty"`
-	Program    *Program `json:"program,omitempty"`
+	Requires   Requirements `json:"requires"`
+	Statements bool         `json:"statements,omitempty"`
+	Collection string       `json:"collection"`
+	Fields     []Field      `json:"fields"`
+	Dashboard  bool         `json:"dashboard,omitempty"`
+	Form       string       `json:"form,omitempty"`
+	Program    *Program     `json:"program,omitempty"`
 }
 type Field struct {
 	Name     string `json:"name"`

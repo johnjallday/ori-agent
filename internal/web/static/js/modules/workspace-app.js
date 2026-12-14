@@ -186,6 +186,20 @@ function showReview(review) {
     )
   );
   const preview = el('aside');
+  if (d.requires?.frequency)
+    preview.append(
+      el(
+        'p',
+        `${d.requires.frequency} reminder template · off until you set a local time and grant access.`
+      )
+    );
+  if (d.requires?.statement_columns)
+    preview.append(
+      el(
+        'p',
+        `Unbound statement source: ${d.requires.statement_columns.join(', ')}. Teach and test again here.`
+      )
+    );
   if (d.statements)
     preview.append(
       el(
@@ -425,7 +439,7 @@ function routine() {
       ['day', 'Daily'],
       ['month', 'First of each month']
     ],
-    r?.monthly ? 'month' : 'day'
+    (r?.monthly ?? state.active.requires?.frequency === 'monthly') ? 'month' : 'day'
   );
   pane.append(
     el(
@@ -472,6 +486,40 @@ function routine() {
     pane.append(note(`${new Date(run.when).toLocaleString()} · ${run.summary.join(' / ')}`));
   return pane;
 }
+function blueprintPanel() {
+  const panel = details(state.active ? 'Private blueprint' : 'Try a private blueprint');
+  const data = el('textarea');
+  data.autocomplete = 'off';
+  data.maxLength = 16384;
+  data.spellcheck = false;
+  if (state.active) {
+    data.readOnly = true;
+    panel.append(
+      el(
+        'p',
+        'Only standard labels, reviewed calculations, views and unbound requirements can be copied. No records, access, schedules or account details.'
+      ),
+      button('Inspect reusable design', async () => {
+        const out = await request('package');
+        data.value = out.package;
+        data.select();
+      }),
+      field('Blueprint · copy to another blank workspace', data)
+    );
+  } else {
+    panel.append(
+      el(
+        'p',
+        'Paste a version 1 design. Ori tests it with fictional data before review. Sources must be taught again and automation starts off.'
+      ),
+      field('Private blueprint', data),
+      button('Test and review design', async () =>
+        showReview(await request('unpack', { package: data.value }))
+      )
+    );
+  }
+  return panel;
+}
 function draw() {
   byId('close').hidden = false;
   root.replaceChildren(note(`LOCAL ONLY / Revision ${state.revision}`));
@@ -502,7 +550,7 @@ function draw() {
   }
   if (state.active) root.append(routine(), records());
   if (state.active?.statements) root.append(evidenceUI().sources());
-  root.append(compose());
+  root.append(compose(), blueprintPanel());
   if (state.previous)
     root.append(button('Review rollback', async () => showReview(await request('rollback'))));
 }
