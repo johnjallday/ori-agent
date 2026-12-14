@@ -51,6 +51,7 @@ type Server struct {
 
 	desktopOpener platform.DesktopOpener
 	fileSearch    *filesearch.Service
+	workspaceApps http.Handler
 
 	// Hosted instances share the lease's process-lifetime gate. Remaining
 	// writers, child ownership and pre-start apply still block a Lifecycle.

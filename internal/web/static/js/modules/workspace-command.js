@@ -2289,7 +2289,8 @@ export class WorkspaceCommandView {
       (tags.length ? '<div class="ws-cmd-tags">' + this.commandTagsHTML(tags) + '</div>' : '') +
       '</div><div class="ws-cmd-header-actions">' +
       (isOrdinaryWorkspace(ws)
-        ? '<button type="button" class="ws-cmd-nav-btn" data-cmd-write-note aria-haspopup="dialog">Write a note</button>' +
+        ? `<a class="ws-cmd-nav-btn" href="/workspace-app#${encodeURIComponent(ws.id)}">Private app</a>` +
+          '<button type="button" class="ws-cmd-nav-btn" data-cmd-write-note aria-haspopup="dialog">Write a note</button>' +
           '<button type="button" class="ws-cmd-nav-btn" data-cmd-ask-assistant>Ask your assistant</button>'
         : '') +
       (hqDetails || (mapTab && this.isPersonalHQ())

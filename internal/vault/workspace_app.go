@@ -1,0 +1,82 @@
+package vault
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+)
+
+// Workspace apps are not general Vault records. Search, exports and record
+// grants must not confer access. Even the lookup key is opaque to the catalog.
+var ErrAppChanged = errors.New("private workspace changed")
+
+// WorkspaceApp reads when data is nil, otherwise compares and swaps. The
+// revision is authenticated too: a ciphertext cannot move to another row.
+func (s *Store) WorkspaceApp(ctx context.Context, id, owner, workspace string, revision int64, data []byte) ([]byte, int64, error) {
+	if id == "" || id != normalizeVaultID(id) || owner == "" || workspace == "" || revision < 0 {
+		return nil, 0, ErrPermissionDenied
+	}
+	if !s.hasCachedDEK(id) {
+		return nil, 0, ErrVaultLocked
+	}
+	db, err := s.openVaultContentDB(ctx, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = db.Close() }()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	key := s.cachedDEKs[id]
+	if len(key) == 0 {
+		return nil, 0, ErrVaultLocked
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, 0, ErrVaultKeyUnavailable
+	}
+	box, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, 0, err
+	}
+	scope, _ := json.Marshal([4]string{"ori/workspace-app/v1", id, owner, workspace})
+	index := sha256.Sum256(scope)
+	aad := func(n int64) []byte { b, _ := json.Marshal(n); return append(index[:], b...) }
+	if data == nil {
+		var exists bool
+		if err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace_apps')`).Scan(&exists); err != nil || !exists {
+			return nil, 0, err
+		}
+		var sealed []byte
+		var n int64
+		err = db.QueryRowContext(ctx, `SELECT revision,sealed FROM workspace_apps WHERE scope=?`, index[:]).Scan(&n, &sealed)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, 0, nil
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		plain, err := box.Open(nil, nil, sealed, aad(n))
+		return plain, n, err
+	}
+	if _, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS workspace_apps(scope BLOB PRIMARY KEY,revision INTEGER NOT NULL,sealed BLOB NOT NULL)`); err != nil {
+		return nil, 0, err
+	}
+	sealed := box.Seal(nil, nil, data, aad(revision+1))
+	var result sql.Result
+	if revision == 0 {
+		result, err = db.ExecContext(ctx, `INSERT OR IGNORE INTO workspace_apps(scope,revision,sealed) VALUES(?,1,?)`, index[:], sealed)
+	} else {
+		result, err = db.ExecContext(ctx, `UPDATE workspace_apps SET revision=revision+1,sealed=? WHERE scope=? AND revision=?`, sealed, index[:], revision)
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	if count, e := result.RowsAffected(); e != nil || count != 1 {
+		return nil, 0, ErrAppChanged
+	}
+	return nil, revision + 1, nil
+}

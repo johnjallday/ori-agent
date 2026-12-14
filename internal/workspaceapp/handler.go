@@ -1,0 +1,249 @@
+package workspaceapp
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/learningmissionshttp"
+	"github.com/johnjallday/ori-agent/internal/resetstate"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
+	"github.com/johnjallday/ori-agent/internal/vault"
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
+
+type Handler struct {
+	Users       userprofile.UserProvider
+	Workspaces  workspace.Store
+	Vault       *vault.Store
+	Gate        *resetstate.WorkGate
+	Design      Designer
+	Destination func() string
+	secret      [32]byte
+}
+
+func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, gate *resetstate.WorkGate) *Handler {
+	h := &Handler{Users: users, Workspaces: store, Vault: v, Gate: gate}
+	rand.Read(h.secret[:])
+	return h
+}
+
+type command struct {
+	Action      string            `json:"action"`
+	Workspace   string            `json:"workspace"`
+	Vault       string            `json:"vault"`
+	Revision    int64             `json:"revision"`
+	Goal        string            `json:"goal"`
+	Destination string            `json:"destination"`
+	Proposal    *Design           `json:"proposal"`
+	Review      string            `json:"review"`
+	ID          string            `json:"id"`
+	Values      map[string]string `json:"values"`
+}
+type choice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+type response struct {
+	State
+	Revision int64             `json:"revision"`
+	Proposal *Design           `json:"proposal,omitempty"`
+	Sample   map[string]string `json:"sample,omitempty"`
+	Review   string            `json:"review,omitempty"`
+}
+
+func (h *Handler) resolve(ctx context.Context, owner, id string, auto bool) (*workspace.Workspace, error) {
+	denied := errors.New("Open an active workspace you own.")
+	user, e := h.Users.CurrentUserID(ctx)
+	if e != nil || user != owner || owner == "" || id == "" || h.Workspaces == nil {
+		return nil, denied
+	}
+	ws, e := h.Workspaces.Get(id)
+	if e != nil || ws == nil || ws.ID != id || ws.Kind == "group" || ws.OwnerUserID != owner || ws.GetStatus() != workspace.StatusActive || workspace.RequireWorkspaceExecution(ctx, h.Workspaces, id, auto) != nil {
+		return nil, denied
+	}
+	return ws, nil
+}
+func (h *Handler) sign(owner string, ws *workspace.Workspace, c command, d Design) string {
+	mac := hmac.New(sha256.New, h.secret[:])
+	_ = json.NewEncoder(mac).Encode([]any{owner, ws.ID, ws.CreatedAt, ws.Version, c.Vault, c.Revision, d})
+	return hex.EncodeToString(mac.Sum(nil))
+}
+func bad(w http.ResponseWriter, status int, text string) { http.Error(w, text, status) }
+func send(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	peer, _, e := net.SplitHostPort(r.RemoteAddr)
+	owner, err := learningmissionshttp.LocalOwner(r, h.Users, true)
+	if e != nil || !net.ParseIP(peer).IsLoopback() || err != nil || r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+		bad(w, 403, "Open this app in your local Ori browser.")
+		return
+	}
+	var c command
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
+		bad(w, 400, "Invalid request.")
+		return
+	}
+	release, err := h.Gate.Enter()
+	if err != nil {
+		bad(w, 503, "Try again after reset.")
+		return
+	}
+	defer release()
+	ctx := r.Context()
+	ws, err := h.resolve(ctx, owner, c.Workspace, false)
+	if err != nil {
+		bad(w, 403, err.Error())
+		return
+	}
+	if c.Action == "start" {
+		items, err := h.Vault.ListVaults(ctx)
+		if err != nil {
+			bad(w, 503, "Vaults unavailable.")
+			return
+		}
+		choices := []choice{}
+		for _, v := range items {
+			choices = append(choices, choice{v.ID, v.Name})
+		}
+		goal := ""
+		if p := ws.TemplateProvenance; p != nil && p.BuildSummary != nil {
+			goal = p.BuildSummary.UserRequest
+		}
+		destination := ""
+		if h.Destination != nil {
+			destination = h.Destination()
+		}
+		send(w, map[string]any{"vaults": choices, "name": ws.Name, "slug": ws.FolderSlug, "goal": goal, "destination": destination})
+		return
+	}
+	data, n, err := h.Vault.WorkspaceApp(ctx, c.Vault, owner, ws.ID, 0, nil)
+	var out response
+	out.Revision = n
+	if err != nil || n > 0 && json.Unmarshal(data, &out.State) != nil {
+		bad(w, 423, "Unlock the selected Vault, then reopen the app.")
+		return
+	}
+	if c.Action == "open" {
+		send(w, out)
+		return
+	}
+	if n != c.Revision {
+		conflict(w)
+		return
+	}
+	if c.Action == "propose" {
+		d, err := h.propose(ctx, c, out.State)
+		if err != nil {
+			bad(w, 422, err.Error())
+			return
+		}
+		out.Proposal = &d
+		out.Sample = d.sample()
+		out.Review = h.sign(owner, ws, c, d)
+		// Do not return an old snapshot after an inference wait.
+		send(w, response{Revision: n, Proposal: &d, Sample: out.Sample, Review: out.Review})
+		return
+	}
+	switch c.Action {
+	case "apply":
+		if c.Proposal == nil || !hmac.Equal([]byte(c.Review), []byte(h.sign(owner, ws, c, *c.Proposal))) {
+			conflict(w)
+			return
+		}
+		if err = c.Proposal.validate(out.Active); err == nil {
+			err = out.checkRows(*c.Proposal)
+		}
+		out.Previous, out.Active = out.Active, c.Proposal
+	case "save":
+		err = out.put(c.ID, c.Values)
+	case "delete":
+		for _, rec := range out.Records {
+			for _, f := range out.Active.Fields {
+				if f.Kind == "link" && rec.Values[f.Name] == c.ID {
+					bad(w, 422, "Remove links to this record first.")
+					return
+				}
+			}
+		}
+		err = errRecord
+		for i, r := range out.Records {
+			if r.ID == c.ID {
+				out.Records = append(out.Records[:i], out.Records[i+1:]...)
+				err = nil
+				break
+			}
+		}
+	default:
+		bad(w, 400, "Unknown operation.")
+		return
+	}
+	if err != nil {
+		bad(w, 422, err.Error())
+		return
+	}
+	current, err := h.resolve(ctx, owner, c.Workspace, false)
+	if err != nil || current.Version != ws.Version || !current.CreatedAt.Equal(ws.CreatedAt) {
+		conflict(w)
+		return
+	}
+	data, err = json.Marshal(out.State)
+	if err != nil || len(data) > 4<<20 {
+		bad(w, 422, "Private storage limit reached.")
+		return
+	}
+	_, out.Revision, err = h.Vault.WorkspaceApp(ctx, c.Vault, owner, ws.ID, n, data)
+	if errors.Is(err, vault.ErrAppChanged) {
+		conflict(w)
+		return
+	}
+	if err != nil {
+		bad(w, 423, "Not saved. Check the Vault and reopen the app.")
+		return
+	}
+	send(w, out)
+}
+func conflict(w http.ResponseWriter) {
+	bad(w, 409, "The workspace changed. Reopen and review the latest version.")
+}
+func (h *Handler) propose(ctx context.Context, c command, state State) (Design, error) {
+	var d Design
+	var e error
+	switch {
+	case c.Proposal != nil:
+		d = *c.Proposal
+	case c.Destination != "":
+		if state.Active != nil || h.Design == nil || h.Destination == nil || c.Destination != h.Destination() || len(c.Goal) > 1200 || strings.TrimSpace(c.Goal) == "" {
+			return d, errDesign
+		}
+		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+		d, e = h.Design(ctx, c.Destination, c.Goal)
+		if e != nil {
+			return d, errors.New("No usable design returned. Try local design instead.")
+		}
+	default:
+		d, e = localDesign(c.Goal, state.Active)
+	}
+	if e == nil {
+		e = d.validate(state.Active)
+	}
+	if e == nil {
+		e = state.checkRows(d)
+	}
+	return d, e
+}

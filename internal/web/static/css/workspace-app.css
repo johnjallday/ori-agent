@@ -1,0 +1,183 @@
+/* Ledger paper: one continuous sheet, with an ink rule at each section. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#faf9f3, #151d1b);
+  --ink: light-dark(#172e28, #ecf5ed);
+  --muted: light-dark(#546660, #afc6bf);
+  --rule: light-dark(#c8d1c8, #45554e);
+  --accent: light-dark(#006249, #83ebc6);
+  --wash: light-dark(#e8f0e8, #20312b);
+  font:
+    16px/1.5 "Avenir Next",
+    "Segoe UI",
+    sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main,
+header {
+  width: min(70rem, 92%);
+  margin: auto;
+}
+header,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+header {
+  justify-content: space-between;
+  padding: 1.1rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+header span,
+small,
+.meta {
+  font:
+    0.82rem/1.6 ui-monospace,
+    monospace;
+  color: var(--muted);
+}
+h1,
+h2,
+h3 {
+  font-family: Georgia, serif;
+  font-weight: normal;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  margin: 1rem 0;
+  overflow-wrap: anywhere;
+}
+h1 {
+  font-size: clamp(2rem, 5vw, 4.5rem);
+  margin-top: 2.2rem;
+}
+h2 {
+  font-size: 2rem;
+}
+h3 {
+  font-size: 1.5rem;
+}
+p {
+  max-width: 72ch;
+}
+section,
+details {
+  border-top: 1px solid var(--ink);
+  margin: 1.6rem 0;
+  padding: 1rem 0;
+}
+summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+a {
+  color: var(--accent);
+}
+button,
+input,
+select,
+textarea {
+  background: var(--paper);
+  color: inherit;
+  border: 1px solid var(--rule);
+  padding: 0.58rem 0.82rem;
+  font: inherit;
+  border-radius: 0.4rem;
+  max-width: 100%;
+}
+input,
+textarea,
+select {
+  width: 100%;
+}
+textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+button {
+  cursor: pointer;
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+button.primary,
+button:hover {
+  background: var(--accent);
+  color: var(--paper);
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+button:disabled {
+  opacity: 0.55;
+}
+label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.92rem;
+  min-width: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.row > label {
+  flex: 1 1 10rem;
+}
+.row {
+  margin: 0.6rem 0;
+}
+.sample,
+aside {
+  padding: 1.2rem;
+  background: var(--wash);
+  border-left: 4px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+article {
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+article p {
+  margin: 0.3rem 0;
+}
+.value {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#notice:not(:empty) {
+  border-left: 4px solid currentColor;
+  padding-left: 0.8rem;
+  color: light-dark(#982b0a, #ffb092);
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+main {
+  padding-bottom: 6rem;
+}
+iframe {
+  width: 100%;
+  border: 1px solid var(--rule);
+  background: white;
+}
+input[type="checkbox"] {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+[hidden] {
+  display: none !important;
+}

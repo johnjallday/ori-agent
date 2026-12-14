@@ -26,6 +26,10 @@ import (
 // (and any locally-constructed handlers) for its domain.
 func registerRoutes(mux *http.ServeMux, s *Server) {
 	s.registerFileSearch(mux)
+	if s.workspaceApps != nil {
+		mux.Handle("/api/workspace-app", s.workspaceApps)
+		mux.HandleFunc("/workspace-app", serveWorkspaceApp)
+	}
 	registerHealthRoutes(mux, s)
 	registerPageRoutes(mux, s)
 	registerStaticAssetRoutes(mux, s)
