@@ -695,8 +695,14 @@ release notes say the same of the roles, prompts, stages, the card and its tag
 kinds, the sheet and the profile; the Base's schema and version stay 1/1. An
 existing Base takes the team only through the reviewed Base upgrade, which
 names it, puts nothing on the map and adds no Song Assistant (§6.1, "Eighth
-accepted class"); a Base still on `0.12.0` takes `0.13.0` in its own review
-first ("One release at a time"). It requires Ori `v0.0.143`:
+accepted class"). A Base still on `0.12.0` takes `0.14.0` in one review, which
+names the tag kinds and the team together: the upgrade's check accepts the two
+classes in one release. A Base on `0.11.0` is refused `0.14.0` and `0.13.0`
+(each carries the rename's wording together with a changed Files tree), takes
+`0.12.0` first ("One release at a time") and `0.14.0` in the next review. So
+no Base stops at `0.13.0` today; it stays an earlier floor under the rule
+above. (Checked on 2026-12-14 by giving the upgrade's check each pair of the
+four published releases.) It requires Ori `v0.0.143`:
 `template_group_requirements_v1` and `home_project_teams_v1` join the sixteen
 features of the `0.13.0` floor, and `v0.0.143` is the first release that lets
 a manifest require more than sixteen (24). The floor names all eighteen, so a
