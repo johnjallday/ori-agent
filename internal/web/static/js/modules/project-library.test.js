@@ -3813,7 +3813,7 @@ test('the Song Assistant never says it reads the songs (plain-song-team R4, R19)
   );
   assert.deepEqual(hired.hired.notes, [
     'Joins each song you open',
-    'Works with notes, tasks and tags; cannot see inside the projects'
+    'Works with notes, tickets and tags; cannot see inside the projects'
   ]);
   assert.equal(hired.switchLabel, 'Add my Song Assistant to songs I open');
 });

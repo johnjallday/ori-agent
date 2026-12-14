@@ -888,7 +888,7 @@ export function librarySharingView(sharing, readOnly = false, songDetails = null
       notes: [
         state === 'on' ? 'Joins each song you open' : 'Not added to songs you open',
         readsNothing
-          ? 'Works with notes, tasks and tags; cannot see inside the projects'
+          ? 'Works with notes, tickets and tags; cannot see inside the projects'
           : songDetails?.state === 'on'
             ? 'Reads your songs'
             : 'Reads your songs once song details are on'
@@ -914,7 +914,7 @@ export function librarySharingView(sharing, readOnly = false, songDetails = null
       // answered (assistant-reads-projects FR16). Nothing is granted silently.
       if (!sharing.offer_dismissed) {
         view.note = readsNothing
-          ? `This Base has no ${role} yet. Add it now and it joins each song you open from another app. It works with the songs' notes, tasks and tags, and cannot see inside the projects.`
+          ? `This Base has no ${role} yet. Add it now and it joins each song you open from another app. It works with the songs' notes, tickets and tags, and cannot see inside the projects.`
           : `This Base has no ${role} yet. Add it now and it joins each song you open, and reads your songs when song details are on.`;
         view.action = { id: 'hire', label: `Add your ${role}` };
         view.dismiss = { id: 'dismiss_offer', label: 'Not now' };
