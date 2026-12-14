@@ -475,6 +475,9 @@ func findExactLinkedEntry(doc Document, root Root, candidate Candidate, store wo
 		return -1, nil
 	}
 	selectedPath := filepath.Join(root.Path, candidate.RelativeFolder)
+	if candidate.Project != nil {
+		selectedPath = filepath.Join(selectedPath, candidate.Project.Name)
+	}
 	found := -1
 	key := workspace.AssistantProgramKey{OwnerUserID: scope.OwnerUserID, PluginID: scope.ProviderID, ProgramID: scope.ProgramID}
 	for i, entry := range doc.Entries {
@@ -513,13 +516,22 @@ func findExactLinkedEntry(doc Document, root Root, candidate Candidate, store wo
 		if err != nil || filepath.Clean(canonical) != selectedPath {
 			continue
 		}
-		entrySelected := false
-		for _, alternative := range candidate.Alternates {
-			entrySelected = entrySelected || alternative == locator.RelativePath
+		// A side-by-side song's workspace holds its project folder itself.
+		selected, folderEntry := locator.RelativePath, false
+		if candidate.Project != nil {
+			selected, folderEntry = candidate.Project.Name, true
 		}
-		selectedMarker, markerOK := folderdigest.MatchMarker(locator.RelativePath, false)
+		entrySelected := locator.IsReference() == (candidate.Project != nil)
+		if entrySelected {
+			entrySelected = false
+			for _, alternative := range candidate.Alternates {
+				entrySelected = entrySelected || alternative == selected
+			}
+		}
+		selectedMarker, markerOK := folderdigest.MatchMarker(selected, folderEntry)
 		if !entrySelected || !markerOK || selectedMarker.ProjectFormat != candidate.Format ||
-			!directoryMatches(root, candidate.RelativeFolder, candidate.FileIdentity) {
+			!directoryMatches(root, candidate.RelativeFolder, candidate.FileIdentity) ||
+			(candidate.Project != nil && !projectFolderMatches(root, candidate.RelativeFolder, candidate.FileIdentity, *candidate.Project)) {
 			return -1, ErrConflict
 		}
 		if found >= 0 {

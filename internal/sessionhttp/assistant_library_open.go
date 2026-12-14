@@ -342,6 +342,13 @@ func (h *Handler) openLibraryProject(ctx context.Context, scope projectlibrary.S
 	if locator != nil && personalassistant.ValidFolderEntryName(locator.RelativePath) {
 		result.SelectedFile = locator.RelativePath
 	}
+	if locator != nil && locator.IsReference() {
+		// A side-by-side song's workspace holds its project folder itself.
+		if ref, refErr := song.GetDirectoryReference(locator.DirectoryReferenceID); refErr == nil && ref != nil &&
+			personalassistant.ValidFolderEntryName(filepath.Base(ref.Path)) {
+			result.SelectedFile = filepath.Base(ref.Path)
+		}
+	}
 	if in.SelectedFile != "" && result.SelectedFile != in.SelectedFile {
 		return LibraryOpenResult{}, &LibraryOpenStop{Reason: personalassistant.FolderStopPlanChanged,
 			Message: "The workspace is not linked to the reviewed project file."}
@@ -406,15 +413,15 @@ func (h *Handler) activateLibrarySong(ctx context.Context, activator *projectlib
 		if entry.ID != activation.EntryID || name != "" {
 			continue
 		}
-		// The row's own name: what the user saved, else its folder's name (the
-		// library's search rows use the same rule); a root that is itself the
-		// song is named after the root's own folder.
+		// The row's own name: what the user saved, else the name the library's
+		// search rows give it (its folder's, a side-by-side song's project's); a
+		// root that is itself the song is named after the root's own folder.
 		name = strings.TrimSpace(entry.Fields.DisplayName)
 		for _, observed := range entry.Observations {
 			switch {
 			case name != "":
-			case observed.RelativeFolder != "":
-				name = filepath.Base(observed.RelativeFolder)
+			case observed.RelativeFolder != "" || observed.Project != nil:
+				name = observed.SongName("")
 			default:
 				for _, root := range doc.Roots {
 					if root.ID == observed.RootID && root.RevokedAt == nil {

@@ -278,6 +278,8 @@ func directoryToolError(err error) error {
 		return errors.New("that directory is managed by a capability and is not readable here")
 	case errors.Is(err, workspace.ErrDirectoryNotFound):
 		return errors.New("no such file or folder in the linked directory")
+	case errors.Is(err, workspace.ErrDirectoryProject):
+		return errors.New("that is a project folder: it is one song's project, which Ori never lists or reads inside")
 	}
 	msg := err.Error()
 	if strings.Contains(msg, "not allowed") || strings.Contains(msg, "traversal") {

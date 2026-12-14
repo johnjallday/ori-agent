@@ -18,6 +18,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 func browserIOError(err error) error {
@@ -82,6 +84,11 @@ func browserOpenDirectory(source browserSource, relative string) (*os.File, erro
 	}
 	if relative != "" {
 		for _, part := range strings.Split(relative, "/") {
+			// A project folder is one song's project, never listed or read inside.
+			if folderdigest.IsProjectBundle(part) {
+				_ = unix.Close(fd)
+				return nil, ErrBrowserDenied
+			}
 			next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 			_ = unix.Close(fd)
 			if err != nil {
@@ -160,6 +167,9 @@ func browserReadDirectory(ctx context.Context, source browserSource, relative st
 		switch st.Mode & unix.S_IFMT {
 		case unix.S_IFDIR:
 			row.Kind = "folder"
+			if folderdigest.IsProjectBundle(entry) {
+				row.Kind = "project" // named, never opened
+			}
 		case unix.S_IFLNK:
 			row.Kind = "link"
 		case unix.S_IFREG:

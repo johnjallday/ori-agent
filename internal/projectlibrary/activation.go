@@ -130,6 +130,12 @@ func (r activationResolver) MapPlacement() (string, string, string, string) {
 	return r.scope.HomeID, r.binding.MapChoice, r.binding.MapSection, r.binding.MapLabel
 }
 
+// SelectsProjectFolder says the reviewed selection is one project folder
+// itself: the creator attaches that folder alone and never lists it.
+func (r activationResolver) SelectsProjectFolder(token string) bool {
+	return token != "" && token == r.token && r.binding.ProjectFolder
+}
+
 func (r activationResolver) Resolve(token string) (string, error) {
 	if token == "" || token != r.token || r.inspector == nil || r.ctx.Err() != nil {
 		return "", projectconnection.ErrUnavailable
@@ -152,7 +158,10 @@ func (r activationResolver) Resolve(token string) (string, error) {
 		if observed.RootID == root.ID && observed.RelativeFolder == r.binding.RelativeFolder &&
 			observed.FileIdentity == r.binding.FolderIdentity &&
 			(observed.Availability == "available" || observed.Availability == "ambiguous") &&
-			slices.Contains(observed.Alternates, r.binding.ProjectFile) {
+			slices.Contains(observed.Alternates, r.binding.ProjectFile) &&
+			(observed.Project != nil) == r.binding.ProjectFolder &&
+			(observed.Project == nil || (observed.Project.Name == r.binding.ProjectFile &&
+				observed.Project.Identity == r.binding.ProjectFileIdentity)) {
 			found = true
 			break
 		}
@@ -167,6 +176,14 @@ func (r activationResolver) Resolve(token string) (string, error) {
 	for _, row := range rows {
 		if row.Name == r.binding.ProjectFile && projectEntryRow(row) &&
 			row.Identity == r.binding.ProjectFileIdentity {
+			if r.binding.ProjectFolder {
+				// The song is this project folder alone: its workspace holds it and
+				// nothing of the folder it sits in.
+				if !row.IsDir {
+					return "", projectconnection.ErrChanged
+				}
+				return filepath.Join(root.Path, r.binding.RelativeFolder, r.binding.ProjectFile), nil
+			}
 			return filepath.Join(root.Path, r.binding.RelativeFolder), nil
 		}
 	}
@@ -259,7 +276,9 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 			break
 		}
 	}
-	if fileIdentity == "" {
+	// A side-by-side song is the very project folder the scan listed: one
+	// replaced since is another project, not this song.
+	if fileIdentity == "" || (observed.Project != nil && fileIdentity != observed.Project.Identity) {
 		return ActivationReview{}, ErrConflict
 	}
 	template, provider, err := a.providerFor(scope, eligible.BlueprintID, selectedFile)
@@ -271,7 +290,8 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 		RootID: root.ID, RootRevision: root.Revision, RelativeFolder: observed.RelativeFolder,
 		FolderIdentity: observed.FileIdentity, ProjectFile: selectedFile, ProjectFileIdentity: fileIdentity, WorkspaceName: workspaceName,
 		BlueprintID: eligible.BlueprintID, ProviderFingerprint: provider.ComponentFingerprint,
-		ProviderGeneration: provider.EvidenceGeneration(), ProviderInstalledAt: provider.InstalledAt, Goal: goal}
+		ProviderGeneration: provider.EvidenceGeneration(), ProviderInstalledAt: provider.InstalledAt, Goal: goal,
+		ProjectFolder: observed.Project != nil}
 	if choice != "" {
 		if choice != "home" && !slices.ContainsFunc(eligible.MapGroups, func(g projectconnection.MapGroupOption) bool { return g.AcceptsChoice(choice) }) {
 			return ActivationReview{}, ErrConflict

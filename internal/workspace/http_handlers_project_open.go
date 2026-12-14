@@ -108,11 +108,15 @@ func (h *HTTPHandler) openOrShowWorkspaceProject(w http.ResponseWriter, r *http.
 	if showFolder {
 		message = "Project folder reveal requested on this computer"
 	}
+	entry := resolved.Locator.RelativePath
+	if resolved.Locator.IsReference() {
+		entry = filepath.Base(resolved.AbsolutePath) // the linked project folder itself
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"message":       message,
 		"workspace":     workspaceID,
-		"path":          resolved.Locator.RelativePath,
-		"relative_path": resolved.Locator.RelativePath,
+		"path":          entry,
+		"relative_path": entry,
 	})
 }
 

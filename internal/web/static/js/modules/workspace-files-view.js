@@ -104,7 +104,9 @@ const sections = [
   ['notes', 'Notes']
 ];
 
-const linkedBranch = row => row.kind === 'linked' || row.kind === 'linkedFolder';
+// A link that is itself one project folder is one row, never a branch.
+const linkedBranch = row =>
+  (row.kind === 'linked' && !row.meta?.project) || row.kind === 'linkedFolder';
 // A song row lists its folder through the place its row names, like a linked
 // folder; a song that is away has no place and lists nothing.
 const songFolder = row => row.kind === 'song' && !!row.contentsSource;
@@ -1000,7 +1002,7 @@ export class WorkspaceFilesView {
             : r.kind === 'stored' || SONG_BRANCHES.includes(r.kind)
               ? 'folder'
               : rowIconName(r);
-        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(icon)}<span>${esc(r.label)}</span>${this.rowMarkHTML(r)}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : esc([this.isAnchorRow(r) ? 'Anchored folder' : linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
+        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(icon)}<span>${esc(r.label)}</span>${this.rowMarkHTML(r)}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : r.meta.project ? 'Project, not opened here' : esc([this.isAnchorRow(r) ? 'Anchored folder' : linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
       })
       .join('');
     if (focused) this.focusRow(this.focusKey);

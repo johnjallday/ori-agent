@@ -216,6 +216,24 @@ func (o Observation) placeKey() string {
 	return key
 }
 
+// songPath is the song's own place below its root, in slash form: its folder,
+// or for a side-by-side song its project folder in that folder. Grouping by
+// folder reads it, so the side-by-side folder is its songs' folder.
+func (o Observation) songPath() string {
+	folder := filepath.ToSlash(o.RelativeFolder)
+	if o.Project == nil {
+		return folder
+	}
+	if folder == "" {
+		return o.Project.Name
+	}
+	return folder + "/" + o.Project.Name
+}
+
+// SongName is songName for a caller outside the package: the name the list
+// gives this song when the owner typed none.
+func (o Observation) SongName(rootPath string) string { return o.songName(rootPath) }
+
 // songName is the name a song is listed under when the owner typed none: a
 // side-by-side song's project folder without its file type, else its folder's
 // name (the root's own for a song at the root).
@@ -482,6 +500,11 @@ type ActivationBinding struct {
 	// Goal is the normalized goal the project is created with, part of the
 	// creator's reviewed input; empty creates it without one, as before.
 	Goal string `json:"goal,omitempty"`
+	// ProjectFolder says the song is one project folder of several side by
+	// side: ProjectFile is that folder (bound by ProjectFileIdentity) and the
+	// workspace's work folder is the project folder itself, never the folder it
+	// sits in. Absent for every other song.
+	ProjectFolder bool `json:"project_folder,omitempty"`
 }
 
 // maxActivationGoalRunes is the creator's own bound on a project's goal.

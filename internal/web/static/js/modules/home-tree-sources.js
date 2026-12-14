@@ -747,13 +747,16 @@ function resolveFetch(fetchImpl) {
   return impl;
 }
 
-function linkedRoot(owner, { id, name, access, missing }) {
+// A link that is itself one project folder (a song that sits beside others)
+// is one row: `project` keeps it from ever being opened into.
+function linkedRoot(owner, { id, name, access, missing, project }) {
   return row(owner, 'linked', id, name, {
     dirId: id,
     dirName: name,
     path: '',
     access,
     missing: missing === true,
+    ...(project === true ? { project: true } : {}),
     colorKey: JSON.stringify([owner, id])
   });
 }
@@ -829,6 +832,8 @@ export async function loadLinkedPage(parent, { fetchImpl, asking = false } = {})
           dirName,
           dirId,
           path: entry.path,
+          // A project folder is listed as one row and never opened into.
+          ...(entry.kind === 'project' ? { project: true } : {}),
           selection: entry.selection,
           openLabel: entry.open_label,
           previewSelection: entry.preview_selection,

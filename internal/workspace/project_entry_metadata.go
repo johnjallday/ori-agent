@@ -35,6 +35,17 @@ type ProjectEntryLocator struct {
 	RelativePath         string                  `json:"relative_path"`
 }
 
+// ProjectEntryIsReference is the relative path of a directory-reference entry
+// whose reference is itself the project: a project folder the host table
+// marks (a song that sits beside others gets a workspace that holds only it).
+// It is never valid for a managed workspace's entry.
+const ProjectEntryIsReference = "."
+
+// IsReference reports whether the entry is the referenced folder itself.
+func (l ProjectEntryLocator) IsReference() bool {
+	return l.Kind == ProjectEntryDirectoryReference && l.RelativePath == ProjectEntryIsReference
+}
+
 var ErrInvalidProjectEntryPath = errors.New("invalid project entry path")
 
 // SetProjectEntryLocator writes a normalized typed locator. Managed locators
@@ -109,11 +120,13 @@ func GetProjectEntryLocator(sharedData map[string]any) (*ProjectEntryLocator, er
 
 func normalizeProjectEntryLocator(locator ProjectEntryLocator) (ProjectEntryLocator, error) {
 	locator.DirectoryReferenceID = strings.TrimSpace(locator.DirectoryReferenceID)
-	relativePath, err := validateResolvedProjectEntryPath(locator.RelativePath)
-	if err != nil {
-		return ProjectEntryLocator{}, err
+	if locator.Kind != ProjectEntryDirectoryReference || locator.RelativePath != ProjectEntryIsReference {
+		relativePath, err := validateResolvedProjectEntryPath(locator.RelativePath)
+		if err != nil {
+			return ProjectEntryLocator{}, err
+		}
+		locator.RelativePath = relativePath
 	}
-	locator.RelativePath = relativePath
 	if locator.SchemaVersion != ProjectEntryLocatorSchemaVersion {
 		return ProjectEntryLocator{}, fmt.Errorf("%w: unsupported locator schema", ErrInvalidProjectEntryPath)
 	}

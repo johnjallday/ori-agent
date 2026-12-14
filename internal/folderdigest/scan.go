@@ -382,6 +382,24 @@ func (s *scanner) walk(dir string, depth int, owners []*accumulator, markerOwner
 			continue
 		}
 
+		if isDir && IsProjectBundle(name) {
+			// A project folder is one project, counted as its one project file
+			// and never walked into: nothing inside it is listed or read.
+			info, err := entry.Info()
+			if err != nil {
+				s.incomplete = true
+				continue
+			}
+			s.noteEntry(parentID, depth, name, "file")
+			ext := strings.ToLower(filepath.Ext(name))
+			for _, owner := range owners {
+				owner.addFile(ext, info.ModTime())
+			}
+			if depth == 0 {
+				s.root.addLoose(ext)
+			}
+			continue
+		}
 		if isDir {
 			if skippedFolders[name] {
 				continue

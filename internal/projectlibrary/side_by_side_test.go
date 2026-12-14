@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/projectconnection"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -279,6 +281,175 @@ func TestSideBySide_ABaseWithoutThemIsStoredAsBefore(t *testing.T) {
 			if _, stored := fields["project"]; stored {
 				t.Fatalf("a Base with no side-by-side songs stores a new field: %s", encoded)
 			}
+		}
+	}
+}
+
+// observeProjects lists each named project folder in folder as a song of its
+// own, as a scan of a side-by-side folder does.
+func observeProjects(t *testing.T, a *ActivationInspector, scope Scope, folder string, names ...string) {
+	t.Helper()
+	info, err := os.Lstat(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := DirectoryIdentity(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := a.library.Read(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := doc.Roots[0]
+	if _, _, err := a.library.mutate(scope, doc.Revision, operation{key: "projects-" + filepath.Base(folder), action: "fixture_scan", digest: "projects"}, func(current *Document) (string, error) {
+		finished := a.library.now().UTC()
+		scanID := "scan-" + filepath.Base(folder)
+		current.Scans = append(current.Scans, Scan{ID: scanID, RootID: root.ID, RootRevision: root.Revision,
+			RootDigest: strings.Repeat("c", 64), ResultDigest: strings.Repeat("d", 64),
+			Status: "complete", StartedAt: finished, FinishedAt: &finished})
+		for _, name := range names {
+			projectInfo, statErr := os.Lstat(filepath.Join(folder, name))
+			if statErr != nil {
+				return "", statErr
+			}
+			projectIdentity, idErr := DirectoryIdentity(projectInfo)
+			if idErr != nil {
+				return "", idErr
+			}
+			current.Entries = append(current.Entries, Entry{ID: strings.TrimSuffix(name, ".logicx"), Revision: 1,
+				Observations: []Observation{{RootID: root.ID, RelativeFolder: filepath.Base(folder), FileIdentity: identity,
+					Format: "logic", Availability: "available", Alternates: []string{name}, ScanID: scanID, ScannedAt: finished,
+					Project: &ObservedProject{Name: name, Identity: projectIdentity}}}})
+		}
+		return "projects", nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// projectFolderCreator is the creator double for a side-by-side song: it
+// records the folder the reviewed resolver hands it and whether the selection
+// is a project folder itself, and makes one linked child per run.
+type projectFolderCreator struct {
+	activationCreatorTest
+	childID  string
+	resolved *[]string
+}
+
+func (c *projectFolderCreator) Preview(_ context.Context, _ projectconnection.Scope, request projectconnection.Request) (projectconnection.Preview, error) {
+	path, err := c.resolver.Resolve(request.SelectionToken)
+	if err != nil {
+		return projectconnection.Preview{}, err
+	}
+	selector, ok := c.resolver.(projectconnection.ProjectFolderSelector)
+	if !ok || !selector.SelectsProjectFolder(request.SelectionToken) || filepath.Base(path) != request.EntryName {
+		return projectconnection.Preview{}, projectconnection.ErrInvalid
+	}
+	*c.resolved = append(*c.resolved, path)
+	return projectconnection.Preview{InputDigest: strings.Repeat("a", 64), OwnerDigest: strings.Repeat("b", 64),
+		Projection: projectconnection.Projection{EntryName: request.EntryName}}, nil
+}
+
+func (c *projectFolderCreator) Commit(ctx context.Context, scope projectconnection.Scope, request projectconnection.Request, input, owner string) (projectconnection.CommitResult, error) {
+	if _, err := c.Preview(ctx, scope, request); err != nil {
+		return projectconnection.CommitResult{}, err
+	}
+	*c.commits++
+	child := &workspace.Workspace{ID: c.childID, Name: request.WorkspaceName, OwnerUserID: scope.OwnerUserID, ParentID: c.homeID}
+	home, err := c.store.Get(c.homeID)
+	if err != nil {
+		return projectconnection.CommitResult{}, err
+	}
+	child.SetAssistantProjectLink(&workspace.AssistantProjectLink{ID: workspace.AssistantProjectLinkID(c.homeID, child.ID),
+		StationWorkspaceID: c.homeID, Key: home.GetAssistantProgramState().Key, StateRevision: 1})
+	if err := c.store.Save(child); err != nil {
+		return projectconnection.CommitResult{}, err
+	}
+	if err := c.store.Update(c.homeID, func(current *workspace.Workspace) error {
+		state := current.GetAssistantProgramState()
+		state.LinkedProjectIDs = append(state.LinkedProjectIDs, child.ID)
+		current.SetAssistantProgramState(state)
+		return nil
+	}); err != nil {
+		return projectconnection.CommitResult{}, err
+	}
+	c.result = projectconnection.CommitResult{HomeWorkspaceID: c.homeID, ProjectWorkspaceID: child.ID,
+		ModeID: projecttemplates.ProjectConnectionExistingProject}
+	return c.result, nil
+}
+
+func TestSideBySide_EachSongGoesOnTheMapWithItsOwnProjectFolder(t *testing.T) {
+	a, scope, roots, file, tree, installed := activationFixture(t)
+	both := NewActivationInspector(a.library, roots, withSongTeams(t, file, scope, installed, true), file)
+	sessions := filepath.Join(tree.root, "Sessions")
+	logicProject(t, sessions, "A.logicx")
+	logicProject(t, sessions, "B.logicx")
+	observeProjects(t, both, scope, sessions, "A.logicx", "B.logicx")
+
+	got, err := both.Eligibility(t.Context(), scope, "A")
+	if err != nil || got.State != "review_available" || got.ProjectFile != "A.logicx" || got.BlueprintID != plainBlueprintID {
+		t.Fatalf("a side-by-side song: %+v %v", got, err)
+	}
+	commits := 0
+	var resolved []string
+	service := func(child string) *ActivationService {
+		return NewActivationService(both, func(resolver projectconnection.SelectionResolver) ActivationCreator {
+			return &projectFolderCreator{activationCreatorTest: activationCreatorTest{store: file, resolver: resolver,
+				homeID: scope.HomeID, commits: &commits}, childID: child, resolved: &resolved}
+		})
+	}
+	put := func(entryID, child string) (ActivationResult, error) {
+		doc, err := both.library.Read(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		review, err := service(child).Review(t.Context(), scope, entryID, doc.Revision, "", entryID)
+		if err != nil {
+			return ActivationResult{}, err
+		}
+		return service(child).Commit(t.Context(), scope, entryID, review.Token, "commit-"+entryID)
+	}
+
+	// A project folder replaced since the scan is another project (13).
+	if err := os.Rename(filepath.Join(sessions, "A.logicx"), filepath.Join(sessions, "A-old.logicx")); err != nil {
+		t.Fatal(err)
+	}
+	logicProject(t, sessions, "A.logicx")
+	if _, err := put("A", "song-a"); err == nil || commits != 0 {
+		t.Fatalf("a replaced project folder went on the map: commits=%d err=%v", commits, err)
+	}
+	if err := os.RemoveAll(filepath.Join(sessions, "A.logicx")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(sessions, "A-old.logicx"), filepath.Join(sessions, "A.logicx")); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := put("A", "song-a")
+	if err != nil || result.WorkspaceID != "song-a" || commits != 1 {
+		t.Fatalf("A on the map: %+v commits=%d err=%v", result, commits, err)
+	}
+	// Putting one song on the map neither blocks nor changes another (14).
+	if got, err := both.Eligibility(t.Context(), scope, "B"); err != nil || got.State != "review_available" {
+		t.Fatalf("the second song after the first: %+v %v", got, err)
+	}
+	if result, err := put("B", "song-b"); err != nil || result.WorkspaceID != "song-b" || commits != 2 {
+		t.Fatalf("B on the map: %+v commits=%d err=%v", result, commits, err)
+	}
+	canonical, err := filepath.EvalSymlinks(sessions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range resolved {
+		if filepath.Dir(path) != canonical || !strings.HasSuffix(path, ".logicx") {
+			t.Fatalf("the creator was handed more than a project folder: %v", resolved)
+		}
+	}
+	// Each is connected to its own workspace.
+	for id, workspaceID := range map[string]string{"A": "song-a", "B": "song-b"} {
+		if got, err := both.Eligibility(t.Context(), scope, id); err != nil || got.State != "connected" || got.WorkspaceID != workspaceID {
+			t.Fatalf("%s connected: %+v %v", id, got, err)
 		}
 	}
 }

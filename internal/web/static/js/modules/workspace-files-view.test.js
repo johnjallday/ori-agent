@@ -76,6 +76,33 @@ test('sources and same-named nested files stay qualified and load one folder at 
   }
 });
 
+test('a project folder is one row that is never opened into', async () => {
+  const fetchImpl = async url =>
+    new Response(
+      JSON.stringify(
+        url.includes('linked_sources=1')
+          ? { linked_sources: [{ id: 'song', name: 'Night Drive', project: true }] }
+          : {
+              entries: [
+                { kind: 'project', path: 'Night Drive.logicx', name: 'Night Drive.logicx' },
+                { kind: 'file', path: 'notes.txt', name: 'notes.txt' }
+              ]
+            }
+      )
+    );
+  // A song whose work folder is its project folder: one row, marked a project.
+  const [root] = (await loadWorkspaceContents('night', 'files', { fetchImpl })).rows;
+  assert.equal(root.kind, 'linked');
+  assert.equal(root.meta.project, true);
+  // A song folder that holds its project: the project is a leaf row.
+  const [project, notes] = (
+    await loadLinkedPage({ ...root, meta: { ...root.meta, project: false } }, { fetchImpl })
+  ).rows;
+  assert.equal(project.kind, 'linkedFile');
+  assert.equal(project.meta.project, true);
+  assert.equal(notes.meta.project, undefined);
+});
+
 test('an invalidated linked-folder listing cannot repopulate the reader', async () => {
   const view = new WorkspaceFilesView({}, { id: 'track' });
   view.controller = new AbortController();

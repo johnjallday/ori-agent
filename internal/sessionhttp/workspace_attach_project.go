@@ -148,7 +148,7 @@ func (h *Handler) reviewExistingProject(template projecttemplates.Template, sele
 	case errors.Is(err, projectconnection.ErrNoProjectEntry):
 		return existingProjectReview{}, attachBadRequest("No project file ending in " + joinEntryExtensions(declaration.EntryExtensions) + " was found in the chosen folder.")
 	case errors.Is(err, projectconnection.ErrProjectsSideBySide):
-		return existingProjectReview{}, attachBadRequest("The chosen folder holds several projects side by side. Ori cannot yet attach each as its own workspace, so choose a folder that holds one.")
+		return existingProjectReview{}, attachBadRequest("The chosen folder holds several projects side by side, so it is not attached as one workspace. Choose a folder that holds one, or put each on the map by itself from its Base's list of songs.")
 	case err != nil:
 		return existingProjectReview{}, attachBadRequest("The chosen project folder cannot be read. Choose another project folder.")
 	}

@@ -59,7 +59,11 @@ func ResolveProjectEntry(ws *Workspace, workspaceRoot string) (*ResolvedProjectE
 		if referenceErr != nil || ref == nil || ref.ID != locator.DirectoryReferenceID || ref.WorkspaceID != ws.ID || ref.Purpose == "sample_library" {
 			return nil, ErrProjectEntryUnavailable
 		}
-		target, err = verifiedDirectoryReferenceEntry(ref.Path, locator.RelativePath)
+		if locator.IsReference() {
+			target, err = verifiedProjectFolderReference(ref.Path)
+		} else {
+			target, err = verifiedDirectoryReferenceEntry(ref.Path, locator.RelativePath)
+		}
 	default:
 		return nil, ErrProjectEntryUnsafe
 	}
@@ -145,6 +149,24 @@ func inspectProjectRelativePath(root, portablePath string, wantDirectory, allowB
 		}
 	}
 	return current, nil
+}
+
+// verifiedProjectFolderReference checks a reference that is itself the
+// project: a folder (never a link) the host table marks as a project folder.
+// Only the folder's own metadata is read; nothing inside it is.
+func verifiedProjectFolderReference(referenceRoot string) (string, error) {
+	if !filepath.IsAbs(referenceRoot) {
+		return "", ErrProjectEntryUnsafe
+	}
+	root := filepath.Clean(referenceRoot)
+	info, err := os.Lstat(root) // #nosec G304 -- exact canonical directory reference resolved by ID
+	if err != nil {
+		return "", errProjectEntryTargetMissing
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() || !folderdigest.IsProjectBundle(info.Name()) {
+		return "", ErrProjectEntryUnsafe
+	}
+	return root, nil
 }
 
 func verifiedDirectoryReferenceEntry(referenceRoot, relativePath string) (string, error) {

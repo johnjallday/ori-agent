@@ -117,6 +117,10 @@ func openContainedDir(parent *os.Root, name string) (*os.Root, error) {
 	if workspaceFolderEntryExcluded(name) && isWorkspaceFolder(parent) {
 		return nil, ErrSourceExcluded
 	}
+	// A project folder is one song's project: it is named, never entered.
+	if folderdigest.IsProjectBundle(name) {
+		return nil, ErrSourceExcluded
+	}
 	info, err := parent.Lstat(name)
 	if err != nil {
 		return nil, containedOpenError(err)
@@ -203,6 +207,9 @@ func readContainedFile(root, relativePath string, maxBytes int64, rootID string,
 	}
 	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
 		return ContainedFile{}, ErrSourceOutside
+	}
+	if folderdigest.IsProjectBundle(rootInfo.Name()) {
+		return ContainedFile{}, ErrSourceExcluded
 	}
 	folder, err := os.OpenRoot(root)
 	if err != nil {
@@ -412,6 +419,9 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 			switch {
 			case entry.Type()&fs.ModeSymlink != 0:
 				item.Kind = "link"
+			case entry.IsDir() && folderdigest.IsProjectBundle(name):
+				// One row for the project; nothing inside it is listed.
+				item.Kind = DirectoryEntryProject
 			case entry.IsDir():
 				item.Kind = "folder"
 			case !entry.Type().IsRegular():
@@ -486,6 +496,10 @@ func openLinkedRoot(root string) (*os.Root, string, error) {
 	}
 	if !info.IsDir() {
 		return nil, "", ErrSourceOutside
+	}
+	// A link that is itself a project folder is shown as one row, never opened.
+	if folderdigest.IsProjectBundle(info.Name()) {
+		return nil, "", ErrSourceExcluded
 	}
 	folder, err := os.OpenRoot(root)
 	if err != nil {
