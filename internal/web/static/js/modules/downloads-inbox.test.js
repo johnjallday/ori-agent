@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchPlace } from './downloads-inbox.js';
+import { matchPlace, readChatStream } from './downloads-inbox.js';
 import { matchAttachments } from './downloads-chat.js';
 import { inboxModelChoices, inboxPortrait } from './downloads-chat-setup.js';
 import { inboxGroups } from './downloads-list.js';
@@ -8,6 +8,26 @@ import { downloadsAnswer } from './downloads-answer.js';
 
 const row = (label, size = 10, asks = true) => ({ label, meta: { size, asks } });
 const night = { name: 'Night Drive', dir_id: 'n' };
+
+test('chat progress survives split Unicode and preserves final refusals without retry', async () => {
+  const updates = [];
+  const bytes = new TextEncoder().encode(
+    '{"progress":"OCR 3…"}\n{"status":409,"message":"Changed"}\n'
+  );
+  const body = new ReadableStream({
+    start(controller) {
+      for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+      controller.close();
+    }
+  });
+  const result = await readChatStream({ body }, text => updates.push(text));
+  assert.deepEqual(updates, ['OCR 3…']);
+  assert.deepEqual(result, { status: 409, message: 'Changed' });
+  await assert.rejects(
+    readChatStream(new Response('{"progress":"OCR"}\n'), () => {}),
+    /Incomplete/
+  );
+});
 
 test('a whole-word match is explicit and ambiguity never silently picks a destination', () => {
   const name = 'Night Drive - Vocals.zip';

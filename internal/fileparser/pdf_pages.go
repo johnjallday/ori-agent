@@ -57,7 +57,7 @@ func runPDFWorker(ctx context.Context, data []byte, wall time.Duration, args ...
 	return raw, ""
 }
 
-func readPDFText(ctx context.Context, data []byte, limits pdfLimits) pdfPages {
+func readPDFText(ctx context.Context, data []byte, limits pdfLimits, scanning func(page, total int)) pdfPages {
 	raw, problem := runPDFWorker(ctx, data, limits.wall, limits.mode)
 	if problem != "" {
 		return pdfPages{Problem: problem}
@@ -68,6 +68,9 @@ func readPDFText(ctx context.Context, data []byte, limits pdfLimits) pdfPages {
 	}
 	if pages.Problem == "" {
 		pages.fillScans(ctx, limits.text, func(page int) ocrResult {
+			if scanning != nil {
+				scanning(page, pages.Total)
+			}
 			return readScan(ctx, data, limits.mode, page)
 		})
 	}

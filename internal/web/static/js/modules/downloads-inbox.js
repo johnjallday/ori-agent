@@ -25,26 +25,51 @@ export function matchPlace(name, places) {
   return hits.length === 1 ? hits[0] : null;
 }
 
-export async function downloadRequest(path, body, method = 'POST') {
+// Progress and the final chat result share the original POST. Never retry a
+// partial stream: a provider could already have received the question.
+export async function readChatStream(response, progress) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error('Incomplete chat response');
+    pending += value;
+    let end;
+    while ((end = pending.indexOf('\n')) >= 0) {
+      const record = JSON.parse(pending.slice(0, end));
+      pending = pending.slice(end + 1);
+      if (!record.progress) return record;
+      progress(record.progress);
+    }
+  }
+}
+
+export async function downloadRequest(path, body, method = 'POST', progress) {
   const response = await fetch(
     path,
     body
       ? {
           method,
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(progress ? { Accept: 'application/x-ndjson' } : {})
+          },
           body: JSON.stringify(body)
         }
       : { cache: 'no-store' }
   );
-  const result = await response.json();
-  if (!response.ok) {
+  const streaming =
+    progress && response.headers.get('Content-Type')?.startsWith('application/x-ndjson');
+  const result = streaming ? await readChatStream(response, progress) : await response.json();
+  if (!response.ok || (streaming && result.status >= 400)) {
     const error = new Error(
       result.message ||
         result.error?.message ||
         (typeof result.error === 'string' && result.error) ||
         'Refresh Downloads and review again.'
     );
-    error.status = response.status;
+    error.status = streaming ? result.status : response.status;
+    if (streaming) error.files = result.files;
     if (result.code === 'inbox_model_required') error.modelSetup = result.details;
     throw error;
   }

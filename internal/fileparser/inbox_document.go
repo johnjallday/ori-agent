@@ -67,13 +67,18 @@ func (d *InboxDocument) Limit(n int) {
 // ReadInboxDocument receives only bytes from an already authorized handle.
 // PDF decoding must never run in the HTTP process, even for a small file.
 func ReadInboxDocument(ctx context.Context, name string, data []byte) InboxDocument {
+	return ReadInboxDocumentWithProgress(ctx, name, data, nil)
+}
+
+// ReadInboxDocumentWithProgress reports only page numbers, never document data.
+func ReadInboxDocumentWithProgress(ctx context.Context, name string, data []byte, scanning func(page, total int)) InboxDocument {
 	if ctx.Err() != nil || len(data) > InboxFileBytes || !SupportsReviewFile(name) {
 		return InboxDocument{}
 	}
 	if strings.EqualFold(filepath.Ext(name), ".pdf") {
 		ctx, cancel := context.WithTimeout(ctx, inboxLimits.wall)
 		defer cancel()
-		return inboxPDFDocument(readPDFText(ctx, data, inboxLimits))
+		return inboxPDFDocument(readPDFText(ctx, data, inboxLimits, scanning))
 	}
 	text, _, err := ExtractText(name, data)
 	if err != nil || !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
