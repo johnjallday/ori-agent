@@ -149,6 +149,22 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		if local && (entry.Kind == "file" && entry.mode.IsRegular() || entry.Kind == "folder" && entry.folderVerified) {
 			item.linkedActions = h.linkedActions(source, listing.rootIdentity, entry, expires)
 			item.Asks = asking && item.SuggestFolders && item.MoveSelection != "" && !seen[entry.downloadID]
+			if asking && item.Selection != "" {
+				// Inbox Open only dispatches to a fixed reader, never the project
+				// marker's default app, even if Files offers that separately.
+				reader := platform.ReviewDocumentViewer(entry.RelativePath)
+				switch {
+				case linkedTextFile(entry.RelativePath):
+					reader = "TextEdit"
+				case linkedRaster(entry.RelativePath) != "":
+					reader = "Preview"
+				}
+				if item.useDefaultApp || reader == "" || platform.DesktopOpenDisabled() {
+					item.Selection, item.OpenLabel = "", ""
+				} else {
+					item.OpenLabel = "Open in " + reader
+				}
+			}
 			if item.Asks && entry.downloadID != "" && h.downloadOwner != nil {
 				item.Ticket = h.downloadTicketReference(source, listing.rootIdentity, entry.downloadID, expires)
 			}

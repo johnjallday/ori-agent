@@ -54,12 +54,32 @@ function details({ label, meta }) {
     .join(' · ');
 }
 
+export function addReader({ base, request, row, host, node, button, current }) {
+  const { path, selection, openLabel } = row.meta;
+  if (!selection || !openLabel) return;
+  const notice = node('span', '', 'dm-note');
+  notice.setAttribute('role', 'status');
+  const open = button(openLabel, async () => {
+    open.disabled = true;
+    try {
+      const result = await request(base + '/open', { path, selection });
+      if (current()) notice.textContent = result.message;
+    } catch (error) {
+      if (current()) notice.textContent = error.status ? error.message : 'Cannot open this file.';
+    } finally {
+      open.disabled = false;
+    }
+  });
+  host.append(open, notice);
+}
+
 export async function showPreview({ base, request, row, panel, node, current }) {
   panel.append(node('p', details(row)));
   const host = node('div', 'Loading preview…', 'dm-preview');
   panel.append(host);
   const unavailable = () => {
-    host.textContent = 'Preview unavailable. Open All files for more options.';
+    host.textContent =
+      'Preview unavailable. This format is unsupported or has no readable text or image.';
   };
   try {
     if (!row.meta.previewSelection) return unavailable();
@@ -76,9 +96,16 @@ export async function showPreview({ base, request, row, panel, node, current }) 
       host.replaceChildren(image);
     } else if (preview.tooLarge) host.textContent = 'Too large to preview.';
     else if (preview.kind === 'none') unavailable();
-    else host.replaceChildren(node('pre', preview.text || 'Empty file'));
-  } catch {
-    unavailable();
+    else {
+      host.replaceChildren(node('pre', preview.text || 'Empty file'));
+      if (preview.pdf)
+        host.prepend(node('small', preview.truncated ? 'PDF · partial text' : 'PDF · text'));
+    }
+  } catch (error) {
+    if (current())
+      host.textContent = error.status
+        ? error.message
+        : 'Preview unavailable. Check access and refresh the Inbox.';
   }
 }
 
@@ -173,7 +200,7 @@ export function renderInboxList({
   }
   function file(row) {
     const line = node('div', '', 'dm-line');
-    const open = button('', () => preview(row), 'dm-item');
+    const open = button('', () => preview(row, visible), 'dm-item');
     open.append(node('strong', row.label), node('span', details(row)));
     line.append(checkbox([row], 'Select ' + row.label), open);
     return line;

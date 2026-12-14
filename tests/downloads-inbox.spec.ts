@@ -29,6 +29,25 @@ const filenames = [
   'Song.mp3'
 ];
 
+// A real single-page PDF. Keep the text ASCII so string offsets are byte offsets.
+function proofPDF(date: string) {
+  const stream = `BT /F 12 Tf 72 720 Td (Delivery date: ${date}. Reference: Willow.) Tj ET`;
+  let pdf = '%PDF-1.4\n';
+  const offsets = ['0000000000 65535 f '];
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
+  ];
+  for (const [i, body] of objects.entries()) {
+    offsets.push(`${String(pdf.length).padStart(10, '0')} 00000 n `);
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  }
+  return `${pdf}xref\n0 6\n${offsets.join('\n')}\ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
+}
+
 async function desk(page: Page, model = '') {
   const home = await demoHome(page);
   const src = join(home, 'Downloads');
@@ -100,6 +119,53 @@ test('select, filter and preview a snapshot without sorting on disk', async ({ p
   await capture('unsupported');
   unchanged();
   expect(requests).toEqual(['preview']);
+});
+
+test('local PDF previews navigate the filtered list and reject stale files', async ({ page }) => {
+  const { src, station, room, capture, select, button } = await desk(page);
+  const first = join(src, 'Willow v1.pdf');
+  writeFileSync(first, proofPDF('June 3'));
+  writeFileSync(join(src, 'Willow v2.pdf'), proofPDF('June 7'));
+  writeFileSync(join(src, 'Large.txt'), 'a'.repeat(524289));
+  writeFileSync(
+    join(src, 'Dot.png'),
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      'base64'
+    )
+  );
+  await station.press('Enter');
+  const search = room.getByLabel('Search filenames');
+  await search.fill('Willow');
+  await room.getByLabel('Sort by').selectOption('Name');
+  await room.getByRole('button', { name: /Willow.pdf/ }).click();
+  await select('Willow v2.pdf').check();
+  const file = room.getByRole('button', { name: /Willow v1.pdf/ });
+  await file.press('Enter');
+  await expect(room.locator('.dm-preview')).toContainText('June 3');
+  await expect(button('Previous')).toBeDisabled();
+  await capture('pdf');
+  await page.keyboard.press('ArrowRight');
+  await expect(room.locator('.dm-preview')).toContainText('June 7');
+  await expect(button('Next')).toBeDisabled();
+  await capture('pdf-next');
+  writeFileSync(first, proofPDF('June 9'));
+  await page.keyboard.press('ArrowLeft');
+  await expect(room.locator('.dm-preview')).toContainText('changed');
+  await capture('stale-preview');
+  await page.keyboard.press('Escape');
+  await expect(file).toBeFocused();
+  await expect(search).toHaveValue('Willow');
+  await expect(select('Willow v2.pdf')).toBeChecked();
+  await search.fill('Large');
+  await room.getByRole('button', { name: /Large.txt/ }).click();
+  await expect(room.locator('.dm-preview')).toContainText('Too large');
+  await capture('oversize');
+  await page.keyboard.press('Escape');
+  await search.fill('Dot');
+  await room.getByRole('button', { name: /Dot.png/ }).click();
+  await expect(room.locator('.dm-preview img')).toBeVisible();
+  await capture('image');
 });
 
 test('manual mixed review includes hidden files, cancels, and restores after reload', async ({

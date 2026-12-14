@@ -1,7 +1,7 @@
 import { downloadActions } from './downloads-handoff.js';
 import { inboxBatches } from './downloads-batch.js';
 import { downloadsAnswer } from './downloads-answer.js';
-import { renderInboxList, showPreview } from './downloads-list.js';
+import { addReader, renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
 import { loadLinkedPage } from './home-tree-sources.js';
 
@@ -142,6 +142,7 @@ export function openInbox({
     const footer = node('footer');
     footer.append(button('History', historyView));
     dialog.replaceChildren(header, panel, footer);
+    dialog.onkeydown = null;
     dialog.scrollTop = 0;
     heading.focus({ preventScroll: true });
     const current = () => dialog.open && panel.isConnected && revision === id;
@@ -236,21 +237,47 @@ export function openInbox({
         page,
         state,
         selectionActions: page.readOnly ? null : batches().controls,
-        preview(row) {
-          returnTo = row;
-          review({ row, match: matchPlace(row.label, places) });
+        preview(row, visible) {
+          returnTo = { row, scroll: dialog.scrollTop };
+          review(visible, visible.indexOf(row));
         }
       });
     if (returnTo) {
       const trigger = [...panel.querySelectorAll('.dm-item')].find(
-        el => el.firstChild.textContent === returnTo.label
+        el => el.firstChild.textContent === returnTo.row.label
       );
-      trigger?.focus();
+      trigger?.focus({ preventScroll: true });
+      dialog.scrollTop = returnTo.scroll;
       returnTo = null;
     }
   }
-  function review({ row, match }) {
+  function review(visible, index) {
+    const row = visible[index];
+    const match = matchPlace(row.label, places);
     const { panel, status, current } = view(row.label);
+    const nav = node('div', '', 'dm-tools');
+    const previous = button('Previous', () => review(visible, index - 1));
+    const next = button('Next', () => review(visible, index + 1));
+    previous.disabled = index === 0;
+    next.disabled = index === visible.length - 1;
+    nav.append(previous, node('span', `${index + 1} of ${visible.length}`), next);
+    addReader({ base, request: downloadRequest, row, host: nav, node, button, current });
+    panel.append(nav);
+    dialog.onkeydown = e => {
+      if (
+        e.defaultPrevented ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        e.target.closest('input, select, textarea, .dm-more, [contenteditable]')
+      )
+        return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      e.stopPropagation();
+      (e.key === 'ArrowLeft' ? previous : next).click();
+    };
     status.textContent = match
       ? 'Name matches the linked folder “' + match.name + '”.'
       : 'Choose what happens to this file.';
