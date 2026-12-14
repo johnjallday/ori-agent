@@ -212,10 +212,12 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     } catch (err) {
       if (!current()) return;
       status.textContent = err.message;
-      controls.append(
-        action('Check current draft', () => beginDesign(ws, '', who, vault, true)),
-        action('Pause', () => finish('Paused. Your last valid draft is kept.'))
-      );
+      if (!controls.querySelector('[data-check-draft]')) {
+        const check = action('Check current draft', () => beginDesign(ws, '', who, vault, true));
+        check.dataset.checkDraft = '';
+        controls.append(check);
+        if (!visit.reply) controls.append(action('Pause', pause));
+      }
     } finally {
       busy = false;
       visit.pending = false;
@@ -258,7 +260,10 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   }
   async function turn(mode, text = '', consented = false) {
     const model = info.advisor;
-    const useModel = text && model && (model.local || consented);
+    const guidedAnswer =
+      mode === 'answer' &&
+      (questions[draft.focus]?.slice(1).includes(text) || text === 'Use defaults');
+    const useModel = text && !guidedAnswer && model && (model.local || consented);
     status.textContent = useModel
       ? `Checking one design choice with ${model.label}…`
       : 'Checking your design…';

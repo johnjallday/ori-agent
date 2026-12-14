@@ -11,6 +11,8 @@ export async function watchDesignModel(model: string, privateMarker: string) {
     other: 0,
     unexpected: false
   };
+  const ordinary = new Set<string>();
+  let invalidNext = false;
   const server = createServer(async (req, res) => {
     const send = (body: unknown, code = 200) => {
       res.writeHead(code, { 'Content-Type': 'application/json' });
@@ -29,16 +31,25 @@ export async function watchDesignModel(model: string, privateMarker: string) {
       if (!data.response_format?.json_schema?.schema?.properties?.focus) {
         observed.other++;
         if (
-          body.includes('Choose the next design question') ||
-          body.includes('WorkspaceDesignDraft')
+          /Choose the next design question|Choose one requested view change|Reply with one JSON object containing only focus|WorkspaceDesignDraft|workspace-builder|preview_workspace|apply_changes|define_collection|build_view|build_tool/.test(
+            body
+          )
         )
           observed.unexpected = true;
+        const last = data.messages?.at(-1);
+        const stage = String(last?.content || '').match(
+          /Reading check (before|cancelled|failed|after)/
+        )?.[1];
+        if (stage && last.role === 'user') ordinary.add(stage);
         return send({
           model,
           choices: [
             {
               index: 0,
-              message: { role: 'assistant', content: 'I can help with that.' },
+              message: {
+                role: 'assistant',
+                content: stage ? `Reading reply ${stage}.` : 'I can help with that.'
+              },
               finish_reason: 'stop'
             }
           ]
@@ -54,7 +65,21 @@ export async function watchDesignModel(model: string, privateMarker: string) {
         observed.unexpected = true;
         return send({}, 400);
       }
+      if (invalidNext) {
+        invalidNext = false;
+        return send({
+          model,
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'invalid output' },
+              finish_reason: 'stop'
+            }
+          ]
+        });
+      }
       observed.calls++;
+      const started = Date.now();
       const reply = await fetch('http://127.0.0.1:1234/v1/chat/completions', {
         method: 'POST',
         redirect: 'error',
@@ -72,7 +97,9 @@ export async function watchDesignModel(model: string, privateMarker: string) {
         result.usage?.prompt_tokens,
         'in',
         result.usage?.completion_tokens,
-        'out'
+        'out',
+        Date.now() - started,
+        'ms'
       );
       send(result);
     } catch {
@@ -83,6 +110,10 @@ export async function watchDesignModel(model: string, privateMarker: string) {
   await once(server, 'listening');
   return {
     observed,
+    ordinary,
+    malformedOnce() {
+      invalidNext = true;
+    },
     close() {
       server.closeAllConnections();
       server.close();

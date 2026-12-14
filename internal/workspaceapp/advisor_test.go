@@ -9,9 +9,38 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/llm"
 )
+
+func TestTemporarySkillDeadlineAndExhaustedDraftNeverRetry(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+			t.Error("provider request was not cancelled")
+		}
+	}))
+	defer server.Close()
+	a := Advisor{Provider: llm.NewLMStudioProvider(llm.ProviderConfig{BaseURL: server.URL}), Model: "test"}
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	defer cancel()
+	if choice, stats := a.decide(ctx, "direction", "I have a few loans"); choice != "" || !stats.Fallback || stats.Calls != 1 || ctx.Err() != context.DeadlineExceeded {
+		t.Fatal(stats)
+	}
+	h := &Handler{Advisor: func() Advisor { return a }}
+	c := command{Mode: "revise", Goal: "add a form", Destination: a.offer().Pin}
+	if _, stats := h.advice(context.Background(), c, nil, &designDraft{Turns: decisionLimit}); !stats.Fallback || stats.Calls != 0 {
+		t.Fatal(stats)
+	}
+	if calls.Load() != 1 {
+		t.Fatal("expected one bounded request")
+	}
+}
 
 func TestTemporarySkillIsBoundedAndNeverLoadsRecordsOrTools(t *testing.T) {
 	var calls atomic.Int32

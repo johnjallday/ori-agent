@@ -1,22 +1,70 @@
-.workspace-design-slot:empty { display: none; }
-.workspace-design-slot {width:100%;min-width:0;margin-block:.5rem 1rem;grid-column:1/-1;}
-.workspace-design-slot .workspace-records { width:100%;display:block;border:1px solid var(--border-color, #81948777);border-radius:1rem;height:460px; color-scheme:light dark; }
-[data-bs-theme=dark] .workspace-records {color-scheme:dark;}
-[data-bs-theme=light] .workspace-records {color-scheme:light;}
+.workspace-design-slot:empty {
+  display: none;
+}
+.workspace-design-slot {
+  width: 100%;
+  min-width: 0;
+  margin-block: 0.5rem 1rem;
+  grid-column: 1/-1;
+}
+.workspace-design-slot .workspace-records {
+  width: 100%;
+  display: block;
+  border: 1px solid var(--border-color, #81948777);
+  border-radius: 1rem;
+  height: 460px;
+  color-scheme: light dark;
+}
+[data-bs-theme="dark"] .workspace-records {
+  color-scheme: dark;
+}
+[data-bs-theme="light"] .workspace-records {
+  color-scheme: light;
+}
 .workspace-design {
   border-inline-start: 3px solid var(--accent-primary, #42b998);
   margin-block: 1rem;
-  padding: .5rem 1rem;
+  padding: 0.5rem 1rem;
   color: inherit;
   font-size: 1rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.workspace-design h3 { font: 600 1.45rem/1.25 Georgia, serif; margin-block: .5rem; }
-.workspace-design small { font: 600 .75rem/1.5 ui-monospace, monospace; letter-spacing: .05em; }
-.workspace-design p { margin: .65rem 0; }
-.workspace-design summary { cursor: pointer; font-weight: 600; margin-bottom: .5rem; }
-.workspace-design details { padding: .8rem; background: color-mix(in srgb, currentColor 6%, transparent); }
-.workspace-design details div { font-variant-numeric: tabular-nums; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); padding: .25rem 0; }
-.workspace-design-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
-.workspace-design button { min-height: 2.5rem; white-space: normal; }
+.workspace-design h3 {
+  font:
+    600 1.45rem/1.25 Georgia,
+    serif;
+  margin-block: 0.5rem;
+}
+.workspace-design small {
+  font:
+    600 0.75rem/1.5 ui-monospace,
+    monospace;
+  letter-spacing: 0.05em;
+}
+.workspace-design p {
+  margin: 0.65rem 0;
+}
+.workspace-design summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+.workspace-design details {
+  padding: 0.8rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.workspace-design details div {
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  padding: 0.25rem 0;
+}
+.workspace-design-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.workspace-design button {
+  min-height: 2.5rem;
+  white-space: normal;
+}
