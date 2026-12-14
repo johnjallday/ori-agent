@@ -1883,6 +1883,13 @@ export class ProjectLibraryPanel {
     }
     section.hidden = !view.visible;
     if (!view.visible) return;
+    // Beside another team's section, each is headed by its assistant's role,
+    // so the two read as a pair; alone it keeps its plain heading.
+    const title = document.getElementById('projectLibrarySharingTitle');
+    if (title) {
+      const paired = (this.state?.more_sharing || []).length > 0 && this.state?.sharing?.role_label;
+      title.textContent = paired ? this.state.sharing.role_label : 'Shared assistant';
+    }
     const hired = document.getElementById('projectLibrarySharingHired');
     if (hired) {
       hired.hidden = !view.hired;

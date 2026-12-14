@@ -4694,6 +4694,11 @@
   color: #ef7070;
   white-space: normal;
 }
+/* Why a song cannot be set up here is read in full: it wraps on its own line. */
+.ws-map-library-sheet-state.is-dashboard {
+  flex-basis: 100%;
+  white-space: normal;
+}
 .ws-map-library-sheet-choices {
   display: flex;
   flex: 1 1 100%;
