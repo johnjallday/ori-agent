@@ -54,7 +54,6 @@ export function inboxBatches({
       return;
     }
     const askAgent = button('Ask agent', () => chat(rows, hidden), 'dm-primary');
-    askAgent.disabled = !chat;
     const wrap = node('div', '', 'dm-more');
     const menu = node('div');
     menu.setAttribute('role', 'menu');

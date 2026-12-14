@@ -456,6 +456,7 @@ export default defineConfig([
       'internal/web/static/js/modules/downloads-inbox.js',
       'internal/web/static/js/modules/downloads-list.js',
       'internal/web/static/js/modules/downloads-batch.js',
+      'internal/web/static/js/modules/downloads-chat.js',
       'internal/web/static/js/modules/downloads-handoff.js',
       'internal/web/static/js/modules/hire-look.js',
       'internal/web/static/js/modules/workspace-notes-station.js',

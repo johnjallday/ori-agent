@@ -124,9 +124,10 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 	type listedEntry struct {
 		DirectoryEntry
 		linkedActions
-		Asks        bool               `json:"asks,omitempty"`
-		Ticket      *downloadTicketRef `json:"ticket,omitempty"`
-		FolderStamp string             `json:"folder_stamp,omitempty"`
+		Asks          bool               `json:"asks,omitempty"`
+		ChatSelection string             `json:"chat_selection,omitempty"`
+		Ticket        *downloadTicketRef `json:"ticket,omitempty"`
+		FolderStamp   string             `json:"folder_stamp,omitempty"`
 	}
 	var seen map[string]bool
 	var reviewed bool
@@ -164,6 +165,9 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 				} else {
 					item.OpenLabel = "Open in " + reader
 				}
+			}
+			if item.Asks && entry.downloadID != "" {
+				item.ChatSelection = h.signLinked(source, listing.rootIdentity, entry.RelativePath, "inbox-chat-file", entry.Version, expires)
 			}
 			if item.Asks && entry.downloadID != "" && h.downloadOwner != nil {
 				item.Ticket = h.downloadTicketReference(source, listing.rootIdentity, entry.downloadID, expires)

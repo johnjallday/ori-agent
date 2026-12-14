@@ -63,7 +63,8 @@ export function addReader({ base, request, row, host, node, button, current }) {
     open.disabled = true;
     try {
       const result = await request(base + '/open', { path, selection });
-      if (current()) notice.textContent = result.message;
+      if (current())
+        notice.textContent = `${result.message} Mac readers can change file metadata. Refresh the Inbox before selecting this file again.`;
     } catch (error) {
       if (current()) notice.textContent = error.status ? error.message : 'Cannot open this file.';
     } finally {

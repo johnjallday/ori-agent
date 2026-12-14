@@ -1,5 +1,6 @@
 import { downloadActions } from './downloads-handoff.js';
 import { inboxBatches } from './downloads-batch.js';
+import { askDownloads } from './downloads-chat.js';
 import { downloadsAnswer } from './downloads-answer.js';
 import { addReader, renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
@@ -78,6 +79,14 @@ export function openInbox({
     el.onclick = action;
     return el;
   };
+  // Native dialog cancel isn't always cancelable after repeated navigation.
+  // Handle the key here so one Escape always pops just the current view.
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dialog.oncancel?.(event);
+  });
   let revision = 0;
   let readNumber = 0;
   let page, places, state;
@@ -102,6 +111,8 @@ export function openInbox({
       button,
       view,
       request: body => downloadRequest(base + '/download-batch', body),
+      chat: (rows, hidden, prompt) =>
+        askDownloads({ base, request: downloadRequest, node, button, view }, rows, hidden, prompt),
       back: list,
       load,
       refresh: () => {

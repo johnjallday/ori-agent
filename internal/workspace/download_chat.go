@@ -1,0 +1,226 @@
+package workspace
+
+import (
+	"context"
+	"crypto/hmac"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/fileparser"
+)
+
+// InboxModel is deliberately not an agent session. Send receives only a bounded
+// JSON question with evidence, never a workspace, folder handle or tool set.
+type InboxModel struct {
+	Provider, Model, Pin string
+	Send                 func(context.Context, string) (string, error)
+}
+
+func (h *HTTPHandler) SetInboxModel(resolve func(workspaceID, lead string) InboxModel) {
+	h.inboxModel = resolve
+}
+
+const (
+	inboxChatFiles = 8
+	inboxChatTurns = 6
+)
+
+type inboxExchange struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+	Read     bool   `json:"read"`
+}
+
+type inboxChatRequest struct {
+	Items        []linkedMoveBodyItem `json:"items"`
+	Conversation string               `json:"conversation,omitempty"`
+	Token        string               `json:"token,omitempty"`
+	History      []inboxExchange      `json:"history,omitempty"`
+	Question     string               `json:"question,omitempty"`
+	Read         bool                 `json:"read,omitempty"`
+}
+
+type inboxEvidence struct {
+	Name     string    `json:"name"`
+	Bytes    int64     `json:"bytes"`
+	Modified time.Time `json:"modified"`
+	Status   string    `json:"status"`
+	Text     string    `json:"excerpt,omitempty"`
+}
+
+type inboxChatReview struct {
+	Conversation string          `json:"conversation"`
+	Token        string          `json:"token"`
+	Expires      int64           `json:"expires"`
+	Lead         string          `json:"lead"`
+	Provider     string          `json:"provider"`
+	Model        string          `json:"model"`
+	Files        []inboxEvidence `json:"files"`
+	Turn         *inboxExchange  `json:"turn,omitempty"`
+}
+
+var errInboxChatChanged = refuse(http.StatusConflict, "A file, lead or permission changed or expired. Refresh the Inbox and select again. Nothing was sent.")
+
+// DownloadChat first reviews a selection without reading or sending anything.
+// Follow-ups carry the signed transcript in the dialog only; neither the
+// transcript nor the extracted text is written to a session or move record.
+func (h *HTTPHandler) DownloadChat(w http.ResponseWriter, r *http.Request) {
+	var req inboxChatRequest
+	ref, err := h.suggestionRequest(w, r, &req)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	review, err := h.inboxQuestion(ctx, ref, req)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, review)
+}
+
+// Only immediate, previously listed Inbox files are eligible. A move, Open or
+// preview token is not a chat capability. Check all versions before any read.
+func (h *HTTPHandler) inboxChatVersions(ref DirectoryReference, items []linkedMoveBodyItem) (string, []SourceVersion, int64, error) {
+	fresh, err := h.linkedFileSource(ref.WorkspaceID, ref.ID)
+	if err != nil || fresh != ref || h.ownDownloads == nil || !h.ownDownloads(ref.Path) || !desktopWriteAccess(ref.Path) || !h.validMutationFolder(ref.Path) || len(h.linkedSelectionKey) == 0 {
+		return "", nil, 0, errInboxChatChanged
+	}
+	root, id, err := openLinkedRoot(ref.Path)
+	if err != nil {
+		return "", nil, 0, errInboxChatChanged
+	}
+	defer func() { _ = root.Close() }()
+	expires := time.Now().Add(linkedSelectionTTL).Unix()
+	versions := make([]SourceVersion, len(items))
+	for i, item := range items {
+		exp, valid := linkedExpiry(item.Selection, time.Now())
+		info, err := root.Lstat(item.Path)
+		if !valid || err != nil || !info.Mode().IsRegular() {
+			return "", nil, 0, errInboxChatChanged
+		}
+		v := sourceVersion(info)
+		token := h.signLinked(ref, id, item.Path, "inbox-chat-file", v, exp)
+		if v.Placeholder || v.Links != 1 || v.Identity == "" || !hmac.Equal([]byte(token), []byte(item.Selection)) {
+			return "", nil, 0, errInboxChatChanged
+		}
+		expires = min(expires, exp)
+		versions[i] = v
+	}
+	return id, versions, expires, nil
+}
+
+func (h *HTTPHandler) inboxRecipient(id string) (string, InboxModel, error) {
+	ws, err := h.store.Get(id)
+	if err != nil || ws == nil || ws.EntryAgentName() == "" || h.inboxModel == nil {
+		return "", InboxModel{}, refuse(http.StatusServiceUnavailable, "No workspace lead is available. Review the files manually.")
+	}
+	lead := ws.EntryAgentName()
+	model := h.inboxModel(id, lead)
+	if model.Send == nil || model.Pin == "" || model.Provider == "" || model.Model == "" {
+		return "", InboxModel{}, refuse(http.StatusServiceUnavailable, lead+" needs an available provider with isolated, tool-free chat. Review the files manually.")
+	}
+	return lead, model, nil
+}
+
+func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference, req inboxChatRequest) (*inboxChatReview, error) {
+	parent, err := selectionParent(req.Items)
+	if err != nil || parent != "" || len(req.Items) > inboxChatFiles {
+		return nil, refuse(http.StatusBadRequest, "Choose 1–8 different loose files in Downloads.")
+	}
+	initial := req.Conversation == ""
+	if initial {
+		if req.Token != "" || req.Question != "" || req.History != nil || req.Read {
+			return nil, errInboxChatChanged
+		}
+		req.Conversation = uuid.NewString()
+	} else if len(req.History) >= inboxChatTurns || strings.TrimSpace(req.Question) == "" || len(req.Question) > 4096 {
+		return nil, refuse(http.StatusBadRequest, "Use a shorter question or start a new conversation.")
+	}
+	id, versions, expires, err := h.inboxChatVersions(ref, req.Items)
+	if err != nil {
+		return nil, err
+	}
+	lead, model, err := h.inboxRecipient(ref.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	// A changed destination, added file, edited transcript or cross-conversation
+	// replay invalidates the review. Never extend the original expiry.
+	sign := func(lead string, m InboxModel) string {
+		return h.signLinked(ref, id, req.Conversation, "inbox-chat", []any{lead, m.Provider, m.Model, m.Pin, req.Items, req.History}, expires)
+	}
+	review := &inboxChatReview{Conversation: req.Conversation, Token: sign(lead, model), Expires: expires, Lead: lead, Provider: model.Provider, Model: model.Model}
+	if !initial && !hmac.Equal([]byte(req.Token), []byte(review.Token)) {
+		return nil, errInboxChatChanged
+	}
+	if len(req.History) > 0 && req.History[len(req.History)-1].Read && !req.Read {
+		return nil, refuse(http.StatusConflict, "Start a new conversation to ask without sharing contents.")
+	}
+	for i, item := range req.Items {
+		v := versions[i]
+		file := inboxEvidence{Name: item.Path, Bytes: v.Bytes, Modified: time.Unix(0, v.Modified).UTC(), Status: "Metadata only"}
+		if req.Read {
+			file.Text, file.Status = inboxExcerpt(ctx, ref, id, item.Path, v)
+		}
+		review.Files = append(review.Files, file)
+	}
+	if initial {
+		return review, nil
+	}
+	payload, err := json.Marshal(struct {
+		Question string          `json:"question"`
+		Files    []inboxEvidence `json:"files"`
+		History  []inboxExchange `json:"history,omitempty"`
+	}{req.Question, review.Files, req.History})
+	if err != nil || len(payload) > 96<<10 {
+		return nil, refuse(http.StatusBadRequest, "This conversation is too long. Start a new one.")
+	}
+	for i := range review.Files {
+		review.Files[i].Text = "" // the UI gets a read receipt, not an extraction endpoint
+	}
+	// Extraction can take seconds. Check the link, recipient, expiry and all
+	// versions again, without holding a move lock across parsing or inference.
+	currentLead, current, err := h.inboxRecipient(ref.WorkspaceID)
+	if err != nil || sign(currentLead, current) != review.Token {
+		return nil, errInboxChatChanged
+	}
+	if _, _, _, err := h.inboxChatVersions(ref, req.Items); err != nil || ctx.Err() != nil {
+		return nil, errInboxChatChanged
+	}
+	answer, err := current.Send(ctx, string(payload))
+	if err != nil || strings.TrimSpace(answer) == "" || !utf8.ValidString(answer) || len(answer) > 12<<10 {
+		return nil, refuse(http.StatusServiceUnavailable, "The lead could not answer. Try again or continue manual review.")
+	}
+	review.Turn = &inboxExchange{Question: req.Question, Answer: answer, Read: req.Read}
+	req.History = append(req.History, *review.Turn)
+	review.Token = sign(lead, model)
+	return review, nil
+}
+
+func inboxExcerpt(ctx context.Context, ref DirectoryReference, rootID, name string, version SourceVersion) (string, string) {
+	switch {
+	case !fileparser.SupportsReviewFile(name):
+		return "", "Skipped · unsupported format"
+	case version.Bytes > fileparser.ReviewFileBytes:
+		return "", "Skipped · over 1 MiB"
+	}
+	file, err := ReadVersionedFile(ref.Path, name, fileparser.ReviewFileBytes, rootID, version)
+	if err != nil {
+		return "", "Skipped · cannot read file"
+	}
+	excerpt, err := fileparser.ExtractReviewExcerpt(ctx, name, file.Data)
+	if err != nil || excerpt.Text == "" {
+		return "", "Skipped · no readable text"
+	}
+	if excerpt.Truncated {
+		return excerpt.Text, "Read · truncated"
+	}
+	return excerpt.Text, "Read · extracted text"
+}
