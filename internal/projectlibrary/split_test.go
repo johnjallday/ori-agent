@@ -200,6 +200,30 @@ func TestSplit_ARowThatHeldOneProjectContinuesAsItsSong(t *testing.T) {
 	}
 }
 
+// A one-row folder the owner renames is still that row: today's relink rule
+// carries it, and no scan alone splits it (22).
+func TestSplit_ARenamedOneRowFolderKeepsItsRow(t *testing.T) {
+	r, scope, root, folder := splitFixture(t, "A.logicx", "B.logicx")
+	listAsOneRow(t, r, scope, root, folder, false)
+	renamed := filepath.Join(filepath.Dir(folder), "Logic Sessions 2025")
+	if err := os.Rename(folder, renamed); err != nil {
+		t.Fatal(err)
+	}
+	doc := scanSideBySide(t, r, scope, root, "after-rename")
+	row := catalogEntry(doc, "row")
+	if row == nil {
+		t.Fatal("the renamed row is gone")
+	}
+	observed := observationFor(*row, root.ID)
+	if observed.RelativeFolder != "Logic Sessions 2025" || observed.Project != nil || observed.Availability != "available" ||
+		!slices.Equal(row.Fields.Extra["key"], []string{"D minor"}) {
+		t.Fatalf("the renamed row: %+v", row)
+	}
+	if songs := songsIn(doc, root, "Logic Sessions 2025"); len(songs) != 1 {
+		t.Fatalf("a scan alone split a renamed row: %+v", songs)
+	}
+}
+
 func TestSplit_AFolderChangedSinceItsReviewAppliesNothing(t *testing.T) {
 	r, scope, root, folder := splitFixture(t, "A.logicx", "B.logicx", "C.logicx")
 	listAsOneRow(t, r, scope, root, folder, false)

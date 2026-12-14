@@ -89,8 +89,13 @@ func (r *Roots) splitPlan(ctx context.Context, scope Scope, doc Document, root R
 			!covers(observed.RelativeFolder) || !slices.ContainsFunc(observed.Alternates, folderdigest.IsProjectBundle) {
 			continue
 		}
-		if checked >= maxSplitChecks || ctx.Err() != nil {
+		if checked >= maxSplitChecks {
 			break
+		}
+		// A plan its time ran out on is no plan: the review shows no split
+		// rather than one its commit could not list the same way.
+		if ctx.Err() != nil {
+			return nil
 		}
 		checked++
 		rows, partial, err := r.readDirectoryWithIdentity(ctx, scope, root.ID, observed.RelativeFolder, observed.FileIdentity, scanEntryLimit)
@@ -112,6 +117,9 @@ func (r *Roots) splitPlan(ctx context.Context, scope Scope, doc Document, root R
 			item.Continues = observed.Alternates[0]
 		}
 		plan = append(plan, item)
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 	sort.Slice(plan, func(i, j int) bool { return plan[i].EntryID < plan[j].EntryID })
 	return plan

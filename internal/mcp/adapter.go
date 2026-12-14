@@ -138,7 +138,7 @@ func (a *Adapter) Call(ctx context.Context, args string) (string, error) {
 	}
 	// The filesystem server reads anywhere inside its roots; a project folder in
 	// one is named, never listed or read inside.
-	guarded := a.StandardFilesystem()
+	guarded := a.StandardFilesystem() || filesystemServer(a.server.GetConfig())
 	if guarded {
 		if err := refuseInsideProjectFolder(a.tool.Name, arguments); err != nil {
 			return "", err

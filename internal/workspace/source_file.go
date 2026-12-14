@@ -208,7 +208,7 @@ func readContainedFile(root, relativePath string, maxBytes int64, rootID string,
 	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
 		return ContainedFile{}, ErrSourceOutside
 	}
-	if folderdigest.IsProjectBundle(rootInfo.Name()) {
+	if pathInProjectFolder(root) {
 		return ContainedFile{}, ErrSourceExcluded
 	}
 	folder, err := os.OpenRoot(root)
@@ -498,7 +498,7 @@ func openLinkedRoot(root string) (*os.Root, string, error) {
 		return nil, "", ErrSourceOutside
 	}
 	// A link that is itself a project folder is shown as one row, never opened.
-	if folderdigest.IsProjectBundle(info.Name()) {
+	if pathInProjectFolder(root) {
 		return nil, "", ErrSourceExcluded
 	}
 	folder, err := os.OpenRoot(root)

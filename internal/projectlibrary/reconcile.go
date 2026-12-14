@@ -3,6 +3,7 @@ package projectlibrary
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -135,14 +136,14 @@ func reconcileCandidatesSplitting(doc *Document, scan Scan, observed Discovery, 
 		}
 		if entryIndex >= 0 {
 			prior := doc.Entries[entryIndex].Observations[observationIndex]
-			if doc.Entries[entryIndex].Link == nil && prior.Project == nil && len(candidate.sideBySideProjects()) > 0 {
-				// A row whose folder now holds projects side by side keeps what
-				// it listed until its review splits it (side-by-side-songs 20,
-				// 22): a row that held one project folder is still known as that
-				// project's row when the review comes.
+			if doc.Entries[entryIndex].Link == nil && prior.Project == nil && len(candidate.sideBySideProjects()) > 0 &&
+				slices.ContainsFunc(prior.Alternates, folderdigest.IsProjectBundle) {
+				// A row that listed a project folder and whose folder now holds
+				// several side by side keeps the project files it listed until its
+				// review splits it (side-by-side-songs 20, 22): a row that held one
+				// project folder is still known as that project's row when the
+				// review comes. Everything else is the listing's, as for any song.
 				observation.Format, observation.Alternates = prior.Format, prior.Alternates
-				observation.FileModifiedAt, observation.Facts, observation.OtherFacts = prior.FileModifiedAt, prior.Facts, prior.OtherFacts
-				observation.Availability, observation.MixedFormats = prior.Availability, prior.MixedFormats
 			} else {
 				// Facts stay only while the file that dates the song is the very
 				// file they were read from; otherwise the fact pass reads it again.
@@ -249,10 +250,15 @@ func (c Candidate) observation(root Root, scan Scan, observed Discovery) Observa
 // one folder song.
 func songCandidates(doc Document, root Root, folders []Candidate) []Candidate {
 	folderSong, projectSongs, knownProjects := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	// Folder songs by folder identity: one moved or renamed is still the row the
+	// Base holds, carried by today's relink rule, never split by a scan.
+	folderRows := map[string][]Observation{}
 	for _, entry := range doc.Entries {
 		for _, observed := range entry.Observations {
 			if observed.Project != nil {
 				knownProjects[observed.Format+"\x00"+observed.Project.Identity] = true
+			} else {
+				folderRows[observed.FileIdentity] = append(folderRows[observed.FileIdentity], observed)
 			}
 			if observed.RootID != root.ID {
 				continue
@@ -268,8 +274,11 @@ func songCandidates(doc Document, root Root, folders []Candidate) []Candidate {
 	songs := make([]Candidate, 0, len(folders))
 	for _, candidate := range folders {
 		folder := candidate.RelativeFolder + "\x00" + candidate.FileIdentity
+		moved := slices.ContainsFunc(folderRows[candidate.FileIdentity], func(prior Observation) bool {
+			return prior.Format == candidate.Format && sharesName(prior.Alternates, candidate.Alternates)
+		})
 		split := false
-		if len(candidate.Projects) > 0 && !folderSong[folder] {
+		if len(candidate.Projects) > 0 && !folderSong[folder] && !moved {
 			split = len(candidate.sideBySideProjects()) > 0 || projectSongs[folder]
 			for _, project := range candidate.Projects {
 				split = split || knownProjects[project.Format+"\x00"+project.Identity]

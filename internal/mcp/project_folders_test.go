@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -29,6 +31,29 @@ func TestProjectFolders_FilesystemCallsNeverReachInsideOne(t *testing.T) {
 		if (err == nil) != call.ok || (err != nil && !errors.Is(err, ErrInsideProjectFolder)) {
 			t.Errorf("%s %v: err=%v, want ok=%v", call.tool, call.args, err, call.ok)
 		}
+	}
+}
+
+func TestProjectFolders_ALinkToAProjectFolderIsRefusedAndAnyFilesystemServerIsGuarded(t *testing.T) {
+	base := t.TempDir()
+	project := filepath.Join(base, "Night Drive.logicx")
+	if err := os.MkdirAll(filepath.Join(project, "Alternatives"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "Glass")
+	if err := os.Symlink(project, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{link, filepath.Join(link, "Alternatives")} {
+		if err := refuseInsideProjectFolder("list_directory", map[string]any{"path": path}); !errors.Is(err, ErrInsideProjectFolder) {
+			t.Fatalf("a link into a project folder was allowed: %s %v", path, err)
+		}
+	}
+	if !filesystemServer(ServerConfig{Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-filesystem@2025.1.0", base}}) {
+		t.Fatal("a pinned filesystem server is not guarded")
+	}
+	if filesystemServer(ServerConfig{Command: "npx", Args: []string{"-y", "some-other-server"}}) {
+		t.Fatal("another server is guarded")
 	}
 }
 

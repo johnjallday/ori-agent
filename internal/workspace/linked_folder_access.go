@@ -140,7 +140,7 @@ func liveLinkedFolderRoots(refs []DirectoryReference, b MCPBinding) []string {
 	for _, ref := range refs {
 		grant, ok := grants[ref.ID]
 		if !ok || strings.TrimSpace(ref.Purpose) != "" || filepath.Clean(ref.Path) != filepath.Clean(grant.Path) ||
-			insideProjectFolder(grant.Path, "") {
+			pathInProjectFolder(grant.Path) {
 			continue
 		}
 		path := filepath.Clean(grant.Path)
@@ -504,7 +504,7 @@ func (w *Workspace) ViewLinkedFolder(ref DirectoryReference, ownFolder string) L
 	view.Internal = ownFolder != "" && isPathWithin(filepath.Clean(ref.Path), filepath.Clean(ownFolder))
 	info, err := os.Stat(ref.Path) // #nosec G304 G703 -- a folder the user linked; existence-only presentation
 	view.Missing = err != nil || !info.IsDir()
-	view.Project = insideProjectFolder(ref.Path, "")
+	view.Project = pathInProjectFolder(ref.Path)
 	// A folder that is away keeps the access it was given: the label must not
 	// change because a drive is unplugged.
 	if w.AgentsCanChangeFolder(ref.Path) || (view.Missing && w.linkedFolderGrantReached(ref.ID)) {

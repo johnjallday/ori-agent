@@ -45,18 +45,40 @@ func refuseInsideProjectFolder(toolName string, arguments map[string]any) error 
 			}
 		}
 		for _, path := range paths {
-			parts := strings.Split(filepath.ToSlash(filepath.Clean(path)), "/")
-			for index, part := range parts {
-				if !folderdigest.IsProjectBundle(part) {
-					continue
-				}
-				if index < len(parts)-1 || projectFolderTools[tool] {
-					return ErrInsideProjectFolder
+			// A link may give a project folder, or a path into one, a plain name.
+			named := []string{path}
+			if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved != filepath.Clean(path) {
+				named = append(named, resolved)
+			}
+			for _, candidate := range named {
+				parts := strings.Split(filepath.ToSlash(filepath.Clean(candidate)), "/")
+				for index, part := range parts {
+					if !folderdigest.IsProjectBundle(part) {
+						continue
+					}
+					if index < len(parts)-1 || projectFolderTools[tool] {
+						return ErrInsideProjectFolder
+					}
 				}
 			}
 		}
 	}
 	return nil
+}
+
+// filesystemServer reports whether a server config runs the filesystem server
+// that reads anywhere inside its roots, whatever version or environment it
+// was given.
+func filesystemServer(config ServerConfig) bool {
+	if strings.Contains(config.Command, "server-filesystem") {
+		return true
+	}
+	for _, arg := range config.Args {
+		if strings.Contains(arg, "@modelcontextprotocol/server-filesystem") {
+			return true
+		}
+	}
+	return false
 }
 
 // pruneProjectFolders removes what a filesystem server's recursive answer found

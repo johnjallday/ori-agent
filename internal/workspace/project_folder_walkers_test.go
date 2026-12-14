@@ -117,6 +117,34 @@ func TestProjectFolders_NoWalkerListsOrReadsInsideOne(t *testing.T) {
 	}
 }
 
+// A link with a plain name into a project folder, and a linked folder that
+// sits inside one, are refused like the project folder itself.
+func TestProjectFolders_LinksIntoAndFoldersInsideAProjectAreRefused(t *testing.T) {
+	song, project, inFolder, _ := projectFolderFixture(t)
+	if err := os.Symlink(project, filepath.Join(song, "Glass")); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"Glass", "Glass/Alternatives"} {
+		if _, err := inFolder.ListDirectoryEntries("song", rel, 1); !errors.Is(err, ErrDirectoryProject) {
+			t.Fatalf("listed through a link into a project folder (%s): %v", rel, err)
+		}
+	}
+	if _, _, _, err := inFolder.OpenDirectoryFile("song", "Glass/Alternatives/planted-secret.txt"); !errors.Is(err, ErrDirectoryProject) {
+		t.Fatalf("read through a link into a project folder: %v", err)
+	}
+	inside := filepath.Join(project, "Alternatives")
+	deep := &Workspace{ID: "deep", DirectoryReferences: []DirectoryReference{{ID: "deep", Name: "Takes", Path: inside, WorkspaceID: "deep"}}}
+	if _, err := deep.ListDirectoryEntries("deep", "", 1); !errors.Is(err, ErrDirectoryProject) {
+		t.Fatalf("listed a linked folder inside a project folder: %v", err)
+	}
+	if _, err := ListContainedEntries(inside, "", 1); !errors.Is(err, ErrSourceExcluded) {
+		t.Fatalf("contained listing inside a project folder: %v", err)
+	}
+	if roots := collectWorkspaceDirectoryRoots(deep); len(roots) != 0 {
+		t.Fatalf("a folder inside a project folder became a tool root: %v", roots)
+	}
+}
+
 func TestProjectFolders_AReferenceThatIsTheProjectResolves(t *testing.T) {
 	_, project, _, isProject := projectFolderFixture(t)
 	isProject.SharedData = map[string]any{}

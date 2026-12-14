@@ -138,7 +138,7 @@ func (w *Workspace) ListDirectoryFiles(dirID string) ([]FileInfo, error) {
 	if dir.Purpose == "sample_library" {
 		return nil, fmt.Errorf("sample library roots are available only through bounded catalog actions")
 	}
-	if insideProjectFolder(dir.Path, "") {
+	if pathInProjectFolder(dir.Path) {
 		return nil, ErrDirectoryProject
 	}
 

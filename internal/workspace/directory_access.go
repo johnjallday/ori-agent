@@ -49,11 +49,13 @@ const DirectoryEntryProject = "project"
 // ErrDirectoryProject refuses a listing or read inside a project folder.
 var ErrDirectoryProject = errors.New("access denied: a project folder is not opened")
 
-// insideProjectFolder reports whether root, or any component of rel below it,
-// is a project folder the host table marks.
+// insideProjectFolder reports whether root, or any component of root or of
+// rel below it, is a project folder the host table marks.
 func insideProjectFolder(root, rel string) bool {
-	if folderdigest.IsProjectBundle(filepath.Base(filepath.Clean(root))) {
-		return true
+	for _, part := range strings.Split(filepath.ToSlash(filepath.Clean(root)), "/") {
+		if folderdigest.IsProjectBundle(part) {
+			return true
+		}
 	}
 	if rel == "" || rel == "." {
 		return false
@@ -64,6 +66,16 @@ func insideProjectFolder(root, rel string) bool {
 		}
 	}
 	return false
+}
+
+// pathInProjectFolder is insideProjectFolder for one path as it is named and
+// as its links resolve: a link given a plain name still leads into a project.
+func pathInProjectFolder(path string) bool {
+	if insideProjectFolder(path, "") {
+		return true
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	return err == nil && insideProjectFolder(resolved, "")
 }
 
 // DirectoryListing is a bounded listing.
@@ -97,7 +109,7 @@ func (w *Workspace) ResolveDirectoryPath(dirID, relativePath string) (*Directory
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve directory path: %w", err)
 	}
-	if insideProjectFolder(root, rel) {
+	if insideProjectFolder(root, rel) || pathInProjectFolder(root) {
 		return nil, "", ErrDirectoryProject
 	}
 	abs := root
@@ -106,6 +118,10 @@ func (w *Workspace) ResolveDirectoryPath(dirID, relativePath string) (*Directory
 	}
 	if !pathWithinRootAfterSymlinks(abs, root) {
 		return nil, "", ErrDirectoryPathOutside
+	}
+	// A link inside the folder may name a project folder under a plain name.
+	if pathInProjectFolder(abs) {
+		return nil, "", ErrDirectoryProject
 	}
 	return dir, abs, nil
 }
