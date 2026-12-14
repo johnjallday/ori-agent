@@ -82,7 +82,9 @@ func activationRequest(token string, binding ActivationBinding) projectconnectio
 
 // providerFor always derives the template from the live installed manager and
 // the current pinned Home, never from an ID or manifest supplied by a client.
-func (a *ActivationInspector) providerFor(scope Scope, blueprintID string) (projecttemplates.Template, plugin.InstalledPlugin, error) {
+// The team is the one the reviewed project file's type names, and it must be
+// the one the review bound.
+func (a *ActivationInspector) providerFor(scope Scope, blueprintID, projectFile string) (projecttemplates.Template, plugin.InstalledPlugin, error) {
 	home, err := a.library.workspaces.Get(scope.HomeID)
 	if err != nil || !a.library.providerWritable(scope, home) {
 		return projecttemplates.Template{}, plugin.InstalledPlugin{}, ErrUnavailable
@@ -99,10 +101,11 @@ func (a *ActivationInspector) providerFor(scope Scope, blueprintID string) (proj
 	if err != nil || owner == nil || !plugin.IndependentHomeProviderEvidenceAvailable(installed, owner) {
 		return projecttemplates.Template{}, plugin.InstalledPlugin{}, ErrUnavailable
 	}
-	blueprint, _, ambiguous := compatibleProjectBlueprint(installed, owner, scope)
-	if ambiguous || blueprint == nil || blueprint.QualifiedID != blueprintID {
+	team, match := teamForFileType(compatibleProjectTeams(installed, owner, scope), filepath.Ext(projectFile))
+	if match != teamOne || team.blueprint.QualifiedID != blueprintID {
 		return projecttemplates.Template{}, plugin.InstalledPlugin{}, ErrUnavailable
 	}
+	blueprint := team.blueprint
 	for _, candidate := range installed {
 		if candidate.Name == blueprint.Template.PluginOwner.PluginID && candidate.Version == blueprint.Template.PluginOwner.PluginVersion &&
 			candidate.Enabled && candidate.EvidenceGeneration() > 0 && candidate.ComponentFingerprint != "" {
@@ -162,7 +165,7 @@ func (r activationResolver) Resolve(token string) (string, error) {
 		return "", projectconnection.ErrUnavailable
 	}
 	for _, row := range rows {
-		if row.Name == r.binding.ProjectFile && !row.IsDir && !row.IsLink && !row.Unreadable &&
+		if row.Name == r.binding.ProjectFile && projectEntryRow(row) &&
 			row.Identity == r.binding.ProjectFileIdentity {
 			return filepath.Join(root.Path, r.binding.RelativeFolder), nil
 		}
@@ -247,9 +250,11 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 	if err != nil || partial {
 		return ActivationReview{}, ErrUnavailable
 	}
+	// A project folder (R13) is bound by its identity as a file is: one replaced
+	// or changed since is refused at the commit.
 	fileIdentity := ""
 	for _, row := range rows {
-		if row.Name == selectedFile && !row.IsDir && !row.IsLink && !row.Unreadable {
+		if row.Name == selectedFile && projectEntryRow(row) {
 			fileIdentity = row.Identity
 			break
 		}
@@ -257,7 +262,7 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 	if fileIdentity == "" {
 		return ActivationReview{}, ErrConflict
 	}
-	template, provider, err := a.providerFor(scope, eligible.BlueprintID)
+	template, provider, err := a.providerFor(scope, eligible.BlueprintID, selectedFile)
 	if err != nil {
 		return ActivationReview{}, err
 	}
@@ -378,7 +383,7 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 	if review.ConsumedAt != nil || review.Revision != doc.Revision {
 		return ActivationResult{}, ErrConflict
 	}
-	template, provider, err := a.providerFor(scope, binding.BlueprintID)
+	template, provider, err := a.providerFor(scope, binding.BlueprintID, binding.ProjectFile)
 	if err != nil || provider.EvidenceGeneration() != binding.ProviderGeneration ||
 		provider.ComponentFingerprint != binding.ProviderFingerprint || !provider.InstalledAt.Equal(binding.ProviderInstalledAt) {
 		return ActivationResult{}, ErrUnavailable
@@ -451,10 +456,11 @@ func (s *ActivationService) commit(ctx context.Context, scope Scope, entryID, to
 			if listErr != nil || owner == nil || !plugin.IndependentHomeProviderEvidenceAvailable(installed, owner) {
 				return false
 			}
-			selected, _, ambiguous := compatibleProjectBlueprint(installed, owner, scope)
-			if ambiguous || selected == nil || selected.QualifiedID != binding.BlueprintID {
+			team, match := teamForFileType(compatibleProjectTeams(installed, owner, scope), filepath.Ext(binding.ProjectFile))
+			if match != teamOne || team.blueprint.QualifiedID != binding.BlueprintID {
 				return false
 			}
+			selected := team.blueprint
 			for _, candidate := range installed {
 				if candidate.Name == selected.Template.PluginOwner.PluginID && candidate.Version == selected.Template.PluginOwner.PluginVersion &&
 					candidate.Enabled && candidate.ComponentFingerprint == binding.ProviderFingerprint &&

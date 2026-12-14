@@ -42,10 +42,17 @@ type librarySharingView struct {
 	// to add its shared assistant (FR16).
 	OfferDismissed bool `json:"offer_dismissed,omitempty"`
 	// TeamDigest is what turning sharing on (or reviewing it) agrees to: the
-	// installed blueprint's team. The browser sends it back unchanged.
+	// installed blueprint's team. The browser sends it back unchanged; it also
+	// names the team when the Base has more than one (plain-song-team).
 	TeamDigest string `json:"team_digest,omitempty"`
+	// ReadsNothing says the team is the Base's own (the plain song team): its
+	// assistant never reads the songs' project files, whatever song details
+	// say, and cannot see inside them (plain-song-team R4, R19).
+	ReadsNothing bool `json:"reads_nothing,omitempty"`
 }
 
+// projectTeamFor is the Base-level team: the one song team another package
+// provides, or the Base's own when it is the only one (plain-song-team).
 func (h *Handler) projectTeamFor(scope projectlibrary.Scope, home *workspace.Workspace) (projectlibrary.ProjectTeam, bool) {
 	if h.projectTeamOverride != nil {
 		return h.projectTeamOverride(scope, home)
@@ -53,14 +60,135 @@ func (h *Handler) projectTeamFor(scope projectlibrary.Scope, home *workspace.Wor
 	return h.installedProjectTeam(scope, home)
 }
 
+// sharingTeam is one song team whose shared assistant the Base may have.
+// Additional is a team beside the Base-level one, such as the plain song team
+// beside an app plugin's: it keeps its own "Not now" (plain-song-team).
+type sharingTeam struct {
+	team       projectlibrary.ProjectTeam
+	additional bool
+}
+
+func (t sharingTeam) staffing() projectstaffing.Team {
+	return projectstaffing.Team{PluginID: t.team.PluginID, BlueprintID: t.team.BlueprintID, Digest: t.team.Digest,
+		Roles: t.team.Roles, Additional: t.additional}
+}
+
+// sharingTeams are the Base's song teams, the Base-level one first: each has
+// its own shared assistant and its own switch (plain-song-team R16, R17).
+func (h *Handler) sharingTeams(scope projectlibrary.Scope, home *workspace.Workspace) []sharingTeam {
+	base, baseOK := h.projectTeamFor(scope, home)
+	var teams []sharingTeam
+	if baseOK && len(base.Roles) > 0 {
+		teams = append(teams, sharingTeam{team: base})
+	}
+	if h.projectTeamOverride != nil || h.installedPluginLister == nil || home == nil {
+		return teams
+	}
+	state := home.GetAssistantProgramState()
+	owner := state.HomeProvider
+	if owner == nil && state.GroupTemplate != nil {
+		owner = state.GroupTemplate.ProgramHomeOwner
+	}
+	installed, err := h.installedPluginLister.List()
+	if err != nil || owner == nil {
+		return teams
+	}
+	for _, team := range projectlibrary.CompatibleProjectTeams(installed, owner, scope) {
+		if baseOK && team.PluginID == base.PluginID && team.BlueprintID == base.BlueprintID {
+			continue
+		}
+		teams = append(teams, sharingTeam{team: team, additional: true})
+	}
+	return teams
+}
+
+// sharingTeamFor is the team a request names by its team digest, or the
+// Base-level team when it names none. A digest no team has now is answered
+// with the Base-level team, whose own digest check then says it changed.
+func (h *Handler) sharingTeamFor(scope projectlibrary.Scope, home *workspace.Workspace, teamDigest string) (sharingTeam, bool) {
+	teams := h.sharingTeams(scope, home)
+	if teamDigest != "" {
+		for _, team := range teams {
+			if team.team.Digest == teamDigest {
+				return team, true
+			}
+		}
+	}
+	for _, team := range teams {
+		if !team.additional {
+			return team, true
+		}
+	}
+	return sharingTeam{}, false
+}
+
+// songSharingTeam is the team a song was put on the map with.
+func (h *Handler) songSharingTeam(scope projectlibrary.Scope, home *workspace.Workspace, pluginID, blueprintID string) (sharingTeam, bool) {
+	for _, team := range h.sharingTeams(scope, home) {
+		if team.team.PluginID == pluginID && team.team.BlueprintID == blueprintID {
+			return team, true
+		}
+	}
+	return sharingTeam{}, false
+}
+
+// entrySharingTeam is the team a catalog song would be put on the map with,
+// from its eligibility (the qualified blueprint picked by its file type).
+func (h *Handler) entrySharingTeam(ctx context.Context, scope projectlibrary.Scope, home *workspace.Workspace, entryID string) (sharingTeam, bool) {
+	opener := h.libraryOpener()
+	if opener == nil || entryID == "" {
+		return sharingTeam{}, false
+	}
+	eligible, err := opener.Eligibility(ctx, scope, entryID)
+	if err != nil {
+		return sharingTeam{}, false
+	}
+	return h.blueprintSharingTeam(scope, home, eligible.BlueprintID)
+}
+
+// blueprintSharingTeam is the team of a qualified blueprint ID
+// ("plugin:<plugin>:<blueprint>"), as eligibility names a song's team.
+func (h *Handler) blueprintSharingTeam(scope projectlibrary.Scope, home *workspace.Workspace, qualifiedID string) (sharingTeam, bool) {
+	if qualifiedID == "" {
+		return sharingTeam{}, false
+	}
+	for _, team := range h.sharingTeams(scope, home) {
+		if "plugin:"+team.team.PluginID+":"+team.team.BlueprintID == qualifiedID {
+			return team, true
+		}
+	}
+	return sharingTeam{}, false
+}
+
 func (h *Handler) agentExists(name string) bool {
 	return strings.TrimSpace(name) != "" && h.projectStaffing.AgentExists(name)
 }
 
-// librarySharing reads the Home's consent against the installed blueprint.
+// librarySharing reads the Home's consent against the Base-level team.
 func (h *Handler) librarySharing(scope projectlibrary.Scope, home *workspace.Workspace) librarySharingView {
-	team, ok := h.projectTeamFor(scope, home)
-	if !ok || len(team.Roles) == 0 || home == nil {
+	team, ok := h.sharingTeamFor(scope, home, "")
+	if !ok {
+		return librarySharingView{State: sharingUnavailable}
+	}
+	return h.librarySharingFor(home, team)
+}
+
+// librarySharingMore are the views of the Base's other teams' assistants, each
+// with its own switch (plain-song-team R17). Empty for a Base with one team.
+func (h *Handler) librarySharingMore(scope projectlibrary.Scope, home *workspace.Workspace) []librarySharingView {
+	var views []librarySharingView
+	for _, team := range h.sharingTeams(scope, home) {
+		if team.additional {
+			views = append(views, h.librarySharingFor(home, team))
+		}
+	}
+	return views
+}
+
+// librarySharingFor reads the Home's consent for one team.
+func (h *Handler) librarySharingFor(home *workspace.Workspace, shared sharingTeam) librarySharingView {
+	team := shared.team
+	if len(team.Roles) == 0 || home == nil {
 		return librarySharingView{State: sharingUnavailable}
 	}
 	labels := make([]string, 0, len(team.Roles))
@@ -68,10 +196,12 @@ func (h *Handler) librarySharing(scope projectlibrary.Scope, home *workspace.Wor
 		labels = append(labels, role.Label)
 	}
 	view := librarySharingView{State: sharingNone, RoleLabel: strings.Join(labels, ", "), TeamDigest: team.Digest}
-	if state := home.GetAssistantProgramState(); state != nil && state.ProjectStaffingOfferDismissedAt != nil {
-		view.OfferDismissed = true
+	state := home.GetAssistantProgramState()
+	if owner := state.HomeProvider; owner != nil && strings.EqualFold(owner.PluginID, team.PluginID) {
+		view.ReadsNothing = true
 	}
-	consent := home.GetAssistantProgramState().GetProjectStaffingConsent()
+	view.OfferDismissed = state.StaffingOfferDismissed(team.PluginID, team.BlueprintID, !shared.additional)
+	consent := state.StaffingConsentFor(team.PluginID, team.BlueprintID)
 	if consent == nil || consent.Validate() != nil || !consent.Covers(team.PluginID, team.BlueprintID) {
 		return view
 	}
@@ -100,12 +230,18 @@ type sharedAssistantOffer struct {
 	CanHire bool   `json:"can_hire"`
 }
 
+// sharedAssistantOffer is the Base's first open offer to add a team's shared
+// assistant, the Base-level team's first ("Add your Song Assistant" once the app's
+// is answered; plain-song-team R17).
 func (h *Handler) sharedAssistantOffer(scope projectlibrary.Scope, home *workspace.Workspace) *sharedAssistantOffer {
-	sharing := h.librarySharing(scope, home)
-	if sharing.State != sharingNone || sharing.Hired || sharing.OfferDismissed {
-		return nil
+	for _, team := range h.sharingTeams(scope, home) {
+		sharing := h.librarySharingFor(home, team)
+		if sharing.State != sharingNone || sharing.Hired || sharing.OfferDismissed {
+			continue
+		}
+		return &sharedAssistantOffer{Label: sharing.RoleLabel, CanHire: h.assistantLibraryProviderEvidence(scope, home)}
 	}
-	return &sharedAssistantOffer{Label: sharing.RoleLabel, CanHire: h.assistantLibraryProviderEvidence(scope, home)}
+	return nil
 }
 
 type librarySharingRequest struct {
@@ -144,7 +280,13 @@ func (h *Handler) SetAssistantLibrarySharing(w http.ResponseWriter, r *http.Requ
 		_ = orihttp.RespondConflict(w, "Sharing the assistant is unavailable")
 		return
 	}
-	current := h.librarySharing(scope, home)
+	// Each team's assistant has its own switch; the request names its team by
+	// the digest the switch showed, and no digest is the Base-level team's.
+	shared, found := h.sharingTeamFor(scope, home, request.TeamDigest)
+	current := librarySharingView{State: sharingUnavailable}
+	if found {
+		current = h.librarySharingFor(home, shared)
+	}
 	if current.State == sharingUnavailable {
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 			"error": "No installed blueprint opens this Base's projects, so there is no assistant to share.", "reason": sharingUnavailable,
@@ -153,7 +295,7 @@ func (h *Handler) SetAssistantLibrarySharing(w http.ResponseWriter, r *http.Requ
 	}
 	consents := h.projectStaffing.Consents()
 	if request.Enabled && request.Hire {
-		h.hireLibrarySharedAssistant(w, r, scope, home, current, request)
+		h.hireLibrarySharedAssistant(w, r, scope, home, shared, current, request)
 		return
 	}
 	unlock := h.lockHomeStaffing(home.ID)
@@ -166,7 +308,7 @@ func (h *Handler) SetAssistantLibrarySharing(w http.ResponseWriter, r *http.Requ
 		if !freshOK {
 			return
 		}
-		plan := h.homeStaffingPlan(scope, home)
+		plan := h.homeStaffingPlanFor(scope, home, shared)
 		if !plan.CanReviewSharing || plan.Sharing.TeamDigest != request.TeamDigest {
 			_ = orihttp.RespondConflict(w, "Assistant sharing changed. Review the current choice again.")
 			return
@@ -175,7 +317,7 @@ func (h *Handler) SetAssistantLibrarySharing(w http.ResponseWriter, r *http.Requ
 	}
 	if !request.Enabled {
 		if current.State == sharingOn || current.State == sharingStale {
-			if _, err := consents.Revoke(home.ID); err != nil {
+			if _, err := consents.RevokeFor(home.ID, shared.team.PluginID, shared.team.BlueprintID); err != nil {
 				respondSharingError(w, err)
 				return
 			}
@@ -188,16 +330,17 @@ func (h *Handler) SetAssistantLibrarySharing(w http.ResponseWriter, r *http.Requ
 			})
 			return
 		}
-		team, ok := h.projectTeamFor(scope, home)
+		fresh, ok := h.sharingTeamFor(scope, home, request.TeamDigest)
 		if !ok {
 			respondSharingError(w, errors.New("team unavailable"))
 			return
 		}
+		team := fresh.team
 		// Grant exactly the team the person saw, read again inside the turn.
 		if team.Digest != request.TeamDigest {
 			_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 				"error": "The assistant changed while you were looking. Review it again.", "reason": "sharing_changed",
-				"sharing": h.librarySharing(scope, home),
+				"sharing": h.librarySharingFor(home, fresh),
 			})
 			return
 		}
@@ -236,14 +379,15 @@ func (h *Handler) hireSharedAssistant(ctx context.Context, scope projectlibrary.
 	if teamDigest != current.TeamDigest {
 		return ErrBaseAssistantChanged
 	}
-	team, ok := h.projectTeamFor(scope, home)
+	fresh, ok := h.sharingTeamFor(scope, home, teamDigest)
+	team := fresh.team
 	if !ok || team.Digest != teamDigest {
 		return ErrBaseAssistantChanged
 	}
 	if h.sharedAgentCreator == nil || h.projectStaffing == nil {
 		return ErrBaseAssistantUnavailable
 	}
-	shared := projectstaffing.Team{PluginID: team.PluginID, BlueprintID: team.BlueprintID, Digest: team.Digest, Roles: team.Roles}
+	shared := fresh.staffing()
 	grant := workspace.ProjectStaffingConsentGrant{
 		Source: workspace.ProjectStaffingConsentHomeSwitch, PluginID: team.PluginID,
 		BlueprintID: team.BlueprintID, TeamDigest: team.Digest,
@@ -278,7 +422,13 @@ func (h *Handler) HireBaseAssistant(ctx context.Context, ownerUserID, homeID, te
 	if err != nil || home == nil || h.projectStaffing == nil {
 		return "", ErrPortfolioSetupUnavailable
 	}
-	current := h.librarySharing(scope, home)
+	// The team the owner was shown, by its digest: Set up Base hires each
+	// team's assistant on its own line (plain-song-team R17).
+	shared, found := h.sharingTeamFor(scope, home, teamDigest)
+	if !found {
+		return "", ErrBaseAssistantUnavailable
+	}
+	current := h.librarySharingFor(home, shared)
 	switch {
 	case current.State == sharingUnavailable:
 		return "", ErrBaseAssistantUnavailable
@@ -287,29 +437,28 @@ func (h *Handler) HireBaseAssistant(ctx context.Context, ownerUserID, homeID, te
 	}
 	var names map[string]string
 	if name = strings.TrimSpace(name); name != "" {
-		team, ok := h.projectTeamFor(scope, home)
-		if !ok || len(team.Roles) != 1 {
+		if len(shared.team.Roles) != 1 {
 			return "", ErrBaseAssistantChanged
 		}
-		names = map[string]string{team.Roles[0].ID: name}
+		names = map[string]string{shared.team.Roles[0].ID: name}
 	}
 	if err := h.hireSharedAssistant(ctx, scope, home, current, teamDigest, requestID, names); err != nil {
 		return "", err
 	}
-	return h.librarySharing(scope, h.reloadHome(home)).AgentName, nil
+	return h.librarySharingFor(h.reloadHome(home), shared).AgentName, nil
 }
 
 // hireLibrarySharedAssistant is the switch turned on with hire: the owner's yes
 // to the Home's offer, through hireSharedAssistant.
 func (h *Handler) hireLibrarySharedAssistant(w http.ResponseWriter, r *http.Request, scope projectlibrary.Scope,
-	home *workspace.Workspace, current librarySharingView, request librarySharingRequest) {
+	home *workspace.Workspace, shared sharingTeam, current librarySharingView, request librarySharingRequest) {
 	err := h.hireSharedAssistant(r.Context(), scope, home, current, request.TeamDigest, request.RequestID, nil)
 	switch {
 	case err == nil:
 	case errors.Is(err, ErrBaseAssistantChanged):
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 			"error": "The assistant changed while you were looking. Review it again.", "reason": "sharing_changed",
-			"sharing": h.librarySharing(scope, home),
+			"sharing": h.librarySharingFor(home, shared),
 		})
 		return
 	case errors.Is(err, ErrBaseAssistantUnavailable):
@@ -318,13 +467,13 @@ func (h *Handler) hireLibrarySharedAssistant(w http.ResponseWriter, r *http.Requ
 	case errors.Is(err, projectstaffing.ErrNoModel):
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 			"error": "Choose a model for new agents first, then add the assistant.", "reason": staffingNeedsModel,
-			"sharing": h.librarySharing(scope, h.reloadHome(home)),
+			"sharing": h.librarySharingFor(h.reloadHome(home), shared),
 		})
 		return
 	case errors.Is(err, projectstaffing.ErrReservationHeld):
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 			"error": "An agent with the assistant's name already exists, and Ori did not make it for this Base.", "reason": staffingReconcile,
-			"sharing": h.librarySharing(scope, h.reloadHome(home)),
+			"sharing": h.librarySharingFor(h.reloadHome(home), shared),
 		})
 		return
 	default:
@@ -353,12 +502,20 @@ func (h *Handler) DismissAssistantLibrarySharingOffer(w http.ResponseWriter, r *
 	}
 	var request struct {
 		RequestID string `json:"request_id"`
+		// TeamDigest names the team whose offer this is; none is the
+		// Base-level team's (plain-song-team: each team keeps its own answer).
+		TeamDigest string `json:"team_digest,omitempty"`
 	}
 	if !decodeLibraryAction(w, r, &request) {
 		return
 	}
-	if strings.TrimSpace(request.RequestID) == "" || len(request.RequestID) > 120 {
+	if strings.TrimSpace(request.RequestID) == "" || len(request.RequestID) > 120 || len(request.TeamDigest) > 64 {
 		_ = orihttp.RespondBadRequest(w, "Invalid library request")
+		return
+	}
+	shared, found := h.sharingTeamFor(scope, home, request.TeamDigest)
+	if !found || (request.TeamDigest != "" && shared.team.Digest != request.TeamDigest) {
+		_ = orihttp.RespondConflict(w, "The assistant changed while you were looking. Review it again.")
 		return
 	}
 	err := h.workspaceTaskStore.Update(home.ID, func(current *workspace.Workspace) error {
@@ -366,11 +523,9 @@ func (h *Handler) DismissAssistantLibrarySharingOffer(w http.ResponseWriter, r *
 		if state == nil || current.GetAssistantProjectLink() != nil {
 			return workspace.ErrAssistantStationNotFound
 		}
-		if state.ProjectStaffingOfferDismissedAt != nil {
+		if !state.DismissStaffingOffer(shared.team.PluginID, shared.team.BlueprintID, !shared.additional, time.Now()) {
 			return errSharingOfferUnchanged
 		}
-		now := time.Now().UTC()
-		state.ProjectStaffingOfferDismissedAt = &now
 		current.SetAssistantProgramState(state)
 		return nil
 	})
@@ -395,11 +550,14 @@ func (h *Handler) ReAddAssistantLibrarySharing(w http.ResponseWriter, r *http.Re
 	}
 	var request struct {
 		RequestID string `json:"request_id"`
+		// TeamDigest names the team whose assistant is gone; none is the
+		// Base-level team's.
+		TeamDigest string `json:"team_digest,omitempty"`
 	}
 	if !decodeLibraryAction(w, r, &request) {
 		return
 	}
-	if strings.TrimSpace(request.RequestID) == "" || len(request.RequestID) > 120 {
+	if strings.TrimSpace(request.RequestID) == "" || len(request.RequestID) > 120 || len(request.TeamDigest) > 64 {
 		_ = orihttp.RespondBadRequest(w, "Invalid library request")
 		return
 	}
@@ -407,20 +565,21 @@ func (h *Handler) ReAddAssistantLibrarySharing(w http.ResponseWriter, r *http.Re
 		_ = orihttp.RespondConflict(w, "Sharing the assistant is unavailable")
 		return
 	}
-	current := h.librarySharing(scope, home)
+	shared, found := h.sharingTeamFor(scope, home, request.TeamDigest)
+	if !found {
+		respondSharingError(w, errors.New("team unavailable"))
+		return
+	}
+	current := h.librarySharingFor(home, shared)
 	if !current.AssistantMissing {
 		// Nothing to replace (it exists, or none was made yet): an answer, not an error.
 		h.respondSharing(w, scope, home.ID)
 		return
 	}
-	team, ok := h.projectTeamFor(scope, home)
-	if !ok {
-		respondSharingError(w, errors.New("team unavailable"))
-		return
-	}
+	team := shared.team
 	unlock := h.lockHomeStaffing(home.ID)
 	defer unlock()
-	consent := home.GetAssistantProgramState().GetProjectStaffingConsent()
+	consent := home.GetAssistantProgramState().StaffingConsentFor(team.PluginID, team.BlueprintID)
 	for _, role := range team.Roles {
 		entry, covered := consent.Role(role.ID)
 		if !covered || entry.AgentName == "" || h.agentExists(entry.AgentName) {
@@ -440,7 +599,8 @@ func (h *Handler) respondSharing(w http.ResponseWriter, scope projectlibrary.Sco
 		_ = orihttp.RespondConflict(w, "The Base could not be read back")
 		return
 	}
-	_ = orihttp.RespondSuccess(w, map[string]any{"sharing": h.librarySharing(scope, home)})
+	_ = orihttp.RespondSuccess(w, map[string]any{"sharing": h.librarySharing(scope, home),
+		"more_sharing": h.librarySharingMore(scope, home)})
 }
 
 func respondSharingError(w http.ResponseWriter, err error) {

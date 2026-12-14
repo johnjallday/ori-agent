@@ -228,10 +228,13 @@ function building(doc, el, song, staffFace) {
   return tile;
 }
 
-function tiles(doc, el, songs, staffFace) {
+function tiles(doc, el, songs, staff) {
   const row = el(doc, 'div', `${P}-tiles`);
   const { shown, more } = pictureTiles(songs);
-  for (const song of shown) row.append(building(doc, el, song, staffFace));
+  // Each song may get a different team's assistant (plain-song-team).
+  const faceOf = song =>
+    typeof staff?.badgeFor === 'function' ? staff.badgeFor(song) : staff?.badge || '';
+  for (const song of shown) row.append(building(doc, el, song, faceOf(song)));
   if (more) row.append(el(doc, 'span', `${P}-more`, `+${more} more`));
   return row;
 }
@@ -241,8 +244,10 @@ const DISTRICT_STATE = { new: 'new group', existing: 'on the Map', promote: 'bec
 /**
  * The picture: the Base as a district, each chosen group a district inside it,
  * each song a building. `staff` ({ name, face }) draws the assistant in the
- * Base's crew and on each building. Decorative: its words are in the line
- * under it and in its label.
+ * Base's crew and on each building; with `crew` ([{ name, face }]) several
+ * assistants stand in the crew, `badgeFor(song)` is each building's face and
+ * `spoken` says who is on which. Decorative: its words are in the line under
+ * it and in its label.
  */
 export function renderPlacementPicture(
   doc,
@@ -252,10 +257,8 @@ export function renderPlacementPicture(
 ) {
   const map = el(doc, 'div', P);
   map.setAttribute('role', 'img');
-  map.setAttribute(
-    'aria-label',
-    `${picture.spoken}${staff ? ` ${staff.name} is on each one.` : ''}`
-  );
+  const spoken = staff ? staff.spoken || ` ${staff.name} is on each one.` : '';
+  map.setAttribute('aria-label', `${picture.spoken}${spoken}`);
   map.setAttribute('data-map-picture', '');
   const base = el(doc, 'div', `${P}-district is-base`);
   const tag = el(doc, 'span', `${P}-tag`);
@@ -263,10 +266,12 @@ export function renderPlacementPicture(
   base.append(tag);
   if (staff) {
     const crew = el(doc, 'div', `${P}-crew`);
-    const face = el(doc, 'span', `${P}-face`);
-    face.setAttribute('aria-hidden', 'true');
-    face.innerHTML = staff.face || '';
-    crew.append(face, el(doc, 'span', null, staff.name));
+    for (const member of staff.crew || [{ name: staff.name, face: staff.face }]) {
+      const face = el(doc, 'span', `${P}-face`);
+      face.setAttribute('aria-hidden', 'true');
+      face.innerHTML = member.face || '';
+      crew.append(face, el(doc, 'span', null, member.name));
+    }
     base.append(crew);
   }
   picture.districts.forEach((district, index) => {
@@ -282,10 +287,10 @@ export function renderPlacementPicture(
       ),
       el(doc, 'em', null, `${district.songs.length} · ${DISTRICT_STATE[district.state]}`)
     );
-    box.append(label, tiles(doc, el, district.songs, staff?.badge || ''));
+    box.append(label, tiles(doc, el, district.songs, staff));
     base.append(box);
   });
-  if (picture.loose.length) base.append(tiles(doc, el, picture.loose, staff?.badge || ''));
+  if (picture.loose.length) base.append(tiles(doc, el, picture.loose, staff));
   map.append(base);
   return map;
 }

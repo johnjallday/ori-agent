@@ -338,7 +338,7 @@ func (h *folderSetupHost) facts(ctx context.Context, req personalassistant.Folde
 				return foldersetup.PlanFacts{}, err
 			}
 			facts.HomeExists, facts.HomeName, facts.Destination = true, home.Name, destination
-			facts.SharingOff = reviewedHomeSharingOff(h.builder, req.UserID, target.provider.Key)
+			facts.SharingOff = reviewedHomeSharingOff(h.builder, req.UserID, target.provider.Key, target.entry.PluginID, target.entry.ExpectedBlueprintID)
 		} else {
 			destination, err := h.ReadSetupDestination(ctx, req)
 			if err != nil || destination == nil {
@@ -367,9 +367,10 @@ func (h *folderSetupHost) facts(ctx context.Context, req personalassistant.Folde
 }
 
 // reviewedHomeSharingOff says the owner's Home for a reviewed provider has a
-// shared-assistant consent that was switched off. Anything unreadable is false:
-// the plan then simply does not mention the switch.
-func reviewedHomeSharingOff(b *ServerBuilder, userID, providerKey string) bool {
+// shared-assistant consent for this team (the integration's blueprint) that
+// was switched off. Anything unreadable is false: the plan then simply does
+// not mention the switch.
+func reviewedHomeSharingOff(b *ServerBuilder, userID, providerKey, pluginID, blueprintID string) bool {
 	if b == nil || b.workspaceFileStore == nil {
 		return false
 	}
@@ -383,7 +384,7 @@ func reviewedHomeSharingOff(b *ServerBuilder, userID, providerKey string) bool {
 		if err != nil || station == nil {
 			return false
 		}
-		consent := station.GetAssistantProgramState().GetProjectStaffingConsent()
+		consent := station.GetAssistantProgramState().StaffingConsentFor(pluginID, blueprintID)
 		return consent != nil && consent.Validate() == nil && consent.RevokedAt != nil
 	}
 	return false

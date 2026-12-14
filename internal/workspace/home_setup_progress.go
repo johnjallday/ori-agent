@@ -85,11 +85,11 @@ func (p *HomeSetupProgress) Valid() bool {
 func (p *HomeSetupProgress) Open() bool { return p.Valid() && p.EndedAt == nil }
 
 // GetHomeSetup is the Base's set-up record, or nil when it has none.
-func (s *AssistantProgramState) GetHomeSetup() *HomeSetupProgress {
-	if s == nil {
+func (state *AssistantProgramState) GetHomeSetup() *HomeSetupProgress {
+	if state == nil {
 		return nil
 	}
-	return s.HomeSetup
+	return state.HomeSetup
 }
 
 // RecordHomeSetupRoot notes the song folder an open set-up connected. It

@@ -466,7 +466,17 @@ test('loadStaffingPlan reads the plan and turns a failed read into a blocker', a
         plan: 'create',
         agent_name: 'REAPER Assistant',
         role_label: 'REAPER Assistant',
-        sharing: { state: 'on', team_digest: DIGEST }
+        blueprint_id: 'plugin:reaper-plugin:reaper-song',
+        sharing: { state: 'on', team_digest: DIGEST },
+        others: [
+          {
+            plan: 'join',
+            agent_name: 'Song Assistant',
+            role_label: 'Song Assistant',
+            blueprint_id: 'plugin:music-project-management:plain-song',
+            sharing: { state: 'on', team_digest: 'e'.repeat(64) }
+          }
+        ]
       }
     })
   );
@@ -476,7 +486,20 @@ test('loadStaffingPlan reads the plan and turns a failed read into a blocker', a
     roleLabel: 'REAPER Assistant',
     message: '',
     teamDigest: DIGEST,
-    canReviewSharing: false
+    blueprintId: 'plugin:reaper-plugin:reaper-song',
+    canReviewSharing: false,
+    // The other teams' plans, read the same way (plain-song-team R16).
+    others: [
+      {
+        plan: 'join',
+        agentName: 'Song Assistant',
+        roleLabel: 'Song Assistant',
+        message: '',
+        teamDigest: 'e'.repeat(64),
+        blueprintId: 'plugin:music-project-management:plain-song',
+        canReviewSharing: false
+      }
+    ]
   });
   const broken = await loadStaffingPlan(
     fakeClient({
@@ -487,6 +510,22 @@ test('loadStaffingPlan reads the plan and turns a failed read into a blocker', a
   );
   assert.equal(broken.plan, 'unreadable');
   assert.equal(staffingDisclosure(broken, 2).canStaff, false);
+});
+
+test('one song asks for its own team’s plan (plain-song-team R16)', async () => {
+  const plan = await loadStaffingPlan(
+    fakeClient({
+      '/staffing?entry_id=set%2F1': {
+        plan: 'join',
+        agent_name: 'Song Assistant',
+        role_label: 'Song Assistant',
+        sharing: { state: 'on', team_digest: DIGEST }
+      }
+    }),
+    'set/1'
+  );
+  assert.equal(plan.roleLabel, 'Song Assistant');
+  assert.equal(staffingDisclosure(plan, 1).staffLabel, 'Also add your shared Song Assistant');
 });
 
 test('staffingDisclosure names the effect, or the reason there is none', () => {

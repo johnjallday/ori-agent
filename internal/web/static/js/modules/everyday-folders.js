@@ -1,9 +1,12 @@
+import { playEveryday, walkFromHQ } from './everyday-map.js';
+import { openRoles, portrait, renderTeam, roles, teamDraft } from './everyday-team.js';
+
 // A host-written chat card, never a message or an attachment. Only the
 // server's opaque reviews go back on confirmation; paths are display only.
 const folders = {
-  documents: ['Documents', 'Projects and records'],
-  downloads: ['Downloads', 'An inbox for new files'],
-  desktop: ['Desktop', 'Screenshots and work in progress']
+  documents: ['Documents', 'Library', 'Find projects and records'],
+  downloads: ['Downloads', 'Mailroom', 'Sort new arrivals'],
+  desktop: ['Desktop', 'Workbench', 'Organize screenshots and loose files']
 };
 
 export function welcomeAllowed({ hq, welcome, seen, search, hash, busy, draft, conversation }) {
@@ -66,7 +69,7 @@ async function request(hq, action, extra = {}) {
   if (!response.ok) throw new Error('Quick setup unavailable');
   const result = await response.json();
   if (!Array.isArray(result.folders)) throw new Error('Could not check folders');
-  return result.folders;
+  return result.folders.map(row => ({ ...row, models: result.models || [] }));
 }
 
 function init() {
@@ -138,7 +141,7 @@ function init() {
     control.type = 'button';
     control.className = `modern-btn modern-btn-sm modern-btn-${primary ? 'primary' : 'secondary'}`;
     control.textContent = label;
-    control.addEventListener('click', run);
+    if (run) control.addEventListener('click', run);
     actions.append(control);
     return control;
   }
@@ -148,8 +151,14 @@ function init() {
   }
   function present() {
     card.hidden = false;
-    title.focus({ preventScroll: true });
-    card.scrollIntoView({ block: 'start' });
+    // Let the drawer own scrolling. Following the conversation tail would
+    // hide the heading or the first refused hire on short screens.
+    const issue = card.querySelector('.everyday-error:not([hidden])')?.closest('.everyday-role');
+    const focus = issue?.querySelector('input[type="text"]') || title;
+    focus.focus({ preventScroll: true });
+    if (window.PersonalAssistantTranscript)
+      window.PersonalAssistantTranscript.revealControl(issue || card, true);
+    else (issue || card).scrollIntoView({ block: 'start' });
   }
   function review(rows) {
     const checked = new Set();
@@ -165,15 +174,20 @@ function init() {
       : 'Choose the folders you want on Home. Your files stay where they are.';
     const selected = () => selectedReviews(rows, checked);
     const submit = button('', () => void confirm(selected()), true);
-    submit.hidden = ready;
+    submit.hidden = !rows.some(row => row.review && !row.problem && !row.workspace_id);
     const update = () => {
       const count = Object.keys(selected()).length;
       submit.textContent = setupLabel(count);
       submit.disabled = count === 0;
     };
     for (const row of rows) {
-      const [name, purpose] = folders[row.key];
+      const [name, building, purpose] = folders[row.key];
       const label = document.createElement('label');
+      label.className = 'everyday-folder';
+      const preview = document.createElement('span');
+      preview.innerHTML = window.OriWorkspaceBuildingArt.svgForVariant(row.key, {
+        context: 'chat'
+      });
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.value = row.key;
@@ -187,20 +201,31 @@ function init() {
       });
       const copy = document.createElement('span');
       const heading = document.createElement('strong');
-      heading.textContent = name;
-      copy.append(heading, ` · ${purpose}`);
-      const existing =
-        row.workspace_id && `Already connected${row.manager ? ` · ${row.manager}` : ''}`;
+      heading.textContent = `${name} · ${building}`;
+      copy.append(heading);
+      if (!row.workspace_id && !row.problem) copy.append(document.createElement('br'), purpose);
+      const role = row.hire_review ? 'Open role' : row.manager;
+      const existing = row.workspace_id && `Already connected${role ? ` · ${role}` : ''}`;
       for (const line of [row.path, row.problem || existing]) {
         if (!line) continue;
         const note = document.createElement('small');
         note.textContent = line;
         copy.append(note);
       }
-      label.append(box, copy);
+      label.append(box, preview, copy);
       choices.append(label);
     }
     update();
+    const unplaced = rows.filter(
+      row => row.hire_review && window.OriWorkspaceMap?.needsPlacement(row.workspace_id)
+    );
+    if (unplaced.length)
+      button(
+        'Retry layout',
+        () =>
+          void place(rows, setupResult(rows, {}, new Set(unplaced.map(row => row.workspace_id))))
+      );
+    if (openRoles(rows).length) button('Meet your team', () => team(rows), true);
     if (ready) offerNext(rows, () => review(rows));
     button(ready ? 'Done' : 'Maybe later', later);
     button('Show me a project folder', () => {
@@ -209,9 +234,133 @@ function init() {
     });
     present();
   }
+  function team(rows, previous, outcome) {
+    const drafts = teamDraft(rows, previous);
+    choices.replaceChildren();
+    actions.replaceChildren();
+    access.hidden = false;
+    const problem = rows.some(row => row.hire_problem);
+    title.textContent = problem ? 'Check your team' : 'Meet your team';
+    const filled = rows
+      .filter(row => row.manager)
+      .map(row => `${folders[row.key][0]}: ${row.manager}.`);
+    status.textContent = [
+      `${drafts.length} open role${drafts.length === 1 ? '' : 's'}. Choose who to hire now.`,
+      ...filled,
+      ...rows
+        .filter(row => row.hire_problem && !row.hire_review)
+        .map(row => `${folders[row.key][0]}: ${row.hire_problem}`)
+    ].join(' ');
+    const submit = button('', null, true);
+    renderTeam(choices, submit, drafts, hires => void hire(hires));
+    button('Maybe later', () => summary(rows));
+    if (outcome) replayBuild(rows, outcome);
+    present();
+  }
+  async function hire(hires) {
+    if (pending) return;
+    pending = true;
+    const version = generation;
+    for (const field of card.querySelectorAll('input, button, select')) field.disabled = true;
+    status.textContent = 'Checking names and roles…';
+    try {
+      const rows = await request(hq, 'hire', { hires });
+      if (generation !== version) return;
+      await introduce(rows, true);
+      if (generation !== version || !panel.isOpen()) return;
+      if (rows.some(row => row.hire_problem) && openRoles(rows).length) team(rows, hires);
+      else summary(rows);
+    } catch (_) {
+      if (generation !== version) return;
+      status.textContent = 'Couldn’t confirm the hires. Retry to check the same roles.';
+      actions.replaceChildren();
+      button('Retry hires', () => void hire(hires), true);
+      button('Close', later);
+      present();
+    } finally {
+      if (generation === version) pending = false;
+    }
+  }
+  async function introduce(rows, refresh = false) {
+    const version = generation;
+    const steps = rows
+      .filter(row => row.hired && row.manager)
+      .map(row => ({
+        ...row,
+        title: `${row.manager} · ${roles[row.key].title}`,
+        detail: `Hi, I’m ${row.manager}. ${roles[row.key].intro}`
+      }));
+    const map = window.OriWorkspaceMap;
+    const ids = steps.map(row => row.workspace_id);
+    const animate =
+      ids.length &&
+      map?.queueManagers &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    try {
+      const home = window.OriHomeCockpit;
+      // The refresh draws the saved team. Stage just these new arrivals first
+      // so no portrait flashes into place before its walk, even on replay.
+      if (animate) map.queueManagers(ids);
+      if (refresh && !(await home.refreshQuietly())) return;
+      if (!animate || version !== generation || !map.canPresentHQCreation() || !panel.isOpen())
+        return;
+      home.setView('map');
+      await playEveryday({
+        steps,
+        version,
+        current: () => generation === version,
+        frame: () => map.framePlaced([hq, ...ids]),
+        start: (row, index) => {
+          if (index) map.queueManagers(ids.slice(index));
+          return walkFromHQ(hq, row);
+        }
+      });
+    } catch (_) {
+      // The receipt below also works without motion, portraits or a mounted map.
+    } finally {
+      if (animate) map.queueManagers([]);
+    }
+  }
+  function summary(rows) {
+    choices.replaceChildren();
+    actions.replaceChildren();
+    access.hidden = true;
+    const count = openRoles(rows).length;
+    title.textContent = 'Your team';
+    status.textContent = count
+      ? `${count} open role${count === 1 ? '' : 's'}. Return to Quick setup anytime.`
+      : 'Your saved workspaces and managers.';
+    for (const row of rows) {
+      if (!row.workspace_id && !row.hire_problem) continue;
+      const line = document.createElement('div');
+      line.className = 'everyday-receipt';
+      const heading = document.createElement('strong');
+      heading.textContent = `${folders[row.key][0]} · ${row.manager || (row.hire_review ? 'Open role' : 'Check workspace')}`;
+      if (row.manager) line.append(portrait(row.manager, row.character));
+      line.append(heading);
+      if (row.hired || row.hire_problem) {
+        const note = document.createElement('small');
+        note.textContent = row.hire_problem || roles[row.key].intro;
+        line.append(note);
+      }
+      choices.append(line);
+    }
+    if (count) button('Meet your team', () => team(rows));
+    if (
+      rows.some(row => row.hired) &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      button('Replay introductions', async () => {
+        await introduce(rows);
+        if (!card.hidden) present();
+      });
+    offerNext(rows, () => summary(rows));
+    button('Done', later);
+    present();
+  }
   function offerNext(rows, back) {
     const downloads = rows.find(row => row.key === 'downloads' && row.look_review);
-    if (downloads) button('Take a look', () => reviewLook(downloads, back), true);
+    if (downloads) button('Review Downloads first look', () => reviewLook(downloads, back));
     const ids = rows.map(row => row.workspace_id).filter(Boolean);
     if (ids.length)
       button('Explore my map', () => {
@@ -254,7 +403,20 @@ function init() {
     button('Not now', back);
     present();
   }
+  function replayBuild(rows, outcome) {
+    if (outcome.additions.size && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      button(
+        'Replay construction',
+        () =>
+          void construction(
+            rows.filter(row => outcome.additions.has(row.workspace_id)),
+            true
+          )
+      );
+  }
   function result(rows, outcome, layoutFailed = false) {
+    if (!layoutFailed && !Object.keys(outcome.retry).length && openRoles(rows).length)
+      return team(rows, null, outcome);
     title.textContent = Object.keys(outcome.retry).length
       ? 'Some folders still need attention'
       : 'Your map is ready';
@@ -276,11 +438,39 @@ function init() {
       status.textContent += ' Placement couldn’t be confirmed. Retry just the layout.';
       button('Retry layout', () => void place(rows, outcome), true);
     }
+    if (!layoutFailed) replayBuild(rows, outcome);
+    if (openRoles(rows).length) button('Meet your team', () => team(rows));
     offerNext(rows, () => result(rows, outcome, layoutFailed));
     button('Done', later);
     present();
   }
-  async function place(rows, outcome) {
+  async function construction(built, replay = false) {
+    const version = generation;
+    const map = window.OriWorkspaceMap;
+    const ids = built.map(row => row.workspace_id);
+    try {
+      await playEveryday({
+        steps: built.map(row => ({
+          ...row,
+          title: `Building ${folders[row.key][0]}`,
+          detail: folders[row.key][1]
+        })),
+        version,
+        current: () => generation === version,
+        frame: () => map.framePlaced([hq, ...ids]),
+        start: (row, index) => {
+          map.queueBuildings(ids.slice(index + 1));
+          return map.playAssembly(row.workspace_id);
+        }
+      });
+    } catch (_) {
+      // A missing renderer never changes the saved result.
+    } finally {
+      map?.queueBuildings([]);
+      if (replay && version === generation && panel.isOpen()) present();
+    }
+  }
+  async function place(rows, outcome, built = []) {
     const ids = rows.map(row => row.workspace_id).filter(id => outcome.additions.has(id));
     if (!ids.length) return result(rows, outcome);
     const version = generation;
@@ -293,27 +483,16 @@ function init() {
     try {
       if (!current() || !map?.canPresentHQCreation()) return;
       home.setView('map');
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        map.queueBuildings(built.map(row => row.workspace_id));
       if (!(await home.refreshQuietly()) || !current()) return;
       saved = await map.placeAdditions(ids, current);
-      if (!saved || !current() || document.hidden || !transition) return;
-      const handle = transition.enter({
-        owner: 'everyday',
-        generation: version,
-        token: ids.join(',')
-      });
-      try {
-        transition.accept(handle);
-        if (map.framePlaced(ids)) {
-          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-          await new Promise(resolve => setTimeout(resolve, reduced ? 950 : 1750));
-        }
-      } finally {
-        transition.release(handle, { reveal: version === generation });
-      }
     } catch (_) {
       // Layout and presentation can never turn a confirmed workspace into
       // a second creation request. Retry reads the shared layout first.
     } finally {
+      if (saved && current()) await construction(built);
+      else map?.queueBuildings([]);
       if (version === generation && panel.isOpen()) result(rows, outcome, !saved);
     }
   }
@@ -325,7 +504,12 @@ function init() {
     status.textContent = 'Checking your selections…';
     try {
       const rows = await request(hq, 'setup', { selected });
-      if (version === generation) await place(rows, setupResult(rows, selected, additions));
+      if (version === generation)
+        await place(
+          rows,
+          setupResult(rows, selected, additions),
+          rows.filter(row => row.added && !additions?.has(row.workspace_id))
+        );
     } catch (_) {
       if (version !== generation) return;
       status.textContent = 'Couldn’t confirm the result. Retry to check these same folders.';
@@ -339,6 +523,7 @@ function init() {
   }
   async function open(manual = false) {
     if (pending || !hq || otherPresentation() || (!manual && !allowed())) return;
+    void window.CharacterCatalog?.load();
     const version = ++generation;
     pending = true;
     try {

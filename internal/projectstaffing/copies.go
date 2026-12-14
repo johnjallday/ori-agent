@@ -61,7 +61,7 @@ func carryInto(copyAgent, from *agent.Agent) {
 // song, the song's copy as it is now: Settle runs right after the staffing that
 // wrote it.
 func (s *Service) trackCopies(song Song) error {
-	consent, err := s.consents.Read(song.Home.ID)
+	consent, err := s.consents.ReadFor(song.Home.ID, song.Provider.PluginID, song.Provider.BlueprintID)
 	if err != nil || consent == nil {
 		return nil
 	}
@@ -80,6 +80,20 @@ func (s *Service) trackCopies(song Song) error {
 		}
 	}
 	return nil
+}
+
+// consentRoles is every role of every consent the Home holds, its first
+// consent's first (plain-song-team: one consent per song team).
+func (s *Service) consentRoles(homeID string) []workspace.ProjectStaffingConsentRole {
+	consents, err := s.consents.ReadAll(homeID)
+	if err != nil {
+		return nil
+	}
+	var roles []workspace.ProjectStaffingConsentRole
+	for _, consent := range consents {
+		roles = append(roles, consent.Roles...)
+	}
+	return roles
 }
 
 func tracked(role workspace.ProjectStaffingConsentRole, projectID string) bool {
@@ -116,11 +130,7 @@ func (s *Service) Carry(agentName string) (CarryReport, error) {
 	var failures []error
 	for _, homeID := range s.homesSharing(agentName) {
 		_ = s.WithHome(homeID, func(*Tx) error {
-			consent, err := s.consents.Read(homeID)
-			if err != nil || consent == nil {
-				return nil
-			}
-			for _, role := range consent.Roles {
+			for _, role := range s.consentRoles(homeID) {
 				if role.AgentName != agentName || len(role.Copies) == 0 {
 					continue
 				}
@@ -192,11 +202,7 @@ func (s *Service) InStep(agentName string) map[string]bool {
 		return inStep
 	}
 	for _, homeID := range s.homesSharing(agentName) {
-		consent, err := s.consents.Read(homeID)
-		if err != nil || consent == nil {
-			continue
-		}
-		for _, role := range consent.Roles {
+		for _, role := range s.consentRoles(homeID) {
 			if role.AgentName != agentName {
 				continue
 			}

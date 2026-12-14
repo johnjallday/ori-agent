@@ -46,7 +46,10 @@ func TestReviewedHomeSharingOffReadsTheHomesConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := &ServerBuilder{workspaceFileStore: files}
-	if reviewedHomeSharingOff(b, "local", provider.Key) {
+	off := func(user string) bool {
+		return reviewedHomeSharingOff(b, user, provider.Key, "ori-reaper", "reaper-song")
+	}
+	if off("local") {
 		t.Fatal("no Home, nothing switched off")
 	}
 	home := &workspace.Workspace{ID: "home", Name: "Music Production Home", OwnerUserID: "local", Kind: "group",
@@ -65,17 +68,21 @@ func TestReviewedHomeSharingOffReadsTheHomesConsent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if reviewedHomeSharingOff(b, "local", provider.Key) {
+	if off("local") {
 		t.Fatal("an active consent is not switched off")
 	}
 	if _, err := consents.Revoke(home.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !reviewedHomeSharingOff(b, "local", provider.Key) {
+	if !off("local") {
 		t.Fatal("a revoked consent must read as switched off")
 	}
-	if reviewedHomeSharingOff(b, "someone-else", provider.Key) {
+	if off("someone-else") {
 		t.Fatal("another user's Home was read")
+	}
+	// Another team's consent is not this team's switch (plain-song-team).
+	if reviewedHomeSharingOff(b, "local", provider.Key, provider.PluginID, "plain-song") {
+		t.Fatal("the REAPER team's switch was read as another team's")
 	}
 }
 

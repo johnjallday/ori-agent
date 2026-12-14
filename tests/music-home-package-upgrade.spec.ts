@@ -173,7 +173,36 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
           0
         )} starter words. Every ${fieldNoun} keeps its ${upgradeTags.label.toLowerCase()}.`
       : '';
+  // A release may also add the Base's own song team (plain-song-team R31,
+  // R32): one appended attachment naming a team of this package. The review
+  // names the team's apps and assistant; nothing is put on the map or hired.
+  type Attachment = { provider_plugin_id: string; blueprint_id: string; role?: string };
+  const ownTeams = (root: string): Attachment[] =>
+    (homeDeclaration(root).allowed_project_attachments || []).filter(
+      (attachment: Attachment) =>
+        attachment.provider_plugin_id === PLUGIN && attachment.role !== 'resource'
+    );
+  const addedTeam: Attachment | undefined = ownTeams(UPGRADE_PATH).find(
+    attachment => !ownTeams(PLUGIN_PATH).some(old => old.blueprint_id === attachment.blueprint_id)
+  );
+  const teamTemplate = addedTeam
+    ? JSON.parse(
+        readFileSync(
+          join(
+            UPGRADE_PATH,
+            (packageManifest(UPGRADE_PATH).blueprints || []).find(
+              (blueprint: { id: string }) => blueprint.id === addedTeam.blueprint_id
+            ).manifest
+          ),
+          'utf8'
+        )
+      )
+    : null;
+  const teamRole: string = teamTemplate?.assistant_project?.roles?.[0]?.label || '';
+  const teamNoun = String(upgradeCard?.noun_plural || 'projects').toLowerCase();
+  const addsTeam = addedTeam !== undefined;
   const adds =
+    addsTeam ||
     addsProfile ||
     addsWords ||
     Boolean(newHomeName) ||
@@ -388,6 +417,14 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       );
     }
     if (kindsLine) await expect(dialog).toContainText(kindsLine);
+    if (addsTeam) {
+      const noun = teamNoun.charAt(0).toUpperCase() + teamNoun.slice(1);
+      await expect(dialog).toContainText(
+        new RegExp(
+          `Adds a team for ${teamNoun} made in [^.]+, with a ${teamRole} you can add later\\. ${noun} keep the team they have, and nothing is put on the map until you press it\\.`
+        )
+      );
+    }
     if (!typeChanged) await expect(dialog).toContainText('adds what is listed below');
     await expect(dialog).not.toContainText('Only Base guidance changes');
   } else if (typeChanged) {

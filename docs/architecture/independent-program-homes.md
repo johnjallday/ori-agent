@@ -488,6 +488,78 @@ closed. Project creation review binds both providers and is stale if either
 generation, fingerprint, declaration digest/version, target Home, or owner state
 changes.
 
+### 3.6 A Base's own song team (`home_project_teams_v1`)
+
+Settled on 2026-12-13, before code, for songs made in apps that have no plugin
+of their own (`tasks/prd-plain-song-team.md`, PR 6a).
+
+**The Base's own package may provide a team for that same Base.** The
+reciprocal join (§3.5) resolves the project side and the Home side separately,
+each against its own pinned evidence, and never asks that the two plugin IDs
+differ (`plugin.IndependentProviderEvidenceAvailable`,
+`server.resolveIndependentProgramHome`). When one package is both, every
+condition of §3.5 still holds: both sides name the same installed package,
+generation and fingerprint; role IDs stay unique across the Base and the team;
+every role's skills ship in the package (a role with no skills passes). Nothing
+is merged: the Base declaration and the team remain two declarations with two
+digests, and a linked project still records Home provenance and project
+provenance separately, which here name the same package. Two host rules refused
+such a package before this change and keep refusing it without the feature: the
+reviewed Home provider check (§5.1) and the reviewed Base upgrade (§6.1).
+
+**The feature.** `home_project_teams_v1` means a Base's package may ship one
+project team for that Base, and a host that advertises it picks each project's
+team by its file type when a Base allows more than one. A package with a
+blueprint whose `assistant_project.home` names a Base the same package declares
+must require it. An older Ori does not know the name, refuses the release
+(`host_feature_unsupported`) and its resolver steps down to the release before.
+The same change raises the bound on required host features from 16 to 24
+(`maxRequiredHostFeatures`; a reviewed floor's bound is the same number).
+
+**What a song team declares** (any provider; what `compatibleProjectBlueprint`
+reads):
+
+1. `assistant_project` schema 1 whose `home` names the Base's provider and
+   program and accepts its version, with no `workspace_kind`;
+2. `group_requirement` schema 2, policy `required`, `assistant_project_id` set
+   to the team's ID, so the manifest requires `template_group_requirements_v1`;
+3. `project_connection` schema 1 supporting `existing_project`, whose
+   `attach_existing.entry_extensions` (at most 8) are the file types the team
+   opens;
+4. and, on the Base's side, an `allowed_project_attachments` entry naming its
+   provider, blueprint, team, schema and version range, with no
+   `workspace_kind`.
+
+**What a Base's own team may not declare.** A Base's package still contributes
+nothing a project runs (§5.1), and its own team is held to that: no capability,
+runtime requirements, setup wizard, setup quest, intake, inputs or standalone
+composition; no `new_project` mode; not a resource; and `missing_home` is
+`existing_only`, so the team is reached only from a Base that exists and never
+offers to create one. A package declares at most one such team per Base it
+declares. These rules are checked when the package is loaded
+(`plugin.ResolvePluginBlueprints`), so a release that breaks one is refused
+before install on every path.
+
+**One team per song.** When more than one installed and allowed song team fits
+a Base, each song gets the team whose entry file types include the project file
+type of the format its listing gives (`Candidate.Format`, through the host
+table). Two teams that declare that file type leave that one song
+`provider_ambiguous`; other songs are not affected. A song no team takes stays
+listed with today's words. With one team installed every answer is today's
+([project-library.md](project-library.md)).
+
+**Music Project Management 0.14.0** is the first package to use this. Its
+`requires_host_features` appends `template_group_requirements_v1` and
+`home_project_teams_v1`, in that order (18 in all). Its Base declaration keeps
+schema 1 and version 1, and appends a third allowed attachment:
+`music-project-management`, blueprint `plain-song`, team `plain-song-team`,
+team schema 1, versions 1 to 1. Its one blueprint, `plain-song` version 1,
+connects existing projects only (entry file types `.als`, `.flp`, `.logicx`,
+`.ptx`), has one required primary role, `song-assistant` ("Song Assistant"),
+with no skills, and a placeholder skeleton, which an existing-project connection
+never copies. Like every plugin blueprint it is listed in the creation catalog,
+where it needs an existing Base.
+
 ## 4. Strict validation and limits
 
 V1 uses the existing conservative identifier grammar and text controls. All
@@ -538,7 +610,8 @@ The initial root `SKILL.md` content is moved, not copied, to
 `skills/music-project-management/SKILL.md`; that file is the single canonical
 skill source. `README.md` links to it and explains both portable skill use and
 Ori package installation. The package contains the one Home contribution, no
-project blueprint or skeleton, no MCP server, no Workspace Surface service, no
+project blueprint or skeleton (from 0.14.0, one: its own plain song team, which
+runs nothing, §3.6), no MCP server, no Workspace Surface service, no
 binary/artifact, no runtime process, and no setup quest. Its validation script
 uses repository-local, non-installing checks for manifest identity, strict
 shape/versions, skill frontmatter/name, contained paths, cross-references, and
@@ -581,8 +654,11 @@ comes from the allowlist.
 2. A candidate is loadable only if it is exactly the resolved plugin, version,
    source, and format, and its surface protocol covers this build. It must
    declare every required host feature and contribute exactly one Home with the
-   reviewed program ID and schema. It must contribute no blueprint, service,
-   capability, setup quest, MCP server, or unsupported component. A newer
+   reviewed program ID and schema. It must contribute no service, capability,
+   setup quest, MCP server, or unsupported component, and no blueprint except,
+   with `home_project_teams_v1`, the Base's own team (§3.6; a resolved
+   blueprint that joins this provider's own Base and installs no capability).
+   A newer
    protocol or missing host feature steps down to an older release. Anything
    else refuses the install outright.
 3. The confirmation must echo the disclosed version. If a newer release has
@@ -783,6 +859,29 @@ the lead and each song's agents read what they did, every song keeps its tags
 in their spelling and order, and each Base draws its list from the installed
 release (`project-library.md`, "Tag kinds"). A starter word the owner removed
 stays removed across releases.
+
+**Eighth accepted class: the Base's own team (plain-song-team).** The newer
+release may add exactly one blueprint, the package's own team for a Base it
+declares (§3.6), when the installed release has none, and must then require
+`home_project_teams_v1`; that feature and `template_group_requirements_v1` are
+set aside only when the team arrives. The same Base declaration must append
+exactly one song attachment, last, naming that blueprint and team
+(`projecttemplates.AcceptedHomeChange` reports it in `AddedProjectAttachments`
+and `homeupgrade` checks it against the added team). With the team and its
+attachment set aside, the release must pass every comparison above. A second
+blueprint, a blueprint for another Base or with a capability, an attachment
+with no team or for another provider or blueprint, one not appended last, or a
+wording release that also adds a team is refused
+(`home_upgrade_not_guidance_only`). Blueprints the same in both releases are no
+change, so a later guidance release keeps the team. The plan records
+`adds_project_team` (the blueprint, its role labels and the apps of its file
+types by the host table's names; a type the table does not know names no app),
+and the review says "Adds a team for songs made in Ableton Live and Logic Pro,
+with a Song Assistant you can add later. Songs keep the team they have, and
+nothing is put on the map until you press it." The rebind writes nothing for
+it: songs already on the map keep their pins and teams, no agreement or
+assistant is made, and an open put-on-the-map review goes stale as for any
+provider change.
 
 **One release at a time (tags-by-kind).** Some changes are refused together
 (a wording change with a changed dashboard declaration, below), so a Base

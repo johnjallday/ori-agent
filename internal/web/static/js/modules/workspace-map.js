@@ -3736,6 +3736,8 @@
       selected +
       multiCls +
       (isHQ ? ' is-hq' : '') +
+      (queuedBuildings.has(ws.id) ? ' is-awaiting-build' : '') +
+      (queuedManagers.has(ws.id) ? ' is-awaiting-manager' : '') +
       // A folder agent is working on this tile: the same line that lights its
       // LED also marks the tile, so the mark ends when the look ends, fails or
       // reports (visual-hire FR18).
@@ -5162,6 +5164,8 @@
   // Entrance intent is page-local, never saved with a workspace or camera.
   var arrivingBuilds = new Map();
   var activeBuilds = new Map();
+  var queuedBuildings = new Set();
+  var queuedManagers = new Set();
   var settledBuilds = new Set();
 
   // Keeping the view centred when the container resizes.
@@ -11967,6 +11971,17 @@
     return true;
   }
 
+  // Update mounted tiles immediately. tileHTML reads the same queue when
+  // Home remounts the map (including when a new portrait finishes loading).
+  function queueTiles(ids, className) {
+    const queued = new Set(ids);
+    const container = lastMount && lastMount.container;
+    container?.querySelectorAll('.ws-map-tile[data-ws-id]').forEach(tile => {
+      tile.classList.toggle(className, queued.has(tile.dataset.wsId));
+    });
+    return queued;
+  }
+
   // Post-success flourish only. Remounted tiles inherit elapsed time, never a
   // second entrance. The coordinator owns eligibility, never the SVG.
   function playHQAssembly(workspaceId) {
@@ -11999,11 +12014,24 @@
     var observer = null;
     var settled = false;
     var started = Date.now();
-    var controller = { skip: skip, done: done };
+    var elapsed = 0;
+    var controller = { skip: skip, done: done, pause: pause, paused: false };
+    function progress() {
+      return elapsed + (controller.paused ? 0 : Date.now() - started);
+    }
+    function pause(value) {
+      if (settled || controller.paused === value) return;
+      elapsed = progress();
+      started = Date.now();
+      controller.paused = value;
+      clearTimeout(timer);
+      art.classList.toggle('is-paused', value);
+      if (!value) timer = setTimeout(skip, 1600 - elapsed);
+    }
     activeBuilds.set(workspaceId, { controller: controller, bind: rebindArt });
     function rebindArt() {
       var replacement = findTile();
-      if (!replacement || Date.now() - started >= 1600) {
+      if (!replacement || progress() >= 1600) {
         skip();
         return;
       }
@@ -12014,7 +12042,8 @@
     function bindArt() {
       tile.classList.remove('is-growing-in');
       tile.dataset.buildReveal = 'playing';
-      art.style.setProperty('--build-assembly-offset', '-' + (Date.now() - started) + 'ms');
+      art.style.setProperty('--build-assembly-offset', '-' + progress() + 'ms');
+      art.classList.toggle('is-paused', controller.paused);
       art.classList.add('is-assembling');
     }
     function skip() {
@@ -12022,7 +12051,7 @@
       settled = true;
       clearTimeout(timer);
       if (observer) observer.disconnect();
-      art.classList.remove('is-assembling');
+      art.classList.remove('is-assembling', 'is-paused');
       art.style.removeProperty('--build-assembly-offset');
       tile.dataset.buildReveal = 'settled';
       tile.classList.add('is-settled');
@@ -13424,6 +13453,15 @@
     frameHQCreation: frameHQCreation,
     playHQAssembly: playHQAssembly,
     playAssembly: playAssembly,
+    // Hide only the artwork while confirmed additions wait their turn. The
+    // tile and its keyboard targets remain available across map refreshes.
+    queueBuildings: function (ids) {
+      queuedBuildings = queueTiles(ids, 'is-awaiting-build');
+    },
+    queueManagers: function (ids) {
+      queuedManagers = queueTiles(ids, 'is-awaiting-manager');
+    },
+    needsPlacement: id => layoutState.status === 'ready' && !layoutState.positions[id],
     buildOnArrival: buildOnArrival,
     finishAssemblies: finishBuilds,
     isAssembling: function (id) {

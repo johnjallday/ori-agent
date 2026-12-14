@@ -1528,11 +1528,7 @@ func buildCreateWorkspace(req createWorkspaceRequest, kind session.WorkspaceKind
 func (h *Handler) selectCreateWorkspaceEntryAgent(ctx context.Context, w http.ResponseWriter, ws *session.Workspace, req createWorkspaceRequest, kind session.WorkspaceKind, tmpl projecttemplates.Template, templateResolved bool, strictTemplate, strictFreshTemplate *projecttemplates.Template) (seedAgentsResult, bool) {
 	var seed seedAgentsResult
 	if quick, ok := ctx.Value(everydayCreateKey{}).(everydayCreate); ok {
-		if err := h.seedEverydayManager(ctx, ws, quick, &seed); err != nil {
-			h.rollbackSeededAgents(seed)
-			_ = orihttp.RespondError(w, http.StatusConflict, "The folder manager could not be verified.")
-			return seedAgentsResult{}, false
-		}
+		ws.SharedData[agentworkspace.EverydayVacancyKey] = vacancyReview(quick.folder.witness(quick.owner, quick.hq), workspaceAnchorDirectoryID(ws))
 		return seed, true
 	}
 	usesExistingAgentRoster := req.ExistingAgentNames != nil
@@ -2764,6 +2760,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 	// A previous projection is not proof that this read succeeded.
 	workspace.TaskSummaryAvailable = false
 	workspace.DownloadsDirectoryID = ""
+	workspace.EverydayFolder = ""
 	if h.workspaceStore == nil {
 		return
 	}
@@ -2775,9 +2772,13 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 
 	// The Downloads mailroom lists files on mount and every 30 seconds.
 	// Neither Quick setup nor a single first look opts into that polling.
-	if id := diskWorkspace.AnchorDirectoryReferenceID(); id != "" && diskWorkspace.Kind != "group" && diskWorkspace.SharedData[everydayRootKey] == nil {
-		if ref, err := diskWorkspace.GetDirectoryReference(id); err == nil && h.downloadsReference(diskWorkspace.ID, ref) {
-			workspace.DownloadsDirectoryID = id
+	if id := diskWorkspace.AnchorDirectoryReferenceID(); id != "" && diskWorkspace.Kind != "group" {
+		if ref, err := diskWorkspace.GetDirectoryReference(id); err == nil {
+			if diskWorkspace.SharedData[everydayRootKey] != nil {
+				workspace.EverydayFolder = h.knownAnchorKind(diskWorkspace, ref)
+			} else if h.downloadsReference(diskWorkspace.ID, ref) {
+				workspace.DownloadsDirectoryID = id
+			}
 		}
 	}
 	fallback := session.ConvertAgentWorkspace(diskWorkspace)

@@ -274,6 +274,33 @@ func providerUpgradeResourceAddition(label string) string {
 		"Once set up, assistants in this Base's projects can look up entries from sources you approve."
 }
 
+// providerUpgradeProjectTeamAddition is the review's line for a release that
+// adds a team for songs made in other apps (plain-song-team R32): the apps by
+// the host table's names, the team's assistant by its declared label, that
+// songs keep the team they have, and that nothing is put on the map or hired
+// by the update: "Adds a team for songs made in <apps>, with a <role> you can
+// add later. …"
+func providerUpgradeProjectTeamAddition(team homeupgrade.PlanProjectTeam) string {
+	apps := "other apps"
+	switch len(team.Apps) {
+	case 0:
+	case 1:
+		apps = team.Apps[0]
+	default:
+		apps = strings.Join(team.Apps[:len(team.Apps)-1], ", ") + " and " + team.Apps[len(team.Apps)-1]
+	}
+	// The package's own word for its projects, as the other lines use it.
+	noun := strings.ToLower(strings.TrimSpace(team.NounPlural))
+	if noun == "" {
+		noun = "projects"
+	}
+	line := "Adds a team for " + noun + " made in " + apps
+	if len(team.RoleLabels) == 1 && strings.TrimSpace(team.RoleLabels[0]) != "" {
+		line += ", with a " + strings.TrimSpace(team.RoleLabels[0]) + " you can add later"
+	}
+	return line + ". " + strings.ToUpper(noun[:1]) + noun[1:] + " keep the team they have, and nothing is put on the map until you press it."
+}
+
 type providerUpgradeCommitRequest struct {
 	Token string `json:"token"`
 }
@@ -440,6 +467,9 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		}
 		for _, attachment := range program.AddsResourceAttachments {
 			view.Additions = append(view.Additions, providerUpgradeResourceAddition(attachment.Label))
+		}
+		if team := program.AddsProjectTeam; team != nil {
+			view.Additions = append(view.Additions, providerUpgradeProjectTeamAddition(*team))
 		}
 	}
 	// The tab and the Files columns are plugin-level, so each is one line for

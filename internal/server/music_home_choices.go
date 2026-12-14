@@ -72,7 +72,12 @@ type musicHomeIntent struct {
 	// Assistant is the Base's shared assistant for those songs, which the
 	// press hires once the tools are in place; nil when there is none to
 	// offer (no tools step that can run, or a team of more than one role).
+	// For a folder of only songs from apps with no plugin of their own it is
+	// the Base's own team's (the Song Assistant), which needs no tools.
 	Assistant *baseAssistant
+	// SongAssistant is the Base's own team's assistant beside Assistant, for a
+	// folder that holds both kinds of songs (plain-song-team); nil otherwise.
+	SongAssistant *baseAssistant
 	// Models is what the "choose-model" step offers while Ori has no default
 	// model; DefaultModel names a default that is set but cannot run
 	// ("settings-model"). See hire-asks-for-model.
@@ -259,6 +264,16 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	}
 	p.Tools = c.tools(ctx, owner, rec.Facts, c.assistantLabel(ctx))
 	p.Assistant = c.assistant(ctx, p.Tools)
+	// Songs from apps with no plugin of their own get the Base's own team's
+	// assistant, which needs no tools; a folder of both kinds hires both
+	// (plain-song-team R17, R27).
+	if own := c.ownAssistant(ctx, provider, preview.Version, preview.Ready, rec.Facts); own != nil {
+		if p.Assistant == nil {
+			p.Assistant = own
+		} else {
+			p.SongAssistant = own
+		}
+	}
 	// The assistant is a new hire too: it runs on Ori's default model, so the
 	// model step comes first when there is none (hire-asks-for-model).
 	if (len(p.Hires) > 0 || p.Assistant != nil) && !b.systemModelAvailable() {
@@ -296,7 +311,7 @@ func declaredRole(decl *projecttemplates.AssistantProgramHome, roleID string) (p
 // default that is set but cannot run is never replaced by a set-up.
 func (c *musicHomeChoices) modelStep(ctx context.Context, p musicHomeIntent) musicHomeIntent {
 	b := c.b
-	p.Lead, p.Hires, p.PluginReview, p.Tools, p.Assistant, p.Version = nil, nil, nil, nil, nil, ""
+	p.Lead, p.Hires, p.PluginReview, p.Tools, p.Assistant, p.SongAssistant, p.Version = nil, nil, nil, nil, nil, nil, ""
 	p.Pin = workspace.AssistantProgramHomeOwner{}
 	if b.defaultModelSet() {
 		provider, model := b.configManager.GetSystemModel()

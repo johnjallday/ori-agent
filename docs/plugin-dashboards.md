@@ -829,8 +829,11 @@ The example is two plugins, like the Music Project Management and REAPER
 pair: `examples/plugins/dashboard-demo` holds the Home and its dashboard, and
 `examples/plugins/dashboard-demo-projects` holds the project blueprint. A
 package that provides a Home updates through the reviewed Home upgrade, which
-accepts a content-only package — Homes and a dashboard, no blueprints,
-services or MCP servers — so put your blueprints in a separate plugin.
+accepts a content-only package — Homes and a dashboard, no services or MCP
+servers, and no blueprint except one team of its own for its Base that runs
+nothing (`home_project_teams_v1`, see
+[independent-program-homes.md](architecture/independent-program-homes.md)
+§3.6) — so put any other blueprint in a separate plugin.
 
 1. Plugins page → Install a plugin → the path to
    `examples/plugins/dashboard-demo` → Preview → Confirm install → Enable.

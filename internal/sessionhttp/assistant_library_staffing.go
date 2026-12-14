@@ -150,14 +150,17 @@ func (h *Handler) finishSharedStaffingLocked(ctx context.Context, scope projectl
 	if opts.providers && !h.staffingProvidersReady(scope, home, song) {
 		return sharedStaffingOutcome{State: staffingReadOnly}
 	}
-	consent, err := staffs.Consents().Read(home.ID)
+	// The song's own team's consent and assistant: an app plugin's song gets
+	// that plugin's, a song from another app the Song Assistant (plain-song-team R16).
+	consent, err := staffs.Consents().ReadFor(home.ID, song.Provider.PluginID, song.Provider.BlueprintID)
 	if err != nil {
 		return sharedStaffingOutcome{State: staffingInvalid}
 	}
 	if opts.approvedDigest != "" && consent != nil && consent.TeamDigest != opts.approvedDigest {
 		return sharedStaffingOutcome{State: staffingSharingChanged}
 	}
-	team, haveTeam := h.projectTeamFor(scope, home)
+	shared, haveTeam := h.songSharingTeam(scope, home, song.Provider.PluginID, song.Provider.BlueprintID)
+	team := shared.team
 	label := strings.Join(teamLabels(team), ", ")
 	// Stale is any disagreement between what the owner agreed to, what is
 	// installed and what this song was made with.
@@ -219,7 +222,7 @@ func (h *Handler) finishSharedStaffingLocked(ctx context.Context, scope projectl
 		outcome.AgentName = fill.Name
 	}
 	settleErr := tx.Settle(songID)
-	recorded, readErr := staffs.Consents().Read(home.ID)
+	recorded, readErr := staffs.Consents().ReadFor(home.ID, song.Provider.PluginID, song.Provider.BlueprintID)
 	if readErr != nil || recorded == nil {
 		return sharedStaffingOutcome{State: staffingUnsettled, AgentName: outcome.AgentName, RoleLabel: label}
 	}
@@ -247,7 +250,7 @@ func (h *Handler) alreadyFilled(tx *projectstaffing.Tx, songID, label string) sh
 	if err != nil {
 		return sharedStaffingOutcome{State: openStaffingNotShare}
 	}
-	consent, _ := staffs.Consents().Read(song.Home.ID)
+	consent, _ := staffs.Consents().ReadFor(song.Home.ID, song.Provider.PluginID, song.Provider.BlueprintID)
 	outcome := sharedStaffingOutcome{State: openStaffingAlready, RoleLabel: label}
 	filled := song.FilledRoles()
 	for _, role := range song.RequiredRoles() {
@@ -366,11 +369,29 @@ type librarySetupPlan struct {
 	AgentName        string             `json:"agent_name,omitempty"`
 	RoleLabel        string             `json:"role_label,omitempty"`
 	Message          string             `json:"message,omitempty"`
+	// BlueprintID names the plan's team as a song's activation read does
+	// ("plugin:<plugin>:<blueprint>"), so a review of several songs can say
+	// which assistant each one gets.
+	BlueprintID string `json:"blueprint_id,omitempty"`
 }
 
+// homeStaffingPlan is the plan for the Base-level team's songs.
 func (h *Handler) homeStaffingPlan(scope projectlibrary.Scope, home *workspace.Workspace) librarySetupPlan {
-	view := h.librarySharing(scope, home)
+	shared, found := h.sharingTeamFor(scope, home, "")
+	if !found {
+		shared = sharingTeam{}
+	}
+	return h.homeStaffingPlanFor(scope, home, shared)
+}
+
+// homeStaffingPlanFor is the plan for the songs of one team: each team's songs
+// get that team's shared assistant (plain-song-team R16).
+func (h *Handler) homeStaffingPlanFor(scope projectlibrary.Scope, home *workspace.Workspace, shared sharingTeam) librarySetupPlan {
+	view := h.librarySharingFor(home, shared)
 	plan := librarySetupPlan{Sharing: view, RoleLabel: view.RoleLabel}
+	if shared.team.PluginID != "" && shared.team.BlueprintID != "" {
+		plan.BlueprintID = "plugin:" + shared.team.PluginID + ":" + shared.team.BlueprintID
+	}
 	finish := func(state string) librarySetupPlan {
 		plan.Plan = state
 		if state != staffingCreate && state != staffingJoin {
@@ -384,7 +405,8 @@ func (h *Handler) homeStaffingPlan(scope projectlibrary.Scope, home *workspace.W
 	if !h.assistantLibraryProviderEvidenceOrOverride(scope, home) {
 		return finish(staffingReadOnly)
 	}
-	consent, err := h.projectStaffing.Consents().Read(home.ID)
+	team := shared.team
+	consent, err := h.projectStaffing.Consents().ReadFor(home.ID, team.PluginID, team.BlueprintID)
 	if err != nil {
 		return finish(staffingInvalid)
 	}
@@ -401,7 +423,7 @@ func (h *Handler) homeStaffingPlan(scope projectlibrary.Scope, home *workspace.W
 			plan.CanReviewSharing = true
 			// Who the first song would hire, so the review names it before
 			// the press. A preview only: the create decides again when it runs.
-			if team, ok := h.projectTeamFor(scope, home); ok && len(team.Roles) > 0 {
+			if len(team.Roles) > 0 {
 				plan.AgentName = h.projectStaffing.FreeName(home.ID, team.Roles[0].Label)
 			}
 		}
@@ -419,7 +441,6 @@ func (h *Handler) homeStaffingPlan(scope projectlibrary.Scope, home *workspace.W
 		plan.AgentName = view.AgentName
 		return finish(staffingJoin)
 	}
-	team, _ := h.projectTeamFor(scope, home)
 	roleIDs := make([]string, 0, len(team.Roles))
 	for _, role := range team.Roles {
 		roleIDs = append(roleIDs, role.ID)
@@ -448,12 +469,38 @@ func (h *Handler) assistantLibraryProviderEvidenceOrOverride(scope projectlibrar
 // GET /api/workspaces/{workspaceID}/assistant-program/library/staffing:
 // what confirming setup would do about the assistant for songs not yet
 // connected.
+//
+// With ?entry_id= it is the plan for that song's own team (plain-song-team:
+// a song from an app with no plugin gets the Song Assistant, an app plugin's
+// song that plugin's). The answer
+// also carries the other teams' plans, so a review of several songs can say
+// what each kind of song gets.
 func (h *Handler) GetAssistantLibraryStaffing(w http.ResponseWriter, r *http.Request) {
 	scope, home, ok := h.assistantLibraryScope(w, r)
 	if !ok {
 		return
 	}
-	_ = orihttp.RespondSuccess(w, h.homeStaffingPlan(scope, home))
+	entryID := strings.TrimSpace(r.URL.Query().Get("entry_id"))
+	if len(entryID) > 160 {
+		_ = orihttp.RespondBadRequest(w, "Invalid library request")
+		return
+	}
+	plan := h.homeStaffingPlan(scope, home)
+	if entryID != "" {
+		if shared, found := h.entrySharingTeam(r.Context(), scope, home, entryID); found {
+			plan = h.homeStaffingPlanFor(scope, home, shared)
+		}
+	}
+	var others []librarySetupPlan
+	for _, shared := range h.sharingTeams(scope, home) {
+		if shared.team.Digest != plan.Sharing.TeamDigest {
+			others = append(others, h.homeStaffingPlanFor(scope, home, shared))
+		}
+	}
+	_ = orihttp.RespondSuccess(w, struct {
+		librarySetupPlan
+		Others []librarySetupPlan `json:"others,omitempty"`
+	}{plan, others})
 }
 
 // libraryRowStaffing is one catalog row's assistant, read only.
@@ -496,6 +543,9 @@ func (h *Handler) rowStaffing(ctx context.Context, scope projectlibrary.Scope, h
 	}
 	if songID == "" {
 		plan := h.homeStaffingPlan(scope, home)
+		if shared, found := h.entrySharingTeam(ctx, scope, home, entryID); found {
+			plan = h.homeStaffingPlanFor(scope, home, shared)
+		}
 		row.Plan, row.AgentName, row.RoleLabel, row.Message = plan.Plan, plan.AgentName, plan.RoleLabel, plan.Message
 		return row, nil
 	}
@@ -509,9 +559,10 @@ func (h *Handler) rowStaffing(ctx context.Context, scope projectlibrary.Scope, h
 		row.Plan, row.Message = openStaffingNotShare, staffingMessage(openStaffingNotShare)
 		return row, nil
 	}
-	team, _ := h.projectTeamFor(scope, home)
+	shared, _ := h.songSharingTeam(scope, home, song.Provider.PluginID, song.Provider.BlueprintID)
+	team := shared.team
 	row.RoleLabel = strings.Join(teamLabels(team), ", ")
-	consent, consentErr := h.projectStaffing.Consents().Read(home.ID)
+	consent, consentErr := h.projectStaffing.Consents().ReadFor(home.ID, song.Provider.PluginID, song.Provider.BlueprintID)
 	filled := song.FilledRoles()
 	missing := missingRoles(song)
 	if len(missing) == 0 {
@@ -656,9 +707,18 @@ func (h *Handler) GetProjectLibraryStaffing(w http.ResponseWriter, r *http.Reque
 		_ = orihttp.RespondSuccess(w, projectStaffingView{})
 		return
 	}
+	// The digest of the song's own team, which its finish checks against.
+	digest := h.librarySharing(target.scope, target.home).TeamDigest
+	if h.projectStaffing != nil {
+		if song, songErr := h.projectStaffing.Song(target.songID); songErr == nil {
+			if shared, found := h.songSharingTeam(target.scope, target.home, song.Provider.PluginID, song.Provider.BlueprintID); found {
+				digest = shared.team.Digest
+			}
+		}
+	}
 	_ = orihttp.RespondSuccess(w, projectStaffingView{
 		Eligible: true, HomeID: target.home.ID, HomeName: target.home.Name,
-		TeamDigest: h.librarySharing(target.scope, target.home).TeamDigest, libraryRowStaffing: row,
+		TeamDigest: digest, libraryRowStaffing: row,
 	})
 }
 
@@ -796,14 +856,32 @@ func (h *Handler) finishLibraryRow(w http.ResponseWriter, r *http.Request, scope
 		return
 	}
 	// The owner confirmed this exact approval. A different team now is a new
-	// question, never silently the same answer.
-	if view := h.librarySharing(scope, home); view.TeamDigest != request.TeamDigest {
+	// question, never silently the same answer. Each song is checked against
+	// its own team's assistant (plain-song-team R16).
+	view, approved := h.librarySharing(scope, home), request.TeamDigest
+	if h.projectStaffing != nil {
+		if song, songErr := h.projectStaffing.Song(songID); songErr == nil {
+			if shared, found := h.songSharingTeam(scope, home, song.Provider.PluginID, song.Provider.BlueprintID); found {
+				songView := h.librarySharingFor(home, shared)
+				// A review of several songs approved the Base-level team's
+				// assistant. A song of another team gets that team's own
+				// assistant only when the owner already approved it there and it
+				// exists: a join, never a create or a first approval.
+				if songView.TeamDigest != request.TeamDigest && shared.additional && songView.State == sharingOn &&
+					songView.Hired && view.TeamDigest == request.TeamDigest {
+					approved = songView.TeamDigest
+				}
+				view = songView
+			}
+		}
+	}
+	if view.TeamDigest != approved {
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 			"error": "The assistant changed while you were looking. Review it again.", "reason": "sharing_changed", "sharing": view,
 		})
 		return
 	}
-	outcome := h.finishSharedStaffing(r.Context(), scope, home.ID, songID, staffingFinishOptions{providers: true, approvedDigest: request.TeamDigest})
+	outcome := h.finishSharedStaffing(r.Context(), scope, home.ID, songID, staffingFinishOptions{providers: true, approvedDigest: approved})
 	if !outcome.staffed() {
 		body := map[string]any{"error": staffingMessage(outcome.State), "reason": outcome.State, "workspace_id": songID, "staffing": outcome}
 		if fresh, getErr := h.workspaceTaskStore.Get(home.ID); getErr == nil && fresh != nil {

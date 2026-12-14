@@ -69,8 +69,8 @@ func (s *InMemoryStore) HasWorkspaceAgentReference(ctx context.Context, name, ex
 					return true, nil
 				}
 			}
-			if state.ProjectStaffingConsent != nil {
-				for _, role := range state.ProjectStaffingConsent.Roles {
+			for _, consent := range state.staffingConsents() {
+				for _, role := range consent.Roles {
 					if matches(role.AgentName) || matches(role.PendingName) {
 						return true, nil
 					}
@@ -152,6 +152,9 @@ type workspaceAgentReferenceMetadata struct {
 		ProjectStaffingConsent struct {
 			Roles []workspaceAgentReferenceName `json:"roles"`
 		} `json:"project_staffing_consent"`
+		MoreProjectStaffingConsents []struct {
+			Roles []workspaceAgentReferenceName `json:"roles"`
+		} `json:"more_project_staffing_consents"`
 	} `json:"assistant_program_state"`
 	AssistantProjectLink struct {
 		ProjectBindings workspaceRoleReferences `json:"project_bindings"`
@@ -168,8 +171,12 @@ func (refs workspaceAgentReferenceMetadata) references(name string) bool {
 			return true
 		}
 	}
-	for _, group := range [][]workspaceAgentReferenceName{refs.AgentInstances, refs.AssistantProgramState.HomeBindings.Bindings,
-		refs.AssistantProgramState.ProjectStaffingConsent.Roles, refs.AssistantProjectLink.ProjectBindings.Bindings} {
+	groups := [][]workspaceAgentReferenceName{refs.AgentInstances, refs.AssistantProgramState.HomeBindings.Bindings,
+		refs.AssistantProgramState.ProjectStaffingConsent.Roles, refs.AssistantProjectLink.ProjectBindings.Bindings}
+	for _, consent := range refs.AssistantProgramState.MoreProjectStaffingConsents {
+		groups = append(groups, consent.Roles)
+	}
+	for _, group := range groups {
 		for _, ref := range group {
 			if matches(ref.Name) || matches(ref.AgentName) || matches(ref.PendingName) {
 				return true

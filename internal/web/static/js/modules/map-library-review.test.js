@@ -5,9 +5,11 @@ import {
   assistantRow,
   countNoun,
   leftOutLine,
+  otherTeamLine,
   reviewTake,
   reviewWords,
-  takenLine
+  takenLine,
+  teamSplit
 } from './map-library-review.js';
 
 const song = { one: 'song', many: 'songs' };
@@ -212,4 +214,67 @@ test('the assistant row joins, hires once, or gives the reason with no switch', 
   );
   assert.equal(switchedOff.title, 'No REAPER Assistant on this song');
   assert.equal(switchedOff.on, false);
+});
+
+// plain-song-team R16: each song gets its own team's assistant, so a review of
+// several songs counts each team's songs and says who joins which.
+const REAPER_TEAM = 'plugin:reaper-plugin:reaper-song';
+const PLAIN_TEAM = 'plugin:music-project-management:plain-song';
+const songAssistantPlan = {
+  plan: 'join',
+  agentName: 'Song Assistant',
+  roleLabel: 'Song Assistant',
+  teamDigest: 'e'.repeat(64),
+  blueprintId: PLAIN_TEAM
+};
+const reaperPlan = {
+  plan: 'join',
+  agentName: 'REAPER Assistant',
+  roleLabel: 'REAPER Assistant',
+  teamDigest: 'c'.repeat(64),
+  blueprintId: REAPER_TEAM,
+  others: [songAssistantPlan]
+};
+
+test('teamSplit counts each team’s songs and keeps the press on the main team', () => {
+  const take = [
+    { id: 'a', blueprintId: REAPER_TEAM },
+    { id: 'b', blueprintId: REAPER_TEAM },
+    { id: 'c', blueprintId: PLAIN_TEAM }
+  ];
+  const mixed = teamSplit(reaperPlan, take);
+  assert.equal(mixed.main, reaperPlan);
+  assert.equal(mixed.mainCount, 2);
+  assert.deepEqual(mixed.others, [{ plan: songAssistantPlan, count: 1 }]);
+  // Songs of one other team alone are that team's own review.
+  const plainOnly = teamSplit(reaperPlan, [take[2]]);
+  assert.equal(plainOnly.main, songAssistantPlan);
+  assert.equal(plainOnly.mainCount, 1);
+  assert.deepEqual(plainOnly.others, []);
+  // A Base with one team, or rows with no team read, count as before.
+  const { others: _, ...single } = reaperPlan;
+  assert.deepEqual(teamSplit(single, take), { main: single, mainCount: 3, others: [] });
+  assert.equal(teamSplit(reaperPlan, [{ id: 'x' }]).mainCount, 1);
+});
+
+test('otherTeamLine joins only an assistant the Base already has, with the press asking', () => {
+  assert.deepEqual(otherTeamLine(songAssistantPlan, 1, { noun: song }), {
+    joins: true,
+    name: 'Song Assistant',
+    title: 'Song Assistant joins this song',
+    detail: 'Your Base already has it. No new agent is made.'
+  });
+  const off = otherTeamLine(songAssistantPlan, 2, { on: false, noun: song });
+  assert.equal(off.joins, false);
+  assert.equal(off.title, 'No Song Assistant on these 2');
+  const notHired = otherTeamLine({ ...songAssistantPlan, plan: 'create' }, 2, { noun: song });
+  assert.equal(notHired.joins, false);
+  assert.equal(notHired.detail, 'It is not hired yet. Add it in Team and settings.');
+  const never = otherTeamLine(
+    { ...songAssistantPlan, plan: 'none', message: 'Sharing is off for this Base.' },
+    1,
+    { noun: song }
+  );
+  assert.equal(never.title, 'No Song Assistant on this song');
+  assert.equal(never.detail, 'Sharing is off for this Base.');
 });

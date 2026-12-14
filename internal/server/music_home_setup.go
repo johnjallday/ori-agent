@@ -56,6 +56,10 @@ type baseSetupFacts struct {
 	// Assistant binds the press to the shared assistant the card showed: its
 	// role, the name it is hired under and the team its approval is for.
 	Assistant *baseSetupAssistantFacts `json:"assistant,omitempty"`
+	// SongAssistant binds the Base's own team's assistant beside it, for a
+	// folder of both kinds of songs (plain-song-team). Absent otherwise, so
+	// every other card's digest is what it was.
+	SongAssistant *baseSetupAssistantFacts `json:"song_assistant,omitempty"`
 }
 
 type baseSetupAssistantFacts struct {
@@ -131,6 +135,9 @@ func (p musicHomeIntent) setupDigest() string {
 	}
 	if a := p.Assistant; a != nil {
 		facts.Assistant = &baseSetupAssistantFacts{RoleID: a.RoleID, Label: a.Label, Name: a.Name, TeamDigest: a.TeamDigest}
+	}
+	if a := p.SongAssistant; a != nil {
+		facts.SongAssistant = &baseSetupAssistantFacts{RoleID: a.RoleID, Label: a.Label, Name: a.Name, TeamDigest: a.TeamDigest}
 	}
 	if lead := p.Lead; lead != nil {
 		facts.Lead = &baseSetupLeadFacts{RoleID: lead.RoleID, Name: lead.Name, Instance: lead.Instance, Provider: lead.Provider, Model: lead.Model}
@@ -224,7 +231,10 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 	// card's switch leaves out exactly its step and its face.
 	if a := p.Assistant; a != nil {
 		plan.Steps = append(plan.Steps, a.step(p.Model))
-		plan.Assistant = a.card()
+		if also := p.SongAssistant; also != nil {
+			plan.Steps = append(plan.Steps, also.step(p.Model))
+		}
+		plan.Assistant = a.card(p.SongAssistant)
 	}
 	plan.Steps = append(plan.Steps, folderagenthttp.HomeSetupStep{Kind: "songs", Title: "List the songs in " + p.Folder,
 		Detail: "Reads folder names and project markers in this folder and its subfolders. No song workspaces are made."})
@@ -268,7 +278,11 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 		if len(after) > 0 && after[0].Lead {
 			at = 1
 		}
-		after = append(after[:at], append([]folderagenthttp.HomeSetupAgent{a.agent()}, after[at:]...)...)
+		beside := []folderagenthttp.HomeSetupAgent{a.agent()}
+		if also := p.SongAssistant; also != nil {
+			beside = append(beside, also.agent())
+		}
+		after = append(after[:at], append(beside, after[at:]...)...)
 	}
 	plan.After.Agents = after
 	v := folderagenthttp.HomeChoice{
@@ -344,7 +358,7 @@ func (c *musicHomeChoices) press(ctx context.Context, owner string, key folderag
 		}
 		// The card's switch only ever removes the assistant's hire.
 		if confirm.WithoutAssistant {
-			p.Assistant = nil
+			p.Assistant, p.SongAssistant = nil, nil
 		}
 		return c.setUp(ctx, owner, key, p, receipt)
 	}
@@ -469,15 +483,24 @@ func (c *musicHomeChoices) setUp(ctx context.Context, owner string, key folderag
 	}
 	// The songs' tools never stop the song list: a failure only means no hire.
 	assistant := ""
-	if p.Assistant != nil {
+	if p.Assistant != nil && !p.Assistant.Own {
 		assistant = p.Assistant.Name
 	}
 	ready, line := c.installTools(ctx, owner, ws.ID, p.Tools, assistant)
 	if line != "" {
 		notes = append(notes, line)
 	}
-	if ready && p.Assistant != nil {
-		if line := c.hireAssistant(ctx, owner, ws.ID, p.Assistant, receipt); line != "" {
+	// An app team's assistant waits for its tools; the Base's own team's needs
+	// none (plain-song-team R27).
+	for _, a := range []*baseAssistant{p.Assistant, p.SongAssistant} {
+		if a == nil || (!a.Own && !ready) {
+			continue
+		}
+		suffix := "assistant"
+		if a == p.SongAssistant {
+			suffix = "song-assistant"
+		}
+		if line := c.hireAssistant(ctx, owner, ws.ID, a, receipt, suffix); line != "" {
 			notes = append(notes, line)
 		}
 	}

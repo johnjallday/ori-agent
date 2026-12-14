@@ -10,33 +10,35 @@ import (
 
 // An interior is a display hint, not a Files selection or an agent grant.
 // In particular, don't turn on either map's Downloads polling for Quick setup.
-func (h *Handler) overviewAnchor(ws *workspace.Workspace, ref *workspace.DirectoryReference) (kind, manager string) {
+func (h *Handler) knownAnchorKind(ws *workspace.Workspace, ref *workspace.DirectoryReference) (kind string) {
 	if ws == nil || ref == nil || ref.ID == "" || ref.ID != ws.AnchorDirectoryReferenceID() || ref.WorkspaceID != ws.ID || ref.Purpose != "" ||
 		(ws.GetStatus() != "" && ws.GetStatus() != workspace.StatusActive) || h.folderManager == nil {
-		return "", ""
-	}
-	uses, legacy := h.managerSlot(ws)
-	if !uses {
-		return "", ""
+		return ""
 	}
 	identity := directoryid.At(ref.Path)
 	if identity == "" {
-		return "", ""
+		return ""
 	}
 	if saved, quick := ws.SharedData[everydayRootKey]; quick && saved != identity {
-		return "", ""
+		return ""
 	}
 	// KnownRootPolicy's first match suffices for a station, not for choosing
 	// a whole room when two system folders resolve to the same directory.
 	for _, key := range everydayKeys {
 		if root, err := h.folderManager.EverydayRoot(key); err == nil && directoryid.At(root) == identity {
 			if kind != "" {
-				return "", ""
+				return ""
 			}
 			kind = key
 		}
 	}
-	if kind == "" {
+	return kind
+}
+
+func (h *Handler) overviewAnchor(ws *workspace.Workspace, ref *workspace.DirectoryReference) (kind, manager string) {
+	kind = h.knownAnchorKind(ws, ref)
+	uses, legacy := h.managerSlot(ws)
+	if !uses || kind == "" || ws.SharedData[workspace.EverydayVacancyKey] != nil {
 		return "", ""
 	}
 	lead, ok := ws.FindUniqueAgentInstance(ws.EntryAgentName(), "")

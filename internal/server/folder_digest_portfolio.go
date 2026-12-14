@@ -161,14 +161,18 @@ func (h *folderSetupHost) projectTeam(home *workspace.Workspace) (projectlibrary
 // blueprint the Home opens projects with: "" (none, or for an older team),
 // "on", or "off".
 func (h *folderSetupHost) sharing(home *workspace.Workspace, blueprintID string) string {
-	consent := home.GetAssistantProgramState().GetProjectStaffingConsent()
+	team, ok := h.projectTeam(home)
+	if !ok || team.BlueprintID != blueprintID {
+		return ""
+	}
+	consent := home.GetAssistantProgramState().StaffingConsentFor(team.PluginID, team.BlueprintID)
 	if consent == nil || consent.Validate() != nil || consent.BlueprintID != blueprintID {
 		return ""
 	}
 	if consent.RevokedAt != nil {
 		return foldersetup.SharingOff
 	}
-	if team, ok := h.projectTeam(home); ok && team.Digest != consent.TeamDigest {
+	if team.Digest != consent.TeamDigest {
 		return "" // a plugin update changed the team: Set up asks again
 	}
 	return foldersetup.SharingOn
@@ -744,8 +748,8 @@ func (r portfolioReceipts) Receipt(_ context.Context, homeID string, facts folde
 		listed.Detail = "the folder holds more than one listing reads; open the library to list the rest"
 	}
 	rows = append(rows, listed)
-	if consent := home.GetAssistantProgramState().GetProjectStaffingConsent(); facts.Shared && consent.Active() {
-		if team, ok := r.host.projectTeam(home); ok && team.BlueprintID == consent.BlueprintID {
+	if team, ok := r.host.projectTeam(home); ok && facts.Shared {
+		if consent := home.GetAssistantProgramState().StaffingConsentFor(team.PluginID, team.BlueprintID); consent.Active() {
 			for _, role := range team.Roles {
 				entry, covered := consent.Role(role.ID)
 				if !covered {

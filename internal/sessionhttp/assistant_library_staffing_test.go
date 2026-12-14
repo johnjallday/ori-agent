@@ -554,8 +554,10 @@ func TestFinishStaffing_AnApprovalForAnotherBlueprintIsNotShared(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Each team has its own approval (plain-song-team R16): another team's
+	// approval is not this song's, so its own team has none.
 	code, payload := f.finish(t, openHomeID, "two", finishBody("r"))
-	if code != http.StatusConflict || payload["reason"] != openStaffingNotShare {
+	if code != http.StatusConflict || payload["reason"] != openStaffingNone {
 		t.Fatalf("other blueprint = %d %v", code, payload)
 	}
 	if len(f.staffed) != 0 || len(f.sharedAgents()) != 0 {

@@ -160,14 +160,21 @@ const (
 	// before the strict decode, so a release that declares kinds is "needs a
 	// newer host" there and its resolver steps down.
 	HostFeatureProjectCardTagKindsV1 = "project_card_tag_kinds_v1"
+	// HostFeatureHomeProjectTeamsV1 lets a Base's package ship one project team
+	// for that Base, and means this host picks each project's team by its file
+	// type when a Base allows more than one. A package whose blueprint names a
+	// Base the same package declares must require it (ResolvePluginBlueprints);
+	// a host without it refuses the release and its resolver steps down.
+	HostFeatureHomeProjectTeamsV1 = "home_project_teams_v1"
 )
 
-// maxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
-// until the reviewed music Home package required exactly 8, which left it no
-// room for the next feature. A manifest over the bound is refused as
-// host_feature_unsupported, so a host with the older bound steps down from a
-// release that needs more, as it does from one naming a feature it lacks.
-const maxRequiredHostFeatures = 16
+// MaxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
+// until the reviewed music Home package required exactly 8, then 16 until that
+// package required all 16 and its plain song team needed two more. A manifest
+// over the bound is refused as host_feature_unsupported, so a host with the
+// older bound steps down from a release that needs more, as it does from one
+// naming a feature it lacks. A reviewed floor names at most as many.
+const MaxRequiredHostFeatures = 24
 
 // hostFeatures is what this build advertises. It is the one list: a second copy
 // somewhere else drifts the moment a feature is added, and a plugin requiring
@@ -200,6 +207,7 @@ var hostFeatures = []string{
 	HostFeaturePluginDashboardHomeFillV1,
 	HostFeatureHomeDisplayWordsV1,
 	HostFeatureProjectCardTagKindsV1,
+	HostFeatureHomeProjectTeamsV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -581,7 +589,7 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 	if protocolVersion < 1 || c.Protocol.Min > protocolVersion || maximum < protocolVersion {
 		return contributionError(CodeProtocolIncompatible, "manifest", "protocol", "protocol range does not include the host version", nil)
 	}
-	if len(c.RequiresHostFeatures) > maxRequiredHostFeatures {
+	if len(c.RequiresHostFeatures) > MaxRequiredHostFeatures {
 		return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "too many host features are required", nil)
 	}
 	availableHostFeatures := make(map[string]struct{}, len(hostFeatures))

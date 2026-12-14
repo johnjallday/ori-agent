@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
@@ -157,10 +158,16 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	if order, comparable := reviewedintegration.CompareVersions(next.Version, installed.Version); comparable && order < 0 {
 		return nil, ErrCurrent // Moving back to an older release is not offered.
 	}
-	// The package must still contribute nothing but its Homes: no services,
-	// blueprints or MCP servers, and the same skill names.
-	if len(next.MCPServers) != 0 || len(installed.MCPServers) != 0 || len(next.ResolvedBlueprints) != 0 || len(installed.ResolvedBlueprints) != 0 {
+	// The package must still contribute nothing but its Homes: no services or
+	// MCP servers, the same skill names, and the same blueprints, except the one
+	// class a Base update takes: the newer release adds exactly one team of its
+	// own for a Base it declares (plain-song-team R31).
+	if len(next.MCPServers) != 0 || len(installed.MCPServers) != 0 {
 		return nil, ErrNotGuidanceOnly
+	}
+	addedTeam, err := addedOwnTeam(installed, next)
+	if err != nil {
+		return nil, err
 	}
 	nextSkills := make([]string, 0, len(next.Skills))
 	for _, skill := range next.Skills {
@@ -178,6 +185,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	}
 	programs := make([]PlanProgram, 0, len(currentHomes))
 	var addsProfile, addsResource, addsProjectCard, addsProjectSheet, addsDefaultName, addsTagsField, addsTagKinds bool
+	teamAttached := false
 	allowDisplayWords := slices.Contains(next.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeDisplayWordsV1)
 	var changesDisplayWords bool
 	for index := range currentHomes {
@@ -214,6 +222,22 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 				Label: attachment.Label, Description: attachment.Description,
 			})
 		}
+		// A song-team attachment is taken only as the last one the newer release
+		// appends, and only when it names the one team the release itself adds
+		// for this Base. Any other is a different Base and is refused.
+		var addsTeam *PlanProjectTeam
+		for _, attachment := range change.AddedProjectAttachments {
+			appended := nextHomes[index].AllowedProjectAttachments
+			if addedTeam == nil || teamAttached || appended[len(appended)-1] != attachment ||
+				!attachmentNamesTeam(attachment, next.Name, nextHomes[index].ID, *addedTeam) {
+				return nil, ErrNotGuidanceOnly
+			}
+			teamAttached = true
+			addsTeam = planProjectTeam(*addedTeam)
+			if card := nextHomes[index].ProjectCard; card != nil {
+				addsTeam.NounPlural = card.NounPlural
+			}
+		}
 		home := currentHomes[index]
 		// An added card, or fields appended to one, puts the newer card's words
 		// in the plan: the commit writes them on each Home with the pin, so the
@@ -246,13 +270,19 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 			AddsHomeProfile:     change.AddsHomeProfile, HomeProfileTitle: change.HomeProfileTitle,
 			AddsResourceAttachments: added,
 			TagKinds:                tagKinds,
+			AddsProjectTeam:         addsTeam,
 		})
+	}
+	// A team the release adds is one the Base allows, or the release is not
+	// this class.
+	if addedTeam != nil && !teamAttached {
+		return nil, ErrNotGuidanceOnly
 	}
 	// A type rename is not a vehicle for changing creation defaults or
 	// opening new data or resource surfaces, even on a different Base in the
 	// same package. Those upgrades still have their own review. Dashboard
 	// assets (e.g. the Songs page's copy) can change under the same contract.
-	if changesDisplayWords && (addsDefaultName || addsProfile || addsProjectSheet || addsResource ||
+	if changesDisplayWords && (addsDefaultName || addsProfile || addsProjectSheet || addsResource || addedTeam != nil ||
 		!sameJSON(installed.WorkspaceSurfaces.Dashboard, next.WorkspaceSurfaces.Dashboard)) {
 		return nil, ErrNotGuidanceOnly
 	}
@@ -269,6 +299,12 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	withoutHomes := func(contribution plugin.SurfaceContribution, setAside []string) ([]byte, error) {
 		contribution.Name, contribution.Version, contribution.AssistantProgramHomes = "", "", nil
 		contribution.Dashboard = nil
+		// The one blueprint an added team brings is set aside with it; any
+		// other blueprint is still compared byte for byte.
+		if addedTeam != nil {
+			contribution.Blueprints = slices.DeleteFunc(slices.Clone(contribution.Blueprints),
+				func(blueprint plugin.ContributedBlueprint) bool { return blueprint.ID == addedTeam.ID })
+		}
 		contribution.RequiresHostFeatures = slices.DeleteFunc(slices.Clone(contribution.RequiresHostFeatures),
 			func(feature string) bool { return slices.Contains(setAside, feature) })
 		return json.Marshal(contribution)
@@ -304,6 +340,15 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	// to the tags field (tags-by-kind R32).
 	if addsTagKinds && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureProjectCardTagKindsV1) {
 		setAside = append(setAside, plugin.HostFeatureProjectCardTagKindsV1)
+	}
+	// home_project_teams_v1 and template_group_requirements_v1 likewise only
+	// with a release that adds its own team (plain-song-team R31).
+	if addedTeam != nil {
+		for _, feature := range []string{plugin.HostFeatureHomeProjectTeamsV1, plugin.HostFeatureTemplateGroupRequirementsV1} {
+			if !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, feature) {
+				setAside = append(setAside, feature)
+			}
+		}
 	}
 	// home_sheet_v1 likewise only with a release that adds the section.
 	if addsProjectSheet && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeSheetV1) {
@@ -372,6 +417,85 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		return nil, ErrNotGuidanceOnly
 	}
 	return programs, nil
+}
+
+// addedOwnTeam is the one team the newer release adds for a Base it declares
+// (plain-song-team R31): the package's own team, which the plugin loader has
+// held to "runs nothing", with home_project_teams_v1 required. Blueprints that
+// are the same in both releases are no change (nil). Any other difference in
+// blueprints (a second one, one removed or changed, one for another Base, one
+// with a capability) is not this class.
+func addedOwnTeam(installed plugin.InstalledPlugin, next plugin.PluginDescriptor) (*plugin.ResolvedBlueprint, error) {
+	if sameBlueprints(installed.ResolvedBlueprints, next.ResolvedBlueprints) {
+		return nil, nil
+	}
+	if len(installed.ResolvedBlueprints) != 0 || len(installed.WorkspaceSurfaces.Blueprints) != 0 ||
+		len(next.ResolvedBlueprints) != 1 || len(next.WorkspaceSurfaces.Blueprints) != 1 ||
+		!slices.Contains(next.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeProjectTeamsV1) {
+		return nil, ErrNotGuidanceOnly
+	}
+	added := next.ResolvedBlueprints[0]
+	project := added.Template.AssistantProject
+	if added.ID != next.WorkspaceSurfaces.Blueprints[0].ID || len(next.WorkspaceSurfaces.Blueprints[0].Capabilities) != 0 ||
+		!plugin.IsOwnHomeTeam(next.Name, added.Template) || project.IsResource() ||
+		!slices.ContainsFunc(next.WorkspaceSurfaces.AssistantProgramHomes, func(home projecttemplates.AssistantProgramHome) bool {
+			return home.ID == project.Home.ProgramID && home.SchemaVersion == project.Home.HomeSchemaVersion
+		}) {
+		return nil, ErrNotGuidanceOnly
+	}
+	return &added, nil
+}
+
+// sameBlueprints reports whether two releases resolve the same blueprints:
+// the same IDs, versions, skeletons and declarations, whatever release
+// number their owner carries.
+func sameBlueprints(installed, next []plugin.ResolvedBlueprint) bool {
+	if len(installed) != len(next) {
+		return false
+	}
+	shape := func(blueprint plugin.ResolvedBlueprint) ([]byte, error) {
+		template := blueprint.Template
+		template.PluginOwner, template.Path, template.HasSkeleton = nil, "", false
+		return json.Marshal(struct {
+			ID, Skeleton string
+			Version      int
+			Template     projecttemplates.Template
+		}{blueprint.ID, blueprint.SkeletonDigest, blueprint.Version, template})
+	}
+	for index := range installed {
+		before, beforeErr := shape(installed[index])
+		after, afterErr := shape(next[index])
+		if beforeErr != nil || afterErr != nil || !bytes.Equal(before, after) {
+			return false
+		}
+	}
+	return true
+}
+
+// attachmentNamesTeam reports whether a Base's appended song attachment is
+// exactly the team the release adds for that Base.
+func attachmentNamesTeam(attachment projecttemplates.AssistantProgramAllowedProjectAttachment, pluginID, programID string, team plugin.ResolvedBlueprint) bool {
+	project := team.Template.AssistantProject
+	return project.Home.ProgramID == programID && !attachment.IsResource() &&
+		attachment.Accepts(pluginID, team.ID, project.ID, project.SchemaVersion, project.Version, "")
+}
+
+// planProjectTeam is the added team as the review names it: its roles, and
+// the apps whose songs it takes, by the host table's names for its file
+// types (a type the table does not know names no app).
+func planProjectTeam(team plugin.ResolvedBlueprint) *PlanProjectTeam {
+	added := &PlanProjectTeam{BlueprintID: team.ID}
+	for _, role := range team.Template.AssistantProject.Roles {
+		added.RoleLabels = append(added.RoleLabels, role.Label)
+	}
+	if connection := team.Template.ProjectConnection; connection != nil && connection.AttachExisting != nil {
+		for _, fileType := range connection.AttachExisting.EntryExtensions {
+			if name := folderdigest.ToolNameForFileType(fileType); name != "" && !slices.Contains(added.Apps, name) {
+				added.Apps = append(added.Apps, name)
+			}
+		}
+	}
+	return added
 }
 
 // dashboardChange compares the installed and target dashboard declarations.
