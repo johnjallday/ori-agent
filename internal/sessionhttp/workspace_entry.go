@@ -166,6 +166,7 @@ func setWorkspaceEntryAgent(workspace *session.Workspace, agentName string) {
 		return
 	}
 
+	delete(workspace.SharedData, agentworkspace.EverydayVacancyKey)
 	workspace.SharedData[workspaceEntryAgentNameKey] = trimmed
 
 	found := false

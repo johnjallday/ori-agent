@@ -1,6 +1,6 @@
 // Curated, inert building silhouettes shared by the Build Catalog and Workspace Map.
-// A silhouette communicates only the originating built-in blueprint. It never
-// infers identity from a workspace name and never encodes live state.
+// Silhouettes use built-in blueprint or host-verified known folder hints,
+// never a name, access level or live activity.
 (function () {
   'use strict';
 
@@ -49,20 +49,65 @@
       color: '#e8b54b',
       markup: `
         <g data-build-part="foundation">
-          <path fill="#55674e" d="M2 61l48-23 68 20-53 29z"/><path fill="#95a080" d="M2 58l48-23 68 20-53 29z"/>
-          <path fill="#b8ac80" d="M9 55l44-19 58 17-47 25z"/>
-          <path fill="#405b43" d="M20 37l-5 11h3l-5 7 8 3 6-4-5-7h2zM98 38l-5 11h3l-4 6 7 3 5-3-4-8h2z"/>
+          <path fill="#77573a" d="M5 65l55-18 55 18-55 22z"/>
+          <path fill="#f5d592" d="M5 62l55-18 55 18-55 21z"/>
         </g>
-        <g data-build-part="walls"><path fill="#c59c57" d="M31 41l26 11v17L31 58z"/><path fill="#94753f" d="M57 52l25-12v16L57 69z"/>
-          <path fill="#e4be78" d="M28 41l10-15 23 10-4 17z"/><path fill="#bc9757" d="M38 26l24-12 25 12-26 10z"/>
-          <path fill="#dcb974" d="M54 32l13 6v22l-13-6z"/><path fill="#9c7944" d="M67 38l12-6v22l-12 6z"/>
+        <g data-build-part="walls">
+          <path fill="#ffedbc" d="M19 44h82v21l-41 11-41-11z"/>
+          <path fill="#c99552" d="M60 48l41-6v23L60 76z"/>
         </g>
-        <g data-build-part="roof"><path fill="#f2cf82" d="M51 31l16-17 1 25z"/><path fill="#b38c47" d="M67 14l15 16-14 9z"/>
-          <path d="M67 15V2" stroke="#f3db96"/><path fill="#efcb77" d="M68 2q3-2 6 0t7-1l-3 3 3 2q-4 2-7 0t-6 1z"/>
+        <g data-build-part="roof">
+          <path fill="#da8622" d="M12 44l20-18h56l20 18-48 13z"/>
+          <path fill="#ffd262" d="M12 44l20-18h56L60 57z"/>
+          <path fill="#fff2c4" d="M46 29h28v42l-14 5-14-5z"/>
+          <path fill="#efbd69" d="M40 30l20-16 20 16z"/>
+          <path stroke="#965327" stroke-width="2" d="M40 30h40"/>
         </g>
-        <g data-build-part="finish"><path fill="#5c4b33" d="M35 46l3 1v5l-3-1zm7 3l3 1v5l-3-1zm7 3l3 1v5l-3-1zm21 6v-7q2-4 5-4v9z"/>
-          <path fill="#dfc788" d="M69 59l8-4 5 2-8 4zm4 4l9-5 3 2-9 5z"/>
-          <path data-building-emblem="hq" fill="#795b34" d="M60 39l1.2 3.3 3.2 2-3.2.7-1.2 3-1.1-3.6-3-2.1 3-.6z"/>
+        <g data-build-part="finish">
+          <path fill="#60422c" d="M25 52l5 1v9l-5-1zm10 3l5 1v9l-5-1zm45 1l5-1v9l-5 1zm10-3l5-1v9l-5 1zM54 74V62a6 6 0 0 1 12 0v12l-6 2z"/>
+          <g data-building-emblem="hq" stroke="#714320" stroke-width="2.5" stroke-linecap="round">
+            <circle cx="60" cy="42" r="9" fill="#fffef6"/><path d="M60 36v6l4 2" fill="none"/>
+          </g>
+          <path d="M60 16V2" stroke="#86542b" stroke-width="2"/>
+          <path fill="#f39a32" d="M61 2q5-2 10 0t10 0l-4 4 4 4q-5 2-10 0t-10 0z"/>
+        </g>`
+    }),
+    documents: Object.freeze({
+      color: '#ac94df',
+      markup: `
+        <g data-build-part="foundation"><path fill="#69578c" d="M7 63l53-18 53 18-53 22z"/><path fill="#d4c7f4" d="M7 60l53-18 53 18-53 21z"/></g>
+        <g data-build-part="walls">
+          <path fill="#eee5ff" d="M20 36h80v28l-40 12-40-12z"/><path fill="#bcaae9" d="M60 42l40-6v28L60 76z"/>
+          <path fill="#51457c" d="M26 44l17 5v16l-17-5zm51 5l17-5v16l-17 5zM51 73V59a9 9 0 0 1 18 0v14l-9 3z"/>
+        </g>
+        <g data-build-part="roof"><path fill="#8971c4" d="M13 38l47-27 47 27-47 12z"/><path fill="#ba9fea" d="M13 38l47-27v39z"/></g>
+        <g data-build-part="finish" data-building-emblem="library">
+          <path stroke="#fbce84" stroke-width="3" d="M30 48v11m5-8v10m4-8v9m42-9v10m5-13v11m4-13v11"/>
+          <path fill="#fff8e9" stroke="#604c93" stroke-width="2" d="M60 31q-7-6-17-4v14q10-2 17 4 7-6 17-4V27q-10-2-17 4v14z"/>
+        </g>`
+    }),
+    downloads: Object.freeze({
+      color: '#50b8af',
+      markup: `
+        <g data-build-part="foundation"><path fill="#245f64" d="M5 63l55-17 55 17-55 22z"/><path fill="#a0e2da" d="M5 60l55-17 55 17-55 21z"/></g>
+        <g data-build-part="walls"><path fill="#d0f3e8" d="M18 35h84v28L60 76 18 63z"/><path fill="#82c6bc" d="M60 40l42-5v28L60 76z"/><path fill="#204b51" d="M25 46l21 6v11l-21-6zm43 8l23-7v19l-23 7z"/></g>
+        <g data-build-part="roof"><path fill="#217e81" d="M11 32l49-16 49 16v8L60 54 11 40z"/><path fill="#55c4b3" d="M11 32l49-16 49 16-49 14z"/></g>
+        <g data-build-part="finish" data-building-emblem="mailroom">
+          <rect x="43" y="15" width="34" height="24" rx="3" fill="#fffaed" stroke="#205f61" stroke-width="2"/>
+          <path d="M44 18l16 12 16-12" fill="none" stroke="#205f61" stroke-width="2.5"/>
+          <path fill="#eab864" d="M83 62h15v10H83z"/><path stroke="#fff1c4" stroke-width="3" d="M90 62v5"/>
+        </g>`
+    }),
+    desktop: Object.freeze({
+      color: '#d57551',
+      markup: `
+        <g data-build-part="foundation"><path fill="#784632" d="M5 62l55-18 55 18-55 23z"/><path fill="#f8cfa8" d="M5 59l55-18 55 18-55 23z"/></g>
+        <g data-build-part="walls"><path fill="#ffe1bd" d="M20 37h80v26L60 76 20 63z"/><path fill="#d89570" d="M60 46l40-9v26L60 76z"/><path fill="#724437" d="M27 46l26 9v17l-26-7zm45 8l20-7v11l-20 7z"/></g>
+        <g data-build-part="roof"><path fill="#ae5037" d="M78 14h12v23H78zM12 40l22-24 51 8 23 16-48 14z"/><path fill="#e48158" d="M12 40l22-24 26 12 25-4-25 30z"/></g>
+        <g data-build-part="finish" data-building-emblem="workbench">
+          <path stroke="#f6a560" stroke-width="4" d="M26 56l27 8m-23-6v8m19-3v9"/>
+          <circle cx="59" cy="35" r="13" fill="#fff5d8" stroke="#92482e" stroke-width="2"/>
+          <path stroke="#8e482c" stroke-width="4" stroke-linecap="round" d="M53 30l12 8m-6-4-5 8"/>
         </g>`
     }),
     briefing: Object.freeze({
@@ -273,6 +318,8 @@
 
   function variantForWorkspace(workspace) {
     if (!workspace) return '';
+    if (['documents', 'downloads', 'desktop'].includes(workspace.everyday_folder))
+      return workspace.everyday_folder;
     const variant = variantForBlueprint(
       workspace.blueprint_id,
       workspace.blueprint_builtin === true

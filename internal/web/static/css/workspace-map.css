@@ -2288,6 +2288,21 @@
   pointer-events: none;
 }
 
+/* Leave the clock and folder emblems clear. The team portrait already
+   carries the commander's star. */
+.ws-map-tile:has(
+    [data-building-variant]:is(
+      [data-building-variant="hq"],
+      [data-building-variant="documents"],
+      [data-building-variant="downloads"],
+      [data-building-variant="desktop"]
+    )
+  )
+  .ws-map-tile-crest {
+  left: 25%;
+  top: 18px;
+}
+
 /* Personal HQ landmark badge (PRD FR43/FR44): a restrained pill, not a
    color-only cue — the "HQ" text label is the actual signal. Authority
    comes entirely from the fetched designation (workspace-map.js), never
@@ -2488,6 +2503,9 @@
   line-height: 1.4;
 }
 
+.ws-map-tile.is-awaiting-build .ws-map-struct {
+  visibility: hidden;
+}
 /* A confirmed building assembles once, without replacing its canonical artwork.
    All stages are decorative; controls and the final workspace are live now. */
 .ws-map-tile[data-build-reveal="playing"] {
@@ -2503,6 +2521,9 @@
   animation-delay: var(--build-assembly-offset, 0ms);
   animation-timing-function: ease-out;
   animation-fill-mode: both;
+}
+.ws-map-struct.is-assembling.is-paused [data-build-part] {
+  animation-play-state: paused;
 }
 .is-assembling [data-build-part="foundation"] {
   animation-name: build-foundation;
@@ -5295,6 +5316,9 @@
   outline: none;
   box-shadow: none;
 }
+/* Keep the portrait slot measurable: the walker lands in it before the
+   saved portrait, name and commander's star take its place. */
+.ws-map-tile.is-awaiting-manager > :is(.ws-map-tile-team, .ws-map-tile-face, .ws-map-tile-crest),
 .ws-map-tile[data-build-reveal="playing"] .ws-map-tile-face,
 .ws-map-tile[data-build-reveal="playing"] .ws-map-tile-team {
   opacity: 0;

@@ -33,17 +33,33 @@ type everydayFolder struct {
 	Manager     string `json:"manager,omitempty"`
 	Added       bool   `json:"added,omitempty"`
 	LookReview  string `json:"look_review,omitempty"`
+	HireReview  string `json:"hire_review,omitempty"`
+	HireProblem string `json:"hire_problem,omitempty"`
+	Hired       bool   `json:"hired,omitempty"`
+	Character   string `json:"character,omitempty"`
 	identity    string
 }
 
 type everydayRequest struct {
-	HQ       string            `json:"hq"`
-	Action   string            `json:"action"`
-	Selected map[string]string `json:"selected,omitempty"`
+	HQ       string                  `json:"hq"`
+	Action   string                  `json:"action"`
+	Selected map[string]string       `json:"selected,omitempty"`
+	Hires    map[string]everydayHire `json:"hires,omitempty"`
 }
 
 func (r everydayRequest) valid() bool {
 	if r.HQ == "" {
+		return false
+	}
+	if r.Action == "hire" {
+		for key, hire := range r.Hires {
+			if !slices.Contains(everydayKeys[:], key) || hire.WorkspaceID == "" || len(hire.Review) != 64 {
+				return false
+			}
+		}
+		return r.Selected == nil && len(r.Hires) > 0
+	}
+	if r.Hires != nil {
 		return false
 	}
 	if r.Action == "review" {
@@ -74,7 +90,11 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 		_ = orihttp.RespondForbidden(w, "Open Quick setup with your active Personal HQ.")
 		return
 	}
-	rows := h.everydayFolders(owner, "")
+	rows := h.everydayFolders(owner, req.HQ, "")
+	models := h.folderManager.EverydayModels(r.Context())
+	if req.Action == "hire" {
+		h.hireEveryday(r.Context(), owner, req, rows, models)
+	}
 	for i := range rows {
 		row := &rows[i]
 		if row.WorkspaceID == "" && row.Problem == "" {
@@ -83,19 +103,22 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 		if review, selected := req.Selected[row.Key]; selected {
 			h.setupEveryday(r.Context(), owner, req.HQ, row, review)
 		}
-		if row.Key == "downloads" && row.WorkspaceID != "" {
+		if row.HireReview != "" {
+			row.Character = folderagent.PreferredCharacter(h.folderManager.KnownRootPolicy(row.Path))
+		}
+		if row.Key == "downloads" && row.WorkspaceID != "" && row.Manager != "" {
 			if look, ok := h.everydayLook(owner, row.WorkspaceID); ok && look.Identity == row.identity {
 				row.LookReview = look.Review()
 			}
 		}
 	}
-	orihttp.WriteJSON(w, map[string]any{"folders": rows})
+	orihttp.WriteJSON(w, map[string]any{"folders": rows, "models": models})
 }
 
 // Resolve all three even for a single selection: a redirected Desktop can
 // now be the very same directory as Downloads. A review is a comparison
 // witness, never a path, a grant, or authority to choose another folder.
-func (h *Handler) everydayFolders(owner, ignoreID string) []everydayFolder {
+func (h *Handler) everydayFolders(owner, hq, ignoreID string) []everydayFolder {
 	guards := filejanitor.DefaultRootGuards()
 	guards.WorkspaceRoot = h.workspaceStore.BasePath()
 	if h.workspaceRootResolver != nil {
@@ -129,13 +152,13 @@ func (h *Handler) everydayFolders(owner, ignoreID string) []everydayFolder {
 			row.Problem = "Couldn’t verify a distinct folder."
 			continue
 		}
-		row.Problem = h.checkEverydayOwner(row, owner, ignoreID)
+		row.Problem = h.checkEverydayOwner(row, owner, hq, ignoreID)
 	}
 	return rows
 }
 
 func (h *Handler) everydayStillOwned(look folderagent.EverydayLook) bool {
-	for _, row := range h.everydayFolders(look.Owner, "") {
+	for _, row := range h.everydayFolders(look.Owner, "", "") {
 		if row.WorkspaceID == look.WorkspaceID && row.Manager == look.Agent && row.Path == look.Root && row.identity == look.Identity && row.Problem == "" {
 			return true
 		}
@@ -149,6 +172,13 @@ func (h *Handler) everydayLook(owner, id string) (folderagent.EverydayLook, bool
 	if err != nil || ws == nil || ws.OwnerUserID != owner || !h.OrdinaryWorkspace(ws) {
 		return no, false
 	}
+	if h.agentStore == nil {
+		return no, false
+	}
+	profile, ok := h.agentStore.GetAgent(ws.EntryAgentName())
+	if !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(id) {
+		return no, false
+	}
 	if _, err := h.folderManager.Record(owner, id); !errors.Is(err, folderagent.ErrNoRecord) {
 		return no, false
 	}
@@ -159,7 +189,18 @@ func (row everydayFolder) witness(owner, hq string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(owner+"\x00"+hq+"\x00"+row.Key+"\x00"+row.Path+"\x00"+row.identity)))
 }
 
-func (h *Handler) checkEverydayOwner(row *everydayFolder, owner, ignoreID string) string {
+func (row everydayFolder) vacancy(ws *workspace.Workspace, owner, hq string) string {
+	witness := row.witness(owner, hq)
+	proof := vacancyReview(witness, ws.AnchorDirectoryReferenceID())
+	if hq == "" || ws.ID != everydayID(witness) || ws.OwnerUserID != owner || ws.SharedData[workspace.EverydayVacancyKey] != proof ||
+		ws.SharedData[everydayRootKey] != row.identity || len(ws.AgentInstances) != 0 || ws.SharedData[workspaceEntryAgentNameKey] != nil ||
+		len(ws.MCPBindings) != 1 || ws.MCPBindings[0].Enabled || !ws.MCPBindings[0].ExplicitAccess {
+		return ""
+	}
+	return proof
+}
+
+func (h *Handler) checkEverydayOwner(row *everydayFolder, owner, hq, ignoreID string) string {
 	const conflict = "Couldn’t verify who owns this folder. Check its workspace."
 	for _, root := range []string{h.workspaceStore.BasePath(), h.createWorkspaceLocation("")} {
 		if root != "" {
@@ -188,7 +229,8 @@ func (h *Handler) checkEverydayOwner(row *everydayFolder, owner, ignoreID string
 	if id == "" {
 		return ""
 	}
-	var reference, manager string
+	var reference, manager, vacancy string
+	var quick bool
 	for _, store := range []projectconnection.FolderOwnerStore{primary, h.workspaceStore} {
 		ws, err := store.Get(id)
 		if err != nil || ws == nil || LinkedLookOwner(ws) != owner || !h.OrdinaryWorkspace(ws) || ws.ParentID != "" || (ws.Status != "" && ws.Status != workspace.StatusActive) {
@@ -201,19 +243,34 @@ func (h *Handler) checkEverydayOwner(row *everydayFolder, owner, ignoreID string
 		if proof, exists := ws.SharedData[everydayRootKey]; exists && proof != row.identity {
 			return "The original folder changed. Check the workspace before reconnecting."
 		}
-		if reference != "" && manager != ws.EntryAgentName() {
+		_, isQuick := ws.SharedData[everydayRootKey]
+		if reference != "" && (quick != isQuick || manager != ws.EntryAgentName()) {
 			return conflict
 		}
-		reference, manager = ref.ID, ws.EntryAgentName()
-		if _, quick := ws.SharedData[everydayRootKey]; quick {
-			if _, unique := ws.FindUniqueAgentInstance(manager, ""); !unique || manager == "" || h.agentStore == nil {
-				return conflict
-			}
-			if profile, ok := h.agentStore.GetAgent(manager); !ok || profile == nil {
-				return conflict
-			}
+		reference, manager, quick = ref.ID, ws.EntryAgentName(), isQuick
+		if !quick {
+			continue
 		}
+		if ws.OwnerUserID != owner || ws.ID != id || ref.Path != row.Path {
+			return conflict
+		}
+		if manager == "" {
+			vacancy = row.vacancy(ws, owner, hq)
+			if vacancy == "" {
+				return conflict
+			}
+			continue
+		}
+		lead, unique := ws.FindUniqueAgentInstance(manager, "")
+		if !unique || !lead.EntryPoint || lead.ID == "" || h.agentStore == nil || ws.SharedData[workspace.EverydayVacancyKey] != nil {
+			return conflict
+		}
+		profile, ok := h.agentStore.GetAgent(manager)
+		if !ok || profile == nil || !profile.WorkspaceManager.ManagesWorkspace(id) {
+			return conflict
+		}
+		row.Character = profile.Appearance.CharacterCatalogID()
 	}
-	row.WorkspaceID, row.Manager = id, manager
+	row.WorkspaceID, row.Manager, row.HireReview = id, manager, vacancy
 	return ""
 }

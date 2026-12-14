@@ -10,9 +10,30 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
+func staffedEveryday(t *testing.T, h *Handler, index int) everydayFolder {
+	t.Helper()
+	key := everydayKeys[index]
+	row := everydaySetup(t, h, map[string]string{key: everydayReview(t, h)[index].Review})[index]
+	ws, err := h.anchorStore().Get(row.WorkspaceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind, _ := h.overviewAnchor(ws, &ws.DirectoryReferences[0]); kind != "" {
+		t.Fatal("unfilled room")
+	}
+	if err := h.fillOrdinaryWorkspaceRole(ws, roleStaffingInput{RoleID: blankManagerRoleID, Mode: roleStaffingModeCreate, Name: "Keeper"}); err != nil {
+		t.Fatal(err)
+	}
+	row = everydayReview(t, h)[index]
+	if row.Manager != "Keeper" || row.HireReview != "" {
+		t.Fatalf("not staffed: %+v", row)
+	}
+	return row
+}
+
 func TestOverviewRequiresVerifiedAnchorAndOneCurrentManager(t *testing.T) {
 	h, roots := everydayFixture(t)
-	row := everydaySetup(t, h, map[string]string{"downloads": everydayReview(t, h)[1].Review})[1]
+	row := staffedEveryday(t, h, 1)
 	ws, err := h.workspaceStore.Get(row.WorkspaceID)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +94,7 @@ func TestOverviewRequiresVerifiedAnchorAndOneCurrentManager(t *testing.T) {
 
 func TestQuickLibraryNeedsOriginalDocumentsAndManager(t *testing.T) {
 	h, roots := everydayFixture(t)
-	row := everydaySetup(t, h, map[string]string{"documents": everydayReview(t, h)[0].Review})[0]
+	row := staffedEveryday(t, h, 0)
 	ws, err := h.workspaceStore.Get(row.WorkspaceID)
 	if err != nil {
 		t.Fatal(err)

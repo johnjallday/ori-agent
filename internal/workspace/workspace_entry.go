@@ -8,6 +8,10 @@ import (
 
 const sharedDataEntryAgentNameKey = "entry_agent_name"
 
+// EverydayVacancyKey is a one-use Quick setup review. Staffing the workspace
+// by any route consumes it; clearing a manager never restores it.
+const EverydayVacancyKey = "everyday_folder_vacancy"
+
 // EntryAgentName returns the workspace's default entry agent name.
 func (w *Workspace) EntryAgentName() string {
 	if w == nil {
@@ -89,6 +93,7 @@ func (w *Workspace) setEntryAgentNameLocked(agentName string) error {
 	if w.SharedData == nil {
 		w.SharedData = make(map[string]any)
 	}
+	delete(w.SharedData, EverydayVacancyKey)
 	w.SharedData[sharedDataEntryAgentNameKey] = trimmed
 	for i := range w.AgentInstances {
 		w.AgentInstances[i].EntryPoint = normalizeAgentNameKey(w.AgentInstances[i].Name) == normalizeAgentNameKey(trimmed)

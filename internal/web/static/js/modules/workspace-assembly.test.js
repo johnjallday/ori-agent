@@ -53,26 +53,34 @@ function harness({ reduced = false } = {}) {
       selector.includes('data-ws-id') || selector.includes('.ws-map-tile') ? tiles : []
   };
   api.mount(container, { workspaces: [], hideChrome: true, noAutoSelect: true });
-  function tile(id, hasParts = true) {
+  function classList() {
     const classes = new Set();
+    return {
+      add: c => classes.add(c),
+      remove: (...names) => names.forEach(c => classes.delete(c)),
+      toggle(c, force = !classes.has(c)) {
+        if (force) classes.add(c);
+        else classes.delete(c);
+        return classes.has(c);
+      },
+      contains: c => classes.has(c)
+    };
+  }
+  function tile(id, hasParts = true) {
     const properties = new Map();
     const art = {
-      classList: {
-        add: c => classes.add(c),
-        remove: c => classes.delete(c),
-        contains: c => classes.has(c)
-      },
+      classList: classList(),
       style: {
         setProperty: (k, v) => properties.set(k, v),
         removeProperty: k => properties.delete(k)
       }
     };
     const el = {
-      dataset: {},
+      dataset: { wsId: id },
       isConnected: true,
       art,
       properties,
-      classList: { add() {}, remove() {}, contains: () => false, toggle() {} },
+      classList: classList(),
       addEventListener() {},
       hasAttribute: () => false,
       getAttribute: name => (name === 'data-ws-id' ? id : null),
@@ -243,12 +251,53 @@ test('two close hires have independent clocks and never restart one another', ()
   assert.equal(second.dataset.buildReveal, 'settled');
 });
 
+test('only arriving managers wait for their walk on both mounted and redrawn tiles', () => {
+  const h = harness();
+  const tiles = ['hq', 'existing', 'docs', 'downloads'].map(id => h.tile(id));
+  const check = pending => {
+    for (const tile of tiles) {
+      const id = tile.dataset.wsId;
+      const ws = { id, name: id, entry_agent_name: 'Manager' };
+      const redrawn = h.api.tileHTML({ ws });
+      assert.equal(tile.classList.contains('is-awaiting-manager'), pending.includes(id));
+      assert.equal(redrawn.includes('is-awaiting-manager'), pending.includes(id));
+      assert.doesNotMatch(redrawn, /is-awaiting-build/);
+    }
+  };
+  h.api.queueManagers(['docs', 'downloads']);
+  check(['docs', 'downloads']);
+  h.api.queueManagers(['downloads']);
+  check(['downloads']);
+  h.api.queueManagers([]);
+  check([]);
+});
+
 test('reduced motion settles immediately', async () => {
   const h = harness({ reduced: true });
   const tile = h.tile('generic');
   await h.api.playAssembly('generic').done;
   assert.equal(tile.dataset.buildReveal, 'settled');
   assert.equal(tile.art.classList.contains('is-assembling'), false);
+});
+
+test('a paused assembly survives a map refresh and resumes with only active time counted', async () => {
+  const h = harness();
+  const old = h.tile('documents');
+  const motion = h.api.playAssembly('documents');
+  h.advance(600);
+  motion.pause(true);
+  h.advance(2000);
+  const next = h.tile('documents');
+  h.replace(old, next);
+  assert.equal(next.art.classList.contains('is-paused'), true);
+  assert.equal(next.properties.get('--build-assembly-offset'), '-600ms');
+  motion.pause(false);
+  assert.equal(next.art.classList.contains('is-paused'), false);
+  h.advance(999);
+  assert.equal(next.dataset.buildReveal, 'playing');
+  h.advance(1);
+  await motion.done;
+  assert.equal(next.dataset.buildReveal, 'settled');
 });
 
 test('a halfway re-mount carries elapsed time, and skip resolves once on the replacement', async () => {
