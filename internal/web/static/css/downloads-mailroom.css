@@ -210,7 +210,7 @@
   position: relative;
 }
 .dm-more > button::after {
-  content: '';
+  content: "";
   display: inline-block;
   margin-left: 7px;
   border: 4px solid transparent;
@@ -318,6 +318,9 @@
 }
 .dm-consent {
   padding-top: 12px;
+}
+.dm-consent ~ [role="status"] {
+  white-space: pre-wrap;
 }
 .dm-reply {
   border-left: 3px solid var(--accent);

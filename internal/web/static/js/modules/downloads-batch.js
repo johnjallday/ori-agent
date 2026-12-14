@@ -59,7 +59,10 @@ export function inboxBatches({
     const menu = node('div');
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'More actions');
-    const more = button('More', () => toggle(menu.hidden));
+    const more = button('More', () => {
+      if (!menu.hidden) more.focus();
+      toggle(menu.hidden);
+    });
     more.setAttribute('aria-haspopup', 'menu');
     function toggle(open, last = false) {
       menu.hidden = !open;
@@ -77,6 +80,9 @@ export function inboxBatches({
       item.setAttribute('role', 'menuitem');
       item.tabIndex = -1;
     }
+    // A mouse press on a button can blur the focused item before click in
+    // WebKit. Keep focus inside until the selected action has run.
+    wrap.onmousedown = e => e.preventDefault();
     wrap.onfocusout = e => {
       if (!wrap.contains(e.relatedTarget)) toggle(false);
     };

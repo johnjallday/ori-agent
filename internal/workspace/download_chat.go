@@ -196,7 +196,15 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 	}
 	answer, err := current.Send(ctx, string(payload))
 	if err != nil || strings.TrimSpace(answer) == "" || !utf8.ValidString(answer) || len(answer) > 12<<10 {
-		return nil, refuse(http.StatusServiceUnavailable, "The lead could not answer. Try again or continue manual review.")
+		// A failed response does not mean the processor received nothing.
+		// Keep the receipt visible, but never expose a provider error or payload.
+		message := "The lead could not answer. Try again or continue manual review."
+		if req.Read {
+			for _, file := range review.Files {
+				message += "\n" + file.Name + ": " + file.Status
+			}
+		}
+		return nil, refuse(http.StatusServiceUnavailable, message)
 	}
 	review.Turn = &inboxExchange{Question: req.Question, Answer: answer, Read: req.Read}
 	req.History = append(req.History, *review.Turn)

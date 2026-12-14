@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ type inboxChatFixture struct {
 
 func newInboxChat(t *testing.T) *inboxChatFixture {
 	t.Helper()
+	requireMacMove(t) // the Inbox needs Mac download identity and writable desktop access
 	linked, sessions := downloadsFixture(t)
 	f := &inboxChatFixture{linkedOpenFixture: linked, items: map[string]linkedMoveBodyItem{}}
 	f.h.SetOwnDownloads(func(path string) bool { return path == f.root })
@@ -121,6 +123,21 @@ func TestInboxChatConsentAndIsolatedHistory(t *testing.T) {
 	f.send(t, inboxChatRequest{Items: req.Items, Conversation: fresh.Conversation, Token: fresh.Token, Question: "Again?"}, 200)
 	if len(f.calls) != 4 || strings.Contains(f.calls[3], "history") || strings.Contains(f.calls[3], "PRIVATE") {
 		t.Fatal("transcript escaped its conversation")
+	}
+}
+
+func TestInboxChatFailedProviderStillReportsReads(t *testing.T) {
+	f := newInboxChat(t)
+	f.model.Send = func(context.Context, string) (string, error) {
+		return "", errors.New("PRIVATE provider diagnostic")
+	}
+	req := inboxChatRequest{Items: []linkedMoveBodyItem{f.items["A.txt"], f.items["C.zip"]}}
+	start := f.send(t, req, 200)
+	req.Read, req.Question, req.Conversation, req.Token = true, "Summarize", start.Conversation, start.Token
+	out, _ := proposalCall(t, f.linkedOpenFixture, f.h.DownloadChat, "", req)
+	body := out.Body.String()
+	if out.Code != 503 || !strings.Contains(body, "A.txt: Read") || !strings.Contains(body, "C.zip: Skipped") || strings.Contains(body, "PRIVATE") {
+		t.Fatalf("unsafe or missing receipt: %s", body)
 	}
 }
 

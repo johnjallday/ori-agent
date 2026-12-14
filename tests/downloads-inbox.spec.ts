@@ -487,6 +487,10 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
     await expect(page.locator('#workspace-files-view')).toContainText('Readme.md');
     await capture('files');
     writeFileSync(join(src, 'New.txt'), 'new', { flag: 'wx' });
+    // A download made outside Ori becomes visible on window focus. Changing
+    // views alone need not trigger another listing after Files finishes loading.
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await page.locator('[data-cmd-view-mode="map"]').first().click();
     await expect(station).toContainText('1 new file');
     await station.press('Enter');
