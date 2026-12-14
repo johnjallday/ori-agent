@@ -839,6 +839,7 @@ export async function loadLinkedPage(parent, { fetchImpl, asking = false } = {})
             ? {
                 asks: entry.asks === true,
                 chatSelection: entry.chat_selection,
+                chatVersion: entry.chat_version,
                 size: entry.size || 0,
                 modified: entry.modified,
                 ticket: entry.ticket

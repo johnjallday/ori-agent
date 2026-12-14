@@ -29,23 +29,31 @@ const filenames = [
   'Song.mp3'
 ];
 
-// A real single-page PDF. Keep the text ASCII so string offsets are byte offsets.
+// Real text-bearing PDFs. Keep the text ASCII so string offsets are byte offsets.
 function proofPDF(date: string) {
-  const stream = `BT /F 12 Tf 72 720 Td (Delivery date: ${date}. Reference: Willow.) Tj ET`;
+  return textPDF([`Delivery date: ${date}. Reference: Willow.`]);
+}
+function textPDF(lines: string[]) {
   let pdf = '%PDF-1.4\n';
   const offsets = ['0000000000 65535 f '];
+  const kids = lines.map((_, i) => `${4 + 2 * i} 0 R`).join(' ');
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
+    `<< /Type /Pages /Kids [${kids}] /Count ${lines.length} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
   ];
+  for (const line of lines) {
+    const stream = `BT /F 12 Tf 72 720 Td (${line}) Tj ET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
+    );
+  }
   for (const [i, body] of objects.entries()) {
     offsets.push(`${String(pdf.length).padStart(10, '0')} 00000 n `);
     pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
   }
-  return `${pdf}xref\n0 6\n${offsets.join('\n')}\ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
+  return `${pdf}xref\n0 ${offsets.length}\n${offsets.join('\n')}\ntrailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
 }
 
 async function desk(page: Page, model = '') {
@@ -267,7 +275,10 @@ test('manual fallback preserves selection, handles partial failure and does not 
   await capture('narrow-selection');
   await button('Ask agent').click();
   await expect(room).toContainText('Review the files manually.');
-  await expect(button('Send')).toHaveCount(0);
+  await expect(button('Send')).toBeDisabled();
+  await room.getByLabel('Question', { exact: true }).fill('Keep this question');
+  await button('Check again').click();
+  await expect(room.getByLabel('Question', { exact: true })).toHaveValue('Keep this question');
   await capture('no-lead');
   await page.keyboard.press('Escape');
   await more(page, 'Suggest folders');
@@ -501,6 +512,72 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
   }
 });
 
+test('live long document renews an expired attachment, preserves the draft and reads page 120', async ({
+  page
+}) => {
+  const model = process.env.ORI_INBOX_LIVE_MODEL;
+  test.skip(!model, 'Needs direct Claude API');
+  const { src, station, room, button, capture, select } = await desk(page, model);
+  const name = '시나리오.pdf';
+  const lines = Array.from(
+    { length: 120 },
+    (_, i) => `Scene ${i + 1}. The boat returns to the harbor.`
+  );
+  lines[119] = 'Final scene. A courier leaves a blue envelope bearing the code SPRUCE-84.';
+  writeFileSync(join(src, name), textPDF(lines), { flag: 'wx' });
+  let stale = true;
+  await page.route('**/asking-files', async route => {
+    if (!stale) return route.continue();
+    const response = await route.fetch();
+    const listing = await response.json();
+    for (const entry of listing.entries) entry.chat_selection = '1.expired';
+    await route.fulfill({ response, json: listing });
+  });
+  await station.press('Enter');
+  await select(name).check();
+  stale = false;
+  let release: () => void;
+  const pause = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const requests: any[] = [];
+  await page.route('**/download-chat', async route => {
+    requests.push(route.request().postDataJSON());
+    await pause;
+    await route.continue();
+  });
+  await button('Ask agent').click();
+  const question = room.getByLabel('Question', { exact: true });
+  const consent = room.getByLabel('Allow agent to read these files');
+  const draft = 'What is the code on the envelope in the final scene?';
+  await question.fill(draft);
+  await expect(button('Send')).toBeDisabled();
+  await expect(consent).not.toBeChecked();
+  await capture('composer-checking');
+  release!();
+  await expect(button('Send')).toBeEnabled();
+  await expect(question).toHaveValue(draft);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].items[0].selection).not.toBe('1.expired');
+  await consent.check();
+  await button('Send').click();
+  await expect(room.locator('.dm-reply')).toContainText('SPRUCE-84', { timeout: 65000 });
+  await expect(room.locator('.dm-reply')).toContainText('120 PDF pages total');
+  await capture('long-document');
+  await page.keyboard.press('Escape');
+  writeFileSync(join(src, name), proofPDF('July 13'));
+  await button('Ask agent').click();
+  await expect(button('Review updated file')).toBeVisible();
+  await expect(button('Send')).toBeDisabled();
+  await question.fill('Summarize this new version');
+  await capture('review-updated-file');
+  await button('Review updated file').click();
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(question).toHaveValue('Summarize this new version');
+  expect(requests.filter(req => req.question)).toHaveLength(1);
+});
+
 test('live Inbox chat reads only approved PDFs, follows up, resets and refuses replacement', async ({
   page
 }) => {
@@ -626,8 +703,17 @@ test('live Inbox chat reads only approved PDFs, follows up, resets and refuses r
   await question.fill('What changed?');
   writeFileSync(join(src, first), proofPDF('June 9'));
   await send(409);
+  await expect(button('Review updated files')).toBeVisible();
   await expect(room).toContainText('Nothing was sent');
+  await expect(question).toHaveValue('What changed?');
+  await expect(consent).not.toBeChecked();
+  await expect(button('Send')).toBeDisabled();
   await capture('replacement-refused');
+  await button('Review updated files').click();
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(question).toHaveValue('What changed?');
+  expect(turns).toBe(4);
 });
 
 test('live Claude suggestion is distinct from the fixture and changes nothing', async ({

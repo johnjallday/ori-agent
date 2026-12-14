@@ -112,7 +112,12 @@ export function openInbox({
       view,
       request: body => downloadRequest(base + '/download-batch', body),
       chat: (rows, hidden, prompt) =>
-        askDownloads({ base, request: downloadRequest, node, button, view }, rows, hidden, prompt),
+        askDownloads(
+          { base, request: downloadRequest, node, button, view, refresh },
+          rows,
+          hidden,
+          prompt
+        ),
       back: list,
       load,
       refresh: () => {

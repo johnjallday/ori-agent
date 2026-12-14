@@ -126,6 +126,7 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		linkedActions
 		Asks          bool               `json:"asks,omitempty"`
 		ChatSelection string             `json:"chat_selection,omitempty"`
+		ChatVersion   string             `json:"chat_version,omitempty"`
 		Ticket        *downloadTicketRef `json:"ticket,omitempty"`
 		FolderStamp   string             `json:"folder_stamp,omitempty"`
 	}
@@ -168,6 +169,9 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 			}
 			if item.Asks && entry.downloadID != "" {
 				item.ChatSelection = h.signLinked(source, listing.rootIdentity, entry.RelativePath, "inbox-chat-file", entry.Version, expires)
+				// Equality only: a distinct purpose and zero expiry make this
+				// useless as a capability, even after the selection expires.
+				item.ChatVersion = h.signLinked(source, listing.rootIdentity, entry.RelativePath, "inbox-chat-version", []any{entry.downloadID, entry.Version}, 0)
 			}
 			if item.Asks && entry.downloadID != "" && h.downloadOwner != nil {
 				item.Ticket = h.downloadTicketReference(source, listing.rootIdentity, entry.downloadID, expires)

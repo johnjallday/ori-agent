@@ -2,31 +2,29 @@ import { addReader } from './downloads-list.js';
 
 export const differences = 'What changed between these files?';
 
-// A conversation lives only in this view. Back, a new conversation or a
-// different selection drops the transcript and the signed continuation.
-export function askDownloads({ base, request, node, button, view }, rows, hidden, prompt = '') {
+// Never renew from a matching name alone, or touch the Inbox's selection for
+// Move/Trash. A fresh listing supplies operation-specific chat selections.
+export function matchAttachments(rows, listing) {
+  if (listing.readOnly) return null;
+  const byPath = new Map(listing.rows.filter(r => r.meta?.asks).map(r => [r.meta.path, r]));
+  const fresh = rows.map(row => byPath.get(row.meta.path));
+  if (fresh.some(row => !row?.meta.chatVersion || !row.meta.chatSelection)) return null;
+  const changed = fresh.map((row, i) => row.meta.chatVersion !== rows[i].meta.chatVersion);
+  return { fresh, changed };
+}
+
+// A conversation lives only in this view. The draft is independent of the
+// attachment check, so the composer works even while access is unavailable.
+export function askDownloads(
+  { base, request, node, button, view, refresh },
+  rows,
+  hidden,
+  prompt = ''
+) {
   const { panel, status, footer, current } = view('Ask agent');
   const scope = `${rows.length} file${rows.length === 1 ? '' : 's'}${hidden ? ` · ${hidden} hidden by filters` : ''}`;
-  status.textContent = `${scope} · Checking the workspace lead…`;
+  const summary = node('p', scope, 'dm-note');
   const files = node('div', '', 'dm-chat-files');
-  const labels = rows.map(row => {
-    const line = node('div', '', 'dm-choice');
-    const info = node('div');
-    const label = node('p', '', 'dm-note');
-    info.append(node('strong', row.label), label);
-    const reader = node('div', '', 'dm-reader');
-    addReader({ base, request, row, host: reader, node, button, current });
-    line.append(info, reader);
-    files.append(line);
-    return label;
-  });
-  panel.append(files);
-  if (rows.length > 8) {
-    status.textContent = `${scope} · Choose up to 8 files for a conversation. Nothing was sent.`;
-    return;
-  }
-  const items = rows.map(row => ({ path: row.meta.path, selection: row.meta.chatSelection }));
-  const ask = data => request(base + '/download-chat', { items, ...data });
   const history = [];
   const thread = node('div', '', 'dm-thread');
   thread.setAttribute('role', 'log');
@@ -47,9 +45,10 @@ export function askDownloads({ base, request, node, button, view }, rows, hidden
     });
   shortcuts.append(shortcut('Summarize', 'Summarize each file.'));
   if (rows.length > 1) shortcuts.append(shortcut('Explain differences', differences));
+  else shortcuts.append(shortcut('Explain', 'Explain this document in plain language.'));
+  shortcuts.append(shortcut('Key points', 'What are the key points?'));
   const consent = node('input');
   consent.type = 'checkbox';
-  consent.checked = false;
   const allow = node('label', '', 'dm-line dm-consent');
   allow.append(consent, node('span', 'Allow agent to read these files'));
   const disclosure = node('p', '', 'dm-note');
@@ -57,50 +56,120 @@ export function askDownloads({ base, request, node, button, view }, rows, hidden
   feedback.setAttribute('role', 'status');
   function describe() {
     disclosure.textContent =
-      'Each send shares your question, this conversation, the listed names, sizes and modification times. ' +
+      'Each send shares your question, this conversation, file names, sizes and modification times. ' +
       (consent.checked
-        ? 'Also shares extracted text from these versions only: TXT, MD, CSV, DOCX or PDF up to 1 MiB each, first 1,536 bytes of text (up to 8 PDF pages). No tools or folder access. Start over to stop sharing text.'
+        ? 'Also shares document text from these versions only: TXT, MD, CSV, DOCX or PDF up to 16 MiB each, up to 256 PDF pages and 384 KiB of text total. No tools or folder access. Start over to stop sharing text.'
         : 'No file contents. Allow reading for summaries and content differences.');
   }
   consent.onchange = describe;
-  describe();
   const send = node('button', 'Send', 'dm-primary');
   send.type = 'submit';
-  const restart = button('New conversation', () =>
-    askDownloads({ base, request, node, button, view }, rows, hidden)
-  );
+  const restart = button('New conversation', () => {
+    question.value = '';
+    void check();
+    question.focus();
+  });
   const actions = node('div', '', 'dm-tools');
   actions.append(restart, send);
   form.append(shortcuts, field, allow, disclosure, feedback, actions);
+  const recovery = node('div', '', 'dm-recovery');
+  panel.append(summary, files, recovery, thread, form);
   footer.replaceChildren();
   const message = error =>
-    error.status ? error.message : 'Chat unavailable. Return to the Inbox to review manually.';
-  let review;
-  function receipt(result) {
-    result.files.forEach((file, i) => {
-      labels[i].textContent =
-        `${file.bytes.toLocaleString()} B · ${new Date(file.modified).toLocaleString()} · ${file.status}`;
-    });
+    error.status
+      ? error.message
+      : 'Chat unavailable. Check access or return to the Inbox to review manually.';
+  let review, items;
+  const ask = data => request(base + '/download-chat', { items, ...data });
+
+  function showFiles(attached, changed = [], receipt = []) {
+    files.replaceChildren();
+    for (const [i, row] of attached.entries()) {
+      const line = node('div', '', 'dm-choice');
+      const info = node('div');
+      const detail = changed[i] ? 'Updated · review required' : receipt[i]?.status;
+      const label = [
+        row.meta.size.toLocaleString() + ' B',
+        new Date(row.meta.modified).toLocaleString(),
+        detail
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      info.append(node('strong', row.label), node('p', label, 'dm-note'));
+      const reader = node('div', '', 'dm-reader');
+      addReader({ base, request, row, host: reader, node, button, current });
+      line.append(info, reader);
+      files.append(line);
+    }
   }
-  ask({})
-    .then(result => {
+  function unavailable(reason) {
+    if (!current()) return;
+    status.textContent = reason;
+    recovery.replaceChildren(button('Check again', () => check()));
+  }
+  async function prepare(fresh) {
+    rows = fresh;
+    items = rows.map(row => ({ path: row.meta.path, selection: row.meta.chatSelection }));
+    recovery.replaceChildren();
+    status.textContent = 'Checking the workspace lead…';
+    try {
+      const result = await ask({});
       if (!current()) return;
       review = result;
       const until = new Date(result.expires * 1000).toLocaleTimeString();
       status.textContent = `${result.lead} · ${result.provider} · ${result.model}`;
-      files.before(
-        node(
-          'p',
-          `${scope} · Up to 6 questions, until ${until}. Leaving clears this chat.`,
-          'dm-note'
-        )
-      );
-      receipt(result);
-      panel.append(thread, form);
-    })
-    .catch(error => {
-      if (current()) status.textContent = `${scope} · ${message(error)}`;
-    });
+      summary.textContent = `${scope} · Up to 6 questions, until ${until}. Leaving clears this chat.`;
+      showFiles(rows, [], result.files);
+      send.disabled = consent.disabled = restart.hidden = false;
+    } catch (error) {
+      unavailable(message(error));
+    }
+  }
+  async function check(notice = '') {
+    review = null;
+    history.length = 0;
+    thread.replaceChildren();
+    recovery.replaceChildren();
+    summary.textContent = scope;
+    consent.checked = false;
+    consent.disabled = send.disabled = restart.hidden = true;
+    feedback.textContent = notice;
+    describe();
+    showFiles(rows);
+    if (rows.length > 8) {
+      status.textContent = 'Choose up to 8 files for a conversation. Nothing was sent.';
+      return;
+    }
+    status.textContent = 'Checking attachments…';
+    try {
+      const listing = await refresh();
+      if (!current()) return;
+      const match = matchAttachments(rows, listing);
+      if (!match) {
+        unavailable(
+          'A selected file is no longer available in the Inbox. Check access or select again. Nothing was sent.'
+        );
+        return;
+      }
+      const { fresh, changed } = match;
+      if (changed.some(Boolean)) {
+        status.textContent =
+          'A file or its metadata changed. Review the current version before sharing. Nothing was sent.';
+        showFiles(fresh, changed);
+        recovery.append(
+          button(rows.length === 1 ? 'Review updated file' : 'Review updated files', () =>
+            prepare(fresh)
+          )
+        );
+        return;
+      }
+      await prepare(fresh);
+    } catch (error) {
+      unavailable(message(error));
+    }
+  }
+  void check();
+  question.focus({ preventScroll: true });
   form.onsubmit = async e => {
     e.preventDefault();
     if (!review || send.disabled || !question.value.trim()) return;
@@ -114,12 +183,12 @@ export function askDownloads({ base, request, node, button, view }, rows, hidden
         token: review.token,
         ...(history.length ? { history } : {}),
         question: question.value.trim(),
-        read
+        read_documents: read
       });
       if (!current()) return;
       review = result;
       history.push(result.turn);
-      receipt(result);
+      showFiles(rows, [], result.files);
       const reply = node('section', '', 'dm-reply');
       reply.append(node('strong', result.turn.question), node('p', result.turn.answer));
       if (read)
@@ -133,11 +202,18 @@ export function askDownloads({ base, request, node, button, view }, rows, hidden
         history.length === 6 ? 'Start a new conversation for more questions.' : '';
       reply.scrollIntoView({ block: 'start' });
     } catch (error) {
-      if (current()) feedback.textContent = message(error);
+      if (!current()) return;
+      if (error.status === 409) {
+        // Preserve only the unsent question. Never silently retry a send or
+        // carry prior answers/permission into the new conversation.
+        form.inert = false;
+        void check('Nothing was sent. Your draft is here. Review the files and permissions again.');
+        panel.scrollIntoView({ block: 'start' });
+      } else feedback.textContent = message(error);
     } finally {
       form.inert = false;
-      send.disabled = history.length >= 6;
-      if (current()) (send.disabled ? restart : question).focus({ preventScroll: true });
+      send.disabled = !review || history.length >= 6;
+      if (current()) (history.length >= 6 ? restart : question).focus({ preventScroll: true });
     }
   };
 }

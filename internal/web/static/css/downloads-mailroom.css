@@ -301,6 +301,11 @@
   overflow: auto;
   margin-block: 10px;
 }
+.dm-recovery:not(:empty) {
+  padding: 8px;
+  background: var(--wash);
+  border-left: 3px solid var(--accent);
+}
 .dm-reader {
   text-align: right;
 }

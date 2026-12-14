@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/hmac"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,7 +43,9 @@ type inboxChatRequest struct {
 	Token        string               `json:"token,omitempty"`
 	History      []inboxExchange      `json:"history,omitempty"`
 	Question     string               `json:"question,omitempty"`
-	Read         bool                 `json:"read,omitempty"`
+	// An old tab that disclosed only a short excerpt sends `read`, not this
+	// field. Strict request decoding must never widen that older consent.
+	Read bool `json:"read_documents,omitempty"`
 }
 
 type inboxEvidence struct {
@@ -63,7 +67,7 @@ type inboxChatReview struct {
 	Turn         *inboxExchange  `json:"turn,omitempty"`
 }
 
-var errInboxChatChanged = refuse(http.StatusConflict, "A file, lead or permission changed or expired. Refresh the Inbox and select again. Nothing was sent.")
+var errInboxChatChanged = refuse(http.StatusConflict, "The selected version or conversation is no longer current. Nothing was sent.")
 
 // DownloadChat first reviews a selection without reading or sending anything.
 // Follow-ups carry the signed transcript in the dialog only; neither the
@@ -166,20 +170,20 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 	for i, item := range req.Items {
 		v := versions[i]
 		file := inboxEvidence{Name: item.Path, Bytes: v.Bytes, Modified: time.Unix(0, v.Modified).UTC(), Status: "Metadata only"}
-		if req.Read {
-			file.Text, file.Status = inboxExcerpt(ctx, ref, id, item.Path, v)
-		}
 		review.Files = append(review.Files, file)
 	}
 	if initial {
 		return review, nil
+	}
+	if req.Read {
+		readInboxDocuments(ctx, ref, id, versions, review.Files)
 	}
 	payload, err := json.Marshal(struct {
 		Question string          `json:"question"`
 		Files    []inboxEvidence `json:"files"`
 		History  []inboxExchange `json:"history,omitempty"`
 	}{req.Question, review.Files, req.History})
-	if err != nil || len(payload) > 96<<10 {
+	if err != nil || len(payload) > 512<<10 {
 		return nil, refuse(http.StatusBadRequest, "This conversation is too long. Start a new one.")
 	}
 	for i := range review.Files {
@@ -212,23 +216,54 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 	return review, nil
 }
 
-func inboxExcerpt(ctx context.Context, ref DirectoryReference, rootID, name string, version SourceVersion) (string, string) {
-	switch {
-	case !fileparser.SupportsReviewFile(name):
-		return "", "Skipped · unsupported format"
-	case version.Bytes > fileparser.ReviewFileBytes:
-		return "", "Skipped · over 1 MiB"
+func readInboxDocuments(ctx context.Context, ref DirectoryReference, rootID string, versions []SourceVersion, files []inboxEvidence) {
+	docs := make([]fileparser.InboxDocument, len(files))
+	var readable []int
+	for i, v := range versions {
+		f := &files[i]
+		switch {
+		case !fileparser.SupportsReviewFile(f.Name):
+			f.Status = "Skipped · unsupported format"
+			continue
+		case v.Bytes > fileparser.InboxFileBytes:
+			f.Status = "Skipped · over 16 MiB"
+			continue
+		case ctx.Err() != nil:
+			return // the caller refuses a cancelled turn before sending
+		}
+		file, err := ReadVersionedFile(ref.Path, f.Name, fileparser.InboxFileBytes, rootID, v)
+		if err != nil {
+			f.Status = "Skipped · cannot read file"
+			continue
+		}
+		docs[i] = fileparser.ReadInboxDocument(ctx, f.Name, file.Data)
+		if docs[i].Text == "" {
+			f.Status = "Skipped · no readable text"
+			continue
+		}
+		readable = append(readable, i)
 	}
-	file, err := ReadVersionedFile(ref.Path, name, fileparser.ReviewFileBytes, rootID, version)
-	if err != nil {
-		return "", "Skipped · cannot read file"
+	// Give short documents their full text, then split what remains fairly
+	// between long ones. Keep the selection and receipt in their original order.
+	sort.SliceStable(readable, func(i, j int) bool {
+		return len(docs[readable[i]].Text) < len(docs[readable[j]].Text)
+	})
+	remaining := fileparser.InboxTextBytes
+	for n, i := range readable {
+		doc := docs[i]
+		doc.Limit(remaining / (len(readable) - n))
+		remaining -= len(doc.Text)
+		files[i].Text = doc.Text
+		status := "Read · extracted text"
+		if doc.Truncated {
+			status = "Read · truncated"
+		}
+		if doc.Pages > 0 {
+			status += fmt.Sprintf(" · %d PDF pages total", doc.Pages)
+		}
+		if doc.Missing > 0 {
+			status += fmt.Sprintf(" · %d without readable text", doc.Missing)
+		}
+		files[i].Status = status
 	}
-	excerpt, err := fileparser.ExtractReviewExcerpt(ctx, name, file.Data)
-	if err != nil || excerpt.Text == "" {
-		return "", "Skipped · no readable text"
-	}
-	if excerpt.Truncated {
-		return excerpt.Text, "Read · truncated"
-	}
-	return excerpt.Text, "Read · extracted text"
 }

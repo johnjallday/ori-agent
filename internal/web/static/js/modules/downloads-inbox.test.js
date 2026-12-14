@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchPlace } from './downloads-inbox.js';
+import { matchAttachments } from './downloads-chat.js';
 import { inboxGroups } from './downloads-list.js';
 import { downloadsAnswer } from './downloads-answer.js';
 
@@ -14,6 +15,22 @@ test('a whole-word match is explicit and ambiguity never silently picks a destin
   assert.equal(matchPlace(name, [night, { name: 'Night' }]), null);
   assert.equal(matchPlace(name, [night, { ...night, dir_id: 'other' }]), null);
   assert.equal(matchPlace('night_drive.wav', [night]), night);
+});
+
+test('renew chat selections by the exact version, never matching name alone', () => {
+  const file = (path, chatVersion, chatSelection) => ({
+    meta: { asks: true, path, chatVersion, chatSelection }
+  });
+  const selected = [file('a.txt', 'a1', 'expired'), file('b.txt', 'b1', 'old')];
+  const a = file('a.txt', 'a1', 'renewed');
+  const b = file('b.txt', 'b2', 'replacement');
+  const rows = [b, file('c.txt', 'c1', 'other'), a];
+  assert.deepEqual(matchAttachments(selected, { rows }), { fresh: [a, b], changed: [false, true] });
+  assert.equal(selected[0].meta.chatSelection, 'expired');
+  assert.equal(matchAttachments(selected, { rows, readOnly: true }), null);
+  assert.equal(matchAttachments(selected, { rows: [a] }), null);
+  b.meta.asks = false;
+  assert.equal(matchAttachments(selected, { rows }), null);
 });
 
 test('each unresolved original belongs to one set or stands alone', () => {
