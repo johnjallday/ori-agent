@@ -45,6 +45,9 @@ const (
 	FoldersStayNameTaken = "name_taken"   // its year folder already holds a folder of its name
 	FoldersStaySongName  = "song_named"   // a project folder already has the year folder's name
 	FoldersStayLimit     = "limit"        // one move takes at most maxFoldersMatchMoves folders
+	// FoldersStaySideBySide: it is one project folder of several in a folder
+	// they share, so moving its folder would move the others too.
+	FoldersStaySideBySide = "side_by_side"
 )
 
 // ErrFoldersPictureChanged refuses a press whose picture the saved list no
@@ -346,6 +349,7 @@ func (d Document) foldersPicture(root Root, years map[string]string, timeZone st
 		observed Observation
 	}
 	var candidates []loose
+	var sideBySide []loose
 	for i, entry := range d.Entries {
 		left := index.leftOut(entry)
 		for _, observed := range entry.Observations {
@@ -353,6 +357,20 @@ func (d Document) foldersPicture(root Root, years map[string]string, timeZone st
 				continue
 			}
 			rel := filepath.ToSlash(observed.RelativeFolder)
+			if observed.Project != nil {
+				// A song that is one project folder of several shares its folder
+				// (the linked folder itself, or one directly inside): the folder
+				// holds songs and stays, and the song says why (30).
+				if !left && (rel == "" || validBranch(rel)) {
+					if rel != "" {
+						know(rel).holds++
+					}
+					if !strings.Contains(rel, "/") {
+						sideBySide = append(sideBySide, loose{entry: i, folder: rel, observed: observed})
+					}
+				}
+				continue
+			}
 			if rel == "" || !validBranch(rel) {
 				continue
 			}
@@ -445,6 +463,15 @@ func (d Document) foldersPicture(root Root, years map[string]string, timeZone st
 		drawn.moves[dest.ID] = append(drawn.moves[dest.ID], FoldersMove{EntryID: entry.ID, From: c.folder,
 			Identity: c.observed.FileIdentity, Into: dest.Name, Kind: kind, Name: foldersSongName(entry, c.folder), SetUp: entry.Link != nil,
 			Note: foldersMoveNote(root.ID, dest.Name, kind)})
+	}
+	for _, c := range sideBySide {
+		entry := d.Entries[c.entry]
+		name := entry.Fields.DisplayName
+		if name == "" {
+			name = c.observed.songName(root.Path)
+		}
+		picture.Loose++
+		picture.Stays = append(picture.Stays, FoldersStay{Name: name, Reason: FoldersStaySideBySide, SetUp: entry.Link != nil})
 	}
 	// Years newest first, then the older versions.
 	slices.SortStableFunc(order, func(a, b string) int {

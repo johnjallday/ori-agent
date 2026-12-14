@@ -103,6 +103,30 @@ test('a project folder is one row that is never opened into', async () => {
   assert.equal(notes.meta.project, undefined);
 });
 
+test('an opened side-by-side song says it is one project folder and lists nothing', () => {
+  const view = new WorkspaceFilesView({}, { id: 'home' });
+  const rows = [];
+  let listed = 0;
+  const song = songRow('home', {
+    entry_id: 'e-9',
+    name: 'Night Drive',
+    connection: 'connected',
+    workspace_id: 'nd',
+    state: 'available',
+    project: true
+  });
+  view.songChildren(
+    song,
+    row => rows.push(row),
+    () => listed++
+  );
+  assert.equal(listed, 0);
+  assert.deepEqual(
+    rows.map(row => row.label),
+    ['One project folder. Ori never lists or reads inside it.', 'Notes']
+  );
+});
+
 test('an invalidated linked-folder listing cannot repopulate the reader', async () => {
   const view = new WorkspaceFilesView({}, { id: 'track' });
   view.controller = new AbortController();

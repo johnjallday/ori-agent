@@ -1,6 +1,8 @@
 package folderdigest
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -132,6 +134,35 @@ func TestExclude_RedecidesWithoutDeclinedCandidates(t *testing.T) {
 	}
 	if got := Decide(result, now).LooseReason(); got != "40 loose files of 6 kinds" {
 		t.Errorf("LooseReason = %q", got)
+	}
+}
+
+// A subfolder of project folders side by side is that many projects, and the
+// scan finds them without walking into one (side-by-side-songs 27).
+func TestScan_ProjectFoldersSideBySideCountAsProjects(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"Sessions/A.logicx/Alternatives", "Sessions/B.logicx", "Sessions/C.logicx",
+		"Mixed/D.logicx", "Mixed/E.logicx", "One/F.logicx", "Two/G.logicx"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "Mixed", "Song.rpp"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Scan(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects := map[string]int{}
+	for _, candidate := range result.Subfolders() {
+		projects[candidate.Name] = candidate.Projects()
+	}
+	if projects["Sessions"] != 3 || projects["Mixed"] != 1 || projects["One"] != 1 {
+		t.Fatalf("projects per folder: %v", projects)
+	}
+	if v := Decide(result, time.Now()); v.Portfolio == nil || v.Portfolio.Projects != 6 {
+		t.Fatalf("3 + 1 + 1 + 1 projects: %+v", v.Portfolio)
 	}
 }
 

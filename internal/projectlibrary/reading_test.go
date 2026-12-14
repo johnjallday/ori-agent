@@ -527,8 +527,9 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		// weighs every loose folder, an older version left out included, by the
 		// reading's index, and knows where every folder is now by its identity
 		// (a scan's listing may predate a move); the choices that follow a moved folder keep each
-		// song's place on the list, read from the same index.
-		"projectlibrary/folders_match.go": 4, "projectlibrary/folders_choices.go": 4,
+		// song's place on the list, read from the same index. A side-by-side
+		// song stays, named from its own entry (side-by-side-songs 30).
+		"projectlibrary/folders_match.go": 5, "projectlibrary/folders_choices.go": 4,
 		// Outside the package: a saved entry's own fields, format or link.
 		"sessionhttp/assistant_library_open.go": 3, "sessionhttp/assistant_library_actions.go": 1,
 		"sessionhttp/project_card_words.go": 1,

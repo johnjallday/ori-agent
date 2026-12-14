@@ -3,6 +3,7 @@ package foldermap
 import (
 	"path"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -93,9 +94,6 @@ func FactsFrom(m *Map) Facts {
 	facts.Skipped = m.SkippedLinks + m.SkippedFolders + m.SkippedHidden
 	facts.Stopped = m.Stopped
 
-	counts := make(map[ShapeCount]int)
-	var order []ShapeCount
-	areas := make(map[string]bool)
 	for _, f := range m.Folders {
 		if f.Newest.After(facts.Newest) {
 			facts.Newest = f.Newest
@@ -116,37 +114,86 @@ func FactsFrom(m *Map) Facts {
 			facts.RootLooseFiles = f.Files
 			facts.RootLooseKinds = f.Kinds
 		}
-		if !f.IsProject() {
-			continue
-		}
-		p := Project{Path: f.Path, Name: f.Name(), Shape: f.Shape, Format: f.Format, Marker: f.Marker, Depth: f.Depth()}
-		if f.Path == "" {
-			root := p
-			facts.RootProject = &root
-		} else {
-			facts.Members = append(facts.Members, p)
-			if p.Depth >= 2 {
-				areas[path.Dir(p.Path)] = true
-			}
-		}
-		key := ShapeCount{Shape: f.Shape, Format: f.Format}
+	}
+	// Project folders side by side are a project each, as the Base's own scan
+	// lists them (side-by-side-songs 27), where that makes a portfolio: the
+	// Home stage, whose songs a Base lists, never makes a workspace of a
+	// member. Short of one, a folder of them stays one project as before, so no
+	// stage ever makes a workspace of a project folder.
+	projects := projectFacts(m, true)
+	if projects.portfolio == nil || !projects.split {
+		projects = projectFacts(m, false)
+	}
+	facts.RootProject, facts.Members, facts.Shapes, facts.ProjectAreas = projects.root, projects.members, projects.shapes, projects.areas
+	facts.Dump = facts.RootProject == nil && facts.RootLooseFiles >= DumpMinLooseFiles && facts.RootLooseKinds >= DumpMinKinds
+	facts.Portfolio = projects.portfolio
+	return facts
+}
+
+type mapProjects struct {
+	root      *Project
+	members   []Project
+	shapes    []ShapeCount
+	areas     []string
+	portfolio *Portfolio
+	split     bool // a folder of side-by-side project folders was split
+}
+
+// projectFacts reads the map's projects; with split, each side-by-side project
+// folder is a member of its own, named after it, one folder below its folder,
+// and that folder (the fed folder included) is no project itself.
+func projectFacts(m *Map, split bool) mapProjects {
+	var out mapProjects
+	counts := make(map[ShapeCount]int)
+	var order []ShapeCount
+	areas := make(map[string]bool)
+	count := func(key ShapeCount) {
 		if _, seen := counts[key]; !seen {
 			order = append(order, key)
 		}
 		counts[key]++
 	}
+	for _, f := range m.Folders {
+		if !f.IsProject() {
+			continue
+		}
+		key := ShapeCount{Shape: f.Shape, Format: f.Format}
+		if split && len(f.ProjectFolders) >= 2 {
+			out.split = true
+			for _, name := range f.ProjectFolders {
+				member := Project{Path: joinRel(f.Path, name), Name: strings.TrimSuffix(name, path.Ext(name)),
+					Shape: f.Shape, Format: f.Format, Marker: f.Marker, Depth: f.Depth() + 1}
+				out.members = append(out.members, member)
+				if member.Depth >= 2 {
+					areas[f.Path] = true
+				}
+				count(key)
+			}
+			continue
+		}
+		p := Project{Path: f.Path, Name: f.Name(), Shape: f.Shape, Format: f.Format, Marker: f.Marker, Depth: f.Depth()}
+		if f.Path == "" {
+			root := p
+			out.root = &root
+		} else {
+			out.members = append(out.members, p)
+			if p.Depth >= 2 {
+				areas[path.Dir(p.Path)] = true
+			}
+		}
+		count(key)
+	}
 	for _, key := range order {
 		key.Count = counts[key]
-		facts.Shapes = append(facts.Shapes, key)
+		out.shapes = append(out.shapes, key)
 	}
-	sort.SliceStable(facts.Shapes, func(i, j int) bool { return facts.Shapes[i].Count > facts.Shapes[j].Count })
+	sort.SliceStable(out.shapes, func(i, j int) bool { return out.shapes[i].Count > out.shapes[j].Count })
 	for area := range areas {
-		facts.ProjectAreas = append(facts.ProjectAreas, area)
+		out.areas = append(out.areas, area)
 	}
-	sort.Strings(facts.ProjectAreas)
-	facts.Dump = facts.RootProject == nil && facts.RootLooseFiles >= DumpMinLooseFiles && facts.RootLooseKinds >= DumpMinKinds
-	facts.Portfolio = portfolioFrom(facts.Members)
-	return facts
+	sort.Strings(out.areas)
+	out.portfolio = portfolioFrom(out.members)
+	return out
 }
 
 // ShapeTotals sums project counts per shape across formats, largest first.

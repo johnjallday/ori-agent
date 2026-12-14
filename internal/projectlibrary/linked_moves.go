@@ -200,6 +200,9 @@ func (m *LinkedMoves) ReviewLinkedMove(req workspace.LinkedMoveRequest) workspac
 		name := entry.Fields.DisplayName
 		if name == "" {
 			name = filepath.Base(ref.Path)
+			if locator.IsReference() { // the work folder is the project folder itself
+				name = strings.TrimSuffix(name, filepath.Ext(name))
+			}
 		}
 		stamp := ref.AttachedFileStamp
 		if stamp == "" {
@@ -365,30 +368,26 @@ func applyLinkedMove(doc *Document, songs []moveSong, candidates map[string][]Ca
 	var result workspace.LinkedMoveFollowed
 	for i := range doc.Roots {
 		root := doc.Roots[i]
-		found := candidates[root.ID]
-		if len(found) == 0 || root.RevokedAt != nil {
+		if len(candidates[root.ID]) == 0 || root.RevokedAt != nil {
 			continue
 		}
+		// A moved folder's project folders that are songs of their own move as
+		// those songs, each by its own identity (side-by-side-songs 31).
+		found := songCandidates(*doc, root, candidates[root.ID])
 		// Partial, so the rule never takes "this scan did not see it" as gone:
 		// only a prior whose place no longer holds its folder is a source.
 		observed := Discovery{RootID: root.ID, RootRevision: root.Revision, StartedAt: now, PartialReason: "linked_move", Candidates: found}
 		keys := map[string]bool{}
 		for _, candidate := range found {
-			keys[candidate.RelativeFolder+"\x00"+candidate.FileIdentity] = true
+			keys[candidate.observation(root, Scan{}, observed).placeKey()] = true
 		}
 		plan := planRelinks(*doc, Scan{}, observed, root, keys)
 		for index, source := range plan.byCandidate {
 			candidate := found[index]
 			entry := &doc.Entries[source.entry]
 			prior := entry.Observations[source.observation]
-			observation := Observation{RootID: root.ID, RelativeFolder: candidate.RelativeFolder,
-				FileIdentity: candidate.FileIdentity, Format: candidate.Format,
-				Alternates: append([]string(nil), candidate.Alternates...),
-				ScanID:     prior.ScanID, ScannedAt: prior.ScannedAt, LastCheckedAt: now,
-				FileModifiedAt: candidate.FileModifiedAt.UTC(), Availability: "available"}
-			if candidate.Ambiguous {
-				observation.Availability, observation.MixedFormats = "ambiguous", true
-			}
+			observation := candidate.observation(root, Scan{ID: prior.ScanID}, observed)
+			observation.ScannedAt, observation.LastCheckedAt = prior.ScannedAt, now
 			keepFacts(&observation, prior, candidate)
 			entry.Observations[source.observation] = observation
 			entry.Revision++

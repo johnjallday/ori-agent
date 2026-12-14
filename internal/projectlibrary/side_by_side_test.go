@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -453,6 +454,118 @@ func TestSideBySide_EachSongGoesOnTheMapWithItsOwnProjectFolder(t *testing.T) {
 		if got, err := both.Eligibility(t.Context(), scope, id); err != nil || got.State != "connected" || got.WorkspaceID != workspaceID {
 			t.Fatalf("%s connected: %+v %v", id, got, err)
 		}
+	}
+}
+
+// The Base's Files, its marks and the folders picture take each side-by-side
+// project as a song (requirements 29 and 30).
+func TestSideBySide_FilesMarksAndFoldersTakeEachProjectAsASong(t *testing.T) {
+	tree := newSideBySideTree(t)
+	r, scope, _, root := connectSideBySideRoot(t, tree.root)
+	doc := scanSideBySide(t, r, scope, root, "first")
+	sessions := songsIn(doc, root, "Logic Sessions")
+
+	rows := filesSongRowsFrom(doc, &workspace.AssistantProgramState{}, filesSongInputs{
+		feeds: map[string]feedPlace{root.ID: {workspaceID: "home", dirID: "music"}}, songDirs: map[string]string{}, movable: true,
+		shelf: func(entry Entry, roots map[string]Root, inactive map[string]bool) SearchRow {
+			return r.library.projectSearchRow(scope, entry, roots, nil, inactive, false)
+		}})
+	byName := map[string]FilesSong{}
+	for _, row := range rows {
+		byName[row.song.Name] = row.song
+	}
+	for _, name := range []string{"Night Drive", "Glass Hours", "Low Tide"} {
+		song := byName[name]
+		if !song.Project || song.State != SongAvailable || song.Place != nil || song.Move != nil {
+			t.Fatalf("%s in the Base's Files: one row, no place inside its project or its shared folder: %+v", name, song)
+		}
+	}
+	if song := byName["Sets"]; song.Project || song.Place == nil || song.Place.Path != "Sets" {
+		t.Fatalf("a folder song keeps its place: %+v", song)
+	}
+
+	marks := map[string]string{}
+	addFilesProjects(marks, "home", "music", root, doc.Entries)
+	night := observationFor(sessions["Night Drive"], root.ID)
+	own := directoryid.ListingStamp("home", "music", "Logic Sessions/Night Drive.logicx", root.FileIdentity, night.Project.Identity)
+	folder := directoryid.ListingStamp("home", "music", "Logic Sessions", root.FileIdentity, night.FileIdentity)
+	if marks[own] != sessions["Night Drive"].ID {
+		t.Fatalf("the project folder's row is not its song's: %v", marks)
+	}
+	if _, marked := marks[folder]; marked {
+		t.Fatal("the folder the songs sit in is marked as a song")
+	}
+
+	picture := doc.foldersPicture(root, map[string]string{}, "UTC").picture
+	stays := map[string]string{}
+	for _, stay := range picture.Stays {
+		stays[stay.Name] = stay.Reason
+	}
+	for _, name := range []string{"Night Drive", "Glass Hours", "Low Tide"} {
+		if stays[name] != FoldersStaySideBySide {
+			t.Fatalf("%s does not stay with its reason: %+v", name, picture.Stays)
+		}
+	}
+	for _, dest := range picture.Destinations {
+		for _, song := range dest.Songs {
+			if _, side := sessions[song.Name]; side {
+				t.Fatalf("a side-by-side song moves: %+v", dest)
+			}
+		}
+	}
+
+	// Projects side by side in the linked folder itself stay and say why too.
+	r2, scope2, _, root2 := connectSideBySideRoot(t, tree.sessions)
+	flat := scanSideBySide(t, r2, scope2, root2, "flat")
+	stays = map[string]string{}
+	for _, stay := range flat.foldersPicture(root2, map[string]string{}, "UTC").picture.Stays {
+		stays[stay.Name] = stay.Reason
+	}
+	if len(stays) != 3 || stays["Night Drive"] != FoldersStaySideBySide {
+		t.Fatalf("projects in the linked folder itself: %+v", stays)
+	}
+}
+
+// A move made in Files of the folder that holds side-by-side songs: each
+// song's record follows its own project folder (requirement 31).
+func TestSideBySide_AMovedFolderCarriesEachSongsRecord(t *testing.T) {
+	tree := newSideBySideTree(t)
+	r, scope, _, root := connectSideBySideRoot(t, tree.root)
+	doc := scanSideBySide(t, r, scope, root, "first")
+	before := songsIn(doc, root, "Logic Sessions")
+	if err := os.MkdirAll(filepath.Join(tree.root, "Albums"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tree.sessions, filepath.Join(tree.root, "Albums", "Logic Sessions")); err != nil {
+		t.Fatal(err)
+	}
+	var songs []moveSong
+	for name, entry := range before {
+		songs = append(songs, moveSong{entryID: entry.ID, rootID: root.ID, from: "Logic Sessions",
+			to: filepath.Join("Albums", "Logic Sessions"), name: name})
+	}
+	folderIdentity := observationFor(before["Night Drive"], root.ID).FileIdentity
+	rows, _, err := readPinnedDirectory(context.Background(), root, filepath.Join("Albums", "Logic Sessions"), folderIdentity, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, ok := recognizedProject(filepath.Join("Albums", "Logic Sessions"), folderIdentity, rows)
+	if !ok {
+		t.Fatal("no candidate at the new place")
+	}
+	followed := applyLinkedMove(&doc, songs, map[string][]Candidate{root.ID: {candidate}}, time.Now().UTC())
+	if followed.Followed != 3 || len(followed.Unmatched) != 0 {
+		t.Fatalf("followed: %+v", followed)
+	}
+	after := songsIn(doc, root, filepath.Join("Albums", "Logic Sessions"))
+	for name, entry := range before {
+		moved := after[name]
+		if moved.ID != entry.ID || observationFor(moved, root.ID).Project == nil || observationFor(moved, root.ID).Availability != "available" {
+			t.Fatalf("%s did not follow its project folder: %+v", name, after)
+		}
+	}
+	if !doc.valid(scope) {
+		t.Fatal("the followed document is not valid")
 	}
 }
 

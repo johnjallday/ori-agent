@@ -11,6 +11,8 @@ export function fileFailure(error) {
         'No authorized project folder is available. Discovery metadata is not a file-read grant. Use the explicit workspace or setup options in Overview.',
       unsupported:
         'Preview is not supported for this file or folder reference. Legacy references without a saved folder identity cannot be browsed here; use the existing workspace access options.',
+      project_folder:
+        'This song is one project folder. Ori never lists or reads inside a project, so there is nothing to browse here.',
       changed: 'The file, folder or permission changed. Refresh Files before continuing.',
       missing:
         'The project folder or file is missing. Reconnect the drive or review the existing workspace access.',

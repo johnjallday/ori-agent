@@ -73,6 +73,8 @@ export function stayReason(stay, words) {
       return `a project folder is already named ${into || 'that'}`;
     case 'limit':
       return 'one move takes at most 500 folders; make the folders match again for the rest';
+    case 'side_by_side':
+      return 'its project sits beside others in one folder, and moving that folder would move them too';
     default:
       return 'it stays where it is';
   }

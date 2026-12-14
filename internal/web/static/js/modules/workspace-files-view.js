@@ -61,6 +61,7 @@ import {
   OTHER_FOLDERS,
   groupRow,
   onlySongsLine,
+  PROJECT_FOLDER_LINE,
   readSongsPage,
   songAway,
   songMark,
@@ -104,6 +105,10 @@ const sections = [
   ['notes', 'Notes']
 ];
 
+// A row a song's mark can name: a folder, or a project folder listed as one
+// row (a song that sits beside others is its project folder).
+const markable = row =>
+  row.kind === 'linkedFolder' || (row.kind === 'linkedFile' && row.meta?.project === true);
 // A link that is itself one project folder is one row, never a branch.
 const linkedBranch = row =>
   (row.kind === 'linked' && !row.meta?.project) || row.kind === 'linkedFolder';
@@ -373,7 +378,7 @@ export class WorkspaceFilesView {
     const source = row.contentsSource || row;
     if (marks.songs?.[source.workspaceId] && marks.songs[source.workspaceId] === source.meta?.dirId)
       return true;
-    const stamp = row.kind === 'linkedFolder' && row.meta?.folderStamp;
+    const stamp = markable(row) && row.meta?.folderStamp;
     return !!stamp && Object.hasOwn(marks.projects || {}, stamp);
   }
 
@@ -520,6 +525,8 @@ export class WorkspaceFilesView {
   songChildren(row, child, entriesOf) {
     const away = songAway(row);
     if (away) child({ id: `${row.id}/away`, kind: 'status', label: away.line });
+    else if (row.meta?.projectFolder)
+      child({ id: `${row.id}/project`, kind: 'status', label: PROJECT_FOLDER_LINE });
     else if (songFolder(row)) entriesOf(row);
     if (!row.song) return;
     child({
@@ -741,7 +748,7 @@ export class WorkspaceFilesView {
       row.contentsSource &&
       this.marks?.songs?.[source.workspaceId] === source.meta.dirId &&
       this.members.has(source.workspaceId);
-    const project = row.kind === 'linkedFolder' && this.marks?.projects?.[row.meta.folderStamp];
+    const project = markable(row) && this.marks?.projects?.[row.meta.folderStamp];
     if (inSong) return { ...row, song: source.workspaceId };
     if (project) return { ...row, project };
     return row;
