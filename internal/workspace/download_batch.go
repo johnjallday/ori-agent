@@ -28,11 +28,12 @@ type inboxChoice struct {
 	Create      bool   `json:"create,omitempty"`
 }
 type inboxRequest struct {
-	Action       string        `json:"action"`
-	ID           string        `json:"id,omitempty"`
-	Items        []inboxChoice `json:"items,omitempty"`
-	Confirmation string        `json:"confirmation,omitempty"`
-	Scope        []string      `json:"scope,omitempty"`
+	Action       string             `json:"action"`
+	ID           string             `json:"id,omitempty"`
+	Items        []inboxChoice      `json:"items,omitempty"`
+	Confirmation string             `json:"confirmation,omitempty"`
+	Scope        []string           `json:"scope,omitempty"`
+	Approved     []inboxDestination `json:"approved,omitempty"`
 }
 type inboxDestination struct {
 	Into      string `json:"into"`
@@ -52,7 +53,11 @@ func (h *HTTPHandler) DownloadBatch(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, refuse(http.StatusForbidden, "Check Downloads access on this Mac."))
 		return
 	}
-	answer, err := h.runInbox(r, ref, req)
+	answer, err := h.runInbox(ref, req)
+	// The model never runs while a Files move lock or folder handle is held.
+	if turn, ok := answer.(*inboxTurn); ok && err == nil {
+		answer, err = h.askInboxLead(r.Context(), ref, turn)
+	}
 	if err != nil {
 		writeMoveRefusal(w, err)
 		return
@@ -83,7 +88,7 @@ func (h *HTTPHandler) lockInbox(ref DirectoryReference) (func(), error) {
 	}, nil
 }
 
-func (h *HTTPHandler) runInbox(r *http.Request, ref DirectoryReference, req inboxRequest) (any, error) {
+func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, error) {
 	unlock, err := h.lockInbox(ref)
 	if err != nil {
 		return nil, err
@@ -99,7 +104,7 @@ func (h *HTTPHandler) runInbox(r *http.Request, ref DirectoryReference, req inbo
 	}
 	defer func() { _ = root.Close() }()
 	if req.Action == "destinations" {
-		return h.inboxDestinations(ref, id, req.Scope)
+		return h.inboxDestinations(ref, id, req.Scope, placeProbe(time.Now()))
 	}
 	history, err := h.linkedMoves.inboxHistory(ref, id)
 	if err != nil {
@@ -134,6 +139,9 @@ func (h *HTTPHandler) runInbox(r *http.Request, ref DirectoryReference, req inbo
 	}
 	if req.Action == "compare" {
 		return h.compareDownloads(ref, root, id, sources)
+	}
+	if req.Action == "suggest" {
+		return h.prepareInboxTurn(ref, root, id, req, sources)
 	}
 	if (req.Action != "preview" && req.Action != "confirm") || uuid.Validate(req.ID) != nil {
 		return nil, errSuggestionStale
@@ -250,13 +258,12 @@ func (h *HTTPHandler) compareDownloads(ref DirectoryReference, root *os.Root, id
 
 // Destinations are read only on demand. Keep the signed root even for
 // Downloads itself: it can parent a new folder, but isn't a move target.
-func (h *HTTPHandler) inboxDestinations(ref DirectoryReference, id string, scope []string) ([]inboxDestination, error) {
+func (h *HTTPHandler) inboxDestinations(ref DirectoryReference, id string, scope []string, probe int64) ([]inboxDestination, error) {
 	if len(scope) == 0 || len(scope) > 32 {
 		return nil, refuse(http.StatusBadRequest, "Choose between 1 and 32 linked folders.")
 	}
 	var out []inboxDestination
-	probe := placeProbe(time.Now())
-	for _, link := range scope {
+	for index, link := range scope {
 		if link == "" {
 			return nil, errSuggestionStale
 		}
@@ -277,7 +284,7 @@ func (h *HTTPHandler) inboxDestinations(ref DirectoryReference, id string, scope
 			return nil, errSuggestionStale
 		}
 		for _, entry := range folders {
-			if len(out) >= placeFolderMax-len(scope)+1 {
+			if len(out) >= placeFolderMax-(len(scope)-index-1) {
 				break
 			}
 			if !sameDisk(id, entry.Version.Identity) || !desktopWriteAccess(filepath.Join(d.Path, entry.RelativePath)) {

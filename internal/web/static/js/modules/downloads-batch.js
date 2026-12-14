@@ -48,6 +48,17 @@ export function inboxBatches({
       host.append(node('span', 'Select up to 200 files per batch.'));
       return;
     }
+    const eligible = rows.length ? rows : visible;
+    if (eligible.length && eligible.length <= 200) {
+      host.append(
+        button(
+          rows.length ? 'Ask lead…' : `Ask lead about all ${eligible.length}…`,
+          () => ask(eligible, hidden),
+          rows.length ? '' : 'dm-primary'
+        )
+      );
+    } else if (eligible.length)
+      host.append(node('span', 'Filter or select up to 200 files to ask.'));
     if (!rows.length) return;
     host.append(
       button('Move to…', () => edit(rows, hidden, 'later'), 'dm-primary'),
@@ -73,10 +84,62 @@ export function inboxBatches({
         { identical: 'Identical contents', different: 'Different contents' }[result?.comparison] ||
         'Inconclusive. Check access, size and whether a file changed.';
   }
-  function edit(rows, hidden, initial) {
+  function ask(rows, hidden) {
+    const { panel, footer, status, current } = view('Ask your workspace lead');
+    status.textContent = `${rows.length} files${hidden ? ` · ${hidden} hidden by filters` : ''}. Only the listed filenames, types and destination names will be sent. No contents or comparison results.`;
+    const names = node('details');
+    names.append(node('summary', `Files to send · ${rows.length} of 200 max`));
+    names.open = true;
+    for (const row of rows) names.append(node('div', row.label));
+    const field = node('label', 'Where should the lead look?');
+    const select = node('select');
+    for (const place of links) select.append(new Option(place.name, place.dir_id));
+    if (links.length > 1 && links.length <= 32)
+      select.append(new Option('All eligible linked folders, including Downloads', '*'));
+    field.append(select);
+    const list = node('section', '', 'dm-group');
+    list.setAttribute('aria-live', 'polite');
+    const send = button(
+      'Ask lead',
+      () => {
+        const turn = call('suggest', { items: rows.map(original), scope, approved: destinations });
+        edit(rows, hidden, 'later', destinations, turn);
+      },
+      'dm-primary'
+    );
+    footer.replaceChildren(button('Cancel', back), send);
+    panel.append(field, list, names);
+    let sequence = 0,
+      scope,
+      destinations;
+    select.onchange = async () => {
+      const generation = ++sequence;
+      send.disabled = true;
+      list.textContent = 'Checking destination names…';
+      scope = select.value === '*' ? links.map(p => p.dir_id) : [select.value];
+      try {
+        const options = await call('destinations', { scope });
+        if (!current() || sequence !== generation) return;
+        destinations = options;
+        list.replaceChildren(
+          node('h3', `Approved destinations · ${options.length} of 200 max`),
+          node('p', options.map(destinationLabel).join(' · ')),
+          node('p', 'Up to 32 links, two levels deep. New folders require your tick.')
+        );
+        send.disabled = false;
+      } catch {
+        if (current() && sequence === generation)
+          list.textContent =
+            'These folders are unavailable. Choose another scope or cancel to sort manually.';
+      }
+    };
+    void select.onchange();
+  }
+  function edit(rows, hidden, initial, options = [], turn = null) {
     const choices = new Map(rows.map(row => [row, initial]));
+    const edited = new Set();
     const approved = new Set();
-    const destinations = [];
+    const destinations = options.filter(d => d.into !== link || d.folder);
     const reasons = new Map();
     const scope = `${rows.length} file${rows.length === 1 ? '' : 's'}${hidden ? ` · ${hidden} hidden by filters` : ''}`;
     const title = 'Review batch';
@@ -133,7 +196,10 @@ export function inboxBatches({
         el.selectedIndex = options.indexOf(choice);
         el.onchange = () => {
           const next = options[el.selectedIndex];
-          for (const row of members) choices.set(row, next);
+          for (const row of members) {
+            edited.add(row);
+            choices.set(row, next);
+          }
           render();
           const target = [...groups.querySelectorAll('select')].find(
             s => s.getAttribute('aria-label') === 'Destination for ' + members[0].label
@@ -187,6 +253,54 @@ export function inboxBatches({
         proceed.disabled = batchItems(rows, choices, approved).every(c => c.decision === 'later');
       }
       render();
+      if (turn) {
+        notice.textContent = 'Waiting for the lead. You can edit now; your choices take priority.';
+        turn
+          .then(({ lead, suggestions }) => {
+            if (!current()) return;
+            if (suggestions.length !== rows.length) throw new Error('Incomplete suggestions.');
+            for (const [i, s] of suggestions.entries()) {
+              const row = rows[i];
+              if (edited.has(row)) continue;
+              let choice = 'later';
+              if (s.destination) {
+                const approvedTarget = options.find(
+                  d => d.selection === s.destination.selection && d.into === s.destination.into
+                );
+                if (!approvedTarget) continue;
+                choice = destinations.find(
+                  d => d.selection === approvedTarget.selection && d.new_folder === s.new_folder
+                );
+                if (!choice && s.new_folder) {
+                  choice = { ...approvedTarget, new_folder: s.new_folder };
+                  destinations.push(choice);
+                }
+                if (!choice) continue;
+              }
+              choices.set(row, choice);
+              if (s.reason) reasons.set(choice, s.reason);
+            }
+            const moves = rows.filter(row => typeof choices.get(row) !== 'string').length;
+            notice.textContent = `${lead} · ${moves} proposed moves · ${rows.filter(row => choices.get(row) === 'later').length} undecided. Check every destination.`;
+            const focus =
+              groups.contains(document.activeElement) &&
+              document.activeElement.getAttribute('aria-label');
+            render();
+            if (focus)
+              (
+                [...groups.querySelectorAll('select')].find(
+                  el => el.getAttribute('aria-label') === focus
+                ) || select
+              ).focus();
+          })
+          .catch(error => {
+            if (current())
+              notice.textContent =
+                (error.status ? error.message : 'Suggestions unavailable.') +
+                ' Your selection is safe. Choose folders manually.';
+          });
+        turn = null;
+      }
     }
     draw();
   }

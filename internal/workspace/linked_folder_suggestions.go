@@ -24,11 +24,13 @@ import (
 // "Music/Demos"), at most 200 (placeFolders): never the Downloads folder's own
 // folders, any other link's, sizes, dates or full paths.
 type FolderSuggestionInput struct {
-	Files       []FolderSuggestionFile `json:"files"`
-	Folder      string                 `json:"chosen_folder,omitempty"`
-	Folders     []string               `json:"existing_folders"`
-	Current     map[string]string      `json:"current_proposal,omitempty"`
-	Instruction string                 `json:"instruction,omitempty"`
+	Files   []FolderSuggestionFile `json:"files"`
+	Folder  string                 `json:"chosen_folder,omitempty"`
+	Folders []string               `json:"existing_folders"`
+	// Inbox only: approved display names, never link IDs or disk paths.
+	InboxRoots  []string          `json:"inbox_roots,omitempty"`
+	Current     map[string]string `json:"current_proposal,omitempty"`
+	Instruction string            `json:"instruction,omitempty"`
 }
 type FolderSuggestionFile struct {
 	Name string `json:"name"`

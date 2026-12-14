@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { demoHome, json, requireMailroomDemo } from './helpers/downloads-mailroom';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -23,7 +24,7 @@ const filenames = [
   'Song.mp3'
 ];
 
-async function desk(page: Page) {
+async function desk(page: Page, model = '') {
   const home = await demoHome(page);
   const src = join(home, 'Downloads');
   const folders = ['Projects', 'Records'];
@@ -35,7 +36,11 @@ async function desk(page: Page) {
       expect(readFileSync(join(src, name), 'utf8')).toBe(originals[i])
     );
   const post = async (url: string, data: unknown) => json(await page.request.post(url, { data }));
-  const { folder } = await post('/api/workspaces', { name: 'Inbox desk', blank: true });
+  if (model) await post('/api/agents', { name: 'Inbox lead', llm_provider: 'claude', model });
+  const { folder } = await post('/api/workspaces', {
+    name: 'Inbox desk',
+    ...(model ? { entry_agent_name: 'Inbox lead' } : { blank: true })
+  });
   const base = `/api/workspaces/${folder.id}/directories`;
   const link = async (name: string) =>
     (await post(base, { path: join(home, name), name })).directory;
@@ -138,4 +143,158 @@ test('manual mixed review includes hidden files, cancels, and restores after rel
   await expect(button('Undo batch')).toHaveCount(0);
   unchanged();
   await capture('manual-undo');
+});
+
+test('approved fixture: nine moves, explicit Trash, four pending, then Undo', async ({ page }) => {
+  const port = Number(process.env.ORI_SUGGESTION_FIXTURE_PORT);
+  test.skip(!port, 'Needs the local Anthropic fixture endpoint');
+  const inputs: any[] = [];
+  const server = createServer(async (req, res) => {
+    if (!req.url?.startsWith('/v1/messages')) {
+      res.writeHead(404).end();
+      return;
+    }
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    const turn = JSON.parse(data);
+    const input = JSON.parse(turn.messages[0].content[0].text);
+    inputs.push(input);
+    const choices = Object.fromEntries(
+      filenames.map((n, i) => [n, i < 6 ? 'Projects' : i < 9 ? 'Records' : ''])
+    );
+    const reasons = {
+      Projects: 'These names fit the project.',
+      Records: 'Keep these records together.',
+      '': 'No clear match.'
+    };
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        id: 'fixture',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-fixture',
+        content: [{ type: 'text', text: JSON.stringify({ choices, reasons }) }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 100, output_tokens: 50 }
+      })
+    );
+  });
+  await new Promise<void>((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok));
+  try {
+    const { home, src, unchanged, station, room, capture, button, select } = await desk(
+      page,
+      'claude-fixture'
+    );
+    await station.press('Enter');
+    await room.getByRole('button', { name: /Proposal.txt/ }).click();
+    await room.getByRole('button', { name: /Proposal v1.txt/ }).click();
+    await expect(room.locator('.dm-preview pre')).toHaveText('Proposal v1.txt');
+    await page.keyboard.press('Escape');
+    await select('group Proof.pdf').check();
+    await button('Compare').click();
+    await expect(room).toContainText('Identical contents');
+    await page.keyboard.press('Escape');
+    await button('Clear').click();
+    unchanged();
+    await button('Ask lead about all 14…').click();
+    await room.getByLabel('Where should the lead look?').selectOption('*');
+    await expect(room).toContainText('Approved destinations · 3');
+    expect(inputs).toHaveLength(0);
+    await capture('scope');
+    await button('Ask lead').click();
+    await expect(room).toContainText('9 proposed moves · 5 undecided');
+    expect(inputs).toHaveLength(1);
+    expect(Object.keys(inputs[0]).sort()).toEqual(['existing_folders', 'files', 'inbox_roots']);
+    expect(inputs[0].files.map(f => f.name).sort()).toEqual([...filenames].sort());
+    expect(inputs[0].existing_folders.sort()).toEqual(['Projects', 'Records']);
+    await capture('proposal');
+    await room.getByLabel('Destination for Proposal v1.txt').selectOption({ label: 'Records' });
+    await room.getByLabel('Destination for Setup.dmg').selectOption({ label: 'Move to Trash…' });
+    await button('Review changes').click();
+    await expect(button('Confirm including Trash')).toBeVisible();
+    await capture('confirmation');
+    await button('Cancel').click();
+    unchanged();
+    await button('Review changes').click();
+    await button('Confirm including Trash').click();
+    await expect(room).toContainText('9 moved · 0 kept · 1 trashed');
+    await expect(room).toContainText('4 remaining');
+    await capture('receipt');
+    filenames.forEach((name, i) =>
+      expect(
+        existsSync(
+          join(
+            home,
+            i === 0
+              ? 'Records'
+              : i < 6
+                ? 'Projects'
+                : i < 9
+                  ? 'Records'
+                  : i === 9
+                    ? '.Trash'
+                    : 'Downloads',
+            name
+          )
+        )
+      ).toBe(true)
+    );
+    await page.reload();
+    await station.press('Enter');
+    await expect(room).toContainText('4 new files');
+    await button('History').click();
+    const undone = page.waitForResponse(
+      r => r.url().endsWith('/download-batch') && r.request().postDataJSON()?.action === 'undo'
+    );
+    await button('Undo batch').click();
+    await expect(room).toContainText('14 remaining');
+    const response = await undone;
+    const again = await page.request.post(response.url(), {
+      data: response.request().postDataJSON(),
+      headers: { Origin: new URL(response.url()).origin }
+    });
+    expect(await json(again)).toEqual(await response.json());
+    unchanged();
+    await capture('undo');
+    await button('Back to inbox').click();
+    await select('all visible').check();
+    await button('Keep here').click();
+    await room.getByLabel('Browse destinations').selectOption({ label: 'Records' });
+    await room.getByLabel('Destination for Invoice.pdf').selectOption({ label: 'Records' });
+    await button('Review changes').click();
+    await button('Confirm batch').click();
+    await expect(room).toContainText('0 remaining');
+    await button('Back to inbox').click();
+    await expect(room).toContainText('All caught up');
+    await capture('caught-up');
+    await room.getByRole('button', { name: /All files/ }).click();
+    await expect(page.locator('#workspace-files-view')).toContainText('Readme.md');
+    await capture('files');
+    writeFileSync(join(src, 'New.txt'), 'new', { flag: 'wx' });
+    await page.locator('[data-cmd-view-mode="map"]').first().click();
+    await expect(station).toContainText('1 new file');
+    await station.press('Enter');
+    await expect(room).toContainText('New.txt');
+    await capture('new-arrival');
+  } finally {
+    server.close();
+  }
+});
+
+test('live Claude suggestion is distinct from the fixture and changes nothing', async ({
+  page
+}) => {
+  const model = process.env.ORI_SUGGESTION_LIVE_MODEL;
+  test.skip(!model, 'Needs the live Claude API demo');
+  const { station, room, button, unchanged, capture, select } = await desk(page, model);
+  await station.press('Enter');
+  await select('group Proposal.txt').check();
+  await button('Ask lead…').click();
+  await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
+  await expect(room).toContainText('Approved destinations · 1');
+  await button('Ask lead').click();
+  await expect(room).toContainText('Inbox lead ·', { timeout: 65000 });
+  unchanged();
+  await capture('live-claude');
 });
