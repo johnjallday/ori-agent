@@ -3,6 +3,7 @@ package projectlibrary
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -513,16 +514,34 @@ func TestSideBySide_FilesMarksAndFoldersTakeEachProjectAsASong(t *testing.T) {
 			}
 		}
 	}
+	// They sit in a folder, so they are not counted among the loose folders.
+	looseFolders := 0
+	for _, entry := range doc.Entries {
+		observed := observationFor(entry, root.ID)
+		if observed.Project == nil && observed.RelativeFolder != "" && !strings.Contains(observed.RelativeFolder, "/") {
+			looseFolders++
+		}
+	}
+	if picture.Loose+picture.LeftOut != looseFolders {
+		t.Fatalf("loose %d + left out %d, want the %d folder songs directly inside", picture.Loose, picture.LeftOut, looseFolders)
+	}
 
-	// Projects side by side in the linked folder itself stay and say why too.
+	// Projects side by side in the linked folder itself stay and say why too,
+	// and each is a loose folder there.
 	r2, scope2, _, root2 := connectSideBySideRoot(t, tree.sessions)
 	flat := scanSideBySide(t, r2, scope2, root2, "flat")
+	flatPicture := flat.foldersPicture(root2, map[string]string{}, "UTC").picture
 	stays = map[string]string{}
-	for _, stay := range flat.foldersPicture(root2, map[string]string{}, "UTC").picture.Stays {
+	for _, stay := range flatPicture.Stays {
 		stays[stay.Name] = stay.Reason
 	}
-	if len(stays) != 3 || stays["Night Drive"] != FoldersStaySideBySide {
-		t.Fatalf("projects in the linked folder itself: %+v", stays)
+	if len(stays) != 3 || stays["Night Drive"] != FoldersStaySideBySide || flatPicture.Loose != 3 {
+		t.Fatalf("projects in the linked folder itself: %+v loose %d", stays, flatPicture.Loose)
+	}
+
+	// A song's detail says it is one project folder, on the map or not.
+	if _, err := r.library.browserSource(scope, sessions["Night Drive"].ID); !errors.Is(err, ErrBrowserProject) {
+		t.Fatalf("a side-by-side song's detail Files: %v", err)
 	}
 }
 

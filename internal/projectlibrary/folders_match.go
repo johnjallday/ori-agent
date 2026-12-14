@@ -470,7 +470,11 @@ func (d Document) foldersPicture(root Root, years map[string]string, timeZone st
 		if name == "" {
 			name = c.observed.songName(root.Path)
 		}
-		picture.Loose++
+		// Loose only when its project sits in the linked folder itself; one in
+		// a folder is counted with that folder's songs.
+		if c.folder == "" {
+			picture.Loose++
+		}
 		picture.Stays = append(picture.Stays, FoldersStay{Name: name, Reason: FoldersStaySideBySide, SetUp: entry.Link != nil})
 	}
 	// Years newest first, then the older versions.

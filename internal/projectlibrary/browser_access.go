@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -99,6 +100,11 @@ func (s *Store) browserSource(scope Scope, entryID string) (browserSource, error
 		return fail, ErrBrowserDenied
 	}
 	entry := sessionEntry(doc, entryID)
+	// A song that is one project folder has nothing to browse, on the map or
+	// not: say that, rather than that its folder is not granted.
+	if entry != nil && slices.ContainsFunc(entry.Observations, func(o Observation) bool { return o.Project != nil }) {
+		return fail, ErrBrowserProject
+	}
 	source, err := s.linkedReference(scope, state, entry)
 	if err != nil {
 		return fail, err
