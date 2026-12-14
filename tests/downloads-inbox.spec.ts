@@ -71,7 +71,12 @@ async function desk(page: Page, model = '', lead = model ? 'Inbox lead' : '') {
   if (lead)
     await post('/api/agents', {
       name: lead,
-      ...(model ? { llm_provider: 'claude', model } : { role: 'orchestrator' })
+      ...(model
+        ? { llm_provider: 'claude', model }
+        : {
+            role: 'orchestrator',
+            appearance: { mode: 'character', character: { catalog_id: 'operations-keeper' } }
+          })
     });
   const { folder } = await post('/api/workspaces', {
     name: 'Inbox desk',
@@ -293,6 +298,11 @@ test('Inbox model setup distinguishes an inherited default from a saved Codex hi
   await select('Readme.md').check();
   await button('Ask agent').click();
   await expect(room).toContainText('Finn has no model');
+  await expect(room.getByRole('heading', { name: 'Ask Finn' })).toBeVisible();
+  const portrait = room.locator('.dm-chat-avatar [data-aa-character="operations-keeper"] img');
+  await expect
+    .poll(() => portrait.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
   await expect(button('Send')).toBeDisabled();
   const question = room.getByLabel('Question', { exact: true });
   const consent = room.getByLabel('Allow agent to read these files');
@@ -313,8 +323,22 @@ test('Inbox model setup distinguishes an inherited default from a saved Codex hi
   await expect(room).toContainText(`${model} · App default`);
   await expect(button('Send')).toBeEnabled();
   await expect(consent).not.toBeChecked();
+  await expect(portrait).toBeVisible();
+  const edit = button('Edit model');
+  await expect(edit).toBeVisible();
   await capture('model-inherited');
   await consent.check();
+  await edit.press('Enter');
+  const picker = room.getByRole('combobox', { name: 'Model for Finn' });
+  await expect(picker.locator('option:checked')).toHaveText(`Anthropic Claude · ${model}`);
+  await expect(button('Save model')).toBeDisabled();
+  await expect(button('Send')).toBeDisabled();
+  await capture('model-edit-default');
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeFocused();
+  await expect(question).toHaveValue('Keep this question for Finn.');
+  await expect(consent).toBeChecked();
+  await expect(button('Send')).toBeEnabled();
   // An explicit workspace choice wins over the otherwise usable app default.
   await json(
     await page.request.patch(agent, { data: { llm_provider: 'codex', model: 'gpt-5.3-codex' } })
@@ -327,9 +351,9 @@ test('Inbox model setup distinguishes an inherited default from a saved Codex hi
   await question.fill('Summarize this file.');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await room.evaluate(el => (el.scrollTop = 0));
   await capture('model-codex');
   await button('Configure Finn').click();
-  const picker = room.getByRole('combobox', { name: 'Model for Finn' });
   await expect(picker).toBeVisible({ timeout: 30000 });
   await expect(button('Save model')).toBeDisabled();
   await expect(picker).not.toContainText('Codex (CLI)');
@@ -341,7 +365,9 @@ test('Inbox model setup distinguishes an inherited default from a saved Codex hi
   expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   await capture('model-picker');
   await button('Save model').click();
-  await expect(room).toContainText('Finn · Anthropic');
+  await expect(room.locator('.dm-chat-lead')).toContainText('Anthropic (api.anthropic.com)');
+  await expect(portrait).toBeVisible();
+  await expect(edit).toBeVisible();
   await expect(room).not.toContainText('App default');
   await expect(button('Send')).toBeEnabled();
   await expect(consent).toBeEnabled();
@@ -368,11 +394,15 @@ test('manual fallback preserves selection, handles partial failure and does not 
   await capture('narrow-selection');
   await button('Ask agent').click();
   await expect(room).toContainText('Inbox desk Manager has no model');
+  await expect(room.locator('.dm-chat-avatar .agent-avatar')).toBeVisible();
   await expect(button('Configure Inbox desk Manager')).toBeVisible();
   await expect(button('Send')).toBeDisabled();
   await room.getByLabel('Question', { exact: true }).fill('Keep this question');
   await button('Check again').click();
   await expect(room.getByLabel('Question', { exact: true })).toHaveValue('Keep this question');
+  await room.evaluate(el => (el.scrollTop = 0));
+  await expect(room.getByRole('heading', { name: 'Ask Inbox desk Manager' })).toBeVisible();
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
   await capture('unconfigured-lead');
   await page.keyboard.press('Escape');
   await more(page, 'Suggest folders');
@@ -658,6 +688,28 @@ test('live long document renews an expired attachment, preserves the draft and r
   await expect(room.locator('.dm-reply')).toContainText('SPRUCE-84', { timeout: 65000 });
   await expect(room.locator('.dm-reply')).toContainText('120 PDF pages total');
   await capture('long-document');
+  // Edit from an active, consented chat. Only a save can discard the old thread.
+  await question.fill('Keep this follow-up');
+  await button('Edit model').click();
+  const picker = room.getByRole('combobox', { name: 'Model for Inbox lead' });
+  await expect(picker).toBeVisible();
+  await button('Cancel').click();
+  await expect(consent).toBeChecked();
+  await expect(room.locator('.dm-reply')).toHaveCount(1);
+  await button('Edit model').click();
+  const other = picker
+    .locator('option:not(:checked)')
+    .filter({ hasText: 'Anthropic Claude ·' })
+    .first();
+  const label = await other.innerText();
+  await picker.selectOption({ label });
+  await button('Save model').click();
+  await expect(button('Send')).toBeEnabled();
+  await expect(room.locator('.dm-chat-lead')).toContainText(label.split(' · ')[1]);
+  await expect(room.locator('.dm-reply')).toHaveCount(0);
+  await expect(consent).not.toBeChecked();
+  await expect(question).toHaveValue('Keep this follow-up');
+  await capture('model-changed');
   await page.keyboard.press('Escape');
   writeFileSync(join(src, name), proofPDF('July 13'));
   await button('Ask agent').click();
@@ -725,7 +777,8 @@ test('live Inbox chat reads only approved PDFs, follows up, resets and refuses r
   await page.keyboard.press('Escape');
   await search.fill('v2.pdf');
   await button('Ask agent').press('Enter');
-  await expect(room).toContainText('Inbox lead · Anthropic');
+  await expect(room.getByRole('heading', { name: 'Ask Inbox lead' })).toBeVisible();
+  await expect(room.locator('.dm-chat-lead')).toContainText('Anthropic (api.anthropic.com)');
   await expect(room).toContainText('1 hidden by filters');
   await expect(room).toContainText(first);
   await expect(room).toContainText(second);

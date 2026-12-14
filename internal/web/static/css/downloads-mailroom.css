@@ -296,6 +296,80 @@
 .dm-room footer:empty {
   display: none;
 }
+.dm-chat-lead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "face name edit"
+    "face info edit";
+  column-gap: 14px;
+  align-items: center;
+  padding-block: 6px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.dm-chat-lead .dm-chat-avatar {
+  grid-area: face;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--wash);
+  font:
+    bold 24px Georgia,
+    serif;
+  color: var(--accent);
+}
+.dm-chat-avatar > span {
+  display: grid;
+}
+.dm-panel .dm-chat-lead h2 {
+  grid-area: name;
+  margin: 0;
+  font-size: clamp(24px, 4vw, 32px);
+}
+.dm-chat-lead [role="status"] {
+  grid-area: info;
+  font-size: 14px;
+  margin-top: 3px;
+}
+.dm-chat-edit {
+  grid-area: edit;
+}
+.dm-room .dm-edit-model {
+  border-color: var(--line);
+  font-size: 14px;
+}
+.dm-room .dm-edit-model[aria-expanded="true"] {
+  background: var(--wash);
+}
+.dm-chat-lead:has(.dm-chat-avatar:empty) {
+  grid-template-columns: 1fr;
+  grid-template-areas: "name" "info";
+}
+.dm-chat-avatar:empty,
+.dm-chat-edit:empty,
+.dm-chat-lead ~ form [role="status"]:empty {
+  display: none;
+}
+@media (max-width: 560px) {
+  .dm-chat-lead {
+    grid-template-areas:
+      "face name edit"
+      "info info info";
+    column-gap: 10px;
+    row-gap: 6px;
+  }
+  .dm-panel .dm-chat-lead ~ form {
+    gap: 11px;
+  }
+  .dm-room .dm-edit-model {
+    padding-inline: 9px;
+  }
+}
+.dm-panel .dm-chat-lead ~ .dm-note {
+  margin-top: 12px;
+}
 .dm-chat-files {
   max-height: 26dvh;
   overflow: auto;

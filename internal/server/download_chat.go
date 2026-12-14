@@ -7,6 +7,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/llm"
+	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -50,8 +51,27 @@ func (b *ServerBuilder) inboxModel(id, lead string) workspace.InboxModel {
 	}
 	model := strings.TrimSpace(settings.Model)
 	p, destination, pin := b.inboxProvider(name)
+	setup := &workspace.InboxModelSetup{Lead: lead, WorkspaceCopy: definition.FromWorkspaceCopy, ProviderID: name}
+	// As in ListWorkspaceAgentProfiles, workspace-owned images must not
+	// resolve to a same-named global profile. Omit inactive image choices.
+	if face := definition.Agent.Appearance; face != nil {
+		setup.Appearance = &types.AgentAppearance{Mode: face.Mode, Generated: face.Generated}
+		switch face.Mode {
+		case types.AppearanceModeCharacter:
+			setup.Appearance.Character = face.Character
+		case types.AppearanceModeUploaded:
+			setup.Appearance.Uploaded = face.Uploaded
+			if definition.Agent.WorkspaceLocalConfigID != "" {
+				setup.AppearanceWorkspaceID = id
+			}
+		}
+	}
+	for _, candidate := range config.ValidProviders() {
+		if provider, _, _ := b.inboxProvider(candidate); provider != nil {
+			setup.Providers = append(setup.Providers, candidate)
+		}
+	}
 	if p == nil || model == "" {
-		setup := &workspace.InboxModelSetup{Lead: lead, WorkspaceCopy: definition.FromWorkspaceCopy}
 		source := lead + " uses "
 		if inherited {
 			source = lead + " uses the app default, "
@@ -70,18 +90,13 @@ func (b *ServerBuilder) inboxModel(id, lead string) workspace.InboxModel {
 		default:
 			setup.Reason = source + model + " via " + name + ". This provider isn’t available for Inbox chat. Check its settings or choose another model."
 		}
-		for _, candidate := range config.ValidProviders() {
-			if provider, _, _ := b.inboxProvider(candidate); provider != nil {
-				setup.Providers = append(setup.Providers, candidate)
-			}
-		}
 		return workspace.InboxModel{Setup: setup}
 	}
 	limit := 1200
 	if settings.MaxOutputTokens > 0 {
 		limit = min(limit, settings.MaxOutputTokens)
 	}
-	return workspace.InboxModel{Provider: destination, Model: model, Pin: pin, AppDefault: inherited, Send: func(ctx context.Context, payload string) (string, error) {
+	return workspace.InboxModel{Provider: destination, Model: model, Pin: pin, AppDefault: inherited, Setup: setup, Send: func(ctx context.Context, payload string) (string, error) {
 		response, err := p.Chat(ctx, llm.ChatRequest{
 			Model: model, ProviderConfiguration: pin, Isolated: true, SingleAttempt: true, MaxTokens: limit,
 			SystemPrompt: inboxInstructions, Messages: []llm.Message{llm.NewUserMessage(payload)},

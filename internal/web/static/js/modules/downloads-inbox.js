@@ -172,7 +172,7 @@ export function openInbox({
       e.preventDefault();
       if (!panel.inert) back();
     };
-    return { panel, status, footer, current, busy };
+    return { panel, heading, status, footer, current, busy };
   }
   async function refresh() {
     const read = ++readNumber;

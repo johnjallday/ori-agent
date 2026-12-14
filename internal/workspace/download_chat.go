@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/types"
 )
 
 // InboxModel is deliberately not an agent session. Send receives only a bounded
@@ -25,13 +26,16 @@ type InboxModel struct {
 	Send                 func(context.Context, string) (string, error)
 }
 
-// InboxModelSetup is a refusal, never a chat grant. No credentials, endpoint
-// configuration or file details belong in the picker.
+// InboxModelSetup is for display only. A nonempty Reason blocks chat.
+// The portrait and picker never enter the model request or the transcript.
 type InboxModelSetup struct {
-	Reason        string   `json:"-"`
-	Lead          string   `json:"lead"`
-	WorkspaceCopy bool     `json:"workspace_copy"`
-	Providers     []string `json:"providers,omitempty"`
+	Reason                string                 `json:"-"`
+	Lead                  string                 `json:"lead"`
+	WorkspaceCopy         bool                   `json:"workspace_copy"`
+	Providers             []string               `json:"providers,omitempty"`
+	ProviderID            string                 `json:"provider_id,omitempty"`
+	Appearance            *types.AgentAppearance `json:"appearance,omitempty"`
+	AppearanceWorkspaceID string                 `json:"appearance_workspace_id,omitempty"`
 }
 
 func (s *InboxModelSetup) Error() string { return s.Reason }
@@ -71,15 +75,16 @@ type inboxEvidence struct {
 }
 
 type inboxChatReview struct {
-	Conversation string          `json:"conversation"`
-	Token        string          `json:"token"`
-	Expires      int64           `json:"expires"`
-	Lead         string          `json:"lead"`
-	Provider     string          `json:"provider"`
-	Model        string          `json:"model"`
-	AppDefault   bool            `json:"app_default,omitempty"`
-	Files        []inboxEvidence `json:"files"`
-	Turn         *inboxExchange  `json:"turn,omitempty"`
+	Conversation string           `json:"conversation"`
+	Token        string           `json:"token"`
+	Expires      int64            `json:"expires"`
+	Lead         string           `json:"lead"`
+	Provider     string           `json:"provider"`
+	Model        string           `json:"model"`
+	AppDefault   bool             `json:"app_default,omitempty"`
+	Setup        *InboxModelSetup `json:"setup,omitempty"`
+	Files        []inboxEvidence  `json:"files"`
+	Turn         *inboxExchange   `json:"turn,omitempty"`
 }
 
 var errInboxChatChanged = refuse(http.StatusConflict, "The selected version or conversation is no longer current. Nothing was sent.")
@@ -146,7 +151,7 @@ func (h *HTTPHandler) inboxRecipient(id string) (string, InboxModel, error) {
 	}
 	lead := ws.EntryAgentName()
 	model := h.inboxModel(id, lead)
-	if model.Setup != nil {
+	if model.Setup != nil && model.Setup.Reason != "" {
 		return "", InboxModel{}, model.Setup
 	}
 	if model.Send == nil || model.Pin == "" || model.Provider == "" || model.Model == "" {
@@ -198,6 +203,7 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 		review.Files = append(review.Files, file)
 	}
 	if initial {
+		review.Setup = model.Setup
 		return review, nil
 	}
 	if req.Read {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/fileparser"
+	"github.com/johnjallday/ori-agent/internal/types"
 )
 
 type inboxChatFixture struct {
@@ -86,13 +87,17 @@ func (f *inboxChatFixture) send(t *testing.T, req inboxChatRequest, want int) in
 func TestInboxChatConsentAndIsolatedHistory(t *testing.T) {
 	f := newInboxChat(t)
 	req := inboxChatRequest{Items: []linkedMoveBodyItem{f.items["A.txt"], f.items["B.md"], f.items["C.zip"], f.items["D.csv"], f.items["E.txt"]}}
+	f.model.Setup = &InboxModelSetup{Lead: "Avery", WorkspaceCopy: true, Providers: []string{"private-picker"}, Appearance: &types.AgentAppearance{Mode: types.AppearanceModeUploaded, Uploaded: &types.UploadedAppearance{Image: "private-avatar.png"}}}
 	start := f.send(t, req, 200)
+	if start.Setup == nil || start.Setup.Appearance.UploadedImage() != "private-avatar.png" || !start.Setup.WorkspaceCopy {
+		t.Fatal("missing lead presentation")
+	}
 	if len(f.calls) != 0 || start.Provider != "reviewed" || start.Lead != "Avery" || start.Token == "" || start.Expires > time.Now().Add(linkedSelectionTTL).Unix() {
 		t.Fatal("bad preflight")
 	}
 	req.Conversation, req.Token, req.Question = start.Conversation, start.Token, "What changed?"
 	first := f.send(t, req, 200)
-	if len(f.calls) != 1 || !strings.Contains(f.calls[0], "A.txt") || strings.Contains(f.calls[0], "excerpt") || strings.Contains(f.calls[0], "PRIVATE") {
+	if first.Setup != nil || len(f.calls) != 1 || strings.Contains(f.calls[0], "private-") || !strings.Contains(f.calls[0], "A.txt") || strings.Contains(f.calls[0], "excerpt") || strings.Contains(f.calls[0], "PRIVATE") {
 		t.Fatal("names-only disclosed contents")
 	}
 	req.History, req.Token, req.Read = []inboxExchange{*first.Turn}, first.Token, true

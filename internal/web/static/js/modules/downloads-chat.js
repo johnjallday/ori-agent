@@ -1,5 +1,5 @@
 import { addReader } from './downloads-list.js';
-import { offerInboxModel } from './downloads-chat-setup.js';
+import { inboxPortrait, offerInboxModel } from './downloads-chat-setup.js';
 
 export const differences = 'What changed between these files?';
 
@@ -22,7 +22,13 @@ export function askDownloads(
   hidden,
   prompt = ''
 ) {
-  const { panel, status, footer, current } = view('Ask agent');
+  const { panel, heading, status, footer, current } = view('Ask agent');
+  const identity = node('div', '', 'dm-chat-lead');
+  const slot = node('div', '', 'dm-chat-edit');
+  const face = node('div', '', 'dm-chat-avatar');
+  face.setAttribute('aria-hidden', 'true');
+  identity.append(face, heading, status, slot);
+  panel.append(identity);
   const scope = `${rows.length} file${rows.length === 1 ? '' : 's'}${hidden ? ` · ${hidden} hidden by filters` : ''}`;
   const summary = node('p', scope, 'dm-note');
   const files = node('div', '', 'dm-chat-files');
@@ -74,7 +80,7 @@ export function askDownloads(
   actions.append(restart, send);
   form.append(shortcuts, field, allow, disclosure, feedback, actions);
   const recovery = node('div', '', 'dm-recovery');
-  panel.append(summary, files, recovery, thread, form);
+  panel.append(recovery, summary, files, thread, form);
   footer.replaceChildren();
   const message = error =>
     error.status
@@ -103,6 +109,43 @@ export function askDownloads(
       files.append(line);
     }
   }
+  function editing(open, cancel) {
+    slot.inert = open;
+    restart.disabled = open;
+    send.disabled = open || !review || history.length >= 6;
+    panel.onkeydown = open
+      ? event => {
+          if (
+            event.key !== 'Escape' ||
+            event.isComposing ||
+            event.defaultPrevented ||
+            !cancel.isConnected
+          )
+            return;
+          event.preventDefault();
+          cancel.click();
+        }
+      : null;
+  }
+  function showLead(setup, model) {
+    heading.textContent = `Ask ${setup.lead}`;
+    const host = node('span');
+    face.replaceChildren(host);
+    inboxPortrait(host, setup);
+    offerInboxModel(setup, {
+      workspaceId,
+      slug,
+      request,
+      node,
+      button,
+      slot,
+      recovery,
+      current,
+      check,
+      model,
+      editing
+    });
+  }
   function unavailable(reason) {
     if (!current()) return;
     status.textContent = reason;
@@ -118,29 +161,24 @@ export function askDownloads(
       if (!current()) return;
       review = result;
       const until = new Date(result.expires * 1000).toLocaleTimeString();
-      status.textContent = `${result.lead} · ${result.provider} · ${result.model}${result.app_default ? ' · App default' : ''}`;
+      if (result.setup) showLead(result.setup, result.model);
+      else heading.textContent = `Ask ${result.lead}`;
+      status.textContent = `${result.provider} · ${result.model}${result.app_default ? ' · App default' : ''}`;
       summary.textContent = `${scope} · Up to 6 questions, until ${until}. Leaving clears this chat.`;
       showFiles(rows, [], result.files);
       send.disabled = consent.disabled = restart.hidden = false;
     } catch (error) {
       unavailable(message(error));
-      if (current() && error.modelSetup?.lead) {
-        offerInboxModel(error.modelSetup, {
-          workspaceId,
-          slug,
-          request,
-          node,
-          button,
-          recovery,
-          current,
-          check
-        });
-      }
+      if (current() && error.modelSetup?.lead) showLead(error.modelSetup);
     }
   }
   async function check(notice = '') {
     review = null;
     history.length = 0;
+    editing(false);
+    heading.textContent = 'Ask agent';
+    slot.replaceChildren();
+    face.replaceChildren();
     thread.replaceChildren();
     recovery.replaceChildren();
     summary.textContent = scope;
@@ -187,7 +225,7 @@ export function askDownloads(
     e.preventDefault();
     if (!review || send.disabled || !question.value.trim()) return;
     const read = consent.checked;
-    form.inert = true;
+    form.inert = slot.inert = true;
     send.disabled = true;
     feedback.textContent = 'Waiting for the lead…';
     try {
@@ -224,7 +262,7 @@ export function askDownloads(
         panel.scrollIntoView({ block: 'start' });
       } else feedback.textContent = message(error);
     } finally {
-      form.inert = false;
+      form.inert = slot.inert = false;
       send.disabled = !review || history.length >= 6;
       if (current()) (history.length >= 6 ? restart : question).focus({ preventScroll: true });
     }

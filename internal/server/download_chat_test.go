@@ -43,6 +43,29 @@ func TestInboxModelUsesOnlyReviewedTextAndNoAgentRuntime(t *testing.T) {
 	}
 }
 
+func TestInboxModelShowsOnlyTheActiveWorkspacePortrait(t *testing.T) {
+	b, id := suggestionLead(t, "lmstudio", "local")
+	b.llmFactory.Register("lmstudio", llm.NewLMStudioProvider(llm.ProviderConfig{BaseURL: "http://127.0.0.1:1234"}))
+	ag, ok, err := b.workspaceStore.GetWorkspaceAgent(id, "Avery")
+	if err != nil || !ok {
+		t.Fatal("missing agent")
+	}
+	ag.WorkspaceLocalConfigID = "private-id"
+	ag.Appearance = types.NewAgentAppearance()
+	ag.Appearance.SetUpload("private.png")
+	ag.Appearance.SetCharacter("operations-keeper", 1)
+	ag.Appearance.Mode = types.AppearanceModeCharacter
+	setup := b.inboxModel(id, "Avery").Setup
+	if setup == nil || setup.Appearance.CharacterCatalogID() != "operations-keeper" || setup.Appearance.Uploaded != nil || setup.AppearanceWorkspaceID != "" {
+		t.Fatal("wrong character or inactive upload disclosed")
+	}
+	ag.Appearance.Mode = types.AppearanceModeUploaded
+	setup = b.inboxModel(id, "Avery").Setup
+	if setup == nil || setup.Appearance.UploadedImage() != "private.png" || setup.Appearance.Character != nil || setup.AppearanceWorkspaceID != id {
+		t.Fatal("workspace upload did not keep its owner")
+	}
+}
+
 func TestInboxModelFollowsDefaultOnlyForAnUnassignedLead(t *testing.T) {
 	for _, saved := range []string{"", types.LegacyPlaceholderModel} {
 		b, id := suggestionLead(t, "", saved)
@@ -57,7 +80,7 @@ func TestInboxModelFollowsDefaultOnlyForAnUnassignedLead(t *testing.T) {
 			t.Fatal(err)
 		}
 		m = b.inboxModel(id, "Avery")
-		if m.Send == nil || !m.AppDefault || m.Model != "local" || m.Setup != nil {
+		if m.Send == nil || !m.AppDefault || m.Model != "local" || m.Setup == nil || m.Setup.Reason != "" || m.Setup.ProviderID != "lmstudio" || !slices.Equal(m.Setup.Providers, []string{"lmstudio"}) {
 			t.Fatalf("did not resolve the default: %+v", m)
 		}
 		if err := b.configManager.SetSystemModel("codex", "gpt-5.3-codex"); err != nil {

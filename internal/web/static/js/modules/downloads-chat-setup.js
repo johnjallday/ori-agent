@@ -16,9 +16,27 @@ export function inboxModelChoices(allowed, catalog) {
   });
 }
 
+// Use the reviewed lead's own face, not a name lookup in the global roster.
+export function inboxPortrait(host, setup, win = window) {
+  const { lead, appearance } = setup;
+  host.textContent = Array.from(lead)[0]?.toUpperCase() || '';
+  if (!win.AgentAvatar?.markup) return;
+  const catalog = win.CharacterCatalog;
+  const id = appearance?.mode === 'character' && appearance.character?.catalog_id;
+  const paint = () => {
+    const character = id ? catalog?.get(id) : null;
+    host.innerHTML = win.AgentAvatar.markup(
+      { name: lead, source: setup.workspace_copy ? 'workspace' : 'user', appearance, character },
+      { size: 54, workspaceId: setup.appearance_workspace_id }
+    );
+  };
+  if (id && catalog && !catalog.get(id)) void catalog.load().then(paint);
+  else paint();
+}
+
 export function offerInboxModel(
   setup,
-  { workspaceId, slug, request, node, button, recovery, current, check }
+  { workspaceId, slug, request, node, button, slot, recovery, current, check, model, editing }
 ) {
   const { lead, providers = [] } = setup;
   function link(label, href) {
@@ -29,36 +47,40 @@ export function offerInboxModel(
     return a;
   }
   const keys = link('API Keys', '/settings#api-keys');
-  const title = `Configure ${lead}`;
-  // Never change a shared library profile from the Inbox. Its existing editor
-  // opens separately so the draft and attachments stay in this dialog.
-  if (!setup.workspace_copy) {
-    if (slug) {
-      const search = new URLSearchParams({ editAgentModel: lead });
-      recovery.prepend(link(title, workspaceRootURL(slug, { search })));
-    }
-    recovery.append(
-      keys,
-      node('p', 'After saving, return here and choose Check again.', 'dm-note')
-    );
-    return;
-  }
-  const configure = button(title, open, 'dm-primary');
-  recovery.prepend(configure);
-  recovery.append(keys);
+  const edit = button(model ? 'Edit model' : 'Configure', open, 'dm-edit-model');
+  if (!model) edit.setAttribute('aria-label', `Configure ${lead}`);
+  edit.setAttribute('aria-expanded', 'false');
+  slot.append(edit);
+  if (!model) recovery.append(keys);
+
   async function open() {
+    const previous = Array.from(recovery.childNodes);
     const note = node('p', 'Checking available models…', 'dm-note');
     note.setAttribute('role', 'status');
     const back = button('Cancel', () => {
-      recovery.replaceChildren(
-        configure,
-        button('Check again', () => check()),
-        keys
-      );
-      configure.focus();
+      editing(false);
+      recovery.replaceChildren(...previous);
+      edit.setAttribute('aria-expanded', 'false');
+      edit.focus();
     });
+    edit.setAttribute('aria-expanded', 'true');
+    editing(true, back);
+    const recheck = button('Check again', () => check());
     recovery.replaceChildren(note, back, keys);
     back.focus();
+    // A shared profile uses the existing editor. No global write from Inbox.
+    if (!setup.workspace_copy) {
+      note.textContent = `After editing ${lead} in the workspace, check again to start a new conversation. Your draft stays here.`;
+      if (slug) {
+        const search = new URLSearchParams({ editAgentModel: lead });
+        recovery.insertBefore(
+          link('Open workspace editor', workspaceRootURL(slug, { search })),
+          back
+        );
+      }
+      recovery.append(recheck);
+      return;
+    }
     const active = () => current() && recovery.contains(note);
     let choices;
     try {
@@ -72,23 +94,26 @@ export function offerInboxModel(
     if (!choices.length) {
       note.textContent =
         'No compatible models are available. Add an API key or set up a local model, then check again.';
-      recovery.replaceChildren(
-        note,
-        keys,
-        button('Check again', () => check())
-      );
+      recovery.append(recheck);
       return;
     }
-    note.textContent = `This changes ${lead}’s model for the whole workspace. Saving won’t send your question or files.`;
+    note.textContent =
+      `This changes ${lead}’s model for the whole workspace. ` +
+      (model
+        ? 'Saving starts a new conversation and clears read access. Your draft stays here.'
+        : 'Saving won’t send your question or files.');
     const select = node('select');
     select.setAttribute('aria-label', `Model for ${lead}`);
     select.append(node('option', 'Choose a model…'));
     for (const choice of choices) select.append(node('option', choice.label));
+    const selected =
+      choices.findIndex(c => c.model === model && c.provider === setup.provider_id) + 1;
+    select.selectedIndex = selected;
     const save = button(
       'Save model',
       async () => {
         const choice = choices[select.selectedIndex - 1];
-        if (!choice || !active()) return;
+        if (!choice || !active() || save.disabled) return;
         save.disabled = back.disabled = select.disabled = true;
         try {
           const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/agents/${encodeURIComponent(lead)}`;
@@ -97,17 +122,16 @@ export function offerInboxModel(
             void check('Model saved. Review the recipient and permissions before sending.');
         } catch {
           if (!active()) return;
-          note.textContent =
-            'Couldn’t confirm the change. Cancel and check again. Nothing was sent to the agent.';
-          back.disabled = false;
-          back.focus();
+          note.textContent = 'Couldn’t confirm the change. Check again before sending.';
+          recovery.replaceChildren(note, recheck);
+          recheck.focus();
         }
       },
       'dm-primary'
     );
     save.disabled = true;
     select.onchange = () => {
-      save.disabled = select.selectedIndex === 0;
+      save.disabled = select.selectedIndex === 0 || select.selectedIndex === selected;
     };
     recovery.replaceChildren(note, select, save, back, keys);
     select.focus();

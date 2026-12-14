@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchPlace } from './downloads-inbox.js';
 import { matchAttachments } from './downloads-chat.js';
-import { inboxModelChoices } from './downloads-chat-setup.js';
+import { inboxModelChoices, inboxPortrait } from './downloads-chat-setup.js';
 import { inboxGroups } from './downloads-list.js';
 import { downloadsAnswer } from './downloads-answer.js';
 
@@ -32,6 +32,29 @@ test('model recovery offers only available, reviewed providers and keeps each pr
     { label: 'claude · same', provider: 'claude', model: 'same' }
   ]);
   assert.deepEqual(inboxModelChoices([], catalog), []);
+});
+
+test('chat portrait keeps workspace image ownership and falls back to initials without a renderer', () => {
+  const host = {};
+  const setup = {
+    lead: 'Finn',
+    workspace_copy: true,
+    appearance_workspace_id: 'w',
+    appearance: { mode: 'uploaded', uploaded: { image: 'f.png' } }
+  };
+  inboxPortrait(host, setup, {});
+  assert.equal(host.textContent, 'F');
+  inboxPortrait(host, setup, {
+    AgentAvatar: {
+      markup(input, options) {
+        assert.equal(input.name, 'Finn');
+        assert.equal(input.appearance, setup.appearance);
+        assert.equal(options.workspaceId, 'w');
+        return 'rendered';
+      }
+    }
+  });
+  assert.equal(host.innerHTML, 'rendered');
 });
 
 test('renew chat selections by the exact version, never matching name alone', () => {
