@@ -56,7 +56,7 @@ function textPDF(lines: string[]) {
   return `${pdf}xref\n0 ${offsets.length}\n${offsets.join('\n')}\ntrailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
 }
 
-async function desk(page: Page, model = '') {
+async function desk(page: Page, model = '', lead = model ? 'Inbox lead' : '') {
   const home = await demoHome(page);
   const src = join(home, 'Downloads');
   const folders = ['Projects', 'Records'];
@@ -68,10 +68,14 @@ async function desk(page: Page, model = '') {
       expect(readFileSync(join(src, name), 'utf8')).toBe(originals[i])
     );
   const post = async (url: string, data: unknown) => json(await page.request.post(url, { data }));
-  if (model) await post('/api/agents', { name: 'Inbox lead', llm_provider: 'claude', model });
+  if (lead)
+    await post('/api/agents', {
+      name: lead,
+      ...(model ? { llm_provider: 'claude', model } : { role: 'orchestrator' })
+    });
   const { folder } = await post('/api/workspaces', {
     name: 'Inbox desk',
-    ...(model ? { entry_agent_name: 'Inbox lead' } : { blank: true })
+    ...(lead ? { entry_agent_name: lead } : { blank: true })
   });
   const base = `/api/workspaces/${folder.id}/directories`;
   const link = async (name: string) =>
@@ -90,7 +94,7 @@ async function desk(page: Page, model = '') {
   const button = (name: string) => room.getByRole('button', { name, exact: true });
   const select = (name: string) =>
     room.getByRole('checkbox', { name: 'Select ' + name, exact: true });
-  return { home, src, unchanged, station, room, capture, button, select };
+  return { home, src, unchanged, station, room, capture, button, select, folder };
 }
 
 test('select, filter and preview a snapshot without sorting on disk', async ({ page }) => {
@@ -262,6 +266,95 @@ test('manual mixed review includes hidden files, cancels, and restores after rel
   await capture('manual-undo');
 });
 
+test('Inbox model setup distinguishes an inherited default from a saved Codex hire and preserves the question', async ({
+  page
+}) => {
+  const model = process.env.ORI_INBOX_LIVE_MODEL;
+  test.skip(!model, 'Needs a registered direct Claude API provider; no question is sent');
+  const { station, room, capture, button, select, folder, unchanged } = await desk(
+    page,
+    '',
+    'Finn'
+  );
+  const setDefault = async (provider: string, model: string) => {
+    await json(
+      await page.request.post('/api/settings/system-model', { data: { provider, model } })
+    );
+  };
+  await setDefault('', '');
+  const agent = `/api/workspaces/${folder.id}/agents/Finn`;
+  let sends = 0;
+  const saves: string[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/download-chat') && r.postDataJSON().question) sends++;
+    if (r.method() === 'PATCH') saves.push(new URL(r.url()).pathname);
+  });
+  await station.press('Enter');
+  await select('Readme.md').check();
+  await button('Ask agent').click();
+  await expect(room).toContainText('Finn has no model');
+  await expect(button('Send')).toBeDisabled();
+  const question = room.getByLabel('Question', { exact: true });
+  const consent = room.getByLabel('Allow agent to read these files');
+  await question.fill('Keep this question for Finn.');
+  await capture('model-not-set');
+  // Simulate a registry with no available models. No write or permission is implied.
+  await page.route('**/api/providers', r => r.fulfill({ json: { providers: [] } }), { times: 1 });
+  await button('Configure Finn').click();
+  await expect(room).toContainText('No compatible models');
+  await expect(room.getByRole('link', { name: /API Keys/ })).toHaveAttribute(
+    'href',
+    '/settings#api-keys'
+  );
+  await expect(button('Send')).toBeDisabled();
+  await capture('model-no-provider');
+  await setDefault('claude', model!);
+  await button('Check again').click();
+  await expect(room).toContainText(`${model} · App default`);
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await capture('model-inherited');
+  await consent.check();
+  // An explicit workspace choice wins over the otherwise usable app default.
+  await json(
+    await page.request.patch(agent, { data: { llm_provider: 'codex', model: 'gpt-5.3-codex' } })
+  );
+  await button('New conversation').click();
+  await expect(room).toContainText('Finn uses Codex CLI (gpt-5.3-codex)');
+  await expect(button('Send')).toBeDisabled();
+  await expect(consent).toBeDisabled();
+  await expect(consent).not.toBeChecked();
+  await question.fill('Summarize this file.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await capture('model-codex');
+  await button('Configure Finn').click();
+  const picker = room.getByRole('combobox', { name: 'Model for Finn' });
+  await expect(picker).toBeVisible({ timeout: 30000 });
+  await expect(button('Save model')).toBeDisabled();
+  await expect(picker).not.toContainText('Codex (CLI)');
+  await button('Cancel').click();
+  await expect(question).toHaveValue('Summarize this file.');
+  expect(saves).toEqual([]);
+  await button('Configure Finn').click();
+  await picker.selectOption({ label: `Anthropic Claude · ${model}` });
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await capture('model-picker');
+  await button('Save model').click();
+  await expect(room).toContainText('Finn · Anthropic');
+  await expect(room).not.toContainText('App default');
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(question).toHaveValue('Summarize this file.');
+  expect(saves).toEqual([agent]);
+  const profile = await json(await page.request.get('/api/agents/Finn/detail'));
+  expect(profile.model || '').toBe('');
+  expect(sends).toBe(0);
+  unchanged();
+  await capture('model-ready');
+});
+
 test('manual fallback preserves selection, handles partial failure and does not widen read-only access', async ({
   page
 }) => {
@@ -274,12 +367,13 @@ test('manual fallback preserves selection, handles partial failure and does not 
   expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await capture('narrow-selection');
   await button('Ask agent').click();
-  await expect(room).toContainText('Review the files manually.');
+  await expect(room).toContainText('Inbox desk Manager has no model');
+  await expect(button('Configure Inbox desk Manager')).toBeVisible();
   await expect(button('Send')).toBeDisabled();
   await room.getByLabel('Question', { exact: true }).fill('Keep this question');
   await button('Check again').click();
   await expect(room.getByLabel('Question', { exact: true })).toHaveValue('Keep this question');
-  await capture('no-lead');
+  await capture('unconfigured-lead');
   await page.keyboard.press('Escape');
   await more(page, 'Suggest folders');
   await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });

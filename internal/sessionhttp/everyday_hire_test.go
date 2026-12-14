@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/store"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -38,6 +40,28 @@ func buildEveryday(t *testing.T, h *Handler) []everydayFolder {
 		selected[row.Key] = row.Review
 	}
 	return everydaySetup(t, h, selected)
+}
+
+func TestEverydayHirePreservesDownloadsModelInWorkspace(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		h, _ := everydayFixture(t)
+		built := buildEveryday(t, h)
+		choice := hireRequest(built[1], "Finn")
+		models := []folderagent.HireModel{{Provider: "codex", Model: "gpt-5.3-codex", Default: true}}
+		if explicit {
+			choice.Provider, choice.Model = models[0].Provider, models[0].Model
+		}
+		req := everydayRequest{Action: "hire", HQ: "hq", Hires: map[string]everydayHire{"downloads": choice}}
+		rows := h.everydayFolders(userprofile.LocalUserID, req.HQ, "")
+		h.hireEveryday(t.Context(), userprofile.LocalUserID, req, rows, models)
+		profile, ok, err := h.workspaceTaskStore.GetWorkspaceAgent(choice.WorkspaceID, choice.Name)
+		if !rows[1].Hired || err != nil || !ok || profile == nil {
+			t.Fatalf("no Downloads hire: %v %s", err, rows[1].HireProblem)
+		}
+		if profile.Settings.Provider != choice.Provider || profile.Settings.Model != choice.Model {
+			t.Fatalf("hired with %q/%q, saved %q/%q", choice.Provider, choice.Model, profile.Settings.Provider, profile.Settings.Model)
+		}
+	}
 }
 
 func TestEverydayHireSubsetAndReplay(t *testing.T) {

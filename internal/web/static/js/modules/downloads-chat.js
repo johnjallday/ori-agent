@@ -1,4 +1,5 @@
 import { addReader } from './downloads-list.js';
+import { offerInboxModel } from './downloads-chat-setup.js';
 
 export const differences = 'What changed between these files?';
 
@@ -16,7 +17,7 @@ export function matchAttachments(rows, listing) {
 // A conversation lives only in this view. The draft is independent of the
 // attachment check, so the composer works even while access is unavailable.
 export function askDownloads(
-  { base, request, node, button, view, refresh },
+  { base, workspaceId, slug, request, node, button, view, refresh },
   rows,
   hidden,
   prompt = ''
@@ -117,12 +118,24 @@ export function askDownloads(
       if (!current()) return;
       review = result;
       const until = new Date(result.expires * 1000).toLocaleTimeString();
-      status.textContent = `${result.lead} · ${result.provider} · ${result.model}`;
+      status.textContent = `${result.lead} · ${result.provider} · ${result.model}${result.app_default ? ' · App default' : ''}`;
       summary.textContent = `${scope} · Up to 6 questions, until ${until}. Leaving clears this chat.`;
       showFiles(rows, [], result.files);
       send.disabled = consent.disabled = restart.hidden = false;
     } catch (error) {
       unavailable(message(error));
+      if (current() && error.modelSetup?.lead) {
+        offerInboxModel(error.modelSetup, {
+          workspaceId,
+          slug,
+          request,
+          node,
+          button,
+          recovery,
+          current,
+          check
+        });
+      }
     }
   }
   async function check(notice = '') {

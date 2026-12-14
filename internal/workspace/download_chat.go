@@ -13,14 +13,28 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
 )
 
 // InboxModel is deliberately not an agent session. Send receives only a bounded
 // JSON question with evidence, never a workspace, folder handle or tool set.
 type InboxModel struct {
 	Provider, Model, Pin string
+	AppDefault           bool
+	Setup                *InboxModelSetup
 	Send                 func(context.Context, string) (string, error)
 }
+
+// InboxModelSetup is a refusal, never a chat grant. No credentials, endpoint
+// configuration or file details belong in the picker.
+type InboxModelSetup struct {
+	Reason        string   `json:"-"`
+	Lead          string   `json:"lead"`
+	WorkspaceCopy bool     `json:"workspace_copy"`
+	Providers     []string `json:"providers,omitempty"`
+}
+
+func (s *InboxModelSetup) Error() string { return s.Reason }
 
 func (h *HTTPHandler) SetInboxModel(resolve func(workspaceID, lead string) InboxModel) {
 	h.inboxModel = resolve
@@ -63,6 +77,7 @@ type inboxChatReview struct {
 	Lead         string          `json:"lead"`
 	Provider     string          `json:"provider"`
 	Model        string          `json:"model"`
+	AppDefault   bool            `json:"app_default,omitempty"`
 	Files        []inboxEvidence `json:"files"`
 	Turn         *inboxExchange  `json:"turn,omitempty"`
 }
@@ -82,6 +97,10 @@ func (h *HTTPHandler) DownloadChat(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	review, err := h.inboxQuestion(ctx, ref, req)
+	if setup, ok := err.(*InboxModelSetup); ok {
+		writeJSON(w, http.StatusServiceUnavailable, orihttp.APIError{Code: "inbox_model_required", Message: setup.Reason, Details: setup})
+		return
+	}
 	if err != nil {
 		writeMoveRefusal(w, err)
 		return
@@ -127,8 +146,11 @@ func (h *HTTPHandler) inboxRecipient(id string) (string, InboxModel, error) {
 	}
 	lead := ws.EntryAgentName()
 	model := h.inboxModel(id, lead)
+	if model.Setup != nil {
+		return "", InboxModel{}, model.Setup
+	}
 	if model.Send == nil || model.Pin == "" || model.Provider == "" || model.Model == "" {
-		return "", InboxModel{}, refuse(http.StatusServiceUnavailable, lead+" needs an available provider with isolated, tool-free chat. Review the files manually.")
+		return "", InboxModel{}, refuse(http.StatusServiceUnavailable, lead+" is unavailable. Check the workspace lead or review the files manually.")
 	}
 	return lead, model, nil
 }
@@ -153,14 +175,17 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 	}
 	lead, model, err := h.inboxRecipient(ref.WorkspaceID)
 	if err != nil {
+		if !initial {
+			return nil, errInboxChatChanged
+		}
 		return nil, err
 	}
 	// A changed destination, added file, edited transcript or cross-conversation
 	// replay invalidates the review. Never extend the original expiry.
 	sign := func(lead string, m InboxModel) string {
-		return h.signLinked(ref, id, req.Conversation, "inbox-chat", []any{lead, m.Provider, m.Model, m.Pin, req.Items, req.History}, expires)
+		return h.signLinked(ref, id, req.Conversation, "inbox-chat", []any{lead, m.Provider, m.Model, m.Pin, m.AppDefault, req.Items, req.History}, expires)
 	}
-	review := &inboxChatReview{Conversation: req.Conversation, Token: sign(lead, model), Expires: expires, Lead: lead, Provider: model.Provider, Model: model.Model}
+	review := &inboxChatReview{Conversation: req.Conversation, Token: sign(lead, model), Expires: expires, Lead: lead, Provider: model.Provider, Model: model.Model, AppDefault: model.AppDefault}
 	if !initial && !hmac.Equal([]byte(req.Token), []byte(review.Token)) {
 		return nil, errInboxChatChanged
 	}

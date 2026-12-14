@@ -302,9 +302,21 @@
   margin-block: 10px;
 }
 .dm-recovery:not(:empty) {
-  padding: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
   background: var(--wash);
   border-left: 3px solid var(--accent);
+}
+.dm-recovery > :is(p, select) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.dm-recovery > a {
+  margin-inline: 6px;
 }
 .dm-reader {
   text-align: right;

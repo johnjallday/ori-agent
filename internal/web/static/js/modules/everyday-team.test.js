@@ -41,6 +41,18 @@ test('only verified vacancies offer a manager and only checked choices leave the
   });
 });
 
+test('the Downloads hire keeps a Codex choice distinct from leaving the model unset', () => {
+  const codex = { provider: 'codex', model: 'gpt-5.3-codex', default: true };
+  const [draft] = teamDraft([{ ...rows[1], models: [codex] }]);
+  const hire = () => selectedHires([draft]).hires.downloads;
+  assert.equal(hire().name, 'Finn');
+  assert.equal(hire().provider, codex.provider);
+  assert.equal(hire().model, codex.model);
+  draft.choice.provider = draft.choice.model = '';
+  assert.equal(hire().provider, '');
+  assert.equal(hire().model, '');
+});
+
 test('duplicate or invalid names block hiring, not deferring', () => {
   const draft = teamDraft(rows);
   draft[1].choice.name = '  ARTHUR';

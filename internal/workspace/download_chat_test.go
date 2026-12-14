@@ -180,6 +180,29 @@ func TestInboxChatFailedProviderStillReportsReads(t *testing.T) {
 	}
 }
 
+func TestInboxChatSetupIsNotPermissionAndInvalidatesAnOldGrant(t *testing.T) {
+	f := newInboxChat(t)
+	req := inboxChatRequest{Items: []linkedMoveBodyItem{f.items["A.txt"]}}
+	f.model.AppDefault = true
+	start := f.send(t, req, 200)
+	if !start.AppDefault {
+		t.Fatal("missing app-default disclosure")
+	}
+	turn := inboxChatRequest{Items: req.Items, Token: start.Token, Conversation: start.Conversation, Read: true, Question: "read"}
+	f.model.AppDefault = false
+	f.send(t, turn, 409)
+	f.model = InboxModel{Setup: &InboxModelSetup{Lead: "Avery", Reason: "Choose a model.", WorkspaceCopy: true, Providers: []string{"claude"}}}
+	f.send(t, turn, 409)
+	out, _ := proposalCall(t, f.linkedOpenFixture, f.h.DownloadChat, "", req)
+	var body struct {
+		Code, Message string
+		Details       InboxModelSetup
+	}
+	if out.Code != 503 || json.Unmarshal(out.Body.Bytes(), &body) != nil || body.Code != "inbox_model_required" || body.Message != "Choose a model." || body.Details.Lead != "Avery" || !body.Details.WorkspaceCopy || len(body.Details.Providers) != 1 || len(f.calls) != 0 || strings.Contains(out.Body.String(), "token") {
+		t.Fatalf("unexpected setup response: %d %s", out.Code, out.Body)
+	}
+}
+
 func TestInboxChatUnavailableBeforeAnySend(t *testing.T) {
 	f := newInboxChat(t)
 	req := inboxChatRequest{Items: []linkedMoveBodyItem{f.items["A.txt"]}}

@@ -5,11 +5,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/types"
+	"github.com/johnjallday/ori-agent/internal/vault"
 )
 
 func TestInboxModelUsesOnlyReviewedTextAndNoAgentRuntime(t *testing.T) {
@@ -36,6 +40,50 @@ func TestInboxModelUsesOnlyReviewedTextAndNoAgentRuntime(t *testing.T) {
 	}
 	if answer, err := m.Send(t.Context(), payload); err != nil || answer != "answer" {
 		t.Fatalf("reply %q, %v", answer, err)
+	}
+}
+
+func TestInboxModelFollowsDefaultOnlyForAnUnassignedLead(t *testing.T) {
+	for _, saved := range []string{"", types.LegacyPlaceholderModel} {
+		b, id := suggestionLead(t, "", saved)
+		b.configManager = config.NewManagerWithSecretStore(filepath.Join(t.TempDir(), "settings.json"), vault.NewMemorySecretStore())
+		b.llmFactory.Register("lmstudio", llm.NewLMStudioProvider(llm.ProviderConfig{BaseURL: "http://127.0.0.1:1234"}))
+		b.llmFactory.Register("codex", &isolatedCLIProvider{})
+		m := b.inboxModel(id, "Avery")
+		if m.Send != nil || m.Setup == nil || !m.Setup.WorkspaceCopy || !strings.Contains(m.Setup.Reason, "no model") || !slices.Equal(m.Setup.Providers, []string{"lmstudio"}) {
+			t.Fatalf("missing model did not offer the compatible workspace repair: %+v", m.Setup)
+		}
+		if err := b.configManager.SetSystemModel("lmstudio", "local"); err != nil {
+			t.Fatal(err)
+		}
+		m = b.inboxModel(id, "Avery")
+		if m.Send == nil || !m.AppDefault || m.Model != "local" || m.Setup != nil {
+			t.Fatalf("did not resolve the default: %+v", m)
+		}
+		if err := b.configManager.SetSystemModel("codex", "gpt-5.3-codex"); err != nil {
+			t.Fatal(err)
+		}
+		m = b.inboxModel(id, "Avery")
+		if m.Send != nil || m.Setup == nil || !strings.Contains(m.Setup.Reason, "app default, Codex CLI") {
+			t.Fatalf("default change was not disclosed: %+v", m.Setup)
+		}
+		if a, ok, err := b.workspaceStore.GetWorkspaceAgent(id, "Avery"); err != nil || !ok || a.Settings.Model != saved || a.Settings.Provider != "" {
+			t.Fatal("default resolution wrote to the workspace")
+		}
+	}
+}
+
+func TestInboxModelExplainsExplicitCodexWithoutFallingBack(t *testing.T) {
+	b, id := suggestionLead(t, "codex", "gpt-5.3-codex")
+	b.configManager = config.NewManagerWithSecretStore(filepath.Join(t.TempDir(), "settings.json"), vault.NewMemorySecretStore())
+	if err := b.configManager.SetSystemModel("lmstudio", "local"); err != nil {
+		t.Fatal(err)
+	}
+	b.llmFactory.Register("lmstudio", llm.NewLMStudioProvider(llm.ProviderConfig{BaseURL: "http://127.0.0.1:1234"}))
+	b.llmFactory.Register("ollama", llm.NewOllamaProvider(llm.ProviderConfig{BaseURL: "http://example.invalid"}))
+	m := b.inboxModel(id, "Avery")
+	if m.Send != nil || m.Setup == nil || !strings.Contains(m.Setup.Reason, "Avery uses Codex CLI (gpt-5.3-codex)") || !slices.Equal(m.Setup.Providers, []string{"lmstudio"}) {
+		t.Fatalf("incorrect model recovery: %+v", m.Setup)
 	}
 }
 

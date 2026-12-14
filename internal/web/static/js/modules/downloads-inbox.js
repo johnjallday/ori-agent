@@ -25,12 +25,12 @@ export function matchPlace(name, places) {
   return hits.length === 1 ? hits[0] : null;
 }
 
-export async function downloadRequest(path, body) {
+export async function downloadRequest(path, body, method = 'POST') {
   const response = await fetch(
     path,
     body
       ? {
-          method: 'POST',
+          method,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body)
         }
@@ -45,6 +45,7 @@ export async function downloadRequest(path, body) {
         'Refresh Downloads and review again.'
     );
     error.status = response.status;
+    if (result.code === 'inbox_model_required') error.modelSetup = result.details;
     throw error;
   }
   return result;
@@ -113,7 +114,7 @@ export function openInbox({
       request: body => downloadRequest(base + '/download-batch', body),
       chat: (rows, hidden, prompt) =>
         askDownloads(
-          { base, request: downloadRequest, node, button, view, refresh },
+          { base, workspaceId, slug, request: downloadRequest, node, button, view, refresh },
           rows,
           hidden,
           prompt

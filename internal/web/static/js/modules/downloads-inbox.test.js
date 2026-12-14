@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchPlace } from './downloads-inbox.js';
 import { matchAttachments } from './downloads-chat.js';
+import { inboxModelChoices } from './downloads-chat-setup.js';
 import { inboxGroups } from './downloads-list.js';
 import { downloadsAnswer } from './downloads-answer.js';
 
@@ -15,6 +16,22 @@ test('a whole-word match is explicit and ambiguity never silently picks a destin
   assert.equal(matchPlace(name, [night, { name: 'Night' }]), null);
   assert.equal(matchPlace(name, [night, { ...night, dir_id: 'other' }]), null);
   assert.equal(matchPlace('night_drive.wav', [night]), night);
+});
+
+test('model recovery offers only available, reviewed providers and keeps each provider with its model', () => {
+  const provider = name => ({ name, available: true, models: [{ value: 'same', provider: name }] });
+  const catalog = [
+    provider('codex'),
+    provider('local'),
+    provider('claude'),
+    { ...provider('openai'), available: false },
+    { ...provider('local'), models: [{ value: 'wrong', provider: 'codex' }] }
+  ];
+  assert.deepEqual(inboxModelChoices(['local', 'claude', 'openai'], catalog), [
+    { label: 'local · same', provider: 'local', model: 'same' },
+    { label: 'claude · same', provider: 'claude', model: 'same' }
+  ]);
+  assert.deepEqual(inboxModelChoices([], catalog), []);
 });
 
 test('renew chat selections by the exact version, never matching name alone', () => {
