@@ -38,33 +38,67 @@ export function inboxBatches({
   refresh,
   link,
   places,
-  ticketButton
+  ticketButton,
+  chat
 }) {
   const call = (action, body = {}) => request({ action, ...body });
   const links = [{ dir_id: link, name: 'Downloads' }, ...places];
   function controls(host, rows, visible, hidden) {
-    if (rows.length === 2) host.append(button('Compare', () => compare(rows)));
-    if (rows.length > 200) {
-      host.append(node('span', 'Select up to 200 files per batch.'));
+    if ((rows.length || visible.length) > 200) {
+      host.append(node('span', 'Filter or select up to 200 files per batch.'));
       return;
     }
-    const eligible = rows.length ? rows : visible;
-    if (eligible.length && eligible.length <= 200) {
-      host.append(
-        button(
-          rows.length ? 'Ask lead…' : `Ask lead about all ${eligible.length}…`,
-          () => ask(eligible, hidden),
-          rows.length ? '' : 'dm-primary'
-        )
-      );
-    } else if (eligible.length)
-      host.append(node('span', 'Filter or select up to 200 files to ask.'));
-    if (!rows.length) return;
-    host.append(
-      button('Move to…', () => edit(rows, hidden, 'later'), 'dm-primary'),
+    if (!rows.length) {
+      if (visible.length)
+        host.append(button(`Suggest folders for all ${visible.length}…`, () => ask(visible, 0)));
+      return;
+    }
+    const askAgent = button('Ask agent', () => chat(rows, hidden), 'dm-primary');
+    askAgent.disabled = !chat;
+    const wrap = node('div', '', 'dm-more');
+    const menu = node('div');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'More actions');
+    const more = button('More', () => toggle(menu.hidden));
+    more.setAttribute('aria-haspopup', 'menu');
+    function toggle(open, last = false) {
+      menu.hidden = !open;
+      more.setAttribute('aria-expanded', String(open));
+      if (open) (last ? menu.lastChild : menu.firstChild).focus();
+    }
+    if (rows.length === 2) menu.append(button('Compare contents', () => compare(rows)));
+    menu.append(
+      button('Suggest folders', () => ask(rows, hidden)),
       button('Keep here', () => edit(rows, hidden, 'keep')),
-      button('Decide later', () => back('Still pending. Nothing changed.')),
       button(labels.trash, () => edit(rows, hidden, 'trash'), 'dm-trash')
+    );
+    const items = [...menu.children];
+    for (const item of items) {
+      item.setAttribute('role', 'menuitem');
+      item.tabIndex = -1;
+    }
+    wrap.onfocusout = e => {
+      if (!wrap.contains(e.relatedTarget)) toggle(false);
+    };
+    wrap.onkeydown = e => {
+      if (e.key === 'Escape' && !menu.hidden) {
+        toggle(false);
+        more.focus();
+      } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+        const i = items.indexOf(e.target);
+        if (i < 0 || e.key === 'Home' || e.key === 'End')
+          toggle(true, e.key === 'ArrowUp' || e.key === 'End');
+        else items[(i + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length].focus();
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    toggle(false);
+    wrap.append(more, menu);
+    host.append(
+      askAgent,
+      button('Move to…', () => edit(rows, hidden, 'later')),
+      wrap
     );
   }
   async function compare(rows) {

@@ -6,7 +6,12 @@ import { demoHome, json, requireMailroomDemo } from './helpers/downloads-mailroo
 import { installLocalCdn } from './helpers/offline-cdn';
 
 requireMailroomDemo();
-const evidence = 'tasks/evidence-downloads-inbox-redesign';
+const evidence = 'tasks/evidence-inbox-preview-and-chat';
+async function more(page: Page, name: string) {
+  const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+  await room.getByRole('button', { name: 'More', exact: true }).click();
+  await room.getByRole('menuitem', { name, exact: true }).click();
+}
 const filenames = [
   'Proposal v1.txt',
   'Proposal v2.txt',
@@ -103,21 +108,28 @@ test('manual mixed review includes hidden files, cancels, and restores after rel
   const { unchanged, station, room, capture, select, button } = await desk(page);
   await station.press('Enter');
   await select('group Proof.pdf').check();
-  await button('Compare').click();
+  await button('More').press('ArrowDown');
+  await expect(room.getByRole('menuitem', { name: 'Compare contents' })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(room.getByRole('menuitem', { name: 'Move to Trash…' })).toBeFocused();
+  await capture('more');
+  await page.keyboard.press('Escape');
+  await expect(button('More')).toBeFocused();
+  await more(page, 'Compare contents');
   await expect(room).toContainText('Identical contents');
   await capture('compare');
   await page.keyboard.press('Escape');
-  await button('Clear').click();
+  await button('Clear selection').click();
   await select('group Mix.wav').check();
-  await button('Compare').click();
+  await more(page, 'Compare contents');
   await expect(room).toContainText('Different contents');
   await page.keyboard.press('Escape');
-  await button('Clear').click();
+  await button('Clear selection').click();
   await select('Setup.dmg').check();
   await select('Readme.md').check();
   await room.getByLabel('Search filenames').fill('Invoice');
   await select('all visible').check();
-  await button('Move to Trash…').click();
+  await more(page, 'Move to Trash…');
   await expect(room).toContainText('2 hidden by filters');
   await room.getByLabel('Browse destinations').selectOption({ label: 'Projects' });
   await room.getByLabel('Destination for Invoice.pdf').selectOption({ label: 'Projects' });
@@ -156,7 +168,7 @@ test('manual fallback preserves selection, handles partial failure and does not 
   await select('group Proposal.txt').check();
   expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await capture('narrow-selection');
-  await button('Ask lead…').click();
+  await more(page, 'Suggest folders');
   await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
   await button('Ask lead').click();
   await expect(room).toContainText('Your selection is safe');
@@ -188,6 +200,7 @@ test('manual fallback preserves selection, handles partial failure and does not 
   await station.press('Enter');
   await expect(room).toContainText('Read-only');
   await select('all visible').check();
+  await expect(button('More')).toHaveCount(0);
   await expect(button('Move to Trash…')).toHaveCount(0);
   await expect(button('Keep here')).toHaveCount(0);
   await capture('read-only');
@@ -218,7 +231,7 @@ test('a late suggestion cannot overwrite edits or authorize new folders', async 
   await station.press('Enter');
   await select('group Proposal.txt').check();
   await select('Ticket.txt').check();
-  await button('Ask lead…').click();
+  await more(page, 'Suggest folders');
   await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
   await button('Ask lead').click();
   await room.getByLabel('Destination for Ticket.txt').selectOption({ label: 'Keep here' });
@@ -284,12 +297,12 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
     await expect(room.locator('.dm-preview pre')).toHaveText('Proposal v1.txt');
     await page.keyboard.press('Escape');
     await select('group Proof.pdf').check();
-    await button('Compare').click();
+    await more(page, 'Compare contents');
     await expect(room).toContainText('Identical contents');
     await page.keyboard.press('Escape');
-    await button('Clear').click();
+    await button('Clear selection').click();
     unchanged();
-    await button('Ask lead about all 14…').click();
+    await button('Suggest folders for all 14…').click();
     await room.getByLabel('Where should the lead look?').selectOption('*');
     await expect(room).toContainText('Approved destinations · 3');
     expect(inputs).toHaveLength(0);
@@ -351,7 +364,7 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
     await capture('undo');
     await button('Back to inbox').click();
     await select('all visible').check();
-    await button('Keep here').click();
+    await more(page, 'Keep here');
     await room.getByLabel('Browse destinations').selectOption({ label: 'Records' });
     await room.getByLabel('Destination for Invoice.pdf').selectOption({ label: 'Records' });
     await button('Review changes').click();
@@ -382,7 +395,7 @@ test('live Claude suggestion is distinct from the fixture and changes nothing', 
   const { station, room, button, unchanged, capture, select } = await desk(page, model);
   await station.press('Enter');
   await select('group Proposal.txt').check();
-  await button('Ask lead…').click();
+  await more(page, 'Suggest folders');
   await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
   await expect(room).toContainText('Approved destinations · 1');
   await button('Ask lead').click();

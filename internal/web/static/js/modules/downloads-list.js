@@ -127,11 +127,14 @@ export function renderInboxList({
   const results = node('div');
   const count = node('strong');
   count.setAttribute('role', 'status');
-  const clear = button('Clear', () => {
+  const summary = node('div', '', 'dm-count');
+  const clear = button('×', () => {
     selected.clear();
     sync();
     search.focus();
   });
+  clear.setAttribute('aria-label', 'Clear selection');
+  summary.append(count, clear);
   const bar = node('div', '', 'dm-selection');
   footer.prepend(bar);
   panel.append(tools, results);
@@ -146,7 +149,7 @@ export function renderInboxList({
     count.textContent =
       `${selected.size} selected` + (hidden ? ` · ${hidden} hidden by filters` : '');
     clear.hidden = !selected.size;
-    bar.replaceChildren(count, clear);
+    bar.replaceChildren(summary);
     selectionActions?.(bar, [...selected], visible, hidden);
   }
   function checkbox(rows, label) {
