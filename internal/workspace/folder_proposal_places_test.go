@@ -316,7 +316,7 @@ func TestChosenFolderSendsAtMost200FolderNames(t *testing.T) {
 // into, on the same disk and not overlapping the Downloads folder, whatever
 // agents may do there. Choosing one that does not qualify sends nothing.
 func TestSuggestPlacesOffersLinksFilesCanMoveInto(t *testing.T) {
-	f, _, _ := chosenFixture(t)
+	f, _, docs := chosenFixture(t)
 	f.link(t, "inside", "Inside", filepath.Join(f.root, "Albums"))
 	gone := t.TempDir()
 	f.link(t, "gone", "Gone", gone)
@@ -336,7 +336,7 @@ func TestSuggestPlacesOffersLinksFilesCanMoveInto(t *testing.T) {
 	if out.Code != http.StatusOK || json.Unmarshal(out.Body.Bytes(), &body) != nil {
 		t.Fatalf("places: %d %s", out.Code, out.Body.String())
 	}
-	if !slices.Equal(body.Places, []suggestPlace{{DirID: "documents", Name: "Documents", Access: f.accessOf(t, "documents")}}) || strings.Contains(out.Body.String(), f.root) {
+	if !slices.Equal(body.Places, []suggestPlace{{DirID: "documents", Name: "Documents", Access: f.accessOf(t, "documents"), ReadOnly: !desktopWriteAccess(docs)}}) || strings.Contains(out.Body.String(), f.root) {
 		t.Fatalf("places: %s", out.Body.String())
 	}
 	f.h.folderSuggester = func(context.Context, string, string, FolderSuggestionInput) (FolderSuggestionAnswer, error) {

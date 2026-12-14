@@ -50,9 +50,18 @@ test('an authorized Downloads Manager sends only the confirmed PDF and can undo 
   const open = async () => {
     await page.goto(manager.route + '?mode=map');
     await station.click();
-    await room.locator('[data-inbox]').click();
+    await expect(room.getByRole('heading', { name: 'Inbox' })).toBeVisible();
   };
   const review = async (name: string) => room.locator('.dm-item').filter({ hasText: name }).click();
+  await page.goto(manager.route + '?mode=details');
+  const overview = page.locator('[data-interior="downloads"]');
+  const inbox = overview.locator('[data-interior-action="open"]');
+  await expect(overview).toContainText('2 loose files');
+  await inbox.press('Enter');
+  await expect(room).toContainText('2 loose files');
+  await page.screenshot({ path: 'tasks/evidence-downloads-inbox-redesign/overview.png' });
+  await page.keyboard.press('Escape');
+  await expect(inbox).toBeFocused();
   await open();
   await review(first);
   await expect(room.getByRole('link', { name: /Open Filing/ })).toBeVisible();

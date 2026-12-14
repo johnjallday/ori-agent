@@ -86,7 +86,7 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     room.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' });
   const open = async () => {
     await station.press('Enter');
-    await room.locator('[data-inbox]').click();
+    await expect(room.getByRole('heading', { name: 'Inbox' })).toBeVisible();
   };
   await expect(station).toContainText('No loose files');
   const other = page.locator(`[data-cmd-hq-station="folder:${lookalike.id}"]`).first();
@@ -143,11 +143,12 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     await page.goto(url);
     await open();
     await room.locator('.dm-item').filter({ hasText: 'Demo.pdf' }).click();
-    await button('Leave in Downloads').click();
-    await expect(room).toContainText('Left in Downloads.');
+    await button('Keep here').click();
+    await button('Review changes').click();
+    await button('Confirm batch').click();
+    await expect(room).toContainText('1 kept');
     await button('Back to inbox').click();
-    await expect(room).toContainText('0 new files');
-    await page.keyboard.press('Escape');
+    await expect(room).toContainText('All caught up');
     await page.keyboard.press('Escape');
     await expect(station).toContainText('No new files');
     await settled(page);
@@ -163,8 +164,7 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     await expect(room).toContainText('1 new file');
     await expect(room.locator('.dm-arrival')).toHaveCount(1);
     await capture('one-arrival');
-    await room.locator('[data-inbox]').click();
-    await expect(row).toContainText('Name matches Night Drive');
+    await expect(row).toContainText(zip);
     await expect(room.locator('.dm-item')).toHaveCount(1);
     await capture('inbox');
   });
@@ -226,7 +226,6 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     await expect(row).toBeVisible();
     checkOriginal();
     expect(await tickets()).toHaveLength(1);
-    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(station).toBeFocused();
     await expect(station).toContainText('1 new file');
@@ -297,22 +296,18 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
   await expect(room.locator('.dm-incoming')).toHaveCSS('animation-name', 'none');
   await capture('phone-reduced-motion');
   await page.keyboard.press('Escape');
-  await test.step('all four groups count each waiting file once', async () => {
+  await test.step('a collapsed family counts each waiting file once', async () => {
     for (const name of ['Notes.txt', 'Proof.pdf', 'Proof (1).pdf', 'Movie.mov'])
       writeFileSync(join(src, name), name, { flag: 'wx' });
     truncateSync(join(src, 'Movie.mov'), 100 * 1024 * 1024);
     await open();
     await expect(room).toContainText('5 new files');
-    await expect(room.locator('.dm-group h3')).toHaveText([
-      'Decisions · 1',
-      'Organize · 1',
-      'Possible copies · 2',
-      'Large files · 1'
-    ]);
-    await expect(room.locator('.dm-item')).toHaveCount(5);
+    await expect(room).toContainText('5 files · 1 group');
+    await expect(room.locator('.dm-item')).toHaveCount(4);
+    await room.getByRole('button', { name: /Proof.pdf · 2/ }).click();
+    await expect(room.locator('.dm-item:not([aria-expanded])')).toHaveCount(5);
     await expect(room).toContainText('Similar names only. No duplicates verified.');
     await capture('all-groups');
-    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
   });
   for (let i = 0; i < 510; i++) writeFileSync(join(src, 'Photo ' + i + '.png'), 'photo');
@@ -324,12 +319,11 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
   await page.goto(url);
   await expect(station).toContainText('partial');
   await station.click();
-  await room.getByRole('button', { name: 'Open inbox' }).click();
+  await expect(room.getByRole('heading', { name: 'Inbox' })).toBeVisible();
   await expect(room).toContainText('Some items could not be listed');
   expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(button('History')).toBeInViewport();
   await page.screenshot({ path: join(evidence, 'phone-partial.png') });
-  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   expect(writes).toEqual([]);
   await page.route('**' + base + '/' + directory.id + '/asking-files', route =>

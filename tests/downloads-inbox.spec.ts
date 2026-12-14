@@ -1,0 +1,392 @@
+import { expect, test, type Page } from '@playwright/test';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { demoHome, json, requireMailroomDemo } from './helpers/downloads-mailroom';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+requireMailroomDemo();
+const evidence = 'tasks/evidence-downloads-inbox-redesign';
+const filenames = [
+  'Proposal v1.txt',
+  'Proposal v2.txt',
+  'IMG_1201.jpg',
+  'IMG_1202.jpg',
+  'Proof.pdf',
+  'Proof (1).pdf',
+  'Mix.wav',
+  'Mix copy.wav',
+  'Invoice.pdf',
+  'Setup.dmg',
+  'Archive.zip',
+  'Readme.md',
+  'Ticket.txt',
+  'Song.mp3'
+];
+
+async function desk(page: Page, model = '') {
+  const home = await demoHome(page);
+  const src = join(home, 'Downloads');
+  const folders = ['Projects', 'Records'];
+  for (const name of ['Downloads', ...folders]) mkdirSync(join(home, name), { recursive: true });
+  const originals = filenames.map(name => name.replace(' (1)', ''));
+  filenames.forEach((name, i) => writeFileSync(join(src, name), originals[i], { flag: 'wx' }));
+  const unchanged = () =>
+    filenames.forEach((name, i) =>
+      expect(readFileSync(join(src, name), 'utf8')).toBe(originals[i])
+    );
+  const post = async (url: string, data: unknown) => json(await page.request.post(url, { data }));
+  if (model) await post('/api/agents', { name: 'Inbox lead', llm_provider: 'claude', model });
+  const { folder } = await post('/api/workspaces', {
+    name: 'Inbox desk',
+    ...(model ? { entry_agent_name: 'Inbox lead' } : { blank: true })
+  });
+  const base = `/api/workspaces/${folder.id}/directories`;
+  const link = async (name: string) =>
+    (await post(base, { path: join(home, name), name })).directory;
+  const directory = await link('Downloads');
+  for (const name of folders) await link(name);
+  await installLocalCdn(page);
+  await page.route('**/api/onboarding/status', r =>
+    r.fulfill({ json: { completed: true, skipped: true, needs_onboarding: false } })
+  );
+  await page.goto(`/workspaces/${folder.folder_slug}?mode=map`);
+  const station = page.locator(`[data-cmd-hq-station="folder:${directory.id}"]:visible`).first();
+  const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+  const capture = (name: string) =>
+    page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' });
+  const button = (name: string) => room.getByRole('button', { name, exact: true });
+  const select = (name: string) =>
+    room.getByRole('checkbox', { name: 'Select ' + name, exact: true });
+  return { home, src, unchanged, station, room, capture, button, select };
+}
+
+test('select, filter and preview a snapshot without sorting on disk', async ({ page }) => {
+  const { src, unchanged, station, room, capture, select } = await desk(page);
+  const requests: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && /directories\//.test(r.url()))
+      requests.push(r.url().split('/').pop()!);
+  });
+  await station.press('Enter');
+  await expect(room).toContainText('14 files · 4 groups');
+  await capture('desk');
+  await room.getByRole('button', { name: /Proposal.txt/ }).click();
+  await select('group Proposal.txt').check();
+  await select('Proposal v1.txt').uncheck();
+  const file = room.getByRole('button', { name: /Proposal v1.txt/ });
+  await file.press('Enter');
+  await expect(room.locator('.dm-preview pre')).toHaveText('Proposal v1.txt');
+  await capture('preview');
+  await page.keyboard.press('Escape');
+  await expect(file).toBeFocused();
+  await room.getByLabel('File type').selectOption('Photos');
+  await select('all visible').check();
+  await expect(room).toContainText('3 selected · 1 hidden');
+  writeFileSync(join(src, 'IMG_1203.jpg'), 'new', { flag: 'wx' });
+  await expect(room).toContainText('2 files · 1 group');
+  await capture('filtered');
+  await room.getByRole('button', { name: 'Refresh' }).click();
+  await expect(room).toContainText('15 files');
+  await expect(room).toContainText('0 selected');
+  await room.getByLabel('Search filenames').fill('Setup');
+  await room.getByRole('button', { name: /Setup.dmg/ }).click();
+  await expect(room).toContainText('Preview unavailable');
+  await capture('unsupported');
+  unchanged();
+  expect(requests).toEqual(['preview']);
+});
+
+test('manual mixed review includes hidden files, cancels, and restores after reload', async ({
+  page
+}) => {
+  const { unchanged, station, room, capture, select, button } = await desk(page);
+  await station.press('Enter');
+  await select('group Proof.pdf').check();
+  await button('Compare').click();
+  await expect(room).toContainText('Identical contents');
+  await capture('compare');
+  await page.keyboard.press('Escape');
+  await button('Clear').click();
+  await select('group Mix.wav').check();
+  await button('Compare').click();
+  await expect(room).toContainText('Different contents');
+  await page.keyboard.press('Escape');
+  await button('Clear').click();
+  await select('Setup.dmg').check();
+  await select('Readme.md').check();
+  await room.getByLabel('Search filenames').fill('Invoice');
+  await select('all visible').check();
+  await button('Move to Trash…').click();
+  await expect(room).toContainText('2 hidden by filters');
+  await room.getByLabel('Browse destinations').selectOption({ label: 'Projects' });
+  await room.getByLabel('Destination for Invoice.pdf').selectOption({ label: 'Projects' });
+  await room.getByLabel('Destination for Readme.md').selectOption({ label: 'Keep here' });
+  await capture('manual');
+  await button('Review changes').click();
+  await expect(button('Confirm including Trash')).toBeVisible();
+  for (const name of ['Setup.dmg', 'Readme.md', 'Invoice.pdf'])
+    await expect(room).toContainText(name);
+  await capture('mixed-confirm');
+  await button('Cancel').click();
+  unchanged();
+  await button('Review changes').click();
+  await button('Confirm including Trash').click();
+  await expect(room).toContainText('1 moved · 1 kept · 1 trashed');
+  await expect(room).toContainText('11 remaining');
+  await capture('manual-receipt');
+  await page.reload();
+  await station.press('Enter');
+  await button('History').click();
+  await button('Undo batch').click();
+  await expect(room).toContainText('14 remaining');
+  await expect(button('Undo batch')).toHaveCount(0);
+  unchanged();
+  await capture('manual-undo');
+});
+
+test('manual fallback preserves selection, handles partial failure and does not widen read-only access', async ({
+  page
+}) => {
+  const { home, src, unchanged, station, room, capture, button, select } = await desk(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await station.press('Enter');
+  await select('group Proposal.txt').check();
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture('narrow-selection');
+  await button('Ask lead…').click();
+  await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
+  await button('Ask lead').click();
+  await expect(room).toContainText('Your selection is safe');
+  await capture('manual-fallback');
+  await button('Cancel').click();
+  await expect(room).toContainText('2 selected');
+  await button('Move to…').click();
+  await room.getByLabel('Browse destinations').selectOption({ label: 'Projects' });
+  await room.getByLabel('Change group Decide later').selectOption({ label: 'Projects' });
+  await button('Review changes').click();
+  await expect(button('Confirm batch')).toBeVisible();
+  unchanged();
+  writeFileSync(join(src, filenames[0]), 'replacement');
+  await button('Confirm batch').click();
+  await expect(room).toContainText('13 remaining');
+  await expect(room).toContainText('failed');
+  await expect(room).toContainText('1 moved');
+  expect(readFileSync(join(src, filenames[0]), 'utf8')).toBe('replacement');
+  expect(existsSync(join(home, 'Projects', filenames[0]))).toBe(false);
+  await capture('partial-failure');
+  await button('Back to inbox').click();
+  await expect(room).toContainText('13 new files');
+  await page.keyboard.press('Escape');
+  await expect(station).toContainText('13 new files');
+  await page.route('**/asking-files', async r => {
+    const response = await r.fetch();
+    await r.fulfill({ response, json: { ...(await response.json()), read_only: true } });
+  });
+  await station.press('Enter');
+  await expect(room).toContainText('Read-only');
+  await select('all visible').check();
+  await expect(button('Move to Trash…')).toHaveCount(0);
+  await expect(button('Keep here')).toHaveCount(0);
+  await capture('read-only');
+});
+
+test('a late suggestion cannot overwrite edits or authorize new folders', async ({ page }) => {
+  const { home, station, room, button, capture, select, unchanged } = await desk(page);
+  let release: () => void;
+  const delay = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/download-batch', async route => {
+    const req = route.request().postDataJSON();
+    if (req.action !== 'suggest') return route.continue();
+    await delay;
+    const destination = req.approved[0];
+    await route.fulfill({
+      json: {
+        lead: 'Delayed fixture',
+        suggestions: req.items.map(() => ({
+          destination,
+          new_folder: 'Trip',
+          reason: 'Shared project.'
+        }))
+      }
+    });
+  });
+  await station.press('Enter');
+  await select('group Proposal.txt').check();
+  await select('Ticket.txt').check();
+  await button('Ask lead…').click();
+  await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
+  await button('Ask lead').click();
+  await room.getByLabel('Destination for Ticket.txt').selectOption({ label: 'Keep here' });
+  release!();
+  await expect(room).toContainText('Delayed fixture · 0 proposed moves · 2 undecided');
+  await expect(room.getByLabel('Destination for Ticket.txt').locator('option:checked')).toHaveText(
+    'Keep here'
+  );
+  await room.getByRole('checkbox', { name: /Create Projects/ }).check();
+  await expect(room).toContainText('2 proposed moves · 0 undecided');
+  await capture('late-answer');
+  await button('Review changes').click();
+  await expect(room).toContainText('Create and move to Projects / Trip');
+  await button('Cancel').click();
+  expect(existsSync(join(home, 'Projects', 'Trip'))).toBe(false);
+  unchanged();
+});
+
+test('approved fixture: nine moves, explicit Trash, four pending, then Undo', async ({ page }) => {
+  const port = Number(process.env.ORI_SUGGESTION_FIXTURE_PORT);
+  test.skip(!port, 'Needs the local Anthropic fixture endpoint');
+  const inputs: any[] = [];
+  const server = createServer(async (req, res) => {
+    if (!req.url?.startsWith('/v1/messages')) {
+      res.writeHead(404).end();
+      return;
+    }
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    const turn = JSON.parse(data);
+    const input = JSON.parse(turn.messages[0].content[0].text);
+    inputs.push(input);
+    const choices = Object.fromEntries(
+      filenames.map((n, i) => [n, i < 6 ? 'Projects' : i < 9 ? 'Records' : ''])
+    );
+    const reasons = {
+      Projects: 'These names fit the project.',
+      Records: 'Keep these records together.',
+      '': 'No clear match.'
+    };
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        id: 'fixture',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-fixture',
+        content: [{ type: 'text', text: JSON.stringify({ choices, reasons }) }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 100, output_tokens: 50 }
+      })
+    );
+  });
+  await new Promise<void>((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok));
+  try {
+    const { home, src, unchanged, station, room, capture, button, select } = await desk(
+      page,
+      'claude-fixture'
+    );
+    await station.press('Enter');
+    await room.getByRole('button', { name: /Proposal.txt/ }).click();
+    await room.getByRole('button', { name: /Proposal v1.txt/ }).click();
+    await expect(room.locator('.dm-preview pre')).toHaveText('Proposal v1.txt');
+    await page.keyboard.press('Escape');
+    await select('group Proof.pdf').check();
+    await button('Compare').click();
+    await expect(room).toContainText('Identical contents');
+    await page.keyboard.press('Escape');
+    await button('Clear').click();
+    unchanged();
+    await button('Ask lead about all 14…').click();
+    await room.getByLabel('Where should the lead look?').selectOption('*');
+    await expect(room).toContainText('Approved destinations · 3');
+    expect(inputs).toHaveLength(0);
+    await capture('scope');
+    await button('Ask lead').click();
+    await expect(room).toContainText('9 proposed moves · 5 undecided');
+    expect(inputs).toHaveLength(1);
+    expect(Object.keys(inputs[0]).sort()).toEqual(['existing_folders', 'files', 'inbox_roots']);
+    expect(inputs[0].files.map(f => f.name).sort()).toEqual([...filenames].sort());
+    expect(inputs[0].existing_folders.sort()).toEqual(['Projects', 'Records']);
+    await capture('proposal');
+    await room.getByLabel('Destination for Proposal v1.txt').selectOption({ label: 'Records' });
+    await room.getByLabel('Destination for Setup.dmg').selectOption({ label: 'Move to Trash…' });
+    await button('Review changes').click();
+    await expect(button('Confirm including Trash')).toBeVisible();
+    await capture('confirmation');
+    await button('Cancel').click();
+    unchanged();
+    await button('Review changes').click();
+    await button('Confirm including Trash').click();
+    await expect(room).toContainText('9 moved · 0 kept · 1 trashed');
+    await expect(room).toContainText('4 remaining');
+    await capture('receipt');
+    filenames.forEach((name, i) =>
+      expect(
+        existsSync(
+          join(
+            home,
+            i === 0
+              ? 'Records'
+              : i < 6
+                ? 'Projects'
+                : i < 9
+                  ? 'Records'
+                  : i === 9
+                    ? '.Trash'
+                    : 'Downloads',
+            name
+          )
+        )
+      ).toBe(true)
+    );
+    await page.reload();
+    await station.press('Enter');
+    await expect(room).toContainText('4 new files');
+    await button('History').click();
+    const undone = page.waitForResponse(
+      r => r.url().endsWith('/download-batch') && r.request().postDataJSON()?.action === 'undo'
+    );
+    await button('Undo batch').click();
+    await expect(room).toContainText('14 remaining');
+    const response = await undone;
+    const again = await page.request.post(response.url(), {
+      data: response.request().postDataJSON(),
+      headers: { Origin: new URL(response.url()).origin }
+    });
+    expect(await json(again)).toEqual(await response.json());
+    unchanged();
+    await capture('undo');
+    await button('Back to inbox').click();
+    await select('all visible').check();
+    await button('Keep here').click();
+    await room.getByLabel('Browse destinations').selectOption({ label: 'Records' });
+    await room.getByLabel('Destination for Invoice.pdf').selectOption({ label: 'Records' });
+    await button('Review changes').click();
+    await button('Confirm batch').click();
+    await expect(room).toContainText('0 remaining');
+    await button('Back to inbox').click();
+    await expect(room).toContainText('All caught up');
+    await capture('caught-up');
+    await room.getByRole('button', { name: /All files/ }).click();
+    await expect(page.locator('#workspace-files-view')).toContainText('Readme.md');
+    await capture('files');
+    writeFileSync(join(src, 'New.txt'), 'new', { flag: 'wx' });
+    await page.locator('[data-cmd-view-mode="map"]').first().click();
+    await expect(station).toContainText('1 new file');
+    await station.press('Enter');
+    await expect(room).toContainText('New.txt');
+    await capture('new-arrival');
+  } finally {
+    server.close();
+  }
+});
+
+test('live Claude suggestion is distinct from the fixture and changes nothing', async ({
+  page
+}) => {
+  const model = process.env.ORI_SUGGESTION_LIVE_MODEL;
+  test.skip(!model, 'Needs the live Claude API demo');
+  const { station, room, button, unchanged, capture, select } = await desk(page, model);
+  await station.press('Enter');
+  await select('group Proposal.txt').check();
+  await button('Ask lead…').click();
+  await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
+  await expect(room).toContainText('Approved destinations · 1');
+  await button('Ask lead').click();
+  await expect(room).toContainText('Inbox lead ·', { timeout: 65000 });
+  unchanged();
+  await capture('live-claude');
+});

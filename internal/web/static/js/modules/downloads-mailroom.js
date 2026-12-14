@@ -1,6 +1,5 @@
 import { openInbox } from './downloads-inbox.js';
-import { downloadsAnswer, readDownloads } from './downloads-answer.js';
-import { loadLinkedPage } from './home-tree-sources.js';
+import { readDownloads } from './downloads-answer.js';
 import { workspaceRootURL } from './workspace-routes.js';
 
 export function mailroomSign(answer) {
@@ -91,12 +90,12 @@ export function openMailroom({
   dialog.className = 'dm-room';
   dialog.setAttribute('aria-label', 'Downloads mailroom');
   document.body.append(dialog);
-  const find = selector => dialog.querySelector(selector);
-  let generation = 0;
+  const illustration = document.createElement('div');
+  illustration.className = 'dm-hero';
+  illustration.innerHTML = desk;
   function leave(action) {
     dialog.close();
     dialog.remove();
-    generation++;
     const trigger = opener?.();
     if (action) action(trigger);
     else {
@@ -104,81 +103,21 @@ export function openMailroom({
       onOverviewReturn?.();
     }
   }
-  function room() {
-    dialog.oncancel = e => {
-      e.preventDefault();
-      leave();
-    };
-    const version = ++generation;
-    dialog.innerHTML = `<header><button data-exit>← Back to map</button><small>${anchored ? 'Downloads workspace' : 'Linked folder'}</small><button data-files>All files ↗</button></header>
-      <section class="dm-hero"><div class="dm-fascia">Downloads</div>${desk}</section>
-      <section class="dm-summary"><div role="status"><small>Mailroom</small><h2>Checking…</h2><p></p></div>
-      <button data-inbox class="dm-primary" disabled>Open inbox →</button></section>
-      <footer><button data-refresh>Refresh</button>${report ? '<button data-report>View report</button>' : ''}</footer>`;
-    find('[data-exit]').onclick = () => leave();
-    find('[data-files]').onclick = () => leave(openFiles);
-    if (report) find('[data-report]').onclick = () => leave(report);
-    find('[data-refresh]').onclick = room;
-    if (dialog.open) find('[data-exit]').focus();
-    const reading = loadLinkedPage(
-      { workspaceId, meta: { dirId: link, path: '' } },
-      { asking: true }
-    );
-    answers?.fromFiles(link, reading);
-    reading
-      .then(page => {
-        if (!dialog.open || version !== generation) return;
-        const answer = downloadsAnswer(page);
-        onChange?.(answer);
-        find('h2').textContent = mailroomSign(answer);
-        find('p').textContent = answer.partial
-          ? 'Only part of this folder could be listed.'
-          : answer.count
-            ? answer.reviewed
-              ? 'Since your last review'
-              : 'Ready for a first review'
-            : 'The sorting desk is clear.';
-        if (answer.reviewed && answer.count) find('.dm-desk').classList.add('dm-arrival');
-        const inbox = find('[data-inbox]');
-        inbox.disabled = false;
-        inbox.onclick = () =>
-          openInbox({
-            dialog,
-            workspaceId,
-            slug,
-            anchored,
-            link,
-            room,
-            files: () => leave(openFiles),
-            answers,
-            onChange
-          });
-      })
-      .catch(() => {
-        if (!dialog.open || version !== generation) return;
-        onChange?.(null);
-        find('h2').textContent = 'Downloads unavailable';
-        find('p').textContent = 'Check access on your Mac or relink the folder in Files.';
-      });
-  }
-  if (onOverviewReturn) {
-    dialog.showModal();
-    openInbox({
-      dialog,
-      workspaceId,
-      slug,
-      anchored,
-      link,
-      room: () => leave(),
-      backLabel: '← Overview',
-      files: () => leave(openFiles),
-      answers,
-      onChange
-    });
-  } else {
-    room();
-    dialog.showModal();
-  }
+  dialog.showModal();
+  openInbox({
+    dialog,
+    workspaceId,
+    slug,
+    anchored,
+    link,
+    illustration,
+    room: () => leave(),
+    backLabel: onOverviewReturn ? '← Overview' : '← Back to map',
+    files: () => leave(openFiles),
+    report: report && (() => leave(report)),
+    answers,
+    onChange
+  });
 }
 
 // Home and group maps keep their normal selection and camera. Only a

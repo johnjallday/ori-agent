@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inboxGroups, matchPlace } from './downloads-inbox.js';
+import { matchPlace } from './downloads-inbox.js';
+import { inboxGroups } from './downloads-list.js';
 import { downloadsAnswer } from './downloads-answer.js';
 
 const row = (label, size = 10, asks = true) => ({ label, meta: { size, asks } });
@@ -15,44 +16,32 @@ test('a whole-word match is explicit and ambiguity never silently picks a destin
   assert.equal(matchPlace('night_drive.wav', [night]), night);
 });
 
-test('decisions come first and an eligible name is counted once across overlapping groups', () => {
-  const big = 100 * 1024 * 1024;
-  const page = {
-    reviewed: true,
-    partial: true,
-    rows: [
-      row('mix (1).wav', big),
-      row('Night Drive - Vocals.zip', big),
-      row('mix.wav'),
-      row('notes.txt'),
-      row('movie.mp4', big),
-      row('reviewed.txt', 1, false),
-      { kind: 'status' }
-    ]
-  };
-  const groups = inboxGroups(page, [night]);
+test('each unresolved original belongs to one set or stands alone', () => {
+  const rows = [
+    row('mix (1).wav', 120000000),
+    row('mix.wav'),
+    row('Plan v2.pdf'),
+    row('Plan v3.pdf'),
+    row('Plan.txt'),
+    row('IMG_4001.jpg'),
+    row('IMG_4002.png'),
+    row('kept.txt', 1, false),
+    { kind: 'status' }
+  ];
+  const groups = inboxGroups(rows, { sort: 'Largest' });
   assert.deepEqual(
-    groups.map(group => group.title),
-    ['Decisions', 'Organize', 'Possible copies', 'Large files']
+    groups.map(g => g.rows.length),
+    [2, 2, 2, 1]
   );
+  const all = groups.flatMap(g => g.rows);
+  assert.equal(all.length, downloadsAnswer({ rows }).count);
+  assert.equal(new Set(all).size, 7);
   assert.deepEqual(
-    groups[2].items.map(item => item.row.label),
-    ['mix (1).wav', 'mix.wav']
+    inboxGroups(rows, { search: 'PLAN', type: 'Documents', sort: 'Name' }).flatMap(g =>
+      g.rows.map(r => r.label)
+    ),
+    ['Plan v2.pdf', 'Plan v3.pdf', 'Plan.txt']
   );
-  assert.match(groups[2].note, /No duplicates verified/);
-  const all = groups.flatMap(group => group.items.map(item => item.row));
-  assert.equal(all.length, downloadsAnswer(page).count);
-  assert.equal(new Set(all).size, 5);
-  assert.equal(downloadsAnswer(page).heading, '5 new files · partial');
-});
-
-test('copy suffixes alone and different extensions do not establish a pair', () => {
-  const groups = inboxGroups({
-    rows: [row('Proof copy.pdf'), row('Proof.txt'), row('Archive (2).wav')]
-  });
-  assert.deepEqual(
-    groups.map(group => group.title),
-    ['Organize']
-  );
-  assert.deepEqual(inboxGroups({ rows: [] }), []);
+  assert.deepEqual(inboxGroups(rows, { search: 'v3' })[0].rows, [rows[3]]);
+  assert.deepEqual(inboxGroups(rows, { type: 'Archives' }), []);
 });

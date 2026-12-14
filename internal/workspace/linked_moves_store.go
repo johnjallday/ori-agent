@@ -172,6 +172,7 @@ type linkedMovesDocument struct {
 	Records      map[string]LinkedMoveRecord `json:"records"`
 	Reviews      map[string]downloadHistory  `json:"download_reviews,omitempty"`
 	DesktopKeeps map[string]bool             `json:"desktop_keeps,omitempty"`
+	Inbox        map[string][]inboxBatch     `json:"inbox_batches,omitempty"`
 }
 
 // LinkedMoveStore keeps the records in one file. Every change is one atomic
@@ -202,8 +203,8 @@ func (s *LinkedMoveStore) load() (linkedMovesDocument, error) {
 		return doc, err
 	}
 	if err := json.Unmarshal(data, &doc); err != nil || doc.Version != linkedMovesVersion {
-		// An unreadable file offers no Undo; the next move starts it again.
-		return linkedMovesDocument{Version: linkedMovesVersion, Records: map[string]LinkedMoveRecord{}}, nil
+		// Never let a read or the next move erase an unreadable Undo journal.
+		return linkedMovesDocument{}, errors.New("invalid linked move history")
 	}
 	if doc.Records == nil {
 		doc.Records = map[string]LinkedMoveRecord{}
@@ -224,6 +225,7 @@ func (s *LinkedMoveStore) save(doc linkedMovesDocument) error {
 			}
 			delete(doc.Records, oldest)
 			delete(doc.Reviews, oldest)
+			delete(doc.Inbox, oldest)
 		}
 	}
 	data, err := json.Marshal(doc)
@@ -278,6 +280,7 @@ func (s *LinkedMoveStore) Update(ref DirectoryReference, fn func(record LinkedMo
 	}
 	if keep {
 		if !found || next.RootIdentity != current.RootIdentity {
+			delete(doc.Inbox, key)
 			delete(doc.Reviews, key)
 		}
 		history := doc.Reviews[key]
@@ -322,6 +325,7 @@ func (s *LinkedMoveStore) Forget(workspaceID, linkID string) error {
 	}
 	delete(doc.Records, key)
 	delete(doc.Reviews, key)
+	delete(doc.Inbox, key)
 	return s.save(doc)
 }
 

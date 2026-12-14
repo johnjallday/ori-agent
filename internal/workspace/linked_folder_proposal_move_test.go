@@ -21,6 +21,7 @@ func (f *linkedOpenFixture) reviewed(t *testing.T) reviewedDownloads {
 func TestReviewedDownloadsOneUndoForSuccessfulMoves(t *testing.T) {
 	requireMacMove(t)
 	f, _ := downloadsFixture(t)
+	f.h.SetOwnDownloads(func(path string) bool { return path == f.root })
 	body := f.reviewed(t)
 	collision := filepath.Join(f.root, "Albums", "Song.als")
 	if err := os.WriteFile(collision, []byte("earlier file"), 0600); err != nil {
@@ -40,6 +41,9 @@ func TestReviewedDownloadsOneUndoForSuccessfulMoves(t *testing.T) {
 		if !exists(t, filepath.Join(f.root, p)) {
 			t.Fatal(p)
 		}
+	}
+	if asks, _, _ := f.asking(t); !asks["Song.als"] || asks["Alternate.RPP"] {
+		t.Fatalf("failed move and deliberate leave conflated: %+v", asks)
 	}
 	if data, err := os.ReadFile(collision); err != nil || string(data) != "earlier file" {
 		t.Fatal("overwrote a collision")
