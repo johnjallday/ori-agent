@@ -1,4 +1,5 @@
 import { downloadsAnswer } from './downloads-answer.js';
+import { differences } from './downloads-chat.js';
 
 const labels = { later: 'Decide later', keep: 'Keep here', trash: 'Move to Trash…' };
 const original = row => ({ path: row.meta.path, selection: row.meta.moveSelection });
@@ -38,36 +39,75 @@ export function inboxBatches({
   refresh,
   link,
   places,
-  ticketButton
+  ticketButton,
+  chat
 }) {
   const call = (action, body = {}) => request({ action, ...body });
   const links = [{ dir_id: link, name: 'Downloads' }, ...places];
   function controls(host, rows, visible, hidden) {
-    if (rows.length === 2) host.append(button('Compare', () => compare(rows)));
-    if (rows.length > 200) {
-      host.append(node('span', 'Select up to 200 files per batch.'));
+    if ((rows.length || visible.length) > 200) {
+      host.append(node('span', 'Filter or select up to 200 files per batch.'));
       return;
     }
-    const eligible = rows.length ? rows : visible;
-    if (eligible.length && eligible.length <= 200) {
-      host.append(
-        button(
-          rows.length ? 'Ask lead…' : `Ask lead about all ${eligible.length}…`,
-          () => ask(eligible, hidden),
-          rows.length ? '' : 'dm-primary'
-        )
-      );
-    } else if (eligible.length)
-      host.append(node('span', 'Filter or select up to 200 files to ask.'));
-    if (!rows.length) return;
-    host.append(
-      button('Move to…', () => edit(rows, hidden, 'later'), 'dm-primary'),
+    if (!rows.length) {
+      if (visible.length)
+        host.append(button(`Suggest folders for all ${visible.length}…`, () => ask(visible, 0)));
+      return;
+    }
+    const askAgent = button('Ask agent', () => chat(rows, hidden), 'dm-primary');
+    const wrap = node('div', '', 'dm-more');
+    const menu = node('div');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'More actions');
+    const more = button('More', () => {
+      if (!menu.hidden) more.focus();
+      toggle(menu.hidden);
+    });
+    more.setAttribute('aria-haspopup', 'menu');
+    function toggle(open, last = false) {
+      menu.hidden = !open;
+      more.setAttribute('aria-expanded', String(open));
+      if (open) (last ? menu.lastChild : menu.firstChild).focus();
+    }
+    if (rows.length === 2) menu.append(button('Compare contents', () => compare(rows, hidden)));
+    menu.append(
+      button('Suggest folders', () => ask(rows, hidden)),
       button('Keep here', () => edit(rows, hidden, 'keep')),
-      button('Decide later', () => back('Still pending. Nothing changed.')),
       button(labels.trash, () => edit(rows, hidden, 'trash'), 'dm-trash')
     );
+    const items = [...menu.children];
+    for (const item of items) {
+      item.setAttribute('role', 'menuitem');
+      item.tabIndex = -1;
+    }
+    // A mouse press on a button can blur the focused item before click in
+    // WebKit. Keep focus inside until the selected action has run.
+    wrap.onmousedown = e => e.preventDefault();
+    wrap.onfocusout = e => {
+      if (!wrap.contains(e.relatedTarget)) toggle(false);
+    };
+    wrap.onkeydown = e => {
+      if (e.key === 'Escape' && !menu.hidden) {
+        toggle(false);
+        more.focus();
+      } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+        const i = items.indexOf(e.target);
+        if (i < 0 || e.key === 'Home' || e.key === 'End')
+          toggle(true, e.key === 'ArrowUp' || e.key === 'End');
+        else items[(i + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length].focus();
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    toggle(false);
+    wrap.append(more, menu);
+    host.append(
+      askAgent,
+      button('Move to…', () => edit(rows, hidden, 'later')),
+      wrap
+    );
   }
-  async function compare(rows) {
+  async function compare(rows, hidden = 0) {
     const { panel, status, current } = view('Compare locally');
     status.textContent = 'Comparing bytes on this Mac…';
     for (const row of rows) panel.append(node('strong', row.label, 'dm-path'));
@@ -79,13 +119,19 @@ export function inboxBatches({
       )
     );
     const result = await call('compare', { items: rows.map(original) }).catch(() => null);
-    if (current())
-      status.textContent =
-        { identical: 'Identical contents', different: 'Different contents' }[result?.comparison] ||
-        'Inconclusive. Check access, size and whether a file changed.';
+    if (!current()) return;
+    status.textContent =
+      { identical: 'Identical contents', different: 'Different contents' }[result?.comparison] ||
+      'Inconclusive. Check access and size, then refresh the Inbox if a file changed.';
+    if (result?.comparison === 'different') {
+      panel.append(
+        button('Explain differences', () => chat(rows, hidden, differences)),
+        node('p', 'Opens a new conversation. Review what to share before sending.', 'dm-note')
+      );
+    }
   }
   function ask(rows, hidden) {
-    const { panel, footer, status, current } = view('Ask your workspace lead');
+    const { panel, footer, status, current } = view('Suggest folders');
     status.textContent = `${rows.length} files${hidden ? ` · ${hidden} hidden by filters` : ''}. Only the listed filenames, types and destination names will be sent. No contents or comparison results.`;
     const names = node('details');
     names.append(node('summary', `Files to send · ${rows.length} of 200 max`));
@@ -121,10 +167,17 @@ export function inboxBatches({
         const options = await call('destinations', { scope });
         if (!current() || sequence !== generation) return;
         destinations = options;
+        const destinationsList = node('details');
+        const labels = node('ul');
+        for (const d of options)
+          labels.append(node('li', d.folder ? `${d.label}/${d.folder}` : d.label));
+        destinationsList.append(
+          node('summary', `Approved destinations · ${options.length} of 200 max`),
+          labels
+        );
         list.replaceChildren(
-          node('h3', `Approved destinations · ${options.length} of 200 max`),
-          node('p', options.map(destinationLabel).join(' · ')),
-          node('p', 'Up to 32 links, two levels deep. New folders require your tick.')
+          destinationsList,
+          node('p', 'Up to 32 links, two levels deep. New folders require your tick.', 'dm-note')
         );
         send.disabled = false;
       } catch {
@@ -442,5 +495,5 @@ export function inboxBatches({
       if (screen.current()) host.textContent = 'Inbox history unavailable. Check access.';
     }
   }
-  return { controls, history };
+  return { controls, compare, history };
 }

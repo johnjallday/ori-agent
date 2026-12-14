@@ -343,6 +343,7 @@ func buildCodexIsolatedArgs(model, reasoningEffort, catalogPath, outPath string,
 // the arguments, and the cleanup that removes the folder and the catalog.
 type codexIsolatedRun struct {
 	dir     string
+	files   string // private scratch directory outside the empty working folder
 	args    func(outPath string) []string
 	cleanup func()
 }
@@ -377,7 +378,7 @@ func (p *CodexProvider) prepareIsolated(ctx context.Context, model, rules, reaso
 		return nil, fmt.Errorf("codex isolated folder: %w", err)
 	}
 	return &codexIsolatedRun{
-		dir: dir,
+		dir: dir, files: files,
 		args: func(outPath string) []string {
 			return buildCodexIsolatedArgs(model, reasoningEffort, catalogPath, outPath, disable)
 		},

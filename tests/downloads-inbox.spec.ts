@@ -6,7 +6,12 @@ import { demoHome, json, requireMailroomDemo } from './helpers/downloads-mailroo
 import { installLocalCdn } from './helpers/offline-cdn';
 
 requireMailroomDemo();
-const evidence = 'tasks/evidence-downloads-inbox-redesign';
+const evidence = 'tasks/evidence-inbox-preview-and-chat';
+async function more(page: Page, name: string) {
+  const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+  await room.getByRole('button', { name: 'More', exact: true }).click();
+  await room.getByRole('menuitem', { name, exact: true }).click();
+}
 const filenames = [
   'Proposal v1.txt',
   'Proposal v2.txt',
@@ -24,7 +29,34 @@ const filenames = [
   'Song.mp3'
 ];
 
-async function desk(page: Page, model = '') {
+// Real text-bearing PDFs. Keep the text ASCII so string offsets are byte offsets.
+function proofPDF(date: string) {
+  return textPDF([`Delivery date: ${date}. Reference: Willow.`]);
+}
+function textPDF(lines: string[]) {
+  let pdf = '%PDF-1.4\n';
+  const offsets = ['0000000000 65535 f '];
+  const kids = lines.map((_, i) => `${4 + 2 * i} 0 R`).join(' ');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${lines.length} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+  ];
+  for (const line of lines) {
+    const stream = `BT /F 12 Tf 72 720 Td (${line}) Tj ET`;
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
+    );
+  }
+  for (const [i, body] of objects.entries()) {
+    offsets.push(`${String(pdf.length).padStart(10, '0')} 00000 n `);
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  }
+  return `${pdf}xref\n0 ${offsets.length}\n${offsets.join('\n')}\ntrailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
+}
+
+async function desk(page: Page, model = '', lead = model ? 'Inbox lead' : '') {
   const home = await demoHome(page);
   const src = join(home, 'Downloads');
   const folders = ['Projects', 'Records'];
@@ -36,10 +68,19 @@ async function desk(page: Page, model = '') {
       expect(readFileSync(join(src, name), 'utf8')).toBe(originals[i])
     );
   const post = async (url: string, data: unknown) => json(await page.request.post(url, { data }));
-  if (model) await post('/api/agents', { name: 'Inbox lead', llm_provider: 'claude', model });
+  if (lead)
+    await post('/api/agents', {
+      name: lead,
+      ...(model
+        ? { llm_provider: 'claude', model }
+        : {
+            role: 'orchestrator',
+            appearance: { mode: 'character', character: { catalog_id: 'operations-keeper' } }
+          })
+    });
   const { folder } = await post('/api/workspaces', {
     name: 'Inbox desk',
-    ...(model ? { entry_agent_name: 'Inbox lead' } : { blank: true })
+    ...(lead ? { entry_agent_name: lead } : { blank: true })
   });
   const base = `/api/workspaces/${folder.id}/directories`;
   const link = async (name: string) =>
@@ -58,7 +99,7 @@ async function desk(page: Page, model = '') {
   const button = (name: string) => room.getByRole('button', { name, exact: true });
   const select = (name: string) =>
     room.getByRole('checkbox', { name: 'Select ' + name, exact: true });
-  return { home, src, unchanged, station, room, capture, button, select };
+  return { home, src, unchanged, station, room, capture, button, select, folder };
 }
 
 test('select, filter and preview a snapshot without sorting on disk', async ({ page }) => {
@@ -97,27 +138,112 @@ test('select, filter and preview a snapshot without sorting on disk', async ({ p
   expect(requests).toEqual(['preview']);
 });
 
+test('local PDF previews navigate the filtered list and reject stale files', async ({ page }) => {
+  const { src, station, room, capture, select, button } = await desk(page);
+  const first = join(src, 'Willow v1.pdf');
+  writeFileSync(first, proofPDF('June 3'));
+  writeFileSync(join(src, 'Willow v2.pdf'), proofPDF('June 7'));
+  writeFileSync(join(src, 'Large.txt'), 'a'.repeat(524289));
+  writeFileSync(
+    join(src, 'Dot.png'),
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      'base64'
+    )
+  );
+  await station.press('Enter');
+  const search = room.getByLabel('Search filenames');
+  await search.fill('Willow');
+  await room.getByLabel('Sort by').selectOption('Name');
+  await room.getByRole('button', { name: /Willow.pdf/ }).click();
+  await select('Willow v2.pdf').check();
+  const file = room.getByRole('button', { name: /Willow v1.pdf/ });
+  await file.press('Enter');
+  await expect(room.locator('.dm-preview')).toContainText('June 3');
+  await expect(button('Previous')).toBeDisabled();
+  await capture('pdf');
+  await page.keyboard.press('ArrowRight');
+  await expect(room.locator('.dm-preview')).toContainText('June 7');
+  await expect(button('Next')).toBeDisabled();
+  await capture('pdf-next');
+  writeFileSync(first, proofPDF('June 9'));
+  await page.keyboard.press('ArrowLeft');
+  await expect(room.locator('.dm-preview')).toContainText('changed');
+  await capture('stale-preview');
+  await page.keyboard.press('Escape');
+  await expect(file).toBeFocused();
+  await expect(search).toHaveValue('Willow');
+  await expect(select('Willow v2.pdf')).toBeChecked();
+  await search.fill('Large');
+  await room.getByRole('button', { name: /Large.txt/ }).click();
+  await expect(room.locator('.dm-preview')).toContainText('Too large');
+  await capture('oversize');
+  await page.keyboard.press('Escape');
+  await search.fill('Dot');
+  await room.getByRole('button', { name: /Dot.png/ }).click();
+  await expect(room.locator('.dm-preview img')).toBeVisible();
+  await capture('image');
+});
+
+test('similar names offer local comparison without sending or changing selection', async ({
+  page
+}) => {
+  const { src, station, room, capture, select, button } = await desk(page);
+  const calls: string[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/download-chat')) calls.push(r.postDataJSON().question || 'review');
+    if (r.url().endsWith('/download-batch')) calls.push(r.postDataJSON().action);
+  });
+  await station.press('Enter');
+  await select('Readme.md').check();
+  await room.getByRole('button', { name: /Proposal.txt/ }).click();
+  await expect(room).toContainText('Similar names only. No duplicates verified.');
+  await button('Compare contents').focus();
+  await capture('group-compare');
+  await button('Compare contents').press('Enter');
+  await expect(room).toContainText('Different contents');
+  expect(calls).toEqual(['compare']);
+  await button('Explain differences').click();
+  await expect(room).toContainText('Review the files manually.');
+  await expect(room).not.toContainText('Readme.md');
+  expect(calls).toEqual(['compare', 'review']);
+  await page.keyboard.press('Escape');
+  await expect(select('Readme.md')).toBeChecked();
+  writeFileSync(join(src, 'Proposal v1.txt'), 'replacement');
+  await button('Compare contents').click();
+  await expect(room).toContainText('Inconclusive');
+  await capture('inconclusive');
+  expect(calls).toEqual(['compare', 'review', 'compare']);
+});
+
 test('manual mixed review includes hidden files, cancels, and restores after reload', async ({
   page
 }) => {
   const { unchanged, station, room, capture, select, button } = await desk(page);
   await station.press('Enter');
   await select('group Proof.pdf').check();
-  await button('Compare').click();
+  await button('More').press('ArrowDown');
+  await expect(room.getByRole('menuitem', { name: 'Compare contents' })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(room.getByRole('menuitem', { name: 'Move to Trash…' })).toBeFocused();
+  await capture('more');
+  await page.keyboard.press('Escape');
+  await expect(button('More')).toBeFocused();
+  await more(page, 'Compare contents');
   await expect(room).toContainText('Identical contents');
   await capture('compare');
   await page.keyboard.press('Escape');
-  await button('Clear').click();
+  await button('Clear selection').click();
   await select('group Mix.wav').check();
-  await button('Compare').click();
+  await more(page, 'Compare contents');
   await expect(room).toContainText('Different contents');
   await page.keyboard.press('Escape');
-  await button('Clear').click();
+  await button('Clear selection').click();
   await select('Setup.dmg').check();
   await select('Readme.md').check();
   await room.getByLabel('Search filenames').fill('Invoice');
   await select('all visible').check();
-  await button('Move to Trash…').click();
+  await more(page, 'Move to Trash…');
   await expect(room).toContainText('2 hidden by filters');
   await room.getByLabel('Browse destinations').selectOption({ label: 'Projects' });
   await room.getByLabel('Destination for Invoice.pdf').selectOption({ label: 'Projects' });
@@ -145,6 +271,116 @@ test('manual mixed review includes hidden files, cancels, and restores after rel
   await capture('manual-undo');
 });
 
+test('Inbox model setup distinguishes an inherited default from a saved Codex hire and preserves the question', async ({
+  page
+}) => {
+  const model = process.env.ORI_INBOX_LIVE_MODEL;
+  test.skip(!model, 'Needs a registered direct Claude API provider; no question is sent');
+  const { station, room, capture, button, select, folder, unchanged } = await desk(
+    page,
+    '',
+    'Finn'
+  );
+  const setDefault = async (provider: string, model: string) => {
+    await json(
+      await page.request.post('/api/settings/system-model', { data: { provider, model } })
+    );
+  };
+  await setDefault('', '');
+  const agent = `/api/workspaces/${folder.id}/agents/Finn`;
+  let sends = 0;
+  const saves: string[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/download-chat') && r.postDataJSON().question) sends++;
+    if (r.method() === 'PATCH') saves.push(new URL(r.url()).pathname);
+  });
+  await station.press('Enter');
+  await select('Readme.md').check();
+  await button('Ask agent').click();
+  await expect(room).toContainText('Finn has no model');
+  await expect(room.getByRole('heading', { name: 'Ask Finn' })).toBeVisible();
+  const portrait = room.locator('.dm-chat-avatar [data-aa-character="operations-keeper"] img');
+  await expect
+    .poll(() => portrait.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(button('Send')).toBeDisabled();
+  const question = room.getByLabel('Question', { exact: true });
+  const consent = room.getByLabel('Allow agent to read these files');
+  await question.fill('Keep this question for Finn.');
+  await capture('model-not-set');
+  // Simulate a registry with no available models. No write or permission is implied.
+  await page.route('**/api/providers', r => r.fulfill({ json: { providers: [] } }), { times: 1 });
+  await button('Configure Finn').click();
+  await expect(room).toContainText('No compatible models');
+  await expect(room.getByRole('link', { name: /API Keys/ })).toHaveAttribute(
+    'href',
+    '/settings#api-keys'
+  );
+  await expect(button('Send')).toBeDisabled();
+  await capture('model-no-provider');
+  await setDefault('claude', model!);
+  await button('Check again').click();
+  await expect(room).toContainText(`${model} · App default`);
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(portrait).toBeVisible();
+  const edit = button('Edit model');
+  await expect(edit).toBeVisible();
+  await capture('model-inherited');
+  await consent.check();
+  await edit.press('Enter');
+  const picker = room.getByRole('combobox', { name: 'Model for Finn' });
+  await expect(picker.locator('option:checked')).toHaveText(`Anthropic Claude · ${model}`);
+  await expect(button('Save model')).toBeDisabled();
+  await expect(button('Send')).toBeDisabled();
+  await capture('model-edit-default');
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeFocused();
+  await expect(question).toHaveValue('Keep this question for Finn.');
+  await expect(consent).toBeChecked();
+  await expect(button('Send')).toBeEnabled();
+  // An explicit workspace choice wins over the otherwise usable app default.
+  await json(
+    await page.request.patch(agent, { data: { llm_provider: 'codex', model: 'gpt-5.3-codex' } })
+  );
+  await button('New conversation').click();
+  await expect(room).toContainText('Finn uses Codex CLI (gpt-5.3-codex)');
+  await expect(button('Send')).toBeDisabled();
+  await expect(consent).toBeDisabled();
+  await expect(consent).not.toBeChecked();
+  await question.fill('Summarize this file.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await room.evaluate(el => (el.scrollTop = 0));
+  await capture('model-codex');
+  await button('Configure Finn').click();
+  await expect(picker).toBeVisible({ timeout: 30000 });
+  await expect(button('Save model')).toBeDisabled();
+  await expect(picker).not.toContainText('Codex (CLI)');
+  await button('Cancel').click();
+  await expect(question).toHaveValue('Summarize this file.');
+  expect(saves).toEqual([]);
+  await button('Configure Finn').click();
+  await picker.selectOption({ label: `Anthropic Claude · ${model}` });
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await capture('model-picker');
+  await button('Save model').click();
+  await expect(room.locator('.dm-chat-lead')).toContainText('Anthropic (api.anthropic.com)');
+  await expect(portrait).toBeVisible();
+  await expect(edit).toBeVisible();
+  await expect(room).not.toContainText('App default');
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(question).toHaveValue('Summarize this file.');
+  expect(saves).toEqual([agent]);
+  const profile = await json(await page.request.get('/api/agents/Finn/detail'));
+  expect(profile.model || '').toBe('');
+  expect(sends).toBe(0);
+  unchanged();
+  await capture('model-ready');
+});
+
 test('manual fallback preserves selection, handles partial failure and does not widen read-only access', async ({
   page
 }) => {
@@ -156,7 +392,20 @@ test('manual fallback preserves selection, handles partial failure and does not 
   await select('group Proposal.txt').check();
   expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await capture('narrow-selection');
-  await button('Ask lead…').click();
+  await button('Ask agent').click();
+  await expect(room).toContainText('Inbox desk Manager has no model');
+  await expect(room.locator('.dm-chat-avatar .agent-avatar')).toBeVisible();
+  await expect(button('Configure Inbox desk Manager')).toBeVisible();
+  await expect(button('Send')).toBeDisabled();
+  await room.getByLabel('Question', { exact: true }).fill('Keep this question');
+  await button('Check again').click();
+  await expect(room.getByLabel('Question', { exact: true })).toHaveValue('Keep this question');
+  await room.evaluate(el => (el.scrollTop = 0));
+  await expect(room.getByRole('heading', { name: 'Ask Inbox desk Manager' })).toBeVisible();
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  await capture('unconfigured-lead');
+  await page.keyboard.press('Escape');
+  await more(page, 'Suggest folders');
   await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
   await button('Ask lead').click();
   await expect(room).toContainText('Your selection is safe');
@@ -188,6 +437,7 @@ test('manual fallback preserves selection, handles partial failure and does not 
   await station.press('Enter');
   await expect(room).toContainText('Read-only');
   await select('all visible').check();
+  await expect(button('More')).toHaveCount(0);
   await expect(button('Move to Trash…')).toHaveCount(0);
   await expect(button('Keep here')).toHaveCount(0);
   await capture('read-only');
@@ -218,7 +468,7 @@ test('a late suggestion cannot overwrite edits or authorize new folders', async 
   await station.press('Enter');
   await select('group Proposal.txt').check();
   await select('Ticket.txt').check();
-  await button('Ask lead…').click();
+  await more(page, 'Suggest folders');
   await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
   await button('Ask lead').click();
   await room.getByLabel('Destination for Ticket.txt').selectOption({ label: 'Keep here' });
@@ -284,16 +534,24 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
     await expect(room.locator('.dm-preview pre')).toHaveText('Proposal v1.txt');
     await page.keyboard.press('Escape');
     await select('group Proof.pdf').check();
-    await button('Compare').click();
+    await more(page, 'Compare contents');
     await expect(room).toContainText('Identical contents');
     await page.keyboard.press('Escape');
-    await button('Clear').click();
+    await button('Clear selection').click();
     unchanged();
-    await button('Ask lead about all 14…').click();
+    await button('Suggest folders for all 14…').click();
     await room.getByLabel('Where should the lead look?').selectOption('*');
-    await expect(room).toContainText('Approved destinations · 3');
+    const summary = room.getByText('Approved destinations · 3', { exact: false });
+    await expect(summary).toBeVisible();
+    const names = room.locator('details li');
+    await expect(names.first()).toBeHidden();
+    await summary.press('Enter');
+    await expect(names.first()).toBeVisible();
+    expect((await names.allTextContents()).sort()).toEqual(['Downloads', 'Projects', 'Records']);
     expect(inputs).toHaveLength(0);
     await capture('scope');
+    await summary.click();
+    await expect(names.first()).toBeHidden();
     await button('Ask lead').click();
     await expect(room).toContainText('9 proposed moves · 5 undecided');
     expect(inputs).toHaveLength(1);
@@ -351,7 +609,7 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
     await capture('undo');
     await button('Back to inbox').click();
     await select('all visible').check();
-    await button('Keep here').click();
+    await more(page, 'Keep here');
     await room.getByLabel('Browse destinations').selectOption({ label: 'Records' });
     await room.getByLabel('Destination for Invoice.pdf').selectOption({ label: 'Records' });
     await button('Review changes').click();
@@ -364,6 +622,10 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
     await expect(page.locator('#workspace-files-view')).toContainText('Readme.md');
     await capture('files');
     writeFileSync(join(src, 'New.txt'), 'new', { flag: 'wx' });
+    // A download made outside Ori becomes visible on window focus. Changing
+    // views alone need not trigger another listing after Files finishes loading.
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await page.locator('[data-cmd-view-mode="map"]').first().click();
     await expect(station).toContainText('1 new file');
     await station.press('Enter');
@@ -374,6 +636,313 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
   }
 });
 
+function screenplay(src: string) {
+  const name = '시나리오.pdf';
+  const lines = Array.from(
+    { length: 120 },
+    (_, i) => `Scene ${i + 1}. The boat returns to the harbor.`
+  );
+  lines[119] = 'Final scene. A courier leaves a blue envelope bearing the code SPRUCE-84.';
+  writeFileSync(join(src, name), textPDF(lines), { flag: 'wx' });
+  return name;
+}
+
+test('live Codex Inbox chat uses the saved lead model and reads only an approved PDF', async ({
+  page
+}) => {
+  const model = process.env.ORI_INBOX_CODEX_MODEL;
+  test.skip(!model, 'Requires a fresh demo with the signed-in Codex CLI');
+  test.setTimeout(210000);
+  const { src, station, room, button, capture, select, folder, unchanged } = await desk(
+    page,
+    '',
+    'Finn'
+  );
+  const name = screenplay(src);
+  await json(
+    await page.request.patch(`/api/workspaces/${folder.id}/agents/Finn`, {
+      data: { llm_provider: 'codex', model }
+    })
+  );
+  const turns: boolean[] = [];
+  page.on('request', r => {
+    if (!r.url().endsWith('/download-chat')) return;
+    const data = r.postDataJSON();
+    if (data.question && data.codex_cli) turns.push(data.read_documents);
+  });
+  await station.press('Enter');
+  await select(name).check();
+  await button('Ask agent').click();
+  await expect(room.locator('.dm-chat-lead')).toContainText(`Codex CLI (OpenAI) · ${model}`);
+  await expect(room.getByRole('heading', { name: 'Ask Finn' })).toBeVisible();
+  await expect(room).toContainText('Codex sign-in');
+  await expect(room).toContainText('limit generated tokens');
+  const question = room.getByLabel('Question', { exact: true });
+  const consent = room.getByLabel('Allow agent to read these files');
+  await expect(consent).not.toBeChecked();
+  await expect(consent).toBeEnabled();
+  const draft = 'What is the code on the envelope in the final scene?';
+  await question.fill(draft);
+  await expect(button('Send')).toBeEnabled();
+  await capture('codex-review');
+  expect(turns).toEqual([]);
+  const replies = room.locator('.dm-reply');
+  const send = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith('/download-chat'), {
+      timeout: 65000
+    });
+    await button('Send').click();
+    expect((await response).status()).toBe(200);
+  };
+  await send();
+  await expect(replies.first()).toContainText(
+    /cannot|can’t|can't|unable|no access|only (?:see|have)|don't have|do not have|allow.*read/i
+  );
+  await expect(replies.first()).not.toContainText('SPRUCE-84');
+  await capture('codex-metadata');
+  await consent.check();
+  await question.fill(draft);
+  await send();
+  await expect(replies.nth(1)).toContainText('SPRUCE-84');
+  await expect(replies.nth(1)).toContainText('120 PDF pages total');
+  await capture('codex-read');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await question.fill('What color was it?');
+  await send();
+  await expect(replies.nth(2)).toContainText(/blue/i);
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture('codex-follow-up');
+  await button('New conversation').click();
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(replies).toHaveCount(0);
+  await capture('codex-reset');
+  expect(turns).toEqual([false, true, true]);
+  unchanged();
+});
+
+test('live long document renews an expired attachment, preserves the draft and reads page 120', async ({
+  page
+}) => {
+  const model = process.env.ORI_INBOX_LIVE_MODEL;
+  test.skip(!model, 'Needs direct Claude API');
+  const { src, station, room, button, capture, select } = await desk(page, model);
+  const name = screenplay(src);
+  let stale = true;
+  await page.route('**/asking-files', async route => {
+    if (!stale) return route.continue();
+    const response = await route.fetch();
+    const listing = await response.json();
+    for (const entry of listing.entries) entry.chat_selection = '1.expired';
+    await route.fulfill({ response, json: listing });
+  });
+  await station.press('Enter');
+  await select(name).check();
+  stale = false;
+  let release: () => void;
+  const pause = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const requests: any[] = [];
+  await page.route('**/download-chat', async route => {
+    requests.push(route.request().postDataJSON());
+    await pause;
+    await route.continue();
+  });
+  await button('Ask agent').click();
+  const question = room.getByLabel('Question', { exact: true });
+  const consent = room.getByLabel('Allow agent to read these files');
+  const draft = 'What is the code on the envelope in the final scene?';
+  await question.fill(draft);
+  await expect(button('Send')).toBeDisabled();
+  await expect(consent).not.toBeChecked();
+  await capture('composer-checking');
+  release!();
+  await expect(button('Send')).toBeEnabled();
+  await expect(question).toHaveValue(draft);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].items[0].selection).not.toBe('1.expired');
+  await consent.check();
+  await button('Send').click();
+  await expect(room.locator('.dm-reply')).toContainText('SPRUCE-84', { timeout: 65000 });
+  await expect(room.locator('.dm-reply')).toContainText('120 PDF pages total');
+  await capture('long-document');
+  // Edit from an active, consented chat. Only a save can discard the old thread.
+  await question.fill('Keep this follow-up');
+  await button('Edit model').click();
+  const picker = room.getByRole('combobox', { name: 'Model for Inbox lead' });
+  await expect(picker).toBeVisible();
+  await button('Cancel').click();
+  await expect(consent).toBeChecked();
+  await expect(room.locator('.dm-reply')).toHaveCount(1);
+  await button('Edit model').click();
+  const other = picker
+    .locator('option:not(:checked)')
+    .filter({ hasText: 'Anthropic Claude ·' })
+    .first();
+  const label = await other.innerText();
+  await picker.selectOption({ label });
+  await button('Save model').click();
+  await expect(button('Send')).toBeEnabled();
+  await expect(room.locator('.dm-chat-lead')).toContainText(label.split(' · ')[1]);
+  await expect(room.locator('.dm-reply')).toHaveCount(0);
+  await expect(consent).not.toBeChecked();
+  await expect(question).toHaveValue('Keep this follow-up');
+  await capture('model-changed');
+  await page.keyboard.press('Escape');
+  writeFileSync(join(src, name), proofPDF('July 13'));
+  await button('Ask agent').click();
+  await expect(button('Review updated file')).toBeVisible();
+  await expect(button('Send')).toBeDisabled();
+  await question.fill('Summarize this new version');
+  await capture('review-updated-file');
+  await button('Review updated file').click();
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(question).toHaveValue('Summarize this new version');
+  expect(requests.filter(req => req.question)).toHaveLength(1);
+});
+
+test('live Inbox chat reads only approved PDFs, follows up, resets and refuses replacement', async ({
+  page
+}) => {
+  const model = process.env.ORI_INBOX_LIVE_MODEL;
+  test.skip(!model, 'Needs direct Claude API and a fresh Mac demo with native readers enabled');
+  test.setTimeout(240000);
+  const { home, src, station, room, button, capture, select, unchanged } = await desk(page, model);
+  const first = 'Willow v1.pdf',
+    second = 'Willow v2.pdf';
+  const one = proofPDF('June 3'),
+    two = proofPDF('June 7');
+  writeFileSync(join(src, first), one, { flag: 'wx' });
+  writeFileSync(join(src, second), two, { flag: 'wx' });
+  let turns = 0;
+  page.on('request', r => {
+    if (r.url().endsWith('/download-chat') && r.postDataJSON()?.question) turns++;
+  });
+  await station.press('Enter');
+  const search = room.getByLabel('Search filenames');
+  await search.fill('Willow');
+  await room.getByLabel('Sort by').selectOption('Name');
+  await room.getByRole('button', { name: /Willow.pdf/ }).click();
+  await room.getByRole('button', { name: /Willow v1.pdf/ }).press('Enter');
+  await expect(room.locator('.dm-preview')).toContainText('June 3');
+  await button('Open in Preview').click();
+  await expect(room).toContainText('Open request accepted.');
+  await capture('opened-preview');
+  await button('Next').click();
+  await expect(room.locator('.dm-preview')).toContainText('June 7');
+  await button('Ask agent').click();
+  await expect(room).toContainText('1 file · Up to 6');
+  await expect(room).not.toContainText(first);
+  await button('Summarize').click();
+  await expect(room.getByLabel('Question', { exact: true })).toHaveValue(/Summarize/);
+  await capture('ask-one');
+  await page.keyboard.press('Escape');
+  // Preview can update LastUsedDate, invalidating the listed ctime. Explicitly
+  // refresh before selecting rather than silently substituting a new version.
+  await button('Refresh').click();
+  await search.fill('Willow');
+  await select('group Willow.pdf').check();
+  await more(page, 'Compare contents');
+  await expect(room).toContainText('Different contents');
+  await capture('different');
+  await button('Explain differences').click();
+  await expect(room.getByLabel('Question', { exact: true })).toHaveValue(
+    'What changed between these files?'
+  );
+  await expect(room.getByLabel('Allow agent to read these files')).not.toBeChecked();
+  await capture('explain-review');
+  await page.keyboard.press('Escape');
+  await search.fill('v2.pdf');
+  await button('Ask agent').press('Enter');
+  await expect(room.getByRole('heading', { name: 'Ask Inbox lead' })).toBeVisible();
+  await expect(room.locator('.dm-chat-lead')).toContainText('Anthropic (api.anthropic.com)');
+  await expect(room).toContainText('1 hidden by filters');
+  await expect(room).toContainText(first);
+  await expect(room).toContainText(second);
+  await expect(button('Open in Preview')).toHaveCount(2);
+  const consent = room.getByLabel('Allow agent to read these files');
+  const question = room.getByLabel('Question', { exact: true });
+  const replies = room.locator('.dm-reply');
+  await expect(consent).not.toBeChecked();
+  await button('Explain differences').click();
+  expect(turns).toBe(0);
+  await capture('metadata-review');
+  const send = async (status = 200) => {
+    const response = page.waitForResponse(r => r.url().endsWith('/download-chat'), {
+      timeout: 65000
+    });
+    await button('Send').click();
+    expect((await response).status()).toBe(status);
+  };
+  await send();
+  await expect(replies.first()).toContainText(
+    /cannot|can’t|can't|unable|no access|only (?:see|have)|don't have|do not have|allow.*read/i
+  );
+  await expect(replies.first()).not.toContainText(/June|delivery date/i);
+  await capture('metadata-answer');
+  await consent.check();
+  await button('Explain differences').click();
+  await capture('read-consent');
+  await send();
+  await expect(replies.nth(1)).toContainText(/June 3/);
+  await expect(replies.nth(1)).toContainText(/June 7/);
+  await expect(room.locator('.dm-chat-files')).toContainText('Read · extracted text');
+  await capture('read-answer');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await question.fill('How many days later was that?');
+  await send();
+  await expect(replies.nth(2)).toContainText(/4 days|four days/i);
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture('follow-up-narrow');
+  await button('New conversation').click();
+  await expect(consent).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await expect(replies).toHaveCount(0);
+  await capture('new-conversation');
+  await page.keyboard.press('Escape');
+  await expect(room).toContainText('2 selected');
+  await button('Move to…').click();
+  await room.getByLabel('Browse destinations').selectOption({ label: 'Projects' });
+  await room.getByLabel('Destination for ' + first).selectOption({ label: 'Projects' });
+  await room.getByLabel('Destination for ' + second).selectOption({ label: 'Keep here' });
+  await button('Review changes').click();
+  await expect(button('Confirm batch')).toBeVisible();
+  await capture('willow-review');
+  await button('Confirm batch').click();
+  await expect(room).toContainText('1 moved · 1 kept');
+  await expect(room).toContainText('14 remaining');
+  expect(readFileSync(join(home, 'Projects', first), 'utf8')).toBe(one);
+  await button('Undo batch').click();
+  await expect(room).toContainText('16 remaining');
+  await capture('willow-undo');
+  await button('Back to inbox').click();
+  await expect(select('group Willow.pdf')).toBeVisible();
+  expect(readFileSync(join(src, first), 'utf8')).toBe(one);
+  expect(readFileSync(join(src, second), 'utf8')).toBe(two);
+  unchanged();
+  await select('group Willow.pdf').check();
+  await button('Ask agent').click();
+  await consent.check();
+  await question.fill('What changed?');
+  writeFileSync(join(src, first), proofPDF('June 9'));
+  await send(409);
+  await expect(button('Review updated files')).toBeVisible();
+  await expect(room).toContainText('Nothing was sent');
+  await expect(question).toHaveValue('What changed?');
+  await expect(consent).not.toBeChecked();
+  await expect(button('Send')).toBeDisabled();
+  await capture('replacement-refused');
+  await button('Review updated files').click();
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(question).toHaveValue('What changed?');
+  expect(turns).toBe(4);
+});
+
 test('live Claude suggestion is distinct from the fixture and changes nothing', async ({
   page
 }) => {
@@ -382,7 +951,7 @@ test('live Claude suggestion is distinct from the fixture and changes nothing', 
   const { station, room, button, unchanged, capture, select } = await desk(page, model);
   await station.press('Enter');
   await select('group Proposal.txt').check();
-  await button('Ask lead…').click();
+  await more(page, 'Suggest folders');
   await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
   await expect(room).toContainText('Approved destinations · 1');
   await button('Ask lead').click();

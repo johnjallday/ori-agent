@@ -73,6 +73,7 @@ type HTTPHandler struct {
 	// links is refused.
 	linkedMoveSongs LinkedMoveSongs
 	folderSuggester FolderSuggester
+	inboxModel      func(workspaceID, lead string) InboxModel
 	downloadOwner   func(context.Context) (string, error)
 	ownDownloads    func(string) bool // host-known Downloads identity, not the link name
 	ownDesktop      func(string) bool

@@ -143,7 +143,8 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     await page.goto(url);
     await open();
     await room.locator('.dm-item').filter({ hasText: 'Demo.pdf' }).click();
-    await button('Keep here').click();
+    await button('More').click();
+    await room.getByRole('menuitem', { name: 'Keep here' }).click();
     await button('Review changes').click();
     await button('Confirm batch').click();
     await expect(room).toContainText('1 kept');

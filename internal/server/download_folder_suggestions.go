@@ -61,8 +61,8 @@ func (b *ServerBuilder) suggestDownloadFolders(ctx context.Context, id, lead str
 
 // suggestionRequest builds the one call a suggestion makes. A bounded text
 // provider honours a token cap and a pinned destination. The Codex CLI is
-// accepted here, and only here, on a narrower promise approved for this
-// names-only call: Ori runs it once per explicit request in its isolated,
+// accepted here on a narrower promise approved for this names-only call
+// (Inbox chat has a separate review). Ori runs it once in its isolated,
 // tool-free posture, under the caller's deadline and the reply-size check
 // below, without a token cap. A cap the person configured for the lead
 // cannot be honoured that way, so it declines before anything is sent.

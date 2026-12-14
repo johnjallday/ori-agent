@@ -1,7 +1,8 @@
 import { downloadActions } from './downloads-handoff.js';
 import { inboxBatches } from './downloads-batch.js';
+import { askDownloads } from './downloads-chat.js';
 import { downloadsAnswer } from './downloads-answer.js';
-import { renderInboxList, showPreview } from './downloads-list.js';
+import { addReader, renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
 import { loadLinkedPage } from './home-tree-sources.js';
 
@@ -24,12 +25,12 @@ export function matchPlace(name, places) {
   return hits.length === 1 ? hits[0] : null;
 }
 
-export async function downloadRequest(path, body) {
+export async function downloadRequest(path, body, method = 'POST') {
   const response = await fetch(
     path,
     body
       ? {
-          method: 'POST',
+          method,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body)
         }
@@ -44,6 +45,7 @@ export async function downloadRequest(path, body) {
         'Refresh Downloads and review again.'
     );
     error.status = response.status;
+    if (result.code === 'inbox_model_required') error.modelSetup = result.details;
     throw error;
   }
   return result;
@@ -78,6 +80,14 @@ export function openInbox({
     el.onclick = action;
     return el;
   };
+  // Native dialog cancel isn't always cancelable after repeated navigation.
+  // Handle the key here so one Escape always pops just the current view.
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dialog.oncancel?.(event);
+  });
   let revision = 0;
   let readNumber = 0;
   let page, places, state;
@@ -102,6 +112,13 @@ export function openInbox({
       button,
       view,
       request: body => downloadRequest(base + '/download-batch', body),
+      chat: (rows, hidden, prompt) =>
+        askDownloads(
+          { base, workspaceId, slug, request: downloadRequest, node, button, view, refresh },
+          rows,
+          hidden,
+          prompt
+        ),
       back: list,
       load,
       refresh: () => {
@@ -142,6 +159,7 @@ export function openInbox({
     const footer = node('footer');
     footer.append(button('History', historyView));
     dialog.replaceChildren(header, panel, footer);
+    dialog.onkeydown = null;
     dialog.scrollTop = 0;
     heading.focus({ preventScroll: true });
     const current = () => dialog.open && panel.isConnected && revision === id;
@@ -154,7 +172,7 @@ export function openInbox({
       e.preventDefault();
       if (!panel.inert) back();
     };
-    return { panel, status, footer, current, busy };
+    return { panel, heading, status, footer, current, busy };
   }
   async function refresh() {
     const read = ++readNumber;
@@ -227,6 +245,7 @@ export function openInbox({
     );
     if (report) tools.append(button('View report', report));
     panel.append(tools);
+    const batch = page.readOnly ? null : batches();
     if (answer.count)
       renderInboxList({
         node,
@@ -235,22 +254,49 @@ export function openInbox({
         footer,
         page,
         state,
-        selectionActions: page.readOnly ? null : batches().controls,
-        preview(row) {
-          returnTo = row;
-          review({ row, match: matchPlace(row.label, places) });
+        selectionActions: batch?.controls,
+        compare: batch?.compare,
+        preview(row, visible) {
+          returnTo = { row, scroll: dialog.scrollTop };
+          review(visible, visible.indexOf(row));
         }
       });
     if (returnTo) {
       const trigger = [...panel.querySelectorAll('.dm-item')].find(
-        el => el.firstChild.textContent === returnTo.label
+        el => el.firstChild.textContent === returnTo.row.label
       );
-      trigger?.focus();
+      trigger?.focus({ preventScroll: true });
+      dialog.scrollTop = returnTo.scroll;
       returnTo = null;
     }
   }
-  function review({ row, match }) {
+  function review(visible, index) {
+    const row = visible[index];
+    const match = matchPlace(row.label, places);
     const { panel, status, current } = view(row.label);
+    const nav = node('div', '', 'dm-tools');
+    const previous = button('Previous', () => review(visible, index - 1));
+    const next = button('Next', () => review(visible, index + 1));
+    previous.disabled = index === 0;
+    next.disabled = index === visible.length - 1;
+    nav.append(previous, node('span', `${index + 1} of ${visible.length}`), next);
+    addReader({ base, request: downloadRequest, row, host: nav, node, button, current });
+    panel.append(nav);
+    dialog.onkeydown = e => {
+      if (
+        e.defaultPrevented ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.shiftKey ||
+        e.target.closest('input, select, textarea, .dm-more, [contenteditable]')
+      )
+        return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      e.stopPropagation();
+      (e.key === 'ArrowLeft' ? previous : next).click();
+    };
     status.textContent = match
       ? 'Name matches the linked folder “' + match.name + '”.'
       : 'Choose what happens to this file.';

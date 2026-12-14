@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchPlace } from './downloads-inbox.js';
+import { matchAttachments } from './downloads-chat.js';
+import { inboxModelChoices, inboxPortrait } from './downloads-chat-setup.js';
 import { inboxGroups } from './downloads-list.js';
 import { downloadsAnswer } from './downloads-answer.js';
 
@@ -14,6 +16,64 @@ test('a whole-word match is explicit and ambiguity never silently picks a destin
   assert.equal(matchPlace(name, [night, { name: 'Night' }]), null);
   assert.equal(matchPlace(name, [night, { ...night, dir_id: 'other' }]), null);
   assert.equal(matchPlace('night_drive.wav', [night]), night);
+});
+
+test('model recovery offers only available, reviewed providers and keeps each provider with its model', () => {
+  const provider = name => ({ name, available: true, models: [{ value: 'same', provider: name }] });
+  const catalog = [
+    provider('codex'),
+    provider('local'),
+    provider('claude'),
+    { ...provider('openai'), available: false },
+    { ...provider('local'), models: [{ value: 'wrong', provider: 'codex' }] }
+  ];
+  assert.deepEqual(inboxModelChoices(['local', 'claude', 'openai'], catalog), [
+    { label: 'local · same', provider: 'local', model: 'same' },
+    { label: 'claude · same', provider: 'claude', model: 'same' }
+  ]);
+  assert.deepEqual(inboxModelChoices(['codex'], catalog), [
+    { label: 'codex · same', provider: 'codex', model: 'same' }
+  ]);
+  assert.deepEqual(inboxModelChoices([], catalog), []);
+});
+
+test('chat portrait keeps workspace image ownership and falls back to initials without a renderer', () => {
+  const host = {};
+  const setup = {
+    lead: 'Finn',
+    workspace_copy: true,
+    appearance_workspace_id: 'w',
+    appearance: { mode: 'uploaded', uploaded: { image: 'f.png' } }
+  };
+  inboxPortrait(host, setup, {});
+  assert.equal(host.textContent, 'F');
+  inboxPortrait(host, setup, {
+    AgentAvatar: {
+      markup(input, options) {
+        assert.equal(input.name, 'Finn');
+        assert.equal(input.appearance, setup.appearance);
+        assert.equal(options.workspaceId, 'w');
+        return 'rendered';
+      }
+    }
+  });
+  assert.equal(host.innerHTML, 'rendered');
+});
+
+test('renew chat selections by the exact version, never matching name alone', () => {
+  const file = (path, chatVersion, chatSelection) => ({
+    meta: { asks: true, path, chatVersion, chatSelection }
+  });
+  const selected = [file('a.txt', 'a1', 'expired'), file('b.txt', 'b1', 'old')];
+  const a = file('a.txt', 'a1', 'renewed');
+  const b = file('b.txt', 'b2', 'replacement');
+  const rows = [b, file('c.txt', 'c1', 'other'), a];
+  assert.deepEqual(matchAttachments(selected, { rows }), { fresh: [a, b], changed: [false, true] });
+  assert.equal(selected[0].meta.chatSelection, 'expired');
+  assert.equal(matchAttachments(selected, { rows, readOnly: true }), null);
+  assert.equal(matchAttachments(selected, { rows: [a] }), null);
+  b.meta.asks = false;
+  assert.equal(matchAttachments(selected, { rows }), null);
 });
 
 test('each unresolved original belongs to one set or stands alone', () => {

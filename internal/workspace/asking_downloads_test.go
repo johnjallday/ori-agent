@@ -1,7 +1,10 @@
 package workspace
 
 import (
+	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -13,6 +16,47 @@ type askingPage struct {
 	} `json:"entries"`
 	Reviewed   bool            `json:"reviewed"`
 	LastReview *downloadResult `json:"last_review"`
+}
+
+func TestInboxReadersRequireFixedAppsAndListedVersions(t *testing.T) {
+	f, chat := downloadsFixture(t)
+	f.h.SetOwnDownloads(func(path string) bool { return path == f.root })
+	t.Setenv("ORI_NO_DESKTOP_OPEN", "0")
+	for _, name := range []string{"Brief.pdf", "Program.dmg", "Draft.docx", "Track.wav", "Code.sh"} {
+		if err := os.WriteFile(filepath.Join(f.root, name), []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _ := proposalCall(t, f, f.h.ListAskingDownloads, "", nil)
+	var page struct {
+		Entries []struct {
+			Path string
+			linkedActions
+		}
+	}
+	decodeAnswer(t, out, &page)
+	rows := make(map[string]linkedActions)
+	for _, e := range page.Entries {
+		rows[e.Path] = e.linkedActions
+	}
+	for name, reader := range map[string]string{"Brief.pdf": "Preview", "Draft.docx": "TextEdit", "Track.wav": "QuickTime Player", "Code.sh": "TextEdit"} {
+		if rows[name].Selection == "" || rows[name].OpenLabel != "Open in "+reader {
+			t.Errorf("wrong reader for %s", name)
+		}
+	}
+	pdf := rows["Brief.pdf"]
+	if pdf.PreviewSelection == "" || rows["Program.dmg"].Selection != "" || rows["Song.rpp"].Selection != "" {
+		t.Fatal("unsafe Inbox actions")
+	}
+	if err := os.WriteFile(filepath.Join(f.root, "Brief.pdf"), []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for action, handler := range map[string]http.HandlerFunc{pdf.Selection: f.h.OpenLinkedFile, pdf.PreviewSelection: f.h.PreviewLinkedFile} {
+		res, _ := proposalCall(t, f, handler, "", map[string]string{"path": "Brief.pdf", "selection": action})
+		if res.Code != 409 || len(chat.all()) != 0 {
+			t.Fatalf("stale reader: %d", res.Code)
+		}
+	}
 }
 
 func TestAskingDownloadsUsesListedSelectionsAndSendsNothing(t *testing.T) {

@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/johnjallday/ori-agent/internal/connectionshttp"
+	"github.com/johnjallday/ori-agent/internal/fileparser"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/platform"
@@ -128,7 +130,7 @@ func (h *HTTPHandler) linkedActions(ref DirectoryReference, rootID string, entry
 	}
 	actions.TrashSelection = sign("trash")
 	text := linkedTextFile(rel)
-	if text || linkedRaster(rel) != "" {
+	if text || linkedRaster(rel) != "" || (strings.EqualFold(filepath.Ext(rel), ".pdf") && downloadsLink(ref)) {
 		actions.PreviewSelection = sign("preview")
 	}
 	marker, _ := folderdigest.MatchMarker(filepath.Base(rel), false)
@@ -287,7 +289,7 @@ func (h *HTTPHandler) linkedAction(w http.ResponseWriter, r *http.Request, actio
 	case "move-item":
 		h.moveToLinkedDestination(w, ref, root, rootID, parent, rel, version, info.IsDir(), *req.Destination, req.DestinationSelection)
 	case "preview":
-		writeLinkedPreview(w, ref, rel, rootID, version)
+		writeLinkedPreview(r.Context(), w, ref, rel, rootID, version)
 	case "trash", "trash-folder":
 		if !linkedParentStillHere(ref.Path, rootID, rel, parent) {
 			stale()
@@ -332,8 +334,12 @@ func openLinkedReader(path string) error {
 	return platform.OpenReviewDocument(path)
 }
 
-func writeLinkedPreview(w http.ResponseWriter, ref DirectoryReference, rel, rootID string, version SourceVersion) {
+func writeLinkedPreview(ctx context.Context, w http.ResponseWriter, ref DirectoryReference, rel, rootID string, version SourceVersion) {
 	limit := int64(512 << 10)
+	pdf := strings.EqualFold(filepath.Ext(rel), ".pdf")
+	if pdf {
+		limit = fileparser.ReviewFileBytes
+	}
 	imageType := linkedRaster(rel)
 	if imageType != "" {
 		limit = 8 << 20
@@ -346,6 +352,15 @@ func writeLinkedPreview(w http.ResponseWriter, ref DirectoryReference, rel, root
 	if err != nil {
 		orihttp.Conflict(w, "File unavailable or changed. Refresh Files and select it again.")
 		return
+	}
+	if pdf {
+		// Keep active document bytes out of the browser. Use the same bounded,
+		// isolated PDF worker as local document review, without any model call.
+		excerpt, err := fileparser.ExtractReviewExcerpt(ctx, rel, file.Data)
+		if err == nil && excerpt.Text != "" {
+			writeJSON(w, http.StatusOK, map[string]any{"kind": "text", "text": excerpt.Text, "truncated": excerpt.Truncated, "pdf": true})
+			return
+		}
 	}
 	if imageType != "" && http.DetectContentType(file.Data) == imageType {
 		writeJSON(w, http.StatusOK, map[string]string{"kind": "image", "url": "data:" + imageType + ";base64," + base64.StdEncoding.EncodeToString(file.Data)})
