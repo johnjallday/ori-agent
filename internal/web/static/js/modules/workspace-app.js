@@ -4,7 +4,22 @@ const byId = id => document.getElementById(id);
 const evidenceUI = () =>
   evidenceControls({ el, field, row, note, button, details, input, select, change }, info, state);
 const root = byId('app');
-const [workspace, decision] = decodeURIComponent(location.hash.slice(1)).split(':');
+const proof = document.documentElement.dataset.surface;
+const [workspace, target] = decodeURIComponent(location.hash.slice(1)).split(':');
+const decision = proof ? '' : target;
+function report(event) {
+  if (!proof) return;
+  // No records, labels, values, grants, tokens or DOM references cross this boundary.
+  parent.postMessage(
+    {
+      type: 'ori:workspace-view',
+      event,
+      design: state.applied || '',
+      height: Math.ceil(document.body.getBoundingClientRect().height)
+    },
+    new URL(location.href).origin
+  );
+}
 let info,
   vault = '',
   state = {},
@@ -86,11 +101,13 @@ async function run(fn) {
 }
 async function request(action, params = {}) {
   const turn = epoch;
-  const result = await fetch('/api/workspace-app', {
+  const command = { workspace, vault, revision: state.revision || 0, action, ...params };
+  const result = await fetch(proof ? '/api/workspace-surface' : '/api/workspace-app', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    credentials: proof ? 'omit' : 'same-origin',
+    headers: { 'Content-Type': proof ? 'text/plain' : 'application/json' },
     cache: 'no-store',
-    body: JSON.stringify({ workspace, vault, revision: state.revision || 0, action, ...params })
+    body: JSON.stringify(proof ? { proof, command } : command)
   });
   const text = await result.text();
   if (turn !== epoch) throw new DOMException('Closed', 'AbortError');
@@ -106,6 +123,11 @@ async function change(action, params) {
 }
 function choose() {
   clear();
+  if (proof) {
+    root.append(note('Records closed. Reopen from Overview.'));
+    report('closed');
+    return;
+  }
   const list = select(info.vaults.map(v => [v.id, v.name]));
   root.append(
     el('h2', 'Where should your records live?'),
@@ -135,7 +157,17 @@ function choose() {
   root.append(row(a, button('Refresh Vaults', start)));
 }
 async function start() {
+  if (proof) vault = target;
   info = await request('start');
+  if (proof) {
+    state = await request('open');
+    if (!state.active) {
+      choose();
+      return;
+    }
+    draw();
+    return;
+  }
   byId('title').textContent = info.name;
   byId('back').href = '/workspaces/' + encodeURIComponent(info.slug);
   choose();
@@ -349,11 +381,24 @@ function recordEditor(record) {
     if (state.active.statements && f.name === 'Period') control.type = 'month';
     if (state.active.statements && record && ['Account', 'Period'].includes(f.name))
       control.disabled = true;
-    grid.append(field(f.name + (f.required ? ' *' : ''), control));
+    if (proof && f.name === 'Lent out')
+      control = select(
+        [
+          ['false', 'Borrowed'],
+          ['true', 'Lent']
+        ],
+        value || 'false'
+      );
+    grid.append(
+      field(
+        (proof && f.name === 'Lent out' ? 'Direction' : f.name) + (f.required ? ' *' : ''),
+        control
+      )
+    );
     controls.push([f.name, control]);
   }
   pane.append(
-    el('h2', record ? 'Correct record' : 'New record'),
+    el('h2', record ? 'Correct record' : proof ? entryAction() : 'New record'),
     grid,
     note('* Required. Changes stay in this Vault.'),
     row(
@@ -371,6 +416,62 @@ function recordEditor(record) {
   );
   root.replaceChildren(pane);
 }
+function entryAction() {
+  const d = state.active;
+  if (d.statements) return 'Add statement';
+  const noun = d.collection.toLowerCase().replace(/^(borrowed |lent )/, '');
+  if (/ies$/.test(noun)) return `Add ${noun.slice(0, -3)}y`;
+  return noun.endsWith('s') && !noun.endsWith('ss') ? `Add ${noun.slice(0, -1)}` : 'Add record';
+}
+function loanSummary(pane, rows) {
+  const d = state.active;
+  if (!d.fields.some(f => f.name === 'Returned')) return;
+  const open = rows.filter(r => r.values.Returned !== 'true');
+  const twoWays = d.fields.some(f => f.name === 'Lent out');
+  const today = new Date();
+  const date = offset => {
+    const dt = new Date(today);
+    dt.setDate(dt.getDate() + offset);
+    return [
+      dt.getFullYear(),
+      String(dt.getMonth() + 1).padStart(2, '0'),
+      String(dt.getDate()).padStart(2, '0')
+    ].join('-');
+  };
+  const from = date(0),
+    to = date(7);
+  const available = open.filter(r => r.values['Due date']);
+  const counters = [['Borrowed', open.filter(r => r.values['Lent out'] !== 'true').length]];
+  if (twoWays) counters.push(['Lent', open.filter(r => r.values['Lent out'] === 'true').length]);
+  if (d.fields.some(f => f.name === 'Due date'))
+    counters.push(
+      [
+        'Due this week',
+        available.filter(r => r.values['Due date'] >= from && r.values['Due date'] <= to).length
+      ],
+      ['Overdue', available.filter(r => r.values['Due date'] < from).length]
+    );
+  const stats = el('div', null, 'tally');
+  for (const [title, n] of counters) {
+    const cell = el('div');
+    cell.append(el('strong', n), el('span', title));
+    stats.append(cell);
+  }
+  pane.append(stats);
+  if (twoWays) {
+    const bar = row();
+    for (const label of ['All', 'Borrowed', 'Lent']) {
+      const tab = button(label, () => {
+        for (const b of bar.children) b.setAttribute('aria-pressed', String(b === tab));
+        for (const a of pane.querySelectorAll('article'))
+          a.classList.toggle('other-direction', label !== 'All' && a.dataset.direction !== label);
+      });
+      tab.setAttribute('aria-pressed', String(label === 'All'));
+      bar.append(tab);
+    }
+    pane.append(bar);
+  }
+}
 function records() {
   const pane = el('section');
   const rows = [...(state.records || [])];
@@ -381,9 +482,10 @@ function records() {
   pane.append(
     row(
       el('h2', state.active.collection),
-      button('Add record', () => recordEditor(), true)
+      button(proof ? entryAction() : 'Add record', () => recordEditor(), true)
     )
   );
+  if (proof) loanSummary(pane, rows);
   if (state.active.dashboard) {
     const filter = input('', 'search');
     const key = state.active.fields.find(f => f.kind === 'check')?.name;
@@ -399,17 +501,31 @@ function records() {
       pane.append(row(el('span', `${key}: ${meter.value} of ${rows.length}`), meter));
     }
   }
-  if (!rows.length) pane.append(el('p', 'No records yet. Start with one entry.'));
+  if (!rows.length)
+    pane.append(
+      el(
+        'p',
+        proof
+          ? 'Add your first entry here. Nothing from the preview was saved.'
+          : 'No records yet. Start with one entry.'
+      )
+    );
   for (const record of rows) {
     const article = el('article');
     article.dataset.decision = record.id;
+    article.dataset.direction = record.values['Lent out'] === 'true' ? 'Lent' : 'Borrowed';
     const grid = el('div', null, 'grid');
     for (const f of state.active.fields) {
       const col = el('div');
       let value = record.values[f.name];
       if (f.kind === 'link' && value)
         value = Object.values(rows.find(r => r.id === value)?.values || {}).join(' · ');
-      col.append(el('small', f.name), el('div', value || 'Missing', 'value'));
+      if (proof && f.kind === 'check')
+        value = f.name === 'Lent out' ? article.dataset.direction : value === 'true' ? 'Yes' : 'No';
+      col.append(
+        el('small', proof && f.name === 'Lent out' ? 'Direction' : f.name),
+        el('div', value || 'Missing', 'value')
+      );
       grid.append(col);
     }
     article.append(
@@ -420,6 +536,17 @@ function records() {
       row(
         ...(record.source === 'Manual' ? [button('Correct', () => recordEditor(record))] : []),
         button('Delete', () => {
+          if (proof) {
+            if (article.querySelector('[data-delete-confirm]')) return;
+            const confirmation = row(
+              note('Permanently delete this entry? Rollback cannot restore it.'),
+              button('Delete permanently', () => change('delete', { id: record.id })),
+              button('Keep entry', () => confirmation.remove())
+            );
+            confirmation.dataset.deleteConfirm = '';
+            article.append(confirmation);
+            return;
+          }
           if (window.confirm('Delete this record permanently? Rollback cannot restore it.'))
             return change('delete', { id: record.id });
         })
@@ -549,7 +676,9 @@ function blueprintPanel() {
 }
 function draw() {
   byId('close').hidden = false;
-  root.replaceChildren(note(`LOCAL ONLY / Revision ${state.revision}`));
+  root.replaceChildren();
+  if (!proof) root.append(note(`LOCAL ONLY / Revision ${state.revision}`));
+  if (proof && state.active) root.append(records());
   if (state.active?.program) {
     const program = state.active.program;
     const panel = details('Calculation · ' + state.tool_mode);
@@ -575,8 +704,11 @@ function draw() {
       panel.append(button('Calculate now', () => change('calculate'), true));
     root.append(panel);
   }
-  if (state.active) root.append(routine(), records());
-  if (state.active?.statements) root.append(evidenceUI().sources());
+  if (state.active) {
+    root.append(routine());
+    if (!proof) root.append(records());
+  }
+  if (state.active?.statements && !state.active.manual_only) root.append(evidenceUI().sources());
   if (decision) {
     const target = Array.from(root.querySelectorAll('[data-decision]')).find(
       n => n.dataset.decision === decision
@@ -590,9 +722,17 @@ function draw() {
       target.scrollIntoView();
     }
   }
-  root.append(compose(), blueprintPanel());
+  if (!proof) root.append(compose());
+  root.append(blueprintPanel());
   if (state.previous)
     root.append(button('Review rollback', async () => showReview(await request('rollback'))));
+  if (proof) {
+    root.append(
+      note(`Encrypted locally · version ${state.revision}`),
+      button('Close records', choose)
+    );
+    report('active');
+  }
 }
 byId('close').onclick = choose;
 async function checkAccess() {
@@ -606,7 +746,8 @@ async function checkAccess() {
     if (version === epoch) choose();
   }
 }
-window.setInterval(checkAccess, 10000);
+if (proof) new ResizeObserver(() => report('resize')).observe(document.body);
+window.setInterval(checkAccess, proof ? 3000 : 10000);
 window.addEventListener('focus', checkAccess);
 window.addEventListener('pagehide', clear);
 window.addEventListener('pageshow', e => {

@@ -33,6 +33,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/store"
 	web "github.com/johnjallday/ori-agent/internal/web"
 	"github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspaceapp"
 	"github.com/johnjallday/ori-agent/internal/workspaceplan"
 	"github.com/johnjallday/ori-agent/internal/workspacesurface"
 	"github.com/johnjallday/ori-agent/internal/workspaceupdates"
@@ -51,7 +52,7 @@ type Server struct {
 
 	desktopOpener platform.DesktopOpener
 	fileSearch    *filesearch.Service
-	workspaceApps http.Handler
+	workspaceApps *workspaceapp.Handler
 
 	// Hosted instances share the lease's process-lifetime gate. Remaining
 	// writers, child ownership and pre-start apply still block a Lifecycle.

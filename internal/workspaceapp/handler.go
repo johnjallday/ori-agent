@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -69,6 +68,7 @@ type command struct {
 type choice struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	View string `json:"view"`
 }
 type response struct {
 	State
@@ -138,9 +138,8 @@ func send(w http.ResponseWriter, v any) {
 }
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	peer, _, e := net.SplitHostPort(r.RemoteAddr)
 	owner, err := learningmissionshttp.LocalOwner(r, h.Users, true)
-	if e != nil || !net.ParseIP(peer).IsLoopback() || err != nil || r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+	if !loopback(r) || err != nil || r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 		bad(w, 403, "Open this app in your local Ori browser.")
 		return
 	}
@@ -151,6 +150,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		bad(w, 400, "Invalid request.")
 		return
 	}
+	h.execute(w, r, owner, c)
+}
+
+func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, c command) {
 	release, err := h.Gate.Enter()
 	if err != nil {
 		bad(w, 503, "Try again after reset.")
@@ -180,7 +183,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		choices := []choice{}
 		for _, v := range items {
-			choices = append(choices, choice{v.ID, v.Name})
+			choices = append(choices, choice{v.ID, v.Name, h.viewID(owner, ws.ID, v.ID)})
 		}
 		goal := ""
 		if p := ws.GetTemplateProvenance(); p != nil && p.BuildSummary != nil {

@@ -44,6 +44,10 @@ type RequestGuardConfig struct {
 	// are cross-site by construction (the frame's origin is "null"), so the
 	// cross-origin rule cannot apply to them. Host and peer rules still do.
 	SandboxedAssetPrefixes []string
+	// SandboxedPostPath must name a dedicated, proof-authenticated route.
+	// Opaque frames cannot present a same-origin header. Only credential-free
+	// POSTs to this exact path may reach the proof verifier. Empty disables it.
+	SandboxedPostPath string
 	// NavigationCallbacks are the exact API paths another site may send the
 	// browser to with a top-level navigation: OAuth redirect targets.
 	NavigationCallbacks []string
@@ -87,6 +91,7 @@ type requestGuard struct {
 	hosts          map[string]struct{}
 	trustedOrigins func() []string
 	assetPrefixes  []string
+	sandboxedPost  string
 	callbacks      map[string]struct{}
 }
 
@@ -95,6 +100,7 @@ func newRequestGuard(config RequestGuardConfig) *requestGuard {
 		localOnly:      config.LocalOnly,
 		hosts:          map[string]struct{}{"localhost": {}, "127.0.0.1": {}, "::1": {}},
 		trustedOrigins: config.TrustedOrigins,
+		sandboxedPost:  config.SandboxedPostPath,
 		callbacks:      make(map[string]struct{}, len(config.NavigationCallbacks)),
 	}
 	for _, host := range config.Hosts {
@@ -123,6 +129,11 @@ func (g *requestGuard) refusal(r *http.Request) string {
 	}
 	read := r.Method == http.MethodGet || r.Method == http.MethodHead
 	if read && g.sandboxedAsset(r.URL.Path) {
+		return ""
+	}
+	if g.sandboxedPost != "" && r.Method == http.MethodPost && r.URL.RequestURI() == g.sandboxedPost &&
+		len(r.Header.Values("Origin")) == 1 && r.Header.Get("Origin") == "null" && r.Header.Get("Sec-Fetch-Mode") == "cors" &&
+		r.Header.Get("Cookie") == "" && r.Header.Get("Authorization") == "" && loopbackPeer(r.RemoteAddr) {
 		return ""
 	}
 	if !g.fromAnotherOrigin(r) {

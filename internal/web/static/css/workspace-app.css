@@ -20,6 +20,21 @@
 body {
   margin: 0;
 }
+:root[data-surface] header,
+:root[data-surface] h1,
+.other-direction { display: none; }
+:root[data-surface] main {width: 100%;padding: 0 clamp(1rem,3vw,2.5rem) 1.2rem;display:flow-root;}
+:root[data-surface] section:first-child { margin-top:0;padding-top:0;border:0; }
+:root[data-surface] section > .row:first-child {justify-content:space-between;}
+:root[data-surface] details {margin:.4rem 0;padding:.8rem 0;border-color:var(--rule);}
+:root[data-surface] button {min-height:44px;}
+:root[data-surface] button[aria-pressed=true] {background:var(--ink);color:var(--paper);}
+:root[data-surface] :focus-visible {outline: 3px solid var(--accent);outline-offset:3px;}
+.tally {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));margin:.7rem 0 1.25rem;background:var(--wash);border-block:1px solid var(--rule);}
+.tally div {display:grid;padding:.7rem 1rem;}
+.tally span {color:var(--muted);font-weight:500;}
+.tally strong {font:normal 2.35rem Georgia,serif;font-variant-numeric:tabular-nums;}
+.tally + .row { margin-bottom:.85rem; }
 main,
 header {
   width: min(70rem, 92%);

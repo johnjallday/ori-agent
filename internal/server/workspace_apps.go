@@ -78,6 +78,53 @@ func (b *ServerBuilder) initializeWorkspaceApps() {
 	b.server.workspaceApps = h
 }
 
+const workspaceRecordPath = "/api/workspace-surface"
+
+func (s *Server) serveWorkspaceSurface(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	proof := s.workspaceApps.FrameProof(r)
+	if proof == "" {
+		http.Error(w, "Reopen the workspace.", http.StatusForbidden)
+		return
+	}
+	page, err := web.Static.ReadFile("static/workspace-app.html")
+	if err != nil {
+		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// The proof contains only decimal time, a separator and a hexadecimal MAC.
+	doc := strings.Replace(string(page), `<html lang="en">`, `<html lang="en" data-surface="`+proof+`">`, 1)
+	doc = strings.Replace(doc, `/js/modules/workspace-app.js`, `/workspace-surface-assets/workspace-app.js`, 1)
+	doc = strings.Replace(doc, `/css/workspace-app.css`, `/workspace-surface-assets/workspace-app.css`, 1)
+	_, _ = io.WriteString(w, doc)
+}
+
+// The opaque frame can load these public static modules without credentials.
+func serveWorkspaceSurfaceModule(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("module")
+	var path, contentType string
+	switch name {
+	case "workspace-app.css":
+		path, contentType = "static/css/workspace-app.css", "text/css; charset=utf-8"
+	case "workspace-app.js", "workspace-app-evidence.js":
+		path, contentType = "static/js/modules/"+name, "text/javascript; charset=utf-8"
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	asset, err := web.Static.ReadFile(path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	_, _ = w.Write(asset)
+}
+
 // A dedicated host document keeps private fields out of shared page scripts,
 // capture helpers and the dashboard bridge. All executable assets ship with Ori.
 func serveWorkspaceApp(w http.ResponseWriter, _ *http.Request) {

@@ -241,7 +241,10 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   const cancel = () =>
     run(async () => {
       await call('cancel');
-      if (current()) finish('Draft discarded. Your workspace is unchanged.');
+      if (current()) {
+        finish('Draft discarded. Your workspace is unchanged.');
+        document.dispatchEvent(new CustomEvent('ori:workspace-design-changed'));
+      }
     });
   function respond(text) {
     if (!current() || busy) return;
@@ -349,9 +352,14 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     }
     if (!current() || !result.applied) return;
     finish('Saved. Checking the workspace view…');
+    const timeout = setTimeout(() => {
+      if (status.textContent === 'Saved. Checking the workspace view…')
+        status.textContent =
+          'Saved, but the view was not verified. Check Vault access and reopen Overview.';
+    }, 12000);
     document.dispatchEvent(
       new CustomEvent('ori:workspace-design-applied', {
-        detail: { id, vault, design: draft.id, status }
+        detail: { id, vault, design: draft.id, status, timeout }
       })
     );
   }
@@ -416,28 +424,172 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   void run(start);
 }
 
-export async function offerWorkspaceDesign(host, ws) {
+// Render the ordinary chrome around a stable host. Moving or reparenting a
+// loaded iframe reloads it, discarding an in-progress form during roster polls.
+export function renderWithDesign(container, ws, header, body, enabled) {
+  const live = container.querySelector?.(':scope > .workspace-design-slot');
+  if (enabled && live?.dataset?.workspace === ws.id) {
+    for (const child of [...container.childNodes]) if (child !== live) child.remove();
+    live.insertAdjacentHTML('beforebegin', header);
+    live.insertAdjacentHTML('afterend', body);
+    return;
+  }
+  live?.dispose?.();
+  container.innerHTML =
+    header + (enabled ? '<div class="workspace-design-slot"></div>' : '') + body;
+  if (!enabled) return;
+  const host = container.querySelector?.(':scope > .workspace-design-slot');
+  if (!host?.replaceChildren) return;
+  host.dataset.workspace = ws.id;
+  const abort = new AbortController();
+  const refresh = event => {
+    if (event?.detail?.id && event.detail.id !== ws.id) return;
+    if (!host.isConnected) {
+      host.dispose();
+      return;
+    }
+    const version = ++host.visit;
+    void offerWorkspaceDesign(host, ws, version, event?.detail).catch(() => {
+      if (host.visit !== version) return;
+      host.replaceChildren(
+        node('p', 'Design unavailable. Recheck your manager and Vault access.'),
+        action('Retry', () => refresh())
+      );
+    });
+  };
+  host.visit = 0;
+  host.dispose = () => {
+    abort.abort();
+    host.stop?.();
+  };
+  for (const event of ['ori:workspace-design-applied', 'ori:workspace-design-changed'])
+    document.addEventListener(event, refresh, { signal: abort.signal });
+  refresh();
+}
+
+function mountSurface(host, ws, choice, receipt) {
+  const frame = node('iframe', '');
+  frame.title = 'Workspace records';
+  frame.referrerPolicy = 'no-referrer';
+  frame.className = 'workspace-records';
+  frame.src = `/workspace-surface/${encodeURIComponent(ws.id)}/${choice.view}#${encodeURIComponent(ws.id + ':' + choice.id)}`;
+  const msg = node('p', 'Opening encrypted records…');
+  msg.setAttribute('role', 'status');
+  const fallback = node('a', 'Review access or recover records');
+  fallback.href = '/workspace-app#' + encodeURIComponent(ws.id);
+  fallback.hidden = true;
+  const unavailable = () => {
+    msg.hidden = false;
+    msg.textContent = 'Records are closed. Check your Vault and reopen the view.';
+    fallback.hidden = false;
+    if (receipt?.status)
+      receipt.status.textContent = 'Saved, but the view was not verified. Reopen Overview.';
+  };
+  const timer = setTimeout(unavailable, 10000);
+  function receive(e) {
+    if (
+      !host.isConnected ||
+      !frame.isConnected ||
+      e.source !== frame.contentWindow ||
+      e.origin !== 'null' ||
+      e.data?.type !== 'ori:workspace-view'
+    )
+      return;
+    if (Number.isFinite(e.data.height))
+      frame.style.height = `${Math.max(150, Math.min(1300, e.data.height + 8))}px`;
+    if (e.data.event === 'resize') return;
+    clearTimeout(timer);
+    if (e.data.event === 'closed') {
+      frame.remove();
+      unavailable();
+      host.append(
+        action('Reopen records', () =>
+          document.dispatchEvent(new CustomEvent('ori:workspace-design-changed'))
+        )
+      );
+      return;
+    }
+    if (e.data.event !== 'active') return;
+    if (receipt && e.data.design !== receipt.design) {
+      unavailable();
+      return;
+    }
+    msg.hidden = true;
+    fallback.hidden = true;
+    if (receipt) {
+      clearTimeout(receipt.timeout);
+      receipt.status.textContent = 'Your design is active on Overview.';
+      if (receipt.status.isConnected) window.PersonalAssistantPanel?.close({ restoreFocus: false });
+      frame.scrollIntoView({ block: 'nearest' });
+      frame.focus();
+      receipt = null;
+    }
+  }
+  host.stop = () => {
+    clearTimeout(timer);
+    window.removeEventListener('message', receive);
+  };
+  window.addEventListener('message', receive);
+  host.append(msg, frame, fallback);
+}
+async function offerWorkspaceDesign(host, ws, version, receipt) {
+  const current = () => host.isConnected && host.visit === version;
   const carry = sessionStorage.getItem(carryKey(ws.id));
   const details = await request(ws.id, { action: 'start' });
-  const goal = carry ? (await request(ws.id, { action: 'recover', carry })).value : details.goal;
-  if (!host.isConnected) return;
+  const goal = carry
+    ? (
+        await request(ws.id, { action: 'recover', carry }).catch(() => {
+          sessionStorage.removeItem(carryKey(ws.id));
+          return { value: '' };
+        })
+      ).value
+    : details.goal;
+  if (!current()) return;
+  host.stop?.();
+  host.replaceChildren();
   function open(vault, resume) {
     const panel = window.PersonalAssistantPanel;
     if (!panel?.open(host, { preserveConversation: true })) return;
-    beginDesign(ws, resume ? '' : goal, 'Your assistant', vault, resume);
+    beginDesign(ws, resume ? '' : goal, panel.recipientName(), vault, resume);
   }
-  if (details.vaults.length === 1) {
-    const vault = details.vaults[0].id;
-    const status = await request(ws.id, { action: 'guide', mode: 'status', vault }).catch(
+  const selected =
+    receipt?.vault || host.selected || (details.vaults.length === 1 ? details.vaults[0].id : '');
+  const choice = details.vaults.find(v => v.id === selected);
+  if (choice) {
+    host.selected = choice.id;
+    const status = await request(ws.id, { action: 'guide', mode: 'status', vault: selected }).catch(
       () => null
     );
-    if (!host.isConnected) return;
-    if (status?.id) {
-      host.append(action('Resume workspace design', () => open(vault, true)));
-      return;
+    if (!current()) return;
+    if (!status) {
+      const unlock = node('a', 'Unlock your Vault');
+      unlock.href = '/vault';
+      unlock.target = '_blank';
+      unlock.rel = 'noopener';
+      host.append(
+        unlock,
+        action('Check access', () =>
+          document.dispatchEvent(new CustomEvent('ori:workspace-design-changed'))
+        )
+      );
+    } else {
+      if (status.id) host.append(action('Resume workspace design', () => open(selected, true)));
+      if (status.changing) mountSurface(host, ws, choice, receipt);
+      if (!status.id && !status.changing && (carry || designIntent(goal) === 'build'))
+        host.append(action('Continue designing this workspace', () => open(selected, false), true));
     }
-    if (status?.changing) return;
-  }
-  if (carry || designIntent(goal) === 'build')
+  } else if (carry || designIntent(goal) === 'build')
     host.append(action('Continue designing this workspace', () => open('', false), true));
+  if (details.vaults.length > 1) {
+    const chooser = node('details', '');
+    chooser.append(node('summary', 'Choose a Vault for this workspace'));
+    for (const v of details.vaults)
+      chooser.append(
+        action(v.name, () => {
+          host.selected = v.id;
+          document.dispatchEvent(new CustomEvent('ori:workspace-design-changed'));
+        })
+      );
+    host.append(chooser);
+  }
 }

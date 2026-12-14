@@ -3269,6 +3269,7 @@ const api = {
   syncBriefMode: () => renderIdentity(),
   // Notes and workspace rooms use the same guarded switch as the drawer menu.
   choosePersonal,
+  recipientName: () => identity().name,
   openManager(trigger, workspaceId, name) {
     const entry = recipients()
       ?.resolution?.()

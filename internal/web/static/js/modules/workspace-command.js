@@ -34,7 +34,7 @@ import {
 } from './workspace-map-folder-details.js';
 import { workspaceNavigationHTML, workspaceSettingsHTML } from './workspace-command-chrome.js';
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
-import { offerWorkspaceDesign } from './workspace-app-conversation.js';
+import { renderWithDesign } from './workspace-app-conversation.js';
 import { WorkspacePanels } from './workspace-panels.js';
 import { libraryToSetUp } from './home-library-badges.js';
 import {
@@ -2290,7 +2290,7 @@ export class WorkspaceCommandView {
       (tags.length ? '<div class="ws-cmd-tags">' + this.commandTagsHTML(tags) + '</div>' : '') +
       '</div><div class="ws-cmd-header-actions">' +
       (isOrdinaryWorkspace(ws)
-        ? `<a class="ws-cmd-nav-btn" href="/workspace-app#${encodeURIComponent(ws.id)}">Private app</a>` +
+        ? `<a class="ws-cmd-nav-btn" href="/workspace-app#${encodeURIComponent(ws.id)}">Records &amp; recovery</a>` +
           '<button type="button" class="ws-cmd-nav-btn" data-cmd-write-note aria-haspopup="dialog">Write a note</button>' +
           '<button type="button" class="ws-cmd-nav-btn" data-cmd-ask-assistant>Ask your assistant</button>'
         : '') +
@@ -3307,10 +3307,19 @@ export class WorkspaceCommandView {
     this.restoreSharedSurface('members');
     this.mapTeamDeck?.rememberFocus();
     const hqDetails = this.viewMode === 'details' && this.isPersonalHQ();
-    this.container.innerHTML =
-      this.commandBarHTML(ws, name, mode, stats) +
-      body +
-      this.loadoutAddModalHTML(this.loadoutAddAgent);
+    renderWithDesign(
+      this.container,
+      ws,
+      this.commandBarHTML(ws, name, mode, stats),
+      body + this.loadoutAddModalHTML(this.loadoutAddAgent),
+      Boolean(
+        body.includes('ws-cmd-overview') &&
+        (ws.agent_count || this.roleRoster?.filled_count) &&
+        isOrdinaryWorkspace(ws) &&
+        typeof window !== 'undefined' &&
+        window.fetch
+      )
+    );
 
     this.bindIdentityControls();
     this.bindChromeDisclosures();
@@ -3320,19 +3329,6 @@ export class WorkspaceCommandView {
     }
     this.bindConfigDrafts();
     bindOverview(this);
-    const designMain = this.container.querySelector?.('.ws-cmd-overview .ws-cmd-main');
-    if (
-      designMain?.prepend &&
-      (ws.agent_count || this.roleRoster?.filled_count) &&
-      isOrdinaryWorkspace(ws) &&
-      typeof window !== 'undefined' &&
-      window.fetch
-    ) {
-      const host = document.createElement('div');
-      host.className = 'workspace-design-slot';
-      designMain.prepend(host);
-      void offerWorkspaceDesign(host, ws).catch(() => {});
-    }
     if (parentGroupFocus) this.restoreParentGroupFocus(this.container.querySelector('.ws-cmd-nav'));
     this.bindBuildSummary();
     this.bindReadout();

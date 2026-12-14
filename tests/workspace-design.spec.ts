@@ -76,6 +76,14 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
     await expect(p).toHaveURL(/\/workspaces\//, { timeout: 18000 });
   };
   p.on('pageerror', e => console.log('page error', e.message.slice(0, 110)));
+  p.on('console', m => {
+    if (m.type() === 'error' && /sandbox|CORS|Content Security|workspace-surface/.test(m.text()))
+      console.log(m.text().slice(0, 240));
+  });
+  p.on('response', r => {
+    if (r.url().includes('/workspace-surface') && !r.ok())
+      console.log('frame response', r.status());
+  });
   p.on('response', async r => {
     if (r.url().endsWith('/api/workspace-app') && !r.ok())
       console.log('app request', r.status(), (await r.text().catch(() => '')).slice(0, 100));
@@ -108,8 +116,31 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
   await p.reload();
   await click(p, 'Resume workspace design');
   await expect(card).toContainText('Author');
-  await click(p, 'Cancel design');
-  await expect(card).toContainText('discarded');
+  await click(p, 'Build it');
+  const selector = 'iframe.workspace-records';
+  const app = p.frameLocator(selector);
+  const add = app.getByRole('button', { name: 'Add book', exact: true });
+  await expect(add).toBeVisible({ timeout: 15000 });
+  await expect(p.locator('#personalAssistantInput')).toBeHidden();
+  await expect(app.getByRole('button', { name: 'Lent', exact: true })).toBeVisible();
+  await snap('empty');
+  await add.click();
+  await app.getByLabel('Name').fill(marker);
+  await app.getByLabel('Due date').fill('2030-05-06');
+  await app.getByLabel('Direction').selectOption({ label: 'Lent' });
+  await app.getByText('Save record').click();
+  await expect(app.getByText(marker)).toBeVisible();
+  await p.reload();
+  await expect(app.getByText(marker)).toBeVisible({ timeout: 15000 });
+  await expect(p.locator('body')).not.toContainText(marker);
+  expect(
+    await p.locator(selector).evaluate((node: HTMLIFrameElement) => node.contentDocument === null)
+  ).toBeTruthy();
+  await app.getByRole('button', { name: 'Borrowed', exact: true }).click();
+  await expect(app.getByText(marker)).toBeHidden();
+  await app.getByRole('button', { name: 'Lent', exact: true }).click();
+  await expect(app.getByText(marker)).toBeVisible();
+  await snap('active');
   await p.goto('/?view=map');
   if (!(await p.locator('#personalAssistantInput').isVisible()))
     await p.locator('#personalAssistantLauncher').click();

@@ -48,7 +48,7 @@ async function build(p: Page, name: string, goal: string, vault: string) {
   await click(review, 'Use automatic placement');
   await click(review, 'Create workspace');
   await click(review, `Open ${name}`);
-  await p.getByRole('link', { name: 'Private app', exact: true }).first().click();
+  await p.getByRole('link', { name: 'Records & recovery', exact: true }).first().click();
   await p.getByRole('combobox', { name: 'Vault' }).selectOption(vault);
   await click(p, 'Open private app');
   const design = p.getByLabel('Describe the design');
@@ -286,7 +286,7 @@ test('two conversations, private review, recovery and an untrusted design round 
     expect(fresh.ok()).toBeTruthy();
     const folder = (await fresh.json()).folder;
     await p.goto(`/workspaces/${folder.folder_slug}?mode=details`);
-    await p.getByRole('link', { name: 'Private app' }).first().click();
+    await p.getByRole('link', { name: 'Records & recovery' }).first().click();
     await p.getByRole('combobox', { name: 'Vault' }).selectOption(vault);
     await click(p, 'Open private app');
     await p.setViewportSize({ width: 390, height: 844 });
