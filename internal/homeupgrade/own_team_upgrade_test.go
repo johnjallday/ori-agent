@@ -82,6 +82,34 @@ func TestUpgradeAddsTheBasesOwnTeam(t *testing.T) {
 	}
 }
 
+// A Base that never took the release with the tag kinds takes one that also
+// adds its own team in a single review, as a Base on music 0.12.0 does with
+// 0.14.0: the two classes are accepted together and the plan names both.
+func TestUpgradeTakesTagKindsAndTheBasesOwnTeamTogether(t *testing.T) {
+	h := newHarness(t)
+	pinInstalledTags(t, h, musicTagsCard())
+	giveNextKinds(h, musicTagKinds())
+	giveNextOwnTeam(h)
+	review, err := h.service.Review(t.Context(), "local", testPlugin)
+	if err != nil {
+		t.Fatalf("a release with tag kinds and the Base's own team was refused: %v", err)
+	}
+	program := review.Plan.Programs[0]
+	if program.TagKinds == nil || !program.TagKinds.Added || len(program.TagKinds.Kinds) != 3 {
+		t.Fatalf("plan kinds = %+v", program.TagKinds)
+	}
+	if program.AddsProjectTeam == nil || program.AddsProjectTeam.BlueprintID != "plain-song" {
+		t.Fatalf("plan team = %+v", program.AddsProjectTeam)
+	}
+	operation, err := h.service.Commit(t.Context(), "local", testPlugin, review.Token)
+	if err != nil || operation.Status != StatusSucceeded {
+		t.Fatalf("commit = %#v, %v", operation, err)
+	}
+	if state := h.homeState(t); state.HomeProvider.PluginVersion != h.plugins.next.Version {
+		t.Fatalf("Base after the update = %+v", state.HomeProvider)
+	}
+}
+
 func TestUpgradeRefusesEveryOtherTeamChange(t *testing.T) {
 	cases := map[string]func(*harness){
 		"without the feature": func(h *harness) {
