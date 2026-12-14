@@ -168,6 +168,37 @@ test('local PDF previews navigate the filtered list and reject stale files', asy
   await capture('image');
 });
 
+test('similar names offer local comparison without sending or changing selection', async ({
+  page
+}) => {
+  const { src, station, room, capture, select, button } = await desk(page);
+  const calls: string[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/download-chat')) calls.push(r.postDataJSON().question || 'review');
+    if (r.url().endsWith('/download-batch')) calls.push(r.postDataJSON().action);
+  });
+  await station.press('Enter');
+  await select('Readme.md').check();
+  await room.getByRole('button', { name: /Proposal.txt/ }).click();
+  await expect(room).toContainText('Similar names only. No duplicates verified.');
+  await button('Compare contents').focus();
+  await capture('group-compare');
+  await button('Compare contents').press('Enter');
+  await expect(room).toContainText('Different contents');
+  expect(calls).toEqual(['compare']);
+  await button('Explain differences').click();
+  await expect(room).toContainText('Review the files manually.');
+  await expect(room).not.toContainText('Readme.md');
+  expect(calls).toEqual(['compare', 'review']);
+  await page.keyboard.press('Escape');
+  await expect(select('Readme.md')).toBeChecked();
+  writeFileSync(join(src, 'Proposal v1.txt'), 'replacement');
+  await button('Compare contents').click();
+  await expect(room).toContainText('Inconclusive');
+  await capture('inconclusive');
+  expect(calls).toEqual(['compare', 'review', 'compare']);
+});
+
 test('manual mixed review includes hidden files, cancels, and restores after reload', async ({
   page
 }) => {
@@ -375,9 +406,17 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
     unchanged();
     await button('Suggest folders for all 14…').click();
     await room.getByLabel('Where should the lead look?').selectOption('*');
-    await expect(room).toContainText('Approved destinations · 3');
+    const summary = room.getByText('Approved destinations · 3', { exact: false });
+    await expect(summary).toBeVisible();
+    const names = room.locator('details li');
+    await expect(names.first()).toBeHidden();
+    await summary.press('Enter');
+    await expect(names.first()).toBeVisible();
+    expect((await names.allTextContents()).sort()).toEqual(['Downloads', 'Projects', 'Records']);
     expect(inputs).toHaveLength(0);
     await capture('scope');
+    await summary.click();
+    await expect(names.first()).toBeHidden();
     await button('Ask lead').click();
     await expect(room).toContainText('9 proposed moves · 5 undecided');
     expect(inputs).toHaveLength(1);
@@ -502,6 +541,12 @@ test('live Inbox chat reads only approved PDFs, follows up, resets and refuses r
   await more(page, 'Compare contents');
   await expect(room).toContainText('Different contents');
   await capture('different');
+  await button('Explain differences').click();
+  await expect(room.getByLabel('Question', { exact: true })).toHaveValue(
+    'What changed between these files?'
+  );
+  await expect(room.getByLabel('Allow agent to read these files')).not.toBeChecked();
+  await capture('explain-review');
   await page.keyboard.press('Escape');
   await search.fill('v2.pdf');
   await button('Ask agent').press('Enter');

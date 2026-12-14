@@ -1,4 +1,5 @@
 import { downloadsAnswer } from './downloads-answer.js';
+import { differences } from './downloads-chat.js';
 
 const labels = { later: 'Decide later', keep: 'Keep here', trash: 'Move to Trash…' };
 const original = row => ({ path: row.meta.path, selection: row.meta.moveSelection });
@@ -65,7 +66,7 @@ export function inboxBatches({
       more.setAttribute('aria-expanded', String(open));
       if (open) (last ? menu.lastChild : menu.firstChild).focus();
     }
-    if (rows.length === 2) menu.append(button('Compare contents', () => compare(rows)));
+    if (rows.length === 2) menu.append(button('Compare contents', () => compare(rows, hidden)));
     menu.append(
       button('Suggest folders', () => ask(rows, hidden)),
       button('Keep here', () => edit(rows, hidden, 'keep')),
@@ -100,7 +101,7 @@ export function inboxBatches({
       wrap
     );
   }
-  async function compare(rows) {
+  async function compare(rows, hidden = 0) {
     const { panel, status, current } = view('Compare locally');
     status.textContent = 'Comparing bytes on this Mac…';
     for (const row of rows) panel.append(node('strong', row.label, 'dm-path'));
@@ -112,13 +113,19 @@ export function inboxBatches({
       )
     );
     const result = await call('compare', { items: rows.map(original) }).catch(() => null);
-    if (current())
-      status.textContent =
-        { identical: 'Identical contents', different: 'Different contents' }[result?.comparison] ||
-        'Inconclusive. Check access, size and whether a file changed.';
+    if (!current()) return;
+    status.textContent =
+      { identical: 'Identical contents', different: 'Different contents' }[result?.comparison] ||
+      'Inconclusive. Check access and size, then refresh the Inbox if a file changed.';
+    if (result?.comparison === 'different') {
+      panel.append(
+        button('Explain differences', () => chat(rows, hidden, differences)),
+        node('p', 'Opens a new conversation. Review what to share before sending.', 'dm-note')
+      );
+    }
   }
   function ask(rows, hidden) {
-    const { panel, footer, status, current } = view('Ask your workspace lead');
+    const { panel, footer, status, current } = view('Suggest folders');
     status.textContent = `${rows.length} files${hidden ? ` · ${hidden} hidden by filters` : ''}. Only the listed filenames, types and destination names will be sent. No contents or comparison results.`;
     const names = node('details');
     names.append(node('summary', `Files to send · ${rows.length} of 200 max`));
@@ -154,10 +161,17 @@ export function inboxBatches({
         const options = await call('destinations', { scope });
         if (!current() || sequence !== generation) return;
         destinations = options;
+        const destinationsList = node('details');
+        const labels = node('ul');
+        for (const d of options)
+          labels.append(node('li', d.folder ? `${d.label}/${d.folder}` : d.label));
+        destinationsList.append(
+          node('summary', `Approved destinations · ${options.length} of 200 max`),
+          labels
+        );
         list.replaceChildren(
-          node('h3', `Approved destinations · ${options.length} of 200 max`),
-          node('p', options.map(destinationLabel).join(' · ')),
-          node('p', 'Up to 32 links, two levels deep. New folders require your tick.')
+          destinationsList,
+          node('p', 'Up to 32 links, two levels deep. New folders require your tick.', 'dm-note')
         );
         send.disabled = false;
       } catch {
@@ -475,5 +489,5 @@ export function inboxBatches({
       if (screen.current()) host.textContent = 'Inbox history unavailable. Check access.';
     }
   }
-  return { controls, history };
+  return { controls, compare, history };
 }

@@ -118,6 +118,7 @@ export function renderInboxList({
   page,
   state,
   preview,
+  compare,
   selectionActions
 }) {
   const { selected, expanded } = state;
@@ -245,6 +246,13 @@ export function renderInboxList({
           node('span', 'Similar names only. No duplicates verified.')
         );
         if (!members.hidden && !members.childElementCount) {
+          if (compare) {
+            members.append(
+              rows.length === 2
+                ? button('Compare contents', () => compare(rows), 'dm-compare')
+                : node('p', 'Select two files, then choose More → Compare contents.', 'dm-note')
+            );
+          }
           members.append(...rows.map(file));
           sync();
         }

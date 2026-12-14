@@ -239,6 +239,7 @@ export function openInbox({
     );
     if (report) tools.append(button('View report', report));
     panel.append(tools);
+    const batch = page.readOnly ? null : batches();
     if (answer.count)
       renderInboxList({
         node,
@@ -247,7 +248,8 @@ export function openInbox({
         footer,
         page,
         state,
-        selectionActions: page.readOnly ? null : batches().controls,
+        selectionActions: batch?.controls,
+        compare: batch?.compare,
         preview(row, visible) {
           returnTo = { row, scroll: dialog.scrollTop };
           review(visible, visible.indexOf(row));

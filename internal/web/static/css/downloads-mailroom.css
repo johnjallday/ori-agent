@@ -183,6 +183,15 @@
 .dm-members {
   margin-left: 28px;
 }
+.dm-members .dm-compare {
+  background: var(--wash);
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.dm-panel details li {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
 .dm-selection {
   flex-wrap: wrap;
   width: 100%;
