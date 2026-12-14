@@ -289,11 +289,16 @@ func providerUpgradeProjectTeamAddition(team homeupgrade.PlanProjectTeam) string
 	default:
 		apps = strings.Join(team.Apps[:len(team.Apps)-1], ", ") + " and " + team.Apps[len(team.Apps)-1]
 	}
-	line := "Adds a team for songs made in " + apps
+	// The package's own word for its projects, as the other lines use it.
+	noun := strings.ToLower(strings.TrimSpace(team.NounPlural))
+	if noun == "" {
+		noun = "projects"
+	}
+	line := "Adds a team for " + noun + " made in " + apps
 	if len(team.RoleLabels) == 1 && strings.TrimSpace(team.RoleLabels[0]) != "" {
 		line += ", with a " + strings.TrimSpace(team.RoleLabels[0]) + " you can add later"
 	}
-	return line + ". Songs keep the team they have, and nothing is put on the map until you press it."
+	return line + ". " + strings.ToUpper(noun[:1]) + noun[1:] + " keep the team they have, and nothing is put on the map until you press it."
 }
 
 type providerUpgradeCommitRequest struct {

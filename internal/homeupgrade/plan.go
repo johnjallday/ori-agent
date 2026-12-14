@@ -234,6 +234,9 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 			}
 			teamAttached = true
 			addsTeam = planProjectTeam(*addedTeam)
+			if card := nextHomes[index].ProjectCard; card != nil {
+				addsTeam.NounPlural = card.NounPlural
+			}
 		}
 		home := currentHomes[index]
 		// An added card, or fields appended to one, puts the newer card's words

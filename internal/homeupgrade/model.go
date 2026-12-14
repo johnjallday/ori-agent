@@ -189,12 +189,14 @@ type PlanProgram struct {
 }
 
 // PlanProjectTeam is an added song team as the review names it: its role
-// labels and, by the host table's names for its file types, the apps whose
-// songs it takes.
+// labels, by the host table's names for its file types the apps whose
+// projects it takes, and the newer card's plural noun for those projects
+// (empty when the Base declares no card).
 type PlanProjectTeam struct {
 	BlueprintID string   `json:"blueprint_id"`
 	RoleLabels  []string `json:"role_labels,omitempty"`
 	Apps        []string `json:"apps,omitempty"`
+	NounPlural  string   `json:"noun_plural,omitempty"`
 }
 
 // PlanTagKinds is the kinds an upgrade brings to the tags field labelled
