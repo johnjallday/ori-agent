@@ -17,6 +17,17 @@ var ErrAppChanged = errors.New("private workspace changed")
 // WorkspaceApp reads when data is nil, otherwise compares and swaps. The
 // revision is authenticated too: a ciphertext cannot move to another row.
 func (s *Store) WorkspaceApp(ctx context.Context, id, owner, workspace string, revision int64, data []byte) ([]byte, int64, error) {
+	return s.workspaceValue(ctx, id, owner, workspace, appScope(id, owner, workspace), revision, data)
+}
+
+// WorkspaceDesignDraft has its own authenticated namespace. A discovery turn
+// never changes the active revision, enrolls a schedule or creates a record.
+func (s *Store) WorkspaceDesignDraft(ctx context.Context, id, owner, workspace string, revision int64, data []byte) ([]byte, int64, error) {
+	key, _ := json.Marshal([4]string{"ori/workspace-design-draft/v1", id, owner, workspace})
+	return s.workspaceValue(ctx, id, owner, workspace, sha256.Sum256(key), revision, data)
+}
+
+func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string, index [32]byte, revision int64, data []byte) ([]byte, int64, error) {
 	if id == "" || id != normalizeVaultID(id) || owner == "" || workspace == "" || revision < 0 {
 		return nil, 0, ErrPermissionDenied
 	}
@@ -42,7 +53,6 @@ func (s *Store) WorkspaceApp(ctx context.Context, id, owner, workspace string, r
 	if err != nil {
 		return nil, 0, err
 	}
-	index := appScope(id, owner, workspace)
 	aad := func(n int64) []byte { b, _ := json.Marshal(n); return append(index[:], b...) }
 	if data == nil {
 		var exists bool

@@ -14,6 +14,7 @@ import (
 )
 
 type Design struct {
+	ManualOnly   bool         `json:"manual_only,omitempty"`
 	Requires     Requirements `json:"requires"`
 	Statements   bool         `json:"statements,omitempty"`
 	Collection   string       `json:"collection"`
@@ -37,6 +38,7 @@ type Record struct {
 	Corrected bool              `json:"corrected"`
 }
 type State struct {
+	Applied     string                `json:"applied,omitempty"`
 	Routine     *Routine              `json:"routine,omitempty"`
 	Runs        []Run                 `json:"runs,omitempty"`
 	Calculated  map[string]string     `json:"calculated,omitempty"`
@@ -59,7 +61,7 @@ var (
 )
 
 func (d Design) validate(current *Design) error {
-	if !d.validRequirements() || d.PendingFirst && d.first("check") == "" {
+	if d.ManualOnly && !d.Statements || !d.validRequirements() || d.PendingFirst && d.first("check") == "" {
 		return errDesign
 	}
 	if d.Statements && (!slices.Equal(d.Fields, statementFields) || d.Form != "") {
@@ -188,6 +190,12 @@ func localDesign(goal string, current *Design) (Design, error) {
 		d.Fields = slices.Clone(statementFields)
 	}
 	if d.Statements {
+		if strings.Contains(text, "manual only") {
+			d.ManualOnly = true
+		}
+		if strings.Contains(text, "show sample issuers") {
+			d.ManualOnly = false
+		}
 		if e := d.extend(text); e != nil {
 			return Design{}, e
 		}
@@ -215,7 +223,7 @@ func localDesign(goal string, current *Design) (Design, error) {
 		}
 		for _, part := range fieldSeparator.Split(fields, -1) {
 			name := strings.TrimSpace(strings.Trim(part, ". "))
-			if !label.MatchString(name) || strings.Contains(name, "due") || strings.Contains(name, "return") || strings.Contains(name, "review") || strings.Contains(name, "remind") {
+			if !label.MatchString(name) || strings.HasPrefix(name, "i ") || strings.Contains(name, "dashboard") || strings.Contains(name, "chart") || strings.Contains(name, "calculate") || strings.Contains(name, "form") || strings.Contains(name, "due") || strings.Contains(name, "return") || strings.Contains(name, "review") || strings.Contains(name, "remind") {
 				continue
 			}
 			kind := "text"

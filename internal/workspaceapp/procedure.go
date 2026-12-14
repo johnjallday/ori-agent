@@ -201,7 +201,7 @@ func (p *Procedure) read(now time.Time) {
 	p.Preview = &preview
 }
 func (s *State) procedure(c command, now time.Time) error {
-	if s.Active == nil || !s.Active.Statements || !slices.Contains(issuers, c.Issuer) {
+	if s.Active == nil || !s.Active.Statements || s.Active.ManualOnly && c.Action != "revoke" || !slices.Contains(issuers, c.Issuer) {
 		return errProcedure
 	}
 	if s.Sources == nil {

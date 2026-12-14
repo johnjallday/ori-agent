@@ -18,6 +18,7 @@ import {
   composerLabel
 } from './personal-assistant-recipient.js';
 import { fileQuestion } from './file-filters.js';
+import { routeDesignTurn } from './workspace-app-conversation.js';
 import { reviewFileQuestion } from './file-agent-search.js';
 import { firstQuestionPresentation } from './commander-question-memory.js';
 import { createLeadWelcome } from './personal-assistant-lead-welcome.js';
@@ -2712,6 +2713,15 @@ async function deliver({ who, entry, text, composerDraft, typed, prepared = fals
   }
   filingVisit = null;
   if (!prepared && who.personal && requestsFilingHere(typed)) return offerFilingHere(typed);
+  if (
+    !prepared &&
+    !window.PersonalAssistantFolderContext?.hasFolder?.() &&
+    !window.PersonalAssistantLink?.hasLink?.() &&
+    routeDesignTurn(typed, routeContext(), entry, who)
+  ) {
+    clearComposer();
+    return true;
+  }
   // Inspect the next-message choice before routing, without changing the
   // draft or allowing a second Send/recipient switch during this bounded read.
   state.pending = true;

@@ -34,6 +34,7 @@ import {
 } from './workspace-map-folder-details.js';
 import { workspaceNavigationHTML, workspaceSettingsHTML } from './workspace-command-chrome.js';
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
+import { offerWorkspaceDesign } from './workspace-app-conversation.js';
 import { WorkspacePanels } from './workspace-panels.js';
 import { libraryToSetUp } from './home-library-badges.js';
 import {
@@ -3319,6 +3320,19 @@ export class WorkspaceCommandView {
     }
     this.bindConfigDrafts();
     bindOverview(this);
+    const designMain = this.container.querySelector?.('.ws-cmd-overview .ws-cmd-main');
+    if (
+      designMain?.prepend &&
+      (ws.agent_count || this.roleRoster?.filled_count) &&
+      isOrdinaryWorkspace(ws) &&
+      typeof window !== 'undefined' &&
+      window.fetch
+    ) {
+      const host = document.createElement('div');
+      host.className = 'workspace-design-slot';
+      designMain.prepend(host);
+      void offerWorkspaceDesign(host, ws).catch(() => {});
+    }
     if (parentGroupFocus) this.restoreParentGroupFocus(this.container.querySelector('.ws-cmd-nav'));
     this.bindBuildSummary();
     this.bindReadout();

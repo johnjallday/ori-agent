@@ -25,22 +25,33 @@ export function nameOnReopen(typed, created) {
   return created ? '' : String(typed ?? '');
 }
 
-async function reviewName(name, id, folder, startFresh) {
+async function reviewName(name, id, folder, startFresh, withManager) {
   const response = await fetch('/api/workspaces/template-agent-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ blank: true, workspace_name: name })
   });
   const plan = response.ok && (await response.json());
-  if (!plan?.revision) throw new Error('Could not verify the empty team. Nothing was created.');
+  if (!plan?.revision) throw new Error('Could not verify the team. Nothing was created.');
+  if (withManager && (!plan.entry_agent_name || !plan.system_model_configured || folder)) {
+    throw new Error(
+      'Check the default model and create without a linked folder. Nothing was created.'
+    );
+  }
   return reviewCreationOperation(fetch, id, {
     ...(folder ? { read_only_folder_token: folder.token } : {}),
     name,
     entry_point: 'new_workspace',
     blank: true,
-    create_template_agents: false,
-    team_intent: { version: 1, mode: 'agentless', plan_revision: plan.revision },
-    role_staffing: [],
+    create_template_agents: Boolean(withManager),
+    team_intent: {
+      version: 1,
+      mode: withManager ? 'staffed' : 'agentless',
+      plan_revision: plan.revision
+    },
+    role_staffing: withManager
+      ? [{ role_id: 'manager', mode: 'create', name: plan.entry_agent_name }]
+      : [],
     ...(startFresh ? { trash_twin: TRASH_TWIN_START_FRESH } : {})
   });
 }
@@ -72,6 +83,17 @@ function mount(dialog) {
   const review = form.querySelector('[data-review-request]');
   const field = form.querySelector('[data-creation-material]');
   let busy, reference, blocked, submission, finished;
+  let designRequest = '';
+  const designNote = document.createElement('p');
+  designNote.hidden = true;
+  field.before(designNote);
+  dialog.addEventListener('workspace-design-request', event => {
+    if (busy || reference || blocked) return;
+    designRequest = event.detail;
+    designNote.textContent = `Create a blank workspace with one new Manager using your default model. Then review this design there: ${designRequest}. No tracker or routine starts until you approve it.`;
+    designNote.hidden = false;
+    paint();
+  });
   const material = mountCreationMaterial(field, name, paint);
 
   function paint() {
@@ -81,7 +103,11 @@ function mount(dialog) {
     review.hidden = !blocked && !reference;
     cancel.textContent = reference || blocked || finished ? 'Close' : 'Cancel';
     submit.hidden = finished;
-    submit.textContent = reference ? 'Check status' : 'Create';
+    submit.textContent = reference
+      ? 'Check status'
+      : designRequest
+        ? 'Create with manager'
+        : 'Create';
     submit.disabled =
       busy ||
       blocked ||
@@ -125,6 +151,11 @@ function mount(dialog) {
     if (busy) e.preventDefault();
   });
   dialog.addEventListener('hidden.bs.modal', () => material.reset());
+  dialog.addEventListener('hidden.bs.modal', () => {
+    designRequest = '';
+    designNote.hidden = true;
+    designNote.textContent = '';
+  });
   review.addEventListener('click', () => {
     dialog.addEventListener(
       'hidden.bs.modal',
@@ -170,12 +201,18 @@ function mount(dialog) {
             name.value.trim(),
             material.id,
             material.folder,
-            twin.action === 'fresh'
+            twin.action === 'fresh',
+            Boolean(designRequest)
           );
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);
           reference = reviewed;
-          submission = { reference: reviewed, files: [...material.files], folder: material.folder };
+          submission = {
+            reference: reviewed,
+            files: [...material.files],
+            folder: material.folder,
+            designRequest
+          };
         }
       }
       outcome ||= await observeCreationOperation(fetch, reference);
@@ -194,10 +231,21 @@ function mount(dialog) {
         }
         const files = mine ? await submission.copies : [];
         const link = outcome.result.read_only_folder;
+        let designIssue = '';
+        if (mine && submission.designRequest) {
+          try {
+            const { carryDesign } = await import('./workspace-app-conversation.js');
+            await carryDesign(outcome.result.folder.id, reference, submission.designRequest);
+          } catch {
+            designIssue =
+              'The design could not follow you. Ask your assistant again in the new workspace.';
+          }
+        }
         releaseCreationReference(localStorage, reference);
         reference = null;
         if (
           mine &&
+          !designIssue &&
           files.every(file => file.state === 'Copied') &&
           (!submission.folder || link === 'linked')
         ) {
@@ -210,6 +258,7 @@ function mount(dialog) {
         previous.hidden = false;
         finished = true;
         const report = files.map(file => `${file.state}: ${file.name}.`);
+        if (designIssue) report.push(designIssue);
         if (link && link !== 'linked')
           report.push(
             link === 'not_linked'

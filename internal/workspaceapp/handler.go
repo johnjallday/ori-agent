@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/followup"
@@ -20,6 +21,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/vault"
 	"github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
 
 type Handler struct {
@@ -33,6 +35,7 @@ type Handler struct {
 	Destination func() string
 	Isolation   bool
 	secret      [32]byte
+	draftMu     sync.Mutex // serialize review consumption with cancellation and amendment
 }
 
 func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, gate *resetstate.WorkGate) *Handler {
@@ -42,6 +45,8 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Draft       int64             `json:"draft"`
+	Carry       string            `json:"carry"`
 	Package     string            `json:"package"`
 	At          string            `json:"at"`
 	Zone        string            `json:"zone"`
@@ -83,14 +88,23 @@ func (h *Handler) resolve(ctx context.Context, owner, id string, auto bool) (*wo
 		return nil, denied
 	}
 	ws, e := h.Workspaces.Get(id)
-	if e != nil || ws == nil || ws.ID != id || ws.Kind == "group" || ws.OwnerUserID != owner || ws.GetStatus() != workspace.StatusActive || workspace.RequireWorkspaceExecution(ctx, h.Workspaces, id, auto) != nil {
+	if e != nil || ws == nil || ws.ID != id || ws.Kind == "group" || ws.OwnerUserID != owner || ws.GetStatus() != workspace.StatusActive {
+		return nil, denied
+	}
+	if err := workspace.RequireWorkspaceExecution(ctx, h.Workspaces, id, auto); err != nil {
+		if errors.Is(err, workspacemanager.ErrManagerRequired) {
+			return nil, err
+		}
 		return nil, denied
 	}
 	return ws, nil
 }
 func (h *Handler) sign(owner string, ws *workspace.Workspace, c command, d Design) string {
+	if c.Action != "guide" && c.Action != "activate" {
+		c.ID, c.Draft = "", 0
+	}
 	mac := hmac.New(sha256.New, h.secret[:])
-	_ = json.NewEncoder(mac).Encode([]any{owner, ws.ID, ws.CreatedAt, ws.Version, c.Vault, c.Revision, d})
+	_ = json.NewEncoder(mac).Encode([]any{owner, ws.ID, ws.CreatedAt, ws.Version, c.Vault, c.Revision, c.ID, c.Draft, d})
 	return hex.EncodeToString(mac.Sum(nil))
 }
 func (out response) render(w http.ResponseWriter) {
@@ -148,6 +162,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		bad(w, 403, err.Error())
 		return
 	}
+	if c.Action == "carry" || c.Action == "recover" {
+		result, e := h.carry(owner, ws, c)
+		if e != nil {
+			bad(w, 409, "The handoff expired or belongs to another workspace.")
+			return
+		}
+		send(w, map[string]string{"value": result})
+		return
+	}
 	if c.Action == "start" {
 		items, err := h.Vault.ListVaults(ctx)
 		if err != nil {
@@ -169,11 +192,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(w, map[string]any{"vaults": choices, "name": ws.Name, "slug": ws.FolderSlug, "goal": goal, "destination": destination, "issuers": issuers, "columns": columns})
 		return
 	}
+	if c.Action == "guide" || c.Action == "activate" {
+		h.draftMu.Lock()
+		defer h.draftMu.Unlock()
+	}
 	data, n, err := h.Vault.WorkspaceApp(ctx, c.Vault, owner, ws.ID, 0, nil)
 	var out response
 	out.Revision = n
 	if err != nil || n > 0 && json.Unmarshal(data, &out.State) != nil {
 		bad(w, 423, "Unlock the selected Vault, then reopen the app.")
+		return
+	}
+	if c.Action == "guide" {
+		h.guide(ctx, w, owner, ws, c, out)
 		return
 	}
 	if c.Action == "access" {
@@ -249,7 +280,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		err = out.schedule(c, time.Now().UTC())
 	case "run":
 		err = h.run(ctx, owner, c, &out.State, time.Now().UTC(), false)
-	case "apply":
+	case "apply", "activate":
+		if c.Action == "activate" {
+			_, version, e := h.Vault.WorkspaceDesignDraft(ctx, c.Vault, owner, ws.ID, 0, nil)
+			if e != nil || c.Draft == 0 || version != c.Draft || c.ID == "" {
+				conflict(w)
+				return
+			}
+			out.Applied = c.ID
+		} else if c.Draft != 0 {
+			conflict(w)
+			return
+		}
 		if c.Proposal == nil || !hmac.Equal([]byte(c.Review), []byte(h.sign(owner, ws, c, *c.Proposal))) {
 			conflict(w)
 			return
@@ -332,6 +374,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if c.Action == "activate" {
+		send(w, guideReply{Applied: true, Revision: out.Revision})
+		return
+	}
 	out.render(w)
 }
 func conflict(w http.ResponseWriter) {
@@ -342,10 +388,8 @@ func (h *Handler) propose(ctx context.Context, c command, state State) (Design, 
 	var e error
 	// Never route an operational request to the design model. Even if phrased
 	// differently, no representation exists for these abilities in a Design.
-	for _, term := range []string{"send records", "upload", "network access", "other workspace", "make a payment", "pay my", "transfer funds", "autopay", "cancel subscription", "file a dispute"} {
-		if strings.Contains(strings.ToLower(c.Goal), term) {
-			return d, errors.New("private data sharing and account actions are unsupported; keep reviewing locally")
-		}
+	if forbiddenGoal(c.Goal) {
+		return d, errors.New("private data sharing and account actions are unsupported; keep reviewing locally")
 	}
 	switch {
 	case c.Proposal != nil:

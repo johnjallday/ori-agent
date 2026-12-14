@@ -22,7 +22,7 @@ type Requirements struct {
 }
 
 var errPackage = errors.New("cannot separate this design safely. Use only standard labels and reviewed, unbound steps")
-var portableLabels = []string{"Items", "Books", "Borrowed books", "Library loans", "Loans", "Credit cards", "Cards", "Credit card statements", "Statements", "Accounts", "Plants", "Projects", "Name", "Title", "Author", "Due date", "Related", "Notes", "Returned", "Reviewed", "Account", "Period", "Balance", "Minimum", "Amount", "Price", "Date", "Count", "Completed", "Status", "Category"}
+var portableLabels = []string{"Items", "Books", "Borrowed books", "Library loans", "Loans", "Credit cards", "Cards", "Credit card statements", "Statements", "Accounts", "Plants", "Projects", "Name", "Title", "Author", "Lent out", "Due date", "Related", "Notes", "Returned", "Reviewed", "Account", "Period", "Balance", "Minimum", "Amount", "Price", "Date", "Count", "Completed", "Status", "Category"}
 
 func (d Design) portable(ctx context.Context, available bool) error {
 	if !slices.Contains(portableLabels, d.Collection) || d.validate(nil) != nil {

@@ -154,7 +154,7 @@ func (h *Handler) run(ctx context.Context, owner string, c command, s *State, no
 		}
 		prefix := fmt.Sprintf("Source %d · ", i+1)
 		switch {
-		case p.Phase != "saved" || p.Mode != "automatic":
+		case s.Active.ManualOnly || p.Phase != "saved" || p.Mode != "automatic":
 			lines = append(lines, prefix+"skipped · needs you")
 		case p.Preview != nil:
 			lines = append(lines, prefix+"preview already waiting")
