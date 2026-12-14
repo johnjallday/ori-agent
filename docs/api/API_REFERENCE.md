@@ -3561,7 +3561,7 @@ Library activation (`…/activation/review` and `…/commit`) only connects a pr
 
 **Endpoint:** `GET /api/workspaces/{homeID}/assistant-program/library/staffing`
 
-Inert preview for projects not yet connected: `{ sharing, plan, agent_name, role_label, message, others? }`. `plan` is `create` (the first project makes the shared assistant), `join` (it exists), or a reason it cannot be added (below), with `message`. It reserves nothing. It is the Base-level team's plan; `?entry_id=` makes it that song's own team's (the team its file type names). `others` are the same plans for the Base's other teams.
+Inert preview for projects not yet connected: `{ sharing, plan, agent_name, role_label, message, blueprint_id?, others? }`. `plan` is `create` (the first project makes the shared assistant), `join` (it exists), or a reason it cannot be added (below), with `message`. It reserves nothing. It is the Base-level team's plan; `?entry_id=` makes it that song's own team's (the team its file type names). `blueprint_id` names the plan's team the way a song's activation read does (`plugin:<plugin>:<blueprint>`). `others` are the same plans for the Base's other teams, so a review of several songs can say which assistant each one gets: a song of another team joins that team's assistant only when the Base already has it and it is switched on.
 
 **Endpoint:** `GET /api/workspaces/{homeID}/assistant-program/library/projects/{entryID}/staffing`
 
