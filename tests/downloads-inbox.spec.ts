@@ -91,3 +91,51 @@ test('select, filter and preview a snapshot without sorting on disk', async ({ p
   unchanged();
   expect(requests).toEqual(['preview']);
 });
+
+test('manual mixed review includes hidden files, cancels, and restores after reload', async ({
+  page
+}) => {
+  const { unchanged, station, room, capture, select, button } = await desk(page);
+  await station.press('Enter');
+  await select('group Proof.pdf').check();
+  await button('Compare').click();
+  await expect(room).toContainText('Identical contents');
+  await capture('compare');
+  await page.keyboard.press('Escape');
+  await button('Clear').click();
+  await select('group Mix.wav').check();
+  await button('Compare').click();
+  await expect(room).toContainText('Different contents');
+  await page.keyboard.press('Escape');
+  await button('Clear').click();
+  await select('Setup.dmg').check();
+  await select('Readme.md').check();
+  await room.getByLabel('Search filenames').fill('Invoice');
+  await select('all visible').check();
+  await button('Move to Trash…').click();
+  await expect(room).toContainText('2 hidden by filters');
+  await room.getByLabel('Browse destinations').selectOption({ label: 'Projects' });
+  await room.getByLabel('Destination for Invoice.pdf').selectOption({ label: 'Projects' });
+  await room.getByLabel('Destination for Readme.md').selectOption({ label: 'Keep here' });
+  await capture('manual');
+  await button('Review changes').click();
+  await expect(button('Confirm including Trash')).toBeVisible();
+  for (const name of ['Setup.dmg', 'Readme.md', 'Invoice.pdf'])
+    await expect(room).toContainText(name);
+  await capture('mixed-confirm');
+  await button('Cancel').click();
+  unchanged();
+  await button('Review changes').click();
+  await button('Confirm including Trash').click();
+  await expect(room).toContainText('1 moved · 1 kept · 1 trashed');
+  await expect(room).toContainText('11 remaining');
+  await capture('manual-receipt');
+  await page.reload();
+  await station.press('Enter');
+  await button('History').click();
+  await button('Undo batch').click();
+  await expect(room).toContainText('14 remaining');
+  await expect(button('Undo batch')).toHaveCount(0);
+  unchanged();
+  await capture('manual-undo');
+});

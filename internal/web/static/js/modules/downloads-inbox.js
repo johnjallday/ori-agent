@@ -1,4 +1,5 @@
 import { downloadActions } from './downloads-handoff.js';
+import { inboxBatches } from './downloads-batch.js';
 import { downloadsAnswer } from './downloads-answer.js';
 import { renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
@@ -95,6 +96,20 @@ export function openInbox({
     reload: load,
     reloadIfClosed: () => refresh().catch(() => {})
   });
+  function batches() {
+    return inboxBatches({
+      node,
+      button,
+      view,
+      request: body => downloadRequest(base + '/download-batch', body),
+      back: list,
+      load,
+      refresh,
+      link,
+      places: places || [],
+      ticketButton: actions.ticketButton
+    });
+  }
   async function complete(row, message, filingID = '') {
     const { panel, status, current, footer } = view(row.label, () => load());
     // Back and History can run before the post-move read finishes.
@@ -216,6 +231,7 @@ export function openInbox({
         footer,
         page,
         state,
+        selectionActions: page.readOnly ? null : batches().controls,
         preview(row) {
           returnTo = row;
           review({ row, match: matchPlace(row.label, places) });
@@ -230,7 +246,7 @@ export function openInbox({
     }
   }
   function review({ row, match }) {
-    const { panel, status, current, busy } = view(row.label);
+    const { panel, status, current } = view(row.label);
     status.textContent = match
       ? 'Name matches the linked folder “' + match.name + '”.'
       : 'Choose what happens to this file.';
@@ -242,43 +258,14 @@ export function openInbox({
       page.readOnly ? [] : places
     );
     if (page.readOnly) return;
-    const keep = button('Leave in Downloads', async () => {
-      keep.disabled = true;
-      busy(true);
-      try {
-        const result = await downloadRequest(base + '/apply-folder-proposal', {
-          request_id: crypto.randomUUID(),
-          parent_selection: page.destinationSelection,
-          items: [{ path: row.meta.path, selection: row.meta.moveSelection }]
-        });
-        if (
-          result.moved !== 0 ||
-          result.outcomes?.length !== 1 ||
-          result.outcomes[0].path !== row.meta.path ||
-          result.outcomes[0].result !== 'stayed'
-        )
-          throw new Error();
-        if (current()) await complete(row, 'Left in Downloads.');
-        else void refresh().catch(() => {});
-      } catch {
-        if (current())
-          status.textContent = 'Could not confirm the review. Refresh Downloads and try again.';
-      } finally {
-        busy(false);
-      }
-    });
-    panel.append(keep);
-    panel.append(
-      node(
-        'p',
-        'Leaving it marks this file reviewed. The latest Files review replaces the previous Undo.',
-        'dm-note'
-      )
-    );
+    const controls = node('div', '', 'dm-selection');
+    batches().controls(controls, [row], [row], 0);
+    panel.append(controls);
   }
   async function historyView() {
     const { panel, status, footer, current, busy } = view('History', () => load());
     footer.replaceChildren(button('Back to inbox', () => load()));
+    void batches().history({ panel, status, current, busy });
     if (anchored && slug) void actions.filingHistory(sendID, panel, current, busy);
     status.textContent = 'Checking the last Files review…';
     let listing;

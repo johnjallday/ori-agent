@@ -36,7 +36,7 @@ func trashLinkedItem(parent *os.Root, name string, version SourceVersion, folder
 		return err
 	}
 	defer func() { _ = trash.Close() }()
-	return renameLinkedItem(parent, name, trash, version, folder, true)
+	return renameLinkedItem(parent, name, trash, name, version, folder, true)
 }
 
 // removeEmptyFolder removes a folder a move made, but only that very folder
@@ -60,15 +60,23 @@ func removeEmptyFolder(parent *os.Root, name, witness string) error {
 }
 
 func moveLinkedItem(parent *os.Root, name string, destination *os.Root, version SourceVersion, folder bool) error {
+	return moveLinkedAs(parent, name, destination, name, version, folder)
+}
+
+// A verified Trash receipt can have a different, collision-free leaf.
+func moveLinkedAs(parent *os.Root, name string, destination *os.Root, target string, version SourceVersion, folder bool) error {
 	to, err := destination.Open(".")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = to.Close() }()
-	return renameLinkedItem(parent, name, to, version, folder, false)
+	return renameLinkedItem(parent, name, to, target, version, folder, false)
 }
 
-func renameLinkedItem(parent *os.Root, name string, destination *os.File, version SourceVersion, folder, disambiguate bool) error {
+func renameLinkedItem(parent *os.Root, name string, destination *os.File, leaf string, version SourceVersion, folder, disambiguate bool) error {
+	if filepath.Base(leaf) != leaf || filepath.Base(name) != name || leaf == ".." || name == ".." {
+		return ErrSourceOutside
+	}
 	dir, err := parent.Open(".")
 	if err != nil {
 		return err
@@ -100,7 +108,7 @@ func renameLinkedItem(parent *os.Root, name string, destination *os.File, versio
 		ext = ""
 	}
 	for i := 0; i < 1000; i++ {
-		target := name
+		target := leaf
 		if i > 0 {
 			target = fmt.Sprintf("%s (%d)%s", name[:len(name)-len(ext)], i, ext)
 		}
