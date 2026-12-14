@@ -161,6 +161,10 @@ export function renderInboxList({
         else selected.delete(row);
       }
       sync();
+      // The selection bar can gain two rows on a phone. Keep the active
+      // checkbox above it when it grows, without jumping back to the top.
+      if (input.getBoundingClientRect().bottom > footer.getBoundingClientRect().top)
+        input.scrollIntoView({ block: 'center' });
     };
     return input;
   }

@@ -203,8 +203,8 @@ func (s *LinkedMoveStore) load() (linkedMovesDocument, error) {
 		return doc, err
 	}
 	if err := json.Unmarshal(data, &doc); err != nil || doc.Version != linkedMovesVersion {
-		// An unreadable file offers no Undo; the next move starts it again.
-		return linkedMovesDocument{Version: linkedMovesVersion, Records: map[string]LinkedMoveRecord{}}, nil
+		// Never let a read or the next move erase an unreadable Undo journal.
+		return linkedMovesDocument{}, errors.New("invalid linked move history")
 	}
 	if doc.Records == nil {
 		doc.Records = map[string]LinkedMoveRecord{}

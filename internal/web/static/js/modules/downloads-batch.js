@@ -142,6 +142,7 @@ export function inboxBatches({
     const destinations = options.filter(d => d.into !== link || d.folder);
     const reasons = new Map();
     const scope = `${rows.length} file${rows.length === 1 ? '' : 's'}${hidden ? ` · ${hidden} hidden by filters` : ''}`;
+    let leadName = '';
     const title = 'Review batch';
     function draw() {
       const { panel, status, footer, current } = view(title);
@@ -250,7 +251,13 @@ export function inboxBatches({
         update();
       }
       function update() {
-        proceed.disabled = batchItems(rows, choices, approved).every(c => c.decision === 'later');
+        const items = batchItems(rows, choices, approved);
+        proceed.disabled = items.every(c => c.decision === 'later');
+        if (leadName) {
+          const moves = items.filter(c => c.decision === 'move').length;
+          const later = items.filter(c => c.decision === 'later').length;
+          notice.textContent = `${leadName} · ${moves} proposed moves · ${later} undecided. Check every destination.`;
+        }
       }
       render();
       if (turn) {
@@ -280,8 +287,7 @@ export function inboxBatches({
               choices.set(row, choice);
               if (s.reason) reasons.set(choice, s.reason);
             }
-            const moves = rows.filter(row => typeof choices.get(row) !== 'string').length;
-            notice.textContent = `${lead} · ${moves} proposed moves · ${rows.filter(row => choices.get(row) === 'later').length} undecided. Check every destination.`;
+            leadName = lead;
             const focus =
               groups.contains(document.activeElement) &&
               document.activeElement.getAttribute('aria-label');

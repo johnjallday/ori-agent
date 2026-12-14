@@ -368,7 +368,7 @@ func (h *HTTPHandler) inboxItem(ref DirectoryReference, root *os.Root, id string
 		return err
 	}
 	if len(plan.review.Songs) > 0 {
-		return errors.New("This file belongs to a song. Review it in Files.")
+		return refuse(http.StatusConflict, "This file belongs to a song. Review it in Files.")
 	}
 	if commit == nil {
 		return nil
@@ -379,7 +379,7 @@ func (h *HTTPHandler) inboxItem(ref DirectoryReference, root *os.Root, id string
 			if trash != nil {
 				_ = trash.Close()
 			}
-			return errors.New("Trash unavailable on this disk. Check permissions.")
+			return refuse(http.StatusForbidden, "Trash unavailable on this disk. Check permissions.")
 		}
 		defer func() { _ = trash.Close() }()
 		e.RootID = trashID
@@ -395,7 +395,7 @@ func (h *HTTPHandler) inboxItem(ref DirectoryReference, root *os.Root, id string
 			}
 		}
 		if e.Leaf == "" {
-			return errors.New("No available name in Trash.")
+			return refuse(http.StatusConflict, "No available name in Trash.")
 		}
 		return commit.rename(root, trash, e)
 	}
@@ -409,7 +409,7 @@ func (h *HTTPHandler) inboxItem(ref DirectoryReference, root *os.Root, id string
 		}
 		made, witness, err := makeMoveFolder(destRoot, plan.newFolder)
 		if err != nil {
-			return errors.New("Could not create the folder. Check its name and permissions.")
+			return refuse(http.StatusConflict, "Could not create the folder. Check its name and permissions.")
 		}
 		defer func() { _ = made.Close() }()
 		e.Created, e.Witness = true, witness

@@ -153,6 +153,20 @@ func TestInboxStaleAndFailedFilesRemainPending(t *testing.T) {
 		})
 	}
 }
+func TestInboxUnreadableJournalStopsBeforeMutation(t *testing.T) {
+	requireMacMove(t)
+	f, docs, _ := mailroomFixture(t)
+	req := f.inboxPreview(t, f.inboxChoices(t)[:1]...)
+	putDownload(t, f.h.linkedMoves.path, "incomplete")
+	out, _ := proposalCall(t, f, f.h.DownloadBatch, "", req)
+	if out.Code != 503 || exists(t, filepath.Join(docs, "Notes.txt")) || !exists(t, filepath.Join(f.root, "Notes.txt")) {
+		t.Fatal("mutated without reliable history")
+	}
+	if data, err := os.ReadFile(f.h.linkedMoves.path); err != nil || string(data) != "incomplete" {
+		t.Fatal("overwrote unreadable history")
+	}
+}
+
 func TestInboxCompareOnlyExplicitOriginals(t *testing.T) {
 	requireMacMove(t)
 	f, _, _ := mailroomFixture(t)

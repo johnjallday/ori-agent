@@ -39,7 +39,7 @@ func (h *HTTPHandler) undoInbox(ref DirectoryReference, root *os.Root, id string
 			if err := save(); err != nil {
 				return inboxReceipt{}, err
 			}
-			e.Undo = h.restoreInboxEntry(ref, root, id, *e)
+			e.Undo = h.restoreInboxEntry(ref, root, id, e)
 		}
 		if err := save(); err != nil {
 			return inboxReceipt{}, err
@@ -48,7 +48,7 @@ func (h *HTTPHandler) undoInbox(ref DirectoryReference, root *os.Root, id string
 	return b.receipt(), nil
 }
 
-func (h *HTTPHandler) restoreInboxEntry(ref DirectoryReference, root *os.Root, id string, e inboxEntry) string {
+func (h *HTTPHandler) restoreInboxEntry(ref DirectoryReference, root *os.Root, id string, e *inboxEntry) string {
 	const changed = "Destination changed, disconnected or unavailable."
 	fresh, err := h.linkedFileSource(ref.WorkspaceID, ref.ID)
 	if err != nil || fresh != ref || !h.validMutationFolder(ref.Path) || !linkedParentStillHere(ref.Path, id, e.Name, root) {
@@ -101,12 +101,13 @@ func (h *HTTPHandler) restoreInboxEntry(ref DirectoryReference, root *os.Root, i
 		result = restoreInboxFile(from, root, e)
 	}
 	if e.Created && result == "back" && removeEmptyFolder(top, e.Folder, e.Witness) != nil {
-		return "File resolved; new folder remains (changed or not empty)."
+		// The file is back even when later arrivals keep the folder alive.
+		e.Message = "New folder remains (changed or not empty)."
 	}
 	return result
 }
 
-func restoreInboxFile(from, to *os.Root, e inboxEntry) string {
+func restoreInboxFile(from, to *os.Root, e *inboxEntry) string {
 	info, err := from.Lstat(e.Leaf)
 	if err != nil || downloadIdentity(info) != e.Identity || sourceVersion(info) != e.Version {
 		return "File changed or missing. Nothing substituted."

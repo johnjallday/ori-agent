@@ -145,6 +145,98 @@ test('manual mixed review includes hidden files, cancels, and restores after rel
   await capture('manual-undo');
 });
 
+test('manual fallback preserves selection, handles partial failure and does not widen read-only access', async ({
+  page
+}) => {
+  const { home, src, unchanged, station, room, capture, button, select } = await desk(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await station.press('Enter');
+  await select('group Proposal.txt').check();
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture('narrow-selection');
+  await button('Ask lead…').click();
+  await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
+  await button('Ask lead').click();
+  await expect(room).toContainText('Your selection is safe');
+  await capture('manual-fallback');
+  await button('Cancel').click();
+  await expect(room).toContainText('2 selected');
+  await button('Move to…').click();
+  await room.getByLabel('Browse destinations').selectOption({ label: 'Projects' });
+  await room.getByLabel('Change group Decide later').selectOption({ label: 'Projects' });
+  await button('Review changes').click();
+  await expect(button('Confirm batch')).toBeVisible();
+  unchanged();
+  writeFileSync(join(src, filenames[0]), 'replacement');
+  await button('Confirm batch').click();
+  await expect(room).toContainText('13 remaining');
+  await expect(room).toContainText('failed');
+  await expect(room).toContainText('1 moved');
+  expect(readFileSync(join(src, filenames[0]), 'utf8')).toBe('replacement');
+  expect(existsSync(join(home, 'Projects', filenames[0]))).toBe(false);
+  await capture('partial-failure');
+  await button('Back to inbox').click();
+  await expect(room).toContainText('13 new files');
+  await page.keyboard.press('Escape');
+  await expect(station).toContainText('13 new files');
+  await page.route('**/asking-files', async r => {
+    const response = await r.fetch();
+    await r.fulfill({ response, json: { ...(await response.json()), read_only: true } });
+  });
+  await station.press('Enter');
+  await expect(room).toContainText('Read-only');
+  await select('all visible').check();
+  await expect(button('Move to Trash…')).toHaveCount(0);
+  await expect(button('Keep here')).toHaveCount(0);
+  await capture('read-only');
+});
+
+test('a late suggestion cannot overwrite edits or authorize new folders', async ({ page }) => {
+  const { home, station, room, button, capture, select, unchanged } = await desk(page);
+  let release: () => void;
+  const delay = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/download-batch', async route => {
+    const req = route.request().postDataJSON();
+    if (req.action !== 'suggest') return route.continue();
+    await delay;
+    const destination = req.approved[0];
+    await route.fulfill({
+      json: {
+        lead: 'Delayed fixture',
+        suggestions: req.items.map(() => ({
+          destination,
+          new_folder: 'Trip',
+          reason: 'Shared project.'
+        }))
+      }
+    });
+  });
+  await station.press('Enter');
+  await select('group Proposal.txt').check();
+  await select('Ticket.txt').check();
+  await button('Ask lead…').click();
+  await room.getByLabel('Where should the lead look?').selectOption({ label: 'Projects' });
+  await button('Ask lead').click();
+  await room.getByLabel('Destination for Ticket.txt').selectOption({ label: 'Keep here' });
+  release!();
+  await expect(room).toContainText('Delayed fixture · 0 proposed moves · 2 undecided');
+  await expect(room.getByLabel('Destination for Ticket.txt').locator('option:checked')).toHaveText(
+    'Keep here'
+  );
+  await room.getByRole('checkbox', { name: /Create Projects/ }).check();
+  await expect(room).toContainText('2 proposed moves · 0 undecided');
+  await capture('late-answer');
+  await button('Review changes').click();
+  await expect(room).toContainText('Create and move to Projects / Trip');
+  await button('Cancel').click();
+  expect(existsSync(join(home, 'Projects', 'Trip'))).toBe(false);
+  unchanged();
+});
+
 test('approved fixture: nine moves, explicit Trash, four pending, then Undo', async ({ page }) => {
   const port = Number(process.env.ORI_SUGGESTION_FIXTURE_PORT);
   test.skip(!port, 'Needs the local Anthropic fixture endpoint');
