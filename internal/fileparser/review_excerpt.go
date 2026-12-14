@@ -150,7 +150,7 @@ func reviewPDFWorker(page int) (code int) {
 		return 2
 	}
 	if page == inboxPDFPage {
-		return extractInboxPDF(data, out)
+		return extractPDFPages(data, inboxLimits, out)
 	}
 	if page >= 0 {
 		return extractLibraryPDF(data, page, out)
