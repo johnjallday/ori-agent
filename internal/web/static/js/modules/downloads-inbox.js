@@ -1,9 +1,9 @@
 import { downloadActions } from './downloads-handoff.js';
-import { askingRows, downloadsAnswer } from './downloads-answer.js';
+import { downloadsAnswer } from './downloads-answer.js';
+import { renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
 import { loadLinkedPage } from './home-tree-sources.js';
 
-const large = 100 * 1024 * 1024;
 const words = text =>
   text
     .normalize('NFKC')
@@ -11,12 +11,6 @@ const words = text =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 const stem = name => name.replace(/\.[^.]+$/, '');
-const version =
-  /(?:[ _.-]+(?:v\d{1,4}|version[ _.-]*\d{1,4}|copy(?:[ _.-]*\d{1,4})?)| ?\(\d{1,4}\))$/i;
-function family(name) {
-  const base = stem(name);
-  return (base.replace(version, '') + name.slice(base.length)).normalize('NFKC').toLowerCase();
-}
 
 // Only an unambiguous word match earns a recommendation. Never select by
 // position in the server's list, infer a path or inspect archive contents.
@@ -27,42 +21,6 @@ export function matchPlace(name, places) {
     return term.length >= 3 && text.includes(' ' + term + ' ');
   });
   return hits.length === 1 ? hits[0] : null;
-}
-
-export function inboxGroups(page, places = []) {
-  const rows = askingRows(page.rows);
-  const families = new Map();
-  for (const row of rows) {
-    const key = family(row.label);
-    families.set(key, (families.get(key) || 0) + 1);
-  }
-  const groups = [
-    { title: 'Decisions', items: [] },
-    { title: 'Organize', items: [] },
-    { title: 'Possible copies', note: 'Similar names only. No duplicates verified.', items: [] },
-    { title: 'Large files', note: '100 MiB or larger', items: [] }
-  ];
-  for (const row of rows) {
-    const match = matchPlace(row.label, places);
-    const similar = families.get(family(row.label)) > 1;
-    const group = match
-      ? 0
-      : similar
-        ? 2
-        : row.meta.size >= large
-          ? 3
-          : /\.(zip|tar|gz|7z|rar|dmg|pkg)$/i.test(row.label)
-            ? 0
-            : 1;
-    groups[group].items.push({ row, match, similar });
-  }
-  return groups.filter(group => group.items.length);
-}
-
-function sizeText(n) {
-  if (n < 1024) return n + ' B';
-  if (n < 1024 ** 2) return Math.ceil(n / 1024) + ' KiB';
-  return (n / 1024 ** 2).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB';
 }
 
 export async function downloadRequest(path, body) {
@@ -99,7 +57,9 @@ export function openInbox({
   slug,
   anchored,
   room,
-  backLabel = '← Mailroom',
+  backLabel,
+  illustration,
+  report,
   files,
   answers,
   onChange
@@ -119,7 +79,8 @@ export function openInbox({
   };
   let revision = 0;
   let readNumber = 0;
-  let page, places;
+  let page, places, state;
+  let returnTo;
   let sendID = '';
   const actions = downloadActions({
     workspaceId,
@@ -151,10 +112,9 @@ export function openInbox({
   function view(title, back = list) {
     const id = ++revision;
     const header = node('header');
-    header.append(
-      button(back === room ? backLabel : '← Inbox', back),
-      button('All files ↗', files)
-    );
+    const allFiles = button('All files ↗', files);
+    allFiles.dataset.files = '';
+    header.append(button(back === room ? backLabel : '← Inbox', back), allFiles);
     const panel = node('section', '', 'dm-panel');
     const heading = node('h2', title);
     heading.tabIndex = -1;
@@ -201,13 +161,17 @@ export function openInbox({
       ]);
       if (!current()) return;
       page = listing;
+      state = { selected: new Set(), expanded: new Set() };
+      returnTo = null;
       places = destinations?.places || [];
       list(
         [message, !destinations && 'Linked destinations are unavailable.'].filter(Boolean).join(' ')
       );
     } catch {
       if (!current()) return;
-      status.textContent = 'Downloads unavailable. Check the folder in Files.';
+      onChange?.(null);
+      status.textContent =
+        'Downloads unavailable. Check access on your Mac or relink the folder in Files.';
       panel.append(button('Try again', () => load()));
     }
   }
@@ -223,42 +187,61 @@ export function openInbox({
     ]
       .filter(Boolean)
       .join(' · ');
-    const groups = inboxGroups(page, places);
-    if (!groups.length && !page.partial) panel.append(node('p', 'Nothing waiting for review.'));
-    for (const group of groups) {
-      const section = node('section', '', 'dm-group');
-      section.append(node('h3', group.title + ' · ' + group.items.length));
-      if (group.note) section.append(node('p', group.note));
-      for (const item of group.items) {
-        const { row, match } = item;
-        const open = button('', () => review(item), 'dm-item');
-        const info = node('span');
-        info.append(
-          node('strong', row.label),
-          node(
-            'span',
-            [
-              sizeText(row.meta.size),
-              match && 'Name matches ' + match.name,
-              item.similar && match && 'Similar name only'
-            ]
-              .filter(Boolean)
-              .join(' · ')
-          )
-        );
-        open.append(info, node('span', 'Review →'));
-        section.append(open);
-      }
-      panel.append(section);
+    const title = node('div');
+    title.append(
+      node('small', anchored ? 'Downloads workspace' : 'Linked Downloads'),
+      panel.querySelector('h2'),
+      status
+    );
+    const desk = node('div', '', 'dm-summary');
+    illustration
+      .querySelector('svg')
+      .classList.toggle('dm-arrival', answer.reviewed && answer.count > 0);
+    desk.append(illustration, title);
+    panel.append(desk);
+    if (page.readOnly) panel.append(node('p', 'Read-only. Check folder permissions in Files.'));
+    if (!answer.count && !page.partial) panel.append(node('h3', 'All caught up'));
+    const tools = node('div', '', 'dm-tools');
+    tools.append(
+      button('Refresh', () => load()),
+      ...footer.children
+    );
+    if (report) tools.append(button('View report', report));
+    panel.append(tools);
+    if (answer.count)
+      renderInboxList({
+        node,
+        button,
+        panel,
+        footer,
+        page,
+        state,
+        preview(row) {
+          returnTo = row;
+          review({ row, match: matchPlace(row.label, places) });
+        }
+      });
+    if (returnTo) {
+      const trigger = [...panel.querySelectorAll('.dm-item')].find(
+        el => el.firstChild.textContent === returnTo.label
+      );
+      trigger?.focus();
+      returnTo = null;
     }
-    footer.prepend(button('Refresh', () => load()));
   }
   function review({ row, match }) {
     const { panel, status, current, busy } = view(row.label);
     status.textContent = match
       ? 'Name matches the linked folder “' + match.name + '”.'
       : 'Choose what happens to this file.';
-    actions.choices({ row, match }, panel, current, places);
+    void showPreview({ base, request: downloadRequest, row, panel, node, current });
+    actions.choices(
+      { row, match: page.readOnly ? null : match },
+      panel,
+      current,
+      page.readOnly ? [] : places
+    );
+    if (page.readOnly) return;
     const keep = button('Leave in Downloads', async () => {
       keep.disabled = true;
       busy(true);
