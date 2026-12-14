@@ -42,10 +42,10 @@ var builtInEntries = mustRegistry([]Entry{
 // tag. See docs/architecture/independent-program-homes.md for release evidence.
 var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 	{
-		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.13.0",
+		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.14.0",
 		DisplayName:      "Music Project Management",
 		SourceRepository: "https://github.com/johnjallday/music-project-management",
-		FallbackCommit:   "01662b98f1710582f6fff837fdaca71309ba80e9", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "e7b68c200e04151a833f8cbcac675d1e3fffcbb9", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/music-project-management",
 		ProgramID: "music-producer-assistant", HomeSchemaVersion: 1,
 		RequiredHostFeatures: []string{
@@ -65,10 +65,33 @@ var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 			"plugin_dashboard_home_fill_v1",
 			"home_display_words_v1",
 			"project_card_tag_kinds_v1",
+			"template_group_requirements_v1",
+			"home_project_teams_v1",
 		},
 		ExpectedProtocol: 1,
 		ReleaseReady:     true,
 		EarlierFloors: []HomeProviderFloor{
+			{
+				Version: "0.13.0", FallbackCommit: "01662b98f1710582f6fff837fdaca71309ba80e9",
+				RequiredHostFeatures: []string{
+					"independent_program_homes_v1",
+					"home_profile_v1",
+					"resource_workspaces_v1",
+					"project_card_words_v1",
+					"home_creation_name_v1",
+					"home_sheet_v1",
+					"plugin_dashboard_tree_v1",
+					"project_card_tags_field_v1",
+					"plugin_dashboard_v1",
+					"plugin_dashboard_page_and_tree_v1",
+					"plugin_dashboard_home_labels_v1",
+					"plugin_dashboard_screens_v1",
+					"plugin_dashboard_list_screen_v1",
+					"plugin_dashboard_home_fill_v1",
+					"home_display_words_v1",
+					"project_card_tag_kinds_v1",
+				},
+			},
 			{
 				Version: "0.12.0", FallbackCommit: "50842eb34da8cd76c329edb2bac84975962d6834",
 				RequiredHostFeatures: []string{
