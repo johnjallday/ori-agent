@@ -29,12 +29,12 @@ func TestTemporarySkillDeadlineAndExhaustedDraftNeverRetry(t *testing.T) {
 	a := Advisor{Provider: llm.NewLMStudioProvider(llm.ProviderConfig{BaseURL: server.URL}), Model: "test"}
 	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
-	if choice, stats := a.decide(ctx, "direction", "I have a few loans"); choice != "" || !stats.Fallback || stats.Calls != 1 || ctx.Err() != context.DeadlineExceeded {
+	if choice, stats := a.decide(ctx, "direction", "", "I have a few loans"); choice.Plan != nil || !stats.Fallback || stats.Calls != 1 || ctx.Err() != context.DeadlineExceeded {
 		t.Fatal(stats)
 	}
 	h := &Handler{Advisor: func() Advisor { return a }}
 	c := command{Mode: "revise", Goal: "add a form", Destination: a.offer().Pin}
-	if _, stats := h.advice(context.Background(), c, nil, &designDraft{Turns: decisionLimit}); !stats.Fallback || stats.Calls != 0 {
+	if _, stats := h.advice(context.Background(), c, "revise", &designDraft{Turns: decisionLimit}); !stats.Fallback || stats.Calls != 0 {
 		t.Fatal(stats)
 	}
 	if calls.Load() != 1 {
@@ -62,7 +62,7 @@ func TestTemporarySkillIsBoundedAndNeverLoadsRecordsOrTools(t *testing.T) {
 			t.Error("included previous turn")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		content := []string{`{"focus":"direction"}`, `{"focus":"both"}`, `{"focus":"dashboard","access":"network"}`}[n-1]
+		content := []string{`{"collection":"Books","question":"Which way do books move?","replies":["Just borrowing","I lend my own too"]}`, `{"collection":"Books","fields":[],"lending":"yes","view":"list"}`, `{"collection":"Books","fields":[{"name":"Author","kind":"text"}],"view":"dashboard","access":"network"}`}[n-1]
 		_ = json.NewEncoder(w).Encode(map[string]any{"model": "test", "choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": content}, "finish_reason": "stop"}}})
 	}))
 	defer server.Close()
@@ -79,24 +79,25 @@ func TestTemporarySkillIsBoundedAndNeverLoadsRecordsOrTools(t *testing.T) {
 	if preview.Proposal.Collection != "Books" || preview.Decision.Fallback {
 		t.Fatal(preview)
 	}
-	next := guided(t, h, &c, "revise", "Add field author", 200)
-	if !next.Decision.Fallback || next.Proposal.Dashboard {
+	guided(t, h, &c, "revise", "Who wrote it matters too", 422)
+	next := guided(t, h, &c, "resume", "", 200)
+	if len(next.Proposal.Fields) != 4 || next.Proposal.Dashboard {
 		t.Fatal("accepted malformed reply")
 	}
 	c.Destination = "changed"
-	guided(t, h, &c, "revise", "Add field series", 200)
+	guided(t, h, &c, "revise", "Include the series", 422)
 	guided(t, h, &c, "resume", "", 200)
 	guided(t, h, &c, "cancel", "", 200)
 	if calls.Load() != 3 {
 		t.Fatal(calls.Load())
 	}
-	_, stats := a.decide(context.Background(), "begin", strings.Repeat("x", 2048))
+	_, stats := a.decide(context.Background(), "discover", "workflow", strings.Repeat("x", 2048))
 	if stats.Calls != 0 || !stats.Fallback {
 		t.Fatal(stats)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if choice, stats := a.decide(ctx, "begin", "Track items"); choice != "" || !stats.Fallback {
+	if choice, stats := a.decide(ctx, "discover", "workflow", "Track items"); choice.Interview != nil || !stats.Fallback {
 		t.Fatal("ignored cancellation")
 	}
 	if calls.Load() != 3 {

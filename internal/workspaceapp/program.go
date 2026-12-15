@@ -21,6 +21,8 @@ type Program struct {
 
 var errProgram = errors.New("the calculation failed its isolated tests. Keep the current version or remove the calculation")
 var days = regexp.MustCompile(`\b([0-9]{1,3}) days?\b`)
+var formRequest = regexp.MustCompile(`\bform\b`)
+var calculationRequest = regexp.MustCompile(`\b(?:days (?:early|remaining|until|left)|calculate|overdue)\b`)
 
 func (d Design) first(kind string) string {
 	for _, f := range d.Fields {
@@ -31,7 +33,7 @@ func (d Design) first(kind string) string {
 	return ""
 }
 func (d *Design) extend(text string) error {
-	if strings.Contains(text, "form") || strings.Contains(text, "mark returned") {
+	if formRequest.MatchString(text) || strings.Contains(text, "mark returned") {
 		d.Form = d.first("check")
 		if d.Form == "" {
 			return errors.New("which check field should the form complete? Add one first")
@@ -43,7 +45,7 @@ func (d *Design) extend(text string) error {
 	if strings.Contains(text, " view") || strings.Contains(text, "dashboard") || strings.Contains(text, "chart") || strings.Contains(text, "first") {
 		d.Dashboard = true
 	}
-	if strings.Contains(text, "days") || strings.Contains(text, "calculate") || strings.Contains(text, "overdue") {
+	if calculationRequest.MatchString(text) {
 		date := d.first("date")
 		if date == "" {
 			return errors.New("add a date field to calculate time remaining")

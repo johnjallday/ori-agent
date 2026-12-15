@@ -2,14 +2,35 @@ import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 
 // Only design intent belongs here. Entry actions, attached material, explicit
 // work and ordinary questions keep their original recipient and permissions.
-export function designIntent(text) {
-  const goal = String(text || '').trim();
-  if (
+function ordinaryTurn(goal) {
+  return (
     !goal ||
     goal.startsWith('/') ||
-    /^(?:please )?(?:save|write|make|create|add|open|update) (?:me )?(?:an? |the )?(?:note|ticket|task|file|folder)\b/i.test(
+    /^(?:what|when|where|why|how|which|who|is|are|do|does|should|would it|tell me|explain|show me|find|look up|remind|schedule|mark|save|write|summarize|brainstorm|let['’]s discuss|unrelated|different question)\b/i.test(
       goal
-    )
+    ) ||
+    /^(?:make|create|add|open|update) (?:me )?(?:an? |the )?(?:note|ticket|task|file|folder|entry|record)\b/i.test(
+      goal
+    ) ||
+    /\b(?:as a note|once|just this time)\b/i.test(goal)
+  );
+}
+
+function requestBody(text) {
+  return String(text || '')
+    .trim()
+    .replace(
+      /^(?:please |(?:can|could|would) you (?:please )?(?:help me )?|help me |i(?: want| need|['’]d like|['’]d love) (?:to |a (?:place|way|system|workspace) to ))/i,
+      ''
+    );
+}
+
+export function designIntent(text) {
+  const goal = requestBody(text);
+  if (ordinaryTurn(goal)) return '';
+  if (
+    /^(?:track|manage|organize|review|log)\s+(?:(?:a|an|the|my)\s+)?\S+[?.!]?$/i.test(goal) &&
+    !/s[?.!]?$/i.test(goal)
   )
     return '';
   if (
@@ -19,39 +40,46 @@ export function designIntent(text) {
     )
   )
     return 'change';
+  // Recognize requests for an ongoing system independent of the subject.
   if (
-    /^(?:please |i (?:want|need) to |(?:can|could) you |help me )?(?:track|catalog|log|manage|organize) (?:my |our )?\S+/i.test(
-      goal
-    ) &&
-    /\b(?:with|including|by|due|dates?|loans?|borrowed|amounts?|prices?|deadlines?|every|inventory|expenses?)\b/i.test(
+    /^(?:build|create|make|design|set up)\b.*\b(?:tracker|tracking app|dashboard|logbook|journal|workspace to (?:track|review|manage|organize|record|log))\b/i.test(
       goal
     )
   )
     return 'build';
-  if (
-    /\b(?:credit cards?|card statements?|monthly statements?)\b/i.test(goal) &&
-    /\b(?:review|track|manage|organize)\b/i.test(goal) &&
-    !/^(what|how|when|why|who|which)\b/i.test(goal)
-  )
+  if (/^(?:keep (?:track of|tabs on|a (?:record|log|journal) of)|stay on top of)\s+\S/i.test(goal))
     return 'build';
-  if (/^(?:build|create|make|design|set up)\b.*\b(?:tracker|tracking app|dashboard)\b/i.test(goal))
+  if (
+    /^(?:track|catalog|manage|organize|log|review)\s+\S/i.test(goal) &&
+    !/\b(?:this|these|those|now|today|tomorrow|yesterday)\b/i.test(goal) &&
+    (/\b(?:with|including|every|each|daily|weekly|monthly)\b/i.test(goal) ||
+      /^(?:track|catalog|manage|organize)\s+(?:(?:my|our)\b|.*\w+s\b)/i.test(goal))
+  )
     return 'build';
   return '';
 }
 
-const questions = {
-  direction: [
-    'Do you only borrow, or do you lend things out too?',
-    'I only borrow',
-    'Both, I also lend'
-  ],
-  source: [
-    'How would you like to review statements? There are no live bank connections.',
-    'Manual only',
-    'Show sample issuers'
-  ],
-  layout: ['How do you want to see your records?', 'Simple list', 'Dashboard']
-};
+// A pending question is not permission to capture the owner's next turn.
+export function designReply(text, asking) {
+  const goal = requestBody(text);
+  if (asking && /^(?:what i (?:want|need)|how i |where i )/i.test(goal)) return true;
+  if (ordinaryTurn(goal)) return false;
+  const intent = designIntent(text);
+  if (intent) return intent === 'change';
+  if (
+    /\?$/.test(goal) ||
+    /^(?:can|could|would|please|give|read|search|open|check|compare|list all|send an?|switch|start over|(?:review|log|track) (?:this|these|those))\b/i.test(
+      goal
+    )
+  )
+    return false;
+  return (
+    asking ||
+    /^(?:cancel|pause|yes|approve|apply|build it|create it|confirm|add|remove|include|also|make it|change|instead|actually|put|use|without|calculate|send records|scan|read barcodes|manual only|just build)\b/i.test(
+      goal
+    )
+  );
+}
 
 function node(tag, text) {
   const n = document.createElement(tag);
@@ -145,13 +173,7 @@ export function routeDesignTurn(text, context, entry, who) {
     (entry && entry.workspaceId !== ws.id)
   )
     return false;
-  if (
-    active?.card.isConnected &&
-    active.id === ws.id &&
-    active.who === who.name &&
-    active.reply &&
-    !/^(?:\/|(?:write|save|create|make|add) (?:a |an )?(?:note|ticket|task)\b)/i.test(text)
-  ) {
+  if (active?.card.isConnected && active.id === ws.id && active.who === who.name && active.reply) {
     if (active.pending) return 'pending';
     if (active.accepts?.(text)) {
       active.reply(text);
@@ -207,6 +229,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     busy = true;
     visit.pending = true;
     controls.inert = true;
+    body.inert = true;
     try {
       await fn();
     } catch (err) {
@@ -222,6 +245,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       busy = false;
       visit.pending = false;
       controls.inert = false;
+      body.inert = false;
       if (current()) {
         window.PersonalAssistantTranscript?.changed?.();
         card.scrollIntoView({ block: 'nearest' });
@@ -233,13 +257,16 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     document.dispatchEvent(new CustomEvent('ori:workspace-design-changed'));
   };
   visit.pause = pause;
-  visit.accepts = text =>
-    /^(?:cancel|pause|yes|approve|apply|build it|create it|confirm)$/i.test(text) ||
-    (draft?.focus && !/^(?:what|when|who|why|how|show me|mark|save|write|create)\b/i.test(text)) ||
-    Boolean(designIntent(text)) ||
-    /^(?:add|remove|include|also|make it|change|instead|i would like|i’d like|i'd like|put|use|without|calculate|send records|scan|read barcodes|manual only|just build)\b/i.test(
+  const reframe = text =>
+    info.advisor?.local &&
+    draft?.can_reframe &&
+    /^(?:ask another way|what else|none of (?:these|those)|neither|something else|not sure|i['’]m not sure)[?.!]?$/i.test(
       text
     );
+  visit.accepts = text =>
+    reframe(text) ||
+    draft?.interview?.replies?.includes(text) ||
+    designReply(text, Boolean(draft?.focus));
   const cancel = () =>
     run(async () => {
       await call('cancel');
@@ -251,6 +278,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   function respond(text) {
     if (!current() || busy) return;
     if (/^cancel$/i.test(text)) return cancel();
+    if (reframe(text)) return run(() => turn('followup'));
     if (/^pause$/i.test(text)) return pause();
     if (/^(yes|approve|apply|build it|create it|confirm)$/i.test(text) && draft.proposal) {
       status.textContent = 'Review the preview, then choose Build it to apply this version.';
@@ -258,15 +286,29 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     }
     void run(() => turn(draft.focus ? 'answer' : 'revise', text));
   }
-  async function turn(mode, text = '', consented = false) {
+  async function turn(mode, text = '', consented = false, localOnly = false) {
     const model = info.advisor;
-    const guidedAnswer =
-      mode === 'answer' &&
-      (questions[draft.focus]?.slice(1).includes(text) || text === 'Use defaults');
-    const useModel = text && !guidedAnswer && model && (model.local || consented);
-    status.textContent = useModel
-      ? `Checking one design choice with ${model.label}…`
-      : 'Checking your design…';
+    const defaults = mode === 'answer' && text === 'Use defaults';
+    if (
+      model &&
+      !model.local &&
+      !localOnly &&
+      !consented &&
+      !defaults &&
+      text &&
+      mode !== 'begin'
+    ) {
+      status.textContent = `Optional: ask ${model.label} to propose fields using only “${text}”. No earlier answers, tools or records. Cost unknown; provider fees may apply.`;
+      controls.replaceChildren(
+        action('Keep local', () => run(() => turn(mode, text, false, true)), true),
+        action('Send this sentence', () => run(() => turn(mode, text, true))),
+        action('Go back', () => run(() => turn('resume')))
+      );
+      return;
+    }
+    const useModel =
+      (text || mode === 'followup') && !defaults && model && (model.local || consented);
+    status.textContent = useModel ? `Designing with ${model.label}…` : 'Checking your design…';
     const next = await call(mode, { goal: text, destination: useModel ? model.pin : undefined });
     if (!current()) return;
     draft = next;
@@ -280,17 +322,30 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       body.append(
         node(
           'p',
-          'The model couldn’t make a safe choice. This is a local suggestion; your active version hasn’t changed.'
+          mode === 'followup'
+            ? 'I couldn’t find a different question. Your previous options are still here.'
+            : 'The model’s reply was unavailable or unusable. This is a local suggestion; your active version hasn’t changed.'
         )
       );
-    else if (draft.decision)
-      body.append(node('small', `${model.label} · one design choice · no tools`));
+    else if (draft.decision) body.append(node('small', `${model.label} · no tools`));
     if (draft.focus) {
-      const [question, ...options] = questions[draft.focus];
+      const { question, replies: choices } = draft.interview;
       body.append(node('p', question));
-      for (const label of [...options, 'Use defaults'])
-        controls.append(action(label, () => respond(label)));
-      status.textContent = 'Choose an answer or tell me below. Use examples, not private records.';
+      if (choices?.length) {
+        const answers = node('div', '');
+        answers.className = 'workspace-design-answers';
+        // Model labels are text, never commands. Even a label matching a
+        // control can only submit a candidate answer for review.
+        for (const label of choices)
+          answers.append(action(label, () => run(() => turn('answer', label))));
+        body.append(answers);
+      }
+      if (draft.can_reframe && model?.local)
+        controls.append(action('Ask another way', () => run(() => turn('followup'))));
+      controls.append(action('Use defaults', () => respond('Use defaults')));
+      status.textContent = choices?.length
+        ? 'Choose one or tell me something different below. Use examples, not private records.'
+        : 'Tell me below, without private records, or preview the defaults.';
     } else {
       const d = draft.proposal;
       const both = d.fields.some(f => f.name === 'Lent out');
@@ -451,12 +506,19 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       body.replaceChildren(
         node(
           'p',
-          `Optional: ask ${info.advisor.label} to choose a design question. This sends only “${goal}” and the available choices. Cost unknown; provider fees may apply. No history, tools or records.`
+          `Optional: ask ${info.advisor.label} to suggest a question or design. This sends only “${goal}” and the design instructions. Cost unknown; provider fees may apply. No history, tools or records.`
         )
       );
       status.textContent = 'You can finish the design locally.';
       controls.replaceChildren(
-        action('Keep local', () => run(() => turn('begin', goal)), true),
+        action(
+          'Keep local',
+          () => {
+            info.advisor = null;
+            return run(() => turn('begin', goal));
+          },
+          true
+        ),
         action('Send this sentence', () => run(() => turn('begin', goal, true))),
         action('Cancel', () => finish('Nothing sent.'))
       );

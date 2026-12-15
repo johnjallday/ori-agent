@@ -59,6 +59,18 @@
   border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
   padding: 0.25rem 0;
 }
+.workspace-design-answers {
+  display: grid;
+  gap: 0.4rem;
+  margin-block: 0.8rem;
+}
+.workspace-design-answers button {
+  text-align: start;
+  justify-content: flex-start;
+  padding-block: 0.6rem;
+  height: auto;
+  line-height: 1.35;
+}
 .workspace-design-actions {
   display: flex;
   flex-wrap: wrap;

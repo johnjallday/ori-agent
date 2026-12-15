@@ -165,9 +165,10 @@ func (s *State) put(id string, values map[string]string) error {
 // Local authoring works without a model or disclosure. Interpret field phrases,
 // not workspace names. An assistant can supply the same shape for freer prose.
 var (
-	subject        = regexp.MustCompile(`(?i)\b(?:track|manage|organize|catalog|record|log|review) (?:my |our )?([a-z -]+)`)
-	separator      = regexp.MustCompile(`\b(?:with|by|and|including|every|using|for|that|to)\b|[,.;]`)
-	fieldSeparator = regexp.MustCompile(`,|\band\b`)
+	subject         = regexp.MustCompile(`(?i)\b(?:keep track of|keep tabs on|track|manage|organize|catalog|record|log|review) (?:(?:my|our|the) )?([a-z -]+)`)
+	separator       = regexp.MustCompile(`\b(?:with|by|and|including|every|using|for|that|to)\b|[,.;]`)
+	fieldSeparator  = regexp.MustCompile(`,|\band\b`)
+	statementReview = regexp.MustCompile(`\b(?:credit cards?|(?:bank|card|account|monthly|financial) statements?)\b`)
 )
 
 func localDesign(goal string, current *Design) (Design, error) {
@@ -185,7 +186,7 @@ func localDesign(goal string, current *Design) (Design, error) {
 			d.Collection = strings.ToUpper(name[:1]) + name[1:]
 		}
 	}
-	if current == nil && (strings.Contains(text, "statement") || strings.Contains(text, "credit card")) {
+	if current == nil && statementReview.MatchString(text) {
 		d.Statements = true
 		d.Collection = "Statements"
 		d.Fields = slices.Clone(statementFields)
@@ -253,7 +254,7 @@ func localDesign(goal string, current *Design) (Design, error) {
 		}
 		for _, part := range fieldSeparator.Split(fields, -1) {
 			name := strings.TrimSpace(strings.Trim(part, ". "))
-			if !label.MatchString(name) || strings.HasPrefix(name, "i ") || strings.Contains(name, "dashboard") || strings.Contains(name, "chart") || strings.Contains(name, "calculate") || strings.Contains(name, "form") || strings.Contains(name, "due") || strings.Contains(name, "return") || strings.Contains(name, "review") || strings.Contains(name, "remind") {
+			if !label.MatchString(name) || strings.HasPrefix(name, "i ") || strings.Contains(name, "dashboard") || strings.Contains(name, "chart") || strings.Contains(name, "calculate") || formRequest.MatchString(name) || strings.Contains(name, "due") || strings.Contains(name, "return") || strings.Contains(name, "review") || strings.Contains(name, "remind") {
 				continue
 			}
 			kind := "text"

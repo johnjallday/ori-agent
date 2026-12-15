@@ -21,34 +21,37 @@ import (
 // There is one resumable draft per owner, workspace and Vault. No transcript,
 // provider history, grants, sign-in state or personal examples belong here.
 type designDraft struct {
-	ID      string    `json:"id"`
-	Base    int64     `json:"base"`
-	Created time.Time `json:"created"`
-	Focus   string    `json:"focus,omitempty"`
-	Design  Design    `json:"design"`
-	Turns   int       `json:"turns"`
+	ID        string     `json:"id"`
+	Base      int64      `json:"base"`
+	Created   time.Time  `json:"created"`
+	Focus     string     `json:"focus,omitempty"`
+	Interview *interview `json:"interview,omitempty"`
+	Design    Design     `json:"design"`
+	Turns     int        `json:"turns"`
 }
 
 type guideReply struct {
-	Revision int64             `json:"revision"`
-	Draft    int64             `json:"draft"`
-	ID       string            `json:"id,omitempty"`
-	Focus    string            `json:"focus,omitempty"`
-	Proposal *Design           `json:"proposal,omitempty"`
-	Sample   map[string]string `json:"sample,omitempty"`
-	Example  string            `json:"example,omitempty"`
-	Review   string            `json:"review,omitempty"`
-	Changing bool              `json:"changing,omitempty"`
-	Changes  []string          `json:"changes,omitempty"`
-	Applied  bool              `json:"applied,omitempty"`
-	Decision *decisionStats    `json:"decision,omitempty"`
+	Revision   int64             `json:"revision"`
+	Draft      int64             `json:"draft"`
+	ID         string            `json:"id,omitempty"`
+	Focus      string            `json:"focus,omitempty"`
+	Interview  *interview        `json:"interview,omitempty"`
+	CanReframe bool              `json:"can_reframe,omitempty"`
+	Proposal   *Design           `json:"proposal,omitempty"`
+	Sample     map[string]string `json:"sample,omitempty"`
+	Example    string            `json:"example,omitempty"`
+	Review     string            `json:"review,omitempty"`
+	Changing   bool              `json:"changing,omitempty"`
+	Changes    []string          `json:"changes,omitempty"`
+	Applied    bool              `json:"applied,omitempty"`
+	Decision   *decisionStats    `json:"decision,omitempty"`
 }
 
 var (
 	borrowing        = regexp.MustCompile(`\b(borrow\w*|loan\w*)\b`)
 	lending          = regexp.MustCompile(`\b(lend|lending|lent|both|two.way)\b`)
 	onlyBorrow       = regexp.MustCompile(`\b(only borrow\w*|borrow\w* only|never lend|no lending|do not lend|don't lend)\b`)
-	unsupportedMedia = regexp.MustCompile(`\b(ocr|photo\w*|scan\w*|camera|barcode\w*)\b`)
+	unsupportedMedia = regexp.MustCompile(`\b(ocr|scan(?:s|ning)?|barcodes?|(?:read|recognize|take|upload|import|capture|analyze) (?:a |the |my )?(?:photos?|images?)|(?:use|open) (?:the |my )?camera)\b`)
 )
 
 func discoveryFocus(text string, d Design) string {
@@ -68,7 +71,7 @@ func discoveryFocus(text string, d Design) string {
 	case len(d.Fields) > 2:
 		return ""
 	default:
-		return "layout"
+		return "workflow"
 	}
 }
 
@@ -84,25 +87,71 @@ func loanDirections(d *Design, both bool) {
 	}
 }
 
-func (d *designDraft) answer(text string) error {
-	defaults := strings.Contains(text, "just build") || strings.Contains(text, "use defaults") || text == "skip"
+func useDefaults(text string) bool {
+	return text == "just build it" || text == "use defaults" || text == "skip"
+}
+
+// Older drafts have only a focus. They and offline sessions can continue
+// without fabricating model-authored choices or replacing a valid draft.
+func (d *designDraft) prompt() *interview {
+	if d.Focus == "" {
+		return nil
+	}
+	if d.Interview != nil {
+		return d.Interview
+	}
+	question := "What should you be able to see for each entry? You can say “Add field” followed by a short label."
 	switch d.Focus {
 	case "direction":
-		both := lending.MatchString(text) && !onlyBorrow.MatchString(text)
-		if !both && !defaults && !borrowing.MatchString(text) && !onlyBorrow.MatchString(text) && text != "no" {
-			return errors.New("do you only borrow, or do you also lend? Choose one or use defaults")
+		question = "Should this cover only things you borrow, or also things you lend?"
+	case "source":
+		question = "Do you want manual entry or fictional sample issuers? Live accounts are unavailable."
+	case "layout":
+		question = "Would a list or a dashboard fit better?"
+	}
+	return &interview{Collection: d.Design.Collection, Question: question}
+}
+
+// Reserve one decision for composition even after asking another way.
+func (d *designDraft) canReframe() bool {
+	return d.Interview != nil && d.Focus != "" && d.Turns < decisionLimit-1
+}
+
+func (d *designDraft) answer(text string, s suggestion) error {
+	defaults := useDefaults(text)
+	switch d.Focus {
+	case "direction":
+		both := lending.MatchString(text) || s.Plan != nil && s.Plan.Lending == "yes"
+		if onlyBorrow.MatchString(text) || text == "no" {
+			both = false
+		}
+		if !both && !defaults && !borrowing.MatchString(text) && !onlyBorrow.MatchString(text) && text != "no" && s.Plan == nil {
+			return errors.New("tell me if you only borrow or also lend, or use defaults")
 		}
 		loanDirections(&d.Design, both)
+		if s.Plan != nil {
+			d.Design = s.Plan.addFields(d.Design)
+			d.Design.Dashboard = d.Design.Dashboard || s.Plan.View == "dashboard"
+		}
 	case "source":
-		if !defaults && !strings.Contains(text, "manual") && !strings.Contains(text, "issuer") && !strings.Contains(text, "sample") && !strings.Contains(text, "fictional") {
+		if !defaults && !strings.Contains(text, "manual") && !strings.Contains(text, "issuer") && !strings.Contains(text, "sample") && !strings.Contains(text, "fictional") && s.Source == "" {
 			return errors.New("choose manual entry or sample issuers. Live sites are unavailable")
 		}
-		d.Design.ManualOnly = strings.Contains(text, "manual") || defaults
-	case "layout":
-		if !defaults && !strings.Contains(text, "list") && !strings.Contains(text, "dashboard") && !strings.Contains(text, "chart") {
-			return errors.New("choose a simple list or a dashboard, or use defaults")
+		d.Design.ManualOnly = defaults || strings.Contains(text, "manual") || s.Source == "manual"
+	case "workflow", "layout":
+		switch {
+		case defaults:
+		case s.Plan != nil:
+			d.Design = s.Plan.compose(d.Design)
+		case strings.Contains(text, "list"):
+			d.Design.Dashboard = false
+		default:
+			proposed, err := localDesign(text, &d.Design)
+			if err != nil {
+				return errors.New("couldn’t turn that answer into a field. Try “Add field” and a short label, or use defaults. Your draft is kept")
+			}
+			d.Design = proposed
 		}
-		d.Design.Dashboard = strings.Contains(text, "dashboard") || strings.Contains(text, "chart")
 	default:
 		return errDesign
 	}
@@ -110,7 +159,59 @@ func (d *designDraft) answer(text string) error {
 		d.Design.Dashboard = true
 	}
 	d.Focus = ""
+	d.Interview = nil
 	return nil
+}
+
+func (h *Handler) revise(ctx context.Context, c command, d *designDraft) (Design, *decisionStats, error) {
+	// Explicit host operations (including rejected programs) always win. A model
+	// may propose additional fields, never reinterpret a removal as an addition.
+	text := strings.ToLower(strings.TrimSpace(c.Goal))
+	next, err := localDesign(text, &d.Design)
+	if err == nil || d.Design.Statements || strings.HasPrefix(text, "remove") || calculationRequest.MatchString(text) || formRequest.MatchString(text) {
+		return next, nil, err
+	}
+	s, stats := h.advice(ctx, c, "revise", d)
+	if s.Plan != nil {
+		next = s.Plan.addFields(d.Design)
+		if len(next.Fields) > len(d.Design.Fields) {
+			err = nil
+		}
+	}
+	return next, stats, err
+}
+
+// A local skeleton preserves explicit owner requirements and gives us a safe
+// fallback. Ask for a question OR a plan, not both in the same model turn.
+func (h *Handler) discover(ctx context.Context, c command, d *designDraft, text string) (*decisionStats, error) {
+	proposal, err := localDesign(text, nil)
+	if err != nil {
+		return nil, err
+	}
+	d.Focus = discoveryFocus(text, proposal)
+	loans := borrowing.MatchString(text)
+	if proposal.Statements {
+		proposal.ManualOnly = strings.Contains(text, "manual")
+	} else if loans {
+		loanDirections(&proposal, lending.MatchString(text) && !onlyBorrow.MatchString(text))
+	}
+	d.Design = proposal
+	if d.Focus != "" {
+		s, stats := h.advice(ctx, c, "discover", d)
+		d.Interview = s.Interview
+		if s.Interview != nil && d.Focus == "workflow" {
+			d.Design.Collection = initialLabel(s.Interview.Collection)
+		}
+		return stats, nil
+	}
+	if proposal.Statements || loans {
+		return nil, nil
+	}
+	s, stats := h.advice(ctx, c, "compose", d)
+	if s.Plan != nil {
+		d.Design = s.Plan.compose(proposal)
+	}
+	return stats, nil
 }
 
 // Only the verified creation receipt may carry a Home request across navigation.
@@ -188,34 +289,35 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		bad(w, 422, "That access is unsupported. No change applied.")
 		return
 	}
-	decision, stats := h.advice(ctx, c, out.Active, pending)
-	reply.Decision = stats
+	if pending != nil && pending.Base != out.Revision && c.Mode != "resume" && c.Mode != "cancel" {
+		conflict(w)
+		return
+	}
+	var stats *decisionStats
 	switch c.Mode {
 	case "begin":
 		if pending != nil {
 			conflict(w)
 			return
 		}
-		proposal, err := guidedChange(text, decision, out.Active)
-		if err != nil {
-			bad(w, 422, err.Error())
+		pending = &designDraft{ID: uuid.NewString(), Base: out.Revision, Created: ws.CreatedAt}
+		if out.Active != nil {
+			pending.Design = *out.Active
+			pending.Design, stats, e = h.revise(ctx, c, pending)
+		} else {
+			stats, e = h.discover(ctx, c, pending, text)
+		}
+	case "followup":
+		if pending == nil || !pending.canReframe() || c.Goal != "" {
+			conflict(w)
 			return
 		}
-		pending = &designDraft{ID: uuid.NewString(), Base: out.Revision, Created: ws.CreatedAt, Design: proposal}
-		if out.Active == nil {
-			pending.Focus = discoveryFocus(text, proposal)
-			if pending.Focus == "layout" && decision == "direction" {
-				pending.Focus = decision
-			}
-			if pending.Focus == "layout" && decision == "preview" {
-				pending.Focus = ""
-			}
-			if borrowing.MatchString(text) {
-				loanDirections(&pending.Design, lending.MatchString(text) && !onlyBorrow.MatchString(text))
-			}
-			if proposal.Statements {
-				pending.Design.ManualOnly = strings.Contains(text, "manual")
-			}
+		var s suggestion
+		s, stats = h.advice(ctx, c, "followup", pending)
+		if s.Interview != nil && !strings.EqualFold(s.Interview.Question, pending.Interview.Question) {
+			pending.Interview = s.Interview
+		} else if stats != nil {
+			stats.Fallback = true
 		}
 	case "cancel":
 		pending = nil
@@ -225,33 +327,37 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			return
 		}
 		if c.Mode == "answer" {
-			e = pending.answer(text)
-			if e != nil {
-				if answer := map[string]string{"both": "both", "borrow": "only borrow", "dashboard": "dashboard", "list": "simple list", "manual": "manual only", "samples": "sample issuers"}[decision]; answer != "" {
-					e = pending.answer(answer)
-				}
+			if pending.Focus == "" || text == "" {
+				conflict(w)
+				return
 			}
+			var s suggestion
+			if !useDefaults(text) {
+				stage := pending.Focus
+				if stage == "workflow" || stage == "layout" {
+					stage = "compose"
+				}
+				s, stats = h.advice(ctx, c, stage, pending)
+			}
+			e = pending.answer(text, s)
 		}
 		if c.Mode == "revise" {
 			if pending.Focus != "" {
 				conflict(w)
 				return
 			}
-			pending.Design, e = guidedChange(text, decision, &pending.Design)
-		}
-		if e != nil {
-			bad(w, 422, e.Error())
-			return
+			pending.Design, stats, e = h.revise(ctx, c, pending)
 		}
 	default:
 		bad(w, 400, "Unknown design step.")
 		return
 	}
+	if e != nil {
+		bad(w, 422, e.Error())
+		return
+	}
+	reply.Decision = stats
 	if pending != nil {
-		if pending.Base != out.Revision && c.Mode != "resume" {
-			conflict(w)
-			return
-		}
 		if stats != nil {
 			pending.Turns += stats.Calls
 		}
@@ -270,7 +376,8 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			bad(w, 422, err.Error())
 			return
 		}
-		reply.ID, reply.Focus = pending.ID, pending.Focus
+		reply.ID, reply.Focus, reply.Interview = pending.ID, pending.Focus, pending.prompt()
+		reply.CanReframe = pending.canReframe()
 		if pending.Focus == "" {
 			reply.Proposal, reply.Sample, reply.Example = &d, d.sample(), example
 			if out.Active != nil {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net"
 	"net/url"
 	"slices"
@@ -61,38 +62,19 @@ const decisionLimit = 6
 const decisionOutput = 192
 const decisionTimeout = 25 * time.Second
 
-func question(stage string) (string, []string) {
-	switch stage {
-	case "begin":
-		return "Choose the next design question. direction: loans; source: statement review; layout: other tracker; preview: already specified.", []string{"direction", "source", "layout", "preview"}
-	case "direction":
-		return "The user borrows things. You asked: do you also lend your own things to other people? If someone else takes the user’s things, choose both. If the user only borrows, choose borrow. If uncertain, clarify.", []string{"both", "borrow", "clarify"}
-	case "layout":
-		return "Which view does the owner want? dashboard for charts or filtering, list for a plain list. Otherwise clarify.", []string{"dashboard", "list", "clarify"}
-	case "source":
-		return "Which source? manual for hand entry or samples for fictional issuers only. Otherwise clarify.", []string{"manual", "samples", "clarify"}
-	case "revise":
-		return "Choose one requested view change. dashboard for charts or filtering, form to mark complete, days for time until due, first for unfinished first. Otherwise other.", []string{"dashboard", "form", "days", "first", "other"}
-	default:
-		return "", nil
-	}
-}
-
-func (a Advisor) decide(ctx context.Context, stage, text string) (string, *decisionStats) {
+func (a Advisor) decide(ctx context.Context, stage, focus, text string) (suggestion, *decisionStats) {
 	stats := &decisionStats{Stage: stage, Reserve: decisionOutput, Fallback: true}
-	system, allowed := question(stage)
-	if system == "" || text == "" || a.Provider == nil {
-		return "", stats
+	system, schema := generation(stage, focus)
+	if system == "" || text == "" || a.Provider == nil || ctx.Err() != nil {
+		return suggestion{}, stats
 	}
-	system += " Reply with one JSON object containing only focus."
-	schema := map[string]any{"type": "object", "properties": map[string]any{"focus": map[string]any{"type": "string", "enum": allowed}}, "required": []string{"focus"}, "additionalProperties": false}
 	encoded, _ := json.Marshal(schema)
 	stats.Bytes = len(text) + len(system) + len(encoded)
 	// UTF-8 bytes overestimate ordinary token counts; reserve the message framing
 	// separately and never silently grow the request to the model's full window.
 	stats.Window = min(llm.ResolveModelContextWindow(a.Provider, a.Model), 2048)
 	if stats.Bytes+256+decisionOutput > stats.Window {
-		return "", stats
+		return suggestion{}, stats
 	}
 	ctx, cancel := context.WithTimeout(ctx, decisionTimeout)
 	defer cancel()
@@ -100,19 +82,43 @@ func (a Advisor) decide(ctx context.Context, stage, text string) (string, *decis
 	stats.Calls = 1
 	result, err := a.Provider.Chat(ctx, llm.ChatRequest{SystemPrompt: system, Model: a.Model, Messages: []llm.Message{{Role: llm.RoleUser, Content: text}}, ResponseSchema: schema, ContextWindowTokens: stats.Window, MaxTokens: decisionOutput, SingleAttempt: true, Isolated: true, ProviderConfiguration: a.Provider.BoundedTextConfiguration()})
 	stats.Elapsed = time.Since(start).Milliseconds()
-	if err != nil || ctx.Err() != nil || result == nil || len(result.ToolCalls) > 0 || len(result.Content) > 96 {
-		return "", stats
+	if err != nil || ctx.Err() != nil || result == nil || len(result.ToolCalls) > 0 || len(result.Content) > 1536 {
+		return suggestion{}, stats
 	}
 	stats.Input, stats.Output = result.Usage.PromptTokens, result.Usage.CompletionTokens
 	if stats.Input+decisionOutput > stats.Window || stats.Output > decisionOutput {
-		return "", stats
+		return suggestion{}, stats
 	}
-	var reply map[string]string
-	if json.Unmarshal([]byte(llm.StripCodeFence(result.Content)), &reply) != nil || len(reply) != 1 || !slices.Contains(allowed, reply["focus"]) {
-		return "", stats
+	dec := json.NewDecoder(strings.NewReader(llm.StripCodeFence(result.Content)))
+	dec.DisallowUnknownFields()
+	var s suggestion
+	switch stage {
+	case "discover", "followup":
+		var q interview
+		if dec.Decode(&q) != nil || !q.valid() {
+			return suggestion{}, stats
+		}
+		s.Interview = &q
+	case "source":
+		var reply struct {
+			Source string `json:"source"`
+		}
+		if dec.Decode(&reply) != nil || !slices.Contains([]string{"manual", "samples"}, reply.Source) {
+			return suggestion{}, stats
+		}
+		s.Source = reply.Source
+	default:
+		var p fieldPlan
+		if dec.Decode(&p) != nil || !p.valid(stage) {
+			return suggestion{}, stats
+		}
+		s.Plan = &p
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return suggestion{}, stats
 	}
 	stats.Fallback = false
-	return reply["focus"], stats
+	return s, stats
 }
 
 func (h *Handler) assistant() Advisor {
@@ -124,34 +130,36 @@ func (h *Handler) assistant() Advisor {
 
 // One owner send, at most one call. Never hold the review-consumption lock
 // across a model request. Recheck both revisions when saving the suggestion.
-func (h *Handler) advice(ctx context.Context, c command, current *Design, pending *designDraft) (string, *decisionStats) {
-	if c.Destination == "" || c.Goal == "" || c.Mode == "cancel" || c.Mode == "resume" {
-		return "", nil
-	}
-	stage := c.Mode
-	if stage == "answer" && pending != nil {
-		stage = pending.Focus
-	}
-	if stage == "begin" && current != nil {
-		stage = "revise"
+func (h *Handler) advice(ctx context.Context, c command, stage string, d *designDraft) (suggestion, *decisionStats) {
+	if c.Destination == "" || c.Goal == "" && stage != "followup" {
+		return suggestion{}, nil
 	}
 	a := h.assistant()
 	offer := a.offer()
-	if offer == nil || offer.Pin != c.Destination || pending != nil && pending.Turns >= decisionLimit {
-		return "", &decisionStats{Stage: stage, Fallback: true}
+	if offer == nil || offer.Pin != c.Destination || d.Turns >= decisionLimit {
+		return suggestion{}, &decisionStats{Stage: stage, Fallback: true}
 	}
-	return a.decide(ctx, stage, c.Goal)
-}
-
-// A classifier can select a supported alternative, never add an operation.
-// Explicit recognized choices have priority over model suggestions.
-func guidedChange(text, decision string, d *Design) (Design, error) {
-	result, err := localDesign(text, d)
-	if err == nil || d == nil {
-		return result, err
+	// A remote turn is limited to the sentence in the consent control. Only
+	// a pinned loopback model can see the previous generated question.
+	text := c.Goal
+	if stage == "followup" {
+		if !offer.Local || d.Interview == nil {
+			return suggestion{}, nil
+		}
+		q := d.Interview
+		text = "Collection: " + q.Collection + "\nPrevious question: " + q.Question + "\nPrevious replies: " + strings.Join(q.Choices, "; ")
+	} else if offer.Local && d.Interview != nil && c.Mode == "answer" {
+		q := d.Interview
+		text = "Collection: " + q.Collection + "\nQuestion: " + q.Question + "\nAnswer: " + text
+		if stage == "direction" {
+			var fields []string
+			for _, f := range d.Design.Fields {
+				fields = append(fields, f.Name)
+			}
+			text = "Existing fields: " + strings.Join(fields, ", ") + "\n" + text
+		}
+	} else if offer.Local && stage == "revise" {
+		text = "Collection: " + d.Design.Collection + "\nChange: " + text
 	}
-	if alias := map[string]string{"dashboard": "add a dashboard", "form": "add a form", "days": "calculate days remaining", "first": "put unfinished first"}[decision]; alias != "" {
-		return localDesign(alias, d)
-	}
-	return result, err
+	return a.decide(ctx, stage, d.Focus, text)
 }
