@@ -81,6 +81,7 @@ function note(text) {
 }
 function clear() {
   inbox?.close();
+  inbox = null;
   questions = null;
   epoch++;
   state = {};
@@ -973,14 +974,17 @@ function draw() {
       note(`Encrypted locally · version ${state.revision}`),
       button('Close records', choose)
     );
-    if (state.active) {
+    if (state.active && !inbox) {
       // Transfer the port to a specific origin. No private text is broadcast
       // to a WindowProxy (which could navigate away from the trusted page).
-      inbox?.close();
       const { port1, port2 } = new MessageChannel();
       inbox = port1;
       inbox.onmessage = ({ data }) => {
         if (inbox !== port1) return;
+        if (data?.reset) {
+          questions?.reset();
+          return;
+        }
         if (busy || !questions?.area.isConnected) {
           warn('Finish the open form or operation, then ask again. Nothing sent to chat.');
           return;
@@ -988,7 +992,7 @@ function draw() {
         if (typeof data?.text === 'string') void run(() => questions.ask(data.text));
       };
       report('active', [port2]);
-    } else report('blueprint');
+    } else report(state.active ? 'active' : 'blueprint');
   }
 }
 byId('close').onclick = choose;
@@ -997,8 +1001,10 @@ async function checkAccess() {
   const version = epoch;
   try {
     const current = await request('access');
-    if (!busy && current.revision !== state.revision)
+    if (!busy && current.revision !== state.revision) {
+      questions?.reset();
       warn('Updated elsewhere. Close and reopen to see changes.');
+    }
   } catch {
     if (version === epoch) choose();
   }

@@ -1,5 +1,5 @@
-import { answer, question, recordLabel } from './workspace-app-queries.js';
-import { reportControls } from './workspace-app-reports.js';
+import { answer, refine, recordLabel } from './workspace-app-queries.js';
+import { reportControls, knownAccounts } from './workspace-app-reports.js';
 
 // Loaded only in the private records document. Neither turns nor answers
 // participate in chat, inference, history, memory or browser storage.
@@ -46,42 +46,74 @@ export function operations(ui, state) {
       void run(() => ask(box.value));
     }
   };
+  let context = {};
+  let generation = 0;
+  function reset() {
+    generation++;
+    context = {};
+    result.replaceChildren();
+    box.value = '';
+    examples.hidden = false;
+  }
+  async function current() {
+    const turn = generation;
+    return area.isConnected && (await verify()) && turn === generation && area.isConnected;
+  }
   function show(query) {
+    result.replaceChildren();
+    if (query.kind === 'accounts') {
+      result.append(el('h3', 'Which account?'));
+      for (const [filter, label] of knownAccounts(state)) {
+        result.append(
+          button(label, async () => {
+            if (await current()) show({ ...context.query, filter });
+          })
+        );
+      }
+      return;
+    }
     const view = answer(state, query);
+    const ids = [
+      ...new Set(
+        [...(view.items || []), ...(view.chart?.items || [])].map(item => item.id).filter(Boolean)
+      )
+    ];
+    if (query.id) context.selected = query.id;
+    else if (query.kind !== 'choose') context = { query, ids };
+    const detail = el('div');
+    const selectRecord = async id => {
+      if (!(await current())) return;
+      const record = state.records?.find(r => r.id === id);
+      if (!record) return;
+      context.selected = id;
+      detail.replaceChildren(
+        el('h3', `Selected · ${id.slice(0, 8)}`),
+        el('p', recordLabel(record)),
+        ...(state.insights?.[id] || []).map(note)
+      );
+      detail.scrollIntoView({ block: 'nearest' });
+    };
     result.append(el('h3', view.title));
     if (view.note) result.append(note(view.note));
     if (view.chart) {
       const chart = el('div', null, 'ledger-report');
       const { items, prior, month } = view.chart;
-      reportControls(ui, state).chart(chart, items, 2, prior, month);
+      reportControls({ ...ui, selectRecord }, state).chart(chart, items, 2, prior, month);
       result.append(chart);
       if (view.items.length) result.append(note('Outside spending totals'));
     }
-    const detail = el('div');
     for (const { id, label } of view.items || []) {
-      const record = state.records?.find(r => r.id === id);
-      if (!record) result.append(note(label));
-      else
-        result.append(
-          button(label, async () => {
-            if (!(await verify())) return;
-            detail.replaceChildren(
-              el('h3', `Record · ${id.slice(0, 8)}`),
-              el('p', recordLabel(record)),
-              ...(state.insights?.[id] || []).map(note)
-            );
-            detail.scrollIntoView({ block: 'nearest' });
-          })
-        );
+      if (!id || query.kind === 'linked') result.append(note(label));
+      else result.append(button(label, () => selectRecord(id)));
     }
     result.append(detail);
   }
   async function ask(text) {
-    if (!text.trim() || !area.isConnected || !(await verify())) return;
+    if (!text.trim() || !(await current())) return;
     box.value = '';
     examples.hidden = true;
     result.replaceChildren();
-    const query = question(state, text);
+    const query = refine(state, text, context);
     if (externalAction(text)) {
       result.append(note('I can’t make payments or change external accounts. Nothing changed.'));
     } else if (query) show(query);
@@ -100,5 +132,5 @@ export function operations(ui, state) {
       box.focus({ preventScroll: true });
     });
   }
-  return { area, ask };
+  return { area, ask, reset };
 }

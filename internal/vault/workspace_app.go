@@ -14,6 +14,17 @@ import (
 // grants must not confer access. Even the lookup key is opaque to the catalog.
 var ErrAppChanged = errors.New("private workspace changed")
 
+type workspaceViewKey struct{}
+
+// WorkspaceView pins a request to one unlock interval. The number is not
+// authority: every read and CAS still needs the unlocked key under s.mu.
+func (s *Store) WorkspaceView(ctx context.Context, id string) (context.Context, uint64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	epoch := s.workspaceEpoch[id]
+	return context.WithValue(ctx, workspaceViewKey{}, epoch), epoch
+}
+
 // WorkspaceApp reads when data is nil, otherwise compares and swaps. The
 // revision is authenticated too: a ciphertext cannot move to another row.
 func (s *Store) WorkspaceApp(ctx context.Context, id, owner, workspace string, revision int64, data []byte) ([]byte, int64, error) {
@@ -42,7 +53,8 @@ func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string,
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	key := s.cachedDEKs[id]
-	if len(key) == 0 {
+	epoch, pinned := ctx.Value(workspaceViewKey{}).(uint64)
+	if len(key) == 0 || pinned && epoch != s.workspaceEpoch[id] {
 		return nil, 0, ErrVaultLocked
 	}
 	block, err := aes.NewCipher(key)

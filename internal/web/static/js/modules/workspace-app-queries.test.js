@@ -1,8 +1,43 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { question, answer } from './workspace-app-queries.js';
+import { question, answer, refine } from './workspace-app-queries.js';
 
 const now = new Date(2030, 4, 1, 23);
+test('selection is scoped to IDs, not repeated display names', () => {
+  const s = {
+    active: { collection: 'Projects', fields: [], related: [{ name: 'Sessions' }] },
+    records: items([{ Name: 'Night' }, { Name: 'Night' }]),
+    children: {
+      Sessions: [
+        { parent: '0', values: { Name: 'First' } },
+        { parent: '1', values: { Name: 'Second' } }
+      ]
+    }
+  };
+  const c = { ids: ['0', '1'] };
+  assert.equal(refine(s, 'that one', c).kind, 'choose');
+  c.selected = '1';
+  const linked = answer(s, refine(s, 'Show its sessions', c));
+  assert.equal(linked.items.length, 1);
+  assert.match(linked.items[0].label, /Second/);
+  assert.equal(refine(s, 'show me the details', {}).kind, 'choose');
+});
+test('statement follow-ups preserve the account and require a disambiguated selection', () => {
+  const s = {
+    active: { statements: true, fields: [] },
+    records: [
+      { id: 'a', parent: 'one', values: { Account: 'Green' } },
+      { id: 'b', parent: 'two', values: { Account: 'Green' } }
+    ]
+  };
+  const context = { query: { kind: 'spending', month: '2030-01' }, ids: ['a', 'b'] };
+  assert.equal(refine(s, 'Just Green', context).kind, 'accounts');
+  context.selected = 'b';
+  const query = refine(s, 'Just this account', context);
+  assert.equal(query.filter, 'two');
+  assert.equal(refine(s, 'Last month', { query }).month, '2029-12');
+  assert.equal(refine(s, 'Compare that with last month', { query }).filter, 'two');
+});
 const ask = (s, text) => answer(s, question(s, text, now), now);
 const items = values => values.map((values, i) => ({ id: String(i), values }));
 test('open due dates use local calendar weeks, omit completed and report gaps', () => {

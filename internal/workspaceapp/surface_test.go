@@ -14,7 +14,8 @@ func TestOverviewProofRequiresNavigationAndBoundVault(t *testing.T) {
 	r := httptest.NewRequest("GET", base+"workspace-surface/one/view", nil)
 	r.RemoteAddr = "127.0.0.1:1234"
 	r.SetPathValue("workspace", c.Workspace)
-	r.SetPathValue("view", h.viewID("local", c.Workspace, c.Vault))
+	pinned, epoch := h.Vault.WorkspaceView(r.Context(), c.Vault)
+	r.SetPathValue("view", h.viewID("local", c.Workspace, c.Vault, epoch))
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	r.Header.Set("Sec-Fetch-Mode", "navigate")
 	r.Header.Set("Sec-Fetch-Dest", "iframe")
@@ -64,4 +65,14 @@ func TestOverviewProofRequiresNavigationAndBoundVault(t *testing.T) {
 		t.Fatal(err)
 	}
 	use(proof, "null", c, 423)
+	if err := h.Vault.Unlock(r.Context(), c.Vault, "fixture-only-password"); err != nil {
+		t.Fatal(err)
+	}
+	use(proof, "null", c, 403)
+	if _, _, err := h.Vault.WorkspaceApp(pinned, c.Vault, "local", c.Workspace, 0, []byte(`{}`)); err == nil {
+		t.Fatal("stale in-flight write survived lock and unlock")
+	}
+	_, epoch = h.Vault.WorkspaceView(r.Context(), c.Vault)
+	r.SetPathValue("view", h.viewID("local", c.Workspace, c.Vault, epoch))
+	use(h.FrameProof(r), "null", c, 200)
 }

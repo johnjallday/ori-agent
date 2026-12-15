@@ -1,6 +1,8 @@
 // A small, closed vocabulary of local projections. Collection names and field
 // values are data, never expressions, selectors, markup or action names.
 import {
+  account,
+  knownAccounts,
   collectionPeriod,
   format,
   groupRows,
@@ -73,6 +75,60 @@ export function question(state, text, now = new Date()) {
   return null;
 }
 
+// Only stable IDs and a structured projection survive a turn. No transcript,
+// prompt concatenation or matching a display label to an arbitrary first row.
+export function refine(state, text, context) {
+  const { query, selected, ids = [] } = context;
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/[?.!]+$/, '');
+  const pick = selected || (ids.length === 1 ? ids[0] : '');
+  if (/^(?:that one|this one|(?:show me |show )?(?:the |its )?details)$/.test(t)) {
+    return pick ? { kind: 'detail', id: pick } : { kind: 'choose', ids };
+  }
+  const linked = state.active.related?.find(col =>
+    t.split(/[^\p{L}]+/u).includes(col.name.toLowerCase())
+  );
+  if (linked)
+    return pick ? { kind: 'linked', id: pick, collection: linked.name } : { kind: 'choose', ids };
+  if (/\bsessions\b/.test(t))
+    return {
+      kind: 'unsupported',
+      message: 'Open Design this workspace and request Add linked sessions.'
+    };
+  if (query?.month) {
+    if (/^(?:compare (?:that |this |it )?(?:with |to )?)?last month$/.test(t)) {
+      if (t.startsWith('compare')) {
+        return query.kind === 'spending'
+          ? { ...query, compare: true }
+          : {
+              kind: 'unsupported',
+              message: 'Use spending by category to compare reviewed months.'
+            };
+      }
+      return { ...query, month: previous(query.month), compare: false };
+    }
+    if (query.kind === 'recurring' && /more expensive|price increase/.test(t))
+      return { ...query, increases: true };
+    if (state.active.statements && /^(?:just|only) /.test(t)) {
+      const name = t.replace(/^(?:just|only) /, '');
+      let filter;
+      if (name === 'this account' || name === 'that account') {
+        const row = state.records?.find(r => r.id === pick);
+        filter = row ? account(row) : query.filter;
+      } else {
+        const matches = [...knownAccounts(state)].filter(
+          ([, label]) => label.split(' · ')[0].toLowerCase() === name
+        );
+        if (matches.length === 1) filter = matches[0][0];
+      }
+      return filter ? { ...query, filter } : { kind: 'accounts' };
+    }
+  }
+  return question(state, text);
+}
+
 export function recordLabel(r) {
   return Object.entries(r.values)
     .filter(([, v]) => v)
@@ -139,8 +195,8 @@ function ledger(state, query) {
       note: `${data.comparable ? 'Reviewed issuer records' : 'Partial coverage'} · Manual entries are not issuer evidence. No balances or payments.`,
       chart: {
         items: data.included,
-        prior: data.comparable && prior.comparable ? prior.included : null,
-        month
+        prior: query.compare && data.comparable && prior.comparable ? prior.included : null,
+        month: query.compare ? month : ''
       },
       items: data.gaps
     };
@@ -202,8 +258,36 @@ function ledger(state, query) {
 export function answer(state, query, now = new Date()) {
   const d = state.active;
   let rows = state.records || [];
-  if (['spending', 'recurring', 'review', 'balances'].includes(query.kind))
-    return ledger(state, query);
+  if (query.kind === 'unsupported') return { title: 'Not available here', note: query.message };
+  if (query.kind === 'choose')
+    return {
+      title: 'Which record?',
+      note: 'Select one record first, then ask again.',
+      items: rows.filter(r => query.ids.includes(r.id)).map(source)
+    };
+  if (query.kind === 'linked' || query.kind === 'detail') {
+    const r = rows.find(row => row.id === query.id);
+    if (!r) return { title: 'Select a current record first.' };
+    if (query.kind === 'detail')
+      return {
+        title: `Record · ${r.id.slice(0, 8)}`,
+        note: recordLabel(r),
+        items: (state.insights?.[r.id] || []).map(label => ({ label }))
+      };
+    const children = (state.children?.[query.collection] || []).filter(
+      child => child.parent === r.id
+    );
+    return {
+      title: `${query.collection} · ${children.length} linked`,
+      note: recordLabel(r),
+      items: children.map(source)
+    };
+  }
+  if (['spending', 'recurring', 'review', 'balances'].includes(query.kind)) {
+    const view = ledger(state, query);
+    if (query.filter) view.title += ` · ${knownAccounts(state).get(query.filter)}`;
+    return view;
+  }
   if (query.kind === 'dates') return dated(state, rows, query, now);
   if (query.kind === 'total' || query.kind === 'group') {
     const total = query.kind === 'total';

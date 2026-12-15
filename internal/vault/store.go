@@ -33,6 +33,8 @@ type Store struct {
 
 	mu         sync.RWMutex
 	cachedDEKs map[string][]byte
+	// Workspace views must not survive a lock/unlock between access polls.
+	workspaceEpoch map[string]uint64
 	// lockObservers are told when a vault is locked (AddLockObserver).
 	lockObservers []func(string)
 }
@@ -102,6 +104,7 @@ func NewStore(db *database.DB, opts StoreOptions) *Store {
 		managedVaultRoot:  managedVaultRoot,
 		now:               clock,
 		cachedDEKs:        make(map[string][]byte),
+		workspaceEpoch:    make(map[string]uint64),
 	}
 }
 
@@ -967,6 +970,9 @@ func (s *Store) Unlock(ctx context.Context, vaultID string, password string) err
 	}
 
 	s.mu.Lock()
+	if len(s.cachedDEKs[vaultID]) == 0 {
+		s.workspaceEpoch[vaultID]++
+	}
 	s.cachedDEKs[vaultID] = append([]byte(nil), dek...)
 	s.mu.Unlock()
 	return nil

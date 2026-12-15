@@ -474,6 +474,21 @@ export function operationRoute(text, hasRecords, designing = false) {
   return 'choose';
 }
 
+// This identity stays in the parent. The child receives only a reset, never
+// a user or chat identifier. Repeated roster refreshes are not new sessions.
+export function recordScope() {
+  const recipient = window.PersonalAssistantRecipient;
+  const current = recipient?.current?.();
+  return JSON.stringify([
+    window.workspaceCommand?.page?.workspace?.id,
+    current?.kind,
+    current?.name,
+    current?.workspaceId,
+    recipient?.sessionId?.(),
+    window.PersonalAssistantConversation?.currentId?.()
+  ]);
+}
+
 let active, conversation;
 export function routeRecordTurn(text, context, entry, choose, unavailable) {
   const host = document.querySelector('.workspace-design-slot');
@@ -484,8 +499,12 @@ export function routeRecordTurn(text, context, entry, choose, unavailable) {
     active?.card.isConnected && active.accepts?.(text)
   );
   if (!kind) return false;
+  const scope = recordScope();
+  const ask = host?.ask;
   const send = () => {
     if (
+      scope !== recordScope() ||
+      ask !== host?.ask ||
       !host?.isConnected ||
       !ws ||
       host.dataset.workspace !== ws.id ||
@@ -1253,6 +1272,27 @@ function mountSurface(host, ws, choice, receipt) {
   };
   host.stop?.();
   let channel;
+  let scope = recordScope();
+  const watcher = new AbortController();
+  function checkScope(event) {
+    const next = recordScope();
+    if (
+      next !== scope ||
+      event?.type === 'personal-assistant:conversation-loading' ||
+      event?.detail?.session?.fresh
+    ) {
+      channel?.postMessage({ reset: true });
+      scope = next;
+    }
+  }
+  for (const event of [
+    'personal-assistant:recipient',
+    'personal-assistant:conversation',
+    'personal-assistant:conversation-loading',
+    'personal-assistant:entry-session',
+    'ori:workspace-context'
+  ])
+    document.addEventListener(event, checkScope, { signal: watcher.signal });
   const timer = setTimeout(unavailable, 10000);
   function receive(e) {
     if (
@@ -1292,6 +1332,7 @@ function mountSurface(host, ws, choice, receipt) {
       channel = e.ports[0];
       host.ask = text => {
         if (!frame.isConnected) return false;
+        checkScope();
         channel.postMessage({ text });
         frame.scrollIntoView({ block: 'start' });
         return true;
@@ -1313,6 +1354,7 @@ function mountSurface(host, ws, choice, receipt) {
     }
   }
   host.stop = () => {
+    watcher.abort();
     channel?.close();
     host.ask = null;
     clearTimeout(timer);

@@ -57,7 +57,7 @@ export function statementPeriod(state, month, source = '') {
     }
     evidence.push({
       id: r.id,
-      label: `${accountName(r)} · ${month} · ${balance} · ${reviewed ? 'Reviewed' : 'Unreviewed'}`
+      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}`
     });
     if (!reviewed || remaining == null || !postings.some(p => p.status === 'Linked'))
       comparable = false;
@@ -144,13 +144,17 @@ export function collectionPeriod(
   return { items, gaps };
 }
 
-export function reportControls({ el, field, row, note, button, details, input, select }, state) {
+export function reportControls(
+  { el, field, row, note, button, details, input, select, selectRecord },
+  state
+) {
   function trace(target, items) {
     for (const { id, label } of items) {
       if (!id) target.append(note(label));
       else
         target.append(
           button(label, () => {
+            if (selectRecord) return selectRecord(id);
             const record = [...document.querySelectorAll('article[data-decision]')].find(
               a => a.dataset.decision === id
             );

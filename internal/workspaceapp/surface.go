@@ -26,8 +26,8 @@ func (h *Handler) frameMAC(parts ...string) string {
 	_ = json.NewEncoder(mac).Encode(parts)
 	return hex.EncodeToString(mac.Sum(nil))
 }
-func (h *Handler) viewID(owner, workspaceID, vaultID string) string {
-	return h.frameMAC("overview/v1", owner, workspaceID, vaultID)
+func (h *Handler) viewID(owner, workspaceID, vaultID string, epoch uint64) string {
+	return h.frameMAC("overview/v2", owner, workspaceID, vaultID, strconv.FormatUint(epoch, 10))
 }
 func loopback(r *http.Request) bool {
 	peer, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -94,7 +94,8 @@ func (h *Handler) Surface(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Authenticate before any workspace lookup or permission check.
-	view := h.viewID(owner, c.Workspace, c.Vault)
+	ctx, epoch := h.Vault.WorkspaceView(r.Context(), c.Vault)
+	view := h.viewID(owner, c.Workspace, c.Vault, epoch)
 	expected := h.frameMAC("frame/v1", r.Host, owner, c.Workspace, created, view, stamp)
 	if !hmac.Equal([]byte(proof), []byte(expected)) {
 		deny()
@@ -106,5 +107,5 @@ func (h *Handler) Surface(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "null")
-	h.execute(w, r, owner, c)
+	h.execute(w, r.WithContext(ctx), owner, c)
 }

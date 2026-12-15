@@ -19,7 +19,7 @@ test('ask privately on Overview without submitting a chat turn', async ({
   const model = 'ori-discovery-test';
   const wire = await watchDesignModel(model, marker, true);
   const mobile = process.env.ORI_CAPABILITIES_MOBILE === '1';
-  const { app, pane, teach, press, read, issuer } = recordsOnOverview(page);
+  const { app, pane, teach, press, read, issuer, expand } = recordsOnOverview(page);
   const answer = pane.locator('.record-answer');
   const card = page.locator('.workspace-design').last();
   const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
@@ -117,6 +117,42 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await answer.getByRole('button', { name: /Earlier charge/ }).click();
     await expect(answer).toContainText('Period: 2030-04');
     await snap('candidates');
+    await ask('show me the details');
+    await expect(answer).toContainText('Period: 2030-04');
+    await page.evaluate(() => (window as any).PersonalAssistantRecipient.forgetSession());
+    await expect(answer).toBeEmpty();
+    await ask('that one');
+    await expect(answer).toContainText('Which record?');
+    await say('Add a spending chart to my dashboard');
+    await card.getByRole('button', { name: 'Add linked transactions' }).click();
+    await apply();
+    for (const [ref, category, target] of [
+      ['a1 · CloudMusic', 'Music', bill],
+      ['a2 · Cafe', 'Food', bill],
+      ['b1 · CloudMusic', 'Music', prior]
+    ] as const) {
+      await expand(ref, target);
+      await target.getByRole('textbox', { name: 'Category' }).fill(category);
+      await press('Link as distinct posting', target);
+    }
+    await expand('a3 · Cafe', bill);
+    await press('Exclude duplicate', bill);
+    await button('Still wanted').click();
+    await card.getByRole('button', { name: 'Review category spending chart' }).click();
+    await apply();
+    await say('Show my spending by category');
+    await expect(answer).toContainText('Partial coverage');
+    await ask('Compare that with last month');
+    await expect(answer).toContainText('No comparable prior month');
+    await snap('non-comparable');
+    await say('Just Pine Green');
+    await expect(answer).toContainText('Pine Green');
+    await ask('Compare that with last month');
+    await expect(answer).toContainText('2030-04 · 9.00 → 2030-05 · 17.40 · Change 8.40');
+    await expect(answer).not.toContainText('Pine Blue');
+    await snap('filtered-comparison');
+    await ask('Last month');
+    await expect(answer).toContainText('Known total · 9.00');
     const { vaults } = await (await request.get('/api/vault/vaults')).json();
     expect((await request.post(`/api/vault/lock?vault_id=${vaults[0].id}`)).ok()).toBeTruthy();
     await expect(page.locator('iframe.workspace-records')).toHaveCount(0, { timeout: 9000 });

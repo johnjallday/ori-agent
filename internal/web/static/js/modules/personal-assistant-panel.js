@@ -18,7 +18,7 @@ import {
   composerLabel
 } from './personal-assistant-recipient.js';
 import { fileQuestion } from './file-filters.js';
-import { routeDesignTurn, routeRecordTurn } from './workspace-app-conversation.js';
+import { recordScope, routeDesignTurn, routeRecordTurn } from './workspace-app-conversation.js';
 import { reviewFileQuestion } from './file-agent-search.js';
 import { firstQuestionPresentation } from './commander-question-memory.js';
 import { createLeadWelcome } from './personal-assistant-lead-welcome.js';
@@ -2627,27 +2627,24 @@ async function submit(event) {
         'Nothing sent. Open Overview and check your manager, design and unlocked Vault to ask privately.'
       );
     const choose = ask => {
+      const scope = recordScope();
       setStatus('Is this about private records? Nothing sent. ');
       const option = (label, fn) => {
         const button = document.createElement('button');
         button.type = 'button';
+        button.dataset.recordChoice = '';
         button.className = 'modern-btn modern-btn-secondary';
         button.textContent = label;
         button.onclick = () => {
           if (!button.isConnected) return;
           setStatus('');
+          if (recordScope() !== scope || state.els.input.value) return unavailable();
           fn();
         };
         state.els.status.append(button);
       };
       option('Ask privately', ask);
       option('Send as ordinary chat', () => {
-        if (
-          state.els.input.value ||
-          identity().name !== who.name ||
-          (recipients()?.sessionId?.() !== entry?.sessionId && entry)
-        )
-          return;
         void deliver({ who, entry, text: typed, composerDraft, typed, chatOnly: true });
       });
     };
@@ -3060,7 +3057,18 @@ function init() {
   }
   state.draft = tabValue(PANEL_DRAFT_KEY);
   if (state.draft) state.els.input.value = state.draft;
+  const dismissRecordChoice = () => {
+    if (state.els.status?.querySelector('[data-record-choice]')) setStatus('');
+  };
+  for (const event of [
+    'personal-assistant:closed',
+    'personal-assistant:conversation',
+    'personal-assistant:entry-session',
+    'personal-assistant:conversation-loading'
+  ])
+    document.addEventListener(event, dismissRecordChoice);
   state.els.input?.addEventListener('input', () => {
+    dismissRecordChoice();
     state.draft = state.els.input.value;
     saveTabValue(PANEL_DRAFT_KEY, state.draft);
     syncComposerHeight();

@@ -195,7 +195,8 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		}
 		choices := []choice{}
 		for _, v := range items {
-			choices = append(choices, choice{v.ID, v.Name, h.viewID(owner, ws.ID, v.ID)})
+			_, epoch := h.Vault.WorkspaceView(ctx, v.ID)
+			choices = append(choices, choice{v.ID, v.Name, h.viewID(owner, ws.ID, v.ID, epoch)})
 		}
 		goal := ""
 		if p := ws.GetTemplateProvenance(); p != nil && p.BuildSummary != nil {
