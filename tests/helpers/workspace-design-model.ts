@@ -28,17 +28,21 @@ export async function watchDesignModel(model: string, privateMarker: string) {
     }
     try {
       const data = JSON.parse(body);
-      if (!data.response_format?.json_schema?.schema?.properties?.focus) {
+      const properties = data.response_format?.json_schema?.schema?.properties;
+      if (
+        !(properties?.collection && (properties.question || properties.fields)) &&
+        !properties?.source
+      ) {
         observed.other++;
         if (
-          /Choose the next design question|Choose one requested view change|Reply with one JSON object containing only focus|WorkspaceDesignDraft|workspace-builder|preview_workspace|apply_changes|define_collection|build_view|build_tool/.test(
+          /As a workspace designer|Design one tracker|Suggest only new fields|The owner already borrows|Choose the next design question|Reply with one JSON object containing only focus|WorkspaceDesignDraft|workspace-builder|preview_workspace|apply_changes|define_collection|build_view|build_tool/.test(
             body
           )
         )
           observed.unexpected = true;
         const last = data.messages?.at(-1);
         const stage = String(last?.content || '').match(
-          /Reading check (before|cancelled|failed|after)/
+          /Reading check (before|cancelled|failed|after|interrupted)/
         )?.[1];
         if (stage && last.role === 'user') ordinary.add(stage);
         return send({
