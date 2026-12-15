@@ -53,7 +53,8 @@ function examples(design, rows) {
   const list = el('div', null, 'design-examples');
   for (const row of rows.slice(0, 5)) {
     const line = el('div');
-    for (const { name } of design.fields) {
+    for (const [i, { name, kind }] of design.fields.entries()) {
+      if (design.compact && i && kind !== 'check') continue;
       const cell = el('span');
       cell.append(el('small', name === 'Lent out' ? 'Direction' : name), row[name]);
       line.append(cell);
@@ -64,38 +65,134 @@ function examples(design, rows) {
   return list;
 }
 
-function sheet(design, brief) {
+export function sectionNames(d) {
+  return {
+    entry: 'Entry form',
+    summary: 'Summary',
+    dashboard: 'Dashboard',
+    list: d.statements ? 'Card list' : `${d.collection} list`
+  };
+}
+
+export function visibleSections(d) {
+  return (d.order || Object.keys(sectionNames(d))).filter(
+    id => id === 'list' || (id === 'dashboard' ? d.dashboard : !d[`hide_${id}`])
+  );
+}
+
+function button(title, run) {
+  const b = el('button', title);
+  b.type = 'button';
+  b.onclick = run;
+  return b;
+}
+
+function samples(design, brief) {
   const rows = fictionalRows(design, brief);
   const key = design.fields.find(f => f.kind === 'check')?.name;
-  const content = el('div', null, 'design-sheet');
   const count = rows.filter(row => row[key] === 'Yes').length;
   const summary = el('div', null, 'design-totals');
-  for (const [value, label] of [
-    [rows.length, design.collection],
-    ...(key
-      ? [
-          [rows.length - count, design.statements ? 'To review' : 'Unfinished'],
-          [count, key]
-        ]
-      : [])
-  ]) {
+  const counts = [[rows.length, design.collection]];
+  if (design.statements) counts.push([rows.length - count, 'To review'], [0, 'Incomplete']);
+  if (key === 'Returned') {
+    counts.length = 0;
+    const lent = rows.filter(row => row['Lent out'] === 'Lent' && row.Returned === 'No').length;
+    counts.push([rows.length - count - lent, 'Borrowed']);
+    if (lent) counts.push([lent, 'Lent']);
+    if (design.fields.some(f => f.name === 'Due date'))
+      counts.push([1, 'Due this week'], [0, 'Overdue']);
+  }
+  for (const [value, label] of counts) {
     const cell = el('div');
     cell.append(el('strong', value), label);
     summary.append(cell);
   }
-  content.append(summary);
-  if (design.dashboard) content.append(el('p', '⌕   Filter records', 'design-search'));
-  content.append(
-    el('h3', design.statements ? 'Card list' : `${design.collection} list`),
-    examples(design, rows),
-    el(
-      'p',
-      `＋ ${design.statements ? 'Add statement' : 'New entry'} · ${design.fields
-        .filter(f => f.name !== 'Reviewed' || !design.statements)
-        .map(f => f.name)
-        .join(' / ')}`
-    )
+  const dashboard = el('div');
+  dashboard.append(el('div', '⌕   Filter records', 'design-search'));
+  if (key) {
+    const meter = el('meter');
+    meter.max = rows.length;
+    meter.value = count;
+    dashboard.append(`${key}: ${count} of ${rows.length} `, meter);
+  }
+  const entry = el(
+    'div',
+    `＋ ${design.statements ? 'Add statement' : 'New entry'} · ${design.fields
+      .filter(f => f.name !== 'Reviewed' || !design.statements)
+      .map(f => (f.name === 'Lent out' ? 'Direction' : f.name))
+      .join(' / ')}`
   );
+  const list = examples(design, rows);
+  if (design.pending_first) list.prepend(el('small', 'Unfinished entries first'));
+  return { entry, summary, dashboard, list };
+}
+
+function sheet(d, brief, selected, select, edit) {
+  const content = el('div', null, 'design-sheet');
+  const names = sectionNames(d);
+  const order = visibleSections(d);
+  const sample = samples(d, brief);
+  let dragging;
+  for (const [index, id] of order.entries()) {
+    const section = el('div', null, 'design-block');
+    section.dataset.section = id;
+    const title = button(names[id], () => select(id));
+    title.className = 'design-handle';
+    title.setAttribute('aria-pressed', String(selected === id));
+    title.draggable = Boolean(edit);
+    title.ondragstart = event => {
+      dragging = id;
+      event.dataTransfer.setData('text/plain', id);
+      event.dataTransfer.effectAllowed = 'move';
+    };
+    title.ondragend = () => {
+      dragging = null;
+    };
+    section.ondragover = event => {
+      if (!dragging || dragging === id) return;
+      event.preventDefault();
+      section.dataset.drop = order.indexOf(dragging) < index ? 'after' : 'before';
+    };
+    section.ondragleave = event => {
+      if (!section.contains(event.relatedTarget)) delete section.dataset.drop;
+    };
+    section.ondrop = event => {
+      event.preventDefault();
+      if (dragging && dragging !== id)
+        edit({ section: dragging, op: section.dataset.drop, target: id });
+      delete section.dataset.drop;
+    };
+    section.append(title);
+    if (selected === id && edit) {
+      const tools = el('div', null, 'design-tools');
+      const option = (label, op, target) =>
+        tools.append(button(label, () => edit({ section: id, op, target })));
+      if (index) option('Move up', 'before', order[index - 1]);
+      if (index < order.length - 1) option('Move down', 'after', order[index + 1]);
+      if (id !== 'list') option(`Hide ${names[id].toLowerCase()}`, 'hide');
+      else {
+        option(d.compact ? 'Show all fields' : 'Compact rows', d.compact ? 'detailed' : 'compact');
+        if (d.fields.some(f => f.kind === 'check'))
+          option(
+            d.pending_first ? 'Original order' : 'Unfinished first',
+            d.pending_first ? 'original' : 'pending'
+          );
+      }
+      section.append(tools);
+    }
+    section.append(sample[id]);
+    content.append(section);
+  }
+  if (edit) {
+    const hidden = el('div', null, 'design-tools');
+    for (const id of Object.keys(names)) {
+      if (!order.includes(id))
+        hidden.append(
+          button(`Show ${names[id].toLowerCase()}`, () => edit({ section: id, op: 'show' }))
+        );
+    }
+    if (hidden.childNodes.length) content.prepend(hidden);
+  }
   return content;
 }
 
@@ -158,13 +255,42 @@ export function createPreview(id, card) {
   };
   back.onclick = () => view.close();
   view.onclose = fit;
+  let selected;
+  const message = el('div', '', 'design-caption');
+  message.setAttribute('role', 'status');
+  header.after(message);
   return {
     dispose,
-    update(design, brief, body) {
+    get selection() {
+      return selected;
+    },
+    update(draft, body, change, affected) {
+      const design = draft.proposal || draft.preview;
+      const names = sectionNames(design);
+      const edit = draft.proposal ? change : null;
       body.append(open);
-      scroll.replaceChildren(sheet(design, brief));
+      function render(id, focus) {
+        selected = visibleSections(design).includes(id) ? id : null;
+        message.textContent = !edit
+          ? 'Answer in chat to start editing.'
+          : selected
+            ? `Selected: ${names[selected]}`
+            : 'Select a section to edit, or drag its heading to move it.';
+        const y = scroll.scrollTop;
+        scroll.replaceChildren(
+          sheet(design, draft.brief, selected, next => render(next, true), edit)
+        );
+        scroll.scrollTop = y;
+        if (focus) {
+          const target =
+            scroll.querySelector('[aria-pressed="true"]') || scroll.querySelector('button');
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'nearest' });
+        }
+      }
       fit();
-      if (!narrow) view.scrollIntoView({ block: 'nearest' });
+      render(affected || selected, Boolean(affected));
+      if (!narrow && !affected) view.scrollIntoView({ block: 'nearest' });
     }
   };
 }

@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fictionalRows } from './workspace-app-preview.js';
+import { fictionalRows, visibleSections } from './workspace-app-preview.js';
+
+test('layout keeps hidden positions and supports a dashboard alongside the list', () => {
+  assert.deepEqual(visibleSections({}), ['entry', 'summary', 'list']);
+  const design = { order: ['dashboard', 'list', 'entry', 'summary'], dashboard: true };
+  assert.deepEqual(visibleSections({ ...design, hide_entry: true }), [
+    'dashboard',
+    'list',
+    'summary'
+  ]);
+  assert.deepEqual(visibleSections(design), design.order);
+});
 
 test('examples follow the brief and ordering without using records', () => {
   const design = {

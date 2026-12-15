@@ -379,14 +379,23 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 	}
 	var stats *decisionStats
 	switch c.Mode {
-	case "begin":
-		if pending != nil {
+	case "edit":
+		if pending == nil || pending.Focus != "" || c.Edit == nil || text != "" {
+			conflict(w)
+			return
+		}
+		e = pending.Design.edit(*c.Edit)
+	case "begin", "customize":
+		if pending != nil || c.Mode == "customize" && (out.Active == nil || text != "") {
 			conflict(w)
 			return
 		}
 		pending = &designDraft{ID: uuid.NewString(), Base: out.Revision, Created: ws.CreatedAt, Brief: brief{Needs: slices.Clone(saved)}}
 		if out.Active != nil {
 			pending.Design = *out.Active
+			if c.Mode == "customize" {
+				break
+			}
 			if handled, err := pending.match(text, true); handled {
 				e = err
 			} else {
@@ -512,7 +521,7 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			reply.Proposal, reply.Sample, reply.Example = &d, d.sample(), example
 			if out.Active != nil {
 				reply.Changes = designChanges(*out.Active, d)
-				if len(reply.Changes) == 0 && len(reply.Needs) == 0 && len(saved) == 0 {
+				if c.Mode == "begin" && len(reply.Changes) == 0 && len(reply.Needs) == 0 && len(saved) == 0 {
 					bad(w, 422, "That design is already active. No change needed.")
 					return
 				}
@@ -520,7 +529,7 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			if out.Active == nil || len(reply.Changes) > 0 {
 				c.ID, c.Draft = pending.ID, version+1
 				reply.Review = h.sign(owner, ws, c, d)
-			} else {
+			} else if c.Mode == "begin" {
 				// A gap alone must not reactivate a design or reset automation.
 				saved = pending.Brief.Needs
 				pending = nil
@@ -564,6 +573,9 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 // A concise diff of the reviewed definitions, never a diff of user data.
 func designChanges(old, next Design) []string {
 	var changes []string
+	if !slices.Equal(old.order(), next.order()) {
+		changes = append(changes, "Reorder sections")
+	}
 	if old.Requires.Frequency != next.Requires.Frequency {
 		changes = append(changes, "Reminder suggestion: "+next.Requires.Frequency)
 	}
@@ -576,6 +588,9 @@ func designChanges(old, next Design) []string {
 		name          string
 		before, after bool
 	}{
+		{"summary", !old.HideSummary, !next.HideSummary},
+		{"entry form", !old.HideEntry, !next.HideEntry},
+		{"compact list", old.Compact, next.Compact},
 		{"search and chart", old.Dashboard, next.Dashboard},
 		{"unfinished entries first", old.PendingFirst, next.PendingFirst},
 		{"completion form", old.Form != "", next.Form != ""},

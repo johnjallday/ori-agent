@@ -1,0 +1,123 @@
+import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { installLocalCdn } from './helpers/offline-cdn';
+import { watchDesignModel } from './helpers/workspace-design-model';
+
+// Fresh wt demo only, with LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1.
+test.skip(process.env.ORI_DESIGN_DEMO !== '1', 'Requires a disposable design demo');
+test.use({ hasTouch: true });
+
+test('customize the guided design on Overview', async ({ page, request, baseURL }, info) => {
+  test.setTimeout(180000);
+  page.setDefaultTimeout(10000);
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):(?!8765)\d+$/.test(baseURL!))
+    throw Error('Use a fresh loopback demo');
+  const model = 'ori-discovery-test';
+  const marker = 'PRIVATE-RECORD';
+  const wire = await watchDesignModel(model, marker, true);
+  try {
+    await installLocalCdn(page);
+    const post = async (path: string, data = {}) => {
+      const r = await request.post('/api/' + path, { data });
+      expect(r.ok(), `${path}: ${r.status()}`).toBeTruthy();
+    };
+    await post('onboarding/skip');
+    await post('settings/workspace-root', { workspace_root: '' });
+    await post('settings/system-model', { provider: 'lmstudio', model });
+    const assistant = async () =>
+      (await (await request.get('/api/personal-assistant')).json()).personal_assistant;
+    const state = await assistant();
+    expect(state.state).toBe('needs_hire');
+    await post('personal-assistant/hire', {
+      request_id: randomUUID(),
+      if_version: state.state_version || 0,
+      display_name: 'Rowan',
+      mandate: 'Help me keep track of projects.',
+      focus_areas: ['plan_my_day']
+    });
+    await post('personal-assistant/hq', {
+      request_id: randomUUID(),
+      if_version: (await assistant()).state_version,
+      name: 'Sample headquarters',
+      timezone: 'UTC'
+    });
+    await post('vault/vaults', { name: 'Private demo', vault_password: randomUUID() });
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
+    const snap = (name: string) =>
+      page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
+    const card = page.locator('.workspace-design').last();
+    const sheet = page.locator('.design-preview');
+    const block = (name: string) => sheet.locator(`[data-section="${name}"]`);
+    const sections = () =>
+      sheet
+        .locator('[data-section]')
+        .evaluateAll(nodes => nodes.map(el => el.getAttribute('data-section')));
+    const mutations: string[] = [];
+    page.on('request', r => {
+      if (r.url().endsWith('/api/workspace-app')) {
+        const { action, mode } = r.postDataJSON();
+        if (!['start', 'access'].includes(action) && mode !== 'status')
+          mutations.push(mode || action);
+      }
+    });
+    await page.goto('/?view=map');
+    await button('New Workspace').click();
+    const modal = page.locator('#nameWorkspaceModal');
+    await modal.locator('#newWorkspaceName').fill('Personal Finance');
+    await modal.getByRole('button', { name: 'Create with manager' }).click();
+    await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+    await button('Continue designing this workspace').click();
+    await card.getByLabel('Credit cards', { exact: true }).check();
+    await card.getByLabel('Credit cards count').fill('4');
+    await button('Continue').click();
+    await card.getByLabel('Monthly statement review').check();
+    await expect(sheet).toHaveCount(0);
+    await button('Continue').click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('.design-examples > div')).toHaveCount(4);
+    const original = mutations.slice();
+    await button('Card list').press('Enter');
+    await expect(button('Card list')).toBeFocused();
+    expect(mutations).toEqual(original);
+    await button('Compact rows').press('Enter');
+    await expect(button('Show all fields')).toBeVisible();
+    await button('Move up').press('Enter');
+    await expect.poll(sections).toEqual(['entry', 'list', 'summary']);
+    await button('Entry form').dragTo(button('Card list'));
+    await expect.poll(sections).toEqual(['list', 'entry', 'summary']);
+    await snap('keyboard-and-drag');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+    await button('Open preview').tap();
+    await button('Summary').tap();
+    await button('Hide summary').tap();
+    await expect(block('summary')).toHaveCount(0);
+    await button('Show summary').tap();
+    await expect(block('summary')).toHaveCount(1);
+    await button('Show dashboard').tap();
+    await expect(block('dashboard')).toContainText('Filter records');
+    await button('Card list').tap();
+    const scroll = sheet.locator('.design-preview-scroll');
+    const y = await scroll.evaluate(el => {
+      el.scrollTop = 90;
+      return el.scrollTop;
+    });
+    await snap('touch');
+    await button('Back to chat').tap();
+    await button('Open preview').tap();
+    await expect(button('Card list')).toHaveAttribute('aria-pressed', 'true');
+    expect(await scroll.evaluate(el => el.scrollTop)).toBe(y);
+    await button('Back to chat').tap();
+    await expect(card).toContainText('Compact rows');
+    await button('Build it').tap();
+    const app = page.frameLocator('iframe.workspace-records');
+    await expect(app.getByRole('button', { name: 'Add statement' })).toBeVisible();
+    await expect(app.locator('article')).toHaveCount(0);
+    await expect(app.getByLabel('Filter records')).toBeVisible();
+    await expect(app.locator('[data-section]').first()).toHaveAttribute('data-section', 'list');
+    await snap('active');
+    expect(wire.observed).toMatchObject({ unexpected: false, leaked: false });
+  } finally {
+    wire.close();
+  }
+});

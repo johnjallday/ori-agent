@@ -101,6 +101,54 @@
   outline: 3px solid var(--signal);
   outline-offset: 3px;
 }
+.design-caption {
+  padding: 0.65rem 1rem;
+  background: var(--wash);
+  font-size: 0.9rem;
+}
+.design-block {
+  margin-block: 0.5rem;
+  padding: 0.5rem;
+  border: 2px solid transparent;
+  border-radius: 0.6rem;
+}
+.design-block:has([aria-pressed="true"]) {
+  border-color: var(--signal);
+}
+.design-block[data-drop="before"] {
+  border-top-color: var(--signal);
+}
+.design-block[data-drop="after"] {
+  border-bottom-color: var(--signal);
+}
+.design-preview .design-handle {
+  width: 100%;
+  padding-inline: 0;
+  text-align: left;
+  font:
+    1.45rem/1.2 Georgia,
+    serif;
+  color: var(--ink);
+  border: none;
+}
+.design-handle[draggable="true"] {
+  cursor: grab;
+}
+.design-handle[draggable="true"]::after {
+  content: "⠿" / "";
+  float: right;
+  color: var(--signal);
+}
+.design-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+  padding-block: 0.3rem 0.6rem;
+}
+.design-preview button:hover {
+  background: var(--wash);
+}
 .design-totals,
 .design-examples > div {
   display: grid;

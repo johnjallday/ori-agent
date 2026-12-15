@@ -1,6 +1,6 @@
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { designStarters } from './workspace-app-starters.js';
-import { createPreview } from './workspace-app-preview.js';
+import { createPreview, sectionNames, visibleSections } from './workspace-app-preview.js';
 
 // Only design intent belongs here. Entry actions, attached material, explicit
 // work and ordinary questions keep their original recipient and permissions.
@@ -547,7 +547,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   async function turn(
     mode,
     text = '',
-    { consented = false, localOnly = false, answers, need } = {}
+    { consented = false, localOnly = false, answers, need, edit } = {}
   ) {
     const model = info.advisor;
     // Host choices never require a disclosure decision, even after reload.
@@ -585,6 +585,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       goal: text,
       answers,
       need,
+      edit,
       destination: useModel ? model.pin : undefined
     });
     if (!current()) return;
@@ -599,7 +600,12 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     const definition = draft.proposal || draft.preview;
     if (definition) {
       livePreview ??= createPreview(id, card);
-      livePreview?.update(definition, draft.brief, body);
+      livePreview?.update(
+        draft,
+        body,
+        edit => run(() => turn('edit', '', { edit })),
+        edit?.section
+      );
     } else {
       livePreview?.dispose();
       livePreview = null;
@@ -704,7 +710,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       body.append(
         node(
           'p',
-          `I’ll put ${both ? 'Borrowed and Lent lists' : d.collection} on Overview, with ${d.dashboard ? 'a searchable dashboard' : 'a list'} and an entry form.`
+          `On Overview: ${visibleSections(d)
+            .map(id => sectionNames(d)[id])
+            .join(
+              ' → '
+            )}.${both ? ' Borrowed and Lent lists.' : ''}${d.compact ? ' Compact rows.' : ''}${d.pending_first ? ' Unfinished entries first.' : ''}`
         )
       );
       if (draft.changes?.length)
@@ -777,9 +787,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       if (d.program)
         controls.append(action('Omit calculation', () => respond('Remove calculation')));
       if (d.dashboard) controls.append(action('Use a list instead', () => respond('List only')));
-      status.textContent = 'Nothing applied. Tell me what to change below or approve this version.';
+      status.textContent = draft.review
+        ? 'Nothing applied. Tell me what to change below or approve this version.'
+        : 'No changes to apply. Edit the preview or describe a change below.';
+      if (draft.review) controls.append(action('Build it', () => run(apply), true));
       controls.append(
-        action('Build it', () => run(apply), true),
         action('Make changes', () => document.getElementById('personalAssistantInput')?.focus())
       );
     }
@@ -826,6 +838,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     const choices = node('div', '');
     choices.className = 'workspace-design-answers';
     if (draft.changing) {
+      choices.append(action('Customize layout', () => run(() => turn('customize'))));
       for (const edit of draft.edit_options) choices.append(action(edit, () => choose(edit)));
     } else {
       for (const { label, goal } of designStarters)
