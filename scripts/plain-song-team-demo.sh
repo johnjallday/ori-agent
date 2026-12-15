@@ -15,7 +15,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 seed <server-url> <ori-demo-sandbox> [--update|--side-by-side]" >&2
+  echo "usage: $0 seed <server-url> <ori-demo-sandbox> [--update|--side-by-side|--fl-pro-tools]" >&2
   exit 2
 }
 [[ "${1:-}" == seed && -n "${2:-}" && -n "${3:-}" && -d "${3:-}" ]] || usage
@@ -29,11 +29,20 @@ sandbox="$(cd "$3" && pwd)"
 # tagged, with a Key); "Harbor Lights" (one Logic project) on the map; REAPER
 # and Ableton songs. A new folder of seven Logic projects is made at
 # <sandbox>/side-by-side-new/New Sessions for the owner to link.
+# --fl-pro-tools: the fl-studio-pro-tools-songs acceptance Base, as an older Ori
+# left it: Night Drive (REAPER), Glass Hours (Live) and its own "Backup" listed
+# as a song tagged "keeper", Paper Moons (Live, tagged "ambient", with an FL
+# Studio project saved beside it since) and a "Backup" of Live sets beside the
+# songs. On disk only: "Loose Beats", loose FL Studio projects with FL Studio's
+# "Backup". A new folder of five Pro Tools sessions (each with its "Session
+# File Backups") and two FL Studio songs is made at
+# <sandbox>/fl-pro-tools-new/Sessions for the owner to link.
 journey=both
 case "${4:-}" in
   "") ;;
   --update) journey=update ;;
   --side-by-side) journey=side-by-side ;;
+  --fl-pro-tools) journey=fl-pro-tools ;;
   *) usage ;;
 esac
 case "$(basename "$sandbox")" in

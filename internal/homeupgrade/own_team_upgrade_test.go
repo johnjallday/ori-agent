@@ -59,7 +59,10 @@ func TestUpgradeAddsTheBasesOwnTeam(t *testing.T) {
 		t.Fatalf("a release adding the Base's own team was refused: %v", err)
 	}
 	program := review.Plan.Programs[0]
-	want := &PlanProjectTeam{BlueprintID: "plain-song", RoleLabels: []string{"Song Assistant"}, Apps: []string{"Ableton Live", "Logic Pro"}}
+	// The team's four file types each name an app now that the host table
+	// lists FL Studio and Pro Tools songs (fl-studio-pro-tools-songs).
+	want := &PlanProjectTeam{BlueprintID: "plain-song", RoleLabels: []string{"Song Assistant"},
+		Apps: []string{"Ableton Live", "FL Studio", "Logic Pro", "Pro Tools"}}
 	if !reflect.DeepEqual(program.AddsProjectTeam, want) {
 		t.Fatalf("plan team = %+v, want %+v", program.AddsProjectTeam, want)
 	}

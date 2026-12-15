@@ -84,7 +84,25 @@ var capabilityRows = []CapabilityRow{
 				SummaryTitle:    "Summarize the REAPER session: tracks, overview and one next step",
 				SummaryGuidance: "For this saved session report its actual track names, a supported session overview, and one evidence-based next step. A single saved session does not establish edit history, recent edits, audio quality, or listening results."},
 			{Name: "*.logicx", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Logic Pro project", ProjectFormat: "logic", ProjectBundle: true},
-			{Name: "*.als", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Ableton Live set", ProjectFormat: "ableton", LinkedDesktopDocument: true},
+			// Live keeps older copies of a set in "Backup" inside the project
+			// folder once the set is saved a second time (Ableton's help, "Backup
+			// Sets").
+			{Name: "*.als", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Ableton Live set", ProjectFormat: "ableton", LinkedDesktopDocument: true,
+				Backup: BackupFolder{Name: "Backup"}},
+			// FL Studio and Pro Tools come after the three above, so a folder an
+			// existing Base lists keeps the format it was listed in. Pro Tools is
+			// the .ptx session only; the older .ptf and .pts are not songs.
+			//
+			// FL Studio keeps backups in "Backup" in its Projects folder, beside
+			// the songs, or inside a project's data folder when its setting says
+			// so (Image-Line's manual, File settings). Pro Tools' Auto Backup
+			// keeps "Session File Backups" inside the session folder (tutorials;
+			// no page of Avid's was found). Files opens either in the Mac's
+			// default app, as it does a REAPER session or a Live set.
+			{Name: "*.flp", Kind: MarkerGlob, Shape: ShapeAudio, Label: "FL Studio project", ProjectFormat: "fl-studio", LinkedDesktopDocument: true,
+				Backup: BackupFolder{Name: "Backup", Anywhere: true}},
+			{Name: "*.ptx", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Pro Tools session", ProjectFormat: "pro-tools", LinkedDesktopDocument: true,
+				Backup: BackupFolder{Name: "Session File Backups"}},
 		},
 		Tools: []Tool{
 			{Match: ToolByExtension, Value: ".rpp", ToolID: "reaper", ToolName: "REAPER", HypothesisText: "REAPER may be one of the tools you use.",
@@ -106,6 +124,11 @@ var capabilityRows = []CapabilityRow{
 					HomePluginID: "music-project-management", ProgramID: "music-producer-assistant",
 					BundleID: "com.ableton.live", TeamID: "MWR434WD94", Check: AppCheckProgram, Copies: CopiesNewest,
 				}},
+			// Neither app was installed where its signed identity or the name of
+			// its app folder could be read, so Ori opens no song in either and
+			// never reports either as installed.
+			{Match: ToolByExtension, Value: ".flp", ToolID: "fl-studio", ToolName: "FL Studio", HypothesisText: "FL Studio may be one of the tools you use."},
+			{Match: ToolByExtension, Value: ".ptx", ToolID: "pro-tools", ToolName: "Pro Tools", HypothesisText: "Pro Tools may be one of the tools you use."},
 		},
 		Blueprint: ShapeBlueprint{Shape: ShapeAudio, BlueprintID: "reaper-song", Label: "REAPER song"},
 		Offer: &CapabilityOffer{
@@ -298,7 +321,7 @@ var extensionKinds = map[string]string{
 	".go": "Go", ".py": "Python", ".js": "JavaScript", ".ts": "TypeScript",
 	".swift": "Swift", ".rs": "Rust", ".java": "Java", ".rb": "Ruby", ".c": "C",
 	".h": "C header", ".css": "CSS", ".sh": "shell", ".ipynb": "notebook",
-	".rpp": "REAPER", ".wav": "WAV", ".aif": "AIFF", ".aiff": "AIFF", ".mp3": "MP3",
+	".rpp": "REAPER", ".flp": "FL Studio", ".ptx": "Pro Tools", ".wav": "WAV", ".aif": "AIFF", ".aiff": "AIFF", ".mp3": "MP3",
 	".flac": "FLAC", ".mid": "MIDI", ".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG",
 	".heic": "HEIC", ".gif": "GIF", ".svg": "SVG", ".psd": "Photoshop", ".fig": "Figma",
 	".mov": "video", ".mp4": "video", ".zip": "ZIP", ".dmg": "disk image", ".pkg": "installer",

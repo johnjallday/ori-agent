@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -24,11 +25,15 @@ func (r *Roots) discoverTree(ctx context.Context, scope Scope, root Root) (Disco
 	d := Discovery{RootID: root.ID, RootRevision: root.Revision, StartedAt: r.library.now().UTC()}
 	scanCtx, cancel := context.WithTimeout(ctx, r.budget())
 	defer cancel()
+	// parentHeld is what the folder a queued folder sits in directly holds,
+	// for the backup-folder rule.
 	type dir struct {
-		rel, id string
-		depth   int
+		rel, id    string
+		depth      int
+		parentHeld map[string]bool
 	}
 	queue := []dir{{id: root.FileIdentity}}
+	backups := map[string]bool{}
 	for len(queue) > 0 {
 		next := queue[0]
 		queue = queue[1:]
@@ -57,6 +62,15 @@ func (r *Roots) discoverTree(ctx context.Context, scope Scope, root Root) (Disco
 			d.PartialReason = "entries_or_unreadable"
 		}
 		d.EntriesSeen += len(rows)
+		held := heldFormats(rows)
+		// An app's own backup folder is listed only to tell: it is no song, and
+		// nothing inside it is looked at (IsBackupFolder). The folder the scan
+		// starts in is never one.
+		if next.rel != "" && folderdigest.IsBackupFolder(filepath.Base(next.rel), held, next.parentHeld) {
+			backups[next.rel] = true
+			d.SkippedOther++
+			continue
+		}
 		if candidate, ok := recognizedProject(next.rel, next.id, rows); ok {
 			d.Candidates = append(d.Candidates, candidate)
 		}
@@ -83,12 +97,16 @@ func (r *Roots) discoverTree(ctx context.Context, scope Scope, root Root) (Disco
 					d.SkippedOther++
 					continue
 				}
-				queue = append(queue, dir{rel, row.Identity, next.depth + 1})
+				queue = append(queue, dir{rel, row.Identity, next.depth + 1, held})
 			}
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return Discovery{}, err
+	}
+	// A backup folder is no folder to scan on its own either.
+	if len(backups) > 0 {
+		d.KnownScopes = slices.DeleteFunc(d.KnownScopes, func(known ObservedScope) bool { return backups[known.RelativeFolder] })
 	}
 	if live, err := r.VerifyConnectedRoot(scope, root.ID); err != nil || live.Revision != root.Revision {
 		return Discovery{}, ErrUnavailable

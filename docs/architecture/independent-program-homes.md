@@ -889,9 +889,11 @@ wording release that also adds a team is refused
 change, so a later guidance release keeps the team. The plan records
 `adds_project_team` (the blueprint, its role labels and the apps of its file
 types by the host table's names; a type the table does not know names no app),
-and the review says "Adds a team for songs made in Ableton Live and Logic Pro,
-with a Song Assistant you can add later. Songs keep the team they have, and
-nothing is put on the map until you press it." The rebind writes nothing for
+and the review says "Adds a team for songs made in Ableton Live, FL Studio,
+Logic Pro and Pro Tools, with a Song Assistant you can add later. Songs keep
+the team they have, and nothing is put on the map until you press it." (FL
+Studio and Pro Tools are named since the host table lists their songs,
+fl-studio-pro-tools-songs; before, the team's `.flp` and `.ptx` named no app.) The rebind writes nothing for
 it: songs already on the map keep their pins and teams, no agreement or
 assistant is made, and an open put-on-the-map review goes stale as for any
 provider change.

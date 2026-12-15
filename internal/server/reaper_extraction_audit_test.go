@@ -82,6 +82,59 @@ func TestCompiledDomainExtractionLeavesOnlyGenericHostProductionCode(t *testing.
 	}
 }
 
+// FL Studio and Pro Tools are table data (fl-studio-pro-tools-songs
+// requirement 5): host production code outside the table names neither app,
+// neither file type and neither format. The filing janitor's list of audio
+// project kinds predates them and lists file types for tidying, not songs.
+func TestFLStudioAndProToolsLiveOnlyInTheHostTable(t *testing.T) {
+	root := filepath.Clean(filepath.Join("..", ".."))
+	allowed := map[string]bool{
+		"internal/folderdigest/tables.go":       true,
+		"internal/filejanitor/review_groups.go": true,
+	}
+	var findings []string
+	err := fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		clean := filepath.ToSlash(path)
+		if entry.IsDir() {
+			if clean == ".git" || clean == "docs" || clean == "tasks" || clean == "examples" ||
+				strings.Contains(clean, "/testdata") || strings.Contains(clean, "/node_modules") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if (!strings.HasPrefix(clean, "internal/") && !strings.HasPrefix(clean, "cmd/")) || allowed[clean] ||
+			strings.HasSuffix(clean, "_test.go") || strings.HasSuffix(clean, ".test.js") {
+			return nil
+		}
+		switch strings.ToLower(filepath.Ext(clean)) {
+		case ".go", ".js", ".css", ".tmpl", ".json":
+		default:
+			return nil
+		}
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(clean))) // #nosec G304 -- repository-relative source audit path
+		if err != nil {
+			return err
+		}
+		lower := strings.ToLower(string(data))
+		for _, forbidden := range []string{"fl studio", "fl-studio", "pro tools", "pro-tools", ".flp", ".ptx"} {
+			if strings.Contains(lower, forbidden) {
+				findings = append(findings, clean+" contains "+forbidden)
+				break
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 0 {
+		t.Fatalf("FL Studio or Pro Tools named outside the host table:\n%s", strings.Join(findings, "\n"))
+	}
+}
+
 // Domain metadata must exist only in the merged host table. Generic
 // projection and copy helpers may live alongside it, but cannot import a
 // plugin or add a second domain registry.

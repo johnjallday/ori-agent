@@ -303,6 +303,15 @@ func (m *LinkedMoves) FollowLinkedMove(req workspace.LinkedMoveRequest, item wor
 					if readErr != nil {
 						continue
 					}
+					// An app's own backup folder that moved with its song folder is
+					// no song at its new place either: not followed, so it stays
+					// marked not available at its old one.
+					if backup, checkErr := backupFolderAt(next, rows, func(parent string) ([]DirectoryRow, error) {
+						parentRows, _, err := readPinnedDirectory(context.Background(), root, parent, "", moveSongReadLimit)
+						return parentRows, err
+					}); backup || checkErr != nil {
+						continue
+					}
 					if candidate, found := recognizedProject(next, observed.FileIdentity, rows); found {
 						seen[next] = true
 						candidates[root.ID] = append(candidates[root.ID], candidate)

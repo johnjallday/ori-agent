@@ -25,6 +25,9 @@ type plainSongTeamSong struct {
 	key     string
 	setUp   bool
 	passed  bool
+	// extra are files written beside the entries that the row does not list:
+	// saved after the Base listed it.
+	extra []string
 }
 
 // TestExportPlainSongTeamFixture exports the plain-song-team acceptance demo's
@@ -165,6 +168,53 @@ func TestExportPlainSongTeamFixture(t *testing.T) {
 			}
 		}
 	}
+	// The FL Studio and Pro Tools journeys (fl-studio-pro-tools-songs
+	// acceptance demo). The Base as an older Ori left it: a REAPER song, a Live
+	// song whose own "Backup" its Scan folder and subfolders listed as a song
+	// and the owner tagged (journey 4), a tagged Live song an FL Studio project
+	// was saved beside since, and a folder named "Backup" of Live sets beside
+	// the songs (both must hold). On disk only, for journey 3: a folder of loose
+	// FL Studio projects with FL Studio's "Backup". Journey 1's new folder is
+	// made outside the linked folder, for the owner to link: five Pro Tools
+	// session folders with their backups and two FL Studio song folders.
+	if os.Getenv("ORI_PLAIN_SONG_TEAM_JOURNEY") == "fl-pro-tools" {
+		songs = []plainSongTeamSong{
+			{rel: "Night Drive", format: "reaper", entries: []string{"Night Drive.rpp"}},
+			{rel: "Glass Hours", format: "ableton", entries: []string{"Glass Hours.als"}},
+			{rel: "Glass Hours/Backup", format: "ableton", entries: []string{"Glass Hours [2026-12-01 101010].als",
+				"Glass Hours [2026-12-02 101010].als"}, tags: []string{"keeper"}},
+			{rel: "Paper Moons", format: "ableton", entries: []string{"Paper Moons.als"}, tags: []string{"ambient"},
+				extra: []string{"Paper Moons.flp"}},
+			{rel: "Backup", format: "ableton", entries: []string{"Old Mix.als"}},
+		}
+		files := []string{"Loose Beats/Beat 1.flp", "Loose Beats/Beat 2.flp", "Loose Beats/Beat 3.flp",
+			"Loose Beats/Backup/Beat 1 (autosave).flp", "Loose Beats/Backup/Beat 2 (overwritten at 1203h41).flp"}
+		fresh := filepath.Join(sandbox, "fl-pro-tools-new", "Sessions")
+		for _, name := range []string{"Blue Hour", "Cold Open", "Dust Road", "Echo Park", "Fever Line"} {
+			files = append(files, filepath.Join(fresh, name, name+".ptx"),
+				filepath.Join(fresh, name, "Session File Backups", name+".bak.001.ptx"),
+				filepath.Join(fresh, name, "Session File Backups", name+".bak.002.ptx"))
+		}
+		files = append(files, filepath.Join(fresh, "Gold Rush", "Gold Rush.flp"),
+			filepath.Join(fresh, "Harbor", "Harbor.flp"), filepath.Join(fresh, "Harbor", "Harbor v2.flp"))
+		for i, file := range files {
+			path := file
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(source, filepath.FromSlash(file))
+			}
+			if err = os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(path, []byte("project bytes; never parsed\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// Harbor v2 is the newest of its song's two projects.
+			saved := now.Add(-time.Duration(len(files)-i) * time.Hour)
+			if err = os.Chtimes(path, saved, saved); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	var linked []string
 	for i, song := range songs {
 		dir := filepath.Join(source, song.rel)
@@ -186,6 +236,11 @@ func TestExportPlainSongTeamFixture(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err = os.Chtimes(path, saved, saved); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range song.extra {
+			if err = os.WriteFile(filepath.Join(dir, name), []byte("saved since; never parsed\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}

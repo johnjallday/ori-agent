@@ -134,9 +134,27 @@ func (r *Roots) discoverAt(ctx context.Context, scope Scope, root Root, relative
 		}
 		return Discovery{}, err
 	}
+	// A scoped scan's own folder is asked too: the folder it sits in is inside
+	// the linked folder. A backup folder (or one that could not be told, its
+	// parent unreadable) lists nothing; a partial scan removes nothing.
+	backup, checkErr := backupFolderAt(relative, rows, func(parent string) ([]DirectoryRow, error) {
+		parentRows, _, err := list(parent, "")
+		return parentRows, err
+	})
+	if backup || checkErr != nil {
+		result.SkippedOther++
+		if checkErr != nil && result.PartialReason == "" {
+			result.PartialReason = "unreadable_or_unavailable"
+		}
+		if live, err := r.VerifyConnectedRoot(scope, root.ID); err != nil || live.Revision != root.Revision {
+			return Discovery{}, ErrUnavailable
+		}
+		return result, nil
+	}
 	if candidate, ok := recognizedProject(relative, identity, rows); ok {
 		result.Candidates = append(result.Candidates, candidate)
 	}
+	held := heldFormats(rows)
 	// ReadDirectory walks each child through its pinned root descriptor. A
 	// folder can move or be replaced between listings: a failed child is
 	// partial, not evidence that any previously cataloged record disappeared.
@@ -178,6 +196,15 @@ func (r *Roots) discoverAt(ctx context.Context, scope Scope, root Root, relative
 				result.PartialReason = "unreadable_or_unavailable"
 			}
 			result.SkippedOther++
+			continue
+		}
+		// An app's own backup folder is listed only to tell: it is no song and
+		// no folder to look further into (IsBackupFolder).
+		if folderdigest.IsBackupFolder(row.Name, heldFormats(childRows), held) {
+			result.SkippedOther++
+			if childPartial && result.PartialReason == "" {
+				result.PartialReason = "entries_or_unreadable"
+			}
 			continue
 		}
 		result.KnownScopes = append(result.KnownScopes, ObservedScope{RelativeFolder: childRelative, FileIdentity: row.Identity})
@@ -271,6 +298,50 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 	sort.Slice(projects, func(i, j int) bool { return projects[i].Name < projects[j].Name })
 	candidate.Projects = projects
 	return candidate, true
+}
+
+// heldFormats are the formats a listed folder directly holds project files or
+// project folders of, counted by the rule recognizedProject lists a song by.
+func heldFormats(rows []DirectoryRow) map[string]bool {
+	held := map[string]bool{}
+	for _, row := range rows {
+		if row.IsLink || row.Unreadable || strings.HasPrefix(row.Name, ".") || strings.HasSuffix(row.Name, ".icloud") {
+			continue
+		}
+		if marker, ok := folderdigest.MatchMarker(row.Name, row.IsDir); ok && marker.ProjectFormat != "" {
+			held[marker.ProjectFormat] = true
+		}
+	}
+	return held
+}
+
+// backupFolderAt asks the backup-folder rule of a listed folder below the
+// linked folder whose parent the caller has not listed: a scoped scan's own
+// folder, or a song folder Files moved. The folder it sits in is listed only
+// when the folder's name and contents could make it one. The linked folder
+// itself ("") is never one.
+func backupFolderAt(relative string, rows []DirectoryRow, listParent func(parent string) ([]DirectoryRow, error)) (bool, error) {
+	if relative == "" {
+		return false, nil
+	}
+	name, held := filepath.Base(relative), heldFormats(rows)
+	// With the folder's own formats standing in for its parent's, the rule
+	// answers whether any app keeps a backup folder of this name and contents.
+	if !folderdigest.IsBackupFolder(name, held, held) {
+		return false, nil
+	}
+	if folderdigest.IsBackupFolder(name, held, nil) {
+		return true, nil
+	}
+	parent := filepath.Dir(relative)
+	if parent == "." {
+		parent = ""
+	}
+	parentRows, err := listParent(parent)
+	if err != nil {
+		return false, err
+	}
+	return folderdigest.IsBackupFolder(name, held, heldFormats(parentRows)), nil
 }
 
 // sideBySideProjects are the project folders of a folder whose projects sit
