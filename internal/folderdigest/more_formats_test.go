@@ -5,7 +5,92 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
+
+// The one backup-folder rule, from the table (fl-studio-pro-tools-songs 14 to
+// 16): the app's folder name, its project files inside, and where it sits.
+func TestIsBackupFolder_TheTableNamesEachAppsBackupFolder(t *testing.T) {
+	held := func(formats ...string) map[string]bool {
+		out := map[string]bool{}
+		for _, format := range formats {
+			out[format] = true
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name         string
+		folder       string
+		held, parent map[string]bool
+		backup       bool
+	}{
+		{"Live's backup inside a Live song folder", "Backup", held("ableton"), held("ableton"), true},
+		{"any case", "BACKUP", held("ableton"), held("ableton", "reaper"), true},
+		{"Live sets in a Backup beside the songs", "Backup", held("ableton"), nil, false},
+		{"Live's name with another app's projects", "Backup", held("reaper"), held("ableton"), false},
+		{"a Backup with no project file", "Backup", nil, held("ableton"), false},
+		{"Pro Tools' backups inside a session folder", "Session File Backups", held("pro-tools"), held("pro-tools"), true},
+		{"Pro Tools' name beside the sessions", "Session File Backups", held("pro-tools"), nil, false},
+		{"Pro Tools' name inside a Live song folder", "Session File Backups", held("pro-tools"), held("ableton"), false},
+		{"FL Studio's backup beside the songs", "Backup", held("fl-studio"), nil, true},
+		{"FL Studio's backup inside a song folder", "Backup", held("fl-studio"), held("fl-studio"), true},
+		{"FL Studio's backup with a set saved in it too", "Backup", held("fl-studio", "ableton"), nil, true},
+		{"FL Studio projects in another name", "Backups", held("fl-studio"), nil, false},
+		{"REAPER has no backup folder", "Backup", held("reaper"), held("reaper"), false},
+	} {
+		if got := IsBackupFolder(tc.folder, tc.held, tc.parent); got != tc.backup {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.backup)
+		}
+	}
+}
+
+// The first look agrees with the Base's scans, also on the count that decides
+// the Set up Base card: FL Studio's backup beside four songs is no fifth.
+func TestScan_BackupFoldersAreNoProjectsInTheFirstLook(t *testing.T) {
+	write := func(root string, files ...string) {
+		for _, file := range files {
+			path := filepath.Join(root, filepath.FromSlash(file))
+			if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("never read"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	now := time.Now()
+	projects := t.TempDir()
+	write(projects, "A/A.flp", "B/B.flp", "C/C.flp", "D/D.flp", "Backup/A (autosave).flp", "Backup/B (autosave).flp")
+	result, err := Scan(projects, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range result.Subfolders() {
+		if candidate.Name == "Backup" && (!candidate.Backup || IsProject(candidate, now)) {
+			t.Fatalf("FL Studio's backup folder is a project: %+v", candidate)
+		}
+	}
+	if portfolio := Decide(result, now).Portfolio; portfolio != nil {
+		t.Fatalf("four songs and a backup folder make a Base: %+v", portfolio)
+	}
+	write(projects, "E/E.flp")
+	if result, err = Scan(projects, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if portfolio := Decide(result, now).Portfolio; portfolio == nil || portfolio.Projects != 5 {
+		t.Fatalf("five songs: %+v", portfolio)
+	}
+
+	song := t.TempDir()
+	write(song, "Song.als", "Backup/Song [2026-12-01 101010].als", "Backup/Song [2026-12-02 101010].als")
+	if result, err = Scan(song, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	verdict := Decide(result, now)
+	if verdict.Kind != KindProject || len(verdict.Projects) != 1 || !verdict.Projects[0].IsRoot {
+		t.Fatalf("a Live song folder with its backups: %+v", verdict)
+	}
+}
 
 // FL Studio projects and Pro Tools sessions are two more formats of the host
 // table, after the three a Base already listed, with the table's words and

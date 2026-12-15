@@ -18,7 +18,7 @@ When every song has a workspace the line reads "All _m_ on the map." with **Revi
 
 **One press of Set up Base** (base-setup-one-press) gives the Base's lead role to the workspace's own manager after the conversion (base-lead-is-your-manager: an "equip" fill, recorded in the Base's `home_equipped`; the role's instructions and skill are layered at run time in this Base only, nothing is written into the agent, and clearing the role keeps the manager on the team), hires any other required role, then runs the library's own reviews in process: initialize, connect the reviewed folder for names and project markers only, and one tree listing. Each review must match what the report card showed (no saved links to import, the same folder, the names-only tree scope and limit, no scan to interrupt); otherwise the press stops before that step. The Base keeps a set-up record (folder name, the root it connected, ended) and **one inline Map card** reads where the set-up stands from it and the library (`GET …/library/base-setup`): start, connect (through the ordinary picker; the folder's path is never saved with the Base until it is a connected root), list, listing, interrupted by a restart, or the result. Its one press runs what is left, each step a reviewed commit, and asks in the card when a review differs. **Open Songs** opens the Songs dialog in place and ends the card, as **Dismiss** does; each finished step has the Songs button count again, so a list started from the card needs no reload. Opening the Map runs nothing. The page marks such a Home (`data-song-setup-home`, from `workspacePageIdentity.SongSetup`): the mark shows this card, and makes a set-up of even one song from the dialog or the Map run the full review (tools first, then the place on the Map and the assistant; `songSetupReview`).
 
-**Scanning a music folder for the Map.** The converted Home's Map card offers a separately reviewed scan of the connected folder and its subfolders; existing Music Homes can request it in Folders. Its `include_subfolders: true` review and commit share an exact tree token: shallow, scoped and nested permissions are not interchangeable. The no-follow metadata walk shares one 5,000-entry / three-second budget, to a maximum of 12 folder levels; skips and partial coverage are recorded. It skips backup, hidden and ignored directories and treats a DAW bundle as one project marker. A saved scan feeds the existing Manager turn. The Map sheet shows live, ready project-review suggestions for the loaded entries, with their author's reason. Selection, file choice, workspace confirmation and any staffing are separate. Existing shallow scans, one-click Rescan and narrower reviews remain available; browsing never starts a scan.
+**Scanning a music folder for the Map.** The converted Home's Map card offers a separately reviewed scan of the connected folder and its subfolders; existing Music Homes can request it in Folders. Its `include_subfolders: true` review and commit share an exact tree token: shallow, scoped and nested permissions are not interchangeable. The no-follow metadata walk shares one 5,000-entry / three-second budget, to a maximum of 12 folder levels; skips and partial coverage are recorded. It skips backup (any folder named "Backups", and an app's own backup folder: see "An app's own backup folders"), hidden and ignored directories and treats a DAW bundle as one project marker. A saved scan feeds the existing Manager turn. The Map sheet shows live, ready project-review suggestions for the loaded entries, with their author's reason. Selection, file choice, workspace confirmation and any staffing are separate. Existing shallow scans, one-click Rescan and narrower reviews remain available; browsing never starts a scan.
 
 The project-name button, or a press anywhere on a row outside its controls, selects a persistent **Overview / Files / Sessions** pane. Inspection is separate from bulk checkboxes and from the existing explicit setup, workspace, source-folder reveal, scan, and review actions. Overview reads saved owner metadata only. Sessions loads its bounded history on demand; its existing review/confirmation forms are unchanged. Inspection never activates a project, grants access, staffs an agent, scans a source, calls a model, or launches an application.
 
@@ -385,6 +385,40 @@ song.
   name or an app name, so Ori opens no song in either app, never reports either
   as installed, and offers no reviewed integration for them. A song of either
   on the map has "Open workspace".
+
+### An app's own backup folders
+
+No scan lists an app's own backup folder as a song or goes into it to look for
+songs (fl-studio-pro-tools-songs requirements 14 to 19).
+
+- **Table data.** A marker names its app's backup folder and where it sits
+  (`Marker.Backup`): Live's "Backup" and Pro Tools' "Session File Backups"
+  directly inside a folder that holds that app's project files, FL Studio's
+  "Backup" anywhere. The name is compared without regard to case.
+- **One rule.** `folderdigest.IsBackupFolder(name, held, parentHeld)` decides,
+  from the formats the folder and the folder it sits in directly hold: a
+  folder counts only while it holds that app's project files, so a "Backup" of
+  Live sets beside the song folders, or one holding another app's project, is
+  any other folder. Every scan asks it of each folder it finds inside the
+  folder it started in, never of that folder itself: the linked folder (and a
+  scoped scan's folder) is the owner's choice, and the folder it sits in is not
+  the scan's to list.
+- **Where it is asked.** The Base's top-level and scoped scan (`discoverAt`:
+  the backup folder is listed to tell, then skipped and never a known scope),
+  "Scan folder and subfolders" (`discoverTree`: not listed as a song, nothing
+  inside it queued, removed from `known_scopes`), the first look's digest
+  (`Candidate.Backup`, which carries no project signal, so the collection,
+  portfolio and project counts behind the Set up Base card leave it out) and
+  the folder map (`foldermap` closes it with no marker: listed, not walked,
+  not a member). The folder map never reaches Live's or Pro Tools' backup
+  folder: their song folder is closed first. The tree scan's skip of any
+  folder named "Backups" stays.
+- **A Base that exists.** A row it holds for such a folder (Live's backups were
+  listed by "Scan folder and subfolders" before) is covered by a complete scan
+  and not seen, so it turns "no longer found" (`unavailable`) as any missing
+  row does, keeping its fields, tags and link; a partial scan changes nothing.
+  The owner can forget it. Files still shows the folder: while the old row is
+  kept, Files marks it as that row's folder, as for any row a scan missed.
 
 ## Opening a song in its app (open-in-live, PR 6b)
 

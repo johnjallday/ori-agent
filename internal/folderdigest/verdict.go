@@ -112,6 +112,9 @@ func DescribeCandidate(c Candidate, now time.Time) string {
 
 // projectSignal applies FR16 to one candidate.
 func projectSignal(c Candidate, now time.Time) bool {
+	if c.Backup {
+		return false
+	}
 	if c.HasMarker() {
 		return true
 	}

@@ -136,8 +136,11 @@ type Candidate struct {
 	// of one app sit side by side and no other app's project file is there:
 	// each is a project of its own. 0 otherwise.
 	SideBySide int `json:",omitempty"`
-	formats    map[string]bool
-	bundles    map[string]int
+	// Backup says this subfolder is an app's own backup folder
+	// (IsBackupFolder): it carries no project signal, whatever it holds.
+	Backup  bool `json:"-"`
+	formats map[string]bool
+	bundles map[string]int
 }
 
 // Projects is how many projects the candidate is: each side-by-side project
@@ -318,6 +321,9 @@ func Scan(root string, opts Options) (Result, error) {
 				result.Pile = p
 			}
 		}
+	}
+	for _, sub := range s.subfolders {
+		sub.cand.Backup = IsBackupFolder(sub.cand.Name, sub.cand.formats, s.root.cand.formats)
 	}
 	result.Candidates = append(result.Candidates, s.root.finish())
 	for _, sub := range s.subfolders {

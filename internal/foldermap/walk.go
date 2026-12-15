@@ -484,6 +484,13 @@ func (w *walker) list(rel string) (Folder, error) {
 		}
 	}
 	f.Kinds = len(extensions)
+	// An app's own backup folder is listed, never a project, and never walked
+	// into (IsBackupFolder). The folder it sits in holds no project file: one
+	// that does is closed before its subfolders are reached.
+	if rel != "" && folderdigest.IsBackupFolder(path.Base(rel), formats, nil) {
+		f.State, f.MarkerFiles = StateClosed, 0
+		return f, nil
+	}
 	if bestRank >= 0 {
 		if before != nil && w.opts.MemberWitness != nil {
 			if after, err := os.Lstat(dir); err == nil && os.SameFile(before, after) {

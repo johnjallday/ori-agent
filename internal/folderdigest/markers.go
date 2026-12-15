@@ -65,6 +65,42 @@ type Marker struct {
 	// records it on the candidate even when a more specific marker names the
 	// project. It is a name on disk: it does not prove the checkout is valid.
 	Repository bool
+	// Backup is the folder this format's app keeps its own older copies of a
+	// project in, if it has one (IsBackupFolder).
+	Backup BackupFolder `json:"-"`
+}
+
+// BackupFolder is where an app keeps its own older copies of a project: the
+// folder's name, compared without regard to case, and where it may sit.
+type BackupFolder struct {
+	Name string
+	// Anywhere says the folder may sit anywhere. Otherwise it is the app's
+	// backup folder only directly inside a folder that holds the app's project
+	// files.
+	Anywhere bool
+}
+
+// IsBackupFolder is the one rule every scan asks of a folder it found inside
+// the folder it started in: whether that folder is an app's own backup folder,
+// which no scan lists as a song or goes into to look for songs. It is one
+// when the table gives a format it directly holds project files of a backup
+// folder of this name, and it sits where that app keeps one: anywhere, or
+// directly inside a folder that holds that format's project files. held and
+// parentHeld are the formats the folder and the folder it sits in directly
+// hold project files of. A folder of that name anywhere else is any other
+// folder. The folder a scan starts in is never asked: the folder it sits in
+// is not the scan's to list.
+func IsBackupFolder(name string, held, parentHeld map[string]bool) bool {
+	for _, marker := range Markers {
+		backup := marker.Backup
+		if backup.Name == "" || marker.ProjectFormat == "" || !strings.EqualFold(name, backup.Name) || !held[marker.ProjectFormat] {
+			continue
+		}
+		if backup.Anywhere || parentHeld[marker.ProjectFormat] {
+			return true
+		}
+	}
+	return false
 }
 
 // ProjectSummaryForFile reads summary copy from the same recognition table.

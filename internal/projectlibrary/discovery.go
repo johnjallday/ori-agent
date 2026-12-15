@@ -137,6 +137,7 @@ func (r *Roots) discoverAt(ctx context.Context, scope Scope, root Root, relative
 	if candidate, ok := recognizedProject(relative, identity, rows); ok {
 		result.Candidates = append(result.Candidates, candidate)
 	}
+	held := heldFormats(rows)
 	// ReadDirectory walks each child through its pinned root descriptor. A
 	// folder can move or be replaced between listings: a failed child is
 	// partial, not evidence that any previously cataloged record disappeared.
@@ -178,6 +179,15 @@ func (r *Roots) discoverAt(ctx context.Context, scope Scope, root Root, relative
 				result.PartialReason = "unreadable_or_unavailable"
 			}
 			result.SkippedOther++
+			continue
+		}
+		// An app's own backup folder is listed only to tell: it is no song and
+		// no folder to look further into (IsBackupFolder).
+		if folderdigest.IsBackupFolder(row.Name, heldFormats(childRows), held) {
+			result.SkippedOther++
+			if childPartial && result.PartialReason == "" {
+				result.PartialReason = "entries_or_unreadable"
+			}
 			continue
 		}
 		result.KnownScopes = append(result.KnownScopes, ObservedScope{RelativeFolder: childRelative, FileIdentity: row.Identity})
@@ -271,6 +281,21 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 	sort.Slice(projects, func(i, j int) bool { return projects[i].Name < projects[j].Name })
 	candidate.Projects = projects
 	return candidate, true
+}
+
+// heldFormats are the formats a listed folder directly holds project files or
+// project folders of, counted by the rule recognizedProject lists a song by.
+func heldFormats(rows []DirectoryRow) map[string]bool {
+	held := map[string]bool{}
+	for _, row := range rows {
+		if row.IsLink || row.Unreadable || strings.HasPrefix(row.Name, ".") || strings.HasSuffix(row.Name, ".icloud") {
+			continue
+		}
+		if marker, ok := folderdigest.MatchMarker(row.Name, row.IsDir); ok && marker.ProjectFormat != "" {
+			held[marker.ProjectFormat] = true
+		}
+	}
+	return held
 }
 
 // sideBySideProjects are the project folders of a folder whose projects sit
