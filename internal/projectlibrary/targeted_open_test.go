@@ -55,6 +55,141 @@ func TestResolveLinkedAppFileChecksCurrentLinkAndAttachedFile(t *testing.T) {
 	refuses()
 }
 
+// rebindFixtureSong points a fixture song's link at another bound entry in its
+// own folder (a file, or "." for a project folder), with the setup witness a
+// file gets, as a later setup or a move would leave it.
+func rebindFixtureSong(t *testing.T, s *Store, childID, entry string) {
+	t.Helper()
+	if err := s.workspaces.Update(childID, func(ws *workspace.Workspace) error {
+		ref, err := ws.GetDirectoryReference("project-source")
+		if err != nil {
+			return err
+		}
+		next := *ref
+		next.AttachedFileStamp = ""
+		if entry != workspace.ProjectEntryIsReference {
+			next.AttachedFileStamp = projectconnection.CurrentAttachedFileStamp(next, entry)
+		}
+		if err := ws.UpdateDirectoryReference(next); err != nil {
+			return err
+		}
+		return workspace.SetProjectEntryLocator(ws.SharedData, workspace.ProjectEntryLocator{
+			SchemaVersion: workspace.ProjectEntryLocatorSchemaVersion, Kind: workspace.ProjectEntryDirectoryReference,
+			DirectoryReferenceID: "project-source", RelativePath: entry,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A song's own bound file chooses its app (open-in-live R1, R15, R16): an
+// Ableton set lists and opens only the Base's sets beside it, never the other
+// app's files in the same folder, and a song bound to its project folder has
+// no app at all.
+func TestResolveLinkedAppFile_TheSongsOwnFileChoosesItsApp(t *testing.T) {
+	s, scope, fixture := createScopedBrowserFixture(t, t.TempDir(), Scope{OwnerUserID: "local", HomeID: "browser-home", ProviderID: "music-project-management", ProgramID: "music-producer-assistant"})
+	folder := filepath.Join(fixture.SourceRoot, "active", "browser-000")
+	saved := time.Now().Add(-time.Hour).Truncate(time.Second)
+	write := func(name string, at time.Time) {
+		t.Helper()
+		path := filepath.Join(folder, name)
+		if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("Set.als", saved)
+	rebindFixtureSong(t, s, "browser-child-0", "Set.als")
+	if file, err := s.LinkedSongFile(scope, "browser-000", "browser-child-0"); err != nil || file != "Set.als" {
+		t.Fatalf("the bound file is %q (%v), want the song's own set", file, err)
+	}
+	if _, err := s.LinkedSongFile(scope, "browser-000", "browser-child-1"); !errors.Is(err, ErrProjectLinkChanged) {
+		t.Fatalf("another expected workspace: %v", err)
+	}
+	// Project.rpp sits beside it and is never listed: one set opens at once.
+	open := func(selected string) (string, error) {
+		return s.ResolveLinkedAppFile(scope, "browser-000", "browser-child-0", selected)
+	}
+	if path, err := open(""); err != nil || path != filepath.Join(folder, "Set.als") {
+		t.Fatalf("one set: %q %v", path, err)
+	}
+	if path, err := open("Project.rpp"); !errors.Is(err, ErrAppFileNotOffered) || path != "" {
+		t.Fatalf("another app's file beside the set was offered: %q %v", path, err)
+	}
+	write("Set v2.als", saved.Add(time.Minute))
+	var choice *AppFileChoice
+	if _, err := open(""); !errors.As(err, &choice) || len(choice.Files) != 2 || choice.Files[0].Name != "Set v2.als" || choice.Files[1].Name != "Set.als" {
+		t.Fatalf("two sets ask which one, newest first: %v %+v", err, choice)
+	}
+	if path, err := open("Set v2.als"); err != nil || path != filepath.Join(folder, "Set v2.als") {
+		t.Fatalf("the picked set: %q %v", path, err)
+	}
+
+	// A song bound to its project folder has no app: nothing is listed.
+	rebindFixtureSong(t, s, "browser-child-0", workspace.ProjectEntryIsReference)
+	if file, err := s.LinkedSongFile(scope, "browser-000", "browser-child-0"); err != nil || file != workspace.ProjectEntryIsReference {
+		t.Fatalf("a project folder's bound entry: %q %v", file, err)
+	}
+	if path, err := open(""); !errors.Is(err, ErrNoVerifiedFile) || path != "" {
+		t.Fatalf("a project folder resolved a file: %q %v", path, err)
+	}
+}
+
+// The owner's rows are told each song's app by its own bound file, and only
+// through MarkSongApps: a plain Query, which the manager and plugin pages read,
+// carries none (open-in-live R1, R6, R7).
+func TestMarkSongApps_EachSongOnTheMapGetsItsOwnApp(t *testing.T) {
+	s, scope, fixture := createScopedBrowserFixture(t, t.TempDir(), Scope{OwnerUserID: "local", HomeID: "browser-home", ProviderID: "music-project-management", ProgramID: "music-producer-assistant"})
+	if err := os.WriteFile(filepath.Join(fixture.SourceRoot, "active", "browser-000", "Set.als"), []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rebindFixtureSong(t, s, "browser-child-0", "Set.als")
+	page, err := s.Query(scope, Search{PageSize: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps := func() map[string]*SongApp {
+		got := map[string]*SongApp{}
+		for _, row := range page.Rows {
+			got[row.ID] = row.OpenApp
+		}
+		return got
+	}
+	for id, app := range apps() {
+		if app != nil {
+			t.Fatalf("a plain query told %s its app: %+v", id, app)
+		}
+	}
+	MarkSongApps(scope, page.Rows)
+	got := apps()
+	if a := got["browser-000"]; a == nil || *a != (SongApp{Name: "Ableton Live", Format: "ableton"}) {
+		t.Fatalf("the Ableton song: %+v", a)
+	}
+	if a := got["browser-001"]; a == nil || *a != (SongApp{Name: "REAPER", Format: "reaper"}) {
+		t.Fatalf("the song in the Base's first app: %+v", a)
+	}
+	if got["browser-002"] != nil || got["browser-005"] != nil {
+		t.Fatal("a song not on the map was told an app")
+	}
+	rebindFixtureSong(t, s, "browser-child-0", workspace.ProjectEntryIsReference)
+	if page, err = s.Query(scope, Search{PageSize: 50}); err != nil {
+		t.Fatal(err)
+	}
+	MarkSongApps(scope, page.Rows)
+	if a := apps()["browser-000"]; a != nil {
+		t.Fatalf("a song bound to its project folder was told an app: %+v", a)
+	}
+	other := Scope{OwnerUserID: scope.OwnerUserID, HomeID: scope.HomeID, ProviderID: "browser-fixture", ProgramID: "browser-guide"}
+	MarkSongApps(other, page.Rows)
+	for id, app := range apps() {
+		if app != nil {
+			t.Fatalf("a Base the table opens no app for told %s %+v", id, app)
+		}
+	}
+}
+
 func TestResolveLinkedAppFileRefusesUnreviewedHomeWithValidAttachment(t *testing.T) {
 	s, scope, _ := createBrowserFixture(t, t.TempDir())
 	if path, err := s.ResolveLinkedAppFile(scope, "browser-000", "browser-child-0", ""); !errors.Is(err, ErrNoVerifiedFile) || path != "" {

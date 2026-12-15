@@ -111,6 +111,9 @@ type FilesSong struct {
 	// it is one row with no place to list, since nothing inside a project
 	// folder is listed, and its folder is not moved for it.
 	Project bool `json:"project,omitempty"`
+	// OpenApp is the app a song on the map opens in, by the host table's name
+	// and format, chosen by its own bound project file (SearchRow.OpenApp).
+	OpenApp *SongApp `json:"open_app,omitempty"`
 }
 
 // FilesSongPlace is where Files lists a song's folder: a workspace's directory
@@ -243,7 +246,9 @@ func (s *Store) filesSongRows(scope Scope, state *workspace.AssistantProgramStat
 	factsOn := state.GetSongDetailsConsent().Active()
 	return filesSongRowsFrom(doc, state, filesSongInputs{feeds: feeds, songDirs: songDirs, movable: movable,
 		shelf: func(entry Entry, roots map[string]Root, inactive map[string]bool) SearchRow {
-			return s.projectSearchRow(scope, entry, roots, linked, inactive, factsOn)
+			row := []SearchRow{s.projectSearchRow(scope, entry, roots, linked, inactive, factsOn)}
+			MarkSongApps(scope, row) // Files songs are the owner's own read
+			return row[0]
 		}})
 }
 
@@ -265,6 +270,7 @@ func filesSongRowsFrom(doc Document, state *workspace.AssistantProgramState, in 
 		song := FilesSong{EntryID: entry.ID, Name: shelf.Name, Connection: shelf.Connection, Values: RowValues{EntryID: entry.ID}}
 		if shelf.Connection == "connected" && entry.Link != nil {
 			song.WorkspaceID = entry.Link.WorkspaceID
+			song.OpenApp = shelf.OpenApp
 			claims[song.WorkspaceID]++
 		}
 		source := uniqueFolderSource(entry, roots, inactive, "")

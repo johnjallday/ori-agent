@@ -320,6 +320,9 @@ type Tool struct {
 	// resume is host-reviewed metadata, never populated from plugin manifests
 	// or exposed as part of a saved-app observation.
 	resume resumePolicy
+	// open lets Ori open a Base's songs of this tool's file type in its app,
+	// and nothing else (open_app.go). A tool has resume or open, never both.
+	open openPolicy
 }
 
 // ProjectCapabilityFor returns an offer only when the project's marker (or

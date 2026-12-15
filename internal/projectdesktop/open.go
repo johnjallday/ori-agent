@@ -22,9 +22,12 @@ var (
 	ErrApplication = errors.New("the signed project application could not be verified in Applications")
 	ErrAmbiguous   = errors.New("multiple installations were found; no application was chosen")
 	ErrLaunch      = errors.New("the request to open the verified project was not accepted")
+	// ErrNoApp: the host table names no app this Base opens the song's project
+	// in (a project folder, or a file type with no entry). Nothing is checked.
+	ErrNoApp = errors.New("Ori opens this song's project in no app here; its workspace still opens from its pane")
 )
 
-func findApplication(dirs []string, app folderdigest.ProjectApp) (string, os.FileInfo, error) {
+func findApplication(dirs []string, app folderdigest.OpenApp) (string, os.FileInfo, error) {
 	var found string
 	var info os.FileInfo
 	for _, dir := range dirs {
@@ -55,12 +58,15 @@ func findApplication(dirs []string, app folderdigest.ProjectApp) (string, os.Fil
 // RequestOpen checks the signed application on each click and asks the
 // library to resolve the exact file *after* that potentially slow check.
 // Suppressed means the sandbox verified the request but launched nothing.
-func RequestOpen(ctx context.Context, homePluginID, programID string, resolve func() (string, error)) (suppressed bool, err error) {
-	// Only the authenticated Home selects a reviewed policy. No caller can
-	// pass in a bundle, file suffix, or custom signing requirement.
-	app, ok := folderdigest.ProjectAppForHome(homePluginID, programID)
+// songFile is the song's own bound project file as the server holds it: its
+// type alone chooses the app, through the host table.
+func RequestOpen(ctx context.Context, homePluginID, programID, songFile string, resolve func() (string, error)) (suppressed bool, err error) {
+	// Only the authenticated Home and the song's bound file select a reviewed
+	// policy. No caller can pass in a bundle, file suffix, or custom signing
+	// requirement.
+	app, ok := folderdigest.OpenAppForFile(homePluginID, programID, songFile)
 	if !ok {
-		return false, ErrApplication
+		return false, ErrNoApp
 	}
 	if runtime.GOOS != "darwin" {
 		return false, ErrUnsupported
@@ -77,7 +83,7 @@ func RequestOpen(ctx context.Context, homePluginID, programID string, resolve fu
 	})
 }
 
-func requestOpen(ctx context.Context, app folderdigest.ProjectApp, dirs []string, resolve func() (string, error), disabled bool, run func(context.Context, string, ...string) error) (bool, error) {
+func requestOpen(ctx context.Context, app folderdigest.OpenApp, dirs []string, resolve func() (string, error), disabled bool, run func(context.Context, string, ...string) error) (bool, error) {
 	bundle, identity, err := findApplication(dirs, app)
 	if err != nil {
 		return false, err

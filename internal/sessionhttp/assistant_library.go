@@ -778,6 +778,8 @@ func rangeParam(name string) (column, end string, ok bool) {
 // source in a format exactly one team opens gets one (plain-song-team R8, R10).
 // Nothing is read from disk; the open action itself repeats every check.
 func (h *Handler) markOpenableRows(scope projectlibrary.Scope, station *workspace.Workspace, rows []projectlibrary.SearchRow) {
+	// Each song on the map is told the app its own bound file opens in.
+	projectlibrary.MarkSongApps(scope, rows)
 	formats, _ := h.songTeamFormats(scope, station)
 	opens := formats.One
 	for i := range rows {
