@@ -107,7 +107,7 @@
   border-block: 1px solid color-mix(in srgb, currentColor 25%, transparent);
   font-variant-numeric: tabular-nums;
 }
-.discovery-brief p {
+.discovery-brief > div {
   margin: 0.25rem 0;
 }
 .discovery-brief .discovery-choices {

@@ -27,7 +27,9 @@ test('offers design for inferred routines, including a recent subject but not un
     'Save a note about my cards',
     'Make a ticket to review statements monthly',
     'How should I review them every month?',
-    'Review these monthly statements'
+    'Review these monthly statements',
+    'I have four cards. Should I review them every month?',
+    'I have four cards. Save a note to review them monthly.'
   ])
     assert.ok(!designOpportunity(goal).intent, goal);
 });
@@ -83,6 +85,9 @@ test('an interview allows a different answer but does not consume unrelated turn
     'What else is due?',
     'Remind me tomorrow',
     'Review these notes',
+    'Review these statements with me today',
+    'Review my cards today',
+    'Can you review my credit cards?',
     'Save that as a note.',
     'Actually can we talk about something else?',
     'Please create a ticket',

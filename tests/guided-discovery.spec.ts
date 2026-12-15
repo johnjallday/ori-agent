@@ -8,6 +8,7 @@ test.skip(process.env.ORI_DESIGN_DEMO !== '1', 'Requires a disposable design dem
 test.use({ hasTouch: true });
 test('guided discovery without a usable model', async ({ page, request, baseURL }, info) => {
   test.setTimeout(120000);
+  page.setDefaultTimeout(12000);
   if (!/^http:\/\/(localhost|127\.0\.0\.1):(?!8765)\d+$/.test(baseURL!))
     throw Error('Use a fresh loopback demo');
   const model = 'ori-discovery-test';
@@ -82,6 +83,52 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
     await button('Continue designing this workspace').click();
     await expect(card).toContainText('What would you like to keep track of?');
+    const discard = async () => {
+      await button('Cancel design').click();
+      await expect(card).toContainText('Draft discarded');
+      await expect(page.locator('iframe.workspace-records')).toHaveCount(0);
+    };
+    // First complete the broad Home conversation with a late clarification.
+    // Compare it with the same goal as an opener and the two direct paths.
+    for (const [index, opening] of [
+      goal,
+      goal,
+      'Help me review my four credit cards each month.',
+      'Create a workspace to review credit card statements monthly.'
+    ].entries()) {
+      await say(opening);
+      if (index === 1 || index === 2) await button('Design this workspace').click();
+      await expect(card).toContainText('Suggested frequency: monthly');
+      await expect(card).toContainText('Manual statement review');
+      await expect(card).not.toContainText(/upload|how many/i);
+      if (index < 3) await expect(card).toContainText('Card 1 of 4');
+      await card.locator('details').scrollIntoViewIfNeeded();
+      await snap('opening-' + index);
+      await discard();
+    }
+    await say('I have four credit cards.');
+    await expect(page.locator('#personalAssistantPanel')).toContainText('I can help with that.');
+    await say('Help me review them every month.');
+    await button('Design this workspace').click();
+    await expect(card).toContainText('Card 1 of 4');
+    await expect(card).toContainText('Suggested frequency: monthly');
+    await discard();
+    const before = mutations.length;
+    await say('Review these statements with me today');
+    await expect(page.getByText('I can help with that.', { exact: true })).toHaveCount(2);
+    await say('Save a note about my cards');
+    const workspace = await page.locator('.workspace-design-slot').getAttribute('data-workspace');
+    await expect
+      .poll(
+        async () =>
+          (await (await request.get(`/api/workspaces/${workspace}/notes`)).json()).notes?.length
+      )
+      .toBe(1);
+    await expect(button('Design this workspace')).toHaveCount(0);
+    expect(mutations.slice(before).filter(action => action !== 'access')).toEqual([]);
+    await snap('ordinary-chat');
+    await say('I want to manage my personal finances.');
+    await button('Design this workspace').click();
     const choices = card.locator('.discovery-choices');
     await choices.getByLabel('Credit cards', { exact: true }).press('Space');
     await choices.getByLabel('Credit cards count').fill('4');
@@ -147,6 +194,52 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await needs.getByRole('button', { name: 'Forget' }).first().click();
     await expect(needs.locator('article')).toHaveCount(1);
     expect(mutations.filter(m => m === 'activate')).toHaveLength(1);
+    await button('Done').click();
+    await button('Close personal assistant').click();
+    await page.goto('/?view=map');
+    await button('New Workspace').click();
+    await dialog.locator('#newWorkspaceName').fill('Projects');
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+    await button('Hire a manager').click();
+    await page.locator('#addAgentModal #createAgentBtn').click();
+    await expect(page.locator('#addAgentModal')).toBeHidden({ timeout: 15000 });
+    await page.reload();
+    await button('Ask your assistant').click();
+    for (const [subject, answer, name] of [
+      ['library loans with due dates', 'Shelf code', 'library'],
+      ['music production projects', 'Mix reference', 'music']
+    ]) {
+      if (name === 'music') {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+      }
+      await say('Track ' + subject);
+      await expect(card).toContainText('local suggestion');
+      await expect(card).toContainText(
+        name === 'music' ? 'Music production projects' : 'Library loans'
+      );
+      await expect(card).not.toContainText(/statement review|financ|credit card/i);
+      await expect(card).toContainText('?');
+      await expect(card.locator('button').first()).toBeVisible();
+      await expect(card.locator('.discovery-question')).toBeInViewport({ ratio: 0.95 });
+      expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+      await snap(name + '-question');
+      await button('Something else').tap();
+      await say(answer);
+      await expect(card.locator('details')).toContainText(answer);
+      await card.locator('details').scrollIntoViewIfNeeded();
+      await snap(name + '-preview');
+      if (name === 'music') {
+        await say('Review my credit card statements every month');
+        await expect(button('Build it')).toHaveCount(0);
+        await button('Keep current design').tap();
+        await expect(card.locator('details')).toContainText(answer);
+        await snap('kept-edits');
+      }
+      await discard();
+    }
     expect(wire.observed).toMatchObject({ unexpected: false, leaked: false });
   } finally {
     wire.close();

@@ -70,10 +70,15 @@ const oneOff = /\b(?:today|now|tomorrow|yesterday|just this|this time|once|one.o
 
 export function designOpportunity(text, recent = '') {
   const goal = requestBody(text);
-  if (ordinaryTurn(goal) || oneOff.test(goal)) return {};
+  if (ordinaryTurn(goal)) return {};
   const intent = designIntent(text);
   if (intent === 'change' || (intent && /^(?:build|create|make|design|set up)\b/i.test(goal)))
     return { intent, goal: text };
+  if (
+    oneOff.test(goal) ||
+    /[.!] +(?:what|when|how|why|should|can i|save|write|create a (?:note|ticket))\b/i.test(goal)
+  )
+    return {};
   const subject = goal.match(
     /^(?:i have|i own|i use|we have) ((?:[a-z-]+ |\d{1,2} ){0,4}[a-z-]+s)[.!]?$/i
   )?.[1];
@@ -102,11 +107,16 @@ function goalKey(goal) {
 export function designReply(text, asking) {
   const goal = requestBody(text);
   if (asking && /^(?:what i (?:want|need)|how i |where i )/i.test(goal)) return true;
-  if (ordinaryTurn(goal)) return false;
+  if (
+    ordinaryTurn(goal) ||
+    oneOff.test(goal) ||
+    /^(?:review|log|track) (?:this|these|those)\b/i.test(goal)
+  )
+    return false;
   const intent = designIntent(text);
   if (
     !/^(?:build|create|make|design|set up)\b/i.test(goal) &&
-    !oneOff.test(goal) &&
+    !/\?$/.test(goal) &&
     /\b(?:credit cards?|statements?|(?:checking|savings|bank) accounts?|bank (?:connection|connectivity|sync)|connect (?:my |a )?bank|spending (?:chart|by category)|monthly|each month|every month)\b/i.test(
       goal
     )
@@ -115,7 +125,7 @@ export function designReply(text, asking) {
   if (intent) return intent === 'change';
   if (
     /\?$/.test(goal) ||
-    /^(?:can|could|would|please|give|read|search|open|check|compare|list all|send an?|switch|start over|(?:review|log|track) (?:this|these|those))\b/i.test(
+    /^(?:can|could|would|please|give|read|search|open|check|compare|list all|send an?|switch|start over)\b/i.test(
       goal
     )
   )
@@ -186,7 +196,7 @@ function showBrief(draft, amend) {
     draft.brief.timing === 'conflict' ? 'Timing undecided' : draft.brief.timing
   ].filter(Boolean);
   if (!choices.length) return summary;
-  summary.append(node('small', 'Your brief · private'), node('p', choices.join(' · ')));
+  summary.append(node('small', 'Your brief · private'), node('div', choices.join(' · ')));
   if (draft.scope_options && draft.focus !== 'scope') {
     const editor = node('div', '');
     const change = action('Edit choices', () => {
@@ -424,7 +434,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     info,
     draft,
     busy = false;
-  let accessCheck;
+  let accessCheck, readingTarget;
   // A private brief must disappear on lock or revocation even without a send.
   async function verifyAccess() {
     if (!current()) return;
@@ -457,6 +467,8 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   async function run(fn) {
     if (!current() || busy) return;
     busy = true;
+    const fromCard = card.contains(document.activeElement);
+    readingTarget = status;
     visit.pending = true;
     controls.inert = true;
     body.inert = true;
@@ -477,8 +489,20 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       controls.inert = false;
       body.inert = false;
       if (current()) {
-        window.PersonalAssistantTranscript?.changed?.();
-        card.scrollIntoView({ block: 'nearest' });
+        const transcript = window.PersonalAssistantTranscript;
+        transcript?.changed?.();
+        // The transcript normally follows the tail. On a phone that can hide
+        // the entire question above the actions. Start at the changed content.
+        const target = readingTarget;
+        if (fromCard) {
+          target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+        }
+        if (transcript?.revealControl)
+          requestAnimationFrame(() => {
+            if (current() && target.isConnected) transcript.revealControl(target, true);
+          });
+        else target.scrollIntoView({ block: 'nearest' });
       }
     }
   }
@@ -522,6 +546,12 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     { consented = false, localOnly = false, answers, need } = {}
   ) {
     const model = info.advisor;
+    // Host choices never require a disclosure decision, even after reload.
+    if (
+      ['scope', 'priorities', 'timing', 'switch'].includes(draft?.focus) ||
+      draft?.proposal?.statements
+    )
+      localOnly = true;
     const defaults = mode === 'answer' && text === 'Use defaults';
     if (
       model &&
@@ -568,6 +598,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       body.append(
         stillWanted(draft.needs, change => run(() => turn('needs', '', { need: change })))
       );
+    if (draft.needs?.length) readingTarget = body.querySelector('.discovery-needs');
     if (!draft.id) {
       visit.reply = null;
       status.textContent = draft.needs?.length
@@ -593,7 +624,10 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     else if (draft.decision) body.append(node('small', `${model.label} · no tools`));
     if (draft.focus) {
       const { question, replies: choices } = draft.interview;
-      body.append(node('p', question));
+      const prompt = node('p', question);
+      prompt.className = 'discovery-question';
+      body.append(prompt);
+      readingTarget = prompt;
       if (draft.options?.length)
         body.append(choiceCards(draft, answers => run(() => turn('answer', '', { answers }))));
       if (choices?.length) {
@@ -611,19 +645,28 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       }
       if (draft.can_reframe && model?.local)
         controls.append(action('Ask another way', () => run(() => turn('followup'))));
-      controls.append(
-        action('Something else', () => {
-          status.textContent =
-            'Tell me your preference below. Use a short label for a manual field.';
-          document.getElementById('personalAssistantInput')?.focus();
-        }),
-        action('Not sure', () => respond('Use defaults')),
-        action('Use defaults', () => respond('Use defaults'))
-      );
+      if (!['timing', 'switch'].includes(draft.focus))
+        controls.append(
+          action('Something else', () => {
+            status.textContent =
+              'Tell me your preference below. Use a short label for a manual field.';
+            document.getElementById('personalAssistantInput')?.focus();
+          }),
+          action('Not sure', () =>
+            draft.can_reframe && model?.local
+              ? run(() => turn('followup'))
+              : respond('Use defaults')
+          ),
+          action('Use defaults', () => respond('Use defaults'))
+        );
       status.textContent = 'Or answer below. Use examples, not private records or account details.';
     } else {
       const d = draft.proposal;
-      body.append(node('small', 'Suggested design · not applied'));
+      const suggested = node('small', 'Suggested design · not applied');
+      body.append(suggested);
+      if (mode === 'resume' || mode === 'amend')
+        readingTarget = body.querySelector('.discovery-brief:not(:empty)') || suggested;
+      else if (!draft.needs?.length) readingTarget = suggested;
       if (d.statements) {
         body.append(
           node(
