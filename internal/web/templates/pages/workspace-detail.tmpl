@@ -212,11 +212,30 @@
           .documents-look__byline, .documents-look__actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
           .documents-look h2 { margin: .6rem 0 .3rem; font-size: 1.2rem; }
           .documents-look p { margin: 0; max-width: 68ch; }
-          .documents-look [data-documents-status]:empty { display: none; }
+          .documents-look [data-documents-status]:empty, .wi-first-look:has(#workspaceAssignedFolderLook[hidden]) { display: none; }
+          .documents-look:has([data-documents-report]:not([hidden])) { width: min(36rem, 94vw); grid-template-columns: minmax(0, 1fr); }
+          .documents-look [data-documents-report] { overflow-wrap: anywhere; line-height: 1.5; }
+          .documents-look [data-documents-report] > * + * { margin-top: .65rem; }
+          .documents-look [data-documents-report] :is(details, fieldset) { border-top: 1px solid var(--bs-border-color); padding-block-start: .7rem; }
+          .documents-look [data-documents-report] label { display: flex; align-items: baseline; gap: .6rem; padding: .4rem .2rem; cursor: pointer; }
+          .documents-look [data-documents-report] summary { cursor: pointer; font-weight: 600; }
+          .documents-look [data-documents-report] .documents-kept { padding: .75rem; border-radius: .45rem; background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); }
+          .documents-look [data-documents-report] .documents-look__actions[hidden] { display: none; }
+          .documents-look:has([data-documents-report]:not([hidden])) > .documents-look__actions { padding-top: .8rem; border-top: 1px solid var(--bs-border-color); }
+          .documents-look:has([data-documents-report]:not([hidden])) :is(.btn-outline-secondary, .btn-outline-primary) { color: var(--bs-emphasis-color) !important; background: var(--bs-tertiary-bg) !important; border-color: var(--bs-secondary-color); }
+          .documents-look:has([data-documents-report]:not([hidden])) :is(.btn-outline-secondary, .btn-outline-primary):is(:hover, :focus-visible) { background: var(--bs-secondary-bg) !important; }
+          .documents-look [data-documents-report] .form-text { color: var(--bs-body-color); }
+          .documents-look [data-documents-report] fieldset .form-control { margin-bottom: .5rem; }
+          .documents-look [data-documents-report] :is(fieldset, details) .documents-look__actions { margin-top: .6rem; }
+          .documents-look [data-documents-report] .documents-observation { font: 1.24rem/1.4 Georgia, serif; border-inline-start: .2rem solid var(--bs-success); padding-inline-start: .8rem; }
+          .documents-look .documents-question { display: grid; justify-items: start; gap: .55rem; padding-block: .7rem; border-top: 1px solid var(--bs-border-color); }
+          .documents-look:has(.documents-question) [data-documents-organize],
+          .documents-look:has([data-documents-interview]:not([hidden])) [data-documents-report] { display: none; }
         </style>
         <!-- Stable across Command rerenders: announce changed recommendations, not every poll. -->
         <dialog id="workspaceDocumentsLook" class="documents-look" aria-labelledby="documentsManagerName">
           <header class="documents-look__byline"><span aria-hidden="true" data-documents-face></span><strong id="documentsManagerName" data-documents-manager></strong><button type="button" class="btn btn-sm btn-outline-secondary" data-documents-close>Close</button></header>
+          <section data-documents-report aria-label="Documents first look" hidden></section>
           <div data-documents-look-copy hidden>
             <h2>Want me to look around Documents?</h2>
             <p data-documents-description></p>
@@ -237,6 +256,8 @@
             <div class="documents-look__actions">
               <button type="button" class="btn btn-primary btn-sm" data-interview-next>Review wording</button>
               <button type="button" class="btn btn-outline-secondary btn-sm" data-interview-edit hidden>Edit current preference</button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-interview-forget hidden>Forget preference</button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-interview-manual hidden>Review my own words</button>
               <button type="button" class="btn btn-outline-secondary btn-sm" data-interview-unsure>I don’t have a system yet</button>
               <button type="button" class="btn btn-link btn-sm" data-interview-later>Not now</button>
             </div>

@@ -68,6 +68,12 @@ func (b *ServerBuilder) wireFolderAgent() {
 			}
 			return b.sessionHandler.AssignedLookRoot(ctx, owner, id, agent, link)
 		},
+		EverydayDocuments: func(owner, id string) (folderagent.EverydayLook, bool) {
+			if b.sessionHandler == nil {
+				return folderagent.EverydayLook{}, false
+			}
+			return b.sessionHandler.EverydayDocuments(owner, id)
+		},
 		LinkedLead:          b.linkedLookLead,
 		LinkedFolder:        b.linkedLookFolder,
 		LinkedLinks:         b.linkedLookLinks,
@@ -135,6 +141,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 		OrganizationMemory: workspace.NewMemoryStore(b.workspaceFileStore),
 		DocumentsProtected: b.folderReviewProtectedRoots,
 		ReviewModel:        b.documentsReviewModel,
+		AskDocumentsNames:  b.askDocumentsNames,
 		DocumentsNotebook: func(ctx context.Context, owner, hq string, fn func(secondbrain.Source, string) error) error {
 			return b.personalAssistantSecondBrain.WithDocumentsNotebook(ctx, owner, hq, fn)
 		},

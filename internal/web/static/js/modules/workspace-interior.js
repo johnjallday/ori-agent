@@ -30,6 +30,7 @@ export function interiorFor(page) {
   if (librarian) {
     if (
       !librarian.name ||
+      librarian.libraryUnavailable ||
       librarian.needsVerification ||
       (dir.overview_room &&
         (dir.overview_room.kind !== 'documents' || dir.overview_room.manager !== librarian.name)) ||
@@ -393,13 +394,13 @@ function mount(c, room) {
       ? new BroadcastChannel('ori-file-search-v1')
       : null;
   channel?.addEventListener('message', refresh);
-  const restoreLook = foldLook(c.container.ownerDocument);
+  const restoreLook = !page.documentsManager && foldLook(c.container.ownerDocument);
   const stopChat = window.PersonalAssistantRecipient?.onChange?.(chat);
   window.addEventListener('focus', refresh);
   room.dispose = () => {
     window.removeEventListener('focus', refresh);
     channel?.close();
-    restoreLook?.();
+    if (restoreLook) restoreLook();
     stopChat?.();
   };
   room.chat = chat;

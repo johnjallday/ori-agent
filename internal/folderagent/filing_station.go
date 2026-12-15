@@ -41,11 +41,27 @@ func (s *Service) StationLook(owner, id string) (filejanitor.StationLook, error)
 	if err != nil {
 		return filejanitor.StationLook{}, err
 	}
+	if r.DocumentsLook != nil {
+		current, a, err := s.documentsSnapshot(owner, id)
+		if err != nil {
+			return filejanitor.StationLook{}, err
+		}
+		// Build reviews the original connection, never the virtual group or its choices.
+		return filejanitor.StationLook{ReferenceID: a.Reference, Manager: a.Agent, Witness: a.Identity, Revision: documentsRef(a.Review(), current.TicketID)}, nil
+	}
 	look, _, ok := s.hiredStation(r)
 	if !ok {
 		return filejanitor.StationLook{}, ErrWrongState
 	}
 	return look, nil
+}
+
+func (s *Service) CanOfferEverydayStation(owner, id string) bool {
+	if s.deps.StationAvailable == nil || !s.deps.StationAvailable(owner, id) {
+		return false
+	}
+	_, _, err := s.documentsSnapshot(owner, id)
+	return err == nil
 }
 
 func (s *Service) CanOfferGuidedStation(owner, id string) bool {

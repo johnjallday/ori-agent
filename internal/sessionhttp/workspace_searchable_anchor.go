@@ -72,6 +72,9 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 			}
 		}
 		if err == nil && ws != nil && ws.ID == id && ws.SharedData[everydayRootKey] != nil && h.everydayAllowed != nil && h.everydayAllowed(r, ws.OwnerUserID) {
+			if h.everydayDocumentsDraft(w, ws) {
+				return
+			}
 			if look, ok := h.everydayLook(ws.OwnerUserID, id); ok {
 				orihttp.WriteJSON(w, map[string]string{"workspace_id": id, "name": look.Agent, "look_link": look.Review()})
 				return

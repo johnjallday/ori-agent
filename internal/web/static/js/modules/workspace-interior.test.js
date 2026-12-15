@@ -58,6 +58,9 @@ test('Library keeps guided, hired and exact linked owners without accepting inci
   page.documentsManager = { name: manager, needsVerification: true };
   assert.equal(interiorFor(page), null);
   page.documentsManager.needsVerification = false;
+  page.documentsManager.libraryUnavailable = true;
+  assert.equal(interiorFor(page), null);
+  page.documentsManager.libraryUnavailable = false;
   assert.equal(interiorFor(page).kind, 'documents');
   page.workspace = { shape: 'managed' };
   page.documentsManager.linkedFolder = 'other';

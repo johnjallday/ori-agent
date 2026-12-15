@@ -160,6 +160,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   }
   channel?.addEventListener('message', refresh);
   dialog.addEventListener('close', () => channel?.close(), { once: true });
+  const board = libraryBoard({ ...ui, access: desk.access }, handoff);
   const rooms = {
     desk: desk.desk,
     shelves: libraryShelves(ui),
@@ -192,7 +193,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
           )
         );
     },
-    board: libraryBoard(ui, handoff)
+    board: () => board()
   };
   for (const b of dialog.querySelectorAll('[data-room]'))
     b.onclick = () => {
@@ -206,7 +207,9 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   page.library = dialog;
   document.body.append(dialog);
   dialog.showModal();
-  if (options.term) {
+  if (options.weekly) board(options.weekly);
+  else if (options.access) desk.access();
+  else if (options.term) {
     input.value = options.term;
     desk.search();
   } else if (options.room === 'shelves' || options.room === 'board') {

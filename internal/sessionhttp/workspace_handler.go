@@ -134,6 +134,9 @@ func (h *Handler) HandleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		subPath := parts[1]
 
 		switch subPath {
+		case "documents-first-look":
+			h.handleDocumentsFirstLook(w, r, id)
+			return
 		case "documents-preference":
 			h.handleDocumentsPreference(w, r, id)
 			return

@@ -16,12 +16,16 @@ func (h *Handler) handleDocumentsPreference(w http.ResponseWriter, r *http.Reque
 		_ = orihttp.RespondMethodNotAllowed(w)
 		return
 	}
-	if h.folderManager == nil || h.workspaceStore == nil || h.guidedLookAllowed == nil {
+	if h.folderManager == nil || h.workspaceStore == nil {
 		_ = orihttp.RespondForbidden(w, "The Documents Manager is unavailable here.")
 		return
 	}
 	ws, err := h.workspaceStore.Get(id)
-	if err != nil || ws == nil || ws.ID != id || !h.guidedLookAllowed(r, ws.OwnerUserID) {
+	allowed := h.guidedLookAllowed
+	if ws != nil && ws.SharedData[everydayRootKey] != nil && ws.SharedData[guidedPurposeKey] != documentsPurpose {
+		allowed = h.everydayAllowed
+	}
+	if err != nil || ws == nil || ws.ID != id || allowed == nil || !allowed(r, ws.OwnerUserID) {
 		_ = orihttp.RespondForbidden(w, "The Documents Manager is unavailable here.")
 		return
 	}
@@ -51,6 +55,11 @@ func (h *Handler) handleDocumentsPreference(w http.ResponseWriter, r *http.Reque
 				return
 			} else if !errors.Is(err, folderagent.ErrWrongState) {
 				_ = orihttp.RespondError(w, http.StatusServiceUnavailable, "The Manager could not draft wording. You can still review your own words.")
+				return
+			}
+		case "forget":
+			if q.Text == "" && q.Prior == "" && h.folderManager.ForgetInterviewPreference(ctx, owner, id, manager, q.Revision) == nil {
+				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 		case "save":

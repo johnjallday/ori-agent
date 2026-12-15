@@ -190,6 +190,10 @@ func answeredQuestionMessage(rec *Record, ref *ChatRef) bool {
 // does not ask the question (a plan, a failure, an answered question), which
 // leaves it drawn as stored. It is always the first paragraph of ReportText.
 func ReportLead(v View) string {
+	if v.DocumentsFirstLook {
+		// The live card carries the observation, including subsequent corrections.
+		return "Here’s my first look at Documents."
+	}
 	if askedQuestion(v) == "" {
 		return ""
 	}
@@ -224,6 +228,9 @@ func ReportText(v View) string {
 			parts = append(parts, found)
 		}
 		return strings.Join(append(parts, "Answer it in the card below."), "\n\n")
+	}
+	if v.DocumentsFirstLook {
+		return ReportLead(v) + "\n\n" + found + "\n\nNothing moved."
 	}
 	parts := []string{ReportOpening(v)}
 	if v.RootPolicy == folderlook.RootDownloads {

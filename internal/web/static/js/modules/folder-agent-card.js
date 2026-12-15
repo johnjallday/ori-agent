@@ -306,6 +306,7 @@ export function folderAgentReportView(view) {
     stage: String(view.stage_line || ''),
     projectHolders: view.project_holders || null,
     rootPolicy: String(view.root_policy || ''),
+    documentsFirstLook: view.documents_first_look === true,
     asksWhere: view.asks_where === true,
     insideProjects: String(view.inside_projects || ''),
     organizationReview: view.organization_review === true,
@@ -4083,6 +4084,30 @@ export function renderFolderAgentReport(
       ? el(doc, 'p', 'folder-agent-card__what', view.whatItIs)
       : leftOut('what_it_is');
   if (whatItIs) card.append(whatItIs);
+  if (view.documentsFirstLook) {
+    const page = doc.defaultView?.workspaceCommand?.page;
+    const route = workspaceRoute(view.route);
+    const label = 'Review Documents first look';
+    if (page?.workspaceId === view.workspaceID && page.documentsManager?.ticket === view.ticketID) {
+      const open = el(doc, 'button', 'btn btn-primary btn-sm', label);
+      open.type = 'button';
+      open.onclick = () => {
+        if (
+          page._destroyed ||
+          page.workspaceId !== view.workspaceID ||
+          page.documentsManager?.ticket !== view.ticketID
+        )
+          return;
+        doc.defaultView.PersonalAssistantPanel?.close?.({ restoreFocus: false });
+        page.documentsManager.open();
+      };
+      card.append(open);
+    } else if (route) {
+      const open = el(doc, 'a', 'btn btn-primary btn-sm', label);
+      open.href = route + '#documents-first-look';
+      card.append(open);
+    }
+  }
   // When the look was, beside the lead's words (look-further-with-a-job): the
   // walk's own time, never the record's. None while it looks, for a failed
   // look or a place receipt (the server sends none).
@@ -4095,8 +4120,16 @@ export function renderFolderAgentReport(
   }
   // The host's facts line stands in for the agent's sentence when there is
   // none; beside it, it would only repeat the counts.
-  if (!view.asksWhere && !premiseLine && view.facts && (!view.whatItIs || view.policyNote))
+  if (
+    !view.asksWhere &&
+    !premiseLine &&
+    view.facts &&
+    (!view.whatItIs || view.policyNote || view.documentsFirstLook)
+  )
     card.append(el(doc, 'p', 'folder-agent-card__facts', view.facts));
+  // Keep the original setup and consent controls reachable without asking
+  // for Filing, content access and setup alongside a names-only observation.
+  const setupStart = card.childElementCount;
   if (view.filingRecommendationDone) {
     card.append(
       el(
@@ -4294,7 +4327,7 @@ export function renderFolderAgentReport(
       tools.append(el(doc, 'p', 'folder-agent-card__degraded', view.toolsSentence));
     card.append(tools);
   }
-  if (view.nextFolders.length) {
+  if (view.nextFolders.length && !view.documentsFirstLook) {
     card.append(
       el(doc, 'p', 'folder-agent-card__next', `Not opened yet: ${view.nextFolders.join(', ')}`)
     );
@@ -4413,6 +4446,15 @@ export function renderFolderAgentReport(
     const open = el(doc, 'a', 'folder-agent-card__open', `Open ${view.workspace}`);
     open.href = view.route;
     card.append(open);
+  }
+  if (view.documentsFirstLook && !view.setup && card.childElementCount > setupStart) {
+    const options = el(doc, 'details', 'folder-agent-card__inside');
+    options.open = Boolean(error);
+    options.append(
+      el(doc, 'summary', '', 'Optional setup and Filing'),
+      ...Array.from(card.children).slice(setupStart)
+    );
+    card.append(options);
   }
   if (error) {
     const alert = el(doc, 'p', 'folder-agent-card__error', error);
@@ -5557,10 +5599,18 @@ export async function mountWorkspaceFolderAgent(
       checking = false;
     }
   };
+  const documentsChanged = async event => {
+    if (event.detail?.workspaceID !== workspaceID || !latestRaw?.documents_first_look) return;
+    const before = latestRaw;
+    const next = await fetchFolderAgent(workspaceID, fetchImpl).catch(() => null);
+    if (next && !stopped && isActive() && latestRaw === before) draw(next);
+  };
+  doc.addEventListener?.('ori:documents-look-changed', documentsChanged);
   doc.addEventListener?.('ori:file-janitor-changed', permissionChanged);
   workspacePermissionWatches.set(host, () => {
     stop();
     stopped = true;
+    doc.removeEventListener?.('ori:documents-look-changed', documentsChanged);
     doc.removeEventListener?.('ori:file-janitor-changed', permissionChanged);
   });
   return raw;

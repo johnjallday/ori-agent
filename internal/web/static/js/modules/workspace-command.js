@@ -2299,7 +2299,10 @@ export class WorkspaceCommandView {
           (this.firstVisit?.headerHTML?.() || '')
         : '') +
       (this.page?.documentsManager
-        ? `<button type="button" class="ws-cmd-nav-btn" data-cmd-library aria-haspopup="dialog"><i class="bi bi-book" aria-hidden="true"></i> Documents Library</button><button type="button" class="ws-cmd-nav-btn" data-cmd-documents-manager aria-haspopup="dialog">${escapeHtml(this.page.documentsManager.name)}</button>`
+        ? (this.page.documentsManager.libraryUnavailable
+            ? ''
+            : '<button type="button" class="ws-cmd-nav-btn" data-cmd-library aria-haspopup="dialog"><i class="bi bi-book" aria-hidden="true"></i> Documents Library</button>') +
+          `<button type="button" class="ws-cmd-nav-btn" data-cmd-documents-manager aria-haspopup="dialog">${escapeHtml(this.page.documentsManager.name)}</button>`
         : '') +
       (this.roleRoster?.workspace_id === ws.id &&
       this.roleRoster?.total_count === 1 &&
@@ -13634,14 +13637,15 @@ export class WorkspaceCommandView {
     const actions = [];
     const manager = this.page?.documentsManager;
     if (manager && agent.name === manager.name) {
-      actions.push(
-        action({
-          label: 'Documents Library',
-          detail: 'Search and browse collections',
-          icon: 'bi-book',
-          attrs: 'data-map-library aria-haspopup="dialog"'
-        })
-      );
+      if (!manager.libraryUnavailable)
+        actions.push(
+          action({
+            label: 'Documents Library',
+            detail: 'Search and browse collections',
+            icon: 'bi-book',
+            attrs: 'data-map-library aria-haspopup="dialog"'
+          })
+        );
       if (manager.savedAction)
         actions.push(
           action({

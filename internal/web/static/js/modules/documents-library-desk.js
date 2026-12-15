@@ -366,5 +366,5 @@ export function libraryDesk(ui) {
           .join(' / ')
       : 'Content search is off. Review folder access at the reading desk.';
   }
-  return { desk, search, update };
+  return { desk, access, search, update };
 }

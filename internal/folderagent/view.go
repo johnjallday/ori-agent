@@ -96,11 +96,12 @@ type View struct {
 	Premise *PremiseView `json:"premise,omitempty"`
 
 	// The agent's words (PRD FR24), shown as text, never executed.
-	WhatItIs       string `json:"what_it_is,omitempty"`
-	SuggestedGoal  string `json:"suggested_goal,omitempty"`
-	FirstTicket    string `json:"first_ticket,omitempty"`
-	FirstTicketWhy string `json:"first_ticket_why,omitempty"`
-	Question       string `json:"question,omitempty"`
+	DocumentsFirstLook bool   `json:"documents_first_look,omitempty"`
+	WhatItIs           string `json:"what_it_is,omitempty"`
+	SuggestedGoal      string `json:"suggested_goal,omitempty"`
+	FirstTicket        string `json:"first_ticket,omitempty"`
+	FirstTicketWhy     string `json:"first_ticket_why,omitempty"`
+	Question           string `json:"question,omitempty"`
 	// AskFolders are the question's pickable folder names.
 	AskFolders []folderlook.AskFolder `json:"ask_folders,omitempty"`
 	// LeftOut maps a section to the sentence shown in its place when the
@@ -364,6 +365,25 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		v.ModelSentence = ""
 	}
 	sectionsInto(&v, rec)
+	if rec.DocumentsLook != nil {
+		summary := rec.documentsSummary()
+		v.DocumentsFirstLook = true
+		v.WhatItIs = summary.Observation
+		v.ModelSentence = ""
+		// The setup card shares the saved look. Reflect explicit one-level
+		// listings here without telling the generic planner it walked them.
+		var pending []string
+		for _, name := range summary.Folders {
+			if _, listed := summary.Listed[name]; !listed {
+				pending = append(pending, name)
+			}
+		}
+		v.NextFolders = folderNames(pending)
+		v.FactsLine = fmt.Sprintf("%d %s not listed inside. The first look read no file contents.", len(pending), plural(len(pending), "folder", "folders"))
+		if summary.Partial {
+			v.FactsLine = "Partial listing. " + v.FactsLine
+		}
+	}
 	if rec.RootPolicy == folderlook.RootOrdinary && (rec.Turn == nil || rec.Turn.Status != TurnFinished) {
 		v.ToolsSentence = "Search for more tools needs a model"
 	}
@@ -445,7 +465,9 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 			}
 		}
 	}
-	offerLook(&v, rec)
+	if rec.DocumentsLook == nil {
+		offerLook(&v, rec)
+	}
 	return v
 }
 

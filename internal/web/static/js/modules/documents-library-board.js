@@ -1,5 +1,6 @@
 import { fetchWorkspaceProtection, protectionFactView } from './workspace-protection.js';
 import { libraryScope, passageLabel } from './documents-library-desk.js';
+import { renderRecent } from './documents-first-look.js';
 
 export function libraryProtection(fact) {
   const view = protectionFactView(fact);
@@ -11,13 +12,23 @@ export function libraryProtection(fact) {
 
 export function libraryBoard(ui, handoff) {
   const { node, body, button, run, show, load, page, id, status } = ui;
-  function open() {
+  function open(weekly) {
     run(
       'board',
-      'Notice board',
+      weekly ? 'Weekly review' : 'Notice board',
       () => Promise.all([load('board'), fetchWorkspaceProtection(id)]),
       ([result, protection]) => {
         const folders = result.folders || [];
+        if (weekly) {
+          renderRecent(body, node, weekly);
+          body.append(
+            node('h4', 'Library evidence'),
+            node(
+              'p',
+              'Dates below come only from checked passages in approved Library sources, not from filenames. Unindexed folders, exclusions and unreadable pages may be missing.'
+            )
+          );
+        }
         body.append(node('p', libraryProtection(protection)));
         if (page.documentsManager?.savedAction)
           body.append(
@@ -70,14 +81,14 @@ export function libraryBoard(ui, handoff) {
                       body.append(
                         node('p', 'Saved in Personal HQ · ' + d.title),
                         node('small', 'Ticket ' + ticket),
-                        button('Back to the board', open)
+                        button('Back to the board', () => open(weekly))
                       );
                     }
                   )
                 )
               );
             } else body.append(node('p', 'Choose a Personal HQ before confirming this date.'));
-            body.append(button('Not now', open));
+            body.append(button('Not now', () => open(weekly)));
             body.querySelector('button')?.focus();
           };
           const row = node('article', '');
@@ -110,8 +121,11 @@ export function libraryBoard(ui, handoff) {
           body.append(detail);
         }
         for (const text of result.health || []) body.append(node('p', text));
-        if (!folders.length && !result.health?.length)
-          status.textContent = 'No indexed folders. Review access at the reading desk.';
+        if (!folders.length || result.health?.length || weekly) {
+          if (!folders.length)
+            status.textContent = 'No indexed folders. Review access at the reading desk.';
+          body.append(button('Review folder access', ui.access));
+        }
       }
     );
   }

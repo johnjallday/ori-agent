@@ -1,4 +1,5 @@
 import { openDocumentsLibrary } from './documents-library.js';
+import { mountDocumentsFirstLook } from './documents-first-look.js';
 import { watchDocumentsReport } from './documents-report-exposure.js';
 import { chatRefOf, folderAgentChat } from './folder-agent-chat.js';
 import { bindDocumentsInterview } from './documents-interview.js';
@@ -26,7 +27,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   const action = el('action'),
     dismiss = el('dismiss'),
     status = el('status');
-  const heading = host.querySelector('h2');
+  const heading = host.querySelector('[data-documents-look-copy] h2');
   const returnControl = () =>
     (host.dataset?.fromMarker && document.querySelector('.ws-cmd-map-agent.is-command-node')) ||
     document.querySelector('[data-cmd-documents-manager]');
@@ -39,6 +40,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     if (host.open) return;
     closeDiscovery?.();
     interview?.close();
+    el('report').replaceChildren?.();
     if (restoreFocus) returnControl()?.focus({ preventScroll: true });
   };
   el('close').onclick = () => close();
@@ -60,6 +62,20 @@ export function renderDocumentsLook(host, page, draft, current) {
     /* storage unavailable */
   }
   const saved = draft.look_state;
+  const showReport = () =>
+    mountDocumentsFirstLook(host, draft, options => {
+      if (
+        page._destroyed ||
+        page.workspaceId !== id ||
+        page.documentsManager?.ticket !== draft.look_ticket
+      )
+        return;
+      close(false);
+      openDocumentsLibrary(page, returnControl(), options);
+    });
+  if (host.open || !draft.first_look) showReport();
+  action.classList?.toggle('btn-primary', !draft.first_look);
+  action.classList?.toggle('btn-outline-secondary', Boolean(draft.first_look));
   const existing = draft.existing_report === true;
   const verify = draft.verify_folder;
   const ticket = draft.look_ticket || '';
@@ -135,10 +151,25 @@ export function renderDocumentsLook(host, page, draft, current) {
     heading.textContent = verify ? 'Verify the Documents folder' : invite;
     el('description').textContent = verify
       ? 'Confirm that the linked folder is your current Documents folder. Verification saves its identity; it does not list files, enable search, or start a look.'
-      : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
-    action.textContent =
-      savedAction ||
-      (offer ? (verify ? 'Verify Documents folder' : 'Start first look') : 'Documents first look…');
+      : draft.everyday_documents
+        ? 'I’ll list the top of Documents and ask my configured model to suggest a starting point from those folder and file names. No document contents. No indexing or moves. You choose which folders to list next.'
+        : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
+    if (draft.look_failure) {
+      status.textContent = draft.look_failure;
+      action.textContent = 'Reload status';
+      return;
+    }
+    if (draft.everyday_documents && saved === 'looking')
+      status.textContent =
+        'Checking top-level names for a useful starting point. No files will be opened.';
+    action.textContent = draft.first_look
+      ? 'Setup options'
+      : savedAction ||
+        (offer
+          ? verify
+            ? 'Verify Documents folder'
+            : 'Start first look'
+          : 'Documents first look…');
   };
   action.disabled = false;
   paint(host.open && !saved && !el('look-copy').hidden);
@@ -154,9 +185,11 @@ export function renderDocumentsLook(host, page, draft, current) {
           ? '1'
           : '';
       if (build) build.hidden = !canBuild();
+      if (draft.first_look) showReport();
       host.showModal();
     }
-    action.focus();
+    if (draft.first_look) el('report').querySelector('h2').focus();
+    else action.focus();
   };
   dismiss.onclick = () => {
     if (!current()) return;
@@ -171,7 +204,8 @@ export function renderDocumentsLook(host, page, draft, current) {
   };
   action.onclick = async () => {
     if (!current() || action.disabled) return;
-    if (saved) return review();
+    if (draft.look_failure) return location.reload();
+    if (saved) return openOriginalReport();
     if (el('look-copy').hidden) {
       open(true);
       return;
@@ -215,7 +249,9 @@ export function renderDocumentsLook(host, page, draft, current) {
     }
   };
   dismiss.disabled = false;
-  const review = trigger => {
+  const review = trigger =>
+    draft.first_look || draft.look_failure ? open() : openOriginalReport(trigger);
+  const openOriginalReport = trigger => {
     if (!current()) return;
     const command = globalThis.workspaceCommand;
     if (saved === 'failed' && ticket && command) {
@@ -251,6 +287,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   return {
     name: draft.manager.name,
     needsVerification: Boolean(verify),
+    libraryUnavailable: Boolean(draft.library_unavailable),
     open,
     ownsReport,
     savedAction,
@@ -271,7 +308,7 @@ export function renderDocumentsLook(host, page, draft, current) {
             : saved === 'looking'
               ? 'Looking around Documents…'
               : saved === 'failed'
-                ? 'First look did not finish · Open saved ticket'
+                ? draft.look_failure || 'First look did not finish · Open saved ticket'
                 : '';
       if (!line) return null;
       const activate = organizing
@@ -293,7 +330,7 @@ export function renderDocumentsLook(host, page, draft, current) {
           const b = doc.createElement('button');
           b.type = 'button';
           b.className = 'btn btn-sm btn-primary';
-          b.textContent = organizing ? line : saved ? action.textContent : 'About the first look';
+          b.textContent = organizing ? line : saved ? savedAction : 'About the first look';
           b.onclick = activate;
           return b;
         }
@@ -350,7 +387,19 @@ export async function showAssignedFolderLook(page) {
         ? linkedDocumentsManager(page, draft, current)
         : renderDocumentsLook(guided, page, draft, current)
     );
-    if (location.hash === '#documents-library' && !page.openedLibraryLink) {
+    if (
+      location.hash === '#documents-first-look' &&
+      draft.first_look &&
+      !page.openedDocumentsLook
+    ) {
+      page.openedDocumentsLook = true;
+      page.documentsManager.open();
+    }
+    if (
+      location.hash === '#documents-library' &&
+      !page.openedLibraryLink &&
+      !draft.library_unavailable
+    ) {
       page.openedLibraryLink = true;
       openDocumentsLibrary(page, document.querySelector('[data-cmd-library]'));
       page.library?.querySelector('[data-room="shelves"]')?.click();
@@ -366,6 +415,7 @@ export async function showAssignedFolderLook(page) {
       page.documentsManager?.linkedFolder !== next?.linkedFolder;
     const changed =
       replaced ||
+      page.documentsManager?.libraryUnavailable !== next?.libraryUnavailable ||
       page.documentsManager?.needsVerification !== next?.needsVerification ||
       page.documentsManager?.ticket !== next?.ticket ||
       page.documentsManager?.savedAction !== next?.savedAction;
