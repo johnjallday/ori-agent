@@ -165,8 +165,11 @@ function sheet(d, brief, selected, select, edit) {
     section.append(title);
     if (selected === id && edit) {
       const tools = el('div', null, 'design-tools');
-      const option = (label, op, target) =>
-        tools.append(button(label, () => edit({ section: id, op, target })));
+      const option = (label, op, target) => {
+        const choice = button(label, () => edit({ section: id, op, target }));
+        if (op === 'compact' || op === 'detailed') choice.dataset.sample = op;
+        tools.append(choice);
+      };
       if (index) option('Move up', 'before', order[index - 1]);
       if (index < order.length - 1) option('Move down', 'after', order[index + 1]);
       if (id !== 'list') option(`Hide ${names[id].toLowerCase()}`, 'hide');
@@ -186,10 +189,12 @@ function sheet(d, brief, selected, select, edit) {
   if (edit) {
     const hidden = el('div', null, 'design-tools');
     for (const id of Object.keys(names)) {
-      if (!order.includes(id))
-        hidden.append(
-          button(`Show ${names[id].toLowerCase()}`, () => edit({ section: id, op: 'show' }))
-        );
+      if (order.includes(id)) continue;
+      const choice = button(`Show ${names[id].toLowerCase()}`, () =>
+        edit({ section: id, op: 'show' })
+      );
+      choice.dataset.sample = id;
+      hidden.append(choice);
     }
     if (hidden.childNodes.length) content.prepend(hidden);
   }
@@ -214,7 +219,9 @@ export function createPreview(id, card) {
   view.append(header, scroll);
   host.prepend(view);
   let narrow,
-    top = 0;
+    top = 0,
+    chatTop = 0;
+  const transcript = document.getElementById('personalAssistantScroll');
   function fit() {
     if (!card.isConnected || !host.isConnected) return dispose();
     if (view.matches(':modal')) return;
@@ -243,6 +250,7 @@ export function createPreview(id, card) {
   }
   open.onclick = () => {
     if (narrow) {
+      chatTop = transcript?.scrollTop || 0;
       view.showModal();
       scroll.scrollTop = top;
     } else {
@@ -254,7 +262,12 @@ export function createPreview(id, card) {
     top = scroll.scrollTop;
   };
   back.onclick = () => view.close();
-  view.onclose = fit;
+  view.onclose = () => {
+    if (!view.isConnected) return;
+    fit();
+    open.focus({ preventScroll: true });
+    if (transcript) transcript.scrollTop = chatTop;
+  };
   let selected;
   const message = el('div', '', 'design-caption');
   message.setAttribute('role', 'status');
@@ -304,6 +317,9 @@ export function createPreview(id, card) {
             scroll.querySelector('[aria-pressed="true"]') || scroll.querySelector('button');
           target.focus({ preventScroll: true });
           target.scrollIntoView({ block: 'nearest' });
+          if (selected && target.offsetTop > scroll.scrollTop + scroll.clientHeight / 2) {
+            target.scrollIntoView({ block: 'center', container: 'nearest' });
+          }
         }
       }
       fit();

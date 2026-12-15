@@ -496,9 +496,10 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     apply.disabled = true;
     status.textContent = 'The workspace changed. Refresh the comparison before applying.';
     livePreview?.warn(status.textContent);
-    controls.prepend(
-      action('Refresh comparison', () => beginDesign(ws, '', who, vault, true), true)
-    );
+    const refresh = action('Refresh comparison', () => beginDesign(ws, '', who, vault, true), true);
+    refresh.dataset.checkDraft = '';
+    controls.querySelector('[data-check-draft]')?.remove();
+    controls.prepend(refresh);
   }
   // A private brief must disappear on lock or revocation even without a send.
   async function verifyAccess() {

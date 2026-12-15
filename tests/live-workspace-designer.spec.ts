@@ -56,7 +56,44 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
       sheet
         .locator('[data-section]')
         .evaluateAll(nodes => nodes.map(el => el.getAttribute('data-section')));
+    const matrix = async (topic: string) => {
+      for (const mobile of [false, true]) {
+        await page.setViewportSize(
+          mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 }
+        );
+        for (const theme of ['light', 'dark'] as const) {
+          await page.emulateMedia({ colorScheme: theme });
+          await page.evaluate(
+            t => document.documentElement.setAttribute('data-bs-theme', t),
+            theme
+          );
+          if (mobile) await button('Open preview').tap();
+          await expect(sheet).toBeVisible();
+          await expect(sheet).toContainText('Fictional preview');
+          const list = block('list').locator('button.design-handle');
+          if (mobile) await list.tap();
+          else await list.press('Enter');
+          await expect(list).toHaveAttribute('aria-pressed', 'true');
+          await expect(list).toBeInViewport();
+          expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+          await snap(`${topic}-${mobile ? 'mobile' : 'desktop'}-${theme}`);
+          if (mobile) await button('Back to chat').tap();
+          await expect(card.locator('.design-referent')).toContainText('Selected:');
+        }
+      }
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(sheet).toBeVisible();
+    };
     const mutations: string[] = [];
+    const recordReaders: string[] = [];
+    page.on('response', async response => {
+      if (response.url().endsWith('/api/workspace-app') && response.ok()) {
+        const path = new URL(response.frame().url()).pathname;
+        const { action } = response.request().postDataJSON();
+        if ((await response.text().catch(() => '')).includes(marker))
+          recordReaders.push(`${path}:${action}`);
+      }
+    });
     page.on('request', r => {
       if (r.url().endsWith('/api/workspace-app')) {
         const { action, mode } = r.postDataJSON();
@@ -79,6 +116,7 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
     await button('Continue').click();
     await expect(sheet).toBeVisible();
     await expect(sheet.locator('.design-examples > div')).toHaveCount(4);
+    await matrix('finance');
     const original = mutations.slice();
     await button('Card list').press('Enter');
     await expect(button('Card list')).toBeFocused();
@@ -204,7 +242,75 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
     await expect(record).toContainText('2030-06-21');
     await expect(record).toContainText('Corrected');
     await expect(app.getByText('Reminder routine · off')).toBeVisible();
+    await record.scrollIntoViewIfNeeded();
     await snap('corrected');
+    await page.route('**/workspace-surface-assets/workspace-app.js', route =>
+      route.abort('failed')
+    );
+    await page.reload();
+    const recovery = page.getByRole('link', { name: 'Review access or recover records' });
+    await expect(recovery).toBeVisible({ timeout: 17000 });
+    await expect(page.locator('body')).not.toContainText(marker);
+    await recovery.scrollIntoViewIfNeeded();
+    await snap('view-failure');
+    await recovery.click();
+    await button('Open private app').click();
+    await expect(page.locator('article').filter({ hasText: marker })).toContainText('2030-06-21');
+    await snap('recovered');
+    await page.unroute('**/workspace-surface-assets/workspace-app.js');
+
+    for (const [topic, name] of [
+      ['library', 'Library loans'],
+      ['music', 'Music projects']
+    ]) {
+      await page.goto('/?view=map');
+      await button('New Workspace').click();
+      await modal.locator('#newWorkspaceName').fill(name);
+      await modal.getByRole('button', { name: 'Create with manager' }).click();
+      await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+      await button('Continue designing this workspace').click();
+      if (topic === 'library') {
+        await expect(sheet).toContainText('Borrowed');
+        await button('I only borrow').click();
+      } else {
+        await expect(card.locator('.discovery-choices')).toBeVisible();
+        await expect(sheet).toHaveCount(0);
+        await card.getByLabel('Status', { exact: true }).check();
+        await button('Continue').click();
+      }
+      await expect(comparison).toBeVisible();
+      await expect(sheet).not.toContainText('Card list');
+      await matrix(topic);
+      await say('Make this compact');
+      await expect(comparison).toContainText('Compact rows');
+      await button('Move up').click();
+      await expect.poll(sections).toEqual(['entry', 'list', 'summary']);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await button('Open preview').tap();
+      await button('Summary').tap();
+      await button('Back to chat').tap();
+      await say('Move this above the list.');
+      await expect.poll(sections).toEqual(['entry', 'summary', 'list']);
+      await button('Open preview').tap();
+      await button('Show dashboard').tap();
+      await expect(block('dashboard')).toContainText('Filter records');
+      await button('Back to chat').tap();
+      await button('Compare layouts').tap();
+      await expect(comparison).toContainText(/Entry form → Summary → .+ list → Dashboard/);
+      await snap(`${topic}-review`);
+      await button('Build it').tap();
+      await expect(app.getByLabel('Filter records')).toBeVisible();
+      await expect(app.locator('[data-section]').last()).toHaveAttribute(
+        'data-section',
+        'dashboard'
+      );
+      await expect(app.locator('article')).toHaveCount(0);
+      await expect(app.getByText('Reminder routine · off')).toBeVisible();
+      await snap(`${topic}-working`);
+      await page.setViewportSize({ width: 1280, height: 800 });
+    }
+    // Only the explicit recovery-page open may read the marker outside the frame.
+    expect(recordReaders).toEqual(['/workspace-app:open']);
     expect(wire.observed).toMatchObject({ unexpected: false, leaked: false });
   } finally {
     wire.close();
