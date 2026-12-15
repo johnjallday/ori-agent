@@ -77,10 +77,22 @@ test('typed fields drive filtering, grouping, and decimal totals outside finance
     ])
   };
   assert.equal(ask(state, 'Filter to mixing').items.length, 2);
+  assert.equal(ask(state, 'Filter by status Done').items.length, 1);
+  assert.equal(ask(state, 'Show projects in mixing').items.length, 2);
+  assert.equal(question(state, 'Show my statements'), null);
   assert.match(ask(state, 'Group by status').note, /Mixing: 2/);
   assert.match(ask(state, 'Total hours').title, /0\.3$/);
   assert.equal(question(state, 'How much do I owe?'), null);
 });
+test('card review separates deposits, missing months and reviewed balances', () => {
+  const s = {
+    active: { collection: 'Statements', statements: true, fields: [] },
+    setup: { accounts: [{ id: 'a', kind: 'Savings accounts', name: 'Savings' }] }
+  };
+  assert.match(ask(s, "Which cards haven't I reviewed?").title, /Unknown/);
+  assert.match(ask(s, 'Which statements are missing?').title, /1 missing/);
+});
+
 test('unavailable balances are not zero, and deposit balances are not amounts owed', () => {
   const state = {
     active: { collection: 'Statements', fields: [], statements: true },

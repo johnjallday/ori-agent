@@ -54,4 +54,5 @@ test('a change requires one current record and an existing field', () => {
   assert.equal(state.records[1].values.Status, 'Mixing');
   assert.match(proposal(state, 'Mark that returned', { selected: 'one' }).message, /Design/);
   assert.equal(proposal(state, 'Confirm', {}), null);
+  assert.match(proposal(state, 'Add a $42 expense', {}).message, /does not support/);
 });

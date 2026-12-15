@@ -1341,6 +1341,7 @@ function mountSurface(host, ws, choice, receipt) {
     if (e.ports[0]) {
       channel?.close();
       channel = e.ports[0];
+      host.blank = false;
       host.ask = text => {
         if (!frame.isConnected) return false;
         checkScope();
@@ -1472,6 +1473,11 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
     for (const v of details.vaults)
       chooser.append(
         action(v.name, () => {
+          if (host.selected !== v.id) {
+            host.stop?.();
+            host.querySelector('[data-records-view]')?.remove();
+            host.blank = false;
+          }
           host.selected = v.id;
           document.dispatchEvent(new CustomEvent('ori:workspace-design-changed'));
         })

@@ -128,6 +128,12 @@ export function proposal(state, text, context) {
     }
     return null;
   }
+  if (/\b(?:transactions?|charges?|statements?|expenses?)\b/i.test(t)) {
+    return {
+      message:
+        'This collection does not support statement review or manual transactions. Open a statement workspace to continue.'
+    };
+  }
   const returned = /\b(?:mark|set)\b.*\breturned\b/i.test(t);
   const status = t.match(
     /\b(?:change|changing|set|update|move)\b.*?\bstatus\s+to\s+([\p{L} -]+)$/iu
@@ -135,6 +141,7 @@ export function proposal(state, text, context) {
   const edit = /^(?:please )?(?:edit|correct|update)\b/i.test(t);
   if (!create && !returned && !status && !edit) return null;
   if (!create && !record) return selectFirst;
+  if (create && returned) return selectFirst;
   const values = create
     ? Object.fromEntries(d.fields.map(f => [f.name, f.kind === 'check' ? 'false' : '']))
     : { ...record.values };

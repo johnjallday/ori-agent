@@ -34,12 +34,17 @@ export function question(state, text, now = new Date()) {
   const rows = state.records || [];
   const today = localDay(now);
   const month =
-    t.match(/\b\d{4}-(?:0[1-9]|1[0-2])\b/)?.[0] || (d.statements ? lastPeriod(rows, today) : '');
+    t.match(/\b\d{4}-(?:0[1-9]|1[0-2])\b/)?.[0] ||
+    (t.includes('last month')
+      ? previous(d.statements ? lastPeriod(rows, today) : today.slice(0, 7))
+      : d.statements
+        ? lastPeriod(rows, today)
+        : '');
   if (d.statements) {
     if (/\b(owe|owed|outstanding|balances?|deposits?)\b/.test(t))
       return { kind: 'balances', month };
     if (/\b(unreviewed|not reviewed|haven['’]t (?:i )?reviewed|need review|missing)\b/.test(t))
-      return { kind: 'review', month };
+      return { kind: 'review', month, cardsOnly: /\bcards?\b/.test(t) };
     if (/\b(subscriptions?|recurring|more expensive|price increases?)\b/.test(t))
       return { kind: 'recurring', month, increases: /expensive|increase/.test(t) };
     if (/\b(spend|spent|spending|category chart)\b/.test(t)) return { kind: 'spending', month };
@@ -58,18 +63,32 @@ export function question(state, text, now = new Date()) {
               : 'upcoming'
     };
   }
-  if (has(d, 'Status') && t.includes('by status')) return { kind: 'group', field: 'Status' };
-  const status =
-    t.match(/(?:filter (?:to|by)|status(?: is|:)?|only)\s+(.+)/)?.[1] ||
-    t.match(/\b(mixing|mastering)\b/)?.[1];
-  if (status && has(d, 'Status')) return { kind: 'records', field: 'Status', value: status };
+  for (const f of d.fields.filter(f => f.kind === 'text')) {
+    const name = f.name.toLowerCase();
+    if (t.endsWith(`by ${name}`)) return { kind: 'group', field: f.name };
+    for (const prefix of [`filter by ${name} `, `${name} is `, `${name}: `]) {
+      if (t.startsWith(prefix))
+        return { kind: 'records', field: f.name, value: t.slice(prefix.length) };
+    }
+  }
+  if (has(d, 'Status')) {
+    const status =
+      t.match(/^(?:filter (?:to|by)|only)\s+(.+)/)?.[1] ||
+      rows
+        .map(r => r.values.Status?.toLowerCase())
+        .find(value => value && t.endsWith(` in ${value}`));
+    if (status) return { kind: 'records', field: 'Status', value: status };
+  }
   const measure = d.fields.find(f => f.kind === 'number' && t.includes(f.name.toLowerCase()));
   if (!d.statements && /\b(total|sum)\b/.test(t) && measure)
     return { kind: 'total', field: measure.name, month };
   if (
     /^(show|list|how many|summarize|what)\b/.test(t) &&
     (t.includes(d.collection.toLowerCase()) ||
-      /\b(records|entries|summary|books|projects|statements)\b/.test(t))
+      /\b(records|entries|summary)\b/.test(t) ||
+      (has(d, 'Returned') && /\b(books|loans)\b/.test(t)) ||
+      (/projects/i.test(d.collection) && t.includes('projects')) ||
+      (d.statements && t.includes('statements')))
   )
     return { kind: 'records' };
   return null;
@@ -175,7 +194,14 @@ function dated(state, rows, query, now) {
 
 function ledger(state, query) {
   const { kind, month, filter } = query;
-  const data = statementPeriod(state, month, filter);
+  const scope = query.cardsOnly
+    ? {
+        ...state,
+        records: state.records?.filter(r => !r.deposit),
+        setup: { accounts: state.setup?.accounts?.filter(a => a.kind === 'Credit cards') }
+      }
+    : state;
+  const data = statementPeriod(scope, month, filter);
   const rows = new Map((state.records || []).map(r => [r.id, r]));
   const bills = data.evidence.map(e => rows.get(e.id)).filter(Boolean);
   if (kind === 'spending') {
@@ -203,8 +229,10 @@ function ledger(state, query) {
   }
   if (kind === 'recurring') {
     const items = [];
+    let comparable = false;
     for (const bill of bills)
       for (const pair of state.candidates?.[bill.id] || []) {
+        comparable = true;
         if (query.increases && pair.after.cents <= pair.before.cents) continue;
         const label = `${bill.values.Account} · ${pair.merchant} · ${money(pair.before.cents)} → ${money(pair.after.cents)}`;
         items.push(
@@ -217,10 +245,15 @@ function ledger(state, query) {
       }
     return {
       title: `Recurring-charge candidates${query.increases ? ' · increases' : ''} · ${month}`,
-      note: `${items.length ? 'Not confirmed subscriptions.' : 'Insufficient evidence for a match.'} Only unique posted charges in adjacent reviewed months.`,
+      note: `${items.length ? 'Not confirmed subscriptions.' : comparable ? 'No increase among comparable candidates.' : 'Insufficient evidence for a match.'} Only unique posted charges in adjacent reviewed months.`,
       items
     };
   }
+  if (!data.expected)
+    return {
+      title: 'Unknown · no matching accounts',
+      note: 'Configure an account or enter a statement before checking coverage.'
+    };
   const missing = data.evidence.filter(e => !rows.get(e.id)?.values.Balance);
   const incomplete = bills.filter(r => r.values.Balance && !r.deposit && !r.values['Due date']);
   const unreviewed = bills.filter(
@@ -231,7 +264,10 @@ function ledger(state, query) {
       title: `${month} · ${unreviewed.length} unreviewed · ${missing.length} missing · ${incomplete.length} incomplete`,
       note: 'Payment coverage does not mark a statement reviewed.',
       items: [
-        ...unreviewed.map(source),
+        ...unreviewed.map(r => ({
+          id: r.id,
+          label: `${r.values.Account} · Unreviewed${state.facts[r.id].remaining === 0 ? ' · Statement covered' : ''}`
+        })),
         ...incomplete.map(r => ({ id: r.id, label: `Missing due date · ${r.values.Account}` })),
         ...missing
       ]
@@ -239,7 +275,9 @@ function ledger(state, query) {
   const count = data.known - data.depositCount;
   const balance = state.active.deposits_only
     ? ''
-    : `${count ? money(data.owed) : 'Unknown'} known outstanding across ${count} statements`;
+    : count
+      ? `${money(data.owed)} known outstanding across ${count} ${count === 1 ? 'statement' : 'statements'}`
+      : 'Unknown outstanding balance';
   const deposits = data.depositCount
     ? `Deposit balances · ${money(data.deposits)}`
     : state.active.deposits_only
@@ -250,7 +288,10 @@ function ledger(state, query) {
     note: `${month} · ${data.known} of ${data.expected} accounts with balances${!data.known || data.known < data.expected ? ' · Incomplete' : ''}. Only posted payments reduce what’s owed.`,
     items: data.evidence.map(e => ({
       id: e.id,
-      label: [e.label, ...(state.insights?.[e.id] || [])].join(' · ')
+      label: [
+        e.label,
+        ...(state.insights?.[e.id] || []).filter(line => !line.startsWith('Still owed ·'))
+      ].join(' · ')
     }))
   };
 }

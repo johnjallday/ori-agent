@@ -38,8 +38,8 @@ export function operations(ui, state) {
       box,
       button('Ask privately', () => ask(box.value), true)
     ),
-    examples,
-    result
+    result,
+    examples
   );
   box.onkeydown = event => {
     if (event.key === 'Enter' && !event.isComposing) {
@@ -65,11 +65,13 @@ export function operations(ui, state) {
   function show(query) {
     result.replaceChildren();
     if (query.kind === 'accounts') {
+      const previous = context.query;
+      context = {};
       result.append(el('h3', 'Which account?'));
       for (const [filter, label] of knownAccounts(state)) {
         result.append(
           button(label, async () => {
-            if (await current()) show({ ...context.query, filter });
+            if (await current()) show({ ...previous, filter });
           })
         );
       }
@@ -168,6 +170,7 @@ export function operations(ui, state) {
     examples.hidden = true;
     result.replaceChildren();
     if (externalAction(text)) {
+      context = {};
       pending = null;
       result.append(note('I can’t make payments or change external accounts. Nothing changed.'));
       return;
@@ -176,6 +179,7 @@ export function operations(ui, state) {
     if (draft) return review(draft);
     const query = refine(state, text, context);
     if (query) return show(query);
+    context = {};
     examples.hidden = false;
     result.append(
       note(

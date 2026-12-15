@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { prepareWorkspaceDemo } from './helpers/workspace-activation';
+import { installLocalCdn } from './helpers/offline-cdn';
 import { watchDesignModel } from './helpers/workspace-design-model';
 import { recordsOnOverview } from './helpers/workspace-design-records';
 
@@ -24,12 +25,19 @@ test('ask privately on Overview without submitting a chat turn', async ({
   const card = page.locator('.workspace-design').last();
   const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
   const leaks: string[] = [];
+  const privateText =
+    /PRIVATE-HEATHER|How much do I owe|Just Pine Green|24\.75|CloudMusic|grocery transaction|What got more expensive/i;
+  let confirmations = 0;
   page.on('request', r => {
-    if (!r.url().endsWith('/api/workspace-surface') && (r.url() + r.postData()).includes(marker))
-      leaks.push(r.method());
+    if (r.url().endsWith('/api/workspace-surface')) {
+      if (r.postDataJSON().command.action === 'confirm-record') confirmations++;
+    } else if (privateText.test(r.url() + r.postData())) leaks.push(r.method());
   });
   const snap = async (name: string) => {
-    await expect(page.locator('body')).not.toContainText(marker);
+    await expect(page.locator('body')).not.toContainText(privateText);
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
+      privateText
+    );
     if (await pane.count()) {
       expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name).toBe(true);
       await expect.poll(async () => (await answer.boundingBox())?.y).toBeGreaterThan(55);
@@ -92,6 +100,9 @@ test('ask privately on Overview without submitting a chat turn', async ({
       await press('Ask privately');
       await expect(input).toHaveValue('');
     };
+    const bill = pane.locator('article').filter({ hasText: 'Possible duplicate' }).first();
+    await press('Mark reviewed', bill);
+    await press('Mark reviewed', pane.locator('article').filter({ hasText: 'pay2 · scheduled' }));
     await say('How much do I owe?');
     await expect(answer).toContainText('$220.00 known outstanding across 3 statements');
     await expect(answer).toContainText('3 of 4 accounts');
@@ -99,13 +110,12 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await expect(answer).toContainText('Minimum covered');
     await snap('partial-total');
     await ask("Which cards haven't I reviewed?");
-    await expect(answer).toContainText('3 unreviewed · 1 missing');
+    await expect(answer).toContainText('1 unreviewed · 1 missing');
+    await expect(answer).toContainText('Vista Gold · Unreviewed · Statement covered');
     await snap('review');
     await ask('Show my spending by category');
     await expect(answer).toContainText('Add linked transactions');
     await snap('no-chart');
-    const bill = pane.locator('article').filter({ hasText: 'Possible duplicate' }).first();
-    await press('Mark reviewed', bill);
     const pine = issuer('Pine Green');
     await pine.getByLabel('Fictional portal').selectOption('prior');
     await press('Update portal', pine);
@@ -174,12 +184,29 @@ test('ask privately on Overview without submitting a chat turn', async ({
       await press('Confirm change', answer);
       await expect(answer).toContainText('Saved in this Vault');
     };
-    await confirm();
+    // Lose the response *after* the real encrypted CAS. Reopening must
+    // recover the one saved change, never replay a blind retry.
+    await pane.evaluate(() => {
+      const fetch = window.fetch;
+      window.fetch = async (resource, init) => {
+        const result = await fetch(resource, init);
+        if (result.ok && JSON.parse(String(init?.body)).command.action === 'confirm-record') {
+          window.fetch = fetch;
+          await result.text();
+          throw new TypeError('Interrupted');
+        }
+        return result;
+      };
+    });
+    await answer.getByRole('button', { name: 'Confirm change' }).dblclick();
+    await button('Reopen records').click();
     await expect(bill).toContainText('24.75');
+    expect(confirmations).toBe(1);
     await ask('Confirm');
     await ask('Add a $42 grocery transaction');
     await press('Cancel change', answer);
     await expect(answer).toContainText('Nothing saved');
+    expect(confirmations).toBe(1);
     await expect(bill).not.toContainText('42.00');
     await expect(bill).toContainText('Still owed · 100.00');
     await ask('How much do I owe?');
@@ -198,7 +225,14 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await expect(answer).toContainText('Vista Gold');
     await confirm();
     await ask("Which cards haven't I reviewed?");
-    await expect(answer).toContainText('1 unreviewed · 1 missing');
+    await expect(answer).toContainText('0 unreviewed · 1 missing');
+    await say('How should I budget?');
+    await expect(page.locator('#personalAssistantPanel')).toContainText('I can help with that.', {
+      timeout: 15000
+    });
+    await expect(page.locator('#personalAssistantPanel')).not.toContainText(privateText);
+    await page.screenshot({ path: info.outputPath('ordinary-chat.png') });
+    await button('Close personal assistant').click();
     await create('Library loans');
     await button('I only borrow').click();
     await apply();
@@ -260,9 +294,32 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await ask('Filter to mastering');
     await expect(answer).toContainText('Night');
     await ask('Change its status to mixing');
+    const save = answer.getByRole('button', { name: 'Confirm change' });
+    await expect(save).toBeVisible();
+    const other = await page.context().newPage();
+    await installLocalCdn(other);
+    await other.goto(page.url());
+    const second = recordsOnOverview(other);
+    await expect(second.pane.locator('.record-answer')).toBeEmpty();
+    await second.app.getByLabel('Ask about these records').fill('Add a project named Sunrise');
+    await second.press('Ask privately');
+    await second.press('Confirm change');
+    await expect(second.pane).toContainText('Sunrise');
+    await other.close();
+    const count = confirmations;
+    // A newer revision invalidates the proposal without waiting for Send.
+    await expect(save).toHaveCount(0, { timeout: 9000 });
+    await expect(answer).toBeEmpty();
+    await page.reload();
+    await ask('Filter to mastering');
+    await expect(answer).toContainText('Night');
+    await ask('Change its status to mixing');
+    await save.focus();
     const { vaults } = await (await request.get('/api/vault/vaults')).json();
     expect((await request.post(`/api/vault/lock?vault_id=${vaults[0].id}`)).ok()).toBeTruthy();
+    await page.keyboard.press('Enter');
     await expect(page.locator('iframe.workspace-records')).toHaveCount(0, { timeout: 9000 });
+    expect(confirmations).toBe(count);
     await say(`Show my spending chart ${marker}`);
     await expect(page.locator('#personalAssistantPanelStatus')).toContainText('Nothing sent');
     await snap('locked');
