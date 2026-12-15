@@ -275,6 +275,7 @@ const setUpSong = (extra = {}) =>
     state: 'available',
     place: { workspace_id: 'song-ws', dir_id: 'ref', path: '' },
     values: SONG_VALUES,
+    open_app: { name: 'REAPER', format: 'reaper' },
     ...extra
   });
 const notSetUpSong = (extra = {}) =>
@@ -707,9 +708,43 @@ test('a declared tree’s song rows carry their one action and other rows none',
     view.rowCellsHTML(notSetUpSong({ state: 'not_browsable', place: null }), columns),
     /data-row-action/
   );
+  // Each song's own app (open-in-live R6, R7): an Ableton set opens in Live, a
+  // song with no app opens its workspace.
+  assert.match(
+    view.rowCellsHTML(
+      setUpSong({ open_app: { name: 'Ableton Live', format: 'ableton' } }),
+      columns
+    ),
+    /data-row-action="open">Open in Ableton Live</
+  );
+  assert.match(
+    view.rowCellsHTML(setUpSong({ open_app: undefined }), columns),
+    /data-row-action="workspace">Open workspace</
+  );
   // A Home that cannot be written offers no Set up.
   view.marks = { ...view.marks, can_set_up: false };
   assert.doesNotMatch(view.rowCellsHTML(notSetUpSong(), columns), /data-row-action/);
+});
+
+test('a song with no app opens its workspace from its row', async t => {
+  const priorLocation = globalThis.location;
+  t.after(() => {
+    globalThis.location = priorLocation;
+  });
+  const view = new WorkspaceFilesView({}, { id: 'home' });
+  view.controller = new AbortController();
+  view.marks = { ...TREE_MARKS, read_only: false };
+  view.members = new Map([['song-ws', { id: 'song-ws', folder_slug: 'logic-song' }]]);
+  const went = [];
+  const said = [];
+  globalThis.location = { assign: route => went.push(route) };
+  view.say = text => said.push(text);
+  await view.rowAction(setUpSong({ open_app: undefined }), null);
+  assert.equal(went.length, 1);
+  assert.match(went[0], /logic-song/);
+  view.members = new Map();
+  await view.rowAction(setUpSong({ open_app: undefined }), null);
+  assert.match(said.at(-1), /could not be found/);
 });
 
 // R19: a picked sort lasts the visit; one whose column no longer shows (the

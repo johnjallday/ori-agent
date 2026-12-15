@@ -112,6 +112,10 @@ export function songRow(rootId, song) {
   // A side-by-side song is its project folder: one row, never opened.
   if (song.project === true) row.meta.projectFolder = true;
   if (workspaceId) row.song = workspaceId;
+  // The app the server names for the song's own project file: a name and a
+  // format to draw with (open-in-live R6). None: the song opens its workspace.
+  if (workspaceId && song.open_app?.name)
+    row.openApp = { name: String(song.open_app.name), format: String(song.open_app.format || '') };
   else if (song.connection === 'catalog_only') row.project = song.entry_id;
   // A song that is here, on a Home that can record a move, moves its folder
   // from the place it was found in its linked folder (C12, C16). It never

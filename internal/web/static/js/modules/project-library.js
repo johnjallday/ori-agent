@@ -465,15 +465,17 @@ export function rangeLabel(column, typed) {
 
 // songRowAction is a row's one main button in the Songs dialog: the same one
 // its row in Files has (workspace-files-tree.js songAction; B9). A song on the
-// map opens in the Home's app where the app opens its format; a song not on
-// the map is put there where it was found at the last scan. Null on a
+// map opens in the app the server names for its own project file (open_app,
+// open-in-live R6), or opens its workspace when it has none (R7); a song not
+// on the map is put there where it was found at the last scan. Null on a
 // read-only Home and for every other row, which keeps its pane.
 export function songRowAction(row, { readOnly = true, app = null, formats = null } = {}) {
   if (!row?.id || readOnly) return null;
   if (row.connection === 'connected') {
-    if (!row.workspace_id || !app?.name) return null;
-    if (row.format && app.format && row.format !== app.format) return null;
-    return { kind: 'open', label: `Open in ${app.name}`, app: app.name };
+    if (!row.workspace_id) return null;
+    const own = row.open_app;
+    if (!own?.name) return { kind: 'workspace', label: 'Open workspace' };
+    return { kind: 'open', label: `Open in ${own.name}`, app: own.name };
   }
   const found = ['available', 'ambiguous'].includes(row.last_observed_availability);
   if (row.connection === 'catalog_only' && found && !unopenable(row, app, formats))
@@ -518,9 +520,7 @@ export function songRowBlocked(row, { readOnly = true, app = null, formats = nul
   if (row?.connection === 'needs_review')
     return `${name} has a link to review first. Its pane says what changed.`;
   if (row?.connection === 'connected')
-    return app?.name
-      ? `${name} is not in a format ${app.name} opens, so it cannot be opened from here.`
-      : `This Base has no app to open ${name} in.`;
+    return `${name} cannot be opened from here. Its pane says more.`;
   return `${name} was not found at the last scan, so it cannot be put on the map now.`;
 }
 
@@ -5033,6 +5033,14 @@ export class ProjectLibraryPanel {
       this.openSetupSheet(trigger, row.id);
       return;
     }
+    if (action.kind === 'workspace') {
+      // A song with no app opens its workspace: the saved link is checked
+      // again before the page goes there (open-in-live R7).
+      this.hideTagAsk();
+      this.saveBrowserNavigation();
+      await this.openLinkedWorkspace(trigger, row.id, row.workspace_id);
+      return;
+    }
     if (this.opening) return;
     this.opening = true;
     if (trigger) trigger.disabled = true;
@@ -7439,8 +7447,21 @@ export class ProjectLibraryPanel {
     if (row.connection === 'connected' && detail.workspace_id) {
       const route = await this.workspacePage(detail.workspace_id);
       if (!turn.current()) return;
+      // The pane's main button is the row's (open-in-live R6): the app the
+      // server names for the song's own project file. A song with no app has
+      // the workspace link as its main button.
+      // The detail's row names its workspace on the detail itself.
+      const song = { ...row, workspace_id: row.workspace_id || detail.workspace_id };
+      const main = songRowAction(song, this.rowActionOptions());
+      if (main?.kind === 'open') {
+        const openApp = this.browserButton(main.label, button => this.runRowAction(song, button));
+        openApp.classList.replace('modern-btn-secondary', 'modern-btn-primary');
+        openApp.dataset.libraryPaneOpenApp = row.id;
+        actions.append(openApp);
+      }
       if (route.route) {
-        const open = node('a', 'modern-btn modern-btn-secondary', 'Open connected workspace');
+        const kind = main?.kind === 'workspace' ? 'modern-btn-primary' : 'modern-btn-secondary';
+        const open = node('a', `modern-btn ${kind}`, 'Open connected workspace');
         open.href = route.route;
         open.addEventListener('click', () => this.saveBrowserNavigation());
         actions.append(open);

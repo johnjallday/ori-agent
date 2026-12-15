@@ -1008,9 +1008,10 @@ th[aria-sort="descending"] .project-library-sort::after {
   }
 }
 /* Each row's Open or Put on the map (B9); a press elsewhere on a row opens
-   its pane. A song no app on the Base opens says so in the button's place. */
+   its pane. A song no app on the Base opens says so in the button's place.
+   Wide enough for the longest app name's "Open in …" (open-in-live). */
 .project-library-songs .project-library-table th.project-library-action-column {
-  width: 8.5rem;
+  width: 11rem;
 }
 .project-library-songs .project-library-row-action {
   text-align: right;

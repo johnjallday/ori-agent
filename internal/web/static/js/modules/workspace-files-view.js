@@ -1106,6 +1106,13 @@ export class WorkspaceFilesView {
       this.openSetup?.(trigger, action.entryId);
       return;
     }
+    if (action.kind === 'workspace') {
+      // A song with no app opens its workspace, as the panel's link does.
+      const slug = this.members.get(action.workspaceId)?.folder_slug;
+      if (slug) globalThis.location?.assign?.(workspacePageURL(slug));
+      else this.say('That workspace page could not be found right now. Nothing was changed.');
+      return;
+    }
     if (this.opening.has(row.id)) return;
     this.opening.add(row.id);
     if (trigger) trigger.disabled = true;

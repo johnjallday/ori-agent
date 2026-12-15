@@ -818,5 +818,11 @@ func (h *Handler) GetAssistantLibraryProject(w http.ResponseWriter, r *http.Requ
 		h.markOpenableRows(scope, station, rows)
 		detail.Row = rows[0]
 	}
+	if !detail.ProviderReadOnly && detail.Row.Connection == "connected" {
+		// The pane's main button: the app the song's own file opens in.
+		rows := []projectlibrary.SearchRow{detail.Row}
+		projectlibrary.MarkSongApps(scope, rows)
+		detail.Row = rows[0]
+	}
 	_ = orihttp.RespondSuccess(w, detail)
 }
