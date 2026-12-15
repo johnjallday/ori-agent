@@ -110,4 +110,80 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await expect(button('Review group')).toHaveCount(0);
   await shot('dismissed');
   expect((await readdir(root)).sort()).toEqual(original);
+  const interview = button('Tell me how you organize');
+  await interview.click();
+  const answer = card.locator('textarea');
+  await answer.fill('Leave open invoices loose.');
+  await button('Review wording').click();
+  await shot('preference');
+  await button('Save').click();
+  await expect(card).toContainText('Saved in workspace Memory');
+  await button('Close').click();
+  await manager.click();
+  await interview.click();
+  await expect(card).toContainText('You told me: Leave open invoices loose.');
+  await button('Edit current preference').click();
+  await answer.fill('Leave invoices loose until paid.');
+  await button('Save').click();
+  await expect(card).toContainText('Saved in workspace Memory');
+  await button('Close').click();
+  await manager.click();
+  await interview.click();
+  await expect(card).toContainText('You told me: Leave invoices loose until paid.');
+  page.once('dialog', dialog => dialog.accept());
+  await button('Forget preference').click();
+  await expect(card).toContainText('Preference removed');
+  await button('Close').click();
+  expect((await readdir(root)).sort()).toEqual(original);
+  await manager.click();
+  await button('Build a Filing station').click();
+  const station = page.getByRole('dialog', { name: 'Filing', exact: true });
+  const build = station.getByRole('button', { name: 'Build the station', exact: true });
+  await expect(build).toBeVisible();
+  await shot('access');
+  const prepared = page.waitForResponse(
+    r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/prepare-review'),
+    { timeout: 15000 }
+  );
+  await build.click();
+  const r = await prepared;
+  expect(r.status(), await r.text()).toBe(200);
+  const building = page.locator('[data-cmd-hq-station="file-janitor"]:visible');
+  await expect(building).toContainText('1 to review', { timeout: 15000 });
+  await building.click();
+  await station
+    .getByRole('button', { name: 'Into my folders', exact: true })
+    .click({ timeout: 10000 });
+  const shelves = station.locator('.fj-shelves');
+  const place = async () => {
+    await shelves.getByRole('button', { name: invoice, exact: true }).click({ timeout: 6000 });
+    await shelves
+      .getByRole('button', { name: 'Move here: Invoices', exact: true })
+      .click({ timeout: 6000 });
+  };
+  await expect(shelves).toContainText(invoice);
+  if (await shelves.getByText('0 ready to file', { exact: false }).count()) await place();
+  await shelves.getByText('Preview filing paths').click();
+  await expect(shelves).toContainText(`Documents/${invoice} → Documents/Invoices/${invoice}`);
+  await shot('preview');
+  await shelves.getByRole('button', { name: 'Cancel preview' }).click();
+  await expect(shelves).toContainText('Preview canceled');
+  expect((await readdir(root)).sort()).toEqual(original);
+  await place();
+  await shelves.getByText('Preview filing paths').click();
+  await shelves.getByRole('button', { name: 'File 1 file', exact: true }).click();
+  const undo = station.getByRole('button', { name: 'Undo all', exact: true });
+  await expect(undo).toBeVisible({ timeout: 10000 });
+  expect(await readdir(join(root, 'Invoices'))).toEqual([invoice]);
+  await shot('receipt');
+  await undo.click();
+  await expect.poll(async () => (await readdir(root)).sort()).toEqual(original);
+  expect(await readFile(join(root, invoice), 'utf8')).toBe('Synthetic invoice due 2028-03-21');
+  await expect(station.locator('#fileJanitorUndone')).toBeVisible();
+  await shot('put-back');
+  await station.getByRole('button', { name: 'Back to map', exact: true }).click();
+  await expect(station).toBeHidden();
+  await page.reload();
+  await manager.click({ timeout: 10000 });
+  await expect(card).toContainText('left the folders separate');
 });

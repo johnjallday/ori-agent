@@ -40,13 +40,14 @@ export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss
     }
   };
   const busy = value => {
-    next.disabled = answer.disabled = el('unsure').disabled = el('edit').disabled = value;
+    for (const control of [next, answer, el('unsure'), el('edit'), el('manual'), el('forget')])
+      control.disabled = value;
   };
   const review = text => {
     reviewing = true;
     question.textContent = 'What should I remember?';
     answer.value = text;
-    el('unsure').hidden = el('edit').hidden = true;
+    el('unsure').hidden = el('edit').hidden = el('manual').hidden = el('forget').hidden = true;
     next.textContent = 'Save';
     note.textContent =
       'Edit this wording before saving it in workspace Memory. Closing keeps your previous preference.';
@@ -60,7 +61,12 @@ export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss
     reviewing = false;
     busy(true);
     next.textContent = 'Review wording';
-    el('unsure').hidden = el('edit').hidden = el('current').hidden = true;
+    el('manual').hidden =
+      el('forget').hidden =
+      el('unsure').hidden =
+      el('edit').hidden =
+      el('current').hidden =
+        true;
     note.textContent = 'Checking the saved report and workspace Memory…';
     question.textContent = 'Your answer';
     try {
@@ -72,8 +78,12 @@ export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss
       question.textContent = p.folder
         ? `The report showed a folder called “${p.folder}”. How do you use it?`
         : 'How do you usually find a document you need?';
+      if (draft.everyday_documents)
+        question.textContent =
+          'How do you find or file documents? When would you rather leave files loose?';
       el('unsure').hidden = !p.folder;
-      el('edit').hidden = el('current').hidden = !p.text;
+      el('manual').hidden = !p.processor;
+      el('forget').hidden = el('edit').hidden = el('current').hidden = !p.text;
       el('current').textContent = p.text ? `You told me: ${p.text}` : '';
       next.textContent = p.processor ? 'Reply to Manager' : 'Review wording';
       note.textContent = p.processor
@@ -87,6 +97,27 @@ export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss
     }
   };
   el('edit').onclick = () => review(snapshot.text);
+  el('manual').onclick = () => review([prior, answer.value.trim()].filter(Boolean).join(' '));
+  el('forget').onclick = async () => {
+    if (!snapshot?.text || !window.confirm('Remove this preference from workspace Memory?')) return;
+    const turn = generation;
+    busy(true);
+    try {
+      const r = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'forget', revision: snapshot.revision })
+      });
+      if (!r.ok) throw Error();
+      if (turn !== generation) return;
+      await open();
+      if (snapshot)
+        note.textContent = 'Preference removed from workspace Memory. No files changed.';
+    } catch {
+      if (turn === generation)
+        note.textContent = 'Could not confirm removal. Reopen to check Memory.';
+    }
+  };
   el('unsure').onclick = () => {
     prior = 'I don’t have a system yet.';
     question.textContent = 'When you need a document again, how do you look for it?';

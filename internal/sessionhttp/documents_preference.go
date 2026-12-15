@@ -53,6 +53,11 @@ func (h *Handler) handleDocumentsPreference(w http.ResponseWriter, r *http.Reque
 				_ = orihttp.RespondError(w, http.StatusServiceUnavailable, "The Manager could not draft wording. You can still review your own words.")
 				return
 			}
+		case "forget":
+			if q.Text == "" && q.Prior == "" && h.folderManager.ForgetInterviewPreference(ctx, owner, id, manager, q.Revision) == nil {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 		case "save":
 			if h.folderManager.SaveInterviewPreference(ctx, owner, id, manager, q.Revision, q.Text) == nil {
 				w.WriteHeader(http.StatusNoContent)

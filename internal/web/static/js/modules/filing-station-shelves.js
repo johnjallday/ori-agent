@@ -340,6 +340,41 @@
           box.appendChild(cancel);
         }
       }
+      if (count && !busy && !waiting && !readReview && !naming) {
+        const preview = node('details', 'fj-shelf-paths');
+        preview.appendChild(node('summary', '', 'Preview filing paths'));
+        preview.appendChild(
+          node('p', 'fj-sub', 'Review each source and destination. Only File confirms these moves.')
+        );
+        for (const f of picture.files) {
+          const dest = folders.get(places.get(f.id));
+          if (!dest) continue;
+          const why = dest.newName
+            ? 'New folder'
+            : f.suggested === places.get(f.id)
+              ? f.remembered
+                ? 'Remembered placement'
+                : 'Name match'
+              : 'Your selection';
+          preview.appendChild(
+            node(
+              'p',
+              'fj-sub',
+              `${picture.folder}/${f.name} → ${picture.folder}/${dest.name}/${f.name} · ${why}`
+            )
+          );
+        }
+        preview.appendChild(
+          button('Cancel preview', () => {
+            if (!active()) return;
+            places.clear();
+            selected = '';
+            message = 'Preview canceled. Nothing moved.';
+            draw('title');
+          })
+        );
+        host.appendChild(preview);
+      }
       const footer = node('footer', 'fj-shelf-footer');
       host.appendChild(footer);
       footer.appendChild(

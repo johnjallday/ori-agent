@@ -33,6 +33,12 @@ func (s *Service) interviewPreference(ctx context.Context, owner, id, manager st
 	var ok bool
 	binding := rec.AssignedLink
 	switch {
+	case rec.DocumentsLook != nil:
+		current, _, err := s.documentsSnapshot(owner, id)
+		if err == nil && rec.Revision == current.Revision {
+			report, ok = interviewObservation(current), true
+			binding = current.documentsSummary().Revision
+		}
 	case binding == "":
 		report, ok = s.hiredDocumentsInterview(rec)
 		if ok {
@@ -96,6 +102,16 @@ func (s *Service) SaveInterviewPreference(ctx context.Context, owner, id, manage
 		return ErrWrongState
 	}
 	return s.writeConvention(id, p.marker, p.memoryRevision, text)
+}
+
+// ForgetInterviewPreference removes only the exact entry just reviewed, never
+// a replacement or a default inferred from an empty answer.
+func (s *Service) ForgetInterviewPreference(ctx context.Context, owner, id, manager, revision string) error {
+	p, err := s.InterviewPreference(ctx, owner, id, manager)
+	if err != nil || p.Text == "" || revision != p.Revision {
+		return ErrWrongState
+	}
+	return s.writeConvention(id, p.marker, p.memoryRevision, "")
 }
 
 type InterviewReply struct {

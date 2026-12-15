@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 type everydayPins struct{ *countingPins }
@@ -77,6 +79,45 @@ func TestDocumentsFirstLookListsOnlyChosenNames(t *testing.T) {
 	a.Instance = "replacement"
 	if _, err := l.svc.DocumentsFirstLook("me", "studio"); err == nil {
 		t.Fatal("accepted new seat")
+	}
+}
+
+func TestDocumentsFirstLookPreferenceIsSeparateFromStation(t *testing.T) {
+	l, a, _ := documentsFixture(t, "Invoices")
+	s := l.svc
+	base := t.TempDir()
+	s.deps.OrganizationMemory = workspace.NewMemoryStore(preferenceFolder(func(string) (string, error) { return base, nil }))
+	get := func() InterviewPreference {
+		t.Helper()
+		p, err := s.InterviewPreference(t.Context(), a.Owner, a.WorkspaceID, a.Agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	old := get()
+	if old.Text != "" {
+		t.Fatal("inferred rule")
+	}
+	if err := s.SaveInterviewPreference(t.Context(), a.Owner, a.WorkspaceID, a.Agent, old.Revision, "Leave open invoices loose."); err != nil {
+		t.Fatal(err)
+	}
+	p := get()
+	if p.Text != "Leave open invoices loose." || s.ForgetInterviewPreference(t.Context(), a.Owner, a.WorkspaceID, a.Agent, old.Revision) == nil {
+		t.Fatal("stale forget")
+	}
+	if err := s.ForgetInterviewPreference(t.Context(), a.Owner, a.WorkspaceID, a.Agent, p.Revision); err != nil || get().Text != "" {
+		t.Fatal("forget", err)
+	}
+	if _, err := s.StationLook(a.Owner, a.WorkspaceID); err != nil {
+		t.Fatal(err)
+	}
+	a.Binding = "replacement"
+	if _, err := s.StationLook(a.Owner, a.WorkspaceID); err == nil {
+		t.Fatal("stale station")
+	}
+	if _, err := s.InterviewPreference(t.Context(), a.Owner, a.WorkspaceID, a.Agent); err == nil {
+		t.Fatal("stale preference")
 	}
 }
 
