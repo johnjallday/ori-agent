@@ -1,0 +1,90 @@
+package folderagent
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type everydayPins struct{ *countingPins }
+
+func (p everydayPins) PinEveryday(EverydayLook) error { p.calls.Add(1); return nil }
+
+func documentsFixture(t *testing.T, folders ...string) (*linkedHarness, *EverydayLook, DocumentsSummary) {
+	t.Helper()
+	l := newLinkedHarness(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range folders {
+		if err := os.Mkdir(filepath.Join(root, name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.ws.anchors["studio"] = root
+	look := &EverydayLook{Owner: "me", WorkspaceID: "studio", Agent: l.host.lead, Instance: "seat", Reference: "ref", Binding: "grant", Root: root, Identity: folderWitness(root)}
+	l.svc.deps.Pins = everydayPins{l.pins}
+	l.svc.deps.EverydayDocuments = func(owner, id string) (EverydayLook, bool) { return *look, true }
+	l.svc.deps.KnownFolderRoot = func(key string) (string, error) {
+		if key == "documents" {
+			return root, nil
+		}
+		return "", os.ErrNotExist
+	}
+	if err := l.svc.StartEverydayLook(t.Context(), *look); err != nil {
+		t.Fatal(err)
+	}
+	l.svc.Wait()
+	v, err := l.svc.DocumentsFirstLook("me", "studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l, look, v
+}
+
+func TestDocumentsFirstLookListsOnlyChosenNames(t *testing.T) {
+	l, a, v := documentsFixture(t, "UAD Amp", "UAD-Keys", "uad_Pad", "Other")
+	if len(v.Members) != 3 || len(v.Listed) != 0 || !strings.Contains(v.Observation, "3 folders") {
+		t.Fatalf("%+v", v)
+	}
+	if err := os.WriteFile(filepath.Join(a.Root, "Other", "Invoice.txt"), []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	choose := func(names ...string) (DocumentsSummary, error) {
+		return l.svc.ChooseDocuments(t.Context(), "me", "studio", DocumentsChoice{Action: "list", Revision: v.Revision, Folders: names})
+	}
+	for _, names := range [][]string{{"../"}, {"Other", "Other"}, {"Other/child"}, {"Missing"}} {
+		if _, err := choose(names...); !errors.Is(err, ErrWrongState) {
+			t.Fatal(names, err)
+		}
+	}
+	next, err := choose("Other")
+	if err != nil || len(next.Listed) != 1 || next.Listed["Other"].Names[0].Name != "Invoice.txt" {
+		t.Fatalf("%+v %v", next, err)
+	}
+	if _, err := choose("UAD Amp"); err == nil {
+		t.Fatal("accepted stale report")
+	}
+	if _, err := l.svc.LookFurther(t.Context(), "me", "studio", nil, ""); err == nil {
+		t.Fatal("allowed recursive look")
+	}
+	if l.pins.calls.Load() != 1 || l.memory.calls.Load() != 0 || len(l.tickets.opened) != 1 {
+		t.Fatal("unexpected side effects")
+	}
+	a.Instance = "replacement"
+	if _, err := l.svc.DocumentsFirstLook("me", "studio"); err == nil {
+		t.Fatal("accepted new seat")
+	}
+}
+
+func TestDocumentsFirstLookEmptyOrWeakEvidence(t *testing.T) {
+	for _, names := range [][]string{nil, {"UAD 1", "UAD 2"}, {"New folder", "New one", "New two"}} {
+		_, _, v := documentsFixture(t, names...)
+		if len(v.Members) != 0 || v.Observation == "" {
+			t.Fatalf("%+v", v)
+		}
+	}
+}

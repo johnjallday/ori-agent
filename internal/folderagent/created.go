@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
+	"github.com/johnjallday/ori-agent/internal/folderlook"
 )
 
 // CreatedAnchorLink marks the first look of a workspace created on an
@@ -60,6 +61,11 @@ func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent strin
 	folder := filepath.Base(root)
 	rec := &Record{WorkspaceID: id, OwnerUserID: owner, WorkspaceName: workspaceName, FolderName: folder, AgentName: agent,
 		AssignedLink: CreatedAnchorLink, LinkWitness: witness, Brief: DefaultBrief, State: StateLooking, AsksPremise: true}
+	if reviewed != nil && s.KnownRootPolicy(root) == folderlook.RootDocuments {
+		rec.DocumentsLook = &DocumentsLook{Binding: reviewed.Review()}
+		rec.AsksPremise = false
+		rec.KeepsToolbox = true // optional setup must not widen the listing-only pin
+	}
 	if err := s.deps.Store.Create(rec); err != nil {
 		return err
 	}
@@ -112,6 +118,11 @@ func (s *Service) createdAnchorRoot(rec *Record) (string, bool) {
 	root, err := s.deps.Workspaces.AnchorRoot(rec.WorkspaceID)
 	if err != nil || root == "" || folderWitness(root) != rec.LinkWitness {
 		return "", false
+	}
+	if rec.DocumentsLook != nil && rec.State != StateFailed {
+		if _, ok := s.currentDocumentsLook(rec); !ok {
+			return "", false
+		}
 	}
 	return root, true
 }

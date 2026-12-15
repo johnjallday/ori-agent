@@ -1,4 +1,5 @@
 import { openDocumentsLibrary } from './documents-library.js';
+import { mountDocumentsFirstLook } from './documents-first-look.js';
 import { watchDocumentsReport } from './documents-report-exposure.js';
 import { chatRefOf, folderAgentChat } from './folder-agent-chat.js';
 import { bindDocumentsInterview } from './documents-interview.js';
@@ -60,6 +61,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     /* storage unavailable */
   }
   const saved = draft.look_state;
+  mountDocumentsFirstLook(host, draft);
   const existing = draft.existing_report === true;
   const verify = draft.verify_folder;
   const ticket = draft.look_ticket || '';
@@ -135,10 +137,17 @@ export function renderDocumentsLook(host, page, draft, current) {
     heading.textContent = verify ? 'Verify the Documents folder' : invite;
     el('description').textContent = verify
       ? 'Confirm that the linked folder is your current Documents folder. Verification saves its identity; it does not list files, enable search, or start a look.'
-      : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
-    action.textContent =
-      savedAction ||
-      (offer ? (verify ? 'Verify Documents folder' : 'Start first look') : 'Documents first look…');
+      : draft.everyday_documents
+        ? 'I’ll list names and metadata at the top of Documents. A configured model may receive names, structure and metadata, not document contents. No indexing or moves. You choose which folders to list next.'
+        : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
+    action.textContent = draft.first_look
+      ? 'Setup options'
+      : savedAction ||
+        (offer
+          ? verify
+            ? 'Verify Documents folder'
+            : 'Start first look'
+          : 'Documents first look…');
   };
   action.disabled = false;
   paint(host.open && !saved && !el('look-copy').hidden);
@@ -154,9 +163,11 @@ export function renderDocumentsLook(host, page, draft, current) {
           ? '1'
           : '';
       if (build) build.hidden = !canBuild();
+      if (draft.first_look) mountDocumentsFirstLook(host, draft);
       host.showModal();
     }
-    action.focus();
+    if (draft.first_look) el('report').querySelector('h2').focus();
+    else action.focus();
   };
   dismiss.onclick = () => {
     if (!current()) return;
@@ -171,7 +182,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   };
   action.onclick = async () => {
     if (!current() || action.disabled) return;
-    if (saved) return review();
+    if (saved) return openOriginalReport();
     if (el('look-copy').hidden) {
       open(true);
       return;
@@ -215,7 +226,8 @@ export function renderDocumentsLook(host, page, draft, current) {
     }
   };
   dismiss.disabled = false;
-  const review = trigger => {
+  const review = trigger => (draft.first_look ? open() : openOriginalReport(trigger));
+  const openOriginalReport = trigger => {
     if (!current()) return;
     const command = globalThis.workspaceCommand;
     if (saved === 'failed' && ticket && command) {
@@ -293,7 +305,7 @@ export function renderDocumentsLook(host, page, draft, current) {
           const b = doc.createElement('button');
           b.type = 'button';
           b.className = 'btn btn-sm btn-primary';
-          b.textContent = organizing ? line : saved ? action.textContent : 'About the first look';
+          b.textContent = organizing ? line : saved ? savedAction : 'About the first look';
           b.onclick = activate;
           return b;
         }
@@ -350,6 +362,14 @@ export async function showAssignedFolderLook(page) {
         ? linkedDocumentsManager(page, draft, current)
         : renderDocumentsLook(guided, page, draft, current)
     );
+    if (
+      location.hash === '#documents-first-look' &&
+      draft.first_look &&
+      !page.openedDocumentsLook
+    ) {
+      page.openedDocumentsLook = true;
+      page.documentsManager.open();
+    }
     if (location.hash === '#documents-library' && !page.openedLibraryLink) {
       page.openedLibraryLink = true;
       openDocumentsLibrary(page, document.querySelector('[data-cmd-library]'));

@@ -226,6 +226,9 @@ func ReportText(v View) string {
 		return strings.Join(append(parts, "Answer it in the card below."), "\n\n")
 	}
 	parts := []string{ReportOpening(v)}
+	if v.DocumentsFirstLook {
+		return parts[0] + "\n\nOpen my first look in the workspace to review the names. Nothing moved."
+	}
 	if v.RootPolicy == folderlook.RootDownloads {
 		return strings.Join(append(parts, "Choose “Review where downloads belong” to open Filing. Nothing is scanned or moved just by opening the review."), "\n\n")
 	}

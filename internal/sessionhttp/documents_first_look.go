@@ -1,0 +1,96 @@
+package sessionhttp
+
+import (
+	"net/http"
+
+	"github.com/johnjallday/ori-agent/internal/folderagent"
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
+
+// EverydayDocuments reconstructs the original Quick setup review after the
+// listing pin was installed. Guided, hired and linked folders cannot borrow it.
+func (h *Handler) EverydayDocuments(owner, id string) (folderagent.EverydayLook, bool) {
+	var no folderagent.EverydayLook
+	if h.workspaceStore == nil || owner == "" || h.folderManager == nil {
+		return no, false
+	}
+	ws, err := h.anchorStore().Get(id)
+	if err != nil || ws == nil || ws.ID != id || ws.OwnerUserID != owner || ws.SharedData[everydayRootKey] == nil || ws.SharedData[guidedPurposeKey] == documentsPurpose || !h.OrdinaryWorkspace(ws) {
+		return no, false
+	}
+	ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
+	if err != nil || ref == nil {
+		return no, false
+	}
+	kind, manager := h.overviewAnchor(ws, ref)
+	lead, ok := ws.FindUniqueAgentInstance(manager, "")
+	if kind != "documents" || !ok || manager == "" {
+		return no, false
+	}
+	identity, _ := ws.SharedData[everydayRootKey].(string)
+	for _, b := range ws.GetMCPBindings() {
+		if b.Alias != workspace.AnchorFolderMCPAlias || !guidedListingAllowed(ws, lead.ID, b.ID, ref.Path, b.Alias, folderagent.ListingPinAllowed) {
+			continue
+		}
+		look := folderagent.EverydayLook{Owner: owner, WorkspaceID: id, Agent: manager, Instance: lead.ID, Reference: ref.ID, Root: ref.Path, Identity: identity, Binding: b.ID}
+		return look, h.everydayStillOwned(look)
+	}
+	return no, false
+}
+
+func (h *Handler) everydayDocumentsDraft(w http.ResponseWriter, ws *workspace.Workspace) bool {
+	if h.folderManager == nil {
+		return false
+	}
+	ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
+	if err != nil || ref == nil {
+		return false
+	}
+	kind, manager := h.overviewAnchor(ws, ref)
+	if kind != "documents" || manager == "" {
+		return false
+	}
+	owner, id := ws.OwnerUserID, ws.ID
+	draft := map[string]any{"workspace_id": id, "owner": owner, "manager": map[string]string{"name": manager}, "everyday_documents": true}
+	if look, ok := h.everydayLook(owner, id); ok && look.Agent == manager {
+		draft["look_link"] = look.Review()
+	} else {
+		r, err := h.folderManager.Record(owner, id)
+		if err != nil || r.DocumentsLook == nil || r.AgentName != manager {
+			return false
+		}
+		draft["look_state"], draft["look_ticket"] = r.State, r.TicketID
+		if summary, err := h.folderManager.DocumentsFirstLook(owner, id); err == nil {
+			draft["first_look"] = summary
+		}
+	}
+	orihttp.WriteJSON(w, draft)
+	return true
+}
+
+func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Request, id string) {
+	if !orihttp.RequireMethod(w, r, http.MethodPost) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if h.workspaceStore == nil || h.folderManager == nil || h.everydayAllowed == nil {
+		_ = orihttp.RespondForbidden(w, "Documents is unavailable.")
+		return
+	}
+	ws, err := h.workspaceStore.Get(id)
+	if err != nil || ws == nil || ws.ID != id || !h.everydayAllowed(r, ws.OwnerUserID) {
+		_ = orihttp.RespondForbidden(w, "Documents is unavailable.")
+		return
+	}
+	var choice folderagent.DocumentsChoice
+	if !decodeBuildBody(w, r, &choice) {
+		return
+	}
+	summary, err := h.folderManager.ChooseDocuments(r.Context(), ws.OwnerUserID, id, choice)
+	if err != nil {
+		_ = orihttp.RespondError(w, http.StatusConflict, "Reopen Documents to check the report, folders and manager.")
+		return
+	}
+	orihttp.WriteJSON(w, summary)
+}

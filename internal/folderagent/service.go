@@ -263,6 +263,8 @@ type Deps struct {
 	// folder, starting a look, and failed or unsaved looks never call it.
 	OnReported func(ctx context.Context, userID, workspaceID string)
 	Now        func() time.Time
+	// EverydayDocuments rechecks the local Quick setup seat and listing connection, never a content grant.
+	EverydayDocuments func(owner, id string) (EverydayLook, bool)
 	// KnownFolderRoot shares the chooser's trusted configured-home resolver.
 	KnownFolderRoot func(string) (string, error)
 	DocumentsAccess func(owner, workspaceID string) (DocumentsAccess, error)
@@ -915,7 +917,9 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 		m = nil
 	}
 	var loose *LooseDocumentObservation
-	if m == nil {
+	if rec.DocumentsLook != nil {
+		m, err = s.listDocumentsRoot(rec, root)
+	} else if m == nil {
 		if strings.HasPrefix(rec.AssignedLink, GuidedDocumentsLinkPrefix) {
 			loose, opts.ObserveRootFile = s.observeLooseDocuments(root)
 		} else if !linked && rec.AssignedLink == "" && s.deps.StationAnchor != nil {
@@ -962,7 +966,10 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	rec.Facts = facts
 	s.projectPlace(ctx, rec)
 	candidates := rec.setupCandidates(facts, ready)
-	model := s.resolveModel(ctx, rec)
+	var model turnModel
+	if rec.DocumentsLook == nil {
+		model = s.resolveModel(ctx, rec)
+	}
 	// Source (d), the marketplace search, runs only for a turn that can rank
 	// it (PRD FR23), with the table's own words.
 	var found []folderlook.Candidate
@@ -977,7 +984,11 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 				s.deps.Matches.Installed(ctx), func(id string) bool { return declined[id] })
 		}
 	}
-	turn, sections := s.runTurn(ctx, rec, root, m, facts, append(append([]folderlook.Candidate(nil), candidates...), found...), model)
+	var turn *TurnReceipt
+	var sections *folderlook.Sections
+	if rec.DocumentsLook == nil {
+		turn, sections = s.runTurn(ctx, rec, root, m, facts, append(append([]folderlook.Candidate(nil), candidates...), found...), model)
+	}
 	// The agent's looks may have found more: the facts are the host's again.
 	facts = foldermap.FactsFrom(m)
 	stage := foldermap.StageFor(facts)
@@ -1020,6 +1031,7 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 		if loose != nil {
 			r.LooseDocuments = loose
 		}
+		r.DocumentsLook = rec.DocumentsLook
 		r.Map, r.Facts, r.Stage, r.Candidates, r.Turn = m, facts, stage, candidates, turn
 		r.Sections, r.AskFolders, r.Hint = sections, askFolders, ""
 		r.ExistingMembers = existing
@@ -1048,7 +1060,9 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	}
 	updated = s.effectiveRecord(updated)
 	if !linked {
-		s.remember(updated)
+		if updated.DocumentsLook == nil {
+			s.remember(updated)
+		}
 		s.announce(ctx, updated)
 	}
 	if updated.TicketID != "" {
@@ -1057,7 +1071,11 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 			result += "\n" + policy
 		}
 		steps := updated.steps(facts, candidates)
-		result += "\n" + folderlook.DefaultLine(steps)
+		if updated.DocumentsLook != nil {
+			result = updated.documentsSummary().Observation + "\nOpen your manager’s first look to review the names. Nothing moved."
+		} else {
+			result += "\n" + folderlook.DefaultLine(steps)
+		}
 		if sections != nil && sections.Plan != "" {
 			result += "\nPlan: " + folderlook.PlanWords(sections.Plan, steps)
 		}
@@ -1482,6 +1500,10 @@ func (s *Service) LookFurtherAt(ctx context.Context, userID string, key RecordKe
 	if err != nil {
 		return View{}, err
 	}
+	// Documents has an exact, listing-only choice. Never widen its pin or walk the rest.
+	if current.DocumentsLook != nil && current.State != StateFailed {
+		return View{}, ErrWrongState
+	}
 	if current.Linked() {
 		if _, err := s.linkedRoot(current); err != nil {
 			return View{}, ErrWrongState
@@ -1517,7 +1539,7 @@ func (s *Service) LookFurtherAt(ctx context.Context, userID string, key RecordKe
 	if err != nil {
 		return View{}, err
 	}
-	if !rec.Linked() && !rec.KeepsToolbox {
+	if !rec.Linked() && !rec.KeepsToolbox && rec.DocumentsLook == nil {
 		s.pin(key.WorkspaceID, rec.AgentName, true)
 	}
 	s.startLook(key, first)

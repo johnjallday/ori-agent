@@ -8,6 +8,7 @@ export function watchDocumentsReport(doc, workspace, ticket, shown, { mapReport 
   const roots = [
     'homeAssistantConversation',
     'workspaceFolderAgentReport',
+    'workspaceDocumentsLook',
     ...(mapReport ? ['workspaceCommandView'] : [])
   ]
     .map(id => doc.getElementById(id))

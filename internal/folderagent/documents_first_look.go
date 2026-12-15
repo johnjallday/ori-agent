@@ -1,0 +1,215 @@
+package folderagent
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/folderlook"
+	"github.com/johnjallday/ori-agent/internal/foldermap"
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
+
+// DocumentsLook lives beside the assigned ticket, not in the Library index.
+// Binding is the original reviewed seat, reference, binding and root fingerprint.
+// The root and folder witnesses stay in the map, never in the HTTP response.
+type DocumentsLook struct {
+	Binding string                      `json:"binding"`
+	Partial bool                        `json:"partial,omitempty"`
+	Files   []ObservedName              `json:"files,omitempty"`
+	Listed  map[string]DocumentsListing `json:"listed,omitempty"`
+}
+
+type ObservedName struct {
+	Name     string    `json:"name"`
+	Modified time.Time `json:"modified"`
+}
+
+type DocumentsListing struct {
+	Names   []ObservedName `json:"names"`
+	Partial bool           `json:"partial,omitempty"`
+}
+
+type DocumentsSummary struct {
+	Observation string                      `json:"observation"`
+	Folders     []string                    `json:"folders"`
+	Files       []ObservedName              `json:"files"`
+	Listed      map[string]DocumentsListing `json:"listed,omitempty"`
+	Partial     bool                        `json:"partial,omitempty"`
+	Prefix      string                      `json:"prefix,omitempty"`
+	Members     []string                    `json:"members,omitempty"`
+	Revision    string                      `json:"revision"`
+}
+
+type DocumentsChoice struct {
+	Revision string   `json:"revision"`
+	Action   string   `json:"action"`
+	Folders  []string `json:"folders,omitempty"`
+}
+
+func (s *Service) currentDocumentsLook(r *Record) (EverydayLook, bool) {
+	if r.DocumentsLook == nil || r.AssignedLink != CreatedAnchorLink || r.Linked() || s.deps.EverydayDocuments == nil {
+		return EverydayLook{}, false
+	}
+	a, ok := s.deps.EverydayDocuments(r.OwnerUserID, r.WorkspaceID)
+	return a, ok && a.Owner == r.OwnerUserID && a.WorkspaceID == r.WorkspaceID && a.Agent == r.AgentName && a.Identity == r.LinkWitness &&
+		a.Review() == r.DocumentsLook.Binding && s.KnownRootPolicy(a.Root) == folderlook.RootDocuments && s.currentStationRoot(a.Root, a.Identity)
+}
+
+func keepObserved(e workspace.DirectoryEntry) bool {
+	return (e.Kind == "file" || e.Kind == "folder") && e.Version.Identity != "" && !e.Version.Placeholder && stationFileName(e.Name) &&
+		(e.Kind != "folder" || !folderdigest.IsSkippedFolder(e.Name))
+}
+
+// A normal folder walk and the model's look tool both descend into branches.
+// Here one bounded page is the entire ticket. Expansion is a separate choice.
+func (s *Service) listDocumentsRoot(r *Record, root string) (*foldermap.Map, error) {
+	page, err := workspace.ListWitnessedPage(root, "", r.LinkWitness, r.LinkWitness)
+	if err != nil {
+		return nil, err
+	}
+	d := r.DocumentsLook
+	d.Partial = page.Incomplete || page.Truncated
+	m := &foldermap.Map{Version: foldermap.MapVersion, Walks: 1, Updated: s.deps.Now().UTC(), Entries: len(page.Entries), Folders: []foldermap.Folder{{State: foldermap.StateWalked, BranchWitness: r.LinkWitness}}}
+	for _, e := range page.Entries {
+		if !keepObserved(e) {
+			d.Partial = true
+			continue
+		}
+		if e.Kind == "folder" {
+			m.Folders = append(m.Folders, foldermap.Folder{Path: e.Name, State: foldermap.StateUnopened, BranchWitness: e.Version.Identity})
+			m.Folders[0].Subfolders++
+		} else {
+			d.Files = append(d.Files, ObservedName{e.Name, e.ModTime.UTC()})
+			m.Folders[0].Files++
+		}
+	}
+	m.Folders[0].Empty = !d.Partial && len(page.Entries) == 0
+	if page.Truncated {
+		m.Stopped = foldermap.StopEntries
+	}
+	return m, m.Validate()
+}
+
+// Prefer the largest repeated first word. Sorted input also breaks ties.
+// A shared extension, number, or generic label isn't evidence of a family.
+func (r *Record) documentsSummary() DocumentsSummary {
+	d := r.DocumentsLook
+	out := DocumentsSummary{Files: d.Files, Partial: d.Partial, Listed: d.Listed,
+		Revision: scopeHash([]any{d.Binding, r.TicketID, r.Revision, r.Map, d})}
+	for _, f := range r.Map.Folders {
+		if f.Depth() == 1 && f.BranchWitness != "" {
+			out.Folders = append(out.Folders, f.Path)
+		}
+	}
+	slices.Sort(out.Folders)
+	families := make(map[string][]string)
+	for _, name := range out.Folders {
+		words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+		if len(words) == 0 {
+			continue
+		}
+		word := words[0]
+		key := strings.ToLower(word)
+		if len([]rune(word)) < 3 || !strings.ContainsFunc(word, unicode.IsLetter) || slices.Contains([]string{"new", "untitled", "copy", "folder", "the"}, key) {
+			continue
+		}
+		families[key] = append(families[key], name)
+		if len(families[key]) >= 3 && len(families[key]) > len(out.Members) {
+			out.Prefix, out.Members = word, families[key]
+		}
+	}
+	switch {
+	case len(out.Members) > 0:
+		out.Observation = fmt.Sprintf("%d folders start with “%s”. A single shortcut could make them easier to find together.", len(out.Members), out.Prefix)
+	case len(out.Folders)+len(out.Files) == 0:
+		out.Observation = "I couldn’t see any eligible names at the top of Documents."
+	default:
+		out.Observation = "I didn’t see a strong pattern in the folder names. I’d leave them separate."
+	}
+	return out
+}
+
+func (s *Service) documentsSnapshot(owner, id string) (*Record, EverydayLook, error) {
+	r, err := s.deps.Store.Read(id)
+	if err != nil || owner == "" || r.OwnerUserID != owner || r.WorkspaceID != id || r.Map == nil || r.TicketID == "" || (r.State != StateReported && r.State != StateKept && !completed(r)) {
+		return nil, EverydayLook{}, ErrWrongState
+	}
+	a, ok := s.currentDocumentsLook(r)
+	root, found := r.Map.Folder("")
+	if !ok || !found || root.BranchWitness != a.Identity {
+		return nil, EverydayLook{}, ErrWrongState
+	}
+	return r, a, nil
+}
+
+func (s *Service) DocumentsFirstLook(owner, id string) (DocumentsSummary, error) {
+	r, _, err := s.documentsSnapshot(owner, id)
+	if err != nil {
+		return DocumentsSummary{}, err
+	}
+	return r.documentsSummary(), nil
+}
+
+func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q DocumentsChoice) (DocumentsSummary, error) {
+	var no DocumentsSummary
+	r, a, err := s.documentsSnapshot(owner, id)
+	if err != nil || ctx.Err() != nil {
+		return no, ErrWrongState
+	}
+	view := r.documentsSummary()
+	if view.Revision != q.Revision {
+		return no, ErrWrongState
+	}
+	if q.Action != "list" || len(q.Folders) == 0 || len(q.Folders) > 3 {
+		return no, ErrWrongState
+	}
+	listed := make(map[string]DocumentsListing)
+	for _, name := range q.Folders {
+		_, duplicate := listed[name]
+		_, done := view.Listed[name]
+		if duplicate || done || !slices.Contains(view.Folders, name) {
+			return no, ErrWrongState
+		}
+		listed[name] = DocumentsListing{}
+	}
+	for name := range listed {
+		f, _ := r.Map.Folder(name)
+		page, err := workspace.ListWitnessedPage(a.Root, name, a.Identity, f.BranchWitness)
+		if err != nil {
+			return no, ErrWrongState
+		}
+		row := DocumentsListing{Partial: page.Incomplete || page.Truncated}
+		for _, e := range page.Entries {
+			if !keepObserved(e) || len(row.Names) >= 40 {
+				row.Partial = true
+				continue
+			}
+			row.Names = append(row.Names, ObservedName{e.Name, e.ModTime.UTC()})
+		}
+		listed[name] = row
+	}
+	updated, err := s.deps.Store.Update(id, func(live *Record) error {
+		if live.Revision != r.Revision || live.DocumentsLook == nil || live.Map == nil || live.documentsSummary().Revision != q.Revision || ctx.Err() != nil {
+			return ErrWrongState
+		}
+		if current, ok := s.currentDocumentsLook(live); !ok || current != a {
+			return ErrWrongState
+		}
+		if live.DocumentsLook.Listed == nil {
+			live.DocumentsLook.Listed = make(map[string]DocumentsListing)
+		}
+		for name, row := range listed {
+			live.DocumentsLook.Listed[name] = row
+		}
+		return nil
+	})
+	if err != nil {
+		return no, err
+	}
+	return updated.documentsSummary(), nil
+}

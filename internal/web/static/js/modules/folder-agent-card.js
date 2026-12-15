@@ -306,6 +306,7 @@ export function folderAgentReportView(view) {
     stage: String(view.stage_line || ''),
     projectHolders: view.project_holders || null,
     rootPolicy: String(view.root_policy || ''),
+    documentsFirstLook: view.documents_first_look === true,
     asksWhere: view.asks_where === true,
     insideProjects: String(view.inside_projects || ''),
     organizationReview: view.organization_review === true,
@@ -4083,6 +4084,11 @@ export function renderFolderAgentReport(
       ? el(doc, 'p', 'folder-agent-card__what', view.whatItIs)
       : leftOut('what_it_is');
   if (whatItIs) card.append(whatItIs);
+  if (view.documentsFirstLook && workspaceRoute(view.route)) {
+    const open = el(doc, 'a', 'btn btn-primary btn-sm', 'Review Documents first look');
+    open.href = workspaceRoute(view.route) + '#documents-first-look';
+    card.append(open);
+  }
   // When the look was, beside the lead's words (look-further-with-a-job): the
   // walk's own time, never the record's. None while it looks, for a failed
   // look or a place receipt (the server sends none).
