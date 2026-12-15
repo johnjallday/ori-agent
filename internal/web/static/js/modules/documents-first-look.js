@@ -76,8 +76,7 @@ export function mountDocumentsFirstLook(host, draft) {
     );
     if (data.partial)
       panel.append(node('p', 'Partial view. Some names were skipped or beyond the listing limit.'));
-    if (data.members?.length)
-      panel.append(node('p', `Shared first word: ${data.prefix} · ${data.members.join(' · ')}`));
+    renderGroup({ panel, node, button, choose, data, folders });
     if (folders.length) {
       const list = node('details', '');
       list.append(
@@ -133,4 +132,125 @@ export function mountDocumentsFirstLook(host, draft) {
     }
   }
   draw(report);
+}
+
+function renderGroup({ panel, node, button, choose, data, folders }) {
+  const kept = data.group?.action === 'keep' && data.group;
+  const actions = node('div', '', 'documents-look__actions');
+  const quiet = () => choose('separate', {}, 'Folders kept separate. Nothing moved.');
+  if (kept) {
+    const group = node('div', '', 'documents-kept');
+    group.append(
+      node('strong', `${kept.name} · ${kept.folders.length} folders`),
+      node('p', kept.folders.join(' · '))
+    );
+    panel.append(group);
+  }
+  const separate = folders.filter(name => !kept || !kept.folders.includes(name));
+  if (data.group && separate.length) panel.append(node('p', `Separate: ${separate.join(' · ')}`));
+  if (data.members?.length) {
+    const edit = () => {
+      const form = node('fieldset', '');
+      const name = node('input', '');
+      name.type = 'text';
+      name.maxLength = 64;
+      name.className = 'form-control';
+      name.setAttribute('aria-label', 'Group name');
+      name.value = kept?.name || data.prefix;
+      form.append(
+        node('legend', 'Group name', 'h6'),
+        name,
+        node(
+          'p',
+          `Shared first word: ${data.prefix}. Uncheck exceptions. Keep at least two folders.`,
+          'form-text'
+        )
+      );
+      const boxes = data.members.map(member => {
+        const label = node('label', '');
+        const box = node('input', '');
+        box.type = 'checkbox';
+        box.checked = !kept || kept.folders.includes(member);
+        box.value = member;
+        label.append(box, member);
+        form.append(label);
+        return box;
+      });
+      const picked = () => boxes.filter(b => b.checked).map(b => b.value);
+      const save = button(
+        kept ? 'Save changes' : 'Keep group',
+        () =>
+          choose(
+            'keep',
+            { name: name.value.trim(), folders: picked() },
+            'Saved in Ori only. Nothing moved.'
+          ),
+        true
+      );
+      const update = () => {
+        save.disabled =
+          !name.value.trim() ||
+          picked().length < 2 ||
+          (kept &&
+            name.value.trim() === kept.name &&
+            JSON.stringify(picked()) === JSON.stringify(kept.folders));
+      };
+      form.oninput = update;
+      update();
+      const controls = node('div', '', 'documents-look__actions');
+      controls.append(
+        save,
+        button('Cancel', () => {
+          form.remove();
+          actions.hidden = false;
+          actions.querySelector('button').focus();
+        })
+      );
+      form.append(controls);
+      actions.hidden = true;
+      actions.before(form);
+      name.focus();
+    };
+    panel.append(
+      node(
+        'p',
+        'Only your view in Ori changes. No files move, no contents are read and no rule is saved.',
+        'form-text'
+      )
+    );
+    actions.append(
+      button(kept ? 'Edit group' : 'Review group', edit, true),
+      button('Leave separate', quiet)
+    );
+    if (!kept)
+      actions.append(
+        button('Dismiss suggestion', () => choose('dismiss', {}, 'Dismissed for this report.'))
+      );
+  }
+  if (data.group)
+    actions.append(
+      button(kept ? 'Undo group' : 'Undo decision', () =>
+        choose('undo', {}, 'Restored the previous view.')
+      )
+    );
+  panel.append(actions);
+  if (data.history?.length) {
+    const history = node('details', '');
+    history.append(node('summary', 'Group history'));
+    for (const item of [...data.history].reverse()) {
+      const text =
+        item.action === 'keep'
+          ? `${item.name}: ${item.folders.join(' · ')}`
+          : item.action === 'dismiss'
+            ? 'Dismissed'
+            : 'Left separate';
+      history.append(
+        node(
+          'p',
+          `${new Date(item.at).toLocaleString()} · ${text}${item.undone ? ' · Undone' : ''}`
+        )
+      );
+    }
+    panel.append(history);
+  }
 }

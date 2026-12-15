@@ -62,6 +62,8 @@ export function renderDocumentsLook(host, page, draft, current) {
   }
   const saved = draft.look_state;
   mountDocumentsFirstLook(host, draft);
+  action.classList?.toggle('btn-primary', !draft.first_look);
+  action.classList?.toggle('btn-outline-secondary', Boolean(draft.first_look));
   const existing = draft.existing_report === true;
   const verify = draft.verify_folder;
   const ticket = draft.look_ticket || '';

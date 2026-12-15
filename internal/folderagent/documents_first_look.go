@@ -18,10 +18,11 @@ import (
 // Binding is the original reviewed seat, reference, binding and root fingerprint.
 // The root and folder witnesses stay in the map, never in the HTTP response.
 type DocumentsLook struct {
-	Binding string                      `json:"binding"`
-	Partial bool                        `json:"partial,omitempty"`
-	Files   []ObservedName              `json:"files,omitempty"`
-	Listed  map[string]DocumentsListing `json:"listed,omitempty"`
+	Decisions []FolderDecision            `json:"decisions,omitempty"`
+	Binding   string                      `json:"binding"`
+	Partial   bool                        `json:"partial,omitempty"`
+	Files     []ObservedName              `json:"files,omitempty"`
+	Listed    map[string]DocumentsListing `json:"listed,omitempty"`
 }
 
 type ObservedName struct {
@@ -43,11 +44,14 @@ type DocumentsSummary struct {
 	Prefix      string                      `json:"prefix,omitempty"`
 	Members     []string                    `json:"members,omitempty"`
 	Revision    string                      `json:"revision"`
+	Group       *FolderDecision             `json:"group,omitempty"`
+	History     []FolderDecision            `json:"history,omitempty"`
 }
 
 type DocumentsChoice struct {
 	Revision string   `json:"revision"`
 	Action   string   `json:"action"`
+	Name     string   `json:"name,omitempty"`
 	Folders  []string `json:"folders,omitempty"`
 }
 
@@ -123,7 +127,14 @@ func (r *Record) documentsSummary() DocumentsSummary {
 			out.Prefix, out.Members = word, families[key]
 		}
 	}
+	out.History = d.Decisions
+	out.Group = lastDecision(d.Decisions)
 	switch {
+	case out.Group != nil && out.Group.Action == "keep":
+		out.Observation = fmt.Sprintf("You kept %d folders together as “%s” in Ori. Their original locations haven’t changed.", len(out.Group.Folders), out.Group.Name)
+	case out.Group != nil:
+		out.Observation = "I’ve left the folders separate, as you chose."
+		out.Members, out.Prefix = nil, ""
 	case len(out.Members) > 0:
 		out.Observation = fmt.Sprintf("%d folders start with “%s”. A single shortcut could make them easier to find together.", len(out.Members), out.Prefix)
 	case len(out.Folders)+len(out.Files) == 0:
@@ -165,33 +176,12 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 	if view.Revision != q.Revision {
 		return no, ErrWrongState
 	}
-	if q.Action != "list" || len(q.Folders) == 0 || len(q.Folders) > 3 {
-		return no, ErrWrongState
-	}
-	listed := make(map[string]DocumentsListing)
-	for _, name := range q.Folders {
-		_, duplicate := listed[name]
-		_, done := view.Listed[name]
-		if duplicate || done || !slices.Contains(view.Folders, name) {
-			return no, ErrWrongState
-		}
-		listed[name] = DocumentsListing{}
-	}
-	for name := range listed {
-		f, _ := r.Map.Folder(name)
-		page, err := workspace.ListWitnessedPage(a.Root, name, a.Identity, f.BranchWitness)
+	var listed map[string]DocumentsListing
+	if q.Action == "list" {
+		listed, err = listSelected(r, a, view, q)
 		if err != nil {
-			return no, ErrWrongState
+			return no, err
 		}
-		row := DocumentsListing{Partial: page.Incomplete || page.Truncated}
-		for _, e := range page.Entries {
-			if !keepObserved(e) || len(row.Names) >= 40 {
-				row.Partial = true
-				continue
-			}
-			row.Names = append(row.Names, ObservedName{e.Name, e.ModTime.UTC()})
-		}
-		listed[name] = row
 	}
 	updated, err := s.deps.Store.Update(id, func(live *Record) error {
 		if live.Revision != r.Revision || live.DocumentsLook == nil || live.Map == nil || live.documentsSummary().Revision != q.Revision || ctx.Err() != nil {
@@ -199,6 +189,9 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 		}
 		if current, ok := s.currentDocumentsLook(live); !ok || current != a {
 			return ErrWrongState
+		}
+		if q.Action != "list" {
+			return live.decideGroup(a, view, q, s.deps.Now().UTC())
 		}
 		if live.DocumentsLook.Listed == nil {
 			live.DocumentsLook.Listed = make(map[string]DocumentsListing)
@@ -212,4 +205,36 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 		return no, err
 	}
 	return updated.documentsSummary(), nil
+}
+
+func listSelected(r *Record, a EverydayLook, view DocumentsSummary, q DocumentsChoice) (map[string]DocumentsListing, error) {
+	if q.Name != "" || len(q.Folders) == 0 || len(q.Folders) > 3 {
+		return nil, ErrWrongState
+	}
+	listed := make(map[string]DocumentsListing)
+	for _, name := range q.Folders {
+		_, duplicate := listed[name]
+		_, done := view.Listed[name]
+		if duplicate || done || !slices.Contains(view.Folders, name) {
+			return nil, ErrWrongState
+		}
+		listed[name] = DocumentsListing{}
+	}
+	for name := range listed {
+		f, _ := r.Map.Folder(name)
+		page, err := workspace.ListWitnessedPage(a.Root, name, a.Identity, f.BranchWitness)
+		if err != nil {
+			return nil, ErrWrongState
+		}
+		row := DocumentsListing{Partial: page.Incomplete || page.Truncated}
+		for _, e := range page.Entries {
+			if !keepObserved(e) || len(row.Names) >= 40 {
+				row.Partial = true
+				continue
+			}
+			row.Names = append(row.Names, ObservedName{e.Name, e.ModTime.UTC()})
+		}
+		listed[name] = row
+	}
+	return listed, nil
 }
