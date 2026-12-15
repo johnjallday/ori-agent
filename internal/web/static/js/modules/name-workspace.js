@@ -78,35 +78,23 @@ function mount(dialog) {
   const form = dialog.querySelector('form');
   const name = form.querySelector('input');
   const status = form.querySelector('[data-create-status]');
-  const submit = form.querySelector('[type="submit"]');
+  const submit = form.querySelector('[data-create-plain]');
+  const manager = form.querySelector('[data-create-manager]');
+  const managerHelp = form.querySelector('#newWorkspaceManagerHelp');
   const cancel = form.querySelector('[data-bs-dismiss]');
   const previous = form.querySelector('[data-previous-workspace]');
   const review = form.querySelector('[data-review-request]');
   const field = form.querySelector('[data-creation-material]');
   let busy, reference, blocked, submission, finished;
+  // A folder picker can fill the visible name. Only user input should
+  // suggest a goal or be remembered after the picker grant is discarded.
+  let typedName = '';
   let fromChat = false;
   let goalEdited = false;
-  const designChoice = form.querySelector('[data-design-choice]');
-  const designStart = designChoice.querySelector('[data-design-start]');
-  const designNote = designChoice.querySelector('#newWorkspaceDesignHelp');
-  const designHelp = designNote.textContent;
-  const goalField = designChoice.querySelector('#newWorkspaceGoalField');
-  const goal = goalField.querySelector('textarea');
-  const withManager = () => fromChat || designStart.getAttribute('aria-pressed') === 'true';
-  function validateGoal() {
-    // Match the encrypted handoff's byte limit before creating the workspace.
-    goal.setCustomValidity(
-      new TextEncoder().encode(goal.value.trim()).length > 1200
-        ? 'This description is too long. Try a few sentences or leave it blank.'
-        : ''
-    );
-  }
+  const goalField = form.querySelector('#newWorkspaceGoalField');
+  const goal = form.querySelector('#newWorkspaceGoal');
   goal.addEventListener('input', () => {
     goalEdited = true; // Clearing a suggestion is also an edit.
-    validateGoal();
-  });
-  designStart.addEventListener('click', () => {
-    designStart.setAttribute('aria-pressed', String(!withManager()));
     paint();
   });
   dialog.addEventListener('workspace-design-request', event => {
@@ -118,31 +106,40 @@ function mount(dialog) {
   const material = mountCreationMaterial(field, name, paint);
 
   function paint() {
-    name.disabled = field.disabled = busy || blocked || !!reference || finished;
-    const designing = withManager();
-    field.hidden = blocked || !!reference || finished || designing;
-    designChoice.hidden =
-      blocked || !!reference || finished || !!material.folder || material.files.length > 0;
-    designStart.hidden = fromChat;
-    designStart.disabled = busy || material.picking;
-    designNote.textContent = designing
-      ? 'Create a workspace with one new manager using your default model. Nothing is built or scheduled without your review.'
-      : designHelp;
-    goalField.hidden = !designing;
-    goal.disabled = !designing || name.disabled;
-    if (designing && !fromChat && !goalEdited) goal.value = suggestedDesignGoal(name.value);
-    validateGoal();
+    const reviewing = blocked || !!reference || finished;
+    const hasMaterial = !!material.folder || material.files.length > 0;
+    name.disabled = field.disabled = goal.disabled = busy || reviewing;
+    goalField.hidden = reviewing;
+    if (!fromChat && !goalEdited) goal.value = hasMaterial ? '' : suggestedDesignGoal(typedName);
+    const text = goal.value.trim();
+    // A name-based suggestion is not permission to hire a manager. Only an
+    // explicit goal needs the managed path; never drop already picked items.
+    const managerOnly = !reviewing && !hasMaterial && (fromChat || (goalEdited && !!text));
+    field.hidden = reviewing || managerOnly;
+    manager.hidden = managerHelp.hidden = reviewing || hasMaterial;
+    manager.classList.toggle('modern-btn-primary', managerOnly);
+    manager.classList.toggle('modern-btn-secondary', !managerOnly);
+    // Match the encrypted handoff's byte limit before creating the workspace.
+    goal.setCustomValidity(
+      hasMaterial && text
+        ? 'Remove the selected files or folder to use a goal, or clear the goal to keep them.'
+        : new TextEncoder().encode(text).length > 1200
+          ? 'This description is too long. Try a few sentences or leave it blank.'
+          : ''
+    );
     cancel.disabled = review.disabled = busy;
     review.hidden = !blocked && !reference;
     cancel.textContent = reference || blocked || finished ? 'Close' : 'Cancel';
-    submit.hidden = finished;
-    submit.textContent = reference ? 'Check status' : designing ? 'Create with manager' : 'Create';
-    submit.disabled =
+    submit.hidden = finished || managerOnly;
+    submit.textContent = reference ? 'Check status' : 'Create';
+    const unavailable =
       busy ||
       blocked ||
       finished ||
       material.picking ||
       (!reference && (!name.value.trim() || material.folder?.expired));
+    submit.disabled = unavailable || submit.hidden;
+    manager.disabled = unavailable || manager.hidden;
   }
   function checkOtherOwner() {
     if (savedGroupedCreationReference(localStorage)) {
@@ -162,7 +159,7 @@ function mount(dialog) {
   }
   dialog.addEventListener('show.bs.modal', () => {
     // `finished` is set only once a workspace was created (or brought back).
-    name.value = nameOnReopen(name.value, finished);
+    name.value = typedName = nameOnReopen(typedName, finished);
     busy = blocked = finished = false;
     submission = null;
     material.reset();
@@ -183,9 +180,7 @@ function mount(dialog) {
   dialog.addEventListener('hidden.bs.modal', () => {
     fromChat = goalEdited = false;
     goal.value = '';
-    goal.disabled = goalField.hidden = true;
-    designStart.setAttribute('aria-pressed', 'false');
-    designNote.textContent = designHelp;
+    goal.setCustomValidity('');
   });
   review.addEventListener('click', () => {
     dialog.addEventListener(
@@ -200,11 +195,14 @@ function mount(dialog) {
     );
     window.bootstrap.Modal.getInstance(dialog).hide();
   });
-  name.addEventListener('input', paint);
+  name.addEventListener('input', () => {
+    typedName = name.value;
+    paint();
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (submit.disabled || busy) return;
-    const designing = withManager();
+    const designing = event.submitter === manager;
+    if (busy || (designing ? manager : submit).disabled) return;
     const designRequest = designing ? goal.value.trim() : '';
     busy = true;
     previous.hidden = true;

@@ -46,10 +46,7 @@ test('the dialog keeps only the name: picked files and a folder are cleared on e
   const source = readFileSync(new URL('./name-workspace.js', import.meta.url), 'utf8');
   const show = source.slice(source.indexOf("'show.bs.modal'"), source.indexOf("'shown.bs.modal'"));
   // The name is decided before `finished` is reset for the new visit.
-  assert.ok(
-    show.indexOf('nameOnReopen(name.value, finished)') < show.indexOf('finished = false'),
-    'the name is read before the open resets finished'
-  );
+  assert.match(show, /nameOnReopen\(typedName, finished\)[\s\S]*finished = false/);
   assert.match(show, /material\.reset\(\)/);
   assert.doesNotMatch(show, /name\.value = status\.textContent = ''/);
   assert.match(source, /'hidden\.bs\.modal', \(\) => material\.reset\(\)/);

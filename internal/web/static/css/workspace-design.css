@@ -1,8 +1,14 @@
-[data-design-start].modern-btn {
+#nameWorkspaceModal .modal-footer button {
   transition: none;
 }
-[data-design-start][aria-pressed="false"] span {
-  display: none;
+@media (max-width: 480px) {
+  #nameWorkspaceModal .modal-footer {
+    gap: 0.5rem;
+  }
+  #nameWorkspaceModal .modal-footer button {
+    margin: 0;
+    padding-inline: 0.625rem;
+  }
 }
 .workspace-design-answers form {
   align-items: flex-end;
