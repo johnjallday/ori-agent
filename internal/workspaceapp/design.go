@@ -327,6 +327,9 @@ type Designer func(context.Context, string, string) (Design, error)
 const DesignerPrompt = `Propose one collection for the user's goal. Reply only with JSON {"collection":"Short plural noun","fields":[{"name":"Name","kind":"text","required":true}]}. Add useful fields; kind is text, date, number, check (boolean) or link to another row. Include a date for deadlines, a check for completion. Use short generic labels with letters and spaces only. Do not include personal data or values. Never request access or perform actions.`
 
 func (s State) checkRows(d Design) error {
+	if !d.Transactions && s.hasManualExpenses() {
+		return errChange
+	}
 	if err := s.checkCoverage(d); err != nil {
 		return err
 	}

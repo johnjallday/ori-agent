@@ -131,7 +131,7 @@ function samples(design, brief) {
       el(
         'strong',
         design.statements
-          ? 'Spending by category · linked postings'
+          ? 'Spending by category · manual entries and linked postings'
           : 'Grouped chart · recorded entries'
       )
     );

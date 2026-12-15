@@ -16,9 +16,10 @@ type need struct {
 
 type needDescription struct {
 	need
-	Offer  string   `json:"offer,omitempty"`
-	Labels []string `json:"labels"`
-	Gap    string   `json:"gap"`
+	Records bool     `json:"records,omitempty"`
+	Offer   string   `json:"offer,omitempty"`
+	Labels  []string `json:"labels"`
+	Gap     string   `json:"gap"`
 }
 
 var spendingChart = regexp.MustCompile(`\b(?:(?:spend\w*|expenses?|categor\w*|transactions?) (?:\w+ ){0,4}(?:charts?|graphs?|breakdown|by categor\w*)|(?:charts?|graphs?|plot|breakdown) (?:\w+ ){0,5}(?:spend\w*|expenses?|categor\w*|transactions?))\b`)
@@ -34,7 +35,7 @@ var limits = []struct {
 		"Live bank access is unavailable. Enter statements manually; no sign-in or upload needed."},
 	{"spending", spendingChart,
 		[]string{"Category spending chart", "Monthly spending by category", "Compare category spending"},
-		"A spending chart needs categorized transactions, which this collection doesn’t have. Review statement balances instead; they aren’t spending."},
+		"A spending chart needs categorized transactions, not balances. After approving statement review, open Still wanted to review manual transaction entry."},
 	{"weekly", regexp.MustCompile(`\b(?:weekly|(?:each|every) week)\b`),
 		[]string{"Weekly review", "Weekly reminders"},
 		"Only daily and monthly reminders are available. Review manually; reminders stay off."},

@@ -37,6 +37,43 @@ test('coverage and comparable periods use posted evidence for the same accounts 
   assert.equal(statementPeriod(state, '2030-05', green).comparable, false);
 });
 
+test('configured coverage uses stable IDs and manual amounts remain partial, never payment evidence', () => {
+  const accounts = ['Oak', 'Pine', 'Birch', 'Elm'].map(name => ({
+    name,
+    id: name,
+    kind: 'Credit cards'
+  }));
+  const state = {
+    setup: { accounts, scope: [{ name: 'Credit cards', count: 9 }] },
+    records: [
+      {
+        id: 'one',
+        parent: 'Oak',
+        source: 'Manual',
+        values: { Account: 'Oak', Period: '2030-05', Reviewed: 'true' },
+        manual: [
+          { merchant: 'Cafe', date: '2030-05-03', category: 'Food', cents: 205, corrected: true },
+          { cents: 750, merchant: 'Shop' }
+        ]
+      }
+    ],
+    facts: { one: { remaining: 90000 } }
+  };
+  const may = statementPeriod(state, '2030-05');
+  assert.equal(may.known, 1);
+  assert.equal(may.expected, 4);
+  assert.equal(may.owed, 90000n);
+  assert.equal(may.evidence.filter(x => x.label.includes('No statement')).length, 3);
+  assert.equal(groupRows(may.included).total, 205n);
+  assert.match(may.included[0].label, /Oak · 2030-05 · Manual · Corrected/);
+  assert.equal(may.gaps.length, 1);
+  assert.equal(statementPeriod(state, '2030-05', 'Oak').comparable, false);
+  const missing = statementPeriod(state, '2030-05', 'Pine');
+  assert.equal(missing.expected, 1);
+  assert.equal(missing.known, 0);
+  assert.deepEqual(missing.included, []);
+});
+
 test('filtered grouped totals preserve four places and reject missing evidence', () => {
   const rows = ['9999999999.9999', '-0.0001', '', '1'].map((Amount, i) => ({
     id: String(i),

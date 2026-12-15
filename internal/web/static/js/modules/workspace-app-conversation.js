@@ -175,14 +175,14 @@ function scopeLabels(items = []) {
   return items.map(({ name, count }) => (count ? `${count} × ${name}` : name)).join(' · ');
 }
 
-function stillWanted(needs, save, review) {
+function stillWanted(needs, save, review, openRecords) {
   const list = node('section', '');
   list.className = 'discovery-needs';
   list.append(
     node('h4', 'Still wanted'),
     node('small', 'Private · no tickets, connections or schedules')
   );
-  for (const { id, title, labels, status, gap, offer } of needs) {
+  for (const { id, title, labels, status, gap, offer, records } of needs) {
     const item = node('article', '');
     const label = node('select', '');
     label.setAttribute('aria-label', `Edit ${title}`);
@@ -193,6 +193,7 @@ function stillWanted(needs, save, review) {
     const actions = node('div', '');
     actions.className = 'workspace-design-actions';
     if (offer) actions.append(action(offer, () => review(offer), true));
+    if (records) actions.append(action('Go to private records', openRecords, true));
     actions.append(
       status === 'Open'
         ? action('Defer', () => update('Later'))
@@ -334,7 +335,7 @@ function comparison(draft, name) {
       node(
         'p',
         d.statements
-          ? 'Group linked posted charges by category and statement month. Unresolved items stay outside totals. No balances used.'
+          ? 'Group categorized manual entries and linked posted charges by statement month. Manual entries are not issuer evidence. No balances or payments used.'
           : 'Group and total recorded values in each collection. Missing amounts stay outside totals.'
       )
     );
@@ -752,7 +753,22 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
         stillWanted(
           draft.needs,
           change => run(() => turn('needs', '', { need: change })),
-          offer => run(() => turn('begin', offer, { localOnly: true }))
+          offer => run(() => turn('begin', offer, { localOnly: true })),
+          () => {
+            if (!current()) return;
+            const view = info.vaults.find(v => v.id === vault)?.view;
+            const frame = [...document.querySelectorAll('[data-records-view]')]
+              .find(el => el.dataset.recordsView === view)
+              ?.querySelector('iframe');
+            if (!frame) {
+              status.textContent = 'Reopen private records on Overview to continue.';
+              return;
+            }
+            finish('Continue in private records.');
+            window.PersonalAssistantPanel?.close({ restoreFocus: false });
+            frame.scrollIntoView({ block: 'start' });
+            frame.focus({ preventScroll: true });
+          }
         )
       );
     if (draft.needs?.length) readingTarget = body.querySelector('.discovery-needs');

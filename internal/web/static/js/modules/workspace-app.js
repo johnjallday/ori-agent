@@ -590,7 +590,7 @@ function records(col) {
     for (const [label, value] of [
       ['Statements', rows.length],
       ['To review', rows.filter(r => r.values.Reviewed !== 'true').length],
-      ['Incomplete', rows.length - known.length]
+      ['Missing fields', rows.length - known.length]
     ]) {
       const cell = el('div');
       cell.append(el('strong', value), el('span', label));
@@ -659,7 +659,11 @@ function records(col) {
       el(
         'p',
         proof
-          ? 'Add your first entry here. Nothing from the preview was saved.'
+          ? d.hide_entry
+            ? 'No entries. Use Customize layout to show the entry form.'
+            : d.statements && d.transactions
+              ? 'Add a statement first, then add a manual transaction under it.'
+              : 'Add your first entry here. Nothing from the preview was saved.'
           : 'No records yet. Start with one entry.'
       )
     );

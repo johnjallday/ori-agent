@@ -28,11 +28,12 @@ test('resume first-use setup without provisioning data or disclosing private val
     const snap = async (name: string, target = setup) => {
       await expect(page.locator('body')).not.toContainText(marker);
       expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name).toBe(true);
-      if (target === setup)
+      if (target === setup) {
+        await setup.evaluate(el => el.scrollIntoView({ block: 'start' }));
         await page
           .locator('iframe.workspace-records')
           .evaluate(el => el.scrollIntoView({ block: 'start' }));
-      await target.scrollIntoViewIfNeeded();
+      } else await target.scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
     };
     const create = async (name: string) => {
@@ -54,8 +55,8 @@ test('resume first-use setup without provisioning data or disclosing private val
     const apply = async () => {
       await button('Build it').click();
       await expect(setup).toBeVisible();
-      if (await button('Close personal assistant').isVisible())
-        await button('Close personal assistant').click();
+      // The activation receipt closes the drawer after the new frame reports active.
+      await expect(button('Close personal assistant')).toBeHidden();
     };
     const pause = async (name: string) => {
       await press('Finish later');
@@ -101,6 +102,10 @@ test('resume first-use setup without provisioning data or disclosing private val
     await press('Save record');
     const bill = pane.locator('article').filter({ hasText: marker });
     await expect(bill).toContainText('Still owed · 931.12');
+    const report = pane.locator('.ledger-report');
+    await expect(report).toContainText('1 of 4 accounts · Incomplete');
+    await expect(setup).toContainText('Setup complete');
+    await snap('incomplete-coverage', report);
     await button('Design this workspace').click();
     await expect(card).toContainText('What would you like to change?');
     await page.locator('#personalAssistantInput').fill('Add a spending chart by category');
@@ -111,6 +116,11 @@ test('resume first-use setup without provisioning data or disclosing private val
     await expect(card.locator('.design-comparison')).toContainText('transaction links');
     await apply();
     await expect(bill).toContainText('No issuer transaction evidence');
+    await button('Still wanted').click();
+    await expect(needs).toContainText('Add manual transaction');
+    await expect(needs).not.toContainText('Open a posted charge');
+    await page.screenshot({ path: info.outputPath('manual-guidance.png') });
+    await needs.getByRole('button', { name: 'Go to private records' }).click();
     await press('Add manual transaction', bill);
     await bill.getByLabel('Merchant *').fill('Orchard Market');
     await bill.getByLabel('Transaction date *').fill(period + '-01');
@@ -129,6 +139,38 @@ test('resume first-use setup without provisioning data or disclosing private val
     await expect(bill).toContainText('Still owed · 931.12');
     await expect(bill).not.toContainText('42.00');
     await snap('corrected', bill);
+    await expect(report).not.toContainText('Spending by category');
+    await button('Still wanted').click();
+    await expect(needs).toContainText('Categorized spending is available');
+    await needs.getByRole('button', { name: 'Review category spending chart' }).click();
+    await expect(card.locator('.design-comparison')).toContainText('source drill-down');
+    await expect(report).not.toContainText('Spending by category');
+    await expect(page.locator('body')).not.toContainText('Orchard Market');
+    await apply();
+    await expect(report).toContainText('Known total · 24.75');
+    await expect(report).toContainText('Partial coverage');
+    await expand('Groceries · 24.75', report);
+    await expect(report.getByRole('button', { name: /Orchard Market/ })).toHaveCount(1);
+    await expect(report).toContainText('Manual · Corrected');
+    await snap('manual-chart', report);
+    await report.getByRole('button', { name: /Orchard Market/ }).click();
+    await expect(bill).toBeFocused();
+    await button('Design this workspace').click();
+    await button('Add a dashboard').click();
+    await button('Cancel design').click();
+    await expect(card).toContainText('Draft discarded');
+    await button('Close personal assistant').click();
+    await page.reload();
+    await expect(report).toContainText('Known total · 24.75');
+    await expect(bill).toContainText('No payment evidence');
+    await expect(bill).toContainText('Corrected · Not issuer-confirmed');
+    await expand('Revise plan');
+    await setup.getByLabel('Credit cards target').fill('5');
+    await press('Save plan');
+    await expect(setup).toContainText('4 of 5 configured');
+    await expect(report).toContainText('1 of 4 accounts · Incomplete');
+    await expect(report).toContainText('Known total · 24.75');
+    await snap('revised-plan');
     await create('Finances');
     for (const kind of ['Checking accounts', 'Savings accounts']) {
       await card.getByLabel(kind, { exact: true }).check();

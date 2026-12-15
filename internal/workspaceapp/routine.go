@@ -279,7 +279,7 @@ func (h *Handler) store(ctx context.Context, owner string, c command, s *State, 
 	}
 	// Publish only readiness inside the authenticated blob. The guide never
 	// needs to decode the record set or receive any category names or totals.
-	s.Categorized = s.hasCategorizedPosting()
+	s.Categorized = s.hasCategorizedSpending()
 	b, e := json.Marshal(s)
 	if e != nil || len(b) > 4<<20 {
 		return 0, errRoutine

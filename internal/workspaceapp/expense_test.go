@@ -40,6 +40,46 @@ func TestDepositSetupDoesNotCreateCardDebt(t *testing.T) {
 	}
 }
 
+func TestManualSpendingRequiresFreshReviewAndNeverCreatesPostings(t *testing.T) {
+	h, c := fixture(t)
+	guided(t, h, &c, "begin", "Review four credit cards monthly", 200)
+	guided(t, h, &c, "revise", "Add a spending chart", 200)
+	guided(t, h, &c, "revise", "Add linked transactions", 200)
+	guided(t, h, &c, "activate", "", 200)
+	op := command{Action: "save", Workspace: c.Workspace, Vault: c.Vault, Revision: c.Revision,
+		Values: map[string]string{"Account": "private-marker", "Period": "2030-05", "Balance": "931.12", "Minimum": "", "Due date": ""}}
+	bill := call(t, h, op, 200)
+	op.Action, op.Parent, op.Revision = "expense", bill.Records[0].ID, bill.Revision
+	op.Values = map[string]string{"date": "2030-05-22", "merchant": "private-marker", "category": "", "amount": "24.75"}
+	uncategorized := call(t, h, op, 200)
+	guided(t, h, &c, "status", "", 200)
+	if got := guided(t, h, &c, "needs", "", 200).Needs[0]; !got.Records || got.Offer != "" || uncategorized.Categorized {
+		t.Fatal(got)
+	}
+	guided(t, h, &c, "begin", "Review category spending chart", 422)
+	op.ID, op.Revision = uncategorized.Records[0].Manual[0].ID, uncategorized.Revision
+	op.Values["category"] = "private-marker"
+	corrected := call(t, h, op, 200)
+	if !corrected.Categorized || corrected.Active.Analysis || !reflect.DeepEqual(corrected.Records[0].Evidence, &Evidence{}) || *corrected.Facts[op.Parent].Remaining != 93112 {
+		t.Fatal("manual spending affected evidence or enabled a chart")
+	}
+	guided(t, h, &c, "status", "", 200)
+	got := guided(t, h, &c, "needs", "", 200).Needs[0]
+	if got.Offer != "Review category spending chart" || got.Records {
+		t.Fatal(got)
+	}
+	guided(t, h, &c, "begin", got.Offer, 200)
+	guided(t, h, &c, "cancel", "", 200)
+	op.Action = "open"
+	if after := call(t, h, op, 200); after.Active.Analysis || !reflect.DeepEqual(after.Records, corrected.Records) {
+		t.Fatal("decline affected corrections")
+	}
+	op.Action, op.Mode, op.Revision = "expense", "remove", corrected.Revision
+	if call(t, h, op, 200).Categorized {
+		t.Fatal("stale readiness after removal")
+	}
+}
+
 func TestManualExpenseIsNotIssuerEvidenceAndSurvivesRefresh(t *testing.T) {
 	s := statementState(t)
 	connect(t, &s, 0)

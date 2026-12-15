@@ -17,13 +17,21 @@ function previous(month) {
   const [y, m] = month.split('-').map(Number);
   return `${String(m === 1 ? y - 1 : y).padStart(4, '0')}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}`;
 }
-const account = r => JSON.stringify([r.source, r.values.Account]);
+const account = r => r.parent || JSON.stringify([r.source, r.values.Account]);
 const accountName = r => `${r.values.Account} · ${r.source}`;
+// Configured identities plus legacy/source records. Discovery targets are
+// deliberately not accounts; an absent statement still belongs in coverage.
+function knownAccounts(state) {
+  const result = new Map((state.records || []).map(r => [account(r), accountName(r)]));
+  for (const a of state.setup?.accounts || []) result.set(a.id, `${a.name} · ${a.kind}`);
+  return result;
+}
 const months = dates => [...new Set(dates.filter(Boolean))].sort().reverse();
 
 export function statementPeriod(state, month, source = '') {
   const rows = (state.records || []).filter(r => !source || source === account(r));
-  const expected = new Set(rows.map(account));
+  const expected = knownAccounts(state);
+  if (source) for (const key of expected.keys()) if (key !== source) expected.delete(key);
   const bills = rows.filter(r => r.values.Period === month);
   const included = [],
     gaps = [],
@@ -53,6 +61,14 @@ export function statementPeriod(state, month, source = '') {
     });
     if (!reviewed || remaining == null || !postings.some(p => p.status === 'Linked'))
       comparable = false;
+    for (const entry of r.manual || []) {
+      // Manual coverage is inherently partial, even on a reviewed statement.
+      comparable = false;
+      const amount = BigInt(entry.cents);
+      const label = `${r.values.Account} · ${month} · Manual${entry.corrected ? ' · Corrected' : ''} · ${entry.date} · ${entry.merchant} · ${format(amount)}`;
+      if (entry.category) included.push({ id: r.id, group: entry.category, amount, label });
+      else gaps.push({ id: r.id, label: `Needs category · ${label}` });
+    }
     for (const p of postings) {
       const amount = BigInt(p.cents);
       const label = `${accountName(r)} · ${p.date || month} · ${p.merchant} (${p.ref})${p.date ? ' · ' + format(amount) : ''}`;
@@ -65,10 +81,9 @@ export function statementPeriod(state, month, source = '') {
       }
     }
   }
-  for (const key of expected) {
+  for (const [key, name] of expected) {
     if (!bills.some(r => account(r) === key)) {
-      const [issuer, name] = JSON.parse(key);
-      evidence.push({ label: `${name} · ${issuer} · ${month} · No statement` });
+      evidence.push({ label: `${name} · ${month} · No statement` });
     }
   }
   return {
@@ -191,10 +206,20 @@ export function reportControls({ el, field, row, note, button, details, input, s
   function statements() {
     const panel = el('div', null, 'ledger-report');
     const rows = state.records || [];
-    if (!rows.length) return panel;
-    const accounts = new Map(rows.map(r => [account(r), accountName(r)]));
-    const period = select(months(rows.map(r => r.values.Period)).map(m => [m, m]));
-    const source = select([['', 'All recorded accounts'], ...accounts]);
+    const accounts = knownAccounts(state);
+    if (!accounts.size) return panel;
+    const configured = state.setup?.accounts?.length;
+    const dates = months(rows.map(r => r.values.Period));
+    if (configured) {
+      const now = new Date();
+      const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      if (!dates.includes(current)) dates.push(current);
+    }
+    const period = select(dates.map(m => [m, m]));
+    const source = select([
+      ['', configured ? 'All accounts' : 'All recorded accounts'],
+      ...accounts
+    ]);
     const result = el('div');
     panel.append(
       row(field('Statement month', period), field('Account and source', source)),
@@ -203,7 +228,7 @@ export function reportControls({ el, field, row, note, button, details, input, s
     const update = () => {
       const month = period.value;
       const data = statementPeriod(state, month, source.value);
-      const coverage = `${data.known} of ${data.expected} recorded accounts`;
+      const coverage = `${data.known} of ${data.expected} ${configured ? 'accounts' : 'recorded accounts'}`;
       const detail = details(`Statement sources · ${coverage}`);
       trace(detail, data.evidence);
       result.replaceChildren(
@@ -224,7 +249,7 @@ export function reportControls({ el, field, row, note, button, details, input, s
             ]
           : []),
         note(
-          `${data.known} statements with balances · ${coverage}${data.known < data.expected ? ' · Incomplete' : ''}.${state.active.deposits_only ? '' : ' Posted payments only. Scheduled payments do not reduce this total.'}`
+          `Statement balances · ${coverage}${data.known < data.expected ? ' · Incomplete' : ''}.${state.active.deposits_only ? '' : ' Posted payments only. Scheduled payments do not reduce this total.'}`
         ),
         detail
       );
@@ -232,7 +257,11 @@ export function reportControls({ el, field, row, note, button, details, input, s
       if (!state.active.analysis) {
         result.append(
           note(
-            'Link and categorize posted transactions below. Then review a category spending chart with your assistant.'
+            state.categorized
+              ? 'Categorized spending is ready. Open Still wanted on Overview to review your requested chart, or request one in Design this workspace.'
+              : rows.length
+                ? 'Choose Add manual transaction under a statement and enter a category, or categorize an existing transaction. Balances are not spending.'
+                : 'Enter a statement first, then add a manual transaction with a category.'
           )
         );
         return;
@@ -241,7 +270,7 @@ export function reportControls({ el, field, row, note, button, details, input, s
       result.append(
         el('h3', 'Spending by category'),
         note(
-          'Linked postings only, by statement month. Not balances or payments. Compare adjacent reviewed months for the same accounts with all observed postings resolved and categorized.'
+          'Categorized manual spending and linked postings, by statement month. Manual entries are not issuer evidence. No balances or payments. Only comparable, reviewed issuer months show changes.'
         )
       );
       if (!data.comparable)

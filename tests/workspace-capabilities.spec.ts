@@ -124,7 +124,7 @@ test('review related workspace records without disclosing them', async ({
     await snap('linked-posting');
     await page.reload();
     await button('Still wanted').click();
-    await expect(needs).toContainText('Categorized postings are available');
+    await expect(needs).toContainText('Categorized spending is available');
     await expect(pane).not.toContainText('Spending by category');
     await needs.locator('article').last().scrollIntoViewIfNeeded();
     await snap('ready-to-review');
