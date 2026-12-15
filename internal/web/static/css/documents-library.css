@@ -169,6 +169,26 @@
 .documents-library details button {
   margin: 0.4rem 0.5rem 0.4rem 0;
 }
+.folder-collection-editor {
+  min-width: 0;
+  padding: 1rem;
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--accent, var(--bs-success)) 6%, transparent);
+}
+.folder-collection-editor legend {
+  float: none;
+  width: auto;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.folder-collection-editor :is(input[type="text"], small) {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+.folder-collection-editor .library-actions {
+  margin-top: 0.75rem;
+}
 .documents-library [role="status"] {
   font-weight: 500;
 }

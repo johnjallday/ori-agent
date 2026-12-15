@@ -1,0 +1,121 @@
+package folderagent
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestDocumentsCollectionFromKeepIsExplicitAndAtomic(t *testing.T) {
+	l, _, v := documentsFixture(t, "UAD A", "UAD B", "UAD C", "Other")
+	s := l.svc
+	choose := func(action, name string, folders ...string) {
+		t.Helper()
+		q := DocumentsChoice{Action: action, Name: name, Folders: folders, Revision: v.Revision}
+		if _, err := s.ChooseDocuments(t.Context(), "me", "studio", q); err != nil {
+			t.Fatal(action, err)
+		}
+		if _, err := s.ChooseDocuments(t.Context(), "me", "studio", q); err == nil {
+			t.Fatal("accepted replay", action)
+		}
+		var err error
+		v, err = s.DocumentsFirstLook("me", "studio")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	choose("keep", "Tools", "UAD B", "UAD C")
+	if v.SavedCollection() != nil {
+		t.Fatal("implicit conversion")
+	}
+	choose("convert_group", "")
+	id := v.SavedCollection().CollectionID
+	if len(v.History) != 2 || v.Group.Name != "Tools" || !slices.Equal(v.Group.Folders, v.Members[1:]) {
+		t.Fatal(v.Group)
+	}
+	choose("edit_collection", "Studio", "Other", "UAD B")
+	if v.Group.CollectionID != id || v.Group.Name != "Studio" {
+		t.Fatal(v.Group)
+	}
+	choose("remove_collection", "")
+	if v.SavedCollection() != nil {
+		t.Fatal("still on shelf")
+	}
+	for _, action := range []string{"convert_group", "save_collection", "keep", "undo"} {
+		q := DocumentsChoice{Action: action, Revision: v.Revision}
+		if action == "save_collection" || action == "keep" {
+			q.Name, q.Folders = "Again", v.Members
+		}
+		if _, err := s.ChooseDocuments(t.Context(), "me", "studio", q); err == nil {
+			t.Fatal(action)
+		}
+	}
+	choose("undo_collection", "")
+	if v.SavedCollection().CollectionID != id || v.Group.Name != "Studio" {
+		t.Fatal(v.Group)
+	}
+	choose("undo_collection", "")
+	if v.Group.Name != "Tools" || !v.History[2].Undone {
+		t.Fatal(v.Group)
+	}
+	choose("undo_collection", "")
+	if v.SavedCollection() != nil || v.Group.Action != "keep" {
+		t.Fatal(v.Group)
+	}
+	choose("undo", "")
+	choose("dismiss", "")
+	for _, q := range []DocumentsChoice{{Action: "convert_group"}, {Action: "save_collection", Name: "Again", Folders: v.Folders}} {
+		q.Revision = v.Revision
+		if _, err := s.ChooseDocuments(t.Context(), "me", "studio", q); err == nil {
+			t.Fatal("revived suggestion")
+		}
+	}
+	if l.memory.calls.Load() != 0 || l.pins.calls.Load() != 1 {
+		t.Fatal("unexpected side effects")
+	}
+}
+
+func TestDocumentsCollectionUsesOnlyOriginalTopLevelFolders(t *testing.T) {
+	l, a, v := documentsFixture(t, "UAD A", "UAD B", "UAD C", "Other")
+	s := l.svc
+	q := DocumentsChoice{Action: "save_collection", Name: "Tools", Revision: v.Revision}
+	for _, bad := range [][]string{{"Other"}, {"Other", "Other"}, {"UAD A", "Other/child"}, {"Unknown", "UAD A"}} {
+		q.Folders = bad
+		if _, err := s.ChooseDocuments(t.Context(), "me", "studio", q); err == nil {
+			t.Fatal(bad)
+		}
+	}
+	q.Folders = []string{"UAD A", "UAD C", "Other"}
+	saved, err := s.ChooseDocuments(t.Context(), "me", "studio", q)
+	if err != nil || saved.SavedCollection() == nil {
+		t.Fatal(err)
+	}
+	id := saved.Group.CollectionID
+	path := filepath.Join(a.Root, "Other")
+	if err := os.Rename(path, path+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.CollectionReview("me", "studio", id)
+	if err != nil || !slices.Equal(got.Unavailable, []string{"Other"}) {
+		t.Fatal(err, got.Unavailable)
+	}
+	if _, err := s.CollectionReview("me", "studio", "unknown"); err == nil {
+		t.Fatal("wrong collection")
+	}
+	q.Action, q.Name, q.Revision = "edit_collection", "Renamed", saved.Revision
+	if _, err := s.ChooseDocuments(t.Context(), "me", "studio", q); err == nil {
+		t.Fatal("accepted replacement")
+	}
+	q.Folders = q.Folders[:2]
+	if _, err := s.ChooseDocuments(t.Context(), "me", "studio", q); err != nil {
+		t.Fatal(err)
+	}
+	a.Binding = "changed"
+	if _, err := s.CollectionReview("me", "studio", id); err == nil {
+		t.Fatal("changed connection")
+	}
+}

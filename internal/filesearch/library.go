@@ -65,7 +65,17 @@ type LibraryHit struct {
 	Document LibraryDocument `json:"document"`
 	fileparser.Passage
 }
+
+// FolderShelf is a local shortcut into the manager's report. Unlike a
+// LibraryView it has no indexed documents or cross-workspace references.
+type FolderShelf struct {
+	ID     string `json:"id,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Review bool   `json:"review,omitempty"`
+}
+
 type LibraryResult struct {
+	FolderShelf  *FolderShelf         `json:"folder_shelf,omitempty"`
 	Overview     *LibraryOverview     `json:"overview,omitempty"`
 	Deadlines    []LibraryDeadline    `json:"deadlines,omitempty"`
 	Health       []string             `json:"health,omitempty"`
@@ -178,7 +188,11 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 	case "preview", "answer":
 		return s.libraryAsk(ctx, owner, lead, r)
 	case "collect", "shelves", "references":
-		return s.libraryShelves(ctx, owner, lead, r)
+		result, err := s.libraryShelves(ctx, owner, lead, r)
+		if err == nil && r.Action != "references" && s.FolderShelf != nil {
+			result.FolderShelf = s.FolderShelf(owner, r.Workspace)
+		}
+		return result, err
 	case "board", "overview":
 		board, err := s.libraryBoard(ctx, owner, r)
 		if err != nil || r.Action == "board" {

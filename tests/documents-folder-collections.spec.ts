@@ -1,0 +1,114 @@
+import { expect, test } from '@playwright/test';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+const sandbox = process.env.ORI_COLLECTION_DEMO;
+const phase = process.env.ORI_COLLECTION_PHASE;
+const evidence = 'tasks/evidence-documents-folder-collections';
+test.skip(!sandbox, 'requires the isolated folder collection demo');
+test('First look and Library share a single decision without a filename grant', async ({
+  page,
+  request,
+  baseURL
+}) => {
+  test.setTimeout(90000);
+  page.setDefaultTimeout(10000);
+  expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  const base = await realpath(sandbox!);
+  expect(base).toMatch(/\/ori-demo\.[^/]+$/);
+  expect((await readFile(join(base, '.ori-demo-owner'), 'utf8')).trim()).toBe(
+    `worktree=${await realpath('.')}`
+  );
+  const home = join(base, 'home');
+  expect(await realpath(home)).toBe(home);
+  expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(home);
+  await installLocalCdn(page);
+  const root = join(home, 'Documents');
+  const headers = { Origin: baseURL! };
+  const card = page.locator('#workspaceDocumentsLook');
+  const manager = page.locator('[data-cmd-documents-manager]:visible').first();
+  const button = (name: string) => card.getByRole('button', { name, exact: true });
+  const library = page.getByRole('dialog', { name: 'Documents Library' });
+  const lib = (name: string) => library.getByRole('button', { name, exact: true });
+  const shot = (name: string) => page.screenshot({ path: `${evidence}/${name}.png` });
+  const names = ['UAD A', 'UAD B', 'UAD C', 'Spare'];
+  await freshGuidedHQ(request);
+  await mkdir(root);
+  for (const name of names) await mkdir(join(root, name));
+  await writeFile(join(root, 'Loose.txt'), 'Synthetic document', { flag: 'wx' });
+  const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
+  async function quick(action: string, fields = {}) {
+    const r = await request.post('/api/personal-assistant/everyday-folders', {
+      headers,
+      data: { hq, action, ...fields }
+    });
+    expect(r.status(), await r.text()).toBe(200);
+    return (await r.json()).folders.find((f: { key: string }) => f.key === 'documents');
+  }
+  const review = await quick('review');
+  const setup = await quick('setup', { selected: { documents: review.review } });
+  const row = await quick('hire', {
+    hires: {
+      documents: {
+        name: 'Arthur',
+        character: setup.character,
+        workspace_id: setup.workspace_id,
+        review: setup.hire_review
+      }
+    }
+  });
+  const workspace = `/api/workspaces/${row.workspace_id}`;
+  await page.goto('/workspaces/documents?mode=map');
+  await manager.click();
+  await button('Documents first look…').click();
+  await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
+  await manager.click();
+  await expect(card).toContainText('folders not listed inside');
+  if (phase === 'conversion') {
+    const draft = await (await request.get(`${workspace}/folder-manager-draft`)).json();
+    const kept = await request.post(`${workspace}/documents-first-look`, {
+      headers,
+      data: {
+        revision: draft.first_look.revision,
+        action: 'keep',
+        name: 'Studio tools',
+        folders: names.slice(0, 2)
+      }
+    });
+    expect(kept.status()).toBe(200);
+    await page.reload();
+    await manager.click();
+    await card.getByText('Library, weekly review and access').click();
+    await button('Documents Library').click();
+    await library.locator('[data-room="shelves"]').click();
+    await lib('Review First look').click();
+    await expect(library).toContainText('Studio tools');
+    await expect(library.locator('article')).toHaveCount(2);
+    await shot('legacy');
+    await lib('Save collection').click();
+    await lib('Edit collection').click();
+    await library.getByLabel('Collection name').fill('Studio');
+    await expect(library.getByLabel('UAD C')).not.toBeChecked();
+    await library.getByText('Add folder', { exact: true }).click();
+    await library.getByLabel('Spare').check();
+    await lib('Save changes').click();
+    await expect(library.locator('article')).toHaveCount(3);
+    await shot('edited');
+    await lib('Remove collection').click();
+    await expect(library).toContainText('Collection removed');
+    await shot('removed');
+    await lib('Undo').click();
+    await expect(library.locator('article')).toHaveCount(3);
+    await library.locator('[data-room="shelves"]').click();
+    await lib('Studio').click();
+    await expect(library.locator('article')).toHaveCount(3);
+    await shot('shelf-return');
+  }
+  expect(
+    await (
+      await request.get('/api/file-search/sources', { headers: { 'X-Ori-Search': '1' } })
+    ).json()
+  ).toEqual([]);
+});

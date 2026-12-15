@@ -56,6 +56,7 @@ func (b *ServerBuilder) initializeFileSearch() {
 		LibraryPreference:   b.libraryPreference,
 		LibraryModel:        b.libraryModel,
 		Librarian:           b.sessionHandler.DocumentsLibrarian,
+		FolderShelf:         b.sessionHandler.DocumentsShelf,
 		DB:                  b.sessionStore.DB().DB,
 		Gate:                b.resetWork,
 		Policy:              policy,

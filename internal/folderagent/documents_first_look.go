@@ -57,6 +57,7 @@ type DocumentsSummary struct {
 	Revision    string                      `json:"revision"`
 	Group       *FolderDecision             `json:"group,omitempty"`
 	History     []FolderDecision            `json:"history,omitempty"`
+	Unavailable []string                    `json:"unavailable,omitempty"`
 }
 
 type DocumentsChoice struct {
@@ -176,6 +177,10 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		out.Question, out.Next, out.Basis = "", nil, ""
 	}
 	switch {
+	case out.Group != nil && out.Group.Action == "remove_collection":
+		out.Observation = "Collection removed from the Library. The original folders are unchanged."
+	case out.Group != nil && out.Group.CollectionID != "":
+		out.Observation = fmt.Sprintf("You saved “%s” in Documents Library. The original folders are unchanged.", out.Group.Name)
 	case out.Group != nil && out.Group.Action == "keep":
 		out.Observation = fmt.Sprintf("You kept %d folders together as “%s” in Ori. Their original locations haven’t changed.", len(out.Group.Folders), out.Group.Name)
 	case out.Group != nil:

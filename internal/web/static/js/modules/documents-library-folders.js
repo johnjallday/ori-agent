@@ -1,0 +1,150 @@
+// One report revision owns both editors. Never resolve membership by title,
+// filename search or a document ID.
+export async function documentsChoice(id, fields) {
+  const response = await fetch(`/api/workspaces/${encodeURIComponent(id)}/documents-first-look`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(fields)
+  });
+  if (!response.ok)
+    throw Error(
+      'Could not verify this choice. Reopen Shelves to check the collection and folders.'
+    );
+  return response.json();
+}
+
+export function collectionEditor({ node, button, data, choose, cancel, skip }) {
+  const saved = data.group?.collection_id ? data.group : null;
+  const form = node('fieldset', '');
+  form.className = 'folder-collection-editor';
+  const name = node('input', '');
+  name.type = 'text';
+  name.className = 'form-control';
+  name.setAttribute('aria-label', 'Collection name');
+  name.maxLength = 64;
+  name.value = saved?.name || data.group_name || data.prefix || '';
+  form.append(node('legend', 'Collection name', 'h6'), name);
+  const selected = new Set(saved?.folders || data.members);
+  const unavailable = new Set(data.unavailable);
+  const extras = node('details', '');
+  extras.append(node('summary', 'Add folder'));
+  const choices = new Set([...data.members, ...selected]);
+  const count = node('small', '');
+  count.setAttribute('aria-live', 'polite');
+  form.append(count);
+  for (const folder of [...choices, ...data.folders.filter(f => !choices.has(f))]) {
+    const label = node('label', '');
+    const box = node('input', '');
+    box.type = 'checkbox';
+    box.value = folder;
+    box.checked = selected.has(folder);
+    box.disabled = unavailable.has(folder) && !box.checked;
+    box.onchange = () => {
+      if (box.checked) selected.add(folder);
+      else selected.delete(folder);
+      update();
+    };
+    label.append(box, node('span', folder + (unavailable.has(folder) ? ' · unavailable' : '')));
+    (choices.has(folder) ? form : extras).append(label);
+  }
+  if (extras.childElementCount > 1) form.append(extras);
+  const save = button(
+    saved ? 'Save changes' : 'Save collection',
+    () =>
+      choose(
+        saved ? 'edit_collection' : 'save_collection',
+        { name: name.value.trim(), folders: [...selected] },
+        'Saved in Documents Library. Nothing moved.'
+      ),
+    true
+  );
+  save.classList.add('library-primary');
+  function update() {
+    const invalid = [...selected].some(f => unavailable.has(f));
+    count.textContent = invalid
+      ? 'Uncheck unavailable folders to save.'
+      : `${selected.size} selected · Choose at least two folders.`;
+    save.disabled =
+      invalid ||
+      !name.value.trim() ||
+      selected.size < 2 ||
+      (saved &&
+        name.value.trim() === saved.name &&
+        selected.size === saved.folders.length &&
+        saved.folders.every(f => selected.has(f)));
+  }
+  name.oninput = update;
+  update();
+  const actions = node('div', '');
+  actions.className = 'documents-look__actions library-actions';
+  actions.append(save);
+  if (skip) actions.append(button('Skip', skip));
+  if (cancel) actions.append(button('Cancel', cancel));
+  form.append(actions);
+  return form;
+}
+
+export function libraryCollection(ui) {
+  const { id, node, button, body, run } = ui;
+  function open(collectionID) {
+    run(
+      'shelves',
+      'Folder collection',
+      async () => ({
+        data: await documentsChoice(id, { action: 'collection', collection_id: collectionID })
+      }),
+      render
+    );
+  }
+  function render({ data }) {
+    const group = data.group;
+    const choose = (action, fields) =>
+      run(
+        'shelves',
+        'Folder collection',
+        async () => {
+          const next = await documentsChoice(id, { revision: data.revision, action, ...fields });
+          document.dispatchEvent(
+            new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: id } })
+          );
+          return { data: next };
+        },
+        render
+      );
+    const edit = () => {
+      const editor = collectionEditor({
+        node,
+        button,
+        data,
+        choose,
+        cancel: () => open(group?.collection_id)
+      });
+      body.replaceChildren(editor);
+      editor.querySelector('input').focus();
+    };
+    body.append(node('p', data.observation));
+    if (group?.folders) {
+      body.append(node('h4', group.name));
+      for (const folder of group.folders) {
+        const missing = data.unavailable?.includes(folder);
+        body.append(node('article', folder + (missing ? ' · unavailable' : '')));
+      }
+    }
+    if (group?.action === 'keep') {
+      body.append(
+        node('p', 'This group is only in First look. Save these links to the Library?'),
+        button('Save collection', () => choose('convert_group'))
+      );
+    } else if (!group && data.members?.length) {
+      body.append(collectionEditor({ node, button, data, choose }));
+    } else if (group?.collection_id) {
+      if (group.action !== 'remove_collection')
+        body.append(
+          button('Edit collection', edit),
+          button('Remove collection', () => choose('remove_collection'))
+        );
+      body.append(button('Undo', () => choose('undo_collection')));
+    }
+  }
+  return open;
+}

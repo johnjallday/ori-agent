@@ -1,4 +1,5 @@
 import { request } from './file-search-api.js';
+import { libraryCollection } from './documents-library-folders.js';
 import { libraryBoard } from './documents-library-board.js';
 import { libraryShelves } from './documents-library-shelves.js';
 import { libraryDesk } from './documents-library-desk.js';
@@ -144,6 +145,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
     load,
     input
   };
+  ui.collection = libraryCollection(ui);
   const desk = libraryDesk(ui);
   function refresh() {
     desk.desk();
@@ -207,7 +209,8 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   page.library = dialog;
   document.body.append(dialog);
   dialog.showModal();
-  if (options.weekly) board(options.weekly);
+  if (options.collection) ui.collection(options.collection);
+  else if (options.weekly) board(options.weekly);
   else if (options.access) desk.access();
   else if (options.term) {
     input.value = options.term;

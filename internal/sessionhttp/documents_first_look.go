@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -91,6 +92,25 @@ func (h *Handler) everydayDocumentsDraft(w http.ResponseWriter, ws *workspace.Wo
 	return true
 }
 
+// DocumentsShelf runs only after Library's owner and librarian checks. Return
+// a shortcut, never the report, its witnesses, or a grant to search folders.
+func (h *Handler) DocumentsShelf(owner, id string) *filesearch.FolderShelf {
+	if h.folderManager == nil {
+		return nil
+	}
+	view, err := h.folderManager.DocumentsFirstLook(owner, id)
+	if err != nil {
+		return nil
+	}
+	if saved := view.SavedCollection(); saved != nil {
+		return &filesearch.FolderShelf{ID: saved.CollectionID, Title: saved.Name}
+	}
+	if len(view.Members) >= 2 {
+		return &filesearch.FolderShelf{Review: true}
+	}
+	return nil
+}
+
 func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Request, id string) {
 	if !orihttp.RequireMethod(w, r, http.MethodPost) {
 		return
@@ -107,10 +127,34 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 	}
 	var choice struct {
 		folderagent.DocumentsChoice
-		Approval string `json:"approval,omitempty"`
+		Approval     string `json:"approval,omitempty"`
+		CollectionID string `json:"collection_id,omitempty"`
 	}
 	if !decodeBuildBody(w, r, &choice) {
 		return
+	}
+	if choice.Action != "collection" && choice.CollectionID != "" {
+		_ = orihttp.RespondBadRequest(w, "Choose one action.")
+		return
+	}
+	if choice.Action == "collection" || choice.CollectionAction() {
+		if h.folderSearch == nil || h.DocumentsLibrarian(r.Context(), ws.OwnerUserID, id) == "" {
+			_ = orihttp.RespondForbidden(w, "Documents Library is unavailable.")
+			return
+		}
+		if choice.Action == "collection" {
+			if choice.Approval != "" || choice.Name != "" || len(choice.Folders) != 0 || choice.Revision != "" {
+				_ = orihttp.RespondBadRequest(w, "Choose one collection.")
+				return
+			}
+			view, err := h.folderManager.CollectionReview(ws.OwnerUserID, id, choice.CollectionID)
+			if err != nil {
+				_ = orihttp.RespondError(w, http.StatusConflict, "Reopen the Library to check this collection.")
+				return
+			}
+			orihttp.WriteJSON(w, view)
+			return
+		}
 	}
 	if choice.Action == "review_read" || choice.Action == "read_once" {
 		if len(choice.Folders) != 0 || (choice.Action == "read_once") != (choice.Approval != "") {
