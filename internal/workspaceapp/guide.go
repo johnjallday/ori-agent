@@ -46,6 +46,7 @@ type guideReply struct {
 	Focus        string            `json:"focus,omitempty"`
 	Interview    *interview        `json:"interview,omitempty"`
 	CanReframe   bool              `json:"can_reframe,omitempty"`
+	Preview      *Design           `json:"preview,omitempty"`
 	Proposal     *Design           `json:"proposal,omitempty"`
 	Sample       map[string]string `json:"sample,omitempty"`
 	Example      string            `json:"example,omitempty"`
@@ -489,10 +490,6 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			bad(w, 422, err.Error())
 			return
 		}
-		if err := out.checkRows(d); err != nil {
-			bad(w, 422, err.Error())
-			return
-		}
 		example, err := d.test(ctx, h.Isolation)
 		if err != nil {
 			bad(w, 422, err.Error())
@@ -504,6 +501,12 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		reply.Needs = describeNeeds(pending.Brief.Needs)
 		if len(pending.Brief.Scope) > 0 {
 			reply.ScopeOptions = scopeOptions()
+		}
+		// A known outcome can be illustrated while we clarify direction,
+		// source or timing. This is not a proposal or a signed review yet.
+		if pending.Focus == "direction" && d.first("date") != "" ||
+			(pending.Focus == "source" || pending.Focus == "timing") && len(pending.Brief.Priorities) > 0 {
+			reply.Preview = &d
 		}
 		if pending.Focus == "" {
 			reply.Proposal, reply.Sample, reply.Example = &d, d.sample(), example

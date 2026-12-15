@@ -1,5 +1,6 @@
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { designStarters } from './workspace-app-starters.js';
+import { createPreview } from './workspace-app-preview.js';
 
 // Only design intent belongs here. Entry actions, attached material, explicit
 // work and ordinary questions keep their original recipient and permissions.
@@ -435,7 +436,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     info,
     draft,
     busy = false;
-  let accessCheck, readingTarget;
+  let accessCheck, readingTarget, livePreview;
   // A private brief must disappear on lock or revocation even without a send.
   async function verifyAccess() {
     if (!current()) return;
@@ -449,6 +450,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   }
   const finish = message => {
     clearTimeout(accessCheck);
+    livePreview?.dispose();
     visit.reply = null;
     active = null;
     body.replaceChildren();
@@ -594,6 +596,14 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     controls.replaceChildren();
     const name = info.vaults.find(v => v.id === vault)?.name;
     body.append(node('h3', ws.name));
+    const definition = draft.proposal || draft.preview;
+    if (definition) {
+      livePreview ??= createPreview(id, card);
+      livePreview?.update(definition, draft.brief, body);
+    } else {
+      livePreview?.dispose();
+      livePreview = null;
+    }
     if (draft.brief)
       body.append(showBrief(draft, answers => run(() => turn('amend', '', { answers }))));
     if (draft.needs?.length)
@@ -705,7 +715,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
           )
         );
       const preview = node('details', '');
-      preview.open = true;
+      preview.open = !livePreview;
       preview.append(node('summary', 'Preview · fictional example'));
       const cards = draft.brief?.scope?.find(s => s.name === 'Credit cards')?.count;
       if (d.statements && cards)

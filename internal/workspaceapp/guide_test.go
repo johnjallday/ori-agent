@@ -37,8 +37,9 @@ func guided(t *testing.T, h *Handler, c *command, mode, goal string, status int)
 }
 func TestGuidedDesignHasOneReviewedVersionAndNoRecordProjection(t *testing.T) {
 	h, c := fixture(t)
-	if guided(t, h, &c, "begin", "Track borrowed books with due dates.", 200).Focus != "direction" {
-		t.Fatal("no clarification")
+	first := guided(t, h, &c, "begin", "Track borrowed books with due dates.", 200)
+	if first.Focus != "direction" || first.Preview == nil || first.Review != "" || first.Proposal != nil {
+		t.Fatal("expected an illustrative preview, not an activatable design", first)
 	}
 	stale := c
 	preview := guided(t, h, &c, "answer", "Both. I lend mine too.", 200)
