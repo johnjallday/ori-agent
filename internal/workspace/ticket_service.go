@@ -675,6 +675,9 @@ func buildTicketRecord(workspaceID string, state TicketState, input TicketCreate
 		return Task{}, &TicketValidationError{Field: "source", Message: err.Error()}
 	}
 
+	if source == TicketSourceDesktop && input.inboxOwner == "" {
+		return Task{}, invalidTicketField("source", "confirm this reminder on Desktop")
+	}
 	if source == TicketSourceDownload && input.inboxOwner == "" {
 		return Task{}, invalidTicketField("source", "confirm this ticket in Downloads")
 	}

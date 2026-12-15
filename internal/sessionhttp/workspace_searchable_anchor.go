@@ -35,6 +35,10 @@ func (h *Handler) resolveSearchableAnchor(r *http.Request, owner string, req cre
 	return h.folderSearch.ReviewedRoot(r.Context(), owner, req.FolderSelection)
 }
 
+func (h *Handler) SetDesktopReturn(read func(context.Context, string, string) string) {
+	h.desktopReturn = read
+}
+
 func (h *Handler) SetEverydayLookCheck(allowed func(*http.Request, string) bool) {
 	h.everydayAllowed = allowed
 }
@@ -84,6 +88,11 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 					draft["look_failure"] = rec.Failure
 					if live, ok := h.EverydayListing(ws.OwnerUserID, id); ok && rec.DesktopLook.Binding == live.Review() {
 						draft["observation"] = rec.DesktopLook.Observation
+						if h.desktopReturn != nil {
+							if line := h.desktopReturn(r.Context(), id, ref.ID); line != "" {
+								draft["observation"] = line
+							}
+						}
 					}
 				}
 				orihttp.WriteJSON(w, draft)

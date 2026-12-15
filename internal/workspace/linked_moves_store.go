@@ -172,6 +172,7 @@ type linkedMovesDocument struct {
 	Records      map[string]LinkedMoveRecord `json:"records"`
 	Reviews      map[string]downloadHistory  `json:"download_reviews,omitempty"`
 	DesktopKeeps map[string]bool             `json:"desktop_keeps,omitempty"`
+	Desks        map[string]deskBoard        `json:"desks,omitempty"`
 	Inbox        map[string][]inboxBatch     `json:"inbox_batches,omitempty"`
 }
 

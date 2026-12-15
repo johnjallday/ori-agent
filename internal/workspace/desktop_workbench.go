@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -15,18 +16,28 @@ import (
 func (h *HTTPHandler) SetDesktopCheck(check func(string) bool) { h.ownDesktop = check }
 
 type desktopView struct {
-	ScreenshotRevision string          `json:"screenshot_revision,omitempty"`
-	Status             string          `json:"status"`
-	Suggestions        int             `json:"suggestions"`
-	Rows               []desktopRow    `json:"rows"`
-	Writable           bool            `json:"writable"`
-	Places             []desktopPlace  `json:"places,omitempty"`
-	Undo               *LinkedMoveLine `json:"undo,omitempty"`
-	Setup              bool            `json:"setup,omitempty"`
-	Targets            []DesktopTarget `json:"targets,omitempty"`
+	Revision               string          `json:"revision,omitempty"`
+	LastVisit              string          `json:"last_visit,omitempty"`
+	Work                   []deskGroupView `json:"work,omitempty"`
+	Insight                DesktopInsight  `json:"insight"`
+	History                []deskEvent     `json:"history,omitempty"`
+	owner, scope, evidence string
+	board                  deskBoard
+	ScreenshotRevision     string          `json:"screenshot_revision,omitempty"`
+	Status                 string          `json:"status"`
+	Suggestions            int             `json:"suggestions"`
+	Rows                   []desktopRow    `json:"rows"`
+	Writable               bool            `json:"writable"`
+	Places                 []desktopPlace  `json:"places,omitempty"`
+	Undo                   *LinkedMoveLine `json:"undo,omitempty"`
+	Setup                  bool            `json:"setup,omitempty"`
+	Targets                []DesktopTarget `json:"targets,omitempty"`
 }
 
 type desktopRow struct {
+	WorkID    string    `json:"work_id,omitempty"`
+	Modified  time.Time `json:"modified"`
+	active    bool
 	Name      string         `json:"name"`
 	Group     string         `json:"group"`
 	Selection string         `json:"selection,omitempty"`
@@ -66,7 +77,7 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, refuse(http.StatusConflict, "Desktop is unavailable. Check its link in Files."))
 		return
 	}
-	view, err := h.desktopSnapshot(ref, witness, time.Now().Add(linkedSelectionTTL).Unix())
+	view, err := h.desktopSnapshot(r.Context(), ref, witness, time.Now().Add(linkedSelectionTTL).Unix())
 	if err != nil {
 		writeMoveRefusal(w, refuse(http.StatusConflict, "Could not read Desktop. Check folder permissions."))
 		return
@@ -83,8 +94,11 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, expires int64) (desktopView, error) {
-	view := desktopView{Status: "Clear", Rows: []desktopRow{}}
+func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReference, witness string, expires int64) (desktopView, error) {
+	view := desktopView{Status: "Clear", Rows: []desktopRow{}, owner: h.desktopOwner(ctx, ref.WorkspaceID)}
+	if view.owner == "" {
+		return view, ErrSourceMissing
+	}
 	listing, err := ListWitnessedPage(ref.Path, "", witness, witness)
 	if err != nil {
 		return view, err
@@ -97,10 +111,11 @@ func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, ex
 	if id != witness {
 		return view, ErrSourceChanged
 	}
-	keeps, err := h.linkedMoves.desktopKeeps()
+	doc, err := h.linkedMoves.desktopJournal()
 	if err != nil {
 		return view, err
 	}
+	groups := h.loadBoard(ctx, &view, doc, ref, witness)
 	view.Writable = h.desktopWritable(ref)
 	if view.Writable {
 		view.Places, view.Undo = h.desktopPlaces(ref, id, expires)
@@ -149,27 +164,29 @@ func (h *HTTPHandler) desktopSnapshot(ref DirectoryReference, witness string, ex
 			continue
 		}
 		row.keepKey = desktopKeepKey(root, info)
-		row.Kept = keeps[row.keepKey]
-		if !row.Kept && row.Group == "" {
-			if !entry.ModTime.Before(cutoff) {
-				view.Status = "In use"
-			}
-			continue
+		row.Kept = doc.DesktopKeeps[row.keepKey]
+		row.Modified = entry.ModTime.UTC()
+		if g, ok := groups[row.keepKey]; ok {
+			row.Group, row.WorkID, row.active = "", g.ID, !g.Finished
+		}
+		if !row.Kept && row.Group == "" && !entry.ModTime.Before(cutoff) {
+			view.Status = "In use"
 		}
 		actions := h.linkedActions(ref, witness, entry, expires)
 		if h.linkedDesktop && actions.TrashSelection != "" {
 			if row.keepKey != "" && h.linkedMoves != nil {
-				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{entry.Version, row.Group, row.Kept, row.keepKey, row.Folder}, expires)
+				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{view.scope, view.board.Revision, entry.Version, row.Group, row.Kept, row.keepKey, row.Folder, row.WorkID, row.active}, expires)
 			}
 			if linkedRaster(row.Name) != "" {
 				row.Preview = actions.PreviewSelection
 			}
 		}
-		if !row.Kept && (row.Folder == nil || row.Folder.Suggest) {
+		if !row.Kept && row.Group != "" && (row.Folder == nil || row.Folder.Suggest) {
 			view.Suggestions++
 		}
 		view.Rows = append(view.Rows, row)
 	}
+	h.projectDesk(&view, ref, witness, expires)
 	if view.Suggestions > 0 {
 		view.Status = "Needs attention"
 	}

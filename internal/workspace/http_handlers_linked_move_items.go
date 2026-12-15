@@ -1141,7 +1141,7 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		release := h.desktopLock()
 		defer release()
 	}
-	if record.Desktop && (h.ownDesktop == nil || !h.ownDesktop(ref.Path) || !h.desktopWritable(ref) || !h.desktopWritable(into.ref)) {
+	if record.Desktop && (h.desktopOwner(r.Context(), ref.WorkspaceID) == "" || h.ownDesktop == nil || !h.ownDesktop(ref.Path) || !h.desktopWritable(ref) || !h.desktopWritable(into.ref)) {
 		orihttp.Forbidden(w, "Desktop or the linked destination is no longer writable. Nothing was put back.")
 		return
 	}

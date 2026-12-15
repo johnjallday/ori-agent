@@ -240,6 +240,7 @@ const (
 	TicketSourceInboxReview = "personal_note"
 	// A separately confirmed follow-up from a listed download.
 	TicketSourceDownload = "download"
+	TicketSourceDesktop  = "desktop_reminder"
 	// TicketSourceBlueprintIntake records a reviewed blueprint material proposal.
 	TicketSourceBlueprintIntake = "blueprint_intake"
 	// TicketSourceMigration marks records that predate provenance tracking.
@@ -274,6 +275,7 @@ var validTicketSources = map[string]struct{}{
 	TicketSourceFollowUp:            {},
 	TicketSourceInboxReview:         {},
 	TicketSourceDownload:            {},
+	TicketSourceDesktop:             {},
 	TicketSourceNoteItem:            {},
 }
 

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -23,6 +24,7 @@ func desktopFixture(t *testing.T) *linkedOpenFixture {
 		t.Fatal(err)
 	}
 	f.h.SetDesktopCheck(func(p string) bool { return p == f.root })
+	f.h.SetDownloadOwner(func(context.Context) (string, error) { return "local", nil })
 	return f
 }
 

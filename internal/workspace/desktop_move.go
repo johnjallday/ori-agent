@@ -29,6 +29,25 @@ func (req desktopRequest) valid() bool {
 	if req.Action != "project" && req.Target != (DesktopTarget{}) {
 		return false
 	}
+	if req.Revision != "" {
+		if req.Place != nil || req.Approval != "" {
+			return false
+		}
+		switch req.Action {
+		case "visit", "dismiss":
+			return len(req.Items) == 0 && req.WorkID == "" && req.Title == ""
+		case "finish", "resume", "dissolve":
+			return len(req.Items) == 0 && req.WorkID != "" && req.Title == ""
+		case "group":
+			return len(req.Items) > 0 && req.Title != ""
+		case "reminder":
+			return len(req.Items) > 0 && req.WorkID == "" && req.Title == ""
+		}
+		return false
+	}
+	if len(req.Items) == 0 || req.WorkID != "" || req.Title != "" {
+		return false
+	}
 	switch req.Action {
 	case "project":
 		return len(req.Items) == 1 && req.Place == nil && (req.Target.ID != "" || req.Target.Name == "")

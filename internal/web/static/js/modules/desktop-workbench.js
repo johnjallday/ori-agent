@@ -1,3 +1,5 @@
+import { paintBoard } from './desktop-board.js';
+
 // A modal over the current view: no navigation, no second map or saved camera.
 const base = (workspace, link) =>
   `/api/workspaces/${encodeURIComponent(workspace)}/directories/${encodeURIComponent(link)}`;
@@ -134,6 +136,7 @@ export function openDesktopWorkbench({
   const { signal } = controller;
   const previews = previewObserver(endpoint, signal);
   let view = { status: dir.desktopStatus || 'Checking…', rows: [] };
+  let previousVisit;
   let leave;
   let busy = false;
   const exit = action => {
@@ -194,6 +197,20 @@ export function openDesktopWorkbench({
       const line = add(panel, 'div', view.undo.text, 'desktop-count');
       if (receipt) line.setAttribute('role', 'status');
       button(line, 'Undo', () => apply({ move_id: view.undo.move_id }, 'undo-move'));
+    }
+    if (!screenshots && view.revision) {
+      paintBoard({
+        view,
+        panel,
+        actions,
+        add,
+        button,
+        reset,
+        summary,
+        apply,
+        confirm,
+        choosePlace
+      });
     }
     for (const { group, rows } of groups) {
       const line = add(
@@ -457,6 +474,18 @@ export function openDesktopWorkbench({
   async function refresh(message) {
     view = await readDesktop(workspace, dir.id, signal);
     if (!dialog.open) return;
+    if (!screenshots && view.revision) {
+      if (previousVisit === undefined) {
+        previousVisit = view.last_visit || '';
+        // Only an actual open counts, never a station, HQ poll or reload of a choice.
+        void post(
+          `${endpoint}/desktop`,
+          { action: 'visit', revision: view.revision },
+          signal
+        ).catch(() => {});
+      }
+      view.last_visit = previousVisit;
+    }
     if (screenshots) {
       // This entry point offers only the exact unkept screenshot group. No
       // folder, unkeep or unrelated undo controls from the full workbench.
