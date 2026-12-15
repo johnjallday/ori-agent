@@ -1,5 +1,6 @@
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { designStarters } from './workspace-app-starters.js';
+import { createPreview, sectionNames, visibleSections } from './workspace-app-preview.js';
 
 // Only design intent belongs here. Entry actions, attached material, explicit
 // work and ordinary questions keep their original recipient and permissions.
@@ -104,9 +105,26 @@ function goalKey(goal) {
     .trim();
 }
 
+function layoutReply(goal) {
+  const text = goal.replace(/[.!?]$/, '');
+  return (
+    /^(?:undo|redo)(?: that| last change)?$/i.test(text) ||
+    /^move (?:the )?(?:this(?: section)?|it|summary|dashboard|entry form|(?:card )?list) (?:above|before|below|after) (?:the )?(?:summary|dashboard|entry form|(?:[\p{L} -]+ )?list)$/iu.test(
+      text
+    ) ||
+    /^(?:hide|show|restore) (?:the )?(?:this|it|summary|dashboard|entry form|all fields|totals|search)(?: section)?$/i.test(
+      text
+    ) ||
+    /^(?:make (?:this|it) (?:compact|detailed)|compact this list|put (?:the ones i haven['’]t (?:reviewed|returned)|unfinished(?: ones)?|unreviewed) first)$/i.test(
+      text
+    )
+  );
+}
+
 // A pending question is not permission to capture the owner's next turn.
 export function designReply(text, asking) {
   const goal = requestBody(text);
+  if (!asking && layoutReply(goal)) return true;
   if (asking && /^(?:what i (?:want|need)|how i |where i )/i.test(goal)) return true;
   if (
     ordinaryTurn(goal) ||
@@ -272,20 +290,55 @@ function choiceCards(draft, submit) {
   return group;
 }
 
-async function request(workspace, fields) {
+function comparison(draft, name) {
+  const d = draft.proposal;
+  const names = sectionNames(d);
+  const describe = (sections, layout) => {
+    const order = sections.map(id => names[id]).join(' → ');
+    return `${order}.${layout.compact ? ' Compact rows.' : ''}${layout.pending_first ? ' Unfinished entries first.' : ''}`;
+  };
+  const review = node('section', '');
+  review.className = 'design-comparison';
+  review.tabIndex = -1;
+  review.setAttribute('aria-label', 'Layout comparison');
+  const current = draft.current;
+  const proposed = visibleSections(d);
+  review.append(
+    node('small', `Active · v${draft.revision}`),
+    node('p', current ? describe(current.sections, current) : 'No records view yet.'),
+    node('small', `Proposed · draft ${draft.draft}`),
+    node('p', describe(proposed, d)),
+    node(
+      'p',
+      current
+        ? `Changes: ${draft.changes?.join(' · ') || 'None'}.`
+        : `Add: ${proposed.map(id => names[id]).join(', ')}.`
+    ),
+    node(
+      'p',
+      `Encrypted in ${name}. ${current ? 'Keep records and corrections. Reminders, calculations and source replay reset to off.' : 'No example entries saved. Reminders and automation stay off.'} No purchases, new access or restored permissions.`
+    )
+  );
+  return review;
+}
+
+async function request(workspace, fields, signal) {
   const r = await fetch('/api/workspace-app', {
     method: 'POST',
+    signal,
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ workspace, ...fields })
   });
   if (!r.ok) {
     const msg = await r.text();
-    throw new Error(
+    const error = new Error(
       msg.length < 240 && !msg.includes('<')
         ? msg.trim()
         : 'Reopen the workspace to check this request.'
     );
+    error.status = r.status;
+    throw error;
   }
   return r.json();
 }
@@ -435,12 +488,25 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     info,
     draft,
     busy = false;
-  let accessCheck, readingTarget;
+  let accessCheck, readingTarget, livePreview, inference;
+  let sequence = 0;
+  function stale() {
+    const apply = controls.querySelector('[data-apply-design]');
+    if (!apply || apply.disabled) return;
+    apply.disabled = true;
+    status.textContent = 'The workspace changed. Refresh the comparison before applying.';
+    livePreview?.warn(status.textContent);
+    const refresh = action('Refresh comparison', () => beginDesign(ws, '', who, vault, true), true);
+    refresh.dataset.checkDraft = '';
+    controls.querySelector('[data-check-draft]')?.remove();
+    controls.prepend(refresh);
+  }
   // A private brief must disappear on lock or revocation even without a send.
   async function verifyAccess() {
     if (!current()) return;
     try {
-      await request(id, { action: 'access', vault });
+      const access = await request(id, { action: 'access', vault });
+      if (current() && !busy && access.revision !== draft.revision) stale();
     } catch {
       if (current()) finish('Design closed. Check Vault access and resume from Overview.');
       return;
@@ -449,24 +515,35 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   }
   const finish = message => {
     clearTimeout(accessCheck);
+    inference?.abort();
+    livePreview?.dispose();
     visit.reply = null;
     active = null;
     body.replaceChildren();
     controls.replaceChildren();
     status.textContent = message;
   };
-  const call = (mode, extra = {}) =>
-    request(id, {
-      action: 'guide',
-      mode,
-      vault,
-      id: draft?.id,
-      draft: draft?.draft,
-      revision: draft?.revision,
-      ...extra
-    });
-  async function run(fn) {
-    if (!current() || busy) return;
+  const call = (mode, extra = {}, signal) =>
+    request(
+      id,
+      {
+        action: 'guide',
+        mode,
+        vault,
+        id: draft?.id,
+        draft: draft?.draft,
+        revision: draft?.revision,
+        ...extra
+      },
+      signal
+    );
+  async function run(fn, visual = false) {
+    if (!current() || (busy && !(visual && inference))) return;
+    // Direct manipulation can supersede a slow advisor. The draft CAS also
+    // rejects late writes in other tabs or if the provider ignores cancellation.
+    inference?.abort();
+    inference = null;
+    const turnId = ++sequence;
     busy = true;
     const fromCard = card.contains(document.activeElement);
     readingTarget = status;
@@ -476,34 +553,42 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     try {
       await fn();
     } catch (err) {
-      if (!current()) return;
+      if (!current() || turnId !== sequence) return;
       status.textContent = err.message;
+      livePreview?.warn(err.message);
+      if (err.status === 409) stale();
       if (!controls.querySelector('[data-check-draft]')) {
         const check = action('Check current draft', () => beginDesign(ws, '', who, vault, true));
         check.dataset.checkDraft = '';
         controls.append(check);
-        if (!visit.reply) controls.append(action('Pause', pause));
+        if (!visit.reply) {
+          controls.append(action('Pause', pause));
+          if (draft?.id) controls.append(action('Cancel design', cancel));
+        }
       }
     } finally {
-      busy = false;
-      visit.pending = false;
-      controls.inert = false;
-      body.inert = false;
-      if (current()) {
-        const transcript = window.PersonalAssistantTranscript;
-        transcript?.changed?.();
-        // The transcript normally follows the tail. On a phone that can hide
-        // the entire question above the actions. Start at the changed content.
-        const target = readingTarget;
-        if (fromCard) {
-          target.tabIndex = -1;
-          target.focus({ preventScroll: true });
+      if (turnId === sequence) {
+        inference = null;
+        busy = false;
+        visit.pending = false;
+        controls.inert = false;
+        body.inert = false;
+        if (current()) {
+          const transcript = window.PersonalAssistantTranscript;
+          transcript?.changed?.();
+          // The transcript normally follows the tail. On a phone that can hide
+          // the entire question above the actions. Start at the changed content.
+          const target = readingTarget;
+          if (fromCard) {
+            target.tabIndex = -1;
+            target.focus({ preventScroll: true });
+          }
+          if (transcript?.revealControl)
+            requestAnimationFrame(() => {
+              if (current() && target.isConnected) transcript.revealControl(target, true);
+            });
+          else target.scrollIntoView({ block: 'nearest' });
         }
-        if (transcript?.revealControl)
-          requestAnimationFrame(() => {
-            if (current() && target.isConnected) transcript.revealControl(target, true);
-          });
-        else target.scrollIntoView({ block: 'nearest' });
       }
     }
   }
@@ -540,12 +625,19 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       status.textContent = 'Review the preview, then choose Build it to apply this version.';
       return;
     }
+    const goal = requestBody(text);
+    if (draft.proposal && layoutReply(goal)) {
+      const history = goal.match(/^(undo|redo)\b/i);
+      return run(() =>
+        history ? turn(history[1].toLowerCase()) : turn('revise', goal, { localOnly: true })
+      );
+    }
     void run(() => turn(draft.focus ? 'answer' : 'revise', text));
   }
   async function turn(
     mode,
     text = '',
-    { consented = false, localOnly = false, answers, need } = {}
+    { consented = false, localOnly = false, answers, need, edit } = {}
   ) {
     const model = info.advisor;
     // Host choices never require a disclosure decision, even after reload.
@@ -579,13 +671,21 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       model &&
       (model.local || consented);
     status.textContent = useModel ? `Designing with ${model.label}…` : 'Checking your design…';
-    const next = await call(mode, {
-      goal: text,
-      answers,
-      need,
-      destination: useModel ? model.pin : undefined
-    });
-    if (!current()) return;
+    if (useModel && mode === 'revise') inference = new AbortController();
+    const signal = inference?.signal;
+    const next = await call(
+      mode,
+      {
+        goal: text,
+        answers,
+        need,
+        edit,
+        selected: mode === 'revise' ? livePreview?.selection : undefined,
+        destination: useModel ? model.pin : undefined
+      },
+      signal
+    );
+    if (!current() || signal?.aborted) return;
     draft = next;
     accessCheck ??= setTimeout(verifyAccess, 4000);
     sessionStorage.removeItem(carryKey(id));
@@ -594,6 +694,20 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     controls.replaceChildren();
     const name = info.vaults.find(v => v.id === vault)?.name;
     body.append(node('h3', ws.name));
+    const definition = draft.proposal || draft.preview;
+    if (definition) {
+      livePreview ??= createPreview(id, card);
+      livePreview?.update(
+        draft,
+        body,
+        edit => run(() => turn('edit', '', { edit }), true),
+        mode => run(() => turn(mode), true),
+        mode === 'edit' || mode === 'undo' || mode === 'redo'
+      );
+    } else {
+      livePreview?.dispose();
+      livePreview = null;
+    }
     if (draft.brief)
       body.append(showBrief(draft, answers => run(() => turn('amend', '', { answers }))));
     if (draft.needs?.length)
@@ -691,21 +805,9 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
           );
       }
       const both = d.fields.some(f => f.name === 'Lent out');
-      body.append(
-        node(
-          'p',
-          `I’ll put ${both ? 'Borrowed and Lent lists' : d.collection} on Overview, with ${d.dashboard ? 'a searchable dashboard' : 'a list'} and an entry form.`
-        )
-      );
-      if (draft.changes?.length)
-        body.append(
-          node(
-            'p',
-            `Changes: ${draft.changes.join(' · ')}. Other fields and views stay as they are.`
-          )
-        );
+      if (both) body.append(node('p', 'Borrowed and Lent lists.'));
       const preview = node('details', '');
-      preview.open = true;
+      preview.open = !livePreview;
       preview.append(node('summary', 'Preview · fictional example'));
       const cards = draft.brief?.scope?.find(s => s.name === 'Credit cards')?.count;
       if (d.statements && cards)
@@ -757,19 +859,26 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
               : 'Manual entry plus optional fictional issuers. Review each import. No bank access or payments.'
           )
         );
-      body.append(
-        preview,
-        node(
-          'p',
-          `Reuse encrypted storage in ${name}. ${draft.changing ? 'Keep records; automation and replay reset to off.' : 'Reminders are available but off.'} No purchases or new access.`
-        )
+      const review = comparison(draft, name);
+      body.append(preview, review);
+      controls.append(
+        action('Compare layouts', () => {
+          review.focus({ preventScroll: true });
+          review.scrollIntoView({ block: 'nearest' });
+        })
       );
       if (d.program)
         controls.append(action('Omit calculation', () => respond('Remove calculation')));
       if (d.dashboard) controls.append(action('Use a list instead', () => respond('List only')));
-      status.textContent = 'Nothing applied. Tell me what to change below or approve this version.';
+      status.textContent = draft.review
+        ? 'Nothing applied. Tell me what to change below or approve this version.'
+        : 'No changes to apply. Edit the preview or describe a change below.';
+      if (draft.review) {
+        const build = action('Build it', () => run(apply), true);
+        build.dataset.applyDesign = '';
+        controls.append(build);
+      }
       controls.append(
-        action('Build it', () => run(apply), true),
         action('Make changes', () => document.getElementById('personalAssistantInput')?.focus())
       );
     }
@@ -816,6 +925,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     const choices = node('div', '');
     choices.className = 'workspace-design-answers';
     if (draft.changing) {
+      choices.append(action('Customize layout', () => run(() => turn('customize'))));
       for (const edit of draft.edit_options) choices.append(action(edit, () => choose(edit)));
     } else {
       for (const { label, goal } of designStarters)
@@ -1060,7 +1170,10 @@ function mountSurface(host, ws, choice, receipt) {
     window.removeEventListener('message', receive);
   };
   window.addEventListener('message', receive);
-  host.append(msg, frame, fallback);
+  const surface = node('div', '');
+  surface.dataset.recordsView = choice.view;
+  surface.append(msg, frame, fallback);
+  host.append(surface);
 }
 async function offerWorkspaceDesign(host, ws, version, receipt) {
   const current = () => host.isConnected && host.visit === version;
@@ -1075,8 +1188,12 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
       ).value
     : details.goal;
   if (!current()) return;
-  host.stop?.();
-  host.replaceChildren();
+  // A draft pause/discard must not reload an in-progress private form.
+  const surface = host.querySelector('[data-records-view]');
+  const clear = keep => {
+    if (!keep) host.stop?.();
+    for (const child of [...host.children]) if (!keep || child !== surface) child.remove();
+  };
   function open(vault, resume, initialGoal = '') {
     const panel = window.PersonalAssistantPanel;
     if (!current() || !panel?.openWorkspaceConversation(host, ws.id)) return;
@@ -1107,6 +1224,12 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
       () => null
     );
     if (!current()) return;
+    const keep =
+      !receipt &&
+      status?.changing &&
+      surface?.dataset.recordsView === choice.view &&
+      surface.querySelector('iframe');
+    clear(keep);
     if (!status) {
       const unlock = node('a', 'Unlock your Vault');
       unlock.href = '/vault';
@@ -1131,9 +1254,15 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
             })
           );
       }
-      if (status.changing) mountSurface(host, ws, choice, receipt);
+      if (keep) {
+        for (const child of [...host.children])
+          if (child !== surface) host.insertBefore(child, surface);
+      } else if (status.changing) mountSurface(host, ws, choice, receipt);
     }
-  } else offerStart('');
+  } else {
+    clear(false);
+    offerStart('');
+  }
   if (details.vaults.length > 1) {
     const chooser = node('details', '');
     chooser.append(node('summary', 'Choose a Vault for this workspace'));

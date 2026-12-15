@@ -21,6 +21,9 @@ import (
 // There is one resumable draft per owner, workspace and Vault. No transcript,
 // provider history, grants, sign-in state or personal examples belong here.
 type designDraft struct {
+	Undo       []designStep  `json:"undo,omitempty"`
+	Redo       []designStep  `json:"redo,omitempty"`
+	Prior      *designStep   `json:"prior,omitempty"`
 	SavedNeeds []need        `json:"saved_needs,omitempty"`
 	Switch     *designSwitch `json:"switch,omitempty"`
 	Brief      brief         `json:"brief"`
@@ -33,7 +36,29 @@ type designDraft struct {
 	Turns      int           `json:"turns"`
 }
 
+// Comparison contains only host-defined presentation choices. Neither the
+// working records nor grants or source settings are part of a draft.
+type activeLayout struct {
+	Sections     []string `json:"sections"`
+	Compact      bool     `json:"compact,omitempty"`
+	PendingFirst bool     `json:"pending_first,omitempty"`
+}
+
+func (d Design) layout() *activeLayout {
+	v := &activeLayout{Compact: d.Compact, PendingFirst: d.PendingFirst}
+	for _, id := range d.order() {
+		if d.visible(id) {
+			v.Sections = append(v.Sections, id)
+		}
+	}
+	return v
+}
+
 type guideReply struct {
+	Current      *activeLayout     `json:"current,omitempty"`
+	CanUndo      bool              `json:"can_undo,omitempty"`
+	CanRedo      bool              `json:"can_redo,omitempty"`
+	Affected     string            `json:"affected,omitempty"`
 	EditOptions  []string          `json:"edit_options,omitempty"`
 	HasNeeds     bool              `json:"has_needs,omitempty"`
 	Needs        []needDescription `json:"needs,omitempty"`
@@ -46,6 +71,7 @@ type guideReply struct {
 	Focus        string            `json:"focus,omitempty"`
 	Interview    *interview        `json:"interview,omitempty"`
 	CanReframe   bool              `json:"can_reframe,omitempty"`
+	Preview      *Design           `json:"preview,omitempty"`
 	Proposal     *Design           `json:"proposal,omitempty"`
 	Sample       map[string]string `json:"sample,omitempty"`
 	Example      string            `json:"example,omitempty"`
@@ -377,15 +403,33 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		return
 	}
 	var stats *decisionStats
+	before := pending.snapshot()
 	switch c.Mode {
-	case "begin":
-		if pending != nil {
+	case "undo", "redo":
+		if pending == nil || text != "" {
+			conflict(w)
+			return
+		}
+		reply.Affected, e = pending.travel(c.Mode == "redo")
+	case "edit":
+		if pending == nil || pending.Focus != "" || c.Edit == nil || text != "" {
+			conflict(w)
+			return
+		}
+		e = pending.Design.edit(*c.Edit)
+		reply.Affected = c.Edit.Section
+	case "begin", "customize":
+		if pending != nil || c.Mode == "customize" && (out.Active == nil || text != "") {
 			conflict(w)
 			return
 		}
 		pending = &designDraft{ID: uuid.NewString(), Base: out.Revision, Created: ws.CreatedAt, Brief: brief{Needs: slices.Clone(saved)}}
 		if out.Active != nil {
 			pending.Design = *out.Active
+			before = pending.snapshot()
+			if c.Mode == "customize" {
+				break
+			}
 			if handled, err := pending.match(text, true); handled {
 				e = err
 			} else {
@@ -464,7 +508,10 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 				conflict(w)
 				return
 			}
-			if handled, err := pending.match(text, out.Active != nil); handled {
+			if edit, ok := pending.Design.layoutRequest(text, c.Selected); ok {
+				e = pending.Design.edit(edit)
+				reply.Affected = edit.Section
+			} else if handled, err := pending.match(text, out.Active != nil); handled {
 				e = err
 			} else {
 				pending.Design, stats, e = h.revise(ctx, c, pending)
@@ -483,13 +530,13 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		if stats != nil {
 			pending.Turns += stats.Calls
 		}
+		if c.Mode != "undo" && c.Mode != "redo" {
+			reply.Affected = pending.remember(before, reply.Affected)
+		}
+		reply.CanUndo, reply.CanRedo = len(pending.Undo) > 0, len(pending.Redo) > 0
 		pending.Base = out.Revision
 		d := pending.Design
 		if err := d.validate(out.Active); err != nil {
-			bad(w, 422, err.Error())
-			return
-		}
-		if err := out.checkRows(d); err != nil {
 			bad(w, 422, err.Error())
 			return
 		}
@@ -505,11 +552,18 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		if len(pending.Brief.Scope) > 0 {
 			reply.ScopeOptions = scopeOptions()
 		}
+		// A known outcome can be illustrated while we clarify direction,
+		// source or timing. This is not a proposal or a signed review yet.
+		if pending.Focus == "direction" && d.first("date") != "" ||
+			(pending.Focus == "source" || pending.Focus == "timing") && len(pending.Brief.Priorities) > 0 {
+			reply.Preview = &d
+		}
 		if pending.Focus == "" {
 			reply.Proposal, reply.Sample, reply.Example = &d, d.sample(), example
 			if out.Active != nil {
+				reply.Current = out.Active.layout()
 				reply.Changes = designChanges(*out.Active, d)
-				if len(reply.Changes) == 0 && len(reply.Needs) == 0 && len(saved) == 0 {
+				if c.Mode == "begin" && len(reply.Changes) == 0 && len(reply.Needs) == 0 && len(saved) == 0 {
 					bad(w, 422, "That design is already active. No change needed.")
 					return
 				}
@@ -517,11 +571,11 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			if out.Active == nil || len(reply.Changes) > 0 {
 				c.ID, c.Draft = pending.ID, version+1
 				reply.Review = h.sign(owner, ws, c, d)
-			} else {
+			} else if c.Mode == "begin" {
 				// A gap alone must not reactivate a design or reset automation.
 				saved = pending.Brief.Needs
 				pending = nil
-				reply.ID, reply.Brief, reply.Proposal = "", nil, nil
+				reply.ID, reply.Brief, reply.Proposal, reply.Current = "", nil, nil, nil
 				reply.HasNeeds = len(saved) > 0
 			}
 		}
@@ -561,6 +615,9 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 // A concise diff of the reviewed definitions, never a diff of user data.
 func designChanges(old, next Design) []string {
 	var changes []string
+	if !slices.Equal(old.order(), next.order()) {
+		changes = append(changes, "Reorder sections")
+	}
 	if old.Requires.Frequency != next.Requires.Frequency {
 		changes = append(changes, "Reminder suggestion: "+next.Requires.Frequency)
 	}
@@ -573,6 +630,9 @@ func designChanges(old, next Design) []string {
 		name          string
 		before, after bool
 	}{
+		{"summary", !old.HideSummary, !next.HideSummary},
+		{"entry form", !old.HideEntry, !next.HideEntry},
+		{"compact list", old.Compact, next.Compact},
 		{"search and chart", old.Dashboard, next.Dashboard},
 		{"unfinished entries first", old.PendingFirst, next.PendingFirst},
 		{"completion form", old.Form != "", next.Form != ""},

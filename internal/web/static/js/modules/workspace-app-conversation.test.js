@@ -96,6 +96,10 @@ test('an interview allows a different answer but does not consume unrelated turn
     '/help'
   ])
     assert.equal(designReply(turn, true), false, turn);
+  assert.equal(designReply('Move this above the card list.', false), true);
+  assert.equal(designReply('Move the file above the note', false), false);
+  assert.equal(designReply('Undo', false), true);
+  assert.equal(designReply('Hide this', false), true);
   assert.equal(designReply('Mostly the firing temperature', false), false);
   assert.equal(designReply('Actually, include my last revision', false), true);
 });

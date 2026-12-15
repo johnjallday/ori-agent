@@ -156,8 +156,15 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await choices.getByRole('button', { name: 'Continue' }).click();
     for (const name of ['Monthly statement review', 'Payment tracking', 'Subscription monitoring'])
       await choices.getByLabel(name).check();
+    const sheet = page.locator('.workspace-design-slot .design-preview');
+    await expect(sheet).toHaveCount(0);
     await snap('priorities');
     await choices.getByRole('button', { name: 'Continue' }).click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toContainText('Fictional preview');
+    await expect(sheet.locator('.design-examples > div')).toHaveCount(4);
+    await expect(page.locator('iframe.workspace-records')).toHaveCount(0);
+    await snap('live-overview');
     await expect(card).toContainText('fictional issuers');
     await expect(card).toContainText('Suggested frequency: monthly');
     await expect(card).toContainText('Needs setup');
@@ -177,8 +184,10 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await card.getByLabel('Credit cards count').fill('3');
     await choices.getByRole('button', { name: 'Continue' }).click();
     await expect(card).toContainText('Card 1 of 3');
+    await expect(sheet.locator('.design-examples > div')).toHaveCount(3);
     await say('What is due tomorrow? Reading check interrupted');
     await expect(card).toContainText('Paused');
+    await expect(sheet).toHaveCount(0);
     await expect.poll(() => wire.ordinary.has('interrupted')).toBeTruthy();
     await page.reload();
     await button('Resume workspace design').click();

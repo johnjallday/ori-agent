@@ -14,6 +14,10 @@ import (
 )
 
 type Design struct {
+	Order        []string     `json:"order,omitempty"`
+	HideEntry    bool         `json:"hide_entry,omitempty"`
+	HideSummary  bool         `json:"hide_summary,omitempty"`
+	Compact      bool         `json:"compact,omitempty"`
 	ManualOnly   bool         `json:"manual_only,omitempty"`
 	Requires     Requirements `json:"requires"`
 	Statements   bool         `json:"statements,omitempty"`
@@ -61,6 +65,9 @@ var (
 )
 
 func (d Design) validate(current *Design) error {
+	if !d.validOrder() {
+		return errLayout
+	}
 	if d.ManualOnly && !d.Statements || !d.validRequirements() || d.PendingFirst && d.first("check") == "" {
 		return errDesign
 	}

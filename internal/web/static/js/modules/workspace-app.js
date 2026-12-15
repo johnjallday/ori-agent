@@ -208,6 +208,16 @@ function compose() {
   }
   return pane;
 }
+function layoutDescription(d) {
+  const labels = {
+    entry: !d.hide_entry && 'Entry form',
+    summary: !d.hide_summary && 'Summary',
+    dashboard: d.dashboard && 'Dashboard',
+    list: 'List'
+  };
+  const order = (d.order || Object.keys(labels)).map(id => labels[id]).filter(Boolean);
+  return `${order.join(' → ')}.${d.compact ? ' Compact rows.' : ''}${d.pending_first ? ' Unfinished entries first.' : ''}`;
+}
 function showReview(review, requestText = '') {
   const d = review.proposal;
   const pane = el('section');
@@ -221,6 +231,9 @@ function showReview(review, requestText = '') {
     )
   );
   const preview = el('aside');
+  if (state.active)
+    preview.append(el('p', `Active on Overview: ${layoutDescription(state.active)}`));
+  preview.append(el('p', `Proposed on Overview: ${layoutDescription(d)}`));
   if (d.requires?.frequency)
     preview.append(
       el(
@@ -261,7 +274,7 @@ function showReview(review, requestText = '') {
   if (state.active)
     preview.append(
       note(
-        `Replaces the current view. Keeps ${state.records?.length || 0} records and resets automation to off. No access restored.`
+        `Replaces the current view. Keeps ${state.records?.length || 0} records and corrections. Reminders, calculations and source replay reset to off. No access restored.`
       )
     );
   pane.append(preview);
@@ -429,9 +442,8 @@ function entryAction() {
   if (/ies$/.test(noun)) return `Add ${noun.slice(0, -3)}y`;
   return noun.endsWith('s') && !noun.endsWith('ss') ? `Add ${noun.slice(0, -1)}` : 'Add record';
 }
-function loanSummary(pane, rows) {
+function loanSummary(pane, rows, list) {
   const d = state.active;
-  if (!d.fields.some(f => f.name === 'Returned')) return;
   const open = rows.filter(r => r.values.Returned !== 'true');
   const twoWays = d.fields.some(f => f.name === 'Lent out');
   const today = new Date();
@@ -469,7 +481,7 @@ function loanSummary(pane, rows) {
     for (const label of ['All', 'Borrowed', 'Lent']) {
       const tab = button(label, () => {
         for (const b of bar.children) b.setAttribute('aria-pressed', String(b === tab));
-        for (const a of pane.querySelectorAll('article'))
+        for (const a of list.querySelectorAll('article'))
           a.classList.toggle('other-direction', label !== 'All' && a.dataset.direction !== label);
       });
       tab.setAttribute('aria-pressed', String(label === 'All'));
@@ -485,13 +497,14 @@ function records() {
     const key = state.active.fields.find(f => f.kind === 'check')?.name;
     rows.sort((a, b) => Number(a.values[key] === 'true') - Number(b.values[key] === 'true'));
   }
-  pane.append(
-    row(
-      el('h2', state.active.collection),
-      button(proof ? entryAction() : 'Add record', () => recordEditor(), true)
-    )
-  );
-  if (proof && state.active.statements) {
+  const d = state.active;
+  const entry = row(button(proof ? entryAction() : 'Add record', () => recordEditor(), true));
+  const summary = el('div');
+  const dashboard = el('div');
+  const list = el('div');
+  pane.append(el('h2', d.collection));
+  if (!proof) pane.append(entry);
+  if (proof && d.statements) {
     const stats = el('div', null, 'tally');
     const known = rows.filter(r => r.values.Balance && r.values['Due date']);
     for (const [label, value] of [
@@ -503,11 +516,19 @@ function records() {
       cell.append(el('strong', value), el('span', label));
       stats.append(cell);
     }
+    summary.append(stats);
+    // Safety information isn't a customizable section.
     pane.append(
-      stats,
       note('Payment and review are separate. Only issuer-confirmed postings reduce what is owed.')
     );
-  } else if (proof) loanSummary(pane, rows);
+  } else if (proof && d.fields.some(f => f.name === 'Returned')) loanSummary(summary, rows, list);
+  else if (proof) {
+    const stats = el('div', null, 'tally');
+    const cell = el('div');
+    cell.append(el('strong', rows.length), el('span', d.collection));
+    stats.append(cell);
+    summary.append(stats);
+  }
   if (state.active.dashboard) {
     const filter = input('', 'search');
     const key = state.active.fields.find(f => f.kind === 'check')?.name;
@@ -515,16 +536,28 @@ function records() {
       for (const a of pane.querySelectorAll('article'))
         a.hidden = !a.textContent.toLowerCase().includes(filter.value.toLowerCase());
     };
-    pane.append(field('Filter records', filter));
+    dashboard.append(field('Filter records', filter));
     if (key && rows.length) {
       const meter = el('meter');
       meter.max = rows.length;
       meter.value = rows.filter(r => r.values[key] === 'true').length;
-      pane.append(row(el('span', `${key}: ${meter.value} of ${rows.length}`), meter));
+      dashboard.append(row(el('span', `${key}: ${meter.value} of ${rows.length}`), meter));
     }
   }
+  const sections = {
+    entry: proof && !d.hide_entry && entry,
+    summary: proof && !d.hide_summary && summary,
+    dashboard: d.dashboard && dashboard,
+    list
+  };
+  for (const name of d.order || Object.keys(sections)) {
+    if (!sections[name]) continue;
+    sections[name].dataset.section = name;
+    pane.append(sections[name]);
+  }
+  if (proof && d.pending_first) list.append(note('Unfinished entries first'));
   if (!rows.length)
-    pane.append(
+    list.append(
       el(
         'p',
         proof
@@ -550,8 +583,17 @@ function records() {
       );
       grid.append(col);
     }
+    let fields = grid;
+    if (proof && d.compact) {
+      const key = d.fields.find(f => f.kind === 'check');
+      const label = record.values[d.fields[0].name] || 'View entry';
+      fields = details(
+        key ? `${label} · ${key.name}: ${record.values[key.name] === 'true' ? 'Yes' : 'No'}` : label
+      );
+      fields.append(grid);
+    }
     article.append(
-      grid,
+      fields,
       note(
         `${record.source} · ${new Date(record.updated).toLocaleString()}${record.corrected ? ' · Corrected' : ''}`
       ),
@@ -586,7 +628,7 @@ function records() {
       );
       article.append(form);
     }
-    pane.append(article);
+    list.append(article);
   }
   return pane;
 }

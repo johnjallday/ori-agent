@@ -45,6 +45,8 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Selected    string            `json:"selected,omitempty"`
+	Edit        *layoutEdit       `json:"edit,omitempty"`
 	Need        *need             `json:"need,omitempty"`
 	Answers     []selection       `json:"answers,omitempty"`
 	Draft       int64             `json:"draft"`
@@ -205,7 +207,16 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	data, n, err := h.Vault.WorkspaceApp(ctx, c.Vault, owner, ws.ID, 0, nil)
 	var out response
 	out.Revision = n
-	if err != nil || n > 0 && json.Unmarshal(data, &out.State) != nil {
+	// The Vault stores a single authenticated blob. Discovery and access
+	// polling need its revision and definition, never decoded record values.
+	var target any = &out.State
+	if c.Action == "guide" || c.Action == "access" {
+		target = &struct {
+			Active  **Design `json:"active"`
+			Applied *string  `json:"applied"`
+		}{&out.Active, &out.Applied}
+	}
+	if err != nil || n > 0 && json.Unmarshal(data, target) != nil {
 		bad(w, 423, "Unlock the selected Vault, then reopen the app.")
 		return
 	}
