@@ -16,6 +16,7 @@ type need struct {
 
 type needDescription struct {
 	need
+	Offer  string   `json:"offer,omitempty"`
 	Labels []string `json:"labels"`
 	Gap    string   `json:"gap"`
 }
@@ -61,7 +62,7 @@ func describeNeeds(needs []need) []needDescription {
 	for _, n := range needs {
 		for _, limit := range limits {
 			if limit.id == n.ID {
-				out = append(out, needDescription{n, limit.labels, limit.gap})
+				out = append(out, needDescription{need: n, Labels: limit.labels, Gap: limit.gap})
 			}
 		}
 	}

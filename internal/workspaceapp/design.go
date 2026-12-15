@@ -47,6 +47,7 @@ type Record struct {
 	Corrected bool              `json:"corrected"`
 }
 type State struct {
+	Categorized bool                  `json:"categorized,omitempty"`
 	Children    map[string][]Record   `json:"children,omitempty"`
 	Applied     string                `json:"applied,omitempty"`
 	Routine     *Routine              `json:"routine,omitempty"`
@@ -314,6 +315,9 @@ type Designer func(context.Context, string, string) (Design, error)
 const DesignerPrompt = `Propose one collection for the user's goal. Reply only with JSON {"collection":"Short plural noun","fields":[{"name":"Name","kind":"text","required":true}]}. Add useful fields; kind is text, date, number, check (boolean) or link to another row. Include a date for deadlines, a check for completion. Use short generic labels with letters and spaces only. Do not include personal data or values. Never request access or perform actions.`
 
 func (s State) checkRows(d Design) error {
+	if err := s.checkCoverage(d); err != nil {
+		return err
+	}
 	for _, r := range s.Records {
 		for _, f := range d.Fields {
 			if f.Required && r.Values[f.Name] == "" {

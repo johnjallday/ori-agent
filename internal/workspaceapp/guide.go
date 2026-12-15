@@ -389,7 +389,7 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			} else if active.first("date") != "" {
 				reply.EditOptions = append(reply.EditOptions, "Add upcoming dates chart")
 			}
-			if active.Transactions && !active.Analysis {
+			if active.Transactions && !active.Analysis && out.Categorized {
 				reply.EditOptions = append(reply.EditOptions, "Review category spending chart")
 			}
 			if !active.Statements && !active.Analysis {
@@ -567,6 +567,10 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			bad(w, 422, err.Error())
 			return
 		}
+		if err := out.checkCoverage(d); err != nil {
+			bad(w, 422, err.Error())
+			return
+		}
 		example, err := d.test(ctx, h.Isolation)
 		if err != nil {
 			bad(w, 422, err.Error())
@@ -636,6 +640,7 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		return
 	}
 	reply.Draft = revision
+	out.describeReadiness(reply.Needs, reply.ID == "")
 	send(w, reply)
 }
 

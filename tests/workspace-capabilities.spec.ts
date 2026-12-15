@@ -50,7 +50,8 @@ test('review related workspace records without disclosing them', async ({
     const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
     const card = page.locator('.workspace-design').last();
     const comparison = card.locator('.design-comparison');
-    const { app, pane, press, teach, expand } = recordsOnOverview(page);
+    const { app, pane, press, teach, expand, issuer } = recordsOnOverview(page);
+    const replay = issuer('Pine Green').getByLabel('Replay');
     const snap = (name: string) =>
       page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
     const create = async (name: string) => {
@@ -67,6 +68,10 @@ test('review related workspace records without disclosing them', async ({
       await expect(pane).toContainText(text);
       if (await button('Close personal assistant').isVisible())
         await button('Close personal assistant').click();
+    };
+    const say = async (text: string) => {
+      await page.locator('#personalAssistantInput').fill(text);
+      await page.locator('#personalAssistantForm [type="submit"]').click();
     };
     const edit = async (name: string) => {
       await button('Design this workspace').click();
@@ -92,7 +97,18 @@ test('review related workspace records without disclosing them', async ({
     const report = pane.locator('.ledger-report').first();
     await report.scrollIntoViewIfNeeded();
     await snap('known-total');
-    await edit('Add linked transactions');
+    await button('Design this workspace').click();
+    await expect(card).toContainText('What would you like to change?');
+    await say('Add spending by category and a live bank connection');
+    const needs = card.locator('.discovery-needs');
+    await expect(needs).toContainText('Live bank access is unavailable');
+    await expect(needs).toContainText('Add local categorization');
+    await expect(button('Build it')).toHaveCount(0);
+    await needs.locator('article').last().scrollIntoViewIfNeeded();
+    await snap('spending-gap');
+    await page.reload();
+    await button('Still wanted').click();
+    await needs.getByRole('button', { name: 'Add linked transactions' }).click();
     await expect(comparison).toContainText('transaction links');
     await snap('transaction-review');
     await apply('Not linked');
@@ -102,7 +118,14 @@ test('review related workspace records without disclosing them', async ({
     await expect(bill).toContainText('Posted · Music');
     await bill.scrollIntoViewIfNeeded();
     await snap('linked-posting');
-    await edit('Review category spending chart');
+    await page.reload();
+    await button('Still wanted').click();
+    await expect(needs).toContainText('Categorized postings are available');
+    await expect(pane).not.toContainText('Spending by category');
+    await needs.locator('article').last().scrollIntoViewIfNeeded();
+    await snap('ready-to-review');
+    await needs.getByRole('button', { name: 'Review category spending chart' }).click();
+    await expect(comparison).toContainText('source drill-down');
     await apply('Spending by category');
     await expect(report).toContainText('Known total · 12.00');
     await expect(report).toContainText('Outside spending totals · 2');
@@ -111,6 +134,8 @@ test('review related workspace records without disclosing them', async ({
     await snap('category-chart');
     await report.getByRole('button', { name: /CloudMusic/ }).click();
     await expect(bill).toBeFocused();
+    await bill.getByLabel('Correct due date').fill('2030-06-21');
+    await press('Save date', bill);
     await edit('Add upcoming payments chart');
     const windowPreview = page.locator('.design-preview .design-window');
     await expect(windowPreview).toContainText('Known in window · 200.00');
@@ -125,6 +150,34 @@ test('review related workspace records without disclosing them', async ({
     await expect(upcoming.getByText(/Pine Blue/)).toBeVisible();
     await upcoming.scrollIntoViewIfNeeded();
     await snap('upcoming');
+    await press('Review rollback');
+    await expect(pane.locator('aside')).toContainText(
+      'Component: 30-day chart by Due date (remaining) → none'
+    );
+    await pane
+      .locator('aside')
+      .getByText(/Changes: Component/)
+      .scrollIntoViewIfNeeded();
+    await snap('rollback-review');
+    await press('Apply this version');
+    await expect(upcoming).toHaveCount(0);
+    await expect(bill).toContainText('Posted · Music');
+    await expect(bill).toContainText('2030-06-21');
+    await expect(bill).toContainText('Corrected');
+    await expect(replay).toHaveValue('off');
+    await expect(pane).toContainText('Reminder routine · off');
+    await button('Design this workspace').click();
+    await expect(card).toContainText('What would you like to change?');
+    await say('Add upcoming payments component and send records');
+    await expect(card).toContainText('unsupported');
+    await expect(button('Build it')).toHaveCount(0);
+    await snap('unsafe-refused');
+    await button('Close personal assistant').click();
+    await page.reload();
+    await expect(upcoming).toHaveCount(0);
+    await expect(bill).toContainText('2030-06-21');
+    await expect(report).toContainText('Known total · 12.00');
+    await expect(replay).toHaveValue('off');
 
     for (const [topic, name, related, add] of [
       ['library', 'Library loans', 'Books', 'Add library loan'],

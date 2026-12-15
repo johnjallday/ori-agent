@@ -78,6 +78,7 @@ type choice struct {
 }
 type response struct {
 	State
+	Changes  []string                     `json:"changes,omitempty"`
 	Facts    map[string]statementFacts    `json:"facts,omitempty"`
 	Pages    map[string]map[string]string `json:"pages,omitempty"`
 	Insights map[string][]string          `json:"insights,omitempty"`
@@ -217,9 +218,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	var target any = &out.State
 	if c.Action == "guide" || c.Action == "access" {
 		target = &struct {
-			Active  **Design `json:"active"`
-			Applied *string  `json:"applied"`
-		}{&out.Active, &out.Applied}
+			Active      **Design `json:"active"`
+			Applied     *string  `json:"applied"`
+			Categorized *bool    `json:"categorized"`
+		}{&out.Active, &out.Applied, &out.Categorized}
 	}
 	if err != nil || n > 0 && json.Unmarshal(data, target) != nil {
 		bad(w, 423, "Unlock the selected Vault, then reopen the app.")
@@ -280,7 +282,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 				conflict(w)
 				return
 			}
-			c.Proposal = out.Previous
+			c.Proposal = out.rollbackDesign()
 		}
 		d, err := h.propose(ctx, c, out.State)
 		if err != nil {
@@ -293,7 +295,11 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 			return
 		}
 		// Do not return an old record snapshot after an inference wait.
-		send(w, response{Revision: n, Proposal: &d, Sample: d.sample(), Review: h.sign(owner, ws, c, d), Example: example})
+		preview := response{Revision: n, Proposal: &d, Sample: d.sample(), Review: h.sign(owner, ws, c, d), Example: example}
+		if out.Active != nil {
+			preview.Changes = designChanges(*out.Active, d)
+		}
+		send(w, preview)
 		return
 	}
 	out.Calculated = nil
@@ -330,6 +336,9 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		for _, p := range out.Sources {
 			p.Mode = "off"
 			p.Preview = nil
+			if p.Phase == "tested" {
+				p.Phase = "proposed"
+			}
 		}
 	case "complete":
 		err = out.complete(c.ID)

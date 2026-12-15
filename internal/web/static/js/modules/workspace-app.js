@@ -236,6 +236,12 @@ function showReview(review, requestText = '') {
   if (state.active)
     preview.append(el('p', `Active on Overview: ${layoutDescription(state.active)}`));
   preview.append(el('p', `Proposed on Overview: ${layoutDescription(d)}`));
+  if (state.active)
+    preview.append(
+      note(
+        `Changes: ${review.changes?.join(' · ') || 'No view changes'}. Existing fields and linked collections stay in place.`
+      )
+    );
   if (d.requires?.frequency)
     preview.append(
       el(
@@ -291,7 +297,7 @@ function showReview(review, requestText = '') {
   if (state.active)
     preview.append(
       note(
-        `Replaces the current view. Keeps ${state.records?.length || 0} records and corrections. Reminders, calculations and source replay reset to off. No access restored.`
+        `Replaces the current view. Keeps ${state.records?.length || 0} records and corrections, plus ${Object.values(state.children || {}).reduce((n, rows) => n + rows.length, 0)} linked entries. Reminders, calculations and source replay reset to off. Pending source previews are discarded. No access restored.`
       )
     );
   pane.append(preview);
