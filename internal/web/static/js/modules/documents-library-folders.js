@@ -1,3 +1,5 @@
+import { collectionContext } from './documents-library-history.js';
+
 // One report revision owns both editors. Never resolve membership by title,
 // filename search or a document ID.
 export async function documentsChoice(id, fields) {
@@ -96,7 +98,7 @@ export function libraryCollection(ui, handoff) {
       render
     );
   }
-  function render({ data }) {
+  function render({ data, previous }) {
     const group = data.group;
     const choose = (action, fields) =>
       run(
@@ -108,7 +110,7 @@ export function libraryCollection(ui, handoff) {
           document.dispatchEvent(
             new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: id } })
           );
-          return { data: next };
+          return { data: next, previous: data };
         },
         render
       );
@@ -174,6 +176,7 @@ export function libraryCollection(ui, handoff) {
         );
       body.append(button('Undo', () => choose('undo_collection')));
     }
+    collectionContext(ui, data, previous);
   }
   return open;
 }

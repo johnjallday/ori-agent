@@ -1,3 +1,4 @@
+import { collectionContext } from './documents-library-history.js';
 import { collectionEditor, documentsChoice } from './documents-library-folders.js';
 
 // The owner sees the saved listing, never a live directory browser. Keep the
@@ -32,7 +33,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
     return control;
   }
   const request = fields => documentsChoice(draft.workspace_id, fields);
-  function draw(data, message = '') {
+  function draw(data, message = '', previous = null) {
     const folders = data.folders || [],
       files = data.files || [];
     const pending = folders.filter(name => !Object.hasOwn(data.listed || {}, name));
@@ -58,7 +59,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
         // revision in the next opening. Never replace a newer editor.
         if (draft.first_look?.revision === revision) draft.first_look = next;
         if (!panel.contains(title)) return;
-        draw(next, receipt);
+        draw(next, receipt, data);
         panel.querySelector('h2').focus();
       } catch {
         status.textContent =
@@ -89,6 +90,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       close: () => host.close(),
       redraw: () => draw(data)
     });
+    collectionContext({ body: panel, node, button, id: draft.workspace_id }, data, previous);
     if (data.can_ask) {
       const retry = node('details', '');
       retry.append(

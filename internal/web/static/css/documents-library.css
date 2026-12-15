@@ -169,6 +169,22 @@
 .documents-library details button {
   margin: 0.4rem 0.5rem 0.4rem 0;
 }
+.collection-context:not(:empty) {
+  margin-block: 0.9rem;
+  padding: 0.8rem 1rem;
+  border-inline-start: 3px solid var(--accent, var(--bs-success));
+  background: color-mix(in srgb, var(--accent, var(--bs-success)) 6%, transparent);
+}
+.collection-context :is(button, textarea) {
+  margin: 0.5rem 0.4rem 0 0;
+}
+.collection-context small,
+.collection-history small {
+  display: block;
+}
+.collection-history p {
+  margin: 0.8rem 0 0;
+}
 .folder-collection-editor {
   min-width: 0;
   padding: 1rem;

@@ -5,7 +5,31 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
+
+func TestDocumentsCollectionHistoryCannotConfirmPreferenceAfterUndo(t *testing.T) {
+	l, a, v := documentsFixture(t, "UAD A", "UAD B", "UAD C")
+	s := l.svc
+	base := t.TempDir()
+	s.deps.OrganizationMemory = workspace.NewMemoryStore(preferenceFolder(func(string) (string, error) { return base, nil }))
+	v, err := s.ChooseDocuments(t.Context(), a.Owner, a.WorkspaceID, DocumentsChoice{Action: "save_collection", Revision: v.Revision, Name: "Music", Folders: v.Members[:2]})
+	if err != nil || v.Suggestion == nil || v.Suggestion.Name != "UAD" || len(v.Suggestion.Folders) != 3 {
+		t.Fatal(v, err)
+	}
+	p, err := s.InterviewPreference(t.Context(), a.Owner, a.WorkspaceID, a.Agent)
+	if err != nil || p.Text != "" || p.ReportRevision != v.Revision {
+		t.Fatal(p, err)
+	}
+	v, err = s.ChooseDocuments(t.Context(), a.Owner, a.WorkspaceID, DocumentsChoice{Action: "undo_collection", Revision: v.Revision})
+	if err != nil || !v.History[0].Undone || v.Group != nil {
+		t.Fatal(v, err)
+	}
+	if s.SaveInterviewPreference(t.Context(), a.Owner, a.WorkspaceID, a.Agent, p.Revision, "Keep UAD C separate.") == nil {
+		t.Fatal("stale correction authorized a preference")
+	}
+}
 
 func TestDocumentsCollectionFromKeepIsExplicitAndAtomic(t *testing.T) {
 	l, _, v := documentsFixture(t, "UAD A", "UAD B", "UAD C", "Other")

@@ -69,7 +69,19 @@ test('First look and Library share a single decision without a filename grant', 
     await expect(shortcut).toContainText('Music Production');
     await shortcut.scrollIntoViewIfNeeded();
     await overview.screenshot({ path: `${evidence}/overview.png` });
+    const opened = page.waitForResponse(
+      r =>
+        r.url().endsWith('/documents-first-look') &&
+        r.request().postDataJSON().action === 'collection'
+    );
     await shortcut.press('Enter');
+    const response = await opened;
+    const endpoint = response.url();
+    const memory = async () => {
+      const r = await request.get(endpoint.replace(/documents-first-look$/, 'memory'));
+      expect(r.ok()).toBeTruthy();
+      return r.text();
+    };
     const rows = library.locator('article');
     await expect(rows).toHaveCount(4);
     for (const name of music) await expect(library).toContainText(name);
@@ -86,6 +98,59 @@ test('First look and Library share a single decision without a filename grant', 
     await expect(original).toHaveAttribute('aria-expanded', 'false');
     await shot('files');
     await page.getByRole('button', { name: 'Overview', exact: true }).first().click();
+    await shortcut.click();
+    await expect(rows).toHaveCount(4);
+    const before = await memory();
+    const correct = async () => {
+      await lib('Edit collection').click();
+      await library.getByLabel('Pro Tools').uncheck();
+      await lib('Save changes').click();
+      await expect(rows).toHaveCount(3);
+    };
+    await correct();
+    await lib('Just this collection').click();
+    await expect(library).toContainText('Memory is unchanged');
+    await shot('just-this');
+    await lib('Undo').click();
+    await expect(rows).toHaveCount(4);
+    expect(await memory()).toEqual(before);
+    await library.getByText('Collection history', { exact: true }).click();
+    const history = library.locator('.collection-history');
+    await expect(history).toContainText('Left separate: Pro Tools');
+    await expect(history).toContainText('Undone');
+    await history.scrollIntoViewIfNeeded();
+    await shot('history');
+    await correct();
+    await lib('Remember preference').click();
+    const wording = library.getByLabel('Preference wording');
+    await expect(wording).toHaveValue(/Pro Tools/);
+    expect(await memory()).toEqual(before);
+    const rule = 'Keep Pro Tools separate from Music Production.';
+    await wording.fill(rule);
+    await shot('wording');
+    await lib('Save preference').click();
+    await expect(library).toContainText('Saved in workspace Memory');
+    expect(await memory()).toContain(rule);
+    await lib('Undo').click();
+    await expect(rows).toHaveCount(4);
+    await lib('Undo').click();
+    await expect(library.getByLabel('Collection name')).toHaveValue('Music Production');
+    await expect(library).toContainText(`Your organizing preference: ${rule}`);
+    await expect(library).toContainText('Also in this suggestion: Pro Tools');
+    await lib('Correct preference').scrollIntoViewIfNeeded();
+    await shot('later-suggestion');
+    await lib('Correct preference').click();
+    await wording.fill('Keep Pro Tools separate until the mix is final.');
+    await lib('Save preference').click();
+    await expect(library).toContainText('until the mix is final');
+    page.once('dialog', d => d.accept());
+    await lib('Forget preference').click();
+    await expect(library).toContainText('Preference forgotten');
+    expect(await memory()).not.toContain('documents-organizing-');
+    await shot('forgotten');
+    await lib('Save collection').click();
+    await expect(rows).toHaveCount(4);
+    await lib('Close').click();
     await shortcut.click();
     await expect(rows).toHaveCount(4);
     const old = join(root, 'FabFilter');

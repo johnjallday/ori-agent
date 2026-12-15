@@ -39,7 +39,14 @@ type DocumentsListing struct {
 	Partial bool           `json:"partial,omitempty"`
 }
 
+type FolderSuggestion struct {
+	Name    string   `json:"name"`
+	Folders []string `json:"folders"`
+	Reason  string   `json:"reason"`
+}
+
 type DocumentsSummary struct {
+	Suggestion  *FolderSuggestion           `json:"suggestion,omitempty"`
 	Favorites   []string                    `json:"favorites,omitempty"`
 	ObservedAt  time.Time                   `json:"observed_at"`
 	Observation string                      `json:"observation"`
@@ -171,6 +178,13 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		out.localGroup()
 	}
 	out.applyAdvice(d)
+	if len(d.Decisions) > 0 && len(out.Members) > 0 {
+		name := out.GroupName
+		if name == "" {
+			name = out.Prefix
+		}
+		out.Suggestion = &FolderSuggestion{Name: name, Folders: out.Members, Reason: out.Observation}
+	}
 	out.History = d.Decisions
 	out.Group = lastDecision(d.Decisions)
 	if out.Group != nil {
