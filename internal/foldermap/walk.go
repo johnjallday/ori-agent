@@ -485,9 +485,8 @@ func (w *walker) list(rel string) (Folder, error) {
 	}
 	f.Kinds = len(extensions)
 	// An app's own backup folder is listed, never a project, and never walked
-	// into (IsBackupFolder). The folder it sits in holds no project file: one
-	// that does is closed before its subfolders are reached.
-	if rel != "" && folderdigest.IsBackupFolder(path.Base(rel), formats, nil) {
+	// into (IsBackupFolder).
+	if rel != "" && w.backupFolder(rel, formats) {
 		f.State, f.MarkerFiles = StateClosed, 0
 		return f, nil
 	}
@@ -521,6 +520,42 @@ func (w *walker) list(rel string) (Folder, error) {
 		w.queue = append(w.queue, child)
 	}
 	return f, nil
+}
+
+// backupFolder asks the backup-folder rule of a listed folder. In a fresh walk
+// the folder it sits in holds no project file, since one that does is closed
+// before its subfolders are reached; a map saved before a format was known may
+// have walked one, so the folder it sits in is listed when this folder's name
+// and contents could make it a backup folder.
+func (w *walker) backupFolder(rel string, formats map[string]bool) bool {
+	name := path.Base(rel)
+	// With the folder's own formats standing in for its parent's, the rule
+	// answers whether any app keeps a backup folder of this name and contents.
+	if !folderdigest.IsBackupFolder(name, formats, formats) {
+		return false
+	}
+	if folderdigest.IsBackupFolder(name, formats, nil) {
+		return true
+	}
+	parent := path.Dir(rel)
+	if parent == "." {
+		parent = ""
+	}
+	entries, large, _, err := readDirBounded(w.abs(parent), LargeFolderEntries, false)
+	if err != nil || large {
+		return false
+	}
+	held := make(map[string]bool)
+	for _, entry := range entries {
+		entryName := entry.Name()
+		if entry.Type()&os.ModeSymlink != 0 || strings.HasPrefix(entryName, ".") || strings.HasSuffix(entryName, ".icloud") {
+			continue
+		}
+		if marker, ok := folderdigest.MatchMarker(entryName, entry.IsDir()); ok && marker.ProjectFormat != "" {
+			held[marker.ProjectFormat] = true
+		}
+	}
+	return folderdigest.IsBackupFolder(name, formats, held)
 }
 
 func (w *walker) abs(rel string) string {

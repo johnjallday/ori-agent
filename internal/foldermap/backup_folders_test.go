@@ -41,6 +41,18 @@ func TestWalk_BackupFoldersAreListedButNoProjects(t *testing.T) {
 		t.Fatalf("five songs of two apps make a Base: %+v", facts.Portfolio)
 	}
 
+	// A map saved before .ptx was a project walked the session folder and left
+	// its backups unopened; continuing it lists the folder it sits in to tell.
+	old := build(t, "Song/Song.ptx", "Song/Session File Backups/Song.bak.001.ptx")
+	saved := &Map{Version: MapVersion, Folders: []Folder{{Path: "", State: StateWalked, Subfolders: 1},
+		{Path: "Song", State: StateWalked, Files: 1, Subfolders: 1}, {Path: "Song/Session File Backups", State: StateUnopened}}}
+	if err := Continue(old, saved, nil, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if continued, _ := saved.Folder("Song/Session File Backups"); continued.State != StateClosed || continued.IsProject() {
+		t.Fatalf("Pro Tools' backups on a continued map: %+v", continued)
+	}
+
 	// Four songs and FL Studio's backup folder are four, short of a Base.
 	root = build(t, "A/A.flp", "B/B.flp", "C/C.flp", "D/D.flp", "Backup/A (autosave).flp")
 	if _, facts = walk(t, root); facts.Portfolio != nil || len(facts.Members) != 4 {

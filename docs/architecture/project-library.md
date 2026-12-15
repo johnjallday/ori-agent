@@ -399,20 +399,30 @@ songs (fl-studio-pro-tools-songs requirements 14 to 19).
   from the formats the folder and the folder it sits in directly hold: a
   folder counts only while it holds that app's project files, so a "Backup" of
   Live sets beside the song folders, or one holding another app's project, is
-  any other folder. Every scan asks it of each folder it finds inside the
-  folder it started in, never of that folder itself: the linked folder (and a
-  scoped scan's folder) is the owner's choice, and the folder it sits in is not
-  the scan's to list.
+  any other folder. It is asked of every folder below the linked folder that
+  could become a song, never of the linked folder itself: that is the owner's
+  choice, and the folder it sits in is not Ori's to list. Where the caller has
+  not listed the folder's parent (a scoped scan's own folder, a song folder
+  Files moved, a folder map saved earlier) the parent is listed, and only when
+  the folder's name and contents could make it a backup folder
+  (`backupFolderAt`, `walker.backupFolder`).
 - **Where it is asked.** The Base's top-level and scoped scan (`discoverAt`:
-  the backup folder is listed to tell, then skipped and never a known scope),
-  "Scan folder and subfolders" (`discoverTree`: not listed as a song, nothing
-  inside it queued, removed from `known_scopes`), the first look's digest
-  (`Candidate.Backup`, which carries no project signal, so the collection,
-  portfolio and project counts behind the Set up Base card leave it out) and
-  the folder map (`foldermap` closes it with no marker: listed, not walked,
-  not a member). The folder map never reaches Live's or Pro Tools' backup
-  folder: their song folder is closed first. The tree scan's skip of any
-  folder named "Backups" stays.
+  a backup child is listed to tell, then skipped and never a known scope; a
+  scoped scan started in a backup folder lists nothing, and one whose parent
+  cannot be read lists nothing and is partial), "Scan folder and subfolders"
+  (`discoverTree`: not listed as a song, nothing inside it queued, removed
+  from `known_scopes`), a move in Files (`FollowLinkedMove`: a backup folder
+  that moved with its song folder is not followed, so its old row stays not
+  available where it was), the first look's digest (`Candidate.Backup`, which
+  carries no project signal, so the collection, portfolio and project counts
+  behind the Set up Base card leave it out) and the folder map (`foldermap`
+  closes it with no marker: listed, not walked, not a member). A fresh folder
+  map never reaches Live's or Pro Tools' backup folder, since their song folder
+  is closed first; continuing a map saved before `.ptx` was a project does,
+  and lists the folder it sits in. The top-level scan still records a
+  grandchild it never listed (`Song/Backup`) as a known scope; a scan started
+  there lists nothing. The tree scan's skip of any folder named "Backups"
+  stays.
 - **A Base that exists.** A row it holds for such a folder (Live's backups were
   listed by "Scan folder and subfolders" before) is covered by a complete scan
   and not seen, so it turns "no longer found" (`unavailable`) as any missing

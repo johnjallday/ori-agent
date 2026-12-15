@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // writeTree writes empty files at the given slash paths below base, making the
@@ -277,6 +279,99 @@ func TestBackupFolders_BackupsIsStillSkipped(t *testing.T) {
 	_, doc := scanTreeOf(t, r, scope, root, "tree")
 	if got := songFolders(doc, root); !mapsEqual(got, map[string]string{"Song": "available"}) {
 		t.Fatalf("listed %v", got)
+	}
+}
+
+// A scan started in a folder the top-level scan only saw from above (a known
+// scope it never listed) asks the rule of that folder too: a backup folder
+// lists nothing, and an old row there turns "no longer found".
+func TestBackupFolders_AScopedScanOfABackupFolderListsNothing(t *testing.T) {
+	base := newBase(t)
+	music := filepath.Join(base, "Music")
+	writeTree(t, music, "One/One.ptx", "One/Session File Backups/One.bak.001.ptx", "Two/Backup/Two.als")
+	r, scope, _, root := connectSideBySideRoot(t, music)
+	doc := scanSideBySide(t, r, scope, root, "top")
+	scopeID := func(folder string) string {
+		t.Helper()
+		for _, scan := range doc.Scans {
+			for _, known := range scan.KnownScopes {
+				if filepath.ToSlash(known.RelativeFolder) == folder {
+					return known.ID
+				}
+			}
+		}
+		t.Fatalf("no known scope %s", folder)
+		return ""
+	}
+	scoped := func(folder, key string) Document {
+		t.Helper()
+		id := scopeID(folder)
+		current, err := r.library.Read(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		review, err := r.ReviewScopedScan(scope, root.ID, id, current.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scan, _, err := r.CommitScopedScan(context.Background(), scope, root.ID, id, review.Token, key)
+		if err != nil || scan.Status != "complete" {
+			t.Fatalf("scoped scan %s: %+v %v", key, scan, err)
+		}
+		if doc, err = r.library.Read(scope); err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	if got := songFolders(scoped("One/Session File Backups", "sessions-backup"), root); !mapsEqual(got, map[string]string{"One": "available"}) {
+		t.Fatalf("a scan started in Pro Tools' backups listed %v", got)
+	}
+	// Before Two holds its own set, its "Backup" is a song folder of its own.
+	if got := songFolders(scoped("Two/Backup", "two-backup-before"), root); got["Two/Backup"] != "available" {
+		t.Fatalf("before: %v", got)
+	}
+	writeTree(t, music, "Two/Two.als")
+	if got := songFolders(scoped("Two/Backup", "two-backup-after"), root); got["Two/Backup"] != "unavailable" {
+		t.Fatalf("after Two holds its set: %v", got)
+	}
+}
+
+// A backup folder that moves with its song folder in Files is no song at its
+// new place: its old row is not carried there as available.
+func TestBackupFolders_AMovedSongFolderDoesNotBringItsBackupRowBack(t *testing.T) {
+	requireMoveWalk(t)
+	base := newBase(t)
+	music := filepath.Join(base, "Music")
+	writeTree(t, music, "Night/Backup/Night [2026-12-01 101010].als")
+	r, scope, _, root := connectSideBySideRoot(t, music)
+	if _, doc := scanTreeOf(t, r, scope, root, "before"); songFolders(doc, root)["Night/Backup"] != "available" {
+		t.Fatalf("before: %v", songFolders(doc, root))
+	}
+	writeTree(t, music, "Night/Night.als")
+	_, doc := scanTreeOf(t, r, scope, root, "after")
+	if got := songFolders(doc, root); got["Night/Backup"] != "unavailable" || got["Night"] != "available" {
+		t.Fatalf("after Night holds its set: %v", got)
+	}
+	song, _, ok := observationAt(doc, root.ID, "Night")
+	if !ok {
+		t.Fatal("Night is not listed")
+	}
+	moveOnDisk(t, filepath.Join(music, "Night"), filepath.Join(music, "2024", "Night"))
+	followed := NewLinkedMoves(r.library).FollowLinkedMove(moveRequest(scope, root, "move-night"),
+		workspace.LinkedMoveItem{From: "Night", To: "2024/Night", Folder: true})
+	if followed.Err != nil || followed.Followed != 1 {
+		t.Fatalf("follow: %+v", followed)
+	}
+	after, err := r.library.Read(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"2024/Night": "available", "Night/Backup": "unavailable"}
+	if got := songFolders(after, root); !mapsEqual(got, want) {
+		t.Fatalf("after the move: %v, want %v", got, want)
+	}
+	if moved, _, ok := observationAt(after, root.ID, filepath.Join("2024", "Night")); !ok || moved.ID != song.ID {
+		t.Fatalf("the song did not keep its record: %+v", moved)
 	}
 }
 
