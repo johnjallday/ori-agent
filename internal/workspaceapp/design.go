@@ -47,14 +47,6 @@ type Record struct {
 	Corrected bool              `json:"corrected"`
 }
 
-// Setup belongs to the encrypted app, never the portable design or guide.
-// A nil plan denotes an older or independently installed workspace.
-type setupPlan struct {
-	Scope      []selection `json:"scope,omitempty"`
-	Priorities []string    `json:"priorities,omitempty"`
-	Timing     string      `json:"timing,omitempty"`
-}
-
 type State struct {
 	Setup       *setupPlan            `json:"setup,omitempty"`
 	Categorized bool                  `json:"categorized,omitempty"`

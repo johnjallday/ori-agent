@@ -1,4 +1,5 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
+import { setupPanel } from './workspace-app-setup.js';
 import { evidenceControls } from './workspace-app-evidence.js';
 import { reportControls } from './workspace-app-reports.js';
 import { exampleWindow, windowView } from './workspace-app-window.js';
@@ -475,8 +476,12 @@ function recordEditor(record, col) {
     )
   );
   root.replaceChildren(pane);
-  if (proof)
-    window.requestAnimationFrame(() => grid.querySelector('input:not(:disabled)')?.focus());
+  if (proof) {
+    const focus = !record && !col && controls.find(([key]) => key === state.setup?.focus);
+    window.requestAnimationFrame(() =>
+      (focus?.[1] || grid.querySelector('input:not(:disabled)'))?.focus()
+    );
+  }
 }
 function entryAction() {
   const d = state.active;
@@ -831,6 +836,26 @@ function draw() {
   byId('close').hidden = false;
   root.replaceChildren();
   if (!proof) root.append(note(`LOCAL ONLY / Revision ${state.revision}`));
+  if (state.setup && state.active) {
+    root.append(
+      setupPanel(
+        {
+          el,
+          field,
+          row,
+          note,
+          button,
+          details,
+          input,
+          select,
+          change,
+          entry: entryAction(),
+          edit: recordEditor
+        },
+        state
+      )
+    );
+  }
   if (proof && state.active) root.append(records());
   if (state.active?.program) {
     const program = state.active.program;

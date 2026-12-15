@@ -54,6 +54,38 @@ body {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
+.setup {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.setup > .row:first-child {
+  justify-content: space-between;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.setup h3 {
+  margin: 0.35rem 0;
+}
+.setup progress {
+  display: block;
+  width: 100%;
+  height: 0.75rem;
+  accent-color: var(--accent);
+}
+.setup-editor {
+  padding: 1rem;
+  background: var(--wash);
+  border-left: 3px solid var(--accent);
+}
+.setup button,
+.setup select {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.setup .row:empty {
+  display: none;
+}
 .tally {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));

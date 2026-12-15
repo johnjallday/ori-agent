@@ -359,6 +359,8 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 			_, err = out.Active.test(ctx, h.Isolation)
 		}
 		out.ToolMode = c.Mode
+	case "setup":
+		err = out.setup(c)
 	case "link-charge":
 		err = out.linkCharge(c)
 	case "save":

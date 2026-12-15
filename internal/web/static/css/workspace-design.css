@@ -265,6 +265,7 @@
   grid-column: 1/-1;
 }
 .workspace-design-slot .workspace-records {
+  scroll-margin-top: 5rem;
   width: 100%;
   display: block;
   border: 1px solid var(--border-color, #81948777);

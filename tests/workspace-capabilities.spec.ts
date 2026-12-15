@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
-import { installLocalCdn } from './helpers/offline-cdn';
+import { prepareWorkspaceDemo } from './helpers/workspace-activation';
 import { watchDesignModel } from './helpers/workspace-design-model';
 import { recordsOnOverview } from './helpers/workspace-design-records';
 
@@ -21,32 +20,7 @@ test('review related workspace records without disclosing them', async ({
   const marker = 'PRIVATE-RECORD';
   const wire = await watchDesignModel(model, marker, true);
   try {
-    await installLocalCdn(page);
-    const post = async (path: string, data = {}) => {
-      const r = await request.post('/api/' + path, { data });
-      expect(r.ok(), `${path}: ${r.status()}`).toBeTruthy();
-    };
-    await post('onboarding/skip');
-    await post('settings/workspace-root', { workspace_root: '' });
-    await post('settings/system-model', { provider: 'lmstudio', model });
-    const assistant = async () =>
-      (await (await request.get('/api/personal-assistant')).json()).personal_assistant;
-    const state = await assistant();
-    expect(state.state).toBe('needs_hire');
-    await post('personal-assistant/hire', {
-      request_id: randomUUID(),
-      if_version: state.state_version || 0,
-      display_name: 'Rowan',
-      mandate: 'Help me organize projects.',
-      focus_areas: ['plan_my_day']
-    });
-    await post('personal-assistant/hq', {
-      request_id: randomUUID(),
-      if_version: (await assistant()).state_version,
-      name: 'Demo headquarters',
-      timezone: 'UTC'
-    });
-    await post('vault/vaults', { name: 'Demo', vault_password: randomUUID() });
+    await prepareWorkspaceDemo(page, request, model);
     const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
     const card = page.locator('.workspace-design').last();
     const comparison = card.locator('.design-comparison');
