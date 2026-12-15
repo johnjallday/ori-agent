@@ -8,9 +8,8 @@ import (
 	"strings"
 )
 
-// Discovery answers live in the private draft, never in a Design or blueprint.
-// Options are host vocabulary, not provider-authored actions. Counts describe
-// the scope of an example, not accounts or records to provision.
+// Approved answers can guide private setup, never a Design or blueprint.
+// Counts are targets, not accounts or records to provision.
 type selection struct {
 	Name  string `json:"name"`
 	Count int    `json:"count,omitempty"`

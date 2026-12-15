@@ -310,10 +310,18 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		err = h.run(ctx, owner, c, &out.State, time.Now().UTC(), false)
 	case "apply", "activate":
 		if c.Action == "activate" {
-			_, version, e := h.Vault.WorkspaceDesignDraft(ctx, c.Vault, owner, ws.ID, 0, nil)
-			if e != nil || c.Draft == 0 || version != c.Draft || c.ID == "" {
+			raw, version, e := h.Vault.WorkspaceDesignDraft(ctx, c.Vault, owner, ws.ID, 0, nil)
+			var draft designDraft
+			if e != nil || c.Draft == 0 || version != c.Draft || c.ID == "" ||
+				json.Unmarshal(raw, &draft) != nil || draft.ID != c.ID || draft.Base != n || !draft.Created.Equal(ws.CreatedAt) {
 				conflict(w)
 				return
+			}
+			// The signed draft revision binds the plan. Never take answers from
+			// the activation request or reset progress on a later layout edit.
+			if out.Active == nil {
+				b := draft.Brief
+				out.Setup = &setupPlan{Scope: b.Scope, Priorities: b.Priorities, Timing: b.Timing}
 			}
 			out.Applied = c.ID
 		} else if c.Draft != 0 {
