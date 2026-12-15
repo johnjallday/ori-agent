@@ -31,7 +31,9 @@ Set up My HQ, then Home → Quick setup → select Desktop only → Set up 1 wor
    recordings belong. Keep the schedule visible from Ungrouped files. Neither
    group nor schedule appears in cleanup. Select the schedule to create a
    separate reminder; check Tickets. No paths changed.
-3. Screenshots → select both → Compare two → Keep both. Select just one →
+3. Screenshots → Select all → Clear selection. Drag across both dates or click
+   one row and Shift-click the other. Check the count; dragging from a checked
+   row clears the range. No images should load yet. Compare two → Keep both. Select just one →
    Link to… → reminder. Check the exact name, cancel, then repeat and confirm.
    Shortcuts opens the ticket; it receives no attachment or new access.
 4. Cleanup preferences → 30 days → Save in Memory. The 14-day capture drops

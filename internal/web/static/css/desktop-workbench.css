@@ -177,6 +177,51 @@
   object-fit: contain;
   background: var(--bg-secondary);
 }
+.desktop-bench section:has(.desk-captures) {
+  scroll-padding-top: 4.25rem;
+}
+.desk-capture-tools {
+  position: sticky;
+  /* Cover the scroll panel's inset, including the selected row highlight. */
+  top: -1.4rem;
+  margin-inline: -0.4rem;
+  padding-inline: 0.4rem;
+  z-index: 1;
+  background: var(--surface-solid);
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin-top: 0.35rem;
+}
+.desk-selection-count {
+  margin-inline-start: auto;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.desktop-bench section:has(.desk-captures) + .desktop-actions {
+  flex-shrink: 0;
+}
+.desk-captures {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.desk-captures .desktop-row {
+  margin-inline: -0.4rem;
+  padding-inline: 0.4rem;
+  border-radius: 0.4rem;
+  font-weight: 500;
+}
+.desk-captures .desktop-row:has(:checked) {
+  background: color-mix(in srgb, var(--accent-text) 10%, transparent);
+}
+.desk-captures .desktop-row .desktop-note {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+@media (pointer: coarse), (max-width: 740px) {
+  .desk-capture-tools .desktop-note {
+    display: none;
+  }
+}
 .desktop-bench h4.desktop-note {
   margin: 1.5rem 0 0.35rem;
 }
@@ -218,6 +263,9 @@
   }
 }
 @media (max-width: 480px) {
+  .desk-capture-tools {
+    top: -0.75rem;
+  }
   .desktop-bench header,
   .desktop-bench section,
   .desktop-bench footer,

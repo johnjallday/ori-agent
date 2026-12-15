@@ -175,7 +175,28 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
   await expect(bench).toContainText('Recent');
   await expect(bench).toContainText('Older');
   expect(calls).not.toContain('preview');
-  for (const capture of captures) await bench.getByLabel(capture).check();
+  await expect(button('Clear selection')).toBeDisabled();
+  await button('Select all').click();
+  await expect(bench.locator('input:checked')).toHaveCount(2);
+  await expect(button('Select all')).toBeDisabled();
+  await expect(button('Compare two')).toBeEnabled();
+  await button('Clear selection').click();
+  await expect(bench.locator('input:checked')).toHaveCount(0);
+  const captureRows = bench.locator('.desk-captures .desktop-row');
+  async function point(index: number) {
+    const box = (await captureRows.nth(index).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }
+  async function dragTo(index: number) {
+    const { x, y } = await point(index);
+    await page.mouse.move(x, y);
+  }
+  await dragTo(0);
+  await page.mouse.down();
+  await dragTo(1);
+  await page.mouse.up();
+  await expect(bench.locator('input:checked')).toHaveCount(2);
+  expect(calls).not.toContain('preview');
   await button('Compare two').click();
   await expect(bench.locator('figure img')).toHaveCount(2);
   await expect(bench.locator('figure p')).toHaveCount(0);
@@ -290,6 +311,19 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
     .first();
   await station.press('Enter');
   await button('Screenshots (3)').click();
+  await captureRows.first().click();
+  await captureRows.last().click({ modifiers: ['Shift'] });
+  await expect(bench.locator('input:checked')).toHaveCount(3);
+  await expect(button('Preview locally')).toBeDisabled();
+  await dragTo(2);
+  await page.mouse.down();
+  await dragTo(0);
+  await expect(bench.locator('input:checked')).toHaveCount(0);
+  await dragTo(1);
+  await page.mouse.up();
+  await expect(bench.locator('input:checked')).toHaveCount(1);
+  await expect(captureRows.first().locator('input')).toBeChecked();
+  await button('Clear selection').click();
   await bench.getByLabel(unsupported).check();
   await button('Preview locally').click();
   await expect(bench).toContainText('Preview unavailable');
@@ -305,5 +339,62 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
   expect(await readFile(join(desk, 'Rehearsal', 'Session.rpp'), 'utf8')).toBe('project');
   await button('Back to map').click();
   await expect(station).toBeFocused();
+  // Dragging past the bottom scrolls through a long list without reading images.
+  for (let i = 0; i < 12; ++i) {
+    const name = `Screenshot 2025-04-04 at 11.24.${String(i).padStart(2, '0')}.png`;
+    await writeFile(join(desk, name), 'metadata only', { flag: 'wx' });
+  }
+  await station.press('Enter');
+  await button('Screenshots (15)').click();
+  const beforeDrag = [...calls];
+  const start = await point(0);
+  const list = (await bench.locator('section').boundingBox())!;
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x, list.y + list.height - 8);
+  await expect(bench.locator('input:checked')).toHaveCount(15);
+  await page.mouse.up();
+  await expect(button('Select all')).toBeDisabled();
+  await expect(button('Clear selection')).toBeInViewport();
+  const toolbar = await bench.locator('.desk-capture-tools').boundingBox();
+  expect(Math.abs(toolbar!.y - list.y)).toBeLessThan(2);
+  await shot('screenshot-selection-scrolled');
+  await button('Clear selection').click();
+  await bench.locator('section').evaluate(el => (el.scrollTop = 0));
+  const box = (await captureRows.nth(1).locator('input').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await dragTo(5);
+  await page.mouse.up();
+  await expect(bench.locator('input:checked')).toHaveCount(5);
+  await expect(bench).toContainText('5 selected');
+  await layout(1440, 'dark', 'screenshot-selection');
+  await layout(390, 'light', 'screenshot-selection-narrow');
+  await expect(button('Back')).toBeInViewport();
+  await button('Clear selection').click();
+  const firstCheck = captureRows.first().locator('input');
+  await firstCheck.press('Space');
+  await expect(firstCheck).toBeChecked();
+  await expect(button('Preview locally')).toBeEnabled();
+  expect(calls).toEqual(beforeDrag);
+  await button('Keep on Desktop').click();
+  await button('Confirm: Keep on Desktop').click();
+  await button('Screenshots (15)').click();
+  await button('Select all').click();
+  await expect(button('Send to Trash')).toBeDisabled();
+  await expect(button('Move to…')).toBeDisabled();
+  await button('Back to map').click();
+  for (let i = 0; i < 186; ++i) {
+    const stamp = `11.${String(Math.floor(i / 60)).padStart(2, '0')}.${String(i % 60).padStart(2, '0')}`;
+    await writeFile(join(desk, `Screenshot 2025-04-05 at ${stamp}.png`), '', { flag: 'wx' });
+  }
+  await station.press('Enter');
+  await button('Screenshots (201)').click();
+  await button('Select all').click();
+  await expect(bench).toContainText('201 selected · Select up to 200 at a time');
+  await expect(button('Link to…')).toBeDisabled();
+  await bench.locator('.desk-captures .desktop-row').filter({ hasText: 'Kept' }).click();
+  await expect(button('Link to…')).toBeEnabled();
+  await expect(button('Move to…')).toBeEnabled();
   expect(calls.filter(c => c === 'folder-manager-look')).toHaveLength(1);
 });

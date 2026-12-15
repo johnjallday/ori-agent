@@ -100,6 +100,81 @@ export function captureDays(rows) {
   return days;
 }
 
+// Keep native checkbox clicks, keyboard activation and touch scrolling. A mouse
+// drag paints a range in display order, even across dates or skipped rows.
+function captureSelection({ panel, tools, list, checks, update }) {
+  let anchor = -1;
+  let drag;
+  let moved = false;
+  let frame;
+  const indexOf = el => checks.indexOf(el.closest('.desktop-row')?.querySelector('input'));
+  function range(from, to, checked, before) {
+    const low = Math.min(from, to);
+    const high = Math.max(from, to);
+    checks.forEach((input, i) => {
+      // Restore the original selection outside the range when dragging back.
+      const next = i >= low && i <= high ? checked : before?.[i];
+      if (next !== undefined && next !== input.checked) input.checked = next;
+    });
+  }
+  list.onchange = update;
+  list.onclick = event => {
+    // A captured mouse release can click the original label or checkbox.
+    if (moved && event.detail) {
+      event.preventDefault();
+      return;
+    }
+    if (event.target.type !== 'checkbox') return;
+    const index = checks.indexOf(event.target);
+    if (event.shiftKey && anchor >= 0) range(anchor, index, checks[anchor].checked);
+    else anchor = index;
+  };
+  list.onpointerdown = event => {
+    moved = false;
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.ctrlKey) return;
+    const start = indexOf(event.target);
+    if (start < 0) return;
+    event.target.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, start, end: start, before: checks.map(input => input.checked) };
+  };
+  function extend(y) {
+    if (!drag || !list.isConnected) return;
+    const { bottom, left, width } = panel.getBoundingClientRect();
+    const top = tools.getBoundingClientRect().bottom;
+    const scroll = y < top + 24 ? -10 : y > bottom - 24 ? 10 : 0;
+    if (scroll) {
+      const previous = panel.scrollTop;
+      panel.scrollTop += scroll;
+      if (panel.scrollTop !== previous) frame = requestAnimationFrame(() => extend(y));
+    }
+    // Clamp to the visible rows when the mouse leaves the scrollable area.
+    const first = Math.max(top + 1, checks[0].getBoundingClientRect().top);
+    const last = Math.min(bottom - 1, checks.at(-1).getBoundingClientRect().bottom);
+    const hit = document.elementFromPoint(left + width / 2, Math.max(first, Math.min(y, last)));
+    const end = hit && list.contains(hit) ? indexOf(hit) : -1;
+    if (end < 0 || end === drag.end) return;
+    moved = true;
+    anchor = drag.start;
+    drag.end = end;
+    range(anchor, end, !drag.before[anchor], drag.before);
+    update();
+  }
+  list.onpointermove = event => {
+    if (event.pointerId !== drag?.id) return;
+    cancelAnimationFrame(frame);
+    extend(event.clientY);
+  };
+  list.onlostpointercapture = () => {
+    cancelAnimationFrame(frame);
+    drag = null;
+  };
+  return checked => {
+    anchor = -1;
+    for (const input of checks) input.checked = checked;
+    update();
+  };
+}
+
 export function openDesktopWorkbench({
   workspace,
   dir,
@@ -290,34 +365,47 @@ export function openDesktopWorkbench({
       'p',
       'Select one for a local preview or two to compare. No images are opened automatically.'
     );
-    const selected = new Set();
-    const rows = () => [...selected];
+    const tools = add(panel, 'div', null, 'desktop-count desk-capture-tools');
+    const all = button(tools, 'Select all', () => selectAll(true));
+    const clear = button(tools, 'Clear selection', () => selectAll(false));
+    const hint = add(
+      tools,
+      'span',
+      'Drag across rows or Shift-click to select a range.',
+      'desktop-note'
+    );
+    const count = add(tools, 'span', null, 'desk-selection-count');
+    count.setAttribute('role', 'status');
+    const list = add(panel, 'div', null, 'desk-captures');
+    const checks = [];
+    const files = [];
+    const rows = () => files.filter((_, i) => checks[i].checked);
     const show = button(actions, 'Preview locally', () => inspectImages(rows(), captures));
     const link = button(actions, 'Link to…', () => linkTo(rows(), captures));
     const choices = controls(rows, captures);
-    const count = add(actions, 'span');
     button(actions, 'Back', () => summary());
     function update() {
-      const n = selected.size;
-      count.textContent = n > 200 ? 'Select up to 200' : `${n} selected`;
+      const selected = rows();
+      const n = selected.length;
+      all.disabled = n === files.length;
+      clear.disabled = !n;
+      hint.hidden = n > 200;
+      count.textContent = `${n} selected${n > 200 ? ' · Select up to 200 at a time' : ''}`;
       show.textContent = n === 2 ? 'Compare two' : 'Preview locally';
       show.disabled = n !== 1 && n !== 2;
-      link.disabled = !n || n > 200 || rows().some(r => !r.selection);
-      for (const choice of choices)
-        choice.disabled = link.disabled || rows().some(r => r.kept || r.work_id);
+      link.disabled = !n || n > 200 || selected.some(r => !r.selection);
+      const protectedItems = selected.some(r => r.kept || r.work_id);
+      for (const choice of choices) choice.disabled = link.disabled || protectedItems;
     }
     for (const [date, day] of captureDays(view.rows)) {
-      add(panel, 'h4', date, 'desktop-note');
+      add(list, 'h4', date, 'desktop-note');
       for (const row of day) {
-        const line = add(panel, 'label', null, 'desktop-row');
+        const line = add(list, 'label', null, 'desktop-row');
         const input = add(line, 'input');
         input.type = 'checkbox';
         input.setAttribute('aria-label', row.name);
-        input.onchange = () => {
-          if (input.checked) selected.add(row);
-          else selected.delete(row);
-          update();
-        };
+        checks.push(input);
+        files.push(row);
         add(line, 'bdi', row.name);
         add(
           line,
@@ -333,6 +421,7 @@ export function openDesktopWorkbench({
         );
       }
     }
+    const selectAll = captureSelection({ panel, tools, list, checks, update });
     update();
   }
 
