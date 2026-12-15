@@ -45,6 +45,10 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
     const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
     const snap = (name: string) =>
       page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
+    const say = async (text: string) => {
+      await page.locator('#personalAssistantInput').fill(text);
+      await page.locator('#personalAssistantForm [type="submit"]').click();
+    };
     const card = page.locator('.workspace-design').last();
     const sheet = page.locator('.design-preview');
     const block = (name: string) => sheet.locator(`[data-section="${name}"]`);
@@ -79,6 +83,11 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
     await button('Card list').press('Enter');
     await expect(button('Card list')).toBeFocused();
     expect(mutations).toEqual(original);
+    await say("Put the ones I haven't reviewed first.");
+    await expect(card).toContainText('Unfinished entries first');
+    const first = sheet.locator('.design-examples > div').first();
+    await expect(first).toContainText('Card 2');
+    await snap('selected-conversation');
     await button('Compact rows').press('Enter');
     await expect(button('Show all fields')).toBeVisible();
     await button('Move up').press('Enter');
@@ -86,6 +95,20 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
     await button('Entry form').dragTo(button('Card list'));
     await expect.poll(sections).toEqual(['list', 'entry', 'summary']);
     await snap('keyboard-and-drag');
+    await button('Summary').click();
+    await say('Move this above the card list.');
+    await expect.poll(sections).toEqual(['summary', 'list', 'entry']);
+    await sheet.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(sections).toEqual(['list', 'entry', 'summary']);
+    await page.reload();
+    await button('Resume workspace design').click();
+    await expect.poll(sections).toEqual(['list', 'entry', 'summary']);
+    await expect(first).toContainText('Card 2');
+    await sheet.getByRole('button', { name: 'Redo' }).click();
+    await expect.poll(sections).toEqual(['summary', 'list', 'entry']);
+    await snap('resumed-redo');
+    await say('Undo');
+    await expect.poll(sections).toEqual(['list', 'entry', 'summary']);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
     await button('Open preview').tap();

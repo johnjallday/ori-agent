@@ -3,6 +3,7 @@ package workspaceapp
 import (
 	"errors"
 	"slices"
+	"strings"
 )
 
 // Order includes hidden sections so restoring one doesn't move its neighbours.
@@ -49,6 +50,64 @@ func (d Design) visible(section string) bool {
 		return true
 	}
 	return false
+}
+
+// Resolve references locally. The only context accepted from the browser
+// is a section ID; neither record values nor selections go to the advisor.
+func (d Design) section(text, selected string) string {
+	name := strings.TrimPrefix(text, "the ")
+	switch name {
+	case "this", "it", "this section", "selected section":
+		if d.visible(selected) {
+			return selected
+		}
+	case "summary", "totals":
+		return "summary"
+	case "entry", "entry form":
+		return "entry"
+	case "dashboard", "search":
+		return "dashboard"
+	case "list", "record list", strings.ToLower(d.Collection) + " list":
+		return "list"
+	case "card list", "cards":
+		if d.Statements {
+			return "list"
+		}
+	}
+	return ""
+}
+
+func (d Design) layoutRequest(text, selected string) (layoutEdit, bool) {
+	text = strings.TrimRight(strings.TrimPrefix(text, "please "), ".!?")
+	text = strings.ReplaceAll(text, "’", "'")
+	if rest, ok := strings.CutPrefix(text, "move "); ok {
+		for _, pair := range [][2]string{{" above ", "before"}, {" before ", "before"}, {" below ", "after"}, {" after ", "after"}} {
+			if what, where, ok := strings.Cut(rest, pair[0]); ok {
+				return layoutEdit{d.section(what, selected), pair[1], d.section(where, selected)}, true
+			}
+		}
+		return layoutEdit{}, true
+	}
+	for _, op := range []string{"hide", "show", "restore"} {
+		if name, ok := strings.CutPrefix(text, op+" "); ok {
+			if name == "sample issuers" || name == "all fields" {
+				break
+			}
+			if op == "restore" {
+				op = "show"
+			}
+			return layoutEdit{Section: d.section(name, selected), Op: op}, true
+		}
+	}
+	switch text {
+	case "make this compact", "make it compact", "compact this list":
+		return layoutEdit{Section: selected, Op: "compact"}, true
+	case "show all fields", "make this detailed":
+		return layoutEdit{Section: selected, Op: "detailed"}, true
+	case "put the ones i haven't reviewed first", "put the ones i haven't returned first", "put unfinished ones first", "put unfinished first", "put unreviewed first":
+		return layoutEdit{Section: selected, Op: "pending"}, true
+	}
+	return layoutEdit{}, false
 }
 
 func (d *Design) edit(e layoutEdit) error {

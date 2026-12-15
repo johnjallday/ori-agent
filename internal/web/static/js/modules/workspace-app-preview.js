@@ -258,19 +258,37 @@ export function createPreview(id, card) {
   let selected;
   const message = el('div', '', 'design-caption');
   message.setAttribute('role', 'status');
+  const history = el('div', null, 'design-tools');
+  header.insertBefore(history, back);
+  const context = el('span', '', 'design-referent');
   header.after(message);
   return {
     dispose,
     get selection() {
       return selected;
     },
-    update(draft, body, change, affected) {
+    warn(text) {
+      message.textContent = text;
+    },
+    update(draft, body, change, travel, visual) {
       const design = draft.proposal || draft.preview;
       const names = sectionNames(design);
       const edit = draft.proposal ? change : null;
-      body.append(open);
+      body.append(open, context);
+      history.replaceChildren();
+      if (edit) {
+        for (const [mode, label] of [
+          ['undo', 'Undo'],
+          ['redo', 'Redo']
+        ]) {
+          const b = button(label, () => travel(mode));
+          b.disabled = !draft[`can_${mode}`];
+          history.append(b);
+        }
+      }
       function render(id, focus) {
         selected = visibleSections(design).includes(id) ? id : null;
+        context.textContent = selected && edit ? `Selected: ${names[selected]}` : '';
         message.textContent = !edit
           ? 'Answer in chat to start editing.'
           : selected
@@ -289,8 +307,13 @@ export function createPreview(id, card) {
         }
       }
       fit();
-      render(affected || selected, Boolean(affected));
-      if (!narrow && !affected) view.scrollIntoView({ block: 'nearest' });
+      render(draft.affected || selected, visual);
+      if (draft.affected) {
+        const label = names[draft.affected];
+        message.textContent = selected ? `Updated: ${label} · selected` : `Hidden: ${label}`;
+        if (!visual && !narrow)
+          scroll.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+      } else if (!narrow) view.scrollIntoView({ block: 'nearest' });
     }
   };
 }

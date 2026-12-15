@@ -105,9 +105,26 @@ function goalKey(goal) {
     .trim();
 }
 
+function layoutReply(goal) {
+  const text = goal.replace(/[.!?]$/, '');
+  return (
+    /^(?:undo|redo)(?: that| last change)?$/i.test(text) ||
+    /^move (?:the )?(?:this(?: section)?|it|summary|dashboard|entry form|(?:card )?list) (?:above|before|below|after) (?:the )?(?:summary|dashboard|entry form|(?:[\p{L} -]+ )?list)$/iu.test(
+      text
+    ) ||
+    /^(?:hide|show|restore) (?:the )?(?:this|it|summary|dashboard|entry form|all fields|totals|search)(?: section)?$/i.test(
+      text
+    ) ||
+    /^(?:make (?:this|it) (?:compact|detailed)|compact this list|put (?:the ones i haven['’]t (?:reviewed|returned)|unfinished(?: ones)?|unreviewed) first)$/i.test(
+      text
+    )
+  );
+}
+
 // A pending question is not permission to capture the owner's next turn.
 export function designReply(text, asking) {
   const goal = requestBody(text);
+  if (!asking && layoutReply(goal)) return true;
   if (asking && /^(?:what i (?:want|need)|how i |where i )/i.test(goal)) return true;
   if (
     ordinaryTurn(goal) ||
@@ -273,9 +290,10 @@ function choiceCards(draft, submit) {
   return group;
 }
 
-async function request(workspace, fields) {
+async function request(workspace, fields, signal) {
   const r = await fetch('/api/workspace-app', {
     method: 'POST',
+    signal,
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ workspace, ...fields })
@@ -436,7 +454,8 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     info,
     draft,
     busy = false;
-  let accessCheck, readingTarget, livePreview;
+  let accessCheck, readingTarget, livePreview, inference;
+  let sequence = 0;
   // A private brief must disappear on lock or revocation even without a send.
   async function verifyAccess() {
     if (!current()) return;
@@ -450,6 +469,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   }
   const finish = message => {
     clearTimeout(accessCheck);
+    inference?.abort();
     livePreview?.dispose();
     visit.reply = null;
     active = null;
@@ -457,18 +477,27 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     controls.replaceChildren();
     status.textContent = message;
   };
-  const call = (mode, extra = {}) =>
-    request(id, {
-      action: 'guide',
-      mode,
-      vault,
-      id: draft?.id,
-      draft: draft?.draft,
-      revision: draft?.revision,
-      ...extra
-    });
-  async function run(fn) {
-    if (!current() || busy) return;
+  const call = (mode, extra = {}, signal) =>
+    request(
+      id,
+      {
+        action: 'guide',
+        mode,
+        vault,
+        id: draft?.id,
+        draft: draft?.draft,
+        revision: draft?.revision,
+        ...extra
+      },
+      signal
+    );
+  async function run(fn, visual = false) {
+    if (!current() || (busy && !(visual && inference))) return;
+    // Direct manipulation can supersede a slow advisor. The draft CAS also
+    // rejects late writes in other tabs or if the provider ignores cancellation.
+    inference?.abort();
+    inference = null;
+    const turnId = ++sequence;
     busy = true;
     const fromCard = card.contains(document.activeElement);
     readingTarget = status;
@@ -478,8 +507,9 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     try {
       await fn();
     } catch (err) {
-      if (!current()) return;
+      if (!current() || turnId !== sequence) return;
       status.textContent = err.message;
+      livePreview?.warn(err.message);
       if (!controls.querySelector('[data-check-draft]')) {
         const check = action('Check current draft', () => beginDesign(ws, '', who, vault, true));
         check.dataset.checkDraft = '';
@@ -487,25 +517,28 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
         if (!visit.reply) controls.append(action('Pause', pause));
       }
     } finally {
-      busy = false;
-      visit.pending = false;
-      controls.inert = false;
-      body.inert = false;
-      if (current()) {
-        const transcript = window.PersonalAssistantTranscript;
-        transcript?.changed?.();
-        // The transcript normally follows the tail. On a phone that can hide
-        // the entire question above the actions. Start at the changed content.
-        const target = readingTarget;
-        if (fromCard) {
-          target.tabIndex = -1;
-          target.focus({ preventScroll: true });
+      if (turnId === sequence) {
+        inference = null;
+        busy = false;
+        visit.pending = false;
+        controls.inert = false;
+        body.inert = false;
+        if (current()) {
+          const transcript = window.PersonalAssistantTranscript;
+          transcript?.changed?.();
+          // The transcript normally follows the tail. On a phone that can hide
+          // the entire question above the actions. Start at the changed content.
+          const target = readingTarget;
+          if (fromCard) {
+            target.tabIndex = -1;
+            target.focus({ preventScroll: true });
+          }
+          if (transcript?.revealControl)
+            requestAnimationFrame(() => {
+              if (current() && target.isConnected) transcript.revealControl(target, true);
+            });
+          else target.scrollIntoView({ block: 'nearest' });
         }
-        if (transcript?.revealControl)
-          requestAnimationFrame(() => {
-            if (current() && target.isConnected) transcript.revealControl(target, true);
-          });
-        else target.scrollIntoView({ block: 'nearest' });
       }
     }
   }
@@ -541,6 +574,13 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     if (/^(yes|approve|apply|build it|create it|confirm)$/i.test(text) && draft.proposal) {
       status.textContent = 'Review the preview, then choose Build it to apply this version.';
       return;
+    }
+    const goal = requestBody(text);
+    if (draft.proposal && layoutReply(goal)) {
+      const history = goal.match(/^(undo|redo)\b/i);
+      return run(() =>
+        history ? turn(history[1].toLowerCase()) : turn('revise', goal, { localOnly: true })
+      );
     }
     void run(() => turn(draft.focus ? 'answer' : 'revise', text));
   }
@@ -581,14 +621,21 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       model &&
       (model.local || consented);
     status.textContent = useModel ? `Designing with ${model.label}…` : 'Checking your design…';
-    const next = await call(mode, {
-      goal: text,
-      answers,
-      need,
-      edit,
-      destination: useModel ? model.pin : undefined
-    });
-    if (!current()) return;
+    if (useModel && mode === 'revise') inference = new AbortController();
+    const signal = inference?.signal;
+    const next = await call(
+      mode,
+      {
+        goal: text,
+        answers,
+        need,
+        edit,
+        selected: mode === 'revise' ? livePreview?.selection : undefined,
+        destination: useModel ? model.pin : undefined
+      },
+      signal
+    );
+    if (!current() || signal?.aborted) return;
     draft = next;
     accessCheck ??= setTimeout(verifyAccess, 4000);
     sessionStorage.removeItem(carryKey(id));
@@ -603,8 +650,9 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       livePreview?.update(
         draft,
         body,
-        edit => run(() => turn('edit', '', { edit })),
-        edit?.section
+        edit => run(() => turn('edit', '', { edit }), true),
+        mode => run(() => turn(mode), true),
+        mode === 'edit' || mode === 'undo' || mode === 'redo'
       );
     } else {
       livePreview?.dispose();

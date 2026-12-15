@@ -21,6 +21,9 @@ import (
 // There is one resumable draft per owner, workspace and Vault. No transcript,
 // provider history, grants, sign-in state or personal examples belong here.
 type designDraft struct {
+	Undo       []designStep  `json:"undo,omitempty"`
+	Redo       []designStep  `json:"redo,omitempty"`
+	Prior      *designStep   `json:"prior,omitempty"`
 	SavedNeeds []need        `json:"saved_needs,omitempty"`
 	Switch     *designSwitch `json:"switch,omitempty"`
 	Brief      brief         `json:"brief"`
@@ -34,6 +37,9 @@ type designDraft struct {
 }
 
 type guideReply struct {
+	CanUndo      bool              `json:"can_undo,omitempty"`
+	CanRedo      bool              `json:"can_redo,omitempty"`
+	Affected     string            `json:"affected,omitempty"`
 	EditOptions  []string          `json:"edit_options,omitempty"`
 	HasNeeds     bool              `json:"has_needs,omitempty"`
 	Needs        []needDescription `json:"needs,omitempty"`
@@ -378,13 +384,21 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		return
 	}
 	var stats *decisionStats
+	before := pending.snapshot()
 	switch c.Mode {
+	case "undo", "redo":
+		if pending == nil || text != "" {
+			conflict(w)
+			return
+		}
+		reply.Affected, e = pending.travel(c.Mode == "redo")
 	case "edit":
 		if pending == nil || pending.Focus != "" || c.Edit == nil || text != "" {
 			conflict(w)
 			return
 		}
 		e = pending.Design.edit(*c.Edit)
+		reply.Affected = c.Edit.Section
 	case "begin", "customize":
 		if pending != nil || c.Mode == "customize" && (out.Active == nil || text != "") {
 			conflict(w)
@@ -393,6 +407,7 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		pending = &designDraft{ID: uuid.NewString(), Base: out.Revision, Created: ws.CreatedAt, Brief: brief{Needs: slices.Clone(saved)}}
 		if out.Active != nil {
 			pending.Design = *out.Active
+			before = pending.snapshot()
 			if c.Mode == "customize" {
 				break
 			}
@@ -474,7 +489,10 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 				conflict(w)
 				return
 			}
-			if handled, err := pending.match(text, out.Active != nil); handled {
+			if edit, ok := pending.Design.layoutRequest(text, c.Selected); ok {
+				e = pending.Design.edit(edit)
+				reply.Affected = edit.Section
+			} else if handled, err := pending.match(text, out.Active != nil); handled {
 				e = err
 			} else {
 				pending.Design, stats, e = h.revise(ctx, c, pending)
@@ -493,6 +511,10 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		if stats != nil {
 			pending.Turns += stats.Calls
 		}
+		if c.Mode != "undo" && c.Mode != "redo" {
+			reply.Affected = pending.remember(before, reply.Affected)
+		}
+		reply.CanUndo, reply.CanRedo = len(pending.Undo) > 0, len(pending.Redo) > 0
 		pending.Base = out.Revision
 		d := pending.Design
 		if err := d.validate(out.Active); err != nil {

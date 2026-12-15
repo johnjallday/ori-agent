@@ -45,6 +45,7 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Selected    string            `json:"selected,omitempty"`
 	Edit        *layoutEdit       `json:"edit,omitempty"`
 	Need        *need             `json:"need,omitempty"`
 	Answers     []selection       `json:"answers,omitempty"`
