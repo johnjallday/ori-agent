@@ -29,6 +29,9 @@ func (req desktopRequest) valid() bool {
 	if req.Action != "project" && req.Target != (DesktopTarget{}) {
 		return false
 	}
+	if req.Link != nil {
+		return req.Action == "link" && req.Revision != "" && req.Place == nil && req.Title == "" && req.WorkID == "" && len(req.Items) > 0
+	}
 	if req.Revision != "" {
 		if req.Place != nil || req.Approval != "" {
 			return false
@@ -36,7 +39,7 @@ func (req desktopRequest) valid() bool {
 		switch req.Action {
 		case "visit", "dismiss":
 			return len(req.Items) == 0 && req.WorkID == "" && req.Title == ""
-		case "finish", "resume", "dissolve":
+		case "finish", "resume", "dissolve", "unlink":
 			return len(req.Items) == 0 && req.WorkID != "" && req.Title == ""
 		case "group":
 			return len(req.Items) > 0 && req.Title != ""

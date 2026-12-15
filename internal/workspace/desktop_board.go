@@ -31,13 +31,14 @@ type deskEvent struct {
 	Text string    `json:"text"`
 }
 type deskBoard struct {
-	Workspace string      `json:"workspace"`
-	Link      string      `json:"link"`
-	Revision  uint64      `json:"revision"`
-	Visited   time.Time   `json:"visited"`
-	Groups    []deskGroup `json:"groups,omitempty"`
-	Dismissed []string    `json:"dismissed,omitempty"`
-	Events    []deskEvent `json:"events,omitempty"`
+	Shortcuts []deskShortcut `json:"shortcuts,omitempty"`
+	Workspace string         `json:"workspace"`
+	Link      string         `json:"link"`
+	Revision  uint64         `json:"revision"`
+	Visited   time.Time      `json:"visited"`
+	Groups    []deskGroup    `json:"groups,omitempty"`
+	Dismissed []string       `json:"dismissed,omitempty"`
+	Events    []deskEvent    `json:"events,omitempty"`
 }
 
 // Never serialize membership witnesses or an action token into a saved group.
@@ -256,6 +257,14 @@ func (h *HTTPHandler) deskChoice(ref DirectoryReference, v desktopView, q deskto
 			if !slices.ContainsFunc(rows, func(r desktopRow) bool { return slices.Contains(v.Insight.Members, r.Name) }) {
 				return nil
 			}
+		case "unlink":
+			idx := slices.IndexFunc(b.Shortcuts, func(link deskShortcut) bool { return link.ID == q.WorkID })
+			if idx < 0 {
+				return ErrSourceChanged
+			}
+			b.Shortcuts = slices.Delete(b.Shortcuts, idx, idx+1)
+			b.remember("Removed a shortcut")
+			return nil
 		case "finish", "resume", "dissolve":
 			if i < 0 {
 				return ErrSourceChanged

@@ -27,6 +27,8 @@ export function paintBoard({
   summary,
   apply,
   confirm,
+  captures,
+  linkTo,
   choosePlace
 }) {
   const { active, finished, kept, loose, changed } = deskSections(view);
@@ -90,6 +92,26 @@ export function paintBoard({
   }
   const tools = add(panel, 'div', null, 'desk-tools');
   if (loose.length) button(tools, `Ungrouped files (${loose.length})`, () => edit(null, [], ''));
+  const shots = view.rows.filter(row => row.capture);
+  if (shots.length) button(tools, `Screenshots (${shots.length})`, captures);
+  if (view.shortcuts?.length)
+    button(tools, `Shortcuts (${view.shortcuts.length})`, () => {
+      reset();
+      add(panel, 'h3', 'Shortcuts');
+      for (const { id, target, names, missing } of view.shortcuts) {
+        const line = add(panel, 'div', null, 'desktop-count');
+        const info = add(line, 'div');
+        if (target) {
+          const a = add(info, 'a', target.label);
+          a.href = `/workspaces/${encodeURIComponent(target.slug)}${target.ticket ? `?ticket=${encodeURIComponent(target.ticket)}` : ''}`;
+        } else add(info, 'b', 'Shortcut unavailable');
+        for (const name of names || []) add(info, 'div', name);
+        if (missing)
+          add(info, 'p', `${missing} originals moved, missing or replaced.`, 'desktop-note');
+        button(line, 'Remove shortcut', () => decide('unlink', [], { work_id: id }));
+      }
+      button(actions, 'Back', back);
+    });
   if (view.history?.length)
     button(tools, 'Decision history', () => {
       reset();
@@ -145,6 +167,7 @@ export function paintBoard({
         if (view.writable)
           button(actions, 'Move to…', () => choosePlace(rows, again), 'desktop-primary');
         button(actions, 'Resume work', () => change('resume'));
+        button(actions, 'Link to…', () => linkTo(rows, again));
       } else button(actions, 'Mark finished', () => change('finish'), 'desktop-primary');
       button(actions, 'Add reminder…', () => reminder(rows, again));
     }

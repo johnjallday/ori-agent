@@ -16,11 +16,12 @@ import (
 func (h *HTTPHandler) SetDesktopCheck(check func(string) bool) { h.ownDesktop = check }
 
 type desktopView struct {
-	Revision               string          `json:"revision,omitempty"`
-	LastVisit              string          `json:"last_visit,omitempty"`
-	Work                   []deskGroupView `json:"work,omitempty"`
-	Insight                DesktopInsight  `json:"insight"`
-	History                []deskEvent     `json:"history,omitempty"`
+	Shortcuts              []deskShortcutView `json:"shortcuts,omitempty"`
+	Revision               string             `json:"revision,omitempty"`
+	LastVisit              string             `json:"last_visit,omitempty"`
+	Work                   []deskGroupView    `json:"work,omitempty"`
+	Insight                DesktopInsight     `json:"insight"`
+	History                []deskEvent        `json:"history,omitempty"`
 	owner, scope, evidence string
 	board                  deskBoard
 	ScreenshotRevision     string          `json:"screenshot_revision,omitempty"`
@@ -35,6 +36,7 @@ type desktopView struct {
 }
 
 type desktopRow struct {
+	Capture   bool      `json:"capture,omitempty"`
 	WorkID    string    `json:"work_id,omitempty"`
 	Modified  time.Time `json:"modified"`
 	active    bool
@@ -166,6 +168,7 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 		row.keepKey = desktopKeepKey(root, info)
 		row.Kept = doc.DesktopKeeps[row.keepKey]
 		row.Modified = entry.ModTime.UTC()
+		row.Capture = entry.Kind == "file" && desktopCapture.MatchString(entry.Name)
 		if g, ok := groups[row.keepKey]; ok {
 			row.Group, row.WorkID, row.active = "", g.ID, !g.Finished
 		}
@@ -187,6 +190,7 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 		view.Rows = append(view.Rows, row)
 	}
 	h.projectDesk(&view, ref, witness, expires)
+	h.deskShortcuts(&view, ref)
 	if view.Suggestions > 0 {
 		view.Status = "Needs attention"
 	}

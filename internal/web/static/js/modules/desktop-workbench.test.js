@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { desktopGroups, desktopOverview } from './desktop-workbench.js';
+import { captureDays, desktopGroups, desktopOverview } from './desktop-workbench.js';
+
+test('capture browser includes protected and new captures without widening cleanup', () => {
+  const rows = [
+    { name: 'old', capture: true, modified: '2025-02-01', group: 'Screenshots' },
+    { name: 'today', capture: true, modified: '2026-02-01' },
+    { name: 'kept', capture: true, kept: true, modified: '2026-02-01' },
+    { name: 'image' }
+  ];
+  const days = [...captureDays(rows).values()];
+  assert.deepEqual(
+    days.flat().map(r => r.name),
+    ['today', 'kept', 'old']
+  );
+  assert.deepEqual(desktopGroups({ rows })[0].rows, [rows[0]]);
+});
 
 test('Overview has disjoint workbench counts, never picks, previews, names or receipts', () => {
   const view = {

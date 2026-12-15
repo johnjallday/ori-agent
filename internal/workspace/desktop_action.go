@@ -33,6 +33,7 @@ func (s *LinkedMoveStore) keepDesktop(rows []desktopRow, keep bool) error {
 }
 
 type desktopRequest struct {
+	Link     *deskDestination     `json:"link,omitempty"`
 	Revision string               `json:"revision,omitempty"`
 	WorkID   string               `json:"work_id,omitempty"`
 	Title    string               `json:"title,omitempty"`
@@ -55,7 +56,7 @@ func desktopSelection(view desktopView, req desktopRequest) ([]desktopRow, error
 	var selected []desktopRow
 	for _, item := range req.Items {
 		row := available[item.Path]
-		if row.Selection == "" || (req.Action != "reminder" && row.Kept != (req.Action == "unkeep")) || !hmac.Equal([]byte(row.Selection), []byte(item.Selection)) {
+		if row.Selection == "" || (req.Action != "reminder" && req.Action != "link" && row.Kept != (req.Action == "unkeep")) || !hmac.Equal([]byte(row.Selection), []byte(item.Selection)) {
 			return nil, errDesktopChanged
 		}
 		if row.active && (req.Action == "move" || req.Action == "trash") || row.WorkID != "" && req.Action == "keep" {
@@ -120,6 +121,15 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	fresh, witness, check := h.desktopSource(ref.WorkspaceID, ref.ID)
 	if err != nil || check != nil || fresh != ref || witness != id || h.desktopOwner(r.Context(), ref.WorkspaceID) != view.owner || r.Context().Err() != nil || time.Now().Unix() >= expires {
 		writeMoveRefusal(w, errDesktopChanged)
+		return
+	}
+	if req.Action == "link" {
+		answer, err := h.deskLink(ref, id, view, req, rows, expires)
+		if err != nil {
+			writeMoveRefusal(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, answer)
 		return
 	}
 	if req.Revision != "" {

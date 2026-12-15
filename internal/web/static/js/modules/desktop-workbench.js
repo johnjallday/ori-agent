@@ -1,4 +1,4 @@
-import { paintBoard } from './desktop-board.js';
+import { itemsOf, paintBoard } from './desktop-board.js';
 
 // A modal over the current view: no navigation, no second map or saved camera.
 const base = (workspace, link) =>
@@ -88,25 +88,16 @@ async function post(path, body, signal) {
   return json;
 }
 
-// Use Files' bounded, version-checked preview only for visible rows and only
-// after Review. Unavailable or oversized images keep their filename and icon.
-function previewObserver(endpoint, signal) {
-  const observer = new IntersectionObserver(entries => {
-    for (const { isIntersecting, target } of entries) {
-      if (!isIntersecting) continue;
-      observer.unobserve(target);
-      const { path, selection } = target.dataset;
-      void post(`${endpoint}/preview`, { path, selection }, signal)
-        .then(image => {
-          if (image.kind !== 'image' || !target.isConnected) return;
-          const img = add(target, 'img');
-          img.alt = '';
-          img.src = image.url;
-        })
-        .catch(() => {});
-    }
-  });
-  return observer;
+export function captureDays(rows) {
+  const days = new Map();
+  for (const row of rows
+    .filter(r => r.capture)
+    .sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified))) {
+    const date = new Date(row.modified).toLocaleDateString(undefined, { dateStyle: 'long' });
+    if (!days.has(date)) days.set(date, []);
+    days.get(date).push(row);
+  }
+  return days;
 }
 
 export function openDesktopWorkbench({
@@ -134,7 +125,7 @@ export function openDesktopWorkbench({
   const footer = dialog.querySelector('footer');
   const controller = new AbortController();
   const { signal } = controller;
-  const previews = previewObserver(endpoint, signal);
+  let previewController;
   let view = { status: dir.desktopStatus || 'Checking…', rows: [] };
   let previousVisit;
   let leave;
@@ -149,7 +140,7 @@ export function openDesktopWorkbench({
   });
   dialog.addEventListener('close', () => {
     controller.abort();
-    previews.disconnect();
+    previewController?.abort();
     dialog.remove();
     back(view.status, leave);
   });
@@ -165,7 +156,7 @@ export function openDesktopWorkbench({
   dialog.showModal();
 
   function reset() {
-    previews.disconnect();
+    previewController?.abort();
     panel.replaceChildren();
     actions.replaceChildren();
     panel.scrollTop = 0;
@@ -209,7 +200,9 @@ export function openDesktopWorkbench({
         summary,
         apply,
         confirm,
-        choosePlace
+        choosePlace,
+        captures,
+        linkTo
       });
     }
     for (const { group, rows } of groups) {
@@ -243,14 +236,142 @@ export function openDesktopWorkbench({
       });
   }
 
+  // Reading bytes is always a separate choice, even in HQ cleanup. Never
+  // request all thumbnails just because a row entered the viewport.
+  function inspectImages(rows, back) {
+    reset();
+    previewController = new AbortController();
+    const pair = rows.length === 2;
+    add(panel, 'h3', pair ? 'Compare screenshots' : 'Local preview');
+    add(
+      panel,
+      'p',
+      'Both originals stay in place unless you review and confirm a separate action.'
+    );
+    const grid = add(panel, 'div', null, 'desk-compare');
+    for (const row of rows) {
+      const frame = add(grid, 'figure');
+      add(frame, 'figcaption', row.name);
+      const fallback = add(
+        frame,
+        'p',
+        'Preview unavailable. Use the filename instead.',
+        'desktop-note'
+      );
+      if (!row.preview) continue;
+      fallback.textContent = 'Loading locally…';
+      void post(
+        `${endpoint}/preview`,
+        { path: row.name, selection: row.preview },
+        previewController.signal
+      )
+        .then(image => {
+          if (!frame.isConnected) return;
+          if (image.kind !== 'image') throw Error();
+          const img = add(frame, 'img');
+          img.alt = row.name;
+          img.onload = () => fallback.remove();
+          img.onerror = () => {
+            img.remove();
+            fallback.textContent = 'Could not display this image.';
+          };
+          img.src = image.url;
+        })
+        .catch(() => {
+          fallback.textContent = 'Preview unavailable or file changed. Use the filename instead.';
+        });
+    }
+    button(actions, pair ? 'Keep both' : 'Back', back, 'desktop-primary').focus();
+  }
+
+  function captures() {
+    reset();
+    add(panel, 'h3', 'Screenshots · by last change');
+    add(
+      panel,
+      'p',
+      'Select one for a local preview or two to compare. No images are opened automatically.'
+    );
+    const selected = new Set();
+    const rows = () => [...selected];
+    const show = button(actions, 'Preview locally', () => inspectImages(rows(), captures));
+    const link = button(actions, 'Link to…', () => linkTo(rows(), captures));
+    const choices = controls(rows, captures);
+    const count = add(actions, 'span');
+    button(actions, 'Back', () => summary());
+    function update() {
+      const n = selected.size;
+      count.textContent = n > 200 ? 'Select up to 200' : `${n} selected`;
+      show.textContent = n === 2 ? 'Compare two' : 'Preview locally';
+      show.disabled = n !== 1 && n !== 2;
+      link.disabled = !n || n > 200 || rows().some(r => !r.selection);
+      for (const choice of choices)
+        choice.disabled = link.disabled || rows().some(r => r.kept || r.work_id);
+    }
+    for (const [date, day] of captureDays(view.rows)) {
+      add(panel, 'h4', date, 'desktop-note');
+      for (const row of day) {
+        const line = add(panel, 'label', null, 'desktop-row');
+        const input = add(line, 'input');
+        input.type = 'checkbox';
+        input.setAttribute('aria-label', row.name);
+        input.onchange = () => {
+          if (input.checked) selected.add(row);
+          else selected.delete(row);
+          update();
+        };
+        add(line, 'bdi', row.name);
+        add(
+          line,
+          'span',
+          row.kept
+            ? 'Kept'
+            : row.work_id
+              ? 'Grouped'
+              : row.group === 'Screenshots'
+                ? 'Older'
+                : 'Recent',
+          'desktop-note'
+        );
+      }
+    }
+    update();
+  }
+
+  async function linkTo(rows, cancel) {
+    reset();
+    add(panel, 'h3', 'Link to a ticket or workspace');
+    const status = add(panel, 'p', 'Checking destinations…');
+    button(actions, 'Cancel', cancel);
+    try {
+      const res = await fetch(`${endpoint}/desktop-destinations`, { cache: 'no-store', signal });
+      if (!res.ok) throw Error();
+      const { targets } = await res.json();
+      if (!status.isConnected) return;
+      status.textContent = targets?.length
+        ? 'Open tickets here and other active workspaces you own.'
+        : 'No eligible destinations. Create a ticket or workspace first.';
+      for (const link of targets || []) {
+        const line = add(panel, 'div', null, 'desktop-count');
+        button(line, link.label, () => preview('link', rows, cancel, null, null, link));
+        add(line, 'span', link.ticket ? 'Ticket' : 'Workspace', 'desktop-note');
+      }
+    } catch {
+      status.textContent = 'Destinations unavailable. Nothing was linked.';
+    }
+  }
+
   function review() {
     reset();
     const chosen = new Set();
     const choices = controls(() => [...chosen], review);
+    const show = button(actions, 'Preview locally', () => inspectImages([...chosen], review));
     const count = add(actions, 'span');
     function update() {
       count.textContent = chosen.size > 200 ? 'Select up to 200 files' : `${chosen.size} selected`;
       for (const choice of choices) choice.disabled = !chosen.size || chosen.size > 200;
+      show.disabled = ![1, 2].includes(chosen.size) || [...chosen].some(row => !row.capture);
+      show.textContent = chosen.size === 2 ? 'Compare two' : 'Preview locally';
     }
     for (const { group, rows } of desktopGroups(view)) {
       const title = add(panel, 'div', null, 'desktop-count');
@@ -281,12 +402,6 @@ export function openDesktopWorkbench({
           update();
         };
         if (row.selection) checks.push(input);
-        if (row.preview) {
-          const frame = add(line, 'span', null, 'desktop-preview');
-          frame.dataset.path = row.name;
-          frame.dataset.selection = row.preview;
-          previews.observe(frame);
-        }
         add(line, 'bdi', row.name);
         if (!row.selection) add(line, 'span', 'Read only');
       }
@@ -383,18 +498,31 @@ export function openDesktopWorkbench({
     button(actions, 'Cancel', cancel);
   }
 
-  async function preview(action, rows, cancel, place, target) {
+  async function preview(action, rows, cancel, place, target, link) {
     if (busy) return;
     busy = true;
     reset();
     const progress = add(panel, 'p', 'Checking your selection…');
     progress.setAttribute('role', 'status');
-    const items = rows.map(({ name, selection }) => ({ path: name, selection }));
-    const body = { action, items, place, target };
+    const items = itemsOf(rows);
+    const body = { action, items, place, target, link, revision: link ? view.revision : undefined };
     try {
       const { approval } = await post(`${endpoint}/desktop`, body, signal);
       if (!approval) throw new Error('Check the selection again.');
       progress.remove();
+      if (link) {
+        add(panel, 'h3', `Link to ${link.label}`);
+        add(
+          panel,
+          'p',
+          `Save a shortcut in this Workbench to ${link.ticket ? 'the ticket' : 'the workspace'} in ${link.slug}. No files move, no attachments are copied and no access is granted.`
+        );
+        const list = add(panel, 'ul');
+        for (const row of rows) add(list, 'li', row.name);
+        button(actions, 'Confirm link', () => apply({ ...body, approval }), 'desktop-primary');
+        button(actions, 'Cancel', cancel);
+        return;
+      }
       if (action === 'project') {
         const label = target ? `Connect to ${target.name}` : 'Create workspace';
         add(panel, 'h3', label);
