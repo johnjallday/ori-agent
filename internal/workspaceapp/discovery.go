@@ -17,6 +17,7 @@ type selection struct {
 }
 
 type brief struct {
+	Topic      string      `json:"topic,omitempty"`
 	Scope      []selection `json:"scope,omitempty"`
 	Priorities []string    `json:"priorities,omitempty"`
 }
@@ -46,7 +47,11 @@ func kindPattern(noun string) *regexp.Regexp {
 	return regexp.MustCompile(`\b(?:(` + strings.Join(countWords[1:], "|") + `|[1-9][0-9]?) )?` + noun + `\b`)
 }
 
+// Only explicitly labelled counts are retained, never an account identifier.
+var countCorrection = regexp.MustCompile(`\b((?:credit )?cards?|(?:checking|savings|bank) accounts?|loans?) (?:to |is |are |should be )([a-z]+|[1-9][0-9]?)[.!]?$`)
+
 func (b *brief) readScope(text string) {
+	text = countCorrection.ReplaceAllString(text, "$2 $1")
 	for _, kind := range accountKinds {
 		m := kind.pattern.FindStringSubmatch(text)
 		if m == nil {
@@ -129,6 +134,18 @@ func manualField(d Design, text string) (Design, error) {
 	return localDesign("add field "+name, &d)
 }
 
+func (d *designDraft) amendScope(answers []selection) error {
+	if len(d.Brief.Scope) == 0 {
+		return errDesign
+	}
+	scope := designDraft{Focus: "scope"}
+	if err := scope.choose(answers); err != nil {
+		return err
+	}
+	d.Brief.Scope = scope.Brief.Scope
+	return nil
+}
+
 func (d *designDraft) discoverAnswer(text string) error {
 	if useDefaults(text) || text == "not sure" {
 		d.Focus = ""
@@ -141,6 +158,10 @@ func (d *designDraft) discoverAnswer(text string) error {
 				return err
 			}
 			d.Design = next
+		}
+		d.Brief.Priorities = nil
+		for _, field := range strings.Split(text, ", ") {
+			d.Brief.Priorities = append(d.Brief.Priorities, initialLabel(field))
 		}
 		d.Focus = ""
 		return nil

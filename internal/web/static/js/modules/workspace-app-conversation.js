@@ -132,6 +132,37 @@ function action(title, run, primary = false) {
   b.addEventListener('click', run);
   return b;
 }
+function scopeLabels(items = []) {
+  return items.map(({ name, count }) => (count ? `${count} × ${name}` : name)).join(' · ');
+}
+
+function showBrief(draft, amend) {
+  const { topic, scope, priorities } = draft.brief;
+  const summary = node('section', '');
+  summary.className = 'discovery-brief';
+  summary.setAttribute('aria-label', 'Your brief');
+  const choices = [topic, scopeLabels(scope), priorities?.join(' · ')].filter(Boolean);
+  if (!choices.length) return summary;
+  summary.append(node('small', 'Your brief · private'), node('p', choices.join(' · ')));
+  if (draft.scope_options && draft.focus !== 'scope') {
+    const editor = node('div', '');
+    const change = action('Edit choices', () => {
+      if (editor.hasChildNodes()) {
+        editor.replaceChildren();
+        change.textContent = 'Edit choices';
+      } else {
+        editor.append(choiceCards({ ...draft, options: draft.scope_options }, amend));
+        change.textContent = 'Close editor';
+        editor.querySelector('input')?.focus();
+      }
+      change.setAttribute('aria-expanded', String(editor.hasChildNodes()));
+    });
+    change.setAttribute('aria-expanded', 'false');
+    summary.append(change, editor);
+  }
+  return summary;
+}
+
 function choiceCards(draft, submit) {
   const group = node('fieldset', '');
   group.className = 'discovery-choices';
@@ -177,8 +208,10 @@ function choiceCards(draft, submit) {
     next.disabled = invalid || !items.length;
     summary.textContent = invalid
       ? 'Enter a whole count from 1 to 99 or leave it blank.'
-      : items.map(({ name, count }) => (count ? `${count} × ${name}` : name)).join(' · ') ||
-        'Select any that fit. Counts are optional.';
+      : scopeLabels(items) ||
+        (draft.options.some(o => o.countable)
+          ? 'Select any that fit. Counts are optional.'
+          : 'Select any that fit.');
   }
   refresh();
   group.append(summary, next);
@@ -348,7 +381,20 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     info,
     draft,
     busy = false;
+  let accessCheck;
+  // A private brief must disappear on lock or revocation even without a send.
+  async function verifyAccess() {
+    if (!current()) return;
+    try {
+      await request(id, { action: 'access', vault });
+    } catch {
+      if (current()) finish('Design closed. Check Vault access and resume from Overview.');
+      return;
+    }
+    if (current()) accessCheck = setTimeout(verifyAccess, 4000);
+  }
   const finish = message => {
+    clearTimeout(accessCheck);
     visit.reply = null;
     active = null;
     body.replaceChildren();
@@ -448,7 +494,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       return;
     }
     const useModel =
-      (text || mode === 'followup') && !defaults && model && (model.local || consented);
+      !localOnly &&
+      (text || mode === 'followup') &&
+      !defaults &&
+      model &&
+      (model.local || consented);
     status.textContent = useModel ? `Designing with ${model.label}…` : 'Checking your design…';
     const next = await call(mode, {
       goal: text,
@@ -457,12 +507,15 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     });
     if (!current()) return;
     draft = next;
+    accessCheck ??= setTimeout(verifyAccess, 4000);
     sessionStorage.removeItem(carryKey(id));
     visit.reply = respond;
     body.replaceChildren();
     controls.replaceChildren();
     const name = info.vaults.find(v => v.id === vault)?.name;
     body.append(node('h3', ws.name));
+    if (draft.brief)
+      body.append(showBrief(draft, answers => run(() => turn('amend', '', false, true, answers))));
     if (draft.decision?.fallback)
       body.append(
         node(
@@ -486,7 +539,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
         // Model labels are text, never commands. Even a label matching a
         // control can only submit a candidate answer for review.
         for (const label of choices)
-          answers.append(action(label, () => run(() => turn('answer', label))));
+          answers.append(
+            action(label, () =>
+              run(() => turn('answer', label, false, !draft.decision && !draft.can_reframe))
+            )
+          );
         body.append(answers);
       }
       if (draft.can_reframe && model?.local)
@@ -503,6 +560,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       status.textContent = 'Or answer below. Use examples, not private records or account details.';
     } else {
       const d = draft.proposal;
+      body.append(node('small', 'Suggested design · not applied'));
       const both = d.fields.some(f => f.name === 'Lent out');
       body.append(
         node(
@@ -520,6 +578,9 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       const preview = node('details', '');
       preview.open = true;
       preview.append(node('summary', 'Preview · fictional example'));
+      const cards = draft.brief?.scope?.find(s => s.name === 'Credit cards')?.count;
+      if (d.statements && cards)
+        preview.append(node('p', `Card 1 of ${cards} · no real accounts or entries added`));
       for (const f of d.fields) {
         const name = f.name === 'Lent out' ? 'Direction' : f.name;
         const value =

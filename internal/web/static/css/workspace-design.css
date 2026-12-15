@@ -84,6 +84,18 @@
   outline: 2px solid currentColor;
   outline-offset: 3px;
 }
+.discovery-brief:not(:empty) {
+  padding-block: 0.55rem;
+  margin-bottom: 0.75rem;
+  border-block: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.discovery-brief p {
+  margin: 0.25rem 0;
+}
+.discovery-brief .discovery-choices {
+  margin-top: 0.75rem;
+}
 .discovery-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));

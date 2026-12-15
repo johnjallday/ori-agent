@@ -98,6 +98,19 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await expect(card).toContainText('fictional issuers');
     await expect(card).toContainText('Suggested frequency: monthly');
     await snap('statement-proposal');
+    await button('Edit choices').click();
+    await card.getByLabel('Credit cards count').fill('3');
+    await choices.getByRole('button', { name: 'Continue' }).click();
+    await expect(card).toContainText('Card 1 of 3');
+    await say('What is due tomorrow? Reading check interrupted');
+    await expect(card).toContainText('Paused');
+    await expect.poll(() => wire.ordinary.has('interrupted')).toBeTruthy();
+    await page.reload();
+    await button('Resume workspace design').click();
+    await expect(card).toContainText('Card 1 of 3');
+    await expect(card).toContainText('1 × Checking accounts · 1 × Savings accounts');
+    await expect(card).toContainText('Payment tracking · Subscription monitoring');
+    await snap('resumed');
     expect(wire.observed).toMatchObject({ unexpected: false, leaked: false });
   } finally {
     wire.close();

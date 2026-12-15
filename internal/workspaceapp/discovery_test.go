@@ -28,6 +28,50 @@ func TestDiscoveryCardsAreOptionalValidatedLocalAnswers(t *testing.T) {
 	}
 }
 
+func TestPrivateBriefCorrectionsRequireCurrentOwnerAndVersion(t *testing.T) {
+	h, c := fixture(t)
+	calls := scriptInterview(t, h, &c)
+	guided(t, h, &c, "begin", "Review four credit cards monthly", 200)
+	guided(t, h, &c, "revise", "Also include two bank accounts", 200)
+	stale := c
+	guided(t, h, &c, "revise", "Change four cards to three", 200)
+	guided(t, h, &stale, "activate", "", 409)
+	guided(t, h, &c, "revise", "Account number 1234567", 422)
+	next := guided(t, h, &c, "resume", "", 200)
+	if !reflect.DeepEqual(next.Brief.Scope, []selection{{"Credit cards", 3}, {"Bank accounts", 2}}) || !next.Proposal.Statements || calls.Load() != 0 {
+		t.Fatal(next)
+	}
+	other := c
+	other.Workspace = "other"
+	guided(t, h, &other, "status", "", 403)
+	other.Workspace = "two"
+	if got := guided(t, h, &other, "status", "", 200); got.Brief != nil || got.ID != "" {
+		t.Fatal(got)
+	}
+	if got := guided(t, h, &c, "status", "", 200); got.Brief != nil {
+		t.Fatal("brief in status")
+	}
+	guided(t, h, &c, "cancel", "", 200)
+	if got := guided(t, h, &c, "status", "", 200); got.ID != "" {
+		t.Fatal("draft not cancelled")
+	}
+	if err := h.Vault.Lock(t.Context(), c.Vault); err != nil {
+		t.Fatal(err)
+	}
+	guided(t, h, &c, "status", "", 423)
+}
+
+func TestLocalDiscoveryStillAcceptsNewManualFields(t *testing.T) {
+	for _, item := range []struct{ goal, answer string }{{"Track library loans with due dates", "Shelf code"}, {"Track music production projects", "Mix reference"}} {
+		h, c := fixture(t)
+		guided(t, h, &c, "begin", item.goal, 200)
+		d := guided(t, h, &c, "answer", item.answer, 200).Proposal
+		if d.Statements || d.Fields[len(d.Fields)-1].Name != item.answer {
+			t.Fatal(d)
+		}
+	}
+}
+
 func TestDiscoveryWithoutAdvisorHasManualChoices(t *testing.T) {
 	h, c := fixture(t)
 	q := guided(t, h, &c, "begin", "Track music projects", 200)

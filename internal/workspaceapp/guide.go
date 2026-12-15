@@ -32,22 +32,23 @@ type designDraft struct {
 }
 
 type guideReply struct {
-	Options    []option          `json:"options,omitempty"`
-	Brief      *brief            `json:"brief,omitempty"`
-	Revision   int64             `json:"revision"`
-	Draft      int64             `json:"draft"`
-	ID         string            `json:"id,omitempty"`
-	Focus      string            `json:"focus,omitempty"`
-	Interview  *interview        `json:"interview,omitempty"`
-	CanReframe bool              `json:"can_reframe,omitempty"`
-	Proposal   *Design           `json:"proposal,omitempty"`
-	Sample     map[string]string `json:"sample,omitempty"`
-	Example    string            `json:"example,omitempty"`
-	Review     string            `json:"review,omitempty"`
-	Changing   bool              `json:"changing,omitempty"`
-	Changes    []string          `json:"changes,omitempty"`
-	Applied    bool              `json:"applied,omitempty"`
-	Decision   *decisionStats    `json:"decision,omitempty"`
+	ScopeOptions []option          `json:"scope_options,omitempty"`
+	Options      []option          `json:"options,omitempty"`
+	Brief        *brief            `json:"brief,omitempty"`
+	Revision     int64             `json:"revision"`
+	Draft        int64             `json:"draft"`
+	ID           string            `json:"id,omitempty"`
+	Focus        string            `json:"focus,omitempty"`
+	Interview    *interview        `json:"interview,omitempty"`
+	CanReframe   bool              `json:"can_reframe,omitempty"`
+	Proposal     *Design           `json:"proposal,omitempty"`
+	Sample       map[string]string `json:"sample,omitempty"`
+	Example      string            `json:"example,omitempty"`
+	Review       string            `json:"review,omitempty"`
+	Changing     bool              `json:"changing,omitempty"`
+	Changes      []string          `json:"changes,omitempty"`
+	Applied      bool              `json:"applied,omitempty"`
+	Decision     *decisionStats    `json:"decision,omitempty"`
 }
 
 var (
@@ -136,9 +137,18 @@ func (d *designDraft) answer(text string, s suggestion) error {
 			both = false
 		}
 		if !both && !defaults && !borrowing.MatchString(text) && !onlyBorrow.MatchString(text) && text != "no" && s.Plan == nil {
-			return errors.New("tell me if you only borrow or also lend, or use defaults")
+			field, err := manualField(d.Design, text)
+			if err != nil {
+				return errors.New("tell me if you only borrow or also lend, or use defaults")
+			}
+			d.Design = field
 		}
 		loanDirections(&d.Design, both)
+		if both {
+			d.Brief.Priorities = []string{"Borrow and lend"}
+		} else if onlyBorrow.MatchString(text) {
+			d.Brief.Priorities = []string{"Borrow only"}
+		}
 		if s.Plan != nil {
 			d.Design = s.Plan.addFields(d.Design)
 			d.Design.Dashboard = d.Design.Dashboard || s.Plan.View == "dashboard"
@@ -157,6 +167,9 @@ func (d *designDraft) answer(text string, s suggestion) error {
 			d.Design.Dashboard = false
 		default:
 			proposed, err := localDesign(text, &d.Design)
+			if err != nil && d.Interview == nil {
+				proposed, err = manualField(d.Design, text)
+			}
 			if err != nil {
 				return errors.New("couldn’t turn that answer into a field. Try “Add field” and a short label, or use defaults. Your draft is kept")
 			}
@@ -198,6 +211,9 @@ func (h *Handler) discover(ctx context.Context, c command, d *designDraft, text 
 	if err != nil {
 		return nil, err
 	}
+	if proposal.Collection != "Items" && !proposal.Statements {
+		d.Brief.Topic = proposal.Collection
+	}
 	if financeGoal.MatchString(text) || proposal.Statements {
 		d.Brief.readScope(text)
 		if !proposal.Statements {
@@ -212,6 +228,7 @@ func (h *Handler) discover(ctx context.Context, c command, d *designDraft, text 
 	d.Focus = discoveryFocus(text, proposal)
 	loans := borrowing.MatchString(text)
 	if proposal.Statements {
+		d.Brief.Priorities = []string{"Statement review"}
 		proposal.ManualOnly = strings.Contains(text, "manual")
 	} else if loans {
 		loanDirections(&proposal, lending.MatchString(text) && !onlyBorrow.MatchString(text))
@@ -302,6 +319,10 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		bad(w, 422, "Keep each design request under 1200 bytes.")
 		return
 	}
+	if privateInput.MatchString(text) {
+		bad(w, 422, "Use account types and optional counts only. Don’t share sign-in details, private amounts or account numbers.")
+		return
+	}
 	if unsupportedMedia.MatchString(text) {
 		bad(w, 422, "Image and barcode reading are unavailable. Try manual entry instead. Your previous design is unchanged.")
 		return
@@ -328,6 +349,12 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		} else {
 			stats, e = h.discover(ctx, c, pending, text)
 		}
+	case "amend":
+		if pending == nil || text != "" {
+			conflict(w)
+			return
+		}
+		e = pending.amendScope(c.Answers)
 	case "followup":
 		if pending == nil || !pending.canReframe() || c.Goal != "" {
 			conflict(w)
@@ -375,7 +402,13 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 				conflict(w)
 				return
 			}
-			pending.Design, stats, e = h.revise(ctx, c, pending)
+			old := slices.Clone(pending.Brief.Scope)
+			if len(old) > 0 || pending.Design.Statements {
+				pending.Brief.readScope(text)
+			}
+			if slices.Equal(old, pending.Brief.Scope) {
+				pending.Design, stats, e = h.revise(ctx, c, pending)
+			}
 		}
 	default:
 		bad(w, 400, "Unknown design step.")
@@ -408,6 +441,9 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		reply.ID, reply.Focus, reply.Interview = pending.ID, pending.Focus, pending.prompt()
 		reply.CanReframe = pending.canReframe()
 		reply.Options, reply.Brief = pending.options(), &pending.Brief
+		if len(pending.Brief.Scope) > 0 {
+			reply.ScopeOptions = (&designDraft{Focus: "scope"}).options()
+		}
 		if pending.Focus == "" {
 			reply.Proposal, reply.Sample, reply.Example = &d, d.sample(), example
 			if out.Active != nil {
@@ -479,6 +515,8 @@ func designChanges(old, next Design) []string {
 	}
 	return changes
 }
+
+var privateInput = regexp.MustCompile(`(?i)(?:\d[ -]?){5}|[$€£]\s*\d|\b(?:pass(?:word|code)|credentials?|(?:sign.in|security|verification) code|account number|card number|pin is)\b`)
 
 func forbiddenGoal(goal string) bool {
 	for _, term := range []string{"send records", "upload", "network access", "other workspace", "make a payment", "pay my", "transfer funds", "autopay", "cancel subscription", "file a dispute"} {
