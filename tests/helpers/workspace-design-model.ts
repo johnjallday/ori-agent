@@ -4,7 +4,7 @@ import { once } from 'node:events';
 // An opt-in wire check for the disposable demo only. No live accounts or
 // provider credentials. Only bounded design choices reach the real local
 // model. Refuse background inference; never print prompts or private values.
-export async function watchDesignModel(model: string, privateMarker: string) {
+export async function watchDesignModel(model: string, privateMarker: string, offline = false) {
   const observed: { calls: number; leaked: boolean; other: number; unexpected: boolean } = {
     calls: 0,
     leaked: false,
@@ -69,7 +69,7 @@ export async function watchDesignModel(model: string, privateMarker: string) {
         observed.unexpected = true;
         return send({}, 400);
       }
-      if (invalidNext) {
+      if (offline || invalidNext) {
         invalidNext = false;
         return send({
           model,

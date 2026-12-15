@@ -15,6 +15,11 @@
     <div class="modal-body">
       <label class="form-label" for="newWorkspaceName">Name</label>
       <input class="form-control" id="newWorkspaceName" maxlength="120" autocomplete="off" required>
+      <div id="newWorkspaceGoalField" class="mt-3">
+        <label class="form-label" for="newWorkspaceGoal">What would you like this workspace to help you do?</label>
+        <textarea class="form-control" id="newWorkspaceGoal" rows="3" autocomplete="off" aria-describedby="newWorkspaceGoalHelp" placeholder="For example, help me track books I borrow and when they’re due."></textarea>
+        <p class="form-text mb-0" id="newWorkspaceGoalHelp">Optional. Leave blank to choose an example later. Don’t include private records or sign-in details.</p>
+      </div>
       <fieldset class="mt-3" data-creation-material>
         <legend class="visually-hidden">Optional starting material</legend>
         <details>
@@ -30,13 +35,15 @@
         </details>
         <ul class="list-unstyled mb-0" data-pending-material aria-label="Selected items"></ul>
       </fieldset>
+      <p class="form-text mt-3 mb-0" id="newWorkspaceManagerHelp">Choose <strong>Create with manager</strong> to use your goal or pick an example. This adds one new manager using your default model. Nothing is built or scheduled without your review.</p>
       <p class="form-text mb-0" data-create-status role="status"></p>
       <a data-previous-workspace hidden>Open previous workspace</a>
       <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-review-request hidden>Review previous request</button>
     </div>
     <div class="modal-footer">
       <button class="modern-btn modern-btn-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
-      <button class="modern-btn modern-btn-primary" type="submit" disabled>Create</button>
+      <button class="modern-btn modern-btn-primary" type="submit" data-create-plain disabled>Create</button>
+      <button class="modern-btn modern-btn-secondary" type="submit" data-create-manager aria-describedby="newWorkspaceManagerHelp" disabled>Create with manager</button>
     </div>
   </form></div>
 </div>

@@ -9,6 +9,7 @@ import {
   savedCreationReference
 } from './workspace-creation-operation.js';
 import { workspaceRootURL } from './workspace-routes.js';
+import { suggestedDesignGoal } from './workspace-app-starters.js';
 import {
   TRASH_TWIN_START_FRESH,
   resolveTrashTwin,
@@ -77,43 +78,68 @@ function mount(dialog) {
   const form = dialog.querySelector('form');
   const name = form.querySelector('input');
   const status = form.querySelector('[data-create-status]');
-  const submit = form.querySelector('[type="submit"]');
+  const submit = form.querySelector('[data-create-plain]');
+  const manager = form.querySelector('[data-create-manager]');
+  const managerHelp = form.querySelector('#newWorkspaceManagerHelp');
   const cancel = form.querySelector('[data-bs-dismiss]');
   const previous = form.querySelector('[data-previous-workspace]');
   const review = form.querySelector('[data-review-request]');
   const field = form.querySelector('[data-creation-material]');
   let busy, reference, blocked, submission, finished;
-  let designRequest = '';
-  const designNote = document.createElement('p');
-  designNote.hidden = true;
-  field.before(designNote);
+  // A folder picker can fill the visible name. Only user input should
+  // suggest a goal or be remembered after the picker grant is discarded.
+  let typedName = '';
+  let fromChat = false;
+  let goalEdited = false;
+  const goalField = form.querySelector('#newWorkspaceGoalField');
+  const goal = form.querySelector('#newWorkspaceGoal');
+  goal.addEventListener('input', () => {
+    goalEdited = true; // Clearing a suggestion is also an edit.
+    paint();
+  });
   dialog.addEventListener('workspace-design-request', event => {
     if (busy || reference || blocked) return;
-    designRequest = event.detail;
-    designNote.textContent = `Create a blank workspace with one new Manager using your default model. Then review this design there: ${designRequest}. No tracker or routine starts until you approve it.`;
-    designNote.hidden = false;
+    fromChat = true;
+    goal.value = event.detail;
     paint();
   });
   const material = mountCreationMaterial(field, name, paint);
 
   function paint() {
-    name.disabled = field.disabled = busy || blocked || !!reference || finished;
-    field.hidden = blocked || !!reference || finished;
+    const reviewing = blocked || !!reference || finished;
+    const hasMaterial = !!material.folder || material.files.length > 0;
+    name.disabled = field.disabled = goal.disabled = busy || reviewing;
+    goalField.hidden = reviewing;
+    if (!fromChat && !goalEdited) goal.value = hasMaterial ? '' : suggestedDesignGoal(typedName);
+    const text = goal.value.trim();
+    // A name-based suggestion is not permission to hire a manager. Only an
+    // explicit goal needs the managed path; never drop already picked items.
+    const managerOnly = !reviewing && !hasMaterial && (fromChat || (goalEdited && !!text));
+    field.hidden = reviewing || managerOnly;
+    manager.hidden = managerHelp.hidden = reviewing || hasMaterial;
+    manager.classList.toggle('modern-btn-primary', managerOnly);
+    manager.classList.toggle('modern-btn-secondary', !managerOnly);
+    // Match the encrypted handoff's byte limit before creating the workspace.
+    goal.setCustomValidity(
+      hasMaterial && text
+        ? 'Remove the selected files or folder to use a goal, or clear the goal to keep them.'
+        : new TextEncoder().encode(text).length > 1200
+          ? 'This description is too long. Try a few sentences or leave it blank.'
+          : ''
+    );
     cancel.disabled = review.disabled = busy;
     review.hidden = !blocked && !reference;
     cancel.textContent = reference || blocked || finished ? 'Close' : 'Cancel';
-    submit.hidden = finished;
-    submit.textContent = reference
-      ? 'Check status'
-      : designRequest
-        ? 'Create with manager'
-        : 'Create';
-    submit.disabled =
+    submit.hidden = finished || managerOnly;
+    submit.textContent = reference ? 'Check status' : 'Create';
+    const unavailable =
       busy ||
       blocked ||
       finished ||
       material.picking ||
       (!reference && (!name.value.trim() || material.folder?.expired));
+    submit.disabled = unavailable || submit.hidden;
+    manager.disabled = unavailable || manager.hidden;
   }
   function checkOtherOwner() {
     if (savedGroupedCreationReference(localStorage)) {
@@ -133,7 +159,7 @@ function mount(dialog) {
   }
   dialog.addEventListener('show.bs.modal', () => {
     // `finished` is set only once a workspace was created (or brought back).
-    name.value = nameOnReopen(name.value, finished);
+    name.value = typedName = nameOnReopen(typedName, finished);
     busy = blocked = finished = false;
     submission = null;
     material.reset();
@@ -152,9 +178,9 @@ function mount(dialog) {
   });
   dialog.addEventListener('hidden.bs.modal', () => material.reset());
   dialog.addEventListener('hidden.bs.modal', () => {
-    designRequest = '';
-    designNote.hidden = true;
-    designNote.textContent = '';
+    fromChat = goalEdited = false;
+    goal.value = '';
+    goal.setCustomValidity('');
   });
   review.addEventListener('click', () => {
     dialog.addEventListener(
@@ -169,10 +195,15 @@ function mount(dialog) {
     );
     window.bootstrap.Modal.getInstance(dialog).hide();
   });
-  name.addEventListener('input', paint);
+  name.addEventListener('input', () => {
+    typedName = name.value;
+    paint();
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (submit.disabled || busy) return;
+    const designing = event.submitter === manager;
+    if (busy || (designing ? manager : submit).disabled) return;
+    const designRequest = designing ? goal.value.trim() : '';
     busy = true;
     previous.hidden = true;
     status.textContent = reference ? 'Checking the original request…' : 'Creating workspace…';
@@ -202,7 +233,7 @@ function mount(dialog) {
             material.id,
             material.folder,
             twin.action === 'fresh',
-            Boolean(designRequest)
+            designing
           );
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);
@@ -211,6 +242,7 @@ function mount(dialog) {
             reference: reviewed,
             files: [...material.files],
             folder: material.folder,
+            guided: designing && !designRequest,
             designRequest
           };
         }
@@ -250,7 +282,9 @@ function mount(dialog) {
           (!submission.folder || link === 'linked')
         ) {
           finished = true;
-          window.location.assign(route);
+          // This fragment opens the local chooser only. It carries no goal,
+          // credentials or permission to create a draft.
+          window.location.assign(submission.guided ? `${route}#design-workspace` : route);
           return;
         }
         previous.textContent = `Open ${outcome.result.folder.name}`;

@@ -3307,18 +3307,22 @@ export class WorkspaceCommandView {
     this.restoreSharedSurface('members');
     this.mapTeamDeck?.rememberFocus();
     const hqDetails = this.viewMode === 'details' && this.isPersonalHQ();
+    const designOverview = Boolean(
+      body.includes('ws-cmd-overview') &&
+      isOrdinaryWorkspace(ws) &&
+      typeof window !== 'undefined' &&
+      window.fetch
+    );
+    const staffed = Boolean(ws?.agent_count || this.roleRoster?.filled_count);
     renderWithDesign(
       this.container,
       ws,
       this.commandBarHTML(ws, name, mode, stats),
       body + this.loadoutAddModalHTML(this.loadoutAddAgent),
-      Boolean(
-        body.includes('ws-cmd-overview') &&
-        (ws.agent_count || this.roleRoster?.filled_count) &&
-        isOrdinaryWorkspace(ws) &&
-        typeof window !== 'undefined' &&
-        window.fetch
-      )
+      designOverview && staffed,
+      designOverview && !staffed && this.firstOpenRole()?.roleId === 'manager'
+        ? () => this.requestHire('manager')
+        : null
     );
 
     this.bindIdentityControls();

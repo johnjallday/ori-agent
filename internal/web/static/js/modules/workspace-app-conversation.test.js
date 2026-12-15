@@ -1,6 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { designIntent, designReply } from './workspace-app-conversation.js';
+import { designIntent, designOpportunity, designReply } from './workspace-app-conversation.js';
+
+test('offers design for inferred routines, including a recent subject but not unrelated work', () => {
+  const first = designOpportunity('I have four credit cards.');
+  assert.equal(first.subject, 'four credit cards');
+  const next = 'Help me review them every month.';
+  assert.deepEqual(designOpportunity(next, first.subject), {
+    intent: 'offer',
+    goal: 'I have four credit cards. ' + next
+  });
+  for (const goal of [
+    'I want to manage my personal finances.',
+    'I have four credit cards. Help me review them every month, see what I still owe, and spot subscriptions that got more expensive.',
+    'Help me review my four credit cards each month.',
+    'I need to log my band rehearsals weekly.'
+  ])
+    assert.equal(designOpportunity(goal).intent, 'offer', goal);
+  assert.equal(
+    designOpportunity('Create a workspace to review credit card statements monthly.').intent,
+    'build'
+  );
+  for (const goal of [
+    next,
+    'Review these statements with me today',
+    'Save a note about my cards',
+    'Make a ticket to review statements monthly',
+    'How should I review them every month?',
+    'Review these monthly statements',
+    'I have four cards. Should I review them every month?',
+    'I have four cards. Save a note to review them monthly.'
+  ])
+    assert.ok(!designOpportunity(goal).intent, goal);
+});
 
 test('workspace intent: initial goals and changes are separate from using a tracker', () => {
   for (const goal of [
@@ -53,6 +85,9 @@ test('an interview allows a different answer but does not consume unrelated turn
     'What else is due?',
     'Remind me tomorrow',
     'Review these notes',
+    'Review these statements with me today',
+    'Review my cards today',
+    'Can you review my credit cards?',
     'Save that as a note.',
     'Actually can we talk about something else?',
     'Please create a ticket',

@@ -171,6 +171,10 @@ var (
 	statementReview = regexp.MustCompile(`\b(?:credit cards?|(?:bank|card|account|monthly|financial) statements?)\b`)
 )
 
+func statementDesign() Design {
+	return Design{Statements: true, Collection: "Statements", Fields: slices.Clone(statementFields)}
+}
+
 func localDesign(goal string, current *Design) (Design, error) {
 	text := strings.ToLower(strings.TrimSpace(goal))
 	if text == "" || len(text) > 1200 {
@@ -187,11 +191,9 @@ func localDesign(goal string, current *Design) (Design, error) {
 		}
 	}
 	if current == nil && statementReview.MatchString(text) {
-		d.Statements = true
-		d.Collection = "Statements"
-		d.Fields = slices.Clone(statementFields)
-		if strings.Contains(text, "monthly") || strings.Contains(text, "each month") {
-			d.Requires.Frequency = "monthly"
+		d = statementDesign()
+		if when := frequency(text); when != "conflict" {
+			d.Requires.Frequency = when
 		}
 	}
 	if current != nil {

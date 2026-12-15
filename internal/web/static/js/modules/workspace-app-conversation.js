@@ -1,4 +1,5 @@
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
+import { designStarters } from './workspace-app-starters.js';
 
 // Only design intent belongs here. Entry actions, attached material, explicit
 // work and ordinary questions keep their original recipient and permissions.
@@ -59,16 +60,73 @@ export function designIntent(text) {
   return '';
 }
 
+// Keep just a short subject for a follow-up like “Review them every month”.
+// Never replay a previous chat turn into a draft or provider request.
+const cadence =
+  /\b(?:(?:each|every) (?:day|week|month|year)|daily|weekly|monthly|annually|regularly|recurring)\b/i;
+const reference = /\b(?:them|these|those|it|this)\b/i;
+const activity =
+  /\b(?:review|track|organize|manage|monitor|log|record|check|compare|keep track of)\b/i;
+const oneOff = /\b(?:today|now|tomorrow|yesterday|just this|this time|once|one.off)\b/i;
+
+export function designOpportunity(text, recent = '') {
+  const goal = requestBody(text);
+  if (ordinaryTurn(goal)) return {};
+  const intent = designIntent(text);
+  if (intent === 'change' || (intent && /^(?:build|create|make|design|set up)\b/i.test(goal)))
+    return { intent, goal: text };
+  if (
+    oneOff.test(goal) ||
+    /[.!] +(?:what|when|how|why|should|can i|save|write|create a (?:note|ticket))\b/i.test(goal)
+  )
+    return {};
+  const subject = goal.match(
+    /^(?:i have|i own|i use|we have) ((?:[a-z-]+ |\d{1,2} ){0,4}[a-z-]+s)[.!]?$/i
+  )?.[1];
+  if (subject) return { subject };
+  const ongoing = cadence.test(goal) && activity.test(goal);
+  const broad = /^(?:manage|organize|stay on top of)\b/i.test(goal) && intent;
+  if (ongoing || broad) {
+    if (reference.test(goal) && !recent && !/\b(?:i have|i own|we have)\b/i.test(goal)) return {};
+    return {
+      intent: 'offer',
+      goal: recent && reference.test(goal) ? `I have ${recent}. ${text}` : text
+    };
+  }
+  return { intent, goal: text };
+}
+
+function goalKey(goal) {
+  return requestBody(goal)
+    .toLowerCase()
+    .replace(/(?:each|every) month/g, 'monthly')
+    .replace(/[^\p{L}\d]+/gu, ' ')
+    .trim();
+}
+
 // A pending question is not permission to capture the owner's next turn.
 export function designReply(text, asking) {
   const goal = requestBody(text);
   if (asking && /^(?:what i (?:want|need)|how i |where i )/i.test(goal)) return true;
-  if (ordinaryTurn(goal)) return false;
+  if (
+    ordinaryTurn(goal) ||
+    oneOff.test(goal) ||
+    /^(?:review|log|track) (?:this|these|those)\b/i.test(goal)
+  )
+    return false;
   const intent = designIntent(text);
+  if (
+    !/^(?:build|create|make|design|set up)\b/i.test(goal) &&
+    !/\?$/.test(goal) &&
+    /\b(?:credit cards?|statements?|(?:checking|savings|bank) accounts?|bank (?:connection|connectivity|sync)|connect (?:my |a )?bank|spending (?:chart|by category)|monthly|each month|every month)\b/i.test(
+      goal
+    )
+  )
+    return true;
   if (intent) return intent === 'change';
   if (
     /\?$/.test(goal) ||
-    /^(?:can|could|would|please|give|read|search|open|check|compare|list all|send an?|switch|start over|(?:review|log|track) (?:this|these|those))\b/i.test(
+    /^(?:can|could|would|please|give|read|search|open|check|compare|list all|send an?|switch|start over)\b/i.test(
       goal
     )
   )
@@ -93,6 +151,127 @@ function action(title, run, primary = false) {
   b.addEventListener('click', run);
   return b;
 }
+function scopeLabels(items = []) {
+  return items.map(({ name, count }) => (count ? `${count} × ${name}` : name)).join(' · ');
+}
+
+function stillWanted(needs, save) {
+  const list = node('section', '');
+  list.className = 'discovery-needs';
+  list.append(
+    node('h4', 'Still wanted'),
+    node('small', 'Private · no tickets, connections or schedules')
+  );
+  for (const { id, title, labels, status, gap } of needs) {
+    const item = node('article', '');
+    const label = node('select', '');
+    label.setAttribute('aria-label', `Edit ${title}`);
+    for (const text of labels) label.append(node('option', text));
+    label.value = title;
+    const update = status => save({ id, title: label.value, status });
+    label.addEventListener('change', () => update(status));
+    const actions = node('div', '');
+    actions.className = 'workspace-design-actions';
+    actions.append(
+      status === 'Open'
+        ? action('Defer', () => update('Later'))
+        : action('Revisit', () => update('Open'))
+    );
+    if (status !== 'Resolved') actions.append(action('Resolve', () => update('Resolved')));
+    actions.append(action('Forget', () => update('Forget')));
+    item.append(node('strong', `${status} · ${title}`), node('p', gap), label, actions);
+    list.append(item);
+  }
+  return list;
+}
+
+function showBrief(draft, amend) {
+  const { topic, scope, priorities } = draft.brief;
+  const summary = node('section', '');
+  summary.className = 'discovery-brief';
+  summary.setAttribute('aria-label', 'Your brief');
+  const choices = [
+    topic,
+    scopeLabels(scope),
+    priorities?.join(' · '),
+    draft.brief.timing === 'conflict' ? 'Timing undecided' : draft.brief.timing
+  ].filter(Boolean);
+  if (!choices.length) return summary;
+  summary.append(node('small', 'Your brief · private'), node('div', choices.join(' · ')));
+  if (draft.scope_options && draft.focus !== 'scope') {
+    const editor = node('div', '');
+    const change = action('Edit choices', () => {
+      if (editor.hasChildNodes()) {
+        editor.replaceChildren();
+        change.textContent = 'Edit choices';
+      } else {
+        editor.append(choiceCards({ ...draft, options: draft.scope_options }, amend));
+        change.textContent = 'Close editor';
+        editor.querySelector('input')?.focus();
+      }
+      change.setAttribute('aria-expanded', String(editor.hasChildNodes()));
+    });
+    change.setAttribute('aria-expanded', 'false');
+    summary.append(change, editor);
+  }
+  return summary;
+}
+
+function choiceCards(draft, submit) {
+  const group = node('fieldset', '');
+  group.className = 'discovery-choices';
+  const summary = node('output', '');
+  const next = action('Continue', () => submit(selected()), true);
+  const selections = draft.options.map(({ name, countable }) => {
+    const row = node('div', '');
+    const label = node('label', '');
+    const check = node('input', '');
+    check.type = 'checkbox';
+    const previous = draft.brief?.scope?.find(item => item.name === name);
+    check.checked = Boolean(previous);
+    check.addEventListener('change', refresh);
+    label.append(check, name);
+    row.append(label);
+    let count;
+    if (countable) {
+      count = node('input', '');
+      count.type = 'number';
+      count.min = '1';
+      count.max = '99';
+      count.inputMode = 'numeric';
+      count.placeholder = 'Count';
+      count.setAttribute('aria-label', `${name} count (optional)`);
+      count.value = previous?.count || '';
+      count.addEventListener('input', refresh);
+      row.append(count);
+    }
+    group.append(row);
+    return { name, check, count };
+  });
+  function selected() {
+    return selections
+      .filter(item => item.check.checked)
+      .map(({ name, count }) => ({ name, count: Number(count?.value || 0) }));
+  }
+  function refresh() {
+    for (const { check, count } of selections) if (count) count.hidden = !check.checked;
+    const items = selected();
+    const invalid = selections.some(
+      ({ check, count }) => check.checked && count && !count.validity.valid
+    );
+    next.disabled = invalid || !items.length;
+    summary.textContent = invalid
+      ? 'Enter a whole count from 1 to 99 or leave it blank.'
+      : scopeLabels(items) ||
+        (draft.options.some(o => o.countable)
+          ? 'Select any that fit. Counts are optional.'
+          : 'Select any that fit.');
+  }
+  refresh();
+  group.append(summary, next);
+  return group;
+}
+
 async function request(workspace, fields) {
   const r = await fetch('/api/workspace-app', {
     method: 'POST',
@@ -159,21 +338,35 @@ function home(goal, who) {
   );
 }
 
-let active;
-export function routeDesignTurn(text, context, entry, who) {
+let active, conversation;
+export function routeDesignTurn(text, context, entry, who, keepChatting) {
   const ws = window.workspaceCommand?.page?.workspace;
-  const intent = designIntent(text);
-  if (!context.workspace_slug && who.personal && location.pathname === '/' && intent === 'build') {
-    home(text, who.name);
-    return true;
-  }
+  const atHome = !context.workspace_slug && who.personal && location.pathname === '/';
   if (
-    !isOrdinaryWorkspace(ws) ||
-    context.workspace_id !== ws.id ||
-    (entry && entry.workspaceId !== ws.id)
+    !atHome &&
+    (!isOrdinaryWorkspace(ws) ||
+      context.workspace_id !== ws.id ||
+      (entry && entry.workspaceId !== ws.id))
   )
     return false;
-  if (active?.card.isConnected && active.id === ws.id && active.who === who.name && active.reply) {
+  const scope = JSON.stringify([atHome ? null : ws.id, who.name, who.personal]);
+  const session = entry?.sessionId ?? window.PersonalAssistantConversation?.currentId?.();
+  // A new thread gets its ID on the first ordinary reply, including a decline.
+  if (conversation?.scope !== scope || (conversation.session && conversation.session !== session))
+    conversation = { scope };
+  const thread = conversation;
+  thread.session = session;
+  thread.offer?.remove();
+  thread.offer = null;
+  const { intent, goal, subject } = designOpportunity(text, thread.subject);
+  thread.subject = subject;
+  if (
+    !atHome &&
+    active?.card.isConnected &&
+    active.id === ws.id &&
+    active.who === who.name &&
+    active.reply
+  ) {
     if (active.pending) return 'pending';
     if (active.accepts?.(text)) {
       active.reply(text);
@@ -181,9 +374,44 @@ export function routeDesignTurn(text, context, entry, who) {
     }
     active.pause?.();
   }
-  if (!intent) return false;
+  if (!intent || (atHome && intent === 'change')) return false;
   if (active?.pending && active.card.isConnected) return 'pending';
-  beginDesign(ws, text, who.name);
+  const start = () => (atHome ? home(goal, who.name) : beginDesign(ws, goal, who.name));
+  if (intent !== 'offer') {
+    start();
+    return true;
+  }
+  const key = goalKey(goal);
+  if (thread.dismissed === key) return false;
+  const card = append('', who.name);
+  thread.offer = card;
+  const current = () =>
+    conversation === thread &&
+    card.isConnected &&
+    window.PersonalAssistantPanel.recipientName() === who.name &&
+    (atHome ? location.pathname === '/' : window.workspaceCommand?.page?.workspace?.id === ws.id);
+  card.append(
+    node('blockquote', goal),
+    node(
+      'p',
+      'Would a workspace help you keep up with this? Design it privately, or send your message as ordinary chat.'
+    ),
+    action(
+      'Design this workspace',
+      () => {
+        if (!current()) return;
+        card.remove();
+        start();
+      },
+      true
+    ),
+    action('Keep chatting', async () => {
+      if (!current()) return;
+      thread.dismissed = key;
+      if (await keepChatting()) card.remove();
+    })
+  );
+  window.PersonalAssistantTranscript?.changed?.();
   return true;
 }
 
@@ -207,7 +435,20 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     info,
     draft,
     busy = false;
+  let accessCheck, readingTarget;
+  // A private brief must disappear on lock or revocation even without a send.
+  async function verifyAccess() {
+    if (!current()) return;
+    try {
+      await request(id, { action: 'access', vault });
+    } catch {
+      if (current()) finish('Design closed. Check Vault access and resume from Overview.');
+      return;
+    }
+    if (current()) accessCheck = setTimeout(verifyAccess, 4000);
+  }
   const finish = message => {
+    clearTimeout(accessCheck);
     visit.reply = null;
     active = null;
     body.replaceChildren();
@@ -227,6 +468,8 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   async function run(fn) {
     if (!current() || busy) return;
     busy = true;
+    const fromCard = card.contains(document.activeElement);
+    readingTarget = status;
     visit.pending = true;
     controls.inert = true;
     body.inert = true;
@@ -247,8 +490,20 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       controls.inert = false;
       body.inert = false;
       if (current()) {
-        window.PersonalAssistantTranscript?.changed?.();
-        card.scrollIntoView({ block: 'nearest' });
+        const transcript = window.PersonalAssistantTranscript;
+        transcript?.changed?.();
+        // The transcript normally follows the tail. On a phone that can hide
+        // the entire question above the actions. Start at the changed content.
+        const target = readingTarget;
+        if (fromCard) {
+          target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+        }
+        if (transcript?.revealControl)
+          requestAnimationFrame(() => {
+            if (current() && target.isConnected) transcript.revealControl(target, true);
+          });
+        else target.scrollIntoView({ block: 'nearest' });
       }
     }
   }
@@ -264,6 +519,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       text
     );
   visit.accepts = text =>
+    (!draft?.id && (designReply(text, true) || designIntent(text) === 'build')) ||
     reframe(text) ||
     draft?.interview?.replies?.includes(text) ||
     designReply(text, Boolean(draft?.focus));
@@ -286,8 +542,18 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     }
     void run(() => turn(draft.focus ? 'answer' : 'revise', text));
   }
-  async function turn(mode, text = '', consented = false, localOnly = false) {
+  async function turn(
+    mode,
+    text = '',
+    { consented = false, localOnly = false, answers, need } = {}
+  ) {
     const model = info.advisor;
+    // Host choices never require a disclosure decision, even after reload.
+    if (
+      ['scope', 'priorities', 'timing', 'switch'].includes(draft?.focus) ||
+      draft?.proposal?.statements
+    )
+      localOnly = true;
     const defaults = mode === 'answer' && text === 'Use defaults';
     if (
       model &&
@@ -300,24 +566,54 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     ) {
       status.textContent = `Optional: ask ${model.label} to propose fields using only “${text}”. No earlier answers, tools or records. Cost unknown; provider fees may apply.`;
       controls.replaceChildren(
-        action('Keep local', () => run(() => turn(mode, text, false, true)), true),
-        action('Send this sentence', () => run(() => turn(mode, text, true))),
+        action('Keep local', () => run(() => turn(mode, text, { localOnly: true })), true),
+        action('Send this sentence', () => run(() => turn(mode, text, { consented: true }))),
         action('Go back', () => run(() => turn('resume')))
       );
       return;
     }
     const useModel =
-      (text || mode === 'followup') && !defaults && model && (model.local || consented);
+      !localOnly &&
+      (text || mode === 'followup') &&
+      !defaults &&
+      model &&
+      (model.local || consented);
     status.textContent = useModel ? `Designing with ${model.label}…` : 'Checking your design…';
-    const next = await call(mode, { goal: text, destination: useModel ? model.pin : undefined });
+    const next = await call(mode, {
+      goal: text,
+      answers,
+      need,
+      destination: useModel ? model.pin : undefined
+    });
     if (!current()) return;
     draft = next;
+    accessCheck ??= setTimeout(verifyAccess, 4000);
     sessionStorage.removeItem(carryKey(id));
     visit.reply = respond;
     body.replaceChildren();
     controls.replaceChildren();
     const name = info.vaults.find(v => v.id === vault)?.name;
     body.append(node('h3', ws.name));
+    if (draft.brief)
+      body.append(showBrief(draft, answers => run(() => turn('amend', '', { answers }))));
+    if (draft.needs?.length)
+      body.append(
+        stillWanted(draft.needs, change => run(() => turn('needs', '', { need: change })))
+      );
+    if (draft.needs?.length) readingTarget = body.querySelector('.discovery-needs');
+    if (!draft.id) {
+      visit.reply = null;
+      status.textContent = draft.needs?.length
+        ? 'Saved privately. Your active design is unchanged.'
+        : 'Nothing left under Still wanted.';
+      controls.append(
+        action('Done', () => {
+          finish('Your workspace is unchanged.');
+          document.dispatchEvent(new CustomEvent('ori:workspace-design-changed'));
+        })
+      );
+      return;
+    }
     if (draft.decision?.fallback)
       body.append(
         node(
@@ -330,24 +626,70 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     else if (draft.decision) body.append(node('small', `${model.label} · no tools`));
     if (draft.focus) {
       const { question, replies: choices } = draft.interview;
-      body.append(node('p', question));
+      const prompt = node('p', question);
+      prompt.className = 'discovery-question';
+      body.append(prompt);
+      readingTarget = prompt;
+      if (draft.options?.length)
+        body.append(choiceCards(draft, answers => run(() => turn('answer', '', { answers }))));
       if (choices?.length) {
         const answers = node('div', '');
         answers.className = 'workspace-design-answers';
         // Model labels are text, never commands. Even a label matching a
         // control can only submit a candidate answer for review.
         for (const label of choices)
-          answers.append(action(label, () => run(() => turn('answer', label))));
+          answers.append(
+            action(label, () =>
+              run(() => turn('answer', label, { localOnly: !draft.can_reframe && !draft.decision }))
+            )
+          );
         body.append(answers);
       }
       if (draft.can_reframe && model?.local)
         controls.append(action('Ask another way', () => run(() => turn('followup'))));
-      controls.append(action('Use defaults', () => respond('Use defaults')));
-      status.textContent = choices?.length
-        ? 'Choose one or tell me something different below. Use examples, not private records.'
-        : 'Tell me below, without private records, or preview the defaults.';
+      if (!['timing', 'switch'].includes(draft.focus))
+        controls.append(
+          action('Something else', () => {
+            status.textContent =
+              'Tell me your preference below. Use a short label for a manual field.';
+            document.getElementById('personalAssistantInput')?.focus();
+          }),
+          action('Not sure', () =>
+            draft.can_reframe && model?.local
+              ? run(() => turn('followup'))
+              : respond('Use defaults')
+          ),
+          action('Use defaults', () => respond('Use defaults'))
+        );
+      status.textContent = 'Or answer below. Use examples, not private records or account details.';
     } else {
       const d = draft.proposal;
+      const suggested = node('small', 'Suggested design · not applied');
+      body.append(suggested);
+      if (mode === 'resume' || mode === 'amend')
+        readingTarget = body.querySelector('.discovery-brief:not(:empty)') || suggested;
+      else if (!draft.needs?.length) readingTarget = suggested;
+      if (d.statements) {
+        body.append(
+          node(
+            'p',
+            'Available now · Manual statement review, balances, due dates and review status. Reminders off.'
+          ),
+          node(
+            'p',
+            d.manual_only
+              ? 'Unavailable in manual entry · Payment evidence and subscription comparisons require issuer data.'
+              : 'Needs setup · Only posted payments reduce the balance. Subscription price changes need comparable posted charges across two reviewed months. Only fictional issuers can supply this evidence here.'
+          )
+        );
+        const later = draft.brief?.scope?.filter(
+          s => !['Credit cards', 'Subscriptions'].includes(s.name)
+        );
+        if (later?.length)
+          body.append(
+            node('p', `Later · ${scopeLabels(later)}. This version builds only statement review.`)
+          );
+      }
       const both = d.fields.some(f => f.name === 'Lent out');
       body.append(
         node(
@@ -365,6 +707,9 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       const preview = node('details', '');
       preview.open = true;
       preview.append(node('summary', 'Preview · fictional example'));
+      const cards = draft.brief?.scope?.find(s => s.name === 'Credit cards')?.count;
+      if (d.statements && cards)
+        preview.append(node('p', `Card 1 of ${cards} · no real accounts or entries added`));
       for (const f of d.fields) {
         const name = f.name === 'Lent out' ? 'Direction' : f.name;
         const value =
@@ -460,6 +805,62 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       })
     );
   }
+  function showStarters() {
+    // Selecting an example is a local, explicit design choice, not a chat
+    // message or consent to send the workspace name to an advisor.
+    const choose = text => run(() => turn('begin', text, { localOnly: true }));
+    const question = node(
+      'h3',
+      draft.changing ? 'What would you like to change?' : 'What would you like to track?'
+    );
+    const choices = node('div', '');
+    choices.className = 'workspace-design-answers';
+    if (draft.changing) {
+      for (const edit of draft.edit_options) choices.append(action(edit, () => choose(edit)));
+    } else {
+      for (const { label, goal } of designStarters)
+        choices.append(action(label, () => choose(goal)));
+      const other = node('details', '');
+      const form = node('form', '');
+      const label = node('label', 'Topic');
+      const topic = node('input', '');
+      topic.className = 'form-control';
+      topic.maxLength = 40;
+      topic.required = true;
+      topic.placeholder = 'For example, garden harvests';
+      topic.autocomplete = 'off';
+      const submit = node('button', 'Use this topic');
+      submit.type = 'submit';
+      submit.className = 'modern-btn modern-btn-primary';
+      label.append(topic);
+      form.className = 'workspace-design-actions';
+      form.append(label, submit);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const name = topic.value.trim();
+        if (!/^[\p{L}][\p{L} -]*$/u.test(name)) {
+          status.textContent = 'Use a short topic with letters, spaces or hyphens only.';
+          topic.focus();
+          return;
+        }
+        void choose(`Track ${name}`);
+      });
+      other.append(node('summary', 'Something else'), form);
+      choices.append(other);
+    }
+    body.replaceChildren(question, choices);
+    readingTarget = question;
+    status.textContent = draft.changing
+      ? 'Choose an edit or describe a change below. Your current design stays active until you approve a new version.'
+      : 'Choose an example or enter a topic. No private records needed.';
+    controls.replaceChildren(action('Cancel', () => finish('Nothing changed.')));
+    visit.reply = text => {
+      if (/^(cancel|pause)$/i.test(text)) return finish('Nothing changed.');
+      if (!draft.changing && !designIntent(text) && /^[\p{L} -]{1,40}$/u.test(text))
+        text = `Track ${text}`;
+      return choose(text);
+    };
+  }
   async function start() {
     info = await request(id, { action: 'start' });
     if (!current()) return;
@@ -488,8 +889,9 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     }
     draft = await call('status');
     if (!current()) return;
+    if (resume && !draft.id && draft.has_needs) return turn('needs');
     if (draft.id) {
-      if (resume) return turn('resume');
+      if (resume || !goal) return turn('resume');
       status.textContent =
         'There’s a draft here already. Resume it or start over with this request.';
       controls.append(
@@ -519,10 +921,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
           },
           true
         ),
-        action('Send this sentence', () => run(() => turn('begin', goal, true))),
+        action('Send this sentence', () => run(() => turn('begin', goal, { consented: true }))),
         action('Cancel', () => finish('Nothing sent.'))
       );
     } else if (goal) await turn('begin', goal);
+    else if (!resume) showStarters();
     else finish('No pending draft. Tell me what you’d like to track.');
   }
   void run(start);
@@ -530,9 +933,14 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
 
 // Render the ordinary chrome around a stable host. Moving or reparenting a
 // loaded iframe reloads it, discarding an in-progress form during roster polls.
-export function renderWithDesign(container, ws, header, body, enabled) {
+export function renderWithDesign(container, ws, header, body, enabled, reviewManager) {
   const live = container.querySelector?.(':scope > .workspace-design-slot');
-  if (enabled && live?.dataset?.workspace === ws.id) {
+  const visible = enabled || reviewManager;
+  if (
+    visible &&
+    live?.dataset?.workspace === ws.id &&
+    Boolean(live.needsManager) === Boolean(reviewManager)
+  ) {
     for (const child of [...container.childNodes]) if (child !== live) child.remove();
     live.insertAdjacentHTML('beforebegin', header);
     live.insertAdjacentHTML('afterend', body);
@@ -540,11 +948,25 @@ export function renderWithDesign(container, ws, header, body, enabled) {
   }
   live?.dispose?.();
   container.innerHTML =
-    header + (enabled ? '<div class="workspace-design-slot"></div>' : '') + body;
-  if (!enabled) return;
+    header + (visible ? '<div class="workspace-design-slot"></div>' : '') + body;
+  if (!visible) return;
   const host = container.querySelector?.(':scope > .workspace-design-slot');
   if (!host?.replaceChildren) return;
   host.dataset.workspace = ws.id;
+  if (reviewManager) {
+    host.needsManager = true;
+    const details = node('details', '');
+    details.append(
+      node('summary', 'Design this workspace'),
+      node(
+        'p',
+        'A manager helps you choose what to track. Review the hire first, then return here to start designing.'
+      ),
+      action('Review manager setup', reviewManager)
+    );
+    host.append(details);
+    return;
+  }
   const abort = new AbortController();
   const refresh = event => {
     if (event?.detail?.id && event.detail.id !== ws.id) return;
@@ -655,10 +1077,26 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
   if (!current()) return;
   host.stop?.();
   host.replaceChildren();
-  function open(vault, resume) {
+  function open(vault, resume, initialGoal = '') {
     const panel = window.PersonalAssistantPanel;
-    if (!panel?.openWorkspaceConversation(host, ws.id)) return;
-    beginDesign(ws, resume ? '' : goal, panel.recipientName(), vault, resume);
+    if (!current() || !panel?.openWorkspaceConversation(host, ws.id)) return;
+    beginDesign(ws, initialGoal, panel.recipientName(), vault, resume);
+  }
+  function offerStart(vault, changing = false) {
+    const continuing = !changing && goal && (carry || designIntent(goal) === 'build');
+    const start = () => open(vault, false, continuing ? goal : '');
+    host.append(
+      action(
+        continuing ? 'Continue designing this workspace' : 'Design this workspace',
+        start,
+        !changing
+      )
+    );
+    if (!continuing && !changing && location.hash === '#design-workspace') {
+      history.replaceState(history.state, '', location.pathname + location.search);
+      start();
+    }
+    return continuing;
   }
   const selected =
     receipt?.vault || host.selected || (details.vaults.length === 1 ? details.vaults[0].id : '');
@@ -682,13 +1120,10 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
       );
     } else {
       if (status.id) host.append(action('Resume workspace design', () => open(selected, true)));
-      if (status.changing) mountSurface(host, ws, choice, receipt);
-      if (!status.id && !status.changing) {
-        if (carry || designIntent(goal) === 'build')
-          host.append(
-            action('Continue designing this workspace', () => open(selected, false), true)
-          );
-        else
+      else {
+        const continuing = offerStart(selected, status.changing);
+        if (status.has_needs) host.append(action('Still wanted', () => open(selected, true)));
+        if (!status.changing && !continuing)
           host.append(
             action('Use a private blueprint', () => {
               host.replaceChildren();
@@ -696,9 +1131,9 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
             })
           );
       }
+      if (status.changing) mountSurface(host, ws, choice, receipt);
     }
-  } else if (carry || designIntent(goal) === 'build')
-    host.append(action('Continue designing this workspace', () => open('', false), true));
+  } else offerStart('');
   if (details.vaults.length > 1) {
     const chooser = node('details', '');
     chooser.append(node('summary', 'Choose a Vault for this workspace'));
