@@ -55,12 +55,12 @@ func TestResolveLinkedAppFileChecksCurrentLinkAndAttachedFile(t *testing.T) {
 	refuses()
 }
 
-// rebindFixtureSong points a fixture song's link at another bound entry in its
-// own folder (a file, or "." for a project folder), with the setup witness a
-// file gets, as a later setup or a move would leave it.
-func rebindFixtureSong(t *testing.T, s *Store, childID, entry string) {
+// rebindFixtureSong points the first fixture song's link at another bound
+// entry in its own folder (a file, or "." for a project folder), with the
+// setup witness a file gets, as a later setup or a move would leave it.
+func rebindFixtureSong(t *testing.T, s *Store, entry string) {
 	t.Helper()
-	if err := s.workspaces.Update(childID, func(ws *workspace.Workspace) error {
+	if err := s.workspaces.Update("browser-child-0", func(ws *workspace.Workspace) error {
 		ref, err := ws.GetDirectoryReference("project-source")
 		if err != nil {
 			return err
@@ -101,7 +101,7 @@ func TestResolveLinkedAppFile_TheSongsOwnFileChoosesItsApp(t *testing.T) {
 		}
 	}
 	write("Set.als", saved)
-	rebindFixtureSong(t, s, "browser-child-0", "Set.als")
+	rebindFixtureSong(t, s, "Set.als")
 	if file, err := s.LinkedSongFile(scope, "browser-000", "browser-child-0"); err != nil || file != "Set.als" {
 		t.Fatalf("the bound file is %q (%v), want the song's own set", file, err)
 	}
@@ -128,7 +128,7 @@ func TestResolveLinkedAppFile_TheSongsOwnFileChoosesItsApp(t *testing.T) {
 	}
 
 	// A song bound to its project folder has no app: nothing is listed.
-	rebindFixtureSong(t, s, "browser-child-0", workspace.ProjectEntryIsReference)
+	rebindFixtureSong(t, s, workspace.ProjectEntryIsReference)
 	if file, err := s.LinkedSongFile(scope, "browser-000", "browser-child-0"); err != nil || file != workspace.ProjectEntryIsReference {
 		t.Fatalf("a project folder's bound entry: %q %v", file, err)
 	}
@@ -145,7 +145,7 @@ func TestMarkSongApps_EachSongOnTheMapGetsItsOwnApp(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fixture.SourceRoot, "active", "browser-000", "Set.als"), []byte("fixture"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rebindFixtureSong(t, s, "browser-child-0", "Set.als")
+	rebindFixtureSong(t, s, "Set.als")
 	page, err := s.Query(scope, Search{PageSize: 50})
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestMarkSongApps_EachSongOnTheMapGetsItsOwnApp(t *testing.T) {
 	if got["browser-002"] != nil || got["browser-005"] != nil {
 		t.Fatal("a song not on the map was told an app")
 	}
-	rebindFixtureSong(t, s, "browser-child-0", workspace.ProjectEntryIsReference)
+	rebindFixtureSong(t, s, workspace.ProjectEntryIsReference)
 	if page, err = s.Query(scope, Search{PageSize: 50}); err != nil {
 		t.Fatal(err)
 	}
