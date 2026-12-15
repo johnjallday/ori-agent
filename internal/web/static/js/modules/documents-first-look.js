@@ -1,6 +1,6 @@
 // The owner sees the saved listing, never a live directory browser. Keep the
 // revision with the controls that showed it; a map repaint is not a refresh.
-export function mountDocumentsFirstLook(host, draft) {
+export function mountDocumentsFirstLook(host, draft, openLibrary) {
   const panel = host.querySelector('[data-documents-report]');
   const report = draft.first_look;
   panel.hidden = !report;
@@ -29,6 +29,18 @@ export function mountDocumentsFirstLook(host, draft) {
     control.onclick = fn;
     return control;
   }
+  async function request(fields) {
+    const response = await fetch(
+      `/api/workspaces/${encodeURIComponent(draft.workspace_id)}/documents-first-look`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(fields)
+      }
+    );
+    if (!response.ok) throw Error();
+    return response.json();
+  }
   function draw(data, message = '') {
     const folders = data.folders || [],
       files = data.files || [];
@@ -44,16 +56,7 @@ export function mountDocumentsFirstLook(host, draft) {
       });
       status.textContent = 'Checking your selection…';
       try {
-        const response = await fetch(
-          `/api/workspaces/${encodeURIComponent(draft.workspace_id)}/documents-first-look`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ revision, action, ...fields })
-          }
-        );
-        if (!response.ok) throw Error();
-        const next = await response.json();
+        const next = await request({ revision, action, ...fields });
         if (!panel.contains(title)) return;
         draft.first_look = next;
         draw(next, receipt);
@@ -69,7 +72,7 @@ export function mountDocumentsFirstLook(host, draft) {
       node('p', data.observation, 'documents-observation'),
       node(
         'p',
-        `${folders.length} folders · ${files.length} loose files · ${pending.length} folders not listed inside. No file contents read.`,
+        `${folders.length} folders · ${files.length} loose files · ${pending.length} folders not listed inside. The first look read no file contents.`,
         'form-text'
       ),
       status
@@ -122,16 +125,142 @@ export function mountDocumentsFirstLook(host, draft) {
       if (pending.length) list.append(submit);
       panel.append(list);
     }
-    if (files.length) {
-      const loose = node('details', '');
-      loose.append(
-        node('summary', `Loose files · ${files.length}`),
-        node('p', files.map(file => file.name).join(' · '))
-      );
-      panel.append(loose);
-    }
+    renderShortcuts({ panel, node, button, choose, data, request, openLibrary });
   }
   draw(report);
+}
+
+export function savedDocumentNames(data) {
+  const rows = [...(data.files || [])];
+  for (const [folder, listing] of Object.entries(data.listed || {})) {
+    for (const row of listing.names || []) {
+      if (!row.folder) rows.push({ ...row, name: `${folder}/${row.name}` });
+    }
+  }
+  return rows;
+}
+
+export function weeklyEvidence(data, now = Date.now()) {
+  const recent = savedDocumentNames(data)
+    .filter(row => {
+      const age = now - Date.parse(row.modified);
+      return age >= 0 && age < 7 * 86400000;
+    })
+    .sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified));
+  return {
+    recent,
+    unlisted: (data.folders?.length || 0) - Object.keys(data.listed || {}).length,
+    partial: data.partial || Object.values(data.listed || {}).some(row => row.partial)
+  };
+}
+
+function renderShortcuts({ panel, node, button, choose, data, request, openLibrary }) {
+  const files = savedDocumentNames(data);
+  const favorites = data.favorites || [];
+  const find = node('details', '');
+  find.append(
+    node('summary', `Find by name · ${files.length} saved · ${favorites.length} favorites`),
+    node(
+      'p',
+      `From the first look on ${new Date(data.observed_at).toLocaleDateString()} and folders you listed. These are saved names, not live files. Favorites repeat a Library search, never open a file.`,
+      'form-text'
+    )
+  );
+  const search = node('input', '', 'form-control my-2');
+  search.type = 'search';
+  search.placeholder = 'Filter saved names';
+  search.setAttribute('aria-label', 'Find by name');
+  const results = node('div', '');
+  const access = () => openLibrary({ access: true });
+  const draw = () => {
+    results.replaceChildren();
+    const term = search.value.trim().toLowerCase();
+    const hits = files
+      .filter(f => f.name.toLowerCase().includes(term))
+      .sort((a, b) => Number(favorites.includes(b.name)) - Number(favorites.includes(a.name)));
+    if (!hits.length)
+      results.append(
+        node('p', 'No matches in this snapshot. Check filename access for a wider search.')
+      );
+    for (const { name, modified } of hits.slice(0, 32)) {
+      const row = node('article', '', 'my-2');
+      const favorite = favorites.includes(name);
+      const controls = node('div', '', 'documents-look__actions');
+      const base = name.split('/').pop();
+      controls.append(
+        button(favorite ? 'Remove favorite' : 'Save favorite', () =>
+          choose(
+            favorite ? 'unfavorite' : 'favorite',
+            { name },
+            favorite ? 'Shortcut removed.' : 'Favorite saved.'
+          )
+        ),
+        button('Find in Library', () => openLibrary({ term: base }))
+      );
+      if (!favorite && favorites.length >= 32) controls.firstChild.disabled = true;
+      row.append(
+        node('strong', name),
+        node('p', `Modified ${new Date(modified).toLocaleString()}`, 'form-text'),
+        controls
+      );
+      results.append(row);
+      if (name.includes('/') || !/\.(pdf|docx|md|csv|txt)$/i.test(name)) continue;
+      const preview = node('div', '');
+      row.append(preview);
+      async function read(approval) {
+        preview.replaceChildren(node('p', approval ? 'Reading locally…' : 'Checking access…'));
+        try {
+          const result = await request({
+            revision: data.revision,
+            action: approval ? 'read_once' : 'review_read',
+            name,
+            approval
+          });
+          if (!preview.isConnected) return;
+          if (approval) {
+            preview.replaceChildren(
+              node('blockquote', result.text),
+              node('p', result.truncated ? 'Partial excerpt.' : 'Local excerpt.'),
+              button('Clear excerpt', () => preview.replaceChildren())
+            );
+          } else {
+            preview.replaceChildren(
+              node(
+                'p',
+                `Read ${name} once on this computer? Up to 1 MiB, showing a short excerpt. No indexing, model or saved text.`
+              ),
+              button('Read once', () => read(result.approval), true),
+              button('Cancel read', () => preview.replaceChildren())
+            );
+          }
+        } catch {
+          preview.replaceChildren(
+            node(
+              'p',
+              'Check the original version and workspace read access. For wider coverage, review Library permissions separately.'
+            ),
+            button('Folder access', access)
+          );
+        }
+      }
+      controls.append(button('Review one-time read', () => read()));
+    }
+    if (hits.length > 32) results.append(node('p', 'Showing 32 matches. Narrow your search.'));
+    if (favorites.length >= 32) results.append(node('p', 'Remove a favorite to save another.'));
+  };
+  search.oninput = draw;
+  find.ontoggle = () => {
+    if (find.open) draw();
+    else results.replaceChildren();
+  };
+  find.append(search, results);
+  const actions = node('div', '', 'documents-look__actions');
+  actions.append(
+    button('Documents Library', () => openLibrary({})),
+    button('Weekly review', () => openLibrary({ weekly: weeklyEvidence(data) })),
+    button('Folder access', access)
+  );
+  panel.append(find, actions);
 }
 
 function renderGroup({ panel, node, button, choose, data, folders }) {

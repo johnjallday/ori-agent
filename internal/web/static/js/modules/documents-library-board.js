@@ -11,13 +11,39 @@ export function libraryProtection(fact) {
 
 export function libraryBoard(ui, handoff) {
   const { node, body, button, run, show, load, page, id, status } = ui;
-  function open() {
+  function open(weekly) {
     run(
       'board',
-      'Notice board',
+      weekly ? 'Weekly review' : 'Notice board',
       () => Promise.all([load('board'), fetchWorkspaceProtection(id)]),
       ([result, protection]) => {
         const folders = result.folders || [];
+        if (weekly) {
+          body.append(
+            node('h4', 'Modified in the last seven days'),
+            node(
+              'p',
+              `From saved names and modification dates only. ${weekly.unlisted} folders not listed inside. This is not a new scan or a scheduled review.`
+            )
+          );
+          if (weekly.partial)
+            body.append(node('p', 'Some names were skipped or beyond the listing limit.'));
+          for (const file of weekly.recent.slice(0, 20))
+            body.append(
+              node('p', `${file.name} · ${new Date(file.modified).toLocaleDateString()}`)
+            );
+          if (!weekly.recent.length)
+            body.append(node('p', 'No recent dates in the available names.'));
+          if (weekly.recent.length > 20)
+            body.append(node('small', `Showing 20 of ${weekly.recent.length}.`));
+          body.append(
+            node('h4', 'Library evidence'),
+            node(
+              'p',
+              'Dates below come only from checked passages in approved Library sources, not from filenames. Unindexed folders, exclusions and unreadable pages may be missing.'
+            )
+          );
+        }
         body.append(node('p', libraryProtection(protection)));
         if (page.documentsManager?.savedAction)
           body.append(
@@ -70,14 +96,14 @@ export function libraryBoard(ui, handoff) {
                       body.append(
                         node('p', 'Saved in Personal HQ · ' + d.title),
                         node('small', 'Ticket ' + ticket),
-                        button('Back to the board', open)
+                        button('Back to the board', () => open(weekly))
                       );
                     }
                   )
                 )
               );
             } else body.append(node('p', 'Choose a Personal HQ before confirming this date.'));
-            body.append(button('Not now', open));
+            body.append(button('Not now', () => open(weekly)));
             body.querySelector('button')?.focus();
           };
           const row = node('article', '');
@@ -110,8 +136,11 @@ export function libraryBoard(ui, handoff) {
           body.append(detail);
         }
         for (const text of result.health || []) body.append(node('p', text));
-        if (!folders.length && !result.health?.length)
-          status.textContent = 'No indexed folders. Review access at the reading desk.';
+        if (!folders.length || result.health?.length || weekly) {
+          if (!folders.length)
+            status.textContent = 'No indexed folders. Review access at the reading desk.';
+          body.append(button('Review folder access', ui.access));
+        }
       }
     );
   }

@@ -95,11 +95,31 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 		_ = orihttp.RespondForbidden(w, "Documents is unavailable.")
 		return
 	}
-	var choice folderagent.DocumentsChoice
+	var choice struct {
+		folderagent.DocumentsChoice
+		Approval string `json:"approval,omitempty"`
+	}
 	if !decodeBuildBody(w, r, &choice) {
 		return
 	}
-	summary, err := h.folderManager.ChooseDocuments(r.Context(), ws.OwnerUserID, id, choice)
+	if choice.Action == "review_read" || choice.Action == "read_once" {
+		if len(choice.Folders) != 0 || (choice.Action == "read_once") != (choice.Approval != "") {
+			_ = orihttp.RespondBadRequest(w, "Review one document first.")
+			return
+		}
+		result, err := h.folderManager.ReadDocumentOnce(r.Context(), ws.OwnerUserID, id, choice.Revision, choice.Name, choice.Approval)
+		if err != nil {
+			_ = orihttp.RespondError(w, http.StatusConflict, "Check the original version and read access.")
+			return
+		}
+		orihttp.WriteJSON(w, result)
+		return
+	}
+	if choice.Approval != "" {
+		_ = orihttp.RespondBadRequest(w, "Choose one action.")
+		return
+	}
+	summary, err := h.folderManager.ChooseDocuments(r.Context(), ws.OwnerUserID, id, choice.DocumentsChoice)
 	if err != nil {
 		_ = orihttp.RespondError(w, http.StatusConflict, "Reopen Documents to check the report, folders and manager.")
 		return

@@ -18,14 +18,17 @@ import (
 // Binding is the original reviewed seat, reference, binding and root fingerprint.
 // The root and folder witnesses stay in the map, never in the HTTP response.
 type DocumentsLook struct {
-	Decisions []FolderDecision            `json:"decisions,omitempty"`
-	Binding   string                      `json:"binding"`
-	Partial   bool                        `json:"partial,omitempty"`
-	Files     []ObservedName              `json:"files,omitempty"`
-	Listed    map[string]DocumentsListing `json:"listed,omitempty"`
+	Versions  map[string]workspace.SourceVersion `json:"versions,omitempty"`
+	Favorites []string                           `json:"favorites,omitempty"`
+	Decisions []FolderDecision                   `json:"decisions,omitempty"`
+	Binding   string                             `json:"binding"`
+	Partial   bool                               `json:"partial,omitempty"`
+	Files     []ObservedName                     `json:"files,omitempty"`
+	Listed    map[string]DocumentsListing        `json:"listed,omitempty"`
 }
 
 type ObservedName struct {
+	Folder   bool      `json:"folder,omitempty"`
 	Name     string    `json:"name"`
 	Modified time.Time `json:"modified"`
 }
@@ -36,6 +39,8 @@ type DocumentsListing struct {
 }
 
 type DocumentsSummary struct {
+	Favorites   []string                    `json:"favorites,omitempty"`
+	ObservedAt  time.Time                   `json:"observed_at"`
 	Observation string                      `json:"observation"`
 	Folders     []string                    `json:"folders"`
 	Files       []ObservedName              `json:"files"`
@@ -78,6 +83,7 @@ func (s *Service) listDocumentsRoot(r *Record, root string) (*foldermap.Map, err
 	}
 	d := r.DocumentsLook
 	d.Partial = page.Incomplete || page.Truncated
+	d.Versions = make(map[string]workspace.SourceVersion)
 	m := &foldermap.Map{Version: foldermap.MapVersion, Walks: 1, Updated: s.deps.Now().UTC(), Entries: len(page.Entries), Folders: []foldermap.Folder{{State: foldermap.StateWalked, BranchWitness: r.LinkWitness}}}
 	for _, e := range page.Entries {
 		if !keepObserved(e) {
@@ -88,7 +94,8 @@ func (s *Service) listDocumentsRoot(r *Record, root string) (*foldermap.Map, err
 			m.Folders = append(m.Folders, foldermap.Folder{Path: e.Name, State: foldermap.StateUnopened, BranchWitness: e.Version.Identity})
 			m.Folders[0].Subfolders++
 		} else {
-			d.Files = append(d.Files, ObservedName{e.Name, e.ModTime.UTC()})
+			d.Files = append(d.Files, ObservedName{Name: e.Name, Modified: e.ModTime.UTC()})
+			d.Versions[e.Name] = e.Version
 			m.Folders[0].Files++
 		}
 	}
@@ -103,7 +110,7 @@ func (s *Service) listDocumentsRoot(r *Record, root string) (*foldermap.Map, err
 // A shared extension, number, or generic label isn't evidence of a family.
 func (r *Record) documentsSummary() DocumentsSummary {
 	d := r.DocumentsLook
-	out := DocumentsSummary{Files: d.Files, Partial: d.Partial, Listed: d.Listed,
+	out := DocumentsSummary{Files: d.Files, Partial: d.Partial, Listed: d.Listed, Favorites: d.Favorites, ObservedAt: r.Map.Updated,
 		Revision: scopeHash([]any{d.Binding, r.TicketID, r.Revision, r.Map, d})}
 	for _, f := range r.Map.Folders {
 		if f.Depth() == 1 && f.BranchWitness != "" {
@@ -190,6 +197,9 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 		if current, ok := s.currentDocumentsLook(live); !ok || current != a {
 			return ErrWrongState
 		}
+		if q.Action == "favorite" || q.Action == "unfavorite" {
+			return live.DocumentsLook.changeFavorite(q)
+		}
 		if q.Action != "list" {
 			return live.decideGroup(a, view, q, s.deps.Now().UTC())
 		}
@@ -232,7 +242,7 @@ func listSelected(r *Record, a EverydayLook, view DocumentsSummary, q DocumentsC
 				row.Partial = true
 				continue
 			}
-			row.Names = append(row.Names, ObservedName{e.Name, e.ModTime.UTC()})
+			row.Names = append(row.Names, ObservedName{Folder: e.Kind == "folder", Name: e.Name, Modified: e.ModTime.UTC()})
 		}
 		listed[name] = row
 	}

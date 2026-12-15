@@ -27,7 +27,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   const action = el('action'),
     dismiss = el('dismiss'),
     status = el('status');
-  const heading = host.querySelector('h2');
+  const heading = host.querySelector('[data-documents-look-copy] h2');
   const returnControl = () =>
     (host.dataset?.fromMarker && document.querySelector('.ws-cmd-map-agent.is-command-node')) ||
     document.querySelector('[data-cmd-documents-manager]');
@@ -40,6 +40,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     if (host.open) return;
     closeDiscovery?.();
     interview?.close();
+    el('report').replaceChildren?.();
     if (restoreFocus) returnControl()?.focus({ preventScroll: true });
   };
   el('close').onclick = () => close();
@@ -61,7 +62,18 @@ export function renderDocumentsLook(host, page, draft, current) {
     /* storage unavailable */
   }
   const saved = draft.look_state;
-  mountDocumentsFirstLook(host, draft);
+  const showReport = () =>
+    mountDocumentsFirstLook(host, draft, options => {
+      if (
+        page._destroyed ||
+        page.workspaceId !== id ||
+        page.documentsManager?.ticket !== draft.look_ticket
+      )
+        return;
+      close(false);
+      openDocumentsLibrary(page, returnControl(), options);
+    });
+  showReport();
   action.classList?.toggle('btn-primary', !draft.first_look);
   action.classList?.toggle('btn-outline-secondary', Boolean(draft.first_look));
   const existing = draft.existing_report === true;
@@ -165,7 +177,7 @@ export function renderDocumentsLook(host, page, draft, current) {
           ? '1'
           : '';
       if (build) build.hidden = !canBuild();
-      if (draft.first_look) mountDocumentsFirstLook(host, draft);
+      if (draft.first_look) showReport();
       host.showModal();
     }
     if (draft.first_look) el('report').querySelector('h2').focus();

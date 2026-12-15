@@ -291,10 +291,11 @@ type Deps struct {
 type Service struct {
 	deps Deps
 
-	mu           sync.Mutex
-	vaultChoices map[string]vaultChoice
-	choices      map[string]choice
-	running      map[RecordKey]bool
+	mu            sync.Mutex
+	documentReads map[string]documentReadOffer
+	vaultChoices  map[string]vaultChoice
+	choices       map[string]choice
+	running       map[RecordKey]bool
 	// cancels ends a running look whose linked folder was unlinked.
 	cancels map[RecordKey]context.CancelFunc
 	// lines lets one linked look run at a time in a workspace, in the order

@@ -12,6 +12,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   baseURL
 }) => {
   test.setTimeout(90000);
+  page.setDefaultTimeout(10000);
   expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
   const base = await realpath(sandbox!);
   expect(base).toMatch(/\/ori-(demo|e2e)\.[^/]+$/);
@@ -110,6 +111,36 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await expect(button('Review group')).toHaveCount(0);
   await shot('dismissed');
   expect((await readdir(root)).sort()).toEqual(original);
+  const find = card.locator('summary').filter({ hasText: 'Find by name' });
+  await find.click();
+  await card.getByRole('searchbox').fill('Invoice');
+  await expect(card.locator('article')).toHaveCount(1);
+  await button('Save favorite').click();
+  await expect(card).toContainText('Favorite saved');
+  await page.reload();
+  await manager.click();
+  await find.click();
+  await expect(card.getByRole('article').first()).toContainText('Remove favorite');
+  await button('Review one-time read').click();
+  await expect(button('Read once')).toBeVisible();
+  await shot('read-consent');
+  await button('Cancel read').click();
+  await expect(card.locator('blockquote')).toHaveCount(0);
+  await button('Review one-time read').click();
+  await button('Read once').click();
+  await expect(card.locator('blockquote')).toContainText('Synthetic invoice due 2028-03-21');
+  await shot('excerpt');
+  await button('Clear excerpt').click();
+  await find.click();
+  await button('Weekly review').click();
+  const library = page.getByRole('dialog', { name: 'Documents Library' });
+  const libButton = (name: string) => library.getByRole('button', { name, exact: true });
+  await expect(library).toContainText('No indexed folders');
+  await expect(library).toContainText(invoice);
+  await expect(library).not.toContainText('Synthetic invoice due');
+  await shot('weekly-off');
+  await libButton('Close').click();
+  await manager.click();
   const interview = button('Tell me how you organize');
   await interview.click();
   const answer = card.locator('textarea');
@@ -186,4 +217,40 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await page.reload();
   await manager.click({ timeout: 10000 });
   await expect(card).toContainText('left the folders separate');
+  await button('Folder access').click();
+  await libButton('Review Documents filename access').click();
+  await libButton('Allow filenames').click();
+  await expect(library).toContainText('Filenames only');
+  await expect
+    .poll(
+      async () =>
+        (
+          await (
+            await request.get('/api/file-search/sources', { headers: { 'X-Ori-Search': '1' } })
+          ).json()
+        )[0]?.state
+    )
+    .toBe('ready');
+  await libButton('Close').click();
+  await manager.click();
+  await find.click();
+  await card.getByRole('article').first().getByRole('button', { name: 'Find in Library' }).click();
+  await expect(library).toContainText('Only filenames were searched.');
+  await expect(library.locator('article')).toContainText(invoice);
+  await libButton('Folder access').click();
+  await library.locator('summary').first().click();
+  await libButton('Approve local indexing').click();
+  await expect(library).toContainText('2 of 2 readable', { timeout: 15000 });
+  await libButton('Close').click();
+  await manager.click();
+  await button('Weekly review').click();
+  await libButton('Review date').click();
+  await expect(library).toContainText('Synthetic invoice due 2028-03-21');
+  await expect(library).toContainText(invoice);
+  await shot('date-source');
+  await libButton('Not now').click();
+  await libButton('Review date').click();
+  await libButton('Confirm HQ ticket').click();
+  await expect(library).toContainText('Saved in Personal HQ');
+  await shot('follow-up');
 });
