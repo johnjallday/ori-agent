@@ -37,7 +37,7 @@ export function designIntent(text) {
     return '';
   if (
     /^(?:please )?(?:add|remove|change|show|put|calculate|sort|include|hide)\b/i.test(goal) &&
-    /\b(?:dashboard|form|field|calculation|chart|days remaining|days early|(?:unfinished|unreviewed|pending|need review|statements|cards) first|sample issuers)\b/i.test(
+    /\b(?:linked|related|categorization|dashboard|form|field|calculation|chart|days remaining|days early|(?:unfinished|unreviewed|pending|need review|statements|cards) first|sample issuers)\b/i.test(
       goal
     )
   )
@@ -319,6 +319,20 @@ function comparison(draft, name) {
       `Encrypted in ${name}. ${current ? 'Keep records and corrections. Reminders, calculations and source replay reset to off.' : 'No example entries saved. Reminders and automation stay off.'} No purchases, new access or restored permissions.`
     )
   );
+  for (const col of d.related || [])
+    review.append(
+      node(
+        'p',
+        `${col.name} · ${col.fields.map(f => f.name).join(', ')}. Choose one ${d.collection} record by ID. No automatic matches.`
+      )
+    );
+  if (d.transactions)
+    review.append(
+      node(
+        'p',
+        'Use existing account, period and posted charge references. Categories stay in this Vault. No new import.'
+      )
+    );
   return review;
 }
 

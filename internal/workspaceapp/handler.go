@@ -45,6 +45,8 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Collection  string            `json:"collection,omitempty"`
+	Parent      string            `json:"parent,omitempty"`
 	Selected    string            `json:"selected,omitempty"`
 	Edit        *layoutEdit       `json:"edit,omitempty"`
 	Need        *need             `json:"need,omitempty"`
@@ -337,20 +339,26 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 			_, err = out.Active.test(ctx, h.Isolation)
 		}
 		out.ToolMode = c.Mode
+	case "link-charge":
+		err = out.linkCharge(c)
 	case "save":
-		err = out.put(c.ID, c.Values)
+		if c.Collection != "" {
+			err = out.child(c)
+		} else {
+			err = out.put(c.ID, c.Values)
+		}
 	case "reviewed", "due", "merchant":
 		err = out.correct(c)
 	case "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke":
 		err = out.procedure(c, time.Now().UTC())
 	case "delete":
-		for _, rec := range out.Records {
-			for _, f := range out.Active.Fields {
-				if f.Kind == "link" && rec.Values[f.Name] == c.ID {
-					bad(w, 422, "Remove links to this record first.")
-					return
-				}
-			}
+		if c.Collection != "" {
+			err = out.child(c)
+			break
+		}
+		if out.referenced(c.ID) {
+			bad(w, 422, "Remove links to this record first.")
+			return
 		}
 		err = errRecord
 		for i, r := range out.Records {

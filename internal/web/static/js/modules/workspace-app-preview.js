@@ -123,6 +123,20 @@ function samples(design, brief) {
       .join(' / ')}`
   );
   const list = examples(design, rows);
+  for (const col of design.related || []) {
+    list.append(
+      el('h4', `${design.collection} → ${col.name}`),
+      el('p', `Example A · linked by record ID · ${col.fields.map(f => f.name).join(' / ')}`)
+    );
+  }
+  if (design.transactions)
+    list.append(
+      el('h4', 'Accounts → Statements → Transactions'),
+      el(
+        'p',
+        'Card 1 · June → Example shop · 12.00 · Uncategorized. Link posted charges locally; no new source or import.'
+      )
+    );
   if (design.pending_first) list.prepend(el('small', 'Unfinished entries first'));
   return { entry, summary, dashboard, list };
 }

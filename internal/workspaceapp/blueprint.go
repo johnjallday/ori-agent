@@ -25,7 +25,7 @@ var errPackage = errors.New("cannot separate this design safely. Use only standa
 var portableLabels = []string{"Items", "Books", "Borrowed books", "Library loans", "Loans", "Credit cards", "Cards", "Credit card statements", "Statements", "Accounts", "Plants", "Projects", "Name", "Title", "Author", "Lent out", "Due date", "Related", "Notes", "Returned", "Reviewed", "Account", "Period", "Balance", "Minimum", "Amount", "Price", "Date", "Count", "Completed", "Status", "Category"}
 
 func (d Design) portable(ctx context.Context, available bool) error {
-	if !slices.Contains(portableLabels, d.Collection) || d.validate(nil) != nil {
+	if len(d.Related) > 0 || d.Transactions || !slices.Contains(portableLabels, d.Collection) || d.validate(nil) != nil {
 		return errPackage
 	}
 	for _, f := range d.Fields {

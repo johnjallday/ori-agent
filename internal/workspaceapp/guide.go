@@ -370,6 +370,18 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			} else {
 				reply.EditOptions = append(reply.EditOptions, "Add a dashboard")
 			}
+			if active.Statements && !active.Transactions {
+				reply.EditOptions = append(reply.EditOptions, "Add linked transactions")
+			} else if !active.Statements && len(active.Related) == 0 {
+				switch {
+				case strings.Contains(strings.ToLower(active.Collection), "book"):
+					reply.EditOptions = append(reply.EditOptions, "Add linked loans")
+				case strings.Contains(strings.ToLower(active.Collection), "loan"):
+					reply.EditOptions = append(reply.EditOptions, "Add linked books")
+				default:
+					reply.EditOptions = append(reply.EditOptions, "Add linked sessions")
+				}
+			}
 			if active.first("check") != "" && !active.PendingFirst {
 				reply.EditOptions = append(reply.EditOptions, "Put unfinished entries first")
 			}
@@ -615,6 +627,11 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 // A concise diff of the reviewed definitions, never a diff of user data.
 func designChanges(old, next Design) []string {
 	var changes []string
+	for _, col := range next.Related {
+		if !slices.ContainsFunc(old.Related, func(c Collection) bool { return c.Name == col.Name }) {
+			changes = append(changes, "Link "+col.Name+" to "+next.Collection+" by record ID")
+		}
+	}
 	if !slices.Equal(old.order(), next.order()) {
 		changes = append(changes, "Reorder sections")
 	}
@@ -630,6 +647,7 @@ func designChanges(old, next Design) []string {
 		name          string
 		before, after bool
 	}{
+		{"account → statement → transaction links and categorization", old.Transactions, next.Transactions},
 		{"summary", !old.HideSummary, !next.HideSummary},
 		{"entry form", !old.HideEntry, !next.HideEntry},
 		{"compact list", old.Compact, next.Compact},

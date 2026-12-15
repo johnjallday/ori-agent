@@ -14,6 +14,8 @@ import (
 )
 
 type Design struct {
+	Related      []Collection `json:"related,omitempty"`
+	Transactions bool         `json:"transactions,omitempty"`
 	Order        []string     `json:"order,omitempty"`
 	HideEntry    bool         `json:"hide_entry,omitempty"`
 	HideSummary  bool         `json:"hide_summary,omitempty"`
@@ -34,6 +36,7 @@ type Field struct {
 	Required bool   `json:"required"`
 }
 type Record struct {
+	Parent    string            `json:"parent,omitempty"`
 	Evidence  *Evidence         `json:"evidence,omitempty"`
 	ID        string            `json:"id"`
 	Values    map[string]string `json:"values"`
@@ -42,6 +45,7 @@ type Record struct {
 	Corrected bool              `json:"corrected"`
 }
 type State struct {
+	Children    map[string][]Record   `json:"children,omitempty"`
 	Applied     string                `json:"applied,omitempty"`
 	Routine     *Routine              `json:"routine,omitempty"`
 	Runs        []Run                 `json:"runs,omitempty"`
@@ -65,6 +69,9 @@ var (
 )
 
 func (d Design) validate(current *Design) error {
+	if err := d.validateRelations(current); err != nil {
+		return err
+	}
 	if !d.validOrder() {
 		return errLayout
 	}
@@ -191,6 +198,9 @@ func localDesign(goal string, current *Design) (Design, error) {
 	if current != nil {
 		d = *current
 		d.Fields = slices.Clone(current.Fields)
+		if handled, err := d.extension(text); handled {
+			return d, err
+		}
 	} else if m := subject.FindStringSubmatch(text); m != nil {
 		name := strings.TrimSpace(separator.Split(m[1], 2)[0])
 		if label.MatchString(name) {

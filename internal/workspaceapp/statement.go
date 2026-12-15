@@ -31,10 +31,11 @@ type Charge struct {
 	Pending  bool   `json:"pending,omitempty"`
 }
 type Evidence struct {
-	Payments    []Payment         `json:"payments,omitempty"`
-	Charges     []Charge          `json:"charges,omitempty"`
-	Corrections map[string]string `json:"corrections,omitempty"`
-	DueOverride string            `json:"due_override,omitempty"`
+	Links       map[string]chargeLink `json:"links,omitempty"`
+	Payments    []Payment             `json:"payments,omitempty"`
+	Charges     []Charge              `json:"charges,omitempty"`
+	Corrections map[string]string     `json:"corrections,omitempty"`
+	DueOverride string                `json:"due_override,omitempty"`
 }
 
 func cents(v string) (int64, bool) {
@@ -114,7 +115,9 @@ func (s *State) statement(id, source string, values map[string]string, proof Evi
 		}
 		next.ID = old.ID
 		next.Corrected = old.Corrected
+		proof.Links = old.Evidence.Links
 		proof.Corrections = old.Evidence.Corrections
+		values["Account"] = old.Values["Account"]
 		if old.Evidence.DueOverride != "" {
 			proof.DueOverride = old.Evidence.DueOverride
 			values["Due date"] = proof.DueOverride
