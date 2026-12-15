@@ -1053,6 +1053,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	}
 	if b.sessionHandler != nil {
 		b.workspaceHandler.SetDesktopProjects(b.sessionHandler, projectconnection.LockAttachCommit)
+		b.sessionHandler.SetDesktopReturn(b.workspaceHandler.DesktopReturn)
 		b.workspaceHandler.SetLinkedMoveSongs(projectlibrary.NewLinkedMoves(
 			projectlibrary.NewStore(b.workspaceStore).WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)))
 		b.sessionHandler.SetLinkedFolderSelections(b.workspaceHandler)

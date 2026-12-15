@@ -9,19 +9,7 @@ import (
 	"time"
 )
 
-// A read never writes history. Persist only opaque, name-independent identities
-// in the machine-local Files journal, independently of the last undoable move.
-func (s *LinkedMoveStore) desktopKeeps() (map[string]bool, error) {
-	if s == nil {
-		return nil, nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	doc, err := s.load()
-	return doc.DesktopKeeps, err
-}
-
-func (s *LinkedMoveStore) keepDesktop(rows []desktopRow, keep bool) error {
+func (s *LinkedMoveStore) keepDesktop(v desktopView, rows []desktopRow, keep bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	doc, err := s.load()
@@ -32,19 +20,34 @@ func (s *LinkedMoveStore) keepDesktop(rows []desktopRow, keep bool) error {
 		doc.DesktopKeeps = map[string]bool{}
 	}
 	for _, row := range rows {
-		if row.keepKey == "" || doc.DesktopKeeps[row.keepKey] == keep {
+		if row.keepKey == "" || doc.DesktopKeeps[row.pinKey] == keep {
 			return ErrSourceChanged
 		}
 		if keep {
-			doc.DesktopKeeps[row.keepKey] = true
+			doc.DesktopKeeps[row.pinKey] = true
 		} else {
-			delete(doc.DesktopKeeps, row.keepKey)
+			delete(doc.DesktopKeeps, row.pinKey)
 		}
 	}
+	if doc.Desks == nil {
+		doc.Desks = map[string]deskBoard{}
+	}
+	b := doc.Desks[v.scope]
+	if b.Revision != v.board.Revision {
+		return ErrSourceChanged
+	}
+	b.Workspace, b.Link = v.board.Workspace, v.board.Link
+	b.remember(map[bool]string{true: "Kept visible · ", false: "Stopped keeping · "}[keep] + itemCount(len(rows)))
+	doc.Desks[v.scope] = b
 	return s.save(doc)
 }
 
 type desktopRequest struct {
+	Days     int                  `json:"days,omitempty"`
+	Link     *deskDestination     `json:"link,omitempty"`
+	Revision string               `json:"revision,omitempty"`
+	WorkID   string               `json:"work_id,omitempty"`
+	Title    string               `json:"title,omitempty"`
 	Action   string               `json:"action"`
 	Items    []linkedMoveBodyItem `json:"items"`
 	Place    *desktopPlace        `json:"place,omitempty"`
@@ -64,8 +67,20 @@ func desktopSelection(view desktopView, req desktopRequest) ([]desktopRow, error
 	var selected []desktopRow
 	for _, item := range req.Items {
 		row := available[item.Path]
-		if row.Selection == "" || row.Kept != (req.Action == "unkeep") || !hmac.Equal([]byte(row.Selection), []byte(item.Selection)) {
+		if row.Selection == "" || (req.Action != "reminder" && req.Action != "link" && row.Kept != (req.Action == "unkeep")) || !hmac.Equal([]byte(row.Selection), []byte(item.Selection)) {
 			return nil, errDesktopChanged
+		}
+		switch req.Action {
+		case "move", "trash":
+			// Listing a recent loose file for grouping is not cleanup eligibility.
+			finishedMove := row.WorkID != "" && req.Action == "move"
+			if row.active || (row.Group == "" && !row.Capture && !finishedMove) {
+				return nil, errDesktopChanged
+			}
+		case "keep":
+			if row.WorkID != "" {
+				return nil, errDesktopChanged
+			}
 		}
 		if row.Folder != nil && (len(req.Items) != 1 || (req.Action == "trash" && !row.Folder.Empty)) {
 			return nil, errDesktopChanged
@@ -86,11 +101,15 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
 	d.DisallowUnknownFields()
-	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || len(req.Items) == 0 || len(req.Items) > maxLinkedMoveItems || !req.valid() {
+	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF || len(req.Items) > maxLinkedMoveItems || !req.valid() {
 		writeMoveRefusal(w, refuse(http.StatusBadRequest, "Choose up to 200 items from Desktop."))
 		return
 	}
-	expires, valid := linkedExpiry(req.Items[0].Selection, time.Now())
+	proof := req.Revision
+	if proof == "" {
+		proof = req.Items[0].Selection
+	}
+	expires, valid := linkedExpiry(proof, time.Now())
 	ref, id, err := h.desktopSource(r.PathValue("workspaceID"), r.PathValue("dirId"))
 	if err != nil || !valid {
 		writeMoveRefusal(w, errDesktopChanged)
@@ -109,19 +128,45 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	// The same physical Desktop can have links in several workspaces. Keep
 	// and removal through different links must see one another's result.
-	if h.desktopLock != nil && req.Action != "project" && (req.Approval != "" || req.Action == "keep" || req.Action == "unkeep") {
+	if h.desktopLock != nil && req.Action != "project" && (req.Approval != "" || req.Action == "keep" || req.Action == "unkeep" || req.Revision != "") {
 		release := h.desktopLock()
 		defer release()
 	}
-	view, err := h.desktopSnapshot(ref, id, expires)
+	if req.Action == "visit" {
+		if err := h.visitDesk(r.Context(), ref, id, req.Revision, expires); err != nil {
+			writeMoveRefusal(w, errDesktopChanged)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"visited": true})
+		return
+	}
+	view, err := h.desktopSnapshot(r.Context(), ref, id, expires)
 	if err != nil {
 		writeMoveRefusal(w, errDesktopChanged)
 		return
 	}
 	rows, err := desktopSelection(view, req)
 	fresh, witness, check := h.desktopSource(ref.WorkspaceID, ref.ID)
-	if err != nil || check != nil || fresh != ref || witness != id || r.Context().Err() != nil || time.Now().Unix() >= expires {
+	if err != nil || check != nil || fresh != ref || witness != id || h.desktopOwner(r.Context(), ref.WorkspaceID) != view.owner || r.Context().Err() != nil || time.Now().Unix() >= expires {
 		writeMoveRefusal(w, errDesktopChanged)
+		return
+	}
+	if req.Action == "link" {
+		answer, err := h.deskLink(ref, id, view, req, rows, expires)
+		if err != nil {
+			writeMoveRefusal(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, answer)
+		return
+	}
+	if req.Revision != "" {
+		message, err := h.deskChoice(ref, view, req, rows)
+		if err != nil {
+			writeMoveRefusal(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"message": message})
 		return
 	}
 	if req.Action == "project" {
@@ -142,7 +187,7 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, answer)
 		return
 	}
-	if err := h.linkedMoves.keepDesktop(rows, req.Action == "keep"); err != nil {
+	if err := h.linkedMoves.keepDesktop(view, rows, req.Action == "keep"); err != nil {
 		writeMoveRefusal(w, refuse(http.StatusConflict, "Could not save the choice. Check Desktop again."))
 		return
 	}

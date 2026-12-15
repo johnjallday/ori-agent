@@ -437,7 +437,8 @@ export async function showAssignedFolderLook(page) {
   host.querySelector('[data-look-description]').textContent = draft.look_state
     ? 'This workspace already has a first look.'
     : draft.look_link?.startsWith('everyday:')
-      ? 'Allow the manager to list this folder and start a first-look ticket? A configured model may receive names, structure and metadata. No file contents, indexing or changes.'
+      ? 'Allow the manager to list this folder and start a first-look ticket? A configured model may receive names, structure and metadata. No file contents, indexing or changes.' +
+        (draft.desktop_link ? ' No thumbnails, rules or moves.' : '')
       : 'Open one ticket to review folder names and structure and suggest setup. File contents stay unread. Nothing is moved or installed.';
   host.querySelector('[data-look-picker]').hidden = Boolean(draft.look_state);
   action.textContent = draft.look_state

@@ -64,7 +64,10 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
     writes: string[][] = [];
   page.on('request', req => {
     const path = new URL(req.url()).pathname;
-    if (/\/(asking-files|entries|folder-manager-look|scan|monitor|index)$/.test(path))
+    if (
+      /\/(asking-files|entries|folder-manager-look|scan|monitor|index)$/.test(path) ||
+      /\/directories\/[^/]+\/(desktop|preview)$/.test(path)
+    )
       reads.push(path);
     if (path.endsWith('/everyday-folders') && req.postDataJSON().action === 'setup') {
       writes.push(Object.keys(req.postDataJSON().selected));
@@ -97,9 +100,10 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
   ).toEqual([]);
   if (!recovery) {
     await button('Set up 3 workspaces').click();
-    await expect(page.locator('.ws-map-tile.is-just-placed')).toHaveCount(3);
+    // Construction frames HQ alongside the three new workspaces.
+    await expect(page.locator('.ws-map-tile.is-just-placed')).toHaveCount(4);
     await shot('reveal');
-    await expect(card).toContainText('Added: Documents, Downloads, Desktop.');
+    await expect(button('Hire 3 managers')).toBeVisible({ timeout: 20000 });
     expect(writes).toEqual([['documents', 'downloads', 'desktop']]);
   } else {
     await card.locator('h3').focus();
@@ -134,12 +138,13 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
     const original = workspace('Documents');
     await shot('interrupted');
     await button('Retry').click();
-    await expect(button('Explore my map')).toBeVisible();
+    await expect(button('Hire 1 manager')).toBeVisible();
+    await button('Maybe later').click();
     await button('Explore my map').click();
     const first = await positions();
     await quick.click();
     await expect(card.locator('input[value="documents"]')).toBeDisabled();
-    await expect(card).toContainText('Already connected · Documents Manager');
+    await expect(card).toContainText('Already connected · Open role');
     const desktop = join(home, 'Desktop');
     renameSync(desktop, desktop + '-away');
     try {
@@ -154,14 +159,22 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
     expect(partial).toMatchObject(first);
     const downloads = workspace('Downloads');
     await button('Retry Desktop').click();
-    await expect(card).toContainText('Added: Downloads, Desktop. Already connected: Documents.');
+    await expect(button('Hire 3 managers')).toBeVisible();
     expect(await positions()).toMatchObject(partial);
     expect(workspace('Documents')).toEqual(original);
     expect(workspace('Downloads')).toEqual(downloads);
     expect(writes).toEqual([['documents'], ['documents'], ['downloads', 'desktop'], ['desktop']]);
   }
+  // Setup, hiring and first-look permission are three independent choices.
+  for (const name of names) expect(workspace(name).agent_instances || []).toEqual([]);
+  const managers = await card
+    .locator('.everyday-role input[type=text]')
+    .evaluateAll(inputs => inputs.map(el => (el as HTMLInputElement).value));
+  expect(managers).toHaveLength(3);
+  await button('Hire 3 managers').click();
+  await expect(button('Review Downloads first look')).toBeVisible({ timeout: 20000 });
   await shot('summary');
-  await button('Take a look').click();
+  await button('Review Downloads first look').click();
   await expect(button('Allow and start first look')).toBeVisible();
   await shot('permission');
   await button('Not now').click();
@@ -169,7 +182,7 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
   const saved = await positions();
   const places = names.map(workspace);
   for (const [i, ws] of places.entries()) {
-    expect(ws.agent_instances).toMatchObject([{ name: `${names[i]} Manager`, entry_point: true }]);
+    expect(ws.agent_instances).toMatchObject([{ name: managers[i], entry_point: true }]);
     expect(ws.mcp_bindings).toMatchObject([
       { alias: 'anchor-folder', enabled: false, explicit_access: true }
     ]);

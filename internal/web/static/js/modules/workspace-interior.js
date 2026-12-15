@@ -2,7 +2,12 @@ import { chromeText as text } from './workspace-command-chrome.js';
 import { readDownloads } from './downloads-answer.js';
 import { matchPlace, downloadRequest } from './downloads-inbox.js';
 import { openMailroom } from './downloads-mailroom.js';
-import { desktopOverview, openDesktopWorkbench, readDesktop } from './desktop-workbench.js';
+import {
+  desktopDraft,
+  desktopOverview,
+  openDesktopWorkbench,
+  readDesktop
+} from './desktop-workbench.js';
 import { openDocumentsLibrary } from './documents-library.js';
 import { request } from './file-search-api.js';
 
@@ -135,6 +140,25 @@ const rooms = {
     art: 'workbench',
     action: 'Open workbench',
     async read({ id, dir }) {
+      if (dir.desktopManual) {
+        const draft = await desktopDraft(id, dir.id);
+        if (draft?.look_state === 'looking')
+          return {
+            title: 'Checking top-level names…',
+            note: 'Refresh to see the result. No file contents are opened.'
+          };
+        if (draft?.look_state === 'failed')
+          return {
+            title: 'First look didn’t finish',
+            note: draft.look_failure || 'Check the folder and manager. Nothing moved.'
+          };
+        return {
+          title: draft?.observation || 'What would you like to pick up?',
+          note: draft?.look_link
+            ? 'Meet your manager for an optional first look, or browse locally. No files listed yet.'
+            : 'Resume work, keep reminders visible or review screenshots. Nothing moves without your approval.'
+        };
+      }
       // Share the in-flight station read, never a result from an earlier visit.
       return dir.desktopOverview || desktopOverview(await readDesktop(id, dir.id));
     },

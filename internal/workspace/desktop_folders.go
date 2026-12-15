@@ -204,7 +204,7 @@ func (h *HTTPHandler) desktopProject(ctx context.Context, ref DirectoryReference
 		if err != nil || fresh != ref || witness != id || time.Now().Unix() >= expires {
 			return false
 		}
-		current, err := h.desktopSnapshot(ref, id, expires)
+		current, err := h.desktopSnapshot(ctx, ref, id, expires)
 		if err != nil || !current.Setup || ctx.Err() != nil {
 			return false
 		}

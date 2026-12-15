@@ -35,7 +35,7 @@ func documentsFixtureWith(t *testing.T, prepare func(*Service, *EverydayLook), f
 	l.ws.anchors["studio"] = root
 	look := &EverydayLook{Owner: "me", WorkspaceID: "studio", Agent: l.host.lead, Instance: "seat", Reference: "ref", Binding: "grant", Root: root, Identity: folderWitness(root)}
 	l.svc.deps.Pins = everydayPins{l.pins}
-	l.svc.deps.EverydayDocuments = func(owner, id string) (EverydayLook, bool) { return *look, true }
+	l.svc.deps.EverydayListing = func(owner, id string) (EverydayLook, bool) { return *look, true }
 	l.svc.deps.KnownFolderRoot = func(key string) (string, error) {
 		if key == "documents" {
 			return root, nil

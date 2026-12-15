@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   reviewSummary,
+  readReview,
   reviewPanel,
   reviewLine,
   personalHandoff,
@@ -51,6 +52,32 @@ test('entry nudges once per decision and only repeats for escalation or a remind
   assert.equal(reviewSummary(review, memory).nudge, '');
   reviewSummary({ rows: [], sleeping: ['one'] }, memory);
   assert.equal(reviewSummary(review, memory).nudge, 'one');
+});
+
+test('only explicit HQ cleanup counts eligible older captures using the saved age', async t => {
+  const calls = [];
+  const desktop = { kind: 'desktop', id: 'desk', workspace: 'studio' };
+  const rows = [
+    { group: 'Screenshots', kept: true },
+    { group: '', capture: true },
+    { group: '', capture: true, work_id: 'active' },
+    { group: 'Loose documents' }
+  ];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    const data = url.startsWith('/api/personal-hq/review?')
+      ? { hq: 'personal', rows: [{ ...desktop }] }
+      : { preference: { days: 30 }, screenshot_revision: 'revision', writable: true, rows };
+    return { ok: true, json: async () => data };
+  });
+  await readReview('personal');
+  assert.equal(calls.length, 1);
+  assert.deepEqual((await readReview('personal', 'cleanup')).rows, []);
+  rows.push({ group: 'Screenshots', capture: true });
+  const review = await readReview('personal', 'cleanup');
+  assert.equal(calls.at(-1), '/api/workspaces/studio/directories/desk/desktop');
+  assert.equal(review.rows[0].title, '1 screenshot older than 30 days');
+  assert.equal(review.rows[0].screenshots, 'revision');
 });
 
 test('only an unchanged optional screenshot group can stay dismissed', () => {

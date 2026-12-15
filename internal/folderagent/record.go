@@ -259,6 +259,7 @@ type Record struct {
 	RuleRevision   string                    `json:"-"`
 	LooseDocuments *LooseDocumentObservation `json:"loose_documents,omitempty"`
 	DocumentsLook  *DocumentsLook            `json:"documents_look,omitempty"`
+	DesktopLook    *DesktopLook              `json:"desktop_look,omitempty"`
 	AssignedLink   string                    `json:"assigned_link,omitempty"` // existing workspace; recheck before a walk
 	// Link names the directory reference of a folder linked to an ordinary
 	// workspace (link-folder-look); empty for the workspace's own (anchored or

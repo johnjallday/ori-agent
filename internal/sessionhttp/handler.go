@@ -45,6 +45,7 @@ type Handler struct {
 	linkedFolderMover       LinkedFolderMover
 	everydayMu              sync.Mutex // serialize quick setup, including manager reservation and replay
 	everydayAllowed         func(*http.Request, string) bool
+	desktopReturn           func(context.Context, string, string) string
 	folderManager           *folderagent.Service
 	folderSearch            *filesearch.Service
 	folderSearchAllowed     func(*http.Request, string) bool

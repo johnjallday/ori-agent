@@ -68,11 +68,11 @@ func (b *ServerBuilder) wireFolderAgent() {
 			}
 			return b.sessionHandler.AssignedLookRoot(ctx, owner, id, agent, link)
 		},
-		EverydayDocuments: func(owner, id string) (folderagent.EverydayLook, bool) {
+		EverydayListing: func(owner, id string) (folderagent.EverydayLook, bool) {
 			if b.sessionHandler == nil {
 				return folderagent.EverydayLook{}, false
 			}
-			return b.sessionHandler.EverydayDocuments(owner, id)
+			return b.sessionHandler.EverydayListing(owner, id)
 		},
 		LinkedLead:          b.linkedLookLead,
 		LinkedFolder:        b.linkedLookFolder,

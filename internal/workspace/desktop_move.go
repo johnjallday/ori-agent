@@ -26,7 +26,34 @@ type desktopPlace struct {
 var errDesktopDestination = refuse(http.StatusConflict, "The destination changed or is disconnected. Review Desktop again.")
 
 func (req desktopRequest) valid() bool {
+	if req.Days != 0 && req.Action != "preference" {
+		return false
+	}
 	if req.Action != "project" && req.Target != (DesktopTarget{}) {
+		return false
+	}
+	if req.Link != nil {
+		return req.Action == "link" && req.Revision != "" && req.Place == nil && req.Title == "" && req.WorkID == "" && len(req.Items) > 0
+	}
+	if req.Revision != "" {
+		if req.Place != nil || req.Approval != "" {
+			return false
+		}
+		switch req.Action {
+		case "preference":
+			return len(req.Items) == 0 && req.WorkID == "" && req.Title == "" && (req.Days == 7 || req.Days == 30)
+		case "visit", "dismiss", "forget":
+			return len(req.Items) == 0 && req.WorkID == "" && req.Title == ""
+		case "finish", "resume", "dissolve", "unlink":
+			return len(req.Items) == 0 && req.WorkID != "" && req.Title == ""
+		case "group":
+			return len(req.Items) > 0 && req.Title != ""
+		case "reminder":
+			return len(req.Items) > 0 && req.WorkID == "" && req.Title == ""
+		}
+		return false
+	}
+	if len(req.Items) == 0 || req.WorkID != "" || req.Title != "" {
 		return false
 	}
 	switch req.Action {
@@ -56,7 +83,7 @@ func (h *HTTPHandler) desktopWritable(ref DirectoryReference) bool {
 	return err == nil && current.Path == ref.Path && (ws.AnchorDirectoryReferenceID() == ref.ID || ws.ViewLinkedFolder(ref, "").Access == LinkedFolderWrite)
 }
 
-func (h *HTTPHandler) desktopPlaces(ref DirectoryReference, id string, expires int64) ([]desktopPlace, *LinkedMoveLine) {
+func (h *HTTPHandler) desktopPlaces(ref DirectoryReference, id, scope string, expires int64) ([]desktopPlace, *LinkedMoveLine) {
 	var places []desktopPlace
 	var undo *LinkedMoveLine
 	refs, err := h.linkedFileSources(ref.WorkspaceID)
@@ -64,7 +91,7 @@ func (h *HTTPHandler) desktopPlaces(ref DirectoryReference, id string, expires i
 		return nil, nil
 	}
 	record, found, err := h.linkedMoves.Get(ref)
-	canUndo := err == nil && found && record.Desktop && record.RootIdentity == id
+	canUndo := err == nil && found && record.Desktop && record.RootIdentity == id && (record.DesktopScope == "" || record.DesktopScope == scope)
 	for _, target := range refs {
 		if target.ID == ref.ID || !h.desktopWritable(target) {
 			continue
@@ -158,6 +185,7 @@ func (h *HTTPHandler) desktopChange(ctx context.Context, ref DirectoryReference,
 	answer := LinkedMoveAnswer{MoveID: plan.request.MoveID, DestinationLabel: plan.label, Total: len(rows)}
 	record := newLinkedMoveRecord(plan, approval)
 	record.Desktop = true
+	record.DesktopScope = view.scope
 	for _, row := range rows {
 		problem := h.desktopItem(ctx, plan, root, into, row, expires, &record, &answer)
 		if problem != "" {
@@ -165,18 +193,25 @@ func (h *HTTPHandler) desktopChange(ctx context.Context, ref DirectoryReference,
 		}
 	}
 	if into != nil {
-		return h.finishMove(plan, record, answer), nil
+		answer = h.finishMove(plan, record, answer)
+		if answer.Moved > 0 && answer.Undo == nil {
+			answer.Message += " Undo could not be saved."
+		}
+	} else {
+		answer.Message = moveMessage(answer)
+		if answer.Moved > 0 {
+			answer.Message += " To recover an item, open Trash in Finder and drag it back to Desktop."
+		}
 	}
-	answer.Message = moveMessage(answer)
-	if answer.Moved > 0 {
-		answer.Message += " To recover an item, open Trash in Finder and drag it back to Desktop."
+	if h.linkedMoves.recordDesk(view, answer.Message, answer.Outcomes) != nil {
+		answer.Message += " Decision history could not be saved."
 	}
 	return answer, nil
 }
 
 func (h *HTTPHandler) desktopItem(ctx context.Context, plan *linkedMovePlan, root, into *os.Root, row desktopRow, expires int64, record *LinkedMoveRecord, answer *LinkedMoveAnswer) string {
 	ref, id, err := h.desktopSource(plan.ref.WorkspaceID, plan.ref.ID)
-	if err != nil || ref != plan.ref || id != plan.rootID || !h.desktopWritable(ref) {
+	if err != nil || ref != plan.ref || id != plan.rootID || !h.desktopWritable(ref) || deskScope(h.desktopOwner(ctx, ref.WorkspaceID), ref, id) != record.DesktopScope {
 		return "Desktop is no longer available for changes."
 	}
 	if into != nil && (!h.placeStillLinked(&proposalPlace{ref: *plan.into, rootID: plan.intoRootID}) || !h.desktopWritable(*plan.into)) {

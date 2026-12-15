@@ -1,6 +1,18 @@
+import { itemsOf, paintBoard } from './desktop-board.js';
+
 // A modal over the current view: no navigation, no second map or saved camera.
 const base = (workspace, link) =>
   `/api/workspaces/${encodeURIComponent(workspace)}/directories/${encodeURIComponent(link)}`;
+
+export async function desktopDraft(workspace, link, signal) {
+  const response = await fetch(
+    `/api/workspaces/${encodeURIComponent(workspace)}/folder-manager-draft`,
+    { cache: 'no-store', signal }
+  );
+  if (response.status !== 200) return null;
+  const draft = await response.json();
+  return draft.workspace_id === workspace && draft.desktop_link === link ? draft : null;
+}
 
 export async function readDesktop(workspace, link, signal) {
   try {
@@ -26,7 +38,7 @@ export function desktopGroups(view) {
 export function desktopOverview(view) {
   if (!view || view.status === 'Unavailable' || !Array.isArray(view.rows)) return null;
   const rows = desktopGroups(view).map(({ group, rows }) => [
-    group === 'Screenshots' ? 'Screenshots older than 7 days' : group,
+    group === 'Screenshots' ? `Screenshots older than ${view.preference?.days || 7} days` : group,
     String(rows.length)
   ]);
   const folders = view.rows.filter(row => row.folder && !row.kept).length;
@@ -76,25 +88,91 @@ async function post(path, body, signal) {
   return json;
 }
 
-// Use Files' bounded, version-checked preview only for visible rows and only
-// after Review. Unavailable or oversized images keep their filename and icon.
-function previewObserver(endpoint, signal) {
-  const observer = new IntersectionObserver(entries => {
-    for (const { isIntersecting, target } of entries) {
-      if (!isIntersecting) continue;
-      observer.unobserve(target);
-      const { path, selection } = target.dataset;
-      void post(`${endpoint}/preview`, { path, selection }, signal)
-        .then(image => {
-          if (image.kind !== 'image' || !target.isConnected) return;
-          const img = add(target, 'img');
-          img.alt = '';
-          img.src = image.url;
-        })
-        .catch(() => {});
+export function captureDays(rows) {
+  const days = new Map();
+  for (const row of rows
+    .filter(r => r.capture)
+    .sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified))) {
+    const date = new Date(row.modified).toLocaleDateString(undefined, { dateStyle: 'long' });
+    if (!days.has(date)) days.set(date, []);
+    days.get(date).push(row);
+  }
+  return days;
+}
+
+// Keep native checkbox clicks, keyboard activation and touch scrolling. A mouse
+// drag paints a range in display order, even across dates or skipped rows.
+function captureSelection({ panel, tools, list, checks, update }) {
+  let anchor = -1;
+  let drag;
+  let moved = false;
+  let frame;
+  const indexOf = el => checks.indexOf(el.closest('.desktop-row')?.querySelector('input'));
+  function range(from, to, checked, before) {
+    const low = Math.min(from, to);
+    const high = Math.max(from, to);
+    checks.forEach((input, i) => {
+      // Restore the original selection outside the range when dragging back.
+      const next = i >= low && i <= high ? checked : before?.[i];
+      if (next !== undefined && next !== input.checked) input.checked = next;
+    });
+  }
+  list.onchange = update;
+  list.onclick = event => {
+    // A captured mouse release can click the original label or checkbox.
+    if (moved && event.detail) {
+      event.preventDefault();
+      return;
     }
-  });
-  return observer;
+    if (event.target.type !== 'checkbox') return;
+    const index = checks.indexOf(event.target);
+    if (event.shiftKey && anchor >= 0) range(anchor, index, checks[anchor].checked);
+    else anchor = index;
+  };
+  list.onpointerdown = event => {
+    moved = false;
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.ctrlKey) return;
+    const start = indexOf(event.target);
+    if (start < 0) return;
+    event.target.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, start, end: start, before: checks.map(input => input.checked) };
+  };
+  function extend(y) {
+    if (!drag || !list.isConnected) return;
+    const { bottom, left, width } = panel.getBoundingClientRect();
+    const top = tools.getBoundingClientRect().bottom;
+    const scroll = y < top + 24 ? -10 : y > bottom - 24 ? 10 : 0;
+    if (scroll) {
+      const previous = panel.scrollTop;
+      panel.scrollTop += scroll;
+      if (panel.scrollTop !== previous) frame = requestAnimationFrame(() => extend(y));
+    }
+    // Clamp to the visible rows when the mouse leaves the scrollable area.
+    const first = Math.max(top + 1, checks[0].getBoundingClientRect().top);
+    const last = Math.min(bottom - 1, checks.at(-1).getBoundingClientRect().bottom);
+    const hit = document.elementFromPoint(left + width / 2, Math.max(first, Math.min(y, last)));
+    const end = hit && list.contains(hit) ? indexOf(hit) : -1;
+    if (end < 0 || end === drag.end) return;
+    moved = true;
+    anchor = drag.start;
+    drag.end = end;
+    range(anchor, end, !drag.before[anchor], drag.before);
+    update();
+  }
+  list.onpointermove = event => {
+    if (event.pointerId !== drag?.id) return;
+    cancelAnimationFrame(frame);
+    extend(event.clientY);
+  };
+  list.onlostpointercapture = () => {
+    cancelAnimationFrame(frame);
+    drag = null;
+  };
+  return checked => {
+    anchor = -1;
+    for (const input of checks) input.checked = checked;
+    update();
+  };
 }
 
 export function openDesktopWorkbench({
@@ -115,13 +193,16 @@ export function openDesktopWorkbench({
     <div><small>Desktop Manager</small><h2 id="desktop-bench-title">Desktop workbench</h2>
     <strong role="status">Checking…</strong></div></header>
     <section tabindex="-1"></section><div class="desktop-actions"></div><footer></footer>`;
+  const manager = dir.overview_room?.manager;
+  if (manager) dialog.querySelector('small').textContent = `${manager} · Desktop Manager`;
   const panel = dialog.querySelector('section');
   const actions = dialog.querySelector('.desktop-actions');
   const footer = dialog.querySelector('footer');
   const controller = new AbortController();
   const { signal } = controller;
-  const previews = previewObserver(endpoint, signal);
+  let previewController;
   let view = { status: dir.desktopStatus || 'Checking…', rows: [] };
+  let previousVisit;
   let leave;
   let busy = false;
   const exit = action => {
@@ -134,7 +215,7 @@ export function openDesktopWorkbench({
   });
   dialog.addEventListener('close', () => {
     controller.abort();
-    previews.disconnect();
+    previewController?.abort();
     dialog.remove();
     back(view.status, leave);
   });
@@ -150,7 +231,7 @@ export function openDesktopWorkbench({
   dialog.showModal();
 
   function reset() {
-    previews.disconnect();
+    previewController?.abort();
     panel.replaceChildren();
     actions.replaceChildren();
     panel.scrollTop = 0;
@@ -183,11 +264,29 @@ export function openDesktopWorkbench({
       if (receipt) line.setAttribute('role', 'status');
       button(line, 'Undo', () => apply({ move_id: view.undo.move_id }, 'undo-move'));
     }
+    if (!screenshots && view.revision) {
+      paintBoard({
+        view,
+        panel,
+        actions,
+        add,
+        button,
+        reset,
+        summary,
+        apply,
+        confirm,
+        choosePlace,
+        captures,
+        linkTo
+      });
+    }
     for (const { group, rows } of groups) {
       const line = add(
         panel,
         'div',
-        group === 'Screenshots' ? 'Screenshots older than 7 days' : group,
+        group === 'Screenshots'
+          ? `Screenshots older than ${view.preference?.days || 7} days`
+          : group,
         'desktop-count'
       );
       add(line, 'b', String(rows.length));
@@ -214,18 +313,162 @@ export function openDesktopWorkbench({
       });
   }
 
+  // Reading bytes is always a separate choice, even in HQ cleanup. Never
+  // request all thumbnails just because a row entered the viewport.
+  function inspectImages(rows, back) {
+    reset();
+    previewController = new AbortController();
+    const pair = rows.length === 2;
+    add(panel, 'h3', pair ? 'Compare screenshots' : 'Local preview');
+    add(panel, 'p', 'Originals stay in place unless you review and confirm a separate action.');
+    const grid = add(panel, 'div', null, 'desk-compare');
+    for (const row of rows) {
+      const frame = add(grid, 'figure');
+      add(frame, 'figcaption', row.name);
+      const fallback = add(
+        frame,
+        'p',
+        'Preview unavailable. Use the filename instead.',
+        'desktop-note'
+      );
+      if (!row.preview) continue;
+      fallback.textContent = 'Loading locally…';
+      void post(
+        `${endpoint}/preview`,
+        { path: row.name, selection: row.preview },
+        previewController.signal
+      )
+        .then(image => {
+          if (!frame.isConnected) return;
+          if (image.kind !== 'image') throw Error();
+          const img = add(frame, 'img');
+          img.alt = row.name;
+          img.onload = () => fallback.remove();
+          img.onerror = () => {
+            img.remove();
+            fallback.textContent = 'Could not display this image.';
+          };
+          img.src = image.url;
+        })
+        .catch(() => {
+          fallback.textContent = 'Preview unavailable or file changed. Use the filename instead.';
+        });
+    }
+    button(actions, pair ? 'Keep both' : 'Back', back, 'desktop-primary').focus();
+  }
+
+  function captures() {
+    reset();
+    add(panel, 'h3', 'Screenshots · by last change');
+    add(
+      panel,
+      'p',
+      'Select one for a local preview or two to compare. No images are opened automatically.'
+    );
+    const tools = add(panel, 'div', null, 'desktop-count desk-capture-tools');
+    const all = button(tools, 'Select all', () => selectAll(true));
+    const clear = button(tools, 'Clear selection', () => selectAll(false));
+    const hint = add(
+      tools,
+      'span',
+      'Drag across rows or Shift-click to select a range.',
+      'desktop-note'
+    );
+    const count = add(tools, 'span', null, 'desk-selection-count');
+    count.setAttribute('role', 'status');
+    const list = add(panel, 'div', null, 'desk-captures');
+    const checks = [];
+    const files = [];
+    const rows = () => files.filter((_, i) => checks[i].checked);
+    const show = button(actions, 'Preview locally', () => inspectImages(rows(), captures));
+    const link = button(actions, 'Link to…', () => linkTo(rows(), captures));
+    const choices = controls(rows, captures);
+    button(actions, 'Back', () => summary());
+    function update() {
+      const selected = rows();
+      const n = selected.length;
+      all.disabled = n === files.length;
+      clear.disabled = !n;
+      hint.hidden = n > 200;
+      count.textContent = `${n} selected${n > 200 ? ' · Select up to 200 at a time' : ''}`;
+      show.textContent = n === 2 ? 'Compare two' : 'Preview locally';
+      show.disabled = n !== 1 && n !== 2;
+      link.disabled = !n || n > 200 || selected.some(r => !r.selection);
+      const protectedItems = selected.some(r => r.kept || r.work_id);
+      for (const choice of choices) choice.disabled = link.disabled || protectedItems;
+    }
+    for (const [date, day] of captureDays(view.rows)) {
+      add(list, 'h4', date, 'desktop-note');
+      for (const row of day) {
+        const line = add(list, 'label', null, 'desktop-row');
+        const input = add(line, 'input');
+        input.type = 'checkbox';
+        input.setAttribute('aria-label', row.name);
+        checks.push(input);
+        files.push(row);
+        add(line, 'bdi', row.name);
+        add(
+          line,
+          'span',
+          row.kept
+            ? 'Kept'
+            : row.work_id
+              ? 'Grouped'
+              : row.group === 'Screenshots'
+                ? 'Older'
+                : 'Recent',
+          'desktop-note'
+        );
+      }
+    }
+    const selectAll = captureSelection({ panel, tools, list, checks, update });
+    update();
+  }
+
+  async function linkTo(rows, cancel) {
+    reset();
+    add(panel, 'h3', 'Link to a ticket or workspace');
+    const status = add(panel, 'p', 'Checking destinations…');
+    button(actions, 'Cancel', cancel);
+    try {
+      const res = await fetch(`${endpoint}/desktop-destinations`, { cache: 'no-store', signal });
+      if (!res.ok) throw Error();
+      const { targets } = await res.json();
+      if (!status.isConnected) return;
+      status.textContent = targets?.length
+        ? 'Open tickets here and other active workspaces you own.'
+        : 'No eligible destinations. Create a ticket or workspace first.';
+      for (const link of targets || []) {
+        const line = add(panel, 'div', null, 'desktop-count');
+        button(line, link.label, () => preview('link', rows, cancel, null, null, link));
+        add(line, 'span', link.ticket ? 'Ticket' : 'Workspace', 'desktop-note');
+      }
+    } catch {
+      status.textContent = 'Destinations unavailable. Nothing was linked.';
+    }
+  }
+
   function review() {
     reset();
     const chosen = new Set();
     const choices = controls(() => [...chosen], review);
+    const show = button(actions, 'Preview locally', () => inspectImages([...chosen], review));
     const count = add(actions, 'span');
     function update() {
       count.textContent = chosen.size > 200 ? 'Select up to 200 files' : `${chosen.size} selected`;
       for (const choice of choices) choice.disabled = !chosen.size || chosen.size > 200;
+      show.disabled = ![1, 2].includes(chosen.size) || [...chosen].some(row => !row.capture);
+      show.textContent = chosen.size === 2 ? 'Compare two' : 'Preview locally';
     }
     for (const { group, rows } of desktopGroups(view)) {
       const title = add(panel, 'div', null, 'desktop-count');
       add(title, 'h3', `${group} (${rows.length})`);
+      const reason = {
+        Screenshots: `Timestamped capture names, unchanged for more than ${view.preference?.days || 7} days (${view.preference?.saved ? 'your Memory preference' : 'default'}).`,
+        'Loose documents': 'Loose document extensions at the top of Desktop, outside saved groups.',
+        'Temporary exports': 'Names starting with “Export” may be temporary. Check before removing.'
+      }[group];
+      add(panel, 'p', reason, 'desktop-note');
       const checks = [];
       const all = button(title, 'Select all', () => {
         const select = checks.some(input => !input.checked);
@@ -252,12 +495,6 @@ export function openDesktopWorkbench({
           update();
         };
         if (row.selection) checks.push(input);
-        if (row.preview) {
-          const frame = add(line, 'span', null, 'desktop-preview');
-          frame.dataset.path = row.name;
-          frame.dataset.selection = row.preview;
-          previews.observe(frame);
-        }
         add(line, 'bdi', row.name);
         if (!row.selection) add(line, 'span', 'Read only');
       }
@@ -354,18 +591,31 @@ export function openDesktopWorkbench({
     button(actions, 'Cancel', cancel);
   }
 
-  async function preview(action, rows, cancel, place, target) {
+  async function preview(action, rows, cancel, place, target, link) {
     if (busy) return;
     busy = true;
     reset();
     const progress = add(panel, 'p', 'Checking your selection…');
     progress.setAttribute('role', 'status');
-    const items = rows.map(({ name, selection }) => ({ path: name, selection }));
-    const body = { action, items, place, target };
+    const items = itemsOf(rows);
+    const body = { action, items, place, target, link, revision: link ? view.revision : undefined };
     try {
       const { approval } = await post(`${endpoint}/desktop`, body, signal);
       if (!approval) throw new Error('Check the selection again.');
       progress.remove();
+      if (link) {
+        add(panel, 'h3', `Link to ${link.label}`);
+        add(
+          panel,
+          'p',
+          `Save a shortcut in this Workbench to ${link.ticket ? 'the ticket' : 'the workspace'} in ${link.slug}. No files move, no attachments are copied and no access is granted.`
+        );
+        const list = add(panel, 'ul');
+        for (const row of rows) add(list, 'li', row.name);
+        button(actions, 'Confirm link', () => apply({ ...body, approval }), 'desktop-primary');
+        button(actions, 'Cancel', cancel);
+        return;
+      }
       if (action === 'project') {
         const label = target ? `Connect to ${target.name}` : 'Create workspace';
         add(panel, 'h3', label);
@@ -432,19 +682,38 @@ export function openDesktopWorkbench({
     busy = true;
     reset();
     add(panel, 'p', 'Checking your selection…').setAttribute('role', 'status');
-    let message;
+    let message, receipt;
     try {
-      message = (await post(`${endpoint}/${route}`, body, signal)).message;
+      receipt = await post(`${endpoint}/${route}`, body, signal);
+      message = receipt.message;
     } catch (err) {
       message = err.message;
     }
     await refresh(message);
+    if (dialog.open && receipt?.outcomes?.length) {
+      const details = document.createElement('details');
+      add(details, 'summary', `Receipt · ${receipt.outcomes.length} items`);
+      const list = add(details, 'ul');
+      for (const row of receipt.outcomes)
+        add(list, 'li', `${row.name} · ${row.result}${row.message ? ` · ${row.message}` : ''}`);
+      panel.prepend(details);
+    }
     busy = false;
   }
 
   async function refresh(message) {
     view = await readDesktop(workspace, dir.id, signal);
     if (!dialog.open) return;
+    if (!screenshots && view.visit) {
+      if (previousVisit === undefined) {
+        previousVisit = view.last_visit || '';
+        // Only an actual open counts, never a station, HQ poll or reload of a choice.
+        void post(`${endpoint}/desktop`, { action: 'visit', revision: view.visit }, signal).catch(
+          () => {}
+        );
+      }
+      view.last_visit = previousVisit;
+    }
     if (screenshots) {
       // This entry point offers only the exact unkept screenshot group. No
       // folder, unkeep or unrelated undo controls from the full workbench.
@@ -463,5 +732,58 @@ export function openDesktopWorkbench({
     if (screenshots && view.rows.length && !message) review();
     else summary(message);
   }
-  void refresh();
+  async function enter() {
+    if (!dir.desktopManual || screenshots) return refresh();
+    const draft = await desktopDraft(workspace, dir.id, signal).catch(() => null);
+    if (!dialog.open) return;
+    if (draft?.look_state && !['looking', 'failed'].includes(draft.look_state)) return refresh();
+    reset();
+    const offer = draft?.look_link && draft.name === manager;
+    dialog.querySelector('strong').textContent = 'Open to check';
+    if (offer) {
+      add(panel, 'h3', `Want ${manager} to take a first look?`);
+      add(
+        panel,
+        'p',
+        'This optional ticket gives your manager listing tools. A configured model may receive names, structure and metadata. No file contents, thumbnails, indexing, rules or moves.'
+      );
+      button(
+        actions,
+        'Allow and start first look',
+        async () => {
+          if (busy) return;
+          busy = true;
+          reset();
+          try {
+            await post(
+              `/api/workspaces/${encodeURIComponent(workspace)}/folder-manager-look`,
+              { agent: manager, link: draft.look_link },
+              signal
+            );
+            location.reload();
+          } catch {
+            busy = false;
+            add(panel, 'p', 'Could not verify the ticket. Reopen to check its status.');
+          }
+        },
+        'desktop-primary'
+      );
+    } else {
+      add(
+        panel,
+        'p',
+        draft?.look_state === 'looking'
+          ? 'Your manager is checking names. Reopen to see the result.'
+          : draft?.look_failure || 'First look is unavailable. Check the folder and manager.'
+      );
+    }
+    add(
+      panel,
+      'p',
+      'Or list files locally without starting a ticket or giving your manager access.'
+    );
+    button(actions, 'Browse locally', () => refresh());
+    button(actions, 'Not now', () => exit());
+  }
+  void enter();
 }

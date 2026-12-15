@@ -61,7 +61,7 @@ export async function readReview(hq, mode = '') {
       if (count && view.screenshot_revision) {
         desktop.screenshots = view.screenshot_revision;
         desktop.read_only ||= !view.writable;
-        desktop.title = `${count} ${count === 1 ? 'screenshot' : 'screenshots'} older than 7 days`;
+        desktop.title = `${count} ${count === 1 ? 'screenshot' : 'screenshots'} older than ${view.preference?.days || 7} days`;
         data.rows.unshift(desktop);
       }
     }

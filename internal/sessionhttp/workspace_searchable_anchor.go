@@ -35,6 +35,10 @@ func (h *Handler) resolveSearchableAnchor(r *http.Request, owner string, req cre
 	return h.folderSearch.ReviewedRoot(r.Context(), owner, req.FolderSelection)
 }
 
+func (h *Handler) SetDesktopReturn(read func(context.Context, string, string) string) {
+	h.desktopReturn = read
+}
+
 func (h *Handler) SetEverydayLookCheck(allowed func(*http.Request, string) bool) {
 	h.everydayAllowed = allowed
 }
@@ -73,6 +77,25 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 		}
 		if err == nil && ws != nil && ws.ID == id && ws.SharedData[everydayRootKey] != nil && h.everydayAllowed != nil && h.everydayAllowed(r, ws.OwnerUserID) {
 			if h.everydayDocumentsDraft(w, ws) {
+				return
+			}
+			if ref, e := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID()); e == nil && ref != nil && h.folderManager.IsDesktop(ref.Path) {
+				draft := map[string]string{"workspace_id": id, "name": ws.EntryAgentName(), "desktop_link": ref.ID}
+				if look, ok := h.everydayLook(ws.OwnerUserID, id); ok && h.everydayStillOwned(look) {
+					draft["look_link"] = look.Review()
+				} else if rec, err := h.folderManager.Record(ws.OwnerUserID, id); err == nil && rec.DesktopLook != nil && rec.AgentName == ws.EntryAgentName() {
+					draft["look_state"] = string(rec.State)
+					draft["look_failure"] = rec.Failure
+					if live, ok := h.EverydayListing(ws.OwnerUserID, id); ok && rec.DesktopLook.Binding == live.Review() {
+						draft["observation"] = rec.DesktopLook.Observation
+						if h.desktopReturn != nil {
+							if line := h.desktopReturn(r.Context(), id, ref.ID); line != "" {
+								draft["observation"] = line
+							}
+						}
+					}
+				}
+				orihttp.WriteJSON(w, draft)
 				return
 			}
 			if look, ok := h.everydayLook(ws.OwnerUserID, id); ok {

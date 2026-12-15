@@ -1103,6 +1103,13 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		orihttp.Conflict(w, "That move can no longer be undone. Refresh Files.")
 		return
 	}
+	if record.Desktop {
+		owner := h.desktopOwner(r.Context(), ref.WorkspaceID)
+		if owner == "" || (record.DesktopScope != "" && deskScope(owner, ref, record.RootIdentity) != record.DesktopScope) {
+			orihttp.Forbidden(w, "Check the owner of this Desktop.")
+			return
+		}
+	}
 	if record.UndoClaimedAt != nil {
 		// A second press, a second tab or a retry: the first run's answer.
 		if record.Undo != nil {
@@ -1141,7 +1148,7 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		release := h.desktopLock()
 		defer release()
 	}
-	if record.Desktop && (h.ownDesktop == nil || !h.ownDesktop(ref.Path) || !h.desktopWritable(ref) || !h.desktopWritable(into.ref)) {
+	if record.Desktop && (h.desktopOwner(r.Context(), ref.WorkspaceID) == "" || h.ownDesktop == nil || !h.ownDesktop(ref.Path) || !h.desktopWritable(ref) || !h.desktopWritable(into.ref)) {
 		orihttp.Forbidden(w, "Desktop or the linked destination is no longer writable. Nothing was put back.")
 		return
 	}
@@ -1165,6 +1172,12 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		current.Undo, current.UndoCompletedAt = &answer, &done
 		return current, true, nil
 	})
+	if record.DesktopScope != "" {
+		doc, err := h.linkedMoves.desktopJournal()
+		if err != nil || h.linkedMoves.recordDesk(desktopView{scope: record.DesktopScope, board: doc.Desks[record.DesktopScope]}, answer.Message, answer.Outcomes) != nil {
+			answer.Message += " Decision history could not be saved."
+		}
+	}
 	writeJSON(w, http.StatusOK, answer)
 }
 
