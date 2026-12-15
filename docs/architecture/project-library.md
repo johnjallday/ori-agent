@@ -353,6 +353,39 @@ other app's project file, lists each project folder as a song of its own
   they are (`side_by_side`); a Files move of the folder they share carries
   each song's record; a project folder itself is not moved from Files.
 
+### FL Studio and Pro Tools songs (fl-studio-pro-tools-songs, PR 7)
+
+A folder that directly holds an FL Studio project (`.flp`) or a Pro Tools
+session (`.ptx`) is a song, listed, counted and put on the map like an Ableton
+song.
+
+- **Table data only.** Both are rows of the host table
+  (`folderdigest/tables.go`): a marker each, labelled "FL Studio project" and
+  "Pro Tools session", and a tool row each naming the app "FL Studio" or
+  "Pro Tools". Every reader takes them from there; host code outside the table
+  names neither app nor file type
+  (`TestFLStudioAndProToolsLiveOnlyInTheHostTable`). Pro Tools means `.ptx`
+  only: `.ptf` and `.pts` are not songs. Nothing reads inside either file.
+- **Stored names.** The formats are stored as `fl-studio` and `pro-tools` in
+  each observation's `format`, the only new values; no field is added.
+- **Order.** They come after REAPER, Logic and Ableton, so a folder an existing
+  Base lists keeps its format. One folder is one song: several `.flp` or `.ptx`
+  files are its files, dated by the newest, and setup takes the newest. A
+  folder that also holds another app's project file is one row that needs a
+  file choice, so a row an existing Base holds whose folder also has an `.flp`
+  or a `.ptx` now asks for that choice; its fields, tags and link stay, and
+  side-by-side songs already listed stay listed (`songCandidates`).
+- **An older Ori.** An Ori without these formats refuses the whole record of a
+  Base that lists such a song: `decodeDocument` checks every observation's
+  format against its own table (`KnownProjectFormat`), so the record decodes as
+  `ErrCorrupt` and the Base's song list answers "Project library is
+  unavailable". It writes nothing to the record, so nothing is lost; this Ori
+  or a later one reads it again. There is no migration.
+- **No app opens them.** Neither tool row has a signed identity, an app folder
+  name or an app name, so Ori opens no song in either app, never reports either
+  as installed, and offers no reviewed integration for them. A song of either
+  on the map has "Open workspace".
+
 ## Opening a song in its app (open-in-live, PR 6b)
 
 A song on the map opens in the app its own bound project file belongs to, so

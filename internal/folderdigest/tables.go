@@ -85,6 +85,11 @@ var capabilityRows = []CapabilityRow{
 				SummaryGuidance: "For this saved session report its actual track names, a supported session overview, and one evidence-based next step. A single saved session does not establish edit history, recent edits, audio quality, or listening results."},
 			{Name: "*.logicx", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Logic Pro project", ProjectFormat: "logic", ProjectBundle: true},
 			{Name: "*.als", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Ableton Live set", ProjectFormat: "ableton", LinkedDesktopDocument: true},
+			// FL Studio and Pro Tools come after the three above, so a folder an
+			// existing Base lists keeps the format it was listed in. Pro Tools is
+			// the .ptx session only; the older .ptf and .pts are not songs.
+			{Name: "*.flp", Kind: MarkerGlob, Shape: ShapeAudio, Label: "FL Studio project", ProjectFormat: "fl-studio"},
+			{Name: "*.ptx", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Pro Tools session", ProjectFormat: "pro-tools"},
 		},
 		Tools: []Tool{
 			{Match: ToolByExtension, Value: ".rpp", ToolID: "reaper", ToolName: "REAPER", HypothesisText: "REAPER may be one of the tools you use.",
@@ -106,6 +111,11 @@ var capabilityRows = []CapabilityRow{
 					HomePluginID: "music-project-management", ProgramID: "music-producer-assistant",
 					BundleID: "com.ableton.live", TeamID: "MWR434WD94", Check: AppCheckProgram, Copies: CopiesNewest,
 				}},
+			// Neither app was installed where its signed identity or the name of
+			// its app folder could be read, so Ori opens no song in either and
+			// never reports either as installed.
+			{Match: ToolByExtension, Value: ".flp", ToolID: "fl-studio", ToolName: "FL Studio", HypothesisText: "FL Studio may be one of the tools you use."},
+			{Match: ToolByExtension, Value: ".ptx", ToolID: "pro-tools", ToolName: "Pro Tools", HypothesisText: "Pro Tools may be one of the tools you use."},
 		},
 		Blueprint: ShapeBlueprint{Shape: ShapeAudio, BlueprintID: "reaper-song", Label: "REAPER song"},
 		Offer: &CapabilityOffer{
@@ -298,7 +308,7 @@ var extensionKinds = map[string]string{
 	".go": "Go", ".py": "Python", ".js": "JavaScript", ".ts": "TypeScript",
 	".swift": "Swift", ".rs": "Rust", ".java": "Java", ".rb": "Ruby", ".c": "C",
 	".h": "C header", ".css": "CSS", ".sh": "shell", ".ipynb": "notebook",
-	".rpp": "REAPER", ".wav": "WAV", ".aif": "AIFF", ".aiff": "AIFF", ".mp3": "MP3",
+	".rpp": "REAPER", ".flp": "FL Studio", ".ptx": "Pro Tools", ".wav": "WAV", ".aif": "AIFF", ".aiff": "AIFF", ".mp3": "MP3",
 	".flac": "FLAC", ".mid": "MIDI", ".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG",
 	".heic": "HEIC", ".gif": "GIF", ".svg": "SVG", ".psd": "Photoshop", ".fig": "Figma",
 	".mov": "video", ".mp4": "video", ".zip": "ZIP", ".dmg": "disk image", ".pkg": "installer",
