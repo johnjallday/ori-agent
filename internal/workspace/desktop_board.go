@@ -116,7 +116,7 @@ func (h *HTTPHandler) loadBoard(ctx context.Context, v *desktopView, doc linkedM
 	v.board.Workspace, v.board.Link = ref.WorkspaceID, ref.ID
 	v.History = v.board.Events
 	if !v.board.Visited.IsZero() {
-		v.LastVisit = v.board.Visited.Format(time.RFC3339)
+		v.LastVisit = v.board.Visited.Format(time.RFC3339Nano)
 	}
 	groups := map[string]deskGroup{}
 	for _, g := range v.board.Groups {
@@ -172,7 +172,9 @@ func (h *HTTPHandler) projectDesk(v *desktopView, ref DirectoryReference, witnes
 	v.Insight = SuggestDesktop(files, time.Now())
 	for _, row := range v.Rows {
 		if slices.Contains(v.Insight.Members, row.Name) {
-			evidence = append(evidence, deskHash(row.Name, row.keepKey, row.entry.Version))
+			// Moving out and undoing changes ctime, not the name/date evidence.
+			// Keep the complete version in the independent action proof.
+			evidence = append(evidence, deskHash(row.Name, row.keepKey, row.entry.Version.Modified, row.entry.Version.Bytes))
 		}
 	}
 	if len(evidence) > 0 {
@@ -183,8 +185,38 @@ func (h *HTTPHandler) projectDesk(v *desktopView, ref DirectoryReference, witnes
 		}
 	}
 	if h.linkedDesktop && h.linkedMoves != nil {
+		v.Visit = h.signLinked(ref, witness, v.scope, "desktop-visit", v.board.Visited, expires)
 		v.Revision = h.signLinked(ref, witness, "", "desktop-board", []any{v.scope, v.board.Revision, v.evidence, v.Work, v.Preference, v.Preference.target.FileHash}, expires)
 	}
+}
+
+// Acknowledge the visible snapshot without walking Desktop again. Replaying
+// an old acknowledgment cannot move the previous-visit boundary forward.
+func (h *HTTPHandler) visitDesk(ctx context.Context, ref DirectoryReference, witness, proof string, expires int64) error {
+	owner := h.desktopOwner(ctx, ref.WorkspaceID)
+	fresh, id, err := h.desktopSource(ref.WorkspaceID, ref.ID)
+	if err != nil || owner == "" || fresh != ref || id != witness || time.Now().Unix() >= expires || ctx.Err() != nil {
+		return ErrSourceChanged
+	}
+	scope := deskScope(owner, ref, witness)
+	s := h.linkedMoves
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return err
+	}
+	b := doc.Desks[scope]
+	want := h.signLinked(ref, witness, scope, "desktop-visit", b.Visited, expires)
+	if want == "" || !hmac.Equal([]byte(proof), []byte(want)) {
+		return ErrSourceChanged
+	}
+	if doc.Desks == nil {
+		doc.Desks = map[string]deskBoard{}
+	}
+	b.Workspace, b.Link, b.Visited = ref.WorkspaceID, ref.ID, time.Now().UTC()
+	doc.Desks[scope] = b
+	return s.save(doc)
 }
 
 func (b *deskBoard) remember(text string) {
@@ -239,9 +271,6 @@ func (h *HTTPHandler) deskChoice(ref DirectoryReference, v desktopView, q deskto
 	err := h.linkedMoves.updateDesk(v, func(b *deskBoard) error {
 		i := slices.IndexFunc(b.Groups, func(g deskGroup) bool { return g.ID == q.WorkID })
 		switch q.Action {
-		case "visit":
-			b.Visited = time.Now().UTC()
-			return nil
 		case "dismiss":
 			if len(v.Insight.Members) == 0 {
 				return ErrSourceChanged

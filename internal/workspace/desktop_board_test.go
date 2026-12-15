@@ -39,7 +39,9 @@ func TestDesktopBoardFollowsOriginalsExcludesCleanupAndRejectsReplay(t *testing.
 	if v.LastVisit != "" || len(v.Insight.Members) != 3 {
 		t.Fatal(v)
 	}
-	sendDesk(t, f, deskRequest(v, "visit"), 200)
+	visit := desktopRequest{Action: "visit", Revision: v.Visit}
+	sendDesk(t, f, visit, 200)
+	sendDesk(t, f, visit, 409)
 	q := deskRequest(v, "group", first, second)
 	q.Title = "Sessions"
 	sendDesk(t, f, q, 200)
@@ -80,6 +82,48 @@ func TestDesktopBoardFollowsOriginalsExcludesCleanupAndRejectsReplay(t *testing.
 	}
 	desktopExpect(t, f.root, note, "track")
 }
+
+func TestDesktopScopedGroupsAndRelink(t *testing.T) {
+	requireMacMove(t)
+	f := desktopFixture(t)
+	const file = "Notes.pdf"
+	desktopFile(t, f.root, file, "notes")
+	desktopFile(t, f.root, "Mix.wav", "audio")
+	v := desktopRead(t, f, 200)
+	loose := deskRequest(v, "trash", "Mix.wav")
+	loose.Revision = ""
+	sendDesk(t, f, loose, 409)
+	q := deskRequest(v, "group", file)
+	q.Title = "Active"
+	sendDesk(t, f, q, 200)
+	v = desktopRead(t, f, 200)
+	other := newTestWorkspace("second", "Second")
+	if err := other.AddDirectoryReference(DirectoryReference{ID: "project", Name: "Desktop", Path: f.root}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Save(other); err != nil {
+		t.Fatal(err)
+	}
+	original := f.id
+	f.id = other.ID
+	second := desktopRead(t, f, 200)
+	if len(second.Work) != 0 || second.Suggestions != 0 || len(second.History) != 0 {
+		t.Fatal(second)
+	}
+	trash := deskRequest(second, "trash", file)
+	trash.Revision = ""
+	sendDesk(t, f, trash, 409)
+	f.id = original
+	q = deskRequest(v, "finish")
+	q.WorkID = v.Work[0].ID
+	f.unlink(t, "project")
+	f.link(t, "project", "Desktop", f.root)
+	sendDesk(t, f, q, 409)
+	if fresh := desktopRead(t, f, 200); len(fresh.Work) != 0 || len(fresh.History) != 0 || fresh.Suggestions != 1 {
+		t.Fatal(fresh)
+	}
+}
+
 func TestDesktopDismissalAndOwnerBinding(t *testing.T) {
 	requireMacMove(t)
 	f := desktopFixture(t)
@@ -88,6 +132,15 @@ func TestDesktopDismissalAndOwnerBinding(t *testing.T) {
 	}
 	v := desktopRead(t, f, 200)
 	sendDesk(t, f, deskRequest(v, "dismiss"), 200)
+	// An unchanged file moved away and put back gets a new ctime, but
+	// that should invalidate old actions, not revive an old suggestion.
+	path := filepath.Join(f.root, "Poster v1.pdf")
+	if err := os.Rename(path, path+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".away", path); err != nil {
+		t.Fatal(err)
+	}
 	desktopFile(t, f.root, "Unrelated.pdf", "other")
 	if v = desktopRead(t, f, 200); len(v.Insight.Members) > 0 {
 		t.Fatal(v)

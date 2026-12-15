@@ -209,6 +209,14 @@
   border-left: 3px solid var(--accent-text);
   background: var(--bg-secondary);
 }
+@media (max-width: 600px) {
+  .desk-compare img {
+    height: min(15dvh, 42vw);
+  }
+  .desk-compare figcaption {
+    font-size: 0.85rem;
+  }
+}
 @media (max-width: 480px) {
   .desktop-bench header,
   .desktop-bench section,

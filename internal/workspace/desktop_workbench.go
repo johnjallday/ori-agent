@@ -16,6 +16,7 @@ import (
 func (h *HTTPHandler) SetDesktopCheck(check func(string) bool) { h.ownDesktop = check }
 
 type desktopView struct {
+	Visit                  string             `json:"visit,omitempty"`
 	Preference             desktopPreference  `json:"preference"`
 	Shortcuts              []deskShortcutView `json:"shortcuts,omitempty"`
 	Revision               string             `json:"revision,omitempty"`
@@ -49,6 +50,7 @@ type desktopRow struct {
 	Folder    *desktopFolder `json:"folder,omitempty"`
 	entry     DirectoryEntry
 	keepKey   string
+	pinKey    string
 }
 
 // Reopen the Files source on every read and approval. A presentation flag,
@@ -88,6 +90,7 @@ func (h *HTTPHandler) DesktopWorkbench(w http.ResponseWriter, r *http.Request) {
 	// Workbench selection tokens expire and are reissued on every read.
 	// Only a material change to eligible screenshots revives a dismissal.
 	digest := sha256.New()
+	_, _ = fmt.Fprintln(digest, view.scope)
 	for _, row := range view.Rows {
 		if row.Group == "Screenshots" && !row.Kept && row.Folder == nil {
 			_, _ = fmt.Fprintf(digest, "%q:%v\n", row.Name, row.entry.Version)
@@ -168,7 +171,13 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 			continue
 		}
 		row.keepKey = desktopKeepKey(root, info)
-		row.Kept = doc.DesktopKeeps[row.keepKey]
+		row.pinKey = deskHash(view.owner, row.keepKey)
+		// Legacy pins were keyed only by physical Desktop/item. Preserve them
+		// until explicitly released, but scope every new pin to its owner.
+		if doc.DesktopKeeps[row.keepKey] {
+			row.pinKey = row.keepKey
+		}
+		row.Kept = doc.DesktopKeeps[row.pinKey]
 		row.Modified = entry.ModTime.UTC()
 		row.Capture = entry.Kind == "file" && desktopCapture.MatchString(entry.Name)
 		if row.Capture && view.Preference.Unavailable {

@@ -372,7 +372,7 @@ function init() {
   }
   function reviewLook(row, back) {
     title.textContent = 'Let your manager look around Downloads?';
-    status.textContent = `${row.manager} will get listing tools for ${row.path}. A first-look ticket checks names, structure and metadata. A configured model may receive those details. No file contents, thumbnails, indexing, monitoring, rules or changes.`;
+    status.textContent = `${row.manager} will get listing tools for ${row.path}. A first-look ticket checks names, structure and metadata. A configured model may receive those details. No file contents, indexing, monitoring or changes.`;
     access.hidden = true;
     choices.replaceChildren();
     actions.replaceChildren();

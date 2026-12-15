@@ -615,15 +615,13 @@ export function openDesktopWorkbench({
   async function refresh(message) {
     view = await readDesktop(workspace, dir.id, signal);
     if (!dialog.open) return;
-    if (!screenshots && view.revision) {
+    if (!screenshots && view.visit) {
       if (previousVisit === undefined) {
         previousVisit = view.last_visit || '';
         // Only an actual open counts, never a station, HQ poll or reload of a choice.
-        void post(
-          `${endpoint}/desktop`,
-          { action: 'visit', revision: view.revision },
-          signal
-        ).catch(() => {});
+        void post(`${endpoint}/desktop`, { action: 'visit', revision: view.visit }, signal).catch(
+          () => {}
+        );
       }
       view.last_visit = previousVisit;
     }

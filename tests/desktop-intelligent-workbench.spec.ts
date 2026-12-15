@@ -101,6 +101,27 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
       path: `tasks/evidence-desktop-intelligent-workbench/${name}.png`,
       animations: 'disabled'
     });
+  async function layout(width: number, theme: 'light' | 'dark', state: string) {
+    await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+    await page.evaluate(t => document.documentElement.setAttribute('data-bs-theme', t), theme);
+    await expect(page.locator('html')).toHaveAttribute('data-bs-theme', theme);
+    await expect(bench).toBeVisible();
+    expect(
+      await bench.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return (
+          rect.left >= 0 &&
+          rect.top >= 0 &&
+          rect.right <= innerWidth + 1 &&
+          rect.bottom <= innerHeight + 1 &&
+          [el, ...el.querySelectorAll('section,footer,.desktop-actions')].every(
+            n => n.scrollWidth <= n.clientWidth + 1
+          )
+        );
+      })
+    ).toBeTruthy();
+    await shot(state);
+  }
   await page.goto('/workspaces/desktop?mode=details');
   await open();
   await expect(bench).toContainText('A configured model may receive names');
@@ -140,7 +161,8 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
   await button('Keep visible').click();
   await button('Confirm: Keep on Desktop').click();
   await expect(button(schedule)).toBeVisible();
-  await shot('returning');
+  await layout(390, 'dark', 'returning-narrow-dark');
+  await layout(1440, 'light', 'returning');
   await button('Review cleanup').click();
   await expect(bench).not.toContainText(schedule);
   await expect(bench).not.toContainText(versions[0]);
@@ -157,7 +179,8 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
   await button('Compare two').click();
   await expect(bench.locator('figure img')).toHaveCount(2);
   await expect(bench.locator('figure p')).toHaveCount(0);
-  await shot('compare');
+  await layout(390, 'light', 'compare-narrow');
+  await layout(1440, 'dark', 'compare');
   await button('Keep both').click();
   await expect(bench.locator('input:checked')).toHaveCount(0);
   expect(calls.filter(c => c === 'preview')).toHaveLength(2);
@@ -224,7 +247,8 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
     await expect(button('Confirm: Move to Documents')).toBeVisible();
   }
   await filing();
-  await shot('filing');
+  await layout(390, 'dark', 'filing-narrow');
+  await layout(1440, 'light', 'filing');
   await button('Cancel').click();
   expect((await readdir(desk)).sort()).toEqual(original);
   expect(await readdir(docs)).toEqual([]);
@@ -245,4 +269,41 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
   await button('Decision history').click();
   await expect(bench).toContainText('Put back 2 items');
   await shot('history');
+  await button('Back').click();
+  await button('Recording session').click();
+  await button('Resume work').click();
+  await expect(bench.locator('.desk-lanes > div').first()).toContainText('Recording session');
+  await button('Recording session').click();
+  await button('Dissolve group').click();
+  await expect(bench).toContainText('Choice saved');
+  await expect(button('Review group')).toHaveCount(0);
+  await button('Back to Overview').click();
+  // Filename fallback and the original project setup path from Map.
+  const unsupported = 'Screenshot 2025-04-03 at 11.23.45.heic';
+  await writeFile(join(desk, unsupported), 'invalid', { flag: 'wx' });
+  await mkdir(join(desk, 'Rehearsal'));
+  await writeFile(join(desk, 'Rehearsal', 'Session.rpp'), 'project', { flag: 'wx' });
+  await page.goto('/workspaces/desktop?mode=map');
+  const station = page
+    .locator('[data-cmd-hq-station^="folder:"]:visible')
+    .filter({ hasText: 'Desktop' })
+    .first();
+  await station.press('Enter');
+  await button('Screenshots (3)').click();
+  await bench.getByLabel(unsupported).check();
+  await button('Preview locally').click();
+  await expect(bench).toContainText('Preview unavailable');
+  await shot('filename-only');
+  await button('Back').click();
+  await button('Back').click();
+  await button('Review folders (1)').click();
+  await button('Review Rehearsal').click();
+  await button('Create workspace').click();
+  await expect(button('Confirm: Create workspace')).toBeVisible();
+  await shot('project');
+  await button('Cancel').click();
+  expect(await readFile(join(desk, 'Rehearsal', 'Session.rpp'), 'utf8')).toBe('project');
+  await button('Back to map').click();
+  await expect(station).toBeFocused();
+  expect(calls.filter(c => c === 'folder-manager-look')).toHaveLength(1);
 });

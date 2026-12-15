@@ -20,13 +20,13 @@ func (s *LinkedMoveStore) keepDesktop(v desktopView, rows []desktopRow, keep boo
 		doc.DesktopKeeps = map[string]bool{}
 	}
 	for _, row := range rows {
-		if row.keepKey == "" || doc.DesktopKeeps[row.keepKey] == keep {
+		if row.keepKey == "" || doc.DesktopKeeps[row.pinKey] == keep {
 			return ErrSourceChanged
 		}
 		if keep {
-			doc.DesktopKeeps[row.keepKey] = true
+			doc.DesktopKeeps[row.pinKey] = true
 		} else {
-			delete(doc.DesktopKeeps, row.keepKey)
+			delete(doc.DesktopKeeps, row.pinKey)
 		}
 	}
 	if doc.Desks == nil {
@@ -70,8 +70,17 @@ func desktopSelection(view desktopView, req desktopRequest) ([]desktopRow, error
 		if row.Selection == "" || (req.Action != "reminder" && req.Action != "link" && row.Kept != (req.Action == "unkeep")) || !hmac.Equal([]byte(row.Selection), []byte(item.Selection)) {
 			return nil, errDesktopChanged
 		}
-		if row.active && (req.Action == "move" || req.Action == "trash") || row.WorkID != "" && req.Action == "keep" {
-			return nil, errDesktopChanged
+		switch req.Action {
+		case "move", "trash":
+			// Listing a recent loose file for grouping is not cleanup eligibility.
+			finishedMove := row.WorkID != "" && req.Action == "move"
+			if row.active || (row.Group == "" && !row.Capture && !finishedMove) {
+				return nil, errDesktopChanged
+			}
+		case "keep":
+			if row.WorkID != "" {
+				return nil, errDesktopChanged
+			}
 		}
 		if row.Folder != nil && (len(req.Items) != 1 || (req.Action == "trash" && !row.Folder.Empty)) {
 			return nil, errDesktopChanged
@@ -122,6 +131,14 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 	if h.desktopLock != nil && req.Action != "project" && (req.Approval != "" || req.Action == "keep" || req.Action == "unkeep" || req.Revision != "") {
 		release := h.desktopLock()
 		defer release()
+	}
+	if req.Action == "visit" {
+		if err := h.visitDesk(r.Context(), ref, id, req.Revision, expires); err != nil {
+			writeMoveRefusal(w, errDesktopChanged)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"visited": true})
+		return
 	}
 	view, err := h.desktopSnapshot(r.Context(), ref, id, expires)
 	if err != nil {

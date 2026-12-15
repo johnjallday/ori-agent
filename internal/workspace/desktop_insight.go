@@ -47,7 +47,7 @@ func SuggestDesktop(entries []DirectoryEntry, now time.Time) DesktopInsight {
 			continue
 		}
 		stem := strings.TrimSuffix(e.Name, filepath.Ext(e.Name))
-		stem = strings.Join(strings.Fields(desktopSuffix.ReplaceAllString(stem, "")), " ")
+		stem = strings.Join(strings.Fields(strings.TrimRight(desktopSuffix.ReplaceAllString(stem, ""), " -_.")), " ")
 		key := strings.ToLower(stem)
 		if len([]rune(key)) < 3 || !strings.ContainsFunc(key, unicode.IsLetter) || slices.Contains([]string{"new", "untitled", "export", "document", "screenshot", "copy"}, key) {
 			continue
