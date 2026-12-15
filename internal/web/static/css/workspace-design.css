@@ -279,6 +279,19 @@
   height: auto;
   line-height: 1.35;
 }
+.design-comparison {
+  margin-block: 0.75rem;
+  padding: 0.8rem;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  border-block: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.design-comparison p {
+  margin: 0.25rem 0 0.65rem;
+}
+.design-comparison p:last-child {
+  margin-bottom: 0;
+  font-size: 0.92rem;
+}
 .workspace-design-actions {
   display: flex;
   flex-wrap: wrap;

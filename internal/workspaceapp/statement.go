@@ -121,6 +121,8 @@ func (s *State) statement(id, source string, values map[string]string, proof Evi
 		}
 		if old.Values["Due date"] == values["Due date"] && old.Values["Balance"] == values["Balance"] && old.Values["Minimum"] == values["Minimum"] && slices.Equal(old.Evidence.Payments, proof.Payments) && slices.Equal(old.Evidence.Charges, proof.Charges) {
 			values["Reviewed"] = old.Values["Reviewed"]
+		} else if source == "Manual" {
+			next.Corrected = true
 		}
 		s.Records[i] = next
 		return nil

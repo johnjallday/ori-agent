@@ -290,6 +290,38 @@ function choiceCards(draft, submit) {
   return group;
 }
 
+function comparison(draft, name) {
+  const d = draft.proposal;
+  const names = sectionNames(d);
+  const describe = (sections, layout) => {
+    const order = sections.map(id => names[id]).join(' → ');
+    return `${order}.${layout.compact ? ' Compact rows.' : ''}${layout.pending_first ? ' Unfinished entries first.' : ''}`;
+  };
+  const review = node('section', '');
+  review.className = 'design-comparison';
+  review.tabIndex = -1;
+  review.setAttribute('aria-label', 'Layout comparison');
+  const current = draft.current;
+  const proposed = visibleSections(d);
+  review.append(
+    node('small', `Active · v${draft.revision}`),
+    node('p', current ? describe(current.sections, current) : 'No records view yet.'),
+    node('small', `Proposed · draft ${draft.draft}`),
+    node('p', describe(proposed, d)),
+    node(
+      'p',
+      current
+        ? `Changes: ${draft.changes?.join(' · ') || 'None'}.`
+        : `Add: ${proposed.map(id => names[id]).join(', ')}.`
+    ),
+    node(
+      'p',
+      `Encrypted in ${name}. ${current ? 'Keep records and corrections. Reminders, calculations and source replay reset to off.' : 'No example entries saved. Reminders and automation stay off.'} No purchases, new access or restored permissions.`
+    )
+  );
+  return review;
+}
+
 async function request(workspace, fields, signal) {
   const r = await fetch('/api/workspace-app', {
     method: 'POST',
@@ -300,11 +332,13 @@ async function request(workspace, fields, signal) {
   });
   if (!r.ok) {
     const msg = await r.text();
-    throw new Error(
+    const error = new Error(
       msg.length < 240 && !msg.includes('<')
         ? msg.trim()
         : 'Reopen the workspace to check this request.'
     );
+    error.status = r.status;
+    throw error;
   }
   return r.json();
 }
@@ -456,11 +490,22 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     busy = false;
   let accessCheck, readingTarget, livePreview, inference;
   let sequence = 0;
+  function stale() {
+    const apply = controls.querySelector('[data-apply-design]');
+    if (!apply || apply.disabled) return;
+    apply.disabled = true;
+    status.textContent = 'The workspace changed. Refresh the comparison before applying.';
+    livePreview?.warn(status.textContent);
+    controls.prepend(
+      action('Refresh comparison', () => beginDesign(ws, '', who, vault, true), true)
+    );
+  }
   // A private brief must disappear on lock or revocation even without a send.
   async function verifyAccess() {
     if (!current()) return;
     try {
-      await request(id, { action: 'access', vault });
+      const access = await request(id, { action: 'access', vault });
+      if (current() && !busy && access.revision !== draft.revision) stale();
     } catch {
       if (current()) finish('Design closed. Check Vault access and resume from Overview.');
       return;
@@ -510,11 +555,15 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       if (!current() || turnId !== sequence) return;
       status.textContent = err.message;
       livePreview?.warn(err.message);
+      if (err.status === 409) stale();
       if (!controls.querySelector('[data-check-draft]')) {
         const check = action('Check current draft', () => beginDesign(ws, '', who, vault, true));
         check.dataset.checkDraft = '';
         controls.append(check);
-        if (!visit.reply) controls.append(action('Pause', pause));
+        if (!visit.reply) {
+          controls.append(action('Pause', pause));
+          if (draft?.id) controls.append(action('Cancel design', cancel));
+        }
       }
     } finally {
       if (turnId === sequence) {
@@ -755,23 +804,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
           );
       }
       const both = d.fields.some(f => f.name === 'Lent out');
-      body.append(
-        node(
-          'p',
-          `On Overview: ${visibleSections(d)
-            .map(id => sectionNames(d)[id])
-            .join(
-              ' → '
-            )}.${both ? ' Borrowed and Lent lists.' : ''}${d.compact ? ' Compact rows.' : ''}${d.pending_first ? ' Unfinished entries first.' : ''}`
-        )
-      );
-      if (draft.changes?.length)
-        body.append(
-          node(
-            'p',
-            `Changes: ${draft.changes.join(' · ')}. Other fields and views stay as they are.`
-          )
-        );
+      if (both) body.append(node('p', 'Borrowed and Lent lists.'));
       const preview = node('details', '');
       preview.open = !livePreview;
       preview.append(node('summary', 'Preview · fictional example'));
@@ -825,12 +858,13 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
               : 'Manual entry plus optional fictional issuers. Review each import. No bank access or payments.'
           )
         );
-      body.append(
-        preview,
-        node(
-          'p',
-          `Reuse encrypted storage in ${name}. ${draft.changing ? 'Keep records; automation and replay reset to off.' : 'Reminders are available but off.'} No purchases or new access.`
-        )
+      const review = comparison(draft, name);
+      body.append(preview, review);
+      controls.append(
+        action('Compare layouts', () => {
+          review.focus({ preventScroll: true });
+          review.scrollIntoView({ block: 'nearest' });
+        })
       );
       if (d.program)
         controls.append(action('Omit calculation', () => respond('Remove calculation')));
@@ -838,7 +872,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       status.textContent = draft.review
         ? 'Nothing applied. Tell me what to change below or approve this version.'
         : 'No changes to apply. Edit the preview or describe a change below.';
-      if (draft.review) controls.append(action('Build it', () => run(apply), true));
+      if (draft.review) {
+        const build = action('Build it', () => run(apply), true);
+        build.dataset.applyDesign = '';
+        controls.append(build);
+      }
       controls.append(
         action('Make changes', () => document.getElementById('personalAssistantInput')?.focus())
       );
@@ -1131,7 +1169,10 @@ function mountSurface(host, ws, choice, receipt) {
     window.removeEventListener('message', receive);
   };
   window.addEventListener('message', receive);
-  host.append(msg, frame, fallback);
+  const surface = node('div', '');
+  surface.dataset.recordsView = choice.view;
+  surface.append(msg, frame, fallback);
+  host.append(surface);
 }
 async function offerWorkspaceDesign(host, ws, version, receipt) {
   const current = () => host.isConnected && host.visit === version;
@@ -1146,8 +1187,12 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
       ).value
     : details.goal;
   if (!current()) return;
-  host.stop?.();
-  host.replaceChildren();
+  // A draft pause/discard must not reload an in-progress private form.
+  const surface = host.querySelector('[data-records-view]');
+  const clear = keep => {
+    if (!keep) host.stop?.();
+    for (const child of [...host.children]) if (!keep || child !== surface) child.remove();
+  };
   function open(vault, resume, initialGoal = '') {
     const panel = window.PersonalAssistantPanel;
     if (!current() || !panel?.openWorkspaceConversation(host, ws.id)) return;
@@ -1178,6 +1223,12 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
       () => null
     );
     if (!current()) return;
+    const keep =
+      !receipt &&
+      status?.changing &&
+      surface?.dataset.recordsView === choice.view &&
+      surface.querySelector('iframe');
+    clear(keep);
     if (!status) {
       const unlock = node('a', 'Unlock your Vault');
       unlock.href = '/vault';
@@ -1202,9 +1253,15 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
             })
           );
       }
-      if (status.changing) mountSurface(host, ws, choice, receipt);
+      if (keep) {
+        for (const child of [...host.children])
+          if (child !== surface) host.insertBefore(child, surface);
+      } else if (status.changing) mountSurface(host, ws, choice, receipt);
     }
-  } else offerStart('');
+  } else {
+    clear(false);
+    offerStart('');
+  }
   if (details.vaults.length > 1) {
     const chooser = node('details', '');
     chooser.append(node('summary', 'Choose a Vault for this workspace'));

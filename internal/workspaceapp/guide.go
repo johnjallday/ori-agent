@@ -36,7 +36,26 @@ type designDraft struct {
 	Turns      int           `json:"turns"`
 }
 
+// Comparison contains only host-defined presentation choices. Neither the
+// working records nor grants or source settings are part of a draft.
+type activeLayout struct {
+	Sections     []string `json:"sections"`
+	Compact      bool     `json:"compact,omitempty"`
+	PendingFirst bool     `json:"pending_first,omitempty"`
+}
+
+func (d Design) layout() *activeLayout {
+	v := &activeLayout{Compact: d.Compact, PendingFirst: d.PendingFirst}
+	for _, id := range d.order() {
+		if d.visible(id) {
+			v.Sections = append(v.Sections, id)
+		}
+	}
+	return v
+}
+
 type guideReply struct {
+	Current      *activeLayout     `json:"current,omitempty"`
 	CanUndo      bool              `json:"can_undo,omitempty"`
 	CanRedo      bool              `json:"can_redo,omitempty"`
 	Affected     string            `json:"affected,omitempty"`
@@ -542,6 +561,7 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		if pending.Focus == "" {
 			reply.Proposal, reply.Sample, reply.Example = &d, d.sample(), example
 			if out.Active != nil {
+				reply.Current = out.Active.layout()
 				reply.Changes = designChanges(*out.Active, d)
 				if c.Mode == "begin" && len(reply.Changes) == 0 && len(reply.Needs) == 0 && len(saved) == 0 {
 					bad(w, 422, "That design is already active. No change needed.")
@@ -555,7 +575,7 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 				// A gap alone must not reactivate a design or reset automation.
 				saved = pending.Brief.Needs
 				pending = nil
-				reply.ID, reply.Brief, reply.Proposal = "", nil, nil
+				reply.ID, reply.Brief, reply.Proposal, reply.Current = "", nil, nil, nil
 				reply.HasNeeds = len(saved) > 0
 			}
 		}

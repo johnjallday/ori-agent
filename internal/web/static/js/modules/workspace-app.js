@@ -208,6 +208,16 @@ function compose() {
   }
   return pane;
 }
+function layoutDescription(d) {
+  const labels = {
+    entry: !d.hide_entry && 'Entry form',
+    summary: !d.hide_summary && 'Summary',
+    dashboard: d.dashboard && 'Dashboard',
+    list: 'List'
+  };
+  const order = (d.order || Object.keys(labels)).map(id => labels[id]).filter(Boolean);
+  return `${order.join(' → ')}.${d.compact ? ' Compact rows.' : ''}${d.pending_first ? ' Unfinished entries first.' : ''}`;
+}
 function showReview(review, requestText = '') {
   const d = review.proposal;
   const pane = el('section');
@@ -221,6 +231,9 @@ function showReview(review, requestText = '') {
     )
   );
   const preview = el('aside');
+  if (state.active)
+    preview.append(el('p', `Active on Overview: ${layoutDescription(state.active)}`));
+  preview.append(el('p', `Proposed on Overview: ${layoutDescription(d)}`));
   if (d.requires?.frequency)
     preview.append(
       el(
@@ -261,7 +274,7 @@ function showReview(review, requestText = '') {
   if (state.active)
     preview.append(
       note(
-        `Replaces the current view. Keeps ${state.records?.length || 0} records and resets automation to off. No access restored.`
+        `Replaces the current view. Keeps ${state.records?.length || 0} records and corrections. Reminders, calculations and source replay reset to off. No access restored.`
       )
     );
   pane.append(preview);
