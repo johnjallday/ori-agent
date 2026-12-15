@@ -71,6 +71,25 @@ test('song and group rows carry what Files draws and nothing to open on their ow
   });
   assert.equal(setUp.song, 'ws');
   assert.equal(setUp.project, undefined);
+  assert.equal(setUp.openApp, undefined, 'a song the server names no app for has none');
+  const live = songRow('home', {
+    entry_id: 'e-4',
+    name: 'Set',
+    connection: 'connected',
+    workspace_id: 'ws-4',
+    state: 'available',
+    open_app: { name: 'Ableton Live', format: 'ableton' }
+  });
+  assert.deepEqual(live.openApp, { name: 'Ableton Live', format: 'ableton' });
+  assert.equal(
+    songRow('home', {
+      entry_id: 'e-5',
+      connection: 'catalog_only',
+      open_app: { name: 'Ableton Live', format: 'ableton' }
+    }).openApp,
+    undefined,
+    'a song not on the map opens in no app'
+  );
   assert.equal(setUp.contentsSource.meta.dirId, 'ref');
   assert.equal(setUp.meta.moveSelection, undefined, 'a song row is never moved or trashed');
   const away = songRow('home', {

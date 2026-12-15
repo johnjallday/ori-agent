@@ -53,24 +53,14 @@ func (*AppFileChoice) Error() string {
 // qualifies. With several files and no name, the answer is an *AppFileChoice.
 // The path is process-local; never serialize or log it.
 func (s *Store) ResolveLinkedAppFile(scope Scope, entryID, expectedWorkspace, selected string) (string, error) {
-	app, ok := folderdigest.ProjectAppForHome(scope.ProviderID, scope.ProgramID)
-	if !ok {
-		return "", ErrNoVerifiedFile
-	}
-	doc, state, err := s.readSnapshot(scope)
+	doc, state, entry, source, err := s.linkedSong(scope, entryID, expectedWorkspace)
 	if err != nil {
-		return "", ErrProjectLinkChanged
+		return "", err
 	}
-	home, err := s.workspaces.Get(scope.HomeID)
-	if err != nil || !s.providerWritable(scope, home) {
-		return "", ErrUnavailable
-	}
-	entry := sessionEntry(doc, entryID)
-	if entry == nil || entry.Link == nil || entry.Link.WorkspaceID != expectedWorkspace {
-		return "", ErrProjectLinkChanged
-	}
-	source, err := s.linkedReference(scope, state, entry)
-	if err != nil || !app.AcceptsFile(source.Locator.RelativePath) {
+	// The song's own bound file chooses its app; another type's files in the
+	// same folder are never listed or opened.
+	app, ok := folderdigest.OpenAppForFile(scope.ProviderID, scope.ProgramID, source.Locator.RelativePath)
+	if !ok || source.Locator.IsReference() {
 		return "", ErrNoVerifiedFile
 	}
 	ref, file := source.Reference, source.Locator.RelativePath
@@ -88,7 +78,7 @@ func (s *Store) ResolveLinkedAppFile(scope Scope, entryID, expectedWorkspace, se
 	if !witnessed || projectconnection.AttachedFileStamp(ref, file, directoryID, fileID) != stamp {
 		return "", ErrAttachmentChanged
 	}
-	files, err := appFilesBeside(ref.Path, file, directoryID, app)
+	files, err := appFilesBeside(ref.Path, file, directoryID, app.AcceptsFile)
 	if err != nil {
 		return "", err
 	}
@@ -107,6 +97,45 @@ func (s *Store) ResolveLinkedAppFile(scope Scope, entryID, expectedWorkspace, se
 		return "", &AppFileChoice{Files: files}
 	}
 	return filepath.Join(ref.Path, file), nil
+}
+
+// LinkedSongFile is the song's own bound project file, as its workspace link
+// holds it (a name inside the folder the song was set up with, or "." for a
+// project folder), read on an explicit owner action before the app is
+// checked. It reads the link and the workspaces only, never the file: what
+// opens is still resolved by ResolveLinkedAppFile after the check. Never
+// serialize or log it.
+func (s *Store) LinkedSongFile(scope Scope, entryID, expectedWorkspace string) (string, error) {
+	_, _, _, source, err := s.linkedSong(scope, entryID, expectedWorkspace)
+	if err != nil {
+		return "", err
+	}
+	return source.Locator.RelativePath, nil
+}
+
+// linkedSong is the entry, on a writable Base, whose exact link is still the
+// expected workspace, and the song's bound source as that link holds it.
+func (s *Store) linkedSong(scope Scope, entryID, expectedWorkspace string) (Document, *workspace.AssistantProgramState, *Entry, browserSource, error) {
+	fail := func(err error) (Document, *workspace.AssistantProgramState, *Entry, browserSource, error) {
+		return Document{}, nil, nil, browserSource{}, err
+	}
+	doc, state, err := s.readSnapshot(scope)
+	if err != nil {
+		return fail(ErrProjectLinkChanged)
+	}
+	home, err := s.workspaces.Get(scope.HomeID)
+	if err != nil || !s.providerWritable(scope, home) {
+		return fail(ErrUnavailable)
+	}
+	entry := sessionEntry(doc, entryID)
+	if entry == nil || entry.Link == nil || entry.Link.WorkspaceID != expectedWorkspace {
+		return fail(ErrProjectLinkChanged)
+	}
+	source, err := s.linkedReference(scope, state, entry)
+	if err != nil {
+		return fail(ErrNoVerifiedFile)
+	}
+	return doc, state, entry, source, nil
 }
 
 // heldFileFacts are the numbers an entry holds for a listed file: read from a
@@ -140,8 +169,8 @@ func heldFileFacts(entry Entry, file AppFile) *SongFacts {
 // attachment's stamp was just checked against: a folder that is another one by
 // the time it is listed opens nothing. A folder too large to list is not
 // searched for other files, so its attached file opens as it always has.
-func appFilesBeside(folder, attached, directoryID string, app folderdigest.ProjectApp) ([]AppFile, error) {
-	listedID, listed, ok := workspace.AttachedFolderFiles(folder, app.AcceptsFile)
+func appFilesBeside(folder, attached, directoryID string, accepts func(string) bool) ([]AppFile, error) {
+	listedID, listed, ok := workspace.AttachedFolderFiles(folder, accepts)
 	if ok && listedID != directoryID {
 		return nil, ErrAttachmentChanged
 	}

@@ -31,6 +31,7 @@ const setUp = (extra = {}) => ({
   song: 'ws-b',
   meta: { state: 'available' },
   songValues: { entry_id: 'e-b', format: 'reaper', last_saved_at: '2026-11-02T00:00:00Z' },
+  openApp: { name: 'REAPER', format: 'reaper' },
   ...extra
 });
 const notSetUp = (extra = {}) => ({
@@ -77,11 +78,37 @@ test('a song row offers its one action only where the Home offers it today', () 
     app: 'REAPER'
   });
   assert.equal(songAction(setUp(), { ...marks, read_only: true }), null);
-  assert.equal(songAction(setUp(), { ...marks, project_app: null }), null);
-  assert.equal(
-    songAction(setUp(), { ...marks, project_app: { name: 'Logic', format: 'logic' } }),
-    null
+  // Each song's app is its own, as the server names it (open-in-live R6, R7):
+  // not the Base's one app.
+  assert.equal(songAction(setUp(), { ...marks, project_app: null }).label, 'Open in REAPER');
+  assert.deepEqual(
+    songAction(
+      setUp({
+        songValues: { entry_id: 'e-b', format: 'ableton' },
+        openApp: { name: 'Ableton Live', format: 'ableton' }
+      }),
+      marks
+    ),
+    {
+      kind: 'open',
+      label: 'Open in Ableton Live',
+      entryId: 'e-b',
+      workspaceId: 'ws-b',
+      app: 'Ableton Live'
+    }
   );
+  const logic = setUp({ songValues: { entry_id: 'e-b', format: 'logic' }, openApp: undefined });
+  assert.deepEqual(songAction(logic, marks), {
+    kind: 'workspace',
+    label: 'Open workspace',
+    workspaceId: 'ws-b'
+  });
+  assert.equal(
+    songAction({ ...logic, meta: { state: 'unavailable' } }, marks).disabled,
+    undefined,
+    'a workspace opens while the song’s folder is away'
+  );
+  assert.equal(songAction(logic, { ...marks, read_only: true }), null);
   assert.equal(songAction(setUp({ songValues: null }), marks), null);
   assert.equal(songAction(setUp({ meta: { state: 'unavailable' } }), marks).disabled, true);
   assert.deepEqual(songAction(notSetUp(), marks), {

@@ -84,7 +84,7 @@ var capabilityRows = []CapabilityRow{
 				SummaryTitle:    "Summarize the REAPER session: tracks, overview and one next step",
 				SummaryGuidance: "For this saved session report its actual track names, a supported session overview, and one evidence-based next step. A single saved session does not establish edit history, recent edits, audio quality, or listening results."},
 			{Name: "*.logicx", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Logic Pro project", ProjectFormat: "logic", ProjectBundle: true},
-			{Name: "*.als", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Ableton Live set", ProjectFormat: "ableton"},
+			{Name: "*.als", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Ableton Live set", ProjectFormat: "ableton", LinkedDesktopDocument: true},
 		},
 		Tools: []Tool{
 			{Match: ToolByExtension, Value: ".rpp", ToolID: "reaper", ToolName: "REAPER", HypothesisText: "REAPER may be one of the tools you use.",
@@ -96,8 +96,16 @@ var capabilityRows = []CapabilityRow{
 				}},
 			{Match: ToolByExtension, Value: ".logicx", ToolID: "logic-pro", ToolName: "Logic Pro", HypothesisText: "Logic Pro may be one of the tools you use.",
 				AppBundles: []string{"Logic Pro.app", "Logic Pro X.app"}},
+			// Ori may open a Base's sets in Live, and nothing else. The identity
+			// was read from Ableton Live 11 Suite (11.3.43) on 2026-12-14. Live
+			// writes analysis files into its own app folder, so a used copy
+			// fails the full check; it gets the program check.
 			{Match: ToolByExtension, Value: ".als", ToolID: "ableton-live", ToolName: "Ableton Live", HypothesisText: "Ableton Live may be one of the tools you use.",
-				AppBundles: []string{"Ableton Live*.app"}},
+				AppBundles: []string{"Ableton Live*.app"},
+				open: openPolicy{
+					HomePluginID: "music-project-management", ProgramID: "music-producer-assistant",
+					BundleID: "com.ableton.live", TeamID: "MWR434WD94", Check: AppCheckProgram, Copies: CopiesNewest,
+				}},
 		},
 		Blueprint: ShapeBlueprint{Shape: ShapeAudio, BlueprintID: "reaper-song", Label: "REAPER song"},
 		Offer: &CapabilityOffer{

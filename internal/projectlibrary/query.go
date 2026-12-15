@@ -78,6 +78,13 @@ type ColumnRange struct {
 // maxColumnRanges bounds the ranges in one query: one per number column.
 const maxColumnRanges = 3
 
+// SongApp is what a page is told about the app a song opens in: a name and a
+// format to draw with, never an identity, a team, a check or a path.
+type SongApp struct {
+	Name   string `json:"name"`
+	Format string `json:"format"`
+}
+
 type SearchRow struct {
 	FolderSection *FolderSection `json:"folder_section,omitempty"`
 	// Group is the name of the folder a confirmed reading marks as the row's
@@ -116,6 +123,15 @@ type SearchRow struct {
 	CanOpen bool `json:"can_open,omitempty"`
 	// CanCheckTools offers an eligibility check, not an installation or a grant.
 	CanCheckTools bool `json:"can_check_tools,omitempty"`
+	// OpenApp is the app a song on the map opens in, by the host table's name
+	// and format: chosen by its own bound project file's type. Nil for a song
+	// not on the map, a project folder, and a file type the Base opens in no
+	// app (such a song's main action is its workspace). Only an owner's read
+	// sets it (MarkSongApps).
+	OpenApp *SongApp `json:"open_app,omitempty"`
+	// boundFile is the song's own bound project file as its link holds it, for
+	// MarkSongApps. Host-only: never serialized.
+	boundFile string
 	// Moved is the shelf's "found at a new place" note for a song a scan
 	// relinked (library-upkeep FR12). Relative folders under approved roots
 	// only, shown until the next complete scan of that root; the Manager's
@@ -822,7 +838,54 @@ func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[strin
 	if entry.Fields.DisplayName == "" {
 		row.Name = child.Name // exact verified link, not a name-based match
 	}
+	row.boundFile = s.songBoundFile(child)
 	return row
+}
+
+// songBoundFile is a song's own bound project file as its workspace link
+// holds it (a name, or "." for a project folder), read from the workspace
+// records, never from the file. "" when the link holds none.
+func (s *Store) songBoundFile(child *workspace.Workspace) string {
+	locator, err := workspace.GetProjectEntryLocator(child.SharedData)
+	if err == nil && locator == nil {
+		// A primary record may keep the locator in the folder's copy only.
+		if mirror, ok := s.workspaces.(workspace.MirrorWorkspaceProvider); ok {
+			if folder, mirrored, mirrorErr := mirror.GetMirrorWorkspace(child.ID); mirrored && mirrorErr == nil && folder != nil {
+				locator, err = workspace.GetProjectEntryLocator(folder.SharedData)
+			}
+		}
+	}
+	if err != nil || locator == nil || locator.Kind != workspace.ProjectEntryDirectoryReference {
+		return ""
+	}
+	return locator.RelativePath
+}
+
+// songApp is the app a song on the map opens in, as a page draws it: the host
+// table's app for its bound file's type, or nil for a project folder and for
+// a file type the Base opens in no app.
+func songApp(scope Scope, boundFile string) *SongApp {
+	if boundFile == "" || boundFile == workspace.ProjectEntryIsReference {
+		return nil
+	}
+	app, ok := folderdigest.OpenAppForFile(scope.ProviderID, scope.ProgramID, boundFile)
+	if !ok {
+		return nil
+	}
+	return &SongApp{Name: app.Name, Format: app.Format}
+}
+
+// MarkSongApps sets OpenApp on the owner's own rows: each song on the map gets
+// the app its bound file opens in. Only an owner's read calls it, so the
+// manager's tools and plugin pages are told nothing new. The open action
+// repeats every check.
+func MarkSongApps(scope Scope, rows []SearchRow) {
+	for i := range rows {
+		rows[i].OpenApp = nil
+		if rows[i].Connection == "connected" {
+			rows[i].OpenApp = songApp(scope, rows[i].boundFile)
+		}
+	}
 }
 
 // savedValues is a row's last save and the facts read from that same file: the

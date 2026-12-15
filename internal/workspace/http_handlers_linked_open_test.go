@@ -257,10 +257,15 @@ func TestLinkedOpenDispatchesExactSelection(t *testing.T) {
 	f := newLinkedOpenFixture(t, "track-2")
 	rows := f.list(t, false)
 	token := rows["Alternate.RPP"]
-	if token == "" || rows["Song.rpp"] == "" {
+	// An Ableton set opens in the Mac's default app wherever a session file
+	// does (open-in-live R21); a Logic project does not (R22).
+	if token == "" || rows["Song.rpp"] == "" || rows["Song.als"] == "" {
 		t.Fatal("eligible rows have no selection")
 	}
-	for _, name := range []string{"Executable.rpp", "Bundle.rpp", "Pointer.rpp", "Song.als", "Song.logicx", "Song.rpp-bak"} {
+	if label := f.listActions(t, false)["Song.als"].OpenLabel; label != "Open in default app" {
+		t.Fatalf("set's open label %q", label)
+	}
+	for _, name := range []string{"Executable.rpp", "Bundle.rpp", "Pointer.rpp", "Song.logicx", "Song.rpp-bak"} {
 		if selection, ok := rows[name]; !ok || selection != "" {
 			t.Errorf("%s must be inert", name)
 		}

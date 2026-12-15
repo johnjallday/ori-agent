@@ -353,6 +353,86 @@ other app's project file, lists each project folder as a song of its own
   they are (`side_by_side`); a Files move of the folder they share carries
   each song's record; a project folder itself is not moved from Files.
 
+## Opening a song in its app (open-in-live, PR 6b)
+
+A song on the map opens in the app its own bound project file belongs to, so
+one Base can open REAPER songs in REAPER and Ableton sets in Live, and gives a
+song with no app "Open workspace".
+
+- **Which app.** The host table says, per file type, which app a Base's songs
+  open in (`folderdigest.OpenAppForFile`). REAPER's entry is derived from its
+  whole reader policy, as before. Ableton Live's is an open-only policy on its
+  tool row (`Tool.open`): the Base, the identity (`com.ableton.live`, team
+  `MWR434WD94`, read from Live 11 Suite 11.3.43), the program check and the
+  newest-copy rule. It unlocks nothing else: Recent Projects, the studio
+  resume, the reader, the snapshot and attachment stamping still ask for a
+  whole reader policy (`ProjectAppForHome`, `ProjectAppForReader`,
+  `IsTargetedProjectFile`), which Live has none of. Two entries that claim one
+  file type on one Base open nothing. A song bound to its project folder
+  (`"."`) and a file type with no entry (`.logicx`) have no app.
+- **What the pages are told.** The owner's Songs rows and Files song rows
+  carry `open_app` (`name`, `format`) from the song's bound file as its
+  workspace link holds it (`projectlibrary.MarkSongApps`); a plain library
+  query, which the manager's tools and plugin pages read, carries none. No
+  identifier, team, check or path leaves the server.
+- **The open.** `open-in-app` reads the bound file from the link
+  (`LinkedSongFile`) before anything is checked, and `projectdesktop.RequestOpen`
+  looks the app up from that file's type: the request names only the expected
+  workspace and, after a choice, a file name. The app is checked, the file is
+  resolved after the check (`ResolveLinkedAppFile`, which lists only that
+  app's files beside the bound one), the app folder is compared with the one
+  checked, and only then is `open -a <checked folder> -- <file>` run. One
+  10-second limit covers the whole request. `ORI_NO_DESKTOP_OPEN=1` runs every
+  check and launches nothing.
+
+### The two checks
+
+Both build the requirement from the table's identifier and team only:
+`anchor apple generic and identifier "<id>" and certificate leaf[subject.OU] = "<team>"`.
+
+- **The full check** (`codesign --verify --strict -R=<requirement>`), the
+  default and REAPER's: the whole app folder against its signature, every
+  sealed file included.
+- **The program check** (`codesign --verify --strict --ignore-resources
+  -R=<requirement>`), Live's: Live writes analysis files (`.asd`) into its own
+  app folder, so a used copy fails the full check ("a sealed resource is
+  missing or invalid"; 11 files added under
+  `Contents/App-Resources/Builtin/Samples/` on the owner's Mac on 2026-12-14;
+  Gatekeeper's `spctl` fails it too). The program check still verifies the
+  main program against Apple's chain, the identifier and team, and the
+  `Info.plist` (and the signature's other non-resource parts).
+- **What the program check leaves unverified.** Every other file in the app
+  folder: data files added, changed or removed, and code nested in the app
+  folder (frameworks, helper tools, app extensions, plug-ins), also with
+  `--deep`, because nested code is found through the resource seal the check
+  skips. Seen on 2026-12-14 on a scratch copy of a signed app: an edited
+  `Info.plist` fails ("invalid Info.plist"), an edited main program fails
+  ("main executable failed strict validation"), an added or edited data file
+  passes, and an edited nested app extension passes, with and without
+  `--deep`. What runs at launch is then subject to macOS's own checks; Ori's
+  check is what Ori confirms before it asks for the launch.
+
+### Several copies of Live
+
+- **Candidates** (`findCopies`): only real folders directly inside the Mac's
+  Applications folder and then the owner's (`ApplicationDirectories`), whose
+  names fit the table's names (`Ableton Live*.app`), in that order and by
+  name, at most 8. A link, a file, a folder below the top or a name that does
+  not fit is never a candidate. REAPER keeps exact names and refuses two
+  different copies, as before.
+- **Choice** (`newestConfirmedCopy`): every candidate is checked; one that
+  fails is passed over. Of those confirmed, the newest version opens the set.
+  The version is the copy's `Info.plist` short version (else bundle version),
+  which the program check covers; it is read before and after the check and
+  a copy whose version changed in between is not confirmed. A copy whose
+  version cannot be read (a binary or linked list) ranks below every readable
+  one, and a tie goes to the first candidate in the order above.
+- **Lines.** No candidate: "Ableton Live was not opened: Ori did not find it
+  in Applications." None confirmed, or the confirmed folder replaced before
+  the launch: "Ableton Live was not opened: Ori could not confirm that the
+  copy in Applications is from its publisher." The app's name comes from the
+  table. REAPER's lines are unchanged.
+
 ## Reviewed Map grouping
 
 The Songs dialog's folder headings are not Map groups. In the post-scan turn the Home manager can attach an optional `group_reason` to a project-review suggestion when at least two current scan candidates share a source section. The manager receives bounded sets of opaque entry IDs, not paths or a group creator. Only a ready, matching proposal supplies an attributed reason. Without one the owner can still group by folder.

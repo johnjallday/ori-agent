@@ -11,13 +11,32 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
-func reviewedApp(t *testing.T) folderdigest.ProjectApp {
+func reviewedApp(t *testing.T) folderdigest.OpenApp {
 	t.Helper()
-	a, ok := folderdigest.ProjectAppForHome("music-project-management", "music-producer-assistant")
+	a, ok := folderdigest.OpenAppForFile("music-project-management", "music-producer-assistant", "Song.rpp")
 	if !ok {
 		t.Fatal("missing reviewed project application")
 	}
 	return a
+}
+
+// A song whose bound entry the Base opens in no app is refused before any
+// check or file read: a project folder, a type with no entry, another Base.
+func TestOpenRefusesASongWithNoAppBeforeAnyCheck(t *testing.T) {
+	for _, tc := range []struct{ provider, program, file string }{
+		{"music-project-management", "music-producer-assistant", "."},
+		{"music-project-management", "music-producer-assistant", "Song.logicx"},
+		{"music-project-management", "music-producer-assistant", ""},
+		{"other-provider", "music-producer-assistant", "Song.rpp"},
+	} {
+		_, err := RequestOpen(t.Context(), tc.provider, tc.program, tc.file, func() (string, error) {
+			t.Fatalf("%+v: a file was resolved for a song with no app", tc)
+			return "", nil
+		})
+		if !errors.Is(err, ErrNoApp) {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+	}
 }
 
 func TestBundleSelectionRejectsAmbiguityAndLinks(t *testing.T) {
@@ -122,7 +141,7 @@ func TestUnsignedBundleNeverRequestsProject(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "REAPER.app"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	_, err := RequestOpen(t.Context(), "music-project-management", "music-producer-assistant", func() (string, error) { t.Fatal("unsigned application accepted"); return "", nil })
+	_, err := RequestOpen(t.Context(), "music-project-management", "music-producer-assistant", "Song.rpp", func() (string, error) { t.Fatal("unsigned application accepted"); return "", nil })
 	if !errors.Is(err, ErrApplication) && !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("unexpected error %v", err)
 	}

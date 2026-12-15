@@ -17,7 +17,8 @@ const setUp = {
   name: 'Night Drive',
   connection: 'connected',
   workspace_id: 'ws-a',
-  format: 'studio'
+  format: 'studio',
+  open_app: { name: 'Studio', format: 'studio' }
 };
 const notSetUp = {
   id: 'b',
@@ -39,11 +40,19 @@ test('a row offers the Open or Put on the map its row in Files offers', () => {
     { kind: 'setup', label: 'Put on the map' },
     'a folder with two project files is set up, which asks which one'
   );
-  // No button: read-only, no app or another format, a link to review, not found.
+  // The app is the song's own, as the server names it, not the Base's: a song
+  // on the map opens in its app on a Base with no app of its own (open-in-live
+  // R1, R6), and a song with no app opens its workspace (R7).
+  assert.deepEqual(songRowAction(setUp, { readOnly: false, app: null }).label, 'Open in Studio');
+  const noApp = { readOnly: false, app };
+  assert.deepEqual(songRowAction({ ...setUp, open_app: undefined }, noApp), {
+    kind: 'workspace',
+    label: 'Open workspace'
+  });
+  // No button: read-only, no workspace, a link to review, not found.
   assert.equal(songRowAction(setUp, { readOnly: true, app }), null);
   assert.equal(songRowAction(notSetUp, { readOnly: true, app }), null);
-  assert.equal(songRowAction(setUp, { readOnly: false, app: null }), null);
-  assert.equal(songRowAction({ ...setUp, format: 'other' }, writable), null);
+  assert.equal(songRowAction({ ...setUp, open_app: undefined }, { readOnly: true, app }), null);
   assert.equal(songRowAction({ ...setUp, workspace_id: '' }, writable), null);
   assert.equal(songRowAction({ ...setUp, connection: 'needs_review' }, writable), null);
   assert.equal(
@@ -86,8 +95,19 @@ test('each song is offered by its own team: the formats exactly one team takes',
     songRowNote({ ...notSetUp, format: 'studio' }, plainOnly),
     'No app on this Base opens it'
   );
-  // Open on a song on the map still follows the Base's app (section D is later).
-  assert.equal(songRowAction({ ...setUp, format: 'logic' }, writable), null);
+  // A song on the map opens in its own app (open-in-live R6, R7): an Ableton
+  // set in Live, a Logic song (no app) in its workspace.
+  assert.deepEqual(
+    songRowAction(
+      { ...setUp, format: 'ableton', open_app: { name: 'Ableton Live', format: 'ableton' } },
+      writable
+    ),
+    { kind: 'open', label: 'Open in Ableton Live', app: 'Ableton Live' }
+  );
+  assert.deepEqual(songRowAction({ ...setUp, format: 'logic', open_app: undefined }, writable), {
+    kind: 'workspace',
+    label: 'Open workspace'
+  });
 });
 
 test('a song whose format two teams take is held and says so (R10)', () => {
@@ -109,11 +129,14 @@ test('a row with no button says why', () => {
     songRowBlocked({ ...setUp, connection: 'needs_review' }, { readOnly: false, app }),
     /review/
   );
-  assert.match(
-    songRowBlocked({ ...setUp, format: 'other' }, { readOnly: false, app }),
-    /format Studio/
-  );
-  assert.match(songRowBlocked(setUp, { readOnly: false, app: null }), /no app/);
+  // No line says a song is in the wrong format for another app (R7).
+  for (const blocked of [
+    songRowBlocked({ ...setUp, workspace_id: '' }, { readOnly: false, app }),
+    songRowBlocked({ ...setUp, workspace_id: '', open_app: undefined }, { readOnly: false, app })
+  ]) {
+    assert.match(blocked, /cannot be opened from here/);
+    assert.doesNotMatch(blocked, /format/);
+  }
   assert.match(
     songRowBlocked(
       { ...notSetUp, last_observed_availability: 'unavailable' },
@@ -239,6 +262,32 @@ test('Enter waits for the answer to what was typed, then does what the first row
   await enter;
   assert.deepEqual(opened, [{ path: '/projects/a/open-in-app', body: { workspace_id: 'ws-a' } }]);
   assert.match(panel.messages.at(-1), /Desktop launches are disabled/);
+});
+
+test('Enter on a song on the map with no app opens its workspace, its link checked first', async t => {
+  const prior = globalThis.document;
+  const priorLocation = globalThis.location;
+  t.after(() => {
+    globalThis.document = prior;
+    globalThis.location = priorLocation;
+  });
+  const panel = songsPanel();
+  panel.state = { provider_read_only: false };
+  panel.rows = [{ ...setUp, format: 'logic', open_app: undefined }];
+  const asked = [];
+  panel.request = async path => {
+    asked.push(path);
+    return { state: 'connected', workspace_id: 'ws-a' };
+  };
+  panel.workspaceRoute = async id => `/workspaces/${id}-page`;
+  panel.post = async () => assert.fail('a song with no app is never opened in an app');
+  panel.saveBrowserNavigation = () => {};
+  const went = [];
+  globalThis.location = { assign: route => went.push(route) };
+  await panel.openFirstRow();
+  assert.deepEqual(asked, ['/projects/a/activation']);
+  assert.deepEqual(went, ['/workspaces/ws-a-page']);
+  assert.ok(!panel.messages.some(text => /format/.test(text)));
 });
 
 test('Enter on a song not set up starts the review and sets nothing up', async t => {

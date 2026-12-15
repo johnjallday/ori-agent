@@ -35,17 +35,18 @@ export function rowValues(row) {
 }
 
 // songAction is what a song row offers in one press, or null (R20, R21, R24):
-// a song set up opens in the Home's app where the shelf offers that today
-// (the Home is not read-only and the app opens the song's format); a song not
-// set up is set up where Files offers that today. A song whose folder is away
-// keeps its Open button, disabled, and cannot be set up (A10 to A12).
+// a song set up opens in the app the server names for its own project file
+// (row.openApp, open-in-live R6), or opens its workspace when it has none
+// (R7), on a Home that is not read-only; a song not set up is set up where
+// Files offers that today. A song whose folder is away keeps its Open button,
+// disabled, and cannot be set up (A10 to A12).
 export function songAction(row, marks) {
   const away = row?.kind === 'song' && row.meta?.state && row.meta.state !== 'available';
   if (row?.song) {
     const values = rowValues(row);
-    const app = marks?.project_app;
-    if (marks?.read_only || !app?.name || !values?.entry_id) return null;
-    if (values.format && app.format && values.format !== app.format) return null;
+    const app = row.openApp;
+    if (marks?.read_only || !values?.entry_id) return null;
+    if (!app?.name) return { kind: 'workspace', label: 'Open workspace', workspaceId: row.song };
     return {
       kind: 'open',
       label: `Open in ${app.name}`,
