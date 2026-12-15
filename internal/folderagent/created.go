@@ -61,10 +61,18 @@ func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent strin
 	folder := filepath.Base(root)
 	rec := &Record{WorkspaceID: id, OwnerUserID: owner, WorkspaceName: workspaceName, FolderName: folder, AgentName: agent,
 		AssignedLink: CreatedAnchorLink, LinkWitness: witness, Brief: DefaultBrief, State: StateLooking, AsksPremise: true}
-	if reviewed != nil && s.KnownRootPolicy(root) == folderlook.RootDocuments {
-		rec.DocumentsLook = &DocumentsLook{Binding: reviewed.Review()}
-		rec.AsksPremise = false
-		rec.KeepsToolbox = true // optional setup must not widen the listing-only pin
+	if reviewed != nil {
+		switch s.KnownRootPolicy(root) {
+		case folderlook.RootDocuments:
+			rec.DocumentsLook = &DocumentsLook{Binding: reviewed.Review()}
+			rec.AsksPremise = false
+			rec.KeepsToolbox = true // optional setup must not widen the listing-only pin
+		case folderlook.RootDownloads, folderlook.RootDesktop:
+			// Keep the existing Everyday reports for the other two known folders.
+		default:
+			// A lost known-folder identity must not fall through to a recursive walk.
+			return ErrWrongState
+		}
 	}
 	if err := s.deps.Store.Create(rec); err != nil {
 		return err

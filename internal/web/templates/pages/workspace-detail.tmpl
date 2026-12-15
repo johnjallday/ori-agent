@@ -222,7 +222,11 @@
           .documents-look [data-documents-report] .documents-kept { padding: .75rem; border-radius: .45rem; background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); }
           .documents-look [data-documents-report] .documents-look__actions[hidden] { display: none; }
           .documents-look:has([data-documents-report]:not([hidden])) > .documents-look__actions { padding-top: .8rem; border-top: 1px solid var(--bs-border-color); }
-          .documents-look:has([data-documents-report]:not([hidden])) .btn-outline-secondary { color: var(--bs-body-color); }
+          .documents-look:has([data-documents-report]:not([hidden])) :is(.btn-outline-secondary, .btn-outline-primary) { color: var(--bs-emphasis-color) !important; background: var(--bs-tertiary-bg) !important; border-color: var(--bs-secondary-color); }
+          .documents-look:has([data-documents-report]:not([hidden])) :is(.btn-outline-secondary, .btn-outline-primary):is(:hover, :focus-visible) { background: var(--bs-secondary-bg) !important; }
+          .documents-look [data-documents-report] .form-text { color: var(--bs-body-color); }
+          .documents-look [data-documents-report] fieldset .form-control { margin-bottom: .5rem; }
+          .documents-look [data-documents-report] fieldset .documents-look__actions { margin-top: .6rem; }
           .documents-look [data-documents-report] .documents-observation { font: 1.24rem/1.4 Georgia, serif; border-inline-start: .2rem solid var(--bs-success); padding-inline-start: .8rem; }
           .documents-look:has([data-documents-interview]:not([hidden])) [data-documents-report] { display: none; }
         </style>

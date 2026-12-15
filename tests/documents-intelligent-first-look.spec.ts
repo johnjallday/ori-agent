@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, readdir, realpath, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rmdir,
+  utimes,
+  writeFile
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -56,9 +65,13 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   });
   expect(row.manager, JSON.stringify(row)).toBe('Arthur');
   await installLocalCdn(page);
+  const workspace = `/api/workspaces/${row.workspace_id}`;
+  const writes: string[] = [];
   const calls: string[] = [];
   page.on('request', req => {
     const path = new URL(req.url()).pathname;
+    if (req.method() === 'POST' && path.endsWith('/documents-first-look'))
+      writes.push(req.postDataJSON().action);
     if (path.endsWith('/folder-manager-look') || path.endsWith('/documents-first-look'))
       calls.push(path.split('/').pop()!);
   });
@@ -67,6 +80,48 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   const button = (name: string) => card.getByRole('button', { name, exact: true });
   const shot = (name: string) =>
     page.screenshot({ path: `tasks/evidence-documents-intelligent-first-look/${name}.png` });
+  const layout = async (width: number, theme: 'light' | 'dark', scene: string) => {
+    await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+    await page.evaluate(
+      value => document.documentElement.setAttribute('data-bs-theme', value),
+      theme
+    );
+    await expect(card).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-bs-theme', theme);
+    expect(
+      await card.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return (
+          rect.left >= 0 &&
+          rect.right <= innerWidth &&
+          rect.top >= 0 &&
+          rect.bottom <= innerHeight &&
+          el.scrollWidth <= el.clientWidth + 1
+        );
+      })
+    ).toBe(true);
+    await expect
+      .poll(() =>
+        button('Setup options').evaluate(el => {
+          // Check the actual painted button after the theme transition settles.
+          const luminance = (color: string) => {
+            const [r, g, b] = color
+              .match(/\d+/g)!
+              .map(Number)
+              .slice(0, 3)
+              .map(v => v / 255)
+              .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+            return r * 0.2126 + g * 0.7152 + b * 0.0722;
+          };
+          const style = getComputedStyle(el);
+          const fg = luminance(style.color),
+            bg = luminance(style.backgroundColor);
+          return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        })
+      )
+      .toBeGreaterThanOrEqual(4.5);
+    await shot(`${scene}-${width}-${theme}`);
+  };
   await page.goto('/workspaces/documents?mode=map');
   await manager.click({ timeout: 10000 });
   await button('Documents first look…').click();
@@ -82,6 +137,12 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await expect(card).toContainText('5 folders start with');
   await expect(card).toContainText('6 folders not listed inside');
   await shot('observation');
+  await expect(button('Setup options')).toBeVisible();
+  await expect(card).not.toContainText('Sessions.txt');
+  await layout(390, 'light', 'report');
+  await layout(390, 'dark', 'report');
+  await layout(1280, 'dark', 'report');
+  await layout(1280, 'light', 'report');
   await card.getByText('Choose folders to list next').click();
   await card.locator('details').getByLabel('UAD Notes').check();
   await button('List selected folders').click();
@@ -94,23 +155,64 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await card.locator('fieldset').getByLabel('UAD Notes').uncheck();
   await card.getByLabel('Group name').fill('Studio tools');
   await shot('exceptions');
+  await layout(390, 'dark', 'exceptions');
+  const save = page.waitForRequest(
+    r => r.url().endsWith('/documents-first-look') && r.postDataJSON().action === 'keep'
+  );
   await button('Keep group').click();
   await expect(card).toContainText('Studio tools · 4 folders');
+  const replay = (await save).postDataJSON();
+  const post = (data: object) =>
+    request.post(`${workspace}/documents-first-look`, { headers: { Origin: baseURL! }, data });
+  expect((await post(replay)).status()).toBe(409);
   await page.reload();
   await manager.click();
   await expect(card).toContainText('Studio tools · 4 folders');
   await expect(card).toContainText('Separate: Invoices · UAD Notes');
+  await layout(390, 'light', 'kept');
+  await layout(1280, 'dark', 'kept');
+  await layout(1280, 'light', 'kept');
   await shot('kept');
   expect((await readdir(root)).sort()).toEqual(original);
+  await button('Edit group').click();
+  await expect(card.locator('fieldset input:checked')).toHaveCount(4);
+  await expect(card.locator('fieldset').getByLabel('UAD Notes')).not.toBeChecked();
+  await button('Cancel').click();
   await button('Undo group').click();
   await expect(button('Review group')).toBeVisible();
+  await button('Leave separate').click();
+  await expect(card).toContainText('left the folders separate');
+  await button('Undo decision').click();
   await button('Dismiss suggestion').click();
   await expect(card).toContainText('left the folders separate');
   await page.reload();
   await manager.click();
   await expect(button('Review group')).toHaveCount(0);
   await shot('dismissed');
+  expect(writes).toEqual(['list', 'keep', 'undo', 'separate', 'undo', 'dismiss']);
   expect((await readdir(root)).sort()).toEqual(original);
+  expect(
+    await (
+      await request.get('/api/file-search/sources', { headers: { 'X-Ori-Search': '1' } })
+    ).json()
+  ).toEqual([]);
+  expect(await (await request.get(`${workspace}/memory`)).text()).not.toContain(
+    'documents-organizing-'
+  );
+  const replaced = join(root, 'UAD Notes');
+  await rename(replaced, replaced + '-original');
+  await mkdir(replaced);
+  try {
+    await button('Undo decision').click();
+    await expect(button('Reload report')).toBeVisible();
+    await shot('replaced');
+  } finally {
+    await rmdir(replaced);
+    await rename(replaced + '-original', replaced);
+  }
+  await Promise.all([page.waitForEvent('load'), button('Reload report').click()]);
+  await manager.click();
+  await expect(card).toContainText('left the folders separate');
   const find = card.locator('summary').filter({ hasText: 'Find by name' });
   await find.click();
   await card.getByRole('searchbox').fill('Invoice');
@@ -130,8 +232,9 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await button('Read once').click();
   await expect(card.locator('blockquote')).toContainText('Synthetic invoice due 2028-03-21');
   await shot('excerpt');
-  await button('Clear excerpt').click();
-  await find.click();
+  await button('Close').click();
+  await manager.click();
+  await expect(card.locator('blockquote')).toHaveCount(0);
   await button('Weekly review').click();
   const library = page.getByRole('dialog', { name: 'Documents Library' });
   const libButton = (name: string) => library.getByRole('button', { name, exact: true });
@@ -253,4 +356,17 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await libButton('Confirm HQ ticket').click();
   await expect(library).toContainText('Saved in Personal HQ');
   await shot('follow-up');
+  await libButton('Close').click();
+  await manager.click();
+  await button('Setup options').click();
+  await expect(page.locator('.folder-agent-card--report:visible').first()).toBeVisible({
+    timeout: 10000
+  });
+  const setupReport = page.locator('.folder-agent-card--report:visible').first();
+  await expect(setupReport).toContainText('5 folders not listed inside');
+  await shot('setup-options');
+  await setupReport.getByText('Review Documents first look').click();
+  await expect(card).toContainText('left the folders separate');
+  await expect(card).toBeVisible();
+  expect(calls.filter(c => c === 'folder-manager-look')).toHaveLength(1);
 });

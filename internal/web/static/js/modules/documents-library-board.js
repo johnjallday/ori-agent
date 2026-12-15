@@ -1,5 +1,6 @@
 import { fetchWorkspaceProtection, protectionFactView } from './workspace-protection.js';
 import { libraryScope, passageLabel } from './documents-library-desk.js';
+import { renderRecent } from './documents-first-look.js';
 
 export function libraryProtection(fact) {
   const view = protectionFactView(fact);
@@ -19,23 +20,7 @@ export function libraryBoard(ui, handoff) {
       ([result, protection]) => {
         const folders = result.folders || [];
         if (weekly) {
-          body.append(
-            node('h4', 'Modified in the last seven days'),
-            node(
-              'p',
-              `From saved names and modification dates only. ${weekly.unlisted} folders not listed inside. This is not a new scan or a scheduled review.`
-            )
-          );
-          if (weekly.partial)
-            body.append(node('p', 'Some names were skipped or beyond the listing limit.'));
-          for (const file of weekly.recent.slice(0, 20))
-            body.append(
-              node('p', `${file.name} · ${new Date(file.modified).toLocaleDateString()}`)
-            );
-          if (!weekly.recent.length)
-            body.append(node('p', 'No recent dates in the available names.'));
-          if (weekly.recent.length > 20)
-            body.append(node('small', `Showing 20 of ${weekly.recent.length}.`));
+          renderRecent(body, node, weekly);
           body.append(
             node('h4', 'Library evidence'),
             node(

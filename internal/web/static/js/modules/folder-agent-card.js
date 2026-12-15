@@ -4084,10 +4084,29 @@ export function renderFolderAgentReport(
       ? el(doc, 'p', 'folder-agent-card__what', view.whatItIs)
       : leftOut('what_it_is');
   if (whatItIs) card.append(whatItIs);
-  if (view.documentsFirstLook && workspaceRoute(view.route)) {
-    const open = el(doc, 'a', 'btn btn-primary btn-sm', 'Review Documents first look');
-    open.href = workspaceRoute(view.route) + '#documents-first-look';
-    card.append(open);
+  if (view.documentsFirstLook) {
+    const page = doc.defaultView?.workspaceCommand?.page;
+    const route = workspaceRoute(view.route);
+    const label = 'Review Documents first look';
+    if (page?.workspaceId === view.workspaceID && page.documentsManager?.ticket === view.ticketID) {
+      const open = el(doc, 'button', 'btn btn-primary btn-sm', label);
+      open.type = 'button';
+      open.onclick = () => {
+        if (
+          page._destroyed ||
+          page.workspaceId !== view.workspaceID ||
+          page.documentsManager?.ticket !== view.ticketID
+        )
+          return;
+        doc.defaultView.PersonalAssistantPanel?.close?.({ restoreFocus: false });
+        page.documentsManager.open();
+      };
+      card.append(open);
+    } else if (route) {
+      const open = el(doc, 'a', 'btn btn-primary btn-sm', label);
+      open.href = route + '#documents-first-look';
+      card.append(open);
+    }
   }
   // When the look was, beside the lead's words (look-further-with-a-job): the
   // walk's own time, never the record's. None while it looks, for a failed

@@ -366,9 +366,23 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	}
 	sectionsInto(&v, rec)
 	if rec.DocumentsLook != nil {
+		summary := rec.documentsSummary()
 		v.DocumentsFirstLook = true
-		v.WhatItIs = rec.documentsSummary().Observation
+		v.WhatItIs = summary.Observation
 		v.ModelSentence = ""
+		// The setup card shares the saved look. Reflect explicit one-level
+		// listings here without telling the generic planner it walked them.
+		var pending []string
+		for _, name := range summary.Folders {
+			if _, listed := summary.Listed[name]; !listed {
+				pending = append(pending, name)
+			}
+		}
+		v.NextFolders = folderNames(pending)
+		v.FactsLine = fmt.Sprintf("%d %s not listed inside. The first look read no file contents.", len(pending), plural(len(pending), "folder", "folders"))
+		if summary.Partial {
+			v.FactsLine = "Partial listing. " + v.FactsLine
+		}
 	}
 	if rec.RootPolicy == folderlook.RootOrdinary && (rec.Turn == nil || rec.Turn.Status != TurnFinished) {
 		v.ToolsSentence = "Search for more tools needs a model"

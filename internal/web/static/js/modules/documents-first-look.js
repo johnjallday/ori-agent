@@ -72,7 +72,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       node('p', data.observation, 'documents-observation'),
       node(
         'p',
-        `${folders.length} folders · ${files.length} loose files · ${pending.length} folders not listed inside. The first look read no file contents.`,
+        `${countOf(folders.length, 'folder')} · ${countOf(files.length, 'loose file')} · ${countOf(pending.length, 'folder')} not listed inside. The first look read no file contents.`,
         'form-text'
       ),
       status
@@ -125,9 +125,21 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       if (pending.length) list.append(submit);
       panel.append(list);
     }
-    renderShortcuts({ panel, node, button, choose, data, request, openLibrary });
+    renderShortcuts({
+      panel,
+      node,
+      button,
+      choose,
+      data,
+      request,
+      openLibrary: draft.library_unavailable ? null : openLibrary
+    });
   }
   draw(report);
+}
+
+function countOf(n, label) {
+  return `${n} ${label}${n === 1 ? '' : 's'}`;
 }
 
 export function savedDocumentNames(data) {
@@ -154,15 +166,35 @@ export function weeklyEvidence(data, now = Date.now()) {
   };
 }
 
+export function renderRecent(body, node, weekly) {
+  body.append(
+    node('h4', 'Modified in the last seven days'),
+    node(
+      'p',
+      `From saved names and modification dates only. ${countOf(weekly.unlisted, 'folder')} not listed inside. This is not a new scan or a scheduled review.`
+    )
+  );
+  if (weekly.partial)
+    body.append(node('p', 'Some names were skipped or beyond the listing limit.'));
+  for (const file of weekly.recent.slice(0, 20))
+    body.append(node('p', `${file.name} · ${new Date(file.modified).toLocaleDateString()}`));
+  if (!weekly.recent.length) body.append(node('p', 'No recent dates in the available names.'));
+  if (weekly.recent.length > 20)
+    body.append(node('small', `Showing 20 of ${weekly.recent.length}.`));
+}
+
 function renderShortcuts({ panel, node, button, choose, data, request, openLibrary }) {
   const files = savedDocumentNames(data);
   const favorites = data.favorites || [];
   const find = node('details', '');
   find.append(
-    node('summary', `Find by name · ${files.length} saved · ${favorites.length} favorites`),
+    node(
+      'summary',
+      `Find by name · ${files.length} saved · ${countOf(favorites.length, 'favorite')}`
+    ),
     node(
       'p',
-      `From the first look on ${new Date(data.observed_at).toLocaleDateString()} and folders you listed. These are saved names, not live files. Favorites repeat a Library search, never open a file.`,
+      `From the first look on ${new Date(data.observed_at).toLocaleDateString()} and folders you listed. These are saved names, not live files. Favorites appear first and never open a file.`,
       'form-text'
     )
   );
@@ -180,7 +212,12 @@ function renderShortcuts({ panel, node, button, choose, data, request, openLibra
       .sort((a, b) => Number(favorites.includes(b.name)) - Number(favorites.includes(a.name)));
     if (!hits.length)
       results.append(
-        node('p', 'No matches in this snapshot. Check filename access for a wider search.')
+        node(
+          'p',
+          openLibrary
+            ? 'No matches in this snapshot. Check filename access for a wider search.'
+            : 'No matches in this snapshot.'
+        )
       );
     for (const { name, modified } of hits.slice(0, 32)) {
       const row = node('article', '', 'my-2');
@@ -194,9 +231,10 @@ function renderShortcuts({ panel, node, button, choose, data, request, openLibra
             { name },
             favorite ? 'Shortcut removed.' : 'Favorite saved.'
           )
-        ),
-        button('Find in Library', () => openLibrary({ term: base }))
+        )
       );
+      if (openLibrary)
+        controls.append(button('Find in Library', () => openLibrary({ term: base })));
       if (!favorite && favorites.length >= 32) controls.firstChild.disabled = true;
       row.append(
         node('strong', name),
@@ -237,10 +275,10 @@ function renderShortcuts({ panel, node, button, choose, data, request, openLibra
           preview.replaceChildren(
             node(
               'p',
-              'Check the original version and workspace read access. For wider coverage, review Library permissions separately.'
-            ),
-            button('Folder access', access)
+              'Check the original version and workspace read access. No excerpt is available.'
+            )
           );
+          if (openLibrary) preview.append(button('Folder access', access));
         }
       }
       controls.append(button('Review one-time read', () => read()));
@@ -254,6 +292,25 @@ function renderShortcuts({ panel, node, button, choose, data, request, openLibra
     else results.replaceChildren();
   };
   find.append(search, results);
+  if (!openLibrary) {
+    const week = node('details', '');
+    const recent = node('div', '');
+    week.append(node('summary', 'Weekly review'), recent);
+    week.ontoggle = () => {
+      recent.replaceChildren();
+      if (week.open) renderRecent(recent, node, weeklyEvidence(data));
+    };
+    panel.append(
+      find,
+      week,
+      node(
+        'p',
+        'Library search and indexed dates are unavailable here. Your saved names are still available.',
+        'form-text'
+      )
+    );
+    return;
+  }
   const actions = node('div', '', 'documents-look__actions');
   actions.append(
     button('Documents Library', () => openLibrary({})),

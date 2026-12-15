@@ -24,7 +24,7 @@ func (h *Handler) EverydayDocuments(owner, id string) (folderagent.EverydayLook,
 	if err != nil || ref == nil {
 		return no, false
 	}
-	kind, manager := h.overviewAnchor(ws, ref)
+	kind, manager := h.anchorManager(ws, ref)
 	lead, ok := ws.FindUniqueAgentInstance(manager, "")
 	if kind != "documents" || !ok || manager == "" {
 		return no, false
@@ -57,12 +57,19 @@ func (h *Handler) everydayDocumentsDraft(w http.ResponseWriter, ws *workspace.Wo
 	if err != nil || ref == nil {
 		return false
 	}
-	kind, manager := h.overviewAnchor(ws, ref)
-	if kind != "documents" || manager == "" {
+	kind, manager := h.anchorManager(ws, ref)
+	if kind != "documents" || manager == "" || ws.SharedData[guidedPurposeKey] == documentsPurpose {
+		return false
+	}
+	identity, ok := h.lookupRoleAgentIdentity(manager)
+	if !ok {
 		return false
 	}
 	owner, id := ws.OwnerUserID, ws.ID
-	draft := map[string]any{"workspace_id": id, "owner": owner, "manager": map[string]string{"name": manager}, "everyday_documents": true}
+	draft := map[string]any{"workspace_id": id, "owner": owner, "manager": identity, "everyday_documents": true}
+	if room, _ := h.overviewAnchor(ws, ref); room != "documents" || h.folderSearch == nil {
+		draft["library_unavailable"] = true
+	}
 	if look, ok := h.everydayLook(owner, id); ok && look.Agent == manager {
 		draft["look_link"] = look.Review()
 	} else {
@@ -71,6 +78,9 @@ func (h *Handler) everydayDocumentsDraft(w http.ResponseWriter, ws *workspace.Wo
 			return false
 		}
 		draft["look_state"], draft["look_ticket"] = r.State, r.TicketID
+		if r.State == folderagent.StateFailed && r.TicketID == "" {
+			draft["look_failure"] = "The first-look ticket could not be opened. Nothing was scanned."
+		}
 		if summary, err := h.folderManager.DocumentsFirstLook(owner, id); err == nil {
 			draft["first_look"] = summary
 			draft["organizing_interview"] = folderagent.DocumentsInterview{}

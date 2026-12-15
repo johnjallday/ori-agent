@@ -30,6 +30,7 @@ export function interiorFor(page) {
   if (librarian) {
     if (
       !librarian.name ||
+      librarian.libraryUnavailable ||
       librarian.needsVerification ||
       (dir.overview_room &&
         (dir.overview_room.kind !== 'documents' || dir.overview_room.manager !== librarian.name)) ||

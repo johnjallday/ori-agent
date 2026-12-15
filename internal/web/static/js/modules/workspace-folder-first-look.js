@@ -73,7 +73,7 @@ export function renderDocumentsLook(host, page, draft, current) {
       close(false);
       openDocumentsLibrary(page, returnControl(), options);
     });
-  showReport();
+  if (host.open || !draft.first_look) showReport();
   action.classList?.toggle('btn-primary', !draft.first_look);
   action.classList?.toggle('btn-outline-secondary', Boolean(draft.first_look));
   const existing = draft.existing_report === true;
@@ -154,6 +154,11 @@ export function renderDocumentsLook(host, page, draft, current) {
       : draft.everyday_documents
         ? 'I’ll list names and metadata at the top of Documents. A configured model may receive names, structure and metadata, not document contents. No indexing or moves. You choose which folders to list next.'
         : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
+    if (draft.look_failure) {
+      status.textContent = draft.look_failure;
+      action.textContent = 'Reload status';
+      return;
+    }
     action.textContent = draft.first_look
       ? 'Setup options'
       : savedAction ||
@@ -196,6 +201,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   };
   action.onclick = async () => {
     if (!current() || action.disabled) return;
+    if (draft.look_failure) return location.reload();
     if (saved) return openOriginalReport();
     if (el('look-copy').hidden) {
       open(true);
@@ -240,7 +246,8 @@ export function renderDocumentsLook(host, page, draft, current) {
     }
   };
   dismiss.disabled = false;
-  const review = trigger => (draft.first_look ? open() : openOriginalReport(trigger));
+  const review = trigger =>
+    draft.first_look || draft.look_failure ? open() : openOriginalReport(trigger);
   const openOriginalReport = trigger => {
     if (!current()) return;
     const command = globalThis.workspaceCommand;
@@ -277,6 +284,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   return {
     name: draft.manager.name,
     needsVerification: Boolean(verify),
+    libraryUnavailable: Boolean(draft.library_unavailable),
     open,
     ownsReport,
     savedAction,
@@ -297,7 +305,7 @@ export function renderDocumentsLook(host, page, draft, current) {
             : saved === 'looking'
               ? 'Looking around Documents…'
               : saved === 'failed'
-                ? 'First look did not finish · Open saved ticket'
+                ? draft.look_failure || 'First look did not finish · Open saved ticket'
                 : '';
       if (!line) return null;
       const activate = organizing
@@ -384,7 +392,11 @@ export async function showAssignedFolderLook(page) {
       page.openedDocumentsLook = true;
       page.documentsManager.open();
     }
-    if (location.hash === '#documents-library' && !page.openedLibraryLink) {
+    if (
+      location.hash === '#documents-library' &&
+      !page.openedLibraryLink &&
+      !draft.library_unavailable
+    ) {
       page.openedLibraryLink = true;
       openDocumentsLibrary(page, document.querySelector('[data-cmd-library]'));
       page.library?.querySelector('[data-room="shelves"]')?.click();
@@ -400,6 +412,7 @@ export async function showAssignedFolderLook(page) {
       page.documentsManager?.linkedFolder !== next?.linkedFolder;
     const changed =
       replaced ||
+      page.documentsManager?.libraryUnavailable !== next?.libraryUnavailable ||
       page.documentsManager?.needsVerification !== next?.needsVerification ||
       page.documentsManager?.ticket !== next?.ticket ||
       page.documentsManager?.savedAction !== next?.savedAction;

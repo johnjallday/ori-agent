@@ -207,6 +207,10 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 			live.DocumentsLook.Listed = make(map[string]DocumentsListing)
 		}
 		for name, row := range listed {
+			// An earlier selection may have been replaced while a later one was listing.
+			if !live.currentDocumentsFolder(a, name) {
+				return ErrWrongState
+			}
 			live.DocumentsLook.Listed[name] = row
 		}
 		return nil
@@ -215,6 +219,12 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 		return no, err
 	}
 	return updated.documentsSummary(), nil
+}
+
+func (r *Record) currentDocumentsFolder(a EverydayLook, name string) bool {
+	folder, ok := r.Map.Folder(name)
+	chain, err := workspace.WitnessedFolderChain(a.Root, name, a.Identity)
+	return err == nil && ok && len(chain) == 1 && chain[0].Identity == folder.BranchWitness
 }
 
 func listSelected(r *Record, a EverydayLook, view DocumentsSummary, q DocumentsChoice) (map[string]DocumentsListing, error) {

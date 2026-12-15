@@ -36,6 +36,16 @@ func (h *Handler) knownAnchorKind(ws *workspace.Workspace, ref *workspace.Direct
 }
 
 func (h *Handler) overviewAnchor(ws *workspace.Workspace, ref *workspace.DirectoryReference) (kind, manager string) {
+	kind, manager = h.anchorManager(ws, ref)
+	// The Documents room is a Library entry point. The metadata-only look
+	// can still work on hosts without Files, but cannot grant Library access.
+	if kind == "documents" && (h.documentsWitness == nil || h.documentsWitness(ref.Path, time.Time{}) == "") {
+		return "", ""
+	}
+	return kind, manager
+}
+
+func (h *Handler) anchorManager(ws *workspace.Workspace, ref *workspace.DirectoryReference) (kind, manager string) {
 	kind = h.knownAnchorKind(ws, ref)
 	uses, legacy := h.managerSlot(ws)
 	if !uses || kind == "" || ws.SharedData[workspace.EverydayVacancyKey] != nil {
@@ -56,11 +66,9 @@ func (h *Handler) overviewAnchor(ws *workspace.Workspace, ref *workspace.Directo
 		return "", ""
 	}
 	// Guided Documents and linked looks use their own receipt checks. Quick
-	// setup instead requires the original manager profile and Files witness,
-	// both here and on each Library request. Neither is an indexing grant.
+	// setup instead requires the original manager profile.
 	if kind == "documents" {
-		if ws.SharedData[everydayRootKey] == nil || ws.OwnerUserID == "" || ws.ParentID != "" || h.agentStore == nil ||
-			h.documentsWitness == nil || h.documentsWitness(ref.Path, time.Time{}) == "" {
+		if ws.SharedData[everydayRootKey] == nil || ws.OwnerUserID == "" || ws.ParentID != "" || h.agentStore == nil {
 			return "", ""
 		}
 		profile, ok := h.agentStore.GetAgent(lead.Name)

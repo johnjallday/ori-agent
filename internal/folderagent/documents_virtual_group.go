@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // Each decision describes a complete virtual view of this report's one
@@ -50,9 +48,7 @@ func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsC
 	// Only the server's suggested family may be kept. Check even excluded
 	// siblings: a replacement should not inherit an exception either.
 	for _, name := range view.Members {
-		folder, ok := r.Map.Folder(name)
-		chain, err := workspace.WitnessedFolderChain(a.Root, name, a.Identity)
-		if err != nil || !ok || len(chain) != 1 || chain[0].Identity != folder.BranchWitness {
+		if !r.currentDocumentsFolder(a, name) {
 			return ErrWrongState
 		}
 	}
