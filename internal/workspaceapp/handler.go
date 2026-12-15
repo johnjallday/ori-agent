@@ -45,6 +45,7 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	surface     string            // Set only after authenticating an opaque Overview document.
 	Collection  string            `json:"collection,omitempty"`
 	Parent      string            `json:"parent,omitempty"`
 	Selected    string            `json:"selected,omitempty"`
@@ -305,6 +306,33 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		send(w, preview)
 		return
 	}
+	// The owner confirmed a snapshot of the private controls. Validate it
+	// on a disposable decoded state before issuing a receipt; a changed
+	// target, frame, revision, or value invalidates that receipt. Only the
+	// second request reaches the normal encrypted compare-and-swap below.
+	checking := c.Action == "check-record"
+	var receipt string
+	if checking || c.Action == "confirm-record" {
+		if c.surface == "" || out.Active == nil {
+			conflict(w)
+			return
+		}
+		binding, _ := json.Marshal([]any{ws.Version, c.Revision, c.Mode, c.Collection, c.Parent, c.ID, c.Values})
+		receipt = h.frameMAC("record/v1", c.surface, owner, ws.ID, c.Vault, string(binding))
+		if !checking && !hmac.Equal([]byte(c.Review), []byte(receipt)) {
+			conflict(w)
+			return
+		}
+		c.Action, c.Mode = c.Mode, ""
+		switch c.Action {
+		case "save", "expense", "reviewed", "due":
+		case "link-charge":
+			c.Mode = "include"
+		default:
+			bad(w, 400, "Unsupported record change.")
+			return
+		}
+	}
 	out.Calculated = nil
 	switch c.Action {
 	case "schedule", "pause", "resume", "cancel":
@@ -407,6 +435,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	}
 	if err != nil {
 		bad(w, 422, err.Error())
+		return
+	}
+	if checking {
+		send(w, map[string]string{"review": receipt})
 		return
 	}
 	current, err := h.resolve(ctx, owner, c.Workspace, false)

@@ -448,6 +448,9 @@ export function operationRoute(text, hasRecords, designing = false) {
   )
     return 'private';
   if (
+    (!hasRecords &&
+      (designOpportunity(text).intent === 'offer' ||
+        (/^review (?:these|those)\b/i.test(goal) && oneOff.test(goal)))) ||
     designIntent(text) ||
     layoutReply(goal) ||
     /^(?:create|make|save|add|write)\b.*\b(?:note|ticket)\b/i.test(goal)
@@ -457,7 +460,13 @@ export function operationRoute(text, hasRecords, designing = false) {
     /\b(?:owe|owed|outstanding|overdue|unreviewed|haven['’]t (?:i )?reviewed|got more expensive|mark .+ (?:returned|reviewed)|change .+ status|filter by|mixing|mastering)\b/i.test(
       goal
     ) ||
-    /^(?:just|only|compare|last month|that one|show me the details)\b/i.test(goal) ||
+    /^(?:just|only|compare|last month|that one|show me the details|categorize|correct|filter to|change (?:the |its )?status|mark reviewed)\b/i.test(
+      goal
+    ) ||
+    (hasRecords &&
+      /^(?:(?:show|what|when|which).*\bdue\b|(?:actually,? )?make (?:that|it) \d+|cancel change|add (?:a |an )?(?:book|project|record)\b)/i.test(
+        goal
+      )) ||
     /^(?:what|how much|show|list|which|find|when|review|add|correct|categorize|mark|check)\b.*\b(?:accounts?|cards?|transactions?|charges?|spending|payments?|balances?|subscriptions?|expenses?|statements?|books?|loans?|sessions?|due dates?)\b/i.test(
       goal
     )
@@ -466,7 +475,9 @@ export function operationRoute(text, hasRecords, designing = false) {
   if (
     designing ||
     !hasRecords ||
-    /^(?:how should i budget[?.!]?|hello[!.]?|hi[!.]?|thanks[!.]?)$/i.test(goal)
+    /^(?:how (?:should|can|do) i (?:budget|save money|get started|make a budget)[?.!]?|hello[!.]?|hi[!.]?|thanks[!.]?)$/i.test(
+      goal
+    )
   )
     return '';
   // Unknown collection names, bare values and ambiguous replies require a
@@ -495,7 +506,7 @@ export function routeRecordTurn(text, context, entry, choose, unavailable) {
   const ws = window.workspaceCommand?.page?.workspace;
   const kind = operationRoute(
     text,
-    host && !host.blank,
+    host ? !host.blank : Boolean(ws && isOrdinaryWorkspace(ws)),
     active?.card.isConnected && active.accepts?.(text)
   );
   if (!kind) return false;

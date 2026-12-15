@@ -1,5 +1,6 @@
 import { answer, refine, recordLabel } from './workspace-app-queries.js';
 import { reportControls, knownAccounts } from './workspace-app-reports.js';
+import { editProposal, proposal } from './workspace-app-changes.js';
 
 // Loaded only in the private records document. Neither turns nor answers
 // participate in chat, inference, history, memory or browser storage.
@@ -47,9 +48,11 @@ export function operations(ui, state) {
     }
   };
   let context = {};
+  let pending;
   let generation = 0;
   function reset() {
     generation++;
+    pending = null;
     context = {};
     result.replaceChildren();
     box.value = '';
@@ -108,29 +111,93 @@ export function operations(ui, state) {
     }
     result.append(detail);
   }
+  function cancel() {
+    reset();
+    result.append(note('Cancelled. Nothing saved.'));
+  }
+  function review(draft) {
+    result.replaceChildren();
+    if (draft.message) {
+      result.append(note(draft.message));
+      return;
+    }
+    if (draft.options) {
+      result.append(el('h3', draft.title));
+      for (const item of draft.options)
+        result.append(
+          button(item.title, async () => {
+            if (await current()) review(item);
+          })
+        );
+      result.append(button('Cancel change', cancel));
+      return;
+    }
+    const confirm = async snapshot => {
+      const turn = generation;
+      const { review } = await ui.request('check-record', snapshot);
+      if (turn !== generation || !pending?.pane.isConnected) return;
+      try {
+        await ui.change('confirm-record', { ...snapshot, review });
+      } catch {
+        // A lost response can mean a committed change. Never rebuild or
+        // automatically retry an uncertain write against a fresh revision.
+        if (area.isConnected) ui.choose();
+      }
+    };
+    pending = editProposal(ui, state, draft, confirm, cancel);
+    result.append(pending.pane);
+  }
+  function respond(text) {
+    if (
+      pending &&
+      /^(?:cancel|discard|never mind|nevermind)(?: (?:change|proposal|that))?[.!]?$/i.test(text)
+    )
+      return cancel();
+    if (pending?.amend(text)) return;
+    if (pending && !externalAction(text)) {
+      let hint = pending.pane.querySelector('[role=status]');
+      if (!hint) {
+        hint = note(
+          'Edit the fields and choose Confirm change, or cancel before starting another question.'
+        );
+        hint.setAttribute('role', 'status');
+        pending.pane.prepend(hint);
+      }
+      return;
+    }
+    examples.hidden = true;
+    result.replaceChildren();
+    if (externalAction(text)) {
+      pending = null;
+      result.append(note('I can’t make payments or change external accounts. Nothing changed.'));
+      return;
+    }
+    const draft = proposal(state, text, context);
+    if (draft) return review(draft);
+    const query = refine(state, text, context);
+    if (query) return show(query);
+    examples.hidden = false;
+    result.append(
+      note(
+        'Which records would you like to explore? Choose a suggestion or be more specific. Nothing sent to chat.'
+      )
+    );
+  }
   async function ask(text) {
     if (!text.trim() || !(await current())) return;
     box.value = '';
-    examples.hidden = true;
-    result.replaceChildren();
-    const query = refine(state, text, context);
-    if (externalAction(text)) {
-      result.append(note('I can’t make payments or change external accounts. Nothing changed.'));
-    } else if (query) show(query);
-    else {
-      examples.hidden = false;
-      result.append(
-        note(
-          'Which records would you like to explore? Choose a suggestion or be more specific. Nothing sent to chat.'
-        )
-      );
-    }
+    respond(text.trim());
     requestAnimationFrame(() => {
       if (!area.isConnected) return;
       window.scrollTo({ top: 0, behavior: 'instant' });
       ui.report('reveal');
-      box.focus({ preventScroll: true });
+      if (!pending && document.activeElement === document.body) box.focus({ preventScroll: true });
     });
   }
-  return { area, ask, reset };
+  function saved() {
+    result.append(note('Saved in this Vault. Your records are up to date.'));
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    ui.report('reveal');
+  }
+  return { area, ask, reset, saved };
 }

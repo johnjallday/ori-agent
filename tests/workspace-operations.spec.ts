@@ -19,7 +19,7 @@ test('ask privately on Overview without submitting a chat turn', async ({
   const model = 'ori-discovery-test';
   const wire = await watchDesignModel(model, marker, true);
   const mobile = process.env.ORI_CAPABILITIES_MOBILE === '1';
-  const { app, pane, teach, press, read, issuer, expand } = recordsOnOverview(page);
+  const { app, pane, teach, press, read, issuer, expand, ready } = recordsOnOverview(page);
   const answer = pane.locator('.record-answer');
   const card = page.locator('.workspace-design').last();
   const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
@@ -85,8 +85,12 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await snap('clarify');
     for (const name of ['Pine Green', 'Pine Blue', 'Vista Gold', 'Vista Gray']) await teach(name);
     const ask = async (text: string) => {
-      await app.getByLabel('Ask about these records').fill(text);
+      await ready();
+      const input = app.getByLabel('Ask about these records');
+      await input.fill(text);
+      await expect(input).toHaveValue(text);
       await press('Ask privately');
+      await expect(input).toHaveValue('');
     };
     await say('How much do I owe?');
     await expect(answer).toContainText('$220.00 known outstanding across 3 statements');
@@ -153,6 +157,109 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await snap('filtered-comparison');
     await ask('Last month');
     await expect(answer).toContainText('Known total · 9.00');
+    await ask('Show my spending chart');
+    await ask('Just Pine Green');
+    await say('Add a $42 grocery transaction');
+    await expect(answer.getByLabel('Amount')).toHaveValue('42');
+    await say('Actually, make that $24.75');
+    await expect(answer.getByLabel('Amount')).toHaveValue('24.75');
+    await expect(answer.getByLabel('Target statement').locator('option:checked')).toContainText(
+      'Pine Green · 2030-05'
+    );
+    await answer.getByLabel('Merchant or description').fill(marker);
+    await expect(answer.getByLabel('Merchant or description')).toHaveValue(marker);
+    await snap('manual-proposal');
+    await expect(bill).not.toContainText(marker);
+    const confirm = async () => {
+      await press('Confirm change', answer);
+      await expect(answer).toContainText('Saved in this Vault');
+    };
+    await confirm();
+    await expect(bill).toContainText('24.75');
+    await ask('Confirm');
+    await ask('Add a $42 grocery transaction');
+    await press('Cancel change', answer);
+    await expect(answer).toContainText('Nothing saved');
+    await expect(bill).not.toContainText('42.00');
+    await expect(bill).toContainText('Still owed · 100.00');
+    await ask('How much do I owe?');
+    await answer.getByRole('button', { name: /Pine Green/ }).click();
+    await ask('Categorize transaction as Pantry');
+    await answer.getByRole('button', { name: new RegExp(marker) }).click();
+    await expect(answer.getByLabel('Category')).toHaveValue('Pantry');
+    await confirm();
+    await page.reload();
+    await expect(bill.getByText(/24\.75 · Pantry/)).toHaveCount(1);
+    await expect(bill).toContainText('Not issuer-confirmed');
+    await expect(bill).toContainText('Still owed · 100.00');
+    await ask('How much do I owe?');
+    await answer.getByRole('button', { name: /Vista Gold/ }).click();
+    await ask('Mark that one reviewed');
+    await expect(answer).toContainText('Vista Gold');
+    await confirm();
+    await ask("Which cards haven't I reviewed?");
+    await expect(answer).toContainText('1 unreviewed · 1 missing');
+    await create('Library loans');
+    await button('I only borrow').click();
+    await apply();
+    await ask('Show me the details');
+    await expect(answer).toContainText('Which record?');
+    const day = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+        .map(x => String(x).padStart(2, '0'))
+        .join('-');
+    };
+    const nextMonday = 7 - ((new Date().getDay() + 6) % 7);
+    for (const [name, date] of [
+      ['Orchard', day(-2)],
+      ['River', day(nextMonday)]
+    ]) {
+      await ask('Add a book named ' + name);
+      await answer.getByLabel('Due date').fill(date);
+      await confirm();
+    }
+    await say('Which books are overdue?');
+    await expect(answer).toContainText('Orchard');
+    await expect(answer).not.toContainText('River');
+    await snap('overdue');
+    await ask('Show those due next week');
+    await answer.getByRole('button', { name: /River/ }).click();
+    await ask('Mark that book returned');
+    await expect(answer.getByLabel('Returned')).toHaveValue('true');
+    await snap('return-proposal');
+    await confirm();
+    await ask('Show those due next week');
+    await expect(answer).toContainText('0 matching');
+    await create('Music projects');
+    await card.getByLabel('Status', { exact: true }).check();
+    await button('Continue').click();
+    await apply();
+    await ask('that one');
+    await expect(answer).toContainText('Which record?');
+    await ask('Add a project named Night');
+    await answer.getByLabel('Status').fill('Mixing');
+    await confirm();
+    await button('Design this workspace').click();
+    await button('Add linked sessions').click();
+    await apply();
+    await press('Add to Sessions');
+    await app.getByLabel('Link to').selectOption({ index: 1 });
+    await app.getByLabel('Name *', { exact: true }).fill('Studio A');
+    await press('Save record');
+    await say('Filter to mixing');
+    await answer.getByRole('button', { name: /Night/ }).click();
+    await ask('Show its sessions');
+    await expect(answer).toContainText('Studio A');
+    await snap('sessions');
+    await ask('Change its status to mastering');
+    await expect(answer.getByLabel('Status')).toHaveValue('Mastering');
+    await snap('status-proposal');
+    await confirm();
+    await ask('Filter to mastering');
+    await expect(answer).toContainText('Night');
+    await ask('Change its status to mixing');
     const { vaults } = await (await request.get('/api/vault/vaults')).json();
     expect((await request.post(`/api/vault/lock?vault_id=${vaults[0].id}`)).ok()).toBeTruthy();
     await expect(page.locator('iframe.workspace-records')).toHaveCount(0, { timeout: 9000 });

@@ -129,6 +129,7 @@ async function request(action, params = {}) {
 async function change(action, params) {
   state = await request(action, params);
   draw();
+  if (action === 'confirm-record') questions?.saved();
   // Long ledgers scroll inside the private frame as well as on Overview.
   // Return to the updated next step, not the old plan editor's scroll offset.
   if (action === 'setup') {
@@ -894,7 +895,22 @@ function draw() {
   root.replaceChildren();
   if (proof && state.active) {
     questions = operations(
-      { el, row, input, field, select, button, details, note, run, verify, change, report },
+      {
+        el,
+        row,
+        input,
+        field,
+        select,
+        button,
+        details,
+        note,
+        run,
+        verify,
+        change,
+        report,
+        request,
+        choose
+      },
       state
     );
     root.append(questions.area);
