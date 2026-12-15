@@ -361,11 +361,15 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		out.ToolMode = c.Mode
 	case "setup":
 		err = out.setup(c)
+	case "expense":
+		err = out.expense(c)
 	case "link-charge":
 		err = out.linkCharge(c)
 	case "save":
 		if c.Collection != "" {
 			err = out.child(c)
+		} else if out.Active != nil && out.Active.Statements {
+			err = out.manualStatement(c)
 		} else {
 			err = out.put(c.ID, c.Values)
 		}
@@ -385,6 +389,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		err = errRecord
 		for i, r := range out.Records {
 			if r.ID == c.ID {
+				if len(r.Manual) != 0 {
+					bad(w, 422, "Remove manual transactions before deleting this statement.")
+					return
+				}
 				out.Records = append(out.Records[:i], out.Records[i+1:]...)
 				err = nil
 				break

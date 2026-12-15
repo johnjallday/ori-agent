@@ -384,7 +384,7 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			}
 			if active.Component != nil {
 				reply.EditOptions = append(reply.EditOptions, "Remove component")
-			} else if active.Statements {
+			} else if active.Statements && !active.DepositsOnly {
 				reply.EditOptions = append(reply.EditOptions, "Add upcoming payments chart")
 			} else if active.first("date") != "" {
 				reply.EditOptions = append(reply.EditOptions, "Add upcoming dates chart")
@@ -556,6 +556,9 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 	if pending != nil {
 		if stats != nil {
 			pending.Turns += stats.Calls
+		}
+		if out.Active == nil {
+			pending.alignAccounts()
 		}
 		if c.Mode != "undo" && c.Mode != "redo" {
 			reply.Affected = pending.remember(before, reply.Affected)

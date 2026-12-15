@@ -57,7 +57,7 @@ func (s *State) setup(c command) error {
 			return errSetup
 		}
 		for _, item := range c.Answers {
-			if !accountKind(item.Name) {
+			if !accountKind(item.Name) || s.Active.DepositsOnly && item.Name == "Credit cards" {
 				return errSetup
 			}
 		}
@@ -81,7 +81,7 @@ func (s *State) setup(c command) error {
 func (s *State) configureAccount(c command) error {
 	p := s.Setup
 	kind, name := c.Selected, strings.TrimSpace(c.Values["name"])
-	if !s.Active.Statements || !accountKind(kind) || name == "" || len(name) > 80 || privateInput.MatchString(name) {
+	if !s.Active.Statements || !accountKind(kind) || s.Active.DepositsOnly && kind == "Credit cards" || name == "" || len(name) > 80 || privateInput.MatchString(name) {
 		return errors.New("use a short account nickname, not account numbers or credentials")
 	}
 	at := slices.IndexFunc(p.Accounts, func(a account) bool { return a.ID == c.ID })

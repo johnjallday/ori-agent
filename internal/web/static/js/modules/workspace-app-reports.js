@@ -29,18 +29,27 @@ export function statementPeriod(state, month, source = '') {
     gaps = [],
     evidence = [];
   let owed = 0n,
+    deposits = 0n,
+    depositCount = 0,
     known = 0;
   let comparable = bills.length > 0 && bills.length === expected.size;
   for (const r of bills) {
     const { remaining, postings = [] } = state.facts[r.id];
     const reviewed = r.values.Reviewed === 'true';
-    if (remaining != null) {
+    let balance = 'Missing balance';
+    if (r.deposit && r.values.Balance) {
+      deposits += BigInt(r.values.Balance.replace('.', ''));
+      depositCount++;
+      known++;
+      balance = `${r.values.Balance} deposit balance`;
+    } else if (remaining != null) {
       owed += BigInt(remaining);
       known++;
+      balance = format(BigInt(remaining)) + ' owed';
     }
     evidence.push({
       id: r.id,
-      label: `${accountName(r)} · ${month} · ${remaining == null ? 'Missing balance' : format(BigInt(remaining)) + ' owed'} · ${reviewed ? 'Reviewed' : 'Unreviewed'}`
+      label: `${accountName(r)} · ${month} · ${balance} · ${reviewed ? 'Reviewed' : 'Unreviewed'}`
     });
     if (!reviewed || remaining == null || !postings.some(p => p.status === 'Linked'))
       comparable = false;
@@ -62,7 +71,17 @@ export function statementPeriod(state, month, source = '') {
       evidence.push({ label: `${name} · ${issuer} · ${month} · No statement` });
     }
   }
-  return { owed, known, expected: expected.size, comparable, evidence, included, gaps };
+  return {
+    owed,
+    deposits,
+    depositCount,
+    known,
+    expected: expected.size,
+    comparable,
+    evidence,
+    included,
+    gaps
+  };
 }
 
 export function groupRows(items) {
@@ -188,9 +207,24 @@ export function reportControls({ el, field, row, note, button, details, input, s
       const detail = details(`Statement sources · ${coverage}`);
       trace(detail, data.evidence);
       result.replaceChildren(
-        el('h3', `${month} · Known still owed · ${data.known ? format(data.owed) : 'Unknown'}`),
+        ...(!state.active.deposits_only
+          ? [
+              el(
+                'h3',
+                `${month} · Known still owed · ${data.known > data.depositCount ? format(data.owed) : 'Unknown'}`
+              )
+            ]
+          : []),
+        ...(state.active.deposits_only || data.depositCount
+          ? [
+              el(
+                'h3',
+                `${month} · Deposit balances · ${data.depositCount ? format(data.deposits) : 'Unknown'}`
+              )
+            ]
+          : []),
         note(
-          `${data.known} statements with balances · ${coverage}${data.known < data.expected ? ' · Incomplete' : ''}. Posted payments only. Scheduled payments do not reduce this total.`
+          `${data.known} statements with balances · ${coverage}${data.known < data.expected ? ' · Incomplete' : ''}.${state.active.deposits_only ? '' : ' Posted payments only. Scheduled payments do not reduce this total.'}`
         ),
         detail
       );

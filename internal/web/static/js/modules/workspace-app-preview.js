@@ -3,8 +3,17 @@
 import { exampleWindow } from './workspace-app-window.js';
 
 export function fictionalRows(design, brief) {
-  const count =
-    design.statements && brief?.scope?.find(item => item.name === 'Credit cards')?.count;
+  const labelsByKind = new Map([
+    ['Credit cards', 'Card'],
+    ['Checking accounts', 'Checking'],
+    ['Savings accounts', 'Savings'],
+    ['Bank accounts', 'Bank account']
+  ]);
+  const accounts = ((design.statements && brief?.scope) || []).flatMap(({ name, count }) => {
+    const label = labelsByKind.get(name);
+    if (!label || (design.deposits_only && name === 'Credit cards')) return [];
+    return Array.from({ length: count || 1 }, (_, i) => `${label} ${i + 1}`);
+  });
   const loans = design.fields.some(f => f.name === 'Returned');
   const music = /music|song|track|mix/i.test(design.collection);
   const names = loans
@@ -13,7 +22,7 @@ export function fictionalRows(design, brief) {
       ? ['Northbound', 'Slow Signal', 'Daybreak']
       : ['Example A', 'Example B', 'Example C'];
   const key = design.fields.find(f => f.kind === 'check')?.name;
-  const rows = Array.from({ length: count || 3 }, (_, i) => {
+  const rows = Array.from({ length: accounts.length || 3 }, (_, i) => {
     const sample = {
       text: 'Example',
       date: `2030-06-${String((i % 24) + 1).padStart(2, '0')}`,
@@ -22,21 +31,29 @@ export function fictionalRows(design, brief) {
       link: 'Not set'
     };
     const labels = {
-      Account: `Card ${i + 1}`,
+      Account: accounts[i] || `Account ${i + 1}`,
       Period: '2030-06',
       Balance: `${120 + i * 35}.00`,
       'Lent out': i === 1 ? 'Lent' : 'Borrowed',
       Status: music ? ['Mixing', 'Writing', 'Recording'][i] : 'In progress'
     };
     return Object.fromEntries(
-      design.fields.map(({ name, kind }, index) => [
-        name,
-        Object.hasOwn(labels, name)
-          ? labels[name]
-          : index === 0 && kind === 'text'
-            ? names[i]
-            : sample[kind]
-      ])
+      design.fields
+        .filter(
+          f =>
+            !design.statements ||
+            !accounts.length ||
+            accounts[i].startsWith('Card ') ||
+            !['Due date', 'Minimum'].includes(f.name)
+        )
+        .map(({ name, kind }, index) => [
+          name,
+          Object.hasOwn(labels, name)
+            ? labels[name]
+            : index === 0 && kind === 'text'
+              ? names[i]
+              : sample[kind]
+        ])
     );
   });
   if (design.pending_first && key)
@@ -56,7 +73,7 @@ function examples(design, rows) {
   for (const row of rows.slice(0, 5)) {
     const line = el('div');
     for (const [i, { name, kind }] of design.fields.entries()) {
-      if (design.compact && i && kind !== 'check') continue;
+      if (!Object.hasOwn(row, name) || (design.compact && i && kind !== 'check')) continue;
       const cell = el('span');
       cell.append(el('small', name === 'Lent out' ? 'Direction' : name), row[name]);
       line.append(cell);
@@ -72,7 +89,7 @@ export function sectionNames(d) {
     entry: 'Entry form',
     summary: 'Summary',
     dashboard: 'Dashboard',
-    list: d.statements ? 'Card list' : `${d.collection} list`
+    list: d.statements && !d.deposits_only ? 'Card list' : `${d.collection} list`
   };
 }
 
@@ -156,7 +173,7 @@ function samples(design, brief) {
       el('h4', 'Accounts → Statements → Transactions'),
       el(
         'p',
-        'Card 1 · June → Example shop · 12.00 · Uncategorized. Link posted charges locally; no new source or import.'
+        `${rows[0].Account} · June → Example shop · 12.00 · Manual · Uncategorized. No new source or import.`
       )
     );
   if (design.pending_first) list.prepend(el('small', 'Unfinished entries first'));

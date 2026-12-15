@@ -127,6 +127,7 @@ export function setupPanel(ui, state) {
     );
     const choices = [];
     for (const name of kinds.keys()) {
+      if (active.deposits_only && name === 'Credit cards') continue;
       const target = targets.find(t => t.name === name);
       const check = input('', 'checkbox');
       check.checked = Boolean(target);

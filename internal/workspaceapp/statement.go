@@ -16,6 +16,7 @@ import (
 // is never evidence of posting. Only a supervised issuer observation can supply
 // payment or reversal events, and a refresh replaces (never adds) its snapshot.
 var statementFields = []Field{{"Account", "text", true}, {"Period", "text", true}, {"Balance", "number", false}, {"Minimum", "number", false}, {"Due date", "date", false}, {"Reviewed", "check", false}}
+var depositFields = []Field{{"Account", "text", true}, {"Period", "text", true}, {"Balance", "number", false}, {"Reviewed", "check", false}}
 var errStatement = errors.New("check account, statement month, due date and amounts. Use nonnegative amounts with at most two decimals")
 
 type Payment struct {
@@ -52,7 +53,7 @@ func cents(v string) (int64, bool) {
 func money(n int64) string { return fmt.Sprintf("%d.%02d", n/100, n%100) }
 func (r Record) remaining() (int64, bool) {
 	n, ok := cents(r.Values["Balance"])
-	if !ok || r.Evidence == nil {
+	if r.Deposit || !ok || r.Evidence == nil {
 		return 0, false
 	}
 	for _, p := range r.Evidence.Payments {
@@ -63,14 +64,44 @@ func (r Record) remaining() (int64, bool) {
 	return max(0, n), true
 }
 func (r Record) outstanding() bool {
+	if r.Deposit {
+		return r.Values["Reviewed"] != "true"
+	}
 	n, known := r.remaining()
 	return !known || n > 0 || r.Values["Reviewed"] != "true"
 }
+func (s *State) manualStatement(c command) error {
+	deposit := s.Active.DepositsOnly
+	if c.Parent != "" {
+		if s.Setup == nil || c.Values == nil {
+			return errStatement
+		}
+		i := slices.IndexFunc(s.Setup.Accounts, func(a account) bool { return a.ID == c.Parent })
+		if i < 0 {
+			return errStatement
+		}
+		a := s.Setup.Accounts[i]
+		deposit = a.Kind != "Credit cards"
+		c.Values["Account"] = a.Name
+	} else if s.Setup != nil && len(s.Setup.Accounts) > 0 && c.ID == "" {
+		return errors.New("choose a configured account first")
+	}
+	return s.saveStatement(c.ID, "Manual", c.Values, Evidence{}, c.Parent, deposit)
+}
+
 func (s *State) statement(id, source string, values map[string]string, proof Evidence) error {
-	if s.Active == nil || !s.Active.Statements || len(values) != 5 {
+	return s.saveStatement(id, source, values, proof, "", false)
+}
+
+func (s *State) saveStatement(id, source string, values map[string]string, proof Evidence, parent string, deposit bool) error {
+	fields := statementFields
+	if deposit {
+		fields = depositFields
+	}
+	if s.Active == nil || !s.Active.Statements || s.Active.DepositsOnly && !deposit || len(values) != len(fields)-1 {
 		return errStatement
 	}
-	for _, f := range statementFields[:5] {
+	for _, f := range fields[:len(fields)-1] {
 		if _, ok := values[f.Name]; !ok {
 			return errStatement
 		}
@@ -97,7 +128,7 @@ func (s *State) statement(id, source string, values map[string]string, proof Evi
 			values[k] = money(n)
 		}
 	}
-	next := Record{ID: uuid.NewString(), Values: values, Updated: time.Now().UTC(), Source: source, Evidence: &proof}
+	next := Record{ID: uuid.NewString(), Values: values, Updated: time.Now().UTC(), Source: source, Evidence: &proof, Parent: parent, Deposit: deposit}
 	values["Reviewed"] = "false"
 	for i, old := range s.Records {
 		same := strings.EqualFold(old.Values["Account"], account) && old.Values["Period"] == period
@@ -107,7 +138,7 @@ func (s *State) statement(id, source string, values map[string]string, proof Evi
 		if !same {
 			continue
 		}
-		if old.Source != source || id != "" && old.ID != id || source == "Manual" && id == "" {
+		if old.Parent != parent || old.Deposit != deposit || old.Source != source || id != "" && old.ID != id || source == "Manual" && id == "" {
 			return errors.New("a statement already exists. Correct the original instead")
 		}
 		if old.Values["Balance"] != "" && values["Balance"] == "" {
@@ -115,6 +146,7 @@ func (s *State) statement(id, source string, values map[string]string, proof Evi
 		}
 		next.ID = old.ID
 		next.Corrected = old.Corrected
+		next.Manual = old.Manual
 		proof.Links = old.Evidence.Links
 		proof.Corrections = old.Evidence.Corrections
 		values["Account"] = old.Values["Account"]
@@ -144,11 +176,14 @@ func (s *State) correct(c command) error {
 		}
 		switch c.Action {
 		case "reviewed":
-			if r.Values["Balance"] == "" || r.Values["Due date"] == "" {
+			if r.Values["Balance"] == "" || !r.Deposit && r.Values["Due date"] == "" {
 				return errors.New("a missing statement cannot be reviewed")
 			}
 			r.Values["Reviewed"] = "true"
 		case "due":
+			if r.Deposit {
+				return errStatement
+			}
 			v := c.Values["Due date"]
 			if _, e := time.Parse(time.DateOnly, v); e != nil {
 				return errStatement
@@ -219,6 +254,12 @@ func (s State) insights(r Record) []string {
 	var lines []string
 	if r.Evidence == nil {
 		return nil
+	}
+	if r.Deposit {
+		if r.Values["Balance"] == "" {
+			return []string{"Missing statement balance"}
+		}
+		return []string{"Deposit balance · not spending"}
 	}
 	if amount, ok := r.remaining(); ok {
 		lines = append(lines, "Still owed · "+money(amount))

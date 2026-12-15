@@ -349,7 +349,7 @@ function comparison(draft, name) {
     review.append(
       node(
         'p',
-        'Use existing account, period and posted charge references. Categories stay in this Vault. No new import.'
+        'Enter manual spending or link existing posted charges by account and statement. Categories stay in this Vault. No new import.'
       )
     );
   if (d.component)
@@ -828,7 +828,9 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
         body.append(
           node(
             'p',
-            'Available now · Manual statement review, balances, due dates and review status. Reminders off.'
+            d.deposits_only
+              ? 'Available now · Manual statement review and deposit balances. Reminders off.'
+              : 'Available now · Manual statement review, balances, due dates and review status. Reminders off.'
           ),
           node(
             'p',
@@ -837,12 +839,10 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
               : 'Needs setup · Only posted payments reduce the balance. Subscription price changes need comparable posted charges across two reviewed months. Only fictional issuers can supply this evidence here.'
           )
         );
-        const later = draft.brief?.scope?.filter(
-          s => !['Credit cards', 'Subscriptions'].includes(s.name)
-        );
+        const later = draft.brief?.scope?.filter(s => ['Loans', 'Subscriptions'].includes(s.name));
         if (later?.length)
           body.append(
-            node('p', `Later · ${scopeLabels(later)}. This version builds only statement review.`)
+            node('p', `Unavailable as accounts · ${scopeLabels(later)}. Not counted in setup.`)
           );
       }
       const both = d.fields.some(f => f.name === 'Lent out');

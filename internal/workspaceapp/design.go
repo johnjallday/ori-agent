@@ -25,6 +25,7 @@ type Design struct {
 	ManualOnly   bool         `json:"manual_only,omitempty"`
 	Requires     Requirements `json:"requires"`
 	Statements   bool         `json:"statements,omitempty"`
+	DepositsOnly bool         `json:"deposits_only,omitempty"`
 	Collection   string       `json:"collection"`
 	Fields       []Field      `json:"fields"`
 	Dashboard    bool         `json:"dashboard,omitempty"`
@@ -38,6 +39,8 @@ type Field struct {
 	Required bool   `json:"required"`
 }
 type Record struct {
+	Deposit   bool              `json:"deposit,omitempty"`
+	Manual    []manualExpense   `json:"manual,omitempty"`
 	Parent    string            `json:"parent,omitempty"`
 	Evidence  *Evidence         `json:"evidence,omitempty"`
 	ID        string            `json:"id"`
@@ -86,10 +89,17 @@ func (d Design) validate(current *Design) error {
 	if d.ManualOnly && !d.Statements || !d.validRequirements() || d.PendingFirst && d.first("check") == "" {
 		return errDesign
 	}
-	if d.Statements && (!slices.Equal(d.Fields, statementFields) || d.Form != "") {
+	fields := statementFields
+	if d.DepositsOnly {
+		if !d.Statements || !d.ManualOnly || len(d.Requires.Columns) != 0 {
+			return errDesign
+		}
+		fields = depositFields
+	}
+	if d.Statements && (!slices.Equal(d.Fields, fields) || d.Form != "") {
 		return errStatement
 	}
-	if current != nil && current.Statements != d.Statements {
+	if current != nil && (current.Statements != d.Statements || current.DepositsOnly != d.DepositsOnly) {
 		return errChange
 	}
 	if !label.MatchString(d.Collection) || len(d.Fields) < 1 || len(d.Fields) > 16 {
@@ -126,7 +136,7 @@ func (d Design) sample() map[string]string {
 
 func (s *State) put(id string, values map[string]string) error {
 	if s.Active != nil && s.Active.Statements {
-		return s.statement(id, "Manual", values, Evidence{})
+		return s.manualStatement(command{ID: id, Values: values})
 	}
 	if s.Active == nil || values == nil || len(values) > len(s.Active.Fields) {
 		return errRecord

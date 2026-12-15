@@ -162,13 +162,15 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await choices.getByRole('button', { name: 'Continue' }).click();
     await expect(sheet).toBeVisible();
     await expect(sheet).toContainText('Fictional preview');
-    await expect(sheet.locator('.design-examples > div')).toHaveCount(4);
+    await expect(sheet.locator('.design-examples > div')).toHaveCount(5);
+    await expect(sheet).toContainText('Showing 5 of 6 examples');
     await expect(page.locator('iframe.workspace-records')).toHaveCount(0);
     await snap('live-overview');
     await expect(card).toContainText('fictional issuers');
     await expect(card).toContainText('Suggested frequency: monthly');
     await expect(card).toContainText('Needs setup');
-    await expect(card).toContainText('Later · 1 × Checking accounts');
+    await expect(card).toContainText('1 × Checking accounts · 1 × Savings accounts');
+    await expect(card).not.toContainText('Later · 1 × Checking accounts');
     await card.locator('.discovery-brief').scrollIntoViewIfNeeded();
     await snap('statement-proposal');
     await say('Add a live bank connection and a category spending chart');
@@ -184,7 +186,9 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await card.getByLabel('Credit cards count').fill('3');
     await choices.getByRole('button', { name: 'Continue' }).click();
     await expect(card).toContainText('Card 1 of 3');
-    await expect(sheet.locator('.design-examples > div')).toHaveCount(3);
+    await expect(sheet.locator('.design-examples > div')).toHaveCount(5);
+    await expect(sheet).toContainText('Checking 1');
+    await expect(sheet).toContainText('Savings 1');
     await say('What is due tomorrow? Reading check interrupted');
     await expect(card).toContainText('Paused');
     await expect(sheet).toHaveCount(0);

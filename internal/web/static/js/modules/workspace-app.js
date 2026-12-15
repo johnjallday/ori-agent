@@ -273,7 +273,7 @@ function showReview(review, requestText = '') {
   if (d.transactions)
     preview.append(
       note(
-        'Accounts → Statements → Transactions · link existing posted charges and categorize locally. No imports.'
+        'Accounts → Statements → Transactions · enter manual spending or link posted charges and categorize locally. No imports.'
       )
     );
   preview.append(el('strong', 'Fictional example'));
@@ -434,6 +434,26 @@ function recordEditor(record, col) {
         value
       );
     else control = input(value, f.kind === 'date' ? 'date' : 'text');
+    if (
+      state.active.statements &&
+      f.name === 'Account' &&
+      state.setup?.accounts?.length &&
+      (!record || record.parent)
+    ) {
+      const accounts = state.setup.accounts;
+      parent = select(
+        [['', 'Choose an account'], ...accounts.map(a => [a.id, `${a.name} · ${a.kind}`])],
+        record?.parent || ''
+      );
+      control = parent;
+      parent.onchange = () => {
+        const account = accounts.find(a => a.id === parent.value);
+        for (const [name, item] of controls) {
+          if (['Minimum', 'Due date'].includes(name))
+            item.closest('label').hidden = account?.kind !== 'Credit cards';
+        }
+      };
+    }
     if (state.active.statements && f.name === 'Period') control.type = 'month';
     if (state.active.statements && record && ['Account', 'Period'].includes(f.name))
       control.disabled = true;
@@ -453,6 +473,7 @@ function recordEditor(record, col) {
     );
     controls.push([f.name, control]);
   }
+  if (state.active.statements && parent) parent.onchange();
   pane.append(
     el(
       'h2',
@@ -468,7 +489,9 @@ function recordEditor(record, col) {
             id: record?.id,
             collection: col?.name,
             parent: parent?.value,
-            values: Object.fromEntries(controls.map(([k, c]) => [k, c.value]))
+            values: Object.fromEntries(
+              controls.filter(([, c]) => !c.closest('label').hidden).map(([k, c]) => [k, c.value])
+            )
           }),
         true
       ),
@@ -479,7 +502,7 @@ function recordEditor(record, col) {
   if (proof) {
     const focus = !record && !col && controls.find(([key]) => key === state.setup?.focus);
     window.requestAnimationFrame(() =>
-      (focus?.[1] || grid.querySelector('input:not(:disabled)'))?.focus()
+      (focus?.[1] || grid.querySelector('input:not(:disabled),select:not(:disabled)'))?.focus()
     );
   }
 }
@@ -563,7 +586,7 @@ function records(col) {
   if (!proof) pane.append(entry);
   if (proof && d.statements) {
     const stats = el('div', null, 'tally');
-    const known = rows.filter(r => r.values.Balance && r.values['Due date']);
+    const known = rows.filter(r => r.values.Balance && (r.deposit || r.values['Due date']));
     for (const [label, value] of [
       ['Statements', rows.length],
       ['To review', rows.filter(r => r.values.Reviewed !== 'true').length],
@@ -575,9 +598,10 @@ function records(col) {
     }
     summary.append(stats);
     // Safety information isn't a customizable section.
-    pane.append(
-      note('Payment and review are separate. Only issuer-confirmed postings reduce what is owed.')
-    );
+    if (!d.deposits_only)
+      pane.append(
+        note('Payment and review are separate. Only issuer-confirmed postings reduce what is owed.')
+      );
   } else if (proof && !col && d.fields.some(f => f.name === 'Returned'))
     loanSummary(summary, rows, list);
   else if (proof) {
@@ -589,13 +613,15 @@ function records(col) {
   }
   const reports = reportControls({ el, field, row, note, button, details, input, select }, state);
   if (d.component) {
-    const inputs = rows.map(r => ({
-      date: r.values[d.component.date],
-      label: d.statements
-        ? `${r.values.Account} · ${r.values.Period} · ${r.source}`
-        : r.values[d.fields[0].name] || 'Unnamed',
-      value: d.statements ? state.facts[r.id].remaining : 1
-    }));
+    const inputs = rows
+      .filter(r => !r.deposit)
+      .map(r => ({
+        date: r.values[d.component.date],
+        label: d.statements
+          ? `${r.values.Account} · ${r.values.Period} · ${r.source}`
+          : r.values[d.fields[0].name] || 'Unnamed',
+        value: d.statements ? state.facts[r.id].remaining : 1
+      }));
     summary.append(windowView(d.component, inputs));
   }
   if (d.statements) summary.append(reports.statements());
@@ -663,6 +689,7 @@ function records(col) {
       );
     }
     for (const f of d.fields) {
+      if (record.deposit && ['Minimum', 'Due date'].includes(f.name)) continue;
       const cell = el('div');
       let value = record.values[f.name];
       if (f.kind === 'link' && value)

@@ -29,7 +29,7 @@ type option struct {
 }
 
 var (
-	financeGoal  = regexp.MustCompile(`\b(?:finances?|financial|money|credit cards?|bank accounts?|checking accounts?|savings accounts?)\b`)
+	financeGoal  = regexp.MustCompile(`\b(?:finances?|financial|money|credit cards?|bank accounts?|checking (?:and |& )?savings|checking accounts?|savings accounts?)\b`)
 	accountKinds = []struct {
 		option
 		pattern *regexp.Regexp
@@ -165,8 +165,37 @@ func (d *designDraft) amendScope(answers []selection) error {
 	return nil
 }
 
+// Initial discovery may change account types (including via amend/undo).
+// A deposit-only review must not acquire debt fields or a fictional card
+// source. A subsequent design edit cannot convert an installed schema.
+func (d *designDraft) alignAccounts() {
+	if !d.Design.Statements {
+		return
+	}
+	deposit := false
+	for _, v := range d.Brief.Scope {
+		if v.Name == "Credit cards" {
+			deposit = false
+			break
+		}
+		deposit = deposit || accountKind(v.Name)
+	}
+	d.Design.DepositsOnly = deposit
+	if deposit {
+		d.Design.ManualOnly = true
+		d.Design.Fields = slices.Clone(depositFields)
+	} else {
+		d.Design.Fields = slices.Clone(statementFields)
+	}
+}
+
 func (d *designDraft) discoverAnswer(text string) error {
 	if useDefaults(text) || text == "not sure" {
+		if d.Focus == "priorities" && slices.ContainsFunc(d.Brief.Scope, func(v selection) bool { return accountKind(v.Name) }) {
+			d.Design = statementDesign()
+			d.Design.ManualOnly = true
+			d.setTiming()
+		}
 		d.Focus = ""
 		return nil
 	}
