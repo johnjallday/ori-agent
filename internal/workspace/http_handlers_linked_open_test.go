@@ -29,7 +29,7 @@ func newLinkedOpenFixture(t *testing.T, id string) *linkedOpenFixture {
 	t.Setenv("ORI_NO_DESKTOP_OPEN", "0") // all launchers below are test recorders
 	store, ws, h := newFolderHandlerTest(t, id, id)
 	f := &linkedOpenFixture{h: h, store: store, id: ws.ID, root: t.TempDir()}
-	for _, name := range []string{"Song.rpp", "Alternate.RPP", "Notes.txt", ".hidden.rpp", "Executable.rpp", "Song.als", "Song.logicx", "Song.rpp-bak"} {
+	for _, name := range []string{"Song.rpp", "Alternate.RPP", "Notes.txt", ".hidden.rpp", "Executable.rpp", "Song.als", "Song.logicx", "Song.rpp-bak", "Beat.flp", "Session.ptx", "Session.ptf"} {
 		if err := os.WriteFile(filepath.Join(f.root, name), []byte("project"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -262,10 +262,15 @@ func TestLinkedOpenDispatchesExactSelection(t *testing.T) {
 	if token == "" || rows["Song.rpp"] == "" || rows["Song.als"] == "" {
 		t.Fatal("eligible rows have no selection")
 	}
-	if label := f.listActions(t, false)["Song.als"].OpenLabel; label != "Open in default app" {
-		t.Fatalf("set's open label %q", label)
+	// So do an FL Studio project and a Pro Tools session; an older Pro Tools
+	// session is no project (fl-studio-pro-tools-songs R12).
+	actions := f.listActions(t, false)
+	for _, name := range []string{"Song.als", "Beat.flp", "Session.ptx"} {
+		if rows[name] == "" || actions[name].OpenLabel != "Open in default app" {
+			t.Fatalf("%s's open: %q %+v", name, rows[name], actions[name])
+		}
 	}
-	for _, name := range []string{"Executable.rpp", "Bundle.rpp", "Pointer.rpp", "Song.logicx", "Song.rpp-bak"} {
+	for _, name := range []string{"Executable.rpp", "Bundle.rpp", "Pointer.rpp", "Song.logicx", "Song.rpp-bak", "Session.ptf"} {
 		if selection, ok := rows[name]; !ok || selection != "" {
 			t.Errorf("%s must be inert", name)
 		}

@@ -97,10 +97,11 @@ var capabilityRows = []CapabilityRow{
 			// the songs, or inside a project's data folder when its setting says
 			// so (Image-Line's manual, File settings). Pro Tools' Auto Backup
 			// keeps "Session File Backups" inside the session folder (tutorials;
-			// no page of Avid's was found).
-			{Name: "*.flp", Kind: MarkerGlob, Shape: ShapeAudio, Label: "FL Studio project", ProjectFormat: "fl-studio",
+			// no page of Avid's was found). Files opens either in the Mac's
+			// default app, as it does a REAPER session or a Live set.
+			{Name: "*.flp", Kind: MarkerGlob, Shape: ShapeAudio, Label: "FL Studio project", ProjectFormat: "fl-studio", LinkedDesktopDocument: true,
 				Backup: BackupFolder{Name: "Backup", Anywhere: true}},
-			{Name: "*.ptx", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Pro Tools session", ProjectFormat: "pro-tools",
+			{Name: "*.ptx", Kind: MarkerGlob, Shape: ShapeAudio, Label: "Pro Tools session", ProjectFormat: "pro-tools", LinkedDesktopDocument: true,
 				Backup: BackupFolder{Name: "Session File Backups"}},
 		},
 		Tools: []Tool{
