@@ -518,6 +518,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       text
     );
   visit.accepts = text =>
+    (!draft?.id && (designReply(text, true) || designIntent(text) === 'build')) ||
     reframe(text) ||
     draft?.interview?.replies?.includes(text) ||
     designReply(text, Boolean(draft?.focus));
@@ -803,6 +804,66 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       })
     );
   }
+  function showStarters() {
+    // Selecting an example is a local, explicit design choice, not a chat
+    // message or consent to send the workspace name to an advisor.
+    const choose = text => run(() => turn('begin', text, { localOnly: true }));
+    const question = node(
+      'h3',
+      draft.changing ? 'What would you like to change?' : 'What would you like to track?'
+    );
+    const choices = node('div', '');
+    choices.className = 'workspace-design-answers';
+    if (draft.changing) {
+      for (const edit of draft.edit_options) choices.append(action(edit, () => choose(edit)));
+    } else {
+      for (const [label, goal] of [
+        ['Personal finances', 'Manage my personal finances'],
+        ['Library loans', 'Track library loans with due dates'],
+        ['Music projects', 'Track music production projects']
+      ])
+        choices.append(action(label, () => choose(goal)));
+      const other = node('details', '');
+      const form = node('form', '');
+      const label = node('label', 'Topic');
+      const topic = node('input', '');
+      topic.className = 'form-control';
+      topic.maxLength = 40;
+      topic.required = true;
+      topic.placeholder = 'For example, garden harvests';
+      topic.autocomplete = 'off';
+      const submit = node('button', 'Use this topic');
+      submit.type = 'submit';
+      submit.className = 'modern-btn modern-btn-primary';
+      label.append(topic);
+      form.className = 'workspace-design-actions';
+      form.append(label, submit);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const name = topic.value.trim();
+        if (!/^[\p{L}][\p{L} -]*$/u.test(name)) {
+          status.textContent = 'Use a short topic with letters, spaces or hyphens only.';
+          topic.focus();
+          return;
+        }
+        void choose(`Track ${name}`);
+      });
+      other.append(node('summary', 'Something else'), form);
+      choices.append(other);
+    }
+    body.replaceChildren(question, choices);
+    readingTarget = question;
+    status.textContent = draft.changing
+      ? 'Choose an edit or describe a change below. Your current design stays active until you approve a new version.'
+      : 'Choose an example or enter a topic. No private records needed.';
+    controls.replaceChildren(action('Cancel', () => finish('Nothing changed.')));
+    visit.reply = text => {
+      if (/^(cancel|pause)$/i.test(text)) return finish('Nothing changed.');
+      if (!draft.changing && !designIntent(text) && /^[\p{L} -]{1,40}$/u.test(text))
+        text = `Track ${text}`;
+      return choose(text);
+    };
+  }
   async function start() {
     info = await request(id, { action: 'start' });
     if (!current()) return;
@@ -833,7 +894,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     if (!current()) return;
     if (resume && !draft.id && draft.has_needs) return turn('needs');
     if (draft.id) {
-      if (resume) return turn('resume');
+      if (resume || !goal) return turn('resume');
       status.textContent =
         'There’s a draft here already. Resume it or start over with this request.';
       controls.append(
@@ -867,6 +928,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
         action('Cancel', () => finish('Nothing sent.'))
       );
     } else if (goal) await turn('begin', goal);
+    else if (!resume) showStarters();
     else finish('No pending draft. Tell me what you’d like to track.');
   }
   void run(start);
@@ -874,9 +936,14 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
 
 // Render the ordinary chrome around a stable host. Moving or reparenting a
 // loaded iframe reloads it, discarding an in-progress form during roster polls.
-export function renderWithDesign(container, ws, header, body, enabled) {
+export function renderWithDesign(container, ws, header, body, enabled, reviewManager) {
   const live = container.querySelector?.(':scope > .workspace-design-slot');
-  if (enabled && live?.dataset?.workspace === ws.id) {
+  const visible = enabled || reviewManager;
+  if (
+    visible &&
+    live?.dataset?.workspace === ws.id &&
+    Boolean(live.needsManager) === Boolean(reviewManager)
+  ) {
     for (const child of [...container.childNodes]) if (child !== live) child.remove();
     live.insertAdjacentHTML('beforebegin', header);
     live.insertAdjacentHTML('afterend', body);
@@ -884,11 +951,25 @@ export function renderWithDesign(container, ws, header, body, enabled) {
   }
   live?.dispose?.();
   container.innerHTML =
-    header + (enabled ? '<div class="workspace-design-slot"></div>' : '') + body;
-  if (!enabled) return;
+    header + (visible ? '<div class="workspace-design-slot"></div>' : '') + body;
+  if (!visible) return;
   const host = container.querySelector?.(':scope > .workspace-design-slot');
   if (!host?.replaceChildren) return;
   host.dataset.workspace = ws.id;
+  if (reviewManager) {
+    host.needsManager = true;
+    const details = node('details', '');
+    details.append(
+      node('summary', 'Design this workspace'),
+      node(
+        'p',
+        'A manager helps you choose what to track. Review the hire first, then return here to start designing.'
+      ),
+      action('Review manager setup', reviewManager)
+    );
+    host.append(details);
+    return;
+  }
   const abort = new AbortController();
   const refresh = event => {
     if (event?.detail?.id && event.detail.id !== ws.id) return;
@@ -999,10 +1080,26 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
   if (!current()) return;
   host.stop?.();
   host.replaceChildren();
-  function open(vault, resume) {
+  function open(vault, resume, initialGoal = '') {
     const panel = window.PersonalAssistantPanel;
-    if (!panel?.openWorkspaceConversation(host, ws.id)) return;
-    beginDesign(ws, resume ? '' : goal, panel.recipientName(), vault, resume);
+    if (!current() || !panel?.openWorkspaceConversation(host, ws.id)) return;
+    beginDesign(ws, initialGoal, panel.recipientName(), vault, resume);
+  }
+  function offerStart(vault, changing = false) {
+    const continuing = !changing && goal && (carry || designIntent(goal) === 'build');
+    const start = () => open(vault, false, continuing ? goal : '');
+    host.append(
+      action(
+        continuing ? 'Continue designing this workspace' : 'Design this workspace',
+        start,
+        !changing
+      )
+    );
+    if (!continuing && !changing && location.hash === '#design-workspace') {
+      history.replaceState(history.state, '', location.pathname + location.search);
+      start();
+    }
+    return continuing;
   }
   const selected =
     receipt?.vault || host.selected || (details.vaults.length === 1 ? details.vaults[0].id : '');
@@ -1026,14 +1123,10 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
       );
     } else {
       if (status.id) host.append(action('Resume workspace design', () => open(selected, true)));
-      else if (status.has_needs) host.append(action('Still wanted', () => open(selected, true)));
-      if (status.changing) mountSurface(host, ws, choice, receipt);
-      if (!status.id && !status.changing) {
-        if (carry || designIntent(goal) === 'build')
-          host.append(
-            action('Continue designing this workspace', () => open(selected, false), true)
-          );
-        else
+      else {
+        const continuing = offerStart(selected, status.changing);
+        if (status.has_needs) host.append(action('Still wanted', () => open(selected, true)));
+        if (!status.changing && !continuing)
           host.append(
             action('Use a private blueprint', () => {
               host.replaceChildren();
@@ -1041,9 +1134,9 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
             })
           );
       }
+      if (status.changing) mountSurface(host, ws, choice, receipt);
     }
-  } else if (carry || designIntent(goal) === 'build')
-    host.append(action('Continue designing this workspace', () => open('', false), true));
+  } else offerStart('');
   if (details.vaults.length > 1) {
     const chooser = node('details', '');
     chooser.append(node('summary', 'Choose a Vault for this workspace'));

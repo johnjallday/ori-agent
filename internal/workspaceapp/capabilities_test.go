@@ -5,6 +5,34 @@ import (
 	"testing"
 )
 
+func TestDesignEntryOffersOnlyReviewableChanges(t *testing.T) {
+	h, c := fixture(t)
+	if len(guided(t, h, &c, "status", "", 200).EditOptions) > 0 {
+		t.Fatal("no active design")
+	}
+	guided(t, h, &c, "begin", "Review credit cards monthly", 200)
+	guided(t, h, &c, "activate", "", 200)
+	r := guided(t, h, &c, "status", "", 200)
+	if !reflect.DeepEqual(r.EditOptions, []string{"Add a dashboard", "Put unfinished entries first"}) || r.Proposal != nil || r.Brief != nil {
+		t.Fatal(r)
+	}
+	for _, change := range r.EditOptions {
+		preview := guided(t, h, &c, "begin", change, 200)
+		if preview.Review == "" || len(preview.Changes) == 0 {
+			t.Fatal("edit bypassed review")
+		}
+		if len(guided(t, h, &c, "status", "", 200).EditOptions) > 0 {
+			t.Fatal("must resume pending draft")
+		}
+		guided(t, h, &c, "cancel", "", 200)
+	}
+	guided(t, h, &c, "begin", r.EditOptions[1], 200)
+	guided(t, h, &c, "activate", "", 200)
+	if got := guided(t, h, &c, "status", "", 200).EditOptions; !reflect.DeepEqual(got, []string{"Use a list instead"}) {
+		t.Fatal(got)
+	}
+}
+
 func TestEquivalentStatementGoalsUseTheSameWorkingDesign(t *testing.T) {
 	for _, tc := range []struct{ start, clarification string }{
 		{"I have four credit cards. Help me review them every month, see what I still owe, and spot subscriptions that got more expensive.", ""},

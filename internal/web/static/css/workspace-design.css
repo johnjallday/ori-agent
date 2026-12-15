@@ -1,3 +1,19 @@
+[data-design-start].modern-btn {
+  transition: none;
+}
+[data-design-start][aria-pressed="false"] span {
+  display: none;
+}
+.workspace-design-answers form {
+  align-items: flex-end;
+}
+.workspace-design-answers label {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.workspace-design-slot > button {
+  margin: 0 0.5rem 0.5rem 0;
+}
 .workspace-design-slot:empty {
   display: none;
 }

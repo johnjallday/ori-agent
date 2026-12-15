@@ -47,6 +47,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     };
     const snap = (name: string) => page.screenshot({ path: info.outputPath(`${name}.png`) });
     const card = page.locator('.workspace-design').last();
+    const invitation = card.getByRole('button', { name: 'Design this workspace', exact: true });
     const mutations: string[] = [];
     page.on('request', r => {
       if (r.url().endsWith('/api/workspace-app')) {
@@ -69,10 +70,10 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     });
     await say(goal);
     await expect(page.getByText('I can help with that.', { exact: true })).toHaveCount(2);
-    await expect(button('Design this workspace')).toHaveCount(0);
+    await expect(invitation).toHaveCount(0);
     expect(mutations).toEqual([]);
     await say('I want to manage my personal finances.');
-    await button('Design this workspace').press('Enter');
+    await invitation.press('Enter');
     await button('Review new workspace').click();
     const dialog = page.locator('#nameWorkspaceModal');
     await dialog.locator('#newWorkspaceName').fill('Personal Finance');
@@ -97,7 +98,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
       'Create a workspace to review credit card statements monthly.'
     ].entries()) {
       await say(opening);
-      if (index === 1 || index === 2) await button('Design this workspace').click();
+      if (index === 1 || index === 2) await invitation.click();
       await expect(card).toContainText('Suggested frequency: monthly');
       await expect(card).toContainText('Manual statement review');
       await expect(card).not.toContainText(/upload|how many/i);
@@ -109,7 +110,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await say('I have four credit cards.');
     await expect(page.locator('#personalAssistantPanel')).toContainText('I can help with that.');
     await say('Help me review them every month.');
-    await button('Design this workspace').click();
+    await invitation.click();
     await expect(card).toContainText('Card 1 of 4');
     await expect(card).toContainText('Suggested frequency: monthly');
     await discard();
@@ -124,11 +125,11 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
           (await (await request.get(`/api/workspaces/${workspace}/notes`)).json()).notes?.length
       )
       .toBe(1);
-    await expect(button('Design this workspace')).toHaveCount(0);
+    await expect(invitation).toHaveCount(0);
     expect(mutations.slice(before).filter(action => action !== 'access')).toEqual([]);
     await snap('ordinary-chat');
     await say('I want to manage my personal finances.');
-    await button('Design this workspace').click();
+    await invitation.click();
     const choices = card.locator('.discovery-choices');
     await choices.getByLabel('Credit cards', { exact: true }).press('Space');
     await choices.getByLabel('Credit cards count').fill('4');
@@ -196,16 +197,74 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     expect(mutations.filter(m => m === 'activate')).toHaveLength(1);
     await button('Done').click();
     await button('Close personal assistant').click();
+    const design = page
+      .locator('.workspace-design-slot')
+      .getByRole('button', { name: 'Design this workspace' });
+    await design.click();
+    await expect(card).toContainText('What would you like to change?');
+    await snap('active-edit-options');
+    await button('Add a dashboard').click();
+    await expect(card).toContainText('Add search and chart');
+    await button('Cancel design').click();
+    await expect(card).toContainText('Draft discarded');
+    await button('Close personal assistant').click();
+    await expect(app.getByRole('button', { name: 'Add statement' })).toBeVisible();
+    await page.goto('/?view=map');
+    await button('New Workspace').click();
+    const guided = dialog.getByRole('button', { name: 'Design with Ori', exact: true });
+    await dialog.locator('#newWorkspaceName').fill('Click only');
+    await guided.press('Enter');
+    await expect(guided).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.locator('[data-creation-material]')).toBeHidden();
+    await expect(dialog).toContainText('one new manager');
+    await snap('new-workspace-design');
+    const beforeStarter = mutations.filter(m => m === 'begin').length;
+    await dialog.getByRole('button', { name: 'Create with manager' }).click();
+    await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+    await expect(card).toContainText('What would you like to track?');
+    await expect(page).not.toHaveURL(/#design-workspace/);
+    await snap('starter');
+    expect(mutations.filter(m => m === 'begin')).toHaveLength(beforeStarter);
+    await button('Personal finances').tap();
+    await expect(card).toContainText('What would you like to keep track of?');
+    await discard();
+    await button('Close personal assistant').click();
     await page.goto('/?view=map');
     await button('New Workspace').click();
     await dialog.locator('#newWorkspaceName').fill('Projects');
+    await guided.click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await button('New Workspace').click();
+    await expect(guided).toHaveAttribute('aria-pressed', 'false');
+    await expect(dialog.locator('[data-creation-material]')).toBeVisible();
     await dialog.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
-    await button('Hire a manager').click();
+    await page
+      .locator('.workspace-design-slot summary')
+      .filter({ hasText: 'Design this workspace' })
+      .click();
+    await expect(button('Hire a manager')).toBeVisible();
+    await button('Review manager setup').click();
     await page.locator('#addAgentModal #createAgentBtn').click();
     await expect(page.locator('#addAgentModal')).toBeHidden({ timeout: 15000 });
     await page.reload();
-    await button('Ask your assistant').click();
+    await expect(button('Use a private blueprint')).toBeVisible();
+    await snap('overview-design');
+    await design.press('Enter');
+    await button('Library loans').click();
+    await button('I only borrow').click();
+    await expect(card).toContainText('Preview · fictional example');
+    await discard();
+    await button('Close personal assistant').click();
+    await design.click();
+    await card.getByText('Something else', { exact: true }).click();
+    const topic = card.getByLabel('Topic', { exact: true });
+    await topic.fill('Garden harvests');
+    await snap('custom-topic');
+    await topic.press('Enter');
+    await expect(card.locator('.discovery-question')).toContainText('Garden harvests');
+    await discard();
+    expect(mutations.filter(m => m === 'activate')).toHaveLength(1);
     for (const [subject, answer, name] of [
       ['library loans with due dates', 'Shelf code', 'library'],
       ['music production projects', 'Mix reference', 'music']

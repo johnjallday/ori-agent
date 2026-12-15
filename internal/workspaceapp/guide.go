@@ -34,6 +34,7 @@ type designDraft struct {
 }
 
 type guideReply struct {
+	EditOptions  []string          `json:"edit_options,omitempty"`
 	HasNeeds     bool              `json:"has_needs,omitempty"`
 	Needs        []needDescription `json:"needs,omitempty"`
 	ScopeOptions []option          `json:"scope_options,omitempty"`
@@ -336,6 +337,16 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 	if c.Mode == "status" {
 		if pending != nil {
 			reply.ID = pending.ID
+		} else if active := out.Active; active != nil {
+			// Offer only supported edits, never the active records or field values.
+			if active.Dashboard {
+				reply.EditOptions = append(reply.EditOptions, "Use a list instead")
+			} else {
+				reply.EditOptions = append(reply.EditOptions, "Add a dashboard")
+			}
+			if active.first("check") != "" && !active.PendingFirst {
+				reply.EditOptions = append(reply.EditOptions, "Put unfinished entries first")
+			}
 		}
 		send(w, reply)
 		return

@@ -84,30 +84,39 @@ function mount(dialog) {
   const field = form.querySelector('[data-creation-material]');
   let busy, reference, blocked, submission, finished;
   let designRequest = '';
-  const designNote = document.createElement('p');
-  designNote.hidden = true;
-  field.before(designNote);
+  const designChoice = form.querySelector('[data-design-choice]');
+  const designStart = designChoice.querySelector('[data-design-start]');
+  const designNote = designChoice.querySelector('p');
+  const designHelp = designNote.textContent;
+  const withManager = () =>
+    Boolean(designRequest) || designStart.getAttribute('aria-pressed') === 'true';
+  designStart.addEventListener('click', () => {
+    designStart.setAttribute('aria-pressed', String(!withManager()));
+    paint();
+  });
   dialog.addEventListener('workspace-design-request', event => {
     if (busy || reference || blocked) return;
     designRequest = event.detail;
-    designNote.textContent = `Create a blank workspace with one new Manager using your default model. Then review this design there: ${designRequest}. No tracker or routine starts until you approve it.`;
-    designNote.hidden = false;
     paint();
   });
   const material = mountCreationMaterial(field, name, paint);
 
   function paint() {
     name.disabled = field.disabled = busy || blocked || !!reference || finished;
-    field.hidden = blocked || !!reference || finished;
+    const designing = withManager();
+    field.hidden = blocked || !!reference || finished || designing;
+    designChoice.hidden =
+      blocked || !!reference || finished || !!material.folder || material.files.length > 0;
+    designStart.hidden = Boolean(designRequest);
+    designStart.disabled = busy || material.picking;
+    designNote.textContent = designing
+      ? `Create a blank workspace with one new manager using your default model. ${designRequest ? `Then review this design: ${designRequest}` : 'Then choose a starting point on Overview.'} Nothing is built or scheduled without your review.`
+      : designHelp;
     cancel.disabled = review.disabled = busy;
     review.hidden = !blocked && !reference;
     cancel.textContent = reference || blocked || finished ? 'Close' : 'Cancel';
     submit.hidden = finished;
-    submit.textContent = reference
-      ? 'Check status'
-      : designRequest
-        ? 'Create with manager'
-        : 'Create';
+    submit.textContent = reference ? 'Check status' : designing ? 'Create with manager' : 'Create';
     submit.disabled =
       busy ||
       blocked ||
@@ -153,8 +162,8 @@ function mount(dialog) {
   dialog.addEventListener('hidden.bs.modal', () => material.reset());
   dialog.addEventListener('hidden.bs.modal', () => {
     designRequest = '';
-    designNote.hidden = true;
-    designNote.textContent = '';
+    designStart.setAttribute('aria-pressed', 'false');
+    designNote.textContent = designHelp;
   });
   review.addEventListener('click', () => {
     dialog.addEventListener(
@@ -202,7 +211,7 @@ function mount(dialog) {
             material.id,
             material.folder,
             twin.action === 'fresh',
-            Boolean(designRequest)
+            withManager()
           );
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);
@@ -211,6 +220,7 @@ function mount(dialog) {
             reference: reviewed,
             files: [...material.files],
             folder: material.folder,
+            guided: withManager() && !designRequest,
             designRequest
           };
         }
@@ -250,7 +260,9 @@ function mount(dialog) {
           (!submission.folder || link === 'linked')
         ) {
           finished = true;
-          window.location.assign(route);
+          // This fragment opens the local chooser only. It carries no goal,
+          // credentials or permission to create a draft.
+          window.location.assign(submission.guided ? `${route}#design-workspace` : route);
           return;
         }
         previous.textContent = `Open ${outcome.result.folder.name}`;
