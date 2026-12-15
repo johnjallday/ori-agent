@@ -1,0 +1,234 @@
+// A small, closed vocabulary of local projections. Collection names and field
+// values are data, never expressions, selectors, markup or action names.
+import {
+  collectionPeriod,
+  format,
+  groupRows,
+  previous,
+  statementPeriod
+} from './workspace-app-reports.js';
+
+export function localDay(now, offset = 0) {
+  const date = new Date(now);
+  date.setDate(date.getDate() + offset);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map(n => String(n).padStart(2, '0'))
+    .join('-');
+}
+const money = cents => `$${format(BigInt(cents))}`;
+const lastPeriod = (rows, today) =>
+  rows
+    .map(r => r.values.Period)
+    .sort()
+    .at(-1) || today.slice(0, 7);
+const has = (d, field) => d.fields.some(f => f.name === field);
+
+export function question(state, text, now = new Date()) {
+  const d = state.active;
+  const t = text
+    .toLowerCase()
+    .trim()
+    .replace(/[?.!]+$/, '');
+  const rows = state.records || [];
+  const today = localDay(now);
+  const month =
+    t.match(/\b\d{4}-(?:0[1-9]|1[0-2])\b/)?.[0] || (d.statements ? lastPeriod(rows, today) : '');
+  if (d.statements) {
+    if (/\b(owe|owed|outstanding|balances?|deposits?)\b/.test(t))
+      return { kind: 'balances', month };
+    if (/\b(unreviewed|not reviewed|haven['’]t (?:i )?reviewed|need review|missing)\b/.test(t))
+      return { kind: 'review', month };
+    if (/\b(subscriptions?|recurring|more expensive|price increases?)\b/.test(t))
+      return { kind: 'recurring', month, increases: /expensive|increase/.test(t) };
+    if (/\b(spend|spent|spending|category chart)\b/.test(t)) return { kind: 'spending', month };
+  }
+  if (/\b(overdue|upcoming|due|next week)\b/.test(t)) {
+    return {
+      kind: 'dates',
+      window: t.includes('overdue')
+        ? 'overdue'
+        : t.includes('next week')
+          ? 'week'
+          : t.includes('tomorrow')
+            ? 'tomorrow'
+            : t.includes('today')
+              ? 'today'
+              : 'upcoming'
+    };
+  }
+  if (has(d, 'Status') && t.includes('by status')) return { kind: 'group', field: 'Status' };
+  const status =
+    t.match(/(?:filter (?:to|by)|status(?: is|:)?|only)\s+(.+)/)?.[1] ||
+    t.match(/\b(mixing|mastering)\b/)?.[1];
+  if (status && has(d, 'Status')) return { kind: 'records', field: 'Status', value: status };
+  const measure = d.fields.find(f => f.kind === 'number' && t.includes(f.name.toLowerCase()));
+  if (!d.statements && /\b(total|sum)\b/.test(t) && measure)
+    return { kind: 'total', field: measure.name, month };
+  if (
+    /^(show|list|how many|summarize|what)\b/.test(t) &&
+    (t.includes(d.collection.toLowerCase()) ||
+      /\b(records|entries|summary|books|projects|statements)\b/.test(t))
+  )
+    return { kind: 'records' };
+  return null;
+}
+
+export function recordLabel(r) {
+  return Object.entries(r.values)
+    .filter(([, v]) => v)
+    .map(([name, v]) => `${name}: ${v}`)
+    .join(' · ');
+}
+const source = r => ({ id: r.id, label: recordLabel(r) });
+function dated(state, rows, query, now) {
+  const d = state.active;
+  const dates = d.fields.filter(f => f.kind === 'date');
+  const key = dates.find(f => f.name === 'Due date')?.name || (dates.length === 1 && dates[0].name);
+  if (!key)
+    return {
+      title: 'Choose a date field',
+      note: 'Use Design this workspace to review adding a Due date field.'
+    };
+  const day = localDay(now);
+  const monday = 7 - ((now.getDay() + 6) % 7);
+  const [start, end] = {
+    overdue: ['', day],
+    week: [localDay(now, monday), localDay(now, monday + 7)],
+    tomorrow: [localDay(now, 1), localDay(now, 2)],
+    today: [day, localDay(now, 1)],
+    upcoming: [day, '']
+  }[query.window];
+  const open = rows.filter(
+    r =>
+      !r.deposit &&
+      r.values.Returned !== 'true' &&
+      r.values.Completed !== 'true' &&
+      state.facts?.[r.id]?.remaining !== 0
+  );
+  const items = open
+    .filter(r => r.values[key] && r.values[key] >= start && (!end || r.values[key] < end))
+    .sort((a, b) => a.values[key].localeCompare(b.values[key]))
+    .map(source);
+  const missing = open.filter(r => !r.values[key]).length;
+  return {
+    title: `${key} · ${items.length} matching`,
+    note: `${start ? `From ${start}` : ''}${end ? ` before ${end}` : ''} · ${missing} missing dates excluded.`,
+    items
+  };
+}
+
+function ledger(state, query) {
+  const { kind, month, filter } = query;
+  const data = statementPeriod(state, month, filter);
+  const rows = new Map((state.records || []).map(r => [r.id, r]));
+  const bills = data.evidence.map(e => rows.get(e.id)).filter(Boolean);
+  if (kind === 'spending') {
+    if (!state.active.analysis) {
+      const note = !state.active.transactions
+        ? 'Open Design this workspace and request Add linked transactions.'
+        : !bills.length
+          ? 'Enter a statement, then add a transaction with a category.'
+          : !state.categorized
+            ? 'Categorize a manual transaction or link a posted charge first. Balances are not spending.'
+            : 'Open Still wanted or Design this workspace to review adding a spending chart.';
+      return { title: 'Spending by category needs setup', note };
+    }
+    const prior = statementPeriod(state, previous(month), filter);
+    return {
+      title: `Spending by category · ${month}`,
+      note: `${data.comparable ? 'Reviewed issuer records' : 'Partial coverage'} · Manual entries are not issuer evidence. No balances or payments.`,
+      chart: {
+        items: data.included,
+        prior: data.comparable && prior.comparable ? prior.included : null,
+        month
+      },
+      items: data.gaps
+    };
+  }
+  if (kind === 'recurring') {
+    const items = [];
+    for (const bill of bills)
+      for (const pair of state.candidates?.[bill.id] || []) {
+        if (query.increases && pair.after.cents <= pair.before.cents) continue;
+        const label = `${bill.values.Account} · ${pair.merchant} · ${money(pair.before.cents)} → ${money(pair.after.cents)}`;
+        items.push(
+          { id: bill.id, label: `${label} · ${pair.after.date} (${pair.after.ref})` },
+          {
+            id: pair.prior_id,
+            label: `Earlier charge · ${pair.merchant} · ${pair.before.date} (${pair.before.ref})`
+          }
+        );
+      }
+    return {
+      title: `Recurring-charge candidates${query.increases ? ' · increases' : ''} · ${month}`,
+      note: `${items.length ? 'Not confirmed subscriptions.' : 'Insufficient evidence for a match.'} Only unique posted charges in adjacent reviewed months.`,
+      items
+    };
+  }
+  const missing = data.evidence.filter(e => !rows.get(e.id)?.values.Balance);
+  const incomplete = bills.filter(r => r.values.Balance && !r.deposit && !r.values['Due date']);
+  const unreviewed = bills.filter(
+    r => r.values.Balance && (r.deposit || r.values['Due date']) && r.values.Reviewed !== 'true'
+  );
+  if (kind === 'review')
+    return {
+      title: `${month} · ${unreviewed.length} unreviewed · ${missing.length} missing · ${incomplete.length} incomplete`,
+      note: 'Payment coverage does not mark a statement reviewed.',
+      items: [
+        ...unreviewed.map(source),
+        ...incomplete.map(r => ({ id: r.id, label: `Missing due date · ${r.values.Account}` })),
+        ...missing
+      ]
+    };
+  const count = data.known - data.depositCount;
+  const balance = state.active.deposits_only
+    ? ''
+    : `${count ? money(data.owed) : 'Unknown'} known outstanding across ${count} statements`;
+  const deposits = data.depositCount
+    ? `Deposit balances · ${money(data.deposits)}`
+    : state.active.deposits_only
+      ? 'Deposit balances unknown'
+      : '';
+  return {
+    title: [balance, deposits].filter(Boolean).join(' · '),
+    note: `${month} · ${data.known} of ${data.expected} accounts with balances${!data.known || data.known < data.expected ? ' · Incomplete' : ''}. Only posted payments reduce what’s owed.`,
+    items: data.evidence.map(e => ({
+      id: e.id,
+      label: [e.label, ...(state.insights?.[e.id] || [])].join(' · ')
+    }))
+  };
+}
+
+export function answer(state, query, now = new Date()) {
+  const d = state.active;
+  let rows = state.records || [];
+  if (['spending', 'recurring', 'review', 'balances'].includes(query.kind))
+    return ledger(state, query);
+  if (query.kind === 'dates') return dated(state, rows, query, now);
+  if (query.kind === 'total' || query.kind === 'group') {
+    const total = query.kind === 'total';
+    const { items, gaps } = collectionPeriod(rows, {
+      month: query.month,
+      date: d.fields.find(f => f.kind === 'date')?.name,
+      group: total ? '' : query.field,
+      measure: total ? query.field : '',
+      search: '',
+      parents: new Map()
+    });
+    const { groups, total: value } = groupRows(items);
+    return {
+      title: total
+        ? `${query.field} · ${items.length ? format(value, 4) : 'Unknown'}`
+        : `Grouped by ${query.field}`,
+      note: total
+        ? `${gaps.length} missing dates or values excluded.`
+        : [...groups].map(([name, g]) => `${name}: ${g.value}`).join(' · '),
+      items: [...items, ...gaps]
+    };
+  }
+  if (query.field) rows = rows.filter(r => r.values[query.field]?.toLowerCase() === query.value);
+  return {
+    title: `${d.collection} · ${rows.length} matching${query.value ? ' · ' + query.value : ''}`,
+    items: rows.map(source)
+  };
+}

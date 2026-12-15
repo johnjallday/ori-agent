@@ -893,7 +893,7 @@ function draw() {
   root.replaceChildren();
   if (proof && state.active) {
     questions = operations(
-      { el, row, input, field, select, button, details, note, run, verify, change },
+      { el, row, input, field, select, button, details, note, run, verify, change, report },
       state
     );
     root.append(questions.area);

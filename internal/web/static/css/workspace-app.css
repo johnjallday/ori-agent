@@ -74,6 +74,12 @@ body {
   text-align: start;
   overflow-wrap: anywhere;
 }
+.record-answer > button {
+  display: block;
+  margin: 0.5rem 0;
+  width: 100%;
+  font-weight: 500;
+}
 .record-answer:not(:empty) {
   padding: 0.2rem 1rem;
   background: var(--wash);

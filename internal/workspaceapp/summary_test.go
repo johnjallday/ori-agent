@@ -5,6 +5,11 @@ import (
 	"testing"
 )
 
+func (s State) insights(r Record) []string {
+	lines, _ := s.statementInsights(r)
+	return lines
+}
+
 func TestExcludedPostingCannotSupportSubscriptionComparison(t *testing.T) {
 	s := statementState(t)
 	s.Active.Transactions = true
@@ -21,10 +26,14 @@ func TestExcludedPostingCannotSupportSubscriptionComparison(t *testing.T) {
 	if !increase() {
 		t.Fatal("missing comparison")
 	}
+	_, pairs := s.statementInsights(s.Records[0])
+	if len(pairs) != 1 || pairs[0].PriorID != s.Records[1].ID || pairs[0].Merchant != "CloudMusic" || pairs[0].Before.Cents != 900 || pairs[0].After.Cents != 1200 {
+		t.Fatal("missing comparable sources", pairs)
+	}
 	if err := s.linkCharge(command{ID: s.Records[1].ID, Mode: "exclude", Values: map[string]string{"ref": "b1"}}); err != nil {
 		t.Fatal(err)
 	}
-	if increase() {
+	if _, pairs := s.statementInsights(s.Records[0]); increase() || len(pairs) != 0 {
 		t.Fatal("excluded evidence in comparison")
 	}
 }

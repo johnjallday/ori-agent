@@ -19,7 +19,7 @@ test('ask privately on Overview without submitting a chat turn', async ({
   const model = 'ori-discovery-test';
   const wire = await watchDesignModel(model, marker, true);
   const mobile = process.env.ORI_CAPABILITIES_MOBILE === '1';
-  const { app, pane } = recordsOnOverview(page);
+  const { app, pane, teach, press, read, issuer } = recordsOnOverview(page);
   const answer = pane.locator('.record-answer');
   const card = page.locator('.workspace-design').last();
   const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
@@ -30,8 +30,11 @@ test('ask privately on Overview without submitting a chat turn', async ({
   });
   const snap = async (name: string) => {
     await expect(page.locator('body')).not.toContainText(marker);
-    if (await pane.count())
+    if (await pane.count()) {
       expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name).toBe(true);
+      await expect.poll(async () => (await answer.boundingBox())?.y).toBeGreaterThan(55);
+      await expect.poll(async () => (await answer.boundingBox())?.y).toBeLessThan(480);
+    }
     await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
   };
   const create = async (name: string) => {
@@ -80,6 +83,40 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await button('Ask privately').click();
     await expect(answer).toContainText('Which records');
     await snap('clarify');
+    for (const name of ['Pine Green', 'Pine Blue', 'Vista Gold', 'Vista Gray']) await teach(name);
+    const ask = async (text: string) => {
+      await app.getByLabel('Ask about these records').fill(text);
+      await press('Ask privately');
+    };
+    await say('How much do I owe?');
+    await expect(answer).toContainText('$220.00 known outstanding across 3 statements');
+    await expect(answer).toContainText('3 of 4 accounts');
+    await expect(answer).toContainText('scheduled');
+    await expect(answer).toContainText('Minimum covered');
+    await snap('partial-total');
+    await ask("Which cards haven't I reviewed?");
+    await expect(answer).toContainText('3 unreviewed · 1 missing');
+    await snap('review');
+    await ask('Show my spending by category');
+    await expect(answer).toContainText('Add linked transactions');
+    await snap('no-chart');
+    const bill = pane.locator('article').filter({ hasText: 'Possible duplicate' }).first();
+    await press('Mark reviewed', bill);
+    const pine = issuer('Pine Green');
+    await pine.getByLabel('Fictional portal').selectOption('prior');
+    await press('Update portal', pine);
+    await read(pine);
+    const prior = pane.locator('article').filter({ hasText: 'b1 · CloudMusic' });
+    await ask('Show my subscriptions');
+    await expect(answer).toContainText('Insufficient evidence');
+    await press('Mark reviewed', prior);
+    await ask('Show my subscriptions');
+    await expect(answer).toContainText('Not confirmed subscriptions');
+    await ask('What got more expensive?');
+    await expect(answer).toContainText('CloudMusic · $9.00 → $12.00');
+    await answer.getByRole('button', { name: /Earlier charge/ }).click();
+    await expect(answer).toContainText('Period: 2030-04');
+    await snap('candidates');
     const { vaults } = await (await request.get('/api/vault/vaults')).json();
     expect((await request.post(`/api/vault/lock?vault_id=${vaults[0].id}`)).ok()).toBeTruthy();
     await expect(page.locator('iframe.workspace-records')).toHaveCount(0, { timeout: 9000 });

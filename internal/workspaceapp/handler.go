@@ -78,16 +78,17 @@ type choice struct {
 }
 type response struct {
 	State
-	Changes  []string                     `json:"changes,omitempty"`
-	Facts    map[string]statementFacts    `json:"facts,omitempty"`
-	Pages    map[string]map[string]string `json:"pages,omitempty"`
-	Insights map[string][]string          `json:"insights,omitempty"`
-	Revision int64                        `json:"revision"`
-	Proposal *Design                      `json:"proposal,omitempty"`
-	Sample   map[string]string            `json:"sample,omitempty"`
-	Results  map[string]string            `json:"results,omitempty"`
-	Example  string                       `json:"example,omitempty"`
-	Review   string                       `json:"review,omitempty"`
+	Changes    []string                        `json:"changes,omitempty"`
+	Facts      map[string]statementFacts       `json:"facts,omitempty"`
+	Pages      map[string]map[string]string    `json:"pages,omitempty"`
+	Insights   map[string][]string             `json:"insights,omitempty"`
+	Candidates map[string][]recurringCandidate `json:"candidates,omitempty"`
+	Revision   int64                           `json:"revision"`
+	Proposal   *Design                         `json:"proposal,omitempty"`
+	Sample     map[string]string               `json:"sample,omitempty"`
+	Results    map[string]string               `json:"results,omitempty"`
+	Example    string                          `json:"example,omitempty"`
+	Review     string                          `json:"review,omitempty"`
 }
 
 func (h *Handler) resolve(ctx context.Context, owner, id string, auto bool) (*workspace.Workspace, error) {
@@ -120,9 +121,10 @@ func (out response) render(w http.ResponseWriter) {
 	if out.Active != nil && out.Active.Statements {
 		out.Insights = map[string][]string{}
 		out.Facts = map[string]statementFacts{}
+		out.Candidates = map[string][]recurringCandidate{}
 		out.Pages = map[string]map[string]string{}
 		for _, r := range out.Records {
-			out.Insights[r.ID] = out.insights(r)
+			out.Insights[r.ID], out.Candidates[r.ID] = out.statementInsights(r)
 			out.Facts[r.ID] = out.facts(r)
 		}
 		for _, p := range out.Sources {
