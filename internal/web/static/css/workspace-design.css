@@ -273,6 +273,11 @@
   height: 460px;
   color-scheme: light dark;
 }
+@media (max-width: 600px) {
+  .workspace-design-slot .workspace-records {
+    scroll-margin-top: 11rem;
+  }
+}
 [data-bs-theme="dark"] .workspace-records {
   color-scheme: dark;
 }

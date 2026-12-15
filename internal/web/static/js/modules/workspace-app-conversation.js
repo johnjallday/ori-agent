@@ -1191,6 +1191,10 @@ function mountSurface(host, ws, choice, receipt) {
     if (Number.isFinite(e.data.height))
       frame.style.height = `${Math.max(150, Math.min(1300, e.data.height + 8))}px`;
     if (e.data.event === 'resize') return;
+    if (e.data.event === 'reveal') {
+      frame.scrollIntoView({ block: 'start', behavior: 'instant' });
+      return;
+    }
     clearTimeout(timer);
     if (e.data.event === 'closed') {
       frame.remove();
@@ -1217,8 +1221,8 @@ function mountSurface(host, ws, choice, receipt) {
       clearTimeout(receipt.timeout);
       receipt.status.textContent = 'Your design is active on Overview.';
       if (receipt.status.isConnected) window.PersonalAssistantPanel?.close({ restoreFocus: false });
-      frame.scrollIntoView({ block: 'nearest' });
-      frame.focus();
+      frame.scrollIntoView({ block: 'start' });
+      frame.focus({ preventScroll: true });
       receipt = null;
     }
   }

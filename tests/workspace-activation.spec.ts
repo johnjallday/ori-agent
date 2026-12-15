@@ -21,6 +21,17 @@ test('resume first-use setup without provisioning data or disclosing private val
   try {
     await prepareWorkspaceDemo(page, request, model);
     const mobile = process.env.ORI_CAPABILITIES_MOBILE === '1';
+    const leaks: Promise<boolean>[] = [];
+    page.on('response', response => {
+      if (response.ok() && response.url().endsWith('/api/workspace-app')) {
+        leaks.push(
+          response.text().then(
+            text => /PRIVATE-ORCHARD|Orchard Market|Groceries|931\.12/.test(text),
+            () => false
+          )
+        );
+      }
+    });
     const { app, pane, press, expand } = recordsOnOverview(page);
     const setup = pane.locator('.setup');
     const card = page.locator('.workspace-design').last();
@@ -32,7 +43,7 @@ test('resume first-use setup without provisioning data or disclosing private val
         await setup.evaluate(el => el.scrollIntoView({ block: 'start' }));
         await page
           .locator('iframe.workspace-records')
-          .evaluate(el => el.scrollIntoView({ block: 'start' }));
+          .evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
       } else await target.scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
     };
@@ -168,6 +179,13 @@ test('resume first-use setup without provisioning data or disclosing private val
     await setup.getByLabel('Credit cards target').fill('5');
     await press('Save plan');
     await expect(setup).toContainText('4 of 5 configured');
+    await expect(setup.getByRole('heading')).toBeFocused();
+    await expect
+      .poll(async () => (await setup.boundingBox())?.y)
+      .toBeGreaterThan(mobile ? 165 : 60);
+    await expect
+      .poll(() => setup.evaluate(el => el.getBoundingClientRect().top))
+      .toBeGreaterThanOrEqual(0);
     await expect(report).toContainText('1 of 4 accounts · Incomplete');
     await expect(report).toContainText('Known total · 24.75');
     await snap('revised-plan');
@@ -222,6 +240,16 @@ test('resume first-use setup without provisioning data or disclosing private val
       await expect(setup).toContainText('Setup complete');
       await snap(library ? 'library' : 'music');
     }
+    const { vaults } = await (await request.get('/api/vault/vaults')).json();
+    const locked = await request.post(`/api/vault/lock?vault_id=${vaults[0].id}`);
+    expect(locked.ok()).toBeTruthy();
+    await expect(page.locator('iframe.workspace-records')).toHaveCount(0, { timeout: 9000 });
+    await page.reload();
+    await expect(page.getByRole('link', { name: 'Unlock your Vault' })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(marker);
+    await page.screenshot({ path: info.outputPath('locked.png') });
+    expect(leaks.length).toBeGreaterThan(0);
+    expect(await Promise.all(leaks)).not.toContain(true);
     expect(wire.observed).toMatchObject({ unexpected: false, leaked: false, calls: 0 });
   } finally {
     wire.close();

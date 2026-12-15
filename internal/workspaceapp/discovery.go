@@ -49,9 +49,14 @@ func kindPattern(noun string) *regexp.Regexp {
 }
 
 // Only explicitly labelled counts are retained, never an account identifier.
+var excludedCards = regexp.MustCompile(`\b(?:no|not|without|exclude|remove) (?:any )?(?:credit )?cards?\b`)
 var countCorrection = regexp.MustCompile(`\b((?:credit )?cards?|(?:checking|savings|bank) accounts?|loans?) (?:to |is |are |should be )([a-z]+|[1-9][0-9]?)[.!]?$`)
 
 func (b *brief) readScope(text string) {
+	if excludedCards.MatchString(text) {
+		b.Scope = slices.DeleteFunc(b.Scope, func(s selection) bool { return s.Name == "Credit cards" })
+		text = excludedCards.ReplaceAllString(text, "")
+	}
 	text = countCorrection.ReplaceAllString(text, "$2 $1")
 	for _, kind := range accountKinds {
 		if kind.Name == "Subscriptions" && strings.Contains(text, "subscription monitoring") {
@@ -184,6 +189,9 @@ func (d *designDraft) alignAccounts() {
 	if deposit {
 		d.Design.ManualOnly = true
 		d.Design.Fields = slices.Clone(depositFields)
+		if d.Focus == "source" {
+			d.Focus = ""
+		}
 	} else {
 		d.Design.Fields = slices.Clone(statementFields)
 	}
@@ -194,9 +202,11 @@ func (d *designDraft) discoverAnswer(text string) error {
 		if d.Focus == "priorities" && slices.ContainsFunc(d.Brief.Scope, func(v selection) bool { return accountKind(v.Name) }) {
 			d.Design = statementDesign()
 			d.Design.ManualOnly = true
-			d.setTiming()
 		}
 		d.Focus = ""
+		if d.Design.Statements {
+			d.setTiming()
+		}
 		return nil
 	}
 	if d.Focus == "workflow" {

@@ -163,7 +163,7 @@ export function setupPanel(ui, state) {
     );
     panel.append(
       note(
-        `${active.collection} · ${plan.focus ? `Focus: ${plan.focus}` : 'Choose a field to start with or skip directly to your first entry.'}`
+        `${active.collection} · ${plan.focus ? `Focus: ${plan.focus}` : complete ? 'First entry saved.' : focused ? 'Ready for your first entry.' : 'Choose a field to start with or skip directly to your first entry.'}`
       )
     );
     if (complete || focused) {

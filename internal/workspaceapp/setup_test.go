@@ -77,6 +77,18 @@ func TestSetupProgressSurvivesPausesAndPlanChanges(t *testing.T) {
 	guided(t, h, &c, "customize", "", 200)
 }
 
+func TestCheckingAndSavingsExcludeCardsInDraftAndSetup(t *testing.T) {
+	h, c := fixture(t)
+	preview := guided(t, h, &c, "begin", "Review checking and savings only, no credit cards", 200)
+	if preview.Proposal == nil || !preview.Proposal.DepositsOnly || len(preview.Brief.Scope) != 2 {
+		t.Fatal(preview)
+	}
+	guided(t, h, &c, "activate", "", 200)
+	c.Action, c.Mode, c.Selected = "setup", "account", "Credit cards"
+	c.Values = map[string]string{"name": "Not selected"}
+	call(t, h, c, 422)
+}
+
 func TestIndependentInstallHasNoInferredPlan(t *testing.T) {
 	h, c := fixture(t)
 	c.Action, c.Goal = "propose", "Review four credit cards monthly"

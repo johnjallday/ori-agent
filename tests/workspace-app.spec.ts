@@ -212,7 +212,16 @@ test('two conversations, private review, recovery and an untrusted design round 
     await expect(bill.getByRole('button', { name: 'Mark reviewed' })).toBeVisible();
     await portal('next');
     await read(pine);
-    await expect(p.getByText('2030-06', { exact: true })).toBeVisible();
+    await expect(p.locator('article').getByText('2030-06', { exact: true })).toBeVisible();
+    // An independent installation predates guided setup. Reopen with its
+    // real records and corrections, without a guessed plan or progress count.
+    await p.reload();
+    await p.getByRole('combobox', { name: 'Vault' }).selectOption(vault);
+    await click(p, 'Open private app');
+    await expect(bill).toContainText(marker);
+    await expect(bill).toContainText('2030-06-26');
+    await expect(p.locator('.setup')).toHaveCount(0);
+    await snap('legacy-records');
     await schedule();
     await expand(p, 'Reminder routine');
     await expect(p.getByText(/Source 1 · preview ready/)).toBeVisible();
@@ -302,7 +311,7 @@ test('two conversations, private review, recovery and an untrusted design round 
     await expect(p.locator('article')).toHaveCount(0);
     await snap('mobile-import');
     await teach('Pine Green');
-    await expect(p.getByText('Still owed · 100.00')).toBeVisible();
+    await expect(p.getByText('Still owed · 100.00', { exact: true })).toBeVisible();
     await snap('mobile-fresh');
     expect(model.markerSeen()).toBe(false);
   } finally {

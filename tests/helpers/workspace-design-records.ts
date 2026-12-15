@@ -91,7 +91,7 @@ export async function useStatementReview(
   await expect(bill.getByRole('button', { name: 'Mark reviewed' })).toBeVisible();
   await portal('next');
   await read(pine);
-  await expect(app.getByText('2030-06', { exact: true })).toBeVisible();
+  await expect(pane.locator('article').getByText('2030-06', { exact: true })).toBeVisible();
   await enableRoutine();
   await expect(app.getByText(/Source 1 · preview ready/)).toBeVisible();
   await expect(app.getByText(/Source 2 · skipped/)).toBeVisible();

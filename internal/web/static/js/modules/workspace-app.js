@@ -123,6 +123,17 @@ async function request(action, params = {}) {
 async function change(action, params) {
   state = await request(action, params);
   draw();
+  // Long ledgers scroll inside the private frame as well as on Overview.
+  // Return to the updated next step, not the old plan editor's scroll offset.
+  if (action === 'setup') {
+    window.scrollTo(0, 0);
+    report('reveal');
+    const heading = root.querySelector('.setup h3');
+    if (heading) {
+      heading.tabIndex = -1;
+      requestAnimationFrame(() => heading.focus({ preventScroll: true }));
+    }
+  }
 }
 function choose() {
   clear();
