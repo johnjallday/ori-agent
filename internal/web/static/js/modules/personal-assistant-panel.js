@@ -2668,7 +2668,15 @@ async function sendPrepared(text) {
   });
 }
 
-async function deliver({ who, entry, text, composerDraft, typed, prepared = false }) {
+async function deliver({
+  who,
+  entry,
+  text,
+  composerDraft,
+  typed,
+  prepared = false,
+  chatOnly = false
+}) {
   // While a reply is in flight the text stays in the box: sending it now would
   // start a second turn before the first one has a conversation to join.
   const busy = window.OriAskRouting?.getState?.().busy === true;
@@ -2715,10 +2723,36 @@ async function deliver({ who, entry, text, composerDraft, typed, prepared = fals
   if (!prepared && who.personal && requestsFilingHere(typed)) return offerFilingHere(typed);
   if (
     !prepared &&
+    !chatOnly &&
     !window.PersonalAssistantFolderContext?.hasFolder?.() &&
     !window.PersonalAssistantLink?.hasLink?.()
   ) {
-    const design = routeDesignTurn(typed, routeContext(), entry, who);
+    const session = window.PersonalAssistantConversation?.currentId?.();
+    const design = routeDesignTurn(typed, routeContext(), entry, who, () => {
+      const current = entryAgentSendRecipient(
+        recipients()?.current?.(),
+        recipients()?.sessionId?.()
+      );
+      if (
+        current?.sessionId !== entry?.sessionId ||
+        current?.name !== entry?.name ||
+        current?.workspaceId !== entry?.workspaceId ||
+        session !== window.PersonalAssistantConversation?.currentId?.() ||
+        window.PersonalAssistantFolderContext?.hasFolder?.() ||
+        window.PersonalAssistantLink?.hasLink?.()
+      ) {
+        setStatus('The conversation changed. Send your message again to keep chatting.');
+        return false;
+      }
+      return deliver({
+        who: identity(),
+        entry: current,
+        text,
+        composerDraft,
+        typed,
+        chatOnly: true
+      });
+    });
     if (design === 'pending') {
       setStatus('Wait for the current design choice. Your message is still here.');
       return false;
@@ -2756,7 +2790,7 @@ async function deliver({ who, entry, text, composerDraft, typed, prepared = fals
       ...(entry ? { recipient: entry } : {})
     })
   );
-  if (!prepared) clearComposer();
+  if (!prepared && !chatOnly) clearComposer();
   // Planning can intentionally remain pending while the user reviews a choice;
   // the existing work controller owns that lifecycle. Release only this
   // composer's duplicate-submit guard after delegation has been accepted.

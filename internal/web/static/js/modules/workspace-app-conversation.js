@@ -59,6 +59,45 @@ export function designIntent(text) {
   return '';
 }
 
+// Keep just a short subject for a follow-up like “Review them every month”.
+// Never replay a previous chat turn into a draft or provider request.
+const cadence =
+  /\b(?:(?:each|every) (?:day|week|month|year)|daily|weekly|monthly|annually|regularly|recurring)\b/i;
+const reference = /\b(?:them|these|those|it|this)\b/i;
+const activity =
+  /\b(?:review|track|organize|manage|monitor|log|record|check|compare|keep track of)\b/i;
+const oneOff = /\b(?:today|now|tomorrow|yesterday|just this|this time|once|one.off)\b/i;
+
+export function designOpportunity(text, recent = '') {
+  const goal = requestBody(text);
+  if (ordinaryTurn(goal) || oneOff.test(goal)) return {};
+  const intent = designIntent(text);
+  if (intent === 'change' || (intent && /^(?:build|create|make|design|set up)\b/i.test(goal)))
+    return { intent, goal: text };
+  const subject = goal.match(
+    /^(?:i have|i own|i use|we have) ((?:[a-z-]+ |\d{1,2} ){0,4}[a-z-]+s)[.!]?$/i
+  )?.[1];
+  if (subject) return { subject };
+  const ongoing = cadence.test(goal) && activity.test(goal);
+  const broad = /^(?:manage|organize|stay on top of)\b/i.test(goal) && intent;
+  if (ongoing || broad) {
+    if (reference.test(goal) && !recent && !/\b(?:i have|i own|we have)\b/i.test(goal)) return {};
+    return {
+      intent: 'offer',
+      goal: recent && reference.test(goal) ? `I have ${recent}. ${text}` : text
+    };
+  }
+  return { intent, goal: text };
+}
+
+function goalKey(goal) {
+  return requestBody(goal)
+    .toLowerCase()
+    .replace(/(?:each|every) month/g, 'monthly')
+    .replace(/[^\p{L}\d]+/gu, ' ')
+    .trim();
+}
+
 // A pending question is not permission to capture the owner's next turn.
 export function designReply(text, asking) {
   const goal = requestBody(text);
@@ -159,21 +198,35 @@ function home(goal, who) {
   );
 }
 
-let active;
-export function routeDesignTurn(text, context, entry, who) {
+let active, conversation;
+export function routeDesignTurn(text, context, entry, who, keepChatting) {
   const ws = window.workspaceCommand?.page?.workspace;
-  const intent = designIntent(text);
-  if (!context.workspace_slug && who.personal && location.pathname === '/' && intent === 'build') {
-    home(text, who.name);
-    return true;
-  }
+  const atHome = !context.workspace_slug && who.personal && location.pathname === '/';
   if (
-    !isOrdinaryWorkspace(ws) ||
-    context.workspace_id !== ws.id ||
-    (entry && entry.workspaceId !== ws.id)
+    !atHome &&
+    (!isOrdinaryWorkspace(ws) ||
+      context.workspace_id !== ws.id ||
+      (entry && entry.workspaceId !== ws.id))
   )
     return false;
-  if (active?.card.isConnected && active.id === ws.id && active.who === who.name && active.reply) {
+  const scope = JSON.stringify([atHome ? null : ws.id, who.name, who.personal]);
+  const session = entry?.sessionId ?? window.PersonalAssistantConversation?.currentId?.();
+  // A new thread gets its ID on the first ordinary reply, including a decline.
+  if (conversation?.scope !== scope || (conversation.session && conversation.session !== session))
+    conversation = { scope };
+  const thread = conversation;
+  thread.session = session;
+  thread.offer?.remove();
+  thread.offer = null;
+  const { intent, goal, subject } = designOpportunity(text, thread.subject);
+  thread.subject = subject;
+  if (
+    !atHome &&
+    active?.card.isConnected &&
+    active.id === ws.id &&
+    active.who === who.name &&
+    active.reply
+  ) {
     if (active.pending) return 'pending';
     if (active.accepts?.(text)) {
       active.reply(text);
@@ -181,9 +234,44 @@ export function routeDesignTurn(text, context, entry, who) {
     }
     active.pause?.();
   }
-  if (!intent) return false;
+  if (!intent || (atHome && intent === 'change')) return false;
   if (active?.pending && active.card.isConnected) return 'pending';
-  beginDesign(ws, text, who.name);
+  const start = () => (atHome ? home(goal, who.name) : beginDesign(ws, goal, who.name));
+  if (intent !== 'offer') {
+    start();
+    return true;
+  }
+  const key = goalKey(goal);
+  if (thread.dismissed === key) return false;
+  const card = append('', who.name);
+  thread.offer = card;
+  const current = () =>
+    conversation === thread &&
+    card.isConnected &&
+    window.PersonalAssistantPanel.recipientName() === who.name &&
+    (atHome ? location.pathname === '/' : window.workspaceCommand?.page?.workspace?.id === ws.id);
+  card.append(
+    node('blockquote', goal),
+    node(
+      'p',
+      'Would a workspace help you keep up with this? Design it privately, or send your message as ordinary chat.'
+    ),
+    action(
+      'Design this workspace',
+      () => {
+        if (!current()) return;
+        card.remove();
+        start();
+      },
+      true
+    ),
+    action('Keep chatting', async () => {
+      if (!current()) return;
+      thread.dismissed = key;
+      if (await keepChatting()) card.remove();
+    })
+  );
+  window.PersonalAssistantTranscript?.changed?.();
   return true;
 }
 

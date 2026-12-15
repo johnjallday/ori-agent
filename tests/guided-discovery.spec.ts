@@ -1,0 +1,85 @@
+import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { installLocalCdn } from './helpers/offline-cdn';
+import { watchDesignModel } from './helpers/workspace-design-model';
+
+// Fresh demo only. LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1; no keys or live model.
+test.skip(process.env.ORI_DESIGN_DEMO !== '1', 'Requires a disposable design demo');
+test.use({ hasTouch: true });
+test('guided discovery without a usable model', async ({ page, request, baseURL }, info) => {
+  test.setTimeout(120000);
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):(?!8765)\d+$/.test(baseURL!))
+    throw Error('Use a fresh loopback demo');
+  const model = 'ori-discovery-test';
+  const wire = await watchDesignModel(model, 'private-marker', true);
+  try {
+    await installLocalCdn(page);
+    const post = async (path: string, data = {}) => {
+      const r = await request.post('/api/' + path, { data });
+      expect(r.ok(), `${path}: ${r.status()}`).toBeTruthy();
+    };
+    await post('onboarding/skip');
+    await post('settings/workspace-root', { workspace_root: '' });
+    await post('settings/system-model', { provider: 'lmstudio', model });
+    const assistant = async () =>
+      (await (await request.get('/api/personal-assistant')).json()).personal_assistant;
+    const state = await assistant();
+    expect(state.state).toBe('needs_hire');
+    await post('personal-assistant/hire', {
+      request_id: randomUUID(),
+      if_version: state.state_version || 0,
+      display_name: 'Rowan',
+      mandate: 'Help me keep track of projects.',
+      focus_areas: ['plan_my_day']
+    });
+    await post('personal-assistant/hq', {
+      request_id: randomUUID(),
+      if_version: (await assistant()).state_version,
+      name: 'Sample headquarters',
+      timezone: 'UTC'
+    });
+    await post('vault/vaults', { name: 'Private demo', vault_password: randomUUID() });
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
+    const say = async (text: string) => {
+      await page.locator('#personalAssistantInput').fill(text);
+      await page.locator('#personalAssistantForm [type="submit"]').click();
+    };
+    const snap = (name: string) => page.screenshot({ path: info.outputPath(`${name}.png`) });
+    const card = page.locator('.workspace-design').last();
+    const mutations: string[] = [];
+    page.on('request', r => {
+      if (r.url().endsWith('/api/workspace-app')) {
+        const { action, mode } = r.postDataJSON();
+        if (action !== 'start' && mode !== 'status') mutations.push(mode || action);
+      }
+    });
+    await page.goto('/?view=map');
+    if (!(await page.locator('#personalAssistantInput').isVisible()))
+      await page.locator('#personalAssistantLauncher').click();
+    const goal =
+      'I have four credit cards. Help me review them every month, see what I still owe, and spot subscriptions that got more expensive.';
+    await say(goal);
+    await expect(button('Keep chatting')).toBeVisible();
+    await snap('home-offer');
+    await button('Keep chatting').click();
+    await expect(card).toHaveCount(0);
+    await expect(page.locator('#personalAssistantPanel')).toContainText('I can help with that.', {
+      timeout: 15000
+    });
+    await say(goal);
+    await expect(page.getByText('I can help with that.', { exact: true })).toHaveCount(2);
+    await expect(button('Design this workspace')).toHaveCount(0);
+    expect(mutations).toEqual([]);
+    await say('I want to manage my personal finances.');
+    await button('Design this workspace').press('Enter');
+    await button('Review new workspace').click();
+    const dialog = page.locator('#nameWorkspaceModal');
+    await dialog.locator('#newWorkspaceName').fill('Personal Finance');
+    await expect(dialog.getByRole('button', { name: 'Create with manager' })).toBeVisible();
+    expect(mutations).toEqual([]);
+    await snap('home-review');
+    expect(wire.observed).toMatchObject({ unexpected: false, leaked: false });
+  } finally {
+    wire.close();
+  }
+});
