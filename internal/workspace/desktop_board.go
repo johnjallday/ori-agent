@@ -64,10 +64,13 @@ func (h *HTTPHandler) desktopOwner(ctx context.Context, id string) string {
 		return ""
 	}
 	ws, err := h.store.Get(id)
-	if err != nil || ws == nil || ws.ID != id || ws.Status != StatusActive || (ws.OwnerUserID != user && !(ws.OwnerUserID == "" && user == "local")) {
+	if err != nil || ws == nil || ws.ID != id || ws.Status != StatusActive {
 		return ""
 	}
-	return user
+	if ws.OwnerUserID == user || ws.OwnerUserID == "" && user == "local" {
+		return user
+	}
+	return ""
 }
 
 // DesktopReturn replaces a historical suggestion after an actual visit, not
