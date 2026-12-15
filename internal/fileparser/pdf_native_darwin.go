@@ -19,6 +19,8 @@ long oriScanPDF(void *, long, void *, size_t);
 import "C"
 import "unsafe"
 
+const nativePDF = true
+
 // The Go heap watchdog cannot see PDFKit, CoreGraphics or Vision allocations.
 func withinPDFMemory() bool { return bool(C.withinPDFMemory()) }
 

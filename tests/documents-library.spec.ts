@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -28,6 +29,12 @@ test('the Documents map keeps filenames, reading and follow-ups independent', as
   const clause = 'Cancellation requires 72 hours of written notice.';
   const excluded = join(documents, 'Excluded', 'private.txt');
   const restart = process.env.ORI_LIBRARY_RESTART === '1';
+  const pdf = process.env.ORI_LIBRARY_PDF_TEST === '1' && !restart;
+  const capture = (state: string) =>
+    page.screenshot({
+      path: `tasks/evidence-enhanced-document-reader/library-${state}.png`,
+      animations: 'disabled'
+    });
   const post = async (path: string, data: object) => {
     // The local creation receipt requires the same origin as a browser POST.
     const res = await request.post('/api/' + path, {
@@ -126,11 +133,39 @@ test('the Documents map keeps filenames, reading and follow-ups independent', as
       )
       .toBe('ready');
     await onlyNames();
+    if (pdf) {
+      execFileSync('/usr/bin/swift', ['tests/helpers/reader-fixtures.swift', base]);
+      await rename(join(base, 'Voyage.pdf'), join(documents, 'Voyage.pdf'));
+      await rename(join(base, 'Scans.pdf'), join(documents, 'Excluded', 'Scans.pdf'));
+      await find('파란 우산');
+      await expect(room).toContainText('Only filenames were searched.');
+    }
     await click('Folder access');
     await room.locator('summary').first().click();
     await room.getByRole('textbox', { name: /Excluded subfolders/ }).fill('Excluded');
     await click('Approve local indexing');
-    await expect(room).toContainText('2 of 2 readable');
+    await expect(room).toContainText(pdf ? '2 of 3 readable' : '2 of 2 readable');
+    if (pdf) {
+      await room.locator('summary').first().click();
+      await expect(room).toContainText('56 pages unprocessed');
+      await capture('coverage');
+      for (const recheck of [false, true]) {
+        if (recheck) {
+          await click('Folder access');
+          await room.locator('summary').first().click();
+          await click('Apply and check again');
+          await expect(room).toContainText('2 of 3 readable');
+        }
+        await find('파란 우산');
+        await expect(room.locator('blockquote')).toHaveCount(1);
+        await expect(room).toContainText('Page 3 · Passage 3 · OCR · check the scan');
+        await expect(room).toContainText('BLUE LANTERN 481');
+        await expect(room).not.toContainText('Scans.pdf');
+        await capture(recheck ? 'recheck' : 'ocr');
+      }
+      await find('SILVER COVE');
+      await expect(room).toContainText('No matches. Content coverage is incomplete.');
+    }
     await find('cobalt');
     await expect(room).toContainText('No matches');
     await find('private.txt');
@@ -156,11 +191,17 @@ test('the Documents map keeps filenames, reading and follow-ups independent', as
     await room.locator('summary').first().click();
     await click('Remove content access');
     await expect(room).toContainText('Filenames only');
+    if (pdf) {
+      await find('파란 우산');
+      await expect(room).toContainText('No matches. Only filenames were searched.');
+      await expect(room.locator('blockquote')).toHaveCount(0);
+      await capture('revoked');
+    }
     await open();
   }
   await onlyNames();
   expect(actions.filter(a => !['state', 'references', 'search', 'board'].includes(a))).toEqual(
-    restart ? [] : ['index', 'revoke']
+    restart ? [] : pdf ? ['index', 'index', 'revoke'] : ['index', 'revoke']
   );
   expect(await readFile(agreement, 'utf8')).toBe(clause);
   expect(await readFile(excluded, 'utf8')).toBe('Hidden cobalt receipt');

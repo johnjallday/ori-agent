@@ -47,8 +47,8 @@ size_t oriPageText(void *doc, long page, void *out, size_t cap) {
 }
 
 // Render the crop box (including rotation) on a fixed canvas, independent
-// of dimensions declared by the PDF. Keep the bitmap inside this worker.
-static CGImageRef renderPage(CGPDFPageRef page) {
+// of dimensions declared by the PDF. Shared with Library's legacy renderer.
+CGImageRef oriRenderPage(CGPDFPageRef page) {
     if (!page) return NULL;
     const size_t edge = 1800;
     CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
@@ -78,7 +78,7 @@ long oriScanPDF(void *doc, long page, void *out, size_t cap) {
                 if (![languages containsObject:@"ko-KR"] || ![languages containsObject:@"en-US"]) return -1;
                 request.recognitionLanguages = @[@"ko-KR", @"en-US"];
                 PDFPage *p = [(PDFDocument *)doc pageAtIndex:page-1];
-                image = renderPage(p.pageRef);
+                image = oriRenderPage(p.pageRef);
                 if (!image) return -2;
                 VNImageRequestHandler *handler = [[[VNImageRequestHandler alloc] initWithCGImage:image options:@{}] autorelease];
                 if (![handler performRequests:@[request] error:nil]) return -2;

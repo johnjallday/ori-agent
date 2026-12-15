@@ -47,7 +47,11 @@ func runPDFWorker(ctx context.Context, data []byte, wall time.Duration, args ...
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 G702 -- this binary, fixed private mode and numeric page only; approved bytes on stdin.
 	cmd.Env = []string{"GOMEMLIMIT=48MiB", "GOMAXPROCS=1", "GOTRACEBACK=none"}
-	raw := workerOutput(cmd, data, 3<<20)
+	var limit int64 = 3 << 20
+	if args[0] == libraryPDFMode {
+		limit = 4 << 20 // existing ceiling for the optional legacy PNG path
+	}
+	raw := workerOutput(cmd, data, limit)
 	if ctx.Err() == context.DeadlineExceeded {
 		return nil, PDFTimeout
 	}
@@ -66,7 +70,7 @@ func readPDFText(ctx context.Context, data []byte, limits pdfLimits, scanning fu
 	if json.Unmarshal(raw, &pages) != nil || len(pages.Text) > min(limits.pages, pages.Total) || (pages.Total < 1 && pages.Problem == "") {
 		return pdfPages{Problem: PDFUnreadable}
 	}
-	if pages.Problem == "" {
+	if nativePDF && pages.Problem == "" {
 		pages.fillScans(ctx, limits.text, func(page int) ocrResult {
 			if scanning != nil {
 				scanning(page, pages.Total)

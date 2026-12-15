@@ -50,10 +50,10 @@ func TestLibraryReferencesOriginalPageIncludingEmptyPages(t *testing.T) {
 	// child process limits. A race-instrumented Linux binary can exceed the
 	// worker's address-space budget before parsing its first page.
 	var out bytes.Buffer
-	if code := extractLibraryPDF(sevenPageAgreement(), 0, &out); code != 0 {
+	if code := extractPDFPages(sevenPageAgreement(), libraryLimits, &out); code != 0 {
 		t.Fatalf("PDF extraction exited with %d", code)
 	}
-	var pages libraryPages
+	var pages pdfPages
 	if err := json.Unmarshal(out.Bytes(), &pages); err != nil {
 		t.Fatal(err)
 	}

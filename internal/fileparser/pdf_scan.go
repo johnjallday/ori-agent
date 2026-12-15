@@ -1,6 +1,7 @@
 package fileparser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -23,15 +24,26 @@ type ocrResult struct {
 	Truncated bool
 }
 
-func extractPDFScan(data []byte, page int, out io.Writer) int {
-	if json.NewEncoder(out).Encode(recognizePDFPage(data, page)) != nil {
+func extractPDFScan(data []byte, mode string, page int, out io.Writer) int {
+	result := recognizePDFPage(data, page)
+	// Preserve Library's optional English-only path on older Macs. Never
+	// fall back on a protected, failed or timed-out read, or for Inbox.
+	if result.Problem == OCRUnavailable && mode == libraryPDFMode {
+		if png := renderLibraryPage(data, page); len(png) > 0 {
+			if _, err := out.Write(png); err != nil {
+				return 2
+			}
+			return 0
+		}
+	}
+	if json.NewEncoder(out).Encode(result) != nil {
 		return 2
 	}
 	return 0
 }
 
 // A page that exhausts a native worker's CPU/memory budget must not discard
-// text from the first pass or other completed pages. No image crosses IPC.
+// text from the first pass or other completed pages. Vision returns only text.
 func readScan(ctx context.Context, data []byte, mode string, page int) ocrResult {
 	select {
 	case scanSlot <- struct{}{}:
@@ -42,6 +54,9 @@ func readScan(ctx context.Context, data []byte, mode string, page int) ocrResult
 	raw, problem := runPDFWorker(ctx, data, 3*time.Second, mode, strconv.Itoa(page))
 	if problem != "" {
 		return ocrResult{Problem: problem}
+	}
+	if mode == libraryPDFMode && bytes.HasPrefix(raw, []byte("\x89PNG\r\n\x1a\n")) {
+		return ocrResult{Text: recognize(ctx, raw)}
 	}
 	var result ocrResult
 	if json.Unmarshal(raw, &result) != nil || len(result.Text) > ocrPageBytes {
