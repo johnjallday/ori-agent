@@ -12,8 +12,6 @@ import (
 
 const nativePDF = false
 
-func withinPDFMemory() bool { return true }
-
 func recognizePDFPage([]byte, int) ocrResult { return ocrResult{Problem: OCRUnavailable} }
 
 // Only for builds without PDFKit. Never retry a protection decision or
