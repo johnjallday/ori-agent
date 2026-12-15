@@ -111,6 +111,20 @@ test('review related workspace records without disclosing them', async ({
     await snap('category-chart');
     await report.getByRole('button', { name: /CloudMusic/ }).click();
     await expect(bill).toBeFocused();
+    await edit('Add upcoming payments chart');
+    const windowPreview = page.locator('.design-preview .design-window');
+    await expect(windowPreview).toContainText('Known in window · 200.00');
+    await expect(windowPreview).not.toContainText('Pine');
+    await windowPreview.locator('summary').first().click();
+    await snap('component-preview');
+    await apply('Upcoming payments');
+    const upcoming = app.locator('.design-window');
+    await upcoming.getByLabel('Starting on').fill('2030-06-01');
+    await expect(upcoming).toContainText('Known in window · 220.00 · 1 incomplete');
+    await expand('2030-06-20', upcoming);
+    await expect(upcoming.getByText(/Pine Blue/)).toBeVisible();
+    await upcoming.scrollIntoViewIfNeeded();
+    await snap('upcoming');
 
     for (const [topic, name, related, add] of [
       ['library', 'Library loans', 'Books', 'Add library loan'],

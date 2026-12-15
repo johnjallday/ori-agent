@@ -14,6 +14,7 @@ import (
 )
 
 type Design struct {
+	Component    *Component   `json:"component,omitempty"`
 	Analysis     bool         `json:"analysis,omitempty"`
 	Related      []Collection `json:"related,omitempty"`
 	Transactions bool         `json:"transactions,omitempty"`
@@ -70,6 +71,9 @@ var (
 )
 
 func (d Design) validate(current *Design) error {
+	if err := d.validateComponent(); err != nil {
+		return err
+	}
 	if err := d.validateRelations(current); err != nil {
 		return err
 	}

@@ -29,6 +29,9 @@ func linkedCollection(name string) Collection {
 
 // Host-defined edits are resolved before discovery or optional inference.
 func (d *Design) extension(text string) (bool, error) {
+	if handled, err := d.composeComponent(text); handled {
+		return true, err
+	}
 	switch strings.TrimRight(text, ".!") {
 	case "add grouped charts", "add grouped summaries", "add an analysis view":
 		if !d.Statements {

@@ -1,5 +1,7 @@
 // Deliberately no record input, network calls or messages to the records frame.
 // The guide supplies a definition and a brief. Examples exist only on this sheet.
+import { exampleWindow } from './workspace-app-window.js';
+
 export function fictionalRows(design, brief) {
   const count =
     design.statements && brief?.scope?.find(item => item.name === 'Credit cards')?.count;
@@ -126,6 +128,7 @@ function samples(design, brief) {
       summary.append(el('span', `${name} · ${value}`), bar);
     }
   }
+  if (design.component) summary.append(exampleWindow(design.component));
   const dashboard = el('div');
   dashboard.append(el('div', '⌕   Filter records', 'design-search'));
   if (key) {

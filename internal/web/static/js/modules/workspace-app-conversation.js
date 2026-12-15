@@ -1,4 +1,5 @@
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
+import { windowDescription } from './workspace-app-window.js';
 import { designStarters } from './workspace-app-starters.js';
 import { createPreview, sectionNames, visibleSections } from './workspace-app-preview.js';
 
@@ -37,7 +38,7 @@ export function designIntent(text) {
     return '';
   if (
     /^(?:please )?(?:add|remove|change|show|put|calculate|sort|include|hide)\b/i.test(goal) &&
-    /\b(?:linked|related|categorization|dashboard|form|field|calculation|chart|days remaining|days early|(?:unfinished|unreviewed|pending|need review|statements|cards) first|sample issuers)\b/i.test(
+    /\b(?:linked|related|categorization|component|upcoming[ -]payments?|dashboard|form|field|calculation|chart|days remaining|days early|(?:unfinished|unreviewed|pending|need review|statements|cards) first|sample issuers)\b/i.test(
       goal
     )
   )
@@ -332,6 +333,10 @@ function comparison(draft, name) {
         'p',
         'Use existing account, period and posted charge references. Categories stay in this Vault. No new import.'
       )
+    );
+  if (d.component)
+    review.append(
+      node('p', `The standard summary has no date window. ${windowDescription(d.component)}`)
     );
   return review;
 }

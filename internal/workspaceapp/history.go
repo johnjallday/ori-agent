@@ -41,6 +41,8 @@ func (d *designDraft) remember(before *designStep, section string) string {
 	}
 	if section == "" {
 		switch {
+		case before.Design.Component.describe() != d.Design.Component.describe() || before.Design.Analysis != d.Design.Analysis:
+			section = "summary"
 		case before.Design.Dashboard != d.Design.Dashboard:
 			section = "dashboard"
 		case before.Design.HideEntry != d.Design.HideEntry:

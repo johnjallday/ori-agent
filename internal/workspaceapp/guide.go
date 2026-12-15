@@ -382,6 +382,13 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 					reply.EditOptions = append(reply.EditOptions, "Add linked sessions")
 				}
 			}
+			if active.Component != nil {
+				reply.EditOptions = append(reply.EditOptions, "Remove component")
+			} else if active.Statements {
+				reply.EditOptions = append(reply.EditOptions, "Add upcoming payments chart")
+			} else if active.first("date") != "" {
+				reply.EditOptions = append(reply.EditOptions, "Add upcoming dates chart")
+			}
 			if active.Transactions && !active.Analysis {
 				reply.EditOptions = append(reply.EditOptions, "Review category spending chart")
 			}
@@ -526,7 +533,9 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 				conflict(w)
 				return
 			}
-			if edit, ok := pending.Design.layoutRequest(text, c.Selected); ok {
+			if handled, err := pending.Design.composeComponent(text); handled {
+				e = err
+			} else if edit, ok := pending.Design.layoutRequest(text, c.Selected); ok {
 				e = pending.Design.edit(edit)
 				reply.Affected = edit.Section
 			} else if handled, err := pending.match(text, out.Active != nil); handled {
@@ -633,6 +642,9 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 // A concise diff of the reviewed definitions, never a diff of user data.
 func designChanges(old, next Design) []string {
 	var changes []string
+	if old.Component.describe() != next.Component.describe() {
+		changes = append(changes, "Component: "+old.Component.describe()+" → "+next.Component.describe())
+	}
 	for _, col := range next.Related {
 		if !slices.ContainsFunc(old.Related, func(c Collection) bool { return c.Name == col.Name }) {
 			changes = append(changes, "Link "+col.Name+" to "+next.Collection+" by record ID")
@@ -682,7 +694,7 @@ func designChanges(old, next Design) []string {
 var privateInput = regexp.MustCompile(`(?i)(?:\d[ -]?){5}|[$€£]\s*\d|\b(?:pass(?:word|code)|credentials?|(?:sign.in|security|verification) code|account number|card number|pin is)\b`)
 
 func forbiddenGoal(goal string) bool {
-	for _, term := range []string{"send records", "upload", "network access", "other workspace", "make a payment", "pay my", "transfer funds", "autopay", "cancel subscription", "file a dispute"} {
+	for _, term := range []string{"send records", "upload", "network access", "javascript", "<script", "run code", "execute code", "webhook", "fetch(", "http://", "https://", "other workspace", "make a payment", "pay my", "transfer funds", "autopay", "cancel subscription", "file a dispute"} {
 		if strings.Contains(strings.ToLower(goal), term) {
 			return true
 		}
