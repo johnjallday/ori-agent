@@ -7,8 +7,9 @@ package fileparser
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
 
-// Respect the crop box, orientation and aspect ratio. A fixed canvas bounds
-// memory even if an untrusted PDF declares an extremely large page.
+CGImageRef oriRenderPage(CGPDFPageRef page);
+
+// Legacy Library-only fallback when the Vision languages are unavailable.
 static CFMutableDataRef render(const void *bytes, size_t length, size_t page) {
     CFDataRef input = CFDataCreate(NULL, bytes, length);
     if (!input) return NULL;
@@ -19,24 +20,8 @@ static CFMutableDataRef render(const void *bytes, size_t length, size_t page) {
     CGDataProviderRelease(provider);
     if (!doc) return NULL;
 
-    CGPDFPageRef p = CGPDFDocumentGetPage(doc, page);
-    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-    const size_t edge = 1800;
-    CGContextRef ctx = gray && p
-        ? CGBitmapContextCreate(NULL, edge, edge, 8, 0, gray, kCGImageAlphaNone)
-        : NULL;
-    if (gray) CGColorSpaceRelease(gray);
-    if (!ctx) {
-        CGPDFDocumentRelease(doc);
-        return NULL;
-    }
-    CGRect bounds = CGRectMake(0, 0, edge, edge);
-    CGContextSetGrayFillColor(ctx, 1, 1);
-    CGContextFillRect(ctx, bounds);
-    CGContextConcatCTM(ctx, CGPDFPageGetDrawingTransform(p, kCGPDFCropBox, bounds, 0, true));
-    CGContextDrawPDFPage(ctx, p);
-    CGImageRef image = CGBitmapContextCreateImage(ctx);
-    CGContextRelease(ctx);
+    CGImageRef image = CGPDFDocumentIsUnlocked(doc) && CGPDFDocumentAllowsCopying(doc)
+        ? oriRenderPage(CGPDFDocumentGetPage(doc, page)) : NULL;
     CGPDFDocumentRelease(doc);
     if (!image) return NULL;
 

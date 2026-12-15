@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { demoHome, json, requireMailroomDemo } from './helpers/downloads-mailroom';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -634,6 +635,117 @@ test('approved fixture: nine moves, explicit Trash, four pending, then Undo', as
   } finally {
     server.close();
   }
+});
+
+test('enhanced PDF reader: local OCR, consent, partial reads and changed versions', async ({
+  page
+}) => {
+  const codex = process.env.ORI_READER_CODEX_MODEL;
+  const claude = process.env.ORI_READER_CLAUDE_MODEL;
+  test.skip(!codex && !claude, 'Requires a fresh Mac demo with one explicitly selected provider');
+  expect(Boolean(codex) !== Boolean(claude)).toBe(true);
+  test.setTimeout(330000);
+  const { src, room, station, select, button, folder } = await desk(page, claude || '', 'Finn');
+  if (codex)
+    await json(
+      await page.request.patch(`/api/workspaces/${folder.id}/agents/Finn`, {
+        data: { llm_provider: 'codex', model: codex }
+      })
+    );
+  execFileSync('/usr/bin/swift', ['tests/helpers/reader-fixtures.swift', src]);
+  const capture = (name: string) =>
+    page.screenshot({
+      path: `tasks/evidence-enhanced-document-reader/${codex ? 'codex' : 'claude'}-${name}.png`,
+      animations: 'disabled'
+    });
+  const turns: boolean[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/download-chat') && r.postDataJSON().question)
+      turns.push(r.postDataJSON().local_pdf_ocr === true);
+  });
+  const question = room.getByLabel('Question', { exact: true });
+  const consent = room.getByLabel('Allow agent to read these files');
+  const replies = room.locator('.dm-reply');
+  const choose = async (name: string) => {
+    await select(name).check();
+    await button('Ask agent').click();
+    await expect(room.locator('.dm-chat-lead')).toContainText(codex || claude!);
+    await expect(consent).not.toBeChecked();
+    await expect(room).toContainText('local Korean and English OCR');
+    await expect(button('Send')).toBeEnabled();
+  };
+  const back = async () => {
+    await page.keyboard.press('Escape');
+    await button('Clear selection').click();
+  };
+  const ask = async (text: string) => {
+    await question.fill(text);
+    await button('Send').click();
+  };
+  await station.press('Enter');
+  await choose('Locked.pdf');
+  await consent.check();
+  await ask('Summarize this document.');
+  await expect(room).toContainText('protected PDF');
+  await expect(room).toContainText('Nothing was sent.');
+  await expect(consent).toBeChecked();
+  await expect(question).toHaveValue('Summarize this document.');
+  await expect(replies).toHaveCount(0);
+  await capture('protected');
+  await back();
+  if (claude) {
+    await choose('Scans.pdf');
+    await consent.check();
+    await ask('What did you read? Mention any gaps.');
+    await expect(room).toContainText(/Local OCR on page \d+ of 12/);
+    await capture('progress');
+    // Cold starts may exhaust the file deadline before all eight attempts.
+    const receipt = replies.first().locator('.dm-note');
+    await expect(receipt).toContainText('unprocessed', { timeout: 65000 });
+    const counts = (await receipt.innerText()).match(/(\d+) OCR .* (\d+) unprocessed/);
+    expect(Number(counts?.[1])).toBeGreaterThan(0);
+    expect(Number(counts?.[1])).toBeLessThanOrEqual(8);
+    expect(Number(counts?.[1]) + Number(counts?.[2])).toBe(12);
+    await capture('partial');
+    await back();
+  }
+  await choose('Voyage.pdf');
+  await capture('review');
+  const prompt =
+    'Summarize this screenplay in English. Quote the English codes with numbers on page 3 and in the final scene. Where is the key?';
+  await ask(prompt);
+  await expect(replies.first()).toBeVisible({ timeout: 65000 });
+  await expect(replies.first()).not.toContainText(/LANTERN|COVE|umbrella/i);
+  await capture('metadata');
+  await consent.check();
+  await ask(prompt);
+  const answer = replies.nth(1);
+  await expect(answer).toContainText(/BLUE LANTERN 481/i, { timeout: 65000 });
+  await expect(answer).toContainText(/SILVER COVE 936/i);
+  await expect(answer).toContainText(/umbrella/i);
+  await expect(answer).toContainText('120 PDF pages total · 119 native · 1 OCR (p. 3)');
+  await capture('summary');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await ask('In which city do they wait and where does the ferry end up? Answer in English.');
+  await expect(replies.nth(2)).toContainText(/Busan/i, { timeout: 65000 });
+  await expect(replies.nth(2)).toContainText(/silver cove/i);
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture('follow-up');
+  await button('New conversation').click();
+  await expect(button('Send')).toBeEnabled();
+  await expect(consent).not.toBeChecked();
+  await expect(replies).toHaveCount(0);
+  await capture('reset');
+  await consent.check();
+  writeFileSync(join(src, 'Voyage.pdf'), proofPDF('Replacement'));
+  await ask('Keep my draft');
+  await expect(button('Review updated file')).toBeVisible();
+  await expect(question).toHaveValue('Keep my draft');
+  await expect(consent).not.toBeChecked();
+  await expect(button('Send')).toBeDisabled();
+  await capture('changed');
+  expect(turns).toEqual([true, ...(claude ? [true] : []), false, true, true, true]);
 });
 
 function screenplay(src: string) {

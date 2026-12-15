@@ -54,11 +54,20 @@ export function askDownloads(
   if (rows.length > 1) shortcuts.append(shortcut('Explain differences', differences));
   else shortcuts.append(shortcut('Explain', 'Explain this document in plain language.'));
   shortcuts.append(shortcut('Key points', 'What are the key points?'));
+  const hasPDF = rows.some(row => /\.pdf$/i.test(row.meta.path));
   const consent = node('input');
   consent.type = 'checkbox';
   const allow = node('label', '', 'dm-line dm-consent');
   allow.append(consent, node('span', 'Allow agent to read these files'));
   const disclosure = node('p', '', 'dm-note');
+  const scanNotice = node(
+    'p',
+    hasPDF
+      ? 'With reading on, this Mac uses local Korean and English OCR for up to 8 PDF pages per file without usable text. Only text is shared, never page images. Check OCR against the original.'
+      : '',
+    'dm-note'
+  );
+  scanNotice.hidden = !hasPDF;
   const cliNotice = node('p', '', 'dm-note');
   const feedback = node('p');
   feedback.setAttribute('role', 'status');
@@ -79,7 +88,7 @@ export function askDownloads(
   });
   const actions = node('div', '', 'dm-tools');
   actions.append(restart, send);
-  form.append(shortcuts, field, allow, disclosure, cliNotice, feedback, actions);
+  form.append(shortcuts, field, allow, disclosure, scanNotice, cliNotice, feedback, actions);
   const recovery = node('div', '', 'dm-recovery');
   panel.append(recovery, summary, files, thread, form);
   footer.replaceChildren();
@@ -88,7 +97,17 @@ export function askDownloads(
       ? error.message
       : 'Chat unavailable. Check access or return to the Inbox to review manually.';
   let review, items;
-  const ask = data => request(base + '/download-chat', { items, ...data });
+  const ask = data =>
+    request(
+      base + '/download-chat',
+      { items, ...data },
+      'POST',
+      data.read_documents
+        ? message => {
+            if (current()) feedback.textContent = message;
+          }
+        : undefined
+    );
 
   function showFiles(attached, changed = [], receipt = []) {
     files.replaceChildren();
@@ -229,13 +248,20 @@ export function askDownloads(
   }
   void check();
   question.focus({ preventScroll: true });
+  function sending(active) {
+    // Keep progress and failures in the accessibility tree during the read.
+    for (const control of form.children) {
+      if (control !== feedback) control.inert = active;
+    }
+    slot.inert = active;
+  }
   form.onsubmit = async e => {
     e.preventDefault();
     if (!review || send.disabled || !question.value.trim()) return;
     const read = consent.checked;
-    form.inert = slot.inert = true;
+    sending(true);
     send.disabled = true;
-    feedback.textContent = 'Waiting for the lead…';
+    feedback.textContent = read ? 'Checking the selected versions…' : 'Waiting for the lead…';
     try {
       const result = await ask({
         conversation: review.conversation,
@@ -243,6 +269,7 @@ export function askDownloads(
         ...(history.length ? { history } : {}),
         question: question.value.trim(),
         read_documents: read,
+        ...(read && hasPDF ? { local_pdf_ocr: true } : {}),
         ...(review.codex_cli ? { codex_cli: true } : {})
       });
       if (!current()) return;
@@ -253,7 +280,7 @@ export function askDownloads(
       reply.append(node('strong', result.turn.question), node('p', result.turn.answer));
       if (read)
         reply.append(
-          node('p', result.files.map(file => `${file.name}: ${file.status}`).join(' · '), 'dm-note')
+          ...result.files.map(file => node('p', `${file.name}: ${file.status}`, 'dm-note'))
         );
       thread.append(reply);
       question.value = '';
@@ -266,12 +293,15 @@ export function askDownloads(
       if (error.status === 409) {
         // Preserve only the unsent question. Never silently retry a send or
         // carry prior answers/permission into the new conversation.
-        form.inert = false;
+        sending(false);
         void check('Nothing was sent. Your draft is here. Review the files and permissions again.');
         panel.scrollIntoView({ block: 'start' });
-      } else feedback.textContent = message(error);
+      } else {
+        if (error.files) showFiles(rows, [], error.files);
+        feedback.textContent = message(error);
+      }
     } finally {
-      form.inert = slot.inert = false;
+      sending(false);
       send.disabled = !review || history.length >= 6;
       if (current()) (history.length >= 6 ? restart : question).focus({ preventScroll: true });
     }

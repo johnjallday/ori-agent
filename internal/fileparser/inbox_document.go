@@ -1,18 +1,12 @@
 package fileparser
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"io"
-	"os"
-	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/ledongthuc/pdf"
 )
 
 // These limits belong to an explicit Inbox read, not an inline preview,
@@ -22,14 +16,26 @@ const (
 	InboxTextBytes = 384 << 10
 	inboxPDFPages  = 256
 	inboxPDFMode   = "--ori-private-inbox-pdf"
-	inboxPDFPage   = -2 // private worker dispatch, never a user page number
 )
 
+var inboxLimits = pdfLimits{inboxPDFMode, inboxPDFPages, InboxTextBytes, 5 * time.Second}
+
 type InboxDocument struct {
-	Text      string
-	Pages     int
-	Missing   int
-	Truncated bool
+	Text        string
+	Pages       int
+	Native      int
+	OCR         []int // one-based original pages included in Text
+	Missing     int
+	Unprocessed int
+	Omitted     int // readable pages outside the shared text budget
+	Truncated   bool
+	Problem     string
+	included    []inboxPage
+}
+
+type inboxPage struct {
+	start, content int
+	ocr            bool
 }
 
 // Limit keeps the provider's shared text budget on a UTF-8 boundary.
@@ -38,8 +44,21 @@ func (d *InboxDocument) Limit(n int) {
 	if len(d.Text) <= n {
 		return
 	}
-	for n > 0 && !utf8.RuneStart(d.Text[n]) {
-		n--
+	n = len(utf8Prefix(d.Text, n))
+	// Never send a dangling page label or claim coverage beyond the cut.
+	for len(d.included) > 0 {
+		page := d.included[len(d.included)-1]
+		if n > page.content {
+			break
+		}
+		n = min(n, page.start)
+		d.included = d.included[:len(d.included)-1]
+		d.Omitted++
+		if page.ocr {
+			d.OCR = d.OCR[:len(d.OCR)-1]
+		} else {
+			d.Native--
+		}
 	}
 	d.Text = strings.Clone(d.Text[:n]) // don't retain a multi-MiB source slice
 	d.Truncated = true
@@ -48,23 +67,18 @@ func (d *InboxDocument) Limit(n int) {
 // ReadInboxDocument receives only bytes from an already authorized handle.
 // PDF decoding must never run in the HTTP process, even for a small file.
 func ReadInboxDocument(ctx context.Context, name string, data []byte) InboxDocument {
+	return ReadInboxDocumentWithProgress(ctx, name, data, nil)
+}
+
+// ReadInboxDocumentWithProgress reports only page numbers, never document data.
+func ReadInboxDocumentWithProgress(ctx context.Context, name string, data []byte, scanning func(page, total int)) InboxDocument {
 	if ctx.Err() != nil || len(data) > InboxFileBytes || !SupportsReviewFile(name) {
 		return InboxDocument{}
 	}
 	if strings.EqualFold(filepath.Ext(name), ".pdf") {
-		exe, err := os.Executable()
-		if err != nil {
-			return InboxDocument{}
-		}
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, inboxLimits.wall)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, exe, inboxPDFMode) // #nosec G204 G702 -- fixed private mode of this binary; only document bytes on stdin.
-		cmd.Env = []string{"GOMEMLIMIT=48MiB", "GOMAXPROCS=1", "GOTRACEBACK=none"}
-		var doc InboxDocument
-		if json.Unmarshal(workerOutput(cmd, data, 3<<20), &doc) != nil || doc.Pages < 1 || len(doc.Text) > InboxTextBytes {
-			return InboxDocument{}
-		}
-		return doc
+		return inboxPDFDocument(readPDFText(ctx, data, inboxLimits, scanning))
 	}
 	text, _, err := ExtractText(name, data)
 	if err != nil || !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
@@ -75,32 +89,36 @@ func ReadInboxDocument(ctx context.Context, name string, data []byte) InboxDocum
 	return doc
 }
 
-func extractInboxPDF(data []byte, out io.Writer) int {
-	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil || r.NumPage() < 1 {
-		return 2
-	}
-	doc := InboxDocument{Pages: r.NumPage()}
-	doc.Truncated = doc.Pages > inboxPDFPages
+func inboxPDFDocument(pages pdfPages) InboxDocument {
+	doc := InboxDocument{Pages: pages.Total, Truncated: pages.Truncated, Problem: pages.Problem}
+	doc.Unprocessed = pages.Total - len(pages.Text) + len(pages.unprocessed)
 	var text strings.Builder
-	for page := 1; page <= min(doc.Pages, inboxPDFPages); page++ {
-		s := strings.TrimSpace(libraryPageText(r, page))
+	for i, s := range pages.Text {
+		page := i + 1
+		if pages.unprocessed[page] {
+			continue
+		}
+		s = strings.TrimSpace(s)
 		if s == "" || strings.IndexByte(s, 0) >= 0 {
 			doc.Missing++
 			continue
 		}
-		if text.Len() > 0 {
+		start := text.Len()
+		if start > 0 {
 			text.WriteString("\n\n")
 		}
-		text.WriteString(s[:min(len(s), InboxTextBytes+1)])
-		if text.Len() > InboxTextBytes {
-			break
+		text.WriteString("[Page " + strconv.Itoa(page))
+		if pages.recognized[page] {
+			text.WriteString(" · OCR")
+			doc.OCR = append(doc.OCR, page)
+		} else {
+			doc.Native++
 		}
+		text.WriteString("]\n")
+		doc.included = append(doc.included, inboxPage{start, text.Len(), pages.recognized[page]})
+		text.WriteString(s)
 	}
 	doc.Text = text.String()
 	doc.Limit(InboxTextBytes)
-	if json.NewEncoder(out).Encode(doc) != nil {
-		return 2
-	}
-	return 0
+	return doc
 }

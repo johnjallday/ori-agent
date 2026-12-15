@@ -52,12 +52,13 @@ type LibraryDocument struct {
 	Edition  string `json:"edition,omitempty"`
 	Related  string `json:"related,omitempty"`
 
-	ID      string `json:"id"`
-	Path    string `json:"path"`
-	Version string `json:"version,omitempty"`
-	Status  string `json:"status"`
-	Missing []int  `json:"missing_pages,omitempty"`
-	Pages   int    `json:"pages,omitempty"`
+	ID          string `json:"id"`
+	Path        string `json:"path"`
+	Version     string `json:"version,omitempty"`
+	Status      string `json:"status"`
+	Missing     []int  `json:"missing_pages,omitempty"`
+	Unprocessed int    `json:"unprocessed_pages,omitempty"`
+	Pages       int    `json:"pages,omitempty"`
 }
 type LibraryHit struct {
 	Source   string          `json:"source"`
@@ -387,7 +388,14 @@ func scanLibrary(ctx context.Context, f LibraryFolder) libraryIndex {
 					d.Version = digest(string(data))
 					d.Changed = changed
 					read := fileparser.ReadLibraryFile(ctx, d.Path, data)
-					d.Status, d.Pages, d.Missing, d.Text = read.Status, read.Pages, read.Missing, read.Passages
+					// Native reads and OCR can take seconds. Do not publish text if
+					// the approved file or its parent chain changed meanwhile.
+					if _, _, err := libraryRead(f.Source, d, false); err != nil {
+						d.Status, d.Version = "changed or unavailable", ""
+					} else {
+						d.Status, d.Pages, d.Missing, d.Text = read.Status, read.Pages, read.Missing, read.Passages
+						d.Unprocessed = read.Unprocessed
+					}
 					for _, p := range d.Text {
 						budget -= len(p.Text)
 					}

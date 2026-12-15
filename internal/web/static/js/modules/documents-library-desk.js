@@ -187,13 +187,13 @@ export function libraryDesk(ui) {
       files,
       node(
         'p',
-        'Local indexing reads PDF, DOCX, text, CSV, Markdown, PNG and JPEG files on this Mac. Scans use local English OCR when available. Search text stays here. AI and Filing require separate approval.'
+        'Local indexing reads PDF, DOCX, text, CSV, Markdown, PNG and JPEG files on this Mac. PDF pages without usable text use local Korean and English OCR when available. Images and older Macs may use English OCR. Search text stays here. AI and Filing require separate approval.'
       )
     );
     body.append(
       node(
         'small',
-        'Checks cover up to 256 files per folder, 8 MB per file and 64 PDF pages. Partial or unreadable items may miss matches.'
+        'Checks cover up to 256 files per folder, 8 MiB per file and 64 pages per PDF (up to 8 with OCR). Use Apply and check again to update an existing index. Partial or unreadable items may miss matches.'
       )
     );
     for (const f of list) {
@@ -248,7 +248,8 @@ export function libraryDesk(ui) {
             d.path +
               ' · ' +
               d.status +
-              (d.missing_pages?.length ? ' · unreadable pages ' + d.missing_pages.join(', ') : '')
+              (d.missing_pages?.length ? ' · unreadable pages ' + d.missing_pages.join(', ') : '') +
+              (d.unprocessed_pages ? ` · ${d.unprocessed_pages} pages unprocessed` : '')
           )
         );
       body.append(row);

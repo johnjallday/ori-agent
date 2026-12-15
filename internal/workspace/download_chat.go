@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -67,6 +69,8 @@ type inboxChatRequest struct {
 	// An old tab that disclosed only a short excerpt sends `read`, not this
 	// field. Strict request decoding must never widen that older consent.
 	Read bool `json:"read_documents,omitempty"`
+	// A tab predating the local OCR disclosure cannot approve scan text.
+	LocalPDFOCR bool `json:"local_pdf_ocr,omitempty"`
 	// Old tabs did not disclose CLI processing. Never accept a turn from
 	// one of them for this transport, even a metadata-only turn.
 	CodexCLI bool `json:"codex_cli,omitempty"`
@@ -108,7 +112,12 @@ func (h *HTTPHandler) DownloadChat(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	review, err := h.inboxQuestion(ctx, ref, req)
+	progress := inboxProgress{w: w, cancel: cancel, enabled: req.Read && r.Header.Get("Accept") == "application/x-ndjson"}
+	review, err := h.inboxQuestion(ctx, ref, req, progress.report)
+	if progress.started {
+		progress.finish(review, err)
+		return
+	}
 	if setup, ok := err.(*InboxModelSetup); ok {
 		writeJSON(w, http.StatusServiceUnavailable, orihttp.APIError{Code: "inbox_model_required", Message: setup.Reason, Details: setup})
 		return
@@ -167,10 +176,18 @@ func (h *HTTPHandler) inboxRecipient(id string) (string, InboxModel, error) {
 	return lead, model, nil
 }
 
-func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference, req inboxChatRequest) (*inboxChatReview, error) {
+func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference, req inboxChatRequest, progress func(string)) (*inboxChatReview, error) {
 	parent, err := selectionParent(req.Items)
 	if err != nil || parent != "" || len(req.Items) > inboxChatFiles {
 		return nil, refuse(http.StatusBadRequest, "Choose 1–8 different loose files in Downloads.")
+	}
+	if req.LocalPDFOCR && !req.Read {
+		return nil, errInboxChatChanged
+	}
+	for _, item := range req.Items {
+		if req.Read && !req.LocalPDFOCR && strings.EqualFold(filepath.Ext(item.Path), ".pdf") {
+			return nil, refuse(http.StatusBadRequest, "Refresh the Inbox to review local PDF reading. Nothing was sent.")
+		}
 	}
 	initial := req.Conversation == ""
 	if initial {
@@ -214,20 +231,26 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 		return review, nil
 	}
 	if req.Read {
-		readInboxDocuments(ctx, ref, id, versions, review.Files)
+		readInboxDocuments(ctx, ref, id, versions, review.Files, progress)
 	}
 	payload, err := json.Marshal(struct {
-		Question string          `json:"question"`
-		Files    []inboxEvidence `json:"files"`
-		History  []inboxExchange `json:"history,omitempty"`
-	}{req.Question, review.Files, req.History})
+		Question       string          `json:"question"`
+		Files          []inboxEvidence `json:"files"`
+		History        []inboxExchange `json:"history,omitempty"`
+		ReadingAllowed bool            `json:"reading_allowed"`
+	}{req.Question, review.Files, req.History, req.Read})
 	if err != nil || len(payload) > 512<<10 {
 		return nil, refuse(http.StatusBadRequest, "This conversation is too long. Start a new one.")
 	}
+	hasText := false
 	for i := range review.Files {
+		hasText = hasText || review.Files[i].Text != ""
 		review.Files[i].Text = "" // the UI gets a read receipt, not an extraction endpoint
 	}
-	// Extraction can take seconds. Check the link, recipient, expiry and all
+	if hasText {
+		progress("Checking the versions and waiting for the lead…")
+	}
+	// Extraction and progress writes can take seconds. Check the link, recipient, expiry and all
 	// versions again, without holding a move lock across parsing or inference.
 	currentLead, current, err := h.inboxRecipient(ref.WorkspaceID)
 	if err != nil || sign(currentLead, current) != review.Token {
@@ -235,6 +258,11 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 	}
 	if _, _, _, err := h.inboxChatVersions(ref, req.Items); err != nil || ctx.Err() != nil {
 		return nil, errInboxChatChanged
+	}
+	if req.Read && !hasText {
+		// Permission was granted, but there is nothing to ground an answer.
+		// Keep the draft and grant; do not invite the model to ask for either.
+		return review, refuse(http.StatusUnprocessableEntity, "No readable text. Nothing was sent."+inboxReceipts(review.Files))
 	}
 	answer, err := current.Send(ctx, string(payload))
 	if err != nil || strings.TrimSpace(answer) == "" || !utf8.ValidString(answer) || len(answer) > InboxReplyBytes {
@@ -245,11 +273,9 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 			message = "Codex couldn’t return a complete reply. Check your sign-in and model, ask for a shorter answer or choose Edit model."
 		}
 		if req.Read {
-			for _, file := range review.Files {
-				message += "\n" + file.Name + ": " + file.Status
-			}
+			message += inboxReceipts(review.Files)
 		}
-		return nil, refuse(http.StatusServiceUnavailable, message)
+		return review, refuse(http.StatusServiceUnavailable, message)
 	}
 	review.Turn = &inboxExchange{Question: req.Question, Answer: answer, Read: req.Read}
 	req.History = append(req.History, *review.Turn)
@@ -257,7 +283,7 @@ func (h *HTTPHandler) inboxQuestion(ctx context.Context, ref DirectoryReference,
 	return review, nil
 }
 
-func readInboxDocuments(ctx context.Context, ref DirectoryReference, rootID string, versions []SourceVersion, files []inboxEvidence) {
+func readInboxDocuments(ctx context.Context, ref DirectoryReference, rootID string, versions []SourceVersion, files []inboxEvidence, progress func(string)) {
 	docs := make([]fileparser.InboxDocument, len(files))
 	var readable []int
 	for i, v := range versions {
@@ -272,14 +298,17 @@ func readInboxDocuments(ctx context.Context, ref DirectoryReference, rootID stri
 		case ctx.Err() != nil:
 			return // the caller refuses a cancelled turn before sending
 		}
+		progress(fmt.Sprintf("Reading file %d of %d on this Mac…", i+1, len(files)))
 		file, err := ReadVersionedFile(ref.Path, f.Name, fileparser.InboxFileBytes, rootID, v)
 		if err != nil {
 			f.Status = "Skipped · cannot read file"
 			continue
 		}
-		docs[i] = fileparser.ReadInboxDocument(ctx, f.Name, file.Data)
+		docs[i] = fileparser.ReadInboxDocumentWithProgress(ctx, f.Name, file.Data, func(page, total int) {
+			progress(fmt.Sprintf("File %d of %d · Local OCR on page %d of %d…", i+1, len(files), page, total))
+		})
 		if docs[i].Text == "" {
-			f.Status = "Skipped · no readable text"
+			f.Status = inboxReadStatus(docs[i])
 			continue
 		}
 		readable = append(readable, i)
@@ -295,16 +324,52 @@ func readInboxDocuments(ctx context.Context, ref DirectoryReference, rootID stri
 		doc.Limit(remaining / (len(readable) - n))
 		remaining -= len(doc.Text)
 		files[i].Text = doc.Text
-		status := "Read · extracted text"
-		if doc.Truncated {
-			status = "Read · truncated"
-		}
-		if doc.Pages > 0 {
-			status += fmt.Sprintf(" · %d PDF pages total", doc.Pages)
-		}
-		if doc.Missing > 0 {
-			status += fmt.Sprintf(" · %d without readable text", doc.Missing)
-		}
-		files[i].Status = status
+		files[i].Status = inboxReadStatus(doc)
 	}
+}
+
+func inboxReceipts(files []inboxEvidence) string {
+	var receipts strings.Builder
+	for _, file := range files {
+		receipts.WriteString("\n" + file.Name + ": " + file.Status)
+	}
+	return receipts.String()
+}
+
+func inboxReadStatus(doc fileparser.InboxDocument) string {
+	status := "Read · extracted text"
+	switch {
+	case doc.Text == "":
+		status = "Skipped · no readable text"
+	case doc.Truncated:
+		status = "Read · truncated"
+	case doc.Missing+doc.Unprocessed > 0:
+		status = "Partial read"
+	}
+	if doc.Pages > 0 {
+		status += fmt.Sprintf(" · %d PDF pages total · %d native", doc.Pages, doc.Native)
+	}
+	if len(doc.OCR) > 0 {
+		var numbers []string
+		for _, page := range doc.OCR {
+			numbers = append(numbers, strconv.Itoa(page))
+		}
+		status += fmt.Sprintf(" · %d OCR (p. %s)", len(doc.OCR), strings.Join(numbers, ", "))
+	}
+	if doc.Missing > 0 {
+		status += fmt.Sprintf(" · %d without readable text", doc.Missing)
+	}
+	if doc.Unprocessed > 0 {
+		status += fmt.Sprintf(" · %d unprocessed", doc.Unprocessed)
+	}
+	if doc.Omitted > 0 {
+		status += fmt.Sprintf(" · %d omitted by text limit", doc.Omitted)
+	}
+	if doc.Problem == fileparser.PDFProtected {
+		return "Skipped · protected PDF · locked or copying restricted"
+	}
+	if doc.Problem != "" {
+		status += " · " + doc.Problem
+	}
+	return status
 }

@@ -164,9 +164,60 @@ func TestInboxChatTextBudgetPreservesShorterFilesAndSelectionOrder(t *testing.T)
 		versions = append(versions, sourceVersion(info))
 		files = append(files, inboxEvidence{Name: name})
 	}
-	readInboxDocuments(t.Context(), ref, id, versions, files)
+	readInboxDocuments(t.Context(), ref, id, versions, files, func(string) {})
 	if files[1].Text != "ending" || len(files[0].Text) != len(files[2].Text) || len(files[0].Text)*2+len(files[1].Text) != fileparser.InboxTextBytes || files[2].Status != "Read · truncated" {
 		t.Fatal("uneven or unreported text limit")
+	}
+}
+
+func TestInboxChatFailedReadKeepsGrantAndSkipsProvider(t *testing.T) {
+	f := newInboxChat(t)
+	req := inboxChatRequest{Items: []linkedMoveBodyItem{f.items["E.txt"]}}
+	start := f.send(t, req, 200)
+	req.Read, req.Question, req.Conversation, req.Token = true, "Summarize", start.Conversation, start.Token
+	out, _ := proposalCall(t, f.linkedOpenFixture, f.h.DownloadChat, "", req)
+	if out.Code != 422 || len(f.calls) != 0 || !strings.Contains(out.Body.String(), "E.txt: Skipped · no readable text") || strings.Contains(out.Body.String(), "allow") {
+		t.Fatalf("unexpected failure: %s", out.Body)
+	}
+	req.Items = []linkedMoveBodyItem{{Path: "scan.PDF", Selection: "old-tab"}}
+	f.send(t, req, 400) // document approval before scan disclosure is insufficient
+}
+
+func TestInboxChatStreamDoesNotDiscloseTextAndRechecksVersions(t *testing.T) {
+	f := newInboxChat(t)
+	req := inboxChatRequest{Items: []linkedMoveBodyItem{f.items["A.txt"]}}
+	start := f.send(t, req, 200)
+	req.Read, req.Question, req.Conversation, req.Token = true, "Summarize", start.Conversation, start.Token
+	ref, err := f.h.linkedFileSource(f.id, "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updates []string
+	_, err = f.h.inboxQuestion(t.Context(), ref, req, func(update string) {
+		updates = append(updates, update)
+		if strings.Contains(update, "lead") {
+			if err := os.WriteFile(filepath.Join(f.root, "A.txt"), []byte("replacement"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if err != errInboxChatChanged || len(f.calls) != 0 || len(updates) != 2 || strings.Contains(strings.Join(updates, " "), "PRIVATE") {
+		t.Fatalf("unsafe progress: %v %v", updates, err)
+	}
+}
+
+func TestInboxChatPDFReceipt(t *testing.T) {
+	doc := fileparser.InboxDocument{Pages: 12, Native: 3, OCR: []int{3, 5}, Text: "excerpt", Missing: 1, Unprocessed: 6, Problem: fileparser.PDFTimeout}
+	got := inboxReadStatus(doc)
+	for _, want := range []string{"Partial read", "12 PDF pages total", "3 native", "2 OCR (p. 3, 5)", "1 without readable text", "6 unprocessed", "timed out"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q: %s", want, got)
+		}
+	}
+	for _, problem := range []string{fileparser.PDFProtected, fileparser.PDFUnreadable, fileparser.PDFUnavailable, fileparser.OCRUnavailable} {
+		if !strings.Contains(inboxReadStatus(fileparser.InboxDocument{Problem: problem}), problem) {
+			t.Errorf("missing %s", problem)
+		}
 	}
 }
 

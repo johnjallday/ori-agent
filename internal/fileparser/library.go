@@ -3,7 +3,6 @@ package fileparser
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"image"
 	_ "image/jpeg"
 	"image/png"
@@ -11,12 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/ledongthuc/pdf"
 )
 
 const (
@@ -24,6 +20,8 @@ const (
 	libraryTextBytes = 128 << 10
 	libraryPDFMode   = "--ori-private-library-pdf"
 )
+
+var libraryLimits = pdfLimits{libraryPDFMode, 64, libraryTextBytes, 4 * time.Second}
 
 // Passage numbers are one-based across a version. Only PDFs have page numbers.
 type Passage struct {
@@ -33,10 +31,11 @@ type Passage struct {
 	Text   string `json:"text"`
 }
 type Reading struct {
-	Status   string    `json:"status"`
-	Pages    int       `json:"pages,omitempty"`
-	Missing  []int     `json:"missing_pages,omitempty"`
-	Passages []Passage `json:"passages,omitempty"`
+	Status      string    `json:"status"`
+	Pages       int       `json:"pages,omitempty"`
+	Missing     []int     `json:"missing_pages,omitempty"`
+	Unprocessed int       `json:"unprocessed_pages,omitempty"`
+	Passages    []Passage `json:"passages,omitempty"`
 }
 
 func SupportsLibraryFile(name string) bool {
@@ -90,24 +89,15 @@ func ReadLibraryFile(ctx context.Context, name string, data []byte) Reading {
 	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".pdf":
-		var pages libraryPages
-		if json.Unmarshal(libraryPDF(ctx, data, 0), &pages) != nil || pages.Total < 1 {
-			return r
-		}
+		pages := readPDFText(ctx, data, libraryLimits, nil)
 		r.Pages = pages.Total
-		partial = pages.Total > len(pages.Text)
-		attempts := 0
+		r.Unprocessed = pages.Total - len(pages.Text) + len(pages.unprocessed)
+		partial = pages.Truncated || r.Unprocessed > 0
 		for i, text := range pages.Text {
-			if add(text, i+1, false) {
-				continue
+			page := i + 1
+			if !pages.unprocessed[page] && !add(text, page, pages.recognized[page]) {
+				r.Missing = append(r.Missing, page)
 			}
-			if budget > 0 && attempts < 8 && ctx.Err() == nil {
-				attempts++
-				if add(recognize(ctx, libraryPDF(ctx, data, i+1)), i+1, true) {
-					continue
-				}
-			}
-			r.Missing = append(r.Missing, i+1)
 		}
 	case ".png", ".jpeg", ".jpg":
 		// Decode and re-encode first. Never let a mislabeled image be interpreted
@@ -171,62 +161,4 @@ func workerOutput(cmd *exec.Cmd, input []byte, limit int64) []byte {
 		return nil
 	}
 	return raw
-}
-
-type libraryPages struct {
-	Total int
-	Text  []string
-}
-
-func libraryPDF(ctx context.Context, data []byte, page int) []byte {
-	exe, err := os.Executable()
-	if err != nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, libraryPDFMode, strconv.Itoa(page)) // #nosec G204 G702 -- self executable with a numeric page, no user-supplied path.
-	cmd.Env = []string{"GOMEMLIMIT=48MiB", "GOMAXPROCS=1", "GOTRACEBACK=none"}
-	return workerOutput(cmd, data, 4<<20)
-}
-
-func extractLibraryPDF(data []byte, page int, out io.Writer) int {
-	if page > 0 {
-		b := renderLibraryPage(data, page)
-		if _, err := out.Write(b); len(b) == 0 || err != nil {
-			return 2
-		}
-		return 0
-	}
-	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return 2
-	}
-	pages := libraryPages{Total: r.NumPage()}
-	size := 0
-	for i := 1; i <= min(pages.Total, 64) && size <= libraryTextBytes; i++ {
-		text := libraryPageText(r, i)
-		size += len(text)
-		pages.Text = append(pages.Text, text[:min(len(text), libraryTextBytes+1)])
-	}
-	if json.NewEncoder(out).Encode(pages) != nil {
-		return 2
-	}
-	return 0
-}
-func libraryPageText(r *pdf.Reader, i int) (text string) {
-	defer func() {
-		if recover() != nil {
-			text = ""
-		}
-	}()
-	p := r.Page(i)
-	if p.V.IsNull() {
-		return ""
-	}
-	text, err := p.GetPlainText(nil)
-	if err != nil || !utf8.ValidString(text) {
-		return ""
-	}
-	return text
 }

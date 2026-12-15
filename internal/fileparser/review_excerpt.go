@@ -108,22 +108,19 @@ func readReviewPDF(ctx context.Context, data []byte) (ReviewExcerpt, error) {
 // RunReviewPDFWorker must precede all normal server startup. Parser diagnostics
 // must not share the structured result channel or leak document data to logs.
 func RunReviewPDFWorker(args []string) (bool, int) {
-	if len(args) == 1 && args[0] == inboxPDFMode {
-		return true, reviewPDFWorker(inboxPDFPage)
+	if len(args) == 1 && (args[0] == inboxPDFMode || args[0] == libraryPDFMode || args[0] == reviewPDFMode) {
+		return true, reviewPDFWorker(args[0], 0)
 	}
-	if len(args) == 2 && args[0] == libraryPDFMode {
+	if len(args) == 2 && (args[0] == libraryPDFMode || args[0] == inboxPDFMode) {
 		n, err := strconv.Atoi(args[1])
-		if err != nil || n < 0 || n > 64 {
+		if err != nil || n < 1 || n > inboxPDFPages || (args[0] == libraryPDFMode && n > libraryLimits.pages) {
 			return true, 2
 		}
-		return true, reviewPDFWorker(n)
+		return true, reviewPDFWorker(args[0], n)
 	}
-	if len(args) != 1 || args[0] != reviewPDFMode {
-		return false, 0
-	}
-	return true, reviewPDFWorker(-1)
+	return false, 0
 }
-func reviewPDFWorker(page int) (code int) {
+func reviewPDFWorker(mode string, page int) (code int) {
 	defer func() {
 		if recover() != nil {
 			code = 2
@@ -140,20 +137,24 @@ func reviewPDFWorker(page int) (code int) {
 	out := os.Stdout
 	os.Stdout = sink
 	limit := ReviewFileBytes
-	if page == inboxPDFPage {
+	switch mode {
+	case inboxPDFMode:
 		limit = InboxFileBytes
-	} else if page >= 0 {
+	case libraryPDFMode:
 		limit = LibraryFileBytes
 	}
 	data, err := io.ReadAll(io.LimitReader(os.Stdin, int64(limit)+1))
 	if err != nil || len(data) > limit {
 		return 2
 	}
-	if page == inboxPDFPage {
-		return extractInboxPDF(data, out)
+	if page > 0 {
+		return extractPDFScan(data, mode, page, out)
 	}
-	if page >= 0 {
-		return extractLibraryPDF(data, page, out)
+	switch mode {
+	case inboxPDFMode:
+		return extractPDFPages(data, inboxLimits, out)
+	case libraryPDFMode:
+		return extractPDFPages(data, libraryLimits, out)
 	}
 	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
