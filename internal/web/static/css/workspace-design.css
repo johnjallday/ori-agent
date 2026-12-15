@@ -265,12 +265,18 @@
   grid-column: 1/-1;
 }
 .workspace-design-slot .workspace-records {
+  scroll-margin-top: 5rem;
   width: 100%;
   display: block;
   border: 1px solid var(--border-color, #81948777);
   border-radius: 1rem;
   height: 460px;
   color-scheme: light dark;
+}
+@media (max-width: 600px) {
+  .workspace-design-slot .workspace-records {
+    scroll-margin-top: 11rem;
+  }
 }
 [data-bs-theme="dark"] .workspace-records {
   color-scheme: dark;

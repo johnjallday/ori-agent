@@ -175,14 +175,14 @@ function scopeLabels(items = []) {
   return items.map(({ name, count }) => (count ? `${count} × ${name}` : name)).join(' · ');
 }
 
-function stillWanted(needs, save, review) {
+function stillWanted(needs, save, review, openRecords) {
   const list = node('section', '');
   list.className = 'discovery-needs';
   list.append(
     node('h4', 'Still wanted'),
     node('small', 'Private · no tickets, connections or schedules')
   );
-  for (const { id, title, labels, status, gap, offer } of needs) {
+  for (const { id, title, labels, status, gap, offer, records } of needs) {
     const item = node('article', '');
     const label = node('select', '');
     label.setAttribute('aria-label', `Edit ${title}`);
@@ -193,6 +193,7 @@ function stillWanted(needs, save, review) {
     const actions = node('div', '');
     actions.className = 'workspace-design-actions';
     if (offer) actions.append(action(offer, () => review(offer), true));
+    if (records) actions.append(action('Go to private records', openRecords, true));
     actions.append(
       status === 'Open'
         ? action('Defer', () => update('Later'))
@@ -334,7 +335,7 @@ function comparison(draft, name) {
       node(
         'p',
         d.statements
-          ? 'Group linked posted charges by category and statement month. Unresolved items stay outside totals. No balances used.'
+          ? 'Group categorized manual entries and linked posted charges by statement month. Manual entries are not issuer evidence. No balances or payments used.'
           : 'Group and total recorded values in each collection. Missing amounts stay outside totals.'
       )
     );
@@ -349,7 +350,7 @@ function comparison(draft, name) {
     review.append(
       node(
         'p',
-        'Use existing account, period and posted charge references. Categories stay in this Vault. No new import.'
+        'Enter manual spending or link existing posted charges by account and statement. Categories stay in this Vault. No new import.'
       )
     );
   if (d.component)
@@ -752,7 +753,22 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
         stillWanted(
           draft.needs,
           change => run(() => turn('needs', '', { need: change })),
-          offer => run(() => turn('begin', offer, { localOnly: true }))
+          offer => run(() => turn('begin', offer, { localOnly: true })),
+          () => {
+            if (!current()) return;
+            const view = info.vaults.find(v => v.id === vault)?.view;
+            const frame = [...document.querySelectorAll('[data-records-view]')]
+              .find(el => el.dataset.recordsView === view)
+              ?.querySelector('iframe');
+            if (!frame) {
+              status.textContent = 'Reopen private records on Overview to continue.';
+              return;
+            }
+            finish('Continue in private records.');
+            window.PersonalAssistantPanel?.close({ restoreFocus: false });
+            frame.scrollIntoView({ block: 'start' });
+            frame.focus({ preventScroll: true });
+          }
         )
       );
     if (draft.needs?.length) readingTarget = body.querySelector('.discovery-needs');
@@ -828,7 +844,9 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
         body.append(
           node(
             'p',
-            'Available now · Manual statement review, balances, due dates and review status. Reminders off.'
+            d.deposits_only
+              ? 'Available now · Manual statement review and deposit balances. Reminders off.'
+              : 'Available now · Manual statement review, balances, due dates and review status. Reminders off.'
           ),
           node(
             'p',
@@ -837,12 +855,10 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
               : 'Needs setup · Only posted payments reduce the balance. Subscription price changes need comparable posted charges across two reviewed months. Only fictional issuers can supply this evidence here.'
           )
         );
-        const later = draft.brief?.scope?.filter(
-          s => !['Credit cards', 'Subscriptions'].includes(s.name)
-        );
+        const later = draft.brief?.scope?.filter(s => ['Loans', 'Subscriptions'].includes(s.name));
         if (later?.length)
           body.append(
-            node('p', `Later · ${scopeLabels(later)}. This version builds only statement review.`)
+            node('p', `Unavailable as accounts · ${scopeLabels(later)}. Not counted in setup.`)
           );
       }
       const both = d.fields.some(f => f.name === 'Lent out');
@@ -1175,6 +1191,10 @@ function mountSurface(host, ws, choice, receipt) {
     if (Number.isFinite(e.data.height))
       frame.style.height = `${Math.max(150, Math.min(1300, e.data.height + 8))}px`;
     if (e.data.event === 'resize') return;
+    if (e.data.event === 'reveal') {
+      frame.scrollIntoView({ block: 'start', behavior: 'instant' });
+      return;
+    }
     clearTimeout(timer);
     if (e.data.event === 'closed') {
       frame.remove();
@@ -1201,8 +1221,8 @@ function mountSurface(host, ws, choice, receipt) {
       clearTimeout(receipt.timeout);
       receipt.status.textContent = 'Your design is active on Overview.';
       if (receipt.status.isConnected) window.PersonalAssistantPanel?.close({ restoreFocus: false });
-      frame.scrollIntoView({ block: 'nearest' });
-      frame.focus();
+      frame.scrollIntoView({ block: 'start' });
+      frame.focus({ preventScroll: true });
       receipt = null;
     }
   }

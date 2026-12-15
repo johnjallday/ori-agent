@@ -13,6 +13,25 @@ test('layout keeps hidden positions and supports a dashboard alongside the list'
   assert.deepEqual(visibleSections(design), design.order);
 });
 
+test('deposit examples use only selected types and omit debt fields in mixed previews', () => {
+  const design = {
+    statements: true,
+    fields: [
+      { name: 'Account', kind: 'text' },
+      { name: 'Minimum', kind: 'number' }
+    ]
+  };
+  const scope = [{ name: 'Checking accounts', count: 2 }, { name: 'Savings accounts' }];
+  const deposits = fictionalRows(design, { scope });
+  assert.deepEqual(deposits, [
+    { Account: 'Checking 1' },
+    { Account: 'Checking 2' },
+    { Account: 'Savings 1' }
+  ]);
+  scope.push({ name: 'Credit cards', count: 1 });
+  assert.deepEqual(fictionalRows(design, { scope }).slice(0, 3), deposits);
+});
+
 test('examples follow the brief and ordering without using records', () => {
   const design = {
     statements: true,

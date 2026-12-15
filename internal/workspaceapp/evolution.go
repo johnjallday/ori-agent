@@ -5,11 +5,18 @@ import (
 	"slices"
 )
 
-func (s State) hasCategorizedPosting() bool {
+func (s State) hasManualExpenses() bool {
+	return slices.ContainsFunc(s.Records, func(r Record) bool { return len(r.Manual) > 0 })
+}
+
+func (s State) hasCategorizedSpending() bool {
 	if s.Active == nil || !s.Active.Transactions {
 		return false
 	}
 	for _, r := range s.Records {
+		if slices.ContainsFunc(r.Manual, func(v manualExpense) bool { return v.Category != "" }) {
+			return true
+		}
 		for _, p := range s.facts(r).Postings {
 			if p.Status == "Linked" && p.Category != "" {
 				return true
@@ -23,7 +30,7 @@ func (s State) checkCoverage(d Design) error {
 	// Losing a posting must not strand an already installed view. It will
 	// show incomplete coverage, but a new chart needs positive evidence.
 	if d.Statements && d.Analysis && (s.Active == nil || !s.Active.Analysis) && !s.Categorized {
-		return errors.New("link a posted transaction and give it a category first. Statement balances are not spending")
+		return errors.New("add a manual transaction or link a posted charge and give it a category first. Statement balances are not spending")
 	}
 	return nil
 }
@@ -41,12 +48,16 @@ func (s State) describeReadiness(needs []needDescription, canStart bool) {
 		var offer string
 		switch {
 		case !s.Active.Transactions:
-			needs[i].Gap = "A spending chart needs categorized transactions, not balances. Add local categorization, then link posted charges in your private records. No account connection."
+			needs[i].Gap = "A spending chart needs categorized transactions, not balances. Add local categorization to enter manual transactions under a statement or link posted charges. Review this change first. No account connection."
 			offer = "Add linked transactions"
 		case !s.Categorized:
-			needs[i].Gap = "Open a posted charge under Transactions, enter its category and link it. No categorized posting is available yet. Balances never count as spending."
+			needs[i].Gap = "In private records, choose Add manual transaction under a statement and enter a category, or edit an uncategorized entry. Add a statement first if needed. Balances never count as spending."
+			if s.Active.HideEntry {
+				needs[i].Gap += " To add a statement, show the entry form in Customize layout."
+			}
+			needs[i].Records = canStart && n.Status == "Open"
 		case !s.Active.Analysis:
-			needs[i].Gap = "Categorized postings are available. Review a spending chart with fictional examples first. Missing coverage stays visible."
+			needs[i].Gap = "Categorized spending is available. Review a spending chart with fictional examples first. Manual entries are not issuer evidence. Missing coverage stays visible."
 			offer = "Review category spending chart"
 		case s.Active.HideSummary:
 			needs[i].Gap = "The chart is in the hidden summary. Use Customize layout to show it again."
@@ -66,5 +77,8 @@ func (s State) rollbackDesign() *Design {
 	d := *s.Previous
 	d.Fields = slices.Clone(s.Active.Fields)
 	d.Related = slices.Clone(s.Active.Related)
+	if s.hasManualExpenses() {
+		d.Transactions = true
+	}
 	return &d
 }

@@ -310,10 +310,18 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		err = h.run(ctx, owner, c, &out.State, time.Now().UTC(), false)
 	case "apply", "activate":
 		if c.Action == "activate" {
-			_, version, e := h.Vault.WorkspaceDesignDraft(ctx, c.Vault, owner, ws.ID, 0, nil)
-			if e != nil || c.Draft == 0 || version != c.Draft || c.ID == "" {
+			raw, version, e := h.Vault.WorkspaceDesignDraft(ctx, c.Vault, owner, ws.ID, 0, nil)
+			var draft designDraft
+			if e != nil || c.Draft == 0 || version != c.Draft || c.ID == "" ||
+				json.Unmarshal(raw, &draft) != nil || draft.ID != c.ID || draft.Base != n || !draft.Created.Equal(ws.CreatedAt) {
 				conflict(w)
 				return
+			}
+			// The signed draft revision binds the plan. Never take answers from
+			// the activation request or reset progress on a later layout edit.
+			if out.Active == nil {
+				b := draft.Brief
+				out.Setup = &setupPlan{Scope: b.Scope, Priorities: b.Priorities, Timing: b.Timing}
 			}
 			out.Applied = c.ID
 		} else if c.Draft != 0 {
@@ -351,11 +359,17 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 			_, err = out.Active.test(ctx, h.Isolation)
 		}
 		out.ToolMode = c.Mode
+	case "setup":
+		err = out.setup(c)
+	case "expense":
+		err = out.expense(c)
 	case "link-charge":
 		err = out.linkCharge(c)
 	case "save":
 		if c.Collection != "" {
 			err = out.child(c)
+		} else if out.Active != nil && out.Active.Statements {
+			err = out.manualStatement(c)
 		} else {
 			err = out.put(c.ID, c.Values)
 		}
@@ -375,6 +389,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		err = errRecord
 		for i, r := range out.Records {
 			if r.ID == c.ID {
+				if len(r.Manual) != 0 {
+					bad(w, 422, "Remove manual transactions before deleting this statement.")
+					return
+				}
 				out.Records = append(out.Records[:i], out.Records[i+1:]...)
 				err = nil
 				break

@@ -8,9 +8,8 @@ import (
 	"strings"
 )
 
-// Discovery answers live in the private draft, never in a Design or blueprint.
-// Options are host vocabulary, not provider-authored actions. Counts describe
-// the scope of an example, not accounts or records to provision.
+// Approved answers can guide private setup, never a Design or blueprint.
+// Counts are targets, not accounts or records to provision.
 type selection struct {
 	Name  string `json:"name"`
 	Count int    `json:"count,omitempty"`
@@ -30,7 +29,7 @@ type option struct {
 }
 
 var (
-	financeGoal  = regexp.MustCompile(`\b(?:finances?|financial|money|credit cards?|bank accounts?|checking accounts?|savings accounts?)\b`)
+	financeGoal  = regexp.MustCompile(`\b(?:finances?|financial|money|credit cards?|bank accounts?|checking (?:and |& )?savings|checking accounts?|savings accounts?)\b`)
 	accountKinds = []struct {
 		option
 		pattern *regexp.Regexp
@@ -50,9 +49,14 @@ func kindPattern(noun string) *regexp.Regexp {
 }
 
 // Only explicitly labelled counts are retained, never an account identifier.
+var excludedCards = regexp.MustCompile(`\b(?:no|not|without|exclude|remove) (?:any )?(?:credit )?cards?\b`)
 var countCorrection = regexp.MustCompile(`\b((?:credit )?cards?|(?:checking|savings|bank) accounts?|loans?) (?:to |is |are |should be )([a-z]+|[1-9][0-9]?)[.!]?$`)
 
 func (b *brief) readScope(text string) {
+	if excludedCards.MatchString(text) {
+		b.Scope = slices.DeleteFunc(b.Scope, func(s selection) bool { return s.Name == "Credit cards" })
+		text = excludedCards.ReplaceAllString(text, "")
+	}
 	text = countCorrection.ReplaceAllString(text, "$2 $1")
 	for _, kind := range accountKinds {
 		if kind.Name == "Subscriptions" && strings.Contains(text, "subscription monitoring") {
@@ -166,9 +170,43 @@ func (d *designDraft) amendScope(answers []selection) error {
 	return nil
 }
 
+// Initial discovery may change account types (including via amend/undo).
+// A deposit-only review must not acquire debt fields or a fictional card
+// source. A subsequent design edit cannot convert an installed schema.
+func (d *designDraft) alignAccounts() {
+	if !d.Design.Statements {
+		return
+	}
+	deposit := false
+	for _, v := range d.Brief.Scope {
+		if v.Name == "Credit cards" {
+			deposit = false
+			break
+		}
+		deposit = deposit || accountKind(v.Name)
+	}
+	d.Design.DepositsOnly = deposit
+	if deposit {
+		d.Design.ManualOnly = true
+		d.Design.Fields = slices.Clone(depositFields)
+		if d.Focus == "source" {
+			d.Focus = ""
+		}
+	} else {
+		d.Design.Fields = slices.Clone(statementFields)
+	}
+}
+
 func (d *designDraft) discoverAnswer(text string) error {
 	if useDefaults(text) || text == "not sure" {
+		if d.Focus == "priorities" && slices.ContainsFunc(d.Brief.Scope, func(v selection) bool { return accountKind(v.Name) }) {
+			d.Design = statementDesign()
+			d.Design.ManualOnly = true
+		}
 		d.Focus = ""
+		if d.Design.Statements {
+			d.setTiming()
+		}
 		return nil
 	}
 	if d.Focus == "workflow" {

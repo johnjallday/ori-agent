@@ -25,6 +25,7 @@ type Design struct {
 	ManualOnly   bool         `json:"manual_only,omitempty"`
 	Requires     Requirements `json:"requires"`
 	Statements   bool         `json:"statements,omitempty"`
+	DepositsOnly bool         `json:"deposits_only,omitempty"`
 	Collection   string       `json:"collection"`
 	Fields       []Field      `json:"fields"`
 	Dashboard    bool         `json:"dashboard,omitempty"`
@@ -38,6 +39,8 @@ type Field struct {
 	Required bool   `json:"required"`
 }
 type Record struct {
+	Deposit   bool              `json:"deposit,omitempty"`
+	Manual    []manualExpense   `json:"manual,omitempty"`
 	Parent    string            `json:"parent,omitempty"`
 	Evidence  *Evidence         `json:"evidence,omitempty"`
 	ID        string            `json:"id"`
@@ -46,7 +49,9 @@ type Record struct {
 	Updated   time.Time         `json:"updated"`
 	Corrected bool              `json:"corrected"`
 }
+
 type State struct {
+	Setup       *setupPlan            `json:"setup,omitempty"`
 	Categorized bool                  `json:"categorized,omitempty"`
 	Children    map[string][]Record   `json:"children,omitempty"`
 	Applied     string                `json:"applied,omitempty"`
@@ -84,10 +89,17 @@ func (d Design) validate(current *Design) error {
 	if d.ManualOnly && !d.Statements || !d.validRequirements() || d.PendingFirst && d.first("check") == "" {
 		return errDesign
 	}
-	if d.Statements && (!slices.Equal(d.Fields, statementFields) || d.Form != "") {
+	fields := statementFields
+	if d.DepositsOnly {
+		if !d.Statements || !d.ManualOnly || len(d.Requires.Columns) != 0 {
+			return errDesign
+		}
+		fields = depositFields
+	}
+	if d.Statements && (!slices.Equal(d.Fields, fields) || d.Form != "") {
 		return errStatement
 	}
-	if current != nil && current.Statements != d.Statements {
+	if current != nil && (current.Statements != d.Statements || current.DepositsOnly != d.DepositsOnly) {
 		return errChange
 	}
 	if !label.MatchString(d.Collection) || len(d.Fields) < 1 || len(d.Fields) > 16 {
@@ -124,7 +136,7 @@ func (d Design) sample() map[string]string {
 
 func (s *State) put(id string, values map[string]string) error {
 	if s.Active != nil && s.Active.Statements {
-		return s.statement(id, "Manual", values, Evidence{})
+		return s.manualStatement(command{ID: id, Values: values})
 	}
 	if s.Active == nil || values == nil || len(values) > len(s.Active.Fields) {
 		return errRecord
@@ -315,6 +327,9 @@ type Designer func(context.Context, string, string) (Design, error)
 const DesignerPrompt = `Propose one collection for the user's goal. Reply only with JSON {"collection":"Short plural noun","fields":[{"name":"Name","kind":"text","required":true}]}. Add useful fields; kind is text, date, number, check (boolean) or link to another row. Include a date for deadlines, a check for completion. Use short generic labels with letters and spaces only. Do not include personal data or values. Never request access or perform actions.`
 
 func (s State) checkRows(d Design) error {
+	if !d.Transactions && s.hasManualExpenses() {
+		return errChange
+	}
 	if err := s.checkCoverage(d); err != nil {
 		return err
 	}

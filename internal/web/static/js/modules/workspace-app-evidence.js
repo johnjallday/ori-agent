@@ -11,10 +11,86 @@ export function evidenceControls(
     ['ask', 'Ask each time'],
     ['automatic', 'Automatic · preview only']
   ];
+  function manualTransactions(article, r) {
+    const editor = el('div');
+    const edit = entry => {
+      const merchant = input(entry?.merchant);
+      const date = input(entry?.date, 'date');
+      const amount = input(entry ? price(entry.cents) : '');
+      amount.inputMode = 'decimal';
+      const category = input(entry?.category);
+      merchant.maxLength = category.maxLength = 80;
+      const fields = el('div', null, 'grid');
+      fields.append(
+        field('Merchant *', merchant),
+        field('Transaction date *', date),
+        field('Amount *', amount),
+        field('Category', category)
+      );
+      editor.replaceChildren(
+        el('h3', entry ? 'Correct manual transaction' : 'New manual transaction'),
+        note(
+          `${r.values.Account} · ${r.values.Period} · Spending only. Not an issuer posting or proof of payment.`
+        ),
+        fields,
+        row(
+          button(
+            'Save transaction',
+            () =>
+              change('expense', {
+                parent: r.id,
+                id: entry?.id,
+                values: {
+                  merchant: merchant.value,
+                  date: date.value,
+                  amount: amount.value,
+                  category: category.value
+                }
+              }),
+            true
+          ),
+          button('Cancel', () => editor.replaceChildren())
+        )
+      );
+      if (entry)
+        editor.append(
+          button('Remove transaction', () => {
+            editor.replaceChildren(
+              note('Permanently remove this manual transaction?'),
+              row(
+                button('Remove permanently', () =>
+                  change('expense', { parent: r.id, id: entry.id, mode: 'remove' })
+                ),
+                button('Keep transaction', () => edit(entry))
+              )
+            );
+          })
+        );
+      requestAnimationFrame(() => merchant.focus());
+    };
+    for (const expense of r.manual || []) {
+      article.append(
+        row(
+          el(
+            'strong',
+            `${expense.merchant} · ${price(expense.cents)} · ${expense.category || 'Uncategorized'}`
+          ),
+          note(
+            `Manual · ${expense.date}${expense.corrected ? ' · Corrected' : ''} · Not issuer-confirmed`
+          ),
+          button('Edit manual transaction', () => edit(expense))
+        )
+      );
+    }
+    article.append(
+      button('Add manual transaction', () => edit()),
+      editor
+    );
+  }
   function evidence(article, r) {
     const proof = r.evidence;
     for (const line of state.insights[r.id]) article.append(el('p', line));
-    if (r.values.Reviewed !== 'true' && r.values.Balance && r.values['Due date'])
+    if (r.values.Reviewed !== 'true' && r.values.Balance && (r.deposit || r.values['Due date']))
       article.append(button('Mark reviewed', () => change('reviewed', { id: r.id })));
     if (r.source !== 'Manual') {
       const due = input(r.values['Due date'], 'date');
@@ -31,7 +107,8 @@ export function evidenceControls(
         note(`${r.source} → ${r.values.Account} → ${r.values.Period}`)
       );
       if (!proof.charges?.length)
-        article.append(note('No transaction evidence. Not zero spending.'));
+        article.append(note('No issuer transaction evidence. Not zero spending.'));
+      manualTransactions(article, r);
       for (const ref of Object.keys(proof.links || {})) {
         if (!proof.charges?.some(c => c.ref === ref))
           article.append(note(`Missing posting · ${ref} · link kept out of totals`));
