@@ -41,7 +41,8 @@ func (s *Server) listenerHandler(addr string) http.Handler {
 		LocalOnly:              local,
 		Hosts:                  guardHostNames(local),
 		TrustedOrigins:         s.trustedOrigins,
-		SandboxedAssetPrefixes: []string{workspaceSurfaceFramePrefix},
+		SandboxedAssetPrefixes: []string{workspaceSurfaceFramePrefix, "/workspace-surface-assets/"},
+		SandboxedPostPath:      workspaceRecordPath,
 		NavigationCallbacks:    oauthCallbackPaths,
 	})(s.Handler())
 }

@@ -718,6 +718,7 @@ func (b *ServerBuilder) Build() (*Server, error) {
 	}
 
 	b.initializeFileSearch()
+	b.initializeWorkspaceApps()
 	constructed = true
 	return b.server, nil
 }

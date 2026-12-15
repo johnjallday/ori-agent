@@ -34,6 +34,7 @@ import {
 } from './workspace-map-folder-details.js';
 import { workspaceNavigationHTML, workspaceSettingsHTML } from './workspace-command-chrome.js';
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
+import { renderWithDesign } from './workspace-app-conversation.js';
 import { WorkspacePanels } from './workspace-panels.js';
 import { libraryToSetUp } from './home-library-badges.js';
 import {
@@ -2289,7 +2290,8 @@ export class WorkspaceCommandView {
       (tags.length ? '<div class="ws-cmd-tags">' + this.commandTagsHTML(tags) + '</div>' : '') +
       '</div><div class="ws-cmd-header-actions">' +
       (isOrdinaryWorkspace(ws)
-        ? '<button type="button" class="ws-cmd-nav-btn" data-cmd-write-note aria-haspopup="dialog">Write a note</button>' +
+        ? `<a class="ws-cmd-nav-btn" href="/workspace-app#${encodeURIComponent(ws.id)}">Records &amp; recovery</a>` +
+          '<button type="button" class="ws-cmd-nav-btn" data-cmd-write-note aria-haspopup="dialog">Write a note</button>' +
           '<button type="button" class="ws-cmd-nav-btn" data-cmd-ask-assistant>Ask your assistant</button>'
         : '') +
       (hqDetails || (mapTab && this.isPersonalHQ())
@@ -3305,10 +3307,19 @@ export class WorkspaceCommandView {
     this.restoreSharedSurface('members');
     this.mapTeamDeck?.rememberFocus();
     const hqDetails = this.viewMode === 'details' && this.isPersonalHQ();
-    this.container.innerHTML =
-      this.commandBarHTML(ws, name, mode, stats) +
-      body +
-      this.loadoutAddModalHTML(this.loadoutAddAgent);
+    renderWithDesign(
+      this.container,
+      ws,
+      this.commandBarHTML(ws, name, mode, stats),
+      body + this.loadoutAddModalHTML(this.loadoutAddAgent),
+      Boolean(
+        body.includes('ws-cmd-overview') &&
+        (ws.agent_count || this.roleRoster?.filled_count) &&
+        isOrdinaryWorkspace(ws) &&
+        typeof window !== 'undefined' &&
+        window.fetch
+      )
+    );
 
     this.bindIdentityControls();
     this.bindChromeDisclosures();
@@ -3539,7 +3550,9 @@ export class WorkspaceCommandView {
       const ask = event.target.closest('[data-cmd-ask-assistant]');
       if (ask) {
         const panel = window.PersonalAssistantPanel;
-        if (panel?.open(ask)) panel.choosePersonal();
+        if (isOrdinaryWorkspace(this.page?.workspace) && panel?.openWorkspaceConversation)
+          panel.openWorkspaceConversation(ask, this.page.workspace.id);
+        else if (panel?.open(ask)) panel.choosePersonal();
         return;
       }
       const library = event.target.closest('[data-cmd-library]');

@@ -730,6 +730,9 @@ export function followUpView(f) {
     snoozedUntil: f.snoozed_until || '',
     updatedAt: f.updated_at || '',
     source: f.source && typeof f.source === 'object' ? { type: String(f.source.type || '') } : null,
+    ...(f.source?.type === 'private_app' && /^[a-f0-9-]{36}:[a-f0-9-]{36}$/.test(f.source.id)
+      ? { privateApp: f.source.id }
+      : {}),
     presentation:
       f.presentation && typeof f.presentation === 'object'
         ? {

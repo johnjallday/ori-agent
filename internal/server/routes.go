@@ -26,6 +26,13 @@ import (
 // (and any locally-constructed handlers) for its domain.
 func registerRoutes(mux *http.ServeMux, s *Server) {
 	s.registerFileSearch(mux)
+	if s.workspaceApps != nil {
+		mux.Handle("/api/workspace-app", s.workspaceApps)
+		mux.HandleFunc("/workspace-app", serveWorkspaceApp)
+		mux.HandleFunc("POST "+workspaceRecordPath, s.workspaceApps.Surface)
+		mux.HandleFunc("GET /workspace-surface/{workspace}/{view}", s.serveWorkspaceSurface)
+		mux.HandleFunc("GET /workspace-surface-assets/{module}", serveWorkspaceSurfaceModule)
+	}
 	registerHealthRoutes(mux, s)
 	registerPageRoutes(mux, s)
 	registerStaticAssetRoutes(mux, s)

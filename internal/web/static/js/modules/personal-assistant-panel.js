@@ -18,6 +18,7 @@ import {
   composerLabel
 } from './personal-assistant-recipient.js';
 import { fileQuestion } from './file-filters.js';
+import { routeDesignTurn } from './workspace-app-conversation.js';
 import { reviewFileQuestion } from './file-agent-search.js';
 import { firstQuestionPresentation } from './commander-question-memory.js';
 import { createLeadWelcome } from './personal-assistant-lead-welcome.js';
@@ -2712,6 +2713,21 @@ async function deliver({ who, entry, text, composerDraft, typed, prepared = fals
   }
   filingVisit = null;
   if (!prepared && who.personal && requestsFilingHere(typed)) return offerFilingHere(typed);
+  if (
+    !prepared &&
+    !window.PersonalAssistantFolderContext?.hasFolder?.() &&
+    !window.PersonalAssistantLink?.hasLink?.()
+  ) {
+    const design = routeDesignTurn(typed, routeContext(), entry, who);
+    if (design === 'pending') {
+      setStatus('Wait for the current design choice. Your message is still here.');
+      return false;
+    }
+    if (design) {
+      clearComposer();
+      return true;
+    }
+  }
   // Inspect the next-message choice before routing, without changing the
   // draft or allowing a second Send/recipient switch during this bounded read.
   state.pending = true;
@@ -3253,6 +3269,25 @@ const api = {
   syncBriefMode: () => renderIdentity(),
   // Notes and workspace rooms use the same guarded switch as the drawer menu.
   choosePersonal,
+  recipientName: () => identity().name,
+  // Overview belongs to this workspace's existing manager. Use the normal
+  // guarded handoff rather than silently starting a personal HQ thread.
+  openWorkspaceConversation(trigger, workspaceId) {
+    if (!open(trigger, { preserveConversation: true })) return false;
+    const resolution = recipients()?.resolution?.();
+    const entry = resolution?.options?.find(
+      option =>
+        option.kind === RECIPIENT_WORKSPACE_ENTRY &&
+        option.workspaceId === workspaceId &&
+        option.available &&
+        !option.disabled
+    );
+    if (!entry) return choosePersonal();
+    return (
+      resolution.current?.kind === RECIPIENT_WORKSPACE_ENTRY ||
+      chooseRecipient(RECIPIENT_WORKSPACE_ENTRY)
+    );
+  },
   openManager(trigger, workspaceId, name) {
     const entry = recipients()
       ?.resolution?.()
