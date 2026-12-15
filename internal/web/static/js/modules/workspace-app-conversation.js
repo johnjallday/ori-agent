@@ -1,4 +1,5 @@
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
+import { designStarters } from './workspace-app-starters.js';
 
 // Only design intent belongs here. Entry actions, attached material, explicit
 // work and ordinary questions keep their original recipient and permissions.
@@ -817,11 +818,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     if (draft.changing) {
       for (const edit of draft.edit_options) choices.append(action(edit, () => choose(edit)));
     } else {
-      for (const [label, goal] of [
-        ['Personal finances', 'Manage my personal finances'],
-        ['Library loans', 'Track library loans with due dates'],
-        ['Music projects', 'Track music production projects']
-      ])
+      for (const { label, goal } of designStarters)
         choices.append(action(label, () => choose(goal)));
       const other = node('details', '');
       const form = node('form', '');

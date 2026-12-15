@@ -16,8 +16,13 @@
       <label class="form-label" for="newWorkspaceName">Name</label>
       <input class="form-control" id="newWorkspaceName" maxlength="120" autocomplete="off" required>
       <div class="mt-3" data-design-choice>
-        <button type="button" class="modern-btn modern-btn-secondary" data-design-start aria-pressed="false" aria-describedby="newWorkspaceDesignHelp"><span aria-hidden="true">✓</span>Design with Ori</button>
-        <p id="newWorkspaceDesignHelp" class="form-text mb-0">Choose what to track with a manager, starting from an example.</p>
+        <button type="button" class="modern-btn modern-btn-secondary" data-design-start aria-pressed="false" aria-controls="newWorkspaceGoalField" aria-describedby="newWorkspaceDesignHelp"><span aria-hidden="true">✓</span>Design with Ori</button>
+        <p id="newWorkspaceDesignHelp" class="form-text mb-0">Describe your goal or start with an example.</p>
+        <div id="newWorkspaceGoalField" class="mt-3" hidden>
+          <label class="form-label" for="newWorkspaceGoal">What would you like this workspace to help you do?</label>
+          <textarea class="form-control" id="newWorkspaceGoal" rows="3" autocomplete="off" aria-describedby="newWorkspaceGoalHelp" placeholder="For example, help me track books I borrow and when they’re due."></textarea>
+          <p class="form-text mb-0" id="newWorkspaceGoalHelp">Optional. Leave blank to choose an example later. Don’t include private records or sign-in details.</p>
+        </div>
       </div>
       <fieldset class="mt-3" data-creation-material>
         <legend class="visually-hidden">Optional starting material</legend>

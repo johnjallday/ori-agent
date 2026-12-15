@@ -9,6 +9,7 @@ import {
   savedCreationReference
 } from './workspace-creation-operation.js';
 import { workspaceRootURL } from './workspace-routes.js';
+import { suggestedDesignGoal } from './workspace-app-starters.js';
 import {
   TRASH_TWIN_START_FRESH,
   resolveTrashTwin,
@@ -83,20 +84,35 @@ function mount(dialog) {
   const review = form.querySelector('[data-review-request]');
   const field = form.querySelector('[data-creation-material]');
   let busy, reference, blocked, submission, finished;
-  let designRequest = '';
+  let fromChat = false;
+  let goalEdited = false;
   const designChoice = form.querySelector('[data-design-choice]');
   const designStart = designChoice.querySelector('[data-design-start]');
-  const designNote = designChoice.querySelector('p');
+  const designNote = designChoice.querySelector('#newWorkspaceDesignHelp');
   const designHelp = designNote.textContent;
-  const withManager = () =>
-    Boolean(designRequest) || designStart.getAttribute('aria-pressed') === 'true';
+  const goalField = designChoice.querySelector('#newWorkspaceGoalField');
+  const goal = goalField.querySelector('textarea');
+  const withManager = () => fromChat || designStart.getAttribute('aria-pressed') === 'true';
+  function validateGoal() {
+    // Match the encrypted handoff's byte limit before creating the workspace.
+    goal.setCustomValidity(
+      new TextEncoder().encode(goal.value.trim()).length > 1200
+        ? 'This description is too long. Try a few sentences or leave it blank.'
+        : ''
+    );
+  }
+  goal.addEventListener('input', () => {
+    goalEdited = true; // Clearing a suggestion is also an edit.
+    validateGoal();
+  });
   designStart.addEventListener('click', () => {
     designStart.setAttribute('aria-pressed', String(!withManager()));
     paint();
   });
   dialog.addEventListener('workspace-design-request', event => {
     if (busy || reference || blocked) return;
-    designRequest = event.detail;
+    fromChat = true;
+    goal.value = event.detail;
     paint();
   });
   const material = mountCreationMaterial(field, name, paint);
@@ -107,11 +123,15 @@ function mount(dialog) {
     field.hidden = blocked || !!reference || finished || designing;
     designChoice.hidden =
       blocked || !!reference || finished || !!material.folder || material.files.length > 0;
-    designStart.hidden = Boolean(designRequest);
+    designStart.hidden = fromChat;
     designStart.disabled = busy || material.picking;
     designNote.textContent = designing
-      ? `Create a blank workspace with one new manager using your default model. ${designRequest ? `Then review this design: ${designRequest}` : 'Then choose a starting point on Overview.'} Nothing is built or scheduled without your review.`
+      ? 'Create a workspace with one new manager using your default model. Nothing is built or scheduled without your review.'
       : designHelp;
+    goalField.hidden = !designing;
+    goal.disabled = !designing || name.disabled;
+    if (designing && !fromChat && !goalEdited) goal.value = suggestedDesignGoal(name.value);
+    validateGoal();
     cancel.disabled = review.disabled = busy;
     review.hidden = !blocked && !reference;
     cancel.textContent = reference || blocked || finished ? 'Close' : 'Cancel';
@@ -161,7 +181,9 @@ function mount(dialog) {
   });
   dialog.addEventListener('hidden.bs.modal', () => material.reset());
   dialog.addEventListener('hidden.bs.modal', () => {
-    designRequest = '';
+    fromChat = goalEdited = false;
+    goal.value = '';
+    goal.disabled = goalField.hidden = true;
     designStart.setAttribute('aria-pressed', 'false');
     designNote.textContent = designHelp;
   });
@@ -182,6 +204,8 @@ function mount(dialog) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (submit.disabled || busy) return;
+    const designing = withManager();
+    const designRequest = designing ? goal.value.trim() : '';
     busy = true;
     previous.hidden = true;
     status.textContent = reference ? 'Checking the original request…' : 'Creating workspace…';
@@ -211,7 +235,7 @@ function mount(dialog) {
             material.id,
             material.folder,
             twin.action === 'fresh',
-            withManager()
+            designing
           );
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);
@@ -220,7 +244,7 @@ function mount(dialog) {
             reference: reviewed,
             files: [...material.files],
             folder: material.folder,
-            guided: withManager() && !designRequest,
+            guided: designing && !designRequest,
             designRequest
           };
         }

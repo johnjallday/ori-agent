@@ -49,9 +49,11 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     const card = page.locator('.workspace-design').last();
     const invitation = card.getByRole('button', { name: 'Design this workspace', exact: true });
     const mutations: string[] = [];
+    const carried: string[] = [];
     page.on('request', r => {
       if (r.url().endsWith('/api/workspace-app')) {
-        const { action, mode } = r.postDataJSON();
+        const { action, mode, goal } = r.postDataJSON();
+        if (action === 'carry') carried.push(goal);
         if (action !== 'start' && mode !== 'status') mutations.push(mode || action);
       }
     });
@@ -76,12 +78,22 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await invitation.press('Enter');
     await button('Review new workspace').click();
     const dialog = page.locator('#nameWorkspaceModal');
-    await dialog.locator('#newWorkspaceName').fill('Personal Finance');
+    const name = dialog.locator('#newWorkspaceName');
+    const description = dialog.getByRole('textbox', {
+      name: 'What would you like this workspace to help you do?'
+    });
+    await expect(description).toHaveValue('I want to manage my personal finances.');
+    await name.fill('Library loans');
+    await expect(description).toHaveValue('I want to manage my personal finances.');
+    await description.fill('Help me manage my personal finances.');
+    await name.fill('Personal Finance');
+    await expect(description).toHaveValue('Help me manage my personal finances.');
     await expect(dialog.getByRole('button', { name: 'Create with manager' })).toBeVisible();
     expect(mutations).toEqual([]);
     await snap('home-review');
     await dialog.getByRole('button', { name: 'Create with manager' }).click();
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+    expect(carried).toEqual(['Help me manage my personal finances.']);
     await button('Continue designing this workspace').click();
     await expect(card).toContainText('What would you like to keep track of?');
     const discard = async () => {
@@ -212,8 +224,25 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await page.goto('/?view=map');
     await button('New Workspace').click();
     const guided = dialog.getByRole('button', { name: 'Design with Ori', exact: true });
-    await dialog.locator('#newWorkspaceName').fill('Click only');
+    await expect(description).toBeHidden();
+    await name.fill('Personal Finance');
     await guided.press('Enter');
+    await expect(description).toHaveValue('I want to manage my personal finances.');
+    await snap('name-suggestion');
+    const originalSize = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(description).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'Create with manager' })).toBeInViewport();
+    await snap('name-suggestion-mobile');
+    await page.setViewportSize(originalSize);
+    await name.fill('Music Projects');
+    await expect(description).toHaveValue('I want to track music production projects.');
+    await description.fill('本'.repeat(401));
+    await dialog.getByRole('button', { name: 'Create with manager' }).click();
+    await expect(description).toBeFocused();
+    await description.fill('');
+    await name.fill('Library loans');
+    await expect(description).toHaveValue('');
     await expect(guided).toHaveAttribute('aria-pressed', 'true');
     await expect(dialog.locator('[data-creation-material]')).toBeHidden();
     await expect(dialog).toContainText('one new manager');
@@ -224,6 +253,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await expect(card).toContainText('What would you like to track?');
     await expect(page).not.toHaveURL(/#design-workspace/);
     await snap('starter');
+    expect(carried).toHaveLength(1);
     expect(mutations.filter(m => m === 'begin')).toHaveLength(beforeStarter);
     await button('Personal finances').tap();
     await expect(card).toContainText('What would you like to keep track of?');
@@ -231,11 +261,35 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await button('Close personal assistant').click();
     await page.goto('/?view=map');
     await button('New Workspace').click();
-    await dialog.locator('#newWorkspaceName').fill('Projects');
+    await name.fill('Card reviews');
     await guided.click();
+    await expect(description).toHaveValue('');
+    await expect(description).toHaveAttribute('placeholder', /For example/);
+    await description.fill('Review my four credit cards monthly.');
+    await guided.click();
+    await expect(description).toBeHidden();
+    await guided.click();
+    await expect(description).toHaveValue('Review my four credit cards monthly.');
+    await dialog.getByRole('button', { name: 'Create with manager' }).click();
+    await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+    expect(carried.at(-1)).toBe('Review my four credit cards monthly.');
+    await button('Continue designing this workspace').click();
+    await expect(card).toContainText('Card 1 of 4');
+    await expect(card).toContainText('Suggested frequency: monthly');
+    await discard();
+    await button('Close personal assistant').click();
+    await page.goto('/?view=map');
+    await button('New Workspace').click();
+    await name.fill('Projects');
+    await guided.click();
+    await description.fill('Discard this goal');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await button('New Workspace').click();
     await expect(guided).toHaveAttribute('aria-pressed', 'false');
+    await guided.click();
+    await expect(description).toHaveValue('');
+    await description.fill('Not for plain creation');
+    await guided.click();
     await expect(dialog.locator('[data-creation-material]')).toBeVisible();
     await dialog.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
@@ -243,6 +297,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
       .locator('.workspace-design-slot summary')
       .filter({ hasText: 'Design this workspace' })
       .click();
+    expect(carried).toHaveLength(2);
     await expect(button('Hire a manager')).toBeVisible();
     await button('Review manager setup').click();
     await page.locator('#addAgentModal #createAgentBtn').click();
