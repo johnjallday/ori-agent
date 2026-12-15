@@ -49,7 +49,11 @@ test('workspace intent: initial goals and changes are separate from using a trac
   for (const change of [
     'Put cards that still need review first',
     'Add a return form and calculate days remaining',
-    'Add field author'
+    'Add field author',
+    'Add grouped charts',
+    'Add spending by category',
+    'Create linked loans',
+    'Build a 14-day upcoming payments chart component'
   ])
     assert.equal(designIntent(change), 'change', change);
   for (const turn of [

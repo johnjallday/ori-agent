@@ -1,6 +1,33 @@
 package workspaceapp
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestExcludedPostingCannotSupportSubscriptionComparison(t *testing.T) {
+	s := statementState(t)
+	s.Active.Transactions = true
+	connect(t, &s, 0)
+	refresh(t, &s, 0)
+	step(t, &s, 0, "portal", "prior")
+	refresh(t, &s, 0)
+	for _, r := range s.Records {
+		if err := s.correct(command{Action: "reviewed", ID: r.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	increase := func() bool { return strings.Contains(strings.Join(s.insights(s.Records[0]), " "), "Price increase") }
+	if !increase() {
+		t.Fatal("missing comparison")
+	}
+	if err := s.linkCharge(command{ID: s.Records[1].ID, Mode: "exclude", Values: map[string]string{"ref": "b1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if increase() {
+		t.Fatal("excluded evidence in comparison")
+	}
+}
 
 func TestStatementFactsNeverSubstituteBalanceOrPendingForSpending(t *testing.T) {
 	s := statementState(t)

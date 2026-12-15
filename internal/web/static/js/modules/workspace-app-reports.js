@@ -78,11 +78,17 @@ export function groupRows(items) {
   return { groups, total };
 }
 
-export function collectionPeriod(rows, { month, date, group, measure, search, parents }) {
+export function collectionPeriod(
+  rows,
+  { month, date, group, measure, search, parents, checks = [] }
+) {
   const items = [],
     gaps = [];
   for (const { id, values, source, parent } of rows) {
-    const label = `${Object.values(values).filter(Boolean).join(' · ')} · ${source} · ${id.slice(0, 8)}`;
+    const fields = Object.entries(values)
+      .filter(([, v]) => v)
+      .map(([name, v]) => `${name}: ${checks.includes(name) ? (v === 'true' ? 'Yes' : 'No') : v}`);
+    const label = `${fields.join(' · ')} · ${source} · ${id.slice(0, 8)}`;
     if (!label.toLowerCase().includes(search)) continue;
     if (month && values[date] && !values[date].startsWith(month)) continue;
     if (
@@ -264,7 +270,8 @@ export function reportControls({ el, field, row, note, button, details, input, s
           group: group.value,
           measure: measure.value,
           search: search.value.toLowerCase(),
-          parents
+          parents,
+          checks: names('check').map(([name]) => name)
         });
       const { items, gaps } = get(month);
       const prior = month && get(previous(month));

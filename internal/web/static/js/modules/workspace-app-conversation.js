@@ -37,10 +37,11 @@ export function designIntent(text) {
   )
     return '';
   if (
-    /^(?:please )?(?:add|remove|change|show|put|calculate|sort|include|hide)\b/i.test(goal) &&
-    /\b(?:linked|related|categorization|spending by category|component|upcoming[ -]payments?|dashboard|form|field|calculation|chart|days remaining|days early|(?:unfinished|unreviewed|pending|need review|statements|cards) first|sample issuers)\b/i.test(
-      goal
-    )
+    /^(?:create|build) (?:an? )?(?:linked |related |(?:\d+[ -]day )?upcoming[ -])/i.test(goal) ||
+    (/^(?:please )?(?:add|remove|change|show|put|calculate|sort|include|hide)\b/i.test(goal) &&
+      /\b(?:linked|related|categorization|spending by category|component|upcoming[ -](?:payments?|dates?|deadlines?)|dashboard|form|field|calculation|charts?|days remaining|days early|(?:unfinished|unreviewed|pending|need review|statements|cards) first|sample issuers)\b/i.test(
+        goal
+      ))
   )
     return 'change';
   // Recognize requests for an ongoing system independent of the subject.

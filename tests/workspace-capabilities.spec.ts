@@ -50,17 +50,37 @@ test('review related workspace records without disclosing them', async ({
     const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
     const card = page.locator('.workspace-design').last();
     const comparison = card.locator('.design-comparison');
-    const { app, pane, press, teach, expand, issuer } = recordsOnOverview(page);
+    const { app, pane, press, teach, expand, issuer, read } = recordsOnOverview(page);
+    const mobile = process.env.ORI_CAPABILITIES_MOBILE === '1';
+    const leaks: string[] = [];
+    page.on('response', async res => {
+      if (res.url().endsWith('/api/workspace-app') && res.ok()) {
+        const value = await res.text().catch(() => '');
+        if (value.includes(marker) || value.includes('CloudMusic'))
+          leaks.push(res.request().postDataJSON().action);
+      }
+    });
     const replay = issuer('Pine Green').getByLabel('Replay');
-    const snap = (name: string) =>
-      page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
+    const snap = async (name: string) => {
+      await expect(page.locator('body')).not.toContainText(marker);
+      if (await pane.count())
+        expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1), name).toBe(true);
+      await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
+    };
     const create = async (name: string) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto('/?view=map');
       await button('New Workspace').click();
       const modal = page.locator('#nameWorkspaceModal');
       await modal.locator('#newWorkspaceName').fill(name);
       await modal.getByRole('button', { name: 'Create with manager' }).click();
       await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+      if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ colorScheme: mobile ? 'dark' : 'light' });
+      await page.evaluate(
+        mode => document.documentElement.setAttribute('data-bs-theme', mode),
+        mobile ? 'dark' : 'light'
+      );
       await button('Continue designing this workspace').click();
     };
     const apply = async (text: string) => {
@@ -89,6 +109,14 @@ test('review related workspace records without disclosing them', async ({
     for (const name of ['Pine Green', 'Pine Blue', 'Vista Gold', 'Vista Gray']) await teach(name);
     const bill = pane.locator('article').filter({ hasText: 'Possible duplicate' }).first();
     await expect(bill).toContainText('Still owed · 100.00');
+    await expect(bill).toContainText('Minimum covered · balance outstanding');
+    await expect(pane).toContainText('pay2 · scheduled · 120.00');
+    await expect(
+      pane
+        .locator('article')
+        .filter({ hasText: 'Statement covered' })
+        .getByRole('button', { name: 'Mark reviewed' })
+    ).toBeVisible();
     await expect(pane).toContainText('Still owed · 120.00');
     await expect(pane).toContainText('Statement covered · review is separate');
     await expect(pane).toContainText('Missing statement');
@@ -106,6 +134,8 @@ test('review related workspace records without disclosing them', async ({
     await expect(button('Build it')).toHaveCount(0);
     await needs.locator('article').last().scrollIntoViewIfNeeded();
     await snap('spending-gap');
+    await button('Done').click();
+    await button('Close personal assistant').click();
     await page.reload();
     await button('Still wanted').click();
     await needs.getByRole('button', { name: 'Add linked transactions' }).click();
@@ -134,14 +164,60 @@ test('review related workspace records without disclosing them', async ({
     await snap('category-chart');
     await report.getByRole('button', { name: /CloudMusic/ }).click();
     await expect(bill).toBeFocused();
+    // Confirm one of the ambiguous postings and explicitly exclude the other.
+    const cafe = bill.locator('details').filter({ hasText: 'a2 · Cafe' });
+    await expand('a2 · Cafe', bill);
+    await press('Link as distinct posting', cafe);
+    await expect(report).toContainText('Uncategorized · 5.40');
+    await expand('a2 · Cafe', bill);
+    await cafe.getByLabel('Category').fill('Food');
+    await press('Link as distinct posting', cafe);
+    await expand('a3 · Cafe', bill);
+    await press('Exclude duplicate', bill.locator('details').filter({ hasText: 'a3 · Cafe' }));
+    await expect(report).toContainText('Known total · 17.40');
+    await press('Mark reviewed', bill);
+    const pine = issuer('Pine Green');
+    await expect(replay).toHaveValue('off');
+    await replay.selectOption('ask');
+    await press('Set replay access', pine);
+    await read(pine);
+    await expect(bill).toContainText('Posted · Music');
+    await pine.getByLabel('Fictional portal').selectOption('prior');
+    await press('Update portal', pine);
+    await read(pine);
+    const prior = pane.locator('article').filter({ hasText: 'b1 · CloudMusic' });
+    await expand('b1 · CloudMusic', prior);
+    await prior.getByLabel('Category').fill('Music');
+    await press('Link as distinct posting', prior);
+    await expect(report).toContainText('No comparable prior month');
+    await press('Mark reviewed', prior);
+    await expect(bill).toContainText(
+      'Price increase · CloudMusic · 2030-04 9.00 (b1) → 12.00 (a1)'
+    );
+    await expect(report).toContainText('No comparable prior month');
+    await report
+      .getByLabel('Account and source')
+      .selectOption({ label: 'Pine Green · pine.invalid' });
+    await expect(report).toContainText('2030-04 · 9.00 → 2030-05 · 17.40 · Change 8.40');
+    await expect(report).toContainText('Music · 12.00 · previously 9.00');
+    await expand('Sources · 2030-04', report);
+    await report.getByText(/CloudMusic \(b1\)/).scrollIntoViewIfNeeded();
+    await snap('comparable');
+    await bill.getByText(/Price increase/).scrollIntoViewIfNeeded();
+    await snap('subscription');
     await bill.getByLabel('Correct due date').fill('2030-06-21');
     await press('Save date', bill);
-    await edit('Add upcoming payments chart');
+    await button('Design this workspace').click();
+    await expect(card).toContainText('What would you like to change?');
+    await say('Add a 30-day upcoming payments chart component');
+    await expect(comparison).toContainText('30-day chart');
+    if (mobile) await button('Open preview').tap();
     const windowPreview = page.locator('.design-preview .design-window');
     await expect(windowPreview).toContainText('Known in window · 200.00');
     await expect(windowPreview).not.toContainText('Pine');
     await windowPreview.locator('summary').first().click();
     await snap('component-preview');
+    if (mobile) await button('Back to chat').tap();
     await apply('Upcoming payments');
     const upcoming = app.locator('.design-window');
     await upcoming.getByLabel('Starting on').fill('2030-06-01');
@@ -176,7 +252,7 @@ test('review related workspace records without disclosing them', async ({
     await page.reload();
     await expect(upcoming).toHaveCount(0);
     await expect(bill).toContainText('2030-06-21');
-    await expect(report).toContainText('Known total · 12.00');
+    await expect(report).toContainText('Known total · 17.40');
     await expect(replay).toHaveValue('off');
 
     for (const [topic, name, related, add] of [
@@ -221,7 +297,22 @@ test('review related workspace records without disclosing them', async ({
       await expect(chart).toContainText('Known total · 12.25');
       await chart.scrollIntoViewIfNeeded();
       await snap(topic + '-chart');
+      await chart.getByRole('button', { name: /Studio/ }).click();
+      await expect(child).toBeFocused();
+      await press('Correct', child);
+      await app.getByLabel('Amount').fill('13.75');
+      await press('Save record');
+      await press('Review rollback');
+      await expect(pane.locator('aside')).toContainText('Remove grouped charts');
+      await press('Apply this version');
+      await expect(pane.locator('.ledger-report')).toHaveCount(0);
+      await expect(child).toContainText('13.75');
+      await expect(child).toContainText('Corrected');
+      await expect(child).toContainText(marker);
+      await child.scrollIntoViewIfNeeded();
+      await snap(topic + '-rollback');
     }
+    expect(leaks).toEqual([]);
     expect(wire.observed).toMatchObject({ unexpected: false, leaked: false, calls: 0 });
   } finally {
     wire.close();

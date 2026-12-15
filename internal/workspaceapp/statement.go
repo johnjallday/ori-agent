@@ -207,6 +207,13 @@ func (s State) merchant(r Record, c Charge) string {
 	return c.Merchant
 }
 
+// Keep the original comparison for single-collection designs. A later
+// duplicate decision or a changed posting must also constrain that insight.
+func (r Record) comparableCharge(c Charge) bool {
+	link, linked := r.Evidence.Links[c.Ref]
+	return !c.Pending && (!linked || !link.Excluded && link.Posting == c)
+}
+
 // Only compare adjacent, reviewed months with a unique comparable posting.
 func (s State) insights(r Record) []string {
 	var lines []string
@@ -250,7 +257,7 @@ func (s State) insights(r Record) []string {
 				lines = append(lines, "Possible duplicate · "+other.Ref+" / "+c.Ref)
 			}
 		}
-		if !unique || r.Values["Reviewed"] != "true" {
+		if !unique || !r.comparableCharge(c) || r.Values["Reviewed"] != "true" {
 			continue
 		}
 		for _, old := range s.Records {
@@ -259,7 +266,7 @@ func (s State) insights(r Record) []string {
 			}
 			var matches []Charge
 			for _, before := range old.Evidence.Charges {
-				if !before.Pending && s.merchant(old, before) == name {
+				if old.comparableCharge(before) && s.merchant(old, before) == name {
 					matches = append(matches, before)
 				}
 			}
