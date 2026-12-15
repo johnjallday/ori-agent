@@ -52,7 +52,7 @@ func TestDocumentExcerptRequiresCurrentVersionBindingAndUnusedApproval(t *testin
 		t.Fatal(err)
 	}
 	// Take a fresh witnessed snapshot containing the loose file.
-	_, err := s.deps.Store.Update(a.WorkspaceID, func(r *Record) error { m, e := s.listDocumentsRoot(r, a.Root); r.Map = m; return e })
+	_, err := s.deps.Store.Update(a.WorkspaceID, func(r *Record) error { m, e := s.listEverydayRoot(r, a.Root); r.Map = m; return e })
 	if err != nil {
 		t.Fatal(err)
 	}

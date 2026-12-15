@@ -17008,6 +17008,9 @@ export class WorkspaceDetailPage {
           access: ref.access || '',
           internal: ref.internal === true,
           ...(ref.desktop === true ? { desktop: true } : {}),
+          ...(ref.desktop_manual === true
+            ? { desktopManual: true, desktopStatus: 'Open to check' }
+            : {}),
           // A folder the map already draws as a workspace (a member's or a
           // fed folder) gets no second building (FR-22).
           on_map: ref.on_map === true,
@@ -17042,7 +17045,9 @@ export class WorkspaceDetailPage {
       if (normalizedPath) seenByPath.add(normalizedPath);
       this.directories.push(dir);
     });
-    for (const dir of this.directories.filter(item => item.desktop && !item.on_map)) {
+    for (const dir of this.directories.filter(
+      item => item.desktop && !item.desktopManual && !item.on_map
+    )) {
       const reading = readDesktop(request.workspaceId, dir.id, request.controller.signal);
       if (dir.overview_room?.kind === 'desktop')
         dir.desktopOverview = reading.then(desktopOverview);

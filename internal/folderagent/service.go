@@ -263,8 +263,8 @@ type Deps struct {
 	// folder, starting a look, and failed or unsaved looks never call it.
 	OnReported func(ctx context.Context, userID, workspaceID string)
 	Now        func() time.Time
-	// EverydayDocuments rechecks the local Quick setup seat and listing connection, never a content grant.
-	EverydayDocuments func(owner, id string) (EverydayLook, bool)
+	// EverydayListing rechecks the local Quick setup seat and listing connection, never a content grant.
+	EverydayListing   func(owner, id string) (EverydayLook, bool)
 	AskDocumentsNames DocumentsNamesChat
 	// KnownFolderRoot shares the chooser's trusted configured-home resolver.
 	KnownFolderRoot func(string) (string, error)
@@ -920,8 +920,8 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 		m = nil
 	}
 	var loose *LooseDocumentObservation
-	if rec.DocumentsLook != nil {
-		m, err = s.listDocumentsRoot(rec, root)
+	if rec.DocumentsLook != nil || rec.DesktopLook != nil {
+		m, err = s.listEverydayRoot(rec, root)
 	} else if m == nil {
 		if strings.HasPrefix(rec.AssignedLink, GuidedDocumentsLinkPrefix) {
 			loose, opts.ObserveRootFile = s.observeLooseDocuments(root)
@@ -970,7 +970,7 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	s.projectPlace(ctx, rec)
 	candidates := rec.setupCandidates(facts, ready)
 	var model turnModel
-	if rec.DocumentsLook == nil {
+	if rec.DocumentsLook == nil && rec.DesktopLook == nil {
 		model = s.resolveModel(ctx, rec)
 	}
 	// Source (d), the marketplace search, runs only for a turn that can rank
@@ -997,7 +997,7 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 			fail("The folder or manager changed. The suggestion was not saved.", nil)
 			return
 		}
-	} else {
+	} else if rec.DesktopLook == nil {
 		turn, sections = s.runTurn(ctx, rec, root, m, facts, append(append([]folderlook.Candidate(nil), candidates...), found...), model)
 	}
 	// The agent's looks may have found more: the facts are the host's again.
@@ -1043,6 +1043,7 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 			r.LooseDocuments = loose
 		}
 		r.DocumentsLook = rec.DocumentsLook
+		r.DesktopLook = rec.DesktopLook
 		r.Map, r.Facts, r.Stage, r.Candidates, r.Turn = m, facts, stage, candidates, turn
 		r.Sections, r.AskFolders, r.Hint = sections, askFolders, ""
 		r.ExistingMembers = existing
@@ -1071,7 +1072,7 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	}
 	updated = s.effectiveRecord(updated)
 	if !linked {
-		if updated.DocumentsLook == nil {
+		if updated.DocumentsLook == nil && updated.DesktopLook == nil {
 			s.remember(updated)
 		}
 		s.announce(ctx, updated)
@@ -1082,7 +1083,9 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 			result += "\n" + policy
 		}
 		steps := updated.steps(facts, candidates)
-		if updated.DocumentsLook != nil {
+		if updated.DesktopLook != nil {
+			result = updated.DesktopLook.Observation + "\n" + desktopNext
+		} else if updated.DocumentsLook != nil {
 			result = updated.documentsSummary().Observation + "\nOpen your manager’s first look to review the names. Nothing moved."
 		} else {
 			result += "\n" + folderlook.DefaultLine(steps)
@@ -1511,8 +1514,8 @@ func (s *Service) LookFurtherAt(ctx context.Context, userID string, key RecordKe
 	if err != nil {
 		return View{}, err
 	}
-	// Documents has an exact, listing-only choice. Never widen its pin or walk the rest.
-	if current.DocumentsLook != nil && current.State != StateFailed {
+	// A bounded Everyday look must not become a recursive walk.
+	if (current.DocumentsLook != nil || current.DesktopLook != nil) && current.State != StateFailed {
 		return View{}, ErrWrongState
 	}
 	if current.Linked() {

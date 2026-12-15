@@ -1,0 +1,109 @@
+import { expect, test } from '@playwright/test';
+import { mkdir, readFile, readdir, realpath, utimes, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+const sandbox = process.env.ORI_WORKBENCH_SANDBOX;
+test.skip(
+  !sandbox || process.platform !== 'darwin',
+  'requires a fresh split-profile macOS wt demo'
+);
+test('Desktop manager: a first look, a corrected group and reversible filing', async ({
+  page,
+  request,
+  baseURL
+}) => {
+  test.setTimeout(90000);
+  page.setDefaultTimeout(9000);
+  expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  const base = await realpath(sandbox!);
+  expect(base).toMatch(/\/ori-demo\.[^/]+$/);
+  expect((await readFile(join(base, '.ori-demo-owner'), 'utf8')).trim()).toBe(
+    `worktree=${await realpath('.')}`
+  );
+  const home = join(base, 'home');
+  expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(home);
+  expect(await realpath(home)).toBe(home);
+  await freshGuidedHQ(request);
+  const desk = join(home, 'Desktop');
+  const docs = join(home, 'Documents');
+  await mkdir(desk);
+  await mkdir(docs);
+  const versions = ['Studio Recording v1.wav', 'Studio Recording v2.wav'];
+  const notes = 'Studio Recording Notes.txt';
+  const schedule = 'Rehearsal Schedule.pdf';
+  for (const name of [...versions, notes, schedule])
+    await writeFile(join(desk, name), name, { flag: 'wx' });
+  const captures = [
+    'Screenshot 2025-01-01 at 12.10.10.png',
+    'Screenshot 2025-01-01 at 12.10.11.png'
+  ];
+  for (const name of captures)
+    await writeFile(
+      join(desk, name),
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64'
+      ),
+      { flag: 'wx' }
+    );
+  const old = new Date(Date.now() - 14 * 86400000);
+  await utimes(join(desk, captures[0]), old, old);
+  const original = (await readdir(desk)).sort();
+  const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
+  async function post(path: string, data: object) {
+    const response = await request.post('/api/' + path, { headers: { Origin: baseURL! }, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  }
+  async function quick(action: string, fields = {}) {
+    const data = await post('personal-assistant/everyday-folders', { hq, action, ...fields });
+    return data.folders.find((row: any) => row.key === 'desktop');
+  }
+  const review = await quick('review');
+  const setup = await quick('setup', { selected: { desktop: review.review } });
+  const row = await quick('hire', {
+    hires: {
+      desktop: {
+        name: 'Luna',
+        character: setup.character,
+        workspace_id: setup.workspace_id,
+        review: setup.hire_review
+      }
+    }
+  });
+  expect(row.manager, JSON.stringify(row)).toBe('Luna');
+  await installLocalCdn(page);
+  const calls: string[] = [];
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith('/api/') && /\/(folder-manager-look|desktop|preview|entries)$/.test(path))
+      calls.push(path.split('/').pop()!);
+  });
+  const room = page.locator('[data-interior="desktop"]');
+  const open = () => room.getByRole('button', { name: 'Open workbench' }).click();
+  const bench = page.locator('dialog.desktop-bench');
+  const button = (name: string) => bench.getByRole('button', { name, exact: true });
+  const shot = (name: string) =>
+    page.screenshot({
+      path: `tasks/evidence-desktop-intelligent-workbench/${name}.png`,
+      animations: 'disabled'
+    });
+  await page.goto('/workspaces/desktop?mode=details');
+  await open();
+  await expect(bench).toContainText('A configured model may receive names');
+  await shot('consent');
+  await button('Not now').click();
+  await expect(bench).toHaveCount(0);
+  await open();
+  expect(calls).toEqual([]);
+  await Promise.all([page.waitForEvent('load'), button('Allow and start first look').click()]);
+  await expect(room).toContainText('3 files share');
+  expect(calls).toEqual(['folder-manager-look']);
+  await shot('first-look');
+  await page.reload();
+  await expect(room).toContainText('3 files share');
+  expect(calls).toEqual(['folder-manager-look']);
+  expect((await readdir(desk)).sort()).toEqual(original);
+});

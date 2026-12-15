@@ -67,8 +67,11 @@ func (s *Service) startCreatedAnchor(ctx context.Context, owner, id, agent strin
 			rec.DocumentsLook = &DocumentsLook{Binding: reviewed.Review()}
 			rec.AsksPremise = false
 			rec.KeepsToolbox = true // optional setup must not widen the listing-only pin
-		case folderlook.RootDownloads, folderlook.RootDesktop:
-			// Keep the existing Everyday reports for the other two known folders.
+		case folderlook.RootDesktop:
+			rec.DesktopLook = &DesktopLook{Binding: reviewed.Review()}
+			rec.AsksPremise, rec.KeepsToolbox = false, true
+		case folderlook.RootDownloads:
+			// Keep the existing Downloads report.
 		default:
 			// A lost known-folder identity must not fall through to a recursive walk.
 			return ErrWrongState
@@ -125,6 +128,9 @@ func (s *Service) createdAnchorRoot(rec *Record) (string, bool) {
 	}
 	root, err := s.deps.Workspaces.AnchorRoot(rec.WorkspaceID)
 	if err != nil || root == "" || folderWitness(root) != rec.LinkWitness {
+		return "", false
+	}
+	if rec.DesktopLook != nil && rec.State != StateFailed && !s.currentDesktopLook(rec) {
 		return "", false
 	}
 	if rec.DocumentsLook != nil && rec.State != StateFailed {

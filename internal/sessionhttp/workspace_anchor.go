@@ -269,6 +269,7 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 	for _, ref := range refs {
 		delete(ref, "downloads")
 		delete(ref, "desktop")
+		delete(ref, "desktop_manual")
 		delete(ref, "overview_room")
 	}
 	if full != nil {
@@ -304,6 +305,9 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 					}
 				case folderlook.RootDesktop:
 					ref["desktop"] = true
+					if refID == id && full.SharedData[everydayRootKey] != nil {
+						ref["desktop_manual"] = true
+					}
 				}
 			}
 			ref["access"], ref["missing"], ref["internal"] = view.Access, view.Missing, view.Internal

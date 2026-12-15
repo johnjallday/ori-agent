@@ -75,6 +75,20 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 			if h.everydayDocumentsDraft(w, ws) {
 				return
 			}
+			if ref, e := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID()); e == nil && ref != nil && h.folderManager.IsDesktop(ref.Path) {
+				draft := map[string]string{"workspace_id": id, "name": ws.EntryAgentName(), "desktop_link": ref.ID}
+				if look, ok := h.everydayLook(ws.OwnerUserID, id); ok && h.everydayStillOwned(look) {
+					draft["look_link"] = look.Review()
+				} else if rec, err := h.folderManager.Record(ws.OwnerUserID, id); err == nil && rec.DesktopLook != nil && rec.AgentName == ws.EntryAgentName() {
+					draft["look_state"] = string(rec.State)
+					draft["look_failure"] = rec.Failure
+					if live, ok := h.EverydayListing(ws.OwnerUserID, id); ok && rec.DesktopLook.Binding == live.Review() {
+						draft["observation"] = rec.DesktopLook.Observation
+					}
+				}
+				orihttp.WriteJSON(w, draft)
+				return
+			}
 			if look, ok := h.everydayLook(ws.OwnerUserID, id); ok {
 				orihttp.WriteJSON(w, map[string]string{"workspace_id": id, "name": look.Agent, "look_link": look.Review()})
 				return

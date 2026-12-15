@@ -9,9 +9,9 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// EverydayDocuments reconstructs the original Quick setup review after the
+// EverydayListing reconstructs the original Quick setup review after the
 // listing pin was installed. Guided, hired and linked folders cannot borrow it.
-func (h *Handler) EverydayDocuments(owner, id string) (folderagent.EverydayLook, bool) {
+func (h *Handler) EverydayListing(owner, id string) (folderagent.EverydayLook, bool) {
 	var no folderagent.EverydayLook
 	if h.workspaceStore == nil || owner == "" || h.folderManager == nil {
 		return no, false
@@ -26,12 +26,12 @@ func (h *Handler) EverydayDocuments(owner, id string) (folderagent.EverydayLook,
 	}
 	kind, manager := h.anchorManager(ws, ref)
 	lead, ok := ws.FindUniqueAgentInstance(manager, "")
-	if kind != "documents" || !ok || manager == "" {
+	if (kind != "documents" && kind != "desktop") || !ok || manager == "" {
 		return no, false
 	}
 	identity, _ := ws.SharedData[everydayRootKey].(string)
 	for _, b := range ws.GetMCPBindings() {
-		if b.Alias == filejanitor.LegacyBindingAlias && h.managedFilingRoot != nil {
+		if kind == "documents" && b.Alias == filejanitor.LegacyBindingAlias && h.managedFilingRoot != nil {
 			// Filing narrows the same connection. An edited alias is not a grant.
 			root, err := h.managedFilingRoot(owner, id)
 			if err != nil || root.Owner != owner || root.WorkspaceID != id || root.Path != ref.Path || root.DirectoryReferenceID != ref.ID || root.BindingID != b.ID || root.Generation == "" {

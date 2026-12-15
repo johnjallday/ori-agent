@@ -365,6 +365,10 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		v.ModelSentence = ""
 	}
 	sectionsInto(&v, rec)
+	if rec.DesktopLook != nil {
+		v.WhatItIs, v.FactsLine, v.ModelSentence = rec.DesktopLook.Observation, desktopNext, ""
+		v.NextFolders, v.ExploreFolder = nil, false
+	}
 	if rec.DocumentsLook != nil {
 		summary := rec.documentsSummary()
 		v.DocumentsFirstLook = true
@@ -465,7 +469,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 			}
 		}
 	}
-	if rec.DocumentsLook == nil {
+	if rec.DocumentsLook == nil && rec.DesktopLook == nil {
 		offerLook(&v, rec)
 	}
 	return v

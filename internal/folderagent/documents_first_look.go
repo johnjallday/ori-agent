@@ -67,10 +67,10 @@ type DocumentsChoice struct {
 }
 
 func (s *Service) currentDocumentsLook(r *Record) (EverydayLook, bool) {
-	if r.DocumentsLook == nil || r.AssignedLink != CreatedAnchorLink || r.Linked() || s.deps.EverydayDocuments == nil {
+	if r.DocumentsLook == nil || r.AssignedLink != CreatedAnchorLink || r.Linked() || s.deps.EverydayListing == nil {
 		return EverydayLook{}, false
 	}
-	a, ok := s.deps.EverydayDocuments(r.OwnerUserID, r.WorkspaceID)
+	a, ok := s.deps.EverydayListing(r.OwnerUserID, r.WorkspaceID)
 	return a, ok && a.Owner == r.OwnerUserID && a.WorkspaceID == r.WorkspaceID && a.Agent == r.AgentName && a.Identity == r.LinkWitness &&
 		a.Review() == r.DocumentsLook.Binding && s.KnownRootPolicy(a.Root) == folderlook.RootDocuments && s.currentStationRoot(a.Root, a.Identity)
 }
@@ -82,30 +82,45 @@ func keepObserved(e workspace.DirectoryEntry) bool {
 
 // A normal folder walk and the model's look tool both descend into branches.
 // Here one bounded page is the entire ticket. Expansion is a separate choice.
-func (s *Service) listDocumentsRoot(r *Record, root string) (*foldermap.Map, error) {
+func (s *Service) listEverydayRoot(r *Record, root string) (*foldermap.Map, error) {
 	page, err := workspace.ListWitnessedPage(root, "", r.LinkWitness, r.LinkWitness)
 	if err != nil {
 		return nil, err
 	}
 	d := r.DocumentsLook
-	d.Partial = page.Incomplete || page.Truncated
-	d.Versions = make(map[string]workspace.SourceVersion)
+	partial := page.Incomplete || page.Truncated
+	var files []workspace.DirectoryEntry
+	if d != nil {
+		d.Versions = make(map[string]workspace.SourceVersion)
+	}
 	m := &foldermap.Map{Version: foldermap.MapVersion, Walks: 1, Updated: s.deps.Now().UTC(), Entries: len(page.Entries), Folders: []foldermap.Folder{{State: foldermap.StateWalked, BranchWitness: r.LinkWitness}}}
 	for _, e := range page.Entries {
 		if !keepObserved(e) {
-			d.Partial = true
+			partial = true
 			continue
 		}
 		if e.Kind == "folder" {
 			m.Folders = append(m.Folders, foldermap.Folder{Path: e.Name, State: foldermap.StateUnopened, BranchWitness: e.Version.Identity})
 			m.Folders[0].Subfolders++
 		} else {
-			d.Files = append(d.Files, ObservedName{Name: e.Name, Modified: e.ModTime.UTC()})
-			d.Versions[e.Name] = e.Version
 			m.Folders[0].Files++
+			if d != nil {
+				d.Files = append(d.Files, ObservedName{Name: e.Name, Modified: e.ModTime.UTC()})
+				d.Versions[e.Name] = e.Version
+			} else {
+				files = append(files, e)
+			}
 		}
 	}
-	m.Folders[0].Empty = !d.Partial && len(page.Entries) == 0
+	if d != nil {
+		d.Partial = partial
+	} else if r.DesktopLook != nil {
+		r.DesktopLook.Observation = workspace.SuggestDesktop(files, m.Updated).Observation
+		if partial {
+			r.DesktopLook.Observation += " I could only check part of Desktop."
+		}
+	}
+	m.Folders[0].Empty = !partial && len(page.Entries) == 0
 	if page.Truncated {
 		m.Stopped = foldermap.StopEntries
 	}

@@ -2,6 +2,16 @@
 const base = (workspace, link) =>
   `/api/workspaces/${encodeURIComponent(workspace)}/directories/${encodeURIComponent(link)}`;
 
+export async function desktopDraft(workspace, link, signal) {
+  const response = await fetch(
+    `/api/workspaces/${encodeURIComponent(workspace)}/folder-manager-draft`,
+    { cache: 'no-store', signal }
+  );
+  if (response.status !== 200) return null;
+  const draft = await response.json();
+  return draft.workspace_id === workspace && draft.desktop_link === link ? draft : null;
+}
+
 export async function readDesktop(workspace, link, signal) {
   try {
     const res = await fetch(`${base(workspace, link)}/desktop`, { cache: 'no-store', signal });
@@ -115,6 +125,8 @@ export function openDesktopWorkbench({
     <div><small>Desktop Manager</small><h2 id="desktop-bench-title">Desktop workbench</h2>
     <strong role="status">Checking…</strong></div></header>
     <section tabindex="-1"></section><div class="desktop-actions"></div><footer></footer>`;
+  const manager = dir.overview_room?.manager;
+  if (manager) dialog.querySelector('small').textContent = `${manager} · Desktop Manager`;
   const panel = dialog.querySelector('section');
   const actions = dialog.querySelector('.desktop-actions');
   const footer = dialog.querySelector('footer');
@@ -463,5 +475,58 @@ export function openDesktopWorkbench({
     if (screenshots && view.rows.length && !message) review();
     else summary(message);
   }
-  void refresh();
+  async function enter() {
+    if (!dir.desktopManual || screenshots) return refresh();
+    const draft = await desktopDraft(workspace, dir.id, signal).catch(() => null);
+    if (!dialog.open) return;
+    if (draft?.look_state && !['looking', 'failed'].includes(draft.look_state)) return refresh();
+    reset();
+    const offer = draft?.look_link && draft.name === manager;
+    dialog.querySelector('strong').textContent = 'Open to check';
+    if (offer) {
+      add(panel, 'h3', `Want ${manager} to take a first look?`);
+      add(
+        panel,
+        'p',
+        'This optional ticket gives your manager listing tools. A configured model may receive names, structure and metadata. No file contents, thumbnails, indexing, rules or moves.'
+      );
+      button(
+        actions,
+        'Allow and start first look',
+        async () => {
+          if (busy) return;
+          busy = true;
+          reset();
+          try {
+            await post(
+              `/api/workspaces/${encodeURIComponent(workspace)}/folder-manager-look`,
+              { agent: manager, link: draft.look_link },
+              signal
+            );
+            location.reload();
+          } catch {
+            busy = false;
+            add(panel, 'p', 'Could not verify the ticket. Reopen to check its status.');
+          }
+        },
+        'desktop-primary'
+      );
+    } else {
+      add(
+        panel,
+        'p',
+        draft?.look_state === 'looking'
+          ? 'Your manager is checking names. Reopen to see the result.'
+          : draft?.look_failure || 'First look is unavailable. Check the folder and manager.'
+      );
+    }
+    add(
+      panel,
+      'p',
+      'Or list files locally without starting a ticket or giving your manager access.'
+    );
+    button(actions, 'Browse locally', () => refresh());
+    button(actions, 'Not now', () => exit());
+  }
+  void enter();
 }
