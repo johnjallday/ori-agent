@@ -17,6 +17,11 @@ func (p everydayPins) PinEveryday(EverydayLook) error { p.calls.Add(1); return n
 
 func documentsFixture(t *testing.T, folders ...string) (*linkedHarness, *EverydayLook, DocumentsSummary) {
 	t.Helper()
+	return documentsFixtureWith(t, nil, folders...)
+}
+
+func documentsFixtureWith(t *testing.T, prepare func(*Service, *EverydayLook), folders ...string) (*linkedHarness, *EverydayLook, DocumentsSummary) {
+	t.Helper()
 	l := newLinkedHarness(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -36,6 +41,9 @@ func documentsFixture(t *testing.T, folders ...string) (*linkedHarness, *Everyda
 			return root, nil
 		}
 		return "", os.ErrNotExist
+	}
+	if prepare != nil {
+		prepare(l.svc, look)
 	}
 	if err := l.svc.StartEverydayLook(t.Context(), *look); err != nil {
 		t.Fatal(err)

@@ -80,6 +80,7 @@ export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss
         : 'How do you usually find a document you need?';
       if (draft.everyday_documents)
         question.textContent =
+          p.question ||
           'How do you find or file documents? When would you rather leave files loose?';
       el('unsure').hidden = !p.folder;
       el('manual').hidden = !p.processor;
@@ -87,7 +88,7 @@ export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss
       el('current').textContent = p.text ? `You told me: ${p.text}` : '';
       next.textContent = p.processor ? 'Reply to Manager' : 'Review wording';
       note.textContent = p.processor
-        ? `Reply sends the folder name and your answer to ${p.processor}. Nothing is saved yet.`
+        ? `Reply sends the ${p.question ? 'question' : 'folder name'} and your answer to ${p.processor}. Nothing is saved yet.`
         : 'In your own words. No document contents are needed.';
       busy(false);
       answer.focus();

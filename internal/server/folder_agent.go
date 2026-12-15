@@ -141,6 +141,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 		OrganizationMemory: workspace.NewMemoryStore(b.workspaceFileStore),
 		DocumentsProtected: b.folderReviewProtectedRoots,
 		ReviewModel:        b.documentsReviewModel,
+		AskDocumentsNames:  b.askDocumentsNames,
 		DocumentsNotebook: func(ctx context.Context, owner, hq string, fn func(secondbrain.Source, string) error) error {
 			return b.personalAssistantSecondBrain.WithDocumentsNotebook(ctx, owner, hq, fn)
 		},

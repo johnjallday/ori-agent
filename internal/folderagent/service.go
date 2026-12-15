@@ -265,6 +265,7 @@ type Deps struct {
 	Now        func() time.Time
 	// EverydayDocuments rechecks the local Quick setup seat and listing connection, never a content grant.
 	EverydayDocuments func(owner, id string) (EverydayLook, bool)
+	AskDocumentsNames DocumentsNamesChat
 	// KnownFolderRoot shares the chooser's trusted configured-home resolver.
 	KnownFolderRoot func(string) (string, error)
 	DocumentsAccess func(owner, workspaceID string) (DocumentsAccess, error)
@@ -291,11 +292,12 @@ type Deps struct {
 type Service struct {
 	deps Deps
 
-	mu            sync.Mutex
-	documentReads map[string]documentReadOffer
-	vaultChoices  map[string]vaultChoice
-	choices       map[string]choice
-	running       map[RecordKey]bool
+	mu                sync.Mutex
+	documentReads     map[string]documentReadOffer
+	advisingDocuments map[string]bool
+	vaultChoices      map[string]vaultChoice
+	choices           map[string]choice
+	running           map[RecordKey]bool
 	// cancels ends a running look whose linked folder was unlinked.
 	cancels map[RecordKey]context.CancelFunc
 	// lines lets one linked look run at a time in a workspace, in the order
@@ -987,7 +989,15 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	}
 	var turn *TurnReceipt
 	var sections *folderlook.Sections
-	if rec.DocumentsLook == nil {
+	if rec.DocumentsLook != nil {
+		// Never give this turn the generic look tool: only an owner can list a branch.
+		rec.Map = m
+		rec.DocumentsLook.Advice, err = s.reviewDocumentsNames(ctx, rec)
+		if err != nil || !s.rootCurrent(ctx, rec, root) {
+			fail("The folder or manager changed. The suggestion was not saved.", nil)
+			return
+		}
+	} else {
 		turn, sections = s.runTurn(ctx, rec, root, m, facts, append(append([]folderlook.Candidate(nil), candidates...), found...), model)
 	}
 	// The agent's looks may have found more: the facts are the host's again.

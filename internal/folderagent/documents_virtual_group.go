@@ -42,7 +42,7 @@ func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsC
 	} else if view.Group != nil && view.Group.Action != "keep" {
 		return ErrWrongState
 	}
-	if len(view.Members) < 3 {
+	if len(view.Members) < 2 {
 		return ErrWrongState
 	}
 	// Only the server's suggested family may be kept. Check even excluded

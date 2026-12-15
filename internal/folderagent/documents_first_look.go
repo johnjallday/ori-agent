@@ -18,6 +18,7 @@ import (
 // Binding is the original reviewed seat, reference, binding and root fingerprint.
 // The root and folder witnesses stay in the map, never in the HTTP response.
 type DocumentsLook struct {
+	Advice    *DocumentsAdvice                   `json:"advice,omitempty"`
 	Versions  map[string]workspace.SourceVersion `json:"versions,omitempty"`
 	Favorites []string                           `json:"favorites,omitempty"`
 	Decisions []FolderDecision                   `json:"decisions,omitempty"`
@@ -42,6 +43,11 @@ type DocumentsSummary struct {
 	Favorites   []string                    `json:"favorites,omitempty"`
 	ObservedAt  time.Time                   `json:"observed_at"`
 	Observation string                      `json:"observation"`
+	Basis       string                      `json:"basis,omitempty"`
+	CanAsk      bool                        `json:"can_ask,omitempty"`
+	Question    string                      `json:"question,omitempty"`
+	Next        []string                    `json:"next,omitempty"`
+	GroupName   string                      `json:"group_name,omitempty"`
 	Folders     []string                    `json:"folders"`
 	Files       []ObservedName              `json:"files"`
 	Listed      map[string]DocumentsListing `json:"listed,omitempty"`
@@ -106,18 +112,20 @@ func (s *Service) listDocumentsRoot(r *Record, root string) (*foldermap.Map, err
 	return m, m.Validate()
 }
 
-// Prefer the largest repeated first word. Sorted input also breaks ties.
-// A shared extension, number, or generic label isn't evidence of a family.
-func (r *Record) documentsSummary() DocumentsSummary {
-	d := r.DocumentsLook
-	out := DocumentsSummary{Files: d.Files, Partial: d.Partial, Listed: d.Listed, Favorites: d.Favorites, ObservedAt: r.Map.Updated,
-		Revision: scopeHash([]any{d.Binding, r.TicketID, r.Revision, r.Map, d})}
+func (r *Record) documentsFolders() []string {
+	var folders []string
 	for _, f := range r.Map.Folders {
 		if f.Depth() == 1 && f.BranchWitness != "" {
-			out.Folders = append(out.Folders, f.Path)
+			folders = append(folders, f.Path)
 		}
 	}
-	slices.Sort(out.Folders)
+	slices.Sort(folders)
+	return folders
+}
+
+// The repeated-word fallback also preserves the membership of decisions saved
+// before model reviews existed. Never silently reinterpret a correction.
+func (out *DocumentsSummary) localGroup() {
 	families := make(map[string][]string)
 	for _, name := range out.Folders {
 		words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
@@ -134,20 +142,32 @@ func (r *Record) documentsSummary() DocumentsSummary {
 			out.Prefix, out.Members = word, families[key]
 		}
 	}
+	if len(out.Members) > 0 {
+		out.Observation = fmt.Sprintf("%d folders start with “%s”. A single shortcut could make them easier to find together.", len(out.Members), out.Prefix)
+	}
+}
+
+func (r *Record) documentsSummary() DocumentsSummary {
+	d := r.DocumentsLook
+	out := DocumentsSummary{Folders: r.documentsFolders(), Files: d.Files, Partial: d.Partial, Listed: d.Listed, Favorites: d.Favorites, ObservedAt: r.Map.Updated,
+		Revision: scopeHash([]any{d.Binding, r.TicketID, r.Revision, r.Map, d})}
+	if d.Advice == nil || d.Advice.Observation == "" {
+		out.localGroup()
+	}
+	out.applyAdvice(d)
 	out.History = d.Decisions
 	out.Group = lastDecision(d.Decisions)
+	if out.Group != nil {
+		out.Question, out.Next, out.Basis = "", nil, ""
+	}
 	switch {
 	case out.Group != nil && out.Group.Action == "keep":
 		out.Observation = fmt.Sprintf("You kept %d folders together as “%s” in Ori. Their original locations haven’t changed.", len(out.Group.Folders), out.Group.Name)
 	case out.Group != nil:
 		out.Observation = "I’ve left the folders separate, as you chose."
-		out.Members, out.Prefix = nil, ""
-	case len(out.Members) > 0:
-		out.Observation = fmt.Sprintf("%d folders start with “%s”. A single shortcut could make them easier to find together.", len(out.Members), out.Prefix)
+		out.Members, out.Prefix, out.GroupName = nil, "", ""
 	case len(out.Folders)+len(out.Files) == 0:
 		out.Observation = "I couldn’t see any eligible names at the top of Documents."
-	default:
-		out.Observation = "I didn’t see a strong pattern in the folder names. I’d leave them separate."
 	}
 	return out
 }
@@ -175,6 +195,12 @@ func (s *Service) DocumentsFirstLook(owner, id string) (DocumentsSummary, error)
 
 func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q DocumentsChoice) (DocumentsSummary, error) {
 	var no DocumentsSummary
+	if q.Action == "review_names" {
+		if q.Name != "" || len(q.Folders) != 0 || !s.reserveDocumentsAdvice(id) {
+			return no, ErrWrongState
+		}
+		defer s.releaseDocumentsAdvice(id)
+	}
 	r, a, err := s.documentsSnapshot(owner, id)
 	if err != nil || ctx.Err() != nil {
 		return no, ErrWrongState
@@ -182,6 +208,16 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 	view := r.documentsSummary()
 	if view.Revision != q.Revision {
 		return no, ErrWrongState
+	}
+	var advice *DocumentsAdvice
+	if q.Action == "review_names" {
+		if !view.CanAsk {
+			return no, ErrWrongState
+		}
+		advice, err = s.reviewDocumentsNames(ctx, r)
+		if err != nil {
+			return no, err
+		}
 	}
 	var listed map[string]DocumentsListing
 	if q.Action == "list" {
@@ -196,6 +232,10 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 		}
 		if current, ok := s.currentDocumentsLook(live); !ok || current != a {
 			return ErrWrongState
+		}
+		if q.Action == "review_names" {
+			live.DocumentsLook.Advice = advice
+			return nil
 		}
 		if q.Action == "favorite" || q.Action == "unfavorite" {
 			return live.DocumentsLook.changeFavorite(q)

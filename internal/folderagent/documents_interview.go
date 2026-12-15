@@ -13,7 +13,8 @@ import (
 // DocumentsInterview is projected from a saved first look, never from a new
 // directory listing. An empty Folder is an invitation to ask, not a pattern.
 type DocumentsInterview struct {
-	Folder string `json:"folder,omitempty"`
+	Folder   string `json:"folder,omitempty"`
+	Question string `json:"question,omitempty"`
 }
 
 // InterviewFromReport requires the matching live, receipt-verified Documents

@@ -4120,8 +4120,16 @@ export function renderFolderAgentReport(
   }
   // The host's facts line stands in for the agent's sentence when there is
   // none; beside it, it would only repeat the counts.
-  if (!view.asksWhere && !premiseLine && view.facts && (!view.whatItIs || view.policyNote))
+  if (
+    !view.asksWhere &&
+    !premiseLine &&
+    view.facts &&
+    (!view.whatItIs || view.policyNote || view.documentsFirstLook)
+  )
     card.append(el(doc, 'p', 'folder-agent-card__facts', view.facts));
+  // Keep the original setup and consent controls reachable without asking
+  // for Filing, content access and setup alongside a names-only observation.
+  const setupStart = card.childElementCount;
   if (view.filingRecommendationDone) {
     card.append(
       el(
@@ -4319,7 +4327,7 @@ export function renderFolderAgentReport(
       tools.append(el(doc, 'p', 'folder-agent-card__degraded', view.toolsSentence));
     card.append(tools);
   }
-  if (view.nextFolders.length) {
+  if (view.nextFolders.length && !view.documentsFirstLook) {
     card.append(
       el(doc, 'p', 'folder-agent-card__next', `Not opened yet: ${view.nextFolders.join(', ')}`)
     );
@@ -4438,6 +4446,15 @@ export function renderFolderAgentReport(
     const open = el(doc, 'a', 'folder-agent-card__open', `Open ${view.workspace}`);
     open.href = view.route;
     card.append(open);
+  }
+  if (view.documentsFirstLook && !view.setup && card.childElementCount > setupStart) {
+    const options = el(doc, 'details', 'folder-agent-card__inside');
+    options.open = Boolean(error);
+    options.append(
+      el(doc, 'summary', '', 'Optional setup and Filing'),
+      ...Array.from(card.children).slice(setupStart)
+    );
+    card.append(options);
   }
   if (error) {
     const alert = el(doc, 'p', 'folder-agent-card__error', error);
@@ -5582,10 +5599,18 @@ export async function mountWorkspaceFolderAgent(
       checking = false;
     }
   };
+  const documentsChanged = async event => {
+    if (event.detail?.workspaceID !== workspaceID || !latestRaw?.documents_first_look) return;
+    const before = latestRaw;
+    const next = await fetchFolderAgent(workspaceID, fetchImpl).catch(() => null);
+    if (next && !stopped && isActive() && latestRaw === before) draw(next);
+  };
+  doc.addEventListener?.('ori:documents-look-changed', documentsChanged);
   doc.addEventListener?.('ori:file-janitor-changed', permissionChanged);
   workspacePermissionWatches.set(host, () => {
     stop();
     stopped = true;
+    doc.removeEventListener?.('ori:documents-look-changed', documentsChanged);
     doc.removeEventListener?.('ori:file-janitor-changed', permissionChanged);
   });
   return raw;

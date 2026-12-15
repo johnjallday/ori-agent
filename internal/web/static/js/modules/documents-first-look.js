@@ -54,11 +54,19 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       panel.querySelectorAll('button, input').forEach(el => {
         el.disabled = true;
       });
-      status.textContent = 'Checking your selection…';
+      status.textContent =
+        action === 'review_names' ? 'Reviewing the saved names…' : 'Checking your selection…';
       try {
         const next = await request({ revision, action, ...fields });
+        host.ownerDocument.dispatchEvent(
+          new CustomEvent('ori:documents-look-changed', {
+            detail: { workspaceID: draft.workspace_id }
+          })
+        );
+        // Closing the dialog while the model works must not leave the old
+        // revision in the next opening. Never replace a newer editor.
+        if (draft.first_look?.revision === revision) draft.first_look = next;
         if (!panel.contains(title)) return;
-        draft.first_look = next;
         draw(next, receipt);
         panel.querySelector('h2').focus();
       } catch {
@@ -79,11 +87,42 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
     );
     if (data.partial)
       panel.append(node('p', 'Partial view. Some names were skipped or beyond the listing limit.'));
+    if (data.basis) panel.append(node('p', data.basis, 'form-text'));
+    if (data.can_ask) {
+      const retry = node('details', '');
+      retry.append(
+        node('summary', 'Review saved names with the manager’s model'),
+        node(
+          'p',
+          'With a model configured, send it only the saved top-level folder and file names. No new scan, file contents or changes to your files.'
+        ),
+        button('Review saved names', () => choose('review_names', {}, ''), true)
+      );
+      panel.append(retry);
+    }
     renderGroup({ panel, node, button, choose, data, folders });
+    if (data.question && draft.organizing_interview) {
+      const ask = node('div', '', 'documents-question');
+      ask.append(
+        node('p', data.question),
+        button(
+          `Answer ${draft.manager.name}`,
+          () => host.querySelector('[data-documents-organize]').click(),
+          !data.members?.length
+        )
+      );
+      panel.append(ask);
+    }
     if (folders.length) {
+      const suggested = (data.next || []).filter(name => pending.includes(name));
       const list = node('details', '');
       list.append(
-        node('summary', 'Choose folders to list next'),
+        node(
+          'summary',
+          suggested.length
+            ? `Choose folders to list next · ${suggested.length} suggested`
+            : 'Choose folders to list next'
+        ),
         node(
           'p',
           'Pick up to three. I’ll list one level of names and dates, not file contents. Nothing is indexed.',
@@ -99,7 +138,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
         )
       );
       submit.disabled = true;
-      for (const name of folders) {
+      for (const name of [...suggested, ...folders.filter(f => !suggested.includes(f))]) {
         if (!pending.includes(name)) {
           const row = data.listed[name];
           list.append(
@@ -120,6 +159,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
           for (const b of boxes) b.disabled = !b.checked && count >= 3;
         };
         label.append(box, name);
+        if (suggested.includes(name)) label.append(node('small', 'Suggested', 'form-text'));
         list.append(label);
       }
       if (pending.length) list.append(submit);
@@ -317,7 +357,9 @@ function renderShortcuts({ panel, node, button, choose, data, request, openLibra
     button('Weekly review', () => openLibrary({ weekly: weeklyEvidence(data) })),
     button('Folder access', access)
   );
-  panel.append(find, actions);
+  const library = node('details', '');
+  library.append(node('summary', 'Library, weekly review and access'), actions);
+  panel.append(find, library);
 }
 
 function renderGroup({ panel, node, button, choose, data, folders }) {
@@ -342,13 +384,13 @@ function renderGroup({ panel, node, button, choose, data, folders }) {
       name.maxLength = 64;
       name.className = 'form-control';
       name.setAttribute('aria-label', 'Group name');
-      name.value = kept?.name || data.prefix;
+      name.value = kept?.name || data.group_name || data.prefix;
       form.append(
         node('legend', 'Group name', 'h6'),
         name,
         node(
           'p',
-          `Shared first word: ${data.prefix}. Uncheck exceptions. Keep at least two folders.`,
+          `${data.prefix ? `Shared first word: ${data.prefix}. ` : ''}Uncheck exceptions. Keep at least two folders.`,
           'form-text'
         )
       );
@@ -397,12 +439,16 @@ function renderGroup({ panel, node, button, choose, data, folders }) {
       actions.before(form);
       name.focus();
     };
+    if (!kept && data.group_name)
+      panel.append(
+        node(
+          'p',
+          `Suggested group: ${data.group_name} · ${countOf(data.members.length, 'folder')}`,
+          'fw-semibold'
+        )
+      );
     panel.append(
-      node(
-        'p',
-        'Only your view in Ori changes. No files move, no contents are read and no rule is saved.',
-        'form-text'
-      )
+      node('p', 'Only your view in Ori changes. No files move and no rule is saved.', 'form-text')
     );
     actions.append(
       button(kept ? 'Edit group' : 'Review group', edit, true),

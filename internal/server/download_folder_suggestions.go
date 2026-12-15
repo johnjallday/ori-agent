@@ -59,17 +59,17 @@ func (b *ServerBuilder) suggestDownloadFolders(ctx context.Context, id, lead str
 	return answer, err
 }
 
-// suggestionRequest builds the one call a suggestion makes. A bounded text
+// namesOnlyRequest builds the one call a metadata suggestion makes. A bounded text
 // provider honours a token cap and a pinned destination. The Codex CLI is
 // accepted here on a narrower promise approved for this names-only call
 // (Inbox chat has a separate review). Ori runs it once in its isolated,
 // tool-free posture, under the caller's deadline and the reply-size check
 // below, without a token cap. A cap the person configured for the lead
 // cannot be honoured that way, so it declines before anything is sent.
-func suggestionRequest(providerName string, p llm.Provider, settings types.Settings) (llm.ChatRequest, error) {
+func namesOnlyRequest(providerName string, p llm.Provider, settings types.Settings, prompt string, limit int) (llm.ChatRequest, error) {
 	req := llm.ChatRequest{
 		Model: strings.TrimSpace(settings.Model), ReasoningEffort: settings.ReasoningEffort,
-		Isolated: true, SingleAttempt: true, SystemPrompt: folderSuggestionSkill,
+		Isolated: true, SingleAttempt: true, SystemPrompt: prompt,
 	}
 	if !p.Capabilities().SupportsIsolatedChat {
 		return req, workspace.ErrFolderSuggestionUnsupported
@@ -79,7 +79,7 @@ func suggestionRequest(providerName string, p llm.Provider, settings types.Setti
 		if req.ProviderConfiguration == "" {
 			return req, workspace.ErrFolderSuggestionUnsupported
 		}
-		req.MaxTokens = 4096
+		req.MaxTokens = limit
 		if settings.MaxOutputTokens > 0 {
 			req.MaxTokens = min(req.MaxTokens, settings.MaxOutputTokens)
 		}
@@ -96,7 +96,7 @@ func suggestionRequest(providerName string, p llm.Provider, settings types.Setti
 
 func askFolderSuggestionSkill(ctx context.Context, providerName string, p llm.Provider, settings types.Settings, input workspace.FolderSuggestionInput) (workspace.FolderSuggestionAnswer, error) {
 	var none workspace.FolderSuggestionAnswer
-	req, err := suggestionRequest(providerName, p, settings)
+	req, err := namesOnlyRequest(providerName, p, settings, folderSuggestionSkill, 4096)
 	if err != nil {
 		return none, err
 	}

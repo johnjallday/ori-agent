@@ -14,6 +14,8 @@ import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 const sandbox = process.env.ORI_DOCUMENTS_LOOK_SANDBOX;
+// Only opt into a live model on a fresh sandbox with synthetic names.
+const claude = process.env.ORI_DOCUMENTS_LOOK_CLAUDE;
 test.skip(!sandbox, 'requires a fresh split-profile wt demo');
 test('Arthur reviews Documents without indexing or moving originals', async ({
   page,
@@ -34,9 +36,24 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await freshGuidedHQ(request);
   const root = join(home, 'Documents');
   await mkdir(root);
-  const names = ['UAD Amps', 'UAD Bass', 'UAD Keys', 'UAD Synths', 'UAD Notes'];
+  const names = claude
+    ? [
+        'Flights',
+        'Hotel bookings',
+        'Itineraries',
+        'Tax returns',
+        'Recipes',
+        'Piano',
+        'Warranty cards',
+        'Applications',
+        'Meeting notes',
+        'Drawings'
+      ]
+    : ['UAD Amps', 'UAD Bass', 'UAD Keys', 'UAD Synths', 'UAD Notes'];
   for (const name of [...names, 'Invoices']) await mkdir(join(root, name));
-  await writeFile(join(root, 'UAD Notes', 'Sessions.txt'), 'private', { flag: 'wx' });
+  await writeFile(join(root, claude ? 'Piano' : 'UAD Notes', 'Sessions.txt'), 'private', {
+    flag: 'wx'
+  });
   const invoice = 'Invoice-123.txt';
   await writeFile(join(root, invoice), 'Synthetic invoice due 2028-03-21', { flag: 'wx' });
   const old = new Date(Date.now() - 86400000);
@@ -57,6 +74,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
     hires: {
       documents: {
         name: 'Arthur',
+        ...(claude ? { provider: 'claude', model: claude } : {}),
         character: setup.character,
         workspace_id: setup.workspace_id,
         review: setup.hire_review
@@ -78,6 +96,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   const manager = page.locator('[data-cmd-documents-manager]:visible').first();
   const card = page.locator('#workspaceDocumentsLook');
   const button = (name: string) => card.getByRole('button', { name, exact: true });
+  const libraryTools = () => card.getByText('Library, weekly review and access').click();
   const shot = (name: string) =>
     page.screenshot({ path: `tasks/evidence-documents-intelligent-first-look/${name}.png` });
   const layout = async (width: number, theme: 'light' | 'dark', scene: string) => {
@@ -134,7 +153,51 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await button('Documents first look…').click();
   await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
   await manager.click();
+  if (claude) {
+    await expect(card).toContainText('Model review', { timeout: 55000 });
+    await expect(card).toContainText('11 folders not listed inside');
+    await expect(card).not.toContainText('Sessions.txt');
+    await expect(card).toContainText(/Choose folders to list next · [1-3] suggested/);
+    const observation = await card.locator('.documents-observation').innerText();
+    expect([...names, 'Invoices', invoice].some(name => observation.includes(name))).toBe(true);
+    const question = await card.locator('.documents-question p').innerText();
+    expect(question).toMatch(/\?$/);
+    await layout(390, 'dark', 'model');
+    await layout(1280, 'light', 'model');
+    if (await button('Review group').count()) {
+      await button('Review group').click();
+      await expect(card.getByLabel('Group name')).not.toHaveValue('');
+      await expect(card.locator('fieldset')).not.toContainText('Shared first word');
+      await expect(card.locator('fieldset')).not.toContainText('undefined');
+      await shot('model-group');
+      await button('Cancel').click();
+    }
+    await card.getByText('Choose folders to list next').click();
+    await expect(card.getByText('Suggested', { exact: true }).first()).toBeVisible();
+    await expect(card.locator('details input:checked')).toHaveCount(0);
+    await expect(button('List selected folders')).toBeDisabled();
+    await button('Answer Arthur').click();
+    await expect(card.locator('[data-interview-question]')).toHaveText(question);
+    await button('Close').click();
+    await page.reload();
+    await manager.click();
+    await expect(card.locator('.documents-observation')).toHaveText(observation);
+    await button('Setup options').click();
+    const drawer = page.locator('.folder-agent-chat-card:visible').first();
+    await expect(drawer).toContainText(observation);
+    await expect(
+      page.getByText('Here’s my first look at Documents.', { exact: true }).first()
+    ).toBeVisible();
+    await expect(drawer.getByText('Build a Filing station', { exact: true })).not.toBeVisible();
+    await expect(drawer.getByText('Optional setup and Filing')).toBeVisible();
+    await shot('model-chat');
+    expect(calls).toEqual(['folder-manager-look']);
+    expect((await readdir(root)).sort()).toEqual(original);
+    return;
+  }
   await expect(card).toContainText('5 folders start with');
+  await expect(card).toContainText('Local summary');
+  await expect(card).toContainText('Do you usually look for these');
   await expect(card).toContainText('6 folders not listed inside');
   await shot('observation');
   await expect(button('Setup options')).toBeVisible();
@@ -235,6 +298,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await button('Close').click();
   await manager.click();
   await expect(card.locator('blockquote')).toHaveCount(0);
+  await libraryTools();
   await button('Weekly review').click();
   const library = page.getByRole('dialog', { name: 'Documents Library' });
   const libButton = (name: string) => library.getByRole('button', { name, exact: true });
@@ -320,6 +384,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await page.reload();
   await manager.click({ timeout: 10000 });
   await expect(card).toContainText('left the folders separate');
+  await libraryTools();
   await button('Folder access').click();
   await libButton('Review Documents filename access').click();
   await libButton('Allow filenames').click();
@@ -346,6 +411,7 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await expect(library).toContainText('2 of 2 readable', { timeout: 15000 });
   await libButton('Close').click();
   await manager.click();
+  await libraryTools();
   await button('Weekly review').click();
   await libButton('Review date').click();
   await expect(library).toContainText('Synthetic invoice due 2028-03-21');
@@ -364,7 +430,11 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   });
   const setupReport = page.locator('.folder-agent-card--report:visible').first();
   await expect(setupReport).toContainText('5 folders not listed inside');
+  await expect(setupReport.getByText('Optional setup and Filing')).toBeVisible();
+  await expect(setupReport.getByText('Open Filing station')).not.toBeVisible();
   await shot('setup-options');
+  await setupReport.getByText('Optional setup and Filing').click();
+  await expect(setupReport.getByText('Open Filing station')).toBeVisible();
   await setupReport.getByText('Review Documents first look').click();
   await expect(card).toContainText('left the folders separate');
   await expect(card).toBeVisible();
