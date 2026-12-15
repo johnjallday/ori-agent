@@ -19,11 +19,11 @@ func (q DocumentsChoice) CollectionAction() bool {
 	return false
 }
 
-func (v DocumentsSummary) SavedCollection() *FolderDecision {
-	if v.Group == nil || v.Group.CollectionID == "" || v.Group.Action == "remove_collection" {
+func (out DocumentsSummary) SavedCollection() *FolderDecision {
+	if out.Group == nil || out.Group.CollectionID == "" || out.Group.Action == "remove_collection" {
 		return nil
 	}
-	return v.Group
+	return out.Group
 }
 
 // CollectionReview checks only top-level entries already recorded in the
