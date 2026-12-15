@@ -1,5 +1,6 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
 import { evidenceControls } from './workspace-app-evidence.js';
+import { reportControls } from './workspace-app-reports.js';
 const byId = id => document.getElementById(id);
 const evidenceUI = () =>
   evidenceControls({ el, field, row, note, button, details, input, select, change }, info, state);
@@ -271,6 +272,10 @@ function showReview(review, requestText = '') {
   for (const [k, v] of Object.entries(review.sample))
     preview.append(el('p', `${k} · ${v || 'Not set'}`));
   if (d.dashboard) preview.append(el('p', 'Dashboard · filter and completion chart'));
+  if (d.analysis)
+    preview.append(
+      note('Grouped charts · local totals with period comparison and source details.')
+    );
   if (d.pending_first) preview.append(el('p', 'Show unfinished entries first.'));
   if (d.form) preview.append(el('p', `Form · set ${d.form} to Yes on one selected record`));
   if (d.program)
@@ -569,6 +574,9 @@ function records(col) {
     stats.append(cell);
     summary.append(stats);
   }
+  const reports = reportControls({ el, field, row, note, button, details, input, select }, state);
+  if (d.statements) summary.append(reports.statements());
+  else if (state.active.analysis) summary.append(reports.grouped(d, rows, parents));
   if (d.dashboard) {
     const filter = input('', 'search');
     const key = d.fields.find(f => f.kind === 'check')?.name;
@@ -586,7 +594,7 @@ function records(col) {
   }
   const sections = {
     entry: proof && !d.hide_entry && entry,
-    summary: proof && !d.hide_summary && summary,
+    summary: (proof ? !d.hide_summary : d.statements || state.active.analysis) && summary,
     dashboard: d.dashboard && dashboard,
     list
   };

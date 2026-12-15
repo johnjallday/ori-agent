@@ -29,8 +29,26 @@ func linkedCollection(name string) Collection {
 
 // Host-defined edits are resolved before discovery or optional inference.
 func (d *Design) extension(text string) (bool, error) {
+	switch strings.TrimRight(text, ".!") {
+	case "add grouped charts", "add grouped summaries", "add an analysis view":
+		if !d.Statements {
+			d.HideSummary = false
+			d.Analysis = true
+			return true, nil
+		}
+	case "remove grouped charts", "remove spending chart":
+		d.Analysis = false
+		return true, nil
+	}
 	if d.Statements {
 		switch strings.TrimRight(text, ".!") {
+		case "review category spending chart":
+			if !d.Transactions {
+				return true, errRelation
+			}
+			d.HideSummary = false
+			d.Analysis = true
+			return true, nil
 		case "add linked transactions", "link transactions", "add categorization", "categorize transactions", "add linked accounts and transactions":
 			d.Transactions = true
 			return true, nil
@@ -48,7 +66,7 @@ func (d *Design) extension(text string) (bool, error) {
 }
 
 func (d Design) validateRelations(current *Design) error {
-	if len(d.Related) > 4 || d.Statements && len(d.Related) > 0 || !d.Statements && d.Transactions {
+	if d.Statements && d.Analysis && !d.Transactions || len(d.Related) > 4 || d.Statements && len(d.Related) > 0 || !d.Statements && d.Transactions {
 		return errRelation
 	}
 	seen := map[string]bool{strings.ToLower(d.Collection): true}

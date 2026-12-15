@@ -107,6 +107,25 @@ function samples(design, brief) {
     cell.append(el('strong', value), label);
     summary.append(cell);
   }
+  if (design.analysis) {
+    summary.append(
+      el(
+        'strong',
+        design.statements
+          ? 'Spending by category · linked postings'
+          : 'Grouped chart · recorded entries'
+      )
+    );
+    for (const [name, value] of [
+      ['Example A', 12],
+      ['Example B', 6]
+    ]) {
+      const bar = el('meter');
+      bar.max = 12;
+      bar.value = value;
+      summary.append(el('span', `${name} · ${value}`), bar);
+    }
+  }
   const dashboard = el('div');
   dashboard.append(el('div', '⌕   Filter records', 'design-search'));
   if (key) {

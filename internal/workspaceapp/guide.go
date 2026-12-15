@@ -382,6 +382,12 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 					reply.EditOptions = append(reply.EditOptions, "Add linked sessions")
 				}
 			}
+			if active.Transactions && !active.Analysis {
+				reply.EditOptions = append(reply.EditOptions, "Review category spending chart")
+			}
+			if !active.Statements && !active.Analysis {
+				reply.EditOptions = append(reply.EditOptions, "Add grouped charts")
+			}
 			if active.first("check") != "" && !active.PendingFirst {
 				reply.EditOptions = append(reply.EditOptions, "Put unfinished entries first")
 			}
@@ -647,6 +653,7 @@ func designChanges(old, next Design) []string {
 		name          string
 		before, after bool
 	}{
+		{"grouped charts, period comparison and source drill-down", old.Analysis, next.Analysis},
 		{"account → statement → transaction links and categorization", old.Transactions, next.Transactions},
 		{"summary", !old.HideSummary, !next.HideSummary},
 		{"entry form", !old.HideEntry, !next.HideEntry},

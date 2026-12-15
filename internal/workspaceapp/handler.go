@@ -78,6 +78,7 @@ type choice struct {
 }
 type response struct {
 	State
+	Facts    map[string]statementFacts    `json:"facts,omitempty"`
 	Pages    map[string]map[string]string `json:"pages,omitempty"`
 	Insights map[string][]string          `json:"insights,omitempty"`
 	Revision int64                        `json:"revision"`
@@ -117,9 +118,11 @@ func (h *Handler) sign(owner string, ws *workspace.Workspace, c command, d Desig
 func (out response) render(w http.ResponseWriter) {
 	if out.Active != nil && out.Active.Statements {
 		out.Insights = map[string][]string{}
+		out.Facts = map[string]statementFacts{}
 		out.Pages = map[string]map[string]string{}
 		for _, r := range out.Records {
 			out.Insights[r.ID] = out.insights(r)
+			out.Facts[r.ID] = out.facts(r)
 		}
 		for _, p := range out.Sources {
 			if p.Phase == "observing" {

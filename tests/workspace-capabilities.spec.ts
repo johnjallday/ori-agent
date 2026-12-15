@@ -87,6 +87,11 @@ test('review related workspace records without disclosing them', async ({
     await expect(pane).toContainText('Still owed · 120.00');
     await expect(pane).toContainText('Statement covered · review is separate');
     await expect(pane).toContainText('Missing statement');
+    await expect(pane).toContainText('Known still owed · 220.00');
+    await expect(pane).toContainText('3 of 4 recorded accounts · Incomplete');
+    const report = pane.locator('.ledger-report').first();
+    await report.scrollIntoViewIfNeeded();
+    await snap('known-total');
     await edit('Add linked transactions');
     await expect(comparison).toContainText('transaction links');
     await snap('transaction-review');
@@ -97,6 +102,15 @@ test('review related workspace records without disclosing them', async ({
     await expect(bill).toContainText('Posted · Music');
     await bill.scrollIntoViewIfNeeded();
     await snap('linked-posting');
+    await edit('Review category spending chart');
+    await apply('Spending by category');
+    await expect(report).toContainText('Known total · 12.00');
+    await expect(report).toContainText('Outside spending totals · 2');
+    await expand('Music · 12.00', report);
+    await report.scrollIntoViewIfNeeded();
+    await snap('category-chart');
+    await report.getByRole('button', { name: /CloudMusic/ }).click();
+    await expect(bill).toBeFocused();
 
     for (const [topic, name, related, add] of [
       ['library', 'Library loans', 'Books', 'Add library loan'],
@@ -121,6 +135,8 @@ test('review related workspace records without disclosing them', async ({
       await expect(app.locator('#notice')).toContainText('parent record');
       await app.getByLabel('Link to').selectOption({ index: 1 });
       await app.getByLabel('Category').fill('Studio');
+      await app.getByLabel('Amount').fill('12.25');
+      await app.getByLabel('Date', { exact: true }).fill('2030-06-01');
       await press('Save record');
       await page.reload();
       const child = pane.locator('article').filter({ hasText: 'Studio' });
@@ -128,6 +144,16 @@ test('review related workspace records without disclosing them', async ({
       await expect(page.locator('body')).not.toContainText(marker);
       await child.scrollIntoViewIfNeeded();
       await snap(topic + '-linked');
+      await edit('Add grouped charts');
+      await apply('Grouped chart');
+      const chart = pane.locator('.ledger-report').last();
+      await chart.getByLabel('Measure').selectOption('Amount');
+      await chart.getByLabel('Month').selectOption('2030-06');
+      await chart.getByLabel('Filter chart').fill('studio');
+      await expand('Studio · 12.25', chart);
+      await expect(chart).toContainText('Known total · 12.25');
+      await chart.scrollIntoViewIfNeeded();
+      await snap(topic + '-chart');
     }
     expect(wire.observed).toMatchObject({ unexpected: false, leaked: false, calls: 0 });
   } finally {

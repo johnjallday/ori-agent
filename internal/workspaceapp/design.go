@@ -14,6 +14,7 @@ import (
 )
 
 type Design struct {
+	Analysis     bool         `json:"analysis,omitempty"`
 	Related      []Collection `json:"related,omitempty"`
 	Transactions bool         `json:"transactions,omitempty"`
 	Order        []string     `json:"order,omitempty"`
