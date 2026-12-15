@@ -292,7 +292,12 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 	if err != nil {
 		return no, err
 	}
-	return updated.documentsSummary(), nil
+	next := updated.documentsSummary()
+	if q.CollectionAction() {
+		// Undo may restore broken links, never a right to use their replacements.
+		updated.checkCollectionFolders(a, &next)
+	}
+	return next, nil
 }
 
 func (r *Record) currentDocumentsFolder(a EverydayLook, name string) bool {

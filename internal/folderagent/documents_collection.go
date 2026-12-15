@@ -37,12 +37,16 @@ func (s *Service) CollectionReview(owner, id, collectionID string) (DocumentsSum
 	if collectionID != "" && (view.Group == nil || view.Group.CollectionID != collectionID) {
 		return DocumentsSummary{}, ErrWrongState
 	}
+	r.checkCollectionFolders(a, &view)
+	return view, nil
+}
+
+func (r *Record) checkCollectionFolders(a EverydayLook, view *DocumentsSummary) {
 	for _, name := range view.Folders {
 		if !r.currentDocumentsFolder(a, name) {
 			view.Unavailable = append(view.Unavailable, name)
 		}
 	}
-	return view, nil
 }
 
 // CollectionLocation is only a navigation hint. Files must match its own live

@@ -169,6 +169,9 @@
 .documents-library details button {
   margin: 0.4rem 0.5rem 0.4rem 0;
 }
+.collection-context:empty {
+  display: none;
+}
 .collection-context:not(:empty) {
   margin-block: 0.9rem;
   padding: 0.8rem 1rem;

@@ -100,6 +100,26 @@ func TestDocumentsCollectionFromKeepIsExplicitAndAtomic(t *testing.T) {
 	}
 }
 
+func TestDocumentsCollectionConcurrentSavesHaveOneWinner(t *testing.T) {
+	l, _, v := documentsFixture(t, "UAD A", "UAD B", "UAD C")
+	q := DocumentsChoice{Action: "save_collection", Name: "Studio", Folders: v.Members, Revision: v.Revision}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := l.svc.ChooseDocuments(t.Context(), "me", "studio", q)
+			results <- err
+		}()
+	}
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
+		t.Fatal(first, second)
+	}
+	saved, err := l.svc.DocumentsFirstLook("me", "studio")
+	if err != nil || saved.SavedCollection() == nil || len(saved.History) != 1 {
+		t.Fatal(saved.History, err)
+	}
+}
+
 func TestDocumentsCollectionUsesOnlyOriginalTopLevelFolders(t *testing.T) {
 	l, a, v := documentsFixture(t, "UAD A", "UAD B", "UAD C", "Other")
 	s := l.svc
@@ -150,8 +170,13 @@ func TestDocumentsCollectionUsesOnlyOriginalTopLevelFolders(t *testing.T) {
 		t.Fatal("accepted replacement")
 	}
 	q.Folders = q.Folders[:2]
-	if _, err := s.ChooseDocuments(t.Context(), "me", "studio", q); err != nil {
+	edited, err := s.ChooseDocuments(t.Context(), "me", "studio", q)
+	if err != nil {
 		t.Fatal(err)
+	}
+	undo, err := s.ChooseDocuments(t.Context(), "me", "studio", DocumentsChoice{Action: "undo_collection", Revision: edited.Revision})
+	if err != nil || !slices.Equal(undo.Unavailable, []string{"Other"}) {
+		t.Fatal("undo treated a replacement as available", err)
 	}
 	a.Binding = "changed"
 	if _, err := s.CollectionReview("me", "studio", id); err == nil {

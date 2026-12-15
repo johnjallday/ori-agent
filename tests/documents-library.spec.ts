@@ -173,6 +173,18 @@ test('the Documents map keeps filenames, reading and follow-ups independent', as
     await find('written notice');
     await expect(room.getByText(clause, { exact: true })).toBeVisible();
     await expect(room).toContainText('Passage 1');
+    // Guided Library collections still use indexed document IDs, not report links.
+    await room.locator('[data-room=shelves]').click();
+    await click('New collection');
+    await room.getByLabel('Collection name').fill('Agreements');
+    await room.getByLabel(/Night Drive signed/).check();
+    await click('Save collection');
+    await room.getByText('Agreements', { exact: true }).click();
+    await expect(room).toContainText('Night Drive signed.txt');
+    await expect(room.getByText('Review First look')).toHaveCount(0);
+    await room.screenshot({
+      path: 'tasks/evidence-documents-folder-collections/guided-documents.png'
+    });
     await room.locator('[data-room=board]').click();
     await click('Review date');
     await expect(room).toContainText('Invoice.txt');
@@ -201,7 +213,7 @@ test('the Documents map keeps filenames, reading and follow-ups independent', as
   }
   await onlyNames();
   expect(actions.filter(a => !['state', 'references', 'search', 'board'].includes(a))).toEqual(
-    restart ? [] : pdf ? ['index', 'index', 'revoke'] : ['index', 'revoke']
+    restart ? [] : [...(pdf ? ['index', 'index'] : ['index']), 'shelves', 'collect', 'revoke']
   );
   expect(await readFile(agreement, 'utf8')).toBe(clause);
   expect(await readFile(excluded, 'utf8')).toBe('Hidden cobalt receipt');

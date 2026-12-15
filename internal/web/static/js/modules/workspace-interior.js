@@ -429,11 +429,18 @@ function mount(c, room) {
       ? new BroadcastChannel('ori-file-search-v1')
       : null;
   channel?.addEventListener('message', refresh);
+  const reportChanged = event => {
+    if (kind === 'documents' && event.detail?.workspaceID === id && current())
+      void update('refresh');
+  };
+  const reportHost = kind === 'documents' ? c.container.ownerDocument : null;
+  reportHost?.addEventListener('ori:documents-look-changed', reportChanged);
   const restoreLook = !page.documentsManager && foldLook(c.container.ownerDocument);
   const stopChat = window.PersonalAssistantRecipient?.onChange?.(chat);
   window.addEventListener('focus', refresh);
   room.dispose = () => {
     window.removeEventListener('focus', refresh);
+    reportHost?.removeEventListener('ori:documents-look-changed', reportChanged);
     channel?.close();
     if (restoreLook) restoreLook();
     stopChat?.();

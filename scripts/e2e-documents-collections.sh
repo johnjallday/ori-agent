@@ -5,8 +5,8 @@ cd "$(git rev-parse --show-toplevel)"
 port="${1:-18931}"
 journey="${2:-conversion}"
 case "$journey" in
-	conversion|skip) ;;
-	music) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
+	conversion|unavailable|unrelated) ;;
+	music|skip) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
 	*) exit 2 ;;
 esac
 [[ $(uname -s) == Darwin && "$port" =~ ^[0-9]+$ ]] || exit 2
@@ -16,8 +16,14 @@ if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
 fi
 unset WORKSPACE_DIR AGENT_STORE_PATH CODEX_HOME ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY USE_OLLAMA
 export ORI_DEMO_SPLIT_PROFILE=1 ORI_DEMO_OPEN=0 ORI_DEMO_NO_CODEX=1 ORI_KEEP_DEMO_SANDBOX=1 ORI_DEMO_REQUIRE_FREE_PORT=1
-# Files rejects hidden ancestors, including a .tmp scratch directory.
-run="$(mktemp -d "$(pwd -P)/tmp-collections.XXXXXX")"
+# A hidden ancestor deliberately exercises metadata-only mode; never
+# special-case the Library policy or manufacture a successful response.
+prefix=tmp-collections
+if [[ "$journey" == unavailable ]]; then
+	mkdir -p .tmp
+	prefix=.tmp/collections
+fi
+run="$(mktemp -d "$(pwd -P)/$prefix.XXXXXX")"
 echo "Preserved fixture and server logs: $run"
 TMPDIR="$run" zsh -c 'source scripts/wt.sh && wt demo "$1"' demo "$port" >"$run/demo.log" 2>&1 &
 server=$!

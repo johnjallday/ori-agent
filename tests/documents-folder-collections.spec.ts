@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, realpath, rename, rmdir, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile, realpath, rename, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startJanitorBuildModel } from './helpers/janitor-build-model';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
@@ -49,8 +50,41 @@ test('First look and Library share a single decision without a filename grant', 
   const library = page.getByRole('dialog', { name: 'Documents Library' });
   const lib = (name: string) => library.getByRole('button', { name, exact: true });
   const shot = (name: string) => page.screenshot({ path: `${evidence}/${name}.png` });
-  const names = phase === 'conversion' ? ['UAD A', 'UAD B', 'UAD C', 'Spare'] : all;
-  if (phase === 'music') {
+  const names =
+    phase === 'conversion' || phase === 'unavailable' ? ['UAD A', 'UAD B', 'UAD C', 'Spare'] : all;
+  const musicFixture = phase === 'music' || phase === 'skip';
+  const metadata = async () =>
+    Promise.all(
+      [...names, 'Loose.txt'].map(async name => {
+        const path = join(root, name);
+        const info = await stat(path);
+        return {
+          name,
+          ino: info.ino,
+          mode: info.mode,
+          modified: info.mtimeMs,
+          attributes: execFileSync('/usr/bin/xattr', ['-lx', path], { encoding: 'utf8' })
+        };
+      })
+    );
+  const layout = async (dialog: typeof card, width: number, theme: string, state: string) => {
+    await page.setViewportSize({ width, height: width < 600 ? 844 : 970 });
+    await page.evaluate(
+      value => document.documentElement.setAttribute('data-bs-theme', value),
+      theme
+    );
+    await expect(dialog).toBeVisible();
+    expect(
+      await dialog.evaluate(
+        el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth
+      )
+    ).toBeTruthy();
+    await dialog.screenshot({
+      path: `${evidence}/${state}-${width}-${theme}.png`,
+      animations: 'disabled'
+    });
+  };
+  if (musicFixture) {
     expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
     const ids = music.map(name => names.indexOf(name) + 1);
     stop = await startJanitorBuildModel({
@@ -100,6 +134,7 @@ test('First look and Library share a single decision without a filename grant', 
     await page.getByRole('button', { name: 'Overview', exact: true }).first().click();
     await shortcut.click();
     await expect(rows).toHaveCount(4);
+    const originals = await metadata();
     const before = await memory();
     const correct = async () => {
       await lib('Edit collection').click();
@@ -114,6 +149,7 @@ test('First look and Library share a single decision without a filename grant', 
     await lib('Undo').click();
     await expect(rows).toHaveCount(4);
     expect(await memory()).toEqual(before);
+    expect(await metadata()).toEqual(originals);
     await library.getByText('Collection history', { exact: true }).click();
     const history = library.locator('.collection-history');
     await expect(history).toContainText('Left separate: Pro Tools');
@@ -153,6 +189,11 @@ test('First look and Library share a single decision without a filename grant', 
     await lib('Close').click();
     await shortcut.click();
     await expect(rows).toHaveCount(4);
+    expect(
+      await (
+        await request.get('/api/file-search/sources', { headers: { 'X-Ori-Search': '1' } })
+      ).json()
+    ).toEqual([]);
     const old = join(root, 'FabFilter');
     await rename(old, old + '-old');
     await mkdir(old);
@@ -171,7 +212,7 @@ test('First look and Library share a single decision without a filename grant', 
     return;
   }
   await freshGuidedHQ(request);
-  if (phase === 'music') {
+  if (musicFixture) {
     const model = await request.post('/api/settings/system-model', {
       data: { provider: 'lmstudio', model: 'ori-synthetic-model' }
     });
@@ -180,6 +221,7 @@ test('First look and Library share a single decision without a filename grant', 
   await mkdir(root);
   for (const name of names) await mkdir(join(root, name));
   await writeFile(join(root, 'Loose.txt'), 'Synthetic document', { flag: 'wx' });
+  const originals = await metadata();
   const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
   async function quick(action: string, fields = {}) {
     const r = await request.post('/api/personal-assistant/everyday-folders', {
@@ -209,7 +251,39 @@ test('First look and Library share a single decision without a filename grant', 
   await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
   await manager.click();
   await expect(card).toContainText('folders not listed inside');
-  if (phase === 'conversion') {
+  if (phase === 'unrelated') {
+    await expect(card).toContainText('No collection suggested');
+    await expect(button('Save collection')).toHaveCount(0);
+    await shot('no-suggestion');
+    await button('Finish').click();
+  } else if (phase === 'unavailable') {
+    await expect(card).toContainText('Library unavailable');
+    await expect(button('Save collection')).toHaveCount(0);
+    await expect(button('Open collection')).toHaveCount(0);
+    await shot('unavailable');
+    await button('Skip').click();
+    await expect(button('Finish')).toBeVisible();
+  } else if (phase === 'skip') {
+    await expect(card.getByLabel('Collection name')).toHaveValue('Music Production');
+    await button('Skip').press('Enter');
+    await expect(button('Finish')).toBeVisible();
+    await expect(button('Done')).toHaveCount(0);
+    await button('Finish').click();
+    await page.reload();
+    await manager.click();
+    await expect(card).toContainText('left the folders separate');
+    await expect(button('Open collection')).toHaveCount(0);
+    await shot('skip');
+    expect(await (await request.get(`${workspace}/memory`)).text()).not.toContain(
+      'documents-organizing-'
+    );
+    await card.getByText('Library, weekly review and access').click();
+    await button('Documents Library').click();
+    await library.locator('[data-room="shelves"]').click();
+    await expect(library).toContainText('No documents available');
+    await expect(lib('Music Production')).toHaveCount(0);
+    await expect(lib('Review First look')).toHaveCount(0);
+  } else if (phase === 'conversion') {
     const draft = await (await request.get(`${workspace}/folder-manager-draft`)).json();
     const kept = await request.post(`${workspace}/documents-first-look`, {
       headers,
@@ -253,15 +327,39 @@ test('First look and Library share a single decision without a filename grant', 
     await expect(card.getByLabel('Collection name')).toHaveValue('Music Production');
     await expect(card.locator('fieldset input:checked')).toHaveCount(4);
     await expect(button('Open collection')).toHaveCount(0);
+    await layout(card, 390, 'dark', 'review');
+    await layout(card, 1280, 'light', 'review');
     await shot('music-review');
+    const save = page.waitForRequest(
+      r =>
+        r.url().endsWith('/documents-first-look') && r.postDataJSON().action === 'save_collection'
+    );
     await button('Save collection').press('Enter');
+    const replay = (await save).postDataJSON();
     await expect(button('Done')).toBeVisible();
     await shot('music-saved');
     await button('Open collection').press('Enter');
     await expect(library.locator('article')).toHaveCount(4);
     for (const name of music) await expect(library).toContainText(name);
+    await layout(library, 390, 'light', 'open');
+    await layout(library, 1280, 'dark', 'open');
     await shot('music-open');
+    expect(
+      (await request.post(`${workspace}/documents-first-look`, { headers, data: replay })).status()
+    ).toBe(409);
+    await lib('Edit collection').click();
+    await library.getByLabel('Collection name').fill('Stale rename');
+    const draft = await (await request.get(`${workspace}/folder-manager-draft`)).json();
+    const changed = await request.post(`${workspace}/documents-first-look`, {
+      headers,
+      data: { revision: draft.first_look.revision, action: 'favorite', name: 'Loose.txt' }
+    });
+    expect(changed.status()).toBe(200);
+    await lib('Save changes').click();
+    await expect(library).toContainText('Could not verify');
+    await shot('stale');
   }
+  expect(await metadata()).toEqual(originals);
   expect(
     await (
       await request.get('/api/file-search/sources', { headers: { 'X-Ori-Search': '1' } })
