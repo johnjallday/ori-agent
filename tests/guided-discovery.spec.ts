@@ -97,7 +97,19 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await choices.getByRole('button', { name: 'Continue' }).click();
     await expect(card).toContainText('fictional issuers');
     await expect(card).toContainText('Suggested frequency: monthly');
+    await expect(card).toContainText('Needs setup');
+    await expect(card).toContainText('Later · 1 × Checking accounts');
+    await card.locator('.discovery-brief').scrollIntoViewIfNeeded();
     await snap('statement-proposal');
+    await say('Add a live bank connection and a category spending chart');
+    const needs = card.locator('.discovery-needs');
+    await expect(needs.locator('article')).toHaveCount(2);
+    await needs.getByRole('button', { name: 'Defer' }).first().tap();
+    await expect(needs).toContainText('Later · Live bank connection');
+    await needs.getByRole('button', { name: 'Defer' }).click();
+    await expect(needs).toContainText('Later · Category spending chart');
+    await needs.locator('article').last().scrollIntoViewIfNeeded();
+    await snap('still-wanted');
     await button('Edit choices').click();
     await card.getByLabel('Credit cards count').fill('3');
     await choices.getByRole('button', { name: 'Continue' }).click();
@@ -110,7 +122,31 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await expect(card).toContainText('Card 1 of 3');
     await expect(card).toContainText('1 × Checking accounts · 1 × Savings accounts');
     await expect(card).toContainText('Payment tracking · Subscription monitoring');
+    await expect(needs).toContainText('Later · Category spending chart');
+    await card.locator('.discovery-brief').scrollIntoViewIfNeeded();
     await snap('resumed');
+    await button('Build it').click();
+    const app = page.frameLocator('iframe.workspace-records');
+    await expect(app.getByRole('button', { name: 'Add statement' })).toBeVisible({
+      timeout: 15000
+    });
+    await expect(app.locator('article')).toHaveCount(0);
+    await app.getByText('Reminder routine · off').click();
+    await expect(app.getByLabel('Trigger')).toHaveValue('month');
+    await snap('active');
+    await button('Still wanted').click();
+    await expect(needs.locator('article')).toHaveCount(2);
+    await needs
+      .getByLabel('Edit Live bank connection')
+      .selectOption({ label: 'Read-only balance sync' });
+    await expect(needs).toContainText('Later · Read-only balance sync');
+    await needs.getByRole('button', { name: 'Revisit' }).first().click();
+    await expect(needs).toContainText('Open · Read-only balance sync');
+    await needs.getByRole('button', { name: 'Resolve' }).first().click();
+    await expect(needs).toContainText('Resolved · Read-only balance sync');
+    await needs.getByRole('button', { name: 'Forget' }).first().click();
+    await expect(needs.locator('article')).toHaveCount(1);
+    expect(mutations.filter(m => m === 'activate')).toHaveLength(1);
     expect(wire.observed).toMatchObject({ unexpected: false, leaked: false });
   } finally {
     wire.close();

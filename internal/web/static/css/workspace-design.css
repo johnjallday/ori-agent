@@ -84,6 +84,23 @@
   outline: 2px solid currentColor;
   outline-offset: 3px;
 }
+.discovery-needs article {
+  padding: 0.75rem;
+  margin: 0.5rem 0;
+  border: 1px dashed currentColor;
+  border-radius: 0.5rem;
+}
+.discovery-needs h4 {
+  font:
+    600 1.2rem/1.25 Georgia,
+    serif;
+  margin-bottom: 0;
+}
+.discovery-needs select {
+  max-width: 100%;
+  min-height: 2.75rem;
+  margin-bottom: 0.5rem;
+}
 .discovery-brief:not(:empty) {
   padding-block: 0.55rem;
   margin-bottom: 0.75rem;

@@ -20,6 +20,8 @@ type brief struct {
 	Topic      string      `json:"topic,omitempty"`
 	Scope      []selection `json:"scope,omitempty"`
 	Priorities []string    `json:"priorities,omitempty"`
+	Timing     string      `json:"timing,omitempty"`
+	Needs      []need      `json:"needs,omitempty"`
 }
 
 type option struct {
@@ -53,6 +55,9 @@ var countCorrection = regexp.MustCompile(`\b((?:credit )?cards?|(?:checking|savi
 func (b *brief) readScope(text string) {
 	text = countCorrection.ReplaceAllString(text, "$2 $1")
 	for _, kind := range accountKinds {
+		if kind.Name == "Subscriptions" && strings.Contains(text, "subscription monitoring") {
+			continue
+		}
 		m := kind.pattern.FindStringSubmatch(text)
 		if m == nil {
 			continue
@@ -73,6 +78,14 @@ func (b *brief) readScope(text string) {
 	}
 }
 
+func scopeOptions() []option {
+	var opts []option
+	for _, kind := range accountKinds {
+		opts = append(opts, kind.option)
+	}
+	return opts
+}
+
 func (d *designDraft) options() []option {
 	var opts []option
 	if d.Interview != nil {
@@ -80,11 +93,13 @@ func (d *designDraft) options() []option {
 	}
 	switch d.Focus {
 	case "scope":
-		for _, kind := range accountKinds {
-			opts = append(opts, kind.option)
-		}
+		return scopeOptions()
 	case "priorities":
-		for _, name := range []string{"Monthly statement review", "Payment tracking", "Subscription monitoring"} {
+		review := "Monthly statement review"
+		if d.Brief.Timing != "" {
+			review = "Statement review"
+		}
+		for _, name := range []string{review, "Payment tracking", "Subscription monitoring"} {
 			opts = append(opts, option{Name: name})
 		}
 	case "workflow":
@@ -115,7 +130,12 @@ func (d *designDraft) choose(answers []selection) error {
 		d.Focus = "priorities"
 		return nil
 	}
-	return d.discoverAnswer(strings.ToLower(strings.Join(labels, ", ")))
+	text := strings.ToLower(strings.Join(labels, ", "))
+	if d.Focus == "priorities" {
+		_, err := d.match(text, false)
+		return err
+	}
+	return d.discoverAnswer(text)
 }
 
 // Local answers are useful even without an advisor. A short owner-supplied
@@ -164,26 +184,6 @@ func (d *designDraft) discoverAnswer(text string) error {
 			d.Brief.Priorities = append(d.Brief.Priorities, initialLabel(field))
 		}
 		d.Focus = ""
-		return nil
-	}
-	d.Brief.readScope(text)
-	for _, p := range []struct{ term, name string }{
-		{"review", "Statement review"}, {"payment", "Payment tracking"}, {"subscription monitoring", "Subscription monitoring"},
-	} {
-		if strings.Contains(text, p.term) && !slices.Contains(d.Brief.Priorities, p.name) {
-			d.Brief.Priorities = append(d.Brief.Priorities, p.name)
-		}
-	}
-	if len(d.Brief.Priorities) > 0 {
-		next, err := localDesign("review credit card statements "+text, nil)
-		if err != nil {
-			return err
-		}
-		d.Design, d.Focus = next, ""
-		return nil
-	}
-	if d.Focus == "scope" && len(d.Brief.Scope) > 0 {
-		d.Focus = "priorities"
 		return nil
 	}
 	next, err := manualField(d.Design, text)

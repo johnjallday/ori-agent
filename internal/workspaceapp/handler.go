@@ -45,6 +45,7 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Need        *need             `json:"need,omitempty"`
 	Answers     []selection       `json:"answers,omitempty"`
 	Draft       int64             `json:"draft"`
 	Carry       string            `json:"carry"`

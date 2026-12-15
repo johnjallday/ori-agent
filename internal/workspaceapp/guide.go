@@ -21,17 +21,21 @@ import (
 // There is one resumable draft per owner, workspace and Vault. No transcript,
 // provider history, grants, sign-in state or personal examples belong here.
 type designDraft struct {
-	Brief     brief      `json:"brief"`
-	ID        string     `json:"id"`
-	Base      int64      `json:"base"`
-	Created   time.Time  `json:"created"`
-	Focus     string     `json:"focus,omitempty"`
-	Interview *interview `json:"interview,omitempty"`
-	Design    Design     `json:"design"`
-	Turns     int        `json:"turns"`
+	SavedNeeds []need        `json:"saved_needs,omitempty"`
+	Switch     *designSwitch `json:"switch,omitempty"`
+	Brief      brief         `json:"brief"`
+	ID         string        `json:"id"`
+	Base       int64         `json:"base"`
+	Created    time.Time     `json:"created"`
+	Focus      string        `json:"focus,omitempty"`
+	Interview  *interview    `json:"interview,omitempty"`
+	Design     Design        `json:"design"`
+	Turns      int           `json:"turns"`
 }
 
 type guideReply struct {
+	HasNeeds     bool              `json:"has_needs,omitempty"`
+	Needs        []needDescription `json:"needs,omitempty"`
 	ScopeOptions []option          `json:"scope_options,omitempty"`
 	Options      []option          `json:"options,omitempty"`
 	Brief        *brief            `json:"brief,omitempty"`
@@ -107,6 +111,12 @@ func (d *designDraft) prompt() *interview {
 	question := "What would you like to see for each entry in “" + d.Design.Collection + "”?"
 	var choices []string
 	switch d.Focus {
+	case "switch":
+		question = "Switch to working statement review? This replaces the current draft’s fields, form and calculations. Your active records stay untouched."
+		choices = []string{"Switch to statement review", "Keep current design"}
+	case "timing":
+		question = "You mentioned daily and monthly. Which should I suggest? Reminders stay off."
+		choices = []string{"Monthly", "Daily", "No suggestion"}
 	case "scope":
 		question = "What would you like to keep track of?"
 	case "priorities":
@@ -214,23 +224,30 @@ func (h *Handler) discover(ctx context.Context, c command, d *designDraft, text 
 	if proposal.Collection != "Items" && !proposal.Statements {
 		d.Brief.Topic = proposal.Collection
 	}
-	if financeGoal.MatchString(text) || proposal.Statements {
-		d.Brief.readScope(text)
-		if !proposal.Statements {
-			d.Design = proposal
-			d.Focus = "scope"
-			if len(d.Brief.Scope) > 0 {
-				d.Focus = "priorities"
-			}
-			return nil, nil
-		}
-	}
 	d.Focus = discoveryFocus(text, proposal)
+	if financeGoal.MatchString(text) || proposal.Statements {
+		if !proposal.Statements {
+			d.Focus = "scope"
+		}
+		// A request for an unavailable spending chart is not permission to
+		// install the generic dashboard as a substitute.
+		if spendingChart.MatchString(text) && !strings.Contains(text, "dashboard") {
+			proposal.Dashboard = false
+		}
+		proposal.ManualOnly = proposal.Statements && strings.Contains(text, "manual")
+		d.Design = proposal
+		_, err = d.match(text, false)
+		if d.Design.Statements && len(d.Brief.Priorities) == 0 && d.Focus != "timing" {
+			d.Focus = "priorities"
+		}
+		return nil, err
+	}
+	if d.Brief.rememberGaps(text) {
+		d.Design = proposal
+		return nil, nil
+	}
 	loans := borrowing.MatchString(text)
-	if proposal.Statements {
-		d.Brief.Priorities = []string{"Statement review"}
-		proposal.ManualOnly = strings.Contains(text, "manual")
-	} else if loans {
+	if loans {
 		loanDirections(&proposal, lending.MatchString(text) && !onlyBorrow.MatchString(text))
 	}
 	d.Design = proposal
@@ -242,7 +259,7 @@ func (h *Handler) discover(ctx context.Context, c command, d *designDraft, text 
 		}
 		return stats, nil
 	}
-	if proposal.Statements || loans {
+	if loans {
 		return nil, nil
 	}
 	s, stats := h.advice(ctx, c, "compose", d)
@@ -300,9 +317,22 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		send(w, reply)
 		return
 	}
-	if pending != nil && (out.Applied == pending.ID || !pending.Created.Equal(ws.CreatedAt)) {
+	// After activation retain only the fixed-vocabulary needs in this private
+	// namespace. Cancelling a later draft restores the previously saved set.
+	var saved []need
+	if pending != nil && !pending.Created.Equal(ws.CreatedAt) {
 		pending = nil
 	}
+	if pending != nil {
+		saved = pending.SavedNeeds
+		if pending.ID == "" {
+			pending = nil
+		} else if out.Applied == pending.ID {
+			saved = pending.Brief.Needs
+			pending = nil
+		}
+	}
+	reply.HasNeeds = len(saved) > 0
 	if c.Mode == "status" {
 		if pending != nil {
 			reply.ID = pending.ID
@@ -342,12 +372,28 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			conflict(w)
 			return
 		}
-		pending = &designDraft{ID: uuid.NewString(), Base: out.Revision, Created: ws.CreatedAt}
+		pending = &designDraft{ID: uuid.NewString(), Base: out.Revision, Created: ws.CreatedAt, Brief: brief{Needs: slices.Clone(saved)}}
 		if out.Active != nil {
 			pending.Design = *out.Active
-			pending.Design, stats, e = h.revise(ctx, c, pending)
+			if handled, err := pending.match(text, true); handled {
+				e = err
+			} else {
+				pending.Design, stats, e = h.revise(ctx, c, pending)
+			}
 		} else {
 			stats, e = h.discover(ctx, c, pending, text)
+		}
+	case "needs":
+		if text != "" {
+			conflict(w)
+			return
+		}
+		if pending != nil {
+			pending.Brief.Needs, e = editNeed(pending.Brief.Needs, c.Need)
+		} else {
+			saved, e = editNeed(saved, c.Need)
+			reply.Needs = describeNeeds(saved)
+			reply.HasNeeds = len(saved) > 0
 		}
 	case "amend":
 		if pending == nil || text != "" {
@@ -375,12 +421,17 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			return
 		}
 		if c.Mode == "answer" {
-			if pending.Focus == "" || (text == "") == (len(c.Answers) == 0) {
+			hasText, hasChoices := text != "", len(c.Answers) > 0
+			if pending.Focus == "" || hasText == hasChoices {
 				conflict(w)
 				return
 			}
 			if len(c.Answers) > 0 {
 				e = pending.choose(c.Answers)
+				break
+			}
+			if handled, err := pending.match(text, out.Active != nil); handled {
+				e = err
 				break
 			}
 			if pending.Focus == "scope" || pending.Focus == "priorities" {
@@ -402,11 +453,9 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 				conflict(w)
 				return
 			}
-			old := slices.Clone(pending.Brief.Scope)
-			if len(old) > 0 || pending.Design.Statements {
-				pending.Brief.readScope(text)
-			}
-			if slices.Equal(old, pending.Brief.Scope) {
+			if handled, err := pending.match(text, out.Active != nil); handled {
+				e = err
+			} else {
 				pending.Design, stats, e = h.revise(ctx, c, pending)
 			}
 		}
@@ -441,20 +490,29 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		reply.ID, reply.Focus, reply.Interview = pending.ID, pending.Focus, pending.prompt()
 		reply.CanReframe = pending.canReframe()
 		reply.Options, reply.Brief = pending.options(), &pending.Brief
+		reply.Needs = describeNeeds(pending.Brief.Needs)
 		if len(pending.Brief.Scope) > 0 {
-			reply.ScopeOptions = (&designDraft{Focus: "scope"}).options()
+			reply.ScopeOptions = scopeOptions()
 		}
 		if pending.Focus == "" {
 			reply.Proposal, reply.Sample, reply.Example = &d, d.sample(), example
 			if out.Active != nil {
 				reply.Changes = designChanges(*out.Active, d)
-				if len(reply.Changes) == 0 {
+				if len(reply.Changes) == 0 && len(reply.Needs) == 0 && len(saved) == 0 {
 					bad(w, 422, "That design is already active. No change needed.")
 					return
 				}
 			}
-			c.ID, c.Draft = pending.ID, version+1
-			reply.Review = h.sign(owner, ws, c, d)
+			if out.Active == nil || len(reply.Changes) > 0 {
+				c.ID, c.Draft = pending.ID, version+1
+				reply.Review = h.sign(owner, ws, c, d)
+			} else {
+				// A gap alone must not reactivate a design or reset automation.
+				saved = pending.Brief.Needs
+				pending = nil
+				reply.ID, reply.Brief, reply.Proposal = "", nil, nil
+				reply.HasNeeds = len(saved) > 0
+			}
 		}
 	}
 	h.draftMu.Lock()
@@ -468,6 +526,12 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 	if err != nil || current.Version != ws.Version || !current.CreatedAt.Equal(ws.CreatedAt) {
 		conflict(w)
 		return
+	}
+	if pending == nil && len(saved) > 0 {
+		pending = &designDraft{Created: ws.CreatedAt}
+	}
+	if pending != nil {
+		pending.SavedNeeds = saved
 	}
 	data, err := json.Marshal(pending)
 	if err != nil {
@@ -486,6 +550,9 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 // A concise diff of the reviewed definitions, never a diff of user data.
 func designChanges(old, next Design) []string {
 	var changes []string
+	if old.Requires.Frequency != next.Requires.Frequency {
+		changes = append(changes, "Reminder suggestion: "+next.Requires.Frequency)
+	}
 	for _, f := range next.Fields {
 		if !slices.Contains(old.Fields, f) {
 			changes = append(changes, "Add field: "+f.Name)

@@ -104,6 +104,14 @@ export function designReply(text, asking) {
   if (asking && /^(?:what i (?:want|need)|how i |where i )/i.test(goal)) return true;
   if (ordinaryTurn(goal)) return false;
   const intent = designIntent(text);
+  if (
+    !/^(?:build|create|make|design|set up)\b/i.test(goal) &&
+    !oneOff.test(goal) &&
+    /\b(?:credit cards?|statements?|(?:checking|savings|bank) accounts?|bank (?:connection|connectivity|sync)|connect (?:my |a )?bank|spending (?:chart|by category)|monthly|each month|every month)\b/i.test(
+      goal
+    )
+  )
+    return true;
   if (intent) return intent === 'change';
   if (
     /\?$/.test(goal) ||
@@ -136,12 +144,47 @@ function scopeLabels(items = []) {
   return items.map(({ name, count }) => (count ? `${count} × ${name}` : name)).join(' · ');
 }
 
+function stillWanted(needs, save) {
+  const list = node('section', '');
+  list.className = 'discovery-needs';
+  list.append(
+    node('h4', 'Still wanted'),
+    node('small', 'Private · no tickets, connections or schedules')
+  );
+  for (const { id, title, labels, status, gap } of needs) {
+    const item = node('article', '');
+    const label = node('select', '');
+    label.setAttribute('aria-label', `Edit ${title}`);
+    for (const text of labels) label.append(node('option', text));
+    label.value = title;
+    const update = status => save({ id, title: label.value, status });
+    label.addEventListener('change', () => update(status));
+    const actions = node('div', '');
+    actions.className = 'workspace-design-actions';
+    actions.append(
+      status === 'Open'
+        ? action('Defer', () => update('Later'))
+        : action('Revisit', () => update('Open'))
+    );
+    if (status !== 'Resolved') actions.append(action('Resolve', () => update('Resolved')));
+    actions.append(action('Forget', () => update('Forget')));
+    item.append(node('strong', `${status} · ${title}`), node('p', gap), label, actions);
+    list.append(item);
+  }
+  return list;
+}
+
 function showBrief(draft, amend) {
   const { topic, scope, priorities } = draft.brief;
   const summary = node('section', '');
   summary.className = 'discovery-brief';
   summary.setAttribute('aria-label', 'Your brief');
-  const choices = [topic, scopeLabels(scope), priorities?.join(' · ')].filter(Boolean);
+  const choices = [
+    topic,
+    scopeLabels(scope),
+    priorities?.join(' · '),
+    draft.brief.timing === 'conflict' ? 'Timing undecided' : draft.brief.timing
+  ].filter(Boolean);
   if (!choices.length) return summary;
   summary.append(node('small', 'Your brief · private'), node('p', choices.join(' · ')));
   if (draft.scope_options && draft.focus !== 'scope') {
@@ -473,7 +516,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     }
     void run(() => turn(draft.focus ? 'answer' : 'revise', text));
   }
-  async function turn(mode, text = '', consented = false, localOnly = false, answers) {
+  async function turn(
+    mode,
+    text = '',
+    { consented = false, localOnly = false, answers, need } = {}
+  ) {
     const model = info.advisor;
     const defaults = mode === 'answer' && text === 'Use defaults';
     if (
@@ -487,8 +534,8 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     ) {
       status.textContent = `Optional: ask ${model.label} to propose fields using only “${text}”. No earlier answers, tools or records. Cost unknown; provider fees may apply.`;
       controls.replaceChildren(
-        action('Keep local', () => run(() => turn(mode, text, false, true)), true),
-        action('Send this sentence', () => run(() => turn(mode, text, true))),
+        action('Keep local', () => run(() => turn(mode, text, { localOnly: true })), true),
+        action('Send this sentence', () => run(() => turn(mode, text, { consented: true }))),
         action('Go back', () => run(() => turn('resume')))
       );
       return;
@@ -503,6 +550,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     const next = await call(mode, {
       goal: text,
       answers,
+      need,
       destination: useModel ? model.pin : undefined
     });
     if (!current()) return;
@@ -515,7 +563,24 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     const name = info.vaults.find(v => v.id === vault)?.name;
     body.append(node('h3', ws.name));
     if (draft.brief)
-      body.append(showBrief(draft, answers => run(() => turn('amend', '', false, true, answers))));
+      body.append(showBrief(draft, answers => run(() => turn('amend', '', { answers }))));
+    if (draft.needs?.length)
+      body.append(
+        stillWanted(draft.needs, change => run(() => turn('needs', '', { need: change })))
+      );
+    if (!draft.id) {
+      visit.reply = null;
+      status.textContent = draft.needs?.length
+        ? 'Saved privately. Your active design is unchanged.'
+        : 'Nothing left under Still wanted.';
+      controls.append(
+        action('Done', () => {
+          finish('Your workspace is unchanged.');
+          document.dispatchEvent(new CustomEvent('ori:workspace-design-changed'));
+        })
+      );
+      return;
+    }
     if (draft.decision?.fallback)
       body.append(
         node(
@@ -530,9 +595,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       const { question, replies: choices } = draft.interview;
       body.append(node('p', question));
       if (draft.options?.length)
-        body.append(
-          choiceCards(draft, answers => run(() => turn('answer', '', false, true, answers)))
-        );
+        body.append(choiceCards(draft, answers => run(() => turn('answer', '', { answers }))));
       if (choices?.length) {
         const answers = node('div', '');
         answers.className = 'workspace-design-answers';
@@ -541,7 +604,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
         for (const label of choices)
           answers.append(
             action(label, () =>
-              run(() => turn('answer', label, false, !draft.decision && !draft.can_reframe))
+              run(() => turn('answer', label, { localOnly: !draft.can_reframe && !draft.decision }))
             )
           );
         body.append(answers);
@@ -561,6 +624,27 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     } else {
       const d = draft.proposal;
       body.append(node('small', 'Suggested design · not applied'));
+      if (d.statements) {
+        body.append(
+          node(
+            'p',
+            'Available now · Manual statement review, balances, due dates and review status. Reminders off.'
+          ),
+          node(
+            'p',
+            d.manual_only
+              ? 'Unavailable in manual entry · Payment evidence and subscription comparisons require issuer data.'
+              : 'Needs setup · Only posted payments reduce the balance. Subscription price changes need comparable posted charges across two reviewed months. Only fictional issuers can supply this evidence here.'
+          )
+        );
+        const later = draft.brief?.scope?.filter(
+          s => !['Credit cards', 'Subscriptions'].includes(s.name)
+        );
+        if (later?.length)
+          body.append(
+            node('p', `Later · ${scopeLabels(later)}. This version builds only statement review.`)
+          );
+      }
       const both = d.fields.some(f => f.name === 'Lent out');
       body.append(
         node(
@@ -704,6 +788,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     }
     draft = await call('status');
     if (!current()) return;
+    if (resume && !draft.id && draft.has_needs) return turn('needs');
     if (draft.id) {
       if (resume) return turn('resume');
       status.textContent =
@@ -735,7 +820,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
           },
           true
         ),
-        action('Send this sentence', () => run(() => turn('begin', goal, true))),
+        action('Send this sentence', () => run(() => turn('begin', goal, { consented: true }))),
         action('Cancel', () => finish('Nothing sent.'))
       );
     } else if (goal) await turn('begin', goal);
@@ -898,6 +983,7 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
       );
     } else {
       if (status.id) host.append(action('Resume workspace design', () => open(selected, true)));
+      else if (status.has_needs) host.append(action('Still wanted', () => open(selected, true)));
       if (status.changing) mountSurface(host, ws, choice, receipt);
       if (!status.id && !status.changing) {
         if (carry || designIntent(goal) === 'build')
