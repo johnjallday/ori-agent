@@ -4,6 +4,11 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-18931}"
 journey="${2:-conversion}"
+case "$journey" in
+	conversion|skip) ;;
+	music) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
+	*) exit 2 ;;
+esac
 [[ $(uname -s) == Darwin && "$port" =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
 	echo "Port $port is busy." >&2
