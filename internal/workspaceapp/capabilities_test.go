@@ -13,7 +13,7 @@ func TestDesignEntryOffersOnlyReviewableChanges(t *testing.T) {
 	guided(t, h, &c, "begin", "Review credit cards monthly", 200)
 	guided(t, h, &c, "activate", "", 200)
 	r := guided(t, h, &c, "status", "", 200)
-	if !reflect.DeepEqual(r.EditOptions, []string{"Add a dashboard", "Put unfinished entries first"}) || r.Proposal != nil || r.Brief != nil {
+	if !reflect.DeepEqual(r.EditOptions, []string{"Add a dashboard", "Add linked transactions", "Add upcoming payments chart", "Put unfinished entries first"}) || r.Proposal != nil || r.Brief != nil {
 		t.Fatal(r)
 	}
 	for _, change := range r.EditOptions {
@@ -26,9 +26,9 @@ func TestDesignEntryOffersOnlyReviewableChanges(t *testing.T) {
 		}
 		guided(t, h, &c, "cancel", "", 200)
 	}
-	guided(t, h, &c, "begin", r.EditOptions[1], 200)
+	guided(t, h, &c, "begin", "Put unfinished entries first", 200)
 	guided(t, h, &c, "activate", "", 200)
-	if got := guided(t, h, &c, "status", "", 200).EditOptions; !reflect.DeepEqual(got, []string{"Use a list instead"}) {
+	if got := guided(t, h, &c, "status", "", 200).EditOptions; !reflect.DeepEqual(got, []string{"Use a list instead", "Add linked transactions", "Add upcoming payments chart"}) {
 		t.Fatal(got)
 	}
 }

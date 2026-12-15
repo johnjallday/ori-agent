@@ -1,4 +1,5 @@
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
+import { windowDescription } from './workspace-app-window.js';
 import { designStarters } from './workspace-app-starters.js';
 import { createPreview, sectionNames, visibleSections } from './workspace-app-preview.js';
 
@@ -36,10 +37,11 @@ export function designIntent(text) {
   )
     return '';
   if (
-    /^(?:please )?(?:add|remove|change|show|put|calculate|sort|include|hide)\b/i.test(goal) &&
-    /\b(?:dashboard|form|field|calculation|chart|days remaining|days early|(?:unfinished|unreviewed|pending|need review|statements|cards) first|sample issuers)\b/i.test(
-      goal
-    )
+    /^(?:create|build) (?:an? )?(?:linked |related |(?:\d+[ -]day )?upcoming[ -])/i.test(goal) ||
+    (/^(?:please )?(?:add|remove|change|show|put|calculate|sort|include|hide)\b/i.test(goal) &&
+      /\b(?:linked|related|categorization|spending by category|component|upcoming[ -](?:payments?|dates?|deadlines?)|dashboard|form|field|calculation|charts?|days remaining|days early|(?:unfinished|unreviewed|pending|need review|statements|cards) first|sample issuers)\b/i.test(
+        goal
+      ))
   )
     return 'change';
   // Recognize requests for an ongoing system independent of the subject.
@@ -173,14 +175,14 @@ function scopeLabels(items = []) {
   return items.map(({ name, count }) => (count ? `${count} × ${name}` : name)).join(' · ');
 }
 
-function stillWanted(needs, save) {
+function stillWanted(needs, save, review) {
   const list = node('section', '');
   list.className = 'discovery-needs';
   list.append(
     node('h4', 'Still wanted'),
     node('small', 'Private · no tickets, connections or schedules')
   );
-  for (const { id, title, labels, status, gap } of needs) {
+  for (const { id, title, labels, status, gap, offer } of needs) {
     const item = node('article', '');
     const label = node('select', '');
     label.setAttribute('aria-label', `Edit ${title}`);
@@ -190,6 +192,7 @@ function stillWanted(needs, save) {
     label.addEventListener('change', () => update(status));
     const actions = node('div', '');
     actions.className = 'workspace-design-actions';
+    if (offer) actions.append(action(offer, () => review(offer), true));
     actions.append(
       status === 'Open'
         ? action('Defer', () => update('Later'))
@@ -319,6 +322,40 @@ function comparison(draft, name) {
       `Encrypted in ${name}. ${current ? 'Keep records and corrections. Reminders, calculations and source replay reset to off.' : 'No example entries saved. Reminders and automation stay off.'} No purchases, new access or restored permissions.`
     )
   );
+  if (current)
+    review.append(
+      node(
+        'p',
+        `Applies to ${[d.collection, ...(d.related || []).map(c => c.name)].join(', ')} in this Vault only. Pending source previews are discarded. No import, sharing or source starts.`
+      )
+    );
+  if (d.analysis)
+    review.append(
+      node(
+        'p',
+        d.statements
+          ? 'Group linked posted charges by category and statement month. Unresolved items stay outside totals. No balances used.'
+          : 'Group and total recorded values in each collection. Missing amounts stay outside totals.'
+      )
+    );
+  for (const col of d.related || [])
+    review.append(
+      node(
+        'p',
+        `${col.name} · ${col.fields.map(f => f.name).join(', ')}. Choose one ${d.collection} record by ID. No automatic matches.`
+      )
+    );
+  if (d.transactions)
+    review.append(
+      node(
+        'p',
+        'Use existing account, period and posted charge references. Categories stay in this Vault. No new import.'
+      )
+    );
+  if (d.component)
+    review.append(
+      node('p', `The standard summary has no date window. ${windowDescription(d.component)}`)
+    );
   return review;
 }
 
@@ -712,7 +749,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       body.append(showBrief(draft, answers => run(() => turn('amend', '', { answers }))));
     if (draft.needs?.length)
       body.append(
-        stillWanted(draft.needs, change => run(() => turn('needs', '', { need: change })))
+        stillWanted(
+          draft.needs,
+          change => run(() => turn('needs', '', { need: change })),
+          offer => run(() => turn('begin', offer, { localOnly: true }))
+        )
       );
     if (draft.needs?.length) readingTarget = body.querySelector('.discovery-needs');
     if (!draft.id) {

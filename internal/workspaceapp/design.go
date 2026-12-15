@@ -14,6 +14,10 @@ import (
 )
 
 type Design struct {
+	Component    *Component   `json:"component,omitempty"`
+	Analysis     bool         `json:"analysis,omitempty"`
+	Related      []Collection `json:"related,omitempty"`
+	Transactions bool         `json:"transactions,omitempty"`
 	Order        []string     `json:"order,omitempty"`
 	HideEntry    bool         `json:"hide_entry,omitempty"`
 	HideSummary  bool         `json:"hide_summary,omitempty"`
@@ -34,6 +38,7 @@ type Field struct {
 	Required bool   `json:"required"`
 }
 type Record struct {
+	Parent    string            `json:"parent,omitempty"`
 	Evidence  *Evidence         `json:"evidence,omitempty"`
 	ID        string            `json:"id"`
 	Values    map[string]string `json:"values"`
@@ -42,6 +47,8 @@ type Record struct {
 	Corrected bool              `json:"corrected"`
 }
 type State struct {
+	Categorized bool                  `json:"categorized,omitempty"`
+	Children    map[string][]Record   `json:"children,omitempty"`
 	Applied     string                `json:"applied,omitempty"`
 	Routine     *Routine              `json:"routine,omitempty"`
 	Runs        []Run                 `json:"runs,omitempty"`
@@ -65,6 +72,12 @@ var (
 )
 
 func (d Design) validate(current *Design) error {
+	if err := d.validateComponent(); err != nil {
+		return err
+	}
+	if err := d.validateRelations(current); err != nil {
+		return err
+	}
 	if !d.validOrder() {
 		return errLayout
 	}
@@ -191,6 +204,9 @@ func localDesign(goal string, current *Design) (Design, error) {
 	if current != nil {
 		d = *current
 		d.Fields = slices.Clone(current.Fields)
+		if handled, err := d.extension(text); handled {
+			return d, err
+		}
 	} else if m := subject.FindStringSubmatch(text); m != nil {
 		name := strings.TrimSpace(separator.Split(m[1], 2)[0])
 		if label.MatchString(name) {
@@ -299,6 +315,9 @@ type Designer func(context.Context, string, string) (Design, error)
 const DesignerPrompt = `Propose one collection for the user's goal. Reply only with JSON {"collection":"Short plural noun","fields":[{"name":"Name","kind":"text","required":true}]}. Add useful fields; kind is text, date, number, check (boolean) or link to another row. Include a date for deadlines, a check for completion. Use short generic labels with letters and spaces only. Do not include personal data or values. Never request access or perform actions.`
 
 func (s State) checkRows(d Design) error {
+	if err := s.checkCoverage(d); err != nil {
+		return err
+	}
 	for _, r := range s.Records {
 		for _, f := range d.Fields {
 			if f.Required && r.Values[f.Name] == "" {

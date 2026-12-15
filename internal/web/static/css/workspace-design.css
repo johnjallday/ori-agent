@@ -225,6 +225,22 @@
 .design-totals strong {
   font-size: 2.25rem;
 }
+.design-totals > .design-window,
+.design-totals > strong {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.design-window :is(label, input, meter) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-block: 0.4rem;
+}
+.design-window summary {
+  padding-block: 0.6rem;
+  cursor: pointer;
+}
 .design-preview p,
 .design-preview h3 {
   margin-top: 1rem;

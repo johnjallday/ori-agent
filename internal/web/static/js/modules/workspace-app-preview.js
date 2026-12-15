@@ -1,5 +1,7 @@
 // Deliberately no record input, network calls or messages to the records frame.
 // The guide supplies a definition and a brief. Examples exist only on this sheet.
+import { exampleWindow } from './workspace-app-window.js';
+
 export function fictionalRows(design, brief) {
   const count =
     design.statements && brief?.scope?.find(item => item.name === 'Credit cards')?.count;
@@ -107,6 +109,26 @@ function samples(design, brief) {
     cell.append(el('strong', value), label);
     summary.append(cell);
   }
+  if (design.analysis) {
+    summary.append(
+      el(
+        'strong',
+        design.statements
+          ? 'Spending by category · linked postings'
+          : 'Grouped chart · recorded entries'
+      )
+    );
+    for (const [name, value] of [
+      ['Example A', 12],
+      ['Example B', 6]
+    ]) {
+      const bar = el('meter');
+      bar.max = 12;
+      bar.value = value;
+      summary.append(el('span', `${name} · ${value}`), bar);
+    }
+  }
+  if (design.component) summary.append(exampleWindow(design.component));
   const dashboard = el('div');
   dashboard.append(el('div', '⌕   Filter records', 'design-search'));
   if (key) {
@@ -123,6 +145,20 @@ function samples(design, brief) {
       .join(' / ')}`
   );
   const list = examples(design, rows);
+  for (const col of design.related || []) {
+    list.append(
+      el('h4', `${design.collection} → ${col.name}`),
+      el('p', `Example A · linked by record ID · ${col.fields.map(f => f.name).join(' / ')}`)
+    );
+  }
+  if (design.transactions)
+    list.append(
+      el('h4', 'Accounts → Statements → Transactions'),
+      el(
+        'p',
+        'Card 1 · June → Example shop · 12.00 · Uncategorized. Link posted charges locally; no new source or import.'
+      )
+    );
   if (design.pending_first) list.prepend(el('small', 'Unfinished entries first'));
   return { entry, summary, dashboard, list };
 }

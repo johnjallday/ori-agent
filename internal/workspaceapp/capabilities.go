@@ -85,6 +85,11 @@ func (d *designDraft) match(text string, active bool) (bool, error) {
 		d.Switch = nil
 		return true, nil
 	}
+	if d.Focus == "" {
+		if handled, err := d.Design.extension(text); handled {
+			return true, err
+		}
+	}
 	when := frequency(text)
 	if d.Focus == "timing" {
 		if text == "no suggestion" || useDefaults(text) {

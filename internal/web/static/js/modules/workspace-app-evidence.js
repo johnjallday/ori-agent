@@ -25,6 +25,18 @@ export function evidenceControls(
         )
       );
     }
+    if (state.active.transactions) {
+      article.append(
+        el('h3', 'Transactions'),
+        note(`${r.source} → ${r.values.Account} → ${r.values.Period}`)
+      );
+      if (!proof.charges?.length)
+        article.append(note('No transaction evidence. Not zero spending.'));
+      for (const ref of Object.keys(proof.links || {})) {
+        if (!proof.charges?.some(c => c.ref === ref))
+          article.append(note(`Missing posting · ${ref} · link kept out of totals`));
+      }
+    }
     for (const charge of proof.charges || []) {
       const shown =
         proof.corrections?.[charge.ref] || state.preferences?.[charge.merchant] || charge.merchant;
@@ -47,6 +59,36 @@ export function evidenceControls(
           button('Forget correction', () => correct('forget'))
         )
       );
+      if (state.active.transactions && !charge.pending) {
+        const link = proof.links?.[charge.ref];
+        const changed =
+          link &&
+          ['date', 'merchant', 'cents', 'pending'].some(key => link.posting[key] !== charge[key]);
+        const category = input(link?.category);
+        category.maxLength = 80;
+        const decide = mode =>
+          change('link-charge', {
+            id: r.id,
+            mode,
+            values: { ref: charge.ref, category: category.value }
+          });
+        edit
+          .querySelector('summary')
+          .append(
+            ` · ${changed ? 'Changed — verify link' : !link ? 'Not linked' : link.excluded ? 'Excluded' : link.category || 'Uncategorized'}`
+          );
+        edit.append(
+          note(
+            'Verify possible duplicates before including each posting. A blank category stays visible as uncategorized.'
+          ),
+          field('Category', category),
+          row(
+            button('Link as distinct posting', () => decide('include')),
+            button('Exclude duplicate', () => decide('exclude')),
+            ...(link ? [button('Unlink', () => decide('unlink'))] : [])
+          )
+        );
+      }
       article.append(edit);
     }
   }

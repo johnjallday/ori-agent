@@ -45,6 +45,8 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Collection  string            `json:"collection,omitempty"`
+	Parent      string            `json:"parent,omitempty"`
 	Selected    string            `json:"selected,omitempty"`
 	Edit        *layoutEdit       `json:"edit,omitempty"`
 	Need        *need             `json:"need,omitempty"`
@@ -76,6 +78,8 @@ type choice struct {
 }
 type response struct {
 	State
+	Changes  []string                     `json:"changes,omitempty"`
+	Facts    map[string]statementFacts    `json:"facts,omitempty"`
 	Pages    map[string]map[string]string `json:"pages,omitempty"`
 	Insights map[string][]string          `json:"insights,omitempty"`
 	Revision int64                        `json:"revision"`
@@ -115,9 +119,11 @@ func (h *Handler) sign(owner string, ws *workspace.Workspace, c command, d Desig
 func (out response) render(w http.ResponseWriter) {
 	if out.Active != nil && out.Active.Statements {
 		out.Insights = map[string][]string{}
+		out.Facts = map[string]statementFacts{}
 		out.Pages = map[string]map[string]string{}
 		for _, r := range out.Records {
 			out.Insights[r.ID] = out.insights(r)
+			out.Facts[r.ID] = out.facts(r)
 		}
 		for _, p := range out.Sources {
 			if p.Phase == "observing" {
@@ -212,9 +218,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	var target any = &out.State
 	if c.Action == "guide" || c.Action == "access" {
 		target = &struct {
-			Active  **Design `json:"active"`
-			Applied *string  `json:"applied"`
-		}{&out.Active, &out.Applied}
+			Active      **Design `json:"active"`
+			Applied     *string  `json:"applied"`
+			Categorized *bool    `json:"categorized"`
+		}{&out.Active, &out.Applied, &out.Categorized}
 	}
 	if err != nil || n > 0 && json.Unmarshal(data, target) != nil {
 		bad(w, 423, "Unlock the selected Vault, then reopen the app.")
@@ -275,7 +282,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 				conflict(w)
 				return
 			}
-			c.Proposal = out.Previous
+			c.Proposal = out.rollbackDesign()
 		}
 		d, err := h.propose(ctx, c, out.State)
 		if err != nil {
@@ -288,7 +295,11 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 			return
 		}
 		// Do not return an old record snapshot after an inference wait.
-		send(w, response{Revision: n, Proposal: &d, Sample: d.sample(), Review: h.sign(owner, ws, c, d), Example: example})
+		preview := response{Revision: n, Proposal: &d, Sample: d.sample(), Review: h.sign(owner, ws, c, d), Example: example}
+		if out.Active != nil {
+			preview.Changes = designChanges(*out.Active, d)
+		}
+		send(w, preview)
 		return
 	}
 	out.Calculated = nil
@@ -325,6 +336,9 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		for _, p := range out.Sources {
 			p.Mode = "off"
 			p.Preview = nil
+			if p.Phase == "tested" {
+				p.Phase = "proposed"
+			}
 		}
 	case "complete":
 		err = out.complete(c.ID)
@@ -337,20 +351,26 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 			_, err = out.Active.test(ctx, h.Isolation)
 		}
 		out.ToolMode = c.Mode
+	case "link-charge":
+		err = out.linkCharge(c)
 	case "save":
-		err = out.put(c.ID, c.Values)
+		if c.Collection != "" {
+			err = out.child(c)
+		} else {
+			err = out.put(c.ID, c.Values)
+		}
 	case "reviewed", "due", "merchant":
 		err = out.correct(c)
 	case "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke":
 		err = out.procedure(c, time.Now().UTC())
 	case "delete":
-		for _, rec := range out.Records {
-			for _, f := range out.Active.Fields {
-				if f.Kind == "link" && rec.Values[f.Name] == c.ID {
-					bad(w, 422, "Remove links to this record first.")
-					return
-				}
-			}
+		if c.Collection != "" {
+			err = out.child(c)
+			break
+		}
+		if out.referenced(c.ID) {
+			bad(w, 422, "Remove links to this record first.")
+			return
 		}
 		err = errRecord
 		for i, r := range out.Records {

@@ -1,5 +1,7 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
 import { evidenceControls } from './workspace-app-evidence.js';
+import { reportControls } from './workspace-app-reports.js';
+import { exampleWindow, windowView } from './workspace-app-window.js';
 const byId = id => document.getElementById(id);
 const evidenceUI = () =>
   evidenceControls({ el, field, row, note, button, details, input, select, change }, info, state);
@@ -234,6 +236,12 @@ function showReview(review, requestText = '') {
   if (state.active)
     preview.append(el('p', `Active on Overview: ${layoutDescription(state.active)}`));
   preview.append(el('p', `Proposed on Overview: ${layoutDescription(d)}`));
+  if (state.active)
+    preview.append(
+      note(
+        `Changes: ${review.changes?.join(' · ') || 'No view changes'}. Existing fields and linked collections stay in place.`
+      )
+    );
   if (d.requires?.frequency)
     preview.append(
       el(
@@ -257,10 +265,25 @@ function showReview(review, requestText = '') {
           : 'Reuse local statement reconciliation. Manual entry available; optional fictional issuer reads require separate approval. No live accounts or payments.'
       )
     );
+  for (const col of d.related || [])
+    preview.append(
+      note(`${col.name} → ${d.collection} by record ID · ${col.fields.map(f => f.name).join(', ')}`)
+    );
+  if (d.transactions)
+    preview.append(
+      note(
+        'Accounts → Statements → Transactions · link existing posted charges and categorize locally. No imports.'
+      )
+    );
   preview.append(el('strong', 'Fictional example'));
+  if (d.component) preview.append(exampleWindow(d.component));
   for (const [k, v] of Object.entries(review.sample))
     preview.append(el('p', `${k} · ${v || 'Not set'}`));
   if (d.dashboard) preview.append(el('p', 'Dashboard · filter and completion chart'));
+  if (d.analysis)
+    preview.append(
+      note('Grouped charts · local totals with period comparison and source details.')
+    );
   if (d.pending_first) preview.append(el('p', 'Show unfinished entries first.'));
   if (d.form) preview.append(el('p', `Form · set ${d.form} to Yes on one selected record`));
   if (d.program)
@@ -274,7 +297,7 @@ function showReview(review, requestText = '') {
   if (state.active)
     preview.append(
       note(
-        `Replaces the current view. Keeps ${state.records?.length || 0} records and corrections. Reminders, calculations and source replay reset to off. No access restored.`
+        `Replaces the current view. Keeps ${state.records?.length || 0} records and corrections, plus ${Object.values(state.children || {}).reduce((n, rows) => n + rows.length, 0)} linked entries. Reminders, calculations and source replay reset to off. Pending source previews are discarded. No access restored.`
       )
     );
   pane.append(preview);
@@ -368,11 +391,26 @@ function showReview(review, requestText = '') {
   );
   root.replaceChildren(pane);
 }
-function recordEditor(record) {
+function parentChoices() {
+  const parents = state.records || [];
+  const name = r => r.values[state.active.fields[0].name] || 'Unnamed';
+  const counts = new Map();
+  for (const r of parents) counts.set(name(r), (counts.get(name(r)) || 0) + 1);
+  return parents.map(r => [
+    r.id,
+    `${name(r)} · ${r.id.slice(0, 8)}${counts.get(name(r)) > 1 ? ' · Same name — verify ID' : ''}`
+  ]);
+}
+function recordEditor(record, col) {
   const pane = el('section');
   const grid = el('div', null, 'grid');
   const controls = [];
-  for (const f of state.active.fields) {
+  let parent;
+  if (col) {
+    parent = select([['', 'Choose one record'], ...parentChoices()], record?.parent || '');
+    grid.append(field(`Link to ${state.active.collection} *`, parent));
+  }
+  for (const f of (col || state.active).fields) {
     if (state.active.statements && f.name === 'Reviewed') continue;
     const value = record?.values[f.name] || '';
     let control;
@@ -415,7 +453,10 @@ function recordEditor(record) {
     controls.push([f.name, control]);
   }
   pane.append(
-    el('h2', record ? 'Correct record' : proof ? entryAction() : 'New record'),
+    el(
+      'h2',
+      record ? 'Correct record' : col ? `Add to ${col.name}` : proof ? entryAction() : 'New record'
+    ),
     grid,
     note('* Required. Changes stay in this Vault.'),
     row(
@@ -424,6 +465,8 @@ function recordEditor(record) {
         () =>
           change('save', {
             id: record?.id,
+            collection: col?.name,
+            parent: parent?.value,
             values: Object.fromEntries(controls.map(([k, c]) => [k, c.value]))
           }),
         true
@@ -490,19 +533,28 @@ function loanSummary(pane, rows, list) {
     pane.append(bar);
   }
 }
-function records() {
+function records(col) {
   const pane = el('section');
-  const rows = [...(state.records || [])];
-  if (state.active.pending_first) {
-    const key = state.active.fields.find(f => f.kind === 'check')?.name;
+  const d = col ? { ...col, collection: col.name } : state.active;
+  const parents = new Map(col ? parentChoices() : []);
+  const rows = [...((col ? state.children?.[col.name] : state.records) || [])];
+  if (d.pending_first) {
+    const key = d.fields.find(f => f.kind === 'check')?.name;
     rows.sort((a, b) => Number(a.values[key] === 'true') - Number(b.values[key] === 'true'));
   }
-  const d = state.active;
-  const entry = row(button(proof ? entryAction() : 'Add record', () => recordEditor(), true));
+  const entry = row(
+    button(
+      col ? `Add to ${col.name}` : proof ? entryAction() : 'Add record',
+      () => recordEditor(null, col),
+      true
+    )
+  );
   const summary = el('div');
   const dashboard = el('div');
   const list = el('div');
   pane.append(el('h2', d.collection));
+  if (col && !parents.size)
+    pane.append(note(`Add a record in ${state.active.collection} first. Links need a record ID.`));
   if (!proof) pane.append(entry);
   if (proof && d.statements) {
     const stats = el('div', null, 'tally');
@@ -521,7 +573,8 @@ function records() {
     pane.append(
       note('Payment and review are separate. Only issuer-confirmed postings reduce what is owed.')
     );
-  } else if (proof && d.fields.some(f => f.name === 'Returned')) loanSummary(summary, rows, list);
+  } else if (proof && !col && d.fields.some(f => f.name === 'Returned'))
+    loanSummary(summary, rows, list);
   else if (proof) {
     const stats = el('div', null, 'tally');
     const cell = el('div');
@@ -529,9 +582,22 @@ function records() {
     stats.append(cell);
     summary.append(stats);
   }
-  if (state.active.dashboard) {
+  const reports = reportControls({ el, field, row, note, button, details, input, select }, state);
+  if (d.component) {
+    const inputs = rows.map(r => ({
+      date: r.values[d.component.date],
+      label: d.statements
+        ? `${r.values.Account} · ${r.values.Period} · ${r.source}`
+        : r.values[d.fields[0].name] || 'Unnamed',
+      value: d.statements ? state.facts[r.id].remaining : 1
+    }));
+    summary.append(windowView(d.component, inputs));
+  }
+  if (d.statements) summary.append(reports.statements());
+  else if (state.active.analysis) summary.append(reports.grouped(d, rows, parents));
+  if (d.dashboard) {
     const filter = input('', 'search');
-    const key = state.active.fields.find(f => f.kind === 'check')?.name;
+    const key = d.fields.find(f => f.kind === 'check')?.name;
     filter.oninput = () => {
       for (const a of pane.querySelectorAll('article'))
         a.hidden = !a.textContent.toLowerCase().includes(filter.value.toLowerCase());
@@ -546,7 +612,8 @@ function records() {
   }
   const sections = {
     entry: proof && !d.hide_entry && entry,
-    summary: proof && !d.hide_summary && summary,
+    summary:
+      (proof ? !d.hide_summary : d.component || d.statements || state.active.analysis) && summary,
     dashboard: d.dashboard && dashboard,
     list
   };
@@ -570,18 +637,38 @@ function records() {
     article.dataset.decision = record.id;
     article.dataset.direction = record.values['Lent out'] === 'true' ? 'Lent' : 'Borrowed';
     const grid = el('div', null, 'grid');
-    for (const f of state.active.fields) {
-      const col = el('div');
+    if (col)
+      article.append(
+        el(
+          'strong',
+          `↳ ${state.active.collection} · ${parents.get(record.parent) || 'Missing link — correct this record'}`
+        )
+      );
+    else if (d.related?.length) {
+      article.append(
+        note(
+          `Record ${record.id.slice(0, 8)} · ` +
+            d.related
+              .map(
+                child =>
+                  `${child.name}: ${(state.children?.[child.name] || []).filter(r => r.parent === record.id).length}`
+              )
+              .join(' · ')
+        )
+      );
+    }
+    for (const f of d.fields) {
+      const cell = el('div');
       let value = record.values[f.name];
       if (f.kind === 'link' && value)
         value = Object.values(rows.find(r => r.id === value)?.values || {}).join(' · ');
       if (proof && f.kind === 'check')
         value = f.name === 'Lent out' ? article.dataset.direction : value === 'true' ? 'Yes' : 'No';
-      col.append(
+      cell.append(
         el('small', proof && f.name === 'Lent out' ? 'Direction' : f.name),
         el('div', value || 'Missing', 'value')
       );
-      grid.append(col);
+      grid.append(cell);
     }
     let fields = grid;
     if (proof && d.compact) {
@@ -598,13 +685,15 @@ function records() {
         `${record.source} · ${new Date(record.updated).toLocaleString()}${record.corrected ? ' · Corrected' : ''}`
       ),
       row(
-        ...(record.source === 'Manual' ? [button('Correct', () => recordEditor(record))] : []),
+        ...(record.source === 'Manual' ? [button('Correct', () => recordEditor(record, col))] : []),
         button('Delete', () => {
           if (proof) {
             if (article.querySelector('[data-delete-confirm]')) return;
             const confirmation = row(
               note('Permanently delete this entry? Rollback cannot restore it.'),
-              button('Delete permanently', () => change('delete', { id: record.id })),
+              button('Delete permanently', () =>
+                change('delete', { id: record.id, collection: col?.name })
+              ),
               button('Keep entry', () => confirmation.remove())
             );
             confirmation.dataset.deleteConfirm = '';
@@ -612,14 +701,14 @@ function records() {
             return;
           }
           if (window.confirm('Delete this record permanently? Rollback cannot restore it.'))
-            return change('delete', { id: record.id });
+            return change('delete', { id: record.id, collection: col?.name });
         })
       )
     );
     if (record.evidence) evidenceUI().evidence(article, record);
     const result = (state.results || state.calculated)?.[record.id];
     if (result) article.append(el('strong', result));
-    const key = state.active.form;
+    const key = d.form;
     if (key && record.values[key] !== 'true') {
       const form = details(key === 'Returned' ? 'Return form' : `Complete ${key}`);
       form.append(
@@ -771,6 +860,7 @@ function draw() {
   if (state.active) {
     root.append(routine());
     if (!proof) root.append(records());
+    for (const col of state.active.related || []) root.append(records(col));
   }
   if (state.active?.statements && !state.active.manual_only) root.append(evidenceUI().sources());
   if (decision) {
