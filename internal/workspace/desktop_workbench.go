@@ -16,6 +16,7 @@ import (
 func (h *HTTPHandler) SetDesktopCheck(check func(string) bool) { h.ownDesktop = check }
 
 type desktopView struct {
+	Preference             desktopPreference  `json:"preference"`
 	Shortcuts              []deskShortcutView `json:"shortcuts,omitempty"`
 	Revision               string             `json:"revision,omitempty"`
 	LastVisit              string             `json:"last_visit,omitempty"`
@@ -118,9 +119,10 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 		return view, err
 	}
 	groups := h.loadBoard(ctx, &view, doc, ref, witness)
+	view.Preference = h.deskPreference(ref.WorkspaceID, view.scope)
 	view.Writable = h.desktopWritable(ref)
 	if view.Writable {
-		view.Places, view.Undo = h.desktopPlaces(ref, id, expires)
+		view.Places, view.Undo = h.desktopPlaces(ref, id, view.scope, expires)
 	}
 	archives := map[string]bool{}
 	var protected map[string]bool
@@ -137,7 +139,7 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 		}
 	}
 	remaining := 2000
-	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	cutoff := time.Now().Add(-time.Duration(view.Preference.Days) * 24 * time.Hour)
 	for _, entry := range listing.Entries {
 		if entry.Kind != "folder" && (entry.Kind != "file" || !entry.mode.IsRegular()) {
 			continue
@@ -169,6 +171,9 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 		row.Kept = doc.DesktopKeeps[row.keepKey]
 		row.Modified = entry.ModTime.UTC()
 		row.Capture = entry.Kind == "file" && desktopCapture.MatchString(entry.Name)
+		if row.Capture && view.Preference.Unavailable {
+			row.Group = ""
+		}
 		if g, ok := groups[row.keepKey]; ok {
 			row.Group, row.WorkID, row.active = "", g.ID, !g.Finished
 		}
@@ -178,7 +183,7 @@ func (h *HTTPHandler) desktopSnapshot(ctx context.Context, ref DirectoryReferenc
 		actions := h.linkedActions(ref, witness, entry, expires)
 		if h.linkedDesktop && actions.TrashSelection != "" {
 			if row.keepKey != "" && h.linkedMoves != nil {
-				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{view.scope, view.board.Revision, entry.Version, row.Group, row.Kept, row.keepKey, row.Folder, row.WorkID, row.active}, expires)
+				row.Selection = h.signLinked(ref, witness, entry.Name, "desktop-review", []any{view.scope, view.board.Revision, view.Preference, entry.Version, row.Group, row.Kept, row.keepKey, row.Folder, row.WorkID, row.active}, expires)
 			}
 			if linkedRaster(row.Name) != "" {
 				row.Preview = actions.PreviewSelection

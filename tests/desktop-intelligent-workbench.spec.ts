@@ -39,15 +39,26 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
     'Screenshot 2025-01-01 at 12.10.10.png',
     'Screenshot 2025-01-01 at 12.10.11.png'
   ];
-  for (const name of captures)
-    await writeFile(
-      join(desk, name),
-      Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-        'base64'
-      ),
-      { flag: 'wx' }
-    );
+  for (const [index, name] of captures.entries()) {
+    const png = await page.evaluate(i => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 480;
+      canvas.height = 320;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#263934';
+      ctx.fillRect(0, 0, 480, 320);
+      ctx.fillStyle = '#fff9de';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText(`Rehearsal · mix ${i + 1}`, 24, 44);
+      for (let x = 26; x < 455; x += 6) {
+        const h = 10 + Math.abs(Math.sin(x / 80 + i) * Math.cos(x * 33)) * 98;
+        ctx.fillStyle = i ? '#78d9be' : '#ffc26e';
+        ctx.fillRect(x, 175 - h, 4, h * 2);
+      }
+      return canvas.toDataURL().split(',')[1];
+    }, index);
+    await writeFile(join(desk, name), Buffer.from(png, 'base64'), { flag: 'wx' });
+  }
   const old = new Date(Date.now() - 14 * 86400000);
   await utimes(join(desk, captures[0]), old, old);
   const original = (await readdir(desk)).sort();
@@ -162,5 +173,76 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
   await expect(bench.getByRole('link')).toHaveAttribute('href', /desktop\?ticket=/);
   await shot('linked');
   await button('Back').click();
+  await button('Cleanup preferences').click();
+  await bench.getByRole('combobox').selectOption('30');
+  await button('Save in Memory').click();
+  await expect(bench).toContainText('Saved the screenshot preference');
+  await expect(bench).not.toContainText('Screenshots older than');
+  await button('Cleanup preferences').click();
+  await expect(bench).toContainText('30 days since');
+  await shot('preference');
+  await bench.getByRole('combobox').selectOption('7');
+  await button('Save in Memory').click();
+  await expect(bench).toContainText('Screenshots older than 7 days');
+  await button('Cleanup preferences').click();
+  await button('Forget preference').click();
+  await expect(bench).toContainText('seven-day default');
+  await button('Recording session').click();
+  await button('Mark finished').click();
+  await expect(bench.locator('.desk-lanes > div').last()).toContainText('Recording session');
+  await shot('finished');
   expect((await readdir(desk)).sort()).toEqual(original);
+  // Existing Files setup, independent of Workbench. Do not change Luna’s listing pin.
+  const workspace = `workspaces/${row.workspace_id}`;
+  const preview = await (await request.get(`/api/${workspace}/directories`)).json();
+  if (preview.link_access.access !== 'write') {
+    await post('agents', {
+      name: 'Filing fixture',
+      provider: 'claude',
+      model: 'claude-sonnet-4-6'
+    });
+    await post(`${workspace}/agents`, { agent_name: 'Filing fixture' });
+  }
+  const { selection_token } = await post('folder-picker/select-path', {
+    workspace_id: row.workspace_id,
+    path: docs
+  });
+  const linked = await post(`${workspace}/directories`, {
+    name: 'Documents',
+    selection_token,
+    access: 'write'
+  });
+  expect(linked.directory.access, linked.note).toBe('write');
+  await button('Back to Overview').click();
+  await open();
+  await button('Recording session').click();
+  async function filing() {
+    await button('Move to…').click();
+    await button('Documents').click();
+    await expect(bench.locator('li')).toHaveCount(2);
+    await expect(bench).not.toContainText(notes);
+    await expect(button('Confirm: Move to Documents')).toBeVisible();
+  }
+  await filing();
+  await shot('filing');
+  await button('Cancel').click();
+  expect((await readdir(desk)).sort()).toEqual(original);
+  expect(await readdir(docs)).toEqual([]);
+  await filing();
+  await button('Confirm: Move to Documents').click();
+  await button('Undo').waitFor();
+  expect((await readdir(docs)).sort()).toEqual(versions);
+  await bench.getByText('Receipt · 2 items').click();
+  await expect(bench.locator('details')).toContainText(versions[0]);
+  await shot('receipt');
+  await button('Undo').click();
+  await expect(bench).toContainText('Put back 2 items');
+  await shot('undo');
+  expect((await readdir(desk)).sort()).toEqual(original);
+  expect(await readdir(docs)).toEqual([]);
+  for (const name of [...versions, notes, schedule])
+    expect(await readFile(join(desk, name), 'utf8')).toBe(name);
+  await button('Decision history').click();
+  await expect(bench).toContainText('Put back 2 items');
+  await shot('history');
 });

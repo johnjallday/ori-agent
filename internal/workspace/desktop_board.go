@@ -27,8 +27,9 @@ type deskGroup struct {
 	Finished bool         `json:"finished,omitempty"`
 }
 type deskEvent struct {
-	At   time.Time `json:"at"`
-	Text string    `json:"text"`
+	Outcomes []LinkedMoveOutcome `json:"outcomes,omitempty"`
+	At       time.Time           `json:"at"`
+	Text     string              `json:"text"`
 }
 type deskBoard struct {
 	Shortcuts []deskShortcut `json:"shortcuts,omitempty"`
@@ -182,7 +183,7 @@ func (h *HTTPHandler) projectDesk(v *desktopView, ref DirectoryReference, witnes
 		}
 	}
 	if h.linkedDesktop && h.linkedMoves != nil {
-		v.Revision = h.signLinked(ref, witness, "", "desktop-board", []any{v.scope, v.board.Revision, v.evidence, v.Work}, expires)
+		v.Revision = h.signLinked(ref, witness, "", "desktop-board", []any{v.scope, v.board.Revision, v.evidence, v.Work, v.Preference, v.Preference.target.FileHash}, expires)
 	}
 }
 
@@ -192,6 +193,14 @@ func (b *deskBoard) remember(text string) {
 	if len(b.Events) > 60 {
 		b.Events = b.Events[:60]
 	}
+}
+
+func (s *LinkedMoveStore) recordDesk(v desktopView, message string, outcomes []LinkedMoveOutcome) error {
+	return s.updateDesk(v, func(b *deskBoard) error {
+		b.remember(message)
+		b.Events[0].Outcomes = outcomes
+		return nil
+	})
 }
 
 func (s *LinkedMoveStore) updateDesk(v desktopView, change func(*deskBoard) error) error {
@@ -219,6 +228,9 @@ func (s *LinkedMoveStore) updateDesk(v desktopView, change func(*deskBoard) erro
 func (h *HTTPHandler) deskChoice(ref DirectoryReference, v desktopView, q desktopRequest, rows []desktopRow) (string, error) {
 	if v.Revision == "" || !hmac.Equal([]byte(q.Revision), []byte(v.Revision)) {
 		return "", errDesktopChanged
+	}
+	if q.Action == "preference" || q.Action == "forget" {
+		return h.saveDeskPreference(ref.WorkspaceID, v, q.Days)
 	}
 	if q.Action == "reminder" {
 		return h.deskReminder(ref, v, rows)
@@ -310,9 +322,13 @@ func (h *HTTPHandler) deskReminder(ref DirectoryReference, v desktopView, rows [
 	if h.eventBus != nil {
 		service.SetEventBus(h.eventBus)
 	}
-	ticket, _, err := service.CreateWithKey(TicketCreateInput{WorkspaceID: ref.WorkspaceID, State: TicketStateBacklog, Title: "Revisit Desktop: " + names[0], Description: strings.Join(names, "\n"), Source: TicketSourceDesktop, SourceID: deskHash(v.scope, keys), Actor: TicketActorUser, ActorID: v.owner, inboxOwner: v.owner})
+	ticket, created, err := service.CreateWithKey(TicketCreateInput{WorkspaceID: ref.WorkspaceID, State: TicketStateBacklog, Title: "Revisit Desktop: " + names[0], Description: strings.Join(names, "\n"), Source: TicketSourceDesktop, SourceID: deskHash(v.scope, keys), Actor: TicketActorUser, ActorID: v.owner, inboxOwner: v.owner})
 	if err != nil {
 		return "", errDesktopChanged
 	}
-	return "Reminder saved in Tickets · " + ticket.DisplayNumber + ". Nothing moved.", nil
+	message := "Reminder saved in Tickets · " + ticket.DisplayNumber + ". Nothing moved."
+	if created && h.linkedMoves.recordDesk(v, message, nil) != nil {
+		message += " Decision history could not be saved."
+	}
+	return message, nil
 }

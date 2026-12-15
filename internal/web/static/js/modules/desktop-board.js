@@ -112,6 +112,7 @@ export function paintBoard({
       }
       button(actions, 'Back', back);
     });
+  if (view.preference) button(tools, 'Cleanup preferences', preferences);
   if (view.history?.length)
     button(tools, 'Decision history', () => {
       reset();
@@ -119,9 +120,52 @@ export function paintBoard({
       for (const event of view.history) {
         const line = add(panel, 'div', event.text, 'desktop-count');
         add(line, 'time', new Date(event.at).toLocaleString(), 'desktop-note');
+        if (event.outcomes?.length) {
+          const list = add(panel, 'ul');
+          for (const row of event.outcomes)
+            add(list, 'li', `${row.name} · ${row.result}${row.message ? ` · ${row.message}` : ''}`);
+        }
       }
       button(actions, 'Back', back);
     });
+
+  function preferences() {
+    reset();
+    add(panel, 'h3', 'When should I suggest screenshots?');
+    const pref = view.preference;
+    if (pref.unavailable) {
+      add(
+        panel,
+        'p',
+        'I couldn’t verify the preference in Memory. Screenshot cleanup is paused. Check Memory for conflicts or missing access.'
+      );
+    } else {
+      add(
+        panel,
+        'p',
+        `${pref.saved ? 'Saved in workspace Memory' : 'Default'} · ${pref.days} days since the last change. This only affects suggestions. No monitoring, rules or automatic moves.`
+      );
+      const label = add(panel, 'label', 'Wait before suggesting cleanup: ', 'desk-tools');
+      const select = add(label, 'select');
+      for (const days of [7, 30]) {
+        const option = add(select, 'option', `${days} days`);
+        option.value = String(days);
+      }
+      select.value = String(pref.days);
+      const save = button(
+        actions,
+        'Save in Memory',
+        () => decide('preference', [], { days: Number(select.value) }),
+        'desktop-primary'
+      );
+      select.onchange = () => {
+        save.disabled = pref.saved && Number(select.value) === pref.days;
+      };
+      select.onchange();
+      if (pref.saved) button(actions, 'Forget preference', () => decide('forget'));
+    }
+    button(actions, 'Cancel', back);
+  }
 
   function reminder(rows, cancel) {
     reset();

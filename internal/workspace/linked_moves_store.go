@@ -117,6 +117,7 @@ type LinkedMoveRecord struct {
 	Answer          LinkedMoveAnswer   `json:"answer"`
 	UndoClaimedAt   *time.Time         `json:"undo_claimed_at,omitempty"`
 	Desktop         bool               `json:"desktop,omitempty"`
+	DesktopScope    string             `json:"desktop_scope,omitempty"`
 	Review          bool               `json:"download_review,omitempty"` // a root-level review of the person's Downloads
 	reviewedIDs     map[string]string  // collected for one atomic finish, never serialized here
 	UndoCompletedAt *time.Time         `json:"undo_completed_at,omitempty"`

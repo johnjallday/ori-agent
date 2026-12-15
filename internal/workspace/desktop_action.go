@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func (s *LinkedMoveStore) keepDesktop(rows []desktopRow, keep bool) error {
+func (s *LinkedMoveStore) keepDesktop(v desktopView, rows []desktopRow, keep bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	doc, err := s.load()
@@ -29,10 +29,21 @@ func (s *LinkedMoveStore) keepDesktop(rows []desktopRow, keep bool) error {
 			delete(doc.DesktopKeeps, row.keepKey)
 		}
 	}
+	if doc.Desks == nil {
+		doc.Desks = map[string]deskBoard{}
+	}
+	b := doc.Desks[v.scope]
+	if b.Revision != v.board.Revision {
+		return ErrSourceChanged
+	}
+	b.Workspace, b.Link = v.board.Workspace, v.board.Link
+	b.remember(map[bool]string{true: "Kept visible · ", false: "Stopped keeping · "}[keep] + itemCount(len(rows)))
+	doc.Desks[v.scope] = b
 	return s.save(doc)
 }
 
 type desktopRequest struct {
+	Days     int                  `json:"days,omitempty"`
 	Link     *deskDestination     `json:"link,omitempty"`
 	Revision string               `json:"revision,omitempty"`
 	WorkID   string               `json:"work_id,omitempty"`
@@ -159,7 +170,7 @@ func (h *HTTPHandler) DesktopAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, answer)
 		return
 	}
-	if err := h.linkedMoves.keepDesktop(rows, req.Action == "keep"); err != nil {
+	if err := h.linkedMoves.keepDesktop(view, rows, req.Action == "keep"); err != nil {
 		writeMoveRefusal(w, refuse(http.StatusConflict, "Could not save the choice. Check Desktop again."))
 		return
 	}

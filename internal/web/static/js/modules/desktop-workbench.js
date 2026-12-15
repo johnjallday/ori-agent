@@ -38,7 +38,7 @@ export function desktopGroups(view) {
 export function desktopOverview(view) {
   if (!view || view.status === 'Unavailable' || !Array.isArray(view.rows)) return null;
   const rows = desktopGroups(view).map(({ group, rows }) => [
-    group === 'Screenshots' ? 'Screenshots older than 7 days' : group,
+    group === 'Screenshots' ? `Screenshots older than ${view.preference?.days || 7} days` : group,
     String(rows.length)
   ]);
   const folders = view.rows.filter(row => row.folder && !row.kept).length;
@@ -209,7 +209,9 @@ export function openDesktopWorkbench({
       const line = add(
         panel,
         'div',
-        group === 'Screenshots' ? 'Screenshots older than 7 days' : group,
+        group === 'Screenshots'
+          ? `Screenshots older than ${view.preference?.days || 7} days`
+          : group,
         'desktop-count'
       );
       add(line, 'b', String(rows.length));
@@ -243,11 +245,7 @@ export function openDesktopWorkbench({
     previewController = new AbortController();
     const pair = rows.length === 2;
     add(panel, 'h3', pair ? 'Compare screenshots' : 'Local preview');
-    add(
-      panel,
-      'p',
-      'Both originals stay in place unless you review and confirm a separate action.'
-    );
+    add(panel, 'p', 'Originals stay in place unless you review and confirm a separate action.');
     const grid = add(panel, 'div', null, 'desk-compare');
     for (const row of rows) {
       const frame = add(grid, 'figure');
@@ -376,6 +374,12 @@ export function openDesktopWorkbench({
     for (const { group, rows } of desktopGroups(view)) {
       const title = add(panel, 'div', null, 'desktop-count');
       add(title, 'h3', `${group} (${rows.length})`);
+      const reason = {
+        Screenshots: `Timestamped capture names, unchanged for more than ${view.preference?.days || 7} days (${view.preference?.saved ? 'your Memory preference' : 'default'}).`,
+        'Loose documents': 'Loose document extensions at the top of Desktop, outside saved groups.',
+        'Temporary exports': 'Names starting with “Export” may be temporary. Check before removing.'
+      }[group];
+      add(panel, 'p', reason, 'desktop-note');
       const checks = [];
       const all = button(title, 'Select all', () => {
         const select = checks.some(input => !input.checked);
@@ -589,13 +593,22 @@ export function openDesktopWorkbench({
     busy = true;
     reset();
     add(panel, 'p', 'Checking your selection…').setAttribute('role', 'status');
-    let message;
+    let message, receipt;
     try {
-      message = (await post(`${endpoint}/${route}`, body, signal)).message;
+      receipt = await post(`${endpoint}/${route}`, body, signal);
+      message = receipt.message;
     } catch (err) {
       message = err.message;
     }
     await refresh(message);
+    if (dialog.open && receipt?.outcomes?.length) {
+      const details = document.createElement('details');
+      add(details, 'summary', `Receipt · ${receipt.outcomes.length} items`);
+      const list = add(details, 'ul');
+      for (const row of receipt.outcomes)
+        add(list, 'li', `${row.name} · ${row.result}${row.message ? ` · ${row.message}` : ''}`);
+      panel.prepend(details);
+    }
     busy = false;
   }
 
