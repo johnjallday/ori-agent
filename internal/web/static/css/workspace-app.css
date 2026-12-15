@@ -54,6 +54,32 @@ body {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
+.record-questions {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.record-questions small {
+  color: var(--accent);
+  letter-spacing: 0.08em;
+}
+.record-questions .row[hidden] {
+  display: none;
+}
+.record-questions .row > input {
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+.record-questions button {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.record-answer:not(:empty) {
+  padding: 0.2rem 1rem;
+  background: var(--wash);
+  border-left: 3px solid var(--accent);
+  font-variant-numeric: tabular-nums;
+}
 .setup {
   border-bottom: 1px solid var(--rule);
   padding-bottom: 0.6rem;

@@ -18,7 +18,7 @@ import {
   composerLabel
 } from './personal-assistant-recipient.js';
 import { fileQuestion } from './file-filters.js';
-import { routeDesignTurn } from './workspace-app-conversation.js';
+import { routeDesignTurn, routeRecordTurn } from './workspace-app-conversation.js';
 import { reviewFileQuestion } from './file-agent-search.js';
 import { firstQuestionPresentation } from './commander-question-memory.js';
 import { createLeadWelcome } from './personal-assistant-lead-welcome.js';
@@ -74,7 +74,12 @@ function tabValue(key) {
 }
 function saveTabValue(key, value) {
   try {
-    if (key === PANEL_DRAFT_KEY && fileQuestion(value)) {
+    // A private question can start with any prefix. Don't persist even
+    // partial workspace turns on input, drawer close, suspension or unload.
+    if (
+      key === PANEL_DRAFT_KEY &&
+      (WORKSPACE_PAGE_PATH.test(window.location.pathname) || fileQuestion(value))
+    ) {
       window.sessionStorage.removeItem(key);
       return;
     }
@@ -2616,6 +2621,41 @@ async function submit(event) {
   const composerDraft = String(state.els?.input?.value || '');
   const typed = composerDraft.trim();
   if (composerCommand(typed) === 'clear') return clearConversation(who);
+  if (typed && WORKSPACE_PAGE_PATH.test(window.location.pathname)) {
+    const unavailable = () =>
+      setStatus(
+        'Nothing sent. Open Overview and check your manager, design and unlocked Vault to ask privately.'
+      );
+    const choose = ask => {
+      setStatus('Is this about private records? Nothing sent. ');
+      const option = (label, fn) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'modern-btn modern-btn-secondary';
+        button.textContent = label;
+        button.onclick = () => {
+          if (!button.isConnected) return;
+          setStatus('');
+          fn();
+        };
+        state.els.status.append(button);
+      };
+      option('Ask privately', ask);
+      option('Send as ordinary chat', () => {
+        if (
+          state.els.input.value ||
+          identity().name !== who.name ||
+          (recipients()?.sessionId?.() !== entry?.sessionId && entry)
+        )
+          return;
+        void deliver({ who, entry, text: typed, composerDraft, typed, chatOnly: true });
+      });
+    };
+    if (routeRecordTurn(typed, routeContext(), entry, choose, unavailable)) {
+      clearComposer();
+      return true;
+    }
+  }
   // A reply to a Home's manager offering one song is that song's brief: it is
   // never routed, so no session is created and no turn runs.
   const brief = briefSend(currentBriefMode(), composerDraft);
@@ -3014,6 +3054,10 @@ function init() {
   document
     .getElementById('personalAssistantDismissHandoff')
     ?.addEventListener('click', dismissLegacyHandoff);
+  if (WORKSPACE_PAGE_PATH.test(window.location.pathname)) {
+    state.els.input.autocomplete = 'off';
+    state.els.input.spellcheck = false;
+  }
   state.draft = tabValue(PANEL_DRAFT_KEY);
   if (state.draft) state.els.input.value = state.draft;
   state.els.input?.addEventListener('input', () => {

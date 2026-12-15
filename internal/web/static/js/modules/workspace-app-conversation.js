@@ -30,7 +30,8 @@ function requestBody(text) {
 
 export function designIntent(text) {
   const goal = requestBody(text);
-  if (ordinaryTurn(goal)) return '';
+  if (ordinaryTurn(goal) || /^show (?:my |our )?(?:spending|transactions?|records?)\b/i.test(goal))
+    return '';
   if (
     /^(?:track|manage|organize|review|log)\s+(?:(?:a|an|the|my)\s+)?\S+[?.!]?$/i.test(goal) &&
     !/s[?.!]?$/i.test(goal)
@@ -429,7 +430,79 @@ function home(goal, who) {
   );
 }
 
+// This is a disclosure boundary, not the query parser. Never try to infer
+// the schema or fetch record labels into the assistant to classify a turn.
+export function operationRoute(text, hasRecords, designing = false) {
+  const goal = requestBody(text);
+  if (!goal) return '';
+  if (
+    /[$€£]\s*\d|\b\d+\.\d{2}\b|\b(?:pay off|pay my|autopay|transfer|dispute|cancel (?:my |the )?(?:subscription|payment|card))\b/i.test(
+      goal
+    )
+  )
+    return 'private';
+  if (
+    /^(?:show|open|view|display|pull up)\b.*\b(?:spending|chart|records?|transactions?|statements?|subscriptions?)\b/i.test(
+      goal
+    )
+  )
+    return 'private';
+  if (
+    designIntent(text) ||
+    layoutReply(goal) ||
+    /^(?:create|make|save|add|write)\b.*\b(?:note|ticket)\b/i.test(goal)
+  )
+    return '';
+  if (
+    /\b(?:owe|owed|outstanding|overdue|unreviewed|haven['’]t (?:i )?reviewed|got more expensive|mark .+ (?:returned|reviewed)|change .+ status|filter by|mixing|mastering)\b/i.test(
+      goal
+    ) ||
+    /^(?:just|only|compare|last month|that one|show me the details)\b/i.test(goal) ||
+    /^(?:what|how much|show|list|which|find|when|review|add|correct|categorize|mark|check)\b.*\b(?:accounts?|cards?|transactions?|charges?|spending|payments?|balances?|subscriptions?|expenses?|statements?|books?|loans?|sessions?|due dates?)\b/i.test(
+      goal
+    )
+  )
+    return 'private';
+  if (
+    designing ||
+    !hasRecords ||
+    /^(?:how should i budget[?.!]?|hello[!.]?|hi[!.]?|thanks[!.]?)$/i.test(goal)
+  )
+    return '';
+  // Unknown collection names, bare values and ambiguous replies require a
+  // local choice. Never let a failed private handoff become a chat retry.
+  return 'choose';
+}
+
 let active, conversation;
+export function routeRecordTurn(text, context, entry, choose, unavailable) {
+  const host = document.querySelector('.workspace-design-slot');
+  const ws = window.workspaceCommand?.page?.workspace;
+  const kind = operationRoute(
+    text,
+    host && !host.blank,
+    active?.card.isConnected && active.accepts?.(text)
+  );
+  if (!kind) return false;
+  const send = () => {
+    if (
+      !host?.isConnected ||
+      !ws ||
+      host.dataset.workspace !== ws.id ||
+      context.workspace_id !== ws.id ||
+      (entry && entry.workspaceId !== ws.id) ||
+      !host.ask?.(text)
+    ) {
+      unavailable();
+      return;
+    }
+    active?.pause?.();
+    window.PersonalAssistantPanel.close({ restoreFocus: false });
+  };
+  if (kind === 'choose') choose(send);
+  else send();
+  return true;
+}
 export function routeDesignTurn(text, context, entry, who, keepChatting) {
   const ws = window.workspaceCommand?.page?.workspace;
   const atHome = !context.workspace_slug && who.personal && location.pathname === '/';
@@ -1178,6 +1251,8 @@ function mountSurface(host, ws, choice, receipt) {
     if (receipt?.status)
       receipt.status.textContent = 'Saved, but the view was not verified. Reopen Overview.';
   };
+  host.stop?.();
+  let channel;
   const timer = setTimeout(unavailable, 10000);
   function receive(e) {
     if (
@@ -1197,6 +1272,7 @@ function mountSurface(host, ws, choice, receipt) {
     }
     clearTimeout(timer);
     if (e.data.event === 'closed') {
+      host.stop();
       frame.remove();
       unavailable();
       host.append(
@@ -1211,6 +1287,16 @@ function mountSurface(host, ws, choice, receipt) {
       return;
     }
     if (e.data.event !== 'active') return;
+    if (e.ports[0]) {
+      channel?.close();
+      channel = e.ports[0];
+      host.ask = text => {
+        if (!frame.isConnected) return false;
+        channel.postMessage({ text });
+        frame.scrollIntoView({ block: 'start' });
+        return true;
+      };
+    }
     if (receipt && e.data.design !== receipt.design) {
       unavailable();
       return;
@@ -1227,6 +1313,8 @@ function mountSurface(host, ws, choice, receipt) {
     }
   }
   host.stop = () => {
+    channel?.close();
+    host.ask = null;
     clearTimeout(timer);
     window.removeEventListener('message', receive);
   };
@@ -1285,6 +1373,7 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
       () => null
     );
     if (!current()) return;
+    host.blank = Boolean(status && !status.changing);
     const keep =
       !receipt &&
       status?.changing &&

@@ -1,5 +1,6 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
 import { setupPanel } from './workspace-app-setup.js';
+import { operations } from './workspace-app-operations.js';
 import { evidenceControls } from './workspace-app-evidence.js';
 import { reportControls } from './workspace-app-reports.js';
 import { exampleWindow, windowView } from './workspace-app-window.js';
@@ -10,7 +11,8 @@ const root = byId('app');
 const proof = document.documentElement.dataset.surface;
 const [workspace, target] = decodeURIComponent(location.hash.slice(1)).split(':');
 const decision = proof ? '' : target;
-function report(event) {
+let questions, inbox;
+function report(event, transfer = []) {
   if (!proof) return;
   // No records, labels, values, grants, tokens or DOM references cross this boundary.
   parent.postMessage(
@@ -20,7 +22,8 @@ function report(event) {
       design: state.applied || '',
       height: Math.ceil(document.body.getBoundingClientRect().height)
     },
-    new URL(location.href).origin
+    new URL(location.href).origin,
+    transfer
   );
 }
 let info,
@@ -77,6 +80,8 @@ function note(text) {
   return el('p', text, 'meta');
 }
 function clear() {
+  inbox?.close();
+  questions = null;
   epoch++;
   state = {};
   vault = '';
@@ -874,9 +879,25 @@ function blueprintPanel() {
   }
   return panel;
 }
+async function verify() {
+  try {
+    if ((await request('access')).revision === state.revision) return true;
+  } catch {
+    // No cached answers after a failed access check.
+  }
+  if (vault) choose();
+  return false;
+}
 function draw() {
   byId('close').hidden = false;
   root.replaceChildren();
+  if (proof && state.active) {
+    questions = operations(
+      { el, row, input, field, select, button, details, note, run, verify, change },
+      state
+    );
+    root.append(questions.area);
+  }
   if (!proof) root.append(note(`LOCAL ONLY / Revision ${state.revision}`));
   if (state.setup && state.active) {
     root.append(
@@ -952,7 +973,22 @@ function draw() {
       note(`Encrypted locally · version ${state.revision}`),
       button('Close records', choose)
     );
-    report(state.active ? 'active' : 'blueprint');
+    if (state.active) {
+      // Transfer the port to a specific origin. No private text is broadcast
+      // to a WindowProxy (which could navigate away from the trusted page).
+      inbox?.close();
+      const { port1, port2 } = new MessageChannel();
+      inbox = port1;
+      inbox.onmessage = ({ data }) => {
+        if (inbox !== port1) return;
+        if (busy || !questions?.area.isConnected) {
+          warn('Finish the open form or operation, then ask again. Nothing sent to chat.');
+          return;
+        }
+        if (typeof data?.text === 'string') void run(() => questions.ask(data.text));
+      };
+      report('active', [port2]);
+    } else report('blueprint');
   }
 }
 byId('close').onclick = choose;
