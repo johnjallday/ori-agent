@@ -43,3 +43,9 @@ phase() {
 		--env "ORI_COLLECTION_PHASE=$1" tests/documents-folder-collections.spec.ts -- --retries=0 --reporter=line
 }
 phase "$journey"
+if [[ "$journey" == music ]]; then
+	stop
+	./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
+	server=$!
+	phase restart
+fi

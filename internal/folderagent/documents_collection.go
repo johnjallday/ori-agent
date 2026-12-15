@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
 // A Library entry is a projection of one report decision, not another copy of
@@ -41,6 +43,31 @@ func (s *Service) CollectionReview(owner, id, collectionID string) (DocumentsSum
 		}
 	}
 	return view, nil
+}
+
+// CollectionLocation is only a navigation hint. Files must match its own live
+// listing stamp before selecting a row. No lookup by name if the stamp differs.
+type CollectionLocation struct {
+	Link  string `json:"link"`
+	Stamp string `json:"stamp"`
+}
+
+func (s *Service) LocateCollectionFolder(owner, id, revision, name string) (CollectionLocation, error) {
+	r, a, err := s.documentsSnapshot(owner, id)
+	if err != nil {
+		return CollectionLocation{}, err
+	}
+	v := r.documentsSummary()
+	saved := v.SavedCollection()
+	if v.Revision != revision || saved == nil || !slices.Contains(saved.Folders, name) || !r.currentDocumentsFolder(a, name) {
+		return CollectionLocation{}, ErrWrongState
+	}
+	folder, _ := r.Map.Folder(name)
+	stamp := directoryid.ListingStamp(id, a.Reference, name, a.Identity, folder.BranchWitness)
+	if stamp == "" {
+		return CollectionLocation{}, ErrWrongState
+	}
+	return CollectionLocation{Link: a.Reference, Stamp: stamp}, nil
 }
 
 // Called inside the same revision-checked update as legacy decisions. A

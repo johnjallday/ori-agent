@@ -92,12 +92,27 @@ func TestDocumentsCollectionUsesOnlyOriginalTopLevelFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := saved.Group.CollectionID
+	location, err := s.LocateCollectionFolder("me", "studio", saved.Revision, "Other")
+	if err != nil || location.Link != a.Reference || location.Stamp == "" {
+		t.Fatal(location, err)
+	}
+	for _, name := range []string{"UAD B", "../Other", "Other/child"} {
+		if _, err := s.LocateCollectionFolder("me", "studio", saved.Revision, name); err == nil {
+			t.Fatal(name)
+		}
+	}
+	if _, err := s.LocateCollectionFolder("me", "studio", v.Revision, "Other"); err == nil {
+		t.Fatal("stale revision")
+	}
 	path := filepath.Join(a.Root, "Other")
 	if err := os.Rename(path, path+"-old"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(path, 0o750); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.LocateCollectionFolder("me", "studio", saved.Revision, "Other"); err == nil {
+		t.Fatal("same-name replacement")
 	}
 	got, err := s.CollectionReview("me", "studio", id)
 	if err != nil || !slices.Equal(got.Unavailable, []string{"Other"}) {

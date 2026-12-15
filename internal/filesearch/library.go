@@ -207,6 +207,11 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 				}
 			}
 		}
+		if s.FolderShelf != nil {
+			if shelf := s.FolderShelf(owner, r.Workspace); shelf != nil && !shelf.Review {
+				board.Overview.FolderShelf = shelf
+			}
+		}
 		return LibraryResult{Overview: board.Overview}, nil
 	case "confirm":
 		return s.confirmDeadline(ctx, owner, r)
@@ -218,7 +223,14 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 	default:
 		return out, ErrRequest
 	}
-	return s.libraryResult(ctx, owner, r)
+	result, err := s.libraryResult(ctx, owner, r)
+	if err == nil && r.Action == "search" && s.FolderShelf != nil {
+		shelf := s.FolderShelf(owner, r.Workspace)
+		if shelf != nil && !shelf.Review && strings.Contains(folded(shelf.Title), folded(strings.TrimSpace(r.Term))) {
+			result.FolderShelf = shelf
+		}
+	}
+	return result, err
 }
 
 // Last-known results are a filename-only feature. A disconnected volume

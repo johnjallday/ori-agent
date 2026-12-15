@@ -483,6 +483,32 @@ test('a folder linked here is revealed selected and expanded when its row arrive
   assert.deepEqual(focused, ['album/l/demos']);
 });
 
+test('collection arrival selects only a freshly stamped folder and leaves it closed', () => {
+  const view = new WorkspaceFilesView({}, { id: 'album' });
+  const root = linkedRow('album', 'docs');
+  const folder = {
+    id: 'album/ld/docs/Other',
+    parent: root.id,
+    workspaceId: 'album',
+    kind: 'linkedFolder',
+    meta: { dirId: 'docs', folderStamp: 'current' }
+  };
+  view.controller = new AbortController();
+  view.rows = [root, folder];
+  view.sections.set(root.id, { rows: [folder] });
+  view.paintTree = view.paintPreview = view.syncExpanded = view.refreshLinks = () => {};
+  const focused = [];
+  view.focusRow = id => focused.push(id);
+  view.say = text => assert.match(text, /unavailable/);
+  view.revealLinked('docs', 'old');
+  view.settleReveal();
+  assert.deepEqual(focused, []);
+  view.revealLinked('docs', 'current');
+  view.settleReveal();
+  assert.deepEqual(focused, [folder.id]);
+  assert.equal(view.expanded.has(folder.id), false);
+});
+
 // "More folders" on the map: the linked folders open once the layout is read.
 test('the linked folders are shown open when the layout arrives', () => {
   const view = new WorkspaceFilesView({}, { id: 'album' });

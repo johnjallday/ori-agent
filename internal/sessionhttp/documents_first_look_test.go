@@ -48,7 +48,7 @@ func TestEverydayDocumentsDraftRequiresLocalOwnerButNotLibrary(t *testing.T) {
 			t.Fatalf("mixed or unrecognized choice %s: %d", body, w.Code)
 		}
 	}
-	for _, action := range []string{"collection", "save_collection", "convert_group", "edit_collection", "remove_collection", "undo_collection"} {
+	for _, action := range []string{"collection", "locate_folder", "save_collection", "convert_group", "edit_collection", "remove_collection", "undo_collection"} {
 		if post(`{"action":"`+action+`"}`).Code != http.StatusForbidden {
 			t.Fatal("metadata-only manager admitted to Library", action)
 		}

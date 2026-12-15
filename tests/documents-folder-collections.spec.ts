@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startJanitorBuildModel } from './helpers/janitor-build-model';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
@@ -61,6 +61,49 @@ test('First look and Library share a single decision without a filename grant', 
         group: { name: 'Music Production', folders: ids }
       }
     });
+  }
+  if (phase === 'restart') {
+    await page.goto('/workspaces/documents?mode=details');
+    const overview = page.locator('[data-interior="documents"]');
+    const shortcut = overview.locator('[data-interior-action="collection"]');
+    await expect(shortcut).toContainText('Music Production');
+    await shortcut.scrollIntoViewIfNeeded();
+    await overview.screenshot({ path: `${evidence}/overview.png` });
+    await shortcut.press('Enter');
+    const rows = library.locator('article');
+    await expect(rows).toHaveCount(4);
+    for (const name of music) await expect(library).toContainText(name);
+    await lib('Close').click();
+    await overview.getByRole('searchbox').fill('music production');
+    await overview.getByRole('searchbox').press('Enter');
+    await expect(lib('Music Production')).toBeVisible();
+    await shot('search');
+    await lib('Music Production').click();
+    await expect(rows).toHaveCount(4);
+    await lib('Show FabFilter in Files').click();
+    const original = page.getByRole('treeitem', { name: 'FabFilter', exact: true });
+    await expect(original).toHaveAttribute('aria-selected', 'true');
+    await expect(original).toHaveAttribute('aria-expanded', 'false');
+    await shot('files');
+    await page.getByRole('button', { name: 'Overview', exact: true }).first().click();
+    await shortcut.click();
+    await expect(rows).toHaveCount(4);
+    const old = join(root, 'FabFilter');
+    await rename(old, old + '-old');
+    await mkdir(old);
+    try {
+      await lib('Show FabFilter in Files').click();
+      await expect(library).toContainText('unavailable');
+      await lib('Close').click();
+      await shortcut.click();
+      await expect(library).toContainText('FabFilter · unavailable');
+      await expect(lib('Show FabFilter in Files')).toHaveCount(0);
+      await shot('replaced');
+    } finally {
+      await rmdir(old);
+      await rename(old + '-old', old);
+    }
+    return;
   }
   await freshGuidedHQ(request);
   if (phase === 'music') {

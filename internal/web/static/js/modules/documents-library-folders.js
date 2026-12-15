@@ -84,7 +84,7 @@ export function collectionEditor({ node, button, data, choose, cancel, skip }) {
   return form;
 }
 
-export function libraryCollection(ui) {
+export function libraryCollection(ui, handoff) {
   const { id, node, button, body, run } = ui;
   function open(collectionID) {
     run(
@@ -104,6 +104,7 @@ export function libraryCollection(ui) {
         'Folder collection',
         async () => {
           const next = await documentsChoice(id, { revision: data.revision, action, ...fields });
+          if (ui.page.workspaceId === id) ui.page.documentsManager?.updateReport?.(next);
           document.dispatchEvent(
             new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: id } })
           );
@@ -127,7 +128,35 @@ export function libraryCollection(ui) {
       body.append(node('h4', group.name));
       for (const folder of group.folders) {
         const missing = data.unavailable?.includes(folder);
-        body.append(node('article', folder + (missing ? ' · unavailable' : '')));
+        const row = node('article', folder + (missing ? ' · unavailable' : ''));
+        if (!missing && group.collection_id) {
+          const link = button('Show in Files', async () => {
+            link.disabled = true;
+            try {
+              const location = await documentsChoice(id, {
+                action: 'locate_folder',
+                revision: data.revision,
+                name: folder
+              });
+              const command = window.workspaceCommand;
+              if (!row.isConnected || !ui.dialog.open) return;
+              if (
+                !location.stamp ||
+                !location.link ||
+                command?.page !== ui.page ||
+                ui.page.workspaceId !== id ||
+                ui.page._destroyed
+              )
+                throw Error();
+              handoff(() => command.openCollectionFolder(location));
+            } catch {
+              row.textContent = `${folder} · unavailable. Reopen the collection to check the original.`;
+            }
+          });
+          link.setAttribute('aria-label', `Show ${folder} in Files`);
+          row.append(link);
+        }
+        body.append(row);
       }
     }
     if (group?.action === 'keep') {

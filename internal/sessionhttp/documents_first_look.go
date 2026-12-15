@@ -137,9 +137,22 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 		_ = orihttp.RespondBadRequest(w, "Choose one action.")
 		return
 	}
-	if choice.Action == "collection" || choice.CollectionAction() {
+	if choice.Action == "collection" || choice.Action == "locate_folder" || choice.CollectionAction() {
 		if h.folderSearch == nil || h.DocumentsLibrarian(r.Context(), ws.OwnerUserID, id) == "" {
 			_ = orihttp.RespondForbidden(w, "Documents Library is unavailable.")
+			return
+		}
+		if choice.Action == "locate_folder" {
+			if choice.Approval != "" || len(choice.Folders) != 0 {
+				_ = orihttp.RespondBadRequest(w, "Choose one folder.")
+				return
+			}
+			location, err := h.folderManager.LocateCollectionFolder(ws.OwnerUserID, id, choice.Revision, choice.Name)
+			if err != nil {
+				_ = orihttp.RespondError(w, http.StatusConflict, "Original folder unavailable. Check the collection again.")
+				return
+			}
+			orihttp.WriteJSON(w, location)
 			return
 		}
 		if choice.Action == "collection" {

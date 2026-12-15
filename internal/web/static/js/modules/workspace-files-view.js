@@ -1944,8 +1944,16 @@ export class WorkspaceFilesView {
   }
 
   /** Show one linked folder of this workspace, selected and open. */
-  revealLinked(dirId) {
+  revealLinked(dirId, stamp = '') {
     this.reveal = dirId;
+    this.revealStamp = stamp;
+    if (stamp) {
+      // Going to a collection member selects the original, never lists inside
+      // it or restores a previously selected document.
+      this.saved = null;
+      for (const key of this.expanded)
+        if (key.startsWith(`${this.root.id}/ld/${dirId}/`)) this.expanded.delete(key);
+    }
     if (!this.controller) return;
     // Read what is there now: a folder linked a moment ago is not in the tree.
     this.refreshLinks(this.root.id);
@@ -1979,18 +1987,42 @@ export class WorkspaceFilesView {
       }
       return;
     }
+    let target = row;
+    if (this.revealStamp) {
+      const listing = this.sections.get(row.id);
+      if (!listing?.rows && !listing?.error) {
+        this.expanded.add(row.id);
+        this.paintTree();
+        this.syncExpanded();
+        return;
+      }
+      target = this.rows.find(
+        r =>
+          r.kind === 'linkedFolder' &&
+          r.parent === row.id &&
+          r.workspaceId === this.root.id &&
+          r.meta.dirId === this.reveal &&
+          r.meta.folderStamp === this.revealStamp
+      );
+      this.revealStamp = '';
+      if (!target) {
+        this.reveal = null;
+        this.say('Original folder unavailable. No folder selected.');
+        return;
+      }
+    }
     this.reveal = null;
     this.saved = null;
     this.picked.clear();
     ++this.previewVersion;
     this.selected = this.value = this.error = null;
     this.showPreview = false;
-    this.branchSelection = row.id;
+    this.branchSelection = target.id;
     this.expanded.add(row.id);
     this.paintTree();
     this.paintPreview();
-    this.focusRow(row.id);
-    this.scrollRowIntoPage(row.id);
+    this.focusRow(target.id);
+    this.scrollRowIntoPage(target.id);
     this.syncExpanded();
   }
 

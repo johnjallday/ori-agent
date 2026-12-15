@@ -48,7 +48,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   dialog.innerHTML = `
     <header><button type="button" data-librarian></button><button type="button" data-close>Close <span aria-hidden="true">×</span></button></header>
     <h2 id="library-title">Documents Library</h2>
-    <form role="search"><input type="search" maxlength="128" aria-label="Search documents" placeholder="Filename or passage" required><button class="library-primary">Search</button></form>
+    <form role="search"><input type="search" maxlength="128" aria-label="Search documents" placeholder="Collection, filename or passage" required><button class="library-primary">Search</button></form>
     <p data-overview></p>
     <nav aria-label="Library places">${libraryRoom()}</nav>
     <section aria-label="Library activity"><h3 tabindex="-1"></h3><div data-content></div><p role="status"></p></section>`;
@@ -145,7 +145,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
     load,
     input
   };
-  ui.collection = libraryCollection(ui);
+  ui.collection = libraryCollection(ui, handoff);
   const desk = libraryDesk(ui);
   function refresh() {
     desk.desk();
