@@ -21,6 +21,7 @@ import (
 // There is one resumable draft per owner, workspace and Vault. No transcript,
 // provider history, grants, sign-in state or personal examples belong here.
 type designDraft struct {
+	Brief     brief      `json:"brief"`
 	ID        string     `json:"id"`
 	Base      int64      `json:"base"`
 	Created   time.Time  `json:"created"`
@@ -31,6 +32,8 @@ type designDraft struct {
 }
 
 type guideReply struct {
+	Options    []option          `json:"options,omitempty"`
+	Brief      *brief            `json:"brief,omitempty"`
 	Revision   int64             `json:"revision"`
 	Draft      int64             `json:"draft"`
 	ID         string            `json:"id,omitempty"`
@@ -100,16 +103,23 @@ func (d *designDraft) prompt() *interview {
 	if d.Interview != nil {
 		return d.Interview
 	}
-	question := "What should you be able to see for each entry? You can say “Add field” followed by a short label."
+	question := "What would you like to see for each entry in “" + d.Design.Collection + "”?"
+	var choices []string
 	switch d.Focus {
+	case "scope":
+		question = "What would you like to keep track of?"
+	case "priorities":
+		question = "What should come first?"
 	case "direction":
-		question = "Should this cover only things you borrow, or also things you lend?"
+		question = "For “" + d.Design.Collection + "”, do you only borrow, or also lend?"
+		choices = []string{"I only borrow", "Both, I also lend"}
 	case "source":
 		question = "Do you want manual entry or fictional sample issuers? Live accounts are unavailable."
+		choices = []string{"Manual only", "Fictional sample issuers"}
 	case "layout":
 		question = "Would a list or a dashboard fit better?"
 	}
-	return &interview{Collection: d.Design.Collection, Question: question}
+	return &interview{Collection: d.Design.Collection, Question: question, Choices: choices}
 }
 
 // Reserve one decision for composition even after asking another way.
@@ -187,6 +197,17 @@ func (h *Handler) discover(ctx context.Context, c command, d *designDraft, text 
 	proposal, err := localDesign(text, nil)
 	if err != nil {
 		return nil, err
+	}
+	if financeGoal.MatchString(text) || proposal.Statements {
+		d.Brief.readScope(text)
+		if !proposal.Statements {
+			d.Design = proposal
+			d.Focus = "scope"
+			if len(d.Brief.Scope) > 0 {
+				d.Focus = "priorities"
+			}
+			return nil, nil
+		}
 	}
 	d.Focus = discoveryFocus(text, proposal)
 	loans := borrowing.MatchString(text)
@@ -327,9 +348,17 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 			return
 		}
 		if c.Mode == "answer" {
-			if pending.Focus == "" || text == "" {
+			if pending.Focus == "" || (text == "") == (len(c.Answers) == 0) {
 				conflict(w)
 				return
+			}
+			if len(c.Answers) > 0 {
+				e = pending.choose(c.Answers)
+				break
+			}
+			if pending.Focus == "scope" || pending.Focus == "priorities" {
+				e = pending.discoverAnswer(text)
+				break
 			}
 			var s suggestion
 			if !useDefaults(text) {
@@ -378,6 +407,7 @@ func (h *Handler) guide(ctx context.Context, w http.ResponseWriter, owner string
 		}
 		reply.ID, reply.Focus, reply.Interview = pending.ID, pending.Focus, pending.prompt()
 		reply.CanReframe = pending.canReframe()
+		reply.Options, reply.Brief = pending.options(), &pending.Brief
 		if pending.Focus == "" {
 			reply.Proposal, reply.Sample, reply.Example = &d, d.sample(), example
 			if out.Active != nil {

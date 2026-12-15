@@ -77,6 +77,61 @@
   gap: 0.5rem;
 }
 .workspace-design button {
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   white-space: normal;
+}
+.workspace-design :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.discovery-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.45rem;
+  min-inline-size: 0;
+}
+.discovery-choices > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-radius: 0.6rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+}
+.discovery-choices > div:has(:checked) {
+  border-color: var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 10%, transparent);
+}
+.discovery-choices label {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  cursor: pointer;
+  flex: 1 1 8rem;
+  min-height: 3rem;
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  line-height: 1.2;
+  font-weight: 500;
+}
+.discovery-choices input[type="checkbox"] {
+  accent-color: var(--accent-primary);
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
+}
+.discovery-choices input[type="number"] {
+  width: 5rem;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+  padding: 0.35rem;
+  margin: 0.2rem 0.5rem;
+  min-height: 2.5rem;
+}
+.discovery-choices output {
+  grid-column: 1 / -1;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  margin-block: 0.3rem;
 }

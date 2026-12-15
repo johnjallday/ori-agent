@@ -78,6 +78,26 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await expect(dialog.getByRole('button', { name: 'Create with manager' })).toBeVisible();
     expect(mutations).toEqual([]);
     await snap('home-review');
+    await dialog.getByRole('button', { name: 'Create with manager' }).click();
+    await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+    await button('Continue designing this workspace').click();
+    await expect(card).toContainText('What would you like to keep track of?');
+    const choices = card.locator('.discovery-choices');
+    await choices.getByLabel('Credit cards', { exact: true }).press('Space');
+    await choices.getByLabel('Credit cards count').fill('4');
+    for (const kind of ['Checking accounts', 'Savings accounts']) {
+      await choices.getByText(kind, { exact: true }).tap();
+      await choices.getByLabel(kind + ' count').fill('1');
+    }
+    await snap('scope');
+    await choices.getByRole('button', { name: 'Continue' }).click();
+    for (const name of ['Monthly statement review', 'Payment tracking', 'Subscription monitoring'])
+      await choices.getByLabel(name).check();
+    await snap('priorities');
+    await choices.getByRole('button', { name: 'Continue' }).click();
+    await expect(card).toContainText('fictional issuers');
+    await expect(card).toContainText('Suggested frequency: monthly');
+    await snap('statement-proposal');
     expect(wire.observed).toMatchObject({ unexpected: false, leaked: false });
   } finally {
     wire.close();

@@ -132,6 +132,59 @@ function action(title, run, primary = false) {
   b.addEventListener('click', run);
   return b;
 }
+function choiceCards(draft, submit) {
+  const group = node('fieldset', '');
+  group.className = 'discovery-choices';
+  const summary = node('output', '');
+  const next = action('Continue', () => submit(selected()), true);
+  const selections = draft.options.map(({ name, countable }) => {
+    const row = node('div', '');
+    const label = node('label', '');
+    const check = node('input', '');
+    check.type = 'checkbox';
+    const previous = draft.brief?.scope?.find(item => item.name === name);
+    check.checked = Boolean(previous);
+    check.addEventListener('change', refresh);
+    label.append(check, name);
+    row.append(label);
+    let count;
+    if (countable) {
+      count = node('input', '');
+      count.type = 'number';
+      count.min = '1';
+      count.max = '99';
+      count.inputMode = 'numeric';
+      count.placeholder = 'Count';
+      count.setAttribute('aria-label', `${name} count (optional)`);
+      count.value = previous?.count || '';
+      count.addEventListener('input', refresh);
+      row.append(count);
+    }
+    group.append(row);
+    return { name, check, count };
+  });
+  function selected() {
+    return selections
+      .filter(item => item.check.checked)
+      .map(({ name, count }) => ({ name, count: Number(count?.value || 0) }));
+  }
+  function refresh() {
+    for (const { check, count } of selections) if (count) count.hidden = !check.checked;
+    const items = selected();
+    const invalid = selections.some(
+      ({ check, count }) => check.checked && count && !count.validity.valid
+    );
+    next.disabled = invalid || !items.length;
+    summary.textContent = invalid
+      ? 'Enter a whole count from 1 to 99 or leave it blank.'
+      : items.map(({ name, count }) => (count ? `${count} × ${name}` : name)).join(' · ') ||
+        'Select any that fit. Counts are optional.';
+  }
+  refresh();
+  group.append(summary, next);
+  return group;
+}
+
 async function request(workspace, fields) {
   const r = await fetch('/api/workspace-app', {
     method: 'POST',
@@ -374,7 +427,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     }
     void run(() => turn(draft.focus ? 'answer' : 'revise', text));
   }
-  async function turn(mode, text = '', consented = false, localOnly = false) {
+  async function turn(mode, text = '', consented = false, localOnly = false, answers) {
     const model = info.advisor;
     const defaults = mode === 'answer' && text === 'Use defaults';
     if (
@@ -397,7 +450,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     const useModel =
       (text || mode === 'followup') && !defaults && model && (model.local || consented);
     status.textContent = useModel ? `Designing with ${model.label}…` : 'Checking your design…';
-    const next = await call(mode, { goal: text, destination: useModel ? model.pin : undefined });
+    const next = await call(mode, {
+      goal: text,
+      answers,
+      destination: useModel ? model.pin : undefined
+    });
     if (!current()) return;
     draft = next;
     sessionStorage.removeItem(carryKey(id));
@@ -419,6 +476,10 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     if (draft.focus) {
       const { question, replies: choices } = draft.interview;
       body.append(node('p', question));
+      if (draft.options?.length)
+        body.append(
+          choiceCards(draft, answers => run(() => turn('answer', '', false, true, answers)))
+        );
       if (choices?.length) {
         const answers = node('div', '');
         answers.className = 'workspace-design-answers';
@@ -430,10 +491,16 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
       }
       if (draft.can_reframe && model?.local)
         controls.append(action('Ask another way', () => run(() => turn('followup'))));
-      controls.append(action('Use defaults', () => respond('Use defaults')));
-      status.textContent = choices?.length
-        ? 'Choose one or tell me something different below. Use examples, not private records.'
-        : 'Tell me below, without private records, or preview the defaults.';
+      controls.append(
+        action('Something else', () => {
+          status.textContent =
+            'Tell me your preference below. Use a short label for a manual field.';
+          document.getElementById('personalAssistantInput')?.focus();
+        }),
+        action('Not sure', () => respond('Use defaults')),
+        action('Use defaults', () => respond('Use defaults'))
+      );
+      status.textContent = 'Or answer below. Use examples, not private records or account details.';
     } else {
       const d = draft.proposal;
       const both = d.fields.some(f => f.name === 'Lent out');
