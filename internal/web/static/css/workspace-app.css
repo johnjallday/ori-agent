@@ -86,6 +86,38 @@ body {
   border-left: 3px solid var(--accent);
   font-variant-numeric: tabular-nums;
 }
+.file-import {
+  scroll-margin-block-start: 5rem;
+  margin-top: 1rem;
+  padding: 0.25rem 1rem 1rem;
+  background: var(--wash);
+  border-inline-start: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.file-import :is(input, select, label, button) {
+  min-width: 0;
+}
+.file-import label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.file-import input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.file-rows {
+  max-height: 48vh;
+  overflow: auto;
+  padding: 0 0.35rem;
+  margin-bottom: 1rem;
+}
+.file-rows > .grid {
+  border-top: 1px solid var(--rule);
+  padding: 0.75rem 0;
+}
 .setup {
   border-bottom: 1px solid var(--rule);
   padding-bottom: 0.6rem;

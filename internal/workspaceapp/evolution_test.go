@@ -22,10 +22,13 @@ func TestStillWantedTracksActualCoverageAndRequiresNewReview(t *testing.T) {
 	run := func(action string) response {
 		ops.Action = action
 		r := call(t, h, ops, 200)
-		ops.Revision = r.Revision
+		ops.Revision, ops.Scope = r.Revision, r.Scope
+		if p := r.Sources[ops.Issuer.Account]; p != nil {
+			ops.Preview, ops.Review = p.Preview, r.Review
+		}
 		return r
 	}
-	for _, action := range []string{"explore", "test", "keep"} {
+	for _, action := range []string{"open", "explore", "test", "keep"} {
 		run(action)
 	}
 	ops.Mode = "ask"

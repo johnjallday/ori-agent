@@ -41,7 +41,7 @@ export function recordsOnOverview(page: Page) {
     await expect(a.getByText(/Supervised result/)).toBeVisible();
     await press('Save procedure · replay off', a);
     await expect(a.getByLabel('Replay')).toHaveValue('off');
-    await a.getByLabel('Replay').selectOption(demo ? 'automatic' : 'ask');
+    await a.getByLabel('Replay').selectOption('ask');
     await press('Set replay access', a);
     await read(a);
   }
@@ -93,7 +93,7 @@ export async function useStatementReview(
   await read(pine);
   await expect(pane.locator('article').getByText('2030-06', { exact: true })).toBeVisible();
   await enableRoutine();
-  await expect(app.getByText(/Source 1 · preview ready/)).toBeVisible();
+  await expect(app.getByText(/Source 1 · skipped/)).toBeVisible();
   await expect(app.getByText(/Source 2 · skipped/)).toBeVisible();
   await expect(app.getByLabel('Trigger')).toHaveValue('month');
   await snap('partial-review');
@@ -106,8 +106,7 @@ export async function useStatementReview(
   expect(data).not.toMatch(/Pine|Vista|CloudMusic|automatic|2030|120\.00|LOCAL-BOOK/);
   for (const mode of ['expired', 'changed']) {
     await portal(mode);
-    await expand('Reminder routine · automatic');
-    await press('Run now');
+    await press('Read for preview', pine);
     await expect(pine).toContainText(mode === 'expired' ? 'Sign-in required' : 'Page changed');
     await pine.scrollIntoViewIfNeeded();
     await snap(mode);

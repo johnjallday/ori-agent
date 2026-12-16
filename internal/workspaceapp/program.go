@@ -208,6 +208,9 @@ func (s *State) complete(id string) error {
 	for i, r := range s.Records {
 		if r.ID == id {
 			s.Records[i].Values[s.Active.Form] = "true"
+			if s.Records[i].ImportKey != "" {
+				s.Records[i].Corrected = true
+			}
 			s.Records[i].Updated = time.Now().UTC()
 			return nil
 		}

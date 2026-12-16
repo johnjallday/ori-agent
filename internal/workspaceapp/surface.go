@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"slices"
@@ -70,14 +69,12 @@ func (h *Handler) Surface(w http.ResponseWriter, r *http.Request) {
 		Proof   string  `json:"proof"`
 		Command command `json:"command"`
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&request) != nil || dec.Decode(new(any)) != io.EOF {
+	if !decodePrivate(w, r, &request, &request.Command) {
 		deny()
 		return
 	}
 	c := request.Command
-	if c.Destination != "" || c.Vault == "" || !slices.Contains([]string{"start", "open", "access", "check-record", "confirm-record", "setup", "expense", "save", "delete", "complete", "tool", "calculate", "schedule", "pause", "resume", "run", "cancel", "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke", "reviewed", "due", "merchant", "link-charge", "package", "unpack", "rollback", "apply", "propose"}, c.Action) {
+	if c.Destination != "" || c.Vault == "" || !fileAction(c.Action) && !slices.Contains([]string{"start", "open", "access", "check-record", "confirm-record", "setup", "expense", "save", "delete", "complete", "tool", "calculate", "schedule", "pause", "resume", "run", "cancel", "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke", "reviewed", "due", "merchant", "link-charge", "package", "unpack", "rollback", "apply", "propose"}, c.Action) {
 		deny()
 		return
 	}
@@ -107,6 +104,7 @@ func (h *Handler) Surface(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "null")
+	c.epoch = epoch
 	c.surface = request.Proof
 	h.execute(w, r.WithContext(ctx), owner, c)
 }

@@ -1,4 +1,5 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
+import { fileControls } from './workspace-app-files.js';
 import { setupPanel } from './workspace-app-setup.js';
 import { operations } from './workspace-app-operations.js';
 import { evidenceControls } from './workspace-app-evidence.js';
@@ -110,11 +111,21 @@ async function run(fn) {
 }
 async function request(action, params = {}) {
   const turn = epoch;
-  const command = { workspace, vault, revision: state.revision || 0, action, ...params };
+  const command = {
+    workspace,
+    vault,
+    scope: state.scope,
+    revision: state.revision || 0,
+    action,
+    ...params
+  };
   const result = await fetch(proof ? '/api/workspace-surface' : '/api/workspace-app', {
     method: 'POST',
     credentials: proof ? 'omit' : 'same-origin',
-    headers: { 'Content-Type': proof ? 'text/plain' : 'application/json' },
+    headers: {
+      'Content-Type':
+        (proof ? 'text/plain' : 'application/json') + (params.file ? ';profile=local-file' : '')
+    },
     cache: 'no-store',
     body: JSON.stringify(proof ? { proof, command } : command)
   });
@@ -280,7 +291,7 @@ function showReview(review, requestText = '') {
       el(
         'p',
         d.manual_only
-          ? 'Reuse local statement reconciliation. Manual entry only.'
+          ? 'Reuse local statement reconciliation. Manual entry and local file review. Browser access off.'
           : 'Reuse local statement reconciliation. Manual entry available; optional fictional issuer reads require separate approval. No live accounts or payments.'
       )
     );
@@ -291,7 +302,7 @@ function showReview(review, requestText = '') {
   if (d.transactions)
     preview.append(
       note(
-        'Accounts → Statements → Transactions · enter manual spending or link posted charges and categorize locally. No imports.'
+        'Accounts → Statements → Transactions · enter manual spending or link posted charges and categorize locally. No automatic imports.'
       )
     );
   preview.append(el('strong', 'Fictional example'));
@@ -579,6 +590,35 @@ function loanSummary(pane, rows, list) {
     pane.append(bar);
   }
 }
+function sourceInfo(d) {
+  const pane = details('Sources & privacy');
+  const targetVault = info.vaults.find(v => v.id === vault);
+  const fields = d.fields.filter(f => !d.statements || f.name !== 'Reviewed').map(f => f.name);
+  pane.append(
+    el('strong', `${info.name} → ${d.collection} · ${targetVault.name}`),
+    el('p', `Manual entry · ${fields.join(', ')}`),
+    note(
+      'Only this unlocked Vault. Saved records are encrypted locally. No files or values go to chat, memory or a model. Lock the Vault to close private views.'
+    )
+  );
+  if (d.statements)
+    pane.append(
+      note(
+        d.manual_only
+          ? 'Browser access off. No connected accounts.'
+          : 'Optional fictional portal · Statements only. Review the site and fields before testing. No live accounts, sign-in or payments.'
+      )
+    );
+  pane.append(
+    fileControls(
+      { el, field, row, note, button, input, select, request, change },
+      state,
+      d,
+      d.name ? parentChoices() : []
+    )
+  );
+  return pane;
+}
 function records(col) {
   const pane = el('section');
   const d = col ? { ...col, collection: col.name } : state.active;
@@ -598,7 +638,7 @@ function records(col) {
   const summary = el('div');
   const dashboard = el('div');
   const list = el('div');
-  pane.append(el('h2', d.collection));
+  pane.append(el('h2', d.collection), sourceInfo(d));
   if (col && !parents.size)
     pane.append(note(`Add a record in ${state.active.collection} first. Links need a record ID.`));
   if (!proof) pane.append(entry);
@@ -739,7 +779,9 @@ function records(col) {
         `${record.source} · ${new Date(record.updated).toLocaleString()}${record.corrected ? ' · Corrected' : ''}`
       ),
       row(
-        ...(record.source === 'Manual' ? [button('Correct', () => recordEditor(record, col))] : []),
+        ...(['Manual', 'PDF', 'CSV'].includes(record.source) || !d.statements
+          ? [button('Correct', () => recordEditor(record, col))]
+          : []),
         button('Delete', () => {
           if (proof) {
             if (article.querySelector('[data-delete-confirm]')) return;
@@ -759,6 +801,36 @@ function records(col) {
         })
       )
     );
+    if (record.history?.length) {
+      const latest = record.history[0];
+      const history = details(
+        `Source history · ${latest.source} · last accepted ${new Date(latest.when).toLocaleString()}`
+      );
+      history.append(
+        note(
+          'Last eight imports · acceptance time is not proof of freshness. No background refresh.'
+        )
+      );
+      for (const event of record.history)
+        history.append(
+          note(
+            `${new Date(event.when).toLocaleString()} · ${event.source} · ${event.coverage}${event.partial ? ' · Incomplete coverage' : ''}${event.conflict ? ' · Check conflicts or duplicates' : ''}`
+          )
+        );
+      if (latest.partial || latest.conflict)
+        article.append(
+          el(
+            'strong',
+            [
+              latest.partial ? 'Incomplete coverage' : '',
+              latest.conflict ? 'Review conflicts or duplicates' : ''
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          )
+        );
+      article.append(history);
+    }
     if (record.evidence) evidenceUI().evidence(article, record);
     const result = (state.results || state.calculated)?.[record.id];
     if (result) article.append(el('strong', result));
@@ -805,7 +877,7 @@ function routine() {
   pane.append(
     el(
       'p',
-      'Check due or unreviewed entries and post private decision links to Personal HQ. Only automatic tools and sources can run. Read-only retrieval prepares previews, never imports. A locked Vault or paused workspace blocks the run.'
+      'Check due or unreviewed entries and post private decision links to Personal HQ. Only automatic calculations can run. Sources always require a separate supervised read. A locked Vault or paused workspace blocks the run.'
     ),
     row(
       field('Routine access', mode),

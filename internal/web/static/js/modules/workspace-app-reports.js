@@ -17,7 +17,10 @@ export function previous(month) {
   const [y, m] = month.split('-').map(Number);
   return `${String(m === 1 ? y - 1 : y).padStart(4, '0')}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}`;
 }
-export const account = r => r.parent || JSON.stringify([r.source, r.values.Account]);
+// The acquisition channel can change between cycles. Configured IDs win;
+// otherwise the host requires a distinct account nickname.
+export const account = r =>
+  r.parent || JSON.stringify([!!r.deposit, r.values.Account.toLowerCase()]);
 const accountName = r => `${r.values.Account} · ${r.source}`;
 // Configured identities plus legacy/source records. Discovery targets are
 // deliberately not accounts; an absent statement still belongs in coverage.
@@ -55,9 +58,11 @@ export function statementPeriod(state, month, source = '') {
       known++;
       balance = format(BigInt(remaining)) + ' owed';
     }
+    const incomplete = r.history?.[0]?.partial || ['PDF', 'CSV'].includes(r.source);
+    if (incomplete) comparable = false;
     evidence.push({
       id: r.id,
-      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}`
+      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}${incomplete ? ' · Partial source coverage' : ''}`
     });
     if (!reviewed || remaining == null || !postings.some(p => p.status === 'Linked'))
       comparable = false;

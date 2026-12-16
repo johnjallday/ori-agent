@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { statementPeriod, collectionPeriod, groupRows } from './workspace-app-reports.js';
+import { account, statementPeriod, collectionPeriod, groupRows } from './workspace-app-reports.js';
 
 test('coverage and comparable periods use posted evidence for the same accounts only', () => {
   const records = ['Green', 'Blue', 'Gold', 'Gray', 'Green'].map((Account, i) => ({
@@ -27,7 +27,7 @@ test('coverage and comparable periods use posted evidence for the same accounts 
   assert.equal(may.comparable, false);
   assert.equal(groupRows(may.included).total, 1740n);
   assert.equal(groupRows(may.included).groups.get('Uncategorized').value, 540n);
-  const green = JSON.stringify(['sample', 'Green']);
+  const green = account(records[0]);
   assert.equal(statementPeriod(state, '2030-04').comparable, false);
   assert.equal(statementPeriod(state, '2030-04', green).comparable, true);
   assert.equal(statementPeriod(state, '2030-05', green).comparable, false);
@@ -35,6 +35,22 @@ test('coverage and comparable periods use posted evidence for the same accounts 
   assert.equal(statementPeriod(state, '2030-05', green).comparable, true);
   records[0].values.Reviewed = 'false';
   assert.equal(statementPeriod(state, '2030-05', green).comparable, false);
+});
+
+test('one nickname across file formats is one account but not issuer coverage', () => {
+  const records = ['PDF', 'CSV'].map((source, i) => ({
+    id: i,
+    source,
+    values: { Account: 'Green', Period: `2030-0${i + 1}`, Reviewed: 'true' }
+  }));
+  const facts = records.map(() => ({
+    remaining: 1200,
+    postings: [{ status: 'Linked', category: 'Food', cents: 25 }]
+  }));
+  const period = statementPeriod({ records, facts }, '2030-02');
+  assert.equal(period.expected, 1);
+  assert.equal(period.comparable, false);
+  assert.match(period.evidence[0].label, /Partial source coverage/);
 });
 
 test('configured coverage uses stable IDs and manual amounts remain partial, never payment evidence', () => {

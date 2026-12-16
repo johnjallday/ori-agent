@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"sync"
@@ -45,6 +46,10 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Preview     *Preview          `json:"preview,omitempty"`
+	File        *fileRequest      `json:"file,omitempty"`
+	epoch       uint64            // Pinned by the authenticated request, never supplied by the client.
+	Scope       string            `json:"scope,omitempty"`
 	surface     string            // Set only after authenticating an opaque Overview document.
 	Collection  string            `json:"collection,omitempty"`
 	Parent      string            `json:"parent,omitempty"`
@@ -79,6 +84,7 @@ type choice struct {
 }
 type response struct {
 	State
+	Scope      string                          `json:"scope,omitempty"` // Private view receipt; never part of a design or stored state.
 	Changes    []string                        `json:"changes,omitempty"`
 	Facts      map[string]statementFacts       `json:"facts,omitempty"`
 	Pages      map[string]map[string]string    `json:"pages,omitempty"`
@@ -123,15 +129,9 @@ func (out response) render(w http.ResponseWriter) {
 		out.Insights = map[string][]string{}
 		out.Facts = map[string]statementFacts{}
 		out.Candidates = map[string][]recurringCandidate{}
-		out.Pages = map[string]map[string]string{}
 		for _, r := range out.Records {
 			out.Insights[r.ID], out.Candidates[r.ID] = out.statementInsights(r)
 			out.Facts[r.ID] = out.facts(r)
-		}
-		for _, p := range out.Sources {
-			if p.Phase == "observing" {
-				out.Pages[p.Account], _ = readArea(p.document())
-			}
 		}
 	}
 	send(w, out)
@@ -149,6 +149,21 @@ func send(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
 }
+
+// Only explicit local file requests get a larger envelope (base64 PDF).
+// Do not relax ordinary command or design limits to accommodate uploads.
+func decodePrivate(w http.ResponseWriter, r *http.Request, dst any, c *command) bool {
+	_, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	large := params["profile"] == "local-file"
+	limit := int64(64 << 10)
+	if large {
+		limit = 6 << 20
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF && (!large || fileAction(c.Action)) && (c.File == nil || fileAction(c.Action))
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	owner, err := learningmissionshttp.LocalOwner(r, h.Users, true)
@@ -157,13 +172,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var c command
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
+	if !decodePrivate(w, r, &c, &c) {
 		bad(w, 400, "Invalid request.")
 		return
 	}
-	h.execute(w, r, owner, c)
+	ctx, epoch := h.Vault.WorkspaceView(r.Context(), c.Vault)
+	c.epoch = epoch
+	h.execute(w, r.WithContext(ctx), owner, c)
 }
 
 func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, c command) {
@@ -235,16 +250,28 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		h.guide(ctx, w, owner, ws, c, out)
 		return
 	}
+	// Bind private reads and their subsequent reviews to this workspace
+	// incarnation, owner, document and unlock interval. Revision is checked
+	// independently, including at the encrypted write.
+	out.Scope = h.frameMAC("acquisition/v1", h.viewID(owner, ws.ID, c.Vault, c.epoch), ws.CreatedAt.UTC().Format(time.RFC3339Nano), c.surface)
+	if c.Scope != "" && !hmac.Equal([]byte(c.Scope), []byte(out.Scope)) {
+		conflict(w)
+		return
+	}
 	if c.Action == "access" {
 		send(w, map[string]int64{"revision": n})
 		return
 	}
+	out.State = out.withoutPreviews()
 	if c.Action == "open" {
 		out.render(w)
 		return
 	}
 	if n != c.Revision {
 		conflict(w)
+		return
+	}
+	if fileAction(c.Action) && !h.handleFile(w, r, owner, ws, c, &out) {
 		return
 	}
 	if c.Action == "calculate" {
@@ -335,6 +362,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	}
 	out.Calculated = nil
 	switch c.Action {
+	case "save-file": // Already validated and staged by handleFile.
 	case "schedule", "pause", "resume", "cancel":
 		err = out.schedule(c, time.Now().UTC())
 	case "run":
@@ -407,7 +435,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	case "reviewed", "due", "merchant":
 		err = out.correct(c)
 	case "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke":
-		err = out.procedure(c, time.Now().UTC())
+		err = h.supervised(&out.State, c, time.Now().UTC())
 	case "delete":
 		if c.Collection != "" {
 			err = out.child(c)
@@ -467,6 +495,19 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	if c.Action == "activate" {
 		send(w, guideReply{Applied: true, Revision: out.Revision})
 		return
+	}
+	if p := out.Sources[c.Issuer.Account]; p != nil {
+		if c.Action == "observe" {
+			out.Pages = map[string]map[string]string{}
+			out.Pages[p.Account], _ = readArea(p.document())
+		}
+		if p.Preview != nil {
+			action := "import"
+			if p.Phase == "tested" {
+				action = "keep"
+			}
+			out.Review = h.portalReceipt(out.Scope, out.Revision, p.ID, action, p.Preview)
+		}
 	}
 	out.render(w)
 }

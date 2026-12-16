@@ -39,6 +39,8 @@ type Field struct {
 	Required bool   `json:"required"`
 }
 type Record struct {
+	History   []sourceEvent     `json:"history,omitempty"`
+	ImportKey string            `json:"import_key,omitempty"`
 	Deposit   bool              `json:"deposit,omitempty"`
 	Manual    []manualExpense   `json:"manual,omitempty"`
 	Parent    string            `json:"parent,omitempty"`
@@ -51,21 +53,22 @@ type Record struct {
 }
 
 type State struct {
-	Setup       *setupPlan            `json:"setup,omitempty"`
-	Categorized bool                  `json:"categorized,omitempty"`
-	Children    map[string][]Record   `json:"children,omitempty"`
-	Applied     string                `json:"applied,omitempty"`
-	Routine     *Routine              `json:"routine,omitempty"`
-	Runs        []Run                 `json:"runs,omitempty"`
-	Calculated  map[string]string     `json:"calculated,omitempty"`
-	Wanted      map[string]bool       `json:"wanted,omitempty"`
-	Pending     map[string]bool       `json:"pending,omitempty"`
-	Sources     map[string]*Procedure `json:"sources,omitempty"`
-	Preferences map[string]string     `json:"preferences,omitempty"`
-	Active      *Design               `json:"active,omitempty"`
-	Previous    *Design               `json:"previous,omitempty"`
-	ToolMode    string                `json:"tool_mode,omitempty"`
-	Records     []Record              `json:"records,omitempty"`
+	Mappings    map[string]map[string]int `json:"mappings,omitempty"`
+	Setup       *setupPlan                `json:"setup,omitempty"`
+	Categorized bool                      `json:"categorized,omitempty"`
+	Children    map[string][]Record       `json:"children,omitempty"`
+	Applied     string                    `json:"applied,omitempty"`
+	Routine     *Routine                  `json:"routine,omitempty"`
+	Runs        []Run                     `json:"runs,omitempty"`
+	Calculated  map[string]string         `json:"calculated,omitempty"`
+	Wanted      map[string]bool           `json:"wanted,omitempty"`
+	Pending     map[string]bool           `json:"pending,omitempty"`
+	Sources     map[string]*Procedure     `json:"sources,omitempty"`
+	Preferences map[string]string         `json:"preferences,omitempty"`
+	Active      *Design                   `json:"active,omitempty"`
+	Previous    *Design                   `json:"previous,omitempty"`
+	ToolMode    string                    `json:"tool_mode,omitempty"`
+	Records     []Record                  `json:"records,omitempty"`
 }
 
 var (
@@ -186,6 +189,7 @@ func (s *State) put(id string, values map[string]string) error {
 	for i, r := range s.Records {
 		if r.ID == id {
 			next.Corrected = true
+			next.History, next.ImportKey = r.History, r.ImportKey
 			next.Source = r.Source
 			s.Records[i] = next
 			return nil

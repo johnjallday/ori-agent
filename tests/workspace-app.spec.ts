@@ -171,7 +171,7 @@ test('two conversations, private review, recovery and an untrusted design round 
       await expect(a.getByText(/Supervised result/)).toBeVisible();
       await click(a, 'Save procedure · replay off');
       await expect(a.getByLabel('Replay')).toHaveValue('off');
-      await a.getByLabel('Replay').selectOption(demo ? 'automatic' : 'ask');
+      await a.getByLabel('Replay').selectOption('ask');
       await click(a, 'Set replay access');
       await read(a);
     };
@@ -224,7 +224,7 @@ test('two conversations, private review, recovery and an untrusted design round 
     await snap('legacy-records');
     await schedule();
     await expand(p, 'Reminder routine');
-    await expect(p.getByText(/Source 1 · preview ready/)).toBeVisible();
+    await expect(p.getByText(/Source 1 · skipped/)).toBeVisible();
     await expect(p.getByText(/Source 2 · skipped/)).toBeVisible();
     await snap('partial');
     const decisions = async () => {
@@ -265,8 +265,7 @@ test('two conversations, private review, recovery and an untrusted design round 
     expect(data).not.toMatch(/Pine|Vista|CloudMusic|automatic|2030|120\.00|SKY-LOCAL/);
     for (const mode of ['expired', 'changed']) {
       await portal(mode);
-      await expand(p, 'Reminder routine · automatic');
-      await click(p, 'Run now');
+      await click(pine, 'Read for preview');
       await expect(pine).toContainText(mode === 'expired' ? 'Sign-in required' : 'Page changed');
       await snap(mode);
     }
