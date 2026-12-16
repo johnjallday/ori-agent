@@ -72,9 +72,10 @@ export function controls(hq, chosen = progress(hq).id) {
     const item =
       list?.find(v => v.id === chosen) || (!chosen && list?.length === 1 ? list[0] : null);
     const id = item?.id;
-    const status = id
+    const response = id
       ? await safe(api('/api/vault/privacy?vault_id=' + encodeURIComponent(id)))
       : null;
+    const status = response?.vault_id === id && !item?.file_missing ? response : null;
     if (!dialog.open || serial !== version) return;
     const select = node('select');
     select.setAttribute('aria-label', 'Selected Vault');
@@ -109,7 +110,7 @@ export function controls(hq, chosen = progress(hq).id) {
     if (hq && list)
       switches.append(
         button(
-          status?.locked && item?.password_protected && !item.auto_unlock
+          status?.available && status.locked && item?.password_protected && !item.auto_unlock
             ? 'Unlock and select'
             : 'Choose personal storage',
           () => {

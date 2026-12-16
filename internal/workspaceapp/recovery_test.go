@@ -25,7 +25,7 @@ func TestRecoveryPrivateOnlyAndDraft(t *testing.T) {
 	if catalog == nil || len(catalog.Workspaces) != 2 {
 		t.Fatal("incorrect owner catalog")
 	}
-	state := []byte(`{"records":[{"id":"fictional","values":{"name":"Private statement"}}],"routine":{"mode":"daily"},"pending":{"notice":true},"wanted":{"notice":true},"sources":{"test":{"mode":"ask"}}}`)
+	state := []byte(`{"records":[{"id":"fictional","values":{"name":"Private statement"}}],"routine":{"mode":"daily"},"pending":{"notice":true},"wanted":{"notice":true},"decision_links":{"old":"notice"},"reviews":{"kept":"reviewed"},"sources":{"test":{"mode":"ask"}}}`)
 	for n := range int64(2) {
 		if _, _, err := h.Vault.WorkspaceApp(ctx, c.Vault, "local", c.Workspace, n, state); err != nil {
 			t.Fatal(err)
@@ -34,8 +34,16 @@ func TestRecoveryPrivateOnlyAndDraft(t *testing.T) {
 	if _, _, err := h.Vault.WorkspaceDesignDraft(ctx, c.Vault, "local", c.Workspace, 0, []byte(`{"base":2,"id":"private-draft"}`)); err != nil {
 		t.Fatal(err)
 	}
+	for id := range catalog.Workspaces {
+		if id != c.Workspace {
+			// Cancelling a draft writes a JSON null to keep its CAS revision.
+			if _, _, err := h.Vault.WorkspaceDesignDraft(ctx, c.Vault, "local", id, 0, []byte(`null`)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	list, err := h.Vault.ListVaults(ctx)
-	if err != nil || list[0].PrivateItems != 2 || list[0].RecordCount != 0 {
+	if err != nil || list[0].PrivateItems != 3 || list[0].RecordCount != 0 {
 		t.Fatal(list, err)
 	}
 	req := vault.ExportRequest{VaultID: c.Vault, Password: "fictional export"}
@@ -90,9 +98,13 @@ func TestRecoveryPrivateOnlyAndDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := result.Vault.ID
+	locations, err := h.Vault.PrivateIndex(ctx, id, catalog)
+	if err != nil || len(locations) != 2 || locations[0].Draft == locations[1].Draft || locations[0].ID != c.Workspace || locations[1].ID != c.Workspace {
+		t.Fatal(locations, err)
+	}
 	data, n, err := h.Vault.WorkspaceApp(ctx, id, "local", c.Workspace, 0, nil)
 	var s State
-	if err != nil || n != 2 || json.Unmarshal(data, &s) != nil || s.Routine != nil || len(s.Pending)+len(s.Wanted)+len(s.Sources) > 0 || len(s.Records) != 1 || s.Records[0].Values["name"] != "Private statement" {
+	if err != nil || n != 2 || json.Unmarshal(data, &s) != nil || s.Routine != nil || len(s.Pending)+len(s.Wanted)+len(s.Sources)+len(s.DecisionLinks) > 0 || s.Reviews["kept"] != "reviewed" || len(s.Records) != 1 || s.Records[0].Values["name"] != "Private statement" {
 		t.Fatal("bad state", err)
 	}
 	data, n, err = h.Vault.WorkspaceDesignDraft(ctx, id, "local", c.Workspace, 0, nil)

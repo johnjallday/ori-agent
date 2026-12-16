@@ -231,7 +231,37 @@ function choose() {
   a.href = '/vault';
   a.target = '_blank';
   a.rel = 'noopener';
-  root.append(row(a, button('Refresh Vaults', start)));
+  const tools = row(a, button('Refresh Vaults', start));
+  if (!info.vaults.length || !list.value) {
+    tools.prepend(
+      button('Set up my Vault', async () => {
+        const { home, setup } = await import('./personal-vault.js');
+        const hq = await home();
+        if (!hq) {
+          a.focus();
+          return warn('Use Create or unlock a Vault, then refresh here.');
+        }
+        if (!document.getElementById('privateStyle')) {
+          const style = el('link');
+          style.id = 'privateStyle';
+          style.rel = 'stylesheet';
+          style.href = '/css/private-home.css';
+          document.head.append(style);
+        }
+        setup(
+          hq,
+          id =>
+            void run(async () => {
+              vault = id;
+              info = await request('start');
+              await change('open');
+            }),
+          preferredVault
+        );
+      })
+    );
+  }
+  root.append(tools);
 }
 async function start() {
   if (proof) vault = target;

@@ -24,9 +24,16 @@ async function open(control) {
   if (!hq) return;
   if (control.matches('[data-first-activity]')) return launch(hq);
   if (control.matches('[data-private-defer]')) return finish(hq, true);
+  if (progress(hq).step === 'private') return launch(hq);
   setup(hq, () => finish(hq));
 }
-window.OriPrivateHome = { refreshBuilding };
+window.OriPrivateHome = {
+  refreshBuilding,
+  selection: async () => {
+    const hq = await home().catch(() => '');
+    return hq ? progress(hq) : null;
+  }
+};
 const resume = document.querySelector('[data-first-activity]');
 if (resume) {
   document.addEventListener('personal-assistant:status', event => {

@@ -435,7 +435,7 @@ func (s *Store) ListVaults(ctx context.Context) ([]Vault, error) {
 			continue
 		}
 
-		count, err := s.recordCount(ctx, vaults[index].ID)
+		count, private, err := s.recordCounts(ctx, vaults[index].ID)
 		if err != nil {
 			if errors.Is(err, ErrVaultFileMissing) {
 				vaults[index].FileMissing = true
@@ -455,10 +455,7 @@ func (s *Store) ListVaults(ctx context.Context) ([]Vault, error) {
 			return nil, err
 		}
 		vaults[index].RecordCount = count
-		vaults[index].PrivateItems, err = s.privateCount(ctx, vaults[index].ID)
-		if err != nil {
-			return nil, err
-		}
+		vaults[index].PrivateItems = private
 		filtered = append(filtered, vaults[index])
 	}
 	return filtered, nil
@@ -1018,11 +1015,12 @@ func (s *Store) getVault(ctx context.Context, vaultID string) (Vault, error) {
 		item.RecordCount = 0
 		return item, nil
 	}
-	recordCount, err := s.recordCount(ctx, item.ID)
+	recordCount, private, err := s.recordCounts(ctx, item.ID)
 	if err != nil {
 		return Vault{}, err
 	}
 	item.RecordCount = recordCount
+	item.PrivateItems = private
 	return item, nil
 }
 

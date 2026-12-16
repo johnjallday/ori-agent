@@ -18,9 +18,14 @@
       element.textContent = 'Private workspaces: ';
       for (const entry of items) {
         const link = document.createElement('a');
-        link.textContent = entry.name + (entry.draft ? ' (draft)' : '');
+        link.textContent = entry.name + (entry.draft ? ' (design)' : '');
         link.href =
-          '/workspace-app#' + encodeURIComponent(entry.id) + '::' + encodeURIComponent(item.id);
+          entry.draft && entry.slug
+            ? '/workspaces/' +
+              encodeURIComponent(entry.slug) +
+              '#design-vault=' +
+              encodeURIComponent(item.id)
+            : '/workspace-app#' + encodeURIComponent(entry.id) + '::' + encodeURIComponent(item.id);
         element.append(link, ' ');
       }
       if (items.length < item.private_items)
@@ -30,15 +35,21 @@
         element.textContent = 'Private workspace list unavailable.';
     }
   }
+  function coverage(result) {
+    const count = (n, noun, plural = noun + 's') => `${n || 0} ${n === 1 ? noun : plural}`;
+    const entries = count(result.record_count, 'entry', 'entries');
+    if (result.version === 1) return entries + ' · Older bundle: no private collections or drafts.';
+    return [
+      entries,
+      count(result.collections, 'private collection'),
+      count(result.drafts, 'workspace design') + ' (including drafts)'
+    ].join(' · ');
+  }
   async function restore(request, body) {
     const options = { method: 'POST', body };
     const { result } = await request('/api/vault/import?preview=true', options);
-    if (result.conflict) throw new Error(result.conflict);
-    const coverage =
-      result.version === 1
-        ? 'Older bundle: no private collections or drafts.'
-        : `${result.collections} private collections · ${result.drafts} drafts`;
-    const message = `Restore ${result.source_vault_name || 'Vault'}?\n${result.record_count} entries · ${coverage}\n\nEntries are added as copies. Private data can only be restored in a new Vault for the same workspaces. No grants, source connections or routines will be restored.`;
+    if (result.conflict) throw new Error(`${coverage(result)}. ${result.conflict}`);
+    const message = `Restore ${result.source_vault_name || 'Vault'}?\n${coverage(result)}\n\nEntries are added as copies. Private data can only be restored in a new Vault for the same workspaces. No grants, source connections or routines will be restored.`;
     if (!window.confirm(message)) return null;
     return request('/api/vault/import?confirm_private=true', options);
   }
@@ -54,5 +65,5 @@
     clear(id);
     channel?.postMessage(id);
   }
-  window.OriVaultRecovery = { locations, restore, locked };
+  window.OriVaultRecovery = { locations, restore, coverage, locked };
 })();

@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -46,27 +47,26 @@ func hasApps(ctx context.Context, db *sql.DB) (bool, error) {
 	return ok, err
 }
 
-func (s *Store) privateCount(ctx context.Context, id string) (int, error) {
-	db, err := s.openVaultContentDB(ctx, id)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = db.Close() }()
+func privateCount(ctx context.Context, db *sql.DB) (int, error) {
 	if ok, err := hasApps(ctx, db); !ok || err != nil {
 		return 0, err
 	}
 	var n int
-	err = db.QueryRowContext(ctx, `SELECT count(*) FROM workspace_apps`).Scan(&n)
+	err := db.QueryRowContext(ctx, `SELECT count(*) FROM workspace_apps`).Scan(&n)
 	return n, err
 }
 
 type PrivateLocation struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
+	Slug  string `json:"slug"`
 	Draft bool   `json:"draft"`
 }
 
 func (s *Store) PrivateIndex(ctx context.Context, id string, c *RecoveryCatalog) ([]PrivateLocation, error) {
+	if c == nil || c.Owner == "" {
+		return nil, ErrPermissionDenied
+	}
 	db, err := s.openVaultContentDB(ctx, id)
 	if err != nil {
 		return nil, err
@@ -81,20 +81,31 @@ func (s *Store) PrivateIndex(ctx context.Context, id string, c *RecoveryCatalog)
 	if ok, err := hasApps(ctx, db); !ok || err != nil {
 		return items, err
 	}
+	scopes := make(map[[32]byte]PrivateLocation, 2*len(c.Workspaces))
 	for workspace, w := range c.Workspaces {
 		for _, draft := range []bool{false, true} {
 			p := privateSnapshot{Owner: c.Owner, Workspace: workspace, Draft: draft}
-			key := p.index(id)
-			var found bool
-			if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workspace_apps WHERE scope=?)`, key[:]).Scan(&found); err != nil {
-				return nil, err
-			}
-			if found {
-				items = append(items, PrivateLocation{workspace, w.Name, draft})
-			}
+			scopes[p.index(id)] = PrivateLocation{ID: workspace, Name: w.Name, Slug: w.Slug, Draft: draft}
 		}
 	}
-	return items, nil
+	rows, err := db.QueryContext(ctx, `SELECT scope FROM workspace_apps`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var key []byte
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		if len(key) != 32 {
+			return nil, ErrVaultFileCorrupt
+		}
+		if item, ok := scopes[[32]byte(key)]; ok {
+			items = append(items, item)
+		}
+	}
+	return items, rows.Err()
 }
 
 // A single SQLite snapshot preserves the authenticated revision of a draft
@@ -154,6 +165,10 @@ func (s *Store) snapshots(ctx context.Context, req ExportRequest) ([]privateSnap
 		p.Data, err = box.Open(nil, nil, sealed, workspaceAAD(idx, n))
 		if err != nil || !json.Valid(p.Data) {
 			return nil, ErrVaultFileCorrupt
+		}
+		// A cancelled design leaves a revision marker, not a recoverable draft.
+		if p.Draft && bytes.Equal(bytes.TrimSpace(p.Data), []byte("null")) {
+			continue
 		}
 		out = append(out, p)
 	}

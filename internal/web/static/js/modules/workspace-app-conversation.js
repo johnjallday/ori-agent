@@ -1462,10 +1462,19 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
     }
     return continuing;
   }
+  // The unlocked Explorer deep-links to the design namespace, not the
+  // standalone records editor. Only select a choice returned for this owner.
+  const designVault = new URLSearchParams(location.hash.slice(1)).get('design-vault');
+  if (designVault && details.vaults.some(v => v.id === designVault)) {
+    host.selected = designVault;
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+  const personal = await window.OriPrivateHome?.selection?.();
+  if (!current()) return;
+  const fallback =
+    details.vaults.length === 1 && !details.vaults[0].automatic ? details.vaults[0].id : '';
   const selected =
-    receipt?.vault ||
-    host.selected ||
-    (details.vaults.length === 1 && !details.vaults[0].automatic ? details.vaults[0].id : '');
+    receipt?.vault || host.selected || (personal?.deferred ? '' : personal?.id || fallback);
   const choice = details.vaults.find(v => v.id === selected);
   if (choice) {
     host.selected = choice.id;
@@ -1513,7 +1522,11 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
     clear(false);
     offerStart('');
   }
-  if (details.vaults.length > 1 || details.vaults[0]?.automatic) {
+  if (
+    details.vaults.length > 1 ||
+    details.vaults[0]?.automatic ||
+    (!choice && details.vaults.length)
+  ) {
     const chooser = node('details', '');
     chooser.append(node('summary', 'Choose a Vault for this workspace'));
     for (const v of details.vaults)

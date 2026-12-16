@@ -2983,7 +2983,7 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
       if (importModeInput) importModeInput.value = 'new';
 
       notify(
-        `Imported ${String(result.record_count || 0)} encrypted ${(result.record_count || 0) === 1 ? 'entry' : 'entries'} into ${vaultDisplayLabel(result.vault)}.`,
+        `Restored to ${vaultDisplayLabel(result.vault)}: ${window.OriVaultRecovery.coverage(result)}`,
         'success'
       );
       await refreshVault();

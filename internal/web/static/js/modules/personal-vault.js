@@ -73,7 +73,9 @@ export function sheet(title, eyebrow = 'Personal HQ') {
   dialog.setAttribute('aria-labelledby', 'pv-title');
   const heading = node('h2', title);
   heading.id = 'pv-title';
-  const close = button('Close', () => dialog.close());
+  const close = button('Close', () => {
+    if (!busy) dialog.close();
+  });
   close.className = 'pv-close';
   const body = node('div', '', 'pv-body');
   const error = node('p', '', 'pv-error');
@@ -88,6 +90,7 @@ export function sheet(title, eyebrow = 'Personal HQ') {
     busy = true;
     error.textContent = '';
     dialog.setAttribute('aria-busy', 'true');
+    body.inert = actions.inert = true;
     try {
       await fn();
     } catch (e) {
@@ -95,6 +98,7 @@ export function sheet(title, eyebrow = 'Personal HQ') {
     } finally {
       busy = false;
       dialog.removeAttribute('aria-busy');
+      body.inert = actions.inert = false;
     }
   };
   dialog.addEventListener('cancel', event => {
@@ -167,6 +171,8 @@ export function setup(hq, onReady, preferred = '') {
   const { dialog, body, actions, run } = sheet('Set up my Vault', 'Private storage');
   const form = node('form');
   form.id = 'pv-form';
+  // Do not present the create fields until existing destinations are known.
+  form.hidden = true;
   const destination = node('label', 'Destination');
   const select = node('select');
   destination.append(select);
@@ -191,7 +197,7 @@ export function setup(hq, onReady, preferred = '') {
   const repeat = field('Repeat password', 'password');
   repeat.input.autocomplete = 'new-password';
   const notice = node('p', 'Checking available Vaults…', 'pv-note');
-  const confirm = button('Confirm and create', () => {}, true);
+  const confirm = node('button', 'Confirm and create', 'pv-primary');
   confirm.type = 'submit';
   confirm.setAttribute('form', form.id);
   confirm.disabled = true;
@@ -213,9 +219,7 @@ export function setup(hq, onReady, preferred = '') {
     control.input.disabled = !show;
   }
   let items = [];
-  let version = 0;
   async function update() {
-    const current = ++version;
     confirm.disabled = true;
     const item = items.find(v => v.id === select.value);
     const create = !item;
@@ -232,17 +236,21 @@ export function setup(hq, onReady, preferred = '') {
     confirm.textContent = 'Confirm and create';
     if (item) {
       const state = await statusOf(item.id);
-      if (current !== version) return;
+      if (state.vault_id !== item.id)
+        throw new Error('Could not verify this Vault. Refresh and try again.');
       notice.textContent = state.available
         ? state.locked
           ? 'Locked · enter its password to use it.'
           : 'Unlocked · existing records stay in place.'
         : 'Storage unavailable. Relink in Manage Vaults or select a different destination.';
       visible(password, state.available && state.locked);
+      if (!state.available) {
+        confirm.textContent = 'Storage unavailable';
+        return;
+      }
       confirm.textContent = state.locked
         ? 'Unlock and use this Vault'
         : 'Confirm and use this Vault';
-      if (!state.available) return;
     }
     confirm.disabled = false;
   }
@@ -255,8 +263,9 @@ export function setup(hq, onReady, preferred = '') {
     select.value = items.some(v => v.id === choice) ? choice : '';
     if (!select.value && items.some(v => v.name.toLowerCase() === 'personal'))
       select.value = items.find(v => v.name.toLowerCase() === 'personal').id;
+    form.hidden = false;
     await update();
-    select.focus();
+    requestAnimationFrame(() => select.focus());
   }
   select.onchange = mode.onchange = () => void run(update);
   form.onsubmit = event => {

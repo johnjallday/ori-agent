@@ -79,7 +79,11 @@ async function finance(hq) {
     location.assign(privateRoute(hq, selected));
   };
   if (id) {
-    const state = buildingState(await catalog(), id, await statusOf(id).catch(() => null));
+    const state = buildingState(
+      await catalog().catch(() => []),
+      id,
+      await statusOf(id).catch(() => null)
+    );
     if (state === 'open') return proceed(id);
   }
   remember(hq, { step: 'private' });
@@ -96,7 +100,7 @@ async function start(hq, key, dialog) {
   }
   if (key === 'finance') {
     dialog.close();
-    return finance(hq).catch(() => setup(hq, id => location.assign(privateRoute(hq, id))));
+    return finance(hq);
   }
   if (key === 'projects') return location.assign('/?quest=show-folder');
   if (key === 'thoughts') return location.assign('/my-notes');
@@ -163,7 +167,14 @@ export async function firstActivity(hq) {
             const { openInterviewWizard } =
               await import('./personal-assistant-interview-wizard.js');
             dialog.close();
-            await openInterviewWizard(info);
+            // A returning specialist's stored focus may include a song-specific
+            // hint. Keep this invitation general without changing their profile.
+            const questions = info.questions.map(question =>
+              /\b(?:songs?|music|reaper)\b/i.test(question.hint)
+                ? { ...question, hint: '' }
+                : question
+            );
+            await openInterviewWizard({ ...info, questions });
             const latest = await read(interview);
             if (latest?.status === 'completed' || latest?.status === 'deferred') choices(hq);
           }),

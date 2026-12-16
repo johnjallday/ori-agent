@@ -37,7 +37,7 @@ func (h *Handler) RecoveryCatalog(r *http.Request) *vault.RecoveryCatalog {
 // pending HQ notices, browser sources, or access to a provider. Reject unknown
 // fields rather than losing data from a newer schema in an older application.
 func restoreData(raw json.RawMessage, draft bool) (json.RawMessage, error) {
-	if len(raw) > 4<<20 || !json.Valid(raw) || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+	if !json.Valid(raw) || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 		return nil, vault.ErrImportBundleInvalid
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -57,6 +57,7 @@ func restoreData(raw json.RawMessage, draft bool) (json.RawMessage, error) {
 		return nil, vault.ErrImportBundleInvalid
 	}
 	s.Routine, s.Sources, s.Wanted, s.Pending = nil, nil, nil, nil
-	s.ToolMode = ""
+	s.DecisionLinks = nil
+	s.ToolMode = "off"
 	return json.Marshal(s)
 }
