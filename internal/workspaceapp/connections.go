@@ -1,0 +1,130 @@
+package workspaceapp
+
+import (
+	"context"
+	"crypto/hmac"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
+
+// Only authenticated, owner-initiated Overview requests reach this service.
+// Do not embed a grant or a review in State: the scheduler reads State too.
+type sourceService struct {
+	client  bridge
+	busy    sync.Map // Vault/owner/workspace -> activeSource
+	reviews sync.Map // same key -> *sealedReview
+}
+type activeSource struct {
+	vault  string
+	cancel context.CancelFunc
+}
+type sealedReview struct {
+	vault string
+	data  []byte
+	until time.Time
+}
+
+func (s *sourceService) lock(vault string) {
+	s.busy.Range(func(_, value any) bool {
+		r := value.(activeSource)
+		if vault == "" || vault == r.vault {
+			r.cancel()
+		}
+		return true
+	})
+	s.reviews.Range(func(key, value any) bool {
+		if vault == "" || vault == value.(*sealedReview).vault {
+			s.reviews.CompareAndDelete(key, value)
+		}
+		return true
+	})
+}
+
+type sourceGrant struct {
+	Access   string          `json:"access,omitempty"`
+	Bindings []sourceBinding `json:"bindings,omitempty"`
+	Status   string          `json:"status"`
+	Attempts []time.Time     `json:"attempts,omitempty"`
+}
+type sourceBinding struct {
+	Connection string       `json:"connection"`
+	Account    string       `json:"account"`
+	Health     sourceHealth `json:"health"`
+}
+type sourceHealth struct {
+	Parent   string     `json:"parent"`
+	Name     string     `json:"name"`
+	LastGood *time.Time `json:"last_good,omitempty"`
+	LastTry  *time.Time `json:"last_try,omitempty"`
+	Gap      string     `json:"gap,omitempty"`
+	Balance  string     `json:"balance,omitempty"`
+	AsOf     int64      `json:"as_of,omitempty"`
+}
+
+type sourceRequest struct {
+	Receipt string `json:"receipt"`
+}
+type sourceReply struct {
+	Receipt  string         `json:"receipt"`
+	Status   string         `json:"status"`
+	Accounts []sourceHealth `json:"accounts,omitempty"`
+	Attempts []time.Time    `json:"attempts,omitempty"`
+}
+type sourceSession struct {
+	h                       *Handler
+	owner, key, incarnation string
+	version                 int64
+	c                       command
+	grant                   sourceGrant
+	revision                int64
+}
+
+func (s *sourceSession) receipt() string {
+	return s.h.frameMAC("workspace-source/v1", s.c.Scope, strconv.FormatInt(s.version, 10), strconv.FormatInt(s.c.Revision, 10), strconv.FormatInt(s.revision, 10))
+}
+func (s *sourceSession) status() sourceReply {
+	reply := sourceReply{Receipt: s.receipt(), Status: s.grant.Status, Attempts: s.grant.Attempts}
+	for _, b := range s.grant.Bindings {
+		reply.Accounts = append(reply.Accounts, b.Health)
+	}
+	return reply
+}
+func (s *sourceSession) current(ctx context.Context) bool {
+	ws, err := s.h.resolve(ctx, s.owner, s.c.Workspace, false)
+	return err == nil && ws.Version == s.version && ws.CreatedAt.UTC().Format(time.RFC3339Nano) == s.incarnation && s.h.check(ctx, s.owner, s.c, false) == nil
+}
+
+func (h *Handler) connection(w http.ResponseWriter, r *http.Request, owner string, ws *workspace.Workspace, c command, out *response) {
+	if c.surface == "" || c.Scope == "" || c.Source == nil || out.Active == nil || !out.Active.Statements || out.Setup == nil {
+		bad(w, 403, "Open private account controls in Overview")
+		return
+	}
+	s := sourceSession{h: h, owner: owner, c: c, version: ws.Version, incarnation: ws.CreatedAt.UTC().Format(time.RFC3339Nano), key: sourceKey([]string{owner, ws.ID, c.Vault})}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	if _, busy := h.feeds.busy.LoadOrStore(s.key, activeSource{c.Vault, cancel}); busy {
+		bad(w, 422, "Finish the current source review first")
+		return
+	}
+	defer h.feeds.busy.Delete(s.key)
+	data, n, err := h.Vault.WorkspaceSource(ctx, c.Vault, owner, ws.ID, s.incarnation, 0, nil)
+	s.revision = n
+	if err != nil || n > 0 && json.Unmarshal(data, &s.grant) != nil {
+		bad(w, 423, "Unlock the Vault and reopen the workspace")
+		return
+	}
+	if c.Mode == "status" {
+		send(w, s.status())
+		return
+	}
+	if !hmac.Equal([]byte(s.receipt()), []byte(c.Source.Receipt)) || !s.current(ctx) {
+		conflict(w)
+		return
+	}
+	bad(w, 400, "Unsupported connection operation")
+}

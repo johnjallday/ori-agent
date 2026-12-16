@@ -1,4 +1,5 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
+import { connectionPanel } from './workspace-app-connections.js';
 import { fileControls } from './workspace-app-files.js';
 import {
   describeRule,
@@ -619,14 +620,18 @@ function sourceInfo(d) {
       'Only this unlocked Vault. Saved records are encrypted locally. No files or values go to chat, memory or a model. Lock the Vault to close private views.'
     )
   );
-  if (d.statements)
+  if (!d.name) {
+    pane.id = 'source-controls';
     pane.append(
-      note(
-        d.manual_only
-          ? 'Browser access off. No connected accounts.'
-          : 'Optional fictional portal · Statements only. Review the site and fields before testing. No live accounts, sign-in or payments.'
+      connectionPanel(
+        { el, field, row, note, button, input, select, request, change, report },
+        state,
+        proof
       )
     );
+    if (d.statements && !d.manual_only)
+      pane.append(note('Fictional portal · Statements only. No live sign-in or payments.'));
+  }
   pane.append(
     fileControls(
       { el, field, row, note, button, input, select, request, change },

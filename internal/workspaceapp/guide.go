@@ -702,6 +702,10 @@ func designChanges(old, next Design) []string {
 var privateInput = regexp.MustCompile(`(?i)(?:\d[ -]?){5}|[$€£]\s*\d|\b(?:pass(?:word|code)|credentials?|(?:sign.in|security|verification) code|account number|card number|pin is)\b`)
 
 func forbiddenGoal(goal string) bool {
+	compact := strings.Join(strings.Fields(goal), "")
+	if strings.Contains(compact, "aHR0cHM6Ly9icmlkZ2Uuc2ltcGxlZmluLm9yZy9") || strings.Contains(compact, "aHR0cHM6Ly9iZXRhLWJyaWRnZS5zaW1wbGVmaW4ub3JnL") {
+		return true
+	}
 	for _, term := range []string{"send records", "upload", "network access", "javascript", "<script", "run code", "execute code", "webhook", "fetch(", "http://", "https://", "other workspace", "make a payment", "pay my", "transfer funds", "autopay", "cancel subscription", "file a dispute"} {
 		if strings.Contains(strings.ToLower(goal), term) {
 			return true
