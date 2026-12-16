@@ -75,6 +75,8 @@ type AccessContext struct {
 }
 
 type Vault struct {
+	AutoUnlock        bool      `json:"auto_unlock,omitempty"`
+	PrivateItems      int       `json:"private_items,omitempty"`
 	ID                string    `json:"id"`
 	Name              string    `json:"name"`
 	Description       string    `json:"description,omitempty"`
@@ -300,6 +302,7 @@ type VaultStatus struct {
 }
 
 type ExportRequest struct {
+	Recovery    *RecoveryCatalog
 	VaultID     string
 	WorkspaceID string
 	Password    string
@@ -325,10 +328,16 @@ type ImportRequest struct {
 	NewVaultName        string
 	NewVaultDescription string
 	NewVaultPassword    string
-	RestoreGrants       bool
+	Recovery            *RecoveryCatalog
+	Preview             bool
+	ConfirmPrivate      bool
 }
 
 type ImportResult struct {
+	Version         int    `json:"version"`
+	Collections     int    `json:"collections"`
+	Drafts          int    `json:"drafts"`
+	Conflict        string `json:"conflict,omitempty"`
 	Vault           Vault  `json:"vault"`
 	CreatedVault    bool   `json:"created_vault"`
 	SourceVaultName string `json:"source_vault_name,omitempty"`

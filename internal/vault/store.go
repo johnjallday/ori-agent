@@ -31,8 +31,9 @@ type Store struct {
 	managedVaultRoot  string
 	now               func() time.Time
 
-	mu         sync.RWMutex
-	cachedDEKs map[string][]byte
+	mu           sync.RWMutex
+	cachedDEKs   map[string][]byte
+	autoUnlockID string
 	// Workspace views must not survive a lock/unlock between access polls.
 	workspaceEpoch map[string]uint64
 	// lockObservers are told when a vault is locked (AddLockObserver).
@@ -68,13 +69,15 @@ type vaultKeyMaterial struct {
 }
 
 type exportEnvelope struct {
-	VaultID     string    `json:"vault_id,omitempty"`
-	VaultName   string    `json:"vault_name,omitempty"`
-	ExportedAt  time.Time `json:"exported_at"`
-	WorkspaceID string    `json:"workspace_id,omitempty"`
-	Folders     []Folder  `json:"folders,omitempty"`
-	Records     []Record  `json:"records"`
-	Grants      []Grant   `json:"grants"`
+	Version     int               `json:"version,omitempty"`
+	Private     []privateSnapshot `json:"private,omitempty"`
+	VaultID     string            `json:"vault_id,omitempty"`
+	VaultName   string            `json:"vault_name,omitempty"`
+	ExportedAt  time.Time         `json:"exported_at"`
+	WorkspaceID string            `json:"workspace_id,omitempty"`
+	Folders     []Folder          `json:"folders,omitempty"`
+	Records     []Record          `json:"records"`
+	Grants      []Grant           `json:"grants"`
 }
 
 func NewStore(db *database.DB, opts StoreOptions) *Store {
@@ -295,6 +298,9 @@ func (s *Store) decorateVault(item *Vault) {
 	absolutePath := strings.TrimSpace(s.resolveVaultFileAbsolutePath(item.FilePath))
 	defaultAbsolutePath := strings.TrimSpace(s.resolveVaultFileAbsolutePath(s.defaultVaultFilePath(item.ID)))
 
+	s.mu.RLock()
+	item.AutoUnlock = item.ID != "" && item.ID == s.autoUnlockID
+	s.mu.RUnlock()
 	item.StorageMode = VaultStorageModeManaged
 	if absolutePath != "" && absolutePath != defaultAbsolutePath && filepath.IsAbs(strings.TrimSpace(item.FilePath)) {
 		item.StorageMode = VaultStorageModeCustomDir
@@ -449,6 +455,10 @@ func (s *Store) ListVaults(ctx context.Context) ([]Vault, error) {
 			return nil, err
 		}
 		vaults[index].RecordCount = count
+		vaults[index].PrivateItems, err = s.privateCount(ctx, vaults[index].ID)
+		if err != nil {
+			return nil, err
+		}
 		filtered = append(filtered, vaults[index])
 	}
 	return filtered, nil

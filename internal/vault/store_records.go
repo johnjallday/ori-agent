@@ -199,6 +199,14 @@ func (s *Store) CreateRecord(ctx context.Context, record *Record, access AccessC
 	if err != nil {
 		return err
 	}
+	if normalizeVaultID(record.VaultID) == "" && record.Type != RecordTypeEmailAccount {
+		s.mu.RLock()
+		automatic := resolvedVaultID == s.autoUnlockID
+		s.mu.RUnlock()
+		if automatic {
+			return ErrVaultRequired
+		}
+	}
 	record.VaultID = resolvedVaultID
 	record.Type = normalizeRecordType(record.Type)
 	record.WorkspaceID = strings.TrimSpace(record.WorkspaceID)

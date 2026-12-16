@@ -14,7 +14,7 @@ const evidenceUI = () =>
   );
 const root = byId('app');
 const proof = document.documentElement.dataset.surface;
-const [workspace, target] = decodeURIComponent(location.hash.slice(1)).split(':');
+const [workspace, target, preferredVault] = decodeURIComponent(location.hash.slice(1)).split(':');
 const decision = proof ? '' : target;
 let questions, inbox;
 let selection = {};
@@ -167,6 +167,10 @@ function choose() {
     return;
   }
   const list = select(info.vaults.map(v => [v.id, v.name]));
+  list.value =
+    info.vaults.find(v => v.id === preferredVault)?.id ||
+    info.vaults.find(v => !v.automatic)?.id ||
+    '';
   root.append(
     el('h2', 'Where should your records live?'),
     el(
@@ -181,6 +185,7 @@ function choose() {
         button(
           'Open private app',
           async () => {
+            if (!list.value) return list.focus();
             vault = list.value;
             await change('open');
           },

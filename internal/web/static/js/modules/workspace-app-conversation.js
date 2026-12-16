@@ -1134,7 +1134,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   async function start() {
     info = await request(id, { action: 'start' });
     if (!current()) return;
-    if (!vault && info.vaults.length === 1) vault = info.vaults[0].id;
+    if (!vault && info.vaults.length === 1 && !info.vaults[0].automatic) vault = info.vaults[0].id;
     if (!vault) {
       status.textContent =
         'Choose where to keep the encrypted draft and records for this workspace.';
@@ -1419,7 +1419,9 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
     return continuing;
   }
   const selected =
-    receipt?.vault || host.selected || (details.vaults.length === 1 ? details.vaults[0].id : '');
+    receipt?.vault ||
+    host.selected ||
+    (details.vaults.length === 1 && !details.vaults[0].automatic ? details.vaults[0].id : '');
   const choice = details.vaults.find(v => v.id === selected);
   if (choice) {
     host.selected = choice.id;
@@ -1467,7 +1469,7 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
     clear(false);
     offerStart('');
   }
-  if (details.vaults.length > 1) {
+  if (details.vaults.length > 1 || details.vaults[0]?.automatic) {
     const chooser = node('details', '');
     chooser.append(node('summary', 'Choose a Vault for this workspace'));
     for (const v of details.vaults)
