@@ -65,11 +65,12 @@ if [ "$*" = ci-local ]; then
 fi
 exit "${MAKE_EXIT:-0}"
 ''')
-        # Working directories of "every process": one unrelated, plus FAKE_LSOF_CWD.
+        # Working directories of "every process": one unrelated, plus FAKE_LSOF_CWD
+        # held by FAKE_LSOF_PID (default: a pid that is never this test's ancestor).
         self.executable(fake / "lsof", '''#!/bin/sh
 [ "${FAKE_LSOF_SILENT:-0}" = 1 ] && exit 1
 printf 'p1\\nfcwd\\nn/\\n'
-[ -z "${FAKE_LSOF_CWD:-}" ] || printf 'p2\\nfcwd\\nn%s\\n' "$FAKE_LSOF_CWD"
+[ -z "${FAKE_LSOF_CWD:-}" ] || printf 'p%s\\ncfake-agent\\nfcwd\\nn%s\\n' "${FAKE_LSOF_PID:-999999}" "$FAKE_LSOF_CWD"
 ''')
         self.executable(fake / "go", '''#!/bin/sh
 printf 'go:%s:%s\\n' "$PWD" "$*" >> "$ADAPTER_EVENTS"
@@ -115,7 +116,8 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
 ''')
         self.env.update(PATH=str(fake) + os.pathsep + self.env["PATH"], FAKE_SERVER=str(server),
                         GIT_SSH_COMMAND=shlex.quote(str(fake / "ssh")), FAKE_GITHUB=str(self.github))
-        for key in ("GIT_SSH", "GIT_SSH_VARIANT", "FAKE_OFFLINE", "FAKE_GH_PRS", "FAKE_GH_FAIL"):
+        for key in ("GIT_SSH", "GIT_SSH_VARIANT", "FAKE_OFFLINE", "FAKE_GH_PRS", "FAKE_GH_FAIL",
+                    "FAKE_LSOF_CWD", "FAKE_LSOF_PID", "FAKE_LSOF_SILENT"):
             self.env.pop(key, None)
 
     def executable(self, path, contents):
@@ -435,6 +437,112 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         self.assertIn(f"No Claude grant for {self.REAPER}", result.stderr)
         self.assertEqual(json.loads(profile.read_text())["permissions"]["additionalDirectories"],
                          [str(self.tree(self.MUSIC))])
+
+    def grants(self):
+        profile = self.feature / ".claude/settings.local.json"
+        return json.loads(profile.read_text())["permissions"].get("additionalDirectories")
+
+    def test_builder_scope_is_one_list_for_preview_launch_and_resume(self):
+        plan = self.paired_fixture(f"{self.MUSIC}, {self.REAPER}")
+        music, _ = self.github_fixture(self.MUSIC)
+        reaper, _ = self.github_fixture(self.REAPER)
+        self.command(["git", "worktree", "add", "-qb", "feature/demo", self.tree(self.REAPER)], reaper)
+        before = self.refs(music) + self.refs(reaper)
+        # Preview, from dev before the feature has its plan: what a start would do.
+        preview = self.dev_adapter("builder-scope", self.dev, "demo")
+        self.assertEqual([line[:3] for line in self.lines(preview)], [
+            ["create", self.MUSIC, str(self.tree(self.MUSIC))],
+            ["verified", self.REAPER, str(self.tree(self.REAPER))]])
+        self.assertEqual(self.refs(music) + self.refs(reaper), before)
+        self.assertNotIn("ssh:", self.events())
+        # Launch and resume read the feature's own copy and print the same list.
+        self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo")
+        (self.feature / "tasks").mkdir()
+        (self.feature / "tasks" / plan.name).write_text(plan.read_text())
+        for adapter, plan_root in ((self.dev_adapter, self.dev), (self.adapter, self.feature)):
+            listed = self.lines(adapter("builder-scope", plan_root, "demo"))
+            self.assertEqual([line[:3] for line in listed], [
+                ["verified", self.MUSIC, str(self.tree(self.MUSIC))],
+                ["verified", self.REAPER, str(self.tree(self.REAPER))]])
+            self.assertIn("no other grant or process", listed[0][3])
+        # Refusals are 1, never the 2 that tells the companion the action is unknown.
+        (self.feature / "tasks" / plan.name).write_text("# Demo\n\nPaired plugins: `../outside`\n")
+        refused = self.adapter("builder-scope", self.feature, "demo", status=1)
+        self.assertEqual(refused.stdout, "")
+        self.assertIn("invalid Paired plugins header", refused.stderr)
+        for args in ((), (self.feature,), ("relative", "demo"), (music, "demo")):
+            self.adapter("builder-scope", *args, status=1)
+        self.adapter("plugin-worktrees", "scope", self.feature, "demo", status=1)
+        # A plan without the header names nothing, for every builder.
+        (self.feature / "tasks" / plan.name).write_text("# Demo\n\n## Tasks\n")
+        self.assertEqual(self.adapter("builder-scope", self.feature, "demo").stdout, "")
+
+    def test_another_process_in_a_plugin_worktree_blocks_a_new_pairing(self):
+        self.paired_fixture(self.MUSIC)
+        _, tree = self.plugin_fixture(self.MUSIC)
+        busy = {"FAKE_LSOF_CWD": str(tree / "src")}
+
+        def refused(env, reason):
+            [[state, _, _, note]] = self.lines(self.dev_adapter("plugin-worktrees", "plan", self.dev, "demo", env=env))
+            self.assertEqual(state, "blocked")
+            self.assertIn(reason, note)
+            [[state, _, _, note]] = self.lines(self.dev_adapter("builder-scope", self.dev, "demo", env=env))
+            self.assertEqual(state, "in-use")
+            self.assertIn(reason, note)
+            self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo", env=env, status=1)
+            granted = self.adapter("provision", self.dev, "acceptEdits", env=env)
+            self.assertIn(f"No Claude grant for {self.MUSIC}: {reason}", granted.stderr)
+            self.assertFalse(self.grants())
+
+        refused(busy, "in use by fake-agent (pid 999999)")
+        refused({"FAKE_LSOF_SILENT": "1"}, "lsof could not tell whether another process works in it")
+        # A sibling folder that only shares the name's prefix is not inside it,
+        # and the process asking (here this test, an ancestor) is not competing.
+        for env in ({"FAKE_LSOF_CWD": f"{tree}-old"}, dict(busy, FAKE_LSOF_PID=str(os.getpid()))):
+            [[state, *_]] = self.lines(self.dev_adapter("builder-scope", self.dev, "demo", env=env))
+            self.assertEqual(state, "verified")
+        self.adapter("provision", self.dev, "acceptEdits")
+        self.assertEqual(self.grants(), [str(tree)])
+        # The builder it was granted to now works in it: the grant stays.
+        kept = self.adapter("provision", self.dev, "acceptEdits", env=busy)
+        self.assertNotIn("No Claude grant", kept.stderr)
+        self.assertEqual(self.grants(), [str(tree)])
+
+    def test_a_grant_elsewhere_or_a_stray_grant_here_conflicts_with_pairing(self):
+        self.paired_fixture(f"{self.MUSIC}, {self.REAPER}")
+        music_root, tree = self.plugin_fixture(self.MUSIC)
+        self.github_fixture(self.REAPER)
+        other = self.dev / ".claude/settings.local.json"
+        other.parent.mkdir()
+        other.write_text(json.dumps({"permissions": {"additionalDirectories": [
+            str(tree), str(self.tree(self.REAPER)) + "/"]}}))
+        result = self.lines(self.dev_adapter("plugin-worktrees", "plan", self.dev, "demo"))
+        # A stale grant blocks even a worktree that is still to be created.
+        self.assertEqual([line[0] for line in result], ["blocked", "blocked"])
+        for line in result:
+            self.assertIn(f"the Claude profile of {self.dev} already grants it", line[3])
+        self.assertEqual([line[0] for line in self.lines(self.dev_adapter("builder-scope", self.dev, "demo"))],
+                         ["blocked", "blocked"])
+        self.adapter("provision", self.dev, "acceptEdits")
+        self.assertFalse(self.grants())
+        other.unlink()
+
+        profile = self.feature / ".claude/settings.local.json"
+        for stray in (str(music_root.parent), str(music_root),
+                      str(music_root.with_name(self.MUSIC + "-worktrees") / "release-v0.1.1"), "~/Projects/ori"):
+            settings = {"permissions": {"defaultMode": "acceptEdits", "additionalDirectories": ["/my-own-dir", stray]}}
+            profile.write_text(json.dumps(settings))
+            result = self.adapter("provision", self.dev, "acceptEdits")
+            self.assertIn(f"No Claude grant for {self.MUSIC}: this feature's Claude profile also grants {stray}",
+                          result.stderr)
+            self.assertIn("remove that entry by hand", result.stderr)
+            # Nothing of the person's is removed or rewritten.
+            self.assertEqual(json.loads(profile.read_text()), settings)
+        # Unrelated directories, including the other plugin's checkout, do not conflict.
+        profile.write_text(json.dumps({"permissions": {"defaultMode": "acceptEdits", "additionalDirectories": [
+            "/my-own-dir", str(self.home / "Projects/ori/plugins" / self.REAPER)]}}))
+        self.adapter("provision", self.dev, "acceptEdits")
+        self.assertIn(str(tree), self.grants())
 
     def finished_fixture(self, names):
         """Prepared plugin worktrees and the plan inside the feature, as after a start."""

@@ -6,7 +6,7 @@ source "${0:A:h}/lib/devtools-selector.sh" || exit 2
 source "${0:A:h}/lib/devtools-project.zsh" || exit 2
 root="$(ori_devtools_anchor "${0:A:h:h}")" || exit 2
 if [[ "${1:-}" != v1 ]]; then
-  print -u2 -- 'Usage: devtools-project.sh v1 provision|plugin-permissions|plugin-worktrees|demo|pre-pr|demo-sandboxes [arguments]'
+  print -u2 -- 'Usage: devtools-project.sh v1 provision|plugin-permissions|plugin-worktrees|builder-scope|demo|pre-pr|demo-sandboxes [arguments]'
   exit 2
 fi
 action="${2:-}"
@@ -36,7 +36,13 @@ case "$action" in
     exit "$prepared"
     ;;
   plugin-worktrees)
+    [[ "${1:-}" != scope ]] || { print -u2 -- 'Use builder-scope <plan-root> <feature>'; exit 1; }
     ori_devtools_plugin_worktrees "$root" "$@"
+    ;;
+  builder-scope)
+    # The one verified plugin list for every builder kind. An older adapter
+    # answers 2 here, which keeps the companion on single-worktree scope.
+    ori_devtools_plugin_worktrees "$root" scope "$@"
     ;;
   demo)
     (( $# <= 1 )) || exit 2
