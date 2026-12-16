@@ -335,8 +335,9 @@ so it must stand on its own:
 
 Normally each repository gets its own builder session inside its own worktree;
 a companion builder never edits Ori. For required Music Project Management or
-REAPER changes, default to one Claude implementation owner **if both repositories'
-`AGENTS.md` and the handoff allow paired work**. Directly below the approved task
+REAPER changes, default to one paired implementation owner, the task list's
+builder (Claude, Codex or Pi), **if both repositories' `AGENTS.md` and the
+handoff allow paired work for that builder**. Directly below the approved task
 list's `#` title put e.g. `Paired plugins: ` followed by the backticked value
 `music-project-management, reaper-plugin` (or just the one required ID). Omit
 this line for unresolved, host-only, or separately staffed work. `wt start`
@@ -345,9 +346,10 @@ one, and after the confirmation it creates the missing ones from the plugin's
 freshly fetched `origin/main` or keeps one the owner made by hand. Planning and
 the builder still never create one; `wt done` offers to remove those whose plugin
 PR merged. See `docs/devtools.md` (Paired plugin worktrees) for the checked
-paths, the refusals and the refresh command. A directory mentioned in
-prose, or visible in a Claude profile alone, is not an assignment. Keep each
-repo's checklist, checks, commits and PR separate even with one builder.
+paths, the refusals, the refresh command and the one verified list every
+builder receives (`builder-scope`). A directory mentioned in prose, visible in
+a Claude profile, or reachable through a parent folder is not an assignment.
+Keep each repo's checklist, checks, commits and PR separate even with one builder.
 Only the Ori integration owner changes the contract; tell any separate companion
 session which field changed so it can update its checklist. A companion candidate
 becomes evidence for an Ori task once the owner has built or installed it into disposable demo state;
@@ -370,8 +372,14 @@ Before initial implementation and on continuation:
    implies `not required`; no new PRD or planning approval loop is needed.
 3. Keep writes inside the worktrees authorized by the handoff. For each paired
    plugin, verify the approved header, exact registered path and matching branch,
-   its feature-local Claude directory grant, its `AGENTS.md`, and sole writer
-   before editing (including on resume). If any disagree, do not edit there.
+   that the handoff names it as your verified scope (`builder-scope` lists it
+   `verified`), your own access to it, its `AGENTS.md`, and sole writer before
+   editing (including on resume). Access depends on the builder. Claude: the
+   feature-local directory grant. Codex: its own `--add-dir`, with Ori as the
+   working root and the sandbox and approval policy unchanged. Pi: the handoff
+   names it, and nothing enforces it, so report that scope as instruction-only.
+   If any of these disagree, or the handoff keeps you to one worktree, do not
+   edit there.
    All other companion work needs its own authorized owner/handoff. Do not
    create/remove worktrees to repair a missing companion when the current handoff
    forbids it, and never edit an installed

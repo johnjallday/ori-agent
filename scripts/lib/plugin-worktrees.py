@@ -1,7 +1,7 @@
-"""Plan, prepare, list and remove the plugin worktrees a feature's plan names.
+"""Plan, prepare, scope, list and remove the plugin worktrees a feature's plan names.
 
-The header parser, the paths and the identity check are the grant's
-(feature-claude-profile.py); this adds only the Git steps around them. Each
+The header parser, the paths, the identity check and the pairing check are the
+grant's (feature-claude-profile.py); this adds only the Git steps around them. Each
 action prints one "<state>\\t<plugin id>\\t<worktree path>\\t<note>" line per
 named plugin and exits 0 or 1, never 2: the companion reads 2 as an adapter
 that does not know the action. The contract is in docs/devtools.md.
@@ -88,14 +88,34 @@ def occupant(tree):
     return f"something that is not a worktree is at {tree}"
 
 
-def assess(name, feature):
-    """(state, note, root, tree) for one named plugin, changing nothing."""
+def pairing(ori_root, feature, root, tree):
+    """The grant's pairing check for a verified worktree, failing closed."""
+    try:
+        return grant.pairing_problem(ori_root, feature, root, tree)
+    except (OSError, subprocess.CalledProcessError):
+        return "blocked", "the grants of the Ori checkouts could not be read"
+
+
+def conflict(ori_root, feature, root, tree):
+    try:
+        return grant.grant_conflict(ori_root, feature, root, tree)
+    except (OSError, subprocess.CalledProcessError):
+        return "the grants of the Ori checkouts could not be read"
+
+
+def assess(name, feature, ori_root):
+    """(state, note, root, tree) for one named plugin, changing nothing. The
+    state is create, ready, in-use (verified, but another process works in it
+    or that cannot be told) or blocked."""
     root = grant.plugin_root(name)
     tree = grant.plugin_tree(root, feature)
     problem = checkout_problem(root)
     if problem:
         return "blocked", problem, root, tree
     if verified(root, feature):
+        problem = pairing(ori_root, feature, root, tree)
+        if problem:
+            return (*problem, root, tree)
         return "ready", f"already there on feature/{feature}; kept as it is", root, tree
     if tree.exists() or tree.is_symlink() or tree.resolve() != tree:
         return "blocked", occupant(tree), root, tree
@@ -104,14 +124,37 @@ def assess(name, feature):
     if git(root, "show-ref", "--verify", "--quiet", branch_ref(feature))[0]:
         return ("blocked", f"branch feature/{feature} already exists in {root.name}, "
                 "with no worktree at the path", root, tree)
+    problem = conflict(ori_root, feature, root, tree)
+    if problem:
+        return "blocked", problem, root, tree
     return ("create", f"new branch feature/{feature} from origin/main, fetched when it is created",
             root, tree)
 
 
+def start_state(state):
+    """A start never pairs a worktree another process may be writing in."""
+    return "blocked" if state == "in-use" else state
+
+
 def plan(plan_root, feature):
     for name in grant.header_names(plan_root, feature):
-        state, note, _, tree = assess(name, feature)
-        emit(state, name, tree, note)
+        state, note, _, tree = assess(name, feature, plan_root)
+        emit(start_state(state), name, tree, note)
+    return 0
+
+
+SCOPE_STATES = {"ready": "verified", "create": "create", "in-use": "in-use", "blocked": "blocked"}
+
+
+def scope(plan_root, feature):
+    """The one list a builder's preview, launch and resume read, whatever the
+    builder: verified paths may be granted (Claude), passed as --add-dir (Codex)
+    or named in instructions (Pi); nothing else may."""
+    for name in grant.header_names(plan_root, feature):
+        state, note, _, tree = assess(name, feature, plan_root)
+        if state == "ready":
+            note = f"registered on feature/{feature} at its canonical path; no other grant or process"
+        emit(SCOPE_STATES[state], name, tree, note)
     return 0
 
 
@@ -126,7 +169,10 @@ def drop_left_branch(root, feature, commit):
 
 
 def prepare(plan_root, feature):
-    checked = [(name, *assess(name, feature)) for name in grant.header_names(plan_root, feature)]
+    checked = []
+    for name in grant.header_names(plan_root, feature):
+        state, note, root, tree = assess(name, feature, plan_root)
+        checked.append((name, start_state(state), note, root, tree))
 
     def stop(blocked):
         # Nothing has been created: show what blocks the start and what is ready.
@@ -282,8 +328,8 @@ def main(argv):
         READABLE = True
         argv = argv[:-1]
     try:
-        if len(argv) == 3 and argv[0] in ("plan", "prepare"):
-            action = plan if argv[0] == "plan" else prepare
+        if len(argv) == 3 and argv[0] in ("plan", "prepare", "scope"):
+            action = {"plan": plan, "prepare": prepare, "scope": scope}[argv[0]]
             return action(Path(argv[1]), argv[2])
         if len(argv) == 2 and argv[0] in ("list", "remove"):
             action = list_worktrees if argv[0] == "list" else remove
@@ -291,7 +337,7 @@ def main(argv):
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"Cannot prepare paired plugin worktrees: {exc}", file=sys.stderr)
         return 1
-    print("Usage: plugin-worktrees.py plan|prepare <plan-root> <feature> | list|remove <feature-root>",
+    print("Usage: plugin-worktrees.py plan|prepare|scope <plan-root> <feature> | list|remove <feature-root>",
           file=sys.stderr)
     return 1
 

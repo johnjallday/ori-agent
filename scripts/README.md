@@ -165,8 +165,9 @@ The established command names remain; missing/incompatible source fails without
 fetching or falling back. Legacy Away paths remain available to installed jobs.
 
 Ori owns `devtools-project.sh` / `lib/devtools-project.zsh`: same-repository
-local Claude profile provisioning, the [paired plugin worktrees](../docs/devtools.md#paired-plugin-worktrees-claude-code)
-`wt start` prepares and `wt done` removes (`lib/plugin-worktrees.py`; the harnesses
+local Claude profile provisioning, the [paired plugin worktrees](../docs/devtools.md#paired-plugin-worktrees)
+`wt start` prepares and `wt done` removes, and the one verified list of them every
+builder receives (`builder-scope`; `lib/plugin-worktrees.py`; the harnesses
 find them through `lib/paired-plugin-source.sh`), non-overwriting secret copy,
 picker/npm setup, isolated demo, and target pre-PR gates. Release implementation stays here. The canonical
 planning protocol and `.herdr/devflow.toml` also remain Ori-owned.
