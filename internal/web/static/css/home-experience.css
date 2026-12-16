@@ -80,7 +80,7 @@
   overflow-wrap: anywhere;
 }
 .ws-cmd .home-experience .home-experience-actions > button[data-home-press],
-.ws-cmd .home-experience-hero button[data-cmd-view-mode] {
+.ws-cmd .home-experience-hero button[data-home-press="continue"] {
   color: var(--ws-bg);
   background: var(--ws-faction);
   padding-inline: 1rem;
@@ -564,4 +564,26 @@ body:has(.ws-cmd .home-experience) #workspaceFolderAgentReport:has([data-folder-
 .ws-cmd .home-experience-shared small {
   display: block;
   color: var(--ws-ink-dim);
+}
+
+/* Leave space for the question and actions on the Overview. Keep the
+   launcher's full accessible name and the unread indicator. */
+body:has(.ws-cmd .home-experience) #personalAssistantLauncher {
+  padding: 0.3rem;
+}
+body:has(.ws-cmd .home-experience) #personalAssistantLauncher .personal-assistant-launcher__copy {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (max-width: 640px) {
+  .ws-cmd .home-experience-hero h2 {
+    max-width: calc(100% - 2.3rem);
+  }
+  .ws-cmd .home-experience-hero h2,
+  .ws-cmd .home-experience-hero .home-experience-actions {
+    scroll-margin-block: 5rem;
+  }
 }

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
+import { exerciseBase } from './helpers/music-base-experience';
 import { installLocalCdn } from './helpers/offline-cdn';
 import {
   openSongsList,
@@ -103,6 +104,17 @@ test('review the same workspace, then set up one song or the eligible songs toge
     const close = page.getByRole('button', { name: 'Close personal assistant', exact: true });
     if (await close.isVisible()) await close.click();
     await page.getByRole('button', { name: 'Open in chat', exact: true }).click();
+  }
+  const journey = process.env.ORI_HOME_FIRST_EXPERIENCE;
+  if (journey) {
+    expect(['manual', 'details']).toContain(journey);
+    expect(testDownload).toBe(false);
+    await exerciseBase({ page, request, home, card, details: journey === 'details', path });
+    expect((await get(ticketURL)).state_history).toEqual(history);
+    const kept = await get(notes + '/' + note.id);
+    expect(kept.content ?? kept.note?.content).toContain('original drum');
+    expect(manifest(path)).toEqual(before);
+    return;
   }
   await expect(press).toBeVisible({ timeout: 30_000 });
   await expect(card.getByRole('button', { name: 'Start setup', exact: true })).toHaveCount(0);

@@ -177,3 +177,37 @@ test('partial and disconnected results show only saved facts and no invented man
   assert.match(html, /Revise/);
   assert.doesNotMatch(html, /Lead manager|undefined|priority|>0 BPM/);
 });
+
+test('recovery uses the native mode switch only while setup is still pending', async t => {
+  const c = view();
+  c.homeExperience.setup = 'interrupted';
+  const moves = [];
+  c.setCommandViewMode = mode => moves.push(mode);
+  c.render = () => {};
+  c.container = { querySelector: () => null };
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    json: async () => ({ experience: c.homeExperience })
+  }));
+  let press;
+  bindExperience(c, {
+    matches: () => true,
+    isConnected: true,
+    addEventListener: (_, fn) => {
+      press = () =>
+        fn({
+          target: {
+            closest: () => ({
+              dataset: { homePress: 'continue' },
+              setAttribute() {},
+              removeAttribute() {}
+            })
+          }
+        });
+    }
+  });
+  await press();
+  c.homeExperience.setup = 'result';
+  await press();
+  assert.deepEqual(moves, ['map']);
+});

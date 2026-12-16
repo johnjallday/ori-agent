@@ -146,7 +146,7 @@ function actions(view) {
 function offersHTML(view) {
   if (view.read_only) return '<p>This Base is read-only.</p>';
   if (view.setup && view.setup !== 'result') {
-    return '<button type="button" data-cmd-view-mode="map">Continue setup on the Map</button>';
+    return '<button type="button" data-home-press="continue">Continue setup on the Map</button>';
   }
   const offers = actions(view);
   if (!offers.length) return '';
@@ -231,6 +231,10 @@ export function bindExperience(c, root) {
       !eligible(c)
     )
       return;
+    if (press === 'continue' && fresh?.setup && fresh.setup !== 'result' && !fresh.read_only) {
+      c.setCommandViewMode('map');
+      return;
+    }
     let review = null;
     if (fresh && press === 'list' && fresh.library.total)
       review = { type: OPEN_SONGS_EVENT, detail: {} };
