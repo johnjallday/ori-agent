@@ -476,6 +476,14 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         # A plan without the header names nothing, for every builder.
         (self.feature / "tasks" / plan.name).write_text("# Demo\n\n## Tasks\n")
         self.assertEqual(self.adapter("builder-scope", self.feature, "demo").stdout, "")
+        # An older adapter, one without the action, answers 2: the companion's
+        # signal to keep the existing single-worktree scope.
+        older = (ROOT / "scripts/devtools-project.sh").read_text()
+        start = older.index("  builder-scope)\n")
+        end = older.index("    ;;\n", start) + len("    ;;\n")
+        (self.feature / "scripts/devtools-project.sh").write_text(older[:start] + older[end:])
+        result = self.adapter("builder-scope", self.feature, "demo", status=2)
+        self.assertIn("Unknown project adapter action: builder-scope", result.stderr)
 
     def test_another_process_in_a_plugin_worktree_blocks_a_new_pairing(self):
         self.paired_fixture(self.MUSIC)
