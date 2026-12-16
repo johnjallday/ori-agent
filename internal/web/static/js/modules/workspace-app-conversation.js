@@ -435,6 +435,17 @@ function home(goal, who) {
 export function operationRoute(text, hasRecords, designing = false) {
   const goal = requestBody(text);
   if (!goal) return '';
+  // Intercept sensitive questions even while designing or when the Vault is
+  // locked. Never let a failed private route turn into a model request.
+  if (
+    /\b(?:unusual|unfamiliar merchants?|duplicate charges?|fees?|interest charges?|spending preferences?|remembered preferences?|recurring expenses?|price increases?|inactive projects?|long loans?|(?:cancel|stop)\b.*\bsubscription)\b/i.test(
+      goal
+    ) ||
+    /^(?:what|why|how|show|list|which|any|did|have|are|is|was|tell me|my)\b.*\b(?:interest|preferences?|subscriptions?|spending|charges?|merchants?|recurring|findings?)\b/i.test(
+      goal
+    )
+  )
+    return 'private';
   if (
     /[$€£]\s*\d|\b\d+\.\d{2}\b|\b(?:paid|pay|(?:record|log|schedule|scheduled|make|made|report)\b.*\bpayment|autopay|transfer|dispute|cancel (?:my |the )?(?:subscription|payment|card))\b/i.test(
       goal

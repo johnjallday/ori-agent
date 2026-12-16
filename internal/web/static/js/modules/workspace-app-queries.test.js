@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import { question, answer, refine } from './workspace-app-queries.js';
 
 const now = new Date(2030, 4, 1, 23);
+test('remembered classifications are reversible read projections, not collection edits', () => {
+  const values = { Name: 'Book' };
+  const state = {
+    active: { collection: 'Loans', fields: [] },
+    records: [{ id: 'one', values }],
+    labels: { one: { effect: 'apply', value: 'Interlibrary' } }
+  };
+  const label = () => answer(state, { kind: 'records' }).items[0].label;
+  assert.match(label(), /Classification: Interlibrary/);
+  assert.deepEqual(values, { Name: 'Book' });
+  state.labels.one.effect = 'suggest';
+  assert.doesNotMatch(label(), /Interlibrary/);
+});
+
 test('selection is scoped to IDs, not repeated display names', () => {
   const s = {
     active: { collection: 'Projects', fields: [], related: [{ name: 'Sessions' }] },
@@ -41,6 +55,46 @@ test('statement follow-ups preserve the account and require a disambiguated sele
 });
 const ask = (s, text) => answer(s, question(s, text, now), now);
 const items = values => values.map((values, i) => ({ id: String(i), values }));
+test('private questions respect account, calendar, prior decisions and rule effects', () => {
+  const state = {
+    active: { statements: true, fields: [] },
+    records: items([
+      { Account: 'Lime', Period: '2030-05' },
+      { Account: 'Red', Period: '2030-05' },
+      { Account: 'Lime', Period: '2030-04' }
+    ]),
+    facts: [{ remaining: 500 }, { remaining: 300 }, { remaining: 0 }],
+    findings: ['Interest', 'Fee', 'Fee'].map((kind, i) => ({
+      id: `f${i}`,
+      kind,
+      status: i === 1 ? 'dismissed' : '',
+      why: 'Check statement',
+      sources: [{ id: String(i), label: 'Posting' }]
+    })),
+    rules: [
+      { field: 'category', match: 'Amazon', account: 'a', effect: 'suggest', value: 'Books' }
+    ],
+    reminder_accounts: { a: 'Lime' }
+  };
+  const review = ask(state, 'Is there anything unusual this month?');
+  assert.deepEqual(
+    review.items.map(i => i.finding),
+    ['f0']
+  );
+  assert.match(ask(state, 'Which fees on Red?').items[0].label, /dismissed/);
+  state.facts[0].postings = [
+    { ref: 'f', status: 'Linked', cents: 210 },
+    { ref: 'other', status: 'Excluded', cents: 420 }
+  ];
+  state.findings[0].sources[0].ref = 'f';
+  assert.match(ask(state, 'How much did I pay in interest?').note, /Interest · \$2.10/);
+  assert.equal(ask(state, 'Show fees on Lime last month').items[0].finding, 'f2');
+  assert.match(
+    ask(state, 'What have you learned about my spending preferences?').items[0].label,
+    /Lime.*Amazon.*Suggest Category: Books/
+  );
+});
+
 test('local calendar, selected month and latest available are independent', () => {
   const dec = new Date(2030, 11, 1, 0, 1);
   const s = {

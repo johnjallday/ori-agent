@@ -10,9 +10,11 @@ import {
   groupRows,
   previous,
   transactionStatus,
+  recurringReport,
   statementPeriod
 } from './workspace-app-reports.js';
 
+import { classifiedRows, describeRule } from './workspace-app-private.js';
 export { localDay };
 const money = cents => `$${format(BigInt(cents))}`;
 const monthNames =
@@ -71,6 +73,13 @@ export function question(state, text, now = new Date(), selection = {}) {
     .trim()
     .replace(/[?.!]+$/, '');
   const rows = state.records || [];
+  if (/\b(?:preferences?|learned|remembered|remember about|my rules|aliases)\b/.test(t))
+    return { kind: 'preferences' };
+  const activity =
+    /\b(?:unusual|suspicious|unfamiliar|activity|findings?|inactive|long loans?|new merchants?|duplicates?|interest|fees?)\b/.test(
+      t
+    );
+  if (activity && !d.statements) return { kind: 'activity' };
   const month = calendarPeriod(t, now);
   if (month === null) return invalidDate;
   const matches = d.statements ? matchingAccounts(state, t) : [];
@@ -97,6 +106,15 @@ export function question(state, text, now = new Date(), selection = {}) {
         : month.slice(0, 7) || selection.month || localDay(now).slice(0, 7)
     };
     let kind;
+    if (activity) {
+      const types = [];
+      if (/\bfees?\b/.test(t)) types.push('Fee');
+      if (/\binterest\b/.test(t)) types.push('Interest');
+      if (/\bduplicates?\b/.test(t)) types.push('Possible duplicate');
+      if (/\b(?:new|unfamiliar) merchants?\b/.test(t)) types.push('Unfamiliar merchant');
+      const query = { kind: 'activity', ...scope, types };
+      return matches.length > 1 ? { kind: 'accounts', query } : query;
+    }
     if (
       /\b(unreviewed|not reviewed|haven['’]t (?:i )?reviewed|need review|missing|incomplete|coverage|pending|duplicates?)\b/.test(
         t
@@ -105,7 +123,7 @@ export function question(state, text, now = new Date(), selection = {}) {
       kind = 'review';
     else if (/\b(subscriptions?|recurring|more expensive|price increases?)\b/.test(t))
       kind = 'recurring';
-    else if (/\b(spend|spent|spending|category chart)\b/.test(t)) kind = 'spending';
+    else if (/\b(spend|spent|spending|category (?:chart|changes?))\b/.test(t)) kind = 'spending';
     else if (
       /\b(owe|owed|outstanding|balances?|deposits?|payments?|paid)\b/.test(t) ||
       latest ||
@@ -117,7 +135,8 @@ export function question(state, text, now = new Date(), selection = {}) {
         kind,
         ...scope,
         increases: /expensive|increase/.test(t),
-        compare: /\bcompare\b/.test(t)
+        savings: /\b(?:save|savings)\b/.test(t),
+        compare: /\b(?:compare|changes?|changed|difference|increase|decrease)\b/.test(t)
       };
       return matches.length > 1 ? { kind: 'accounts', query } : query;
     }
@@ -182,6 +201,8 @@ export function refine(state, text, context, now = new Date(), selection = {}) {
   if (/^(?:that one|this one|(?:show me |show )?(?:the |its )?details)$/.test(t)) {
     return pick ? { kind: 'detail', id: pick } : { kind: 'choose', ids };
   }
+  if (/\b(?:preferences?|learned|inactive|unusual|findings?)\b/.test(t))
+    return question(state, text, now, selection);
   const linked = state.active.related?.find(col =>
     t.split(/[^\p{L}]+/u).includes(col.name.toLowerCase())
   );
@@ -351,28 +372,7 @@ function ledger(state, query) {
       items: data.gaps
     };
   }
-  if (kind === 'recurring') {
-    const items = [];
-    let comparable = false;
-    for (const bill of bills)
-      for (const pair of state.candidates?.[bill.id] || []) {
-        comparable = true;
-        if (query.increases && pair.after.cents <= pair.before.cents) continue;
-        const label = `${bill.values.Account} · ${pair.merchant} · ${money(pair.before.cents)} → ${money(pair.after.cents)}`;
-        items.push(
-          { id: bill.id, label: `${label} · ${pair.after.date} (${pair.after.ref})` },
-          {
-            id: pair.prior_id,
-            label: `Earlier charge · ${pair.merchant} · ${pair.before.date} (${pair.before.ref})`
-          }
-        );
-      }
-    return {
-      title: `Recurring-charge candidates${query.increases ? ' · increases' : ''} · ${month}`,
-      note: `${items.length ? 'Not confirmed subscriptions.' : comparable ? 'No increase among comparable candidates.' : 'Insufficient evidence for a match.'} Only unique posted charges in adjacent reviewed months.`,
-      items
-    };
-  }
+  if (kind === 'recurring') return recurringReport(scope, query);
   if (!data.expected)
     return {
       title: 'Unknown · no matching accounts',
@@ -421,7 +421,67 @@ function ledger(state, query) {
 
 export function answer(state, query, now = new Date()) {
   const d = state.active;
-  let rows = state.records || [];
+  let rows = d.statements ? state.records || [] : classifiedRows(state, state.records || []);
+  if (query.kind === 'preferences') {
+    const rules = (state.rules || []).map(p => ({ label: describeRule(state, p) }));
+    for (const [id, name] of Object.entries(state.reminder_accounts || {}))
+      if (state.muted?.[id]) rules.push({ label: `${name} · Reminders muted` });
+    return {
+      title: 'Remembered preferences',
+      note: rules.length
+        ? 'Only explicit choices in this workspace. One-off corrections override account and workspace rules.'
+        : 'No saved preferences here. Teach a preference from an entry.',
+      items: rules,
+      preferences: true
+    };
+  }
+  if (query.kind === 'activity') {
+    const scope = rows.filter(
+      r =>
+        !d.statements ||
+        (!r.deposit &&
+          r.values.Period === query.month &&
+          (!query.filter || account(r) === query.filter))
+    );
+    const records = new Map(scope.map(r => [r.id, r]));
+    if (!d.statements)
+      for (const row of Object.values(state.children || {}).flat()) records.set(row.id, row);
+    const items = [];
+    const charges = new Map();
+    for (const f of state.findings || []) {
+      const r = records.get(f.sources[0].id);
+      if (!r || (query.types?.length ? !query.types.includes(f.kind) : f.status)) continue;
+      if (query.types?.length && ['Interest', 'Fee'].includes(f.kind)) {
+        const p = state.facts[r.id].postings?.find(p => p.ref === f.sources[0].ref);
+        if (p?.status === 'Linked')
+          charges.set(f.kind, (charges.get(f.kind) || 0n) + BigInt(p.cents));
+      }
+      const label = d.statements
+        ? r.values.Account
+        : r.values.Name || r.values.Title || d.collection;
+      items.push({
+        finding: f.id,
+        label: `${f.kind} · ${label}${f.status ? ' · ' + f.status : ''} · ${f.why} ${f.sources.map(s => s.label).join(' · ')}`
+      });
+    }
+    const title = `Activity review${query.month ? ' · ' + query.month : ''} · ${items.length} matching`;
+    if (!query.types?.length || query.types.includes('Unfamiliar merchant')) {
+      for (const [id, r] of records)
+        if (state.history_gaps?.[id])
+          items.push({
+            label: `${r.values.Account || r.values.Name || d.collection} · ${state.history_gaps[id]}`
+          });
+    }
+    if (d.statements)
+      for (const e of statementPeriod(state, query.month, query.filter).evidence)
+        if (!e.id) items.push(e);
+    const amounts = [...charges].map(([kind, cents]) => `${kind} · ${money(cents)}`).join(' · ');
+    return {
+      title,
+      note: `${amounts ? `Known linked charges only · ${amounts}. Not proof of payment. ` : ''}${!records.size ? 'Insufficient history. ' : ''}Based on available records, not proof of wrongdoing. Open a finding to review sources.`,
+      items
+    };
+  }
   if (query.kind === 'unsupported') return { title: 'Not available here', note: query.message };
   if (query.kind === 'choose')
     return {
@@ -452,7 +512,7 @@ export function answer(state, query, now = new Date()) {
     return {
       title: `${query.collection} · ${children.length} linked`,
       note,
-      items: children.map(source)
+      items: classifiedRows(state, children).map(source)
     };
   }
   if (['spending', 'recurring', 'review', 'balances'].includes(query.kind)) {

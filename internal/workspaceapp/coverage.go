@@ -10,7 +10,7 @@ import (
 
 // An imported positive amount is not necessarily a purchase. Never use a
 // display correction to turn a payment or balance line into spending.
-var nonPurchase = regexp.MustCompile(`(?i)\b(?:payments?|auto[ -]?pay|(?:statement|new|previous|opening|closing) balance)\b`)
+var nonPurchase = regexp.MustCompile(`(?i)\b(?:payments?|auto[ -]?pay|balances?)\b`)
 
 // Inspection, the completeness of the purchase set and the outstanding
 // balance answer different questions. These reasons are private projections,
