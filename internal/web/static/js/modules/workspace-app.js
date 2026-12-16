@@ -1,6 +1,6 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
 import { fileControls } from './workspace-app-files.js';
-import { describeRule, preferenceControls } from './workspace-app-private.js';
+import { describeRule, preferenceControls, findingControls } from './workspace-app-private.js';
 const preferences = () =>
   preferenceControls(
     { el, field, row, note, button, details, input, select, change, request },
@@ -1047,7 +1047,11 @@ function draw() {
       )
     );
   }
-  if (state.active) root.append(preferences().panel());
+  if (state.active)
+    root.append(
+      preferences().panel(),
+      findingControls({ el, note, button, row, details, change, request }, state)
+    );
   if (proof && state.active) root.append(records());
   if (state.active?.program) {
     const program = state.active.program;

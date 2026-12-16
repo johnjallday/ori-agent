@@ -102,7 +102,14 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await upload(1, '04', ['a1,Amazon,@,20.00', 'c1,CloudMusic,@,9.00']);
     await teach('a1', 'category', 'Shopping');
     await upload(1, '05', ['a2,Amazon,@,22.00', 'c2,CloudMusic,@,12.00']);
-    await upload(2, '05', ['a3,Amazon,@,22.00']);
+    const flags = [
+      'a3,Amazon,@,22.00',
+      'f1,Late fee,@,4.00',
+      'i1,Interest charge,@,1.00',
+      'd1,Corner Cafe,@,6.00',
+      'd2,Corner Cafe,@,6.00'
+    ];
+    await upload(2, '05', flags);
     await expect(charge('a2')).toContainText('Shopping');
     await expect(charge('a3')).not.toContainText('Shopping');
     await teach('a1', 'category', 'Gifts', 'once');
@@ -125,6 +132,31 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await expect(charge('a1')).toContainText('Gifts');
     await expect(charge('a2')).toContainText('Original: Amazon');
     await expect(charge('a2')).not.toContainText('Household');
+    const activity = pane.locator('#activity-review');
+    const signal = (kind: string) =>
+      activity.locator(':scope > details[data-finding]').filter({ hasText: kind }).first();
+    await expand('Activity review');
+    for (const kind of ['Interest', 'Fee', 'Possible duplicate'])
+      await signal(kind).locator('summary').click();
+    await expect(activity).toContainText('Insufficient history');
+    await snap('fee', signal('Fee'));
+    await snap('interest', signal('Interest'));
+    await snap('duplicate', signal('Possible duplicate'));
+    await press('Dismiss finding', signal('Fee'));
+    await upload(2, '05', flags);
+    await expand('Activity review');
+    await expect(signal('Fee')).toHaveCount(0);
+    await expand('Previous decisions', activity);
+    await expect(activity).toContainText('dismissed');
+    await snap('replay', activity);
+    await signal('Interest').locator('summary').click();
+    await press('Acknowledge', signal('Interest'));
+    await upload(2, '05', ['f1,Late fee,@,7.00']);
+    await expand('Activity review');
+    await expect(signal('Interest')).toHaveCount(0);
+    await signal('Fee').locator('summary').click();
+    await expect(signal('Fee')).toContainText('conflicting alternatives: 1');
+    await snap('changed', signal('Fee'));
     expect(leaks).toEqual([]);
     expect(wire.observed.leaked).toBe(false);
   } finally {

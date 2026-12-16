@@ -84,6 +84,7 @@ type choice struct {
 }
 type response struct {
 	State
+	reviewList
 	Scope      string                          `json:"scope,omitempty"` // Private view receipt; never part of a design or stored state.
 	Accounts   map[string]string               `json:"reminder_accounts,omitempty"`
 	Labels     map[string]preference           `json:"labels,omitempty"`
@@ -127,6 +128,7 @@ func (h *Handler) sign(owner string, ws *workspace.Workspace, c command, d Desig
 	return hex.EncodeToString(mac.Sum(nil))
 }
 func (out response) render(w http.ResponseWriter) {
+	out.reviewList = out.State.reviewList(time.Now())
 	if out.Active != nil && !out.Active.Statements {
 		out.Labels = out.localLabels()
 	}
@@ -349,7 +351,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	if checking || c.Action == "confirm-record" {
 		// The private record page opened from HQ has no iframe proof. Only
 		// its explicit statement controls may use its unlock-bound scope.
-		standalone := c.Scope != "" && (c.Mode == "payment" || c.Mode == "coverage" || c.Mode == "preference")
+		standalone := c.Scope != "" && (c.Mode == "payment" || c.Mode == "coverage" || c.Mode == "preference" || c.Mode == "finding")
 		if out.Active == nil || c.surface == "" && !standalone {
 			conflict(w)
 			return
@@ -362,7 +364,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		}
 		c.Action, c.Mode = c.Mode, ""
 		switch c.Action {
-		case "save", "expense", "reviewed", "due", "payment", "coverage", "preference":
+		case "save", "expense", "reviewed", "due", "payment", "coverage", "preference", "finding":
 		case "link-charge":
 			c.Mode = "include"
 		default:
@@ -430,12 +432,16 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		out.ToolMode = c.Mode
 	case "setup":
 		err = out.setup(c)
-	case "preference":
+	case "preference", "finding":
 		if receipt == "" {
-			bad(w, 400, "Review the preference first.")
+			bad(w, 400, "Review the decision first.")
 			return
 		}
-		err = out.preference(c)
+		if c.Action == "preference" {
+			err = out.preference(c)
+		} else {
+			err = out.reviewFinding(c, time.Now())
+		}
 	case "payment", "coverage":
 		if receipt == "" {
 			bad(w, 400, "Review the statement change first.")

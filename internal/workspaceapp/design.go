@@ -53,6 +53,7 @@ type Record struct {
 }
 
 type State struct {
+	Reviews     map[string]string         `json:"reviews,omitempty"`
 	Rules       []preference              `json:"rules,omitempty"`
 	Muted       map[string]bool           `json:"muted,omitempty"`
 	Mappings    map[string]map[string]int `json:"mappings,omitempty"`

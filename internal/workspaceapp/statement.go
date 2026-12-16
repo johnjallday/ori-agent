@@ -36,6 +36,7 @@ type Evidence struct {
 	ConfirmedAt    *time.Time            `json:"confirmed_at,omitempty"`
 	FilePurchases  bool                  `json:"file_purchases,omitempty"`
 	IssuerComplete bool                  `json:"issuer_complete,omitempty"`
+	Alternatives   map[string]int        `json:"alternatives,omitempty"`
 	Conflicts      map[string]bool       `json:"conflicts,omitempty"`
 	Origins        map[string]string     `json:"origins,omitempty"`
 	Links          map[string]chargeLink `json:"links,omitempty"`

@@ -15,6 +15,80 @@ export function describeRule(state, p) {
   return `${scope} · “${p.match}” · ${p.paused ? 'Paused · ' : ''}${p.effect === 'apply' ? 'Apply' : 'Suggest'} ${fields[p.field]}: ${p.value}`;
 }
 
+export function revealPrivate(target) {
+  if (!target) return;
+  for (let node = target; node; node = node.parentElement) {
+    if (node.tagName === 'DETAILS') node.open = true;
+    node.hidden = false;
+    node.classList.remove('other-direction');
+  }
+  target.tabIndex = -1;
+  requestAnimationFrame(() => {
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  });
+}
+
+export function revealSource({ id, ref }) {
+  const record = [...document.querySelectorAll('article[data-decision]')].find(
+    n => n.dataset.decision === id
+  );
+  if (!record) return;
+  const entry = ref && [...record.querySelectorAll('[data-ref]')].find(n => n.dataset.ref === ref);
+  revealPrivate(entry || record);
+}
+
+export function findingControls(ui, state) {
+  const { el, note, button, row, details } = ui;
+  const findings = state.findings || [];
+  const pane = details(`Activity review · ${findings.filter(f => !f.status).length} open`);
+  pane.id = 'activity-review';
+  pane.append(
+    note(
+      'Signals to check, not proof of wrongdoing. Open a source to correct its details. Acknowledging or dismissing never changes a record.'
+    )
+  );
+  const records = new Map(
+    [...(state.records || []), ...Object.values(state.children || {}).flat()].map(r => [r.id, r])
+  );
+  const name = id => {
+    const r = records.get(id);
+    return r?.evidence
+      ? `${r.values.Account} · ${r.values.Period}`
+      : r?.values.Name || r?.values.Title || id.slice(0, 8);
+  };
+  const history = details('Previous decisions');
+  for (const f of findings) {
+    const entry = details(`${f.kind} · ${name(f.sources[0].id)} · ${f.status || 'Open'}`);
+    entry.dataset.finding = f.id;
+    entry.append(el('p', f.why));
+    const decide = async status => {
+      const snapshot = { mode: 'finding', id: f.id, values: { status } };
+      const { review } = await ui.request('check-record', snapshot);
+      if (entry.isConnected) await ui.change('confirm-record', { ...snapshot, review });
+    };
+    for (const source of f.sources)
+      entry.append(row(button(`${name(source.id)} · ${source.label}`, () => revealSource(source))));
+    if (f.status) {
+      entry.append(button('Reopen decision', () => decide('open')));
+      history.append(entry);
+    } else {
+      entry.append(
+        row(
+          button('Acknowledge', () => decide('acknowledged')),
+          button('Dismiss finding', () => decide('dismissed'))
+        )
+      );
+      pane.append(entry);
+    }
+  }
+  for (const [id, reason] of Object.entries(state.history_gaps || {}))
+    pane.append(note(`${name(id)} · ${reason}`));
+  if (!findings.length) pane.append(note('No signals from the available evidence.'));
+  if (history.childElementCount > 1) pane.append(history);
+  return pane;
+}
+
 export function preferenceControls(ui, state) {
   const { el, note, row, field, button, input, select, details } = ui;
   async function save(id, values, collection) {
