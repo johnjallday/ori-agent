@@ -21,6 +21,8 @@ export function browserPanel(ui, state, available) {
     ),
     body
   );
+  const manage = mode => change('browser', { mode, id: saved.id, parent: saved.parent });
+  const revoke = () => button('Revoke procedure · keep records', () => manage('revoke'));
   async function read(teaching) {
     const parent = saved?.parent ?? (card ? destination.value : '');
     if (card && !parent) throw Error('Choose the local card for this fictional statement.');
@@ -29,11 +31,16 @@ export function browserPanel(ui, state, available) {
     const id = saved?.id;
     body.replaceChildren(note('Waiting for you in the temporary browser…'));
     try {
-      const { review, reading, changes } = await request('browser', {
+      const { review, reading, changes, stopped } = await request('browser', {
         mode: teaching ? 'teach' : 'read',
         parent,
         id
       });
+      if (stopped) {
+        await change('open');
+        revealPrivate(document.querySelector('.browser-reader'), report);
+        return;
+      }
       const decide = mode => ({ mode, parent, id, review });
       body.replaceChildren(
         el('h4', `${teaching ? 'Test read' : 'Private preview'} → ${target} · nothing imported`),
@@ -60,7 +67,8 @@ export function browserPanel(ui, state, available) {
           button(teaching ? 'Discard selection' : 'Decline browser import', async () => {
             await request('browser', decide('discard'));
             show();
-          })
+          }),
+          ...(saved ? [revoke()] : [])
         )
       );
       revealPrivate(panel, report);
@@ -71,7 +79,33 @@ export function browserPanel(ui, state, available) {
   }
   function show() {
     body.replaceChildren();
-    if (saved) body.append(el('p', `Saved → ${saved.name} · ${saved.plan.fields.join(', ')}`));
+    if (saved) {
+      body.append(el('p', `Saved → ${saved.name} · ${saved.plan.fields.join(', ')}`));
+      if (saved.paused) body.append(el('strong', 'Paused · no reads'));
+      if (saved.failed)
+        body.append(
+          el('strong', `Stale · ${saved.stop} · ${new Date(saved.failed).toLocaleString()}`)
+        );
+      if (saved.imported) {
+        const date = new Date(saved.imported);
+        const stale = Date.now() - date.getTime() > 30 * 86400000;
+        body.append(note(`${stale ? 'Stale · ' : ''}Last import · ${date.toLocaleString()}`));
+      } else body.append(note('No browser imports yet.'));
+      const controls = row();
+      if (available && !saved.paused)
+        controls.append(
+          button('Open for one read', () => read(false), true),
+          button('Reteach fields', () => read(true))
+        );
+      if (available)
+        controls.append(
+          button(saved.paused ? 'Resume procedure' : 'Pause procedure', () =>
+            manage(saved.paused ? 'resume' : 'pause')
+          )
+        );
+      controls.append(revoke());
+      body.append(controls);
+    }
     if (!available) {
       body.append(note('Browser unavailable. Use manual entry or a local file instead.'));
       return;
@@ -83,8 +117,6 @@ export function browserPanel(ui, state, available) {
       }
       if (card) body.append(field('Save readings to', destination));
       body.append(button('Teach in temporary browser', () => read(true)));
-    } else {
-      body.append(button('Open for one read', () => read(false)));
     }
   }
   show();

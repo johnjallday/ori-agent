@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { prepareWorkspaceDemo } from './helpers/workspace-activation';
 import { watchDesignModel } from './helpers/workspace-design-model';
@@ -49,7 +50,7 @@ test('teach and review private WebKit readings', async ({ page, request, baseURL
     await page.locator('#personalAssistantForm [type="submit"]').click();
   };
   try {
-    await prepareWorkspaceDemo(page, request, model);
+    const unlock = await prepareWorkspaceDemo(page, request, model);
     await create('Personal Finance');
     const card = page.locator('.workspace-design').last();
     await card.getByLabel('Credit cards', { exact: true }).check();
@@ -89,10 +90,69 @@ test('teach and review private WebKit readings', async ({ page, request, baseURL
     await snap('read');
     await press('Decline browser import');
     await expect(pane.locator('article')).toHaveCount(0);
+    await press('Manage connections');
+    const bridge = pane.locator('.source-connections');
+    await expect(bridge).toContainText('Fictional Bridge · offline demo');
+    await press('Set up Bridge');
+    await bridge
+      .getByLabel('One-use Bridge setup token')
+      .fill(
+        Buffer.from('https://bridge.simplefin.org/simplefin/claim/ori-fiction').toString('base64')
+      );
+    await press('Inspect accounts');
+    await bridge.locator('select').first().selectOption({ index: 1 });
+    await press('Connect selected');
+    await press('Refresh selected accounts');
+    await bridge.getByLabel('Include Cedar Books').check();
+    await bridge.getByLabel('Statement month').first().fill('2030-05');
+    await press('Review selected purchases');
+    await press('Import reviewed purchases');
+    const charges = pane.locator('details[data-ref]');
+    await charges.locator(':scope > summary').click();
+    await charges.getByRole('textbox', { name: 'Merchant', exact: true }).fill('Cedar Library');
+    await press('This charge only', charges);
+    await expand('Sources & privacy');
     await press('Open for one read');
+    await expect(panel).toContainText('No additional purchase');
+    await snap('overlap');
     await press('Confirm browser import');
     await expect(pane).toContainText('Still owed · 120.00');
-    await expect(pane).toContainText('Observed · unverified');
+    await expect(charges).toHaveCount(1);
+    await expect(charges).toContainText('Cedar Library');
+    await say('Pay off my credit card');
+    await expect(pane.locator('.record-answer')).toContainText('I can’t make payments');
+    await press('Pause procedure');
+    await expect(panel.getByText('Open for one read')).toHaveCount(0);
+    await snap('paused');
+    await press('Resume procedure');
+    await press('Open for one read');
+    await expect(panel).toContainText('Changed or ambiguous layout');
+    await snap('stale');
+    await press('Reteach fields');
+    await press('Save procedure only');
+    await press('Open for one read');
+    await expect(panel).toContainText('Private preview');
+    await press('Revoke procedure · keep records');
+    await expect(panel).not.toContainText('Confirm browser import');
+    await expect(charges).toHaveCount(1);
+    await snap('revoked');
+    const frame = page.locator('iframe.workspace-records');
+    const [, vault] = decodeURIComponent((await frame.getAttribute('src'))!.split('#')[1]).split(
+      ':'
+    );
+    await panel.getByLabel('Save readings to').selectOption({ index: 1 });
+    await panel.getByText('Teach in temporary browser').click();
+    await expect(panel).toContainText('Waiting for you');
+    const atSignIn = () => spawnSync('pgrep', ['-f', '/bin/ori-reader-test wait$']).status === 0;
+    await expect.poll(atSignIn).toBe(true);
+    expect((await request.post(`/api/vault/lock?vault_id=${vault}`)).ok()).toBe(true);
+    await expect.poll(atSignIn).toBe(false);
+    await expect(frame).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('locked.png') });
+    await unlock(vault);
+    await page.reload();
+    await expect(charges).toHaveCount(1);
+    await expect(pane).toContainText('Still owed · 120.00');
     await create('Library loans');
     await button('I only borrow').click();
     await button('Build it').click();

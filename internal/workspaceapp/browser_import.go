@@ -1,7 +1,6 @@
 package workspaceapp
 
 import (
-	"errors"
 	"strings"
 	"time"
 )
@@ -37,6 +36,7 @@ func (s *State) importReading(p browserProcedure, result observation) ([]string,
 		}
 	}
 	var proof Evidence
+	var skipped string
 	if purchase := v["Purchases"]; len(purchase) > 0 {
 		parts := strings.Split(purchase[0], " · ")
 		if len(parts) != 3 || strings.TrimSpace(parts[1]) == "" || len(parts[1]) > 80 {
@@ -55,18 +55,29 @@ func (s *State) importReading(p browserProcedure, result observation) ([]string,
 				continue
 			}
 			for _, old := range r.Evidence.Charges {
-				if overlaps(c, old) && (old.Ref != c.Ref || r.Values["Period"] != values["Period"]) {
-					return nil, errors.New("possible duplicate purchase. Reteach without purchases")
+				// No cross-provider identity guess, even if only one row looks
+				// similar. Explicitly omit this observation in the preview.
+				if overlaps(c, old) || old.Ref == c.Ref && r.Values["Period"] == values["Period"] {
+					skipped = "Possible overlap · keep saved purchases and corrections. No additional purchase"
 				}
 			}
 			for _, m := range r.Manual {
 				if overlaps(c, Charge{Date: m.Date, Merchant: m.Merchant, Cents: m.Cents}) {
-					return nil, errors.New("possible manual duplicate. Reteach without purchases")
+					skipped = "Possible manual overlap · keep manual details. No additional purchase"
 				}
 			}
 		}
-		proof.Charges = []Charge{c}
+		if skipped == "" {
+			proof.Charges = []Charge{c}
+		}
 	}
 	event := sourceEvent{Source: browserSource, Coverage: "Observation only · " + strings.Join(p.Plan.Fields, ", "), Partial: true}
-	return s.reconcileStatement(values, proof, p.Parent, false, event, "", "")
+	if skipped != "" {
+		event.Coverage += " · purchase omitted"
+	}
+	lines, err := s.reconcileStatement(values, proof, p.Parent, false, event, "", "")
+	if skipped != "" {
+		lines = append(lines, skipped)
+	}
+	return lines, err
 }

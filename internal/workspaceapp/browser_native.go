@@ -63,6 +63,7 @@ func (o observation) matches(request readingPlan) bool {
 }
 
 var readerBinary = "ori-reader"
+var readerScenario = func(readingPlan) []string { return nil }
 
 func nativeReaderPath() string {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || os.Getenv("ORI_DISABLE_READER") == "1" {
@@ -87,7 +88,7 @@ func runNativeReader(ctx context.Context, plan readingPlan) observation {
 		return observation{Stop: "unsupported"}
 	}
 	// #nosec G204 -- only the fixed sibling of the running server, never PATH or request input.
-	cmd := exec.CommandContext(ctx, path)
+	cmd := exec.CommandContext(ctx, path, readerScenario(plan)...)
 	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir()}
 	cmd.Dir = "/"
 	// Keep stdin open as a parent-liveness lease. Never attach a terminal or

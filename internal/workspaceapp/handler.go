@@ -427,6 +427,9 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		out.Previous, out.Active = out.Active, c.Proposal
 		out.ToolMode = "off"
 		out.Routine = nil
+		if out.Browser != nil {
+			out.Browser.Paused = true
+		}
 		for _, p := range out.Sources {
 			p.Mode = "off"
 			p.Preview = nil

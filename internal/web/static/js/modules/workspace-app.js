@@ -639,12 +639,16 @@ function sourceInfo(d) {
         proof
       )
     );
-    if (proof && !d.manual_only && (d.statements || d.fields.some(f => f.name === 'Returned'))) {
+    if (
+      proof &&
+      (state.browser ||
+        (!d.manual_only && (d.statements || d.fields.some(f => f.name === 'Returned'))))
+    ) {
       pane.append(
         browserPanel(
           { el, field, row, note, button, select, request, change, report },
           state,
-          info.browser_available
+          info.browser_available && !d.manual_only
         )
       );
     }
@@ -1175,6 +1179,7 @@ async function checkAccess() {
     const current = await request('access');
     if (!busy && current.revision !== state.revision) {
       questions?.reset();
+      root.querySelector('.browser-reader')?.remove();
       warn('Updated elsewhere. Close and reopen to see changes.');
     }
   } catch {
