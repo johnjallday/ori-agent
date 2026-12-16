@@ -11,6 +11,42 @@ import (
 	"testing"
 )
 
+func TestLibraryFolderShelfWithoutSearchGrants(t *testing.T) {
+	f := setup(t)
+	f.Librarian = func(_ context.Context, owner, id string) string {
+		if owner == "local" && id == "studio" {
+			return "Arthur"
+		}
+		return ""
+	}
+	f.FolderShelf = func(owner, id string) *FolderShelf {
+		if owner != "local" || id != "studio" {
+			t.Fatal("foreign shelf")
+		}
+		return &FolderShelf{ID: "shortcut", Title: "Music Production"}
+	}
+	for _, action := range []string{"shelves", "search", "overview"} {
+		req := LibraryRequest{Action: action, Workspace: "studio", Term: "PRODUCTION"}
+		if _, err := f.Library(t.Context(), "foreign", req); err == nil {
+			t.Fatal("foreign owner")
+		}
+		got, err := f.Library(t.Context(), "local", req)
+		must(t, err)
+		shelf := got.FolderShelf
+		if action == "overview" {
+			shelf = got.Overview.FolderShelf
+		}
+		if shelf == nil || shelf.ID != "shortcut" || len(got.Folders)+len(got.Views)+len(got.Hits) != 0 {
+			t.Fatal(action, got)
+		}
+	}
+	got, err := f.Library(t.Context(), "local", LibraryRequest{Action: "search", Workspace: "studio", Term: "unrelated"})
+	must(t, err)
+	if got.FolderShelf != nil {
+		t.Fatal("unrelated match")
+	}
+}
+
 func TestLibraryOverviewProjectsOnlyCurrentApprovedFacts(t *testing.T) {
 	f, req := librarySetup(t)
 	ctx := t.Context()

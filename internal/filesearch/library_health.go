@@ -111,13 +111,14 @@ func (s *Service) confirmDeadline(ctx context.Context, owner string, r LibraryRe
 // LibraryOverview contains only display facts from already approved sources.
 // Like the notice board, verify each indexed version without reading contents.
 type LibraryOverview struct {
-	Filenames   bool     `json:"filenames"`
-	Content     bool     `json:"content"`
-	Partial     bool     `json:"partial"`
-	Unavailable bool     `json:"unavailable"`
-	Recent      []string `json:"recent,omitempty"`
-	Collections []string `json:"collections,omitempty"`
-	Dates       []string `json:"dates,omitempty"`
+	FolderShelf *FolderShelf `json:"folder_shelf,omitempty"`
+	Filenames   bool         `json:"filenames"`
+	Content     bool         `json:"content"`
+	Partial     bool         `json:"partial"`
+	Unavailable bool         `json:"unavailable"`
+	Recent      []string     `json:"recent,omitempty"`
+	Collections []string     `json:"collections,omitempty"`
+	Dates       []string     `json:"dates,omitempty"`
 }
 
 func (s *Service) libraryBoard(ctx context.Context, owner string, r LibraryRequest) (LibraryResult, error) {

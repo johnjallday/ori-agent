@@ -10,11 +10,12 @@ import (
 // Each decision describes a complete virtual view of this report's one
 // suggestion. Undo marks the latest decision; history never grants access.
 type FolderDecision struct {
-	Action  string    `json:"action"`
-	Name    string    `json:"name,omitempty"`
-	Folders []string  `json:"folders,omitempty"`
-	At      time.Time `json:"at"`
-	Undone  bool      `json:"undone,omitempty"`
+	CollectionID string    `json:"collection_id,omitempty"`
+	Action       string    `json:"action"`
+	Name         string    `json:"name,omitempty"`
+	Folders      []string  `json:"folders,omitempty"`
+	At           time.Time `json:"at"`
+	Undone       bool      `json:"undone,omitempty"`
 }
 
 func lastDecision(history []FolderDecision) *FolderDecision {
@@ -27,6 +28,13 @@ func lastDecision(history []FolderDecision) *FolderDecision {
 }
 
 func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsChoice, now time.Time) error {
+	if q.CollectionAction() {
+		return r.decideCollection(a, view, q, now)
+	}
+	// Older report clients cannot overwrite or undo a Library decision.
+	if view.Group != nil && view.Group.CollectionID != "" {
+		return ErrWrongState
+	}
 	if q.Action != "keep" && (len(q.Folders) != 0 || q.Name != "") {
 		return ErrWrongState
 	}
@@ -77,9 +85,13 @@ func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsC
 	default:
 		return ErrWrongState
 	}
+	d.appendDecision(decision)
+	return nil
+}
+
+func (d *DocumentsLook) appendDecision(decision FolderDecision) {
 	d.Decisions = append(d.Decisions, decision)
 	if len(d.Decisions) > 20 {
 		d.Decisions = d.Decisions[1:]
 	}
-	return nil
 }

@@ -127,7 +127,11 @@ export function librarySummary(view) {
     title: 'Search documents',
     note: view.partial ? `Some sources are incomplete. ${note}` : note,
     rows: (view.recent || []).map(name => [name, 'Recently modified']),
+    collection: view.folder_shelf?.id,
     links: [
+      ...(view.folder_shelf
+        ? [['collection', 'Folder collection', [view.folder_shelf.title]]]
+        : []),
       ['shelves', 'Collections', view.collections],
       ['board', 'Dates to review', view.dates]
     ]
@@ -192,6 +196,7 @@ const rooms = {
       openDocumentsLibrary(c.page, origin(), {
         quickManager: room.dir.overview_room?.kind === 'documents' ? { name: room.manager } : null,
         term: action === 'open' ? room.query?.trim() : '',
+        collection: action === 'collection' ? room.summary.collection : null,
         room: action,
         opener: origin,
         onReturn: back
@@ -229,7 +234,7 @@ export function interiorHTML(c) {
     <header>${face}<div><h2 id="interior-title">${title}</h2><span>${text(room.manager)}</span></div>
       <button type="button" data-interior-action="chat" hidden aria-label="Chat with ${text(room.manager)}"><i class="bi bi-chat-dots" aria-hidden="true"></i> Chat</button></header>
     <div class="wi-desk"><div role="status"></div>
-    ${room.kind === 'documents' ? '<input data-interior-search type="search" maxlength="128" aria-label="Search documents" placeholder="Filename or passage">' : ''}
+    ${room.kind === 'documents' ? '<input data-interior-search type="search" maxlength="128" aria-label="Search documents" placeholder="Collection, filename or passage">' : ''}
     <div class="wi-controls"></div></div>
     <div class="wi-list"></div></section>`;
 }
@@ -350,7 +355,7 @@ function mount(c, room) {
   let generation = 0;
   async function update(action) {
     if (room.opening) return;
-    room.opening = ['open', 'shelves', 'board'].includes(action);
+    room.opening = ['open', 'shelves', 'board', 'collection'].includes(action);
     if (room.opening) room.host.setAttribute?.('aria-busy', 'true');
     const run = ++generation;
     const valid = () => current() && run === generation;
@@ -368,7 +373,13 @@ function mount(c, room) {
       }
       if (room.opening && !room.summary?.first) {
         if (kind === 'documents') {
-          if (!(await spec.read(room))) throw Error();
+          const fresh = await spec.read(room);
+          if (
+            !fresh ||
+            (action === 'collection' &&
+              (!fresh.collection || fresh.collection !== room.summary.collection))
+          )
+            throw Error();
           if (!valid()) return;
         }
         spec.open(
@@ -418,11 +429,18 @@ function mount(c, room) {
       ? new BroadcastChannel('ori-file-search-v1')
       : null;
   channel?.addEventListener('message', refresh);
+  const reportChanged = event => {
+    if (kind === 'documents' && event.detail?.workspaceID === id && current())
+      void update('refresh');
+  };
+  const reportHost = kind === 'documents' ? c.container.ownerDocument : null;
+  reportHost?.addEventListener('ori:documents-look-changed', reportChanged);
   const restoreLook = !page.documentsManager && foldLook(c.container.ownerDocument);
   const stopChat = window.PersonalAssistantRecipient?.onChange?.(chat);
   window.addEventListener('focus', refresh);
   room.dispose = () => {
     window.removeEventListener('focus', refresh);
+    reportHost?.removeEventListener('ori:documents-look-changed', reportChanged);
     channel?.close();
     if (restoreLook) restoreLook();
     stopChat?.();

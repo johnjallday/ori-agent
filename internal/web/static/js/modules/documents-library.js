@@ -1,4 +1,5 @@
 import { request } from './file-search-api.js';
+import { libraryCollection } from './documents-library-folders.js';
 import { libraryBoard } from './documents-library-board.js';
 import { libraryShelves } from './documents-library-shelves.js';
 import { libraryDesk } from './documents-library-desk.js';
@@ -47,7 +48,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   dialog.innerHTML = `
     <header><button type="button" data-librarian></button><button type="button" data-close>Close <span aria-hidden="true">×</span></button></header>
     <h2 id="library-title">Documents Library</h2>
-    <form role="search"><input type="search" maxlength="128" aria-label="Search documents" placeholder="Filename or passage" required><button class="library-primary">Search</button></form>
+    <form role="search"><input type="search" maxlength="128" aria-label="Search documents" placeholder="Collection, filename or passage" required><button class="library-primary">Search</button></form>
     <p data-overview></p>
     <nav aria-label="Library places">${libraryRoom()}</nav>
     <section aria-label="Library activity"><h3 tabindex="-1"></h3><div data-content></div><p role="status"></p></section>`;
@@ -144,6 +145,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
     load,
     input
   };
+  ui.collection = libraryCollection(ui, handoff);
   const desk = libraryDesk(ui);
   function refresh() {
     desk.desk();
@@ -207,7 +209,8 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   page.library = dialog;
   document.body.append(dialog);
   dialog.showModal();
-  if (options.weekly) board(options.weekly);
+  if (options.collection) ui.collection(options.collection);
+  else if (options.weekly) board(options.weekly);
   else if (options.access) desk.access();
   else if (options.term) {
     input.value = options.term;

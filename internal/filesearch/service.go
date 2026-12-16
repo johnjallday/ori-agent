@@ -42,6 +42,7 @@ type Options struct {
 	LibraryPreference   func(context.Context, string, string, string) string
 	LibraryModel        func(string, string) LibraryModel
 	Librarian           func(context.Context, string, string) string
+	FolderShelf         func(owner, workspace string) *FolderShelf
 	DB                  *sql.DB
 	Policy              func() Policy
 	Native              NativeSearch // optional; nil keeps search entirely on Ori's index

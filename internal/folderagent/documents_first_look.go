@@ -39,7 +39,14 @@ type DocumentsListing struct {
 	Partial bool           `json:"partial,omitempty"`
 }
 
+type FolderSuggestion struct {
+	Name    string   `json:"name"`
+	Folders []string `json:"folders"`
+	Reason  string   `json:"reason"`
+}
+
 type DocumentsSummary struct {
+	Suggestion  *FolderSuggestion           `json:"suggestion,omitempty"`
 	Favorites   []string                    `json:"favorites,omitempty"`
 	ObservedAt  time.Time                   `json:"observed_at"`
 	Observation string                      `json:"observation"`
@@ -57,6 +64,7 @@ type DocumentsSummary struct {
 	Revision    string                      `json:"revision"`
 	Group       *FolderDecision             `json:"group,omitempty"`
 	History     []FolderDecision            `json:"history,omitempty"`
+	Unavailable []string                    `json:"unavailable,omitempty"`
 }
 
 type DocumentsChoice struct {
@@ -170,12 +178,23 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		out.localGroup()
 	}
 	out.applyAdvice(d)
+	if len(d.Decisions) > 0 && len(out.Members) > 0 {
+		name := out.GroupName
+		if name == "" {
+			name = out.Prefix
+		}
+		out.Suggestion = &FolderSuggestion{Name: name, Folders: out.Members, Reason: out.Observation}
+	}
 	out.History = d.Decisions
 	out.Group = lastDecision(d.Decisions)
 	if out.Group != nil {
 		out.Question, out.Next, out.Basis = "", nil, ""
 	}
 	switch {
+	case out.Group != nil && out.Group.Action == "remove_collection":
+		out.Observation = "Collection removed from the Library. The original folders are unchanged."
+	case out.Group != nil && out.Group.CollectionID != "":
+		out.Observation = fmt.Sprintf("You saved “%s” in Documents Library. The original folders are unchanged.", out.Group.Name)
 	case out.Group != nil && out.Group.Action == "keep":
 		out.Observation = fmt.Sprintf("You kept %d folders together as “%s” in Ori. Their original locations haven’t changed.", len(out.Group.Folders), out.Group.Name)
 	case out.Group != nil:
@@ -273,7 +292,12 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 	if err != nil {
 		return no, err
 	}
-	return updated.documentsSummary(), nil
+	next := updated.documentsSummary()
+	if q.CollectionAction() {
+		// Undo may restore broken links, never a right to use their replacements.
+		updated.checkCollectionFolders(a, &next)
+	}
+	return next, nil
 }
 
 func (r *Record) currentDocumentsFolder(a EverydayLook, name string) bool {

@@ -1,0 +1,30 @@
+# Documents folder collections
+
+In the feature worktree on macOS, in zsh:
+
+```sh
+source scripts/wt.sh
+ORI_DEMO_SPLIT_PROFILE=1 ORI_DEMO_NO_CODEX=1 wt demo 18931
+```
+
+Open http://localhost:18931 as the local owner. Use only the printed sandbox’s `home/Documents`, **not** your own Documents. Create `UAD Amp`, `UAD Bass`, `UAD Keys`, `UAD Synth` and `Invoices` there, plus one loose `Loose.txt`. Complete onboarding with Personal HQ. Under **Home → Quick setup → Documents**, set up a workspace and hire Arthur without a model. Leave filename and content indexing off.
+
+1. **Documents → Map → Arthur → Documents first look… → Start first look**. Reopen Arthur. Check the shared-word explanation, counts and four selected UAD folders. **Add folder** offers `Invoices`, not the loose file. Leave it unchecked.
+2. Name the collection **Studio tools**. **Save collection → Open collection** should show four links. Close and open the same title from **Overview**, **Documents Library → Shelves**, and a Library search for `studio tools`. **Show in Files** selects the original folder without expanding it.
+3. **Edit collection**, uncheck `UAD Bass`, **Save changes → Just this collection → Undo**. Four links return, Memory is unchanged, and **Collection history** shows the suggestion, exception and undo.
+4. Repeat the correction. **Remember preference** opens editable wording; nothing enters Memory until **Save preference**. Undo the edit and original save to see the suggestion again with the confirmed preference. Try **Correct preference** and **Forget preference**. A preference is not file access.
+5. On a fresh suggestion, **Skip** and reopen. No collection or preference appears. Try a stale editor in another tab; a conflict must not overwrite a newer choice. Rename a synthetic member on disk and put a different folder at the old path. The link must show unavailable, not select the replacement. An old kept group needs an explicit save; conversion preserves its name and exceptions.
+
+One suggestion belongs to one Quick setup report. No automatic grouping of descendants, file moves, Finder tags, recursive scans, indexing or permission changes. Listing a folder’s children and reading a document remain separate choices. Guided, hired and linked reports retain their own entry points.
+
+## Repeatable Chromium journeys
+
+Stop the manual demo first. Run separately with ports 18931 and 8940 free. The music and skip journeys use the local scripted model fixture, not an external provider. The music journey restarts the real server against the same split profile. Screenshots go to `tasks/evidence-documents-folder-collections/`.
+
+```sh
+./scripts/e2e-documents-collections.sh 18931 music
+./scripts/e2e-documents-collections.sh 18931 conversion
+./scripts/e2e-documents-collections.sh 18931 skip
+./scripts/e2e-documents-collections.sh 18931 unrelated
+./scripts/e2e-documents-collections.sh 18931 unavailable
+```

@@ -19,6 +19,14 @@ export function libraryShelves(ui) {
       (f.documents || []).map(d => ({ ...d, label: names.get(f.id) + ' / ' + d.path }))
     );
     const choices = result.destinations || [];
+    const shelf = result.folder_shelf;
+    if (shelf) {
+      body.append(
+        node('h4', 'Folders'),
+        button(shelf.review ? 'Review First look' : shelf.title, () => ui.collection(shelf.id)),
+        node('h4', 'Documents')
+      );
+    }
     body.append(
       node(
         'p',

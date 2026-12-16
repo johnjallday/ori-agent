@@ -164,17 +164,17 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
     expect(question).toMatch(/\?$/);
     await layout(390, 'dark', 'model');
     await layout(1280, 'light', 'model');
-    if (await button('Review group').count()) {
-      await button('Review group').click();
-      await expect(card.getByLabel('Group name')).not.toHaveValue('');
+    if (await button('Save collection').count()) {
+      await expect(card.getByLabel('Collection name')).not.toHaveValue('');
       await expect(card.locator('fieldset')).not.toContainText('Shared first word');
       await expect(card.locator('fieldset')).not.toContainText('undefined');
       await shot('model-group');
-      await button('Cancel').click();
     }
     await card.getByText('Choose folders to list next').click();
     await expect(card.getByText('Suggested', { exact: true }).first()).toBeVisible();
-    await expect(card.locator('details input:checked')).toHaveCount(0);
+    await expect(
+      card.locator('details').filter({ hasText: 'List selected folders' }).locator('input:checked')
+    ).toHaveCount(0);
     await expect(button('List selected folders')).toBeDisabled();
     await button('Answer Arthur').click();
     await expect(card.locator('[data-interview-question]')).toHaveText(question);
@@ -207,22 +207,25 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await layout(1280, 'dark', 'report');
   await layout(1280, 'light', 'report');
   await card.getByText('Choose folders to list next').click();
-  await card.locator('details').getByLabel('UAD Notes').check();
+  await card
+    .locator('details')
+    .filter({ hasText: 'List selected folders' })
+    .getByLabel('UAD Notes')
+    .check();
   await button('List selected folders').click();
   await expect(card).toContainText('5 folders not listed inside');
   await card.getByText('Choose folders to list next').click();
   await expect(card).toContainText('Sessions.txt');
   await shot('one-folder');
   expect(calls).toEqual(['folder-manager-look', 'documents-first-look']);
-  await button('Review group').click();
   await card.locator('fieldset').getByLabel('UAD Notes').uncheck();
-  await card.getByLabel('Group name').fill('Studio tools');
+  await card.getByLabel('Collection name').fill('Studio tools');
   await shot('exceptions');
   await layout(390, 'dark', 'exceptions');
   const save = page.waitForRequest(
-    r => r.url().endsWith('/documents-first-look') && r.postDataJSON().action === 'keep'
+    r => r.url().endsWith('/documents-first-look') && r.postDataJSON().action === 'save_collection'
   );
-  await button('Keep group').click();
+  await button('Save collection').click();
   await expect(card).toContainText('Studio tools · 4 folders');
   const replay = (await save).postDataJSON();
   const post = (data: object) =>
@@ -231,28 +234,25 @@ test('Arthur reviews Documents without indexing or moving originals', async ({
   await page.reload();
   await manager.click();
   await expect(card).toContainText('Studio tools · 4 folders');
-  await expect(card).toContainText('Separate: Invoices · UAD Notes');
+  await expect(card).toContainText('Separate: UAD Notes');
   await layout(390, 'light', 'kept');
   await layout(1280, 'dark', 'kept');
   await layout(1280, 'light', 'kept');
   await shot('kept');
   expect((await readdir(root)).sort()).toEqual(original);
-  await button('Edit group').click();
+  await button('Edit collection').click();
   await expect(card.locator('fieldset input:checked')).toHaveCount(4);
   await expect(card.locator('fieldset').getByLabel('UAD Notes')).not.toBeChecked();
   await button('Cancel').click();
-  await button('Undo group').click();
-  await expect(button('Review group')).toBeVisible();
-  await button('Leave separate').click();
-  await expect(card).toContainText('left the folders separate');
   await button('Undo decision').click();
-  await button('Dismiss suggestion').click();
+  await expect(button('Save collection')).toBeVisible();
+  await button('Skip').click();
   await expect(card).toContainText('left the folders separate');
   await page.reload();
   await manager.click();
-  await expect(button('Review group')).toHaveCount(0);
+  await expect(button('Save collection')).toHaveCount(0);
   await shot('dismissed');
-  expect(writes).toEqual(['list', 'keep', 'undo', 'separate', 'undo', 'dismiss']);
+  expect(writes).toEqual(['list', 'save_collection', 'undo_collection', 'dismiss']);
   expect((await readdir(root)).sort()).toEqual(original);
   expect(
     await (

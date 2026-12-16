@@ -16,6 +16,7 @@ type InterviewPreference struct {
 	DocumentsInterview
 	Text                   string `json:"text,omitempty"`
 	Revision               string `json:"revision"`
+	ReportRevision         string `json:"report_revision,omitempty"`
 	Processor              string `json:"processor,omitempty"`
 	marker, memoryRevision string
 }
@@ -60,7 +61,11 @@ func (s *Service) interviewPreference(ctx context.Context, owner, id, manager st
 	if err != nil || c.Conflict || c.Revision == "" {
 		return out, ErrWrongState
 	}
-	return InterviewPreference{DocumentsInterview: report, Text: c.Text, Revision: documentsRef(marker, manager, binding, rec.TicketID, c.Revision), marker: marker, memoryRevision: c.Revision}, nil
+	out = InterviewPreference{DocumentsInterview: report, Text: c.Text, Revision: documentsRef(marker, manager, binding, rec.TicketID, c.Revision), marker: marker, memoryRevision: c.Revision}
+	if rec.DocumentsLook != nil {
+		out.ReportRevision = binding
+	}
+	return out, nil
 }
 
 // DocumentsChatContext is rebuilt each turn, including for existing Managers.

@@ -288,6 +288,9 @@ export function renderDocumentsLook(host, page, draft, current) {
     name: draft.manager.name,
     needsVerification: Boolean(verify),
     libraryUnavailable: Boolean(draft.library_unavailable),
+    updateReport(next) {
+      if (current() && draft.first_look) draft.first_look = next;
+    },
     open,
     ownsReport,
     savedAction,

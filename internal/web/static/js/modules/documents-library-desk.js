@@ -297,6 +297,12 @@ export function libraryDesk(ui) {
         const list = result.folders || [],
           names = scopeNames(list);
         const grants = list.filter(f => f.epoch);
+        const shelf = result.folder_shelf;
+        if (shelf) {
+          const match = node('article', 'Folder collection');
+          match.append(button(shelf.title, () => ui.collection(shelf.id)));
+          body.append(match);
+        }
         for (const hit of result.hits || []) {
           const d = hit.document,
             article = node('article', '');
@@ -337,11 +343,13 @@ export function libraryDesk(ui) {
         );
         status.textContent = [
           !body.children.length ? 'No matches.' : '',
-          !grants.length
-            ? 'Only filenames were searched.'
-            : incomplete
-              ? 'Content coverage is incomplete.'
-              : 'Searched locally.',
+          !list.length
+            ? 'Only collection names were searched. Filename and content search are off.'
+            : !grants.length
+              ? 'Only filenames were searched.'
+              : incomplete
+                ? 'Content coverage is incomplete.'
+                : 'Searched locally.',
           result.more || filenames.next
             ? 'Showing the first matches. Try a more specific phrase.'
             : ''

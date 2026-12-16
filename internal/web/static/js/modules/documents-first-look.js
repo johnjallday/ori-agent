@@ -1,3 +1,6 @@
+import { collectionContext } from './documents-library-history.js';
+import { collectionEditor, documentsChoice } from './documents-library-folders.js';
+
 // The owner sees the saved listing, never a live directory browser. Keep the
 // revision with the controls that showed it; a map repaint is not a refresh.
 export function mountDocumentsFirstLook(host, draft, openLibrary) {
@@ -29,19 +32,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
     control.onclick = fn;
     return control;
   }
-  async function request(fields) {
-    const response = await fetch(
-      `/api/workspaces/${encodeURIComponent(draft.workspace_id)}/documents-first-look`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fields)
-      }
-    );
-    if (!response.ok) throw Error();
-    return response.json();
-  }
-  function draw(data, message = '') {
+  const request = fields => documentsChoice(draft.workspace_id, fields);
+  function draw(data, message = '', previous = null) {
     const folders = data.folders || [],
       files = data.files || [];
     const pending = folders.filter(name => !Object.hasOwn(data.listed || {}, name));
@@ -67,7 +59,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
         // revision in the next opening. Never replace a newer editor.
         if (draft.first_look?.revision === revision) draft.first_look = next;
         if (!panel.contains(title)) return;
-        draw(next, receipt);
+        draw(next, receipt, data);
         panel.querySelector('h2').focus();
       } catch {
         status.textContent =
@@ -88,6 +80,17 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
     if (data.partial)
       panel.append(node('p', 'Partial view. Some names were skipped or beyond the listing limit.'));
     if (data.basis) panel.append(node('p', data.basis, 'form-text'));
+    renderGroup({
+      panel,
+      node,
+      button,
+      choose,
+      data,
+      openLibrary: draft.library_unavailable ? null : openLibrary,
+      close: () => host.close(),
+      redraw: () => draw(data)
+    });
+    collectionContext({ body: panel, node, button, id: draft.workspace_id }, data, previous);
     if (data.can_ask) {
       const retry = node('details', '');
       retry.append(
@@ -100,7 +103,6 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       );
       panel.append(retry);
     }
-    renderGroup({ panel, node, button, choose, data, folders });
     if (data.question && draft.organizing_interview) {
       const ask = node('div', '', 'documents-question');
       ask.append(
@@ -362,127 +364,82 @@ function renderShortcuts({ panel, node, button, choose, data, request, openLibra
   panel.append(find, library);
 }
 
-function renderGroup({ panel, node, button, choose, data, folders }) {
-  const kept = data.group?.action === 'keep' && data.group;
+function renderGroup({ panel, node, button, choose, data, openLibrary, close, redraw }) {
+  const group = data.group;
   const actions = node('div', '', 'documents-look__actions');
-  const quiet = () => choose('separate', {}, 'Folders kept separate. Nothing moved.');
-  if (kept) {
-    const group = node('div', '', 'documents-kept');
-    group.append(
-      node('strong', `${kept.name} · ${kept.folders.length} folders`),
-      node('p', kept.folders.join(' · '))
+  const skip = () => choose('dismiss', {}, 'Skipped. Nothing saved.');
+  if (group?.folders) {
+    const summary = node('div', '', 'documents-kept');
+    summary.append(
+      node('strong', `${group.name} · ${countOf(group.folders.length, 'folder')}`),
+      node('p', group.folders.join(' · '))
     );
-    panel.append(group);
+    const exceptions = data.members.filter(f => !group.folders.includes(f));
+    if (exceptions.length) summary.append(node('p', `Separate: ${exceptions.join(' · ')}`));
+    panel.append(summary);
   }
-  const separate = folders.filter(name => !kept || !kept.folders.includes(name));
-  if (data.group && separate.length) panel.append(node('p', `Separate: ${separate.join(' · ')}`));
-  if (data.members?.length) {
-    const edit = () => {
-      const form = node('fieldset', '');
-      const name = node('input', '');
-      name.type = 'text';
-      name.maxLength = 64;
-      name.className = 'form-control';
-      name.setAttribute('aria-label', 'Group name');
-      name.value = kept?.name || data.group_name || data.prefix;
-      form.append(
-        node('legend', 'Group name', 'h6'),
-        name,
-        node(
-          'p',
-          `${data.prefix ? `Shared first word: ${data.prefix}. ` : ''}Uncheck exceptions. Keep at least two folders.`,
-          'form-text'
-        )
-      );
-      const boxes = data.members.map(member => {
-        const label = node('label', '');
-        const box = node('input', '');
-        box.type = 'checkbox';
-        box.checked = !kept || kept.folders.includes(member);
-        box.value = member;
-        label.append(box, member);
-        form.append(label);
-        return box;
-      });
-      const picked = () => boxes.filter(b => b.checked).map(b => b.value);
-      const save = button(
-        kept ? 'Save changes' : 'Keep group',
-        () =>
-          choose(
-            'keep',
-            { name: name.value.trim(), folders: picked() },
-            'Saved in Ori only. Nothing moved.'
-          ),
-        true
-      );
-      const update = () => {
-        save.disabled =
-          !name.value.trim() ||
-          picked().length < 2 ||
-          (kept &&
-            name.value.trim() === kept.name &&
-            JSON.stringify(picked()) === JSON.stringify(kept.folders));
-      };
-      form.oninput = update;
-      update();
-      const controls = node('div', '', 'documents-look__actions');
-      controls.append(
-        save,
-        button('Cancel', () => {
-          form.remove();
-          actions.hidden = false;
-          actions.querySelector('button').focus();
-        })
-      );
-      form.append(controls);
-      actions.hidden = true;
-      actions.before(form);
-      name.focus();
-    };
-    if (!kept && data.group_name)
+  if (!group && data.members?.length) {
+    if (openLibrary) {
       panel.append(
         node(
           'p',
-          `Suggested group: ${data.group_name} · ${countOf(data.members.length, 'folder')}`,
-          'fw-semibold'
-        )
+          'Save links in Documents Library → Shelves. Only the folders you choose are linked. No moves, tags, indexing or rules.',
+          'form-text'
+        ),
+        collectionEditor({ node, button, choose, data, skip })
       );
-    panel.append(
-      node('p', 'Only your view in Ori changes. No files move and no rule is saved.', 'form-text')
-    );
-    actions.append(
-      button(kept ? 'Edit group' : 'Review group', edit, true),
-      button('Leave separate', quiet)
-    );
-    if (!kept)
-      actions.append(
-        button('Dismiss suggestion', () => choose('dismiss', {}, 'Dismissed for this report.'))
-      );
-  }
-  if (data.group)
-    actions.append(
-      button(kept ? 'Undo group' : 'Undo decision', () =>
-        choose('undo', {}, 'Restored the previous view.')
-      )
-    );
-  panel.append(actions);
-  if (data.history?.length) {
-    const history = node('details', '');
-    history.append(node('summary', 'Group history'));
-    for (const item of [...data.history].reverse()) {
-      const text =
-        item.action === 'keep'
-          ? `${item.name}: ${item.folders.join(' · ')}`
-          : item.action === 'dismiss'
-            ? 'Dismissed'
-            : 'Left separate';
-      history.append(
+    } else {
+      panel.append(
         node(
           'p',
-          `${new Date(item.at).toLocaleString()} · ${text}${item.undone ? ' · Undone' : ''}`
+          'Library unavailable. You can skip this suggestion, but cannot save a collection here.'
         )
       );
+      actions.append(button('Skip', skip));
     }
-    panel.append(history);
+  } else if (group?.collection_id && group.folders && openLibrary) {
+    const edit = button('Edit collection', () => {
+      const editor = collectionEditor({
+        node,
+        button,
+        data,
+        choose,
+        cancel: () => {
+          redraw();
+          panel.querySelector('h2').focus();
+        }
+      });
+      actions.replaceWith(editor);
+      editor.querySelector('input').focus();
+    });
+    actions.append(
+      button('Open collection', () => openLibrary({ collection: group.collection_id }), true),
+      button('Done', close),
+      edit
+    );
+  } else if (group?.action === 'keep' && openLibrary) {
+    panel.append(
+      node(
+        'p',
+        'This group is only in First look. Save the same links in Documents Library → Shelves?'
+      )
+    );
+    actions.append(
+      button('Save collection', () => choose('convert_group', {}, 'Collection saved.'), true)
+    );
+  } else {
+    if (group?.folders && !openLibrary)
+      panel.append(
+        node('p', 'Library unavailable. Check the Documents connection before opening or editing.')
+      );
+    if (!group) panel.append(node('p', 'No collection suggested from these names.'));
+    actions.append(button('Finish', close));
   }
+  if (group && (!group.collection_id || openLibrary))
+    actions.append(
+      button('Undo decision', () =>
+        choose(group.collection_id ? 'undo_collection' : 'undo', {}, 'Restored the previous view.')
+      )
+    );
+  if (actions.childElementCount) panel.append(actions);
 }
