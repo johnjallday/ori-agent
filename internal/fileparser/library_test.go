@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,6 +61,37 @@ func TestLibraryReferencesOriginalPageIncludingEmptyPages(t *testing.T) {
 	}
 	if pages.Total != 7 || len(pages.Text) != 7 || strings.TrimSpace(pages.Text[1]) != "" || strings.TrimSpace(pages.Text[6]) != "Cancel in writing" {
 		t.Fatalf("pages: %+v", pages)
+	}
+}
+
+func TestLibraryPDFScanDistinguishesBlankPageFromTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		result          ocrResult
+		wantUnprocessed map[int]bool
+	}{
+		{name: "blank"},
+		{name: "timeout", result: ocrResult{Problem: PDFTimeout}, wantUnprocessed: map[int]bool{2: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pages := openPDFPages(sevenPageAgreement(), libraryLimits)
+			text := slices.Clone(pages.Text)
+			var scanned []int
+			pages.fillScans(t.Context(), libraryLimits.text, func(page int) ocrResult {
+				scanned = append(scanned, page)
+				return tc.result
+			})
+
+			if !slices.Equal(scanned, []int{2}) || pages.Problem != tc.result.Problem {
+				t.Fatalf("scanned %v, problem %q", scanned, pages.Problem)
+			}
+			if !maps.Equal(pages.unprocessed, tc.wantUnprocessed) {
+				t.Fatalf("unprocessed pages: got %v, want %v", pages.unprocessed, tc.wantUnprocessed)
+			}
+			if len(pages.recognized) != 0 || !slices.Equal(pages.Text, text) {
+				t.Fatalf("unexpected OCR or shifted text: %+v", pages)
+			}
+		})
 	}
 }
 
