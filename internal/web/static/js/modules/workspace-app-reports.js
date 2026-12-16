@@ -232,7 +232,8 @@ export function recurringReport(state, { month, filter, increases, savings }) {
   return {
     title: `Recurring expenses${increases ? ' · increases' : ''} · ${month}`,
     note,
-    items: [...items, ...missing, ...gaps.map(label => ({ label }))]
+    items,
+    coverageGaps: [...missing.map(e => e.label), ...gaps]
   };
 }
 
@@ -435,6 +436,7 @@ export function reportControls(
         const subscriptions = details(recurring.title);
         subscriptions.append(note(recurring.note));
         trace(subscriptions, recurring.items);
+        for (const reason of recurring.coverageGaps) subscriptions.append(note(reason));
         result.append(subscriptions);
       }
       if (!state.active.transactions) return;

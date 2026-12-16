@@ -2,6 +2,7 @@
 import { fileControls } from './workspace-app-files.js';
 import {
   describeRule,
+  classifiedRows,
   preferenceControls,
   findingControls,
   revealPrivate
@@ -713,7 +714,8 @@ function records(col) {
         selection = next;
       })
     );
-  else if (state.active.analysis) summary.append(reports.grouped(d, rows, parents));
+  else if (state.active.analysis)
+    summary.append(reports.grouped(d, classifiedRows(state, rows), parents));
   if (d.dashboard) {
     const filter = input('', 'search');
     const key = d.fields.find(f => f.kind === 'check')?.name;
@@ -1059,7 +1061,10 @@ function draw() {
   if (state.active)
     root.append(
       preferences().panel(),
-      findingControls({ el, note, button, row, details, change, request }, state)
+      findingControls(
+        { el, note, button, row, details, change, request, report: proof ? report : undefined },
+        state
+      )
     );
   if (proof && state.active) root.append(records());
   if (state.active?.program) {

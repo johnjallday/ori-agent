@@ -42,6 +42,7 @@ test('private prompts follow fields and avoid unsupported actions', () => {
   assert.ok(
     !prompts({ fields: [], statements: true, deposits_only: true }).some(v => v.includes('owe'))
   );
+  assert.equal(externalAction('How much did I pay in interest?'), false);
   for (const text of [
     'Pay off my credit card',
     'Cancel my subscription',

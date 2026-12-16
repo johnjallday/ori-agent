@@ -148,6 +148,9 @@ func (s State) localLabels() map[string]preference {
 	out := map[string]preference{}
 	add := func(collection, name string, rows []Record) {
 		for _, r := range rows {
+			if r.Values["Category"] != "" || r.Values["Classification"] != "" {
+				continue // Explicit fields are not defaults.
+			}
 			if p := s.rule(r, "", collection, r.Values[name], "classification"); p.ID != "" {
 				out[r.ID] = p
 			}

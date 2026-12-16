@@ -32,7 +32,32 @@ test('private preferences follow the evidence, not the workspace name', async ({
       privateText
     );
     expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    await target.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
+    // Keep evidence clear of the host's fixed navigation and assistant. Tall
+    // answers need two scroll positions on phones, not a resized desktop.
+    const frame = page.locator('iframe.workspace-records');
+    await frame.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    const height = await target.evaluate(el => el.getBoundingClientRect().height);
+    const step = page.viewportSize()!.width < 600 ? 510 : 630;
+    for (let offset = 0; offset < height; offset += step) {
+      await target.evaluate(
+        (el, y) =>
+          window.scrollBy({ top: el.getBoundingClientRect().top + y, behavior: 'instant' }),
+        offset
+      );
+      const box = await target.boundingBox();
+      if (!box) throw Error('Private surface closed');
+      const clip = {
+        x: box.x,
+        y: box.y + offset,
+        width: box.width,
+        height: Math.min(step, height - offset)
+      };
+      await page.screenshot({
+        clip,
+        path: info.outputPath(`${name}${offset ? '-' + offset : ''}.png`),
+        animations: 'disabled'
+      });
+    }
   };
   const create = async (name: string) => {
     await page.setViewportSize({ width: 1280, height: 840 });
@@ -293,6 +318,66 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await ask('Cancel my CloudMusic subscription');
     await expect(answer).toContainText('Nothing changed');
     await snap('refusal', answer);
+    await teach('a2', 'merchant', 'Marketplace', 'workspace');
+    await expect(charge('a3')).toContainText('Marketplace');
+    await expect(charge('a1')).toContainText('Gifts');
+    const finance = page.url();
+    await page.clock.setFixedTime(new Date());
+    for (const library of [true, false]) {
+      const name = library ? 'Library loans' : 'Music projects';
+      const classification = library ? 'Interlibrary' : 'Rehearsal';
+      await create(name);
+      if (library) await button('I only borrow').click();
+      else {
+        await card.getByLabel('Status', { exact: true }).check();
+        await button('Continue').click();
+      }
+      await button('Build it').click();
+      if (!library) {
+        await press('Add music production project');
+        await app.getByLabel('Name *', { exact: true }).fill('Echo');
+        await press('Save record');
+        await button('Design this workspace').click();
+        await button('Add linked sessions').click();
+        await button('Build it').click();
+      }
+      const add = async (date: string) => {
+        await press(library ? 'Add library loan' : 'Add to Sessions');
+        if (!library) await app.getByLabel('Link to').selectOption({ index: 1 });
+        await app.getByLabel('Name *', { exact: true }).fill('Amazon');
+        await app.getByLabel(library ? 'Due date' : 'Date', { exact: true }).fill(date);
+        await press('Save record');
+      };
+      await add('2020-01-01');
+      await expect(prefs).toContainText('Private preferences · 0');
+      await expect(pane).not.toContainText(/Interlibrary|Marketplace|CloudMusic|Late fee/);
+      const first = pane.locator('article').filter({ hasText: 'Amazon' }).first();
+      await expand('Classify similar entries', first);
+      await first.getByLabel('Match scope').selectOption('workspace');
+      await first.getByLabel('Behavior').selectOption('apply');
+      await first.getByLabel('Preferred value').fill(classification);
+      await press('Save preference', first);
+      await add('2020-01-05');
+      await expect(pane.locator('article').filter({ hasText: classification })).toHaveCount(2);
+      await ask('What have you learned about my preferences?');
+      await expect(answer).toContainText(classification);
+      await snap(name + ' preference', answer);
+      await ask('Anything unusual?');
+      const kind = library ? 'Long overdue loan' : 'Inactive project';
+      await expect(answer).toContainText(kind);
+      await answer
+        .getByRole('button', { name: new RegExp(kind) })
+        .first()
+        .click();
+      await snap(name + ' finding', signal(kind));
+      await press('Acknowledge', signal(kind));
+      await page.reload();
+      await expect(prefs).toContainText(classification);
+      await expect(activity).toContainText('acknowledged');
+    }
+    await page.goto(finance);
+    await expect(prefs).toContainText('Marketplace');
+    await expect(pane).not.toContainText(/Interlibrary|Rehearsal/);
     const { vaults } = await (await request.get('/api/vault/vaults')).json();
     expect((await request.post(`/api/vault/lock?vault_id=${vaults[0].id}`)).ok()).toBeTruthy();
     await expect(page.locator('iframe.workspace-records')).toHaveCount(0, { timeout: 10000 });
@@ -300,7 +385,7 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await expect(page.locator('#personalAssistantPanelStatus')).toContainText('Nothing sent');
     await page.screenshot({ path: info.outputPath('locked.png') });
     expect(leaks).toEqual([]);
-    expect(wire.observed.leaked).toBe(false);
+    expect(wire.observed).toMatchObject({ leaked: false, unexpected: false, calls: 0 });
   } finally {
     wire.close();
   }

@@ -20,6 +20,7 @@ export function prompts(d) {
 }
 
 export function externalAction(text) {
+  text = text.replace(/^how much did i pay (?:in |for )?(?=interest|fees?\b)/i, '');
   return /\b(?:pay|transfer|dispute|autopay|auto-pay|withdraw|refund|wire|send money|connect (?:to )?(?:my |the )?bank|cancel (?!change|proposal)|(?:schedule|make|send|submit|execute|initiate|arrange)\b.*\bpayment)\b/i.test(
     text
   );
@@ -122,7 +123,8 @@ export function operations(ui, state) {
     if (view.preferences)
       result.append(
         button('Manage preferences', async () => {
-          if (await current()) revealPrivate(document.getElementById('private-preferences'));
+          if (await current())
+            revealPrivate(document.getElementById('private-preferences'), ui.report);
         })
       );
     for (const { id, ref, finding, label } of view.items || []) {
@@ -133,7 +135,8 @@ export function operations(ui, state) {
               revealPrivate(
                 [...document.querySelectorAll('[data-finding]')].find(
                   n => n.dataset.finding === finding
-                )
+                ),
+                ui.report
               );
           })
         );
@@ -145,13 +148,23 @@ export function operations(ui, state) {
             if (ref && detail.isConnected)
               detail.append(
                 button('Open supporting charge', async () => {
-                  if (await current()) revealSource({ id, ref });
+                  if (await current()) revealSource({ id, ref }, ui.report);
                 })
               );
           })
         );
     }
     result.append(detail);
+    if (view.coverageGaps?.length) {
+      // Keep the selected charge beside its pair, above unrelated account gaps.
+      const count = view.coverageGaps.length;
+      const reasons = ui.details(
+        `Why estimates are unavailable · ${count} ${count === 1 ? 'gap' : 'gaps'}`
+      );
+      for (const reason of view.coverageGaps) reasons.append(note(reason));
+      reasons.open = view.coverageGaps.length <= 2 || !view.items.length;
+      result.append(reasons);
+    }
   }
   function cancel() {
     reset();

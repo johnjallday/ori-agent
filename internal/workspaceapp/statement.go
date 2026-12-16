@@ -347,29 +347,37 @@ func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
 			break
 		}
 	}
+	// Group before comparing: repeated descriptions must not generate
+	// quadratic pairs or repeated preference lookups for every line.
+	type purchase struct {
+		name, date string
+		amount     int64
+	}
+	first := map[purchase]string{}
+	counts := map[string]int{}
 	names := make([]string, len(r.Evidence.Charges))
 	for i, c := range r.Evidence.Charges {
-		names[i] = s.merchant(r, c)
-	}
-	for i, c := range r.Evidence.Charges {
-		if c.Pending {
+		if !r.comparableCharge(c) {
 			continue
 		}
-		name := names[i]
-		unique := true
-		for j, other := range r.Evidence.Charges {
-			if i == j || !r.comparableCharge(other) || name != names[j] {
-				continue
+		name := s.merchant(r, c)
+		names[i] = name
+		counts[name]++
+		key := purchase{name, c.Date, c.Cents}
+		if ref, seen := first[key]; seen {
+			_, linked := r.Evidence.Links[ref]
+			_, otherLinked := r.Evidence.Links[c.Ref]
+			if !linked || !otherLinked {
+				lines = append(lines, "Possible duplicate · "+ref+" / "+c.Ref)
 			}
-			unique = false
-			_, first := r.Evidence.Links[other.Ref]
-			_, second := r.Evidence.Links[c.Ref]
-			if j < i && (!first || !second) && other.Date == c.Date && other.Cents == c.Cents {
-				lines = append(lines, "Possible duplicate · "+other.Ref+" / "+c.Ref)
-			}
+		} else {
+			first[key] = c.Ref
 		}
+	}
+	for i, c := range r.Evidence.Charges {
+		name := names[i]
 		matches := previousByName[name]
-		if !unique || !r.comparableCharge(c) || len(matches) != 1 {
+		if name == "" || counts[name] != 1 || len(matches) != 1 {
 			continue
 		}
 		before := matches[0]

@@ -441,7 +441,7 @@ export function operationRoute(text, hasRecords, designing = false) {
     /\b(?:unusual|unfamiliar merchants?|duplicate charges?|fees?|interest charges?|spending preferences?|remembered preferences?|recurring expenses?|price increases?|inactive projects?|long loans?|(?:cancel|stop)\b.*\bsubscription)\b/i.test(
       goal
     ) ||
-    /^(?:what|why|how|show|list|which|any|did|have|are|is|was)\b.*\b(?:interest|preferences?|subscriptions?|spending|charges?|merchants?|recurring|findings?)\b/i.test(
+    /^(?:what|why|how|show|list|which|any|did|have|are|is|was|tell me|my)\b.*\b(?:interest|preferences?|subscriptions?|spending|charges?|merchants?|recurring|findings?)\b/i.test(
       goal
     )
   )

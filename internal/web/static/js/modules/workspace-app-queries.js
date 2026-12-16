@@ -14,7 +14,7 @@ import {
   statementPeriod
 } from './workspace-app-reports.js';
 
-import { describeRule } from './workspace-app-private.js';
+import { classifiedRows, describeRule } from './workspace-app-private.js';
 export { localDay };
 const money = cents => `$${format(BigInt(cents))}`;
 const monthNames =
@@ -421,7 +421,7 @@ function ledger(state, query) {
 
 export function answer(state, query, now = new Date()) {
   const d = state.active;
-  let rows = state.records || [];
+  let rows = d.statements ? state.records || [] : classifiedRows(state, state.records || []);
   if (query.kind === 'preferences') {
     const rules = (state.rules || []).map(p => ({ label: describeRule(state, p) }));
     for (const [id, name] of Object.entries(state.reminder_accounts || {}))
@@ -447,9 +447,15 @@ export function answer(state, query, now = new Date()) {
     if (!d.statements)
       for (const row of Object.values(state.children || {}).flat()) records.set(row.id, row);
     const items = [];
+    const charges = new Map();
     for (const f of state.findings || []) {
       const r = records.get(f.sources[0].id);
       if (!r || (query.types?.length ? !query.types.includes(f.kind) : f.status)) continue;
+      if (query.types?.length && ['Interest', 'Fee'].includes(f.kind)) {
+        const p = state.facts[r.id].postings?.find(p => p.ref === f.sources[0].ref);
+        if (p?.status === 'Linked')
+          charges.set(f.kind, (charges.get(f.kind) || 0n) + BigInt(p.cents));
+      }
       const label = d.statements
         ? r.values.Account
         : r.values.Name || r.values.Title || d.collection;
@@ -469,9 +475,10 @@ export function answer(state, query, now = new Date()) {
     if (d.statements)
       for (const e of statementPeriod(state, query.month, query.filter).evidence)
         if (!e.id) items.push(e);
+    const amounts = [...charges].map(([kind, cents]) => `${kind} · ${money(cents)}`).join(' · ');
     return {
       title,
-      note: `${!records.size ? 'Insufficient history. ' : ''}Based on available records, not proof of wrongdoing. Open a finding to review sources.`,
+      note: `${amounts ? `Known linked charges only · ${amounts}. Not proof of payment. ` : ''}${!records.size ? 'Insufficient history. ' : ''}Based on available records, not proof of wrongdoing. Open a finding to review sources.`,
       items
     };
   }
@@ -505,7 +512,7 @@ export function answer(state, query, now = new Date()) {
     return {
       title: `${query.collection} · ${children.length} linked`,
       note,
-      items: children.map(source)
+      items: classifiedRows(state, children).map(source)
     };
   }
   if (['spending', 'recurring', 'review', 'balances'].includes(query.kind)) {

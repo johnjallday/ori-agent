@@ -15,7 +15,19 @@ export function describeRule(state, p) {
   return `${scope} · “${p.match}” · ${p.paused ? 'Paused · ' : ''}${p.effect === 'apply' ? 'Apply' : 'Suggest'} ${fields[p.field]}: ${p.value}`;
 }
 
-export function revealPrivate(target) {
+// Project labels only in the private read view. Editors and imports keep
+// the original field value, so pausing a rule removes the default at once.
+export function classifiedRows(state, rows) {
+  return rows.map(r => {
+    const p = state.labels?.[r.id];
+    if (p?.effect !== 'apply' || r.values.Category) return r;
+    const field = Object.hasOwn(r.values, 'Category') ? 'Category' : 'Classification';
+    if (r.values[field]) return r;
+    return { ...r, values: { ...r.values, [field]: p.value } };
+  });
+}
+
+export function revealPrivate(target, report) {
   if (!target) return;
   for (let node = target; node; node = node.parentElement) {
     if (node.tagName === 'DETAILS') node.open = true;
@@ -25,17 +37,20 @@ export function revealPrivate(target) {
   target.tabIndex = -1;
   requestAnimationFrame(() => {
     target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'center' });
+    // The records iframe can be taller than the phone viewport. Align its
+    // top as well without passing any selection or record data to the host.
+    target.scrollIntoView({ block: report ? 'start' : 'center' });
+    report?.('reveal');
   });
 }
 
-export function revealSource({ id, ref }) {
+export function revealSource({ id, ref }, report) {
   const record = [...document.querySelectorAll('article[data-decision]')].find(
     n => n.dataset.decision === id
   );
   if (!record) return;
   const entry = ref && [...record.querySelectorAll('[data-ref]')].find(n => n.dataset.ref === ref);
-  revealPrivate(entry || record);
+  revealPrivate(entry || record, report);
 }
 
 export function findingControls(ui, state) {
@@ -69,7 +84,9 @@ export function findingControls(ui, state) {
       if (entry.isConnected) await ui.change('confirm-record', { ...snapshot, review });
     };
     for (const source of f.sources)
-      entry.append(row(button(`${name(source.id)} · ${source.label}`, () => revealSource(source))));
+      entry.append(
+        row(button(`${name(source.id)} · ${source.label}`, () => revealSource(source, ui.report)))
+      );
     if (f.status) {
       entry.append(button('Reopen decision', () => decide('open')));
       history.append(entry);
@@ -126,6 +143,8 @@ export function preferenceControls(ui, state) {
     const kind = select(
       (charge ? ['category', 'recurring', 'merchant'] : ['classification']).map(k => [k, fields[k]])
     );
+    // Do not include option text (e.g. Category) in the control name.
+    kind.setAttribute('aria-label', 'Preference type');
     const scope = select([
       ...(charge ? [['account', `Only ${r.values.Account}`]] : []),
       ['once', 'This entry only'],

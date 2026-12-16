@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import { question, answer, refine } from './workspace-app-queries.js';
 
 const now = new Date(2030, 4, 1, 23);
+test('remembered classifications are reversible read projections, not collection edits', () => {
+  const values = { Name: 'Book' };
+  const state = {
+    active: { collection: 'Loans', fields: [] },
+    records: [{ id: 'one', values }],
+    labels: { one: { effect: 'apply', value: 'Interlibrary' } }
+  };
+  const label = () => answer(state, { kind: 'records' }).items[0].label;
+  assert.match(label(), /Classification: Interlibrary/);
+  assert.deepEqual(values, { Name: 'Book' });
+  state.labels.one.effect = 'suggest';
+  assert.doesNotMatch(label(), /Interlibrary/);
+});
+
 test('selection is scoped to IDs, not repeated display names', () => {
   const s = {
     active: { collection: 'Projects', fields: [], related: [{ name: 'Sessions' }] },
@@ -68,6 +82,12 @@ test('private questions respect account, calendar, prior decisions and rule effe
     ['f0']
   );
   assert.match(ask(state, 'Which fees on Red?').items[0].label, /dismissed/);
+  state.facts[0].postings = [
+    { ref: 'f', status: 'Linked', cents: 210 },
+    { ref: 'other', status: 'Excluded', cents: 420 }
+  ];
+  state.findings[0].sources[0].ref = 'f';
+  assert.match(ask(state, 'How much did I pay in interest?').note, /Interest · \$2.10/);
   assert.equal(ask(state, 'Show fees on Lime last month').items[0].finding, 'f2');
   assert.match(
     ask(state, 'What have you learned about my spending preferences?').items[0].label,
