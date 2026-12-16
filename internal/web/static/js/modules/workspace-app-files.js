@@ -19,7 +19,7 @@ export function suggestedMapping(sheet) {
   for (const exact of [true, false]) {
     for (const key of sheet.targets) {
       if (mapping.has(key)) continue;
-      const choices = exact ? [normalize(key)] : aliases[key] || [];
+      const choices = exact ? [normalize(key)] : Object.hasOwn(aliases, key) ? aliases[key] : [];
       const index = headers.findIndex((h, i) => !used.has(i) && choices.includes(h));
       if (index >= 0) {
         mapping.set(key, index);
@@ -174,7 +174,7 @@ export function fileControls(ui, state, d, parents) {
         form.append(
           fields,
           note(
-            'Use a nickname, not an account number. Clear optional fields to omit them. Select purchases only, never payments or credits.'
+            'Use a distinct nickname per account. Clear optional fields to omit them. Select purchases only, never payments or credits. Use a stable reference; without one, exact date, merchant and amount count as the same purchase.'
           )
         );
       }

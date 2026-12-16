@@ -29,5 +29,7 @@ export async function prepareWorkspaceDemo(page: Page, request: APIRequestContex
     name: 'Demo headquarters',
     timezone: 'UTC'
   });
-  await post('vault/vaults', { name: 'Demo', vault_password: randomUUID() });
+  const password = randomUUID();
+  await post('vault/vaults', { name: 'Demo', vault_password: password });
+  return (id: string) => post('vault/unlock', { vault_id: id, vault_password: password });
 }

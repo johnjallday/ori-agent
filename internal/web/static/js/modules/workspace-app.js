@@ -291,7 +291,7 @@ function showReview(review, requestText = '') {
       el(
         'p',
         d.manual_only
-          ? 'Reuse local statement reconciliation. Manual entry only.'
+          ? 'Reuse local statement reconciliation. Manual entry and local file review. Browser access off.'
           : 'Reuse local statement reconciliation. Manual entry available; optional fictional issuer reads require separate approval. No live accounts or payments.'
       )
     );
@@ -302,7 +302,7 @@ function showReview(review, requestText = '') {
   if (d.transactions)
     preview.append(
       note(
-        'Accounts → Statements → Transactions · enter manual spending or link posted charges and categorize locally. No imports.'
+        'Accounts → Statements → Transactions · enter manual spending or link posted charges and categorize locally. No automatic imports.'
       )
     );
   preview.append(el('strong', 'Fictional example'));

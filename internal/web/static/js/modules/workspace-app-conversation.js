@@ -1015,8 +1015,8 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
           node(
             'p',
             d.manual_only
-              ? 'Manual entry only.'
-              : 'Manual entry plus optional fictional issuers. Review each import. No bank access or payments.'
+              ? 'Manual entry and local PDF or CSV review. Browser access off.'
+              : 'Manual entry, local PDF or CSV review and optional fictional issuers. Review each import. No bank access or payments.'
           )
         );
       const review = comparison(draft, name);
