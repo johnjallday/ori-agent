@@ -65,11 +65,14 @@ enum Site: String, Codable {
         const by = id => document.getElementById(id), main = document.querySelector('main');
         let later = false, layout = 1;
         function render() {
-          const today = new Date(Date.now() - 3600000).toISOString().slice(0,10);
+          // Align this fictional purchase with the offline Bridge clock. The
+          // displayed statement month is a field, never inferred by the reader.
+          const today = new Date(Date.now() - 3600000);
+          const month = offset => new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()+offset,1)).toISOString().slice(0,7);
           const rows = main.id === 'statement' ? [
-            ['Period', later ? '2030-05' : '2030-04'], ['Balance','120.00'], ['Minimum','20.00'],
-            ['Due date', later ? '2030-06-05' : '2030-05-05'],
-            ['Purchases', (later ? today : '2030-04-12') + ' · Cedar Books · 12.50']
+            ['Period', month(later ? 0 : -1)], ['Balance','120.00'], ['Minimum','20.00'],
+            ['Due date', month(later ? 1 : 0) + '-05'],
+            ['Purchases', (later ? today.toISOString().slice(0,10) : month(-1) + '-12') + ' · Cedar Books · 12.50']
           ] : [['Loan ID','L1','L2'],['Title','Blue Atlas','River'],['Due date','2030-03-12','2030-04-14'],
                ['Returned',later ? 'true' : 'false','false']];
           main.replaceChildren();

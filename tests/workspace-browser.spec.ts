@@ -28,7 +28,29 @@ test('teach and review private WebKit readings', async ({ page, request, baseURL
       privateData
     );
     expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    await panel.screenshot({ path: info.outputPath(`${name}.png`) });
+    // The private document and Overview scroll independently. Capture the
+    // actual visible slices between the sticky header and assistant launcher.
+    await page
+      .locator('iframe.workspace-records')
+      .evaluate(frame => frame.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    const height = await panel.evaluate(el => el.getBoundingClientRect().height);
+    for (let y = 0; y < height; y += 460) {
+      await panel.evaluate(
+        (el, offset) =>
+          window.scrollBy({
+            top: el.getBoundingClientRect().top + offset - 110,
+            behavior: 'instant'
+          }),
+        y
+      );
+      const box = await panel.boundingBox();
+      if (!box) throw Error('Private frame closed');
+      await page.screenshot({
+        path: info.outputPath(`${name}-${y}.png`),
+        animations: 'disabled',
+        clip: { x: box.x, y: box.y + y, width: box.width, height: Math.min(height - y, 460) }
+      });
+    }
   };
   const create = async (name: string) => {
     await page.setViewportSize({ width: 1280, height: 840 });
@@ -70,7 +92,10 @@ test('teach and review private WebKit readings', async ({ page, request, baseURL
     await snap('teach');
     await press('Teach in temporary browser');
     await expect(panel).toContainText('Test read');
-    await expect(panel).toContainText('2030-04');
+    const clock = new Date(Date.now() - 3600000);
+    const currentMonth = clock.toISOString().slice(0, 7);
+    clock.setUTCDate(0);
+    await expect(panel).toContainText(`Period · ${clock.toISOString().slice(0, 7)}`);
     await expect(panel).not.toContainText(/MOSS-81|maple-demo|314159|Payment posted/);
     await snap('test');
     await press('Discard selection');
@@ -80,13 +105,18 @@ test('teach and review private WebKit readings', async ({ page, request, baseURL
     await expect(panel).not.toContainText('Cedar Books');
     await expect(pane.locator('article')).toHaveCount(0);
     await snap('saved');
+    await expand('Private blueprint');
+    await press('Inspect reusable design');
+    const blueprint = app.getByLabel('Blueprint ·');
+    await expect(blueprint).not.toHaveValue('');
+    expect(await blueprint.inputValue()).not.toMatch(/cedar|PRIVATE-MINT|browser|maple|Purchases/i);
     await page.reload();
     await expect(panel).toBeAttached();
     await say('Update my browser source');
     await expect(panel).toBeVisible();
     await press('Open for one read');
     await expect(panel).toContainText('Private preview');
-    await expect(panel).toContainText('2030-05');
+    await expect(panel).toContainText(`Period · ${currentMonth}`);
     await snap('read');
     await press('Decline browser import');
     await expect(pane.locator('article')).toHaveCount(0);
@@ -104,7 +134,7 @@ test('teach and review private WebKit readings', async ({ page, request, baseURL
     await press('Connect selected');
     await press('Refresh selected accounts');
     await bridge.getByLabel('Include Cedar Books').check();
-    await bridge.getByLabel('Statement month').first().fill('2030-05');
+    await bridge.getByLabel('Statement month').first().fill(currentMonth);
     await press('Review selected purchases');
     await press('Import reviewed purchases');
     const charges = pane.locator('details[data-ref]');

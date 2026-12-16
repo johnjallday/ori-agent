@@ -114,7 +114,9 @@ func (s *State) reconcileRows(c command) ([]string, error) {
 				if before == after || after == "" {
 					continue
 				}
-				if old.Corrected || old.Source == "Manual" {
+				// A browser observation must not overwrite a file-backed loan
+				// just because both collections use the same short loan ID.
+				if old.Corrected || old.Source == "Manual" || candidate.Source == browserSource && old.Source != browserSource {
 					event.Conflict = true
 					delta = append(delta, fmt.Sprintf("%s: keep %s instead of %s", f.Name, before, after))
 					continue

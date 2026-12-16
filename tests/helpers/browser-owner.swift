@@ -72,6 +72,19 @@ private func pick(_ reader: Reader, _ points: ArraySlice<CGFloat>) {
     let pt = reader.picker.convert(NSPoint(x: 100, y: y), to: nil)
     guard let click = NSEvent.mouseEvent(with: .leftMouseDown, location: pt, modifierFlags: [], timestamp: 0,
         windowNumber: reader.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { exit(3) }
-    reader.picker.mouseDown(with: click)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { pick(reader, points.dropFirst()) }
+    let target = reader.window.contentView?.hitTest(pt)
+    precondition(target === reader.picker)
+    // macOS may consume the first window event to bring a background test
+    // window forward. Deliver to the actual hit view, then wait for WebKit's
+    // projection instead of assuming every click completes within 120 ms.
+    let before = reader.plan.fields
+    target?.mouseDown(with: click)
+    func advance(_ attempts: Int) {
+        if reader.plan.fields != before {
+            pick(reader, points.dropFirst())
+        } else if attempts > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { advance(attempts - 1) }
+        } else { exit(4) }
+    }
+    advance(100)
 }

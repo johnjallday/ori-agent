@@ -1,5 +1,6 @@
 """Run only on a logged-in Apple Silicon Mac, with make reader-test."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import subprocess
 import time
@@ -25,9 +26,11 @@ class WebKit(unittest.TestCase):
 
     def test_selection(self):
         result = self.run_site('partial')
-        self.assertEqual(result['values'], {'Period': ['2030-04'], 'Balance': ['120.00']})
+        now = datetime.now(timezone.utc) - timedelta(hours=1)
+        prior = now.replace(day=1) - timedelta(days=1)
+        self.assertEqual(result['values'], {'Period': [prior.strftime('%Y-%m')], 'Balance': ['120.00']})
         later = self.run_site('later', result['plan'])
-        self.assertEqual(later['values'], {'Period': ['2030-05'], 'Balance': ['120.00']})
+        self.assertEqual(later['values'], {'Period': [now.strftime('%Y-%m')], 'Balance': ['120.00']})
         self.assertNotIn('Balance', self.run_site('edit')['values'])
 
     def test_stops_and_reteach(self):

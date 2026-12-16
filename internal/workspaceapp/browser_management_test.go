@@ -112,6 +112,37 @@ func TestBrowserReconcileSkipsOverlapAndPreservesEvidence(t *testing.T) {
 	}
 }
 
+func TestBrowserCannotReplaceFileBackedLoan(t *testing.T) {
+	state := State{Active: &Design{Collection: "Library loans", Fields: linkedCollection("Loans").Fields}}
+	file := &fileRequest{Origin: fileOrigin{Format: "CSV", Count: 1}, Rows: []map[string]string{{"Source ID": "L1", "Name": "Original", "Due date": "2030-04-10", "Category": "History", "Returned": "true"}}}
+	if _, err := state.reconcileRows(command{File: file}); err != nil {
+		t.Fatal(err)
+	}
+	p := browserProcedure{Name: "Library loans", Plan: readingPlan{"library", 1, []string{"Loan ID", "Title", "Due date", "Returned"}}}
+	o := observation{Plan: p.Plan, Values: map[string][]string{"Loan ID": {"L1", "L2"}, "Title": {"Replacement", "River"}, "Due date": {"2030-03-12", "2030-04-14"}, "Returned": {"false", "false"}}}
+	lines, err := state.importReading(p, o)
+	if err != nil || len(state.Records) != 2 || state.Records[0].Values["Name"] != "Original" || state.Records[0].Values["Returned"] != "true" || !strings.Contains(lines[0], "keep Original") {
+		t.Fatal("overwrote file-backed loan", err)
+	}
+}
+
+func TestBrowserReadIsInvalidAfterRevisionChangeOrReplacement(t *testing.T) {
+	f := savedBrowser(t)
+	var first, second response
+	f.run(200, &first)
+	f.run(200, &second)
+	f.Mode, f.Review = "import", first.Review
+	f.run(409, nil)
+	f.Mode = "pause"
+	var paused response
+	f.run(200, &paused)
+	f.Mode, f.Review = "import", second.Review
+	f.run(409, nil)
+	if f.open().Revision != paused.Revision {
+		t.Fatal("stale review changed records")
+	}
+}
+
 func TestBrowserFirstRequiresFileMatchBeforePromotion(t *testing.T) {
 	out := savedBrowser(t).open()
 	if _, err := out.importReading(*out.Browser, sampleReading()); err != nil {

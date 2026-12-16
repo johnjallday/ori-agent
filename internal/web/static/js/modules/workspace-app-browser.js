@@ -17,7 +17,9 @@ export function browserPanel(ui, state, available) {
     el('h3', 'Temporary browser'),
     el('strong', site),
     note(
-      'Fictional site only. Sign in with the sample values in the Mac window. Observation stays off until you enable it. Close the window to cancel.'
+      available
+        ? 'Fictional site only. Sign in with the sample values in the Mac window. Observation stays off until you enable it. Close the window to cancel.'
+        : 'Browser unavailable. Use manual entry or a local file instead.'
     ),
     body
   );
@@ -106,10 +108,7 @@ export function browserPanel(ui, state, available) {
       controls.append(revoke());
       body.append(controls);
     }
-    if (!available) {
-      body.append(note('Browser unavailable. Use manual entry or a local file instead.'));
-      return;
-    }
+    if (!available) return;
     if (!saved) {
       if (card && !accounts.length) {
         body.append(note('Configure a local credit card in Overview first.'));
