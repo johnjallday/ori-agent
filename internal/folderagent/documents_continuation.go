@@ -93,8 +93,13 @@ func (r *Record) mergeDocumentsAdvice(view DocumentsSummary, next *DocumentsAdvi
 	d := r.DocumentsLook
 	checked := r.checkedNames()
 	if next.Problem != "" && len(checked) > 0 {
-		d.Advice.Problem = next.Problem
-		return
+		// The previous model answer is still evidence, not a review of the
+		// interrupted batch. Offer only local families for its new names.
+		batch, reused := r.reviewBatch(checked)
+		local := DocumentsSummary{Folders: slices.Sorted(slices.Values(batch.Folders[len(reused):]))}
+		local.localGroup()
+		next.Observation, next.Question, next.Next = d.Advice.Observation, d.Advice.Question, d.Advice.Next
+		next.Limited, next.Groups = true, local.Suggestions
 	}
 	for _, name := range next.Checked {
 		if !slices.Contains(checked, name) {

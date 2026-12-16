@@ -376,12 +376,15 @@ type DirectoryCursor struct {
 	Version SourceVersion `json:"version"`
 }
 
+// DirectoryContinuationLimit bounds name-only replay even on repeated restarts.
+const DirectoryContinuationLimit = 20000
+
 var ErrPageInterrupted = errors.New("directory changed during continuation")
 
 // ListWitnessedRootPage verifies a bounded prefix and examines at most one
 // new page. Never seek using a directory offset from another open handle.
 func ListWitnessedRootPage(root, witness string, cursor DirectoryCursor) (DirectoryListing, DirectoryCursor, error) {
-	if witness == "" || cursor.Offset < 0 || cursor.Offset >= 20000 || cursor.Offset%DirectoryListMaxEntries != 0 {
+	if witness == "" || cursor.Offset < 0 || cursor.Offset >= DirectoryContinuationLimit || cursor.Offset%DirectoryListMaxEntries != 0 {
 		return DirectoryListing{}, DirectoryCursor{}, ErrSourceChanged
 	}
 	listing, err := listContainedEntries(root, "", 1, true, witness, witness, &cursor)

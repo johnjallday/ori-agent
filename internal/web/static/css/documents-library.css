@@ -212,6 +212,10 @@
   margin: 0.35rem 0;
   overflow-wrap: anywhere;
 }
+.collection-extras {
+  overflow: auto;
+  max-height: 15rem;
+}
 .collection-queue {
   display: grid;
   gap: 0.3rem;

@@ -30,7 +30,7 @@ export function focusSuggestion(data, suggestion) {
   };
 }
 
-export function discoveryProgress({ node, button, body }, data, finish, choose) {
+export function discoveryProgress({ node, button, body }, data, finish) {
   if (data.names_listed == null) return;
   const progress = node('section', '');
   progress.className = 'discovery-progress';
@@ -61,6 +61,11 @@ export function discoveryProgress({ node, button, body }, data, finish, choose) 
   progress.append(details);
   if (data.pending || data.more || data.can_ask) progress.append(button('Finish later', finish));
   body.append(progress);
+}
+
+// Keep continuation separate from the active editor. Listing never implies
+// consent to send another batch, and declining never changes coverage.
+export function discoveryActions({ node, button, body }, data, choose) {
   if (data.interrupted)
     body.append(
       node(
@@ -73,10 +78,13 @@ export function discoveryProgress({ node, button, body }, data, finish, choose) 
   else if (data.partial)
     body.append(node('p', 'Partial view. Some names were skipped or beyond the listing limit.'));
   if (data.more) {
-    body.append(
+    const row = node('div', '');
+    row.className = 'documents-look__actions library-actions';
+    row.append(
       button(data.interrupted ? 'Restart listing' : 'List next page', () => choose('list_more')),
       node('small', 'Up to 500 top-level entries. No model request.')
     );
+    body.append(row);
   }
   if (data.can_ask) {
     const retry = node('details', '');
@@ -95,13 +103,16 @@ export function discoveryProgress({ node, button, body }, data, finish, choose) 
           `Includes ${data.reused.length} earlier names to find connections across batches: ${data.reused.join(' · ')}`
         )
       );
-    retry.append(
+    const actions = node('div', '');
+    actions.className = 'documents-look__actions library-actions';
+    actions.append(
       button('Review saved names', () => choose('review_names'), true),
       button('Not now', () => {
         retry.open = false;
         summary.focus();
       })
     );
+    retry.append(actions);
     body.append(retry);
   }
 }
@@ -124,7 +135,10 @@ export function collectionQueue({ node, button, body }, data, select) {
             ? 'Kept'
             : 'Skipped';
     const pick = button('', () => select(focusSuggestion(data, item)));
-    pick.append(node('strong', group?.name || item.name), node('span', state));
+    pick.append(
+      node('strong', group?.name || item.name),
+      node('span', !group && item.local ? 'Local · Review' : state)
+    );
     pick.setAttribute('aria-pressed', String(item.id === data.suggestion.id));
     list.append(pick);
   }
@@ -150,7 +164,7 @@ export function collectionEditor({ node, button, data, choose, cancel, skip }) {
   const count = node('small', '');
   count.setAttribute('aria-live', 'polite');
   form.append(count);
-  for (const folder of [...choices, ...data.folders.filter(f => !choices.has(f))]) {
+  function checkbox(folder) {
     const label = node('label', '');
     const box = node('input', '');
     box.type = 'checkbox';
@@ -163,9 +177,36 @@ export function collectionEditor({ node, button, data, choose, cancel, skip }) {
       update();
     };
     label.append(box, node('span', folder + (unavailable.has(folder) ? ' · unavailable' : '')));
-    (choices.has(folder) ? form : extras).append(label);
+    return label;
   }
-  if (extras.childElementCount > 1) form.append(extras);
+  for (const folder of choices) form.append(checkbox(folder));
+  const others = data.folders.filter(f => !choices.has(f));
+  if (others.length) {
+    const filter = node('input', '');
+    filter.type = 'search';
+    filter.setAttribute('aria-label', 'Filter folders to add');
+    filter.placeholder = 'Filter listed folders';
+    filter.className = 'form-control';
+    const list = node('div', '');
+    list.className = 'collection-extras';
+    const populate = () => {
+      const term = filter.value.toLowerCase().trim();
+      const matches = others.filter(f => f.toLowerCase().includes(term));
+      list.replaceChildren(...matches.slice(0, 100).map(checkbox));
+      if (matches.length > 100)
+        list.append(
+          node('small', `Showing 100 of ${matches.length}. Narrow the filter to find a folder.`)
+        );
+      if (!matches.length) list.append(node('small', 'No matching listed folders.'));
+    };
+    if (others.length > 12) extras.append(filter);
+    filter.oninput = populate;
+    extras.ontoggle = () => {
+      if (extras.open) populate();
+    };
+    extras.append(list);
+    form.append(extras);
+  }
   const save = button(
     saved ? 'Save changes' : 'Save collection',
     () =>
@@ -249,7 +290,7 @@ export function libraryCollection(ui, handoff) {
       editor.querySelector('input').focus();
     };
     if (data.basis) body.append(node('small', data.basis));
-    discoveryProgress(ui, data, () => ui.dialog.close(), choose);
+    discoveryProgress(ui, data, () => ui.dialog.close());
     collectionQueue(ui, data, selected => {
       body.replaceChildren();
       render({ data: selected });
@@ -309,6 +350,7 @@ export function libraryCollection(ui, handoff) {
     }
     if (group && !group.collection_id) body.append(button('Undo', () => choose('undo')));
     collectionContext(ui, data, previous);
+    discoveryActions(ui, data, choose);
   }
   return open;
 }

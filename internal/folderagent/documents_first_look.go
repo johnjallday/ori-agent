@@ -156,7 +156,7 @@ func (s *Service) listEverydayRoot(r *Record, root string) (*foldermap.Map, erro
 			r.DesktopLook.Observation += " I could only check part of Desktop."
 		}
 	}
-	m.Folders[0].Empty = !partial && len(page.Entries) == 0
+	m.Folders[0].Empty = !partial && !page.Truncated && len(page.Entries) == 0
 	if page.Truncated {
 		m.Stopped = foldermap.StopEntries
 	}
@@ -245,7 +245,7 @@ func (r *Record) documentsSummary() DocumentsSummary {
 	out.NamesListed = len(out.Folders) + len(out.Files)
 	checked := r.checkedNames()
 	out.NamesChecked = len(checked)
-	out.LimitReached = r.Map.Stopped == foldermap.StopEntries && (d.Cursor.Offset >= foldermap.MaxFolders || len(r.Map.Folders) >= foldermap.MaxFolders)
+	out.LimitReached = r.Map.Stopped == foldermap.StopEntries && (d.Cursor.Offset >= workspace.DirectoryContinuationLimit || out.NamesListed+1 >= foldermap.MaxFolders)
 	out.More = r.Map.Stopped == foldermap.StopEntries && !out.LimitReached
 	out.Interrupted = out.More && (d.Interrupted || d.Cursor.Offset == 0)
 	if len(checked) < out.NamesListed {
@@ -312,7 +312,10 @@ func (out *DocumentsSummary) target(id string) bool {
 func (out *DocumentsSummary) selectSuggestion(g *FolderSuggestion) {
 	out.Suggestion, out.Group, out.History = g, g.Group, g.History
 	out.GroupName, out.Members = g.Name, g.Folders
-	if len(out.Suggestions) > 1 {
+	if g.Local && len(out.Suggestions) == 1 && !strings.HasPrefix(out.Basis, "Local") {
+		out.Basis = "Local suggestion · " + out.Basis
+	}
+	if len(out.Suggestions) > 1 || g.Local {
 		out.Observation = g.Reason
 		if g.Local {
 			out.Prefix = g.Name

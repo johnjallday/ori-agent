@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startJanitorBuildModel } from './helpers/janitor-build-model';
@@ -97,6 +98,15 @@ test('First look and Library share folder decisions without a filename grant', a
       animations: 'disabled'
     });
   };
+  async function grants(path: string) {
+    const response = await request.get(path);
+    expect(response.ok()).toBeTruthy();
+    const ws = await response.json();
+    expect(ws.mcp_bindings?.length).toBeGreaterThan(0);
+    return createHash('sha256')
+      .update(JSON.stringify([ws.mcp_bindings, ws.toolboxes, ws.toolbox_assignments]))
+      .digest('hex');
+  }
   const calls: string[][] = [];
   if (large) {
     expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
@@ -178,7 +188,9 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(library.locator('.collection-queue')).toContainText('TravelSkipped');
     expect(calls).toHaveLength(0);
     expect(requests).toEqual(['collection']);
+    await layout(library, 390, 'dark', 'large-resume');
     await layout(library, 390, 'light', 'large-resume');
+    await layout(library, 1280, 'light', 'large-resume');
     await layout(library, 1280, 'dark', 'large-resume');
     await lib('Save collection').click();
     await expect(library).toContainText('8 of 500 folders reviewed by you');
@@ -232,6 +244,7 @@ test('First look and Library share folder decisions without a filename grant', a
     await link.click();
     await expect(lib(`Show ${later} in Files`)).toBeVisible();
     expect(await metadata()).toEqual(before.metadata);
+    expect(await grants(before.workspace)).toEqual(before.grants);
     expect(await (await request.get(`${before.workspace}/memory`)).text()).toEqual(before.memory);
     expect(
       await (
@@ -287,8 +300,12 @@ test('First look and Library share folder decisions without a filename grant', a
     const overview = page.locator('[data-interior="documents"]');
     const shortcut = overview.locator('[data-interior-action="collection"]');
     await expect(shortcut).toContainText('Music Production');
-    await shortcut.scrollIntoViewIfNeeded();
-    await overview.screenshot({ path: `${evidence}/overview.png` });
+    // Hydration can replace the entire room between resolving the locator
+    // and capturing it. Retry the read-only capture, never the action.
+    await expect(async () => {
+      await expect(shortcut).toBeVisible();
+      await overview.screenshot({ path: `${evidence}/overview.png` });
+    }).toPass({ timeout: 10000 });
     const opened = page.waitForResponse(
       r =>
         r.url().endsWith('/documents-first-look') &&
@@ -450,13 +467,16 @@ test('First look and Library share folder decisions without a filename grant', a
       JSON.stringify({
         workspace,
         metadata: originals,
+        grants: await grants(workspace),
         memory: await memory.text(),
         listed: data.folders,
         reused: calls[0].slice(0, 8)
       }),
       { flag: 'wx', mode: 0o600 }
     );
+    await layout(card, 390, 'light', 'large-first');
     await layout(card, 390, 'dark', 'large-first');
+    await layout(card, 1280, 'dark', 'large-first');
     await layout(card, 1280, 'light', 'large-first');
     await card.getByLabel('Collection name').fill('Studio tools');
     await card

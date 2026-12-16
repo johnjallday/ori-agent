@@ -148,6 +148,68 @@ func TestDocumentsDiscoveryProgressSurvivesRollover(t *testing.T) {
 	}
 }
 
+func TestDocumentsLegacyHistoryRemainsBoundToOriginalFamily(t *testing.T) {
+	for _, action := range []string{"dismiss", "keep", "save_collection"} {
+		t.Run(action, func(t *testing.T) {
+			l, a, _ := documentsFixture(t, "Tax A", "Tax B", "Tax C", "Trip A", "Trip B", "Trip C", "Trip D")
+			previous := FolderDecision{Action: action}
+			if action != "dismiss" {
+				previous.Name = "Bookings"
+				previous.Folders = []string{"Trip B", "Trip C"}
+			}
+			if action == "save_collection" {
+				previous.CollectionID = "existing"
+			}
+			_, err := l.svc.deps.Store.Update(a.WorkspaceID, func(r *Record) error {
+				r.DocumentsLook.Advice = nil
+				r.DocumentsLook.Decisions = []FolderDecision{previous}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			v, err := l.svc.DocumentsFirstLook(a.Owner, a.WorkspaceID)
+			if err != nil || v.Pending != 1 || v.Suggestion.Name != "Tax" || v.Suggestions[0].Name != "Trip" {
+				t.Fatal(err, v.Suggestions)
+			}
+			after, err := l.svc.ChooseDocuments(t.Context(), a.Owner, a.WorkspaceID, DocumentsChoice{Revision: v.Revision, Action: "dismiss", SuggestionID: v.Suggestion.ID})
+			if err != nil || after.Pending != 0 {
+				t.Fatal(after, err)
+			}
+			prior := after.Suggestions[0].Group
+			if prior.Action != action || prior.CollectionID != previous.CollectionID || prior.Name != previous.Name {
+				t.Fatal(prior)
+			}
+			if action == "keep" {
+				converted, err := l.svc.ChooseDocuments(t.Context(), a.Owner, a.WorkspaceID, DocumentsChoice{Revision: after.Revision, Action: "convert_group", SuggestionID: after.Suggestions[0].ID})
+				if err != nil || converted.SavedCollection() == nil || strings.Join(converted.Group.Folders, ",") != "Trip B,Trip C" || converted.Suggestions[1].Group.Action != "dismiss" {
+					t.Fatal(converted, err)
+				}
+			}
+		})
+	}
+}
+
+func TestDocumentsLegacyModelReportKeepsSingleSuggestion(t *testing.T) {
+	l, a, _ := discoveryFixture(t)
+	_, err := l.svc.deps.Store.Update(a.WorkspaceID, func(r *Record) error {
+		r.DocumentsLook.Advice = &DocumentsAdvice{Observation: "Flights and Hotels", GroupName: "Travel", Members: []string{"Flights", "Hotels"}}
+		r.DocumentsLook.Decisions = []FolderDecision{{Action: "dismiss"}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := l.svc.DocumentsFirstLook(a.Owner, a.WorkspaceID)
+	if err != nil || v.NamesChecked != 4 || v.Pending != 0 || v.CanAsk || v.Group.Action != "dismiss" {
+		t.Fatal(v, err)
+	}
+	v, err = l.svc.ChooseDocuments(t.Context(), a.Owner, a.WorkspaceID, DocumentsChoice{Revision: v.Revision, Action: "undo"})
+	if err != nil || v.Pending != 1 || v.GroupName != "Travel" || v.FoldersReviewed != 0 {
+		t.Fatal(v, err)
+	}
+}
+
 func TestDocumentsDiscoveryLocalFamilies(t *testing.T) {
 	_, _, v := documentsFixture(t, "Tax A", "Tax B", "Tax C", "Trip A", "Trip B", "Trip C", "Trip D", "Other")
 	if len(v.Suggestions) != 2 || v.Prefix != "Trip" || !v.Suggestions[1].Local || !strings.HasPrefix(v.Basis, "Local summary") {

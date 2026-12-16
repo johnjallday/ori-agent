@@ -2,6 +2,7 @@ import { collectionContext } from './documents-library-history.js';
 import {
   collectionEditor,
   collectionQueue,
+  discoveryActions,
   discoveryProgress,
   focusSuggestion,
   documentsChoice
@@ -84,7 +85,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       status
     );
     if (data.basis) panel.append(node('p', data.basis, 'form-text'));
-    discoveryProgress({ node, button, body: panel }, data, () => host.close(), choose);
+    discoveryProgress({ node, button, body: panel }, data, () => host.close());
     collectionQueue({ node, button, body: panel }, data, selected => {
       draw(selected);
       panel.querySelector('[aria-pressed="true"]').focus();
@@ -101,6 +102,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       redraw: () => draw(data)
     });
     collectionContext({ body: panel, node, button, id: draft.workspace_id }, data, previous);
+    discoveryActions({ node, button, body: panel }, data, choose);
     if (data.question && draft.organizing_interview) {
       const ask = node('div', '', 'documents-question');
       ask.append(
@@ -139,7 +141,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       );
       submit.disabled = true;
       for (const name of [...suggested, ...folders.filter(f => !suggested.includes(f))]) {
-        if (!pending.includes(name)) {
+        if (Object.hasOwn(data.listed || {}, name)) {
           const row = data.listed[name];
           list.append(
             node('strong', name),
