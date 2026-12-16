@@ -694,8 +694,18 @@
 .dm-learned-name {
   font-weight: 600;
 }
+/* Not a .dm-tools row: on a narrow screen that rule stretches every input in
+   it to a full row, which would leave the switch's label one letter wide. */
 .dm-learned-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
   margin-top: 12px;
+}
+.dm-learned-actions .dm-line {
+  flex: 1 1 100%;
+  min-width: 0;
 }
 .dm-learned-room {
   width: min(640px, 96vw);

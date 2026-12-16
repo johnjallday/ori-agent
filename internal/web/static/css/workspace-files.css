@@ -164,6 +164,9 @@
 .wf-learned-line p {
   margin: 0;
 }
+.wf-learned-line > .learned-offer {
+  justify-self: stretch;
+}
 .wf-tally {
   font-weight: 600;
 }

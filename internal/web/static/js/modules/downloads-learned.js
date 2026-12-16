@@ -147,7 +147,7 @@ export function renderLearned({ host, request, memoryHref = '', onChange }) {
           'dm-note'
         )
       );
-    const actions = el('div', '', 'dm-tools dm-learned-actions');
+    const actions = el('div', '', 'dm-learned-actions');
     if (view.examples.length && confirming)
       actions.append(
         el(
@@ -247,8 +247,10 @@ export function ruleOfferRow({ doc, workspaceId, offer, buttonClass = '', fetchI
     for (const b of row.querySelectorAll('button')) b.disabled = true;
     try {
       await acceptRuleOffer(workspaceId, offer, text, fetchImpl);
+      // The rule usually ends with its own full stop, so it stands alone.
       row.replaceChildren(
-        el('p', `Saved as a rule: “${text ?? offer.text}”. It goes with every ask.`),
+        el('p', 'Saved as a rule. It goes with every ask.'),
+        el('small', `“${text ?? offer.text}”`),
         status
       );
       status.textContent = '';
