@@ -951,7 +951,7 @@ func TestHandlerImportCreatesVaultAndRestoresBundle(t *testing.T) {
 		Result vault.ImportResult `json:"result"`
 	}
 	decodeJSONBody(t, importRec, &importBody)
-	if !importBody.Result.CreatedVault || importBody.Result.RecordCount != 1 || importBody.Result.GrantCount != 1 {
+	if !importBody.Result.CreatedVault || importBody.Result.RecordCount != 1 || importBody.Result.GrantCount != 0 {
 		t.Fatalf("unexpected import result: %+v", importBody.Result)
 	}
 
@@ -975,7 +975,7 @@ func TestHandlerImportCreatesVaultAndRestoresBundle(t *testing.T) {
 		Grants []vault.Grant `json:"grants"`
 	}
 	decodeJSONBody(t, grantsRec, &importedGrants)
-	if len(importedGrants.Grants) != 1 || importedGrants.Grants[0].ActorID != "finance-agent" {
+	if len(importedGrants.Grants) != 0 {
 		t.Fatalf("unexpected imported grants: %#v", importedGrants.Grants)
 	}
 }

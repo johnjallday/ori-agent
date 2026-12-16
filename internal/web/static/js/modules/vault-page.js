@@ -181,7 +181,6 @@
   const importConfirmVaultPasswordInput = document.getElementById(
     'vaultImportConfirmVaultPassword'
   );
-  const importRestoreGrantsInput = document.getElementById('vaultImportRestoreGrants');
   const importBtn = document.getElementById('vaultImportBtn');
   const importCancelBtn = document.getElementById('vaultImportCancelBtn');
 
@@ -222,7 +221,8 @@
 
   let vaultStatus = null;
   let vaults = [];
-  let selectedVaultID = DEFAULT_VAULT_ID;
+  const arrival = new URLSearchParams(location.hash.slice(1));
+  let selectedVaultID = arrival.get('vault') || DEFAULT_VAULT_ID;
   let records = [];
   let folders = [];
   let grants = [];
@@ -1524,7 +1524,6 @@
     if (importVaultDescriptionInput) importVaultDescriptionInput.value = '';
     if (importVaultPasswordInput) importVaultPasswordInput.value = '';
     if (importConfirmVaultPasswordInput) importConfirmVaultPasswordInput.value = '';
-    if (importRestoreGrantsInput) importRestoreGrantsInput.checked = true;
   }
 
   function syncImportDialog() {
@@ -1717,7 +1716,11 @@
     vaults = Array.isArray(data.vaults) ? data.vaults : [];
 
     const preferredVaultID = String(selectedVaultID || readStoredVaultID() || '').trim();
-    const nextVault = vaults.find(item => item.id === preferredVaultID) || vaults[0] || null;
+    const nextVault =
+      vaults.find(item => item.id === preferredVaultID) ||
+      vaults.find(item => !item.auto_unlock) ||
+      vaults[0] ||
+      null;
 
     selectedVaultID = nextVault?.id || DEFAULT_VAULT_ID;
     writeStoredVaultID(selectedVaultID);
@@ -2222,7 +2225,8 @@
     records = Array.isArray(items) ? items : [];
 
     if (!records.length) {
-      recordsListEl.innerHTML = '<div class="vault-page-empty">No vault items saved yet.</div>';
+      recordsListEl.innerHTML =
+        '<div class="vault-page-empty">No ordinary entries in this Vault.</div>';
       return;
     }
 
@@ -2844,7 +2848,8 @@
 
     const root = folderIndex.get(ROOT_FOLDER_PATH);
     if (!root) {
-      folderTreeEl.innerHTML = '<div class="vault-modal-empty">No saved items available yet.</div>';
+      folderTreeEl.innerHTML =
+        '<div class="vault-modal-empty">No ordinary entries in this Vault.</div>';
       return;
     }
 
@@ -3902,6 +3907,12 @@
     }
 
     const status = await apiRequest(vaultURL('/api/vault/status'));
+    window.OriVaultRecovery.locations(
+      document.getElementById('vaultPagePrivate'),
+      status,
+      currentVault(),
+      apiRequest
+    );
     renderStatus(status);
     return status;
   }
@@ -4103,6 +4114,11 @@
   }
 
   async function saveRecord() {
+    if (!selectedRecord && currentVault()?.auto_unlock)
+      return showInlineAlert(
+        'Choose a password-only Vault for personal entries. This Vault opens automatically for email.',
+        'warning'
+      );
     const editing = Boolean(selectedRecord?.id);
 
     if (!currentVaultID()) {
@@ -4297,6 +4313,7 @@
         method: 'POST',
         body: {}
       });
+      window.OriVaultRecovery.locked(currentVaultID());
       closeUnlockDialog({ restoreFocus: false });
       notify('Vault locked.', 'success');
       await refreshVault();
@@ -4434,7 +4451,6 @@
     const requestBody = new window.FormData();
     requestBody.append('file', file, String(file.name || 'vault-export.json'));
     requestBody.append('import_password', importPassword);
-    requestBody.append('restore_grants', String(Boolean(importRestoreGrantsInput?.checked)));
 
     if (mode === 'current') {
       requestBody.append('target_vault_id', currentVaultID());
@@ -4459,10 +4475,8 @@
 
     try {
       setButtonLoading(importBtn, true, 'Importing');
-      const response = await apiRequest('/api/vault/import', {
-        method: 'POST',
-        body: requestBody
-      });
+      const response = await window.OriVaultRecovery.restore(apiRequest, requestBody);
+      if (!response) return;
 
       const result = response?.result || {};
       if (result?.vault?.id) {
@@ -4477,12 +4491,11 @@
       if (importVaultDescriptionInput) importVaultDescriptionInput.value = '';
       if (importVaultPasswordInput) importVaultPasswordInput.value = '';
       if (importConfirmVaultPasswordInput) importConfirmVaultPasswordInput.value = '';
-      if (importRestoreGrantsInput) importRestoreGrantsInput.checked = true;
       if (importModeInput) importModeInput.value = 'new';
 
       closeImportDialog({ restoreFocus: false });
       notify(
-        `Imported ${String(result.record_count || 0)} encrypted ${(result.record_count || 0) === 1 ? 'entry' : 'entries'} into ${vaultDisplayLabel(result.vault)}.`,
+        `Restored to ${vaultDisplayLabel(result.vault)}: ${window.OriVaultRecovery.coverage(result)}`,
         'success'
       );
       await refreshVault();
@@ -5102,6 +5115,13 @@
     }
   });
 
+  window.addEventListener('ori:vault-locked', event => {
+    if (event.detail !== currentVaultID()) return;
+    closeVaultEditor({ restoreFocus: false });
+    clearRecordForm();
+    clearEmailAccountForm({ refreshList: false });
+    void refreshVault();
+  });
   // Tab Persistence
   const STORAGE_KEY_TAB = 'ori-vault-active-tab';
   const tabEls = document.querySelectorAll('#vaultTab button[data-bs-toggle="tab"]');
@@ -5112,7 +5132,11 @@
       });
     });
 
-    const activeTabId = localStorage.getItem(STORAGE_KEY_TAB);
+    const activeTabId = arrival.has('vault')
+      ? arrival.get('tab') === 'grants'
+        ? 'grants-tab'
+        : 'explorer-tab'
+      : localStorage.getItem(STORAGE_KEY_TAB);
     if (activeTabId) {
       const activeTab = document.getElementById(activeTabId);
       if (activeTab) {

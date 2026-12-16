@@ -42,7 +42,7 @@ func (s *Store) Export(ctx context.Context, req ExportRequest) (*ExportBundle, e
 		fullRecords = append(fullRecords, *record)
 	}
 
-	grants, err := s.ListGrants(ctx, req.VaultID, req.WorkspaceID)
+	private, err := s.snapshots(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func (s *Store) Export(ctx context.Context, req ExportRequest) (*ExportBundle, e
 		WorkspaceID: req.WorkspaceID,
 		Folders:     folders,
 		Records:     fullRecords,
-		Grants:      grants,
+		Version:     2, Private: private,
 	}
 
 	salt, err := randomBytes(16)
@@ -73,7 +73,7 @@ func (s *Store) Export(ctx context.Context, req ExportRequest) (*ExportBundle, e
 	}
 
 	bundle := &ExportBundle{
-		Version:     1,
+		Version:     envelope.Version,
 		VaultID:     req.VaultID,
 		VaultName:   selectedVault.Name,
 		WorkspaceID: req.WorkspaceID,
@@ -82,7 +82,7 @@ func (s *Store) Export(ctx context.Context, req ExportRequest) (*ExportBundle, e
 		Ciphertext:  ciphertext,
 		ExportedAt:  envelope.ExportedAt,
 		RecordCount: len(fullRecords),
-		GrantCount:  len(grants),
+		GrantCount:  0,
 	}
 
 	s.writeAuditBestEffort(ctx, AuditEvent{
@@ -140,6 +140,11 @@ func (s *Store) Import(ctx context.Context, req ImportRequest) (*ImportResult, e
 		return nil, ErrImportBundleInvalid
 	}
 
+	review, err := s.reviewImport(ctx, req, &envelope)
+	if err != nil || req.Preview {
+		return review, err
+	}
+
 	var targetVault Vault
 	createdVault := false
 
@@ -195,17 +200,9 @@ func (s *Store) Import(ctx context.Context, req ImportRequest) (*ImportResult, e
 		importedRecords++
 	}
 
-	importedGrants := 0
-	if req.RestoreGrants {
-		for _, item := range envelope.Grants {
-			grant := item
-			grant.ID = ""
-			grant.VaultID = targetVault.ID
-			if err := s.CreateGrant(ctx, &grant); err != nil {
-				return nil, err
-			}
-			importedGrants++
-		}
+	// Never replay permissions, including those present in legacy bundles.
+	if err := s.restoreSnapshots(ctx, targetVault.ID, envelope.Private); err != nil {
+		return nil, err
 	}
 
 	targetVault, err = s.getVault(ctx, targetVault.ID)
@@ -217,7 +214,7 @@ func (s *Store) Import(ctx context.Context, req ImportRequest) (*ImportResult, e
 		VaultID: targetVault.ID,
 		Action:  "import",
 		Outcome: "allowed",
-		Details: fmt.Sprintf(`{"record_count":%d,"grant_count":%d,"created_vault":%t,"source_vault_name":%q}`, importedRecords, importedGrants, createdVault, envelope.VaultName),
+		Details: fmt.Sprintf(`{"record_count":%d,"grant_count":%d,"created_vault":%t,"source_vault_name":%q}`, importedRecords, 0, createdVault, envelope.VaultName),
 	})
 
 	return &ImportResult{
@@ -225,6 +222,6 @@ func (s *Store) Import(ctx context.Context, req ImportRequest) (*ImportResult, e
 		CreatedVault:    createdVault,
 		SourceVaultName: strings.TrimSpace(envelope.VaultName),
 		RecordCount:     importedRecords,
-		GrantCount:      importedGrants,
+		Version:         review.Version, Collections: review.Collections, Drafts: review.Drafts,
 	}, nil
 }

@@ -61,6 +61,9 @@ func (b *ServerBuilder) initializeWorkspaceApps() {
 		}
 		return d, nil
 	}
+	if b.vaultHandler != nil {
+		b.vaultHandler.Recovery = h.RecoveryCatalog
+	}
 	h.FollowUps = b.followUpService
 	h.HQ = func(ctx context.Context, owner string) string {
 		if b.personalHQService == nil {

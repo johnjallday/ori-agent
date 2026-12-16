@@ -199,6 +199,14 @@ func (s *Store) CreateRecord(ctx context.Context, record *Record, access AccessC
 	if err != nil {
 		return err
 	}
+	if normalizeVaultID(record.VaultID) == "" && record.Type != RecordTypeEmailAccount {
+		s.mu.RLock()
+		automatic := resolvedVaultID == s.autoUnlockID
+		s.mu.RUnlock()
+		if automatic {
+			return ErrVaultRequired
+		}
+	}
 	record.VaultID = resolvedVaultID
 	record.Type = normalizeRecordType(record.Type)
 	record.WorkspaceID = strings.TrimSpace(record.WorkspaceID)
@@ -507,22 +515,23 @@ func (s *Store) DeleteRecord(ctx context.Context, id string, access AccessContex
 	return nil
 }
 
-func (s *Store) recordCount(ctx context.Context, vaultID string) (int, error) {
+func (s *Store) recordCounts(ctx context.Context, vaultID string) (int, int, error) {
 	vaultID = normalizeVaultID(vaultID)
 	if vaultID == "" {
-		return 0, ErrVaultRequired
+		return 0, 0, ErrVaultRequired
 	}
 	vaultDB, err := s.openVaultContentDB(ctx, vaultID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer func() { _ = vaultDB.Close() }()
 
 	var count int
 	if err := vaultDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM vault_records WHERE vault_id = ?`, vaultID).Scan(&count); err != nil {
-		return 0, fmt.Errorf("count vault records: %w", err)
+		return 0, 0, fmt.Errorf("count vault records: %w", err)
 	}
-	return count, nil
+	private, err := privateCount(ctx, vaultDB)
+	return count, private, err
 }
 
 func (s *Store) hasMatchingRecords(ctx context.Context, filter RecordFilter) (bool, error) {

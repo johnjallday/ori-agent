@@ -564,6 +564,9 @@ function init() {
     }
   }
   function schedule() {
+    // The Vault handoff now owns the HQ receipt. Quick setup remains an
+    // explicit choice; never replace the user's unfinished decision.
+    if (document.querySelector('[data-private-start]')) return;
     if (!welcome || welcome !== hq || seen(hq) || timer) return;
     timer = setTimeout(() => {
       timer = null;

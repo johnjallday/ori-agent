@@ -181,7 +181,6 @@ func parseImportJSONRequest(w http.ResponseWriter, r *http.Request) (vault.Impor
 	var req struct {
 		TargetVaultID  string             `json:"target_vault_id,omitempty"`
 		ImportPassword string             `json:"import_password"`
-		RestoreGrants  *bool              `json:"restore_grants,omitempty"`
 		Bundle         vault.ExportBundle `json:"bundle"`
 		CreateVault    *struct {
 			Name          string `json:"name,omitempty"`
@@ -193,16 +192,10 @@ func parseImportJSONRequest(w http.ResponseWriter, r *http.Request) (vault.Impor
 		return vault.ImportRequest{}, false
 	}
 
-	restoreGrants := true
-	if req.RestoreGrants != nil {
-		restoreGrants = *req.RestoreGrants
-	}
-
 	importReq := vault.ImportRequest{
 		TargetVaultID: vaultIDFromRequest(r, req.TargetVaultID),
 		Password:      req.ImportPassword,
 		Bundle:        req.Bundle,
-		RestoreGrants: restoreGrants,
 	}
 	if req.CreateVault != nil {
 		importReq.NewVaultName = req.CreateVault.Name
@@ -242,22 +235,10 @@ func parseImportMultipartRequest(w http.ResponseWriter, r *http.Request) (vault.
 		return vault.ImportRequest{}, false
 	}
 
-	restoreGrants := true
-	rawRestoreGrants := strings.TrimSpace(r.FormValue("restore_grants"))
-	if rawRestoreGrants != "" {
-		parsedRestoreGrants, err := strconv.ParseBool(rawRestoreGrants)
-		if err != nil {
-			_ = orihttp.RespondBadRequest(w, "restore_grants must be true or false")
-			return vault.ImportRequest{}, false
-		}
-		restoreGrants = parsedRestoreGrants
-	}
-
 	return vault.ImportRequest{
 		TargetVaultID:       vaultIDFromRequest(r, r.FormValue("target_vault_id")),
 		Password:            strings.TrimSpace(r.FormValue("import_password")),
 		Bundle:              bundle,
-		RestoreGrants:       restoreGrants,
 		NewVaultName:        strings.TrimSpace(r.FormValue("create_vault_name")),
 		NewVaultDescription: strings.TrimSpace(r.FormValue("create_vault_description")),
 		NewVaultPassword:    strings.TrimSpace(r.FormValue("create_vault_password")),

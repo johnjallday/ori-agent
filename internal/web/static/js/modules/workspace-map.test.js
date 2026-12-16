@@ -91,6 +91,20 @@ function loadOriWorkspaceMap() {
   return window.OriWorkspaceMap;
 }
 
+test('Vault sits beside HQ without claiming a workspace or moving saved anchors', () => {
+  const map = loadOriWorkspaceMap();
+  const nodes = [
+    { id: 'home', x: 75, y: 102 },
+    { id: 'saved', x: 215, y: 100 }
+  ];
+  const before = JSON.stringify(nodes);
+  const site = map.vaultBesideHQ(nodes, [{ x: -102, y: 100, width: 176, height: 170 }], 'home');
+  assert.equal(site.x, 75);
+  assert.notEqual(site.y, 102);
+  assert.equal(JSON.stringify(nodes), before);
+  assert.equal(map.vaultBesideHQ(nodes, [], 'absent'), null);
+});
+
 function posById(layout) {
   const map = {};
   layout.tiles.forEach(t => {

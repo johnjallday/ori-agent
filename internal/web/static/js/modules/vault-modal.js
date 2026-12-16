@@ -160,7 +160,6 @@
       importConfirmVaultPasswordInput: document.getElementById(
         'vaultModalImportConfirmVaultPassword'
       ),
-      importRestoreGrantsInput: document.getElementById('vaultModalImportRestoreGrants'),
       importBtn: document.getElementById('vaultModalImportBtn'),
       importCancelBtn: document.getElementById('vaultModalImportCancelBtn'),
       exportOverlay: document.getElementById('vaultModalExportOverlay'),
@@ -1160,7 +1159,7 @@
 
   function vaultsHoldRecords(vaults) {
     return (Array.isArray(vaults) ? vaults : []).some(function (item) {
-      return vaultRecordCount(item) > 0;
+      return vaultRecordCount(item) > 0 || item.private_items > 0;
     });
   }
 
@@ -1314,9 +1313,6 @@
     }
     if (elements.importConfirmVaultPasswordInput) {
       elements.importConfirmVaultPasswordInput.value = '';
-    }
-    if (elements.importRestoreGrantsInput) {
-      elements.importRestoreGrantsInput.checked = true;
     }
   }
 
@@ -1785,6 +1781,11 @@
   }
 
   function openEntryDialog() {
+    if (activeVault()?.auto_unlock)
+      return showAlert(
+        'Choose a password-only Vault for personal entries. This Vault opens automatically for email.',
+        'warning'
+      );
     if (!activeVaultID()) {
       showAlert('Create or select a vault before saving an entry.', 'warning');
       return;
@@ -1954,6 +1955,7 @@
       state.vaults.find(function (item) {
         return item.id === preferredVaultID;
       }) ||
+      state.vaults.find(item => !item.auto_unlock) ||
       state.vaults[0] ||
       null;
 
@@ -3000,7 +3002,7 @@
     const root = state.folderIndex.get(ROOT_FOLDER_PATH);
     if (!root) {
       elements.folderTree.innerHTML =
-        '<div class="vault-modal-empty">No saved items available yet.</div>';
+        '<div class="vault-modal-empty">No ordinary entries in this Vault.</div>';
       return;
     }
 
@@ -3439,6 +3441,12 @@
     }
 
     const status = await apiRequest(vaultURL('/api/vault/status'));
+    window.OriVaultRecovery.locations(
+      document.getElementById('vaultModalPrivate'),
+      status,
+      activeVault(),
+      apiRequest
+    );
     renderStatus(status);
     return status;
   }
@@ -3670,6 +3678,7 @@
         method: 'POST',
         body: {}
       });
+      window.OriVaultRecovery.locked(activeVaultID());
       notify('Vault locked.', 'success');
       closeUnlockDialog({ restoreFocus: false });
       await refreshVault(false);
@@ -3940,10 +3949,6 @@
     const requestBody = new window.FormData();
     requestBody.append('file', file, String(file.name || 'vault-export.json'));
     requestBody.append('import_password', importPassword);
-    requestBody.append(
-      'restore_grants',
-      String(Boolean(elements.importRestoreGrantsInput?.checked))
-    );
 
     if (mode === 'current') {
       requestBody.append('target_vault_id', activeVaultID());
@@ -3971,10 +3976,8 @@
 
     try {
       setButtonLoading(elements.importBtn, true, 'Importing');
-      const response = await apiRequest('/api/vault/import', {
-        method: 'POST',
-        body: requestBody
-      });
+      const response = await window.OriVaultRecovery.restore(apiRequest, requestBody);
+      if (!response) return;
 
       const result = response?.result || {};
       if (result?.vault?.id) {
@@ -3984,13 +3987,7 @@
 
       await refreshVault();
       notify(
-        'Imported ' +
-          String(result.record_count || 0) +
-          ' encrypted ' +
-          ((result.record_count || 0) === 1 ? 'entry' : 'entries') +
-          ' into ' +
-          vaultDisplayLabel(result.vault) +
-          '.',
+        `Restored to ${vaultDisplayLabel(result.vault)}: ${window.OriVaultRecovery.coverage(result)}`,
         'success'
       );
       closeImportDialog({ restoreFocus: false });
@@ -4850,6 +4847,12 @@
       return;
     }
 
+    window.addEventListener('ori:vault-locked', event => {
+      if (event.detail !== activeVaultID()) return;
+      closeEntryDialog({ restoreFocus: false });
+      clearSelection();
+      void refreshVault(false);
+    });
     mountDialogOverlaysToModalRoot();
     resetCreateForm();
     rebuildFolderTree();

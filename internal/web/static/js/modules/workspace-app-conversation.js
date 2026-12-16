@@ -1151,7 +1151,30 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   async function start() {
     info = await request(id, { action: 'start' });
     if (!current()) return;
-    if (!vault && info.vaults.length === 1) vault = info.vaults[0].id;
+    if (!vault && window.OriPrivateHome) {
+      const { home, progress, setup } = await import('./personal-vault.js');
+      const hq = await home();
+      if (!current()) return;
+      const saved = progress(hq);
+      if (hq && (saved.deferred || !info.vaults.length)) {
+        const retry = () =>
+          setup(hq, id => {
+            if (current()) {
+              vault = id;
+              void run(start);
+            }
+          });
+        controls.replaceChildren(
+          action('Set up my Vault', retry),
+          action('Cancel', () => finish('Nothing applied.'))
+        );
+        status.textContent = 'Your design can continue after you choose a Vault.';
+        retry();
+        return;
+      }
+      if (info.vaults.some(v => v.id === saved.id && !v.automatic)) vault = saved.id;
+    }
+    if (!vault && info.vaults.length === 1 && !info.vaults[0].automatic) vault = info.vaults[0].id;
     if (!vault) {
       status.textContent =
         'Choose where to keep the encrypted draft and records for this workspace.';
@@ -1302,6 +1325,16 @@ function mountSurface(host, ws, choice, receipt) {
   let channel;
   let scope = recordScope();
   const watcher = new AbortController();
+  window.addEventListener(
+    'ori:vault-locked',
+    event => {
+      if (event.detail !== choice.id) return;
+      host.stop?.();
+      frame.remove();
+      unavailable();
+    },
+    { signal: watcher.signal }
+  );
   function checkScope(event) {
     const next = recordScope();
     if (
@@ -1435,8 +1468,19 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
     }
     return continuing;
   }
+  // The unlocked Explorer deep-links to the design namespace, not the
+  // standalone records editor. Only select a choice returned for this owner.
+  const designVault = new URLSearchParams(location.hash.slice(1)).get('design-vault');
+  if (designVault && details.vaults.some(v => v.id === designVault)) {
+    host.selected = designVault;
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+  const personal = await window.OriPrivateHome?.selection?.();
+  if (!current()) return;
+  const fallback =
+    details.vaults.length === 1 && !details.vaults[0].automatic ? details.vaults[0].id : '';
   const selected =
-    receipt?.vault || host.selected || (details.vaults.length === 1 ? details.vaults[0].id : '');
+    receipt?.vault || host.selected || (personal?.deferred ? '' : personal?.id || fallback);
   const choice = details.vaults.find(v => v.id === selected);
   if (choice) {
     host.selected = choice.id;
@@ -1484,7 +1528,11 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
     clear(false);
     offerStart('');
   }
-  if (details.vaults.length > 1) {
+  if (
+    details.vaults.length > 1 ||
+    details.vaults[0]?.automatic ||
+    (!choice && details.vaults.length)
+  ) {
     const chooser = node('details', '');
     chooser.append(node('summary', 'Choose a Vault for this workspace'));
     for (const v of details.vaults)

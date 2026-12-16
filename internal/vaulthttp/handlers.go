@@ -13,6 +13,7 @@ import (
 )
 
 type Handler struct {
+	Recovery   func(*http.Request) *vault.RecoveryCatalog
 	store      *vault.Store
 	oauthFlows *emailOAuthFlowStore
 	// onVaultDeleted runs after a vault is deleted, e.g. to drop a password
@@ -47,7 +48,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case path == "/privacy":
+		w.Header().Set("Cache-Control", "no-store")
+		if !orihttp.RequireMethod(w, r, http.MethodGet) {
+			return
+		}
+		summary, err := h.store.Privacy(r.Context(), vaultIDFromRequest(r))
+		if err != nil {
+			respondVaultError(w, err)
+			return
+		}
+		orihttp.Success(w, summary)
 	case path == "/status":
+		w.Header().Set("Cache-Control", "no-store")
 		h.handleStatus(w, r)
 	case path == "/email-oauth/providers":
 		h.handleEmailOAuthProviders(w, r)
@@ -69,6 +82,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.handleUnlock(w, r)
 	case path == "/lock":
 		h.handleLock(w, r)
+	case path == "/private-index":
+		h.privateIndex(w, r)
 	case path == "/export":
 		h.handleExport(w, r)
 	case path == "/import":
@@ -551,6 +566,34 @@ func (h *Handler) handleGrant(w http.ResponseWriter, r *http.Request, id string)
 	orihttp.Success(w, map[string]any{"success": true})
 }
 
+// privateIndex lists destinations, never private values or design details.
+func (h *Handler) privateIndex(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !orihttp.RequireMethod(w, r, http.MethodPost) {
+		return
+	}
+	var req struct {
+		ID string `json:"vault_id"`
+	}
+	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	var c *vault.RecoveryCatalog
+	if h.Recovery != nil {
+		c = h.Recovery(r)
+	}
+	if req.ID == "" || c == nil {
+		respondVaultError(w, vault.ErrPermissionDenied)
+		return
+	}
+	items, err := h.store.PrivateIndex(r.Context(), req.ID, c)
+	if err != nil {
+		respondVaultError(w, err)
+		return
+	}
+	orihttp.Success(w, map[string]any{"items": items})
+}
+
 func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.RequireMethod(w, r, http.MethodPost) {
 		return
@@ -570,7 +613,13 @@ func (h *Handler) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
+	var catalog *vault.RecoveryCatalog
+	if h.Recovery != nil {
+		catalog = h.Recovery(r)
+	}
 	bundle, err := h.store.Export(r.Context(), vault.ExportRequest{
+		Recovery:    catalog,
 		VaultID:     vaultIDFromRequest(r, req.VaultID),
 		WorkspaceID: req.WorkspaceID,
 		Password:    req.VaultPassword,
@@ -592,6 +641,12 @@ func (h *Handler) handleImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
+	if h.Recovery != nil {
+		importReq.Recovery = h.Recovery(r)
+	}
+	importReq.Preview = r.URL.Query().Get("preview") == "true"
+	importReq.ConfirmPrivate = r.URL.Query().Get("confirm_private") == "true"
 	result, err := h.store.Import(r.Context(), importReq)
 	if err != nil {
 		respondVaultError(w, err)
@@ -651,7 +706,7 @@ func vaultErrorStatus(err error) int {
 		return http.StatusOK
 	case errors.Is(err, vault.ErrVaultNotFound), errors.Is(err, vault.ErrRecordNotFound), errors.Is(err, vault.ErrGrantNotFound), errors.Is(err, vault.ErrRecordAttachmentNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, vault.ErrVaultAlreadyExists), errors.Is(err, vault.ErrFolderNotEmpty), errors.Is(err, vault.ErrVaultStoragePathConflict):
+	case errors.Is(err, vault.ErrRecoveryConflict), errors.Is(err, vault.ErrVaultAlreadyExists), errors.Is(err, vault.ErrFolderNotEmpty), errors.Is(err, vault.ErrVaultStoragePathConflict):
 		return http.StatusConflict
 	case errors.Is(err, vault.ErrPermissionDenied):
 		return http.StatusForbidden

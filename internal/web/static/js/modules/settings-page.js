@@ -1900,7 +1900,6 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
   const importConfirmVaultPasswordInput = document.getElementById(
     'vaultImportConfirmVaultPassword'
   );
-  const importRestoreGrantsInput = document.getElementById('vaultImportRestoreGrants');
   const importBtn = document.getElementById('vaultImportBtn');
 
   let vaultStatus = null;
@@ -2216,7 +2215,11 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
     vaults = Array.isArray(data.vaults) ? data.vaults : [];
 
     const preferredVaultID = String(selectedVaultID || readStoredVaultID() || '').trim();
-    const nextVault = vaults.find(item => item.id === preferredVaultID) || vaults[0] || null;
+    const nextVault =
+      vaults.find(item => item.id === preferredVaultID) ||
+      vaults.find(item => !item.auto_unlock) ||
+      vaults[0] ||
+      null;
 
     selectedVaultID = nextVault?.id || DEFAULT_VAULT_ID;
     writeStoredVaultID(selectedVaultID);
@@ -2656,6 +2659,11 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
   }
 
   async function saveRecord() {
+    if (!selectedRecord && vaults.find(item => item.id === currentVaultID())?.auto_unlock)
+      return showInlineAlert(
+        'Choose a password-only Vault for personal entries. This Vault opens automatically for email.',
+        'warning'
+      );
     if (!currentVaultID()) {
       showInlineAlert('Create or select a vault before saving an entry.', 'warning');
       return;
@@ -2786,6 +2794,7 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
         method: 'POST',
         body: {}
       });
+      window.OriVaultRecovery.locked(currentVaultID());
       notify('Vault locked.', 'success');
       await refreshVault();
     } catch (error) {
@@ -2930,8 +2939,7 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
 
     const requestBody = {
       import_password: importPassword,
-      bundle,
-      restore_grants: Boolean(importRestoreGrantsInput?.checked)
+      bundle
     };
 
     if (mode === 'current') {
@@ -2956,10 +2964,8 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
 
     try {
       setButtonLoading(importBtn, true, 'Importing');
-      const response = await apiRequest('/api/vault/import', {
-        method: 'POST',
-        body: requestBody
-      });
+      const response = await window.OriVaultRecovery.restore(apiRequest, requestBody);
+      if (!response) return;
 
       const result = response?.result || {};
       if (result?.vault?.id) {
@@ -2974,11 +2980,10 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
       if (importVaultDescriptionInput) importVaultDescriptionInput.value = '';
       if (importVaultPasswordInput) importVaultPasswordInput.value = '';
       if (importConfirmVaultPasswordInput) importConfirmVaultPasswordInput.value = '';
-      if (importRestoreGrantsInput) importRestoreGrantsInput.checked = true;
       if (importModeInput) importModeInput.value = 'new';
 
       notify(
-        `Imported ${String(result.record_count || 0)} encrypted ${(result.record_count || 0) === 1 ? 'entry' : 'entries'} into ${vaultDisplayLabel(result.vault)}.`,
+        `Restored to ${vaultDisplayLabel(result.vault)}: ${window.OriVaultRecovery.coverage(result)}`,
         'success'
       );
       await refreshVault();

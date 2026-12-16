@@ -74,6 +74,13 @@ func TestKeyringUnlocksTheVaultAfterARestart(t *testing.T) {
 	if err := NewKeyring(after, secrets).UnlockRemembered(ctx); err != nil {
 		t.Fatalf("UnlockRemembered: %v", err)
 	}
+	items, err := after.ListVaults(ctx)
+	if err != nil || len(items) != 1 || !items[0].AutoUnlock {
+		t.Fatalf("remembered policy after restart: %v, %v", items, err)
+	}
+	if err := after.CreateRecord(ctx, &Record{Type: "secret", Label: "Personal"}, AccessContext{}); !errors.Is(err, ErrVaultRequired) {
+		t.Fatalf("implicit write into only (automatic) Vault: %v", err)
+	}
 	login, err := after.RevealEmailLoginCredentials(ctx, account.ID, AccessContext{})
 	if err != nil || login.Password != "app-password" {
 		t.Fatalf("login after restart = %+v, %v", login, err)

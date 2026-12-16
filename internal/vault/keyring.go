@@ -112,7 +112,16 @@ func (k *Keyring) Forget(vaultID string) error {
 	if err := k.secrets.Delete(SecretKeyRememberedVault); err != nil && !errors.Is(err, ErrSecretNotFound) {
 		return err
 	}
+	k.markAutomatic("")
 	return nil
+}
+
+// Keep the policy next to the unlocked keys. Catalog reads must not prompt
+// for the Keychain, infer policy from a display name, or expose a password.
+func (k *Keyring) markAutomatic(id string) {
+	k.vaults.mu.Lock()
+	defer k.vaults.mu.Unlock()
+	k.vaults.autoUnlockID = normalizeVaultID(id)
 }
 
 func (k *Keyring) available() bool {
@@ -126,6 +135,7 @@ func (k *Keyring) unlockRemembered(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	k.markAutomatic(remembered.VaultID)
 	if _, err := k.vaults.getVault(ctx, remembered.VaultID); err != nil {
 		if errors.Is(err, ErrVaultNotFound) {
 			_ = k.secrets.Delete(SecretKeyRememberedVault)
@@ -153,6 +163,7 @@ func (k *Keyring) create(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 
+	k.markAutomatic(id)
 	base := strings.TrimSpace(name)
 	if base == "" {
 		base = "Ori"

@@ -29,6 +29,7 @@
             <div class="vault-modal-records-toolbar vault-page-explorer-toolbar">
               <input id="vaultPageSearchInput" type="search" class="form-control settings-input vault-page-input vault-modal-search" placeholder="Search label, folder, type, workspace, or tag" aria-label="Search vault items">
               <div class="vault-page-explorer-tools">
+                <span id="vaultPagePrivate" class="vault-modal-help" hidden></span>
                 <span id="vaultPageRecordsSummary" class="vault-modal-records-summary">Waiting for vault status...</span>
                 <div class="vault-page-explorer-actions">
                   <button id="vaultExplorerAddBtn" class="modern-btn modern-btn-primary" type="button">
@@ -449,6 +450,7 @@
 
       <div class="vault-modal-field">
         <label class="vault-modal-label" for="vaultExportWorkspaceId">Workspace filter</label>
+        <small>Leave blank for all entries, private collections and drafts. Keep the original workspaces and export password for recovery.</small>
         <input id="vaultExportWorkspaceId" type="text" class="form-control vault-modal-input" placeholder="Optional scope">
       </div>
 
@@ -515,6 +517,7 @@
       </div>
 
       <div class="vault-modal-actions">
+        <small>Private collections and drafts require a new Vault. No permissions or routines are restored.</small>
         <button id="vaultImportBtn" class="modern-btn modern-btn-primary" type="button">Import Vault</button>
         <button id="vaultImportCancelBtn" class="modern-btn modern-btn-secondary" type="button">Cancel</button>
       </div>

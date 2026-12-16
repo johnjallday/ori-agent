@@ -476,7 +476,6 @@ func TestStoreImportCreatesVaultAndRestoresBundle(t *testing.T) {
 		Bundle:           *bundle,
 		NewVaultName:     "Imported Travel Vault",
 		NewVaultPassword: "imported-vault-pass",
-		RestoreGrants:    true,
 	})
 	if err != nil {
 		t.Fatalf("import vault bundle: %v", err)
@@ -484,7 +483,7 @@ func TestStoreImportCreatesVaultAndRestoresBundle(t *testing.T) {
 	if !result.CreatedVault {
 		t.Fatal("expected import to create a new vault")
 	}
-	if result.RecordCount != 1 || result.GrantCount != 1 {
+	if result.RecordCount != 1 || result.GrantCount != 0 {
 		t.Fatalf("unexpected import counts: %+v", result)
 	}
 	if result.Vault.Name != "Imported Travel Vault" {
@@ -503,7 +502,7 @@ func TestStoreImportCreatesVaultAndRestoresBundle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list imported grants: %v", err)
 	}
-	if len(grants) != 1 || grants[0].ActorID != "travel-agent" {
+	if len(grants) != 0 {
 		t.Fatalf("unexpected imported grants: %#v", grants)
 	}
 }

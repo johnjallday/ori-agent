@@ -224,7 +224,9 @@ function renderFirst(view, resultActive) {
   if (!first) return;
   first.hidden = !resultActive || !view.receipt || !plan.firstAction;
   if (first.hidden) return;
-  el('FirstFolder').disabled = state.busy;
+  first.querySelectorAll('button').forEach(control => {
+    control.disabled = state.busy;
+  });
   el('FirstExplore').hidden = !hqRoute();
   el('FirstExplore').href = hqRoute() || '#';
   el('FirstExplore').setAttribute('aria-disabled', String(state.busy));
@@ -808,17 +810,6 @@ function init() {
     compactRecord('');
     plan.compactYielded = true;
     render();
-  });
-  el('FirstFolder')?.addEventListener('click', () => {
-    // The existing guarded folder chooser; it reads nothing until a folder is
-    // chosen and reviewed there.
-    endFirstAction();
-    if (
-      window.PersonalAssistantPanel?.open?.(document.getElementById('personalAssistantLauncher'), {
-        focus: false
-      })
-    )
-      window.PersonalAssistantFolder?.openChooser?.();
   });
   for (const [field, key] of [
     ['Name', 'name'],

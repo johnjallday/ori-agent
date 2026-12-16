@@ -69,6 +69,9 @@ func decryptBytes(key []byte, nonceB64 string, ciphertextB64 string) ([]byte, er
 	if err != nil {
 		return nil, fmt.Errorf("create gcm: %w", err)
 	}
+	if len(nonce) != gcm.NonceSize() {
+		return nil, fmt.Errorf("invalid nonce length")
+	}
 	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
 	if err != nil {
 		return nil, fmt.Errorf("decrypt secret: %w", err)

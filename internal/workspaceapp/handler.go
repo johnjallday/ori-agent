@@ -85,9 +85,10 @@ type command struct {
 	Mode        string            `json:"mode"`
 }
 type choice struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	View string `json:"view"`
+	Automatic bool   `json:"automatic,omitempty"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	View      string `json:"view"`
 }
 type response struct {
 	State
@@ -226,8 +227,11 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		}
 		choices := []choice{}
 		for _, v := range items {
+			if v.AutoUnlock && !h.Vault.HasPrivateScope(ctx, v.ID, owner, ws.ID) {
+				continue
+			}
 			_, epoch := h.Vault.WorkspaceView(ctx, v.ID)
-			choices = append(choices, choice{v.ID, v.Name, h.viewID(owner, ws.ID, v.ID, epoch)})
+			choices = append(choices, choice{v.AutoUnlock, v.ID, v.Name, h.viewID(owner, ws.ID, v.ID, epoch)})
 		}
 		goal := ""
 		if p := ws.GetTemplateProvenance(); p != nil && p.BuildSummary != nil {

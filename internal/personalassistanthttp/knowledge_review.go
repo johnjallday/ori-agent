@@ -36,6 +36,22 @@ func (h *Handler) GetKnowledgeReview(w http.ResponseWriter, r *http.Request) {
 		writeKnowledgeReviewError(w, err)
 		return
 	}
+	if r.URL.Query().Get("summary") == "true" {
+		w.Header().Set("Cache-Control", "no-store")
+		approved, pending, unavailable := 0, 0, 0
+		for _, item := range items {
+			switch {
+			case item.ReviewUnavailable != "":
+				unavailable++
+			case item.State == personalassistant.KnowledgeApproved && item.Text != "":
+				approved++
+			case item.State == "candidate" || item.State == "needs_review":
+				pending++
+			}
+		}
+		orihttp.Success(w, map[string]int{"approved": approved, "pending": pending, "unavailable": unavailable})
+		return
+	}
 	version, err := h.knowledgeReview.CurrentStateVersion(r.Context(), userID)
 	if err != nil {
 		writeKnowledgeReviewError(w, err)

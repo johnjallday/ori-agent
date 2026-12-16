@@ -10,9 +10,11 @@ import (
 	"errors"
 )
 
-// Workspace apps are not general Vault records. Search, exports and record
+// Workspace apps are not general Vault records. Search, ordinary exports and record
 // grants must not confer access. Even the lookup key is opaque to the catalog.
 var ErrAppChanged = errors.New("private workspace changed")
+
+const createWorkspaceApps = `CREATE TABLE IF NOT EXISTS workspace_apps(scope BLOB PRIMARY KEY,revision INTEGER NOT NULL,sealed BLOB NOT NULL)`
 
 type workspaceViewKey struct{}
 
@@ -34,8 +36,12 @@ func (s *Store) WorkspaceApp(ctx context.Context, id, owner, workspace string, r
 // WorkspaceDesignDraft has its own authenticated namespace. A discovery turn
 // never changes the active revision, enrolls a schedule or creates a record.
 func (s *Store) WorkspaceDesignDraft(ctx context.Context, id, owner, workspace string, revision int64, data []byte) ([]byte, int64, error) {
+	return s.workspaceValue(ctx, id, owner, workspace, draftScope(id, owner, workspace), revision, data)
+}
+
+func draftScope(id, owner, workspace string) [32]byte {
 	key, _ := json.Marshal([4]string{"ori/workspace-design-draft/v1", id, owner, workspace})
-	return s.workspaceValue(ctx, id, owner, workspace, sha256.Sum256(key), revision, data)
+	return sha256.Sum256(key)
 }
 
 func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string, index [32]byte, revision int64, data []byte) ([]byte, int64, error) {
@@ -57,18 +63,12 @@ func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string,
 	if len(key) == 0 || pinned && epoch != s.workspaceEpoch[id] {
 		return nil, 0, ErrVaultLocked
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, 0, ErrVaultKeyUnavailable
-	}
-	box, err := cipher.NewGCMWithRandomNonce(block)
+	box, err := workspaceCipher(key)
 	if err != nil {
 		return nil, 0, err
 	}
-	aad := func(n int64) []byte { b, _ := json.Marshal(n); return append(index[:], b...) }
 	if data == nil {
-		var exists bool
-		if err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace_apps')`).Scan(&exists); err != nil || !exists {
+		if exists, err := hasApps(ctx, db); err != nil || !exists {
 			return nil, 0, err
 		}
 		var sealed []byte
@@ -80,13 +80,13 @@ func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string,
 		if err != nil {
 			return nil, 0, err
 		}
-		plain, err := box.Open(nil, nil, sealed, aad(n))
+		plain, err := box.Open(nil, nil, sealed, workspaceAAD(index, n))
 		return plain, n, err
 	}
-	if _, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS workspace_apps(scope BLOB PRIMARY KEY,revision INTEGER NOT NULL,sealed BLOB NOT NULL)`); err != nil {
+	if _, err = db.ExecContext(ctx, createWorkspaceApps); err != nil {
 		return nil, 0, err
 	}
-	sealed := box.Seal(nil, nil, data, aad(revision+1))
+	sealed := box.Seal(nil, nil, data, workspaceAAD(index, revision+1))
 	var result sql.Result
 	if revision == 0 {
 		result, err = db.ExecContext(ctx, `INSERT OR IGNORE INTO workspace_apps(scope,revision,sealed) VALUES(?,1,?)`, index[:], sealed)
@@ -101,9 +101,39 @@ func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string,
 	}
 	return nil, revision + 1, nil
 }
+
+func workspaceCipher(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, ErrVaultKeyUnavailable
+	}
+	return cipher.NewGCMWithRandomNonce(block)
+}
+
+func workspaceAAD(index [32]byte, n int64) []byte {
+	b, _ := json.Marshal(n)
+	return append(index[:], b...)
+}
+
 func appScope(id, owner, workspace string) [32]byte {
 	scope, _ := json.Marshal([4]string{"ori/workspace-app/v1", id, owner, workspace})
 	return sha256.Sum256(scope)
+}
+
+// HasPrivateScope preserves explicit access to existing work in the remembered
+// mail Vault without suggesting it as storage for a new private collection.
+func (s *Store) HasPrivateScope(ctx context.Context, id, owner, workspace string) bool {
+	if !s.hasCachedDEK(id) {
+		return false
+	}
+	db, err := s.openVaultContentDB(ctx, id)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = db.Close() }()
+	a, d := appScope(id, owner, workspace), draftScope(id, owner, workspace)
+	var ok bool
+	return db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workspace_apps WHERE scope IN (?,?))`, a[:], d[:]).Scan(&ok) == nil && ok
 }
 
 // WorkspaceAppScopes intersects the scheduler's candidates with the opaque

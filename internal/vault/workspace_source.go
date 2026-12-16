@@ -14,8 +14,12 @@ func (s *Store) WorkspaceSource(ctx context.Context, id, owner, workspace, incar
 	if _, pinned := ctx.Value(workspaceViewKey{}).(uint64); !pinned || incarnation == "" {
 		return nil, 0, ErrPermissionDenied
 	}
+	return s.workspaceValue(ctx, id, owner, workspace, sourceScope(id, owner, workspace, incarnation), revision, data)
+}
+
+func sourceScope(id, owner, workspace, incarnation string) [32]byte {
 	scope, _ := json.Marshal([5]string{"ori/workspace-source/v1", id, owner, workspace, incarnation})
-	return s.workspaceValue(ctx, id, owner, workspace, sha256.Sum256(scope), revision, data)
+	return sha256.Sum256(scope)
 }
 
 // WorkspaceSourceReview seals a short-lived, server-only review in memory.

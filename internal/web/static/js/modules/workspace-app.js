@@ -28,7 +28,10 @@ const evidenceUI = () =>
   );
 const root = byId('app');
 const proof = document.documentElement.dataset.surface;
-const [workspace, target] = decodeURIComponent(location.hash.slice(1)).split(':');
+const [workspace, target, preferredVault, arrival] = decodeURIComponent(
+  location.hash.slice(1)
+).split(':');
+const guided = !proof && arrival === 'first' && Boolean(preferredVault);
 const decision = proof ? '' : target;
 let questions, inbox, reading;
 let selection = {};
@@ -165,7 +168,14 @@ async function change(action, params) {
   state = await request(action, params);
   draw();
   if (action === 'confirm-record') questions?.saved();
-  if (action === 'browser') revealPrivate(root.querySelector('.browser-reader'), report);
+  if (guided && action === 'save' && state.active?.statements) {
+    const receipt = el('aside');
+    const recap = el('a', 'Review my setup');
+    recap.href = '/#private-recap';
+    receipt.append(el('strong', 'Statement saved in this Vault. '), recap);
+    root.prepend(receipt);
+    window.scrollTo(0, 0);
+  }
   if (action === 'connection') {
     warn('Saved the reviewed changes in this Vault.');
     revealPrivate(root.querySelector('#source-controls'), report);
@@ -190,6 +200,11 @@ function choose() {
     return;
   }
   const list = select(info.vaults.map(v => [v.id, v.name]));
+  list.value =
+    (preferredVault
+      ? info.vaults.find(v => v.id === preferredVault)
+      : info.vaults.find(v => !v.automatic)
+    )?.id || '';
   root.append(
     el('h2', 'Where should your records live?'),
     el(
@@ -204,6 +219,7 @@ function choose() {
         button(
           'Open private app',
           async () => {
+            if (!list.value) return list.focus();
             vault = list.value;
             await change('open');
           },
@@ -211,11 +227,51 @@ function choose() {
         )
       )
     );
+  if (guided) {
+    root.append(
+      note(
+        'Review a local statement form in Personal HQ. No account will be connected. If you already have a collection here, it will open unchanged.'
+      )
+    );
+    const recap = el('a', 'Review my setup');
+    recap.href = '/#private-recap';
+    root.append(recap);
+  }
   const a = el('a', 'Create or unlock a Vault');
   a.href = '/vault';
   a.target = '_blank';
   a.rel = 'noopener';
-  root.append(row(a, button('Refresh Vaults', start)));
+  const tools = row(a, button('Refresh Vaults', start));
+  if (!info.vaults.length || !list.value) {
+    tools.prepend(
+      button('Set up my Vault', async () => {
+        const { home, setup } = await import('./personal-vault.js');
+        const hq = await home();
+        if (!hq) {
+          a.focus();
+          return warn('Use Create or unlock a Vault, then refresh here.');
+        }
+        if (!document.getElementById('privateStyle')) {
+          const style = el('link');
+          style.id = 'privateStyle';
+          style.rel = 'stylesheet';
+          style.href = '/css/private-home.css';
+          document.head.append(style);
+        }
+        setup(
+          hq,
+          id =>
+            void run(async () => {
+              vault = id;
+              info = await request('start');
+              await change('open');
+            }),
+          preferredVault
+        );
+      })
+    );
+  }
+  root.append(tools);
 }
 async function start() {
   if (proof) vault = target;
@@ -239,7 +295,11 @@ function compose() {
   const pane = state.active ? details('Change with your assistant') : el('section');
   const goal = el('textarea');
   goal.maxLength = 1200;
-  goal.value = state.active ? '' : info.goal || '';
+  goal.value = state.active
+    ? ''
+    : guided
+      ? 'Track credit card statements manually'
+      : info.goal || '';
   goal.placeholder = state.active
     ? 'Add a dashboard, return form and calculate days remaining'
     : 'Track borrowed books with due dates';
@@ -1187,7 +1247,13 @@ async function checkAccess() {
   }
 }
 if (proof) new ResizeObserver(() => report('resize')).observe(document.body);
-window.setInterval(checkAccess, proof ? 3000 : 10000);
+if (!proof && window.BroadcastChannel) {
+  const locks = new BroadcastChannel('ori-vault-lock');
+  locks.onmessage = event => {
+    if (vault && event.data === vault) choose();
+  };
+}
+window.setInterval(checkAccess, 3000);
 window.addEventListener('focus', checkAccess);
 window.addEventListener('pagehide', clear);
 window.addEventListener('pageshow', e => {

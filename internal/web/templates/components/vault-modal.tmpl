@@ -56,6 +56,7 @@
             <div id="vaultModalFolderTabPanel" class="vault-modal-workspace-panel" role="region" aria-label="Saved items view">
               <div class="vault-modal-records-toolbar">
                 <input id="vaultModalSearchInput" type="search" class="form-control vault-modal-search" placeholder="Search label, folder, type, workspace, or tag">
+                <span id="vaultModalPrivate" class="vault-modal-help" hidden></span>
                 <span id="vaultModalRecordsSummary" class="vault-modal-records-summary">Waiting for vault status...</span>
               </div>
 
@@ -160,7 +161,7 @@
           <div class="vault-modal-field">
             <label class="vault-modal-label" for="vaultModalExportWorkspaceId">Workspace filter</label>
             <input id="vaultModalExportWorkspaceId" type="text" class="form-control vault-modal-input" placeholder="Optional workspace scope">
-            <div class="vault-modal-help">Leave blank to export the full selected vault.</div>
+            <div class="vault-modal-help">Leave blank for all entries, private collections and drafts. Recovery requires the original workspaces, the export password and a new Vault.</div>
           </div>
 
           <div class="vault-modal-field">
@@ -235,10 +236,7 @@
             </div>
           </div>
 
-          <label class="vault-modal-checkbox">
-            <input id="vaultModalImportRestoreGrants" type="checkbox" checked>
-            <span>Restore workspace access grants from the bundle when they are available.</span>
-          </label>
+          <p class="vault-modal-help">Review before restoring. Private collections and drafts require a new Vault. Permissions and routines are never restored.</p>
 
           <div class="vault-modal-actions">
             <button id="vaultModalImportBtn" class="modern-btn modern-btn-primary" type="button">Import Bundle</button>
