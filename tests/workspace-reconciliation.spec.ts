@@ -1,0 +1,95 @@
+import { expect, test } from '@playwright/test';
+import { prepareWorkspaceDemo } from './helpers/workspace-activation';
+import { watchDesignModel } from './helpers/workspace-design-model';
+import { recordsOnOverview } from './helpers/workspace-design-records';
+
+test.skip(process.env.ORI_RECONCILIATION_DEMO !== '1', 'Fresh isolated demo only');
+
+test('calendar and evidence stay inside the private workspace', async ({
+  page,
+  request,
+  baseURL
+}, info) => {
+  test.setTimeout(240000);
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):(?!8765)\d+$/.test(baseURL!))
+    throw Error('Use a fresh loopback demo');
+  page.setDefaultTimeout(12000);
+  const model = 'ori-discovery-test';
+  const wire = await watchDesignModel(model, 'Pine Green', true);
+  const { app, pane, press } = recordsOnOverview(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
+  const answer = pane.locator('.record-answer');
+  const report = pane.locator('.ledger-report').first();
+  const ask = async (text: string) => {
+    await app.getByLabel('Ask about these records').fill(text);
+    await press('Ask privately');
+  };
+  const snap = async (name: string, target = answer) => {
+    expect(await pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await target.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
+  };
+  const leaks: string[] = [];
+  page.on('request', r => {
+    if (
+      !r.url().endsWith('/api/workspace-surface') &&
+      /Pine Green|I paid|Pine Blue|PRIVATE-LARK/i.test(r.url() + r.postData())
+    )
+      leaks.push(r.method());
+  });
+  try {
+    await prepareWorkspaceDemo(page, request, model);
+    await page.clock.setFixedTime(new Date(2030, 11, 15, 12));
+    await page.goto('/?view=map');
+    await button('New Workspace').click();
+    const modal = page.locator('#nameWorkspaceModal');
+    await modal.locator('#newWorkspaceName').fill('Personal Finance');
+    await modal.getByRole('button', { name: 'Create with manager' }).click();
+    await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+    if (process.env.ORI_CAPABILITIES_MOBILE === '1') {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ colorScheme: 'dark' });
+    }
+    await button('Continue designing this workspace').click();
+    const card = page.locator('.workspace-design').last();
+    await card.getByLabel('Credit cards', { exact: true }).check();
+    await card.getByLabel('Credit cards count').fill('4');
+    await button('Continue').click();
+    await card.getByLabel('Monthly statement review').check();
+    await button('Continue').click();
+    await button('Build it').click();
+    for (const name of ['Pine Green', 'Pine Blue', 'Vista Gold', 'Vista Gray']) {
+      await press('Configure credit card');
+      await app.getByLabel('Account nickname').fill(name);
+      await press('Save account');
+    }
+    const statement = async (index: number, period: string, due: string) => {
+      await press('Add statement');
+      await app.getByLabel('Account *').selectOption({ index });
+      await app.getByLabel('Period *').fill(period);
+      await app.getByLabel('Balance').fill('120');
+      await app.getByLabel('Minimum').fill('20');
+      await app.getByLabel('Due date').fill(due);
+      await press('Save record');
+    };
+    await statement(2, '2030-11', '2030-12-20');
+    await expect(report).toContainText('2030-12 · Known still owed · Unknown');
+    await ask('Which cards are missing this month?');
+    await expect(answer).toContainText('4 missing');
+    await expect(answer).toContainText('2030-12');
+    await snap('current');
+    await ask('Show the latest available statement');
+    await expect(answer).toContainText('Latest available · 2030-11');
+    await snap('latest');
+    await ask('What about this month?');
+    await expect(answer).toContainText('2030-12 · 0 of 4');
+    await press('Latest available', report);
+    await expect(report).toContainText('2030-11 · Known still owed · 120.00');
+    await snap('overview', report);
+    await press('This month', report);
+    await expect(report).toContainText('0 of 4 accounts');
+    expect(leaks).toEqual([]);
+    expect(wire.observed.leaked).toBe(false);
+  } finally {
+    wire.close();
+  }
+});

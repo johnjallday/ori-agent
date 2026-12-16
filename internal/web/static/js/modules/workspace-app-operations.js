@@ -1,5 +1,5 @@
 import { answer, refine, recordLabel } from './workspace-app-queries.js';
-import { reportControls, knownAccounts } from './workspace-app-reports.js';
+import { reportControls, knownAccounts, latestStatement } from './workspace-app-reports.js';
 import { editProposal, proposal } from './workspace-app-changes.js';
 
 // Loaded only in the private records document. Neither turns nor answers
@@ -65,13 +65,20 @@ export function operations(ui, state) {
   function show(query) {
     result.replaceChildren();
     if (query.kind === 'accounts') {
-      const previous = context.query;
+      const previous = query.query || context.query;
       context = {};
       result.append(el('h3', 'Which account?'));
       for (const [filter, label] of knownAccounts(state)) {
         result.append(
           button(label, async () => {
-            if (await current()) show({ ...previous, filter });
+            if (await current())
+              show({
+                ...previous,
+                filter,
+                month: previous.latest
+                  ? latestStatement(state, filter, previous.cardsOnly)
+                  : previous.month
+              });
           })
         );
       }
@@ -177,7 +184,7 @@ export function operations(ui, state) {
     }
     const draft = proposal(state, text, context);
     if (draft) return review(draft);
-    const query = refine(state, text, context);
+    const query = refine(state, text, context, new Date(), ui.selection());
     if (query) return show(query);
     context = {};
     examples.hidden = false;

@@ -77,6 +77,8 @@ test('ask privately on Overview without submitting a chat turn', async ({
   };
   try {
     await prepareWorkspaceDemo(page, request, model);
+    // The bundled issuer's current cycle is May 2030.
+    await page.clock.setFixedTime(new Date(2030, 4, 16, 12));
     await create('Personal Finance');
     await card.getByLabel('Credit cards', { exact: true }).check();
     await card.getByLabel('Credit cards count').fill('4');
@@ -233,6 +235,7 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await expect(page.locator('#personalAssistantPanel')).not.toContainText(privateText);
     await page.screenshot({ path: info.outputPath('ordinary-chat.png') });
     await button('Close personal assistant').click();
+    await page.clock.setFixedTime(new Date());
     await create('Library loans');
     await button('I only borrow').click();
     await apply();

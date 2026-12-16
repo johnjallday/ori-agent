@@ -460,7 +460,7 @@ export function operationRoute(text, hasRecords, designing = false) {
     /\b(?:owe|owed|outstanding|overdue|unreviewed|haven['’]t (?:i )?reviewed|got more expensive|mark .+ (?:returned|reviewed)|change .+ status|filter by|mixing|mastering)\b/i.test(
       goal
     ) ||
-    /^(?:just|only|compare|last month|that one|show me the details|categorize|correct|filter to|change (?:the |its )?status|mark reviewed)\b/i.test(
+    /^(?:just|only|compare|(?:what about |how about |and )?(?:this month|last month|today|yesterday|latest|previous month|\d{4}-\d{2})|that one|show me the details|categorize|correct|filter to|change (?:the |its )?status|mark reviewed)\b/i.test(
       goal
     ) ||
     (hasRecords &&

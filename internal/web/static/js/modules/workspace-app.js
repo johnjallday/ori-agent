@@ -13,6 +13,7 @@ const proof = document.documentElement.dataset.surface;
 const [workspace, target] = decodeURIComponent(location.hash.slice(1)).split(':');
 const decision = proof ? '' : target;
 let questions, inbox;
+let selection = {};
 function report(event, transfer = []) {
   if (!proof) return;
   // No records, labels, values, grants, tokens or DOM references cross this boundary.
@@ -84,6 +85,7 @@ function clear() {
   inbox?.close();
   inbox = null;
   questions = null;
+  selection = {};
   epoch++;
   state = {};
   vault = '';
@@ -654,7 +656,7 @@ function records(col) {
       cell.append(el('strong', value), el('span', label));
       stats.append(cell);
     }
-    summary.append(stats);
+    summary.append(note('All statement months'), stats);
     // Safety information isn't a customizable section.
     if (!d.deposits_only)
       pane.append(
@@ -682,7 +684,12 @@ function records(col) {
       }));
     summary.append(windowView(d.component, inputs));
   }
-  if (d.statements) summary.append(reports.statements());
+  if (d.statements)
+    summary.append(
+      reports.statements(selection, next => {
+        selection = next;
+      })
+    );
   else if (state.active.analysis) summary.append(reports.grouped(d, rows, parents));
   if (d.dashboard) {
     const filter = input('', 'search');
@@ -696,7 +703,15 @@ function records(col) {
       const meter = el('meter');
       meter.max = rows.length;
       meter.value = rows.filter(r => r.values[key] === 'true').length;
-      dashboard.append(row(el('span', `${key}: ${meter.value} of ${rows.length}`), meter));
+      dashboard.append(
+        row(
+          el(
+            'span',
+            `${d.statements ? 'All statement months · ' : ''}${key}: ${meter.value} of ${rows.length}`
+          ),
+          meter
+        )
+      );
     }
   }
   const sections = {
@@ -978,6 +993,7 @@ function draw() {
         note,
         run,
         verify,
+        selection: () => selection,
         change,
         report,
         request,

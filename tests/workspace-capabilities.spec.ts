@@ -73,6 +73,8 @@ test('review related workspace records without disclosing them', async ({
       await expect(comparison).toBeVisible();
       await expect(card).not.toContainText(marker);
     };
+    // Calendar defaults are independent of the fictional issuer's data.
+    await page.clock.setFixedTime(new Date(2030, 4, 16, 12));
     await create('Personal Finance');
     await card.getByLabel('Credit cards', { exact: true }).check();
     await card.getByLabel('Credit cards count').fill('4');

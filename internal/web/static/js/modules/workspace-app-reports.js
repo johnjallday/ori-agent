@@ -12,6 +12,13 @@ function units(text) {
   const [whole, fraction = ''] = text.split('.');
   return BigInt(whole + fraction.padEnd(4, '0'));
 }
+export function localDay(now, offset = 0) {
+  const date = new Date(now);
+  date.setDate(date.getDate() + offset);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map(n => String(n).padStart(2, '0'))
+    .join('-');
+}
 export function previous(month) {
   if (!month) return '';
   const [y, m] = month.split('-').map(Number);
@@ -30,6 +37,18 @@ export function knownAccounts(state) {
   return result;
 }
 const months = dates => [...new Set(dates.filter(Boolean))].sort().reverse();
+
+export function latestStatement(state, filter, cardsOnly = false) {
+  return (
+    months(
+      (state.records || [])
+        .filter(
+          r => (!filter || account(r) === filter) && (!cardsOnly || !r.deposit) && r.values.Balance
+        )
+        .map(r => r.values.Period)
+    )[0] || ''
+  );
+}
 
 export function statementPeriod(state, month, source = '') {
   const rows = (state.records || []).filter(r => !source || source === account(r));
@@ -212,30 +231,42 @@ export function reportControls(
       target.append(earlier);
     }
   }
-  function statements() {
+  function statements(selection, onSelect) {
     const panel = el('div', null, 'ledger-report');
     const rows = state.records || [];
     const accounts = knownAccounts(state);
     if (!accounts.size) return panel;
     const configured = state.setup?.accounts?.length;
-    const dates = months(rows.map(r => r.values.Period));
-    if (configured) {
-      const now = new Date();
-      const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      if (!dates.includes(current)) dates.push(current);
-    }
-    const period = select(dates.map(m => [m, m]));
-    const source = select([
-      ['', configured ? 'All accounts' : 'All recorded accounts'],
-      ...accounts
-    ]);
+    const current = localDay(new Date()).slice(0, 7);
+    const period = input(selection.month || current, 'month');
+    const source = select(
+      [['', configured ? 'All accounts' : 'All recorded accounts'], ...accounts],
+      accounts.has(selection.filter) ? selection.filter : ''
+    );
+    const latest = button('Latest available', () => {
+      period.value = latestStatement(state, source.value);
+      update();
+    });
     const result = el('div');
     panel.append(
       row(field('Statement month', period), field('Account and source', source)),
+      row(
+        button('This month', () => {
+          period.value = localDay(new Date()).slice(0, 7);
+          update();
+        }),
+        latest
+      ),
       result
     );
     const update = () => {
       const month = period.value;
+      latest.disabled = !latestStatement(state, source.value);
+      onSelect({ month, filter: source.value });
+      if (!month) {
+        result.replaceChildren(note('Choose a statement month.'));
+        return;
+      }
       const data = statementPeriod(state, month, source.value);
       const coverage = `${data.known} of ${data.expected} ${configured ? 'accounts' : 'recorded accounts'}`;
       const detail = details(`Statement sources · ${coverage}`);
@@ -319,7 +350,11 @@ export function reportControls(
     const measure = select([['', 'Record count'], ...names('number')]);
     const period = select([
       ['', 'All dates'],
-      ...months(rows.map(r => r.values[date]?.slice(0, 7))).map(m => [m, m])
+      ...months([
+        localDay(new Date()).slice(0, 7),
+        previous(localDay(new Date()).slice(0, 7)),
+        ...rows.map(r => r.values[date]?.slice(0, 7))
+      ]).map(m => [m, m])
     ]);
     const search = input('', 'search');
     const result = el('div');
