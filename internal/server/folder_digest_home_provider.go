@@ -97,7 +97,7 @@ func (s folderHomeProviderSetup) previewHome(ctx context.Context, key string) (p
 		for _, entry := range installed {
 			if folderHomeDevelopmentReady(entry, *provider, source) {
 				result.Installed, result.Ready, result.DevelopmentCopy, result.Version = true, true, true, entry.Version
-				return result, providerHome(entry.WorkspaceSurfaces, *provider), nil
+				return result, plugin.VerifiedSetupHome(entry, providerHome(entry.WorkspaceSurfaces, *provider)), nil
 			}
 		}
 	}

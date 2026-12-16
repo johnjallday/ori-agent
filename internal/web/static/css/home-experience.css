@@ -1,0 +1,162 @@
+/* Optional Base panels inherit the host palette. Providers supply only
+   verified artwork and words. No package styles run in the workspace. */
+.home-experience-intro,
+.ws-cmd .home-experience-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 34%);
+  gap: 1.5rem;
+  align-items: center;
+  padding: clamp(1rem, 2vw, 2rem);
+  overflow-wrap: anywhere;
+  grid-column: 1 / -1;
+  border-radius: 1.15rem;
+  color: var(--ws-ink, var(--bs-body-color));
+  border: 1px solid
+    color-mix(in srgb, var(--ws-faction, #45ad90) 32%, var(--ws-line, var(--bs-border-color)));
+  background: linear-gradient(
+    118deg,
+    color-mix(in srgb, var(--ws-faction, #45ad90) 8%, var(--ws-panel, var(--bs-body-bg))),
+    color-mix(in srgb, var(--ws-faction, #45ad90) 18%, var(--ws-panel, var(--bs-body-bg)))
+  );
+}
+.home-experience-intro {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.home-experience-intro img,
+.ws-cmd .home-experience-hero > img {
+  width: 100%;
+  height: auto;
+  max-height: 16rem;
+  object-fit: contain;
+}
+.home-experience-intro h3,
+.ws-cmd .home-experience-hero h2 {
+  color: inherit;
+  font:
+    700 clamp(1.5rem, 2.5vw, 2.1rem) / 1.13 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  margin: 0 0 0.7rem;
+}
+.home-experience-intro li + li {
+  margin-top: 0.6rem;
+}
+.ws-cmd .home-experience-hero p {
+  max-width: 60ch;
+  margin: 0.4rem 0;
+  line-height: 1.55;
+  font-size: 1rem;
+}
+.ws-cmd .home-experience-lead,
+.ws-cmd .home-experience-actions,
+.ws-cmd .home-experience-panel header,
+.ws-cmd .home-experience-panel li button {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+.ws-cmd .home-experience-lead {
+  margin-bottom: 1rem;
+}
+.ws-cmd .home-experience-actions {
+  flex-wrap: wrap;
+  margin-top: 1.4rem;
+}
+.ws-cmd .home-experience-actions details button {
+  display: block;
+}
+.ws-cmd .home-experience button[data-home-press],
+.ws-cmd .home-experience-actions summary,
+.ws-cmd .home-experience-hero button {
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+  min-height: 2.75rem;
+  text-align: start;
+  color: var(--ws-faction);
+  background: transparent;
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ws-cmd .home-experience .home-experience-actions > button[data-home-press],
+.ws-cmd .home-experience-hero button[data-cmd-view-mode] {
+  color: var(--ws-bg);
+  background: var(--ws-faction);
+  padding-inline: 1rem;
+}
+.ws-cmd .home-experience button[data-home-press]:hover,
+.ws-cmd .home-experience-actions summary:hover {
+  text-decoration: underline;
+}
+.ws-cmd .home-experience :is(button, summary):focus-visible {
+  outline: 2px solid var(--ws-faction);
+  outline-offset: 3px;
+}
+.ws-cmd .home-experience-panel {
+  min-width: 0;
+  background: var(--ws-panel);
+  padding: 1rem 1.4rem;
+  border: 1px solid var(--ws-line);
+  border-radius: 1rem;
+}
+.ws-cmd .home-experience-panel header {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.ws-cmd .home-experience-panel h3 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+.ws-cmd .home-experience-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ws-cmd .home-experience-panel li {
+  border-top: 1px solid var(--ws-line-bright);
+}
+.ws-cmd .home-experience-panel li button[data-home-press] {
+  width: 100%;
+  color: var(--ws-ink);
+  padding: 0.75rem 0;
+}
+.ws-cmd .home-experience-panel li button > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.ws-cmd .home-experience-hero small,
+.ws-cmd .home-experience-panel small {
+  display: block;
+  font-weight: 400;
+  color: var(--ws-ink-dim);
+}
+.ws-cmd .home-experience-status {
+  grid-column: 1 / -1;
+}
+@media (min-width: 901px) {
+  .ws-cmd .ws-cmd-overview.home-experience[data-first="team"] {
+    grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .ws-cmd .ws-cmd-overview.home-experience {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .ws-cmd .home-experience-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ws-cmd .home-experience-hero > img {
+    grid-row: 1;
+    max-height: 10rem;
+  }
+}
+.ws-cmd .home-experience-status:empty {
+  display: none;
+}
+.ws-cmd .home-experience-more {
+  grid-column: 1 / -1;
+  min-width: 0;
+}

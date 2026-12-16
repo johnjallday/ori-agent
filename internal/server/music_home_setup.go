@@ -175,6 +175,16 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 		Access: "The agents here stop opening the files in " + p.Folder + ": the Base lists its songs by name, " +
 			"and a song’s files open only in that song’s own workspace.",
 	}
+	if decl != nil && decl.ID == p.Pin.ProgramID && p.Pin.PluginVersion == p.Version &&
+		decl.Experience != nil && decl.Experience.Artwork.VerifiedPNG != "" &&
+		projecttemplates.AssistantProgramHomeDigest(*decl) == p.Pin.DeclarationDigest {
+		experience := decl.Experience
+		plan.Intro = &folderagenthttp.HomeSetupIntroduction{
+			Artwork: experience.Artwork.VerifiedPNG, Alt: experience.Artwork.Alt,
+			Title: experience.SetupIntro.Title, Intro: experience.SetupIntro.Intro,
+			Benefits: experience.SetupIntro.Benefits,
+		}
+	}
 	plan.Plugin = &folderagenthttp.HomeSetupPlugin{Name: musicPluginName, Version: p.Version, Step: pluginStep(p.PluginReview)}
 	if review := p.PluginReview; review != nil {
 		plan.Plugin.Source, plan.Plugin.InstalledVersion = review.Source, review.InstalledVersion

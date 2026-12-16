@@ -55,10 +55,21 @@ type HomeChoice struct {
 	Existing bool `json:"existing,omitempty"`
 }
 
+// HomeSetupIntroduction carries verified raster bytes and inert words only.
+// The surrounding plan owns all facts, consequences and confirmation.
+type HomeSetupIntroduction struct {
+	Artwork  string   `json:"artwork"`
+	Alt      string   `json:"alt"`
+	Title    string   `json:"title"`
+	Intro    string   `json:"intro"`
+	Benefits []string `json:"benefits"`
+}
+
 // HomeSetupPlan is one press of Set up Base, as the press will run it.
 type HomeSetupPlan struct {
-	Workspace string `json:"workspace"`
-	Folder    string `json:"folder"`
+	Intro     *HomeSetupIntroduction `json:"intro,omitempty"`
+	Workspace string                 `json:"workspace"`
+	Folder    string                 `json:"folder"`
 	// Path is the folder the card names; the press is bound to it.
 	Path   string           `json:"path"`
 	Steps  []HomeSetupStep  `json:"steps"`

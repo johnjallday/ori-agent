@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 )
 
 const (
@@ -615,9 +616,7 @@ func (f Fields) valid() bool {
 	if f.Priority != nil && (*f.Priority < 0 || *f.Priority > 5) {
 		return false
 	}
-	switch f.Stage {
-	case "", "idea", "writing", "recording", "editing", "mixing", "mastering":
-	default:
+	if f.Stage != "" && !projecttemplates.KnownProjectStage(f.Stage) {
 		return false
 	}
 	switch f.Status {

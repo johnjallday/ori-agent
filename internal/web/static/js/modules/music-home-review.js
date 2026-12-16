@@ -1,3 +1,5 @@
+import { setupIntroElement } from './home-experience.js';
+
 // A decision card, not a second trust report. Always keep the complete host
 // disclosure; only purely descriptive contributions may sit behind Details.
 // Answers the model the owner picked on the step that asks for one
@@ -73,6 +75,8 @@ export function renderBaseSetupPlan(
   const make = maker(doc);
   const plan = choice.plan || {};
   if (choice.notice) copy.append(make('small', choice.notice, 'music-choice-ready'));
+  const intro = setupIntroElement(doc, plan.intro);
+  if (intro) copy.append(intro);
   // The before → after picture, drawn by the caller from the same plan.
   if (picture) copy.append(picture);
   copy.append(make('p', 'This press', 'music-setup-label'));
