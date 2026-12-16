@@ -31,7 +31,7 @@ func TestWorkspaceAppScheduledAccessAndRetry(t *testing.T) {
 	connect(t, &s, 0)
 	connect(t, &s, 1)
 	refresh(t, &s, 0)
-	step(t, &s, 0, "source", "automatic")
+	s.Sources[issuers[0].Account].Mode = "automatic" // legacy grant
 	if e = s.schedule(command{Action: "schedule", Mode: "automatic", Zone: "UTC", At: "09:00"}, now); e != nil {
 		t.Fatal(e)
 	}
@@ -43,11 +43,11 @@ func TestWorkspaceAppScheduledAccessAndRetry(t *testing.T) {
 	tick()
 	c.Action = "open"
 	out := call(t, h, c, 200)
-	if len(out.Runs) != 1 || len(out.Records) != 1 || out.Sources[issuers[0].Account].Preview == nil || out.Sources[issuers[1].Account].Preview != nil || !strings.Contains(fmt.Sprint(out.Runs), "skipped") {
+	if len(out.Runs) != 1 || len(out.Records) != 1 || out.Sources[issuers[0].Account].Preview != nil || out.Sources[issuers[0].Account].Mode != "off" || out.Sources[issuers[1].Account].Preview != nil || !strings.Contains(fmt.Sprint(out.Runs), "skipped") {
 		t.Fatal("manual grant or retry", out.Runs)
 	}
 	items, e := h.FollowUps.List(ctx, followup.Filter{UserID: "local", WorkspaceID: "hq"})
-	if e != nil || len(items) != 3 || len(out.Pending) != 0 {
+	if e != nil || len(items) != 2 || len(out.Pending) != 0 {
 		t.Fatal(e, len(items), out.Pending)
 	}
 	for _, item := range items {

@@ -13,7 +13,7 @@ import (
 )
 
 // A routine is deliberately not a ticket or a model run. One bounded local
-// transaction prepares previews and an outbox. It cannot accept an import.
+// transaction checks reminders and an outbox. It cannot read a source.
 type Routine struct {
 	Mode    string    `json:"mode"`
 	Zone    string    `json:"zone"`
@@ -154,23 +154,7 @@ func (h *Handler) run(ctx context.Context, owner string, c command, s *State, no
 		if p == nil {
 			continue
 		}
-		prefix := fmt.Sprintf("Source %d · ", i+1)
-		switch {
-		case s.Active.ManualOnly || p.Phase != "saved" || p.Mode != "automatic":
-			lines = append(lines, prefix+"skipped · needs you")
-		case p.Preview != nil:
-			lines = append(lines, prefix+"preview already waiting")
-		default:
-			if e := h.check(ctx, owner, c, auto); e != nil {
-				return e
-			}
-			p.read(now)
-			if p.Stop != "" {
-				lines = append(lines, prefix+p.Stop)
-			} else {
-				lines = append(lines, prefix+"preview ready")
-			}
-		}
+		lines = append(lines, fmt.Sprintf("Source %d · skipped · needs you", i+1))
 	}
 	s.log(now, lines...)
 	return nil
@@ -280,7 +264,7 @@ func (h *Handler) store(ctx context.Context, owner string, c command, s *State, 
 	// Publish only readiness inside the authenticated blob. The guide never
 	// needs to decode the record set or receive any category names or totals.
 	s.Categorized = s.hasCategorizedSpending()
-	b, e := json.Marshal(s)
+	b, e := json.Marshal(s.withoutPreviews())
 	if e != nil || len(b) > 4<<20 {
 		return 0, errRoutine
 	}
@@ -313,6 +297,7 @@ func (h *Handler) Poll(workspaces []*workspace.Workspace, now time.Time) {
 			if e != nil || json.Unmarshal(b, &s) != nil || s.Active == nil {
 				continue
 			}
+			s = s.withoutPreviews()
 			c := command{Workspace: id, Vault: vault, Revision: n}
 			r := s.Routine
 			if r != nil && !r.Paused && !r.Waiting && !r.Next.After(now) {

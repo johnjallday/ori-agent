@@ -14,13 +14,16 @@ func TestLayoutReviewPreservesCorrectionsWithoutRestoringGrants(t *testing.T) {
 	run := func(action string) response {
 		ops.Action = action
 		out := call(t, h, ops, 200)
-		ops.Revision = out.Revision
+		ops.Revision, ops.Scope = out.Revision, out.Scope
+		if p := out.Sources[ops.Issuer.Account]; p != nil {
+			ops.Preview, ops.Review = p.Preview, out.Review
+		}
 		return out
 	}
-	for _, action := range []string{"observe", "steps", "test", "keep"} {
+	for _, action := range []string{"open", "observe", "steps", "test", "keep"} {
 		run(action)
 	}
-	ops.Mode = "automatic"
+	ops.Mode = "ask"
 	run("source")
 	ops.Zone, ops.At = "UTC", "09:00"
 	run("schedule")

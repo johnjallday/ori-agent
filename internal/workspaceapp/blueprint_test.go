@@ -14,7 +14,7 @@ func TestWorkspaceAppBlueprintRoundTrip(t *testing.T) {
 	s := statementState(t)
 	connect(t, &s, 0)
 	refresh(t, &s, 0)
-	step(t, &s, 0, "source", "automatic")
+	step(t, &s, 0, "source", "ask")
 	s.Preferences = map[string]string{"CloudMusic": "marker-secret"}
 	s.Routine = &Routine{Mode: "automatic", Monthly: true, Zone: "America/Chicago", Next: time.Now()}
 	s.log(time.Now(), "marker-run")

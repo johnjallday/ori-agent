@@ -847,7 +847,7 @@ function routine() {
   pane.append(
     el(
       'p',
-      'Check due or unreviewed entries and post private decision links to Personal HQ. Only automatic tools and sources can run. Read-only retrieval prepares previews, never imports. A locked Vault or paused workspace blocks the run.'
+      'Check due or unreviewed entries and post private decision links to Personal HQ. Only automatic calculations can run. Sources always require a separate supervised read. A locked Vault or paused workspace blocks the run.'
     ),
     row(
       field('Routine access', mode),

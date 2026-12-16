@@ -89,6 +89,66 @@ func TestWorkspaceAppStatements(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+func TestSupervisedReadCannotBeScheduledForgedOrResumedAfterLock(t *testing.T) {
+	h, c := fixture(t)
+	s := statementState(t)
+	connect(t, &s, 0)
+	if s.procedure(command{Action: "source", Issuer: issuers[0], Mode: "automatic"}, time.Now()) == nil {
+		t.Fatal("unattended replay enabled")
+	}
+	if _, err := h.store(t.Context(), "local", c, &s, false); err != nil {
+		t.Fatal(err)
+	}
+	c.Action = "open"
+	view := call(t, h, c, 200)
+	c.Scope, c.Revision, c.Issuer, c.Action = view.Scope, view.Revision, issuers[0], "replay"
+	read := call(t, h, c, 200)
+	c.Preview = read.Sources[c.Issuer.Account].Preview
+	if c.Preview == nil || read.Review == "" {
+		t.Fatal("no preview")
+	}
+	c.Action = "open"
+	if call(t, h, c, 200).Sources[c.Issuer.Account].Preview != nil {
+		t.Fatal("preview persisted")
+	}
+	c.Action, c.Review, c.Revision = "import", read.Review, read.Revision
+	c.Preview.Proof.Payments[0].Cents++
+	call(t, h, c, 422)
+	c.Preview.Proof.Payments[0].Cents--
+	if err := h.Vault.Lock(t.Context(), c.Vault); err != nil {
+		t.Fatal(err)
+	}
+	call(t, h, c, 423)
+	if err := h.Vault.Unlock(t.Context(), c.Vault, "fixture-only-password"); err != nil {
+		t.Fatal(err)
+	}
+	call(t, h, c, 409)
+	c.Scope = call(t, h, command{Action: "open", Workspace: c.Workspace, Vault: c.Vault}, 200).Scope
+	call(t, h, c, 422)
+	c.Action = "revoke"
+	c.Revision = call(t, h, c, 200).Revision
+	c.Action = "replay"
+	call(t, h, c, 422)
+}
+
+func TestPortalDestinationAmbiguityAndNarrowRead(t *testing.T) {
+	for _, mode := range []string{"redirect", "ambiguous"} {
+		s := statementState(t)
+		connect(t, &s, 0)
+		p := s.Sources[issuers[0].Account]
+		p.Select = columns[:5]
+		step(t, &s, 0, "replay", "")
+		if len(p.Preview.Proof.Payments)+len(p.Preview.Proof.Charges) != 0 {
+			t.Fatal("unselected fields returned")
+		}
+		step(t, &s, 0, "portal", mode)
+		step(t, &s, 0, "replay", "")
+		if p.Stop == "" || p.Preview != nil || p.Mode != "off" {
+			t.Fatal("unsafe read", mode)
+		}
+	}
+}
+
 func TestWorkspaceAppProcedureStops(t *testing.T) {
 	s := statementState(t)
 	if s.procedure(command{Issuer: Issuer{"remote.invalid", "Pine Green"}, Action: "explore"}, time.Now()) == nil {

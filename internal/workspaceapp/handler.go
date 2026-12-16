@@ -46,6 +46,7 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	Preview     *Preview          `json:"preview,omitempty"`
 	File        *fileRequest      `json:"file,omitempty"`
 	epoch       uint64            // Pinned by the authenticated request, never supplied by the client.
 	Scope       string            `json:"scope,omitempty"`
@@ -128,15 +129,9 @@ func (out response) render(w http.ResponseWriter) {
 		out.Insights = map[string][]string{}
 		out.Facts = map[string]statementFacts{}
 		out.Candidates = map[string][]recurringCandidate{}
-		out.Pages = map[string]map[string]string{}
 		for _, r := range out.Records {
 			out.Insights[r.ID], out.Candidates[r.ID] = out.statementInsights(r)
 			out.Facts[r.ID] = out.facts(r)
-		}
-		for _, p := range out.Sources {
-			if p.Phase == "observing" {
-				out.Pages[p.Account], _ = readArea(p.document())
-			}
 		}
 	}
 	send(w, out)
@@ -267,6 +262,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		send(w, map[string]int64{"revision": n})
 		return
 	}
+	out.State = out.withoutPreviews()
 	if c.Action == "open" {
 		out.render(w)
 		return
@@ -439,7 +435,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	case "reviewed", "due", "merchant":
 		err = out.correct(c)
 	case "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke":
-		err = out.procedure(c, time.Now().UTC())
+		err = h.supervised(&out.State, c, time.Now().UTC())
 	case "delete":
 		if c.Collection != "" {
 			err = out.child(c)
@@ -499,6 +495,19 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	if c.Action == "activate" {
 		send(w, guideReply{Applied: true, Revision: out.Revision})
 		return
+	}
+	if p := out.Sources[c.Issuer.Account]; p != nil {
+		if c.Action == "observe" {
+			out.Pages = map[string]map[string]string{}
+			out.Pages[p.Account], _ = readArea(p.document())
+		}
+		if p.Preview != nil {
+			action := "import"
+			if p.Phase == "tested" {
+				action = "keep"
+			}
+			out.Review = h.portalReceipt(out.Scope, out.Revision, p.ID, action, p.Preview)
+		}
 	}
 	out.render(w)
 }

@@ -8,8 +8,7 @@ export function evidenceControls(
   const price = cents => (cents / 100).toFixed(2);
   const modes = [
     ['off', 'Off'],
-    ['ask', 'Ask each time'],
-    ['automatic', 'Automatic · preview only']
+    ['ask', 'Ask each time']
   ];
   function manualTransactions(article, r) {
     const editor = el('div');
@@ -215,7 +214,14 @@ export function evidenceControls(
     const panel = el('article');
     panel.dataset.decision = p.id;
     const issuer = { site: p.site, account: p.account };
-    const act = (action, extra) => change(action, { issuer, ...extra });
+    const act = (action, extra) =>
+      change(action, {
+        issuer,
+        ...(['keep', 'import'].includes(action)
+          ? { preview: p.preview, review: state.review }
+          : {}),
+        ...extra
+      });
     panel.append(
       el('h3', `${p.account} · ${p.phase}`),
       note(
@@ -225,7 +231,7 @@ export function evidenceControls(
     if (p.last_good)
       panel.append(note('Last successful read: ' + new Date(p.last_good).toLocaleString()));
     if (p.stop) panel.append(el('strong', 'Stale · ' + p.stop));
-    if (p.phase === 'observing') {
+    if (p.phase === 'observing' && state.pages?.[p.account]) {
       const doc = el('div');
       doc.append(el('h3', `${p.site} / Statements`));
       for (const k of info.columns)
@@ -280,7 +286,9 @@ export function evidenceControls(
           ['prior', 'Prior period'],
           ['next', 'Next period'],
           ['expired', 'Sign-in expired'],
-          ['changed', 'Changed page']
+          ['changed', 'Changed page'],
+          ['redirect', 'Unexpected destination'],
+          ['ambiguous', 'Ambiguous account']
         ],
         p.condition
       );
@@ -290,7 +298,13 @@ export function evidenceControls(
           button('Update portal', () => act('portal', { mode: portal.value }))
         )
       );
-      if (p.mode !== 'off') panel.append(button('Read for preview', () => act('replay'), true));
+      if (p.mode === 'ask')
+        panel.append(
+          note(
+            'Authorize one local read of the fields above. Closing or locking discards the preview. Import is separate.'
+          ),
+          button('Read for preview', () => act('replay'), true)
+        );
     }
     if (p.preview) preview(p, panel, act);
     panel.append(
@@ -307,7 +321,7 @@ export function evidenceControls(
     pane.append(
       el('h2', 'Read-only sources'),
       note(
-        'Fictional sites only. No live sign-in, remote browsing, payments, transfers or account changes. Manual entry always works.'
+        'Isolated fictional sites only. No live sign-in, remote browsing, payments, transfers or account changes. Never enter credentials or codes. Procedures cannot run on a schedule. Manual entry always works.'
       )
     );
     const choices = info.issuers.filter(i => !state.sources?.[i.account]);

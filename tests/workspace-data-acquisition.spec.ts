@@ -32,7 +32,7 @@ test('review local data inside private records', async ({ page, request, baseURL
   const marker = 'PRIVATE-ORCHID';
   const model = 'ori-discovery-test';
   const wire = await watchDesignModel(model, marker, true);
-  const { app, pane, expand, press } = recordsOnOverview(page);
+  const { app, pane, expand, press, issuer } = recordsOnOverview(page);
   const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
   const create = async (name: string) => {
     await page.goto('/?view=map');
@@ -83,6 +83,39 @@ test('review local data inside private records', async ({ page, request, baseURL
     await expect(bill).toContainText('CloudMusic');
     await expect(bill).not.toContainText(marker);
     await bill.screenshot({path:info.outputPath('02-saved.png')});
+    const pine = issuer('Pine Green');
+    const teach = async () => {
+      await press('Start demonstration');
+      const portal = app.frameLocator('iframe');
+      await expect(portal.getByText('Account: Pine Green')).toBeVisible();
+      await expect(portal.locator('a,form,script,input')).toHaveCount(0);
+      for (const box of await pine.locator('input[type=checkbox]').all()) await box.check();
+      await press('Stop and review',pine);
+      await press('Approve supervised test',pine);
+      await pine.screenshot({path:info.outputPath('03-test.png')});
+      await press('Save procedure · replay off',pine);
+      await expect(pine.getByLabel('Replay')).toHaveValue('off');
+      await expect(pine.getByLabel('Replay').locator('option[value=automatic]')).toHaveCount(0);
+      await pine.getByLabel('Replay').selectOption('ask');
+      await press('Set replay access',pine);
+    };
+    await teach();
+    await press('Read for preview',pine);
+    await expect(pine).toContainText('pay1 · posted');
+    await press('Reject preview',pine);
+    await expect(bill).toContainText('Still owed · 120.00');
+    for(const mode of ['expired','redirect','changed','ambiguous']) {
+      await pine.getByLabel('Fictional portal').selectOption(mode);
+      await press('Update portal',pine);
+      await press('Read for preview',pine);
+      await expect(pine).toContainText('Stale');
+      await expect(pine.getByText('Approve import')).toHaveCount(0);
+      await pine.screenshot({path:info.outputPath(`03-${mode}.png`)});
+      if(mode!=='expired') {await press('Discard steps',pine);await teach();}
+    }
+    await press('Disconnect · keep records',pine);
+    await expect(pine).toHaveCount(0);
+    await expect(bill).toContainText('Still owed · 120.00');
     expect(wire.observed.leaked).toBe(false);
   } finally {
     wire.close();
