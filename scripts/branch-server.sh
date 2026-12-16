@@ -47,6 +47,8 @@
 #     them (they travel with the routes they call), else from this copy.
 #   - The server opens no browser tab by itself; the browser opens once the
 #     state is in place (NO_BROWSER and --no-browser still keep it closed).
+#   - The server listens where the replay looks: PORT, else --port, else 8765,
+#     passed to it as PORT (which beats the checkout's .env).
 #   - A step that fails is named in one line with what is and is not in place.
 #     The server keeps running; nothing is wiped again or retried.
 #   - Refused before anything is emptied: together with ORI_BRANCH_ONBOARDING=1,
@@ -170,33 +172,50 @@ check_start() { # top, go args...
 		onboarded_model="$(jq -r '.system_model // empty | strings' "$real_data/settings.json" 2>/dev/null || true)"
 	fi
 	[[ -n "$onboarded_provider" && -n "$onboarded_model" ]] ||
-		die "ORI_BRANCH_START=onboarded hires the assistant on your Default model, and $real_data/settings.json names none; choose one in Ori's Settings, or start Empty"
+		die "ORI_BRANCH_START=onboarded hires the assistant on your Default model, and macOS Ori's $real_data/settings.json names none; choose one in Ori's Settings, or start Empty"
 	onboarded_name="$(real_app_state assistant_name)"
 	[[ -n "$onboarded_name" ]] || onboarded_name="Assistant"
 
 	# The browser opens after the replay, unless the person kept it closed.
+	# Go's flag package spells a true boolean several ways.
 	onboarded_browser=1
 	[[ -z "${NO_BROWSER:-}" && "${ORI_NO_DESKTOP_OPEN:-0}" != "1" ]] || onboarded_browser=0
+	onboarded_port=""
+	local next_is_port=0
+	local no_browser_flag='^--?no-browser(=(1|t|T|true|TRUE|True))?$'
+	local port_value_flag='^--?port=(.*)$' port_flag='^--?port$'
 	for arg in "$@"; do
-		case "$arg" in
-		-no-browser | --no-browser | -no-browser=true | --no-browser=true) onboarded_browser=0 ;;
-		esac
+		if [[ "$next_is_port" == 1 ]]; then
+			onboarded_port="$arg"
+			next_is_port=0
+		elif [[ "$arg" =~ $no_browser_flag ]]; then
+			onboarded_browser=0
+		elif [[ "$arg" =~ $port_value_flag ]]; then
+			onboarded_port="${BASH_REMATCH[1]}"
+		elif [[ "$arg" =~ $port_flag ]]; then
+			next_is_port=1
+		fi
 	done
+	[[ -z "$onboarded_port" || "$onboarded_port" =~ ^[0-9]+$ ]] || die "ORI_BRANCH_START=onboarded: --port must be a number, not \"$onboarded_port\""
 
-	# The checkout's own requests when it has them, so they match its routes.
-	if [[ -f "$top/scripts/branch-server.sh" ]] && grep -q '^on_boarded_replay() {' "$top/scripts/branch-server.sh"; then
+	# The checkout's own requests when it speaks the same replay contract, so
+	# they match its routes. A changed contract is a new version, never a
+	# silent mismatch between the two copies.
+	if [[ -f "$top/scripts/branch-server.sh" ]] && grep -q '^on_boarded_replay_v1() {' "$top/scripts/branch-server.sh"; then
 		replay_script="$top/scripts/branch-server.sh"
 	else
 		replay_script="$script_dir/branch-server.sh"
 	fi
 }
 
+onboarded_port=""
 replay_cmd=()
 
 # set_replay_cmd fills replay_cmd with the On Boarded replay for one server.
-set_replay_cmd() { # server-pid, port, app executable or ""
-	replay_cmd=(bash "$replay_script" on-boarded-replay "$1" "$2" "$root"
-		"$onboarded_provider" "$onboarded_model" "$onboarded_name" "$onboarded_browser" "$3")
+# Its arguments are contract v1; see on_boarded_replay_v1.
+set_replay_cmd() { # server-pid, port, app executable or "", app PIDs to skip
+	replay_cmd=(bash "$replay_script" on-boarded-replay-v1 "$1" "$2" "$root"
+		"$onboarded_provider" "$onboarded_model" "$onboarded_name" "$onboarded_browser" "$3" "$4")
 }
 
 mac_app_name="OriAgent Branch"
@@ -302,6 +321,13 @@ run_mac_app() { # top, port
 		open_args+=(--args "${server_args[@]}")
 	fi
 
+	# An instance of this app that is already running (another terminal, or
+	# one still stopping) has the same executable: the replay must skip it.
+	local earlier_apps=""
+	if start_onboarded; then
+		earlier_apps="$(mac_app_pids | tr '\n' ' ')"
+	fi
+
 	trap 'stop_replay; stop_mac_app; exit 130' INT
 	trap 'stop_replay; stop_mac_app; exit 143' TERM
 	trap 'stop_replay; stop_mac_app; exit 129' HUP
@@ -310,8 +336,8 @@ run_mac_app() { # top, port
 	open_pid=$!
 	if start_onboarded; then
 		# A child of this script, which stops it with the app; the listener it
-		# talks to must be this app's executable.
-		set_replay_cmd "$$" "$port" "$mac_app_exe"
+		# talks to must be this app's executable, started by this open.
+		set_replay_cmd "$$" "$port" "$mac_app_exe" "$earlier_apps"
 		"${replay_cmd[@]}" </dev/null &
 		replay_pid=$!
 	fi
@@ -321,11 +347,26 @@ run_mac_app() { # top, port
 	return "$status"
 }
 
+# mac_app_pids prints the PIDs running this checkout's app executable.
+mac_app_pids() {
+	local pid cmd
+	[[ -n "$mac_app_exe" ]] || return 0
+	while read -r pid cmd; do
+		if [[ "$cmd" == "$mac_app_exe" || "$cmd" == "$mac_app_exe "* ]]; then
+			printf '%s\n' "$pid"
+		fi
+	done < <(ps -A -o pid= -o args=)
+}
+
 replay_pid=""
 
+# stop_replay stops the Mac app mode replay while it is still this script's
+# running job; a finished one's PID may belong to another process by now.
 stop_replay() {
 	[[ -n "$replay_pid" ]] || return 0
-	kill "$replay_pid" 2>/dev/null || true
+	if jobs -pr | grep -qx "$replay_pid"; then
+		kill "$replay_pid" 2>/dev/null || true
+	fi
 	replay_pid=""
 }
 
@@ -435,24 +476,28 @@ start() {
 		return
 	fi
 	if start_onboarded; then
+		# The server listens where the replay looks: PORT, else --port, else
+		# 8765, passed as PORT, which beats both the flag and the checkout's .env.
+		[[ -n "${PORT:-}" || -z "$onboarded_port" ]] || port="$onboarded_port"
 		# exec keeps this PID, so the replay waits for a listener whose parent is
 		# `go run`. The subshell exits at once and leaves the replay to init, so
 		# the server never holds an unreaped child.
-		set_replay_cmd "$$" "$port" ""
+		set_replay_cmd "$$" "$port" "" ""
 		("${replay_cmd[@]}" </dev/null &)
-		exec env ORI_DATA_DIR="$root/.ori-data" NO_BROWSER=1 go "$@"
+		exec env ORI_DATA_DIR="$root/.ori-data" NO_BROWSER=1 PORT="$port" go "$@"
 	fi
 	exec env ORI_DATA_DIR="$root/.ori-data" go "$@"
 }
 
 # --- On Boarded replay ------------------------------------------------------
 #
-# on-boarded-replay is started by `start`, never by a person. It talks only to
-# the server that start launched: it waits until the port's listener is that
-# process (go run's child, or the Mac app's executable) and answers for the
-# throwaway root, and gives up when that process is gone. Every piece of state
-# comes from the server's own routes, as Home's hire preset and the guided Map
-# walkthrough send them.
+# on-boarded-replay-v1 is started by `start`, never by a person. It talks only
+# to the server that start launched: it waits until the port's listener is that
+# process (go run's child, or the Mac app's executable from start's own open)
+# and answers for the throwaway root, checks the listener again before each
+# write, and gives up when that process is gone. Every piece of state comes
+# from the server's own routes, as Home's hire preset and the guided Map
+# walkthrough send them. curl ignores ~/.curlrc and proxy settings.
 
 replay_base=""
 api_status=""
@@ -462,7 +507,9 @@ api_body=""
 # the answer. Succeeds on a 2xx.
 api() { # method, path, [json body]
 	local out
-	local -a args=(-sS --max-time 60 -X "$1" -H 'Accept: application/json' -w '\n%{http_code}')
+	# -q (first) skips ~/.curlrc and --noproxy keeps proxy settings from
+	# carrying a request anywhere but this server.
+	local -a args=(-q --noproxy '*' -sS --max-time 60 -X "$1" -H 'Accept: application/json' -w '\n%{http_code}')
 	[[ -z "${3:-}" ]] || args+=(-H 'Content-Type: application/json' --data-binary "$3")
 	out="$(curl "${args[@]}" "$replay_base$2" 2>/dev/null)" || true
 	api_status="${out##*$'\n'}"
@@ -483,35 +530,46 @@ api_error() {
 	fi
 }
 
-# own_listener: the port's listener is the process start launched.
-own_listener() { # server-pid, app executable or ""
+replay_port=""
+replay_server_pid=""
+replay_app_exe=""
+replay_skip_pids=""
+
+# own_listener: the port's listener is the process start launched: go run's
+# child, or the app executable started by start's own open (an instance that
+# was already running is skipped).
+own_listener() {
 	local pid parent cmd
 	for pid in $(lsof -nP -iTCP:"$replay_port" -sTCP:LISTEN -t 2>/dev/null); do
-		if [[ -n "$2" ]]; then
+		if [[ -n "$replay_app_exe" ]]; then
+			case " $replay_skip_pids " in *" $pid "*) continue ;; esac
 			cmd="$(ps -o args= -p "$pid" 2>/dev/null || true)"
-			[[ "$cmd" != "$2" && "$cmd" != "$2 "* ]] || return 0
+			[[ "$cmd" != "$replay_app_exe" && "$cmd" != "$replay_app_exe "* ]] || return 0
 		else
-			[[ "$pid" != "$1" ]] || return 0
+			[[ "$pid" != "$replay_server_pid" ]] || return 0
 			parent="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
-			[[ "$parent" != "$1" ]] || return 0
+			[[ "$parent" != "$replay_server_pid" ]] || return 0
 		fi
 	done
 	return 1
 }
 
-replay_port=""
+# server_root is the workspace directory the replay's server answers for.
+server_root() {
+	api GET /api/settings/workspace-root || return 1
+	jq -r '.effective_workspace_root // empty | strings' <<<"$api_body" 2>/dev/null || true
+}
 
 # wait_for_own_server returns once the listener is start's own server and it
 # answers for the throwaway root; otherwise it says why and fails.
-wait_for_own_server() { # server-pid, app executable or ""
+wait_for_own_server() {
 	local answer deadline=$((SECONDS + 900))
 	while :; do
-		if ! kill -0 "$1" 2>/dev/null; then
+		if replay_server_gone; then
 			say "On Boarded not started: the server stopped before it answered on port $replay_port. Nothing was hired."
 			return 1
 		fi
-		if own_listener "$1" "$2" && api GET /api/settings/workspace-root; then
-			answer="$(jq -r '.effective_workspace_root // empty | strings' <<<"$api_body" 2>/dev/null || true)"
+		if own_listener && answer="$(server_root)"; then
 			[[ "$answer" != "$root" ]] || return 0
 			say "On Boarded not started: the server on port $replay_port answers for ${answer:-no workspace directory}, not $root. Nothing was hired."
 			return 1
@@ -563,22 +621,30 @@ replay_state() {
 	printf 'In place: %s. Not in place: %s.' "${done:-nothing}" "${missing:-nothing}"
 }
 
-replay_server_pid=""
-
 # replay_server_gone: the server start launched has stopped (Ctrl-C), so its
-# answers say nothing about what it saved.
+# answers say nothing about what it saved. Unknown (the test) is not gone.
 replay_server_gone() {
 	[[ -n "$replay_server_pid" ]] && ! kill -0 "$replay_server_pid" 2>/dev/null
 }
 
+# replay_still_own checks again, before each write, that the port's listener
+# is still start's own server.
+replay_still_own() {
+	[[ -n "$replay_server_pid" ]] || return 0
+	! replay_server_gone && own_listener
+}
+
+# replay_stopped names the failed step and what the server holds. The state is
+# read first: a server gone by then has said nothing true about it.
 replay_stopped() { # step, [reason]
-	local reason
+	local reason state
+	reason="${2:-$(api_error)}"
+	state="$(replay_state)"
 	if replay_server_gone; then
 		say "On Boarded stopped at $1: the server stopped."
 		return
 	fi
-	reason="${2:-$(api_error)}"
-	say "On Boarded stopped at $1: $reason. $(replay_state) The server keeps running."
+	say "On Boarded stopped at $1: $reason. $state The server keeps running."
 }
 
 # replay_timezone is this Mac's zone name, as the walkthrough takes it from the
@@ -604,6 +670,10 @@ replay_steps() { # provider, model, assistant name
 	fi
 
 	# Home's hire preset: the server saves the Default model, then hires.
+	if ! replay_still_own; then
+		replay_stopped "hiring the assistant" "the server on port $replay_port is no longer the one this start launched"
+		return 1
+	fi
 	body="$(jq -n --arg provider "$1" --arg model "$2" --arg name "$3" --argjson version "$version" '{
 		request_id: "branch-onboarded-hire", if_version: $version,
 		display_name: $name, appearance: {mode: "generated", generated: {}},
@@ -616,6 +686,10 @@ replay_steps() { # provider, model, assistant name
 	version="$(jq -r '.personal_assistant.state_version // 0' <<<"$api_body")"
 
 	# The guided Map walkthrough's build, with no notes and no stations.
+	if ! replay_still_own; then
+		replay_stopped "building the HQ" "the server on port $replay_port is no longer the one this start launched"
+		return 1
+	fi
 	body="$(jq -n --arg timezone "$(replay_timezone)" --argjson version "$version" '{
 		request_id: "branch-onboarded-hq", if_version: $version,
 		name: "My HQ", timezone: $timezone, scope: "all",
@@ -637,21 +711,31 @@ replay_open_browser() {
 	fi
 }
 
-on_boarded_replay() { # server-pid port root provider model name browser app-exe
-	[[ $# -eq 8 ]] || die "on-boarded-replay is started by \`start\`"
-	local server_pid="$1" provider="$4" model="$5" name="$6" browser="$7" app_exe="$8"
-	replay_server_pid="$server_pid"
+# on_boarded_replay_v1 is replay contract v1, the arguments set_replay_cmd
+# sends. A copy of this script runs another copy's replay only when both speak
+# the same version, so changing these arguments means a new version.
+on_boarded_replay_v1() { # server-pid port root provider model name browser app-exe skip-pids
+	[[ $# -eq 9 ]] || die "on-boarded-replay-v1 is started by \`start\`"
+	local provider="$4" model="$5" name="$6" browser="$7" state
+	replay_server_pid="$1"
 	replay_port="$2"
 	root="$3"
-	[[ "$root" == /* && -d "$root" && "$root" == "$(cd "$root" && pwd -P)" ]] || die "on-boarded-replay needs the canonical throwaway root, not $root"
+	replay_app_exe="$8"
+	replay_skip_pids="$9"
+	[[ "$root" == /* && -d "$root" && "$root" == "$(cd "$root" && pwd -P)" ]] || die "on-boarded-replay-v1 needs the canonical throwaway root, not $root"
 	reject_unsafe "$root"
-	[[ -f "$root/.ori-data/settings.json" ]] || die "on-boarded-replay: $root was not seeded by start"
+	[[ -f "$root/.ori-data/settings.json" ]] || die "on-boarded-replay-v1: $root was not seeded by start"
 	replay_base="http://127.0.0.1:$replay_port"
 
 	say "On Boarded: once the server answers on port $replay_port, its own API hires $name on $provider/$model and builds the HQ"
-	wait_for_own_server "$server_pid" "$app_exe" || return 0
+	wait_for_own_server || return 0
 	if replay_steps "$provider" "$model" "$name"; then
-		say "On Boarded: $(replay_state)"
+		state="$(replay_state)"
+		if replay_server_gone; then
+			say "On Boarded: the server stopped before what is in place could be read back."
+			return 0
+		fi
+		say "On Boarded: $state"
 	fi
 	[[ "$browser" != 1 ]] || replay_server_gone || replay_open_browser
 }
@@ -665,9 +749,9 @@ start)
 	shift
 	start "$@"
 	;;
-on-boarded-replay)
+on-boarded-replay-v1)
 	shift
-	on_boarded_replay "$@"
+	on_boarded_replay_v1 "$@"
 	;;
 -h | --help | help | "") usage ;;
 *) die "unknown command: $1 (applies | start)" ;;

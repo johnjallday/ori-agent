@@ -28,7 +28,9 @@ func branchServerScriptRun(t *testing.T, script, home, body string, args ...stri
 	program := `script="$1"; shift; source "$script"; ` + body
 	cmdArgs := append([]string{"-c", program, "branch-server-onboarded-test", script}, args...)
 	cmd := exec.Command("bash", cmdArgs...) // #nosec G204 -- fixed program; the arguments are this test's own temp paths
-	cmd.Env = append(os.Environ(), "HOME="+home, "ORI_BRANCH_WORKSPACE_ROOT=", "WT_TEST_WORKSPACE_DIR=")
+	// Only what the script needs: no ORI_BRANCH_* switches, proxies, BASH_ENV
+	// or locale settings from the machine running the test.
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + os.TempDir()}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("branch-server.sh %q: %v\n%s", body, err, out)
@@ -106,6 +108,12 @@ func TestBranchServerOnBoarded_ReplayHiresAndBuildsThroughThisBranchsRoutes(t *t
 	listener.Config.Handler = srv.listenerHandler(listener.Listener.Addr().String())
 	listener.Start()
 	t.Cleanup(listener.Close)
+
+	// The replay starts only once the server answers for the throwaway root;
+	// that read is the script's own too.
+	if got := strings.TrimSpace(branchServerScriptRun(t, script, home, `replay_base="$1"; server_root`, listener.URL)); got != root {
+		t.Fatalf("server_root = %q, want the throwaway root %q", got, root)
+	}
 
 	replay := func(provider, model string) string {
 		t.Helper()

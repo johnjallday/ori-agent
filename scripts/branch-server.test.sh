@@ -61,7 +61,7 @@ bundle_report="$fixture_root/bundle-report"
 mkdir -p "$stub_bin"
 cat >"$stub_bin/go" <<'STUB'
 #!/usr/bin/env bash
-printf 'args=%s\nORI_DATA_DIR=%s\nNO_BROWSER=%s\n' "$*" "${ORI_DATA_DIR:-<unset>}" "${NO_BROWSER:-<unset>}" >"$STUB_GO_REPORT"
+printf 'args=%s\nORI_DATA_DIR=%s\nNO_BROWSER=%s\nPORT=%s\n' "$*" "${ORI_DATA_DIR:-<unset>}" "${NO_BROWSER:-<unset>}" "${PORT:-<unset>}" >"$STUB_GO_REPORT"
 STUB
 # On Boarded's tools: no port ever has a listener here and no request is ever
 # sent, so the replay can only wait for the server and see it gone.
@@ -93,7 +93,7 @@ run_in() { # dir, command...
 	local dir="$1"
 	shift
 	(cd "$dir" && env -u ORI_BRANCH_WORKSPACE_ROOT -u WT_TEST_WORKSPACE_DIR -u ORI_BRANCH_ONBOARDING -u ORI_BRANCH_MAC_APP -u CLAUDECODE \
-		-u ORI_BRANCH_START -u NO_BROWSER -u ORI_NO_DESKTOP_OPEN \
+		-u ORI_BRANCH_START -u NO_BROWSER -u ORI_NO_DESKTOP_OPEN -u PORT \
 		HOME="$home" PATH="$stub_bin:$PATH" STUB_GO_REPORT="$report" STUB_CURL_REPORT="$curl_report" \
 		STUB_OPEN_REPORT="$open_report" STUB_BUNDLE_REPORT="$bundle_report" "$@") && return 0 || return $?
 }
@@ -133,6 +133,7 @@ run_in "$feature_wt" "$server_script" start 2>/dev/null || fail "start from a fe
 [[ "$(report_value args)" == "run ./cmd/server" ]] || fail "default go args: $(report_value args)"
 [[ "$(report_value ORI_DATA_DIR)" == "$default_root/.ori-data" ]] || fail "ORI_DATA_DIR: $(report_value ORI_DATA_DIR)"
 [[ "$(report_value NO_BROWSER)" == "<unset>" ]] || fail "an Empty start changed NO_BROWSER: $(report_value NO_BROWSER)"
+[[ "$(report_value PORT)" == "<unset>" ]] || fail "an Empty start set PORT: $(report_value PORT)"
 settings="$home/Test/.ori-data/settings.json"
 [[ "$(jq -r .workspace_root "$settings")" == "$default_root" ]] || fail "workspace_root: $(jq -r .workspace_root "$settings")"
 [[ "$(jq -r .workspace_root_confirmed "$settings")" == "true" ]] || fail "workspace_root_confirmed not true"
@@ -221,6 +222,7 @@ run_in "$feature_wt" env ORI_BRANCH_START=onboarded "$server_script" start 2>"$o
 [[ "$(report_value args)" == "run ./cmd/server" ]] || fail "On Boarded go args: $(report_value args)"
 [[ "$(report_value ORI_DATA_DIR)" == "$default_root/.ori-data" ]] || fail "On Boarded ORI_DATA_DIR: $(report_value ORI_DATA_DIR)"
 [[ "$(report_value NO_BROWSER)" == "1" ]] || fail "On Boarded let the server open its own browser tab"
+[[ "$(report_value PORT)" == "8765" ]] || fail "On Boarded did not pin the server to the replay's port: $(report_value PORT)"
 wait_for_line "$onboarded_log" "its own API hires Pixel on codex/gpt-5.5 and builds the HQ" ||
 	fail "the replay did not start: $(cat "$onboarded_log")"
 wait_for_line "$onboarded_log" "On Boarded not started: the server stopped before it answered on port 8765. Nothing was hired." ||
@@ -237,40 +239,64 @@ stopped_line="$(bash -c 'source "$1"; replay_server_pid="$2"; replay_stopped "bu
 [[ "$stopped_line" == "branch-server: On Boarded stopped at building the HQ: the server stopped." ]] ||
 	fail "a stopped server mid-replay: $stopped_line"
 
-# A checkout with its own replay runs it, so the requests match its routes. It
-# gets the server, the throwaway root, the Default model, the assistant's name
-# and whether to open the browser.
+# A checkout whose replay speaks the same contract (v1) runs it, so the
+# requests match its routes. It gets the server, the port, the throwaway root,
+# the Default model, the assistant's name and whether to open the browser; the
+# server listens on that same port.
 replay_wt="$fixture_root/worktrees/replay-own"
 replay_report="$fixture_root/replay-report"
 make_checkout "$replay_wt" feature/replay-own "$ori_module"
 mkdir -p "$replay_wt/scripts"
 cat >"$replay_wt/scripts/branch-server.sh" <<'STUB'
 #!/usr/bin/env bash
-on_boarded_replay() { :; }
+on_boarded_replay_v1() { :; }
 printf '%s\n' "$@" >"$STUB_REPLAY_REPORT.tmp"
 mv "$STUB_REPLAY_REPORT.tmp" "$STUB_REPLAY_REPORT"
 STUB
 chmod +x "$replay_wt/scripts/branch-server.sh"
-expect_replay_args() { # label, expected browser flag, env..., -- go args...
-	local label="$1" browser="$2"
-	shift 2
+expect_replay_args() { # label, expected port, expected browser flag, env..., -- go args...
+	local label="$1" port="$2" browser="$3"
+	shift 3
 	local -a vars=()
 	while [[ "$1" != "--" ]]; do
 		vars+=("$1")
 		shift
 	done
 	shift
-	rm -f "$replay_report"
+	rm -f "$replay_report" "$report"
 	run_in "$replay_wt" env ORI_BRANCH_START=onboarded STUB_REPLAY_REPORT="$replay_report" "${vars[@]}" \
 		"$server_script" start "$@" 2>/dev/null || fail "$label: start"
-	wait_for_line "$replay_report" "on-boarded-replay" || fail "$label: the checkout's own replay was not run"
-	[[ "$(sed -n '3,8p' "$replay_report" | tr '\n' '|')" == "8765|$default_root|codex|gpt-5.5|Pixel|$browser|" ]] ||
+	wait_for_line "$replay_report" "on-boarded-replay-v1" || fail "$label: the checkout's own replay was not run"
+	[[ "$(sed -n '1p;3,8p' "$replay_report" | tr '\n' '|')" == "on-boarded-replay-v1|$port|$default_root|codex|gpt-5.5|Pixel|$browser|" ]] ||
 		fail "$label: replay arguments $(tr '\n' '|' <"$replay_report")"
+	[[ "$(wc -l <"$replay_report" | tr -d ' ')" == 10 ]] || fail "$label: contract v1 has 9 arguments: $(tr '\n' '|' <"$replay_report")"
+	[[ "$(report_value PORT)" == "$port" ]] || fail "$label: the server listens on $(report_value PORT), the replay on $port"
 }
-expect_replay_args "own replay" 1 STUB_UNAME=Darwin --
-expect_replay_args "NO_BROWSER" 0 NO_BROWSER=1 --
-expect_replay_args "--no-browser" 0 STUB_UNAME=Darwin -- run ./cmd/server --no-browser
-expect_replay_args "sandboxed desktop" 0 ORI_NO_DESKTOP_OPEN=1 --
+expect_replay_args "own replay" 8765 1 STUB_UNAME=Darwin --
+expect_replay_args "NO_BROWSER" 8765 0 NO_BROWSER=1 --
+expect_replay_args "--no-browser" 8765 0 STUB_UNAME=Darwin -- run ./cmd/server --no-browser
+expect_replay_args "-no-browser=True" 8765 0 STUB_UNAME=Darwin -- run ./cmd/server -no-browser=True
+expect_replay_args "--no-browser=false" 8765 1 STUB_UNAME=Darwin -- run ./cmd/server --no-browser=false
+expect_replay_args "sandboxed desktop" 8765 0 ORI_NO_DESKTOP_OPEN=1 --
+expect_replay_args "PORT" 9200 1 PORT=9200 --
+expect_replay_args "--port N" 9123 1 STUB_UNAME=Darwin -- run ./cmd/server --port 9123
+expect_replay_args "-port=N" 9124 1 STUB_UNAME=Darwin -- run ./cmd/server -port=9124
+expect_replay_args "PORT beats --port" 9200 1 PORT=9200 -- run ./cmd/server --port 9123
+
+# A checkout whose replay speaks another contract keeps this copy's replay:
+# the two never meet on mismatched arguments.
+older_wt="$fixture_root/worktrees/replay-unversioned"
+make_checkout "$older_wt" feature/replay-unversioned "$ori_module"
+mkdir -p "$older_wt/scripts"
+sed 's/on_boarded_replay_v1()/on_boarded_replay()/' "$replay_wt/scripts/branch-server.sh" >"$older_wt/scripts/branch-server.sh"
+chmod +x "$older_wt/scripts/branch-server.sh"
+rm -f "$replay_report"
+older_log="$fixture_root/older.log"
+run_in "$older_wt" env ORI_BRANCH_START=onboarded STUB_REPLAY_REPORT="$replay_report" "$server_script" start 2>"$older_log" ||
+	fail "On Boarded from a checkout with another replay contract"
+wait_for_line "$older_log" "On Boarded not started: the server stopped before it answered" ||
+	fail "another contract: this copy's replay did not run: $(cat "$older_log")"
+[[ ! -e "$replay_report" ]] || fail "another contract: the checkout's replay ran: $(tr '\n' '|' <"$replay_report")"
 
 # Refused before anything is emptied or run, and the key is never printed.
 expect_onboarded_refused() { # label, env..., -- go args...
@@ -295,6 +321,7 @@ grep -q "ORI_BRANCH_ONBOARDING" "$fixture_root/refused.log" || fail "the wizard 
 expect_onboarded_refused "an unknown start" ORI_BRANCH_START=onboard --
 expect_onboarded_refused "On Boarded running another go command" ORI_BRANCH_START=onboarded -- test ./...
 expect_onboarded_refused "On Boarded building instead of running" ORI_BRANCH_START=onboarded -- build ./cmd/server
+expect_onboarded_refused "On Boarded with a port that is not a number" ORI_BRANCH_START=onboarded -- run ./cmd/server --port eighty
 cp "$real_settings" "$fixture_root/settings.keep"
 printf '{"system_provider":"codex","openai_api_key":"sk-fixture-never-printed"}\n' >"$real_settings"
 expect_onboarded_refused "On Boarded without a Default model" ORI_BRANCH_START=onboarded --
@@ -328,6 +355,7 @@ if [[ -n "${STUB_OPEN_RUN_APP:-}" ]]; then
 	"$app/Contents/MacOS/ori-agent" 60 &
 	wait
 fi
+sleep "${STUB_OPEN_SECONDS:-0}"
 STUB
 chmod +x "$stub_bin/uname" "$stub_bin/open"
 mkdir -p "$feature_wt/scripts"
@@ -382,6 +410,27 @@ open_has "$mac_app" || fail "On Boarded Mac app: open did not get the app"
 open_has "NO_BROWSER=1" || fail "On Boarded Mac app: the app opens its own browser tab"
 [[ "$(grep -n -x -F -- "NO_BROWSER=1" "$open_report" | cut -d: -f1)" -lt "$(grep -n -x -F -- "$mac_app" "$open_report" | cut -d: -f1)" ]] ||
 	fail "On Boarded Mac app: NO_BROWSER=1 must reach open before the app"
+
+# An instance of the same app that was already running has the same
+# executable, so the replay is told to skip it and talk only to the instance
+# this open starts. (The checkout's own replay stub records what it is given.)
+cp "$feature_wt/scripts/mac-app-bundle.sh" "$replay_wt/scripts/mac-app-bundle.sh"
+replay_app="$replay_wt/build/branch-app/OriAgent Branch.app"
+STUB_BUNDLE_REPORT="$bundle_report" "$replay_wt/scripts/mac-app-bundle.sh" "$replay_app" com.ori.ori-agent.branch "OriAgent Branch"
+"$replay_app/Contents/MacOS/ori-agent" 60 &
+earlier_app=$!
+stale_root
+reset_mac_reports
+rm -f "$replay_report"
+run_in "$replay_wt" env ORI_BRANCH_MAC_APP=1 ORI_BRANCH_START=onboarded STUB_OPEN_SECONDS=2 STUB_REPLAY_REPORT="$replay_report" \
+	"$server_script" start >/dev/null 2>&1 || fail "On Boarded Mac app start beside an earlier instance"
+kill "$earlier_app" 2>/dev/null || true
+wait "$earlier_app" 2>/dev/null || true
+[[ -f "$replay_report" ]] || fail "On Boarded Mac app: the replay was not started"
+[[ "$(sed -n 9p "$replay_report")" == "$replay_app/Contents/MacOS/ori-agent" ]] ||
+	fail "On Boarded Mac app: the replay's executable is $(sed -n 9p "$replay_report")"
+[[ " $(sed -n 10p "$replay_report") " == *" $earlier_app "* ]] ||
+	fail "On Boarded Mac app: the earlier instance $earlier_app is not skipped: $(sed -n 10p "$replay_report")"
 
 # Server flags after the package reach the app; the port follows PORT.
 reset_mac_reports
