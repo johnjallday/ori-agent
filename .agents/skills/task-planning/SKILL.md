@@ -229,8 +229,9 @@ These apply to every feature and are not written into its task list.
   conventional commit; then tick the group and add its findings entry
   (_Findings log_).
 - **The delivery group:** the acceptance demo and complete user journeys; the
-  permission sweep, manual test guide and PR body with evidence and limitations.
-  Complete the _PR readiness gate_ and use `wt pr` for delivery.
+  _Second read_ of the committed branch and the fixes it calls for; the
+  permission sweep, manual test guide and PR body with evidence and
+  limitations. Complete the _PR readiness gate_ and use `wt pr` for delivery.
 - **After the PR is open:** the merge and `wt done <feature>` belong to a
   person. Their group stays unchecked.
 
@@ -485,10 +486,15 @@ worth keeping afterwards belongs in the PR body or the findings log.
   owner implements the contract and resumes the same consult if an invariant
   proves wrong. A consult on the builder's own model buys a fresh context and
   nothing else, so it is rarely worth one.
+- **Second read:** every PR, once, before `wt pr`. A reader with a fresh
+  context reads the committed diff and the task list and returns findings only
+  (_Second read_). Here the fresh context is the point, so the reader runs on
+  the builder's model or a stronger one.
 
 Parent groups are never separate agents: implementation is edit-heavy and needs
 the owner's accumulated context. A harness without a lane runs that step inline
-and still keeps findings out of the checklist.
+and still keeps findings out of the checklist. The second read is the one step
+never run inline.
 
 ## Demo checkpoints
 
@@ -565,6 +571,62 @@ list holds checkbox state only.
   finds a boundary wrong, or hits a surprise a reviewer needs to know. A task
   list that does not prescribe steps leaves these decisions recorded nowhere
   else.
+
+## Second read
+
+Every PR a builder opens has already been read once by a second reader with a
+fresh context. The person reviews by clicking through the running branch on
+their own Mac, so the reader covers what a click cannot show.
+
+**When:** after the acceptance demo, with every change committed, and before
+the manual test guide and PR body, which report it. It runs once per PR.
+
+**What the reader gets:** the branch's diff against its merge base with `dev`
+(`git diff <merge-base> HEAD`, with the base's SHA in the brief) and the task
+list file itself, read directly for its outcomes, boundaries and acceptance
+demo. With no task list, the request as the person wrote it, or the Issue,
+takes its place. The reader may read any other source in the repository to
+check the diff. It does not get, and is told not to open, the builder's own
+account of the work: the conversation, the findings log, the test guide and PR
+body drafts, the evidence folder and commit messages. The brief says nothing
+about what was built or why it is right.
+
+**What it returns:** findings only, numbered, each with its file and line, what
+is wrong and a concrete case where it goes wrong, or `0 findings`. It looks
+hardest at what a click cannot reach: failure and interrupted states,
+refusals, data written or lost, permissions, concurrency, tests that do not
+test what they claim, and outcomes the task list requires that the diff lacks.
+It ends with one line, `Real files:`, naming every move, delete or overwrite of
+a person's file and every write outside the Workspace Directory (Ori's own data
+directory does not count), each with whether it can be undone, or saying the
+change touches none. The reader edits nothing, commits nothing and starts no
+server, so the worktree keeps one writer.
+
+**What the builder does with it:** fix each finding, with a test where a test
+can show it, and check the fix with its affected tests; or list it as open with
+the reason, including a finding the builder thinks is wrong. Nothing is dropped
+silently, and zero is reported as zero. Fixes are committed like any other
+change and get no read of their own. The full gate still runs once, inside
+`wt pr`, after the fixes: the second read adds no pause and no extra full gate.
+A finding that changes what ships is the scope-invalidating stop under
+_Continuous execution_, not a fix. Log the brief's inputs (base SHA, task list
+path, what was withheld) and every finding with its outcome in the findings
+log.
+
+**Who reads:** the same rule holds for Claude, Codex and Pi. Claude starts a
+new subagent that knows only the brief; a fork inherits the conversation and is
+not fresh. A harness without such a subagent runs the read as a separate fresh
+pass: a new non-interactive, read-only run of its own CLI given only the brief,
+such as `codex exec --sandbox read-only`, or `pi -p --no-session` limited to its
+read tool with the diff saved to a scratch file. The PR body says which ran.
+Re-reading the diff in the builder's own context is not a second read, whatever
+it finds.
+
+**When no reader is available:** a refused or failed subagent, an unavailable
+provider or a spending limit. Report the second read as NOT RUN, with the
+reason, in the findings log, the PR body and the final report, and never
+present the PR as read. The PR still opens, with the gap stated; the builder
+writes the `Real files:` line itself and marks it as its own.
 
 ## Manual test guide
 
@@ -715,6 +777,10 @@ Before opening the PR, verify all of the following:
   not as evidence of readiness.
 - Required tests and demos passed for the committed changes. The worktree
   is clean. Leave the pre-push gate pending in the evidence until it runs.
+- The second read ran on the committed branch and each finding is fixed or
+  listed open with its reason, or the read is reported NOT RUN with the reason
+  (_Second read_). A NOT RUN read is unresolved, never evidence that the PR was
+  read.
 - Required milestone commits, the permission sweep, manual test guide, and PR body
   are complete, with real evidence paths and any limitations recorded.
 
@@ -748,5 +814,7 @@ because a checklist contains unchecked merge, release, or cleanup items.
 - Findings log: `tasks/findings-<feature>.md`; evidence: `tasks/evidence-<feature>/`
 - Archive after merge: `tasks/archive/` (planning markdown only, labelled `(done #N)`)
 - Claude lanes: the user-level `demo-verifier` and `task-scribe` agents (not
-  tracked here) plus the built-in `Explore` agent. Codex and Pi run the lanes
-  inline or through Herdr's tester and reviewer roles.
+  tracked here) plus the built-in `Explore` agent; the second read is a new
+  subagent, never a fork. Codex and Pi run the lanes inline or through Herdr's
+  tester and reviewer roles, and the second read as a separate run of their
+  CLI (_Second read_).

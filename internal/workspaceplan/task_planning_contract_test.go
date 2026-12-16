@@ -66,6 +66,79 @@ func TestTaskPlanningKeepsCheckpointsNonTerminalWithoutBypassingStops(t *testing
 	}
 }
 
+// protocolSection returns one "## " section of the protocol, its "### "
+// subsections included, with line wrapping flattened: wrapping is not part of
+// the contract.
+func protocolSection(t *testing.T, heading string) string {
+	t.Helper()
+	_, section, ok := strings.Cut(taskPlanningProtocol(t), "\n## "+heading+"\n")
+	if !ok {
+		t.Fatalf("missing protocol section: %s", heading)
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	return strings.Join(strings.Fields(section), " ")
+}
+
+// Every PR a builder opens is read once, before `wt pr`, by a reader with a
+// fresh context. The read stays independent of the builder's account of the
+// work, is never claimed when it did not run, and adds neither a third pause
+// nor a second full gate.
+func TestTaskPlanningSecondReadPrecedesEveryPR(t *testing.T) {
+	section := protocolSection(t, "Second read")
+	for _, required := range []string{
+		"fresh context",
+		"diff against its merge base",
+		"the task list file itself",
+		"the findings log, the test guide and PR body drafts, the evidence folder and commit messages",
+		"findings only",
+		"`0 findings`",
+		"`Real files:`",
+		"whether it can be undone",
+		"The reader edits nothing",
+		"with a test where a test can show it",
+		"list it as open with the reason",
+		"zero is reported as zero",
+		"The full gate still runs once, inside `wt pr`",
+		"adds no pause and no extra full gate",
+		"the same rule holds for Claude, Codex and Pi",
+		"a fork inherits the conversation and is not fresh",
+		"separate fresh pass",
+		"not a second read",
+		"NOT RUN",
+		"never present the PR as read",
+	} {
+		if !strings.Contains(section, required) {
+			t.Errorf("second read is missing %q", required)
+		}
+	}
+
+	// Part 2 holds the template, whose own "## " lines would end a section
+	// cut early, so the standing step is found in the whole protocol.
+	flat := strings.Join(strings.Fields(taskPlanningProtocol(t)), " ")
+	if !strings.Contains(flat, "**The delivery group:** the acceptance demo and complete user journeys; the _Second read_ of the committed branch") {
+		t.Error("the delivery group's standing steps lost the second read")
+	}
+	lanes := protocolSection(t, "Execution topology and delegation")
+	for _, required := range []string{"**Second read:**", "never run inline"} {
+		if !strings.Contains(lanes, required) {
+			t.Errorf("standard lanes are missing %q", required)
+		}
+	}
+
+	execution := protocolSection(t, "Continuous execution")
+	if !strings.Contains(execution, "There are exactly two planned pauses") {
+		t.Error("continuous execution no longer limits the planned pauses to two")
+	}
+	read := strings.Index(execution, "The second read ran on the committed branch")
+	open := strings.Index(execution, "Then open the PR with `wt pr`")
+	if read < 0 || open < 0 || read > open {
+		t.Error("the PR readiness gate does not require the second read before `wt pr`")
+	}
+	if !strings.Contains(execution, "A NOT RUN read is unresolved") {
+		t.Error("the PR readiness gate could count a NOT RUN second read as a read")
+	}
+}
+
 func TestTaskPlanningScopesValidationWithoutDeferringRiskChecks(t *testing.T) {
 	protocol := taskPlanningProtocol(t)
 	for _, tc := range []struct {
