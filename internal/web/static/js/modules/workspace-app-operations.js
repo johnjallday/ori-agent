@@ -109,8 +109,8 @@ export function operations(ui, state) {
     if (view.note) result.append(note(view.note));
     if (view.chart) {
       const chart = el('div', null, 'ledger-report');
-      const { items, prior, month } = view.chart;
-      reportControls({ ...ui, selectRecord }, state).chart(chart, items, 2, prior, month);
+      const { items, prior, month, blockers } = view.chart;
+      reportControls({ ...ui, selectRecord }, state).chart(chart, items, 2, prior, month, blockers);
       result.append(chart);
       if (view.items.length) result.append(note('Outside spending totals'));
     }

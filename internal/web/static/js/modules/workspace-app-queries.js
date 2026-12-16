@@ -320,11 +320,12 @@ function ledger(state, query) {
     const prior = statementPeriod(scope, previous(month), filter);
     return {
       title: `Spending by category · ${month}`,
-      note: `${data.comparable ? 'Reviewed issuer records' : 'Partial coverage'} · Manual entries are not issuer evidence. No balances or payments.`,
+      note: `${data.comparable ? 'Reviewed transactions · See sources for coverage' : 'Partial coverage'} · Manual entries are not issuer evidence. No balances or payments.`,
       chart: {
         items: data.included,
         prior: query.compare && data.comparable && prior.comparable ? prior.included : null,
-        month: query.compare ? month : ''
+        month: query.compare ? month : '',
+        blockers: [...data.blockers, ...prior.blockers]
       },
       items: data.gaps
     };

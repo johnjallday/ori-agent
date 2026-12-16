@@ -340,7 +340,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	checking := c.Action == "check-record"
 	var receipt string
 	if checking || c.Action == "confirm-record" {
-		if out.Active == nil || c.surface == "" && (c.Mode != "payment" || c.Scope == "") {
+		if out.Active == nil || c.surface == "" && (c.Mode != "payment" && c.Mode != "coverage" || c.Scope == "") {
 			conflict(w)
 			return
 		}
@@ -352,7 +352,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		}
 		c.Action, c.Mode = c.Mode, ""
 		switch c.Action {
-		case "save", "expense", "reviewed", "due", "payment":
+		case "save", "expense", "reviewed", "due", "payment", "coverage":
 		case "link-charge":
 			c.Mode = "include"
 		default:
@@ -420,12 +420,16 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		out.ToolMode = c.Mode
 	case "setup":
 		err = out.setup(c)
-	case "payment":
+	case "payment", "coverage":
 		if receipt == "" {
-			bad(w, 400, "Review the payment history change first.")
+			bad(w, 400, "Review the statement change first.")
 			return
 		}
-		err = out.reportPayment(c)
+		if c.Action == "coverage" {
+			err = out.confirmCoverage(c)
+		} else {
+			err = out.reportPayment(c)
+		}
 	case "expense":
 		err = out.expense(c)
 	case "link-charge":

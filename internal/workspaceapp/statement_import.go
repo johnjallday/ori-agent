@@ -70,6 +70,9 @@ func (s *State) reconcileStatement(values map[string]string, incoming Evidence, 
 		}
 	}
 	proof := next.Evidence
+	if !isPortal && len(incoming.Charges) > 0 && (event.Source == "PDF" || event.Source == "CSV") {
+		proof.FilePurchases = true
+	}
 	if isPortal {
 		if proof.IssuerAccount != "" && !strings.EqualFold(proof.IssuerAccount, values["Account"]) {
 			return nil, errors.New("this statement is already bound to a different fictional issuer account")

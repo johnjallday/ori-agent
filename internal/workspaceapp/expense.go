@@ -42,6 +42,9 @@ func (s *State) expense(c command) error {
 	}
 	amount, ok := cents(strings.TrimSpace(c.Values["amount"]))
 	merchant := strings.TrimSpace(c.Values["merchant"])
+	if nonPurchase.MatchString(merchant) {
+		return errors.New("payments and statement balances are not purchases. Use Record payment for payment history")
+	}
 	category := strings.TrimSpace(c.Values["category"])
 	date := c.Values["date"]
 	_, err := time.Parse(time.DateOnly, date)

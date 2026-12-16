@@ -1,20 +1,29 @@
 package workspaceapp
 
 import (
+	"errors"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
+
+// An imported positive amount is not necessarily a purchase. Never use a
+// display correction to turn a payment or balance line into spending.
+var nonPurchase = regexp.MustCompile(`(?i)\b(?:payments?|auto[ -]?pay|(?:statement|new|previous|opening|closing) balance)\b`)
 
 // Inspection, the completeness of the purchase set and the outstanding
 // balance answer different questions. These reasons are private projections,
 // never copied into an HQ notification or a design prompt.
 type transactionCoverage struct {
-	Basis  string   `json:"basis"`
-	Issues []string `json:"issues,omitempty"`
+	Basis      string   `json:"basis"`
+	Issues     []string `json:"issues,omitempty"`
+	CanConfirm bool     `json:"can_confirm,omitempty"`
 }
 
 func (r Record) reopen() {
 	r.Values["Reviewed"] = "false"
+	r.Evidence.ConfirmedAt = nil
 }
 
 // Keep unresolved conflicts beyond the eight-entry source history. An exact
@@ -49,7 +58,7 @@ func (s State) coverage(r Record, postings []posting) transactionCoverage {
 	slices.Sort(out.Issues)
 	for _, p := range postings {
 		switch p.Status {
-		case "Linked", "Excluded", "Not linked":
+		case "Linked", "Excluded", "Not linked", "Not a purchase":
 		default:
 			out.Issues = append(out.Issues, p.Status+" · "+p.Ref)
 		}
@@ -60,10 +69,39 @@ func (s State) coverage(r Record, postings []posting) transactionCoverage {
 	if !e.IssuerComplete && len(e.Charges) == 0 {
 		out.Issues = append(out.Issues, "No purchase evidence. Import transactions or review a complete issuer statement")
 	}
-	if len(out.Issues) == 0 && e.IssuerComplete {
+	if len(out.Issues) > 0 {
+		return out
+	}
+	switch {
+	case e.IssuerComplete:
 		out.Basis = "issuer"
+	case e.ConfirmedAt != nil:
+		out.Basis = "owner"
+	case e.FilePurchases || r.Source == "CSV" || r.Source == "PDF":
+		if !slices.ContainsFunc(postings, func(p posting) bool { return p.Status == "Linked" || p.Status == "Not linked" }) {
+			out.Issues = append(out.Issues, "No distinct purchases. Check the original statement")
+		} else if r.Values["Reviewed"] != "true" {
+			out.Issues = append(out.Issues, "Inspect the statement before confirming transaction coverage")
+		} else {
+			out.CanConfirm = true
+		}
+	default:
+		out.Issues = append(out.Issues, "Read the complete purchase list from the issuer or import a statement file")
 	}
 	return out
+}
+
+func (s *State) confirmCoverage(c command) error {
+	if s.Active != nil && s.Active.Statements && c.Values["checked"] == "all-purchases" && len(c.Values) == 1 {
+		for _, r := range s.Records {
+			if r.ID == c.ID && r.Evidence != nil && s.coverage(r, s.postings(r)).CanConfirm {
+				now := time.Now().UTC()
+				r.Evidence.ConfirmedAt = &now
+				return nil
+			}
+		}
+	}
+	return errors.New("inspect the imported statement and resolve transaction gaps before confirming coverage")
 }
 
 func (s State) needsDecision(r Record) bool {

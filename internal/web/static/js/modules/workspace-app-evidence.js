@@ -95,6 +95,30 @@ export function evidenceControls(ui, info, state) {
         el('strong', r.values.Reviewed === 'true' ? 'Statement inspected' : 'Needs inspection'),
         note(transactionStatus(coverage))
       );
+      if (coverage.can_confirm) {
+        const check = input('', 'checkbox');
+        const confirm = button('Confirm transaction coverage', async () => {
+          if (!check.checked) return;
+          const snapshot = { mode: 'coverage', id: r.id, values: { checked: 'all-purchases' } };
+          const { review } = await ui.request('check-record', snapshot);
+          if (check.isConnected && check.checked)
+            await change('confirm-record', { ...snapshot, review });
+        });
+        confirm.disabled = true;
+        check.onchange = () => {
+          confirm.disabled = !check.checked;
+        };
+        article.append(
+          note('Owner confirmation only. This does not verify issuer data or record payment.'),
+          row(
+            field(
+              `I checked the original for ${r.values.Account} · ${r.values.Period}, including skipped rows and pages. All purchases are accounted for.`,
+              check
+            ),
+            confirm
+          )
+        );
+      }
       if (Object.values(proof.conflicts || {}).includes(false)) {
         const decision = details('Resolve conflicting evidence');
         decision.append(
@@ -169,7 +193,13 @@ export function evidenceControls(ui, info, state) {
           button('Forget correction', () => correct('forget'))
         )
       );
-      if (state.active.transactions && !charge.pending) {
+      if (
+        state.facts[r.id].postings?.some(p => p.ref === charge.ref && p.status === 'Not a purchase')
+      ) {
+        edit.append(
+          note('Not a purchase · excluded from spending. This does not establish payment.')
+        );
+      } else if (state.active.transactions && !charge.pending) {
         const link = proof.links?.[charge.ref];
         const changed =
           link &&

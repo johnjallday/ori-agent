@@ -33,6 +33,8 @@ type Charge struct {
 	Pending  bool   `json:"pending,omitempty"`
 }
 type Evidence struct {
+	ConfirmedAt    *time.Time            `json:"confirmed_at,omitempty"`
+	FilePurchases  bool                  `json:"file_purchases,omitempty"`
 	IssuerComplete bool                  `json:"issuer_complete,omitempty"`
 	Conflicts      map[string]bool       `json:"conflicts,omitempty"`
 	Origins        map[string]string     `json:"origins,omitempty"`
@@ -289,7 +291,7 @@ func (s State) merchant(r Record, c Charge) string {
 // duplicate decision or a changed posting must also constrain that insight.
 func (r Record) comparableCharge(c Charge) bool {
 	link, linked := r.Evidence.Links[c.Ref]
-	return !c.Pending && (!linked || !link.Excluded && link.Posting == c)
+	return !c.Pending && !nonPurchase.MatchString(c.Merchant) && (!linked || !link.Excluded && link.Posting == c)
 }
 
 // A candidate is a comparison of posted charges, not a subscription or a

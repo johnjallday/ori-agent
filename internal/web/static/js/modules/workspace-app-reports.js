@@ -52,6 +52,7 @@ export function latestStatement(state, filter, cardsOnly = false) {
 
 export function transactionStatus(coverage) {
   if (coverage?.basis === 'issuer') return 'Transactions · Issuer verified';
+  if (coverage?.basis === 'owner') return 'Transactions · Owner confirmed (not issuer verified)';
   return `Transactions incomplete · ${coverage?.issues?.join(' · ') || 'Coverage not confirmed'}`;
 }
 
@@ -67,7 +68,8 @@ export function statementPeriod(state, month, source = '') {
     deposits = 0n,
     depositCount = 0,
     known = 0;
-  let comparable = bills.length > 0 && bills.length === expected.size;
+  const blockers = [];
+  if (!expected.size) blockers.push(`${month} · No matching accounts`);
   for (const r of bills) {
     const { remaining, postings = [], coverage } = state.facts[r.id];
     const reviewed = r.values.Reviewed === 'true';
@@ -82,19 +84,21 @@ export function statementPeriod(state, month, source = '') {
       known++;
       balance = format(BigInt(remaining)) + ' owed';
     }
-    const incomplete = coverage
-      ? !coverage.basis
-      : r.history?.[0]?.partial || ['PDF', 'CSV'].includes(r.source);
-    if (incomplete) comparable = false;
+    const reasons = [];
+    if (r.deposit) reasons.push('Deposit balance is not card spending');
+    else {
+      if (!reviewed) reasons.push('Statement not reviewed');
+      if (remaining == null) reasons.push('Missing balance');
+      if (!['owner', 'issuer'].includes(coverage?.basis)) reasons.push(transactionStatus(coverage));
+      if (!postings.some(p => p.status === 'Linked')) reasons.push('No linked purchases');
+    }
     evidence.push({
       id: r.id,
-      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}${!r.deposit && coverage ? ' · ' + transactionStatus(coverage) : incomplete ? ' · Partial source coverage' : ''}`
+      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}${r.deposit ? '' : ' · ' + transactionStatus(coverage)}`
     });
-    if (!reviewed || remaining == null || !postings.some(p => p.status === 'Linked'))
-      comparable = false;
     for (const entry of r.manual || []) {
       // Manual coverage is inherently partial, even on a reviewed statement.
-      comparable = false;
+      if (!coverage) reasons.push('Manual entries are not source evidence');
       const amount = BigInt(entry.cents);
       const label = `${r.values.Account} · ${month} · Manual${entry.corrected ? ' · Corrected' : ''} · ${entry.date} · ${entry.merchant} · ${format(amount)}`;
       if (entry.category) included.push({ id: r.id, group: entry.category, amount, label });
@@ -102,19 +106,24 @@ export function statementPeriod(state, month, source = '') {
     }
     for (const p of postings) {
       const amount = BigInt(p.cents);
-      const label = `${accountName(r)} · ${p.date || month} · ${p.merchant} (${p.ref})${p.date ? ' · ' + format(amount) : ''}`;
+      const label = `${accountName(r)} · ${p.date || month} · ${p.merchant} (${p.ref})${p.date ? ' · ' + format(amount) : ''} · ${transactionStatus(coverage)}`;
       if (p.status === 'Linked') {
         included.push({ id: r.id, group: p.category || 'Uncategorized', amount, label });
-        if (!p.category) comparable = false;
+        if (!p.category) reasons.push(`Needs category · ${p.ref}`);
       } else {
         gaps.push({ id: r.id, label: `${p.status} · ${label}` });
-        if (p.status !== 'Excluded') comparable = false;
+        if (p.status !== 'Excluded' && p.status !== 'Not a purchase')
+          reasons.push(`${p.status} · ${p.ref}`);
       }
     }
+    if (reasons.length)
+      blockers.push(`${month} · ${r.values.Account} · ${[...new Set(reasons)].join('; ')}`);
   }
   for (const [key, name] of expected) {
     if (!bills.some(r => account(r) === key)) {
-      evidence.push({ label: `${name} · ${month} · No statement` });
+      const label = `${name} · ${month} · No statement`;
+      evidence.push({ label });
+      blockers.push(label);
     }
   }
   return {
@@ -123,7 +132,8 @@ export function statementPeriod(state, month, source = '') {
     depositCount,
     known,
     expected: expected.size,
-    comparable,
+    comparable: blockers.length === 0 && bills.length === expected.size && included.length > 0,
+    blockers,
     evidence,
     included,
     gaps
@@ -201,7 +211,15 @@ export function reportControls(
         );
     }
   }
-  function chart(target, items, scale, prior, month) {
+  function chart(target, items, scale, prior, month, blockers = []) {
+    if (month && !prior && blockers.length) {
+      const why = details(
+        `No comparable prior month · ${blockers.length} account periods to check`
+      );
+      for (const reason of blockers) why.append(note(reason));
+      why.open = true;
+      target.append(why);
+    }
     if (!items.length) {
       target.append(note('No eligible records. Missing evidence is not zero.'));
       return;
@@ -217,7 +235,7 @@ export function reportControls(
           `${previous(month)} · ${format(old.total, scale)} → ${month} · ${format(total, scale)} · Change ${format(total - old.total, scale)}`
         )
       );
-    else if (month)
+    else if (month && !blockers.length)
       target.append(note('No comparable prior month. Check dates, coverage and review status.'));
     for (const [name, { value, rows }] of groups) {
       const before = old?.groups.get(name);
@@ -317,7 +335,7 @@ export function reportControls(
       result.append(
         el('h3', 'Spending by category'),
         note(
-          'Categorized manual spending and linked postings, by statement month. Manual entries are not issuer evidence. No balances or payments. Only comparable, reviewed issuer months show changes.'
+          'Categorized manual spending and linked postings, by statement month. Manual entries are not issuer evidence. No balances or payments. Changes require reviewed months with owner-confirmed or issuer-verified purchases for every selected account.'
         )
       );
       if (!data.comparable)
@@ -329,7 +347,8 @@ export function reportControls(
         data.included,
         2,
         data.comparable && prior.comparable ? prior.included : null,
-        month
+        month,
+        [...data.blockers, ...prior.blockers]
       );
       if (data.gaps.length) {
         const gaps = details(`Outside spending totals · ${data.gaps.length}`);

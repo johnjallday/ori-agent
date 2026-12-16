@@ -177,7 +177,7 @@ func (s *State) linkCharge(c command) error {
 		var posting Charge
 		for _, charge := range proof.Charges {
 			if charge.Ref == ref {
-				if charge.Pending || posting.Ref != "" {
+				if charge.Pending || nonPurchase.MatchString(charge.Merchant) || posting.Ref != "" {
 					return errRelation
 				}
 				posting = charge

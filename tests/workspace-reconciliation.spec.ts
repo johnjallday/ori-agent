@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { textStatementPDF } from './helpers/statement-pdf';
 import { prepareWorkspaceDemo } from './helpers/workspace-activation';
 import { watchDesignModel } from './helpers/workspace-design-model';
 import { recordsOnOverview } from './helpers/workspace-design-records';
@@ -182,6 +183,92 @@ test('calendar and evidence stay inside the private workspace', async ({
     await expect(gold).toContainText('Needs inspection');
     await expect(gold).toContainText('Still owed · 0.00');
     await snap('covered-not-inspected', gold);
+    await button('Design this workspace').click();
+    await page.locator('#personalAssistantInput').fill('Add a spending chart by category');
+    await page.locator('#personalAssistantForm [type="submit"]').click();
+    await card.getByRole('button', { name: 'Add linked transactions' }).click();
+    await button('Build it').click();
+    const file = pane.locator('.file-import').first();
+    const upload = async (month: string, amount: string, status = 'posted', pdf = false) => {
+      await expand('Sources & privacy');
+      await file.getByLabel('Import into account').selectOption({ index: 1 });
+      const date = `2030-${month}`;
+      const csv = `Account,Period,Balance,Minimum,Due date,Reference,Merchant,Date,Amount,Status\nPine Green,${date},120,20,${date}-28,lark${month},PRIVATE-LARK,${date}-12,${amount},${status}`;
+      const lines = [
+        'Account: Pine Green',
+        `Period: ${date}`,
+        'Statement balance: $120.00',
+        'Minimum payment due: 20.00',
+        `Payment due date: ${date}-28`,
+        `${date}-12 lark${month} ${status} PRIVATE-LARK ${amount}`
+      ];
+      await file
+        .getByLabel('Choose a local file')
+        .setInputFiles(
+          pdf
+            ? { name: 'charges.pdf', mimeType: 'application/pdf', buffer: textStatementPDF(lines) }
+            : { name: 'charges.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) }
+        );
+      await press('Read for review', file);
+      await press('Review values', file);
+      await file.getByLabel('Select all').check();
+      await press('Check selected information', file);
+      await press('Import selected', file);
+      await expect(app.locator('#notice')).toHaveText('');
+    };
+    const imported = (month: string) =>
+      pane.locator('article').filter({ hasText: `lark${month} · PRIVATE-LARK` });
+    await upload('08', '18.00', 'pending');
+    const aug = imported('08');
+    await press('Mark reviewed', aug);
+    await expect(aug).toContainText('Transactions incomplete · Pending');
+    await expect(aug.getByText('Confirm transaction coverage')).toHaveCount(0);
+    await snap('pending', aug);
+    await upload('08', '18.00');
+    await expect(aug).toContainText('Needs inspection');
+    await upload('07', '12.00');
+    await upload('09', '15.00', 'posted', true);
+    for (const month of ['07', '08', '09']) {
+      const bill = imported(month);
+      await expand('PRIVATE-LARK', bill);
+      await bill.getByLabel('Category').fill('Music');
+      await press('Link as distinct posting', bill);
+      await press('Mark reviewed', bill);
+      await expect(bill).toContainText('Coverage not confirmed');
+      await bill.getByLabel('I checked the original').check();
+      await press('Confirm transaction coverage', bill);
+      await expect(bill).toContainText('Owner confirmed (not issuer verified)');
+    }
+    await upload('08', '18.00');
+    await expect(aug).toContainText('Owner confirmed');
+    await button('Still wanted').click();
+    await card.getByRole('button', { name: 'Review category spending chart' }).click();
+    await button('Build it').click();
+    await expect(report.getByRole('heading', { name: 'Spending by category' })).toBeVisible();
+    await expect(button('Close personal assistant')).toBeHidden();
+    const compare = async (month: string) => {
+      await ask(`Show spending for Pine Green in 2030-${month}`);
+      await expect(answer).toContainText(`Spending by category · 2030-${month} · Pine Green`);
+      await ask('Compare that with last month');
+    };
+    await compare('08');
+    await expect(answer).toContainText('2030-07 · 12.00 → 2030-08 · 18.00 · Change 6.00');
+    await expand('Sources · 2030-07', answer);
+    await expand('Music · 18.00', answer);
+    await expect(answer).toContainText('PRIVATE-LARK (lark08)');
+    await snap('csv-comparison');
+    await compare('09');
+    await expect(answer).toContainText('2030-08 · 18.00 → 2030-09 · 15.00 · Change −3.00');
+    await expand('Music · 15.00', answer);
+    await expect(answer).toContainText('PDF');
+    await snap('pdf-comparison');
+    await aug.getByLabel('Correct due date').fill('2030-08-29');
+    await press('Save date', aug);
+    await expect(aug).toContainText('Needs inspection');
+    await compare('09');
+    await expect(answer).toContainText('2030-08 · Pine Green · Statement not reviewed');
+    await expect(answer).not.toContainText('Change −3.00');
+    await snap('correction');
     expect(leaks).toEqual([]);
     expect(wire.observed.leaked).toBe(false);
   } finally {

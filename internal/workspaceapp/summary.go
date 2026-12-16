@@ -54,6 +54,8 @@ func (s State) postings(r Record) []posting {
 		p := posting{Ref: c.Ref, Merchant: s.merchant(r, c), Date: c.Date, Cents: c.Cents}
 		link, linked := proof.Links[c.Ref]
 		switch {
+		case nonPurchase.MatchString(c.Merchant):
+			p.Status = "Not a purchase"
 		case refs[c.Ref] != 1:
 			p.Status = "Ambiguous reference"
 		case c.Pending:

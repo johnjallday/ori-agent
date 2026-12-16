@@ -12,7 +12,11 @@ test('coverage and comparable periods use posted evidence for the same accounts 
       Reviewed: i === 0 || i === 4 ? 'true' : 'false'
     }
   }));
-  const facts = [10000, 12000, 0, null, 0].map(remaining => ({ remaining, postings: [] }));
+  const facts = [10000, 12000, 0, null, 0].map(remaining => ({
+    remaining,
+    coverage: { basis: 'issuer' },
+    postings: []
+  }));
   facts[0].postings = [
     { status: 'Linked', category: 'Music', cents: 1200 },
     { status: 'Linked', cents: 540 },
@@ -50,7 +54,18 @@ test('one nickname across file formats is one account but not issuer coverage', 
   const period = statementPeriod({ records, facts }, '2030-02');
   assert.equal(period.expected, 1);
   assert.equal(period.comparable, false);
-  assert.match(period.evidence[0].label, /Partial source coverage/);
+  assert.match(period.evidence[0].label, /Transactions incomplete/);
+  assert.match(period.blockers.join(' '), /2030-02 · Green .*Coverage not confirmed/);
+  for (const f of facts) f.coverage = { basis: 'owner' };
+  for (const r of records) {
+    const confirmed = statementPeriod({ records, facts }, r.values.Period);
+    assert.equal(confirmed.comparable, true);
+    assert.match(confirmed.included[0].label, /Owner confirmed \(not issuer verified\)/);
+  }
+  facts[1].postings.push({ status: 'Not a purchase', cents: 4500 });
+  assert.equal(groupRows(statementPeriod({ records, facts }, '2030-02').included).total, 25n);
+  facts[0].coverage = { basis: '', issues: ['Pending · c1'] };
+  assert.match(statementPeriod({ records, facts }, '2030-01').blockers.join(' '), /Pending · c1/);
 });
 
 test('configured coverage uses stable IDs and manual amounts remain partial, never payment evidence', () => {
