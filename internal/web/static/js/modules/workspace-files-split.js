@@ -23,7 +23,7 @@ function paneHTML(side) {
   return `<section class="wf-split-pane" data-side="${side}" aria-label="${label} pane">
     <header><span class="wf-kicker">${label} pane</span><button type="button" class="wf-action" data-up aria-label="Up one folder" title="Up one folder">${iconHTML('folderUp', { size: 20 })}</button><strong data-path></strong></header>
     <div class="wf-split-list" role="group" tabindex="-1" aria-label="Folder contents"></div>
-    <footer><span data-summary role="status"></span><div class="wf-actions"><button type="button" class="wf-action" data-move></button><button type="button" class="wf-action" data-new-folder aria-expanded="false">New folder…</button><button type="button" class="wf-action" data-suggest hidden title="Ask your agent using only selected filenames, types and available folder names">Suggest folders…</button></div>
+    <footer><span data-summary role="status"></span><div class="wf-actions"><button type="button" class="wf-action" data-move></button><button type="button" class="wf-action" data-new-folder aria-expanded="false">New folder…</button><button type="button" class="wf-action" data-suggest hidden title="Ask your agent using only selected filenames, types and available folder names, with earlier decisions and rules from this folder">Suggest folders…</button></div>
     <label hidden>New folder name <input type="text" maxlength="255" autocomplete="off"></label></footer></section>`;
 }
 

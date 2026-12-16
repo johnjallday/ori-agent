@@ -4,7 +4,9 @@ import "slices"
 
 // Stored in Ori's private move document, alongside (not inside) the replaceable
 // Undo record. Its key inherits the record's exact workspace, link, creation,
-// path and root binding. No name, path or contents per reviewed file.
+// path and root binding. No name, path or contents per reviewed file here:
+// the names Suggest folders remembers are a separate list in the same
+// document (folder_learning.go), which the person can see and forget.
 const maxReviewedFiles = 2048
 
 type reviewedFile struct {

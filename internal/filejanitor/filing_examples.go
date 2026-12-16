@@ -6,9 +6,9 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
+	"github.com/johnjallday/ori-agent/internal/filewords"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -48,24 +48,12 @@ func (e FilingExample) marker() string { return examplePrefix + e.ActionID }
 
 // A whole name stem/prefix and the extension, never an extension alone.
 // Thus hotel-receipt also matches hotel-receipt-may, but not hotel-reservation.
+// The words themselves are filewords', shared with Suggest folders' examples.
 func exampleWords(name string) []string {
 	if name != DisplayFileName(name) || sensitiveReviewName(name) || sensitive.ContainsSecretLikeText(name) {
 		return nil
 	}
-	stem := strings.ToLower(strings.TrimSuffix(name, path.Ext(name)))
-	if path.Ext(name) == "" {
-		return nil
-	}
-	words := strings.FieldsFunc(stem, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	if len(words) == 0 || len(words) > 12 {
-		return nil
-	}
-	for _, w := range words {
-		if len(w) >= 3 && strings.IndexFunc(w, unicode.IsLetter) >= 0 {
-			return words
-		}
-	}
-	return nil
+	return filewords.Words(name)
 }
 func exampleAction(root ManagedRoot, a FileAction) bool {
 	if a.Operation != OperationDeliver || a.Result != ResultApplied || a.AfterFingerprint.FileID == "" || a.Validate() != nil {

@@ -25,6 +25,45 @@ type inboxEntry struct {
 	RootID, Folder, Witness, Leaf string
 	Created                       bool
 	Undo                          string
+	// Asked says the lead had answered for this file in the answer the server
+	// kept; Tally is how the applied choice compares with it ("" uncounted).
+	Asked bool   `json:",omitempty"`
+	Tally string `json:",omitempty"`
+}
+
+// example is what an applied Move or Keep here teaches: the file's name and
+// type, and where it went. Trash teaches nothing.
+func (e inboxEntry) example() (folderExample, bool) {
+	if e.Result != "moved" && e.Result != "kept" {
+		return folderExample{}, false
+	}
+	x := folderExample{Name: e.Name, Type: fileType(e.Name), Answered: e.Asked, Changed: e.Tally == outcomeChanged || e.Tally == outcomeLeft}
+	if e.Result == "moved" {
+		if e.Into == nil {
+			return folderExample{}, false
+		}
+		into := *e.Into
+		x.Into, x.Folder = &into, e.Folder
+	}
+	return x, true
+}
+
+// learnedFrom is what a batch adds with this write: the entries applied since
+// old was saved.
+func (b inboxBatch) learnedFrom(old inboxBatch) *learnedMove {
+	add := &learnedMove{}
+	for i, e := range b.Entries {
+		if !e.applied() || i < len(old.Entries) && old.Entries[i].applied() {
+			continue
+		}
+		if e.Tally != "" {
+			add.outcomes = append(add.outcomes, e.Tally)
+		}
+		if x, ok := e.example(); ok {
+			add.examples = append(add.examples, x)
+		}
+	}
+	return add
 }
 
 type inboxOutcome struct {
@@ -39,6 +78,8 @@ type inboxReceipt struct {
 	At       time.Time      `json:"at"`
 	Outcomes []inboxOutcome `json:"outcomes"`
 	CanUndo  bool           `json:"can_undo"`
+	// Offer is a rule this batch offered, on the confirm that applied it only.
+	Offer *ruleOffer `json:"offer,omitempty"`
 }
 
 func (e inboxEntry) applied() bool {
@@ -99,8 +140,7 @@ func (s *LinkedMoveStore) saveInbox(ref DirectoryReference, rootID string, b inb
 	}
 	key := linkedMoveKey(ref.WorkspaceID, ref.ID)
 	if r := doc.Records[key]; !r.matches(ref) || r.RootIdentity != rootID {
-		delete(doc.Inbox, key)
-		delete(doc.Reviews, key)
+		doc.dropLink(key)
 		doc.Records[key] = newLinkedMoveRecord(&linkedMovePlan{ref: ref, rootID: rootID}, "")
 	}
 	if doc.Inbox == nil {
@@ -144,6 +184,15 @@ func (s *LinkedMoveStore) saveInbox(ref DirectoryReference, rootID string, b inb
 		doc.Reviews = map[string]downloadHistory{}
 	}
 	doc.Reviews[key] = history
+	// Examples and outcomes arrive with the write that records each applied
+	// entry. An Undo of the batch takes back all it added, in its first write.
+	doc.editLearned(key, func(l *learnedFolder) {
+		if slices.ContainsFunc(b.Entries, func(e inboxEntry) bool { return e.Undo != "" }) {
+			l.unlearn(b.ID)
+		} else {
+			l.learn(b.ID, b.At, b.learnedFrom(old))
+		}
+	})
 	if s.save(doc) != nil {
 		return errInboxStore
 	}

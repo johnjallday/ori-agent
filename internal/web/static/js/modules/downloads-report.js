@@ -1,7 +1,31 @@
 // A read of Files' current listing, not the evidence from the lead's look.
 import { downloadNames, readDownloads } from './downloads-answer.js';
+import { openLearnedDialog, sharedText, tallyLines } from './downloads-learned.js';
 import { entriesOf } from './workspace-suggest-places.js';
 import { openChooseFolder } from './workspace-link-folder.js';
+
+// The most earlier decisions one ask sends.
+const sentExamplesMax = 40;
+
+// What Suggest folders learned in this Downloads, or null where it learns
+// nothing (a link that is not the person's own Downloads).
+export function readLearned(base, fetchImpl) {
+  return fetchImpl(`${base}/download-batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'learned' })
+  })
+    .then(r => (r.ok ? r.json() : null))
+    .catch(() => null);
+}
+
+// The report's one sentence about what the press sends. The place is not
+// chosen yet, so the number of earlier decisions is a most.
+export function reportShareText(agent, learned) {
+  const examples = learned?.on ? Math.min(sentExamplesMax, learned.examples.length) : 0;
+  const also = sharedText(examples, learned?.rules?.length || 0, true);
+  return `${agent} is sent these names and the folder names of the place you choose.${also ? ` ${also}` : ''} Nothing moves until you press Move.`;
+}
 
 export const reviewLimit = 200;
 
@@ -30,9 +54,10 @@ export function mountDownloadsReport(host, view, fetchImpl, openFiles, readAnswe
     fetchImpl(`${base}/suggest-places`, { cache: 'no-store' }).then(r => {
       if (!r.ok) throw new Error();
       return r.json();
-    })
+    }),
+    readLearned(base, fetchImpl)
   ])
-    .then(([page, { places }]) => {
+    .then(([page, { places }, learned]) => {
       if (!host.isConnected) return;
       if (!page) throw new Error('Downloads listing unavailable');
       if (page.lastReview) {
@@ -44,6 +69,22 @@ export function mountDownloadsReport(host, view, fetchImpl, openFiles, readAnswe
           line.append(' ', undo);
         }
         host.append(line);
+      }
+      if (learned) {
+        // How the lead's suggestions fared here, and the way to what it learned.
+        const block = node('div', '', 'folder-agent-card__learned');
+        block.append(...tallyLines(node, learned.tally));
+        const open = node(
+          'button',
+          'Learned in Downloads',
+          'btn btn-sm folder-agent-card__secondary'
+        );
+        open.type = 'button';
+        open.addEventListener('click', () =>
+          openLearnedDialog({ workspaceId: view.workspaceID, link: view.link })
+        );
+        block.append(open);
+        host.append(block);
       }
       if (!page.count) return;
       const buttons = node('div', '', 'folder-agent-card__actions');
@@ -84,11 +125,7 @@ export function mountDownloadsReport(host, view, fetchImpl, openFiles, readAnswe
         node('p', downloadNames(page, 6)),
         node('strong', 'Where would you like to move these files?'),
         buttons,
-        node(
-          'p',
-          `${view.agent} is sent these names and the folder names of the place you choose. Nothing moves until you press Move.`,
-          'folder-agent-card__note'
-        )
+        node('p', reportShareText(view.agent, learned), 'folder-agent-card__note')
       );
       if (page.count > reviewLimit)
         question.append(node('p', 'The review takes the first 200 files.'));

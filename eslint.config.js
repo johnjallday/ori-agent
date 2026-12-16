@@ -461,6 +461,7 @@ export default defineConfig([
       'internal/web/static/js/modules/downloads-inbox.js',
       'internal/web/static/js/modules/downloads-list.js',
       'internal/web/static/js/modules/downloads-batch.js',
+      'internal/web/static/js/modules/downloads-learned.js',
       'internal/web/static/js/modules/downloads-chat.js',
       'internal/web/static/js/modules/downloads-chat-setup.js',
       'internal/web/static/js/modules/downloads-handoff.js',

@@ -21,6 +21,9 @@ const (
 	ProposalFromLook       = "Folder look"
 	ProposalFromAssessment = "Software assessment"
 	ProposalFromAgent      = "Conversation"
+	// ProposalFromFolderSuggestions marks a rule offered after a move confirmed
+	// with Suggest folders in Downloads; its source id is the move's id.
+	ProposalFromFolderSuggestions = "Folder suggestions"
 )
 
 var (

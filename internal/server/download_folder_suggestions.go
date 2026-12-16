@@ -101,7 +101,7 @@ func askFolderSuggestionSkill(ctx context.Context, providerName string, p llm.Pr
 		return none, err
 	}
 	data, err := json.Marshal(input)
-	if err != nil || len(data) > 64<<10 {
+	if err != nil || len(data) > workspace.FolderSuggestionInputMax {
 		return none, workspace.ErrFolderSuggestionsUnavailable
 	}
 	req.Messages = []llm.Message{llm.NewUserMessage(string(data))}

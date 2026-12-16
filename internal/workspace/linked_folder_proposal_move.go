@@ -18,11 +18,17 @@ type reviewedDownload struct {
 	// better than "as reviewed". Never read from a request.
 	stay       string
 	originalID string // from the server's proposal, never a request field
+	// lead is the lead's answer the proposal kept for this file ("" to leave
+	// it), nil when the lead had not answered. Never read from a request.
+	lead *string
 }
 type reviewedDownloads struct {
 	RequestID       string             `json:"request_id"`
 	ParentSelection string             `json:"parent_selection"`
 	Items           []reviewedDownload `json:"items"`
+	// learn records examples and outcomes: set only for a Suggest folders
+	// review the server holds, never by a request.
+	learn bool
 }
 
 // proposalPlace is the chosen folder a proposal files into when it is not
@@ -184,6 +190,13 @@ func (h *HTTPHandler) applyDownloads(ctx context.Context, ref DirectoryReference
 	}
 	for _, made := range record.CreatedFolders {
 		answer.Made = append(answer.Made, label+" › "+made.Name)
+	}
+	if body.learn && record.Review {
+		into := intoLink(ref, id)
+		if place != nil {
+			into = intoLink(place.ref, place.rootID)
+		}
+		record.learned = reviewLearned(body.Items, answer.Outcomes, into, base)
 	}
 	return h.finishMove(batch, record, answer), nil
 }

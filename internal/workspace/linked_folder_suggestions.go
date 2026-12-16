@@ -13,9 +13,9 @@ import (
 )
 
 // This is the entire data boundary of the suggestion turn. No paths, tokens,
-// workspace records, unselected filenames, chat history or file readers cross
-// it. A revision adds the current draft (filename to folder name, "" to stay)
-// and the person's reply about it; the first ask carries neither.
+// workspace records, chat history or file readers cross it. A revision adds
+// the current draft (filename to folder name, "" to stay) and the person's
+// reply about it; the first ask carries neither.
 //
 // Folders are the folders a suggestion may name. Beside the files they are the
 // folders directly beside them. When the person chose another linked folder,
@@ -23,14 +23,26 @@ import (
 // its top level and one level down, written relative to it ("Music",
 // "Music/Demos"), at most 200 (placeFolders): never the Downloads folder's own
 // folders, any other link's, sizes, dates or full paths.
+//
+// Beyond the selection, two lists may cross (suggest-folders-learns), and only
+// when they have something in them, so an ask with neither is exactly what it
+// was before: Rules, the text of every approved rule of the workspace, and
+// Examples, up to 40 earlier decisions of the person in this Downloads link.
+// An example names a file the person moved or kept before, so earlier file
+// names do reach the lead's model provider; its Folder is one of this ask's
+// own Folders (or "" for a file kept in place), never another folder, link
+// name or path. Every surface that says what an ask sends names both lists,
+// and the Inbox sends exactly the lists its screen showed.
 type FolderSuggestionInput struct {
 	Files   []FolderSuggestionFile `json:"files"`
 	Folder  string                 `json:"chosen_folder,omitempty"`
 	Folders []string               `json:"existing_folders"`
 	// Inbox only: approved display names, never link IDs or disk paths.
-	InboxRoots  []string          `json:"inbox_roots,omitempty"`
-	Current     map[string]string `json:"current_proposal,omitempty"`
-	Instruction string            `json:"instruction,omitempty"`
+	InboxRoots  []string                  `json:"inbox_roots,omitempty"`
+	Current     map[string]string         `json:"current_proposal,omitempty"`
+	Instruction string                    `json:"instruction,omitempty"`
+	Rules       []string                  `json:"rules,omitempty"`
+	Examples    []FolderSuggestionExample `json:"examples,omitempty"`
 }
 type FolderSuggestionFile struct {
 	Name string `json:"name"`

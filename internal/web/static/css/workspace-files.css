@@ -154,6 +154,27 @@
 .wf-undo-line [data-undo-move] {
   margin-inline-start: 0.25rem;
 }
+/* Under a Suggest folders review's result: the tally and Learned in Downloads. */
+.wf-learned-line {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  margin-block: 0.4rem;
+}
+.wf-learned-line p {
+  margin: 0;
+}
+.wf-tally {
+  font-weight: 600;
+}
+.wf-tally-before {
+  color: var(--text-secondary);
+  font-size: 0.85em;
+}
+.wf-learned-open {
+  justify-self: start;
+  margin: 0 1rem 0.5rem;
+}
 .wf-tree .wf-drop-target {
   outline: 2px solid var(--focus-color);
   outline-offset: -2px;

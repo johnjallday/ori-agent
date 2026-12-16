@@ -635,3 +635,102 @@
   resize: vertical;
   min-height: 85px;
 }
+/* Learned in Downloads: one list (tally, rules, earlier decisions). */
+.dm-tally {
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+.dm-learned-list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.dm-learned-list > li {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--wash);
+}
+.dm-learned-list > .dm-learned-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 0 0;
+  border: 0;
+  background: none;
+}
+.dm-learned-heading h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.dm-learned-heading a {
+  color: var(--accent);
+}
+.dm-learned-tally small,
+.dm-learned-example small {
+  display: block;
+  color: var(--faint);
+}
+.dm-learned-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  align-items: center;
+}
+.dm-learned-example .dm-learned-line {
+  min-width: 0;
+}
+.dm-learned-example small {
+  grid-column: 1;
+}
+.dm-learned-example button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.dm-learned-name {
+  font-weight: 600;
+}
+.dm-learned-actions {
+  margin-top: 12px;
+}
+.dm-learned-room {
+  width: min(640px, 96vw);
+}
+.dm-learned-room h2 {
+  margin: 0;
+  font-size: 18px;
+}
+/* One row under a move's result offering a rule (Files and the Inbox). */
+.learned-offer {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line, var(--border-color));
+  border-radius: 10px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.learned-offer p {
+  margin: 0;
+}
+.learned-offer small {
+  color: var(--faint, var(--text-secondary));
+}
+.learned-offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.learned-offer-edit {
+  display: grid;
+  gap: 4px;
+}
+.learned-offer-edit input {
+  width: 100%;
+  min-width: 0;
+}

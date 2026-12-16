@@ -1,5 +1,6 @@
 import { downloadsAnswer } from './downloads-answer.js';
 import { differences } from './downloads-chat.js';
+import { ruleOfferRow, sharedLists, tallyLines } from './downloads-learned.js';
 
 const labels = { later: 'Decide later', keep: 'Keep here', trash: 'Move to Trash…' };
 const original = row => ({ path: row.meta.path, selection: row.meta.moveSelection });
@@ -40,7 +41,8 @@ export function inboxBatches({
   link,
   places,
   ticketButton,
-  chat
+  chat,
+  workspaceId
 }) {
   const call = (action, body = {}) => request({ action, ...body });
   const links = [{ dir_id: link, name: 'Downloads' }, ...places];
@@ -132,7 +134,7 @@ export function inboxBatches({
   }
   function ask(rows, hidden) {
     const { panel, footer, status, current } = view('Suggest folders');
-    status.textContent = `${rows.length} files${hidden ? ` · ${hidden} hidden by filters` : ''}. Only the listed filenames, types and destination names will be sent. No contents or comparison results.`;
+    status.textContent = `${rows.length} file${rows.length === 1 ? '' : 's'}${hidden ? ` · ${hidden} hidden by filters` : ''}. Only the listed filenames, types, destination names, earlier decisions and rules will be sent. No contents or comparison results.`;
     const names = node('details');
     names.append(node('summary', `Files to send · ${rows.length} of 200 max`));
     names.open = true;
@@ -145,10 +147,18 @@ export function inboxBatches({
     field.append(select);
     const list = node('section', '', 'dm-group');
     list.setAttribute('aria-live', 'polite');
+    // The ask sends back exactly the lists shown here; the server refuses it
+    // when they are no longer what it would send.
     const send = button(
       'Ask lead',
       () => {
-        const turn = call('suggest', { items: rows.map(original), scope, approved: destinations });
+        const turn = call('suggest', {
+          items: rows.map(original),
+          scope,
+          approved: destinations,
+          examples: shared.examples,
+          rules: shared.rules
+        });
         edit(rows, hidden, 'later', destinations, turn);
       },
       'dm-primary'
@@ -157,7 +167,8 @@ export function inboxBatches({
     panel.append(field, list, names);
     let sequence = 0,
       scope,
-      destinations;
+      destinations,
+      shared;
     select.onchange = async () => {
       const generation = ++sequence;
       send.disabled = true;
@@ -166,7 +177,10 @@ export function inboxBatches({
       try {
         const options = await call('destinations', { scope });
         if (!current() || sequence !== generation) return;
+        const share = await call('share', { items: rows.map(original), scope, approved: options });
+        if (!current() || sequence !== generation) return;
         destinations = options;
+        shared = share;
         const destinationsList = node('details');
         const labels = node('ul');
         for (const d of options)
@@ -177,7 +191,8 @@ export function inboxBatches({
         );
         list.replaceChildren(
           destinationsList,
-          node('p', 'Up to 32 links, two levels deep. New folders require your tick.', 'dm-note')
+          node('p', 'Up to 32 links, two levels deep. New folders require your tick.', 'dm-note'),
+          ...sharedLists(node, share)
         );
         send.disabled = false;
       } catch {
@@ -196,6 +211,9 @@ export function inboxBatches({
     const reasons = new Map();
     const scope = `${rows.length} file${rows.length === 1 ? '' : 's'}${hidden ? ` · ${hidden} hidden by filters` : ''}`;
     let leadName = '';
+    // The server keeps the lead's answer under this id; Confirm batch names
+    // it so the tally compares with that answer, never with this page.
+    let answerID = '';
     const title = 'Review batch';
     function draw() {
       const { panel, status, footer, current } = view(title);
@@ -211,7 +229,7 @@ export function inboxBatches({
       const groups = node('div');
       const proceed = button(
         'Review changes',
-        () => confirm(rows, batchItems(rows, choices, approved), scope, draw),
+        () => confirm(rows, batchItems(rows, choices, approved), scope, draw, answerID),
         'dm-primary'
       );
       footer.replaceChildren(button('Cancel', back), proceed);
@@ -316,9 +334,10 @@ export function inboxBatches({
       if (turn) {
         notice.textContent = 'Waiting for the lead. You can edit now; your choices take priority.';
         turn
-          .then(({ lead, suggestions }) => {
+          .then(({ lead, suggestions, answer_id }) => {
             if (!current()) return;
             if (suggestions.length !== rows.length) throw new Error('Incomplete suggestions.');
+            answerID = answer_id || '';
             for (const [i, s] of suggestions.entries()) {
               const row = rows[i];
               if (edited.has(row)) continue;
@@ -363,7 +382,7 @@ export function inboxBatches({
     }
     draw();
   }
-  async function confirm(rows, items, scope, cancel) {
+  async function confirm(rows, items, scope, cancel, answerID = '') {
     const { panel, status, current, footer, busy } = view('Confirm changes', cancel, '← Review');
     const body = { id: crypto.randomUUID(), items };
     footer.replaceChildren(button('Cancel', cancel));
@@ -401,7 +420,11 @@ export function inboxBatches({
           apply.disabled = true;
           busy(true);
           try {
-            const receipt = await call('confirm', { ...body, confirmation });
+            const receipt = await call('confirm', {
+              ...body,
+              confirmation,
+              ...(answerID ? { answer_id: answerID } : {})
+            });
             if (current()) await showResult(receipt, rows);
             else await refresh();
           } catch (error) {
@@ -471,8 +494,19 @@ export function inboxBatches({
     const screen = view(undo ? 'Undo results' : 'Batch results', () => load());
     screen.footer.prepend(button('Back to inbox', () => load()));
     showReceipt(receipt, screen.panel, screen);
+    // One row offering a rule this batch taught, when it taught one.
+    if (!undo && receipt.offer)
+      screen.panel.append(
+        ruleOfferRow({ doc: screen.panel.ownerDocument, workspaceId, offer: receipt.offer })
+      );
     if (rows.length === 1 && ['kept', 'moved'].includes(receipt.outcomes[0]?.result))
       ticketButton(rows[0], screen.panel);
+    // The tally as this batch left it, under the result.
+    void call('learned')
+      .then(learned => {
+        if (screen.current()) screen.panel.append(...tallyLines(node, learned?.tally));
+      })
+      .catch(() => {});
     try {
       const answer = downloadsAnswer(await refresh());
       if (screen.current())

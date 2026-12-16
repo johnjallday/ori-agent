@@ -2,9 +2,11 @@ import { downloadActions } from './downloads-handoff.js';
 import { inboxBatches } from './downloads-batch.js';
 import { askDownloads } from './downloads-chat.js';
 import { downloadsAnswer } from './downloads-answer.js';
+import { renderLearned, tallyLines } from './downloads-learned.js';
 import { addReader, renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
 import { loadLinkedPage } from './home-tree-sources.js';
+import { stationLink } from './workspace-station-link.js';
 
 const words = text =>
   text
@@ -115,7 +117,8 @@ export function openInbox({
   });
   let revision = 0;
   let readNumber = 0;
-  let page, places, state;
+  let page, places, state, learned;
+  const batchRequest = body => downloadRequest(base + '/download-batch', body);
   let returnTo;
   let sendID = '';
   const actions = downloadActions({
@@ -136,7 +139,7 @@ export function openInbox({
       node,
       button,
       view,
-      request: body => downloadRequest(base + '/download-batch', body),
+      request: batchRequest,
       chat: (rows, hidden, prompt) =>
         askDownloads(
           { base, workspaceId, slug, request: downloadRequest, node, button, view, refresh },
@@ -152,7 +155,8 @@ export function openInbox({
       },
       link,
       places: places || [],
-      ticketButton: actions.ticketButton
+      ticketButton: actions.ticketButton,
+      workspaceId
     });
   }
   async function complete(row, message, filingID = '') {
@@ -182,7 +186,10 @@ export function openInbox({
     status.setAttribute('role', 'status');
     panel.append(heading, status);
     const footer = node('footer');
-    footer.append(button('History', historyView));
+    footer.append(
+      button('History', historyView),
+      button('Learned in Downloads', () => learnedView())
+    );
     dialog.replaceChildren(header, panel, footer);
     dialog.onkeydown = null;
     dialog.scrollTop = 0;
@@ -216,12 +223,14 @@ export function openInbox({
     footer.replaceChildren();
     status.textContent = 'Checking Downloads…';
     try {
-      const [listing, destinations] = await Promise.all([
+      const [listing, destinations, learnedNow] = await Promise.all([
         refresh(),
-        downloadRequest(base + '/suggest-places').catch(() => null)
+        downloadRequest(base + '/suggest-places').catch(() => null),
+        batchRequest({ action: 'learned' }).catch(() => null)
       ]);
       if (!current()) return;
       page = listing;
+      learned = learnedNow;
       state = { selected: new Set(), expanded: new Set() };
       returnTo = null;
       places = (destinations?.places || []).filter(place => !place.read_only);
@@ -269,7 +278,7 @@ export function openInbox({
       ...footer.children
     );
     if (report) tools.append(button('View report', report));
-    panel.append(tools);
+    panel.append(tools, ...tallyLines(node, learned?.tally));
     const batch = page.readOnly ? null : batches();
     if (answer.count)
       renderInboxList({
@@ -334,6 +343,25 @@ export function openInbox({
     const controls = node('div', '', 'dm-selection');
     batches().controls(controls, [row], [row], 0);
     panel.append(controls);
+  }
+  // Learned in Downloads: the tally, the rules (edited in Memory), the
+  // earlier decisions with Forget, Forget all and the switch. Forget never
+  // undoes a move.
+  function learnedView() {
+    const { panel, status, footer } = view('Learned in Downloads', () => load());
+    footer.replaceChildren(button('Back to inbox', () => load()));
+    status.textContent =
+      'What Suggest folders keeps from your moves here and sends with each ask. Nothing in it moves a file.';
+    const host = node('div', '', 'dm-learned');
+    panel.append(host);
+    void renderLearned({
+      host,
+      request: batchRequest,
+      memoryHref: stationLink(slug, 'memory'),
+      onChange: next => {
+        learned = next;
+      }
+    });
   }
   async function historyView() {
     const { panel, status, footer, current, busy } = view('History', () => load());
