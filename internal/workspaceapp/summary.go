@@ -5,9 +5,10 @@ import "strings"
 // Facts exist only in the private response. The renderer never infers a
 // payment from a check box or computes a purchase from a statement balance.
 type statementFacts struct {
-	Coverage  transactionCoverage `json:"coverage"`
-	Remaining *int64              `json:"remaining"`
-	Postings  []posting           `json:"postings,omitempty"`
+	Labels    map[string][]preference `json:"labels,omitempty"`
+	Coverage  transactionCoverage     `json:"coverage"`
+	Remaining *int64                  `json:"remaining"`
+	Postings  []posting               `json:"postings,omitempty"`
 }
 
 type posting struct {
@@ -25,6 +26,17 @@ func (s State) facts(r Record) statementFacts {
 		facts.Remaining = &n
 	}
 	if r.Evidence != nil {
+		facts.Labels = map[string][]preference{}
+		for _, c := range r.Evidence.Charges {
+			for _, field := range []string{"merchant", "category", "recurring"} {
+				if field == "merchant" && r.Evidence.Corrections[c.Ref] != "" || field == "category" && r.Evidence.Links[c.Ref].Category != "" {
+					continue
+				}
+				if p := s.rule(r, c.Ref, "", c.Merchant, field); p.ID != "" {
+					facts.Labels[c.Ref] = append(facts.Labels[c.Ref], p)
+				}
+			}
+		}
 		postings := s.postings(r)
 		facts.Coverage = s.coverage(r, postings)
 		if s.Active.Transactions {
@@ -70,6 +82,9 @@ func (s State) postings(r Record) []posting {
 			p.Status = "Excluded"
 		default:
 			p.Status, p.Category = "Linked", link.Category
+			if p.Category == "" {
+				p.Category = s.rule(r, c.Ref, "", c.Merchant, "category").applied()
+			}
 		}
 		out = append(out, p)
 	}

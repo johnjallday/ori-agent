@@ -1,6 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { account, statementPeriod, collectionPeriod, groupRows } from './workspace-app-reports.js';
+import {
+  account,
+  statementPeriod,
+  collectionPeriod,
+  groupRows,
+  recurringReport
+} from './workspace-app-reports.js';
+
+test('subscription estimates require explicit application and two comparable months', () => {
+  const records = ['2030-04', '2030-05'].map((Period, id) => ({
+    id: String(id),
+    values: { Period, Account: 'Lime', Reviewed: 'true' }
+  }));
+  const [before, after] = [900, 1200].map((cents, i) => ({
+    ref: `c${i}`,
+    date: records[i].values.Period + '-12',
+    cents
+  }));
+  const facts = [before, after].map(c => ({
+    remaining: 12000,
+    coverage: { basis: 'owner' },
+    postings: [{ ...c, status: 'Linked', category: 'Music', merchant: 'CloudMusic' }]
+  }));
+  const state = {
+    records,
+    facts,
+    candidates: { 1: [{ merchant: 'CloudMusic', prior_id: '0', before, after }] }
+  };
+  const result = () => JSON.stringify(recurringReport(state, { month: '2030-05', savings: true }));
+  assert.match(result(), /Not confirmed subscriptions/);
+  facts[1].labels = { c1: [{ field: 'recurring', effect: 'suggest', value: 'Subscription' }] };
+  assert.doesNotMatch(result(), /annualized/);
+  facts[1].labels.c1[0].effect = 'apply';
+  assert.match(
+    result(),
+    /\$3\.00 monthly increase.*\$36\.00 if the difference continues for 12 months/
+  );
+  assert.match(result(), /Estimated potential savings: \$144\.00 only if/);
+  facts[0].coverage = {};
+  assert.doesNotMatch(result(), /annualized|potential savings/);
+  assert.match(result(), /Coverage not confirmed/);
+  facts[1].postings[0].status = 'Excluded';
+  assert.doesNotMatch(result(), /Known linked subscription spending/);
+});
 
 test('coverage and comparable periods use posted evidence for the same accounts only', () => {
   const records = ['Green', 'Blue', 'Gold', 'Gray', 'Green'].map((Account, i) => ({

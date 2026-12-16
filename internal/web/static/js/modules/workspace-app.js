@@ -1,11 +1,23 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
 import { fileControls } from './workspace-app-files.js';
+import {
+  describeRule,
+  classifiedRows,
+  preferenceControls,
+  findingControls,
+  revealPrivate
+} from './workspace-app-private.js';
 import { setupPanel } from './workspace-app-setup.js';
 import { operations } from './workspace-app-operations.js';
 import { evidenceControls } from './workspace-app-evidence.js';
 import { reportControls } from './workspace-app-reports.js';
 import { exampleWindow, windowView } from './workspace-app-window.js';
 const byId = id => document.getElementById(id);
+const preferences = () =>
+  preferenceControls(
+    { el, field, row, note, button, details, input, select, change, request },
+    state
+  );
 const evidenceUI = () =>
   evidenceControls(
     { el, field, row, note, button, details, input, select, change, request },
@@ -733,7 +745,8 @@ function records(col) {
         selection = next;
       })
     );
-  else if (state.active.analysis) summary.append(reports.grouped(d, rows, parents));
+  else if (state.active.analysis)
+    summary.append(reports.grouped(d, classifiedRows(state, rows), parents));
   if (d.dashboard) {
     const filter = input('', 'search');
     const key = d.fields.find(f => f.kind === 'check')?.name;
@@ -890,6 +903,11 @@ function records(col) {
       article.append(history);
     }
     if (record.evidence) evidenceUI().evidence(article, record);
+    else {
+      if (state.labels?.[record.id])
+        article.append(el('strong', describeRule(state, state.labels[record.id])));
+      article.append(preferences().teach(record, null, col?.name));
+    }
     const result = (state.results || state.calculated)?.[record.id];
     if (result) article.append(el('strong', result));
     const key = d.form;
@@ -923,6 +941,8 @@ function routine() {
     ],
     r?.mode || 'off'
   );
+  const findings = input('', 'checkbox');
+  findings.checked = !!r?.findings;
   const at = input(r?.at || '09:00', 'time');
   const zone = input(r?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone);
   const frequency = select(
@@ -943,8 +963,10 @@ function routine() {
       field('Time', at),
       field('Time zone', zone)
     ),
+    field('Include open activity findings in private reminders', findings),
     button('Save routine', () =>
       change('schedule', {
+        values: { findings: findings.checked ? 'include' : 'off' },
         mode: mode.value,
         at: at.value,
         zone: zone.value,
@@ -1067,6 +1089,14 @@ function draw() {
       )
     );
   }
+  if (state.active)
+    root.append(
+      preferences().panel(),
+      findingControls(
+        { el, note, button, row, details, change, request, report: proof ? report : undefined },
+        state
+      )
+    );
   if (proof && state.active) root.append(records());
   if (state.active?.program) {
     const program = state.active.program;
@@ -1108,8 +1138,10 @@ function draw() {
         note('No pending decision here. Check the selected Vault or return to Personal HQ.')
       );
     else if (target) {
-      target.prepend(el('strong', 'Needs your review'));
-      target.scrollIntoView();
+      const heading = el('strong', 'Needs your review');
+      if (target.matches('details')) target.querySelector('summary').after(heading);
+      else target.prepend(heading);
+      revealPrivate(target);
     }
   }
   if (!proof) root.append(compose());

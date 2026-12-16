@@ -176,6 +176,12 @@ func (r *Record) mergePurchases(charges []Charge, event *sourceEvent, portal boo
 		} else {
 			event.Conflict = true
 			description := fmt.Sprintf("Conflict · keep %s %s %s instead of %s. Use a new reference for a distinct purchase", old.Date, old.Merchant, money(old.Cents), label)
+			if _, seen := proof.Conflicts[description]; !seen {
+				if proof.Alternatives == nil {
+					proof.Alternatives = map[string]int{}
+				}
+				proof.Alternatives[c.Ref]++
+			}
 			r.conflict(description)
 			lines = append(lines, description)
 		}

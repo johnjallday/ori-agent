@@ -2,6 +2,7 @@
 // browser URL or generated markup is inserted into the host.
 import { editProposal, paymentDraft } from './workspace-app-changes.js';
 import { transactionStatus } from './workspace-app-reports.js';
+import { describeRule, preferenceControls } from './workspace-app-private.js';
 
 export function evidenceControls(ui, info, state) {
   const { el, field, row, note, button, details, input, select, change } = ui;
@@ -180,11 +181,17 @@ export function evidenceControls(ui, info, state) {
       }
     }
     for (const charge of proof.charges || []) {
+      const facts = state.facts[r.id];
+      const labels = Object.hasOwn(facts.labels || {}, charge.ref) ? facts.labels[charge.ref] : [];
+      const applied = key => labels.find(p => p.field === key && p.effect === 'apply')?.value;
       const shown =
-        proof.corrections?.[charge.ref] || state.preferences?.[charge.merchant] || charge.merchant;
+        (Object.hasOwn(proof.corrections || {}, charge.ref) && proof.corrections[charge.ref]) ||
+        applied('merchant') ||
+        charge.merchant;
       const edit = details(
         `${charge.ref} · ${shown} · ${price(charge.cents)} · ${charge.pending ? 'Pending' : 'Posted'}`
       );
+      edit.dataset.ref = charge.ref;
       const merchant = input(shown);
       const correct = mode =>
         change('merchant', {
@@ -196,16 +203,22 @@ export function evidenceControls(ui, info, state) {
         note(
           `Statement ${r.values.Period} / ${charge.date} / Original: ${charge.merchant} · ${proof.origins?.[charge.ref] || r.source}`
         ),
+        ...labels.map(p => note(describeRule(state, p))),
         field('Merchant', merchant),
+        note(
+          `Remember in this workspace applies the alias to “${charge.merchant}” on all cards. Use Teach a preference for one card.`
+        ),
         row(
           button('This charge only', () => correct('once')),
           button('Remember in this workspace', () => correct('remember')),
           button('Forget correction', () => correct('forget'))
         )
       );
-      if (
-        state.facts[r.id].postings?.some(p => p.ref === charge.ref && p.status === 'Not a purchase')
-      ) {
+      const notPurchase = facts.postings?.some(
+        p => p.ref === charge.ref && p.status === 'Not a purchase'
+      );
+      if (!r.deposit && !notPurchase) edit.append(preferenceControls(ui, state).teach(r, charge));
+      if (notPurchase) {
         edit.append(
           note('Not a purchase · excluded from spending. This does not establish payment.')
         );
@@ -225,11 +238,11 @@ export function evidenceControls(ui, info, state) {
         edit
           .querySelector('summary')
           .append(
-            ` · ${changed ? 'Changed — verify link' : !link ? 'Not linked' : link.excluded ? 'Excluded' : link.category || 'Uncategorized'}`
+            ` · ${changed ? 'Changed — verify link' : !link ? 'Not linked' : link.excluded ? 'Excluded' : link.category || applied('category') || 'Uncategorized'}`
           );
         edit.append(
           note(
-            'Verify possible duplicates before including each posting. A blank category stays visible as uncategorized.'
+            'Verify possible duplicates first. A typed category overrides preferences. Leave blank to use an applied preference or stay uncategorized.'
           ),
           field('Category', category),
           row(

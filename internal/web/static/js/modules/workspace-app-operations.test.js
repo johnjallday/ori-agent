@@ -14,6 +14,11 @@ test('uses active capabilities rather than treating a view request as design', (
   for (const text of [
     'Show my spending chart',
     'What got more expensive?',
+    'Is there anything unusual this month?',
+    'What have you learned about my spending preferences?',
+    'Show fees and interest for Lime',
+    'Any inactive projects?',
+    'Cancel my CloudMusic subscription',
     'How much do I owe?',
     'Add a $42 grocery transaction',
     'Actually, make that $24.75',
@@ -37,6 +42,7 @@ test('private prompts follow fields and avoid unsupported actions', () => {
   assert.ok(
     !prompts({ fields: [], statements: true, deposits_only: true }).some(v => v.includes('owe'))
   );
+  assert.equal(externalAction('How much did I pay in interest?'), false);
   for (const text of [
     'Pay off my credit card',
     'Cancel my subscription',

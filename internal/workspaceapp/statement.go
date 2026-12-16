@@ -36,6 +36,7 @@ type Evidence struct {
 	ConfirmedAt    *time.Time            `json:"confirmed_at,omitempty"`
 	FilePurchases  bool                  `json:"file_purchases,omitempty"`
 	IssuerComplete bool                  `json:"issuer_complete,omitempty"`
+	Alternatives   map[string]int        `json:"alternatives,omitempty"`
 	Conflicts      map[string]bool       `json:"conflicts,omitempty"`
 	Origins        map[string]string     `json:"origins,omitempty"`
 	Links          map[string]chargeLink `json:"links,omitempty"`
@@ -234,37 +235,23 @@ func (s *State) correct(c command) error {
 				if len(v) > 80 {
 					return errStatement
 				}
-				if r.Evidence.Corrections == nil {
-					r.Evidence.Corrections = map[string]string{}
-				}
-				if s.Preferences == nil {
-					s.Preferences = map[string]string{}
+				if c.Mode == "remember" {
+					return s.preference(command{ID: r.ID, Values: map[string]string{"operation": "remember", "field": "merchant", "ref": charge.Ref, "value": v, "scope": "workspace", "effect": "apply"}})
 				}
 				before := s.merchant(*r, charge)
-				previous := s.Preferences[charge.Merchant]
 				switch c.Mode {
 				case "once":
+					if r.Evidence.Corrections == nil {
+						r.Evidence.Corrections = map[string]string{}
+					}
 					r.Evidence.Corrections[charge.Ref] = v
-				case "remember":
-					s.Preferences[charge.Merchant] = v
-					delete(r.Evidence.Corrections, charge.Ref)
 				case "forget":
-					delete(s.Preferences, charge.Merchant)
 					delete(r.Evidence.Corrections, charge.Ref)
 				default:
 					return errStatement
 				}
 				if before != s.merchant(*r, charge) {
 					r.reopen()
-				}
-				if previous != s.Preferences[charge.Merchant] {
-					for _, other := range s.Records {
-						if other.Evidence != nil && slices.ContainsFunc(other.Evidence.Charges, func(item Charge) bool {
-							return item.Merchant == charge.Merchant && other.Evidence.Corrections[item.Ref] == ""
-						}) {
-							other.reopen()
-						}
-					}
 				}
 				r.Corrected = true
 				return nil
@@ -279,6 +266,9 @@ func (s *State) correct(c command) error {
 }
 func (s State) merchant(r Record, c Charge) string {
 	if v := r.Evidence.Corrections[c.Ref]; v != "" {
+		return v
+	}
+	if v := s.rule(r, c.Ref, "", c.Merchant, "merchant").applied(); v != "" {
 		return v
 	}
 	if v := s.Preferences[c.Merchant]; v != "" {
@@ -333,45 +323,70 @@ func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
 		lines = append(lines, "Missing statement · not included in totals")
 	}
 	lines = append(lines, r.paymentHistory()...)
-	month, _ := time.Parse("2006-01", r.Values["Period"])
-	previous := month.AddDate(0, -1, 0).Format("2006-01")
+	previous := previousMonth(r.Values["Period"])
+	var old Record
+	previousByName := map[string][]Charge{}
+	current := s.coverage(r, s.postings(r))
+	// A supervised full list can show a unique observation even if a
+	// different merchant needs duplicate review. Never project from it.
+	observed := r.Evidence.IssuerComplete && !slices.ContainsFunc(current.Issues, func(issue string) bool {
+		return !strings.HasPrefix(issue, "Possible duplicate · ")
+	})
+	if r.Values["Reviewed"] == "true" && (current.Basis != "" || observed) {
+		for _, prior := range s.Records {
+			if prior.Evidence == nil || prior.Deposit || prior.accountKey() != r.accountKey() || prior.Values["Period"] != previous || prior.Values["Reviewed"] != "true" || s.coverage(prior, s.postings(prior)).Basis == "" {
+				continue
+			}
+			old = prior
+			for _, before := range old.Evidence.Charges {
+				if old.comparableCharge(before) {
+					name := s.merchant(old, before)
+					previousByName[name] = append(previousByName[name], before)
+				}
+			}
+			break
+		}
+	}
+	// Group before comparing: repeated descriptions must not generate
+	// quadratic pairs or repeated preference lookups for every line.
+	type purchase struct {
+		name, date string
+		amount     int64
+	}
+	first := map[purchase]string{}
+	counts := map[string]int{}
+	names := make([]string, len(r.Evidence.Charges))
 	for i, c := range r.Evidence.Charges {
-		if c.Pending {
+		if !r.comparableCharge(c) {
 			continue
 		}
 		name := s.merchant(r, c)
-		unique := true
-		for j, other := range r.Evidence.Charges {
-			if i == j || other.Pending || name != s.merchant(r, other) {
-				continue
+		names[i] = name
+		counts[name]++
+		key := purchase{name, c.Date, c.Cents}
+		if ref, seen := first[key]; seen {
+			_, linked := r.Evidence.Links[ref]
+			_, otherLinked := r.Evidence.Links[c.Ref]
+			if !linked || !otherLinked {
+				lines = append(lines, "Possible duplicate · "+ref+" / "+c.Ref)
 			}
-			unique = false
-			_, first := r.Evidence.Links[other.Ref]
-			_, second := r.Evidence.Links[c.Ref]
-			if j < i && (!first || !second) && other.Date == c.Date && other.Cents == c.Cents {
-				lines = append(lines, "Possible duplicate · "+other.Ref+" / "+c.Ref)
-			}
+		} else {
+			first[key] = c.Ref
 		}
-		if !unique || !r.comparableCharge(c) || r.Values["Reviewed"] != "true" {
+	}
+	for i, c := range r.Evidence.Charges {
+		name := names[i]
+		matches := previousByName[name]
+		if name == "" || counts[name] != 1 || len(matches) != 1 {
 			continue
 		}
-		for _, old := range s.Records {
-			if old.Evidence == nil || old.Parent != r.Parent || !strings.EqualFold(old.Values["Account"], r.Values["Account"]) || old.Values["Period"] != previous || old.Values["Reviewed"] != "true" {
-				continue
-			}
-			var matches []Charge
-			for _, before := range old.Evidence.Charges {
-				if old.comparableCharge(before) && s.merchant(old, before) == name {
-					matches = append(matches, before)
-				}
-			}
-			if len(matches) != 1 {
-				continue
-			}
-			candidates = append(candidates, recurringCandidate{old.ID, name, matches[0], c})
-			if c.Cents > matches[0].Cents {
-				lines = append(lines, fmt.Sprintf("Price increase · %s · %s %s (%s) → %s (%s)", name, previous, money(matches[0].Cents), matches[0].Ref, money(c.Cents), c.Ref))
-			}
+		before := matches[0]
+		if s.rule(r, c.Ref, "", c.Merchant, "recurring").applied() == "Not recurring" || s.rule(old, before.Ref, "", before.Merchant, "recurring").applied() == "Not recurring" {
+			continue
+		}
+		candidates = append(candidates, recurringCandidate{old.ID, name, before, c})
+		if c.Cents > before.Cents {
+			lines = append(lines, fmt.Sprintf("Price increase · %s · %s %s (%s) → %s (%s)", name, previous, money(before.Cents), before.Ref, money(c.Cents), c.Ref))
 		}
 	}
 	return lines, candidates
