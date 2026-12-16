@@ -1,0 +1,150 @@
+// Trusted private document only. The server resolves exact matches and
+// precedence; neither a question nor a design proposal can create a rule.
+const fields = {
+  merchant: 'Merchant alias',
+  category: 'Category',
+  recurring: 'Recurring expense',
+  classification: 'Classification'
+};
+export function describeRule(state, p) {
+  const scope = p.record
+    ? `Only ${p.ref || p.record.slice(0, 8)}`
+    : p.account
+      ? state.reminder_accounts?.[p.account] || 'Unavailable account'
+      : `Workspace · ${p.collection || 'all cards'}`;
+  return `${scope} · “${p.match}” · ${p.paused ? 'Paused · ' : ''}${p.effect === 'apply' ? 'Apply' : 'Suggest'} ${fields[p.field]}: ${p.value}`;
+}
+
+export function preferenceControls(ui, state) {
+  const { el, note, row, field, button, input, select, details } = ui;
+  async function save(id, values, collection) {
+    const snapshot = { mode: 'preference', id, collection, values };
+    const { review } = await ui.request('check-record', snapshot);
+    await ui.change('confirm-record', { ...snapshot, review });
+  }
+  const effectSelect = value =>
+    select(
+      [
+        ['suggest', 'Suggest only'],
+        ['apply', 'Apply automatically']
+      ],
+      value
+    );
+  function valueInput(kind, value) {
+    if (kind === 'recurring')
+      return select(
+        [
+          ['Subscription', 'Subscription'],
+          ['Not recurring', 'Not recurring']
+        ],
+        value
+      );
+    const box = input(value);
+    box.maxLength = 80;
+    return box;
+  }
+  function teach(r, charge, collection) {
+    const name = collection ? 'Name' : state.active.fields.find(f => f.kind === 'text')?.name;
+    const match = charge ? charge.merchant : r.values[name];
+    if (!match) return note('Add a name to teach an exact match.');
+    const pane = details(charge ? 'Teach a preference' : 'Classify similar entries');
+    const kind = select(
+      (charge ? ['category', 'recurring', 'merchant'] : ['classification']).map(k => [k, fields[k]])
+    );
+    const scope = select([
+      ...(charge ? [['account', `Only ${r.values.Account}`]] : []),
+      ['once', 'This entry only'],
+      ['workspace', `Workspace · ${collection || (charge ? 'all cards' : state.active.collection)}`]
+    ]);
+    const effect = effectSelect();
+    let value;
+    const editor = el('div');
+    const preview = note('');
+    function update() {
+      const once = scope.value === 'once';
+      effect.disabled = once;
+      if (once) effect.value = 'apply';
+      preview.textContent = `${once ? 'Only this entry' : `Exact match for “${match}” · ${scope.selectedOptions[0].textContent}`} · ${effect.selectedOptions[0].textContent}. Explicit corrections win.${charge ? ' Never links a posting or confirms coverage.' : ''}`;
+    }
+    kind.onchange = () => {
+      value = valueInput(kind.value);
+      editor.replaceChildren(field('Preferred value', value));
+      const single = scope.querySelector('option[value=once]');
+      single.disabled = kind.value === 'merchant';
+      if (single.disabled && scope.value === 'once') scope.value = 'account';
+      update();
+    };
+    effect.onchange = scope.onchange = update;
+    kind.onchange();
+    pane.append(
+      row(field('Preference type', kind), editor),
+      row(field('Match scope', scope), field('Behavior', effect)),
+      preview,
+      button(
+        'Save preference',
+        () =>
+          save(
+            r.id,
+            {
+              operation: 'remember',
+              field: kind.value,
+              scope: scope.value,
+              effect: effect.value,
+              ref: charge?.ref || '',
+              value: value.value
+            },
+            collection
+          ),
+        true
+      )
+    );
+    return pane;
+  }
+  function panel() {
+    const pane = details(`Private preferences · ${state.rules?.length || 0}`);
+    pane.id = 'private-preferences';
+    pane.append(
+      note(
+        'Teach an exact match from an entry. One-time corrections come first, then account rules, then workspace rules. Suggestions never change a value.'
+      )
+    );
+    for (const p of state.rules || []) {
+      const entry = details(describeRule(state, p));
+      const value = valueInput(p.field, p.value);
+      const effect = effectSelect(p.effect);
+      effect.disabled = !!p.record;
+      entry.append(
+        row(field('Preferred value', value), field('Behavior', effect)),
+        row(
+          button('Update preference', () =>
+            save(p.id, { operation: 'edit', value: value.value, effect: effect.value })
+          ),
+          button(p.paused ? 'Resume preference' : 'Pause preference', () =>
+            save(p.id, { operation: p.paused ? 'resume' : 'pause' })
+          ),
+          button('Forget preference', () => save(p.id, { operation: 'forget' }))
+        )
+      );
+      pane.append(entry);
+    }
+    if (state.reminder_accounts) {
+      pane.append(
+        el('h3', 'Personal HQ reminders'),
+        note('Only when the reminder routine runs. Muting does not resolve a decision.')
+      );
+      for (const [id, name] of Object.entries(state.reminder_accounts)) {
+        const muted = state.muted?.[id];
+        pane.append(
+          row(
+            el('strong', name),
+            button(muted ? 'Unmute reminders' : 'Mute reminders', () =>
+              save(id, { operation: muted ? 'unmute' : 'mute' })
+            )
+          )
+        );
+      }
+    }
+    return pane;
+  }
+  return { teach, panel };
+}

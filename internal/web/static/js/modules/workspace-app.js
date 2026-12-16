@@ -1,5 +1,11 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
 import { fileControls } from './workspace-app-files.js';
+import { describeRule, preferenceControls } from './workspace-app-private.js';
+const preferences = () =>
+  preferenceControls(
+    { el, field, row, note, button, details, input, select, change, request },
+    state
+  );
 import { setupPanel } from './workspace-app-setup.js';
 import { operations } from './workspace-app-operations.js';
 import { evidenceControls } from './workspace-app-evidence.js';
@@ -859,6 +865,11 @@ function records(col) {
       article.append(history);
     }
     if (record.evidence) evidenceUI().evidence(article, record);
+    else {
+      if (state.labels?.[record.id])
+        article.append(el('strong', describeRule(state, state.labels[record.id])));
+      article.append(preferences().teach(record, null, col?.name));
+    }
     const result = (state.results || state.calculated)?.[record.id];
     if (result) article.append(el('strong', result));
     const key = d.form;
@@ -1036,6 +1047,7 @@ function draw() {
       )
     );
   }
+  if (state.active) root.append(preferences().panel());
   if (proof && state.active) root.append(records());
   if (state.active?.program) {
     const program = state.active.program;

@@ -234,37 +234,23 @@ func (s *State) correct(c command) error {
 				if len(v) > 80 {
 					return errStatement
 				}
-				if r.Evidence.Corrections == nil {
-					r.Evidence.Corrections = map[string]string{}
-				}
-				if s.Preferences == nil {
-					s.Preferences = map[string]string{}
+				if c.Mode == "remember" {
+					return s.preference(command{ID: r.ID, Values: map[string]string{"operation": "remember", "field": "merchant", "ref": charge.Ref, "value": v, "scope": "workspace", "effect": "apply"}})
 				}
 				before := s.merchant(*r, charge)
-				previous := s.Preferences[charge.Merchant]
 				switch c.Mode {
 				case "once":
+					if r.Evidence.Corrections == nil {
+						r.Evidence.Corrections = map[string]string{}
+					}
 					r.Evidence.Corrections[charge.Ref] = v
-				case "remember":
-					s.Preferences[charge.Merchant] = v
-					delete(r.Evidence.Corrections, charge.Ref)
 				case "forget":
-					delete(s.Preferences, charge.Merchant)
 					delete(r.Evidence.Corrections, charge.Ref)
 				default:
 					return errStatement
 				}
 				if before != s.merchant(*r, charge) {
 					r.reopen()
-				}
-				if previous != s.Preferences[charge.Merchant] {
-					for _, other := range s.Records {
-						if other.Evidence != nil && slices.ContainsFunc(other.Evidence.Charges, func(item Charge) bool {
-							return item.Merchant == charge.Merchant && other.Evidence.Corrections[item.Ref] == ""
-						}) {
-							other.reopen()
-						}
-					}
 				}
 				r.Corrected = true
 				return nil
@@ -279,6 +265,9 @@ func (s *State) correct(c command) error {
 }
 func (s State) merchant(r Record, c Charge) string {
 	if v := r.Evidence.Corrections[c.Ref]; v != "" {
+		return v
+	}
+	if v := s.rule(r, c.Ref, "", c.Merchant, "merchant").applied(); v != "" {
 		return v
 	}
 	if v := s.Preferences[c.Merchant]; v != "" {

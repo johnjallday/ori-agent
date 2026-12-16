@@ -191,7 +191,7 @@ func (s *State) notices(now time.Time, ran bool) {
 				continue
 			}
 			if rec.Evidence != nil {
-				if s.needsDecision(rec) {
+				if !s.Muted[rec.accountKey()] && s.needsDecision(rec) {
 					keep[rec.ID] = true
 				}
 				continue
