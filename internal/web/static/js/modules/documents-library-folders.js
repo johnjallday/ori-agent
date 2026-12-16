@@ -15,6 +15,46 @@ export async function documentsChoice(id, fields) {
   return response.json();
 }
 
+// Select only a server-issued suggestion, never a title or an edited set.
+export function focusSuggestion(data, suggestion) {
+  return {
+    ...data,
+    suggestion,
+    group: suggestion.group,
+    history: suggestion.history,
+    group_name: suggestion.name,
+    members: suggestion.folders,
+    observation: suggestion.reason,
+    question: '',
+    next: []
+  };
+}
+
+export function collectionQueue({ node, button, body }, data, select) {
+  if (!(data.suggestions?.length > 1)) return;
+  const list = node('div', '');
+  list.className = 'collection-queue';
+  list.setAttribute('role', 'group');
+  list.setAttribute('aria-label', 'Folder collections');
+  for (const item of data.suggestions) {
+    const { group } = item;
+    const state = !group
+      ? 'Review'
+      : group.action === 'remove_collection'
+        ? 'Removed'
+        : group.collection_id
+          ? 'Saved'
+          : group.action === 'keep'
+            ? 'Kept'
+            : 'Skipped';
+    const pick = button('', () => select(focusSuggestion(data, item)));
+    pick.append(node('strong', group?.name || item.name), node('span', state));
+    pick.setAttribute('aria-pressed', String(item.id === data.suggestion.id));
+    list.append(pick);
+  }
+  body.append(list);
+}
+
 export function collectionEditor({ node, button, data, choose, cancel, skip }) {
   const saved = data.group?.collection_id ? data.group : null;
   const form = node('fieldset', '');
@@ -105,7 +145,12 @@ export function libraryCollection(ui, handoff) {
         'shelves',
         'Folder collection',
         async () => {
-          const next = await documentsChoice(id, { revision: data.revision, action, ...fields });
+          const next = await documentsChoice(id, {
+            revision: data.revision,
+            suggestion_id: data.suggestion.id,
+            action,
+            ...fields
+          });
           if (ui.page.workspaceId === id) ui.page.documentsManager?.updateReport?.(next);
           document.dispatchEvent(
             new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: id } })
@@ -125,6 +170,11 @@ export function libraryCollection(ui, handoff) {
       body.replaceChildren(editor);
       editor.querySelector('input').focus();
     };
+    collectionQueue(ui, data, selected => {
+      body.replaceChildren();
+      render({ data: selected });
+      body.querySelector('[aria-pressed="true"]').focus();
+    });
     body.append(node('p', data.observation));
     if (group?.folders) {
       body.append(node('h4', group.name));
@@ -137,6 +187,7 @@ export function libraryCollection(ui, handoff) {
             try {
               const location = await documentsChoice(id, {
                 action: 'locate_folder',
+                suggestion_id: data.suggestion.id,
                 revision: data.revision,
                 name: folder
               });
@@ -167,7 +218,7 @@ export function libraryCollection(ui, handoff) {
         button('Save collection', () => choose('convert_group'))
       );
     } else if (!group && data.members?.length) {
-      body.append(collectionEditor({ node, button, data, choose }));
+      body.append(collectionEditor({ node, button, data, choose, skip: () => choose('dismiss') }));
     } else if (group?.collection_id) {
       if (group.action !== 'remove_collection')
         body.append(
@@ -176,6 +227,7 @@ export function libraryCollection(ui, handoff) {
         );
       body.append(button('Undo', () => choose('undo_collection')));
     }
+    if (group && !group.collection_id) body.append(button('Undo', () => choose('undo')));
     collectionContext(ui, data, previous);
   }
   return open;

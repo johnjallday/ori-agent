@@ -23,7 +23,7 @@ func TestLibraryFolderShelfWithoutSearchGrants(t *testing.T) {
 		if owner != "local" || id != "studio" {
 			t.Fatal("foreign shelf")
 		}
-		return &FolderShelf{ID: "shortcut", Title: "Music Production"}
+		return &FolderShelf{Items: []FolderShortcut{{ID: "shortcut", Title: "Music Production"}, {ID: "two", Title: "Tax Records"}, {ID: "three", Title: "Video Production"}}, Review: true}
 	}
 	for _, action := range []string{"shelves", "search", "overview"} {
 		req := LibraryRequest{Action: action, Workspace: "studio", Term: "PRODUCTION"}
@@ -36,7 +36,11 @@ func TestLibraryFolderShelfWithoutSearchGrants(t *testing.T) {
 		if action == "overview" {
 			shelf = got.Overview.FolderShelf
 		}
-		if shelf == nil || shelf.ID != "shortcut" || len(got.Folders)+len(got.Views)+len(got.Hits) != 0 {
+		want := 3
+		if action == "search" {
+			want = 2
+		}
+		if shelf == nil || len(shelf.Items) != want || shelf.Items[0].ID != "shortcut" || shelf.Items[want-1].ID != "three" || shelf.Review != (action != "search") || len(got.Folders)+len(got.Views)+len(got.Hits) != 0 {
 			t.Fatal(action, got)
 		}
 	}

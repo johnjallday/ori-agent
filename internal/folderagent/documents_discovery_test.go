@@ -54,6 +54,53 @@ func TestDocumentsDiscoveryUsesOriginalSetsNotModelLabels(t *testing.T) {
 	}
 }
 
+func TestDocumentsDiscoveryTargetsOneOriginalSet(t *testing.T) {
+	l, a, v := discoveryFixture(t)
+	first, second := v.Suggestions[0], v.Suggestions[1]
+	choose := func(q DocumentsChoice, ok bool) {
+		t.Helper()
+		if q.Revision == "" {
+			q.Revision = v.Revision
+		}
+		next, err := l.svc.ChooseDocuments(t.Context(), a.Owner, a.WorkspaceID, q)
+		if (err == nil) != ok {
+			t.Fatal(q, err)
+		}
+		if ok {
+			v = next
+		}
+	}
+	save := DocumentsChoice{Action: "save_collection", Name: "Bookings", Folders: first.Folders, Revision: v.Revision}
+	choose(save, false)
+	save.SuggestionID = "wrong"
+	choose(save, false)
+	save.SuggestionID = first.ID
+	choose(save, true)
+	id := v.Group.CollectionID
+	save.SuggestionID = second.ID
+	choose(save, false)
+	choose(DocumentsChoice{Action: "dismiss", SuggestionID: second.ID}, true)
+	if v.Suggestions[0].Group.CollectionID != id || v.Group.Action != "dismiss" {
+		t.Fatal(v.Suggestions)
+	}
+	choose(DocumentsChoice{Action: "undo", SuggestionID: second.ID}, true)
+	choose(DocumentsChoice{Action: "save_collection", SuggestionID: second.ID, Name: "Bookings", Folders: second.Folders}, true)
+	if v.Group.CollectionID == id {
+		t.Fatal("shared collection ID")
+	}
+	choose(DocumentsChoice{Action: "edit_collection", SuggestionID: first.ID, Name: "Travel", Folders: []string{"Hotels", "Spare"}}, true)
+	choose(DocumentsChoice{Action: "undo_collection", SuggestionID: first.ID}, true)
+	if v.Group.Name != "Bookings" || v.Group.CollectionID != id || !v.History[1].Undone || len(v.Suggestions[1].History) != 2 || v.Suggestions[1].Group.Name != "Bookings" {
+		t.Fatal(v.Suggestions)
+	}
+	if _, err := l.svc.LocateSuggestionFolder(a.Owner, a.WorkspaceID, v.Revision, second.ID, "Flights"); err == nil {
+		t.Fatal("crossed collections")
+	}
+	if got, err := l.svc.CollectionReview(a.Owner, a.WorkspaceID, v.Suggestions[1].Group.CollectionID); err != nil || got.Suggestion.ID != second.ID {
+		t.Fatal(err, got.Suggestion)
+	}
+}
+
 func TestDocumentsDiscoveryLocalFamilies(t *testing.T) {
 	_, _, v := documentsFixture(t, "Tax A", "Tax B", "Tax C", "Trip A", "Trip B", "Trip C", "Trip D", "Other")
 	if len(v.Suggestions) != 2 || v.Prefix != "Trip" || !v.Suggestions[1].Local || !strings.HasPrefix(v.Basis, "Local summary") {

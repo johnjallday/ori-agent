@@ -278,8 +278,36 @@ test('First look and Library share a single decision without a filename grant', 
   if (phase === 'discovery') {
     for (const title of ['Music Production', 'Travel', 'Tax Records'])
       await expect(card).toContainText(title);
+    const select = (name: string) =>
+      card.locator('.collection-queue').getByRole('button', { name });
+    await select('Travel').press('Enter');
     await expect(card).toContainText('Flights and Hotels are bookings.');
+    await expect(card.getByLabel('Collection name')).toHaveCount(1);
     await shot('discovery');
+    await button('Skip').click();
+    await expect(select('Travel')).toContainText('Skipped');
+    await select('Tax Records').click();
+    await button('Save collection').click();
+    await expect(select('Tax Records')).toContainText('Saved');
+    await select('Music Production').click();
+    await card.getByLabel('Collection name').fill('Studio');
+    await card.locator('fieldset').getByLabel('Pro Tools').uncheck();
+    await button('Save collection').press('Enter');
+    await expect(select('Studio')).toContainText('Saved');
+    await shot('independent');
+    await button('Open collection').click();
+    await expect(library.locator('article')).toHaveCount(3);
+    await library.locator('[data-room="shelves"]').click();
+    await lib('Tax Records').click();
+    await expect(library.locator('article')).toHaveCount(2);
+    await lib('Edit collection').click();
+    await library.getByLabel('Collection name').fill('Taxes');
+    await lib('Save changes').click();
+    await expect(library.getByRole('heading', { name: 'Taxes' })).toBeVisible();
+    await lib('Undo').click();
+    await expect(library.getByRole('heading', { name: 'Tax Records' })).toBeVisible();
+    await expect(library.locator('.collection-queue')).toContainText('Studio');
+    await shot('independent-undo');
   } else if (phase === 'unrelated') {
     await expect(card).toContainText('No collection suggested');
     await expect(button('Save collection')).toHaveCount(0);

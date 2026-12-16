@@ -34,8 +34,14 @@ func (s *Service) CollectionReview(owner, id, collectionID string) (DocumentsSum
 		return DocumentsSummary{}, err
 	}
 	view := r.documentsSummary()
-	if collectionID != "" && (view.Group == nil || view.Group.CollectionID != collectionID) {
-		return DocumentsSummary{}, ErrWrongState
+	if collectionID != "" {
+		i := slices.IndexFunc(view.Suggestions, func(g FolderSuggestion) bool {
+			return g.Group != nil && g.Group.CollectionID == collectionID && g.Group.Action != "remove_collection"
+		})
+		if i < 0 {
+			return DocumentsSummary{}, ErrWrongState
+		}
+		view.selectSuggestion(&view.Suggestions[i])
 	}
 	r.checkCollectionFolders(a, &view)
 	return view, nil
@@ -57,11 +63,18 @@ type CollectionLocation struct {
 }
 
 func (s *Service) LocateCollectionFolder(owner, id, revision, name string) (CollectionLocation, error) {
+	return s.LocateSuggestionFolder(owner, id, revision, "", name)
+}
+
+func (s *Service) LocateSuggestionFolder(owner, id, revision, suggestionID, name string) (CollectionLocation, error) {
 	r, a, err := s.documentsSnapshot(owner, id)
 	if err != nil {
 		return CollectionLocation{}, err
 	}
 	v := r.documentsSummary()
+	if !v.target(suggestionID) {
+		return CollectionLocation{}, ErrWrongState
+	}
 	saved := v.SavedCollection()
 	if v.Revision != revision || saved == nil || !slices.Contains(saved.Folders, name) || !r.currentDocumentsFolder(a, name) {
 		return CollectionLocation{}, ErrWrongState
@@ -76,7 +89,7 @@ func (s *Service) LocateCollectionFolder(owner, id, revision, name string) (Coll
 
 // Called inside the same revision-checked update as legacy decisions. A
 // removal is a tombstone: only explicit undo can expose the saved view again.
-func (r *Record) decideCollection(a EverydayLook, view DocumentsSummary, q DocumentsChoice, now time.Time) error {
+func (r *Record) decideCollection(a EverydayLook, view DocumentsSummary, q DocumentsChoice, now time.Time, trail *decisionTrail) error {
 	d := r.DocumentsLook
 	prior := view.Group
 	next := FolderDecision{Action: q.Action, At: now}
@@ -88,14 +101,14 @@ func (r *Record) decideCollection(a EverydayLook, view DocumentsSummary, q Docum
 		if prior == nil || prior.CollectionID == "" {
 			return ErrWrongState
 		}
-		lastDecision(d.Decisions).Undone = true
+		lastDecision(*trail).Undone = true
 		return nil
 	case "remove_collection":
 		if view.SavedCollection() == nil {
 			return ErrWrongState
 		}
 		next.CollectionID = prior.CollectionID
-		d.appendDecision(next)
+		trail.add(next)
 		return nil
 	case "convert_group":
 		if prior == nil || prior.Action != "keep" {
@@ -132,10 +145,10 @@ func (r *Record) decideCollection(a EverydayLook, view DocumentsSummary, q Docum
 		return ErrWrongState
 	}
 	if next.CollectionID == "" {
-		next.CollectionID = documentsRef("folder-collection-v1", d.Binding, r.TicketID, view.Revision)
+		next.CollectionID = documentsRef("folder-collection-v1", d.Binding, r.TicketID, view.Suggestion.ID, view.Revision)
 	} else if next.Name == prior.Name && slices.Equal(next.Folders, prior.Folders) {
 		return ErrWrongState
 	}
-	d.appendDecision(next)
+	trail.add(next)
 	return nil
 }

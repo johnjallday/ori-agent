@@ -123,15 +123,15 @@ export function librarySummary(view) {
     : !view.content
       ? 'Filenames only. Content search is off.'
       : 'Search locally by filename or passage.';
+  const folders = view.folder_shelf?.items || [];
+  const keys = folders.map((_, i) => (i ? `collection-${i}` : 'collection'));
   return {
     title: 'Search documents',
     note: view.partial ? `Some sources are incomplete. ${note}` : note,
     rows: (view.recent || []).map(name => [name, 'Recently modified']),
-    collection: view.folder_shelf?.id,
+    shortcuts: Object.fromEntries(folders.map((item, i) => [keys[i], item.id])),
     links: [
-      ...(view.folder_shelf
-        ? [['collection', 'Folder collection', [view.folder_shelf.title]]]
-        : []),
+      ...folders.map((item, i) => [keys[i], 'Folder collection', [item.title]]),
       ['shelves', 'Collections', view.collections],
       ['board', 'Dates to review', view.dates]
     ]
@@ -196,7 +196,7 @@ const rooms = {
       openDocumentsLibrary(c.page, origin(), {
         quickManager: room.dir.overview_room?.kind === 'documents' ? { name: room.manager } : null,
         term: action === 'open' ? room.query?.trim() : '',
-        collection: action === 'collection' ? room.summary.collection : null,
+        collection: room.summary.shortcuts?.[action],
         room: action,
         opener: origin,
         onReturn: back
@@ -355,7 +355,8 @@ function mount(c, room) {
   let generation = 0;
   async function update(action) {
     if (room.opening) return;
-    room.opening = ['open', 'shelves', 'board', 'collection'].includes(action);
+    const shortcut = room.summary?.shortcuts?.[action];
+    room.opening = ['open', 'shelves', 'board'].includes(action) || Boolean(shortcut);
     if (room.opening) room.host.setAttribute?.('aria-busy', 'true');
     const run = ++generation;
     const valid = () => current() && run === generation;
@@ -374,12 +375,7 @@ function mount(c, room) {
       if (room.opening && !room.summary?.first) {
         if (kind === 'documents') {
           const fresh = await spec.read(room);
-          if (
-            !fresh ||
-            (action === 'collection' &&
-              (!fresh.collection || fresh.collection !== room.summary.collection))
-          )
-            throw Error();
+          if (!fresh || (shortcut && fresh.shortcuts?.[action] !== shortcut)) throw Error();
           if (!valid()) return;
         }
         spec.open(

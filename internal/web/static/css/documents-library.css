@@ -188,6 +188,30 @@
 .collection-history p {
   margin: 0.8rem 0 0;
 }
+.collection-queue {
+  display: grid;
+  gap: 0.3rem;
+  max-height: 12rem;
+  overflow: auto;
+  padding: 0.2rem;
+}
+.collection-queue button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  text-align: start;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.collection-queue span {
+  font-size: 0.8rem;
+}
+.collection-queue button[aria-pressed="true"] {
+  box-shadow: inset 0.25rem 0 var(--bs-success);
+  padding-inline-start: 1rem;
+  border-color: var(--bs-success) !important;
+}
 .folder-collection-editor {
   min-width: 0;
   padding: 1rem;

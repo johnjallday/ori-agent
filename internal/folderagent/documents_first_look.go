@@ -21,7 +21,8 @@ type DocumentsLook struct {
 	Advice    *DocumentsAdvice                   `json:"advice,omitempty"`
 	Versions  map[string]workspace.SourceVersion `json:"versions,omitempty"`
 	Favorites []string                           `json:"favorites,omitempty"`
-	Decisions []FolderDecision                   `json:"decisions,omitempty"`
+	Decisions []FolderDecision                   `json:"decisions,omitempty"` // legacy single family
+	Reviews   map[string][]FolderDecision        `json:"reviews,omitempty"`
 	Binding   string                             `json:"binding"`
 	Partial   bool                               `json:"partial,omitempty"`
 	Files     []ObservedName                     `json:"files,omitempty"`
@@ -40,11 +41,13 @@ type DocumentsListing struct {
 }
 
 type FolderSuggestion struct {
-	ID      string   `json:"id,omitempty"`
-	Local   bool     `json:"local,omitempty"`
-	Name    string   `json:"name"`
-	Folders []string `json:"folders"`
-	Reason  string   `json:"reason"`
+	Group   *FolderDecision  `json:"group,omitempty"`
+	History []FolderDecision `json:"history,omitempty"`
+	ID      string           `json:"id,omitempty"`
+	Local   bool             `json:"local,omitempty"`
+	Name    string           `json:"name"`
+	Folders []string         `json:"folders"`
+	Reason  string           `json:"reason"`
 }
 
 type DocumentsSummary struct {
@@ -71,10 +74,11 @@ type DocumentsSummary struct {
 }
 
 type DocumentsChoice struct {
-	Revision string   `json:"revision"`
-	Action   string   `json:"action"`
-	Name     string   `json:"name,omitempty"`
-	Folders  []string `json:"folders,omitempty"`
+	SuggestionID string   `json:"suggestion_id,omitempty"`
+	Revision     string   `json:"revision"`
+	Action       string   `json:"action"`
+	Name         string   `json:"name,omitempty"`
+	Folders      []string `json:"folders,omitempty"`
 }
 
 func (s *Service) currentDocumentsLook(r *Record) (EverydayLook, bool) {
@@ -211,14 +215,46 @@ func (r *Record) documentsSummary() DocumentsSummary {
 			originals[name] = witness[name]
 		}
 		g.ID = scopeHash([]any{"documents-suggestion-v1", d.Binding, r.TicketID, originals})
+		g.History = d.Reviews[g.ID]
+		if i == 0 && len(d.Decisions) > 0 {
+			g.History = d.Decisions
+		}
+		g.Group = lastDecision(g.History)
 	}
 	if len(out.Suggestions) > 0 {
-		out.Suggestion = &out.Suggestions[0]
+		out.selectSuggestion(&out.Suggestions[0])
+	} else if len(out.Folders)+len(out.Files) == 0 {
+		out.Observation = "I couldn’t see any eligible names at the top of Documents."
 	}
-	out.History = d.Decisions
-	out.Group = lastDecision(d.Decisions)
+	return out
+}
+
+// Keep the single-editor projection for existing First look clients. Only
+// accept an unaddressed mutation when the report has exactly one suggestion.
+func (out *DocumentsSummary) target(id string) bool {
+	for i := range out.Suggestions {
+		g := &out.Suggestions[i]
+		if g.ID == id || id == "" && len(out.Suggestions) == 1 {
+			out.selectSuggestion(g)
+			return true
+		}
+	}
+	return false
+}
+
+func (out *DocumentsSummary) selectSuggestion(g *FolderSuggestion) {
+	out.Suggestion, out.Group, out.History = g, g.Group, g.History
+	out.GroupName, out.Members = g.Name, g.Folders
+	if len(out.Suggestions) > 1 {
+		out.Observation = g.Reason
+		if g.Local {
+			out.Prefix = g.Name
+		} else {
+			out.Prefix = ""
+		}
+	}
 	if out.Group != nil {
-		out.Question, out.Next, out.Basis = "", nil, ""
+		out.Question, out.Next = "", nil
 	}
 	switch {
 	case out.Group != nil && out.Group.Action == "remove_collection":
@@ -230,10 +266,7 @@ func (r *Record) documentsSummary() DocumentsSummary {
 	case out.Group != nil:
 		out.Observation = "I’ve left the folders separate, as you chose."
 		out.Members, out.Prefix, out.GroupName = nil, "", ""
-	case len(out.Folders)+len(out.Files) == 0:
-		out.Observation = "I couldn’t see any eligible names at the top of Documents."
 	}
-	return out
 }
 
 func (s *Service) documentsSnapshot(owner, id string) (*Record, EverydayLook, error) {
@@ -273,6 +306,16 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 	if view.Revision != q.Revision {
 		return no, ErrWrongState
 	}
+	switch q.Action {
+	case "review_names", "list", "favorite", "unfavorite":
+		if q.SuggestionID != "" {
+			return no, ErrWrongState
+		}
+	default:
+		if !view.target(q.SuggestionID) {
+			return no, ErrWrongState
+		}
+	}
 	var advice *DocumentsAdvice
 	if q.Action == "review_names" {
 		if !view.CanAsk {
@@ -305,7 +348,20 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 			return live.DocumentsLook.changeFavorite(q)
 		}
 		if q.Action != "list" {
-			return live.decideGroup(a, view, q, s.deps.Now().UTC())
+			d := live.DocumentsLook
+			if d.Reviews == nil {
+				d.Reviews = make(map[string][]FolderDecision)
+			}
+			if len(d.Decisions) > 0 {
+				d.Reviews[view.Suggestions[0].ID], d.Decisions = d.Decisions, nil
+			}
+			key := view.Suggestion.ID
+			history := decisionTrail(d.Reviews[key])
+			if err := live.decideGroup(a, view, q, s.deps.Now().UTC(), &history); err != nil {
+				return err
+			}
+			d.Reviews[key] = history
+			return nil
 		}
 		if live.DocumentsLook.Listed == nil {
 			live.DocumentsLook.Listed = make(map[string]DocumentsListing)
@@ -323,6 +379,9 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 		return no, err
 	}
 	next := updated.documentsSummary()
+	if q.SuggestionID != "" {
+		next.target(q.SuggestionID)
+	}
 	if q.CollectionAction() {
 		// Undo may restore broken links, never a right to use their replacements.
 		updated.checkCollectionFolders(a, &next)

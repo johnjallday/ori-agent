@@ -297,8 +297,7 @@ export function libraryDesk(ui) {
         const list = result.folders || [],
           names = scopeNames(list);
         const grants = list.filter(f => f.epoch);
-        const shelf = result.folder_shelf;
-        if (shelf) {
+        for (const shelf of result.folder_shelf?.items || []) {
           const match = node('article', 'Folder collection');
           match.append(button(shelf.title, () => ui.collection(shelf.id)));
           body.append(match);

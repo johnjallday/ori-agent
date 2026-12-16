@@ -239,7 +239,7 @@ func (out *DocumentsSummary) applyAdvice(d *DocumentsLook) {
 		}
 		return
 	}
-	out.CanAsk = len(d.Decisions) == 0
+	out.CanAsk = len(d.Decisions) == 0 && len(d.Reviews) == 0
 	out.Basis = "Local summary · no model review."
 	if a != nil {
 		out.Basis = "Local summary · " + a.Problem
