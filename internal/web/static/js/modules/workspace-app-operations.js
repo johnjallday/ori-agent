@@ -256,6 +256,20 @@ export function operations(ui, state) {
   async function ask(text) {
     if (!text.trim() || !(await current())) return;
     box.value = '';
+    if (
+      !pending &&
+      !externalAction(text) &&
+      /\b(?:teach|open|show|update|refresh|read)\b.*\bbrowser\b/i.test(text)
+    ) {
+      reset();
+      const panel = document.querySelector('#source-controls .browser-reader');
+      if (panel) revealPrivate(panel, ui.report);
+      else
+        result.append(
+          note('Browser reading is unavailable here. Use manual entry or a local file.')
+        );
+      return;
+    }
     const intent = connectionIntent(text);
     if (intent && !pending) {
       reset();

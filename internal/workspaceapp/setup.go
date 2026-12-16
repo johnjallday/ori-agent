@@ -105,6 +105,9 @@ func (s *State) configureAccount(c command) error {
 		p.Accounts = append(p.Accounts, account{ID: uuid.NewString(), Name: name, Kind: kind})
 	} else {
 		p.Accounts[at].Name = name
+		if s.Browser != nil && s.Browser.Parent == c.ID {
+			s.Browser.Name = name
+		}
 		for _, r := range s.Records {
 			if r.Parent == c.ID {
 				// Preserve the original adapter binding on pre-reconciliation

@@ -74,7 +74,7 @@ func (h *Handler) Surface(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := request.Command
-	if c.Destination != "" || c.Vault == "" || !fileAction(c.Action) && !slices.Contains([]string{"start", "open", "access", "connection", "check-record", "confirm-record", "setup", "expense", "save", "delete", "complete", "tool", "calculate", "schedule", "pause", "resume", "run", "cancel", "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke", "reviewed", "due", "merchant", "keep-evidence", "link-charge", "package", "unpack", "rollback", "apply", "propose"}, c.Action) {
+	if c.Destination != "" || c.Vault == "" || !fileAction(c.Action) && !slices.Contains([]string{"start", "open", "access", "connection", "browser", "check-record", "confirm-record", "setup", "expense", "save", "delete", "complete", "tool", "calculate", "schedule", "pause", "resume", "run", "cancel", "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke", "reviewed", "due", "merchant", "keep-evidence", "link-charge", "package", "unpack", "rollback", "apply", "propose"}, c.Action) {
 		deny()
 		return
 	}

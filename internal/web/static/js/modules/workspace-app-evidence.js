@@ -189,7 +189,7 @@ export function evidenceControls(ui, info, state) {
         applied('merchant') ||
         charge.merchant;
       const edit = details(
-        `${charge.ref} · ${shown} · ${price(charge.cents)} · ${charge.pending ? 'Pending' : 'Posted'}`
+        `${charge.ref} · ${shown} · ${price(charge.cents)} · ${proof.origins?.[charge.ref] === 'Browser' ? 'Observed · unverified' : charge.pending ? 'Pending' : 'Posted'}`
       );
       edit.dataset.ref = charge.ref;
       const merchant = input(shown);

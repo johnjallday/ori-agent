@@ -136,6 +136,13 @@ func (r *Record) mergePurchases(charges []Charge, event *sourceEvent, portal boo
 		at := slices.IndexFunc(proof.Charges, func(old Charge) bool { return old.Ref == c.Ref })
 		file := event.Source == "PDF" || event.Source == "CSV"
 		if at < 0 {
+			if file && !strings.HasPrefix(c.Ref, "distinct-") {
+				for _, old := range proof.Charges {
+					if proof.Origins[old.Ref] == browserSource && overlaps(old, c) {
+						return nil, fmt.Errorf("possible browser overlap. Use reference %s for the same purchase or prefix the file reference with distinct- for a different one", old.Ref)
+					}
+				}
+			}
 			// A file and Bridge do not share a reference namespace. Make
 			// the owner resolve overlap in the editable file worksheet.
 			if file && len(proof.Feed) > 0 && !strings.HasPrefix(c.Ref, "distinct-") {
@@ -176,7 +183,7 @@ func (r *Record) mergePurchases(charges []Charge, event *sourceEvent, portal boo
 		}
 		old := proof.Charges[at]
 		if old == c || !old.Pending && c.Pending && old.Cents == c.Cents && strings.EqualFold(old.Merchant, c.Merchant) {
-			if (portal || file && proof.Origins[c.Ref] == bridgeSource) && old == c {
+			if (portal || file && (proof.Origins[c.Ref] == bridgeSource || proof.Origins[c.Ref] == browserSource)) && old == c {
 				proof.Origins[c.Ref] = event.Source
 			}
 			lines = append(lines, "Already saved · "+label)

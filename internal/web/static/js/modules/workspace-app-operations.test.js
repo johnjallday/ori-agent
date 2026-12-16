@@ -12,6 +12,8 @@ test('uses active capabilities rather than treating a view request as design', (
   assert.equal(operationRoute('The blue one', true), 'choose');
   assert.equal(operationRoute('I only borrow', false, true), '');
   for (const text of [
+    'Teach a browser source',
+    'Update my browser source',
     'Show my spending chart',
     'What got more expensive?',
     'Is there anything unusual this month?',

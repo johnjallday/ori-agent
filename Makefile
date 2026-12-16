@@ -92,6 +92,15 @@ menubar: ## Build the menu bar app
 	$(GOBUILD) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(MENUBAR_BINARY_NAME) ./cmd/menubar
 	@echo "$(GREEN)✓ Build complete: $(BUILD_DIR)/$(MENUBAR_BINARY_NAME)$(NC)"
 
+.PHONY: reader reader-test
+reader: ## Build the offline supervised browser beside the server (Apple Silicon)
+	@mkdir -p bin
+	xcrun swiftc -target arm64-apple-macos13.0 cmd/supervised-reader/*.swift -o bin/ori-reader
+
+reader-test: reader ## Exercise the real WebKit helper on a logged-in Mac
+	xcrun swiftc -target arm64-apple-macos13.0 -D READER_TEST cmd/supervised-reader/*.swift tests/helpers/browser-owner.swift -o bin/ori-reader-test
+	python3 scripts/test-supervised-reader.py -v
+
 calendar-helper: ## Build the helper that reads this Mac's calendars (bin/, beside the server)
 	@echo "$(BLUE)Building calendar helper...$(NC)"
 	$(GOBUILD) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(CALENDAR_HELPER_BINARY_NAME) ./cmd/calendar-helper
