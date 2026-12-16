@@ -249,17 +249,26 @@ func (r Record) comparableCharge(c Charge) bool {
 	return !c.Pending && (!linked || !link.Excluded && link.Posting == c)
 }
 
-// Only compare adjacent, reviewed months with a unique comparable posting.
-func (s State) insights(r Record) []string {
+// A candidate is a comparison of posted charges, not a subscription or a
+// prediction. Both the ledger and private questions use these same checks.
+type recurringCandidate struct {
+	PriorID  string `json:"prior_id"`
+	Merchant string `json:"merchant"`
+	Before   Charge `json:"before"`
+	After    Charge `json:"after"`
+}
+
+func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
+	var candidates []recurringCandidate
 	var lines []string
 	if r.Evidence == nil {
-		return nil
+		return nil, nil
 	}
 	if r.Deposit {
 		if r.Values["Balance"] == "" {
-			return []string{"Missing statement balance"}
+			return []string{"Missing statement balance"}, nil
 		}
-		return []string{"Deposit balance · not spending"}
+		return []string{"Deposit balance · not spending"}, nil
 	}
 	if amount, ok := r.remaining(); ok {
 		lines = append(lines, "Still owed · "+money(amount))
@@ -311,10 +320,14 @@ func (s State) insights(r Record) []string {
 					matches = append(matches, before)
 				}
 			}
-			if len(matches) == 1 && c.Cents > matches[0].Cents {
+			if len(matches) != 1 {
+				continue
+			}
+			candidates = append(candidates, recurringCandidate{old.ID, name, matches[0], c})
+			if c.Cents > matches[0].Cents {
 				lines = append(lines, fmt.Sprintf("Price increase · %s · %s %s (%s) → %s (%s)", name, previous, money(matches[0].Cents), matches[0].Ref, money(c.Cents), c.Ref))
 			}
 		}
 	}
-	return lines
+	return lines, candidates
 }

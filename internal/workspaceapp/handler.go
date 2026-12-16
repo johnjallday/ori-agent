@@ -45,6 +45,7 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	surface     string            // Set only after authenticating an opaque Overview document.
 	Collection  string            `json:"collection,omitempty"`
 	Parent      string            `json:"parent,omitempty"`
 	Selected    string            `json:"selected,omitempty"`
@@ -78,16 +79,17 @@ type choice struct {
 }
 type response struct {
 	State
-	Changes  []string                     `json:"changes,omitempty"`
-	Facts    map[string]statementFacts    `json:"facts,omitempty"`
-	Pages    map[string]map[string]string `json:"pages,omitempty"`
-	Insights map[string][]string          `json:"insights,omitempty"`
-	Revision int64                        `json:"revision"`
-	Proposal *Design                      `json:"proposal,omitempty"`
-	Sample   map[string]string            `json:"sample,omitempty"`
-	Results  map[string]string            `json:"results,omitempty"`
-	Example  string                       `json:"example,omitempty"`
-	Review   string                       `json:"review,omitempty"`
+	Changes    []string                        `json:"changes,omitempty"`
+	Facts      map[string]statementFacts       `json:"facts,omitempty"`
+	Pages      map[string]map[string]string    `json:"pages,omitempty"`
+	Insights   map[string][]string             `json:"insights,omitempty"`
+	Candidates map[string][]recurringCandidate `json:"candidates,omitempty"`
+	Revision   int64                           `json:"revision"`
+	Proposal   *Design                         `json:"proposal,omitempty"`
+	Sample     map[string]string               `json:"sample,omitempty"`
+	Results    map[string]string               `json:"results,omitempty"`
+	Example    string                          `json:"example,omitempty"`
+	Review     string                          `json:"review,omitempty"`
 }
 
 func (h *Handler) resolve(ctx context.Context, owner, id string, auto bool) (*workspace.Workspace, error) {
@@ -120,9 +122,10 @@ func (out response) render(w http.ResponseWriter) {
 	if out.Active != nil && out.Active.Statements {
 		out.Insights = map[string][]string{}
 		out.Facts = map[string]statementFacts{}
+		out.Candidates = map[string][]recurringCandidate{}
 		out.Pages = map[string]map[string]string{}
 		for _, r := range out.Records {
-			out.Insights[r.ID] = out.insights(r)
+			out.Insights[r.ID], out.Candidates[r.ID] = out.statementInsights(r)
 			out.Facts[r.ID] = out.facts(r)
 		}
 		for _, p := range out.Sources {
@@ -193,7 +196,8 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		}
 		choices := []choice{}
 		for _, v := range items {
-			choices = append(choices, choice{v.ID, v.Name, h.viewID(owner, ws.ID, v.ID)})
+			_, epoch := h.Vault.WorkspaceView(ctx, v.ID)
+			choices = append(choices, choice{v.ID, v.Name, h.viewID(owner, ws.ID, v.ID, epoch)})
 		}
 		goal := ""
 		if p := ws.GetTemplateProvenance(); p != nil && p.BuildSummary != nil {
@@ -302,6 +306,33 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		send(w, preview)
 		return
 	}
+	// The owner confirmed a snapshot of the private controls. Validate it
+	// on a disposable decoded state before issuing a receipt; a changed
+	// target, frame, revision, or value invalidates that receipt. Only the
+	// second request reaches the normal encrypted compare-and-swap below.
+	checking := c.Action == "check-record"
+	var receipt string
+	if checking || c.Action == "confirm-record" {
+		if c.surface == "" || out.Active == nil {
+			conflict(w)
+			return
+		}
+		binding, _ := json.Marshal([]any{ws.Version, c.Revision, c.Mode, c.Collection, c.Parent, c.ID, c.Values})
+		receipt = h.frameMAC("record/v1", c.surface, owner, ws.ID, c.Vault, string(binding))
+		if !checking && !hmac.Equal([]byte(c.Review), []byte(receipt)) {
+			conflict(w)
+			return
+		}
+		c.Action, c.Mode = c.Mode, ""
+		switch c.Action {
+		case "save", "expense", "reviewed", "due":
+		case "link-charge":
+			c.Mode = "include"
+		default:
+			bad(w, 400, "Unsupported record change.")
+			return
+		}
+	}
 	out.Calculated = nil
 	switch c.Action {
 	case "schedule", "pause", "resume", "cancel":
@@ -404,6 +435,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	}
 	if err != nil {
 		bad(w, 422, err.Error())
+		return
+	}
+	if checking {
+		send(w, map[string]string{"review": receipt})
 		return
 	}
 	current, err := h.resolve(ctx, owner, c.Workspace, false)

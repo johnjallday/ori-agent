@@ -415,7 +415,7 @@ export function createRecipientController({
     session = { workspaceId: text(workspaceId), id: real, title: real ? text(title) : '' };
     for (const listener of sessionListeners) {
       try {
-        listener({ ...session });
+        listener({ ...session, fresh: id === NEW_CONVERSATION_MARK });
       } catch (_) {
         // A strip that fails to render never stops the conversation.
       }

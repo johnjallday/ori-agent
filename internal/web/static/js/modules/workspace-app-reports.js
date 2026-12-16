@@ -1,6 +1,6 @@
 // Trusted private document only. No queries, templates, expressions or actions
 // supplied by the designer. Use integer units through aggregation and display.
-function format(value, scale = 2) {
+export function format(value, scale = 2) {
   const digits = (value < 0n ? -value : value).toString().padStart(scale + 1, '0');
   const decimal = scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits;
   return (
@@ -12,16 +12,16 @@ function units(text) {
   const [whole, fraction = ''] = text.split('.');
   return BigInt(whole + fraction.padEnd(4, '0'));
 }
-function previous(month) {
+export function previous(month) {
   if (!month) return '';
   const [y, m] = month.split('-').map(Number);
   return `${String(m === 1 ? y - 1 : y).padStart(4, '0')}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}`;
 }
-const account = r => r.parent || JSON.stringify([r.source, r.values.Account]);
+export const account = r => r.parent || JSON.stringify([r.source, r.values.Account]);
 const accountName = r => `${r.values.Account} · ${r.source}`;
 // Configured identities plus legacy/source records. Discovery targets are
 // deliberately not accounts; an absent statement still belongs in coverage.
-function knownAccounts(state) {
+export function knownAccounts(state) {
   const result = new Map((state.records || []).map(r => [account(r), accountName(r)]));
   for (const a of state.setup?.accounts || []) result.set(a.id, `${a.name} · ${a.kind}`);
   return result;
@@ -57,7 +57,7 @@ export function statementPeriod(state, month, source = '') {
     }
     evidence.push({
       id: r.id,
-      label: `${accountName(r)} · ${month} · ${balance} · ${reviewed ? 'Reviewed' : 'Unreviewed'}`
+      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}`
     });
     if (!reviewed || remaining == null || !postings.some(p => p.status === 'Linked'))
       comparable = false;
@@ -144,13 +144,17 @@ export function collectionPeriod(
   return { items, gaps };
 }
 
-export function reportControls({ el, field, row, note, button, details, input, select }, state) {
+export function reportControls(
+  { el, field, row, note, button, details, input, select, selectRecord },
+  state
+) {
   function trace(target, items) {
     for (const { id, label } of items) {
       if (!id) target.append(note(label));
       else
         target.append(
           button(label, () => {
+            if (selectRecord) return selectRecord(id);
             const record = [...document.querySelectorAll('article[data-decision]')].find(
               a => a.dataset.decision === id
             );
@@ -360,5 +364,5 @@ export function reportControls({ el, field, row, note, button, details, input, s
     update();
     return panel;
   }
-  return { grouped, statements };
+  return { grouped, statements, chart };
 }
