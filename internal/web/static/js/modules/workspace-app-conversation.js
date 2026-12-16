@@ -438,7 +438,7 @@ export function operationRoute(text, hasRecords, designing = false) {
   // Intercept sensitive questions even while designing or when the Vault is
   // locked. Never let a failed private route turn into a model request.
   if (
-    /\b(?:simplefin|(?:update|refresh) (?:all )?(?:my |the )?(?:accounts|cards)|last refreshed|accounts need attention)\b/i.test(
+    /\b(?:simplefin|(?:teach|update|refresh|read|open|show)\b.*\bbrowser|browser (?:source|procedure|read)|(?:update|refresh) (?:all )?(?:my |the )?(?:accounts|cards)|last refreshed|accounts need attention)\b/i.test(
       goal
     )
   )

@@ -87,6 +87,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .source-connections,
+.browser-reader,
 .file-import {
   scroll-margin-block-start: 5rem;
   margin-top: 1rem;
@@ -102,6 +103,7 @@ body {
 .source-connections label {
   margin-block: 0.65rem;
 }
+.browser-reader :is(select, label, button),
 .source-connections :is(input, select, label, button),
 .file-import :is(input, select, label, button) {
   min-width: 0;

@@ -300,6 +300,9 @@ func (h *Handler) store(ctx context.Context, owner string, c command, s *State, 
 		return 0, errRoutine
 	}
 	_, n, e := h.Vault.WorkspaceApp(ctx, c.Vault, owner, c.Workspace, c.Revision, b)
+	if e == nil {
+		h.browser.changed(owner, c, n)
+	}
 	return n, e
 }
 

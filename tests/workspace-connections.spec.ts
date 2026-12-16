@@ -82,6 +82,12 @@ test('private owner reviews Bridge reads before saving', async ({
       await press('Save account');
     }
     await expand('Sources & privacy');
+    if (process.env.ORI_DISABLE_READER === '1') {
+      const browser = pane.locator('.browser-reader');
+      await expect(browser).toContainText('Browser unavailable');
+      await expect(browser.getByRole('button')).toHaveCount(0);
+      await snap('unavailable', browser);
+    }
     await press('Manage connections');
     await expect(panel).toContainText('Not connected');
     await snap('sources');

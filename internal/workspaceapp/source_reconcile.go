@@ -249,6 +249,9 @@ func (s *State) applyObservation(r *Record, c Charge, m feedMatch, add, known bo
 				next := c
 				next.Ref = old.Ref
 				e.Charges[at] = next
+				if e.Origins[old.Ref] == browserSource {
+					e.Origins[old.Ref] = bridgeSource
+				}
 				e.IssuerComplete = false
 				r.reopen()
 				label = "Pending → posted · " + old.Ref

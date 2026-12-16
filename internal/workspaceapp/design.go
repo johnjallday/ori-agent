@@ -53,6 +53,7 @@ type Record struct {
 }
 
 type State struct {
+	Browser       *browserProcedure         `json:"browser,omitempty"`
 	DecisionLinks map[string]string         `json:"decision_links,omitempty"`
 	Reviews       map[string]string         `json:"reviews,omitempty"`
 	Rules         []preference              `json:"rules,omitempty"`

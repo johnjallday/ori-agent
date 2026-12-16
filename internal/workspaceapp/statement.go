@@ -171,7 +171,7 @@ func (s *State) editStatement(id string, values map[string]string, parent string
 		if !same {
 			continue
 		}
-		if old.Parent != parent || old.Deposit != deposit || old.ID != id || !slices.Contains([]string{"Manual", "PDF", "CSV"}, old.Source) {
+		if old.Parent != parent || old.Deposit != deposit || old.ID != id || !slices.Contains([]string{"Manual", "PDF", "CSV", browserSource}, old.Source) {
 			return errors.New("a statement already exists. Correct the original instead")
 		}
 		if old.Values["Balance"] != "" && values["Balance"] == "" {
