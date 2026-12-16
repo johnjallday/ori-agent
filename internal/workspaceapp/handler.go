@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	File        *fileRequest      `json:"file,omitempty"`
 	epoch       uint64            // Pinned by the authenticated request, never supplied by the client.
 	Scope       string            `json:"scope,omitempty"`
 	surface     string            // Set only after authenticating an opaque Overview document.
@@ -152,6 +154,21 @@ func send(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
 }
+
+// Only explicit local file requests get a larger envelope (base64 PDF).
+// Do not relax ordinary command or design limits to accommodate uploads.
+func decodePrivate(w http.ResponseWriter, r *http.Request, dst any, c *command) bool {
+	_, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	large := params["profile"] == "local-file"
+	limit := int64(64 << 10)
+	if large {
+		limit = 6 << 20
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF && (!large || fileAction(c.Action)) && (c.File == nil || fileAction(c.Action))
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	owner, err := learningmissionshttp.LocalOwner(r, h.Users, true)
@@ -160,9 +177,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var c command
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF {
+	if !decodePrivate(w, r, &c, &c) {
 		bad(w, 400, "Invalid request.")
 		return
 	}
@@ -260,6 +275,9 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		conflict(w)
 		return
 	}
+	if fileAction(c.Action) && !h.handleFile(w, r, owner, ws, c, &out) {
+		return
+	}
 	if c.Action == "calculate" {
 		results, e := out.calculate(ctx, time.Now(), h.Isolation)
 		if e != nil {
@@ -348,6 +366,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	}
 	out.Calculated = nil
 	switch c.Action {
+	case "save-file": // Already validated and staged by handleFile.
 	case "schedule", "pause", "resume", "cancel":
 		err = out.schedule(c, time.Now().UTC())
 	case "run":

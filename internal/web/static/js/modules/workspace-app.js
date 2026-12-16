@@ -1,4 +1,5 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
+import { fileControls } from './workspace-app-files.js';
 import { setupPanel } from './workspace-app-setup.js';
 import { operations } from './workspace-app-operations.js';
 import { evidenceControls } from './workspace-app-evidence.js';
@@ -121,7 +122,10 @@ async function request(action, params = {}) {
   const result = await fetch(proof ? '/api/workspace-surface' : '/api/workspace-app', {
     method: 'POST',
     credentials: proof ? 'omit' : 'same-origin',
-    headers: { 'Content-Type': proof ? 'text/plain' : 'application/json' },
+    headers: {
+      'Content-Type':
+        (proof ? 'text/plain' : 'application/json') + (params.file ? ';profile=local-file' : '')
+    },
     cache: 'no-store',
     body: JSON.stringify(proof ? { proof, command } : command)
   });
@@ -605,6 +609,14 @@ function sourceInfo(d) {
           : 'Optional fictional portal · Statements only. Review the site and fields before testing. No live accounts, sign-in or payments.'
       )
     );
+  pane.append(
+    fileControls(
+      { el, field, row, note, button, input, select, request, change },
+      state,
+      d,
+      d.name ? parentChoices() : []
+    )
+  );
   return pane;
 }
 function records(col) {
@@ -767,7 +779,9 @@ function records(col) {
         `${record.source} · ${new Date(record.updated).toLocaleString()}${record.corrected ? ' · Corrected' : ''}`
       ),
       row(
-        ...(record.source === 'Manual' ? [button('Correct', () => recordEditor(record, col))] : []),
+        ...(record.source === 'Manual' || !d.statements
+          ? [button('Correct', () => recordEditor(record, col))]
+          : []),
         button('Delete', () => {
           if (proof) {
             if (article.querySelector('[data-delete-confirm]')) return;
