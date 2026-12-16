@@ -80,6 +80,15 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
     if (data.partial)
       panel.append(node('p', 'Partial view. Some names were skipped or beyond the listing limit.'));
     if (data.basis) panel.append(node('p', data.basis, 'form-text'));
+    if (data.suggestions?.length > 1) {
+      const list = node('ol', '', 'collection-queue');
+      for (const suggestion of data.suggestions) {
+        const item = node('li', '');
+        item.append(node('strong', suggestion.name), node('p', suggestion.reason, 'form-text'));
+        list.append(item);
+      }
+      panel.append(list);
+    }
     renderGroup({
       panel,
       node,

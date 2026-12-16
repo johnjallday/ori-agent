@@ -8,7 +8,8 @@ import { installLocalCdn } from './helpers/offline-cdn';
 
 const sandbox = process.env.ORI_COLLECTION_DEMO;
 const phase = process.env.ORI_COLLECTION_PHASE;
-const evidence = 'tasks/evidence-documents-folder-collections';
+const evidence =
+  process.env.ORI_COLLECTION_EVIDENCE || 'tasks/evidence-progressive-collection-discovery';
 const music = ['FabFilter', 'Native Instruments', 'Pro Tools', 'Universal Audio'];
 const all = [
   ...music,
@@ -51,7 +52,11 @@ test('First look and Library share a single decision without a filename grant', 
   const lib = (name: string) => library.getByRole('button', { name, exact: true });
   const shot = (name: string) => page.screenshot({ path: `${evidence}/${name}.png` });
   const names =
-    phase === 'conversion' || phase === 'unavailable' ? ['UAD A', 'UAD B', 'UAD C', 'Spare'] : all;
+    phase === 'discovery'
+      ? [...music, 'Flights', 'Hotels', 'W2', 'Tax Returns', 'Other'].sort()
+      : phase === 'conversion' || phase === 'unavailable'
+        ? ['UAD A', 'UAD B', 'UAD C', 'Spare']
+        : all;
   const musicFixture = phase === 'music' || phase === 'skip';
   const metadata = async () =>
     Promise.all(
@@ -84,6 +89,25 @@ test('First look and Library share a single decision without a filename grant', 
       animations: 'disabled'
     });
   };
+  if (phase === 'discovery') {
+    const group = (name: string, members: string[], reason: string) => ({
+      name,
+      folders: members.map(f => names.indexOf(f) + 1),
+      reason
+    });
+    stop = await startJanitorBuildModel({
+      nonBuildReply: {
+        observation: 'FabFilter and Pro Tools are music tools.',
+        question: 'Do you look for instruments together?',
+        next: [1],
+        groups: [
+          group('Music Production', music, 'FabFilter and Pro Tools are music tools.'),
+          group('Travel', ['Flights', 'Hotels'], 'Flights and Hotels are bookings.'),
+          group('Tax Records', ['Tax Returns', 'W2'], 'Tax Returns and W2 refer to tax forms.')
+        ]
+      }
+    });
+  }
   if (musicFixture) {
     expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
     const ids = music.map(name => names.indexOf(name) + 1);
@@ -212,7 +236,7 @@ test('First look and Library share a single decision without a filename grant', 
     return;
   }
   await freshGuidedHQ(request);
-  if (musicFixture) {
+  if (musicFixture || phase === 'discovery') {
     const model = await request.post('/api/settings/system-model', {
       data: { provider: 'lmstudio', model: 'ori-synthetic-model' }
     });
@@ -251,7 +275,12 @@ test('First look and Library share a single decision without a filename grant', 
   await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
   await manager.click();
   await expect(card).toContainText('folders not listed inside');
-  if (phase === 'unrelated') {
+  if (phase === 'discovery') {
+    for (const title of ['Music Production', 'Travel', 'Tax Records'])
+      await expect(card).toContainText(title);
+    await expect(card).toContainText('Flights and Hotels are bookings.');
+    await shot('discovery');
+  } else if (phase === 'unrelated') {
     await expect(card).toContainText('No collection suggested');
     await expect(button('Save collection')).toHaveCount(0);
     await shot('no-suggestion');

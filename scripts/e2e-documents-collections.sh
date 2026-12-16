@@ -6,7 +6,7 @@ port="${1:-18931}"
 journey="${2:-conversion}"
 case "$journey" in
 	conversion|unavailable|unrelated) ;;
-	music|skip) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
+	music|skip|discovery) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
 	*) exit 2 ;;
 esac
 [[ $(uname -s) == Darwin && "$port" =~ ^[0-9]+$ ]] || exit 2

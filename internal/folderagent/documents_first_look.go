@@ -40,12 +40,15 @@ type DocumentsListing struct {
 }
 
 type FolderSuggestion struct {
+	ID      string   `json:"id,omitempty"`
+	Local   bool     `json:"local,omitempty"`
 	Name    string   `json:"name"`
 	Folders []string `json:"folders"`
 	Reason  string   `json:"reason"`
 }
 
 type DocumentsSummary struct {
+	Suggestions []FolderSuggestion          `json:"suggestions,omitempty"`
 	Suggestion  *FolderSuggestion           `json:"suggestion,omitempty"`
 	Favorites   []string                    `json:"favorites,omitempty"`
 	ObservedAt  time.Time                   `json:"observed_at"`
@@ -149,7 +152,7 @@ func (r *Record) documentsFolders() []string {
 // The repeated-word fallback also preserves the membership of decisions saved
 // before model reviews existed. Never silently reinterpret a correction.
 func (out *DocumentsSummary) localGroup() {
-	families := make(map[string][]string)
+	families := make(map[string]*FolderSuggestion)
 	for _, name := range out.Folders {
 		words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 		if len(words) == 0 {
@@ -160,13 +163,30 @@ func (out *DocumentsSummary) localGroup() {
 		if len([]rune(word)) < 3 || !strings.ContainsFunc(word, unicode.IsLetter) || slices.Contains([]string{"new", "untitled", "copy", "folder", "the"}, key) {
 			continue
 		}
-		families[key] = append(families[key], name)
-		if len(families[key]) >= 3 && len(families[key]) > len(out.Members) {
-			out.Prefix, out.Members = word, families[key]
+		if families[key] == nil {
+			families[key] = &FolderSuggestion{Local: true}
 		}
+		family := families[key]
+		family.Name = word
+		family.Folders = append(family.Folders, name)
 	}
-	if len(out.Members) > 0 {
-		out.Observation = fmt.Sprintf("%d folders start with “%s”. A single shortcut could make them easier to find together.", len(out.Members), out.Prefix)
+	for _, family := range families {
+		if len(family.Folders) < 3 {
+			continue
+		}
+		family.Reason = fmt.Sprintf("%d folders start with “%s”. A single shortcut could make them easier to find together.", len(family.Folders), family.Name)
+		out.Suggestions = append(out.Suggestions, *family)
+	}
+	// Preserve the old winner: the first family to reach the largest size.
+	slices.SortFunc(out.Suggestions, func(a, b FolderSuggestion) int {
+		if len(a.Folders) != len(b.Folders) {
+			return len(b.Folders) - len(a.Folders)
+		}
+		return strings.Compare(a.Folders[len(a.Folders)-1], b.Folders[len(b.Folders)-1])
+	})
+	if len(out.Suggestions) > 0 {
+		first := out.Suggestions[0]
+		out.Prefix, out.Members, out.Observation = first.Name, first.Folders, first.Reason
 	}
 }
 
@@ -178,12 +198,22 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		out.localGroup()
 	}
 	out.applyAdvice(d)
-	if len(d.Decisions) > 0 && len(out.Members) > 0 {
-		name := out.GroupName
-		if name == "" {
-			name = out.Prefix
+	// Membership, not a model's order, title or explanation, identifies the
+	// suggestion. Never return the underlying folder witnesses to the client.
+	witness := make(map[string]string, len(out.Folders))
+	for _, folder := range r.Map.Folders {
+		witness[folder.Path] = folder.BranchWitness
+	}
+	for i := range out.Suggestions {
+		g := &out.Suggestions[i]
+		originals := make(map[string]string, len(g.Folders))
+		for _, name := range g.Folders {
+			originals[name] = witness[name]
 		}
-		out.Suggestion = &FolderSuggestion{Name: name, Folders: out.Members, Reason: out.Observation}
+		g.ID = scopeHash([]any{"documents-suggestion-v1", d.Binding, r.TicketID, originals})
+	}
+	if len(out.Suggestions) > 0 {
+		out.Suggestion = &out.Suggestions[0]
 	}
 	out.History = d.Decisions
 	out.Group = lastDecision(d.Decisions)
