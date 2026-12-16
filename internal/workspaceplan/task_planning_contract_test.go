@@ -139,6 +139,65 @@ func TestTaskPlanningSecondReadPrecedesEveryPR(t *testing.T) {
 	}
 }
 
+// A person checks a PR by clicking through the running branch on their own
+// Mac. The PR body's three headings are spelled exactly because tools find
+// them by name, and the user-level task-scribe takes the shape of the PR body
+// and the test guide from the passage that names both, so the file names and
+// both phrases stay in one section.
+func TestTaskPlanningPRBodyCarriesWhatAPersonChecksOnTheirMac(t *testing.T) {
+	section := protocolSection(t, "PR body and manual test guide")
+	previous := -1
+	// The numbered list defines the body; the headings appear again in prose.
+	for _, heading := range []string{"1. `## Second read`:", "2. `## Start`:", "3. `## Try on this Mac`:"} {
+		index := strings.Index(section, heading)
+		if index < 0 || index <= previous {
+			t.Errorf("missing or out-of-order PR body heading: %s", heading)
+		}
+		previous = index
+	}
+	for _, required := range []string{
+		"PR body",
+		"manual test guide",
+		"`tasks/pr-body-<feature>.md`",
+		"`tasks/test-guide-<feature>.md`",
+		"keeps its name and place",
+		"word for word as in the PR body",
+		"exactly `Empty` or `On Boarded`",
+		"onboarding done, assistant hired, default model set and HQ built",
+		"always `Empty`",
+		"`CLAUDE.md` says how to start a branch",
+		"four or five numbered steps",
+		"most important first",
+		"never fixture names",
+		"an awkward case",
+		"cannot be reached by hand",
+		"never in the Try list",
+	} {
+		if !strings.Contains(section, required) {
+			t.Errorf("PR body and manual test guide are missing %q", required)
+		}
+	}
+	// The six-part guide is replaced, not kept beside the new shape.
+	if strings.Contains(section, "Explicitly out-of-scope behavior") {
+		t.Error("the manual test guide still carries its old six-part structure")
+	}
+	// On Boarded is a named start; the switch that makes it belongs to the
+	// branch-server guidance in CLAUDE.md, so the protocol never names one.
+	if strings.Contains(taskPlanningProtocol(t), "ORI_BRANCH") {
+		t.Error("the protocol names a branch-server switch; point at CLAUDE.md instead")
+	}
+
+	execution := protocolSection(t, "Continuous execution")
+	for _, required := range []string{
+		"the body's three sections filled in",
+		"--body-file tasks/pr-body-<feature>.md",
+	} {
+		if !strings.Contains(execution, required) {
+			t.Errorf("the PR readiness gate is missing %q", required)
+		}
+	}
+}
+
 func TestTaskPlanningScopesValidationWithoutDeferringRiskChecks(t *testing.T) {
 	protocol := taskPlanningProtocol(t)
 	for _, tc := range []struct {

@@ -230,8 +230,8 @@ These apply to every feature and are not written into its task list.
   (_Findings log_).
 - **The delivery group:** the acceptance demo and complete user journeys; the
   _Second read_ of the committed branch and the fixes it calls for; the
-  permission sweep, manual test guide and PR body with evidence and
-  limitations. Complete the _PR readiness gate_ and use `wt pr` for delivery.
+  permission sweep, manual test guide and PR body (_PR body and manual test
+  guide_). Complete the _PR readiness gate_ and use `wt pr` for delivery.
 - **After the PR is open:** the merge and `wt done <feature>` belong to a
   person. Their group stays unchecked.
 
@@ -628,17 +628,43 @@ reason, in the findings log, the PR body and the final report, and never
 present the PR as read. The PR still opens, with the gap stated; the builder
 writes the `Real files:` line itself and marks it as its own.
 
-## Manual test guide
+## PR body and manual test guide
 
-Write the guide after implementation, so it reflects the code that exists. Keep
-it short and include:
+The person checks a PR by starting the branch on their own Mac and clicking
+through it, not by reading the diff, so the PR body tells them what to click.
+Write it and the manual test guide after the second read and its fixes, so both
+describe the code that exists.
 
-1. How to run this branch and its isolated demo
-2. Exact navigation path to the feature
-3. Setup and required permissions
-4. Numbered golden-path steps with expected results
-5. Negative and edge cases with expected results
-6. Explicitly out-of-scope behavior
+The PR body draft is `tasks/pr-body-<feature>.md`. It opens with three
+sections, in this order, under these exact headings, because tools find them by
+name:
+
+1. `## Second read`: how the read ran, or NOT RUN and why; the count of
+   findings; each finding with its outcome, fixed (and its test, if any) or open
+   with the reason; and the `Real files:` line (_Second read_).
+2. `## Start`: a first line of exactly `Empty` or `On Boarded`, then at most one
+   sentence on why. On Boarded means onboarding done, assistant hired, default
+   model set and HQ built. `Empty` is the default, and a change to onboarding or
+   hiring itself is always `Empty`. `CLAUDE.md` says how to start a branch
+   either way.
+3. `## Try on this Mac`: four or five numbered steps on the person's own Mac,
+   most important first, each with what they should see. Name real things to
+   use ("a folder with at least two Logic projects"), never fixture names, and
+   make one step an awkward case. When the `Real files:` line names a move,
+   delete or overwrite, the step that causes it says to use a copy. A change
+   with nothing to
+   click gets the command to run or the file to open instead. After the steps,
+   name the states that cannot be reached by hand and the automated journey or
+   test that covers each.
+
+After those three come what changed and why, the checks run with their real
+counts (NOT RUN where so), the gate's scope and result, deviations from the
+task list, and limitations. The sandbox demo and its evidence are the builder's
+own check: report them in that part of the body, never in the Try list.
+
+The manual test guide keeps its name and place, `tasks/test-guide-<feature>.md`,
+and holds the `## Start` and `## Try on this Mac` sections, word for word as in
+the PR body.
 
 ## Permission sweep
 
@@ -782,13 +808,18 @@ Before opening the PR, verify all of the following:
   (_Second read_). A NOT RUN read is unresolved, never evidence that the PR was
   read.
 - Required milestone commits, the permission sweep, manual test guide, and PR body
-  are complete, with real evidence paths and any limitations recorded.
+  are complete, the body's three sections filled in, with real evidence paths
+  and any limitations recorded.
 
 Then open the PR with `wt pr`. Its target `make ci-local` is the one required local validation.
 Do not run a duplicate gate beforehand. A missing, failed, interrupted or stale
 check blocks the push. Fix the cause and run `wt pr` again. Never use
 `--skip-checks`. Record the actual scope and result in the findings and PR
-body after the gate succeeds. End with a readiness summary and PR URL.
+body after the gate succeeds. `wt pr` opens the PR with a body filled from the
+commits; replace it with the draft (`gh pr edit <N> --body-file
+tasks/pr-body-<feature>.md`) so the three sections reach the PR. End with a
+readiness summary and PR URL; when the second read was NOT RUN, the summary
+says so.
 The merge and post-merge cleanup items stay unchecked: a
 person reviews the PR on GitHub and squash-merges it (`devops.sh merge` does so
 for a feature head), and `wt done` runs only after that. Opening the PR
