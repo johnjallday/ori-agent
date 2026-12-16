@@ -84,13 +84,14 @@ func (b bridge) claim(ctx context.Context, token string) (string, string) {
 	return access, ""
 }
 
+type bridgeConnection struct {
+	ID   string `json:"conn_id"`
+	Name string `json:"name"`
+}
 type bridgeSet struct {
-	Connections []struct {
-		ID   string `json:"conn_id"`
-		Name string `json:"name"`
-	} `json:"connections"`
-	Accounts []bridgeAccount `json:"accounts"`
-	Errors   []struct {
+	Connections []bridgeConnection `json:"connections"`
+	Accounts    []bridgeAccount    `json:"accounts"`
+	Errors      []struct {
 		Code       string `json:"code"`
 		Connection string `json:"conn_id"`
 		Account    string `json:"account_id"`

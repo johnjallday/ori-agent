@@ -67,12 +67,14 @@ type sourceHealth struct {
 }
 
 type sourceRequest struct {
-	Receipt string   `json:"receipt"`
-	Token   string   `json:"token,omitempty"`
-	Review  string   `json:"review,omitempty"`
-	Parents []string `json:"parents,omitempty"`
+	Receipt string       `json:"receipt"`
+	Token   string       `json:"token,omitempty"`
+	Review  string       `json:"review,omitempty"`
+	Parents []string     `json:"parents,omitempty"`
+	Choices []feedChoice `json:"choices,omitempty"`
 }
 type sourceReply struct {
+	Rows      []feedRow      `json:"rows,omitempty"`
 	Simulated bool           `json:"simulated,omitempty"`
 	Review    string         `json:"review,omitempty"`
 	Options   []sourceOption `json:"options,omitempty"`
@@ -133,6 +135,43 @@ func (h *Handler) connection(w http.ResponseWriter, r *http.Request, owner strin
 		return
 	}
 	switch c.Mode {
+	case "refresh":
+		reply, ok := s.refresh(ctx, out.State)
+		if !ok {
+			conflict(w)
+			return
+		}
+		send(w, reply)
+		return
+	case "decline", "check-feed", "import-feed":
+		var rows []feedRow
+		if s.grant.Access == "" || !s.recall(ctx, "feed", &rows) {
+			conflict(w)
+			return
+		}
+		if c.Mode == "decline" {
+			h.feeds.reviews.Delete(s.key)
+			break
+		}
+		data, _ := json.Marshal(c.Source)
+		receipt := h.frameMAC("confirm-feed", s.receipt(), string(data))
+		if c.Mode == "import-feed" && !hmac.Equal([]byte(receipt), []byte(c.Review)) {
+			conflict(w)
+			return
+		}
+		changes, err := out.importFeed(rows, c.Source.Choices)
+		if err != nil {
+			bad(w, 422, err.Error())
+			return
+		}
+		if c.Mode == "check-feed" {
+			send(w, map[string]any{"review": receipt, "changes": changes})
+			return
+		}
+		h.feeds.reviews.Delete(s.key)
+		out.Calculated = nil
+		h.commitReview(ctx, w, owner, ws, c, *out)
+		return
 	case "discover":
 		if len(out.Setup.Accounts) == 0 || s.grant.Access != "" {
 			bad(w, 422, "Configure local accounts and disconnect any current grant first")

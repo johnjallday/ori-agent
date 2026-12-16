@@ -160,6 +160,10 @@ async function change(action, params) {
   state = await request(action, params);
   draw();
   if (action === 'confirm-record') questions?.saved();
+  if (action === 'connection') {
+    warn('Saved the reviewed changes in this Vault.');
+    revealPrivate(root.querySelector('#source-controls'), report);
+  }
   // Long ledgers scroll inside the private frame as well as on Overview.
   // Return to the updated next step, not the old plan editor's scroll offset.
   if (action === 'setup') {

@@ -218,6 +218,34 @@ export function fileControls(ui, state, d, parents) {
             controls.set(key, control);
             line.append(field(key, control));
           }
+          if (controls.has('Reference')) {
+            const saved = state.records?.find(
+              r =>
+                r.parent === destination.parent &&
+                r.values.Period === statement.get('Period')?.value
+            );
+            const feed = saved?.evidence?.feed;
+            const options = saved?.evidence?.charges?.filter(c => feed?.[c.ref]);
+            if (options?.length) {
+              const ref = controls.get('Reference');
+              const original = ref.value;
+              const choice = select([
+                ['', 'Keep file reference'],
+                ['distinct', 'Different purchase · keep separate'],
+                ...options.map(c => [
+                  c.ref,
+                  `${c.date} · ${c.merchant} · $${(c.cents / 100).toFixed(2)} · ${c.ref}`
+                ])
+              ]);
+              choice.onchange = () => {
+                ref.value =
+                  choice.value === 'distinct'
+                    ? `distinct-${original || i + 1}`
+                    : choice.value || original;
+              };
+              line.append(field('Match a Bridge purchase', choice));
+            }
+          }
           list.append(line);
           selected.push({ include, controls });
         });

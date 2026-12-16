@@ -22,7 +22,25 @@ test('private owner reviews Bridge reads before saving', async ({
   const snap = async (name: string, target = panel) => {
     await expect(pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).resolves.toBe(true);
     await expect(page.locator('body')).not.toContainText('PRIVATE-TEAL');
-    await target.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
+    await page
+      .locator('iframe.workspace-records')
+      .evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    const height = await target.evaluate(el => el.getBoundingClientRect().height);
+    const step = 500;
+    for (let y = 0; y < height; y += step) {
+      await target.evaluate(
+        (el, offset) =>
+          window.scrollBy({ top: el.getBoundingClientRect().top + offset, behavior: 'instant' }),
+        y
+      );
+      const box = await target.boundingBox();
+      if (!box) throw Error('Private surface closed');
+      await page.screenshot({
+        clip: { x: box.x, y: box.y + y, width: box.width, height: Math.min(step, height - y) },
+        path: info.outputPath(`${name}-${y}.png`),
+        animations: 'disabled'
+      });
+    }
   };
   try {
     await prepareWorkspaceDemo(page, request, model);
@@ -76,6 +94,75 @@ test('private owner reviews Bridge reads before saving', async ({
     await expect(panel).not.toContainText('Unselected');
     await expect(panel.getByText('No successful refresh yet.')).toHaveCount(4);
     await snap('connected');
+    const charges = pane.locator('details[data-ref]');
+    const sheet = panel.locator('.feed-review');
+    const refresh = async () => {
+      await press('Refresh selected accounts');
+      await expect(sheet).toContainText('nothing imported');
+      await expect(sheet).not.toContainText(/Unselected|Euro/);
+    };
+    await refresh();
+    await expect(sheet.locator('.feed-row')).toHaveCount(4);
+    await snap('preview', sheet);
+    await press('Decline preview');
+    await expect(charges).toHaveCount(0);
+    await refresh();
+    const approve = async (pending = false) => {
+      await sheet.getByLabel('Include Cedar Books').check();
+      if (pending) await sheet.getByLabel('Statement month').first().fill('2030-05');
+      await press('Review selected purchases');
+      await expect(sheet).toContainText('PRIVATE-TEAL');
+      await snap(pending ? 'approve' : 'posting', sheet);
+      await press('Import reviewed purchases');
+      await expect(charges).toHaveCount(1);
+    };
+    await approve(true);
+    await expect(charges).toContainText('Pending');
+    await charges.locator('summary').first().click();
+    await charges.getByRole('textbox', { name: 'Merchant', exact: true }).fill('Cedar Library');
+    await press('This charge only', charges);
+    await expand('Sources & privacy');
+    await press('Manage connections');
+    await refresh();
+    await expect(sheet).toContainText('Pending → posted');
+    await approve();
+    await expect(charges).toContainText('Cedar Library');
+    await expect(charges).toContainText('Posted');
+    await press('Manage connections');
+    await refresh();
+    await expect(sheet).toContainText('Already saved');
+    await expect(sheet.getByLabel('Include Cedar Books')).toHaveCount(0);
+    await press('Decline preview');
+    await expect(charges).toHaveCount(1);
+    const date = (await charges.textContent())!.match(/Original: Cedar Books/)
+      ? (await charges.textContent())!.match(/2030-05 \/ (\d{4}-\d{2}-\d{2})/)![1]
+      : '';
+    const upload = async () => {
+      const file = pane.locator('.file-import').first();
+      await file.getByLabel('Import into account').selectOption({ index: 1 });
+      await file
+        .getByLabel('Choose a local file')
+        .setInputFiles({
+          name: 'fiction.csv',
+          mimeType: 'text/csv',
+          buffer: Buffer.from(
+            'Account,Period,Balance,Minimum,Due date,Reference,Merchant,Date,Amount,Status\n' +
+              `PRIVATE-TEAL,2030-05,120,20,2030-06-05,file-99,Cedar Books,${date},12.50,posted`
+          )
+        });
+      await press('Read for review', file);
+      await press('Review values', file);
+      await file.getByLabel('Select all').check();
+      await file.getByLabel('Match a Bridge purchase').selectOption({ index: 2 });
+      await press('Check selected information', file);
+      await expect(file).toContainText('Already saved');
+      await snap('overlap', file);
+      await press('Import selected', file);
+      await expect(charges).toHaveCount(1);
+      await expect(charges).toContainText('Cedar Library');
+      await expect(pane).toContainText('Still owed · 120.00');
+    };
+    await upload();
     expect(wire.observed.leaked).toBe(false);
   } finally {
     wire.close();

@@ -513,6 +513,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		send(w, map[string]string{"review": receipt})
 		return
 	}
+	h.commitReview(ctx, w, owner, ws, c, out)
+}
+
+func (h *Handler) commitReview(ctx context.Context, w http.ResponseWriter, owner string, ws *workspace.Workspace, c command, out response) {
 	current, err := h.resolve(ctx, owner, c.Workspace, false)
 	if err != nil || current.Version != ws.Version || !current.CreatedAt.Equal(ws.CreatedAt) {
 		conflict(w)

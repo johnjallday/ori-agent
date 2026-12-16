@@ -1,5 +1,7 @@
 // Private Overview only. No browser storage, provider links, assistant
 // messages or requests on render. The host cannot read controls in this frame.
+import { revealPrivate } from './workspace-app-private.js';
+
 export function connectionPanel(ui, state, proof) {
   const { el, note, row, field, input, select, button, request } = ui;
   const panel = el('div', null, 'source-connections');
@@ -103,6 +105,112 @@ export function connectionPanel(ui, state, proof) {
       note('Cancelling here does not revoke access at Bridge.')
     );
   }
+  function preview(data) {
+    show(data);
+    const rows = data.rows || [];
+    const sheet = el('div');
+    sheet.className = 'feed-review';
+    body.append(sheet);
+    sheet.append(
+      el('h3', 'Bridge preview · nothing imported'),
+      note(
+        'Last 90 days requested · Dates in UTC. History may have gaps. Current balances never establish statement amounts, due dates, coverage or payment. Review expires in ten minutes.'
+      )
+    );
+    if (!rows.length) {
+      sheet.append(note('No transactions available for review.'));
+      revealPrivate(body, ui.report);
+      return;
+    }
+    const list = el('div', null, 'file-rows');
+    const choices = [];
+    rows.forEach((item, index) => {
+      const a = state.setup.accounts.find(a => a.id === item.parent);
+      const from = data.accounts.find(b => b.parent === item.parent);
+      const c = item.charge;
+      const line = el('div', null, 'feed-row');
+      list.append(line);
+      line.append(
+        note(`${from.name} → ${a.name} · ${item.label}`),
+        el(
+          'strong',
+          `${c.merchant} · $${(c.cents / 100).toFixed(2)} · ${c.date} · ${c.pending ? 'Pending' : 'Posted'}`
+        )
+      );
+      if (item.skip) return;
+      const include = input('', 'checkbox');
+      const month = input('', 'month');
+      const matches = item.matches || [];
+      const match = select(
+        [
+          ['', 'Choose a match'],
+          ['new', 'Distinct purchase'],
+          ...matches.map((m, i) => [String(i), m.label])
+        ],
+        item.known ? '0' : matches.length || item.similar ? '' : 'new'
+      );
+      const controls = el('div', null, 'grid');
+      controls.append(field(`Include ${c.merchant}`, include));
+      if (item.known) line.append(note(matches[0].label));
+      else if (matches.length || item.similar) controls.append(field('Resolve duplicate', match));
+      const update = () => {
+        month.disabled = match.value !== 'new';
+        month.value = month.disabled ? matches[match.value]?.period || '' : '';
+      };
+      match.onchange = update;
+      update();
+      controls.append(field('Statement month', month));
+      line.append(controls);
+      choices.push(() =>
+        include.checked ? { row: index, period: month.value, match: match.value } : null
+      );
+    });
+    const review = { receipt: data.receipt, review: data.review };
+    const decline = button('Decline preview', async () => {
+      show(await load('decline', review));
+      body.append(note('Preview discarded. No purchases imported.'));
+    });
+    const actions = row();
+    const check = button(
+      'Review selected purchases',
+      async () => {
+        const connection = { ...review, choices: choices.map(get => get()).filter(Boolean) };
+        const checked = await load('check-feed', connection);
+        const lines = el('div', null, 'file-rows');
+        for (const text of checked.changes) lines.append(el('p', text));
+        sheet.replaceChildren(
+          el('h3', 'Confirm selected purchases'),
+          note(
+            'A new statement month creates an incomplete local record. No statement or payment amounts change.'
+          ),
+          lines,
+          row(
+            button(
+              'Import reviewed purchases',
+              () =>
+                ui.change('connection', {
+                  mode: 'import-feed',
+                  connection,
+                  review: checked.review
+                }),
+              true
+            ),
+            button('Edit selection', edit),
+            decline
+          )
+        );
+        revealPrivate(sheet, ui.report);
+      },
+      true
+    );
+    const intro = Array.from(sheet.children);
+    function edit() {
+      actions.replaceChildren(...(choices.length ? [check] : []), decline);
+      sheet.replaceChildren(...intro, list, actions);
+    }
+    edit();
+    revealPrivate(sheet, ui.report);
+  }
   function show(data) {
     body.replaceChildren(note(data.status || 'Not connected · No reads yet.'));
     if (data.simulated) body.append(el('strong', 'Fictional Bridge · offline demo'));
@@ -116,8 +224,22 @@ export function connectionPanel(ui, state, proof) {
             : 'No successful refresh yet.'
         )
       );
+      if (a.balance)
+        body.append(
+          note(
+            `Feed balance · USD ${a.balance} as of ${new Date(a.as_of * 1000).toLocaleString()} · Not a statement balance`
+          )
+        );
       if (a.gap) body.append(note(a.gap));
     }
+    if (data.status === 'Connected')
+      body.append(
+        button(
+          'Refresh selected accounts',
+          async () => preview(await load('refresh', { receipt: data.receipt })),
+          true
+        )
+      );
     if (data.status !== 'Connected')
       body.append(button(data.status ? 'Reconnect' : 'Set up Bridge', () => setup(data), true));
   }
