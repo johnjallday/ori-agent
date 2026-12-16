@@ -228,6 +228,15 @@ wait_for_line "$onboarded_log" "On Boarded not started: the server stopped befor
 [[ ! -e "$curl_report" ]] || fail "the replay sent a request to a server that never answered: $(cat "$curl_report")"
 ! grep -q "sk-fixture-never-printed" "$onboarded_log" || fail "the key in the real settings was printed"
 
+# A server stopped mid-replay (Ctrl-C) is reported as stopped: its silence is
+# not read as nothing being in place.
+sleep 0 &
+stopped_pid=$!
+wait "$stopped_pid"
+stopped_line="$(bash -c 'source "$1"; replay_server_pid="$2"; replay_stopped "building the HQ"' branch-server-test "$server_script" "$stopped_pid" 2>&1)"
+[[ "$stopped_line" == "branch-server: On Boarded stopped at building the HQ: the server stopped." ]] ||
+	fail "a stopped server mid-replay: $stopped_line"
+
 # A checkout with its own replay runs it, so the requests match its routes. It
 # gets the server, the throwaway root, the Default model, the assistant's name
 # and whether to open the browser.

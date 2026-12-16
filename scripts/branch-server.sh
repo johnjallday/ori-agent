@@ -563,8 +563,21 @@ replay_state() {
 	printf 'In place: %s. Not in place: %s.' "${done:-nothing}" "${missing:-nothing}"
 }
 
+replay_server_pid=""
+
+# replay_server_gone: the server start launched has stopped (Ctrl-C), so its
+# answers say nothing about what it saved.
+replay_server_gone() {
+	[[ -n "$replay_server_pid" ]] && ! kill -0 "$replay_server_pid" 2>/dev/null
+}
+
 replay_stopped() { # step, [reason]
-	local reason="${2:-$(api_error)}"
+	local reason
+	if replay_server_gone; then
+		say "On Boarded stopped at $1: the server stopped."
+		return
+	fi
+	reason="${2:-$(api_error)}"
 	say "On Boarded stopped at $1: $reason. $(replay_state) The server keeps running."
 }
 
@@ -627,6 +640,7 @@ replay_open_browser() {
 on_boarded_replay() { # server-pid port root provider model name browser app-exe
 	[[ $# -eq 8 ]] || die "on-boarded-replay is started by \`start\`"
 	local server_pid="$1" provider="$4" model="$5" name="$6" browser="$7" app_exe="$8"
+	replay_server_pid="$server_pid"
 	replay_port="$2"
 	root="$3"
 	[[ "$root" == /* && -d "$root" && "$root" == "$(cd "$root" && pwd -P)" ]] || die "on-boarded-replay needs the canonical throwaway root, not $root"
@@ -639,7 +653,7 @@ on_boarded_replay() { # server-pid port root provider model name browser app-exe
 	if replay_steps "$provider" "$model" "$name"; then
 		say "On Boarded: $(replay_state)"
 	fi
-	[[ "$browser" != 1 ]] || replay_open_browser
+	[[ "$browser" != 1 ]] || replay_server_gone || replay_open_browser
 }
 
 # Sourced (internal/server's On Boarded test), it only defines the functions.
