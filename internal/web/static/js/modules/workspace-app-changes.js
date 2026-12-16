@@ -90,10 +90,14 @@ export function paymentDraft(state, text, selected, now = new Date()) {
   // The payment date is not the statement cycle. In particular, yesterday
   // may be in a different month than the bill being paid.
   const cycle = text.match(/\b(\d{4}-\d{2})(?!-\d)\b/)?.[1];
+  // A stale selection must never fill in an unknown account nickname.
+  const useSelected = !text || /\b(?:that|this) (?:card|account|statement)\b/i.test(text);
   const candidates = bills.filter(
     r =>
       (!cycle || cycle === r.values.Period) &&
-      (matches.length ? matches.length === 1 && matches[0][0] === account(r) : selected === r.id)
+      (matches.length
+        ? matches.length === 1 && matches[0][0] === account(r)
+        : useSelected && selected === r.id)
   );
   const parent = candidates.length === 1 ? candidates[0].id : '';
   const date = calendarPeriod(text.toLowerCase().replace(cycle || '', ''), now);
@@ -231,6 +235,17 @@ export function editProposal(ui, state, draft, confirm, cancel) {
   if (draft.parents) {
     parent = select([['', 'Choose a statement'], ...draft.parents], draft.parent);
     grid.append(field('Target statement', parent));
+    if (draft.mode === 'payment') {
+      const targetLabel = note('');
+      const updateTarget = () => {
+        targetLabel.textContent = parent.value
+          ? `Recording against ${parent.selectedOptions[0].textContent}`
+          : 'Choose the account and statement month. The payment date does not select the statement.';
+      };
+      parent.addEventListener('change', updateTarget);
+      updateTarget();
+      pane.append(targetLabel);
+    }
   }
   const fields = new Map();
   for (const f of draft.fields) {

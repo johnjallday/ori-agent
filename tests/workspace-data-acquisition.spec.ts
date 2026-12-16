@@ -241,7 +241,9 @@ test('review local data inside private records', async ({ page, request, baseURL
     await page.getByLabel('Describe the design').fill('Manual only');
     await button('Propose locally').click();
     await button('Apply this version').click();
-    await expect(page.locator('#app')).toContainText('Browser access off');
+    // The proposal also mentions browser access. Wait for the committed
+    // private records view before navigating away from the apply request.
+    await expect(page.locator('#app')).toContainText('Browser access off. No connected accounts.');
     await page.goto(financeURL);
     await expect(bill).toContainText('Still owed · 100.00');
     await expect(pane.getByText('Read-only sources')).toHaveCount(0);

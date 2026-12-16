@@ -55,8 +55,13 @@ test('local calendar, selected month and latest available are independent', () =
   assert.match(answer(s, q).title, /2030-12 .*2 missing/);
   const latest = refine(s, 'Show the latest available statement', { query: q }, dec);
   assert.match(answer(s, latest).title, /Latest available · 2030-11/);
+  assert.equal(latest.kind, 'balances');
   const oak = refine(s, 'Just Oak', { query: latest }, dec);
   assert.equal(oak.month, '2030-10');
+  assert.equal(
+    refine(s, 'Show the latest available statement', { query: oak }, dec).filter,
+    oak.filter
+  );
   assert.equal(refine(s, 'What about this month?', { query: oak }, dec).month, '2030-12');
   assert.equal(refine(s, 'last month', { query: oak }, dec).month, '2030-11');
   assert.equal(question(s, 'How much do I owe today?', dec).month, '2030-12');

@@ -98,7 +98,7 @@ export function statementPeriod(state, month, source = '') {
     });
     for (const entry of r.manual || []) {
       // Manual coverage is inherently partial, even on a reviewed statement.
-      if (!coverage) reasons.push('Manual entries are not source evidence');
+      reasons.push('Manual entries are not source evidence');
       const amount = BigInt(entry.cents);
       const label = `${r.values.Account} · ${month} · Manual${entry.corrected ? ' · Corrected' : ''} · ${entry.date} · ${entry.merchant} · ${format(amount)}`;
       if (entry.category) included.push({ id: r.id, group: entry.category, amount, label });
@@ -106,14 +106,19 @@ export function statementPeriod(state, month, source = '') {
     }
     for (const p of postings) {
       const amount = BigInt(p.cents);
-      const label = `${accountName(r)} · ${p.date || month} · ${p.merchant} (${p.ref})${p.date ? ' · ' + format(amount) : ''} · ${transactionStatus(coverage)}`;
+      const label = `${accountName(r)} · ${p.date || month} · ${p.merchant} (${p.ref})${p.date ? ' · ' + format(amount) : ''}${coverage?.basis ? ' · ' + transactionStatus(coverage) : ''}`;
       if (p.status === 'Linked') {
         included.push({ id: r.id, group: p.category || 'Uncategorized', amount, label });
         if (!p.category) reasons.push(`Needs category · ${p.ref}`);
       } else {
         gaps.push({ id: r.id, label: `${p.status} · ${label}` });
-        if (p.status !== 'Excluded' && p.status !== 'Not a purchase')
-          reasons.push(`${p.status} · ${p.ref}`);
+        const reason = `${p.status} · ${p.ref}`;
+        if (
+          p.status !== 'Excluded' &&
+          p.status !== 'Not a purchase' &&
+          !coverage?.issues?.includes(reason)
+        )
+          reasons.push(reason);
       }
     }
     if (reasons.length)
@@ -214,7 +219,7 @@ export function reportControls(
   function chart(target, items, scale, prior, month, blockers = []) {
     if (month && !prior && blockers.length) {
       const why = details(
-        `No comparable prior month · ${blockers.length} account periods to check`
+        `No comparable prior month · ${blockers.length} ${blockers.length === 1 ? 'period' : 'periods'} to check`
       );
       for (const reason of blockers) why.append(note(reason));
       why.open = true;

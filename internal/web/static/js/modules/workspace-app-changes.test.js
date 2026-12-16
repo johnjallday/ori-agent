@@ -55,6 +55,8 @@ test('payment proposals never guess a cycle from a report date or partial name',
   assert.equal(proposal(many, text + ' for 2030-04', {}).parent, 'prior');
   assert.equal(proposal(many, 'I paid $20 toward Maple', {}).parent, '');
   assert.equal(proposal(many, 'Pay my card', {}), null);
+  assert.equal(proposal(many, 'I paid $20 toward Unknown', { selected: 'pine' }).parent, '');
+  assert.equal(proposal(many, 'I paid $20 toward that card', { selected: 'pine' }).parent, 'pine');
 });
 test('a change requires one current record and an existing field', () => {
   const state = {

@@ -340,7 +340,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	checking := c.Action == "check-record"
 	var receipt string
 	if checking || c.Action == "confirm-record" {
-		if out.Active == nil || c.surface == "" && (c.Mode != "payment" && c.Mode != "coverage" || c.Scope == "") {
+		// The private record page opened from HQ has no iframe proof. Only
+		// its explicit statement controls may use its unlock-bound scope.
+		standalone := c.Scope != "" && (c.Mode == "payment" || c.Mode == "coverage")
+		if out.Active == nil || c.surface == "" && !standalone {
 			conflict(w)
 			return
 		}

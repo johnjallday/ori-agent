@@ -90,7 +90,8 @@ export function operations(ui, state) {
         [...(view.items || []), ...(view.chart?.items || [])].map(item => item.id).filter(Boolean)
       )
     ];
-    if (query.id) context.selected = query.id;
+    if (query.kind === 'linked') context = { query, selected: query.id, ids: [query.id] };
+    else if (query.id) context.selected = query.id;
     else if (query.kind !== 'choose') context = { query, ids };
     const detail = el('div');
     const selectRecord = async id => {

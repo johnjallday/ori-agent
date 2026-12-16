@@ -2,6 +2,7 @@ package workspaceapp
 
 import (
 	"testing"
+	"time"
 )
 
 func TestPaymentHistoryRequiresBoundOwnerConfirmation(t *testing.T) {
@@ -47,6 +48,25 @@ func TestPaymentHistoryRequiresBoundOwnerConfirmation(t *testing.T) {
 	}
 	c.Action = "check-record"
 	call(t, h, c, 422)
+}
+
+func TestAccountRenameCannotJoinAnotherCardsIssuerHistory(t *testing.T) {
+	s := statementState(t)
+	s.Setup = &setupPlan{Accounts: []account{{"card", "Credit cards", "Pine Green"}}}
+	connect(t, &s, 0)
+	refresh(t, &s, 0)
+	s.Records[0].Evidence.IssuerAccount = "" // pre-reconciliation saved record
+	if err := s.configureAccount(command{Selected: "Credit cards", ID: "card", Values: map[string]string{"name": "Pine Blue"}}); err != nil {
+		t.Fatal(err)
+	}
+	connect(t, &s, 1)
+	step(t, &s, 1, "replay", "")
+	if s.procedure(command{Action: "import", Issuer: issuers[1]}, time.Now()) == nil {
+		t.Fatal("same-site nickname switch accepted")
+	}
+	if n, _ := s.Records[0].remaining(); n != 10000 || len(s.Records[0].Evidence.Payments) != 1 {
+		t.Fatal("changed the original payment")
+	}
 }
 
 func TestIssuerPaymentSequenceRetainsHistoryAndCannotResurrect(t *testing.T) {

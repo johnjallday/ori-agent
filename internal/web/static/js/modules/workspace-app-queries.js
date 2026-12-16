@@ -82,6 +82,11 @@ export function question(state, text, now = new Date(), selection = {}) {
         : selection.filter;
   if (d.statements) {
     const latest = /\b(?:latest|most recent)\b/.test(t);
+    if (latest && month)
+      return {
+        kind: 'unsupported',
+        message: 'Choose either the latest available statement or a specific calendar period.'
+      };
     const cardsOnly = /\bcards?\b/.test(t);
     const scope = {
       filter,
@@ -180,8 +185,13 @@ export function refine(state, text, context, now = new Date(), selection = {}) {
   const linked = state.active.related?.find(col =>
     t.split(/[^\p{L}]+/u).includes(col.name.toLowerCase())
   );
-  if (linked)
-    return pick ? { kind: 'linked', id: pick, collection: linked.name } : { kind: 'choose', ids };
+  if (linked) {
+    const month = calendarPeriod(t, now);
+    if (month === null) return invalidDate;
+    return pick
+      ? { kind: 'linked', id: pick, collection: linked.name, month }
+      : { kind: 'choose', ids };
+  }
   if (/\bsessions\b/.test(t))
     return {
       kind: 'unsupported',
@@ -211,14 +221,18 @@ export function refine(state, text, context, now = new Date(), selection = {}) {
         compare: false
       };
     }
-    if (state.active.statements && /^(?:the )?latest(?: available)?$/.test(follow))
+    if (
+      state.active.statements &&
+      query.kind !== 'dates' &&
+      /^(?:the )?latest(?: available)?$/.test(follow)
+    )
       return {
         ...query,
         latest: true,
         month: latestStatement(state, query.filter, query.cardsOnly),
         compare: false
       };
-    if (query.kind === 'recurring' && /more expensive|price increase/.test(t))
+    if (query.kind === 'recurring' && !period && /more expensive|price increase/.test(t))
       return { ...query, increases: true };
     if (state.active.statements && /^(?:just|only) /.test(t)) {
       const name = t.replace(/^(?:just|only) /, '');
@@ -241,7 +255,14 @@ export function refine(state, text, context, now = new Date(), selection = {}) {
         : { kind: 'accounts' };
     }
   }
-  return question(state, text, now, selection);
+  return question(
+    state,
+    text,
+    now,
+    query?.filter && /^(?:and|how about|what about|show (?:the )?latest)\b/.test(t)
+      ? { ...selection, filter: query.filter }
+      : selection
+  );
 }
 
 export function recordLabel(r) {
@@ -417,12 +438,20 @@ export function answer(state, query, now = new Date()) {
         note: recordLabel(r),
         items: (state.insights?.[r.id] || []).map(label => ({ label }))
       };
-    const children = (state.children?.[query.collection] || []).filter(
+    let children = (state.children?.[query.collection] || []).filter(
       child => child.parent === r.id
     );
+    let note = recordLabel(r);
+    if (query.month) {
+      const col = d.related?.find(c => c.name === query.collection);
+      const date = col?.fields?.find(f => f.kind === 'date')?.name;
+      if (!date) return { title: 'No date field', note: 'Add a date before filtering by period.' };
+      note += ` · ${query.month} · ${children.filter(child => !child.values[date]).length} missing dates excluded.`;
+      children = children.filter(child => child.values[date]?.startsWith(query.month));
+    }
     return {
       title: `${query.collection} · ${children.length} linked`,
-      note: recordLabel(r),
+      note,
       items: children.map(source)
     };
   }
@@ -436,7 +465,11 @@ export function answer(state, query, now = new Date()) {
     return view;
   }
   if (query.filter) rows = rows.filter(r => account(r) === query.filter);
-  if (query.kind === 'dates') return dated(state, rows, query, now);
+  if (query.kind === 'dates') {
+    const view = dated(state, rows, query, now);
+    if (query.filter) view.title += ` · ${knownAccounts(state).get(query.filter)}`;
+    return view;
+  }
   if (query.kind === 'total' || query.kind === 'group') {
     const total = query.kind === 'total';
     const { items, gaps } = collectionPeriod(rows, {

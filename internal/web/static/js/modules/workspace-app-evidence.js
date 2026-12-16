@@ -95,6 +95,16 @@ export function evidenceControls(ui, info, state) {
         el('strong', r.values.Reviewed === 'true' ? 'Statement inspected' : 'Needs inspection'),
         note(transactionStatus(coverage))
       );
+      if (
+        !state.active.transactions &&
+        coverage.issues?.some(issue => issue.startsWith('Possible duplicate'))
+      ) {
+        article.append(
+          note(
+            'To decide which charges are distinct, open Design this workspace and request Add linked transactions.'
+          )
+        );
+      }
       if (coverage.can_confirm) {
         const check = input('', 'checkbox');
         const confirm = button('Confirm transaction coverage', async () => {

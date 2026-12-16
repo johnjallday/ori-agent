@@ -260,6 +260,10 @@ test('ask privately on Overview without submitting a chat turn', async ({
       await answer.getByLabel('Due date').fill(date);
       await confirm();
     }
+    await ask(`Which books are due on ${day(-2)}?`);
+    await expect(answer).toContainText('Orchard');
+    await expect(answer).not.toContainText('River');
+    await snap('loan-day');
     await say('Which books are overdue?');
     await expect(answer).toContainText('Orchard');
     await expect(answer).not.toContainText('River');
@@ -293,6 +297,11 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await ask('Show its sessions');
     await expect(answer).toContainText('Studio A');
     await snap('sessions');
+    await ask('Show its sessions this month');
+    await expect(answer).toContainText('0 linked');
+    await expect(answer).toContainText('1 missing dates excluded');
+    await expect(answer).not.toContainText('Studio A');
+    await snap('session-gap');
     await ask('Change its status to mastering');
     await expect(answer.getByLabel('Status')).toHaveValue('Mastering');
     await snap('status-proposal');

@@ -949,13 +949,13 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
             'p',
             d.deposits_only
               ? 'Available now · Manual statement review and deposit balances. Reminders off.'
-              : 'Available now · Manual statement review, balances, due dates and review status. Reminders off.'
+              : 'Available now · Manual statement review, balances, due dates and payment history. Reminders off.'
           ),
           node(
             'p',
-            d.manual_only
-              ? 'Unavailable in manual entry · Payment evidence and subscription comparisons require issuer data.'
-              : 'Needs setup · Only posted payments reduce the balance. Subscription price changes need comparable posted charges across two reviewed months. Only fictional issuers can supply this evidence here.'
+            d.deposits_only
+              ? 'Deposit balances stay separate from spending.'
+              : 'Record scheduled or reported payments without moving money. Only fictional issuer postings reduce debt. Compare reviewed months after confirming imported purchases or checking issuer coverage.'
           )
         );
         const later = draft.brief?.scope?.filter(s => ['Loans', 'Subscriptions'].includes(s.name));
