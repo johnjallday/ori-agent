@@ -30,6 +30,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/server"
 	"github.com/johnjallday/ori-agent/internal/settingsreset"
 	"github.com/johnjallday/ori-agent/internal/version"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // Private construction seams let owned-process startup tests fail safely before
@@ -367,6 +368,9 @@ func ensureDataDirectory() error {
 	if err != nil {
 		return fmt.Errorf("resolve launch directory: %w", err)
 	}
+	// The server is about to move into its data directory; the folder picker
+	// is still looked for from where it was started.
+	workspace.SetFolderPickerLaunchDir(cwd)
 
 	executablePath, _ := os.Executable()
 	homeDir, _ := os.UserHomeDir()

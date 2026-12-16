@@ -508,6 +508,20 @@ func requestFolderSelection(title string) (string, bool, error) {
 	return result.Path, result.Selected, nil
 }
 
+// folderPickerLaunchDir is the directory the server was started from.
+var folderPickerLaunchDir string
+
+// SetFolderPickerLaunchDir records the directory the server was started from,
+// before it moves into its data directory. The picker is built into the
+// checkout a development server starts in, and the data directory need not sit
+// inside that checkout: a branch server keeps its data in a throwaway folder
+// and runs from the Go build cache, so neither the working directory nor the
+// executable leads back to the picker. Call it once at startup, before the
+// server listens.
+func SetFolderPickerLaunchDir(dir string) {
+	folderPickerLaunchDir = strings.TrimSpace(dir)
+}
+
 // findFolderPickerApp searches for the folder picker app in common locations
 func findFolderPickerApp() (string, error) {
 	// Get the executable directory
@@ -515,16 +529,32 @@ func findFolderPickerApp() (string, error) {
 	if err != nil {
 		execPath = "."
 	}
-	execDir := filepath.Dir(execPath)
 	cwd, cwdErr := os.Getwd()
 	if cwdErr != nil {
 		cwd = "."
 	}
 
-	// List of paths to search
+	for _, path := range folderPickerSearchPaths(runtime.GOOS, filepath.Dir(execPath), cwd, folderPickerLaunchDir, os.Getenv("HOME")) {
+		// #nosec G304 G703 -- path is drawn from a fixed set of known install
+		// locations derived from the executable directory, the working
+		// directory and the directory the server was started from, never from
+		// request input; this only stats candidate paths.
+		if _, err := os.Stat(path); err == nil {
+			return path, nil
+		}
+	}
+
+	return "", os.ErrNotExist
+}
+
+// folderPickerSearchPaths lists where the folder picker may be, in the order
+// it is looked for: beside the executable and the usual install locations
+// first, then a checkout found by walking up from the working directory, the
+// executable and the launch directory.
+func folderPickerSearchPaths(goos, execDir, cwd, launchDir, home string) []string {
 	var searchPaths []string
 
-	switch runtime.GOOS {
+	switch goos {
 	case "darwin":
 		searchPaths = []string{
 			filepath.Join(execDir, "ori-folder-picker.app"),
@@ -534,7 +564,7 @@ func findFolderPickerApp() (string, error) {
 			"./bin/ori-folder-picker.app",
 			"./cmd/folder-picker/build/bin/ori-folder-picker.app",
 			"/Applications/ori-folder-picker.app",
-			filepath.Join(os.Getenv("HOME"), "Applications", "ori-folder-picker.app"),
+			filepath.Join(home, "Applications", "ori-folder-picker.app"),
 		}
 	case "windows":
 		searchPaths = []string{
@@ -555,19 +585,13 @@ func findFolderPickerApp() (string, error) {
 
 	// Add candidates by walking up from cwd and executable dir.
 	// This makes local dev resilient when server cwd is ./ori-data (go run from project root).
-	searchPaths = append(searchPaths, parentDirectorySearchCandidates(cwd, runtime.GOOS)...)
-	searchPaths = append(searchPaths, parentDirectorySearchCandidates(execDir, runtime.GOOS)...)
+	searchPaths = append(searchPaths, parentDirectorySearchCandidates(cwd, goos)...)
+	searchPaths = append(searchPaths, parentDirectorySearchCandidates(execDir, goos)...)
+	// The data directory can be outside the checkout (ORI_DATA_DIR), where the
+	// walk up from cwd never reaches it; the launch directory still does.
+	searchPaths = append(searchPaths, parentDirectorySearchCandidates(launchDir, goos)...)
 
-	for _, path := range searchPaths {
-		// #nosec G304 G703 -- path is drawn from a fixed set of known install
-		// locations derived from the executable directory and cwd, never
-		// from request input; this only stats candidate paths.
-		if _, err := os.Stat(path); err == nil {
-			return path, nil
-		}
-	}
-
-	return "", os.ErrNotExist
+	return searchPaths
 }
 
 func parentDirectorySearchCandidates(startDir, goos string) []string {
