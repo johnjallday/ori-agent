@@ -135,6 +135,18 @@ export function choices(hq) {
     })
   );
 }
+// The priority hint can include a saved focus or mandate. Use a neutral
+// example during onboarding without changing the interview in Profile.
+export function onboardingQuestions(questions) {
+  return questions.map(question =>
+    question.id === 'priority'
+      ? {
+          ...question,
+          hint: 'Name one project or goal, for example “Launch my portfolio by March”.'
+        }
+      : question
+  );
+}
 export async function firstActivity(hq) {
   if (document.querySelector('.pv-sheet[open]')) return;
   const { step } = progress(hq);
@@ -167,14 +179,7 @@ export async function firstActivity(hq) {
             const { openInterviewWizard } =
               await import('./personal-assistant-interview-wizard.js');
             dialog.close();
-            // A returning specialist's stored focus may include a song-specific
-            // hint. Keep this invitation general without changing their profile.
-            const questions = info.questions.map(question =>
-              /\b(?:songs?|music|reaper)\b/i.test(question.hint)
-                ? { ...question, hint: '' }
-                : question
-            );
-            await openInterviewWizard({ ...info, questions });
+            await openInterviewWizard({ ...info, questions: onboardingQuestions(info.questions) });
             const latest = await read(interview);
             if (latest?.status === 'completed' || latest?.status === 'deferred') choices(hq);
           }),

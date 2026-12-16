@@ -130,8 +130,12 @@ func (s *Store) snapshots(ctx context.Context, req ExportRequest) ([]privateSnap
 		return nil, err
 	}
 	scopes := map[[32]byte]privateSnapshot{}
+	// Connection grants share the table but are not portable data. Recognize
+	// their exact owner/workspace incarnation and skip them without decrypting.
+	sources := map[[32]byte]bool{}
 	if c := req.Recovery; c != nil && c.Owner != "" {
 		for id, w := range c.Workspaces {
+			sources[sourceScope(req.VaultID, c.Owner, id, w.Created.UTC().Format(time.RFC3339Nano))] = true
 			for _, draft := range []bool{false, true} {
 				p := privateSnapshot{Owner: c.Owner, Workspace: id, Created: w.Created, Draft: draft}
 				scopes[p.index(req.VaultID)] = p
@@ -154,6 +158,9 @@ func (s *Store) snapshots(ctx context.Context, req ExportRequest) ([]privateSnap
 			return nil, ErrVaultFileCorrupt
 		}
 		idx := [32]byte(scope)
+		if sources[idx] {
+			continue
+		}
 		p, ok := scopes[idx]
 		if !ok {
 			return nil, ErrRecoveryConflict

@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activities, recapLines, privateRoute } from './first-activity.js';
+import { activities, onboardingQuestions, recapLines, privateRoute } from './first-activity.js';
+
+test('the onboarding priority example is independent of saved focus and leaves Profile intact', () => {
+  const original = {
+    id: 'priority',
+    hint: 'You mentioned tracking songs in progress.',
+    prompt: 'What matters?'
+  };
+  const communication = { id: 'communication', hint: 'Keep answers short' };
+  const [priority, other] = onboardingQuestions([original, communication]);
+  assert.match(priority.hint, /portfolio/);
+  assert.equal(priority.prompt, original.prompt);
+  assert.match(original.hint, /songs/);
+  assert.equal(other, communication);
+});
 
 test('seven starting points offer handoffs, not an implicit import or a specialist', () => {
   assert.deepEqual(

@@ -29,7 +29,9 @@
         element.append(link, ' ');
       }
       if (items.length < item.private_items)
-        element.append('Some original workspaces are unavailable.');
+        element.append(
+          'Source connections and unavailable workspaces are not listed. Connections are excluded from exports.'
+        );
     } catch {
       if (generations.get(element) === token)
         element.textContent = 'Private workspace list unavailable.';

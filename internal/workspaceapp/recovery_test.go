@@ -42,8 +42,13 @@ func TestRecoveryPrivateOnlyAndDraft(t *testing.T) {
 			}
 		}
 	}
+	incarnation := catalog.Workspaces[c.Workspace].Created.UTC().Format(time.RFC3339Nano)
+	view, _ := h.Vault.WorkspaceView(ctx, c.Vault)
+	if _, _, err := h.Vault.WorkspaceSource(view, c.Vault, "local", c.Workspace, incarnation, 0, []byte(`{"marker":"nonportable-source"}`)); err != nil {
+		t.Fatal(err)
+	}
 	list, err := h.Vault.ListVaults(ctx)
-	if err != nil || list[0].PrivateItems != 3 || list[0].RecordCount != 0 {
+	if err != nil || list[0].PrivateItems != 4 || list[0].RecordCount != 0 {
 		t.Fatal(list, err)
 	}
 	req := vault.ExportRequest{VaultID: c.Vault, Password: "fictional export"}
@@ -54,6 +59,10 @@ func TestRecoveryPrivateOnlyAndDraft(t *testing.T) {
 	b, err := h.Vault.Export(ctx, req)
 	if err != nil {
 		t.Fatal(err)
+	}
+	plain, err := vault.DecryptExportBundle(*b, req.Password)
+	if err != nil || bytes.Contains(plain, []byte("nonportable-source")) {
+		t.Fatal("source included in export", err)
 	}
 	wire, _ := json.Marshal(b)
 	if bytes.Contains(wire, []byte("Private statement")) || bytes.Contains(wire, []byte("private-draft")) {
@@ -98,6 +107,10 @@ func TestRecoveryPrivateOnlyAndDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := result.Vault.ID
+	view, _ = h.Vault.WorkspaceView(ctx, id)
+	if _, n, err := h.Vault.WorkspaceSource(view, id, "local", c.Workspace, incarnation, 0, nil); err != nil || n != 0 {
+		t.Fatal("restored a source connection", err)
+	}
 	locations, err := h.Vault.PrivateIndex(ctx, id, catalog)
 	if err != nil || len(locations) != 2 || locations[0].Draft == locations[1].Draft || locations[0].ID != c.Workspace || locations[1].ID != c.Workspace {
 		t.Fatal(locations, err)
