@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
+import { installLocalCdn } from './helpers/offline-cdn';
 import { prepareWorkspaceDemo } from './helpers/workspace-activation';
 import { watchDesignModel } from './helpers/workspace-design-model';
 import { recordsOnOverview } from './helpers/workspace-design-records';
@@ -83,7 +84,25 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await press('Save preference', entry);
     await expect(app.locator('#notice')).toHaveText('');
   };
+  const bill = (ref: string) => pane.locator('article').filter({ has: charge(ref) });
   const prefs = pane.locator('#private-preferences');
+  const say = async (text: string) => {
+    await page.locator('#personalAssistantLauncher').click();
+    await page.locator('#personalAssistantInput').fill(text);
+    await page.locator('#personalAssistantForm [type="submit"]').click();
+  };
+  const runRoutine = async () => {
+    await expand('Reminder routine · automatic');
+    await press('Run now');
+  };
+  const reminders = async () => {
+    const data = await (await request.get('/api/personal-hq/followups?status=open')).json();
+    expect(JSON.stringify(data)).not.toMatch(privateText);
+    return data.followups
+      .filter((item: { source?: { type: string } }) => item.source?.type === 'private_app')
+      .map((item: { source: { id: string } }) => item.source.id)
+      .sort() as string[];
+  };
   const answer = pane.locator('.record-answer');
   const ask = async (text: string) => {
     await app.getByLabel('Ask about these records').fill(text);
@@ -120,6 +139,13 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await teach('a1', 'category', 'Gifts', 'once');
     await expect(charge('a1')).toContainText('Gifts');
     await expect(charge('a2')).toContainText('Shopping');
+    await say('What have you learned about my spending preferences?');
+    await expect(answer).toContainText('Shopping');
+    await expect(answer).toContainText('Only a1');
+    await snap('private-answer', answer);
+    await press('Manage preferences', answer);
+    await expect(prefs).toHaveAttribute('open', '');
+    await expand('Private preferences');
     const rule = prefs.locator('details').filter({ hasText: 'PRIVATE-LIME' }).first();
     const edit = async (label: string, value = '') => {
       await expand('Private preferences');
@@ -147,8 +173,47 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await snap('fee', signal('Fee'));
     await snap('interest', signal('Interest'));
     await snap('duplicate', signal('Possible duplicate'));
+    await upload(2, '04', ['b0,Amazon,@,21.00']);
+    await press('Mark reviewed', bill('b0'));
+    await bill('b0').getByLabel('I checked the original').check();
+    await press('Confirm transaction coverage', bill('b0'));
+    await say('Is there anything unusual this month?');
+    for (const kind of ['Interest', 'Fee', 'Possible duplicate', 'Unfamiliar merchant'])
+      await expect(answer).toContainText(kind);
+    await snap('unusual', answer);
+    await answer
+      .getByRole('button', { name: /^Unfamiliar merchant/ })
+      .first()
+      .click();
+    await expect(signal('Unfamiliar merchant')).toHaveAttribute('open', '');
+    await signal('Unfamiliar merchant')
+      .getByRole('button', { name: /Corner Cafe/ })
+      .click();
+    await expect(charge('d1')).toHaveAttribute('open', '');
+    await expand('Reminder routine · off');
+    await app.getByLabel('Routine access').selectOption('automatic');
+    await app.getByLabel('Include open activity findings').check();
+    await press('Save routine');
+    await runRoutine();
+    const original = await reminders();
+    const feeID = await signal('Fee').getAttribute('data-decision');
+    const feeLink = original.find(id => id.endsWith(':' + feeID));
+    expect(feeLink).toMatch(/^[a-f0-9-]{36}:[a-f0-9-]{36}$/);
+    const hq = await page.context().newPage();
+    await installLocalCdn(hq);
+    await hq.goto(`/workspace-app#${feeLink}`);
+    await hq.getByRole('button', { name: 'Open private app' }).click();
+    const destination = hq.locator(`[data-decision="${feeID}"]`);
+    await expect(destination.getByText('Needs your review')).toBeVisible();
+    await expect(destination).toContainText('Late fee');
+    await destination.screenshot({ path: info.outputPath('private-link.png') });
+    await hq.close();
+    await expand('Activity review');
+    await signal('Fee').locator('summary').click();
     await press('Dismiss finding', signal('Fee'));
     await upload(2, '05', flags);
+    await runRoutine();
+    expect(await reminders()).toEqual(original.filter(id => id !== feeLink));
     await expand('Activity review');
     await expect(signal('Fee')).toHaveCount(0);
     await expand('Previous decisions', activity);
@@ -162,12 +227,29 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await signal('Fee').locator('summary').click();
     await expect(signal('Fee')).toContainText('conflicting alternatives: 1');
     await snap('changed', signal('Fee'));
+    await runRoutine();
+    const changedID = await signal('Fee').getAttribute('data-decision');
+    expect(changedID).not.toBe(feeID);
+    expect((await reminders()).some(id => id.endsWith(':' + changedID))).toBe(true);
+    await expand('Private preferences');
+    await press('Mute reminders', prefs.locator('.row').filter({ hasText: 'Red' }));
+    await runRoutine();
+    const remaining = await reminders();
+    expect(remaining.length).toBe(2);
+    for (const ref of ['a1', 'a2']) {
+      const id = await bill(ref).getAttribute('data-decision');
+      expect(remaining.some(link => link.endsWith(':' + id))).toBe(true);
+    }
+    await expect(signal('Fee')).toHaveCount(1);
+    await ask('Which fees and interest on Red this month?');
+    await expect(answer).toContainText('acknowledged');
+    await expect(answer).toContainText('Late fee');
+    await snap('muted', answer);
     await button('Design this workspace').click();
     await page.locator('#personalAssistantInput').fill('Add a spending chart by category');
     await page.locator('#personalAssistantForm [type="submit"]').click();
     await card.getByRole('button', { name: 'Add linked transactions' }).click();
     await button('Build it').click();
-    const bill = (ref: string) => pane.locator('article').filter({ has: charge(ref) });
     for (const ref of ['a1', 'a2', 'c1', 'c2']) {
       const entry = charge(ref);
       await expand(ref + ' ·', entry);
@@ -211,6 +293,12 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await ask('Cancel my CloudMusic subscription');
     await expect(answer).toContainText('Nothing changed');
     await snap('refusal', answer);
+    const { vaults } = await (await request.get('/api/vault/vaults')).json();
+    expect((await request.post(`/api/vault/lock?vault_id=${vaults[0].id}`)).ok()).toBeTruthy();
+    await expect(page.locator('iframe.workspace-records')).toHaveCount(0, { timeout: 10000 });
+    await say('Is there anything unusual this month?');
+    await expect(page.locator('#personalAssistantPanelStatus')).toContainText('Nothing sent');
+    await page.screenshot({ path: info.outputPath('locked.png') });
     expect(leaks).toEqual([]);
     expect(wire.observed.leaked).toBe(false);
   } finally {

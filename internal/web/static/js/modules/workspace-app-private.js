@@ -61,6 +61,7 @@ export function findingControls(ui, state) {
   for (const f of findings) {
     const entry = details(`${f.kind} · ${name(f.sources[0].id)} · ${f.status || 'Open'}`);
     entry.dataset.finding = f.id;
+    if (state.decision_links?.[f.id]) entry.dataset.decision = state.decision_links[f.id];
     entry.append(el('p', f.why));
     const decide = async status => {
       const snapshot = { mode: 'finding', id: f.id, values: { status } };

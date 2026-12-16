@@ -53,25 +53,26 @@ type Record struct {
 }
 
 type State struct {
-	Reviews     map[string]string         `json:"reviews,omitempty"`
-	Rules       []preference              `json:"rules,omitempty"`
-	Muted       map[string]bool           `json:"muted,omitempty"`
-	Mappings    map[string]map[string]int `json:"mappings,omitempty"`
-	Setup       *setupPlan                `json:"setup,omitempty"`
-	Categorized bool                      `json:"categorized,omitempty"`
-	Children    map[string][]Record       `json:"children,omitempty"`
-	Applied     string                    `json:"applied,omitempty"`
-	Routine     *Routine                  `json:"routine,omitempty"`
-	Runs        []Run                     `json:"runs,omitempty"`
-	Calculated  map[string]string         `json:"calculated,omitempty"`
-	Wanted      map[string]bool           `json:"wanted,omitempty"`
-	Pending     map[string]bool           `json:"pending,omitempty"`
-	Sources     map[string]*Procedure     `json:"sources,omitempty"`
-	Preferences map[string]string         `json:"preferences,omitempty"`
-	Active      *Design                   `json:"active,omitempty"`
-	Previous    *Design                   `json:"previous,omitempty"`
-	ToolMode    string                    `json:"tool_mode,omitempty"`
-	Records     []Record                  `json:"records,omitempty"`
+	DecisionLinks map[string]string         `json:"decision_links,omitempty"`
+	Reviews       map[string]string         `json:"reviews,omitempty"`
+	Rules         []preference              `json:"rules,omitempty"`
+	Muted         map[string]bool           `json:"muted,omitempty"`
+	Mappings      map[string]map[string]int `json:"mappings,omitempty"`
+	Setup         *setupPlan                `json:"setup,omitempty"`
+	Categorized   bool                      `json:"categorized,omitempty"`
+	Children      map[string][]Record       `json:"children,omitempty"`
+	Applied       string                    `json:"applied,omitempty"`
+	Routine       *Routine                  `json:"routine,omitempty"`
+	Runs          []Run                     `json:"runs,omitempty"`
+	Calculated    map[string]string         `json:"calculated,omitempty"`
+	Wanted        map[string]bool           `json:"wanted,omitempty"`
+	Pending       map[string]bool           `json:"pending,omitempty"`
+	Sources       map[string]*Procedure     `json:"sources,omitempty"`
+	Preferences   map[string]string         `json:"preferences,omitempty"`
+	Active        *Design                   `json:"active,omitempty"`
+	Previous      *Design                   `json:"previous,omitempty"`
+	ToolMode      string                    `json:"tool_mode,omitempty"`
+	Records       []Record                  `json:"records,omitempty"`
 }
 
 var (

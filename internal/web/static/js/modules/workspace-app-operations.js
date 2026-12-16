@@ -1,3 +1,4 @@
+import { revealPrivate, revealSource } from './workspace-app-private.js';
 import { answer, refine, recordLabel } from './workspace-app-queries.js';
 import { reportControls, knownAccounts, latestStatement } from './workspace-app-reports.js';
 import { editProposal, proposal } from './workspace-app-changes.js';
@@ -7,7 +8,10 @@ import { editProposal, proposal } from './workspace-app-changes.js';
 export function prompts(d) {
   const options = [`Show my ${d.collection}`];
   if (d.statements) {
-    if (!d.deposits_only) options.unshift('How much do I owe?');
+    if (!d.deposits_only) {
+      options.unshift('How much do I owe?');
+      options.push('Anything unusual this month?', 'Show subscriptions', 'My preferences');
+    }
     options.push('Which statements are unreviewed?');
     if (d.analysis) options.push('Show spending by category');
   } else if (d.fields.some(f => f.kind === 'date')) options.unshift('What’s overdue?');
@@ -115,9 +119,37 @@ export function operations(ui, state) {
       result.append(chart);
       if (view.items.length) result.append(note('Outside spending totals'));
     }
-    for (const { id, label } of view.items || []) {
-      if (!id || query.kind === 'linked') result.append(note(label));
-      else result.append(button(label, () => selectRecord(id)));
+    if (view.preferences)
+      result.append(
+        button('Manage preferences', async () => {
+          if (await current()) revealPrivate(document.getElementById('private-preferences'));
+        })
+      );
+    for (const { id, ref, finding, label } of view.items || []) {
+      if (finding)
+        result.append(
+          button(label, async () => {
+            if (await current())
+              revealPrivate(
+                [...document.querySelectorAll('[data-finding]')].find(
+                  n => n.dataset.finding === finding
+                )
+              );
+          })
+        );
+      else if (!id || query.kind === 'linked') result.append(note(label));
+      else
+        result.append(
+          button(label, async () => {
+            await selectRecord(id);
+            if (ref && detail.isConnected)
+              detail.append(
+                button('Open supporting charge', async () => {
+                  if (await current()) revealSource({ id, ref });
+                })
+              );
+          })
+        );
     }
     result.append(detail);
   }

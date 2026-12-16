@@ -1,17 +1,22 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
 import { fileControls } from './workspace-app-files.js';
-import { describeRule, preferenceControls, findingControls } from './workspace-app-private.js';
-const preferences = () =>
-  preferenceControls(
-    { el, field, row, note, button, details, input, select, change, request },
-    state
-  );
+import {
+  describeRule,
+  preferenceControls,
+  findingControls,
+  revealPrivate
+} from './workspace-app-private.js';
 import { setupPanel } from './workspace-app-setup.js';
 import { operations } from './workspace-app-operations.js';
 import { evidenceControls } from './workspace-app-evidence.js';
 import { reportControls } from './workspace-app-reports.js';
 import { exampleWindow, windowView } from './workspace-app-window.js';
 const byId = id => document.getElementById(id);
+const preferences = () =>
+  preferenceControls(
+    { el, field, row, note, button, details, input, select, change, request },
+    state
+  );
 const evidenceUI = () =>
   evidenceControls(
     { el, field, row, note, button, details, input, select, change, request },
@@ -903,6 +908,8 @@ function routine() {
     ],
     r?.mode || 'off'
   );
+  const findings = input('', 'checkbox');
+  findings.checked = !!r?.findings;
   const at = input(r?.at || '09:00', 'time');
   const zone = input(r?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone);
   const frequency = select(
@@ -923,8 +930,10 @@ function routine() {
       field('Time', at),
       field('Time zone', zone)
     ),
+    field('Include open activity findings in private reminders', findings),
     button('Save routine', () =>
       change('schedule', {
+        values: { findings: findings.checked ? 'include' : 'off' },
         mode: mode.value,
         at: at.value,
         zone: zone.value,
@@ -1093,8 +1102,10 @@ function draw() {
         note('No pending decision here. Check the selected Vault or return to Personal HQ.')
       );
     else if (target) {
-      target.prepend(el('strong', 'Needs your review'));
-      target.scrollIntoView();
+      const heading = el('strong', 'Needs your review');
+      if (target.matches('details')) target.querySelector('summary').after(heading);
+      else target.prepend(heading);
+      revealPrivate(target);
     }
   }
   if (!proof) root.append(compose());

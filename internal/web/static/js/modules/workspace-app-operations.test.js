@@ -14,6 +14,11 @@ test('uses active capabilities rather than treating a view request as design', (
   for (const text of [
     'Show my spending chart',
     'What got more expensive?',
+    'Is there anything unusual this month?',
+    'What have you learned about my spending preferences?',
+    'Show fees and interest for Lime',
+    'Any inactive projects?',
+    'Cancel my CloudMusic subscription',
     'How much do I owe?',
     'Add a $42 grocery transaction',
     'Actually, make that $24.75',

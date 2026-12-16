@@ -15,14 +15,15 @@ import (
 // A routine is deliberately not a ticket or a model run. One bounded local
 // transaction checks reminders and an outbox. It cannot read a source.
 type Routine struct {
-	Mode    string    `json:"mode"`
-	Zone    string    `json:"zone"`
-	At      string    `json:"at"`
-	Monthly bool      `json:"monthly"`
-	Next    time.Time `json:"next"`
-	Paused  bool      `json:"paused"`
-	Waiting bool      `json:"waiting"`
-	ID      string    `json:"id"`
+	Findings bool      `json:"findings,omitempty"`
+	Mode     string    `json:"mode"`
+	Zone     string    `json:"zone"`
+	At       string    `json:"at"`
+	Monthly  bool      `json:"monthly"`
+	Next     time.Time `json:"next"`
+	Paused   bool      `json:"paused"`
+	Waiting  bool      `json:"waiting"`
+	ID       string    `json:"id"`
 }
 type Run struct {
 	When    time.Time `json:"when"`
@@ -75,7 +76,7 @@ func (s *State) schedule(c command, now time.Time) error {
 			s.Routine = nil
 			return nil
 		}
-		r := &Routine{ID: uuid.NewString(), Mode: c.Mode, Zone: c.Zone, At: c.At, Monthly: c.Monthly}
+		r := &Routine{ID: uuid.NewString(), Mode: c.Mode, Zone: c.Zone, At: c.At, Monthly: c.Monthly, Findings: c.Values["findings"] == "include"}
 		if s.Routine != nil {
 			r.ID = s.Routine.ID
 		}
@@ -172,13 +173,50 @@ func (s *State) notices(now time.Time, ran bool) {
 		if r.Waiting {
 			keep[r.ID] = true
 		}
-		if ran && !r.Waiting {
-			for _, p := range s.Sources {
-				if p.Phase == "saved" || p.Phase == "stopped" {
-					if p.Preview != nil || p.Stop != "" || p.Mode == "ask" {
-						keep[p.ID] = true
-					}
+		mutedSources := map[string]bool{}
+		mutedRecords := map[string]bool{}
+		for _, rec := range s.Records {
+			if rec.Evidence != nil && s.Muted[rec.accountKey()] {
+				mutedRecords[rec.ID] = true
+				mutedSources[rec.Values["Account"]] = true
+				mutedSources[rec.Evidence.IssuerAccount] = true
+			}
+		}
+		if s.Setup != nil {
+			for _, a := range s.Setup.Accounts {
+				if s.Muted[a.ID] {
+					mutedSources[a.Name] = true
 				}
+			}
+		}
+		for _, p := range s.Sources {
+			if mutedSources[p.Account] || !ran && !s.Wanted[p.ID] {
+				continue
+			}
+			if (p.Phase == "saved" || p.Phase == "stopped") && (p.Preview != nil || p.Stop != "" || p.Mode == "ask") {
+				keep[p.ID] = true
+			}
+		}
+		if r.Findings && !r.Waiting {
+			// Only a run can issue new links. Preserve the opaque mapping
+			// through muting, retries and repeated imports. Never send the
+			// evidence fingerprint to HQ, even as a source identifier.
+			for _, f := range s.reviewList(now).Findings {
+				if f.Status != "" || mutedRecords[f.Sources[0].ID] {
+					continue
+				}
+				id := s.DecisionLinks[f.ID]
+				if !ran && !s.Wanted[id] {
+					continue
+				}
+				if id == "" {
+					if s.DecisionLinks == nil {
+						s.DecisionLinks = map[string]string{}
+					}
+					id = uuid.NewString()
+					s.DecisionLinks[f.ID] = id
+				}
+				keep[id] = true
 			}
 		}
 		zone, e := time.LoadLocation(r.Zone)
@@ -191,7 +229,7 @@ func (s *State) notices(now time.Time, ran bool) {
 				continue
 			}
 			if rec.Evidence != nil {
-				if !s.Muted[rec.accountKey()] && s.needsDecision(rec) {
+				if !mutedRecords[rec.ID] && s.needsDecision(rec) {
 					keep[rec.ID] = true
 				}
 				continue
@@ -200,13 +238,6 @@ func (s *State) notices(now time.Time, ran bool) {
 			done := rec.Values[s.Active.first("check")] == "true"
 			if !done && due != "" && due <= date {
 				keep[rec.ID] = true
-			}
-		}
-		if !ran {
-			for _, p := range s.Sources {
-				if s.Wanted[p.ID] && (p.Preview != nil || p.Stop != "" || p.Mode == "ask") {
-					keep[p.ID] = true
-				}
 			}
 		}
 	}

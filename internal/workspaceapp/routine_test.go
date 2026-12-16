@@ -71,6 +71,52 @@ func TestWorkspaceAppScheduledAccessAndRetry(t *testing.T) {
 	c.Revision = out.Revision
 	call(t, h, c, 423)
 }
+func TestFindingLinksAreOpaqueOptionalAndRespectAccountMutes(t *testing.T) {
+	s := statementState(t)
+	now := time.Now()
+	for _, name := range []string{"Lime", "Red"} {
+		s.Records = append(s.Records, sampleBill(name, "2030-05", Charge{"secret", "Annual fee", "2030-05-12", 500, false}))
+	}
+	if err := s.schedule(command{Action: "schedule", Mode: "automatic", Zone: "UTC", At: "09:00"}, now); err != nil {
+		t.Fatal(err)
+	}
+	s.notices(now, true)
+	if len(s.DecisionLinks) != 0 {
+		t.Fatal("no opt-in")
+	}
+	s.Routine.Findings = true
+	s.notices(now, true)
+	flags := s.reviewList(now).Findings
+	one, two := s.DecisionLinks[flags[0].ID], s.DecisionLinks[flags[1].ID]
+	if len(one) != 36 || len(two) != 36 || one == two || !s.Wanted[one] || !s.Wanted[two] {
+		t.Fatal("bad links")
+	}
+	s.Pending = nil
+	s.notices(now, true)
+	if len(s.Pending) > 0 {
+		t.Fatal("duplicate reminders")
+	}
+	if err := s.preference(command{ID: "Lime", Values: map[string]string{"operation": "mute"}}); err != nil {
+		t.Fatal(err)
+	}
+	s.notices(now, false)
+	if s.Wanted[one] || s.Wanted[s.Records[0].ID] || !s.Wanted[two] || s.reviewList(now).Findings[0].Status != "" {
+		t.Fatal("mute resolved finding or leaked across accounts")
+	}
+	if err := s.reviewFinding(command{ID: flags[1].ID, Values: map[string]string{"status": "dismissed"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	s.notices(now, true)
+	if s.Wanted[two] {
+		t.Fatal("dismissed reminder")
+	}
+	s.Records[1].Evidence.Charges[0].Cents++
+	s.notices(now, true)
+	if s.Wanted[two] || !s.Wanted[s.DecisionLinks[s.reviewList(now).Findings[1].ID]] {
+		t.Fatal("new evidence did not get a new link")
+	}
+}
+
 func TestWorkspaceAppAskPauseCancel(t *testing.T) {
 	h, c := fixture(t)
 	s := statementState(t)
