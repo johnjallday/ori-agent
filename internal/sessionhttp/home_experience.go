@@ -16,6 +16,10 @@ import (
 // The native owner view is never a dashboard read. No source, prompt, grant,
 // arbitrary URL or filesystem path is part of its response.
 type homeExperienceView struct {
+	Shared      []string                      `json:"shared,omitempty"`
+	Filling     bool                          `json:"filling,omitempty"`
+	LastFill    *projectlibrary.FillCounts    `json:"last_fill,omitempty"`
+	Manual      map[string]string             `json:"manual,omitempty"`
 	Words       projectlibrary.Words          `json:"words"`
 	WorkspaceID string                        `json:"workspace_id"`
 	Artwork     string                        `json:"artwork"`
@@ -92,6 +96,11 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 		Overview: e.Overview, Lead: h.libraryLead(home), ReadOnly: !state.PluginAvailable,
 		DefaultGoal: e.ManagerActions.DefaultGoal, Steps: e.ManagerActions.Steps,
 	}
+	for _, team := range h.sharingTeams(scope, home) {
+		if assistant := h.librarySharingFor(home, team); assistant.Hired && assistant.AgentName != "" {
+			view.Shared = append(view.Shared, assistant.AgentName)
+		}
+	}
 	setup, err := h.baseSetupState(scope, home, time.Now())
 	if err != nil {
 		respondLibraryReadError(w, err)
@@ -108,13 +117,30 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 			return rule.Evidence == "details_available"
 		}) {
 			runner := h.FillRunner()
-			details = runner.Status(scope) == nil && h.libraryFillQuestion(r.Context(), home, runner.Offer(scope)) != nil
+			if fill := runner.Status(scope); fill == nil {
+				details = h.libraryFillQuestion(r.Context(), home, runner.Offer(scope)) != nil
+			} else if req := fill.Request; req != nil {
+				view.Filling = !req.Ended()
+				if req.State == projectlibrary.FillCompleted {
+					view.LastFill = &req.Counts
+				}
+			}
 		}
 	}
 	view.Library, err = h.assistantLibraryStore().HomeOverview(scope, suggestions, details)
 	if err != nil && !errors.Is(err, projectlibrary.ErrNotInitialized) {
 		respondLibraryReadError(w, err)
 		return
+	}
+	// Keep manual entry points even when no project is recommended. They
+	// have no evidence, ranking or preselected project of their own.
+	if view.Library.Total > 0 {
+		view.Manual = make(map[string]string)
+		for _, rule := range suggestions {
+			if (rule.Action == "choose_active" || rule.Action == "plan_session") && view.Manual[rule.Action] == "" {
+				view.Manual[rule.Action] = rule.Label
+			}
+		}
 	}
 	_ = orihttp.RespondSuccess(w, map[string]any{"experience": view})
 }

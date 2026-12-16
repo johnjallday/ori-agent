@@ -115,6 +115,7 @@ import {
   memberFolderAgentState,
   memberSetupsFinished
 } from './member-folder-agents.js';
+import { BASE_LEARNING_EVENT } from './base-learning.js';
 import { refreshExperience } from './home-experience.js';
 import { FILL_CLOSED_EVENT } from './base-fill-events.js';
 import { SONGS_CLOSED_EVENT } from './home-songs.js';
@@ -842,6 +843,10 @@ export class WorkspaceCommandView {
       document.addEventListener('ori:workspace-goal-state', this.boundGoalState);
       document.addEventListener(SONGS_CLOSED_EVENT, this.boundExperienceRefresh);
       document.addEventListener(FILL_CLOSED_EVENT, this.boundExperienceRefresh);
+      document.addEventListener(BASE_LEARNING_EVENT, event => {
+        if (this.homeExperience?.filling && event.detail?.workspaceId === this.workspaceId())
+          this.boundExperienceRefresh();
+      });
       document.addEventListener('ori:workspace-surfaces-changed', this.boundExperienceRefresh);
       document.addEventListener('ori:filing-offer-changed', this.boundGoalState);
     }

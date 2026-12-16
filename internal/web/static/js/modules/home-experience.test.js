@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   bindExperience,
   experienceHTML,
-  nativeReview,
   refreshExperience,
   setupIntroElement
 } from './home-experience.js';
@@ -96,18 +95,17 @@ test('owner view escapes records and follows panel order while keeping workspace
   assert.equal(render(), '');
 });
 
-test('review events are closed and do not pass private evidence', () => {
-  const [offer, details] = view().homeExperience.library.offers;
-  assert.deepEqual(nativeReview(offer, 'base'), {
-    type: 'ori:open-songs',
-    detail: { song: 'chapter-1', tab: 'sessions' }
-  });
-  assert.deepEqual(nativeReview(details, 'base'), {
-    type: 'ori:open-base-fill',
-    detail: { workspaceId: 'base', overview: true }
-  });
-  assert.equal(nativeReview({ action: 'arbitrary', command: 'run' }, 'base'), null);
-  assert.equal(nativeReview({ action: 'recap' }, 'base'), null);
+test('manual choices reuse approved labels, without duplicating the lead', () => {
+  const c = view();
+  c.homeExperience.manual = { plan_session: 'Plan', choose_active: 'Choose drafts' };
+  const panel = experienceHTML(c, () => '');
+  assert.equal(panel.match(/>Plan/g).length, 1);
+  assert.match(panel, /Choose drafts/);
+  c.homeExperience.read_only = true;
+  assert.doesNotMatch(
+    experienceHTML(c, () => ''),
+    /Choose drafts/
+  );
 });
 
 test('leaving Overview discards notes and ignores a late response', async t => {
@@ -150,12 +148,12 @@ test('repeated presses open one review, and changed evidence or a disabled provi
       click = fn;
     }
   });
-  const button = { dataset: { homePress: 'offer-0' }, setAttribute() {}, removeAttribute() {} };
+  const button = { dataset: { homePress: 'offer-1' }, setAttribute() {}, removeAttribute() {} };
   const press = () => click({ target: { closest: () => button } });
   await Promise.all([press(), press()]);
   assert.equal(request.mock.callCount(), 1);
-  assert.deepEqual(events, [{ song: 'chapter-1', tab: 'sessions' }]);
-  fresh.library.offers[0].session.recap = 'New evidence';
+  assert.deepEqual(events, [{ workspaceId: 'base', overview: true }]);
+  fresh.library.offers[1].action = 'arbitrary';
   await press();
   assert.match(status.textContent, /changed/);
   fresh = null;

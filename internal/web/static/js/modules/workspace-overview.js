@@ -5,7 +5,7 @@ import { interiorHTML, bindInterior } from './workspace-interior.js';
 
 // Presentation and delegation only. Agent, member, work and resource state stay
 // with WorkspaceCommandView and WorkspaceDetailPage's canonical owners.
-export function compactTeamHTML(c, title = 'Team') {
+export function compactTeamHTML(c, title = 'Team', shared = null) {
   let groups;
   try {
     groups = c.agentGroups().agents;
@@ -30,6 +30,13 @@ export function compactTeamHTML(c, title = 'Team') {
     onlyRole.primary &&
     onlyRole.state === 'filled' &&
     onlyRole.agent?.name === agents[0].name;
+  const assistants = shared?.filter(name => !agents.some(agent => agent.name === name)) || [];
+  const sharedRows = assistants
+    .map(
+      name =>
+        `<li class="home-experience-shared"><span aria-hidden="true">${text(Array.from(name)[0])}</span><span><strong>${text(name)}</strong><small>Shared assistant</small></span></li>`
+    )
+    .join('');
   const rows = agents
     .map(
       agent =>
@@ -46,14 +53,14 @@ export function compactTeamHTML(c, title = 'Team') {
             : (agent.entry ? entryLabel : '') + (agent.role?.label || 'Agent')
         ) +
         '</small></span><span>' +
-        text(agent.status?.label || 'Unknown') +
+        text(shared ? '' : agent.status?.label || 'Unknown') +
         '</span></button></li>'
     )
     .join('');
   return (
     '<section class="ws-cmd-team" aria-labelledby="ws-cmd-team-title"><header><h3 id="ws-cmd-team-title">' +
     text(title) +
-    (unknown ? '' : ' <span>' + agents.length + '</span>') +
+    (unknown ? '' : ' <span>' + (agents.length + assistants.length) + '</span>') +
     '</h3>' +
     '<button type="button" class="ws-cmd-agent-action" data-cmd-team-toggle aria-expanded="' +
     Boolean(c.teamExpanded && !unknown) +
@@ -64,8 +71,8 @@ export function compactTeamHTML(c, title = 'Team') {
     '</button></header>' +
     (unknown
       ? '<p>Team information is not yet available.</p>'
-      : rows
-        ? '<ul class="ws-cmd-team-list">' + rows + '</ul>'
+      : rows || sharedRows
+        ? '<ul class="ws-cmd-team-list">' + rows + sharedRows + '</ul>'
         : c.teamExpanded
           ? ''
           : '<div class="ws-cmd-team-empty">' +
@@ -73,9 +80,11 @@ export function compactTeamHTML(c, title = 'Team') {
             '</div>') +
     (c.teamExpanded && !unknown
       ? '<section class="ws-cmd-garrison">' + c.renderGarrison() + '</section>'
-      : compactLead
-        ? '<p>1 of 1 role filled</p>'
-        : c.roleRosterHostHTML()) +
+      : shared && agents.length
+        ? ''
+        : compactLead
+          ? '<p>1 of 1 role filled</p>'
+          : c.roleRosterHostHTML()) +
     linkedTeamHTML(c) +
     '</section>'
   );
@@ -251,7 +260,7 @@ export function overviewHTML(c) {
   // Keep the workspace's canonical controls mounted with their usual owners.
   const experience = experienceHTML(
     c,
-    title => compactTeamHTML(c, title),
+    title => compactTeamHTML(c, title, c.homeExperience.shared || []),
     '<div class="ws-cmd-layout home-experience-more">' +
       main +
       '<aside class="ws-cmd-context">' +

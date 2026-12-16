@@ -1,5 +1,6 @@
 // Host-owned presentation. A contribution is inert copy, a checked PNG and
 // an ordered selection of native reviews. It has no window or event channel.
+import { openManagerReview } from './home-manager-review.js';
 import { chromeText as text } from './workspace-command-chrome.js';
 import { OPEN_SONGS_EVENT } from './home-songs.js';
 import { lowerNoun, songFactsLabel } from './library-open.js';
@@ -132,12 +133,22 @@ function projectPanel({ library, overview, words }) {
     </section>`;
 }
 
+function actions(view) {
+  const offers = [...(view.library.offers || [])];
+  for (const action of ['choose_active', 'plan_session']) {
+    const label = view.manual?.[action];
+    if (label && view.library.total && !offers.some(o => o.action === action))
+      offers.push({ action, label });
+  }
+  return offers;
+}
+
 function offersHTML(view) {
   if (view.read_only) return '<p>This Base is read-only.</p>';
   if (view.setup && view.setup !== 'result') {
     return '<button type="button" data-cmd-view-mode="map">Continue setup on the Map</button>';
   }
-  const offers = view.library.offers || [];
+  const offers = actions(view);
   if (!offers.length) return '';
   const button = (offer, i) =>
     `<button type="button" data-home-press="offer-${i}">${text(offer.label)}${i === 0 ? ' <span aria-hidden="true">→</span>' : ''}</button>`;
@@ -175,30 +186,28 @@ export function experienceHTML(c, teamHTML, more = '') {
   const receipt = Number.isInteger(view.listed)
     ? `<p class="home-experience-result">${view.partial ? 'Partial list · ' : ''}${view.listed} ${text(lowerNoun(view.words, { plural: view.listed !== 1 }))} listed</p>`
     : '';
+  const counts = view.last_fill;
+  const detailState = view.filling
+    ? 'Reading approved details…'
+    : counts
+      ? [
+          'Last read · ' + counts.filled + ' read',
+          counts.unreadable && counts.unreadable + ' unreadable',
+          counts.too_large && counts.too_large + ' too large',
+          counts.changed && counts.changed + ' changed',
+          counts.failed && counts.failed + ' failed',
+          counts.left && counts.left + ' left'
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '';
   const panels = overview.panels
     .map(kind => (kind === 'projects' ? projectPanel(view) : teamHTML(overview.team)))
     .join('');
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" data-first="${text(overview.panels[0])}">
-    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2>${receipt}<p>${lines}</p>${offersHTML(view)}</div>
+    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2>${receipt}${detailState ? '<p>' + text(detailState) + '</p>' : ''}<p>${lines}</p>${offersHTML(view)}</div>
     <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
     ${panels}<p role="status" class="home-experience-status"></p>${more}</div>`;
-}
-
-export function nativeReview(offer, workspaceId) {
-  if (!offer) return null;
-  switch (offer.action) {
-    case 'review_details':
-      return { type: OPEN_FILL_EVENT, detail: { workspaceId, overview: true } };
-    case 'choose_active':
-      return { type: OPEN_SONGS_EVENT, detail: {} };
-    case 'plan_session':
-    case 'recap':
-      return offer.project?.id
-        ? { type: OPEN_SONGS_EVENT, detail: { song: offer.project.id, tab: 'sessions' } }
-        : null;
-    default:
-      return null;
-  }
 }
 
 export function bindExperience(c, root) {
@@ -236,9 +245,39 @@ export function bindExperience(c, root) {
       /^offer-\d+$/.test(press)
     ) {
       const index = Number(press.slice(6));
-      const offer = fresh.library.offers?.[index];
-      if (offer && JSON.stringify(previous.library.offers?.[index]) === JSON.stringify(offer)) {
-        review = nativeReview(offer, workspaceId);
+      const offer = actions(fresh)[index];
+      if (offer && JSON.stringify(actions(previous)[index]) === JSON.stringify(offer)) {
+        if (offer.action === 'review_details') {
+          review = { type: OPEN_FILL_EVENT, detail: { workspaceId, overview: true } };
+        } else if (['choose_active', 'plan_session', 'recap'].includes(offer.action)) {
+          const current = () => eligible(c) && c.workspaceId() === workspaceId && c.active;
+          openManagerReview({
+            view: fresh,
+            offer,
+            trigger: button,
+            current,
+            check: async () => {
+              const next = await currentExperience(workspaceId);
+              return (
+                next &&
+                !next.read_only &&
+                next.library.revision === fresh.library.revision &&
+                JSON.stringify(actions(next)[index]) === JSON.stringify(offer)
+              );
+            },
+            done: async message => {
+              if (!current()) return;
+              await refreshExperience(c);
+              if (!current()) return;
+              const status = c.container.querySelector('.home-experience-status');
+              if (status) status.textContent = message;
+              c.container
+                .querySelector('.home-experience-actions > button')
+                ?.focus({ preventScroll: true });
+            }
+          });
+          return;
+        }
       }
     }
     if (!review) {

@@ -276,3 +276,90 @@ test('a writing Base gets only its approved native panels and falls back when di
     animations: 'disabled'
   });
 });
+
+test('manager review binds an explicit recap choice and rejects a changed Base before writing', async ({
+  page
+}) => {
+  const seen: { url: string; body: any }[] = [];
+  await page.route('**/writing-editor', r =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/css/home-experience.css"><button>Recap</button>'
+    })
+  );
+  await page.route('**/assistant-program/library/**', route => {
+    const req = route.request();
+    if (req.method() === 'GET')
+      return route.fulfill({
+        json: {
+          revision: 7,
+          row: { id: 'chapter', fields_revision: 2, name: 'Prologue', next_action: 'Original' }
+        }
+      });
+    seen.push({ url: new URL(req.url()).pathname, body: req.postDataJSON() });
+    return route.fulfill({ json: { token: 'reviewed-1' } });
+  });
+  await page.goto('/writing-editor');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const start = async (fresh: boolean) =>
+    page.evaluate(async fresh => {
+      const moduleURL = '/js/modules/home-manager-review.js';
+      const { openManagerReview } = await import(moduleURL);
+      openManagerReview({
+        view: {
+          workspace_id: 'writer',
+          library: { revision: 7 },
+          words: { noun: 'Draft', noun_plural: 'Drafts', roster_title: 'Drafts' }
+        },
+        offer: {
+          action: 'recap',
+          evidence: 'open_goal',
+          title: 'How did the revision go?',
+          project: { id: 'chapter' },
+          session: { id: 'session', goal: 'Revise', revision: 3 }
+        },
+        trigger: document.querySelector('button'),
+        current: () => true,
+        check: async () => fresh,
+        done: () => {}
+      });
+    }, fresh);
+  const dialog = page.locator('dialog.home-review');
+  const submit = (name: string) => dialog.getByRole('button', { name, exact: true });
+  for (const fresh of [false, true]) {
+    await start(fresh);
+    await expect(dialog.getByRole('heading', { level: 2 })).toBeFocused();
+    await dialog.getByLabel('Recap', { exact: true }).fill('New ending');
+    await dialog.getByLabel('Next step').fill('Revise <one>');
+    await dialog.getByRole('checkbox').check();
+    await submit('Review recap').click();
+    await expect(dialog).toContainText('Original → Revise <one>');
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await submit('Back').click();
+    await expect(dialog.getByRole('checkbox')).toBeChecked();
+    await submit('Review recap').click();
+    expect(seen).toHaveLength(0);
+    await submit('Save recap').evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    if (!fresh) {
+      await expect(dialog.getByRole('alert')).toContainText('Base changed');
+      await page.keyboard.press('Escape');
+      expect(seen).toHaveLength(0);
+    }
+    await expect(dialog).toHaveCount(0);
+  }
+  expect(seen.map(s => s.url.split('/').pop())).toEqual(['review', 'commit']);
+  expect(seen[1].body).toMatchObject({
+    review_token: 'reviewed-1',
+    confirm: true,
+    if_session_revision: 3,
+    if_fields_revision: 2,
+    recap: {
+      next_action: 'Revise <one>',
+      update_project_next_action: true,
+      share_linked_project: false
+    }
+  });
+});

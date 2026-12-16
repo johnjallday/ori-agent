@@ -138,6 +138,7 @@ export default defineConfig([
       'internal/web/static/js/modules/project-library-folders.js',
       'internal/web/static/js/modules/home-songs.js',
       'internal/web/static/js/modules/home-experience.js',
+      'internal/web/static/js/modules/home-manager-review.js',
       'internal/web/static/js/modules/music-home-map.js',
       'internal/web/static/js/modules/music-home-review.js',
       'internal/web/static/js/modules/music-home-folder-offer.js',
