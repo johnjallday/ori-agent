@@ -6,22 +6,29 @@ function finish(hq, deferred = false) {
   document.dispatchEvent(new CustomEvent('ori:personal-ready', { detail: { hq } }));
 }
 async function open(control) {
-  const hq = control.dataset.privateSite || (await home());
-  if (!hq) return;
-  if (control.matches('[data-private-defer]')) return finish(hq, true);
-  if (control.matches('[data-private-site]') && progress(hq).id) {
-    window.location.href = '/vault';
+  const hq = control.dataset.privateSite || (await home().catch(() => ''));
+  if (
+    control.matches('[data-private-controls]') ||
+    (control.matches('[data-private-site]') && progress(hq).id)
+  ) {
+    const { controls } = await import('./private-controls.js');
+    controls(hq);
     return;
   }
+  if (!hq) return;
+  if (control.matches('[data-private-defer]')) return finish(hq, true);
   setup(hq, () => finish(hq));
 }
 window.OriPrivateHome = { refreshBuilding };
 document.addEventListener('click', event => {
   const control = event.target.closest(
-    '[data-private-site],[data-private-start],[data-private-defer]'
+    '[data-private-site],[data-private-start],[data-private-defer],[data-private-controls]'
   );
   if (control) void open(control);
 });
 window.addEventListener('focus', () => void refreshBuilding());
-window.addEventListener('storage', () => void refreshBuilding());
+window.addEventListener('storage', event => {
+  if (event.key?.startsWith('ori.private-home.')) void refreshBuilding();
+});
+window.addEventListener('ori:vault-locked', () => void refreshBuilding());
 void refreshBuilding();

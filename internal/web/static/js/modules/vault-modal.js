@@ -3678,6 +3678,7 @@
         method: 'POST',
         body: {}
       });
+      window.OriVaultRecovery.locked(activeVaultID());
       notify('Vault locked.', 'success');
       closeUnlockDialog({ restoreFocus: false });
       await refreshVault(false);
@@ -4852,6 +4853,12 @@
       return;
     }
 
+    window.addEventListener('ori:vault-locked', event => {
+      if (event.detail !== activeVaultID()) return;
+      closeEntryDialog({ restoreFocus: false });
+      clearSelection();
+      void refreshVault(false);
+    });
     mountDialogOverlaysToModalRoot();
     resetCreateForm();
     rebuildFolderTree();

@@ -1308,6 +1308,16 @@ function mountSurface(host, ws, choice, receipt) {
   let channel;
   let scope = recordScope();
   const watcher = new AbortController();
+  window.addEventListener(
+    'ori:vault-locked',
+    event => {
+      if (event.detail !== choice.id) return;
+      host.stop?.();
+      frame.remove();
+      unavailable();
+    },
+    { signal: watcher.signal }
+  );
   function checkScope(event) {
     const next = recordScope();
     if (

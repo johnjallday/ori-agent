@@ -221,7 +221,8 @@
 
   let vaultStatus = null;
   let vaults = [];
-  let selectedVaultID = DEFAULT_VAULT_ID;
+  const arrival = new URLSearchParams(location.hash.slice(1));
+  let selectedVaultID = arrival.get('vault') || DEFAULT_VAULT_ID;
   let records = [];
   let folders = [];
   let grants = [];
@@ -4312,6 +4313,7 @@
         method: 'POST',
         body: {}
       });
+      window.OriVaultRecovery.locked(currentVaultID());
       closeUnlockDialog({ restoreFocus: false });
       notify('Vault locked.', 'success');
       await refreshVault();
@@ -5113,6 +5115,13 @@
     }
   });
 
+  window.addEventListener('ori:vault-locked', event => {
+    if (event.detail !== currentVaultID()) return;
+    closeVaultEditor({ restoreFocus: false });
+    clearRecordForm();
+    clearEmailAccountForm({ refreshList: false });
+    void refreshVault();
+  });
   // Tab Persistence
   const STORAGE_KEY_TAB = 'ori-vault-active-tab';
   const tabEls = document.querySelectorAll('#vaultTab button[data-bs-toggle="tab"]');
@@ -5123,7 +5132,11 @@
       });
     });
 
-    const activeTabId = localStorage.getItem(STORAGE_KEY_TAB);
+    const activeTabId = arrival.has('vault')
+      ? arrival.get('tab') === 'grants'
+        ? 'grants-tab'
+        : 'explorer-tab'
+      : localStorage.getItem(STORAGE_KEY_TAB);
     if (activeTabId) {
       const activeTab = document.getElementById(activeTabId);
       if (activeTab) {

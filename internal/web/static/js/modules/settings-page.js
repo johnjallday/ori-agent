@@ -2794,6 +2794,7 @@ document.getElementById('systemDiagnosticsBtn')?.addEventListener('click', async
         method: 'POST',
         body: {}
       });
+      window.OriVaultRecovery.locked(currentVaultID());
       notify('Vault locked.', 'success');
       await refreshVault();
     } catch (error) {

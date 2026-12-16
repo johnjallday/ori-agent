@@ -1131,7 +1131,13 @@ async function checkAccess() {
   }
 }
 if (proof) new ResizeObserver(() => report('resize')).observe(document.body);
-window.setInterval(checkAccess, proof ? 3000 : 10000);
+if (!proof && window.BroadcastChannel) {
+  const locks = new BroadcastChannel('ori-vault-lock');
+  locks.onmessage = event => {
+    if (vault && event.data === vault) choose();
+  };
+}
+window.setInterval(checkAccess, 3000);
 window.addEventListener('focus', checkAccess);
 window.addEventListener('pagehide', clear);
 window.addEventListener('pageshow', e => {

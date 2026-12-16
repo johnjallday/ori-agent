@@ -48,7 +48,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case path == "/privacy":
+		w.Header().Set("Cache-Control", "no-store")
+		if !orihttp.RequireMethod(w, r, http.MethodGet) {
+			return
+		}
+		summary, err := h.store.Privacy(r.Context(), vaultIDFromRequest(r))
+		if err != nil {
+			respondVaultError(w, err)
+			return
+		}
+		orihttp.Success(w, summary)
 	case path == "/status":
+		w.Header().Set("Cache-Control", "no-store")
 		h.handleStatus(w, r)
 	case path == "/email-oauth/providers":
 		h.handleEmailOAuthProviders(w, r)

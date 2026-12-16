@@ -42,5 +42,17 @@
     if (!window.confirm(message)) return null;
     return request('/api/vault/import?confirm_private=true', options);
   }
-  window.OriVaultRecovery = { locations, restore };
+  // A notification may only close a view; unlocking always requires a new
+  // server-side check. Opaque frames are removed by their same-origin host.
+  const channel = window.BroadcastChannel ? new BroadcastChannel('ori-vault-lock') : null;
+  const clear = id => {
+    if (typeof id === 'string' && id)
+      window.dispatchEvent(new CustomEvent('ori:vault-locked', { detail: id }));
+  };
+  if (channel) channel.onmessage = event => clear(event.data);
+  function locked(id) {
+    clear(id);
+    channel?.postMessage(id);
+  }
+  window.OriVaultRecovery = { locations, restore, locked };
 })();
