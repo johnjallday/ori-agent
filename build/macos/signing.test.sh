@@ -284,6 +284,7 @@ expect "and says so in one line" test "$(grep -c 'ad hoc' "$work/dmg.out")" = 1
 mnt="$work/mnt-104"
 mkdir -p "$mnt"
 if hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmgwork/dist/OriAgent-1.0.4-arm64.dmg" >/dev/null 2>&1; then
+    expect "the supervised browser ships beside the server" test -x "$mnt/OriAgent.app/Contents/Resources/ori-reader"
     expect "the calendar helper ships beside the server" test -x "$mnt/OriAgent.app/Contents/Resources/ori-calendar-helper"
     expect "and the app says why it asks for calendars" sh -c "/usr/libexec/PlistBuddy -c 'Print :NSCalendarsFullAccessUsageDescription' '$mnt/OriAgent.app/Contents/Info.plist' | grep -q 'Ori reads your calendars to show what is coming up.'"
     expect "under both usage keys" sh -c "/usr/libexec/PlistBuddy -c 'Print :NSCalendarsUsageDescription' '$mnt/OriAgent.app/Contents/Info.plist' | grep -q 'Ori reads your calendars'"

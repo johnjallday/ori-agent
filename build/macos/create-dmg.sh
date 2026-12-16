@@ -195,6 +195,11 @@ else
     exit 1
 fi
 
+# Always compile the closed local reader from source before signing. Never
+# pick up a developer's test driver or a stale binary from bin/.
+xcrun swiftc -target arm64-apple-macos13.0 "$SCRIPT_DIR"/../../cmd/supervised-reader/*.swift \
+    -o "${APP_PATH}/Contents/Resources/ori-reader"
+
 # Find the folder picker app (built via scripts/build-folder-picker.sh)
 FOLDER_PICKER_PATH=""
 if [ -d "bin/ori-folder-picker.app" ]; then

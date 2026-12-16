@@ -17,7 +17,7 @@ ditto "$mount/OriAgent.app" "$app"
 hdiutil detach "$mount" -quiet
 trap 'rm -rf "$work"' EXIT
 
-for program in MacOS/OriAgent Resources/ori-agent Resources/ori-calendar-helper \
+for program in MacOS/OriAgent Resources/ori-agent Resources/ori-calendar-helper Resources/ori-reader \
     Resources/ori-folder-picker.app/Contents/MacOS/ori-folder-picker; do
     binary="$app/Contents/$program"
     test -x "$binary"
