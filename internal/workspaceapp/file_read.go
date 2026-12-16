@@ -77,7 +77,7 @@ func (s State) fileTargets(collection string) ([]string, error) {
 		if !s.Active.DepositsOnly {
 			names = append(names, transactionColumns...)
 		}
-	} else {
+	} else if !slices.Contains(names, "Source ID") {
 		names = append(names, "Source ID")
 	}
 	return names, nil

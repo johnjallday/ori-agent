@@ -39,6 +39,8 @@ type Field struct {
 	Required bool   `json:"required"`
 }
 type Record struct {
+	History   []sourceEvent     `json:"history,omitempty"`
+	ImportKey string            `json:"import_key,omitempty"`
 	Deposit   bool              `json:"deposit,omitempty"`
 	Manual    []manualExpense   `json:"manual,omitempty"`
 	Parent    string            `json:"parent,omitempty"`
@@ -187,6 +189,7 @@ func (s *State) put(id string, values map[string]string) error {
 	for i, r := range s.Records {
 		if r.ID == id {
 			next.Corrected = true
+			next.History, next.ImportKey = r.History, r.ImportKey
 			next.Source = r.Source
 			s.Records[i] = next
 			return nil

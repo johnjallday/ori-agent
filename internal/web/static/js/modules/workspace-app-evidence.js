@@ -127,7 +127,9 @@ export function evidenceControls(
           values: { ref: charge.ref, merchant: merchant.value }
         });
       edit.append(
-        note(`Statement ${r.values.Period} / ${charge.date} / Original: ${charge.merchant}`),
+        note(
+          `Statement ${r.values.Period} / ${charge.date} / Original: ${charge.merchant} · ${proof.origins?.[charge.ref] || r.source}`
+        ),
         field('Merchant', merchant),
         row(
           button('This charge only', () => correct('once')),
@@ -197,18 +199,42 @@ export function evidenceControls(
       );
     if (p.phase === 'tested')
       panel.append(button('Save procedure · replay off', () => act('keep'), true));
-    else
+    else {
+      const existing = state.records?.find(
+        r =>
+          r.values.Period === data.values.Period &&
+          r.values.Account.toLowerCase() === p.account.toLowerCase()
+      );
+      const match = input('', 'checkbox');
+      if (existing) {
+        panel.append(
+          note(
+            `Refresh ${existing.values.Account} · ${existing.values.Period}. Known fields, manual transactions and corrections are kept. Check changed amounts after import.`
+          )
+        );
+        if (existing.source !== p.site)
+          panel.append(
+            field(
+              `This ${existing.source} record is the same fictional statement. Combine evidence, including any posted payments.`,
+              match
+            )
+          );
+      }
       panel.append(
         row(
           button(
             'Approve import',
             () =>
-              act('import', { values: Object.fromEntries(controls.map(([k, v]) => [k, v.value])) }),
+              act('import', {
+                id: match.checked ? existing.id : '',
+                values: Object.fromEntries(controls.map(([k, v]) => [k, v.value]))
+              }),
             true
           ),
           button('Reject preview', () => act('reject'))
         )
       );
+    }
   }
   function procedure(p) {
     const panel = el('article');

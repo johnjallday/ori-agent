@@ -107,32 +107,7 @@ func (s *State) importFile(c command) ([]string, error) {
 	if len(f.Statement) > 0 || len(f.Rows) == 0 || (c.Collection == "") != (c.Parent == "") {
 		return nil, errMapping
 	}
-	fields, _ := s.fileFields(c.Collection)
-	var changes []string
-	for i, row := range f.Rows {
-		values := maps.Clone(row)
-		delete(values, "Source ID")
-		for _, field := range fields {
-			if field.Kind == "link" && values[field.Name] != "" {
-				return nil, errMapping
-			}
-		}
-		if c.Collection == "" {
-			err = s.put("", values)
-		} else {
-			err = s.child(command{Collection: c.Collection, Parent: c.Parent, Values: values})
-		}
-		if err != nil {
-			return nil, fmt.Errorf("selected row %d: %w", i+1, err)
-		}
-		rows := s.Records
-		if c.Collection != "" {
-			rows = s.Children[c.Collection]
-		}
-		rows[len(rows)-1].Source = f.Origin.Format
-		changes = append(changes, "Add · "+values[fields[0].Name])
-	}
-	return changes, nil
+	return s.reconcileRows(c)
 }
 
 func (s *State) importStatement(c command) ([]string, error) {
@@ -152,7 +127,6 @@ func (s *State) importStatement(c command) ([]string, error) {
 		return nil, errStatement
 	}
 	var proof Evidence
-	var changes []string
 	for i, row := range f.Rows {
 		amount, ok := cents(statementAmount(row["Amount"]))
 		ref, name, status := strings.TrimSpace(row["Reference"]), strings.TrimSpace(row["Merchant"]), row["Status"]
@@ -161,23 +135,14 @@ func (s *State) importStatement(c command) ([]string, error) {
 			return nil, fmt.Errorf("selected purchase %d: check merchant, date, amount and pending or posted status", i+1)
 		}
 		if ref == "" {
-			ref = fmt.Sprintf("row-%d", i+1)
+			ref = "local-" + sourceKey([]any{row["Date"], strings.ToLower(name), amount})[:16]
 		}
 		proof.Charges = append(proof.Charges, Charge{Ref: ref, Merchant: name, Cents: amount, Date: row["Date"], Pending: status == "pending"})
-		changes = append(changes, fmt.Sprintf("%s · %s · %s · %s", ref, name, money(amount), status))
 	}
 	for _, k := range []string{"Balance", "Minimum"} {
 		if v[k] != "" {
 			v[k] = statementAmount(v[k])
 		}
 	}
-	for _, old := range s.Records {
-		if strings.EqualFold(strings.TrimSpace(v["Account"]), old.Values["Account"]) && strings.TrimSpace(v["Period"]) == old.Values["Period"] {
-			return nil, errors.New("statement already exists. Review the overlap first")
-		}
-	}
-	if err := s.saveStatement("", f.Origin.Format, v, proof, c.Parent, deposit); err != nil {
-		return nil, err
-	}
-	return append([]string{v["Account"] + " · " + v["Period"] + " · Balance " + v["Balance"]}, changes...), nil
+	return s.reconcileStatement(v, proof, c.Parent, deposit, f.event(), "", "")
 }

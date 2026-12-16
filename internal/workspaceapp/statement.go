@@ -14,12 +14,13 @@ import (
 // Statement reconciliation is a trusted host capability, not generated math.
 // The regular collection, record list and forms remain the UI. A manual entry
 // is never evidence of posting. Only a supervised issuer observation can supply
-// payment or reversal events, and a refresh replaces (never adds) its snapshot.
+// payment or reversal events. Refreshes reconcile references within one cycle.
 var statementFields = []Field{{"Account", "text", true}, {"Period", "text", true}, {"Balance", "number", false}, {"Minimum", "number", false}, {"Due date", "date", false}, {"Reviewed", "check", false}}
 var depositFields = []Field{{"Account", "text", true}, {"Period", "text", true}, {"Balance", "number", false}, {"Reviewed", "check", false}}
 var errStatement = errors.New("check account, statement month, due date and amounts. Use nonnegative amounts with at most two decimals")
 
 type Payment struct {
+	Period string `json:"period,omitempty"`
 	Ref    string `json:"ref"`
 	Status string `json:"status"`
 	Cents  int64  `json:"cents"`
@@ -32,6 +33,7 @@ type Charge struct {
 	Pending  bool   `json:"pending,omitempty"`
 }
 type Evidence struct {
+	Origins     map[string]string     `json:"origins,omitempty"`
 	Links       map[string]chargeLink `json:"links,omitempty"`
 	Payments    []Payment             `json:"payments,omitempty"`
 	Charges     []Charge              `json:"charges,omitempty"`
@@ -56,9 +58,16 @@ func (r Record) remaining() (int64, bool) {
 	if r.Deposit || !ok || r.Evidence == nil {
 		return 0, false
 	}
+	// Older supervised snapshots predate the explicit period. They were
+	// already statement-local. Never extrapolate an event to another cycle.
+	if !slices.ContainsFunc(issuers, func(i Issuer) bool { return i.Site == r.Source }) {
+		return n, true
+	}
+	seen := map[string]bool{}
 	for _, p := range r.Evidence.Payments {
-		if p.Status == "posted" {
+		if p.Status == "posted" && p.Cents > 0 && p.Ref != "" && !seen[p.Ref] && (p.Period == "" || p.Period == r.Values["Period"]) {
 			n -= p.Cents
+			seen[p.Ref] = true
 		}
 	}
 	return max(0, n), true
@@ -86,14 +95,10 @@ func (s *State) manualStatement(c command) error {
 	} else if s.Setup != nil && len(s.Setup.Accounts) > 0 && c.ID == "" {
 		return errors.New("choose a configured account first")
 	}
-	return s.saveStatement(c.ID, "Manual", c.Values, Evidence{}, c.Parent, deposit)
+	return s.editStatement(c.ID, c.Values, c.Parent, deposit)
 }
 
-func (s *State) statement(id, source string, values map[string]string, proof Evidence) error {
-	return s.saveStatement(id, source, values, proof, "", false)
-}
-
-func (s *State) saveStatement(id, source string, values map[string]string, proof Evidence, parent string, deposit bool) error {
+func (s *State) normalizeStatement(values map[string]string, deposit bool) error {
 	fields := statementFields
 	if deposit {
 		fields = depositFields
@@ -128,44 +133,46 @@ func (s *State) saveStatement(id, source string, values map[string]string, proof
 			values[k] = money(n)
 		}
 	}
-	next := Record{ID: uuid.NewString(), Values: values, Updated: time.Now().UTC(), Source: source, Evidence: &proof, Parent: parent, Deposit: deposit}
 	values["Reviewed"] = "false"
+	return nil
+}
+
+func newStatement(values map[string]string, source, parent string, deposit bool) Record {
+	return Record{ID: uuid.NewString(), Values: values, Updated: time.Now().UTC(), Source: source, Evidence: &Evidence{}, Parent: parent, Deposit: deposit}
+}
+
+func (s *State) editStatement(id string, values map[string]string, parent string, deposit bool) error {
+	if err := s.normalizeStatement(values, deposit); err != nil {
+		return err
+	}
 	for i, old := range s.Records {
-		same := strings.EqualFold(old.Values["Account"], account) && old.Values["Period"] == period
+		same := strings.EqualFold(old.Values["Account"], values["Account"]) && old.Values["Period"] == values["Period"]
 		if id != "" && old.ID == id && !same {
 			return errStatement
 		}
 		if !same {
 			continue
 		}
-		if old.Parent != parent || old.Deposit != deposit || old.Source != source || id != "" && old.ID != id || source == "Manual" && id == "" {
+		if old.Parent != parent || old.Deposit != deposit || old.ID != id || !slices.Contains([]string{"Manual", "PDF", "CSV"}, old.Source) {
 			return errors.New("a statement already exists. Correct the original instead")
 		}
 		if old.Values["Balance"] != "" && values["Balance"] == "" {
 			return errors.New("incomplete statement. Keep the last good record")
 		}
-		next.ID = old.ID
-		next.Corrected = old.Corrected
-		next.Manual = old.Manual
-		proof.Links = old.Evidence.Links
-		proof.Corrections = old.Evidence.Corrections
 		values["Account"] = old.Values["Account"]
-		if old.Evidence.DueOverride != "" {
-			proof.DueOverride = old.Evidence.DueOverride
-			values["Due date"] = proof.DueOverride
-		}
-		if old.Values["Due date"] == values["Due date"] && old.Values["Balance"] == values["Balance"] && old.Values["Minimum"] == values["Minimum"] && slices.Equal(old.Evidence.Payments, proof.Payments) && slices.Equal(old.Evidence.Charges, proof.Charges) {
+		if old.Values["Due date"] == values["Due date"] && old.Values["Balance"] == values["Balance"] && old.Values["Minimum"] == values["Minimum"] {
 			values["Reviewed"] = old.Values["Reviewed"]
-		} else if source == "Manual" {
-			next.Corrected = true
+		} else {
+			old.Corrected = true
 		}
-		s.Records[i] = next
+		old.Values, old.Updated = values, time.Now().UTC()
+		s.Records[i] = old
 		return nil
 	}
 	if id != "" || len(s.Records) >= 500 {
 		return errStatement
 	}
-	s.Records = append(s.Records, next)
+	s.Records = append(s.Records, newStatement(values, "Manual", parent, deposit))
 	return nil
 }
 func (s *State) correct(c command) error {
@@ -311,7 +318,7 @@ func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
 			continue
 		}
 		for _, old := range s.Records {
-			if old.Evidence == nil || old.Source != r.Source || old.Values["Account"] != r.Values["Account"] || old.Values["Period"] != previous || old.Values["Reviewed"] != "true" {
+			if old.Evidence == nil || old.Parent != r.Parent || !strings.EqualFold(old.Values["Account"], r.Values["Account"]) || old.Values["Period"] != previous || old.Values["Reviewed"] != "true" {
 				continue
 			}
 			var matches []Charge

@@ -1,0 +1,172 @@
+package workspaceapp
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Files and the inert portal share the account/cycle join, not the authority
+// to assert a payment. Only the supervised adapter supplies a nonempty site.
+func (s *State) reconcileStatement(values map[string]string, incoming Evidence, parent string, deposit bool, event sourceEvent, site, match string) ([]string, error) {
+	// Normalize and validate the entire incoming statement before any merge.
+	if err := s.normalizeStatement(values, deposit); err != nil {
+		return nil, err
+	}
+	next := newStatement(values, event.Source, parent, deposit)
+	at := -1
+	for i, old := range s.Records {
+		if old.Values["Period"] != values["Period"] || !strings.EqualFold(old.Values["Account"], values["Account"]) {
+			continue
+		}
+		if at >= 0 || old.Parent != parent || old.Deposit != deposit || old.Evidence == nil {
+			return nil, errors.New("ambiguous account or statement. Verify the destination")
+		}
+		at = i
+	}
+	isPortal := site != ""
+	var lines []string
+	if at < 0 {
+		if len(s.Records) >= 500 || match != "" {
+			return nil, errStatement
+		}
+		if !isPortal && values["Balance"] == "" && values["Minimum"] == "" && values["Due date"] == "" && len(incoming.Charges) == 0 {
+			return nil, errStatement
+		}
+		lines = append(lines, "New statement")
+	} else {
+		old := s.Records[at]
+		// A nickname alone cannot authorize attribution of fictional payments to
+		// a manual/file record. Require the owner to identify that exact record.
+		if isPortal && old.Source != site && match != old.ID {
+			return nil, errors.New("confirm this is the same fictional account and cycle before combining evidence")
+		}
+		next.ID, next.Manual, next.History, next.Corrected = old.ID, old.Manual, old.History, old.Corrected
+		next.Evidence = old.Evidence
+		next.Source = old.Source
+		if isPortal {
+			next.Source = site
+		}
+		values["Account"] = old.Values["Account"]
+		values["Reviewed"] = old.Values["Reviewed"]
+		for _, k := range []string{"Balance", "Minimum", "Due date"} {
+			before, after := old.Values[k], values[k]
+			switch {
+			case before == after:
+				continue
+			case before == "":
+				values["Reviewed"] = "false"
+			case after == "":
+				values[k] = before
+			default:
+				// Never silently replace a known amount, correction or due date.
+				values[k] = before
+				values["Reviewed"] = "false"
+				event.Conflict = true
+				lines = append(lines, fmt.Sprintf("Conflict · keep %s %s, not %s", k, before, after))
+			}
+		}
+	}
+	proof := next.Evidence
+	if isPortal {
+		for _, payment := range incoming.Payments {
+			if payment.Period != values["Period"] {
+				return nil, errStatement
+			}
+			idx := slices.IndexFunc(proof.Payments, func(p Payment) bool { return p.Ref == payment.Ref })
+			if idx < 0 {
+				proof.Payments = append(proof.Payments, payment)
+				values["Reviewed"] = "false"
+				continue
+			}
+			prior := proof.Payments[idx]
+			if prior == payment || prior.Status == "posted" && payment.Status == "scheduled" {
+				continue
+			}
+			proof.Payments[idx] = payment
+			values["Reviewed"] = "false"
+		}
+	}
+	if values["Balance"] == "" || !deposit && (values["Due date"] == "" || values["Minimum"] == "") {
+		event.Partial = true
+	}
+	details, err := next.mergePurchases(incoming.Charges, &event, isPortal)
+	if err != nil {
+		return nil, err
+	}
+	lines = append(lines, fmt.Sprintf("%s · %s · Balance %s", values["Account"], values["Period"], values["Balance"]))
+	if !deposit {
+		lines = append(lines, "Minimum "+values["Minimum"]+" · Due "+values["Due date"])
+	}
+	next.acquired(event)
+	if at < 0 {
+		s.Records = append(s.Records, next)
+	} else {
+		s.Records[at] = next
+	}
+	return append(lines, details...), nil
+}
+
+func (r *Record) mergePurchases(charges []Charge, event *sourceEvent, portal bool) ([]string, error) {
+	proof := r.Evidence
+	if proof.Origins == nil {
+		proof.Origins = map[string]string{}
+	}
+	var lines []string
+	seen := map[string]Charge{}
+	for _, c := range charges {
+		state := "posted"
+		if c.Pending {
+			state = "pending"
+		}
+		label := fmt.Sprintf("%s · %s · %s · %s · %s", c.Ref, c.Merchant, c.Date, money(c.Cents), state)
+		if previous, ok := seen[c.Ref]; ok && previous.Pending == c.Pending {
+			return nil, errors.New("duplicate purchase reference in selection. Choose one or assign distinct references")
+		}
+		seen[c.Ref] = c
+		at := slices.IndexFunc(proof.Charges, func(old Charge) bool { return old.Ref == c.Ref })
+		if at < 0 {
+			if len(proof.Charges) >= 500 {
+				return nil, errors.New("this statement has reached its purchase limit")
+			}
+			for _, other := range proof.Charges {
+				if other.Date == c.Date && other.Cents == c.Cents && strings.EqualFold(other.Merchant, c.Merchant) {
+					lines = append(lines, "Possible duplicate · compare "+other.Ref+" with "+c.Ref+". Different references stay separate")
+					event.Conflict = true
+					break
+				}
+			}
+			for _, other := range r.Manual {
+				if other.Date == c.Date && other.Cents == c.Cents && strings.EqualFold(other.Merchant, c.Merchant) {
+					lines = append(lines, "Possible manual duplicate · verify before linking "+c.Ref)
+					event.Conflict = true
+					break
+				}
+			}
+			proof.Charges = append(proof.Charges, c)
+			proof.Origins[c.Ref] = event.Source
+			lines = append(lines, "Add · "+label)
+			r.Values["Reviewed"] = "false"
+			continue
+		}
+		old := proof.Charges[at]
+		if old == c || !old.Pending && c.Pending && old.Cents == c.Cents && strings.EqualFold(old.Merchant, c.Merchant) {
+			if portal && old == c {
+				proof.Origins[c.Ref] = event.Source
+			}
+			lines = append(lines, "Already saved · "+label)
+			continue
+		}
+		if old.Pending && !c.Pending && strings.EqualFold(old.Merchant, c.Merchant) && old.Cents == c.Cents {
+			proof.Charges[at] = c
+			proof.Origins[c.Ref] = event.Source
+			lines = append(lines, "Pending → posted · "+label)
+		} else {
+			event.Conflict = true
+			lines = append(lines, fmt.Sprintf("Conflict · keep %s %s %s instead of %s. Use a new reference for a distinct purchase", old.Date, old.Merchant, money(old.Cents), label))
+		}
+		r.Values["Reviewed"] = "false"
+	}
+	return lines, nil
+}

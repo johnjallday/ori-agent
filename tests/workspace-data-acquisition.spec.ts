@@ -54,12 +54,18 @@ test('review local data inside private records', async ({ page, request, baseURL
     await card.getByLabel('Monthly statement review').check();
     await button('Continue').click();
     await button('Build it').click();
+    for(const account of ['Pine Green','Pine Blue','Vista Gold','Vista Gray']) {
+      await press('Configure credit card');
+      await app.getByLabel('Account nickname').fill(account);
+      await press('Save account');
+    }
     await expand('Sources & privacy');
     await expect(sources).toContainText('Only this unlocked Vault');
     await expect(sources).toContainText('Balance, Minimum, Due date');
     await sources.screenshot({ path: info.outputPath('01-sources.png') });
     const file = sources.locator('.file-import');
     const choose = async (data: Buffer | string) => {
+      await file.getByLabel('Import into account').selectOption({ index:1 });
       await file.getByLabel('Choose a local file').setInputFiles(typeof data === 'string' ? { name:'export.csv', mimeType:'text/csv',buffer:Buffer.from(data) } : {name:'bill.pdf', mimeType:'application/pdf',buffer:data});
       await press('Read for review', file);
       await expect(app.locator('#notice')).toHaveText('');
@@ -83,6 +89,47 @@ test('review local data inside private records', async ({ page, request, baseURL
     await expect(bill).toContainText('CloudMusic');
     await expect(bill).not.toContainText(marker);
     await bill.screenshot({path:info.outputPath('02-saved.png')});
+    const purchases = bill.locator('summary').filter({hasText:/a[12] ·/});
+    await expand('CloudMusic',bill);
+    await bill.getByRole('textbox',{name:'Merchant',exact:true}).fill('My music');
+    await press('This charge only',bill);
+    const exportCSV = 'Account,Cycle,Ref,Vendor,Date,Amount,Status,Balance\nPine Green,2030-05,a1,CloudMusic,2030-05-15,12.00,posted,120.00\nPine Green,2030-05,a2,Cafe,2030-05-18,5.40,posted,120.00';
+    await expand('Sources & privacy');
+    await choose(exportCSV);
+    await file.getByLabel('Map Merchant').selectOption('3');
+    await file.getByLabel('Remember this column order').check();
+    await press('Review values',file);
+    await file.getByLabel('Select all').check();
+    await press('Check selected information',file);
+    await expect(file).toContainText('Pending → posted');
+    await file.screenshot({path:info.outputPath('04-overlap.png')});
+    await press('Import selected',file);
+    await expect(purchases).toHaveCount(2);
+    await expect(bill).toContainText('My music · 12.00 · Posted');
+    await expand('Sources & privacy');
+    await choose(statementPDF(true));
+    await press('Review values',file);
+    await file.getByLabel(/Minimum/).fill('20.00');
+    await file.getByLabel('Include row 1').check();
+    await file.getByLabel('Include row 2').check();
+    await press('Check selected information',file);
+    await press('Import selected',file);
+    await expect(purchases).toHaveCount(2);
+    await expect(bill).toContainText('My music · 12.00 · Posted');
+    await expand('Source history',bill);
+    await expect(bill).toContainText('1 unreadable');
+    await bill.screenshot({path: info.outputPath('04-history.png')});
+    await expand('Sources & privacy');
+    await choose(exportCSV.replaceAll('120.00','10.00'));
+    await expect(file).toContainText('Saved mapping');
+    await expect(file.getByLabel('Map Merchant')).toHaveValue('3');
+    await press('Review values',file);
+    await file.getByLabel('Select all').check();
+    await press('Check selected information',file);
+    await expect(file).toContainText('Conflict · keep Balance 120.00');
+    await file.screenshot({path:info.outputPath('04-conflict.png')});
+    await press('Cancel import',file);
+    await expect(bill).toContainText('Still owed · 120.00');
     const pine = issuer('Pine Green');
     const teach = async () => {
       await press('Start demonstration');
@@ -113,9 +160,19 @@ test('review local data inside private records', async ({ page, request, baseURL
       await pine.screenshot({path:info.outputPath(`03-${mode}.png`)});
       if(mode!=='expired') {await press('Discard steps',pine);await teach();}
     }
+    await press('Read for preview',pine);
+    await pine.getByLabel(/same fictional statement/).check();
+    await press('Approve import',pine);
+    await expect(bill).toContainText('Still owed · 100.00');
+    await expect(bill).toContainText('My music');
+    await pine.getByLabel('Fictional portal').selectOption('next');
+    await press('Update portal',pine);
+    await press('Read for preview',pine);
+    await press('Approve import',pine);
+    await expect(pane.locator('article').filter({hasText:'Still owed'})).toHaveCount(2);
     await press('Disconnect · keep records',pine);
     await expect(pine).toHaveCount(0);
-    await expect(bill).toContainText('Still owed · 120.00');
+    await expect(bill).toContainText('Still owed · 100.00');
     expect(wire.observed.leaked).toBe(false);
   } finally {
     wire.close();

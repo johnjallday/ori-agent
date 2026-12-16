@@ -779,7 +779,7 @@ function records(col) {
         `${record.source} · ${new Date(record.updated).toLocaleString()}${record.corrected ? ' · Corrected' : ''}`
       ),
       row(
-        ...(record.source === 'Manual' || !d.statements
+        ...(['Manual', 'PDF', 'CSV'].includes(record.source) || !d.statements
           ? [button('Correct', () => recordEditor(record, col))]
           : []),
         button('Delete', () => {
@@ -801,6 +801,36 @@ function records(col) {
         })
       )
     );
+    if (record.history?.length) {
+      const latest = record.history[0];
+      const history = details(
+        `Source history · ${latest.source} · last accepted ${new Date(latest.when).toLocaleString()}`
+      );
+      history.append(
+        note(
+          'Last eight imports · acceptance time is not proof of freshness. No background refresh.'
+        )
+      );
+      for (const event of record.history)
+        history.append(
+          note(
+            `${new Date(event.when).toLocaleString()} · ${event.source} · ${event.coverage}${event.partial ? ' · Incomplete coverage' : ''}${event.conflict ? ' · Check conflicts or duplicates' : ''}`
+          )
+        );
+      if (latest.partial || latest.conflict)
+        article.append(
+          el(
+            'strong',
+            [
+              latest.partial ? 'Incomplete coverage' : '',
+              latest.conflict ? 'Review conflicts or duplicates' : ''
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          )
+        );
+      article.append(history);
+    }
     if (record.evidence) evidenceUI().evidence(article, record);
     const result = (state.results || state.calculated)?.[record.id];
     if (result) article.append(el('strong', result));
