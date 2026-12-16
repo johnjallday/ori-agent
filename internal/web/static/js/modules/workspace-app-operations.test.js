@@ -18,6 +18,9 @@ test('uses active capabilities rather than treating a view request as design', (
     'Add a $42 grocery transaction',
     'Actually, make that $24.75',
     'Just Pine Green',
+    'I paid twenty toward Pine Green yesterday',
+    'I scheduled a payment for Pine Blue',
+    'Show the latest available statement',
     'Mark that book returned',
     'Filter to mixing',
     'Pay off my credit card'
@@ -39,6 +42,7 @@ test('private prompts follow fields and avoid unsupported actions', () => {
     'Cancel my subscription',
     'Set up autopay',
     'Transfer funds',
+    'Schedule a card payment',
     'Dispute this'
   ])
     assert.ok(externalAction(text));

@@ -436,7 +436,7 @@ export function operationRoute(text, hasRecords, designing = false) {
   const goal = requestBody(text);
   if (!goal) return '';
   if (
-    /[$€£]\s*\d|\b\d+\.\d{2}\b|\b(?:pay off|pay my|autopay|transfer|dispute|cancel (?:my |the )?(?:subscription|payment|card))\b/i.test(
+    /[$€£]\s*\d|\b\d+\.\d{2}\b|\b(?:paid|pay|(?:record|log|schedule|scheduled|make|made|report)\b.*\bpayment|autopay|transfer|dispute|cancel (?:my |the )?(?:subscription|payment|card))\b/i.test(
       goal
     )
   )

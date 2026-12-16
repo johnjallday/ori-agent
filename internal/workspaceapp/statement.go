@@ -33,12 +33,14 @@ type Charge struct {
 	Pending  bool   `json:"pending,omitempty"`
 }
 type Evidence struct {
-	Origins     map[string]string     `json:"origins,omitempty"`
-	Links       map[string]chargeLink `json:"links,omitempty"`
-	Payments    []Payment             `json:"payments,omitempty"`
-	Charges     []Charge              `json:"charges,omitempty"`
-	Corrections map[string]string     `json:"corrections,omitempty"`
-	DueOverride string                `json:"due_override,omitempty"`
+	Origins       map[string]string     `json:"origins,omitempty"`
+	Links         map[string]chargeLink `json:"links,omitempty"`
+	IssuerAccount string                `json:"issuer_account,omitempty"`
+	Reports       []paymentReport       `json:"reports,omitempty"`
+	Payments      []Payment             `json:"payments,omitempty"`
+	Charges       []Charge              `json:"charges,omitempty"`
+	Corrections   map[string]string     `json:"corrections,omitempty"`
+	DueOverride   string                `json:"due_override,omitempty"`
 }
 
 func cents(v string) (int64, bool) {
@@ -63,12 +65,22 @@ func (r Record) remaining() (int64, bool) {
 	if !slices.ContainsFunc(issuers, func(i Issuer) bool { return i.Site == r.Source }) {
 		return n, true
 	}
-	seen := map[string]bool{}
+	posted := map[string]int64{}
 	for _, p := range r.Evidence.Payments {
-		if p.Status == "posted" && p.Cents > 0 && p.Ref != "" && !seen[p.Ref] && (p.Period == "" || p.Period == r.Values["Period"]) {
-			n -= p.Cents
-			seen[p.Ref] = true
+		if p.Ref == "" || p.Cents <= 0 || p.Period != "" && p.Period != r.Values["Period"] {
+			continue
 		}
+		switch p.Status {
+		case "posted":
+			if _, seen := posted[p.Ref]; !seen {
+				posted[p.Ref] = p.Cents
+			}
+		case "reversed":
+			posted[p.Ref] = 0 // terminal: even an older snapshot cannot restore it
+		}
+	}
+	for _, amount := range posted {
+		n -= amount
 	}
 	return max(0, n), true
 }
@@ -294,9 +306,7 @@ func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
 	} else {
 		lines = append(lines, "Missing statement · not included in totals")
 	}
-	for _, p := range r.Evidence.Payments {
-		lines = append(lines, p.Ref+" · "+p.Status+" · "+money(p.Cents))
-	}
+	lines = append(lines, r.paymentHistory()...)
 	month, _ := time.Parse("2006-01", r.Values["Period"])
 	previous := month.AddDate(0, -1, 0).Format("2006-01")
 	for i, c := range r.Evidence.Charges {

@@ -1,10 +1,9 @@
 // Trusted evidence controls, separate from proposed views. No raw document,
 // browser URL or generated markup is inserted into the host.
-export function evidenceControls(
-  { el, field, row, note, button, details, input, select, change },
-  info,
-  state
-) {
+import { editProposal, paymentDraft } from './workspace-app-changes.js';
+
+export function evidenceControls(ui, info, state) {
+  const { el, field, row, note, button, details, input, select, change } = ui;
   const price = cents => (cents / 100).toFixed(2);
   const modes = [
     ['off', 'Off'],
@@ -91,7 +90,22 @@ export function evidenceControls(
     for (const line of state.insights[r.id]) article.append(el('p', line));
     if (r.values.Reviewed !== 'true' && r.values.Balance && (r.deposit || r.values['Due date']))
       article.append(button('Mark reviewed', () => change('reviewed', { id: r.id })));
-    if (r.source !== 'Manual') {
+    if (!r.deposit && r.values.Balance) {
+      const editor = el('div');
+      const start = button('Record payment', () => {
+        const confirm = async snapshot => {
+          const { review } = await ui.request('check-record', snapshot);
+          if (editor.isConnected) await change('confirm-record', { ...snapshot, review });
+        };
+        const draft = paymentDraft(state, '', r.id);
+        const form = editProposal(ui, state, draft, confirm, () => editor.replaceChildren(start));
+        editor.replaceChildren(form.pane);
+        requestAnimationFrame(() => form.pane.querySelector('select')?.focus());
+      });
+      editor.append(start);
+      article.append(editor);
+    }
+    if (!r.deposit && r.source !== 'Manual') {
       const due = input(r.values['Due date'], 'date');
       article.append(
         row(
@@ -311,6 +325,12 @@ export function evidenceControls(
           ['current', 'Current period'],
           ['prior', 'Prior period'],
           ['next', 'Next period'],
+          ...(p.account === 'Pine Green'
+            ? [
+                ['multiple', 'Second posting'],
+                ['reversal', 'Payment reversed']
+              ]
+            : []),
           ['expired', 'Sign-in expired'],
           ['changed', 'Changed page'],
           ['redirect', 'Unexpected destination'],

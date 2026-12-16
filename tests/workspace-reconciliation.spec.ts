@@ -16,7 +16,7 @@ test('calendar and evidence stay inside the private workspace', async ({
   page.setDefaultTimeout(12000);
   const model = 'ori-discovery-test';
   const wire = await watchDesignModel(model, 'Pine Green', true);
-  const { app, pane, press } = recordsOnOverview(page);
+  const { app, pane, press, issuer, teach, read } = recordsOnOverview(page);
   const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
   const answer = pane.locator('.record-answer');
   const report = pane.locator('.ledger-report').first();
@@ -87,6 +87,63 @@ test('calendar and evidence stay inside the private workspace', async ({
     await snap('overview', report);
     await press('This month', report);
     await expect(report).toContainText('0 of 4 accounts');
+    await page.clock.setFixedTime(new Date(2030, 4, 16, 12));
+    await press('This month', report);
+    await statement(1, '2030-05', '2030-06-20');
+    const green = pane
+      .locator('article')
+      .filter({ hasText: 'Pine Green' })
+      .filter({ hasText: 'Still owed' })
+      .first();
+    await press('Record payment', green);
+    await green.getByLabel('Owner observation').selectOption('scheduled');
+    await green.getByLabel('Payment amount').fill('20');
+    await green.getByLabel('Payment reference').fill('pay1');
+    await press('Confirm change', green);
+    await expect(green).toContainText('Owner · scheduled');
+    await expect(green).toContainText('Still owed · 120.00');
+    await ask('I paid $20 toward Pine Green yesterday');
+    await press('Cancel change', answer);
+    await expect(green).not.toContainText('Owner · reported');
+    await page.locator('#personalAssistantLauncher').click();
+    await page.locator('#personalAssistantInput').fill('I paid $20 toward Pine Green yesterday');
+    await page.locator('#personalAssistantForm [type="submit"]').click();
+    await expect(answer.getByLabel('Payment date')).toHaveValue('2030-05-15');
+    await expect(answer.getByLabel('Payment amount')).toHaveValue('20');
+    await answer.getByLabel('Payment reference').fill('pay1');
+    await snap('proposal');
+    await press('Confirm change', answer);
+    await expect(green).toContainText('Owner · reported · 2030-05-15');
+    await expect(green).toContainText('Still owed · 120.00');
+    await snap('history', green);
+    const pine = issuer('Pine Green');
+    await press('Allow read-only exploration');
+    await press('Approve supervised test', pine);
+    await press('Save procedure · replay off', pine);
+    await pine.getByLabel('Replay').selectOption('ask');
+    await press('Set replay access', pine);
+    await press('Read for preview', pine);
+    await pine.getByLabel(/same fictional statement/).check();
+    await press('Approve import', pine);
+    await read(pine);
+    await expect(green).toContainText('Still owed · 100.00');
+    await expect(green).toContainText('Minimum covered · balance outstanding');
+    await expect(green.getByText(/Issuer · pay1 · posted/)).toHaveCount(1);
+    for (const name of ['Pine Blue', 'Vista Gold', 'Vista Gray']) await teach(name);
+    await ask('How much do I owe this month?');
+    await expect(answer).toContainText('$220.00 known outstanding across 3 statements');
+    await expect(answer).toContainText('3 of 4 accounts');
+    await snap('partial-total');
+    await pine.getByLabel('Fictional portal').selectOption('reversal');
+    await press('Update portal', pine);
+    await read(pine);
+    await read(pine);
+    await expect(green).toContainText('Still owed · 120.00');
+    await expect(green.getByText(/Issuer · pay1 · reversed/)).toHaveCount(1);
+    await snap('reversal', green);
+    await ask('Pay my card');
+    await expect(answer).toContainText('Nothing changed');
+    await snap('refusal');
     expect(leaks).toEqual([]);
     expect(wire.observed.leaked).toBe(false);
   } finally {

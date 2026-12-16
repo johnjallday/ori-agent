@@ -7,7 +7,11 @@ import { reportControls } from './workspace-app-reports.js';
 import { exampleWindow, windowView } from './workspace-app-window.js';
 const byId = id => document.getElementById(id);
 const evidenceUI = () =>
-  evidenceControls({ el, field, row, note, button, details, input, select, change }, info, state);
+  evidenceControls(
+    { el, field, row, note, button, details, input, select, change, request },
+    info,
+    state
+  );
 const root = byId('app');
 const proof = document.documentElement.dataset.surface;
 const [workspace, target] = decodeURIComponent(location.hash.slice(1)).split(':');

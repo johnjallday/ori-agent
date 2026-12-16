@@ -70,22 +70,14 @@ func (s *State) reconcileStatement(values map[string]string, incoming Evidence, 
 	}
 	proof := next.Evidence
 	if isPortal {
+		if proof.IssuerAccount != "" && !strings.EqualFold(proof.IssuerAccount, values["Account"]) {
+			return nil, errors.New("this statement is already bound to a different fictional issuer account")
+		}
+		proof.IssuerAccount = values["Account"]
 		for _, payment := range incoming.Payments {
-			if payment.Period != values["Period"] {
-				return nil, errStatement
+			if err := next.observePayment(payment); err != nil {
+				return nil, err
 			}
-			idx := slices.IndexFunc(proof.Payments, func(p Payment) bool { return p.Ref == payment.Ref })
-			if idx < 0 {
-				proof.Payments = append(proof.Payments, payment)
-				values["Reviewed"] = "false"
-				continue
-			}
-			prior := proof.Payments[idx]
-			if prior == payment || prior.Status == "posted" && payment.Status == "scheduled" {
-				continue
-			}
-			proof.Payments[idx] = payment
-			values["Reviewed"] = "false"
 		}
 	}
 	if values["Balance"] == "" || !deposit && (values["Due date"] == "" || values["Minimum"] == "") {

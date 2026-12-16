@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { proposal } from './workspace-app-changes.js';
+import { proposal, paymentDraft } from './workspace-app-changes.js';
 
 const s = {
   active: { statements: true, transactions: true },
@@ -35,6 +35,26 @@ test('manual proposals need an explicit statement, never infer postings, and nev
     proposal({ ...s, active: { statements: true } }, 'Add a $42 grocery transaction', {}).message,
     /linked transactions/
   );
+});
+test('payment proposals never guess a cycle from a report date or partial name', () => {
+  const now = new Date(2031, 0, 1, 0, 1);
+  const text = 'I paid $20 toward Pine yesterday';
+  const draft = paymentDraft(s, text, '', now);
+  assert.equal(draft.parent, 'pine');
+  assert.equal(draft.values.date, '2030-12-31');
+  assert.equal(draft.values.amount, '20');
+  assert.equal(proposal(s, text, {}).values.status, 'reported');
+  assert.equal(proposal(s, 'I scheduled a payment of $10', {}).values.status, 'scheduled');
+  const many = structuredClone(s);
+  many.records.push({
+    ...many.records[0],
+    id: 'prior',
+    values: { ...many.records[0].values, Period: '2030-04' }
+  });
+  assert.equal(proposal(many, text, {}).parent, '');
+  assert.equal(proposal(many, text + ' for 2030-04', {}).parent, 'prior');
+  assert.equal(proposal(many, 'I paid $20 toward Maple', {}).parent, '');
+  assert.equal(proposal(many, 'Pay my card', {}), null);
 });
 test('a change requires one current record and an existing field', () => {
   const state = {

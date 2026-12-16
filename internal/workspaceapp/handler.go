@@ -340,19 +340,19 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	checking := c.Action == "check-record"
 	var receipt string
 	if checking || c.Action == "confirm-record" {
-		if c.surface == "" || out.Active == nil {
+		if out.Active == nil || c.surface == "" && (c.Mode != "payment" || c.Scope == "") {
 			conflict(w)
 			return
 		}
 		binding, _ := json.Marshal([]any{ws.Version, c.Revision, c.Mode, c.Collection, c.Parent, c.ID, c.Values})
-		receipt = h.frameMAC("record/v1", c.surface, owner, ws.ID, c.Vault, string(binding))
+		receipt = h.frameMAC("record/v1", out.Scope, owner, ws.ID, c.Vault, string(binding))
 		if !checking && !hmac.Equal([]byte(c.Review), []byte(receipt)) {
 			conflict(w)
 			return
 		}
 		c.Action, c.Mode = c.Mode, ""
 		switch c.Action {
-		case "save", "expense", "reviewed", "due":
+		case "save", "expense", "reviewed", "due", "payment":
 		case "link-charge":
 			c.Mode = "include"
 		default:
@@ -420,6 +420,12 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		out.ToolMode = c.Mode
 	case "setup":
 		err = out.setup(c)
+	case "payment":
+		if receipt == "" {
+			bad(w, 400, "Review the payment history change first.")
+			return
+		}
+		err = out.reportPayment(c)
 	case "expense":
 		err = out.expense(c)
 	case "link-charge":
@@ -448,6 +454,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		err = errRecord
 		for i, r := range out.Records {
 			if r.ID == c.ID {
+				if r.Evidence != nil && len(r.Evidence.Reports) > 0 {
+					bad(w, 422, "Keep this statement to preserve payment history.")
+					return
+				}
 				if len(r.Manual) != 0 {
 					bad(w, 422, "Remove manual transactions before deleting this statement.")
 					return

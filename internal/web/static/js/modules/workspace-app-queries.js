@@ -101,7 +101,7 @@ export function question(state, text, now = new Date(), selection = {}) {
       kind = 'recurring';
     else if (/\b(spend|spent|spending|category chart)\b/.test(t)) kind = 'spending';
     else if (
-      /\b(owe|owed|outstanding|balances?|deposits?)\b/.test(t) ||
+      /\b(owe|owed|outstanding|balances?|deposits?|payments?|paid)\b/.test(t) ||
       latest ||
       (/\bstatements?\b/.test(t) && !/\bdue\b/.test(t))
     )

@@ -16,7 +16,7 @@ export function prompts(d) {
 }
 
 export function externalAction(text) {
-  return /\b(?:pay|transfer|dispute|autopay|auto-pay|withdraw|refund|wire|send money|connect (?:to )?(?:my |the )?bank|cancel (?!change|proposal)|make a payment)\b/i.test(
+  return /\b(?:pay|transfer|dispute|autopay|auto-pay|withdraw|refund|wire|send money|connect (?:to )?(?:my |the )?bank|cancel (?!change|proposal)|(?:schedule|make|send|submit|execute|initiate|arrange)\b.*\bpayment)\b/i.test(
     text
   );
 }
