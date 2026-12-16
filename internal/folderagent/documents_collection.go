@@ -13,7 +13,7 @@ import (
 // the membership. In particular a pre-Library keep has no collection ID.
 func (q DocumentsChoice) CollectionAction() bool {
 	switch q.Action {
-	case "save_collection", "convert_group", "edit_collection", "remove_collection", "undo_collection":
+	case "create_collection", "save_collection", "convert_group", "edit_collection", "remove_collection", "undo_collection":
 		return true
 	}
 	return false
@@ -88,9 +88,40 @@ func (s *Service) LocateSuggestionFolder(owner, id, revision, suggestionID, name
 	return CollectionLocation{Name: name, Link: a.Reference, Stamp: stamp}, nil
 }
 
+// An exact pending set is already a saveable suggestion. Otherwise give the
+// owner's selection its own trail: never overwrite a dismissal, an older kept
+// group, or a saved collection whose membership has since been edited.
+func (out *DocumentsSummary) selectCreation(q DocumentsChoice) bool {
+	if q.SuggestionID != "" || len(q.Folders) < 2 || len(q.Folders) > len(out.Ungrouped) {
+		return false
+	}
+	folders := slices.Clone(q.Folders)
+	slices.Sort(folders)
+	for i, name := range folders {
+		if out.UngroupedStatus[name] == "" || i > 0 && name == folders[i-1] {
+			return false
+		}
+	}
+	for i := range out.Suggestions {
+		g := &out.Suggestions[i]
+		if g.Group == nil && slices.Equal(g.Folders, folders) {
+			out.selectSuggestion(g)
+			return true
+		}
+	}
+	out.selectSuggestion(&FolderSuggestion{
+		ID: documentsRef("documents-selection-v1", out.Revision), Manual: true,
+		Name: strings.TrimSpace(q.Name), Folders: folders, Reason: "You chose these folders in Ungrouped.",
+	})
+	return true
+}
+
 // Called inside the same revision-checked update as legacy decisions. A
 // removal is a tombstone: only explicit undo can expose the saved view again.
 func (r *Record) decideCollection(a EverydayLook, view DocumentsSummary, q DocumentsChoice, now time.Time, trail *decisionTrail) error {
+	if q.Action == "create_collection" {
+		q.Action = "save_collection"
+	}
 	d := r.DocumentsLook
 	prior := view.Group
 	next := FolderDecision{Action: q.Action, At: now}
@@ -134,13 +165,18 @@ func (r *Record) decideCollection(a EverydayLook, view DocumentsSummary, q Docum
 	}
 	// Use report order, reject duplicates, descendants, loose files and
 	// replacements. Removing a broken link must still be possible.
+	selected := make(map[string]bool, len(q.Folders))
+	for _, name := range q.Folders {
+		selected[name] = true
+	}
 	for _, name := range view.Folders {
-		if slices.Contains(q.Folders, name) {
-			if !r.currentDocumentsFolder(a, name) {
-				return ErrWrongState
-			}
-			next.Folders = append(next.Folders, name)
+		if !selected[name] {
+			continue
 		}
+		if !r.currentDocumentsFolder(a, name) {
+			return ErrWrongState
+		}
+		next.Folders = append(next.Folders, name)
 	}
 	if len(next.Folders) != len(q.Folders) {
 		return ErrWrongState

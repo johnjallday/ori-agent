@@ -85,7 +85,9 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       status
     );
     if (data.basis) panel.append(node('p', data.basis, 'form-text'));
-    discoveryProgress({ node, button, body: panel }, data, () => host.close());
+    const ungrouped =
+      !draft.library_unavailable && openLibrary ? () => openLibrary({ room: 'ungrouped' }) : null;
+    discoveryProgress({ node, button, body: panel, ungrouped }, data, () => host.close());
     collectionQueue({ node, button, body: panel }, data, selected => {
       draw(selected);
       panel.querySelector('[aria-pressed="true"]').focus();

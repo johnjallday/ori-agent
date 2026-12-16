@@ -212,6 +212,51 @@
   margin: 0.35rem 0;
   overflow-wrap: anywhere;
 }
+.ungrouped-folders {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+}
+.documents-library .ungrouped-folders input[type="search"] {
+  flex: 2 1 14rem;
+}
+.documents-library .ungrouped-folders select {
+  margin: 0;
+  flex: 1 1 14rem;
+}
+.ungrouped-folders .library-actions > :is(strong, small:first-child) {
+  margin-inline-end: auto;
+  font-variant-numeric: tabular-nums;
+}
+.ungrouped-folders .library-actions > small:last-child {
+  flex-basis: 100%;
+}
+.ungrouped-list {
+  margin: 0;
+  border-block: 1px solid var(--rule);
+  max-height: min(36dvh, 22rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 0.4rem;
+}
+.documents-library [data-content] .ungrouped-list label {
+  padding-inline: 0.5rem;
+  cursor: pointer;
+}
+.ungrouped-list label:has(:checked) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  box-shadow: inset 3px 0 var(--accent);
+}
+.ungrouped-list label:has(:disabled) {
+  opacity: 0.7;
+}
+.ungrouped-list label small {
+  margin-inline-start: auto;
+  color: var(--accent);
+  text-align: end;
+  flex-shrink: 0;
+  max-width: 42%;
+}
 .collection-extras {
   overflow: auto;
   max-height: 15rem;

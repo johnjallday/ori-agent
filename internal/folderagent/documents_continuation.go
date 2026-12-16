@@ -109,11 +109,14 @@ func (r *Record) mergeDocumentsAdvice(view DocumentsSummary, next *DocumentsAdvi
 	next.Checked = checked
 	groups := make([]FolderSuggestion, 0, len(view.Suggestions)+len(next.Groups))
 	for _, g := range view.Suggestions {
+		if g.Manual {
+			continue // owner creations live outside model advice
+		}
 		g.ID, g.Group, g.History = "", nil, nil
 		groups = append(groups, g)
 	}
 	for _, g := range next.Groups {
-		if !slices.ContainsFunc(groups, func(old FolderSuggestion) bool { return slices.Equal(old.Folders, g.Folders) }) {
+		if !slices.ContainsFunc(view.Suggestions, func(old FolderSuggestion) bool { return slices.Equal(old.Folders, g.Folders) }) {
 			groups = append(groups, g)
 		}
 	}

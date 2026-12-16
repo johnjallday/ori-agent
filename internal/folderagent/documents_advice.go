@@ -41,6 +41,11 @@ Return only one JSON object: {"observation":"...", "question":"...?", "next":[1]
 Suggest up to 8 distinct useful folder collections. Consider related meanings, activities or stages, not just repeated words. Explain each connection using actual names. Use 2 to 12 distinct supplied folder IDs per collection, starting at 1. Overlap is useful for different purposes; never repeat a set. Leave unrelated names and loose files out; return [] for no collections.
 Keep observation to one sentence (under 35 words) mentioning an actual name exactly. Ask one short, specific question about how the owner finds or files these things. Plain text only. For next choose 1 to 3 relevant folder IDs, or [] if no folders. Nothing is opened by your answer. If partial, do not generalize to all Documents.`
 
+const (
+	maxReviewNames = 96
+	maxReviewBytes = 12 << 10
+)
+
 type documentsNamesInput struct {
 	Folders []string `json:"folders_by_id_starting_at_1"`
 	Files   []string `json:"loose_files"`
@@ -73,13 +78,13 @@ func (r *Record) namesInput() documentsNamesInput {
 func (r *Record) reviewBatch(checked []string) (documentsNamesInput, []string) {
 	d := r.DocumentsLook
 	in := documentsNamesInput{Partial: d.Partial || len(checked) > 0}
-	remaining := 12 << 10
-	seen := make(map[string]bool, len(checked)+96)
+	remaining := maxReviewBytes
+	seen := make(map[string]bool, len(checked)+maxReviewNames)
 	add := func(target *[]string, name string) {
 		if seen[name] {
 			return
 		}
-		if len(name) > remaining || len(in.Folders)+len(in.Files) >= 96 || !stationFileName(name) {
+		if len(name) > remaining || len(in.Folders)+len(in.Files) >= maxReviewNames || !stationFileName(name) {
 			in.Partial = true
 			return
 		}
@@ -177,10 +182,32 @@ func (in documentsNamesInput) parse(text string) *DocumentsAdvice {
 	return out
 }
 
-// A review can take several seconds. Recheck the manager, root and the
-// original folder identities on both sides of the call, without listing them.
+// Selected review is an exact allowlist, not a hint for filling a batch.
+// Even previously checked names are eligible, but no other context is added.
+func (out DocumentsSummary) selectedBatch(folders []string) (documentsNamesInput, bool) {
+	in := documentsNamesInput{Partial: true}
+	if len(folders) < 2 || len(folders) > maxReviewNames {
+		return in, false
+	}
+	remaining := maxReviewBytes
+	for _, name := range folders {
+		remaining -= len(name)
+		if remaining < 0 || out.UngroupedStatus[name] == "" || !stationFileName(name) || slices.Contains(in.Folders, name) {
+			return in, false
+		}
+		in.Folders = append(in.Folders, name)
+	}
+	return in, true
+}
+
 func (s *Service) reviewDocumentsNames(ctx context.Context, r *Record) (*DocumentsAdvice, error) {
 	in, _ := r.reviewBatch(r.checkedNames())
+	return s.reviewDocumentsBatch(ctx, r, in)
+}
+
+// A review can take several seconds. Recheck the manager, root and the
+// original folder identities on both sides of the call, without listing them.
+func (s *Service) reviewDocumentsBatch(ctx context.Context, r *Record, in documentsNamesInput) (*DocumentsAdvice, error) {
 	current := func() bool {
 		a, ok := s.currentDocumentsLook(r)
 		if !ok || ctx.Err() != nil {

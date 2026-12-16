@@ -113,6 +113,19 @@ test('First look and Library share folder decisions without a filename grant', a
     stop = await startJanitorBuildModel({
       documentsReply: folders => {
         calls.push(folders);
+        if (folders.length === 2)
+          return {
+            observation: `${folders[0]} and ${folders[1]} look related.`,
+            question: 'Do you search by subject?',
+            next: [1],
+            groups: [
+              {
+                name: 'Selected pair',
+                folders: [1, 2],
+                reason: `${folders[0]} has the same subject as ${folders[1]}.`
+              }
+            ]
+          };
         const group = (name: string, labels: string[], why: string) => {
           const ids = labels.map(label => folders.findIndex(f => f.endsWith(label)) + 1);
           return { name, folders: ids, reason: `${folders[ids[0] - 1]} ${why}` };
@@ -192,6 +205,60 @@ test('First look and Library share folder decisions without a filename grant', a
     await layout(library, 390, 'light', 'large-resume');
     await layout(library, 1280, 'light', 'large-resume');
     await layout(library, 1280, 'dark', 'large-resume');
+    const shelves = library.locator('[data-room="shelves"]');
+    const status = library.getByLabel('Folder status');
+    const search = library.getByLabel('Search ungrouped folders');
+    const boxes = library.locator('.ungrouped-list input');
+    await shelves.click();
+    await lib('Ungrouped · 497').press('Enter');
+    await expect(search).toBeFocused();
+    await expect(status).toContainText('Pending review · 2');
+    await expect(status).toContainText('Not yet checked · 404');
+    await expect(status).toContainText('Left separate · 3');
+    await expect(status).toContainText('No match found · 88');
+    await status.selectOption('unchecked');
+    await expect(boxes).toHaveCount(50);
+    await boxes.first().press('Space');
+    await lib('Next').press('Enter');
+    await expect(library).toContainText('51–100 of 404');
+    await boxes.first().check();
+    await status.selectOption('separate');
+    await search.fill('PRO TOOLS');
+    await expect(boxes).toHaveCount(1);
+    await expect(library).toContainText('2 selected · 2 not shown');
+    await layout(library, 390, 'dark', 'ungrouped');
+    await layout(library, 390, 'light', 'ungrouped');
+    await layout(library, 1280, 'dark', 'ungrouped');
+    await layout(library, 1280, 'light', 'ungrouped');
+    await lib('Ask manager').click();
+    await expect(library.locator('.ungrouped-list li')).toHaveCount(2);
+    await lib('Cancel').press('Enter');
+    await expect(lib('Ask manager')).toBeFocused();
+    await lib('Create collection').click();
+    await library.getByLabel('Collection name').fill('My selection');
+    await lib('Save collection').press('Enter');
+    await expect(library.getByRole('heading', { name: 'My selection' })).toBeVisible();
+    await expect(library.locator('article')).toHaveCount(2);
+    await shelves.click();
+    await lib('Ungrouped · 495').click();
+    await status.selectOption('separate');
+    await search.fill('Pro Tools');
+    await boxes.check();
+    await lib('Add to existing collection').click();
+    await library.getByLabel('Existing folder collection').selectOption({ label: 'My selection' });
+    await lib('Add folders').press('Enter');
+    await expect(library.locator('article')).toHaveCount(3);
+    await expect(library).toContainText('Ungrouped · 494');
+    await shot('ungrouped-add');
+    await lib('Undo').click();
+    await expect(library.locator('article')).toHaveCount(2);
+    await lib('Undo').click();
+    await expect(library).toContainText('Collection creation undone.');
+    await expect(status).toContainText('All statuses · 497');
+    await shelves.click();
+    await library.getByRole('button', { name: /Resume discovery/ }).click();
+    await expect(library.getByLabel('Collection name')).toHaveValue('Tax Records');
+    expect(calls).toHaveLength(0);
     await lib('Save collection').click();
     await expect(library).toContainText('8 of 500 folders reviewed by you');
     for (const title of ['Studio tools', 'Tax Records']) {
@@ -243,6 +310,26 @@ test('First look and Library share folder decisions without a filename grant', a
     const link = overview.getByRole('button', { name: /Folder collection.*Across batches/ });
     await link.click();
     await expect(lib(`Show ${later} in Files`)).toBeVisible();
+    await shelves.click();
+    await library.getByRole('button', { name: /^Ungrouped ·/ }).click();
+    await status.selectOption('unchecked');
+    await search.fill('Spare');
+    const pair = await library.locator('.ungrouped-list label span').allTextContents();
+    await boxes.nth(0).check();
+    await boxes.nth(1).check();
+    await lib('Ask manager').click();
+    await shot('ungrouped-consent');
+    expect(calls).toHaveLength(1);
+    await lib('Review selected names').press('Enter');
+    await expect(library.getByLabel('Collection name')).toHaveValue('Selected pair');
+    await expect(library).toContainText('1200 names listed · 186 checked by manager');
+    expect(calls[1]).toEqual(pair.slice(0, 2));
+    await lib('Skip').click();
+    await expect(library.locator('.collection-queue')).toContainText('Selected pairSkipped');
+    await expect(library.locator('.collection-queue')).toContainText('TravelSkipped');
+    await shelves.click();
+    await lib('Across batches').click();
+    await expect(lib(`Show ${later} in Files`)).toBeVisible();
     expect(await metadata()).toEqual(before.metadata);
     expect(await grants(before.workspace)).toEqual(before.grants);
     expect(await (await request.get(`${before.workspace}/memory`)).text()).toEqual(before.memory);
@@ -266,7 +353,7 @@ test('First look and Library share folder decisions without a filename grant', a
       await rmdir(path);
       await rename(path + '-old', path);
     }
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     return;
   }
   if (phase === 'resume') {
@@ -543,7 +630,27 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(card).toContainText('No collection suggested');
     await expect(button('Save collection')).toHaveCount(0);
     await shot('no-suggestion');
-    await button('Finish').click();
+    await card.getByText(`Ungrouped · ${names.length}`).click();
+    await expect(card.locator('.discovery-progress li')).toHaveCount(6);
+    await button('Browse Ungrouped').press('Enter');
+    await expect(library.getByLabel('Folder status')).toContainText(
+      `Not yet checked · ${names.length}`
+    );
+    await library.getByRole('checkbox', { name: /Photos/ }).check();
+    await library.getByRole('checkbox', { name: /Drawings/ }).check();
+    await lib('Ask manager').click();
+    await lib('Review selected names').click();
+    await expect(library).toContainText(/No model (is|was) configured/);
+    await expect(library.getByRole('checkbox', { checked: true })).toHaveCount(2);
+    await lib('Create collection').click();
+    await library.getByLabel('Collection name').fill('Illustrations');
+    await lib('Save collection').click();
+    await expect(library.getByRole('heading', { name: 'Illustrations' })).toBeVisible();
+    await expect(library.locator('article')).toHaveCount(2);
+    await lib('Undo').click();
+    await expect(library.getByLabel('Folder status')).toContainText(
+      `Not yet checked · ${names.length}`
+    );
   } else if (phase === 'unavailable') {
     await expect(card).toContainText('Library unavailable');
     await expect(button('Save collection')).toHaveCount(0);
@@ -571,6 +678,9 @@ test('First look and Library share folder decisions without a filename grant', a
     await expect(library).toContainText('No documents available');
     await expect(lib('Music Production')).toHaveCount(0);
     await expect(lib('Review First look')).toHaveCount(0);
+    await lib(`Ungrouped · ${names.length}`).click();
+    await library.getByLabel('Folder status').selectOption('separate');
+    await expect(library.getByRole('checkbox')).toHaveCount(4);
   } else if (phase === 'conversion') {
     const draft = await (await request.get(`${workspace}/folder-manager-draft`)).json();
     const kept = await request.post(`${workspace}/documents-first-look`, {

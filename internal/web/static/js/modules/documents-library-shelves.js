@@ -22,6 +22,8 @@ export function libraryShelves(ui) {
     const shelf = result.folder_shelf;
     if (shelf) {
       body.append(node('h4', 'Folders'));
+      if (shelf.ungrouped != null)
+        body.append(button(`Ungrouped · ${shelf.ungrouped}`, ui.ungrouped));
       for (const item of shelf.items || [])
         body.append(button(item.title, () => ui.collection(item.id)));
       if (shelf.review || shelf.more)

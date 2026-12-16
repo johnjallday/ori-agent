@@ -102,7 +102,7 @@ func (h *Handler) DocumentsShelf(owner, id string) *filesearch.FolderShelf {
 	if err != nil {
 		return nil
 	}
-	shelf := filesearch.FolderShelf{Pending: view.Pending, More: view.More || view.CanAsk}
+	shelf := filesearch.FolderShelf{Pending: view.Pending, More: view.More || view.CanAsk, Ungrouped: len(view.Ungrouped)}
 	for _, g := range view.Suggestions {
 		switch {
 		case g.Group == nil || g.Group.Action == "keep":
@@ -111,7 +111,7 @@ func (h *Handler) DocumentsShelf(owner, id string) *filesearch.FolderShelf {
 			shelf.Items = append(shelf.Items, filesearch.FolderShortcut{ID: g.Group.CollectionID, Title: g.Group.Name})
 		}
 	}
-	if len(shelf.Items) > 0 || shelf.Review || shelf.More {
+	if len(view.Folders) > 0 || shelf.Review || shelf.More {
 		return &shelf
 	}
 	return nil
@@ -143,7 +143,7 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 		_ = orihttp.RespondBadRequest(w, "Choose one action.")
 		return
 	}
-	if choice.Action == "collection" || choice.Action == "locate_folder" || choice.CollectionAction() {
+	if choice.Action == "collection" || choice.Action == "locate_folder" || choice.Action == "review_selected" || choice.CollectionAction() {
 		if h.folderSearch == nil || h.DocumentsLibrarian(r.Context(), ws.OwnerUserID, id) == "" {
 			_ = orihttp.RespondForbidden(w, "Documents Library is unavailable.")
 			return

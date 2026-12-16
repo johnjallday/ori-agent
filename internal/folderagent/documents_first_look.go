@@ -27,6 +27,7 @@ type DocumentsLook struct {
 	Favorites   []string                           `json:"favorites,omitempty"`
 	Decisions   []FolderDecision                   `json:"decisions,omitempty"` // legacy single family
 	Reviews     map[string][]FolderDecision        `json:"reviews,omitempty"`
+	Created     []FolderSuggestion                 `json:"created,omitempty"` // owner selections, never model advice
 	Binding     string                             `json:"binding"`
 	Partial     bool                               `json:"partial,omitempty"`
 	Files       []ObservedName                     `json:"files,omitempty"`
@@ -49,6 +50,7 @@ type FolderSuggestion struct {
 	History []FolderDecision `json:"history,omitempty"`
 	ID      string           `json:"id,omitempty"`
 	Local   bool             `json:"local,omitempty"`
+	Manual  bool             `json:"manual,omitempty"`
 	Name    string           `json:"name"`
 	Folders []string         `json:"folders"`
 	Reason  string           `json:"reason"`
@@ -65,6 +67,8 @@ type DocumentsSummary struct {
 	FoldersReviewed int                         `json:"folders_reviewed"`
 	Pending         int                         `json:"pending"`
 	Ungrouped       []string                    `json:"ungrouped"`
+	UngroupedStatus map[string]string           `json:"ungrouped_status,omitempty"`
+	ReviewProblem   string                      `json:"review_problem,omitempty"`
 	Suggestions     []FolderSuggestion          `json:"suggestions,omitempty"`
 	Suggestion      *FolderSuggestion           `json:"suggestion,omitempty"`
 	Favorites       []string                    `json:"favorites,omitempty"`
@@ -242,6 +246,11 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		}
 		g.Group = lastDecision(g.History)
 	}
+	for _, g := range d.Created {
+		g.History = d.Reviews[g.ID]
+		g.Group = lastDecision(g.History)
+		out.Suggestions = append(out.Suggestions, g)
+	}
 	out.NamesListed = len(out.Folders) + len(out.Files)
 	checked := r.checkedNames()
 	out.NamesChecked = len(checked)
@@ -254,7 +263,7 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		out.Reused = reused
 		out.CanAsk = out.ReviewCount > len(reused)
 	}
-	active := out.progress()
+	active := out.progress(checked)
 	if len(out.Suggestions) > 0 {
 		out.selectSuggestion(&out.Suggestions[active])
 	} else if len(out.Folders)+len(out.Files) == 0 {
@@ -266,8 +275,12 @@ func (r *Record) documentsSummary() DocumentsSummary {
 // User coverage and Library membership are different sets. In particular a
 // skipped or excluded original is reviewed but needs no link. Rebuild both
 // from the current decisions so overlap and undo need no counter repairs.
-func (out *DocumentsSummary) progress() int {
+func (out *DocumentsSummary) progress(checked []string) int {
 	reviewed, linked := map[string]bool{}, map[string]bool{}
+	pending, seen := map[string]bool{}, map[string]bool{}
+	for _, name := range checked {
+		seen[name] = true
+	}
 	active := 0
 	for i, g := range out.Suggestions {
 		if g.Group == nil {
@@ -275,6 +288,9 @@ func (out *DocumentsSummary) progress() int {
 				active = i
 			}
 			out.Pending++
+			for _, name := range g.Folders {
+				pending[name] = true
+			}
 			continue
 		}
 		for _, name := range g.Folders {
@@ -288,9 +304,22 @@ func (out *DocumentsSummary) progress() int {
 		}
 	}
 	out.FoldersReviewed = len(reviewed)
+	out.UngroupedStatus = make(map[string]string)
 	for _, name := range out.Folders {
-		if !linked[name] {
-			out.Ungrouped = append(out.Ungrouped, name)
+		if linked[name] {
+			continue
+		}
+		out.Ungrouped = append(out.Ungrouped, name)
+		// Show an open choice even if another overlapping set was skipped.
+		switch {
+		case pending[name]:
+			out.UngroupedStatus[name] = "pending"
+		case reviewed[name]:
+			out.UngroupedStatus[name] = "separate"
+		case seen[name]:
+			out.UngroupedStatus[name] = "unmatched"
+		default:
+			out.UngroupedStatus[name] = "unchecked"
 		}
 	}
 	return active
@@ -362,8 +391,9 @@ func (s *Service) DocumentsFirstLook(owner, id string) (DocumentsSummary, error)
 
 func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q DocumentsChoice) (DocumentsSummary, error) {
 	var no DocumentsSummary
-	if q.Action == "review_names" {
-		if q.Name != "" || len(q.Folders) != 0 || !s.reserveDocumentsAdvice(id) {
+	review := q.Action == "review_names" || q.Action == "review_selected"
+	if review {
+		if q.Name != "" || q.SuggestionID != "" || !s.reserveDocumentsAdvice(id) {
 			return no, ErrWrongState
 		}
 		defer s.releaseDocumentsAdvice(id)
@@ -376,8 +406,30 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 	if view.Revision != q.Revision {
 		return no, ErrWrongState
 	}
+	var advice *DocumentsAdvice
 	switch q.Action {
-	case "review_names", "list_more", "list", "favorite", "unfavorite":
+	case "review_names":
+		if !view.CanAsk || len(q.Folders) != 0 {
+			return no, ErrWrongState
+		}
+		advice, err = s.reviewDocumentsNames(ctx, r)
+	case "review_selected":
+		batch, ok := view.selectedBatch(q.Folders)
+		if !ok {
+			return no, ErrWrongState
+		}
+		advice, err = s.reviewDocumentsBatch(ctx, r, batch)
+		if err == nil && advice.Problem != "" {
+			// Do not fall back to a different batch or advance coverage.
+			view.ReviewProblem = advice.Problem
+			return view, nil
+		}
+	case "create_collection":
+		if !view.selectCreation(q) {
+			return no, ErrWrongState
+		}
+		q.SuggestionID = view.Suggestion.ID
+	case "list_more", "list", "favorite", "unfavorite":
 		if q.SuggestionID != "" {
 			return no, ErrWrongState
 		}
@@ -386,15 +438,8 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 			return no, ErrWrongState
 		}
 	}
-	var advice *DocumentsAdvice
-	if q.Action == "review_names" {
-		if !view.CanAsk {
-			return no, ErrWrongState
-		}
-		advice, err = s.reviewDocumentsNames(ctx, r)
-		if err != nil {
-			return no, err
-		}
+	if err != nil {
+		return no, err
 	}
 	if q.Action == "list_more" {
 		if !view.More || q.Name != "" || len(q.Folders) > 0 {
@@ -428,7 +473,7 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 			live.Facts = foldermap.FactsFrom(live.Map)
 			return nil
 		}
-		if q.Action == "review_names" {
+		if review {
 			live.mergeDocumentsAdvice(view, advice)
 			return nil
 		}
@@ -436,20 +481,7 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 			return live.DocumentsLook.changeFavorite(q)
 		}
 		if q.Action != "list" {
-			d := live.DocumentsLook
-			if d.Reviews == nil {
-				d.Reviews = make(map[string][]FolderDecision)
-			}
-			if len(d.Decisions) > 0 {
-				d.Reviews[view.Suggestions[0].ID], d.Decisions = d.Decisions, nil
-			}
-			key := view.Suggestion.ID
-			history := decisionTrail(d.Reviews[key])
-			if err := live.decideGroup(a, view, q, s.deps.Now().UTC(), &history); err != nil {
-				return err
-			}
-			d.Reviews[key] = history
-			return nil
+			return live.recordGroupDecision(a, view, q, s.deps.Now().UTC())
 		}
 		if live.DocumentsLook.Listed == nil {
 			live.DocumentsLook.Listed = make(map[string]DocumentsListing)
@@ -470,7 +502,7 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 	if q.SuggestionID != "" {
 		next.target(q.SuggestionID)
 	}
-	if q.CollectionAction() {
+	if q.CollectionAction() || q.Action == "review_selected" {
 		// Undo may restore broken links, never a right to use their replacements.
 		updated.checkCollectionFolders(a, &next)
 	}

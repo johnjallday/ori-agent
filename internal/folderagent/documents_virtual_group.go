@@ -29,6 +29,37 @@ func lastDecision(history []FolderDecision) *FolderDecision {
 	return nil
 }
 
+// A manual selection and its history are committed together. Unlike a model
+// suggestion, undoing its first save leaves nothing pending for review.
+func (r *Record) recordGroupDecision(a EverydayLook, view DocumentsSummary, q DocumentsChoice, now time.Time) error {
+	d := r.DocumentsLook
+	if d.Reviews == nil {
+		d.Reviews = make(map[string][]FolderDecision)
+	}
+	if len(d.Decisions) > 0 {
+		if len(view.Suggestions) == 0 || view.Suggestions[0].Manual {
+			return ErrWrongState
+		}
+		d.Reviews[view.Suggestions[0].ID], d.Decisions = d.Decisions, nil
+	}
+	key := view.Suggestion.ID
+	history := decisionTrail(d.Reviews[key])
+	if err := r.decideGroup(a, view, q, now, &history); err != nil {
+		return err
+	}
+	d.Reviews[key] = history
+	if view.Suggestion.Manual {
+		switch {
+		case q.Action == "create_collection":
+			d.Created = append(d.Created, *view.Suggestion)
+		case lastDecision(history) == nil:
+			d.Created = slices.DeleteFunc(d.Created, func(g FolderSuggestion) bool { return g.ID == key })
+			delete(d.Reviews, key)
+		}
+	}
+	return nil
+}
+
 func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsChoice, now time.Time, trail *decisionTrail) error {
 	if q.CollectionAction() {
 		return r.decideCollection(a, view, q, now, trail)

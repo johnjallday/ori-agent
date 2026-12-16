@@ -37,7 +37,10 @@ function historyOf({ node }, data) {
   const suggestion = data.suggestion;
   if (suggestion)
     history.append(
-      node('p', `Suggested “${suggestion.name}”: ${suggestion.folders.join(' · ')}`),
+      node(
+        'p',
+        `${suggestion.manual ? 'You chose' : 'Suggested'} “${suggestion.name}”: ${suggestion.folders.join(' · ')}`
+      ),
       node('small', suggestion.reason)
     );
   for (const item of data.history) {

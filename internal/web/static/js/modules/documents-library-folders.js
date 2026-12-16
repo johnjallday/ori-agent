@@ -1,4 +1,5 @@
 import { collectionContext } from './documents-library-history.js';
+import { ungroupedFolders } from './documents-library-ungrouped.js';
 
 // One report revision owns both editors. Never resolve membership by title,
 // filename search or a document ID.
@@ -30,7 +31,7 @@ export function focusSuggestion(data, suggestion) {
   };
 }
 
-export function discoveryProgress({ node, button, body }, data, finish) {
+export function discoveryProgress({ node, button, body, ungrouped: browse }, data, finish) {
   if (data.names_listed == null) return;
   const progress = node('section', '');
   progress.className = 'discovery-progress';
@@ -51,13 +52,21 @@ export function discoveryProgress({ node, button, body }, data, finish) {
     node('summary', `Ungrouped · ${ungrouped.length}`),
     node('small', 'All listed folders without a saved link, including skipped and pending folders.')
   );
-  const names = node('ul', '');
-  names.tabIndex = 0;
-  details.ontoggle = () => {
-    if (details.open && !names.childElementCount)
-      for (const name of ungrouped) names.append(node('li', name));
-  };
-  if (ungrouped.length) details.append(names);
+  if (ungrouped.length) {
+    const names = node('ul', '');
+    names.tabIndex = 0;
+    details.ontoggle = () => {
+      if (!details.open || names.childElementCount) return;
+      // Give exclusions and skips a visible place in a short preview.
+      const separate = name => data.ungrouped_status?.[name] === 'separate';
+      const preview = browse
+        ? [...ungrouped.filter(separate), ...ungrouped.filter(name => !separate(name))].slice(0, 6)
+        : ungrouped;
+      for (const name of preview) names.append(node('li', name));
+    };
+    details.append(names);
+    if (browse) details.append(button('Browse Ungrouped', browse));
+  }
   progress.append(details);
   if (data.pending || data.more || data.can_ask) progress.append(button('Finish later', finish));
   body.append(progress);
@@ -245,39 +254,69 @@ export function collectionEditor({ node, button, data, choose, cancel, skip }) {
 
 export function libraryCollection(ui, handoff) {
   const { id, node, button, body, run } = ui;
-  function open(collectionID) {
+  function open(collectionID, browse = false) {
     run(
       'shelves',
-      'Folder collection',
+      browse ? 'Ungrouped' : 'Folder collection',
       async () => ({
         data: await documentsChoice(id, { action: 'collection', collection_id: collectionID })
       }),
-      render
+      browse ? showUngrouped : render
     );
+  }
+  function submit(previous, choice) {
+    const review = choice.action === 'review_selected';
+    run(
+      'shelves',
+      review ? 'Ungrouped' : 'Folder collection',
+      async () => {
+        const data = await documentsChoice(id, { revision: previous.revision, ...choice });
+        if (data.review_problem)
+          return { data: previous, message: data.review_problem, selection: choice.folders };
+        if (ui.page.workspaceId === id) ui.page.documentsManager?.updateReport?.(data);
+        document.dispatchEvent(
+          new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: id } })
+        );
+        return { data, previous };
+      },
+      result => {
+        if (!review) {
+          if (
+            choice.action === 'undo_collection' &&
+            previous.suggestion?.manual &&
+            result.data.suggestion?.id !== previous.suggestion.id
+          ) {
+            ui.show('shelves', 'Ungrouped');
+            return showUngrouped({ ...result, message: 'Collection creation undone.' });
+          }
+          return render(result);
+        }
+        const known = new Set(previous.suggestions?.map(g => g.id));
+        const fresh = result.data.suggestions?.find(g => !known.has(g.id));
+        if (!fresh)
+          return showUngrouped({
+            ...result,
+            message:
+              result.message || 'No new collections suggested. Previous choices are unchanged.'
+          });
+        ui.show('shelves', 'Folder collection');
+        render({ data: focusSuggestion(result.data, fresh) });
+      }
+    );
+  }
+  function showUngrouped({ data, message, selection }) {
+    ungroupedFolders(ui, data, choice => submit(data, choice), message, selection);
   }
   function render({ data, previous }) {
     const group = data.group;
     const choose = (action, fields) =>
-      run(
-        'shelves',
-        'Folder collection',
-        async () => {
-          const next = await documentsChoice(id, {
-            revision: data.revision,
-            suggestion_id: ['list_more', 'review_names'].includes(action)
-              ? undefined
-              : data.suggestion.id,
-            action,
-            ...fields
-          });
-          if (ui.page.workspaceId === id) ui.page.documentsManager?.updateReport?.(next);
-          document.dispatchEvent(
-            new CustomEvent('ori:documents-look-changed', { detail: { workspaceID: id } })
-          );
-          return { data: next, previous: data };
-        },
-        render
-      );
+      submit(data, {
+        suggestion_id: ['list_more', 'review_names'].includes(action)
+          ? undefined
+          : data.suggestion.id,
+        action,
+        ...fields
+      });
     const edit = () => {
       const editor = collectionEditor({
         node,
@@ -289,7 +328,8 @@ export function libraryCollection(ui, handoff) {
       body.replaceChildren(editor);
       editor.querySelector('input').focus();
     };
-    if (data.basis) body.append(node('small', data.basis));
+    if (data.suggestion?.manual) body.append(node('small', data.suggestion.reason));
+    else if (data.basis) body.append(node('small', data.basis));
     discoveryProgress(ui, data, () => ui.dialog.close());
     collectionQueue(ui, data, selected => {
       body.replaceChildren();
@@ -352,5 +392,5 @@ export function libraryCollection(ui, handoff) {
     collectionContext(ui, data, previous);
     discoveryActions(ui, data, choose);
   }
-  return open;
+  return { collection: open, ungrouped: () => open(undefined, true) };
 }

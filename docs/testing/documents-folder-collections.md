@@ -24,6 +24,12 @@ Open http://localhost:18931 as the local owner. Use only the printed sandbox’s
 
 Discovery never moves, tags, indexes, reads file contents, changes permissions or writes preferences. Listing a folder’s children and reading a document remain separate choices. Guided, hired and linked reports retain their own entry points.
 
+## Ungrouped
+
+1. Open **Documents Library → Shelves → Ungrouped**, or expand **Ungrouped → Browse Ungrouped** in First look. Search across all listed folders, not just the 50 rows on screen. **Pending review** includes open suggestions, **Left separate** includes skips and exclusions, **No match found** covers checked names without a suggestion, and **Not yet checked** covers the rest. An open suggestion takes precedence over an overlapping skip. Opening, filtering and paging send nothing to the model.
+2. Select two folders across filters. Check the hidden count, then **Create collection**. Verify both names before saving. Select one more and choose **Add to existing collection**. Undo the addition and then the creation. Folders return when their last link disappears. A matching pending suggestion can be saved directly; creating from a skipped set does not undo that skip.
+3. Select two names and choose **Ask manager → Cancel**. No request should run. **Review selected names** sends only the displayed selection, including any previously checked names, with no extra context. No model? The selection stays available for manual grouping. The isolated `large` journey checks the two-name request and unchanged Memory, access and originals. There is no need to empty Ungrouped.
+
 ## Repeatable Chromium journeys
 
 Stop the manual demo first. Run separately with ports 18931 and 8940 free. The music, skip, discovery and large journeys use a local scripted model fixture, not an external provider. Music, discovery and large restart the real server against the same split profile. The large journey checks Music Production, Travel and Tax Records, then a collection spanning two batches. Screenshots go to `tasks/evidence-progressive-collection-discovery/`.

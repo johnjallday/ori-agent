@@ -29,7 +29,7 @@ func TestEverydayDocumentsDraftRequiresLocalOwnerButNotLibrary(t *testing.T) {
 	if draft().Code != http.StatusNoContent || post(`{"action":"dismiss"}`).Code != http.StatusForbidden {
 		t.Fatal("non-local request admitted")
 	}
-	for _, action := range []string{"list_more", "review_names", "collection", "save_collection", "undo_collection"} {
+	for _, action := range []string{"list_more", "review_names", "review_selected", "collection", "create_collection", "save_collection", "undo_collection"} {
 		if post(`{"action":"`+action+`"}`).Code != http.StatusForbidden {
 			t.Fatal("non-local report action", action)
 		}
@@ -53,7 +53,7 @@ func TestEverydayDocumentsDraftRequiresLocalOwnerButNotLibrary(t *testing.T) {
 			t.Fatalf("mixed or unrecognized choice %s: %d", body, w.Code)
 		}
 	}
-	for _, action := range []string{"collection", "locate_folder", "save_collection", "convert_group", "edit_collection", "remove_collection", "undo_collection"} {
+	for _, action := range []string{"collection", "locate_folder", "review_selected", "create_collection", "save_collection", "convert_group", "edit_collection", "remove_collection", "undo_collection"} {
 		if post(`{"action":"`+action+`"}`).Code != http.StatusForbidden {
 			t.Fatal("metadata-only manager admitted to Library", action)
 		}
