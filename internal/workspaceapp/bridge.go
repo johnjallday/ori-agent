@@ -17,6 +17,9 @@ import (
 // untrusted input, not permission to contact an arbitrary SimpleFIN server.
 type bridge struct{ transport http.RoundTripper }
 
+// The sourcefixture build substitutes a closed, fictional transport only.
+var defaultBridge bridge
+
 const (
 	badToken    = "Use a SimpleFIN Bridge setup token, never a bank password, MFA code or access URL."
 	claimFailed = "Setup failed. The token may be compromised or already used. Disable it at SimpleFIN Bridge before trying again."

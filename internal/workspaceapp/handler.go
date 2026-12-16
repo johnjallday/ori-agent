@@ -43,6 +43,7 @@ type Handler struct {
 func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, gate *resetstate.WorkGate) *Handler {
 	h := &Handler{Users: users, Workspaces: store, Vault: v, Gate: gate, Isolation: true}
 	rand.Read(h.secret[:])
+	h.feeds.client = defaultBridge
 	v.AddLockObserver(h.feeds.lock)
 	return h
 }

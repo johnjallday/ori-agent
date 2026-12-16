@@ -67,13 +67,19 @@ type sourceHealth struct {
 }
 
 type sourceRequest struct {
-	Receipt string `json:"receipt"`
+	Receipt string   `json:"receipt"`
+	Token   string   `json:"token,omitempty"`
+	Review  string   `json:"review,omitempty"`
+	Parents []string `json:"parents,omitempty"`
 }
 type sourceReply struct {
-	Receipt  string         `json:"receipt"`
-	Status   string         `json:"status"`
-	Accounts []sourceHealth `json:"accounts,omitempty"`
-	Attempts []time.Time    `json:"attempts,omitempty"`
+	Simulated bool           `json:"simulated,omitempty"`
+	Review    string         `json:"review,omitempty"`
+	Options   []sourceOption `json:"options,omitempty"`
+	Receipt   string         `json:"receipt"`
+	Status    string         `json:"status"`
+	Accounts  []sourceHealth `json:"accounts,omitempty"`
+	Attempts  []time.Time    `json:"attempts,omitempty"`
 }
 type sourceSession struct {
 	h                       *Handler
@@ -88,7 +94,7 @@ func (s *sourceSession) receipt() string {
 	return s.h.frameMAC("workspace-source/v1", s.c.Scope, strconv.FormatInt(s.version, 10), strconv.FormatInt(s.c.Revision, 10), strconv.FormatInt(s.revision, 10))
 }
 func (s *sourceSession) status() sourceReply {
-	reply := sourceReply{Receipt: s.receipt(), Status: s.grant.Status, Attempts: s.grant.Attempts}
+	reply := sourceReply{Simulated: s.h.feeds.client.transport != nil, Receipt: s.receipt(), Status: s.grant.Status, Attempts: s.grant.Attempts}
 	for _, b := range s.grant.Bindings {
 		reply.Accounts = append(reply.Accounts, b.Health)
 	}
@@ -126,5 +132,33 @@ func (h *Handler) connection(w http.ResponseWriter, r *http.Request, owner strin
 		conflict(w)
 		return
 	}
-	bad(w, 400, "Unsupported connection operation")
+	switch c.Mode {
+	case "discover":
+		if len(out.Setup.Accounts) == 0 || s.grant.Access != "" {
+			bad(w, 422, "Configure local accounts and disconnect any current grant first")
+			return
+		}
+		reply, problem := s.discover(ctx)
+		if problem != "" {
+			bad(w, 422, problem)
+			return
+		}
+		send(w, reply)
+		return
+	case "bind":
+		if !s.bind(ctx, out.Setup.Accounts) {
+			bad(w, 422, "Review setup again. Choose distinct supported accounts and destinations within ten minutes")
+			return
+		}
+	case "cancel-setup":
+		if !s.recall(ctx, "setup", &sourceGrant{}) {
+			conflict(w)
+			return
+		}
+		h.feeds.reviews.Delete(s.key)
+	default:
+		bad(w, 400, "Unsupported connection operation")
+		return
+	}
+	send(w, s.status())
 }

@@ -86,6 +86,7 @@ body {
   border-left: 3px solid var(--accent);
   font-variant-numeric: tabular-nums;
 }
+.source-connections,
 .file-import {
   scroll-margin-block-start: 5rem;
   margin-top: 1rem;
@@ -95,6 +96,10 @@ body {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.source-connections label {
+  margin-block: 0.65rem;
+}
+.source-connections :is(input, select, label, button),
 .file-import :is(input, select, label, button) {
   min-width: 0;
 }

@@ -32,7 +32,7 @@ var limits = []struct {
 }{
 	{"bank", regexp.MustCompile(`\b(?:bank(?:ing)? (?:sync|feed|connection|connectivity|integration|sign.in)|live (?:bank|accounts?)|(?:link|connect|sync|import|pull|fetch|download)\w* (?:\w+ ){0,4}(?:banks?|accounts?))\b`),
 		[]string{"Live bank connection", "Read-only balance sync", "Automatic statement retrieval"},
-		"Live bank access is unavailable. Enter statements manually; no sign-in or upload needed."},
+		"Direct bank sign-in and automatic sync are unavailable. Enter statements manually or configure accounts and review optional SimpleFIN Bridge reads in Sources & privacy."},
 	{"spending", spendingChart,
 		[]string{"Category spending chart", "Monthly spending by category", "Compare category spending"},
 		"A spending chart needs categorized transactions, not balances. After approving statement review, open Still wanted to review manual transaction entry."},

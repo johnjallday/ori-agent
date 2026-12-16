@@ -152,7 +152,7 @@ func (d *designDraft) prompt() *interview {
 		question = "For “" + d.Design.Collection + "”, do you only borrow, or also lend?"
 		choices = []string{"I only borrow", "Both, I also lend"}
 	case "source":
-		question = "Do you want manual entry or fictional sample issuers? Live accounts are unavailable."
+		question = "Do you want manual entry or fictional sample issuers? Optional Bridge connections require separate setup in private records."
 		choices = []string{"Manual only", "Fictional sample issuers"}
 	case "layout":
 		question = "Would a list or a dashboard fit better?"

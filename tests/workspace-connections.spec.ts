@@ -49,6 +49,33 @@ test('private owner reviews Bridge reads before saving', async ({
     await press('Manage connections');
     await expect(panel).toContainText('Not connected');
     await snap('sources');
+    await expect(panel).toContainText('Fictional Bridge · offline demo');
+    const token = Buffer.from('https://bridge.simplefin.org/simplefin/claim/ori-fiction').toString(
+      'base64'
+    );
+    const setup = async (label = 'Set up Bridge') => {
+      await press(label);
+      await snap('disclosure');
+      await panel.getByLabel('One-use Bridge setup token').fill(token);
+      await press('Inspect accounts');
+      await expect(panel).toContainText('Unsupported currency');
+      for (const item of await panel.locator('select').all()) await expect(item).toHaveValue('');
+      for (let i = 0; i < 4; i++)
+        await panel
+          .locator('select')
+          .nth(i)
+          .selectOption({ index: i + 1 });
+      await snap('mapping');
+    };
+    await setup();
+    await press('Cancel setup');
+    await expect(panel).toContainText('Nothing connected');
+    await setup();
+    await press('Connect selected');
+    await expect(panel).toContainText('Connected');
+    await expect(panel).not.toContainText('Unselected');
+    await expect(panel.getByText('No successful refresh yet.')).toHaveCount(4);
+    await snap('connected');
     expect(wire.observed.leaked).toBe(false);
   } finally {
     wire.close();

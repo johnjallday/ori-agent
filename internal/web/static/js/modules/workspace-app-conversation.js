@@ -1027,7 +1027,7 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
             'p',
             d.manual_only
               ? 'Manual entry and local PDF or CSV review. Browser access off.'
-              : 'Manual entry, local PDF or CSV review and optional fictional issuers. Review each import. No bank access or payments.'
+              : 'Manual entry, local PDF or CSV review and optional fictional issuers. SimpleFIN Bridge requires separate setup. No automatic reads or payments.'
           )
         );
       const review = comparison(draft, name);
