@@ -52,6 +52,7 @@ type browserService struct {
 
 type browserJob struct {
 	vault, scope, token string
+	teaching            bool
 	revision, version   int64
 	cancel              context.CancelFunc
 	until               time.Time
@@ -75,6 +76,19 @@ func (s *browserService) lock(vault string) {
 	})
 }
 
+// Replace only an abandoned preview, never an active session. A second
+// document cannot confirm the previous document's result, even with its ID.
+func (s *browserService) reserve(key string, job *browserJob) bool {
+	previous, loaded := s.jobs.LoadOrStore(key, job)
+	return !loaded || previous.(*browserJob).token != "" && s.jobs.CompareAndSwap(key, previous, job)
+}
+
+func (s *browserService) expire(key, token string) {
+	if value, ok := s.jobs.Load(key); ok && value.(*browserJob).token == token {
+		s.jobs.CompareAndDelete(key, value)
+	}
+}
+
 func (h *Handler) browserRequest(w http.ResponseWriter, r *http.Request, owner string, ws *workspace.Workspace, c command, out *response) {
 	if c.surface == "" || c.Scope == "" || out.Active == nil {
 		bad(w, 403, "Open the private browser controls in Overview")
@@ -84,16 +98,21 @@ func (h *Handler) browserRequest(w http.ResponseWriter, r *http.Request, owner s
 	site, name := out.browserTarget(c.Parent)
 	ctx := r.Context()
 	switch c.Mode {
-	case "teach":
-		if site == "" || out.Browser != nil || c.ID != "" {
-			bad(w, 422, "Choose a supported destination first")
+	case "teach", "read":
+		teaching := c.Mode == "teach"
+		p := out.Browser
+		if site == "" || teaching && (p != nil || c.ID != "") || !teaching && (p == nil || p.ID != c.ID || p.Parent != c.Parent || p.Name != name || p.Plan.Site != site) {
+			bad(w, 422, "Choose a supported destination and check your saved instructions first")
 			return
 		}
 		plan := readingPlan{Site: site, Fields: []string{}}
+		if !teaching {
+			plan = p.Plan
+		}
 		launch, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		defer cancel()
-		job := &browserJob{vault: c.Vault, scope: c.Scope, revision: c.Revision, version: ws.Version, cancel: cancel}
-		if _, busy := h.browser.jobs.LoadOrStore(key, job); busy {
+		job := &browserJob{vault: c.Vault, scope: c.Scope, revision: c.Revision, version: ws.Version, cancel: cancel, teaching: teaching}
+		if !h.browser.reserve(key, job) {
 			bad(w, 422, "Finish or discard the current browser review first")
 			return
 		}
@@ -113,7 +132,16 @@ func (h *Handler) browserRequest(w http.ResponseWriter, r *http.Request, owner s
 			return
 		}
 		pending := *job
-		pending.procedure = browserProcedure{uuid.NewString(), c.Parent, name, result.Plan}
+		if teaching {
+			pending.procedure = browserProcedure{ID: uuid.NewString(), Parent: c.Parent, Name: name, Plan: result.Plan}
+		} else {
+			pending.procedure = *p
+		}
+		changes, err := out.importReading(pending.procedure, result)
+		if err != nil {
+			bad(w, 422, err.Error())
+			return
+		}
 		pending.result = result
 		pending.token = uuid.NewString()
 		pending.until = time.Now().Add(5 * time.Minute)
@@ -121,16 +149,19 @@ func (h *Handler) browserRequest(w http.ResponseWriter, r *http.Request, owner s
 			conflict(w)
 			return
 		}
-		time.AfterFunc(5*time.Minute, func() { h.browser.jobs.CompareAndDelete(key, &pending) })
-		send(w, map[string]any{"review": pending.token, "reading": result})
-	case "discard", "keep":
+		token := pending.token
+		time.AfterFunc(5*time.Minute, func() { h.browser.expire(key, token) })
+		send(w, map[string]any{"review": token, "reading": result, "changes": changes})
+	case "discard", "keep", "keep-import", "import":
 		value, ok := h.browser.jobs.Load(key)
 		if !ok {
 			conflict(w)
 			return
 		}
 		job := value.(*browserJob)
-		if c.Review == "" || job.token != c.Review || job.scope != c.Scope || job.revision != c.Revision || job.version != ws.Version ||
+		if job.teaching && (c.Mode == "import" || c.ID != "" || out.Browser != nil) ||
+			!job.teaching && (c.Mode != "import" && c.Mode != "discard" || out.Browser == nil || out.Browser.ID != c.ID || job.procedure.ID != c.ID) ||
+			c.Review == "" || job.token != c.Review || job.scope != c.Scope || job.revision != c.Revision || job.version != ws.Version ||
 			time.Now().After(job.until) || job.procedure.Parent != c.Parent || job.procedure.Name != name || job.procedure.Plan.Site != site ||
 			!h.browser.jobs.CompareAndDelete(key, job) {
 			conflict(w)
@@ -139,6 +170,13 @@ func (h *Handler) browserRequest(w http.ResponseWriter, r *http.Request, owner s
 		if c.Mode == "discard" {
 			send(w, struct{}{})
 			return
+		}
+		if c.Mode != "keep" {
+			if _, err := out.importReading(job.procedure, job.result); err != nil {
+				conflict(w)
+				return
+			}
+			out.Calculated = nil
 		}
 		out.Browser = &job.procedure
 		h.commitReview(ctx, w, owner, ws, c, *out)

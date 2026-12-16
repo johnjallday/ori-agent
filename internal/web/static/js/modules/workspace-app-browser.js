@@ -21,25 +21,43 @@ export function browserPanel(ui, state, available) {
     ),
     body
   );
-  async function teach() {
-    const parent = card ? destination.value : '';
+  async function read(teaching) {
+    const parent = saved?.parent ?? (card ? destination.value : '');
     if (card && !parent) throw Error('Choose the local card for this fictional statement.');
-    const target = card ? destination.selectedOptions[0].textContent : state.active.collection;
+    const target =
+      saved?.name ?? (card ? destination.selectedOptions[0].textContent : state.active.collection);
+    const id = saved?.id;
     body.replaceChildren(note('Waiting for you in the temporary browser…'));
     try {
-      const { review, reading } = await request('browser', { mode: 'teach', parent });
-      const decide = mode => ({ mode, parent, review });
+      const { review, reading, changes } = await request('browser', {
+        mode: teaching ? 'teach' : 'read',
+        parent,
+        id
+      });
+      const decide = mode => ({ mode, parent, id, review });
       body.replaceChildren(
-        el('h4', `Test read → ${target} · nothing imported`),
+        el('h4', `${teaching ? 'Test read' : 'Private preview'} → ${target} · nothing imported`),
         note(
-          'Browser closed. Saving keeps only the selected fields and destination, not these values or a sign-in. Every read needs your permission.'
+          'Browser closed. Review within five minutes. Only an explicit import saves values. Each read requires a fresh sign-in.'
         ),
         ...reading.plan.fields.map(name =>
           el('p', `${name} · ${reading.values[name].join(' / ')}`)
         ),
+        el('strong', 'Changes if imported'),
+        ...changes.map(line => note(line)),
+        ...(card
+          ? [note('Observations only. No proof of payment, reversal or complete coverage.')]
+          : []),
         row(
-          button('Save procedure only', () => change('browser', decide('keep')), true),
-          button('Discard selection', async () => {
+          ...(teaching
+            ? [button('Save procedure only', () => change('browser', decide('keep')), true)]
+            : []),
+          button(
+            teaching ? 'Save procedure and import' : 'Confirm browser import',
+            () => change('browser', decide(teaching ? 'keep-import' : 'import')),
+            !teaching
+          ),
+          button(teaching ? 'Discard selection' : 'Decline browser import', async () => {
             await request('browser', decide('discard'));
             show();
           })
@@ -64,7 +82,9 @@ export function browserPanel(ui, state, available) {
         return;
       }
       if (card) body.append(field('Save readings to', destination));
-      body.append(button('Teach in temporary browser', teach));
+      body.append(button('Teach in temporary browser', () => read(true)));
+    } else {
+      body.append(button('Open for one read', () => read(false)));
     }
   }
   show();

@@ -68,6 +68,83 @@ func TestBrowserTeachingBindsTestAndStoresOnlyPlan(t *testing.T) {
 	}
 }
 
+func savedBrowser(t *testing.T) *sourceFixture {
+	t.Helper()
+	f := browserFixture(t)
+	var test response
+	f.run(200, &test)
+	f.Mode, f.Review = "keep", test.Review
+	var saved response
+	f.run(200, &saved)
+	f.Revision, f.Mode, f.ID, f.Review = saved.Revision, "read", saved.Browser.ID, ""
+	return f
+}
+
+func TestBrowserReviewRequiresFreshReadAndExactProcedure(t *testing.T) {
+	f := savedBrowser(t)
+	var preview response
+	f.run(200, &preview)
+	if preview.Review == "" || len(preview.Changes) == 0 {
+		t.Fatal("missing preview")
+	}
+	f.Mode, f.Review = "discard", preview.Review
+	f.run(200, nil)
+	f.Mode = "import"
+	f.run(409, nil)
+	f.Mode = "read"
+	f.run(200, &preview)
+	id := f.ID
+	f.Mode, f.Review, f.ID = "import", preview.Review, "other"
+	f.run(409, nil)
+	f.ID = id
+	f.Values = map[string]string{"Balance": "0.00"}
+	f.Preview = &Preview{Proof: Evidence{IssuerComplete: true, Payments: []Payment{{Ref: "fake", Status: "posted", Cents: 7800}}}}
+	var saved response
+	f.run(200, &saved)
+	f.run(409, nil)
+	r := saved.Records[0]
+	proof := r.Evidence
+	if r.Values["Balance"] != "78.00" || len(proof.Payments) != 0 || proof.IssuerComplete || len(proof.Charges) != 1 || !proof.Charges[0].Pending || r.History[0].Source != browserSource {
+		t.Fatal("browser overwrote existing values or granted issuer proof")
+	}
+}
+
+func TestBrowserLockCancelsActiveReadAndReview(t *testing.T) {
+	f := savedBrowser(t)
+	lock := func() {
+		if err := f.Handler.Vault.Lock(t.Context(), f.command.Vault); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unlock := func() {
+		if err := f.Handler.Vault.Unlock(t.Context(), f.command.Vault, "fixture-only-password"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var reply response
+	f.run(200, &reply)
+	lock()
+	unlock()
+	f.Mode, f.Review = "import", reply.Review
+	f.run(409, nil)
+	out := f.open()
+	f.Action, f.Source, f.Mode = "browser", nil, "import"
+	f.run(409, nil)
+	f.Mode, f.ID = "read", out.Browser.ID
+	f.browser.run = func(ctx context.Context, _ readingPlan) observation {
+		lock()
+		if ctx.Err() == nil {
+			t.Fatal("lock left helper running")
+		}
+		return sampleReading()
+	}
+	f.run(409, nil)
+	unlock()
+	if got := f.open(); got.Revision != out.Revision || len(got.Records[0].Evidence.Charges) != 0 {
+		t.Fatal("lock allowed import")
+	}
+}
+
 func TestBrowserRefusesStandaloneAndUnexpectedData(t *testing.T) {
 	f := browserFixture(t)
 	f.Scope = ""

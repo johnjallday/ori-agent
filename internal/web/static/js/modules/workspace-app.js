@@ -843,7 +843,7 @@ function records(col) {
         `${record.source} · ${new Date(record.updated).toLocaleString()}${record.corrected ? ' · Corrected' : ''}`
       ),
       row(
-        ...(['Manual', 'PDF', 'CSV'].includes(record.source) || !d.statements
+        ...(['Manual', 'PDF', 'CSV', 'Browser'].includes(record.source) || !d.statements
           ? [button('Correct', () => recordEditor(record, col))]
           : []),
         button('Delete', () => {
