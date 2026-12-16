@@ -24,7 +24,13 @@ export function libraryShelves(ui) {
       body.append(node('h4', 'Folders'));
       for (const item of shelf.items || [])
         body.append(button(item.title, () => ui.collection(item.id)));
-      if (shelf.review) body.append(button('Review First look', () => ui.collection()));
+      if (shelf.review)
+        body.append(
+          button(
+            shelf.pending ? `Resume discovery · ${shelf.pending} to review` : 'Review First look',
+            () => ui.collection()
+          )
+        );
       body.append(node('h4', 'Documents'));
     }
     body.append(

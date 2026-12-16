@@ -131,6 +131,9 @@ export function librarySummary(view) {
     rows: (view.recent || []).map(name => [name, 'Recently modified']),
     shortcuts: Object.fromEntries(folders.map((item, i) => [keys[i], item.id])),
     links: [
+      ...(view.folder_shelf?.pending
+        ? [['review', 'Resume discovery', [`${view.folder_shelf.pending} to review`]]]
+        : []),
       ...folders.map((item, i) => [keys[i], 'Folder collection', [item.title]]),
       ['shelves', 'Collections', view.collections],
       ['board', 'Dates to review', view.dates]
@@ -356,7 +359,7 @@ function mount(c, room) {
   async function update(action) {
     if (room.opening) return;
     const shortcut = room.summary?.shortcuts?.[action];
-    room.opening = ['open', 'shelves', 'board'].includes(action) || Boolean(shortcut);
+    room.opening = ['open', 'shelves', 'board', 'review'].includes(action) || Boolean(shortcut);
     if (room.opening) room.host.setAttribute?.('aria-busy', 'true');
     const run = ++generation;
     const valid = () => current() && run === generation;

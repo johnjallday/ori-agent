@@ -188,6 +188,30 @@
 .collection-history p {
   margin: 0.8rem 0 0;
 }
+.discovery-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.3rem 0.7rem;
+  align-items: center;
+  margin-block-end: 0.6rem;
+}
+.discovery-progress :is(small, strong, progress) {
+  grid-column: 1 / -1;
+}
+.discovery-progress progress {
+  width: 100%;
+  height: 0.5rem;
+  accent-color: var(--bs-success);
+}
+.discovery-progress details[open] {
+  grid-column: 1 / -1;
+}
+.discovery-progress ul {
+  overflow: auto;
+  max-height: 10rem;
+  margin: 0.35rem 0;
+  overflow-wrap: anywhere;
+}
 .collection-queue {
   display: grid;
   gap: 0.3rem;

@@ -1,5 +1,11 @@
 import { collectionContext } from './documents-library-history.js';
-import { collectionEditor, collectionQueue, documentsChoice } from './documents-library-folders.js';
+import {
+  collectionEditor,
+  collectionQueue,
+  discoveryProgress,
+  focusSuggestion,
+  documentsChoice
+} from './documents-library-folders.js';
 
 // The owner sees the saved listing, never a live directory browser. Keep the
 // revision with the controls that showed it; a map repaint is not a refresh.
@@ -80,6 +86,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
     if (data.partial)
       panel.append(node('p', 'Partial view. Some names were skipped or beyond the listing limit.'));
     if (data.basis) panel.append(node('p', data.basis, 'form-text'));
+    discoveryProgress({ node, button, body: panel }, data, () => host.close());
     collectionQueue({ node, button, body: panel }, data, selected => {
       draw(selected);
       panel.querySelector('[aria-pressed="true"]').focus();
@@ -182,7 +189,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       openLibrary: draft.library_unavailable ? null : openLibrary
     });
   }
-  draw(report);
+  const pending = report.suggestions?.find(item => !item.group);
+  draw(pending && pending.id !== report.suggestion?.id ? focusSuggestion(report, pending) : report);
 }
 
 function countOf(n, label) {

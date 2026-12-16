@@ -120,6 +120,32 @@ test('First look and Library share a single decision without a filename grant', 
       }
     });
   }
+  if (phase === 'resume') {
+    await page.goto('/workspaces/documents?mode=details');
+    await page
+      .getByRole('button', { name: /Resume discovery/ })
+      .first()
+      .press('Enter');
+    await expect(library.getByLabel('Collection name')).toHaveValue('Tax Records');
+    await expect(library.locator('.collection-queue')).toContainText('TravelSkipped');
+    await expect(library).toContainText('6 of 9 folders reviewed by you');
+    await library.getByText('Ungrouped · 6').click();
+    for (const name of ['Pro Tools', 'Flights', 'Hotels', 'W2', 'Tax Returns', 'Other'])
+      await expect(library.locator('.discovery-progress li', { hasText: name })).toHaveCount(1);
+    await shot('resume');
+    await lib('Finish later').click();
+    await page
+      .locator('[data-interior="documents"]')
+      .getByRole('button', { name: /Folder collection.*Studio/ })
+      .click();
+    await library.locator('[data-room="shelves"]').click();
+    await library.getByRole('button', { name: /Resume discovery/ }).press('Enter');
+    await expect(library.getByLabel('Collection name')).toHaveValue('Tax Records');
+    await lib('Save collection').click();
+    await expect(library).toContainText('8 of 9 folders reviewed by you');
+    await shot('resume-saved');
+    return;
+  }
   if (phase === 'restart') {
     await page.goto('/workspaces/documents?mode=details');
     const overview = page.locator('[data-interior="documents"]');
@@ -308,6 +334,10 @@ test('First look and Library share a single decision without a filename grant', 
     await expect(library.getByRole('heading', { name: 'Tax Records' })).toBeVisible();
     await expect(library.locator('.collection-queue')).toContainText('Studio');
     await shot('independent-undo');
+    await lib('Undo').click();
+    await expect(library.getByLabel('Collection name')).toHaveValue('Tax Records');
+    await lib('Finish later').press('Enter');
+    await expect(library).not.toBeVisible();
   } else if (phase === 'unrelated') {
     await expect(card).toContainText('No collection suggested');
     await expect(button('Save collection')).toHaveCount(0);

@@ -101,6 +101,53 @@ func TestDocumentsDiscoveryTargetsOneOriginalSet(t *testing.T) {
 	}
 }
 
+func TestDocumentsDiscoveryProgressSurvivesRollover(t *testing.T) {
+	l, a, v := discoveryFixture(t)
+	first, second := v.Suggestions[0], v.Suggestions[1]
+	choose := func(id, action string, folders ...string) {
+		t.Helper()
+		q := DocumentsChoice{Revision: v.Revision, SuggestionID: id, Action: action, Folders: folders}
+		if folders != nil {
+			q.Name = "Records"
+		}
+		var err error
+		v, err = l.svc.ChooseDocuments(t.Context(), a.Owner, a.WorkspaceID, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v.NamesChecked != 4 || v.NamesListed != 4 || v.FoldersReviewed != 0 || len(v.Ungrouped) != 4 {
+		t.Fatal(v)
+	}
+	choose(first.ID, "dismiss")
+	resume, err := l.svc.DocumentsFirstLook(a.Owner, a.WorkspaceID)
+	if err != nil || resume.Pending != 1 || resume.Suggestion.ID != second.ID || resume.FoldersReviewed != 2 || len(resume.Ungrouped) != 4 {
+		t.Fatal(resume, err)
+	}
+	choose(second.ID, "save_collection", "Hotels", "Spare")
+	if v.FoldersReviewed != 4 || strings.Join(v.Ungrouped, ",") != "Flights,Invoices" {
+		t.Fatal(v)
+	}
+	for range 23 {
+		choose(second.ID, "edit_collection", "Hotels", "Invoices")
+		if v.FoldersReviewed != 3 || strings.Join(v.Ungrouped, ",") != "Flights,Spare" {
+			t.Fatal(v)
+		}
+		choose(second.ID, "undo_collection")
+	}
+	if len(v.History) != 20 || v.Group == nil || v.Suggestions[0].Group.Action != "dismiss" || v.Pending != 0 {
+		t.Fatal(v)
+	}
+	choose(first.ID, "undo")
+	if v.Pending != 1 || v.FoldersReviewed != 3 || len(v.Ungrouped) != 2 {
+		t.Fatal(v)
+	}
+	choose(second.ID, "undo_collection")
+	if v.Pending != 2 || v.FoldersReviewed != 0 || len(v.Ungrouped) != 4 {
+		t.Fatal(v)
+	}
+}
+
 func TestDocumentsDiscoveryLocalFamilies(t *testing.T) {
 	_, _, v := documentsFixture(t, "Tax A", "Tax B", "Tax C", "Trip A", "Trip B", "Trip C", "Trip D", "Other")
 	if len(v.Suggestions) != 2 || v.Prefix != "Trip" || !v.Suggestions[1].Local || !strings.HasPrefix(v.Basis, "Local summary") {

@@ -51,26 +51,31 @@ type FolderSuggestion struct {
 }
 
 type DocumentsSummary struct {
-	Suggestions []FolderSuggestion          `json:"suggestions,omitempty"`
-	Suggestion  *FolderSuggestion           `json:"suggestion,omitempty"`
-	Favorites   []string                    `json:"favorites,omitempty"`
-	ObservedAt  time.Time                   `json:"observed_at"`
-	Observation string                      `json:"observation"`
-	Basis       string                      `json:"basis,omitempty"`
-	CanAsk      bool                        `json:"can_ask,omitempty"`
-	Question    string                      `json:"question,omitempty"`
-	Next        []string                    `json:"next,omitempty"`
-	GroupName   string                      `json:"group_name,omitempty"`
-	Folders     []string                    `json:"folders"`
-	Files       []ObservedName              `json:"files"`
-	Listed      map[string]DocumentsListing `json:"listed,omitempty"`
-	Partial     bool                        `json:"partial,omitempty"`
-	Prefix      string                      `json:"prefix,omitempty"`
-	Members     []string                    `json:"members,omitempty"`
-	Revision    string                      `json:"revision"`
-	Group       *FolderDecision             `json:"group,omitempty"`
-	History     []FolderDecision            `json:"history,omitempty"`
-	Unavailable []string                    `json:"unavailable,omitempty"`
+	NamesListed     int                         `json:"names_listed"`
+	NamesChecked    int                         `json:"names_checked"`
+	FoldersReviewed int                         `json:"folders_reviewed"`
+	Pending         int                         `json:"pending"`
+	Ungrouped       []string                    `json:"ungrouped"`
+	Suggestions     []FolderSuggestion          `json:"suggestions,omitempty"`
+	Suggestion      *FolderSuggestion           `json:"suggestion,omitempty"`
+	Favorites       []string                    `json:"favorites,omitempty"`
+	ObservedAt      time.Time                   `json:"observed_at"`
+	Observation     string                      `json:"observation"`
+	Basis           string                      `json:"basis,omitempty"`
+	CanAsk          bool                        `json:"can_ask,omitempty"`
+	Question        string                      `json:"question,omitempty"`
+	Next            []string                    `json:"next,omitempty"`
+	GroupName       string                      `json:"group_name,omitempty"`
+	Folders         []string                    `json:"folders"`
+	Files           []ObservedName              `json:"files"`
+	Listed          map[string]DocumentsListing `json:"listed,omitempty"`
+	Partial         bool                        `json:"partial,omitempty"`
+	Prefix          string                      `json:"prefix,omitempty"`
+	Members         []string                    `json:"members,omitempty"`
+	Revision        string                      `json:"revision"`
+	Group           *FolderDecision             `json:"group,omitempty"`
+	History         []FolderDecision            `json:"history,omitempty"`
+	Unavailable     []string                    `json:"unavailable,omitempty"`
 }
 
 type DocumentsChoice struct {
@@ -221,12 +226,48 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		}
 		g.Group = lastDecision(g.History)
 	}
+	out.NamesListed = len(out.Folders) + len(out.Files)
+	out.NamesChecked = len(r.checkedNames())
+	active := out.progress()
 	if len(out.Suggestions) > 0 {
-		out.selectSuggestion(&out.Suggestions[0])
+		out.selectSuggestion(&out.Suggestions[active])
 	} else if len(out.Folders)+len(out.Files) == 0 {
 		out.Observation = "I couldn’t see any eligible names at the top of Documents."
 	}
 	return out
+}
+
+// User coverage and Library membership are different sets. In particular a
+// skipped or excluded original is reviewed but needs no link. Rebuild both
+// from the current decisions so overlap and undo need no counter repairs.
+func (out *DocumentsSummary) progress() int {
+	reviewed, linked := map[string]bool{}, map[string]bool{}
+	active := 0
+	for i, g := range out.Suggestions {
+		if g.Group == nil {
+			if out.Pending == 0 {
+				active = i
+			}
+			out.Pending++
+			continue
+		}
+		for _, name := range g.Folders {
+			reviewed[name] = true
+		}
+		for _, name := range g.Group.Folders {
+			reviewed[name] = true
+			if g.Group.CollectionID != "" {
+				linked[name] = true
+			}
+		}
+	}
+	out.FoldersReviewed = len(reviewed)
+	for _, name := range out.Folders {
+		if !linked[name] {
+			out.Ungrouped = append(out.Ungrouped, name)
+		}
+	}
+	return active
 }
 
 // Keep the single-editor projection for existing First look clients. Only

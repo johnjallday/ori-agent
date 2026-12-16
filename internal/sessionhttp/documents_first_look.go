@@ -102,7 +102,7 @@ func (h *Handler) DocumentsShelf(owner, id string) *filesearch.FolderShelf {
 	if err != nil {
 		return nil
 	}
-	var shelf filesearch.FolderShelf
+	shelf := filesearch.FolderShelf{Pending: view.Pending}
 	for _, g := range view.Suggestions {
 		switch {
 		case g.Group == nil || g.Group.Action == "keep":

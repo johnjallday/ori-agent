@@ -25,6 +25,7 @@ type DocumentsNamesChat func(ctx context.Context, id, lead, prompt, payload stri
 // Persist the validated suggestion, not a transcript. A problem is a host
 // explanation, never an error or unvalidated text from the provider.
 type DocumentsAdvice struct {
+	Checked     []string           `json:"checked,omitempty"`
 	Groups      []FolderSuggestion `json:"groups,omitempty"`
 	Observation string             `json:"observation,omitempty"`
 	Question    string             `json:"question,omitempty"`
@@ -44,6 +45,19 @@ type documentsNamesInput struct {
 	Folders []string `json:"folders_by_id_starting_at_1"`
 	Files   []string `json:"loose_files"`
 	Partial bool     `json:"partial"`
+}
+
+func (r *Record) checkedNames() []string {
+	a := r.DocumentsLook.Advice
+	if a == nil || a.Observation == "" {
+		return nil
+	}
+	if len(a.Checked) > 0 {
+		return a.Checked
+	}
+	// Older successful looks used the same deterministic one-page cap.
+	in := r.namesInput()
+	return slices.Concat(in.Folders, in.Files)
 }
 
 // Construct a fresh allowlist rather than serializing a report. In particular
@@ -111,7 +125,7 @@ func (in documentsNamesInput) parse(text string) *DocumentsAdvice {
 	if !ok || len(next) > 3 || (len(next) == 0 && len(in.Folders) > 0) {
 		return nil
 	}
-	out := &DocumentsAdvice{Observation: reply.Observation, Question: reply.Question, Next: next, Limited: in.Partial}
+	out := &DocumentsAdvice{Observation: reply.Observation, Question: reply.Question, Next: next, Limited: in.Partial, Checked: slices.Concat(in.Folders, in.Files)}
 	if reply.Group != nil {
 		if reply.Groups != nil {
 			return nil

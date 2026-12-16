@@ -30,6 +30,39 @@ export function focusSuggestion(data, suggestion) {
   };
 }
 
+export function discoveryProgress({ node, button, body }, data, finish) {
+  if (data.names_listed == null) return;
+  const progress = node('section', '');
+  progress.className = 'discovery-progress';
+  progress.setAttribute('aria-label', 'Discovery progress');
+  const folders = data.folders?.length || 0;
+  progress.append(
+    node('small', `${data.names_listed} names listed · ${data.names_checked} checked by manager`),
+    node('strong', `${data.folders_reviewed} of ${folders} folders reviewed by you`)
+  );
+  const meter = node('progress', '');
+  meter.max = folders || 1;
+  meter.value = data.folders_reviewed;
+  meter.setAttribute('aria-label', 'Folders reviewed by you');
+  progress.append(meter);
+  const ungrouped = data.ungrouped || [];
+  const details = node('details', '');
+  details.append(
+    node('summary', `Ungrouped · ${ungrouped.length}`),
+    node('small', 'All listed folders without a saved link, including skipped and pending folders.')
+  );
+  const names = node('ul', '');
+  names.tabIndex = 0;
+  details.ontoggle = () => {
+    if (details.open && !names.childElementCount)
+      for (const name of ungrouped) names.append(node('li', name));
+  };
+  if (ungrouped.length) details.append(names);
+  progress.append(details);
+  if (data.pending) progress.append(button('Finish later', finish));
+  body.append(progress);
+}
+
 export function collectionQueue({ node, button, body }, data, select) {
   if (!(data.suggestions?.length > 1)) return;
   const list = node('div', '');
@@ -170,6 +203,7 @@ export function libraryCollection(ui, handoff) {
       body.replaceChildren(editor);
       editor.querySelector('input').focus();
     };
+    discoveryProgress(ui, data, () => ui.dialog.close());
     collectionQueue(ui, data, selected => {
       body.replaceChildren();
       render({ data: selected });
