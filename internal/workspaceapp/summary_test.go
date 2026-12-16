@@ -10,6 +10,30 @@ func (s State) insights(r Record) []string {
 	return lines
 }
 
+func TestPriceObservationRequiresPriorCoverageAndHonorsCorrections(t *testing.T) {
+	s := statementState(t)
+	for i, month := range []string{"2030-04", "2030-05"} {
+		r := sampleBill("Lime", month, Charge{"c", "CloudMusic", month + "-12", int64(900 + 300*i), false}, Charge{"b", "Balance", month + "-10", 20000, false})
+		s.Records = append(s.Records, r)
+	}
+	prior, now := s.Records[0], s.Records[1]
+	_, pairs := s.statementInsights(now)
+	if len(pairs) != 1 || pairs[0].Merchant != "CloudMusic" {
+		t.Fatal(pairs)
+	}
+	confirmed := prior.Evidence.ConfirmedAt
+	prior.Evidence.ConfirmedAt = nil
+	if _, pairs = s.statementInsights(now); len(pairs) != 0 {
+		t.Fatal("incomplete prior period")
+	}
+	prior.Evidence.ConfirmedAt = confirmed
+	teachRule(t, &s, now, "c", "recurring", "Subscription", "account", "apply")
+	teachRule(t, &s, now, "c", "recurring", "Not recurring", "once", "apply")
+	if _, pairs = s.statementInsights(now); len(pairs) != 0 {
+		t.Fatal("ignored owner correction")
+	}
+}
+
 func TestExcludedPostingCannotSupportSubscriptionComparison(t *testing.T) {
 	s := statementState(t)
 	s.Active.Transactions = true

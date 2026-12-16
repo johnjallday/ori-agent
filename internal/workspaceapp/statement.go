@@ -323,16 +323,42 @@ func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
 		lines = append(lines, "Missing statement · not included in totals")
 	}
 	lines = append(lines, r.paymentHistory()...)
-	month, _ := time.Parse("2006-01", r.Values["Period"])
-	previous := month.AddDate(0, -1, 0).Format("2006-01")
+	previous := previousMonth(r.Values["Period"])
+	var old Record
+	previousByName := map[string][]Charge{}
+	current := s.coverage(r, s.postings(r))
+	// A supervised full list can show a unique observation even if a
+	// different merchant needs duplicate review. Never project from it.
+	observed := r.Evidence.IssuerComplete && !slices.ContainsFunc(current.Issues, func(issue string) bool {
+		return !strings.HasPrefix(issue, "Possible duplicate · ")
+	})
+	if r.Values["Reviewed"] == "true" && (current.Basis != "" || observed) {
+		for _, prior := range s.Records {
+			if prior.Evidence == nil || prior.Deposit || prior.accountKey() != r.accountKey() || prior.Values["Period"] != previous || prior.Values["Reviewed"] != "true" || s.coverage(prior, s.postings(prior)).Basis == "" {
+				continue
+			}
+			old = prior
+			for _, before := range old.Evidence.Charges {
+				if old.comparableCharge(before) {
+					name := s.merchant(old, before)
+					previousByName[name] = append(previousByName[name], before)
+				}
+			}
+			break
+		}
+	}
+	names := make([]string, len(r.Evidence.Charges))
+	for i, c := range r.Evidence.Charges {
+		names[i] = s.merchant(r, c)
+	}
 	for i, c := range r.Evidence.Charges {
 		if c.Pending {
 			continue
 		}
-		name := s.merchant(r, c)
+		name := names[i]
 		unique := true
 		for j, other := range r.Evidence.Charges {
-			if i == j || other.Pending || name != s.merchant(r, other) {
+			if i == j || !r.comparableCharge(other) || name != names[j] {
 				continue
 			}
 			unique = false
@@ -342,26 +368,17 @@ func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
 				lines = append(lines, "Possible duplicate · "+other.Ref+" / "+c.Ref)
 			}
 		}
-		if !unique || !r.comparableCharge(c) || r.Values["Reviewed"] != "true" {
+		matches := previousByName[name]
+		if !unique || !r.comparableCharge(c) || len(matches) != 1 {
 			continue
 		}
-		for _, old := range s.Records {
-			if old.Evidence == nil || old.Parent != r.Parent || !strings.EqualFold(old.Values["Account"], r.Values["Account"]) || old.Values["Period"] != previous || old.Values["Reviewed"] != "true" {
-				continue
-			}
-			var matches []Charge
-			for _, before := range old.Evidence.Charges {
-				if old.comparableCharge(before) && s.merchant(old, before) == name {
-					matches = append(matches, before)
-				}
-			}
-			if len(matches) != 1 {
-				continue
-			}
-			candidates = append(candidates, recurringCandidate{old.ID, name, matches[0], c})
-			if c.Cents > matches[0].Cents {
-				lines = append(lines, fmt.Sprintf("Price increase · %s · %s %s (%s) → %s (%s)", name, previous, money(matches[0].Cents), matches[0].Ref, money(c.Cents), c.Ref))
-			}
+		before := matches[0]
+		if s.rule(r, c.Ref, "", c.Merchant, "recurring").applied() == "Not recurring" || s.rule(old, before.Ref, "", before.Merchant, "recurring").applied() == "Not recurring" {
+			continue
+		}
+		candidates = append(candidates, recurringCandidate{old.ID, name, before, c})
+		if c.Cents > before.Cents {
+			lines = append(lines, fmt.Sprintf("Price increase · %s · %s %s (%s) → %s (%s)", name, previous, money(before.Cents), before.Ref, money(c.Cents), c.Ref))
 		}
 	}
 	return lines, candidates

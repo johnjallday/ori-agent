@@ -10,6 +10,7 @@ import {
   groupRows,
   previous,
   transactionStatus,
+  recurringReport,
   statementPeriod
 } from './workspace-app-reports.js';
 
@@ -117,7 +118,8 @@ export function question(state, text, now = new Date(), selection = {}) {
         kind,
         ...scope,
         increases: /expensive|increase/.test(t),
-        compare: /\bcompare\b/.test(t)
+        savings: /\b(?:save|savings)\b/.test(t),
+        compare: /\b(?:compare|changes?|changed|difference|increase|decrease)\b/.test(t)
       };
       return matches.length > 1 ? { kind: 'accounts', query } : query;
     }
@@ -351,28 +353,7 @@ function ledger(state, query) {
       items: data.gaps
     };
   }
-  if (kind === 'recurring') {
-    const items = [];
-    let comparable = false;
-    for (const bill of bills)
-      for (const pair of state.candidates?.[bill.id] || []) {
-        comparable = true;
-        if (query.increases && pair.after.cents <= pair.before.cents) continue;
-        const label = `${bill.values.Account} · ${pair.merchant} · ${money(pair.before.cents)} → ${money(pair.after.cents)}`;
-        items.push(
-          { id: bill.id, label: `${label} · ${pair.after.date} (${pair.after.ref})` },
-          {
-            id: pair.prior_id,
-            label: `Earlier charge · ${pair.merchant} · ${pair.before.date} (${pair.before.ref})`
-          }
-        );
-      }
-    return {
-      title: `Recurring-charge candidates${query.increases ? ' · increases' : ''} · ${month}`,
-      note: `${items.length ? 'Not confirmed subscriptions.' : comparable ? 'No increase among comparable candidates.' : 'Insufficient evidence for a match.'} Only unique posted charges in adjacent reviewed months.`,
-      items
-    };
-  }
+  if (kind === 'recurring') return recurringReport(scope, query);
   if (!data.expected)
     return {
       title: 'Unknown · no matching accounts',

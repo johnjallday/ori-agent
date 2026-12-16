@@ -68,7 +68,7 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await press('Import selected', file);
     await expect(app.locator('#notice')).toHaveText('');
   };
-  const charge = (ref: string) => pane.locator(`details[data-ref="${ref}"]`);
+  const charge = (ref: string) => app.locator(`details[data-ref="${ref}"]`);
   const teach = async (ref: string, field: string, value: string, scope = 'account') => {
     const entry = charge(ref);
     await expand(ref + ' ·', entry);
@@ -84,6 +84,11 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await expect(app.locator('#notice')).toHaveText('');
   };
   const prefs = pane.locator('#private-preferences');
+  const answer = pane.locator('.record-answer');
+  const ask = async (text: string) => {
+    await app.getByLabel('Ask about these records').fill(text);
+    await press('Ask privately');
+  };
   try {
     await prepareWorkspaceDemo(page, request, model);
     await page.clock.setFixedTime(new Date(2030, 4, 16, 12));
@@ -157,6 +162,55 @@ test('private preferences follow the evidence, not the workspace name', async ({
     await signal('Fee').locator('summary').click();
     await expect(signal('Fee')).toContainText('conflicting alternatives: 1');
     await snap('changed', signal('Fee'));
+    await button('Design this workspace').click();
+    await page.locator('#personalAssistantInput').fill('Add a spending chart by category');
+    await page.locator('#personalAssistantForm [type="submit"]').click();
+    await card.getByRole('button', { name: 'Add linked transactions' }).click();
+    await button('Build it').click();
+    const bill = (ref: string) => pane.locator('article').filter({ has: charge(ref) });
+    for (const ref of ['a1', 'a2', 'c1', 'c2']) {
+      const entry = charge(ref);
+      await expand(ref + ' ·', entry);
+      if (ref !== 'a1')
+        await entry.getByLabel('Category', { exact: true }).fill(ref === 'a2' ? 'Books' : 'Music');
+      await press('Link as distinct posting', entry);
+    }
+    for (const ref of ['a1', 'a2']) {
+      await press('Mark reviewed', bill(ref));
+      await bill(ref).getByLabel('I checked the original').check();
+      await press('Confirm transaction coverage', bill(ref));
+    }
+    await ask('Show subscriptions for PRIVATE-LIME');
+    await expect(answer).toContainText('Not confirmed subscriptions');
+    await expect(answer).not.toContainText('annualized');
+    await snap('candidates', answer);
+    await teach('c2', 'recurring', 'Subscription');
+    await ask('What got more expensive on PRIVATE-LIME?');
+    await expect(answer).toContainText('CloudMusic · $9.00 → $12.00');
+    await expect(answer).toContainText('$3.00 monthly increase');
+    await expect(answer).toContainText('$36.00 if the difference continues for 12 months');
+    await snap('annualized', answer);
+    await button('Still wanted').click();
+    await card.getByRole('button', { name: 'Review category spending chart' }).click();
+    await button('Build it').click();
+    await expect(pane.getByRole('heading', { name: 'Spending by category' })).toBeVisible();
+    await expect(button('Close personal assistant')).toBeHidden();
+    await ask('Compare spending for PRIVATE-LIME this month');
+    await expand('Music · 12.00', answer);
+    await expect(answer).toContainText('Category change · 3.00');
+    await expect(answer).toContainText('CloudMusic (c1)');
+    await expect(answer).toContainText('CloudMusic (c2)');
+    await snap('category', answer);
+    await bill('a1').getByLabel('Correct due date').fill('2030-04-29');
+    await press('Save date', bill('a1'));
+    await ask('Show subscriptions for PRIVATE-LIME');
+    await expect(answer).toContainText('2030-04 · PRIVATE-LIME · Statement not reviewed');
+    await expect(answer).not.toContainText('annualized');
+    await expect(answer).not.toContainText('$9.00 → $12.00');
+    await snap('gap', answer);
+    await ask('Cancel my CloudMusic subscription');
+    await expect(answer).toContainText('Nothing changed');
+    await snap('refusal', answer);
     expect(leaks).toEqual([]);
     expect(wire.observed.leaked).toBe(false);
   } finally {

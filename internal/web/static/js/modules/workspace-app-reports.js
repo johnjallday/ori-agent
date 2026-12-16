@@ -145,6 +145,97 @@ export function statementPeriod(state, month, source = '') {
   };
 }
 
+// A repeated description is not a subscription. Only an applied owner
+// classification counts, and projections additionally require two complete
+// account periods. Keep money in integer cents, including annualization.
+export function recurringReport(state, { month, filter, increases, savings }) {
+  const items = [];
+  const gaps = [];
+  let total = 0n;
+  let counted = 0;
+  let candidates = 0;
+  const earlier = previous(month);
+  const bills = (state.records || []).filter(
+    r => !r.deposit && r.values.Period === month && (!filter || account(r) === filter)
+  );
+  for (const bill of bills) {
+    const facts = state.facts[bill.id];
+    const current = statementPeriod(state, month, account(bill));
+    const prior = statementPeriod(state, earlier, account(bill));
+    const comparable = current.comparable && prior.comparable;
+    const confirmed = ref =>
+      Object.hasOwn(facts.labels || {}, ref) &&
+      facts.labels[ref].some(
+        p => p.field === 'recurring' && p.effect === 'apply' && p.value === 'Subscription'
+      );
+    const pairs = state.candidates?.[bill.id] || [];
+    const prefix = bill.values.Account;
+    for (const p of facts.postings || []) {
+      if (p.status !== 'Linked' || !confirmed(p.ref)) continue;
+      total += BigInt(p.cents);
+      counted++;
+      if (!increases && !pairs.some(pair => pair.after.ref === p.ref))
+        items.push({
+          id: bill.id,
+          ref: p.ref,
+          label: `Confirmed subscription · ${prefix} · ${p.merchant} · $${format(BigInt(p.cents))} · ${p.date} (${p.ref})`
+        });
+    }
+    for (const pair of pairs) {
+      const { before, after } = pair;
+      const delta = BigInt(after.cents) - BigInt(before.cents);
+      if (increases && delta <= 0n) continue;
+      const subscribed = confirmed(after.ref);
+      if (!subscribed) candidates++;
+      const kind = subscribed ? 'Confirmed subscription' : 'Candidate';
+      const label = `${kind} · ${prefix} · ${pair.merchant} · $${format(BigInt(before.cents))} → $${format(BigInt(after.cents))}`;
+      items.push(
+        { id: bill.id, ref: after.ref, label: `${label} · ${after.date} (${after.ref})` },
+        {
+          id: pair.prior_id,
+          ref: before.ref,
+          label: `Earlier charge · ${pair.merchant} · ${before.date} (${before.ref})`
+        }
+      );
+      if (!subscribed || !comparable) continue;
+      if (delta !== 0n) {
+        const magnitude = delta > 0n ? delta : -delta;
+        const direction = delta > 0n ? 'increase' : 'decrease';
+        items.push({
+          label: `$${format(magnitude)} monthly ${direction} · Estimated annualized ${direction}: $${format(magnitude * 12n)} if the difference continues for 12 months. Not realized savings.`
+        });
+      }
+      if (savings)
+        items.push({
+          label: `Estimated potential savings: $${format(12n * BigInt(after.cents))} only if all 12 future monthly charges at this price were avoided with no fees. Nothing has been cancelled.`
+        });
+    }
+    if (!comparable) gaps.push(...current.blockers, ...prior.blockers);
+  }
+  const missing = statementPeriod(state, month, filter).evidence.filter(e => !e.id);
+  const note = [
+    counted
+      ? `Known linked subscription spending · $${format(total)}`
+      : 'No linked subscription spending established.',
+    candidates
+      ? 'Candidates are possible repeats. Not confirmed subscriptions.'
+      : !items.length
+        ? 'Insufficient evidence for a match or increase.'
+        : '',
+    'Compare one posted charge per merchant in adjacent reviewed months. Confirm via Teach a preference → Recurring expense → Apply automatically.',
+    gaps.length || missing.length
+      ? 'Incomplete coverage · estimates withheld for affected accounts.'
+      : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return {
+    title: `Recurring expenses${increases ? ' · increases' : ''} · ${month}`,
+    note,
+    items: [...items, ...missing, ...gaps.map(label => ({ label }))]
+  };
+}
+
 export function groupRows(items) {
   const groups = new Map();
   let total = 0n;
@@ -252,10 +343,26 @@ export function reportControls(
       meter.max = max;
       meter.value = Math.abs(Number(value));
       part.querySelector('summary').append(meter);
+      if (old) {
+        part.append(
+          note(
+            `Category change · ${format(value - (before?.value || 0n), scale)} · ${previous(month)} → ${month}`
+          )
+        );
+        if (before) part.append(note(`Earlier transactions: see Sources · ${previous(month)}`));
+      }
       trace(part, rows);
       target.append(part);
     }
     if (old) {
+      for (const [name, before] of old.groups) {
+        if (groups.has(name)) continue;
+        const gone = details(
+          `${name} · No current entries · Change ${format(-before.value, scale)}`
+        );
+        trace(gone, before.rows);
+        target.append(gone);
+      }
       const earlier = details(`Sources · ${previous(month)}`);
       trace(earlier, prior);
       target.append(earlier);
@@ -323,6 +430,13 @@ export function reportControls(
         ),
         detail
       );
+      if (!state.active.deposits_only) {
+        const recurring = recurringReport(state, { month, filter: source.value });
+        const subscriptions = details(recurring.title);
+        subscriptions.append(note(recurring.note));
+        trace(subscriptions, recurring.items);
+        result.append(subscriptions);
+      }
       if (!state.active.transactions) return;
       if (!state.active.analysis) {
         result.append(
