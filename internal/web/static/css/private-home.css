@@ -168,6 +168,31 @@
   gap: 0.5rem;
   margin-top: 1rem;
 }
+.pv-choices {
+  display: grid;
+  gap: 0.45rem;
+}
+.pv-choices button {
+  display: grid;
+  width: 100%;
+  gap: 0.15rem;
+  text-align: left;
+  justify-items: start;
+  padding: 0.7rem 0.9rem;
+  border-inline-start: 3px solid var(--pv-rule);
+}
+.pv-choices button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--pv-accent) 9%, var(--pv-paper));
+}
+.pv-choices small {
+  font-weight: 400;
+  font-size: 0.85rem;
+}
+.pv-result {
+  padding: 0.6rem 0;
+  margin: 0;
+  border-bottom: 1px solid var(--pv-rule);
+}
 .pv-controls section {
   border-top: 1px solid var(--pv-rule);
   padding: 0.8rem 0;

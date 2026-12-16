@@ -14,7 +14,10 @@ const evidenceUI = () =>
   );
 const root = byId('app');
 const proof = document.documentElement.dataset.surface;
-const [workspace, target, preferredVault] = decodeURIComponent(location.hash.slice(1)).split(':');
+const [workspace, target, preferredVault, arrival] = decodeURIComponent(
+  location.hash.slice(1)
+).split(':');
+const guided = !proof && arrival === 'first' && Boolean(preferredVault);
 const decision = proof ? '' : target;
 let questions, inbox;
 let selection = {};
@@ -147,6 +150,14 @@ async function change(action, params) {
   state = await request(action, params);
   draw();
   if (action === 'confirm-record') questions?.saved();
+  if (guided && action === 'save' && state.active?.statements) {
+    const receipt = el('aside');
+    const recap = el('a', 'Review my setup');
+    recap.href = '/#private-recap';
+    receipt.append(el('strong', 'Statement saved in this Vault. '), recap);
+    root.prepend(receipt);
+    window.scrollTo(0, 0);
+  }
   // Long ledgers scroll inside the private frame as well as on Overview.
   // Return to the updated next step, not the old plan editor's scroll offset.
   if (action === 'setup') {
@@ -168,9 +179,10 @@ function choose() {
   }
   const list = select(info.vaults.map(v => [v.id, v.name]));
   list.value =
-    info.vaults.find(v => v.id === preferredVault)?.id ||
-    info.vaults.find(v => !v.automatic)?.id ||
-    '';
+    (preferredVault
+      ? info.vaults.find(v => v.id === preferredVault)
+      : info.vaults.find(v => !v.automatic)
+    )?.id || '';
   root.append(
     el('h2', 'Where should your records live?'),
     el(
@@ -193,6 +205,16 @@ function choose() {
         )
       )
     );
+  if (guided) {
+    root.append(
+      note(
+        'Review a local statement form in Personal HQ. No account will be connected. If you already have a collection here, it will open unchanged.'
+      )
+    );
+    const recap = el('a', 'Review my setup');
+    recap.href = '/#private-recap';
+    root.append(recap);
+  }
   const a = el('a', 'Create or unlock a Vault');
   a.href = '/vault';
   a.target = '_blank';
@@ -221,7 +243,11 @@ function compose() {
   const pane = state.active ? details('Change with your assistant') : el('section');
   const goal = el('textarea');
   goal.maxLength = 1200;
-  goal.value = state.active ? '' : info.goal || '';
+  goal.value = state.active
+    ? ''
+    : guided
+      ? 'Track credit card statements manually'
+      : info.goal || '';
   goal.placeholder = state.active
     ? 'Add a dashboard, return form and calculate days remaining'
     : 'Track borrowed books with due dates';

@@ -1,0 +1,175 @@
+import {
+  api,
+  button,
+  link,
+  node,
+  sheet,
+  progress,
+  remember,
+  catalog,
+  buildingState,
+  statusOf,
+  setup
+} from './personal-vault.js';
+import { checkIn } from './private-controls.js';
+import { stationLink } from './workspace-station-link.js';
+
+export const activities = [
+  ['day', 'Organize my day', 'Review your Daily Brief and its schedule.'],
+  ['files', 'Organize my files', 'Choose which folders to show Ori.'],
+  ['finance', 'Manage my finances', 'Review a private statement form in HQ.'],
+  ['thoughts', 'Organize my thoughts', 'Open My Notes or choose a notebook.'],
+  ['email', 'Stay on top of email', 'Review email setup before connecting.'],
+  ['projects', 'Manage my projects', 'Show the assistant a project folder.'],
+  ['other', 'Something else', 'Start a conversation with your assistant.']
+];
+const interview = '/api/personal-assistant/knowledge/interview';
+const read = path => api(path).catch(() => null);
+export function privateRoute(hq, id) {
+  return '/workspace-app#' + encodeURIComponent(hq) + '::' + encodeURIComponent(id) + ':first';
+}
+export function recapLines({ pa, info, state, access }) {
+  const lines = [];
+  if (pa?.state === 'active')
+    lines.push(`${pa.display_name} is your assistant. Personal HQ is ready.`);
+  if (access === 'open' || access === 'locked')
+    lines.push('Personal storage selected · ' + (access === 'open' ? 'unlocked' : 'locked'));
+  else if (state.deferred) lines.push('Vault setup deferred.');
+  else if (state.id) lines.push('Selected Vault unavailable.');
+  if (info?.status === 'completed' && Array.isArray(info.saved_rows))
+    lines.push(`Interview complete · ${info.saved_rows.length} saved`);
+  const next = checkIn(pa?.daily_brief);
+  if (next) lines.push('Next check-in · Daily Brief: ' + next);
+  return lines;
+}
+export async function recap(hq) {
+  const { body, actions, dialog } = sheet('Your setup so far');
+  body.textContent = 'Checking saved changes…';
+  const state = progress(hq);
+  const [assistant, info, list, status] = await Promise.all([
+    read('/api/personal-assistant'),
+    read(interview),
+    catalog().catch(() => []),
+    state.id ? statusOf(state.id).catch(() => null) : null
+  ]);
+  if (!dialog.open) return;
+  const pa = assistant?.personal_assistant;
+  const lines = recapLines({
+    pa: pa?.hq_workspace_id === hq ? pa : null,
+    info,
+    state,
+    access: buildingState(list, state.id, status)
+  });
+  body.replaceChildren(...lines.map(text => node('p', text, 'pv-result')));
+  if (!lines.length) body.textContent = 'Saved changes could not be verified.';
+  actions.append(
+    button('Done', () => dialog.close(), true),
+    button('Choose another activity', () => {
+      dialog.close();
+      choices(hq);
+    }),
+    link('Privacy & Controls', '/settings#privacy-controls')
+  );
+}
+
+async function finance(hq) {
+  const { id } = progress(hq);
+  const proceed = selected => {
+    remember(hq, { step: 'choices' });
+    location.assign(privateRoute(hq, selected));
+  };
+  if (id) {
+    const state = buildingState(await catalog(), id, await statusOf(id).catch(() => null));
+    if (state === 'open') return proceed(id);
+  }
+  remember(hq, { step: 'private' });
+  setup(hq, proceed);
+}
+
+async function start(hq, key, dialog) {
+  if (key === 'day') {
+    const { status } = await api('/api/personal-hq/status');
+    const path = stationLink(status?.workspace?.folder_slug, 'daily-brief');
+    if (!status?.valid || status.workspace.id !== hq || !path)
+      throw new Error('Daily Brief unavailable. Open Personal HQ to check your schedule.');
+    return location.assign(path);
+  }
+  if (key === 'finance') {
+    dialog.close();
+    return finance(hq).catch(() => setup(hq, id => location.assign(privateRoute(hq, id))));
+  }
+  if (key === 'projects') return location.assign('/?quest=show-folder');
+  if (key === 'thoughts') return location.assign('/my-notes');
+  if (key === 'email') return location.assign('/?setup=email');
+  if (key === 'files') {
+    const trigger = document.getElementById('cockpitQuickSetup');
+    if (!trigger || trigger.hidden)
+      throw new Error('Quick setup is unavailable. Use Home → Files to choose a folder.');
+    dialog.close();
+    trigger.click();
+    return;
+  }
+  const panel = window.PersonalAssistantPanel;
+  if (!panel?.open) throw new Error('Your assistant is unavailable. Try again from Home.');
+  dialog.close();
+  panel.open(document.getElementById('personalAssistantLauncher'));
+}
+export function choices(hq) {
+  remember(hq, { step: 'choices' });
+  const { dialog, body, actions, run } = sheet('Where would you like to start?', 'First activity');
+  body.classList.add('pv-choices');
+  for (const [key, label, hint] of activities) {
+    const option = button('', () => run(() => start(hq, key, dialog)));
+    option.setAttribute('aria-label', label);
+    option.append(node('strong', label), node('small', hint));
+    body.append(option);
+  }
+  actions.append(
+    button('Review my setup', () => {
+      dialog.close();
+      void recap(hq);
+    })
+  );
+}
+export async function firstActivity(hq) {
+  if (document.querySelector('.pv-sheet[open]')) return;
+  const { step } = progress(hq);
+  if (step === 'private')
+    return setup(hq, id => {
+      remember(hq, { step: 'choices' });
+      location.assign(privateRoute(hq, id));
+    });
+  if (step === 'choices') return choices(hq);
+  const { dialog, body, actions, run } = sheet('What should I remember?', 'Optional interview');
+  body.append(
+    node(
+      'p',
+      'Three short questions help me tailor my replies. Skip any question, then review and edit each answer before saving. Assistant memory and profile preferences are separate from encrypted Vault records.'
+    )
+  );
+  const skip = () => {
+    dialog.close();
+    choices(hq);
+  };
+  const info = await read(interview);
+  if (!dialog.open) return;
+  if (info?.status === 'completed' || info?.status === 'deferred') return skip();
+  if (info?.questions?.length) {
+    actions.append(
+      button(
+        'Start interview',
+        () =>
+          run(async () => {
+            const { openInterviewWizard } =
+              await import('./personal-assistant-interview-wizard.js');
+            dialog.close();
+            await openInterviewWizard(info);
+            const latest = await read(interview);
+            if (latest?.status === 'completed' || latest?.status === 'deferred') choices(hq);
+          }),
+        true
+      )
+    );
+  } else body.append(node('p', 'Interview unavailable. You can return to it in Profile.'));
+  actions.append(button('Skip interview', skip));
+}
