@@ -26,6 +26,27 @@ export function nameOnReopen(typed, created) {
   return created ? '' : String(typed ?? '');
 }
 
+/**
+ * A path typed into the folder field but never accepted is still the folder
+ * the user means, so a create never goes ahead without it: the path is
+ * accepted first, exactly as "Use this path" accepts it.
+ *
+ * Resolves null to go on creating, or the sentence to stop with. The sentence
+ * is '' when the path was refused, because the field already says why. A
+ * create with a manager stops too: a linked folder starts a workspace without
+ * one, and that is the user's choice to make, not a silent swap. So does a
+ * folder that came back with a warning the user has not read yet.
+ */
+export async function settleTypedFolder(material, withManager) {
+  if (!material.typedPath) return null;
+  const outcome = await material.useTypedPath();
+  if (outcome === 'refused') return '';
+  if (withManager)
+    return `${material.folder.name} is linked and nothing was created yet. A workspace with a linked folder starts without a manager. Choose Create, or remove the folder to create with a manager.`;
+  if (outcome === 'warned') return 'Nothing was created yet. Check the folder, then choose Create.';
+  return null;
+}
+
 async function reviewName(name, id, folder, startFresh, withManager) {
   const response = await fetch('/api/workspaces/template-agent-plan', {
     method: 'POST',
@@ -203,6 +224,20 @@ function mount(dialog) {
     event.preventDefault();
     const designing = event.submitter === manager;
     if (busy || (designing ? manager : submit).disabled) return;
+    // Only a typed path waits here, and the buttons are disabled while it is
+    // checked (material.picking); every other create stays synchronous to
+    // `busy`, so a second press never gets past it.
+    if (material.typedPath) {
+      const stop = await settleTypedFolder(material, designing);
+      if (stop !== null) {
+        status.textContent = stop;
+        // The field keeps focus on a refusal; otherwise Create is the next press.
+        if (stop) submit.focus();
+        return;
+      }
+      // The dialog may have changed while the path was checked.
+      if (busy || submit.disabled) return;
+    }
     const designRequest = designing ? goal.value.trim() : '';
     busy = true;
     previous.hidden = true;

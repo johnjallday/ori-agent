@@ -74,7 +74,10 @@ function node(doc, tag, className, text) {
  * and may return a promise; a rejection is shown as the control's error and
  * the typed text is kept. `note` is the sentence shown when the dialog is off.
  *
- * Returns { element, input, setNote, setError, setDisabled, focus, reset }.
+ * Returns { element, input, submit, setNote, setError, setDisabled, focus,
+ * reset }. `submit()` is the button's own press, for a surface whose main
+ * action must not leave a typed path behind: it resolves with the accepted
+ * selection, or null when nothing was accepted and the control says why.
  */
 export function createFolderPathEntry({
   doc = globalThis.document,
@@ -136,30 +139,42 @@ export function createFolderPathEntry({
   }
 
   async function submit() {
-    if (busy || disabled) return;
+    if (busy || disabled) return null;
     if (!String(input.value || '').trim()) {
       setStatus('Type or paste a folder path first.', true);
       input.focus();
-      return;
+      return null;
     }
     busy = true;
     reflect();
     setStatus('');
+    let accepted = null;
     try {
       const selection = await select(input.value, { workspaceId, title, fetchImpl });
       await onSelect(selection);
       input.value = '';
       setStatus(selection.warningNote);
+      accepted = selection;
     } catch (error) {
       setStatus((error && error.message) || REFUSED, true);
     } finally {
       busy = false;
       reflect();
-      if (status.classList.contains('is-error')) input.focus();
+      if (status.classList.contains('is-error')) {
+        input.focus();
+        // In a short dialog the reason can sit just below the fold.
+        status.scrollIntoView?.({ block: 'nearest' });
+      }
     }
+    return accepted;
   }
 
   use.addEventListener('click', submit);
+  // An error is about the last thing tried: the dialog that did not open, or
+  // the path that was refused. It does not describe the text being typed now.
+  input.addEventListener('input', () => {
+    if (status.classList.contains('is-error')) setStatus('');
+  });
   input.addEventListener('keydown', event => {
     if (event.key !== 'Enter') return;
     // The field often sits inside a form or dialog whose own Enter submits it.
@@ -175,6 +190,7 @@ export function createFolderPathEntry({
   return {
     element,
     input,
+    submit,
     setNote,
     setError: text => setStatus(text, true),
     setDisabled(flag) {

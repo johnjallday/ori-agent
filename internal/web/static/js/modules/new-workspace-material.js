@@ -157,6 +157,21 @@ export function mountCreationMaterial(field, name, notify) {
     },
     get picking() {
       return picking;
+    },
+    // What sits in the path field, typed but not yet accepted. Only while the
+    // field is on screen: text the user can no longer see is never linked.
+    get typedPath() {
+      if (folder || field.hidden || !details.open || folderChoice.hidden) return '';
+      return entry.input.value.trim();
+    },
+    // Accept the typed path exactly as "Use this path" does. Resolves 'linked',
+    // 'warned' (linked, with a note the user has not read yet) or 'refused'
+    // (nothing was linked and the field says why).
+    async useTypedPath() {
+      const owner = id;
+      const selection = await entry.submit();
+      if (id !== owner || !selection || !folder || folder.expired) return 'refused';
+      return selection.warningNote ? 'warned' : 'linked';
     }
   };
 }

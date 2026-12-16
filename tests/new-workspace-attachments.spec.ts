@@ -251,3 +251,72 @@ test('a previous receipt cannot receive files selected for another workspace', a
   expect(writes).toEqual([]);
   expect((await listWorkspaces(request)).some(w => w.name === 'Different room')).toBe(false);
 });
+
+test('a folder path typed but never confirmed is linked by Create, not dropped', async ({
+  page,
+  request
+}) => {
+  const home = await prepare(page, request);
+  const linkedTo = async (id: string | null, path: string) =>
+    (await (await request.get(`/api/workspaces/${id}/directories`)).json()).directories.filter(
+      (r: { path: string }) => r.path === path
+    );
+  const typePath = async (name: string, path: string) => {
+    const d = await open(page);
+    await d.getByLabel('Name', { exact: true }).fill(name);
+    await d.getByRole('button', { name: 'Link a folder' }).click();
+    const input = d.getByLabel('or paste a folder path');
+    await expect(input).toBeEditable();
+    await input.fill(path);
+    return { d, input };
+  };
+
+  // One press: the path is in the field, Use this path was never pressed.
+  const album = join(home, 'Typed album');
+  await mkdir(album, { recursive: true });
+  let { d, input } = await typePath('One press', album);
+  await expect(d.getByRole('button', { name: 'Remove Typed album' })).toHaveCount(0);
+  await d.screenshot({ path: join(evidence, '06-typed-path-before-create.png') });
+  await d.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page).toHaveURL(/\/workspaces\/one-press$/);
+  const onePress = await page.locator('body').getAttribute('data-workspace-id');
+  expect(await linkedTo(onePress, album)).toMatchObject([{ access: 'read' }]);
+
+  // A path with no folder at it creates nothing; the field says why.
+  const before = await listWorkspaces(request);
+  const second = join(home, 'Second album');
+  await mkdir(second, { recursive: true });
+  ({ d, input } = await typePath('Typed link', join(home, 'No such folder')));
+  const pathStatus = d.locator('.folder-path-entry__status');
+  const created = d.locator('[data-create-status]');
+  await d.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(pathStatus).toContainText('There is no folder at');
+  await expect(pathStatus).toBeInViewport({ ratio: 1 });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(join(home, 'No such folder'));
+  expect(await listWorkspaces(request)).toEqual(before);
+  await d.screenshot({ path: join(evidence, '07-typed-path-refused.png') });
+
+  // Correcting the text clears the error about the old one.
+  await input.fill(second);
+  await expect(pathStatus).toBeHidden();
+
+  // Create with manager links the folder, then stops: a linked folder starts
+  // a workspace without a manager, and that is not swapped in silently.
+  await d.getByRole('button', { name: 'Create with manager' }).click();
+  await expect(d.getByRole('button', { name: 'Remove Second album' })).toBeVisible();
+  await expect(created).toContainText('Second album is linked and nothing was created yet.');
+  await expect(created).toContainText('starts without a manager');
+  await expect(d.getByRole('button', { name: 'Create with manager' })).toBeHidden();
+  await expect(d.getByRole('button', { name: 'Create', exact: true })).toBeFocused();
+  await expect(d.getByLabel('Name', { exact: true })).toHaveValue('Typed link');
+  expect(await listWorkspaces(request)).toEqual(before);
+  await d.screenshot({ path: join(evidence, '08-typed-path-manager-stop.png') });
+
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/workspaces\/typed-link$/);
+  const typedLink = await page.locator('body').getAttribute('data-workspace-id');
+  expect((await (await request.get(`/api/workspaces/${typedLink}`)).json()).agent_count).toBe(0);
+  expect(await linkedTo(typedLink, second)).toMatchObject([{ access: 'read' }]);
+  expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
+});

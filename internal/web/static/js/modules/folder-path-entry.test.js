@@ -272,6 +272,27 @@ test('a refusal is shown, keeps what was typed, and returns to the field', async
   assert.equal(doc.activeElement, input);
 });
 
+test('a refusal is brought into view; an accepted folder scrolls nothing', async () => {
+  const refused = entryFixture({
+    select: async () => {
+      throw new Error('There is no folder at /Users/riley/Gone. Check the path and try again.');
+    }
+  });
+  const scrolled = [];
+  refused.status.scrollIntoView = options => scrolled.push(options);
+  refused.input.value = '~/Gone';
+  await refused.use.fire('click');
+  assert.deepEqual(scrolled, [{ block: 'nearest' }]);
+
+  const linked = entryFixture({
+    select: async path => ({ path, selectionToken: 'tok', warningNote: '' })
+  });
+  linked.status.scrollIntoView = options => scrolled.push(options);
+  linked.input.value = '~/Music';
+  await linked.use.fire('click');
+  assert.equal(scrolled.length, 1);
+});
+
 test('a surface that cannot use the folder reports it through the same line', async () => {
   const { input, use, status } = entryFixture({
     select: async () => ({ path: '/Users/riley/Music', selectionToken: 'tok', warningNote: '' }),
@@ -283,6 +304,56 @@ test('a surface that cannot use the folder reports it through the same line', as
   await use.fire('click');
   assert.equal(status.textContent, 'That folder selection expired. Paste the path again.');
   assert.equal(input.value, '~/Music');
+});
+
+test('submit is the same press for a surface, and says whether a folder was accepted', async () => {
+  const accepted = { path: '/Users/riley/Music', selectionToken: 'tok-1', warningNote: '' };
+  const linked = entryFixture({ select: async () => accepted });
+  linked.input.value = '~/Music';
+  assert.equal(await linked.entry.submit(), accepted);
+  assert.deepEqual(linked.selected, [accepted]);
+  assert.equal(linked.input.value, '');
+
+  const refused = entryFixture({
+    select: async () => {
+      throw new Error('That is a file, not a folder. Choose a folder.');
+    }
+  });
+  refused.input.value = '~/Music/notes.txt';
+  assert.equal(await refused.entry.submit(), null);
+  assert.equal(refused.status.textContent, 'That is a file, not a folder. Choose a folder.');
+  assert.equal(refused.input.value, '~/Music/notes.txt');
+  assert.deepEqual(refused.selected, []);
+
+  const empty = entryFixture({ select: async () => accepted });
+  assert.equal(await empty.entry.submit(), null);
+  assert.deepEqual(empty.selected, []);
+});
+
+test('an error goes when the text changes; a warning about an accepted folder stays', async () => {
+  // The dialog that would not open is not a verdict on the path typed next.
+  const { entry, input, status } = entryFixture();
+  entry.setError('Folder picker app not found.');
+  assert.equal(status.hidden, false);
+  input.value = '~/Desktop';
+  await input.fire('input');
+  assert.equal(status.textContent, '');
+  assert.equal(status.hidden, true);
+  assert.equal(status.classList.contains('is-error'), false);
+
+  const warned = entryFixture({
+    select: async () => ({
+      path: '/Volumes/Sessions',
+      selectionToken: 'tok-2',
+      warningNote: 'This folder is outside your home folder.'
+    })
+  });
+  warned.input.value = '/Volumes/Sessions';
+  await warned.use.fire('click');
+  warned.input.value = '/V';
+  await warned.input.fire('input');
+  assert.equal(warned.status.textContent, 'This folder is outside your home folder.');
+  assert.equal(warned.status.hidden, false);
 });
 
 test('an empty field asks for a path without calling the server', async () => {
