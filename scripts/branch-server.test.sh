@@ -61,16 +61,31 @@ bundle_report="$fixture_root/bundle-report"
 mkdir -p "$stub_bin"
 cat >"$stub_bin/go" <<'STUB'
 #!/usr/bin/env bash
-printf 'args=%s\nORI_DATA_DIR=%s\n' "$*" "${ORI_DATA_DIR:-<unset>}" >"$STUB_GO_REPORT"
+printf 'args=%s\nORI_DATA_DIR=%s\nNO_BROWSER=%s\n' "$*" "${ORI_DATA_DIR:-<unset>}" "${NO_BROWSER:-<unset>}" >"$STUB_GO_REPORT"
 STUB
-chmod +x "$stub_bin/go"
+# On Boarded's tools: no port ever has a listener here and no request is ever
+# sent, so the replay can only wait for the server and see it gone.
+cat >"$stub_bin/lsof" <<'STUB'
+#!/usr/bin/env bash
+exit 1
+STUB
+cat >"$stub_bin/curl" <<'STUB'
+#!/usr/bin/env bash
+printf 'curl %s\n' "$*" >>"$STUB_CURL_REPORT"
+exit 7
+STUB
+chmod +x "$stub_bin/go" "$stub_bin/lsof" "$stub_bin/curl"
 
-# A fake home with the real app's state file, so name copying is observable.
+# A fake home with the real app's state and settings files, so name copying and
+# the Default model are observable. The key must never come out of the file.
 home="$fixture_root/home"
 mkdir -p "$home/Library/Application Support/OriAgent" "$home/Test"
 printf '{"user_name":"Casey","assistant_name":"Pixel","onboarding":{"completed":true}}\n' \
 	>"$home/Library/Application Support/OriAgent/app_state.json"
+real_settings="$home/Library/Application Support/OriAgent/settings.json"
+printf '{"system_provider":"codex","system_model":"gpt-5.5","openai_api_key":"sk-fixture-never-printed"}\n' >"$real_settings"
 default_root="$(cd "$home/Test" && pwd -P)"
+curl_report="$fixture_root/curl-report"
 
 # run_in runs a command from a directory with the fixture environment and
 # returns its exit status without tripping set -e.
@@ -78,7 +93,8 @@ run_in() { # dir, command...
 	local dir="$1"
 	shift
 	(cd "$dir" && env -u ORI_BRANCH_WORKSPACE_ROOT -u WT_TEST_WORKSPACE_DIR -u ORI_BRANCH_ONBOARDING -u ORI_BRANCH_MAC_APP -u CLAUDECODE \
-		HOME="$home" PATH="$stub_bin:$PATH" STUB_GO_REPORT="$report" \
+		-u ORI_BRANCH_START -u NO_BROWSER -u ORI_NO_DESKTOP_OPEN \
+		HOME="$home" PATH="$stub_bin:$PATH" STUB_GO_REPORT="$report" STUB_CURL_REPORT="$curl_report" \
 		STUB_OPEN_REPORT="$open_report" STUB_BUNDLE_REPORT="$bundle_report" "$@") && return 0 || return $?
 }
 
@@ -116,6 +132,7 @@ run_in "$feature_wt" "$server_script" start 2>/dev/null || fail "start from a fe
 [[ ! -e "$home/Test/.ori-data/sessions.db" ]] || fail "stale data dir survived the wipe"
 [[ "$(report_value args)" == "run ./cmd/server" ]] || fail "default go args: $(report_value args)"
 [[ "$(report_value ORI_DATA_DIR)" == "$default_root/.ori-data" ]] || fail "ORI_DATA_DIR: $(report_value ORI_DATA_DIR)"
+[[ "$(report_value NO_BROWSER)" == "<unset>" ]] || fail "an Empty start changed NO_BROWSER: $(report_value NO_BROWSER)"
 settings="$home/Test/.ori-data/settings.json"
 [[ "$(jq -r .workspace_root "$settings")" == "$default_root" ]] || fail "workspace_root: $(jq -r .workspace_root "$settings")"
 [[ "$(jq -r .workspace_root_confirmed "$settings")" == "true" ]] || fail "workspace_root_confirmed not true"
@@ -166,6 +183,115 @@ status=0
 run_in "$other_project" "$server_script" start >/dev/null 2>&1 || status=$?
 [[ "$status" == 2 ]] || fail "start outside an Ori checkout: expected exit 2, got $status"
 [[ -f "$home/Test/old-workspace/notes.md" ]] || fail "start outside an Ori checkout emptied the root"
+
+# --- On Boarded start -------------------------------------------------------
+#
+# The replay's requests run against this branch's real routes in
+# internal/server (TestBranchServerOnBoarded_*). Here, with fake tools only:
+# what start hands the server and the replay, and every refusal.
+
+# wait_for_line waits up to 10 s for a line: the replay outlives the exec, so
+# its last words arrive after start has returned.
+wait_for_line() { # file, fixed text
+	for _ in $(seq 1 100); do
+		! grep -qF -- "$2" "$1" 2>/dev/null || return 0
+		sleep 0.1
+	done
+	return 1
+}
+
+# Spelled out, empty is the default start.
+stale_root
+rm -f "$report"
+run_in "$feature_wt" env ORI_BRANCH_START=empty "$server_script" start 2>/dev/null || fail "start with ORI_BRANCH_START=empty"
+[[ ! -e "$home/Test/old-workspace/notes.md" ]] || fail "ORI_BRANCH_START=empty did not empty the root"
+[[ "$(report_value args)" == "run ./cmd/server" && "$(report_value NO_BROWSER)" == "<unset>" ]] ||
+	fail "ORI_BRANCH_START=empty is not the default start"
+
+# The same wipe, seed and server, with the server's own browser tab held back.
+# The replay announces the Default model's names (never the key beside them),
+# waits for this script's server, and gives up when it is gone without sending
+# a request anywhere.
+stale_root
+rm -f "$report" "$curl_report"
+onboarded_log="$fixture_root/onboarded.log"
+run_in "$feature_wt" env ORI_BRANCH_START=onboarded "$server_script" start 2>"$onboarded_log" || fail "On Boarded start"
+[[ ! -e "$home/Test/old-workspace/notes.md" ]] || fail "On Boarded did not empty the root"
+[[ "$(jq -r .onboarding.completed "$home/Test/.ori-data/app_state.json")" == "true" ]] || fail "On Boarded did not seed onboarding"
+[[ "$(report_value args)" == "run ./cmd/server" ]] || fail "On Boarded go args: $(report_value args)"
+[[ "$(report_value ORI_DATA_DIR)" == "$default_root/.ori-data" ]] || fail "On Boarded ORI_DATA_DIR: $(report_value ORI_DATA_DIR)"
+[[ "$(report_value NO_BROWSER)" == "1" ]] || fail "On Boarded let the server open its own browser tab"
+wait_for_line "$onboarded_log" "its own API hires Pixel on codex/gpt-5.5 and builds the HQ" ||
+	fail "the replay did not start: $(cat "$onboarded_log")"
+wait_for_line "$onboarded_log" "On Boarded not started: the server stopped before it answered on port 8765. Nothing was hired." ||
+	fail "the replay did not give up on a stopped server: $(cat "$onboarded_log")"
+[[ ! -e "$curl_report" ]] || fail "the replay sent a request to a server that never answered: $(cat "$curl_report")"
+! grep -q "sk-fixture-never-printed" "$onboarded_log" || fail "the key in the real settings was printed"
+
+# A checkout with its own replay runs it, so the requests match its routes. It
+# gets the server, the throwaway root, the Default model, the assistant's name
+# and whether to open the browser.
+replay_wt="$fixture_root/worktrees/replay-own"
+replay_report="$fixture_root/replay-report"
+make_checkout "$replay_wt" feature/replay-own "$ori_module"
+mkdir -p "$replay_wt/scripts"
+cat >"$replay_wt/scripts/branch-server.sh" <<'STUB'
+#!/usr/bin/env bash
+on_boarded_replay() { :; }
+printf '%s\n' "$@" >"$STUB_REPLAY_REPORT.tmp"
+mv "$STUB_REPLAY_REPORT.tmp" "$STUB_REPLAY_REPORT"
+STUB
+chmod +x "$replay_wt/scripts/branch-server.sh"
+expect_replay_args() { # label, expected browser flag, env..., -- go args...
+	local label="$1" browser="$2"
+	shift 2
+	local -a vars=()
+	while [[ "$1" != "--" ]]; do
+		vars+=("$1")
+		shift
+	done
+	shift
+	rm -f "$replay_report"
+	run_in "$replay_wt" env ORI_BRANCH_START=onboarded STUB_REPLAY_REPORT="$replay_report" "${vars[@]}" \
+		"$server_script" start "$@" 2>/dev/null || fail "$label: start"
+	wait_for_line "$replay_report" "on-boarded-replay" || fail "$label: the checkout's own replay was not run"
+	[[ "$(sed -n '3,8p' "$replay_report" | tr '\n' '|')" == "8765|$default_root|codex|gpt-5.5|Pixel|$browser|" ]] ||
+		fail "$label: replay arguments $(tr '\n' '|' <"$replay_report")"
+}
+expect_replay_args "own replay" 1 STUB_UNAME=Darwin --
+expect_replay_args "NO_BROWSER" 0 NO_BROWSER=1 --
+expect_replay_args "--no-browser" 0 STUB_UNAME=Darwin -- run ./cmd/server --no-browser
+expect_replay_args "sandboxed desktop" 0 ORI_NO_DESKTOP_OPEN=1 --
+
+# Refused before anything is emptied or run, and the key is never printed.
+expect_onboarded_refused() { # label, env..., -- go args...
+	local label="$1" status=0 out="$fixture_root/refused.log"
+	shift
+	local -a vars=()
+	while [[ "$1" != "--" ]]; do
+		vars+=("$1")
+		shift
+	done
+	shift
+	stale_root
+	rm -f "$report"
+	run_in "$feature_wt" env "${vars[@]}" "$server_script" start "$@" >"$out" 2>&1 || status=$?
+	[[ "$status" == 2 ]] || fail "$label: expected exit 2, got $status"
+	[[ -f "$home/Test/old-workspace/notes.md" ]] || fail "$label: the root was emptied anyway"
+	[[ ! -e "$report" ]] || fail "$label: go was run"
+	! grep -q "sk-fixture-never-printed" "$out" || fail "$label: the key in the real settings was printed"
+}
+expect_onboarded_refused "On Boarded keeping the onboarding wizard" ORI_BRANCH_START=onboarded ORI_BRANCH_ONBOARDING=1 --
+grep -q "ORI_BRANCH_ONBOARDING" "$fixture_root/refused.log" || fail "the wizard refusal does not name ORI_BRANCH_ONBOARDING"
+expect_onboarded_refused "an unknown start" ORI_BRANCH_START=onboard --
+expect_onboarded_refused "On Boarded running another go command" ORI_BRANCH_START=onboarded -- test ./...
+expect_onboarded_refused "On Boarded building instead of running" ORI_BRANCH_START=onboarded -- build ./cmd/server
+cp "$real_settings" "$fixture_root/settings.keep"
+printf '{"system_provider":"codex","openai_api_key":"sk-fixture-never-printed"}\n' >"$real_settings"
+expect_onboarded_refused "On Boarded without a Default model" ORI_BRANCH_START=onboarded --
+rm -f "$real_settings"
+expect_onboarded_refused "On Boarded without the real settings" ORI_BRANCH_START=onboarded --
+mv "$fixture_root/settings.keep" "$real_settings"
 
 # --- Mac app mode -----------------------------------------------------------
 
@@ -235,6 +361,18 @@ open_has "$default_root/.ori-data/server.out.log" || fail "output without a term
 open_has "$default_root/.ori-data/server.err.log" || fail "errors without a terminal do not go to server.err.log"
 ! open_has "--args" || fail "open got --args without server flags"
 ! grep -q '^PATH=' "$open_report" || fail "open got PATH, which it passes on by itself"
+! open_has "NO_BROWSER=1" || fail "an Empty Mac app start held back the app's browser tab"
+
+# On Boarded in Mac app mode: the app opens no browser tab by itself; the
+# replay runs beside it and stops with it.
+stale_root
+reset_mac_reports
+run_in "$feature_wt" env ORI_BRANCH_MAC_APP=1 ORI_BRANCH_START=onboarded "$server_script" start >/dev/null 2>&1 || fail "On Boarded Mac app start"
+[[ ! -e "$report" ]] || fail "On Boarded Mac app mode ran go: $(cat "$report")"
+open_has "$mac_app" || fail "On Boarded Mac app: open did not get the app"
+open_has "NO_BROWSER=1" || fail "On Boarded Mac app: the app opens its own browser tab"
+[[ "$(grep -n -x -F -- "NO_BROWSER=1" "$open_report" | cut -d: -f1)" -lt "$(grep -n -x -F -- "$mac_app" "$open_report" | cut -d: -f1)" ]] ||
+	fail "On Boarded Mac app: NO_BROWSER=1 must reach open before the app"
 
 # Server flags after the package reach the app; the port follows PORT.
 reset_mac_reports
@@ -337,6 +475,10 @@ expect_routed "$feature_wt" "<unset>" "other go command" version
 reset_mac_reports
 run_in "$feature_wt" env ORI_BRANCH_MAC_APP=1 zsh -c 'source "$1"; go run ./cmd/server' zsh "$wrapper" >/dev/null 2>&1 || fail "Mac app mode through the wrapper"
 open_has "$mac_app" || fail "ORI_BRANCH_MAC_APP=1 go run ./cmd/server did not open the app"
+
+rm -f "$report"
+run_in "$feature_wt" env ORI_BRANCH_START=onboarded zsh -c 'source "$1"; go run ./cmd/server' zsh "$wrapper" >/dev/null 2>&1 || fail "On Boarded through the wrapper"
+[[ "$(report_value NO_BROWSER)" == "1" ]] || fail "ORI_BRANCH_START=onboarded go run ./cmd/server did not start On Boarded"
 
 rm -f "$report"
 run_in "$feature_wt" env CLAUDECODE=1 zsh -c 'source "$1"; go run ./cmd/server' zsh "$wrapper" >/dev/null 2>&1 || fail "agent shell: wrapper exited non-zero"
