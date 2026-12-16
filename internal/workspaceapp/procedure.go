@@ -374,6 +374,7 @@ func (s *State) procedure(c command, now time.Time) error {
 			}
 		}
 		event := sourceEvent{Source: p.Site, Coverage: "Fictional statement · " + strings.Join(p.Select, ", "), Partial: len(p.Select) < len(columns)}
+		p.Preview.Proof.IssuerComplete = slices.Contains(p.Select, "Charges")
 		if _, err := s.reconcileStatement(v, p.Preview.Proof, parent, false, event, p.Site, c.ID); err != nil {
 			return err
 		}

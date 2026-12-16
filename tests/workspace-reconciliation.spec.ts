@@ -16,7 +16,7 @@ test('calendar and evidence stay inside the private workspace', async ({
   page.setDefaultTimeout(12000);
   const model = 'ori-discovery-test';
   const wire = await watchDesignModel(model, 'Pine Green', true);
-  const { app, pane, press, issuer, teach, read } = recordsOnOverview(page);
+  const { app, pane, press, issuer, teach, read, enableRoutine, expand } = recordsOnOverview(page);
   const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
   const answer = pane.locator('.record-answer');
   const report = pane.locator('.ledger-report').first();
@@ -144,6 +144,44 @@ test('calendar and evidence stay inside the private workspace', async ({
     await ask('Pay my card');
     await expect(answer).toContainText('Nothing changed');
     await snap('refusal');
+    await press('Mark reviewed', green);
+    await read(pine);
+    await expect(green).toContainText('Statement inspected');
+    await expect(green).toContainText('Transactions incomplete · Possible duplicate');
+    await ask('Which cards are incomplete this month?');
+    await expect(answer).toContainText('Vista Gold · Unreviewed · Statement covered');
+    await expect(answer).toContainText('Pine Green · Reviewed · Transactions incomplete');
+    await snap('inspection');
+    await enableRoutine();
+    const reminders = async () => {
+      const data = await (await request.get('/api/personal-hq/followups?status=open')).json();
+      expect(JSON.stringify(data)).not.toMatch(/Pine Green|Pine Blue|120\.00|PRIVATE-LARK/);
+      return data.followups.filter(
+        (x: { source?: { type: string } }) => x.source?.type === 'private_app'
+      );
+    };
+    const items = await reminders();
+    const ids = (rows: typeof items) => rows.map((r: { id: string }) => r.id).sort();
+    expect(items.length).toBeGreaterThan(0);
+    expect(new Set(items.map((r: { source: { id: string } }) => r.source.id)).size).toBe(
+      items.length
+    );
+    await press('Run now');
+    expect(ids(await reminders())).toEqual(ids(items));
+    const gold = pane.locator('article').filter({ hasText: 'Issuer · pay3 · posted' });
+    const target = await gold.getAttribute('data-decision');
+    const decision = items.find((r: { source: { id: string } }) =>
+      r.source.id.endsWith(':' + target)
+    );
+    expect(
+      (await request.post('/api/personal-hq/followups/dismiss', { data: { id: decision.id } })).ok()
+    ).toBeTruthy();
+    await expand('Reminder routine · automatic');
+    await press('Run now');
+    expect(ids(await reminders())).not.toContain(decision.id);
+    await expect(gold).toContainText('Needs inspection');
+    await expect(gold).toContainText('Still owed · 0.00');
+    await snap('covered-not-inspected', gold);
     expect(leaks).toEqual([]);
     expect(wire.observed.leaked).toBe(false);
   } finally {

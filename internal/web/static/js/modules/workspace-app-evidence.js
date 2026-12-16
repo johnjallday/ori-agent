@@ -1,6 +1,7 @@
 // Trusted evidence controls, separate from proposed views. No raw document,
 // browser URL or generated markup is inserted into the host.
 import { editProposal, paymentDraft } from './workspace-app-changes.js';
+import { transactionStatus } from './workspace-app-reports.js';
 
 export function evidenceControls(ui, info, state) {
   const { el, field, row, note, button, details, input, select, change } = ui;
@@ -88,6 +89,23 @@ export function evidenceControls(ui, info, state) {
   function evidence(article, r) {
     const proof = r.evidence;
     for (const line of state.insights[r.id]) article.append(el('p', line));
+    const coverage = state.facts[r.id].coverage;
+    if (!r.deposit) {
+      article.append(
+        el('strong', r.values.Reviewed === 'true' ? 'Statement inspected' : 'Needs inspection'),
+        note(transactionStatus(coverage))
+      );
+      if (Object.values(proof.conflicts || {}).includes(false)) {
+        const decision = details('Resolve conflicting evidence');
+        decision.append(
+          note(
+            'Check each conflict above against the original. Keep the saved version only if correct. This does not mark it reviewed.'
+          ),
+          button('Keep saved values', () => change('keep-evidence', { id: r.id }))
+        );
+        article.append(decision);
+      }
+    }
     if (r.values.Reviewed !== 'true' && r.values.Balance && (r.deposit || r.values['Due date']))
       article.append(button('Mark reviewed', () => change('reviewed', { id: r.id })));
     if (!r.deposit && r.values.Balance) {

@@ -56,15 +56,16 @@ func (s *State) reconcileStatement(values map[string]string, incoming Evidence, 
 			case before == after:
 				continue
 			case before == "":
-				values["Reviewed"] = "false"
+				next.reopen()
 			case after == "":
 				values[k] = before
 			default:
 				// Never silently replace a known amount, correction or due date.
 				values[k] = before
-				values["Reviewed"] = "false"
 				event.Conflict = true
-				lines = append(lines, fmt.Sprintf("Conflict · keep %s %s, not %s", k, before, after))
+				description := fmt.Sprintf("Conflict · keep %s %s, not %s", k, before, after)
+				next.conflict(description)
+				lines = append(lines, description)
 			}
 		}
 	}
@@ -86,6 +87,18 @@ func (s *State) reconcileStatement(values map[string]string, incoming Evidence, 
 	details, err := next.mergePurchases(incoming.Charges, &event, isPortal)
 	if err != nil {
 		return nil, err
+	}
+	// Only an exact, supervised full purchase set supplies issuer coverage.
+	// A file replay must neither grant nor erase that provenance.
+	if isPortal && incoming.IssuerComplete {
+		complete := len(incoming.Charges) == len(proof.Charges)
+		for _, c := range incoming.Charges {
+			complete = complete && slices.Contains(proof.Charges, c)
+		}
+		if proof.IssuerComplete != complete {
+			next.reopen()
+		}
+		proof.IssuerComplete = complete
 	}
 	lines = append(lines, fmt.Sprintf("%s · %s · Balance %s", values["Account"], values["Period"], values["Balance"]))
 	if !deposit {
@@ -139,7 +152,8 @@ func (r *Record) mergePurchases(charges []Charge, event *sourceEvent, portal boo
 			proof.Charges = append(proof.Charges, c)
 			proof.Origins[c.Ref] = event.Source
 			lines = append(lines, "Add · "+label)
-			r.Values["Reviewed"] = "false"
+			proof.IssuerComplete = false
+			r.reopen()
 			continue
 		}
 		old := proof.Charges[at]
@@ -153,12 +167,15 @@ func (r *Record) mergePurchases(charges []Charge, event *sourceEvent, portal boo
 		if old.Pending && !c.Pending && strings.EqualFold(old.Merchant, c.Merchant) && old.Cents == c.Cents {
 			proof.Charges[at] = c
 			proof.Origins[c.Ref] = event.Source
+			proof.IssuerComplete = false
+			r.reopen()
 			lines = append(lines, "Pending → posted · "+label)
 		} else {
 			event.Conflict = true
-			lines = append(lines, fmt.Sprintf("Conflict · keep %s %s %s instead of %s. Use a new reference for a distinct purchase", old.Date, old.Merchant, money(old.Cents), label))
+			description := fmt.Sprintf("Conflict · keep %s %s %s instead of %s. Use a new reference for a distinct purchase", old.Date, old.Merchant, money(old.Cents), label)
+			r.conflict(description)
+			lines = append(lines, description)
 		}
-		r.Values["Reviewed"] = "false"
 	}
 	return lines, nil
 }

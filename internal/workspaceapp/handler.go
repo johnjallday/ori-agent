@@ -438,7 +438,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		} else {
 			err = out.put(c.ID, c.Values)
 		}
-	case "reviewed", "due", "merchant":
+	case "reviewed", "due", "merchant", "keep-evidence":
 		err = out.correct(c)
 	case "observe", "explore", "discard", "steps", "test", "keep", "source", "portal", "replay", "reject", "import", "revoke":
 		err = h.supervised(&out.State, c, time.Now().UTC())

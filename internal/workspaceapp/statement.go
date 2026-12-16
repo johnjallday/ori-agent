@@ -33,14 +33,16 @@ type Charge struct {
 	Pending  bool   `json:"pending,omitempty"`
 }
 type Evidence struct {
-	Origins       map[string]string     `json:"origins,omitempty"`
-	Links         map[string]chargeLink `json:"links,omitempty"`
-	IssuerAccount string                `json:"issuer_account,omitempty"`
-	Reports       []paymentReport       `json:"reports,omitempty"`
-	Payments      []Payment             `json:"payments,omitempty"`
-	Charges       []Charge              `json:"charges,omitempty"`
-	Corrections   map[string]string     `json:"corrections,omitempty"`
-	DueOverride   string                `json:"due_override,omitempty"`
+	IssuerComplete bool                  `json:"issuer_complete,omitempty"`
+	Conflicts      map[string]bool       `json:"conflicts,omitempty"`
+	Origins        map[string]string     `json:"origins,omitempty"`
+	Links          map[string]chargeLink `json:"links,omitempty"`
+	IssuerAccount  string                `json:"issuer_account,omitempty"`
+	Reports        []paymentReport       `json:"reports,omitempty"`
+	Payments       []Payment             `json:"payments,omitempty"`
+	Charges        []Charge              `json:"charges,omitempty"`
+	Corrections    map[string]string     `json:"corrections,omitempty"`
+	DueOverride    string                `json:"due_override,omitempty"`
 }
 
 func cents(v string) (int64, bool) {
@@ -176,6 +178,7 @@ func (s *State) editStatement(id string, values map[string]string, parent string
 			values["Reviewed"] = old.Values["Reviewed"]
 		} else {
 			old.Corrected = true
+			old.reopen()
 		}
 		old.Values, old.Updated = values, time.Now().UTC()
 		s.Records[i] = old
@@ -194,6 +197,13 @@ func (s *State) correct(c command) error {
 			continue
 		}
 		switch c.Action {
+		case "keep-evidence":
+			if len(r.Evidence.Conflicts) == 0 {
+				return errStatement
+			}
+			for key := range r.Evidence.Conflicts {
+				r.Evidence.Conflicts[key] = true
+			}
 		case "reviewed":
 			if r.Values["Balance"] == "" || !r.Deposit && r.Values["Due date"] == "" {
 				return errors.New("a missing statement cannot be reviewed")
@@ -208,7 +218,7 @@ func (s *State) correct(c command) error {
 				return errStatement
 			}
 			if v != r.Values["Due date"] {
-				r.Values["Reviewed"] = "false"
+				r.reopen()
 				r.Values["Due date"] = v
 				r.Evidence.DueOverride = v
 				r.Corrected = true
@@ -228,6 +238,8 @@ func (s *State) correct(c command) error {
 				if s.Preferences == nil {
 					s.Preferences = map[string]string{}
 				}
+				before := s.merchant(*r, charge)
+				previous := s.Preferences[charge.Merchant]
 				switch c.Mode {
 				case "once":
 					r.Evidence.Corrections[charge.Ref] = v
@@ -239,6 +251,18 @@ func (s *State) correct(c command) error {
 					delete(r.Evidence.Corrections, charge.Ref)
 				default:
 					return errStatement
+				}
+				if before != s.merchant(*r, charge) {
+					r.reopen()
+				}
+				if previous != s.Preferences[charge.Merchant] {
+					for _, other := range s.Records {
+						if other.Evidence != nil && slices.ContainsFunc(other.Evidence.Charges, func(item Charge) bool {
+							return item.Merchant == charge.Merchant && other.Evidence.Corrections[item.Ref] == ""
+						}) {
+							other.reopen()
+						}
+					}
 				}
 				r.Corrected = true
 				return nil
@@ -320,7 +344,9 @@ func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
 				continue
 			}
 			unique = false
-			if j < i && other.Date == c.Date && other.Cents == c.Cents {
+			_, first := r.Evidence.Links[other.Ref]
+			_, second := r.Evidence.Links[c.Ref]
+			if j < i && (!first || !second) && other.Date == c.Date && other.Cents == c.Cents {
 				lines = append(lines, "Possible duplicate · "+other.Ref+" / "+c.Ref)
 			}
 		}

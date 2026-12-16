@@ -50,6 +50,11 @@ export function latestStatement(state, filter, cardsOnly = false) {
   );
 }
 
+export function transactionStatus(coverage) {
+  if (coverage?.basis === 'issuer') return 'Transactions · Issuer verified';
+  return `Transactions incomplete · ${coverage?.issues?.join(' · ') || 'Coverage not confirmed'}`;
+}
+
 export function statementPeriod(state, month, source = '') {
   const rows = (state.records || []).filter(r => !source || source === account(r));
   const expected = knownAccounts(state);
@@ -64,7 +69,7 @@ export function statementPeriod(state, month, source = '') {
     known = 0;
   let comparable = bills.length > 0 && bills.length === expected.size;
   for (const r of bills) {
-    const { remaining, postings = [] } = state.facts[r.id];
+    const { remaining, postings = [], coverage } = state.facts[r.id];
     const reviewed = r.values.Reviewed === 'true';
     let balance = 'Missing balance';
     if (r.deposit && r.values.Balance) {
@@ -77,11 +82,13 @@ export function statementPeriod(state, month, source = '') {
       known++;
       balance = format(BigInt(remaining)) + ' owed';
     }
-    const incomplete = r.history?.[0]?.partial || ['PDF', 'CSV'].includes(r.source);
+    const incomplete = coverage
+      ? !coverage.basis
+      : r.history?.[0]?.partial || ['PDF', 'CSV'].includes(r.source);
     if (incomplete) comparable = false;
     evidence.push({
       id: r.id,
-      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}${incomplete ? ' · Partial source coverage' : ''}`
+      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}${!r.deposit && coverage ? ' · ' + transactionStatus(coverage) : incomplete ? ' · Partial source coverage' : ''}`
     });
     if (!reviewed || remaining == null || !postings.some(p => p.status === 'Linked'))
       comparable = false;

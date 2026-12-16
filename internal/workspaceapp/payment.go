@@ -45,6 +45,9 @@ func (s *State) reportPayment(c command) error {
 		if len(r.Evidence.Reports) >= 500 {
 			return errPayment
 		}
+		for _, issuer := range r.Evidence.Payments {
+			r.checkAmounts(p, issuer)
+		}
 		r.Evidence.Reports = append(r.Evidence.Reports, p)
 		r.Updated = time.Now().UTC()
 		return nil
@@ -74,9 +77,18 @@ func (r *Record) observePayment(p Payment) error {
 	if p.Status == "reversed" && !posted {
 		return errors.New("a reversal needs the original issuer posting on this statement")
 	}
+	for _, report := range r.Evidence.Reports {
+		r.checkAmounts(report, p)
+	}
 	r.Evidence.Payments = append(r.Evidence.Payments, p)
-	r.Values["Reviewed"] = "false"
+	r.reopen()
 	return nil
+}
+
+func (r Record) checkAmounts(report paymentReport, issuer Payment) {
+	if report.Ref != "" && report.Ref == issuer.Ref && report.Cents != issuer.Cents {
+		r.conflict("Conflicting amounts · " + report.Ref + " · use issuer " + money(issuer.Cents) + ", not owner " + money(report.Cents))
+	}
 }
 
 func (r Record) paymentHistory() []string {

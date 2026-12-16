@@ -191,7 +191,7 @@ func (s *State) notices(now time.Time, ran bool) {
 				continue
 			}
 			if rec.Evidence != nil {
-				if rec.outstanding() {
+				if s.needsDecision(rec) {
 					keep[rec.ID] = true
 				}
 				continue

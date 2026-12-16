@@ -170,6 +170,7 @@ func (s *State) linkCharge(c command) error {
 			if _, ok := proof.Links[ref]; !ok {
 				return errRelation
 			}
+			r.reopen()
 			delete(proof.Links, ref)
 			return nil
 		}
@@ -188,7 +189,11 @@ func (s *State) linkCharge(c command) error {
 		if proof.Links == nil {
 			proof.Links = make(map[string]chargeLink)
 		}
-		proof.Links[ref] = chargeLink{posting, category, c.Mode == "exclude"}
+		next := chargeLink{posting, category, c.Mode == "exclude"}
+		if proof.Links[ref] != next {
+			r.reopen()
+		}
+		proof.Links[ref] = next
 		return nil
 	}
 	return errRelation

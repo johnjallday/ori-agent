@@ -102,7 +102,7 @@ test('ask privately on Overview without submitting a chat turn', async ({
       await press('Ask privately');
       await expect(input).toHaveValue('');
     };
-    const bill = pane.locator('article').filter({ hasText: 'Possible duplicate' }).first();
+    const bill = pane.locator('article').filter({ hasText: 'Issuer · pay1 · posted' }).first();
     await press('Mark reviewed', bill);
     await press('Mark reviewed', pane.locator('article').filter({ hasText: 'pay2 · scheduled' }));
     await say('How much do I owe?');
@@ -153,6 +153,8 @@ test('ask privately on Overview without submitting a chat turn', async ({
     }
     await expand('a3 · Cafe', bill);
     await press('Exclude duplicate', bill);
+    await press('Mark reviewed', bill);
+    await press('Mark reviewed', prior);
     await button('Still wanted').click();
     await card.getByRole('button', { name: 'Review category spending chart' }).click();
     await apply();
@@ -227,7 +229,8 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await expect(answer).toContainText('Vista Gold');
     await confirm();
     await ask("Which cards haven't I reviewed?");
-    await expect(answer).toContainText('0 unreviewed · 1 missing');
+    await expect(answer).toContainText('1 unreviewed · 1 missing');
+    await expect(answer).toContainText('Pine Green · Unreviewed');
     await say('How should I budget?');
     await expect(page.locator('#personalAssistantPanel')).toContainText('I can help with that.', {
       timeout: 15000

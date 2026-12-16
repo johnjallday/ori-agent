@@ -83,7 +83,7 @@ test('review related workspace records without disclosing them', async ({
     await button('Continue').click();
     await apply('Add statement');
     for (const name of ['Pine Green', 'Pine Blue', 'Vista Gold', 'Vista Gray']) await teach(name);
-    const bill = pane.locator('article').filter({ hasText: 'Possible duplicate' }).first();
+    const bill = pane.locator('article').filter({ hasText: 'Issuer · pay1 · posted' }).first();
     await expect(bill).toContainText('Still owed · 100.00');
     await expect(bill).toContainText('Minimum covered · balance outstanding');
     await expect(pane).toContainText('pay2 · scheduled · 120.00');

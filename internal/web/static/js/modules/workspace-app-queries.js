@@ -9,6 +9,7 @@ import {
   format,
   groupRows,
   previous,
+  transactionStatus,
   statementPeriod
 } from './workspace-app-reports.js';
 
@@ -92,7 +93,7 @@ export function question(state, text, now = new Date(), selection = {}) {
     };
     let kind;
     if (
-      /\b(unreviewed|not reviewed|haven['’]t (?:i )?reviewed|need review|missing|incomplete)\b/.test(
+      /\b(unreviewed|not reviewed|haven['’]t (?:i )?reviewed|need review|missing|incomplete|coverage|pending|duplicates?)\b/.test(
         t
       )
     )
@@ -356,20 +357,19 @@ function ledger(state, query) {
       note: 'Configure an account or enter a statement before checking coverage.'
     };
   const missing = data.evidence.filter(e => !rows.get(e.id)?.values.Balance);
-  const incomplete = bills.filter(r => r.values.Balance && !r.deposit && !r.values['Due date']);
-  const unreviewed = bills.filter(
-    r => r.values.Balance && (r.deposit || r.values['Due date']) && r.values.Reviewed !== 'true'
+  const incomplete = bills.filter(
+    r => r.values.Balance && !r.deposit && !state.facts[r.id].coverage?.basis
   );
+  const unreviewed = bills.filter(r => r.values.Balance && r.values.Reviewed !== 'true');
   if (kind === 'review')
     return {
       title: `${month} · ${unreviewed.length} unreviewed · ${missing.length} missing · ${incomplete.length} incomplete`,
-      note: 'Payment coverage does not mark a statement reviewed.',
+      note: 'Inspection, transaction coverage and payment are separate. Counts can overlap.',
       items: [
-        ...unreviewed.map(r => ({
+        ...[...new Set([...unreviewed, ...incomplete])].map(r => ({
           id: r.id,
-          label: `${r.values.Account} · Unreviewed${state.facts[r.id].remaining === 0 ? ' · Statement covered' : ''}`
+          label: `${r.values.Account} · ${r.values.Reviewed === 'true' ? 'Reviewed' : 'Unreviewed'}${state.facts[r.id].remaining === 0 ? ' · Statement covered' : ''}${r.deposit ? '' : ' · ' + transactionStatus(state.facts[r.id].coverage)}`
         })),
-        ...incomplete.map(r => ({ id: r.id, label: `Missing due date · ${r.values.Account}` })),
         ...missing
       ]
     };

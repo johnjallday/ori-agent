@@ -654,7 +654,15 @@ function records(col) {
     for (const [label, value] of [
       ['Statements', rows.length],
       ['To review', rows.filter(r => r.values.Reviewed !== 'true').length],
-      ['Missing fields', rows.length - known.length]
+      ['Missing fields', rows.length - known.length],
+      ...(!d.deposits_only
+        ? [
+            [
+              'Transactions incomplete',
+              rows.filter(r => !r.deposit && !state.facts[r.id].coverage.basis).length
+            ]
+          ]
+        : [])
     ]) {
       const cell = el('div');
       cell.append(el('strong', value), el('span', label));
@@ -841,8 +849,8 @@ function records(col) {
           el(
             'strong',
             [
-              latest.partial ? 'Incomplete coverage' : '',
-              latest.conflict ? 'Review conflicts or duplicates' : ''
+              latest.partial ? 'Partial import' : '',
+              latest.conflict ? 'Conflicts or duplicates at import' : ''
             ]
               .filter(Boolean)
               .join(' · ')
