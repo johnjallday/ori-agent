@@ -22,15 +22,16 @@ type HomeOverview struct {
 }
 
 type OverviewProject struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Stage       string     `json:"stage,omitempty"`
-	Status      string     `json:"status,omitempty"`
-	NextAction  string     `json:"next_action,omitempty"`
-	Priority    *int       `json:"priority,omitempty"`
-	Format      string     `json:"format,omitempty"`
-	LastSavedAt *time.Time `json:"last_saved_at,omitempty"`
-	Facts       *SongFacts `json:"facts,omitempty"`
+	Availability string     `json:"availability"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Stage        string     `json:"stage,omitempty"`
+	Status       string     `json:"status,omitempty"`
+	NextAction   string     `json:"next_action,omitempty"`
+	Priority     *int       `json:"priority,omitempty"`
+	Format       string     `json:"format,omitempty"`
+	LastSavedAt  *time.Time `json:"last_saved_at,omitempty"`
+	Facts        *SongFacts `json:"facts,omitempty"`
 }
 
 type OverviewOffer struct {
@@ -85,7 +86,7 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 		p := OverviewProject{
 			ID: entry.ID, Name: row.Name, Stage: entry.Fields.Stage, Status: entry.Fields.Status,
 			NextAction: entry.Fields.NextAction, Priority: entry.Fields.Priority,
-			Format: row.Format, LastSavedAt: row.LastSavedAt, Facts: row.Facts,
+			Availability: row.Availability, Format: row.Format, LastSavedAt: row.LastSavedAt, Facts: row.Facts,
 		}
 		result.Total++
 		if p.Status == "active" {

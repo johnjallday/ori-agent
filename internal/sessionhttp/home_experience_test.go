@@ -57,6 +57,10 @@ func TestHomeExperienceOnlyServesThePinnedOwnersNativeView(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	saved, err := store.Get(station.ID)
+	if err != nil || !handler.HasHomeExperience(saved) {
+		t.Fatalf("expected Overview after setup: %v", err)
+	}
 	r := current()
 	var body struct {
 		Experience *homeExperienceView `json:"experience"`
@@ -72,6 +76,9 @@ func TestHomeExperienceOnlyServesThePinnedOwnersNativeView(t *testing.T) {
 	disabled := record
 	disabled.Enabled = false
 	assign(disabled)
+	if handler.HasHomeExperience(saved) {
+		t.Fatal("disabled provider kept setup destination")
+	}
 	fallback()
 	newer := record
 	newer.InstalledAt = time.Now().Add(time.Hour)

@@ -104,7 +104,7 @@ test('review events are closed and do not pass private evidence', () => {
   });
   assert.deepEqual(nativeReview(details, 'base'), {
     type: 'ori:open-base-fill',
-    detail: { workspaceId: 'base' }
+    detail: { workspaceId: 'base', overview: true }
   });
   assert.equal(nativeReview({ action: 'arbitrary', command: 'run' }, 'base'), null);
   assert.equal(nativeReview({ action: 'recap' }, 'base'), null);
@@ -162,4 +162,20 @@ test('repeated presses open one review, and changed evidence or a disabled provi
   await press();
   assert.equal(c.homeExperience, null);
   assert.equal(events.length, 1);
+});
+
+test('partial and disconnected results show only saved facts and no invented manager', () => {
+  const c = view();
+  Object.assign(c.homeExperience, {
+    setup: 'result',
+    partial: true,
+    listed: 3,
+    words: { noun: 'Draft', noun_plural: 'Drafts', roster_title: 'Drafts' }
+  });
+  c.homeExperience.library.projects[0].availability = 'revoked_source';
+  const html = experienceHTML(c, () => '<aside></aside>');
+  assert.match(html, /Partial list · 3 drafts listed/);
+  assert.match(html, /Folder unavailable/);
+  assert.match(html, /Revise/);
+  assert.doesNotMatch(html, /Lead manager|undefined|priority|>0 BPM/);
 });

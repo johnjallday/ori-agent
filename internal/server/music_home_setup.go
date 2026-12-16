@@ -339,7 +339,7 @@ func (c *musicHomeChoices) press(ctx context.Context, owner string, key folderag
 	receipt := conversionReceipt(confirm.Digest)
 	if ws, e := b.workspaceStore.Get(key.WorkspaceID); e == nil && ws != nil && ws.OwnerUserID == owner && ws.GetStatus() == workspace.StatusActive {
 		if st := ws.GetAssistantProgramState(); st != nil && st.ConversionReceipt == receipt {
-			return folderagenthttp.HomeChoice{Route: musicHomeSetupRoute(ws.FolderSlug)}, nil
+			return folderagenthttp.HomeChoice{Route: c.setupRoute(ws)}, nil
 		}
 	}
 	p, _, err := c.intent(ctx, owner, key)
@@ -483,7 +483,7 @@ func (c *musicHomeChoices) setUp(ctx context.Context, owner string, key folderag
 	if err != nil || ws == nil {
 		return v, folderagent.ErrUnavailable
 	}
-	v.Route = musicHomeSetupRoute(ws.FolderSlug)
+	v.Route = c.setupRoute(ws)
 	var notes []string
 	if line := c.equipLead(ctx, ws.ID, p); line != "" {
 		notes = append(notes, line)

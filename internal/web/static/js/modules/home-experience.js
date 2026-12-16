@@ -2,6 +2,7 @@
 // an ordered selection of native reviews. It has no window or event channel.
 import { chromeText as text } from './workspace-command-chrome.js';
 import { OPEN_SONGS_EVENT } from './home-songs.js';
+import { lowerNoun, songFactsLabel } from './library-open.js';
 import { OPEN_FILL_EVENT } from './base-fill-events.js';
 
 function png(bytes) {
@@ -88,7 +89,7 @@ function evidence(offer, intro) {
       return [
         project?.name,
         session?.recap && '“' + session.recap + '”',
-        session?.next || project?.next_action
+        session?.next_action || project?.next_action
       ];
     case 'priority':
       return [project?.name, 'Saved priority ' + project?.priority, project?.next_action];
@@ -101,23 +102,30 @@ function evidence(offer, intro) {
   }
 }
 
-function projectPanel({ library, overview }) {
+function projectPanel({ library, overview, words }) {
   const labels = new Map(overview.stages.map(stage => [stage.id, stage.label]));
   const rows = (library.projects || [])
     .map(project => {
-      const detail = library.active ? project.next_action : project.format;
+      const offline = ['unavailable', 'revoked_source'].includes(project.availability);
+      const detail = [
+        offline && 'Folder unavailable',
+        library.active ? project.next_action : project.format,
+        songFactsLabel(project.facts, words)
+      ]
+        .filter(Boolean)
+        .join(' · ');
       const date = project.last_saved_at
         ? new Date(project.last_saved_at).toLocaleDateString()
         : '';
       return `<li><button type="button" data-home-press="project-${text(project.id)}">
-      <span><strong>${text(project.name)}</strong><small>${text(detail)}</small></span>
+      <span class="home-experience-project"><strong>${text(project.name)}</strong><small>${text(detail)}</small></span>
       <small>${text(library.active ? labels.get(project.stage) || '—' : date)}</small>
       <span aria-hidden="true">›</span></button></li>`;
     })
     .join('');
   const heading = library.active ? overview.active : overview.recent;
   const more = library.total
-    ? `<button type="button" data-home-press="list">View all (${text(library.total)})</button>`
+    ? `<button type="button" data-home-press="list">All ${text(library.total)} ${text(lowerNoun(words, { plural: library.total !== 1 }))} <span aria-hidden="true">→</span></button>`
     : '';
   return `<section class="home-experience-panel"><header><h3>${text(heading)}</h3>${more}</header>
     ${rows ? '<ul>' + rows + '</ul>' : '<p>' + text(library.total ? 'No saved dates available.' : overview.empty) + '</p>'}
@@ -132,7 +140,7 @@ function offersHTML(view) {
   const offers = view.library.offers || [];
   if (!offers.length) return '';
   const button = (offer, i) =>
-    `<button type="button" data-home-press="offer-${i}">${text(offer.label)}</button>`;
+    `<button type="button" data-home-press="offer-${i}">${text(offer.label)}${i === 0 ? ' <span aria-hidden="true">→</span>' : ''}</button>`;
   const other =
     offers.length > 1
       ? `<details><summary>${text(view.overview.other)}</summary>${offers
@@ -153,7 +161,11 @@ export function experienceHTML(c, teamHTML, more = '') {
     view.setup && view.setup !== 'result'
       ? 'Finish setting up your Base'
       : offer?.title || overview.welcome;
-  const lines = evidence(offer, overview.intro).filter(Boolean).map(text).join(' · ');
+  const intro =
+    view.setup && view.setup !== 'result'
+      ? 'Continue from the last completed step.'
+      : overview.intro;
+  const lines = evidence(offer, intro).filter(Boolean).map(text).join(' · ');
   const face = lead
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
     : '';
@@ -161,13 +173,13 @@ export function experienceHTML(c, teamHTML, more = '') {
     ? `<div class="home-experience-lead">${face}<span><strong>${text(lead.name)}</strong><small>Lead manager</small></span></div>`
     : '';
   const receipt = Number.isInteger(view.listed)
-    ? `<p>${view.partial ? 'Partial listing' : 'Listed by name'} · ${view.listed}</p>`
+    ? `<p class="home-experience-result">${view.partial ? 'Partial list · ' : ''}${view.listed} ${text(lowerNoun(view.words, { plural: view.listed !== 1 }))} listed</p>`
     : '';
   const panels = overview.panels
     .map(kind => (kind === 'projects' ? projectPanel(view) : teamHTML(overview.team)))
     .join('');
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" data-first="${text(overview.panels[0])}">
-    <section class="home-experience-hero"><div>${who}${receipt}<h2>${text(heading)}</h2><p>${lines}</p>${offersHTML(view)}</div>
+    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2>${receipt}<p>${lines}</p>${offersHTML(view)}</div>
     <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
     ${panels}<p role="status" class="home-experience-status"></p>${more}</div>`;
 }
@@ -176,7 +188,7 @@ export function nativeReview(offer, workspaceId) {
   if (!offer) return null;
   switch (offer.action) {
     case 'review_details':
-      return { type: OPEN_FILL_EVENT, detail: { workspaceId } };
+      return { type: OPEN_FILL_EVENT, detail: { workspaceId, overview: true } };
     case 'choose_active':
       return { type: OPEN_SONGS_EVENT, detail: {} };
     case 'plan_session':

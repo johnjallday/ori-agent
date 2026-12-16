@@ -16,6 +16,7 @@ import (
 // The native owner view is never a dashboard read. No source, prompt, grant,
 // arbitrary URL or filesystem path is part of its response.
 type homeExperienceView struct {
+	Words       projectlibrary.Words          `json:"words"`
 	WorkspaceID string                        `json:"workspace_id"`
 	Artwork     string                        `json:"artwork"`
 	Alt         string                        `json:"alt"`
@@ -28,6 +29,22 @@ type homeExperienceView struct {
 	Partial     bool                          `json:"partial,omitempty"`
 	DefaultGoal string                        `json:"default_goal"`
 	Steps       []string                      `json:"steps"`
+}
+
+// HasHomeExperience lets the setup receipt use the same checked destination
+// as the owner view. It does not override the workspace's saved view.
+func (h *Handler) HasHomeExperience(home *workspace.Workspace) bool {
+	if h == nil || home == nil {
+		return false
+	}
+	state := home.GetAssistantProgramState()
+	if state == nil || !state.PluginAvailable {
+		return false
+	}
+	key := state.Key.Normalize()
+	return key.OwnerUserID == home.OwnerUserID && h.homeExperience(projectlibrary.Scope{
+		OwnerUserID: key.OwnerUserID, HomeID: home.ID, ProviderID: key.PluginID, ProgramID: key.ProgramID,
+	}, home) != nil
 }
 
 func (h *Handler) homeExperience(scope projectlibrary.Scope, home *workspace.Workspace) *projecttemplates.HomeExperience {
@@ -71,7 +88,7 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	}
 	state := home.GetAssistantProgramState()
 	view := homeExperienceView{
-		WorkspaceID: home.ID, Artwork: e.Artwork.VerifiedPNG, Alt: e.Artwork.Alt,
+		Words: h.projectCardWords(home), WorkspaceID: home.ID, Artwork: e.Artwork.VerifiedPNG, Alt: e.Artwork.Alt,
 		Overview: e.Overview, Lead: h.libraryLead(home), ReadOnly: !state.PluginAvailable,
 		DefaultGoal: e.ManagerActions.DefaultGoal, Steps: e.ManagerActions.Steps,
 	}
@@ -90,7 +107,8 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 		if state.SongDetailsOfferDismissedAt == nil && slices.ContainsFunc(suggestions, func(rule projecttemplates.HomeSuggestion) bool {
 			return rule.Evidence == "details_available"
 		}) {
-			details = h.FillRunner().Offer(scope) != nil
+			runner := h.FillRunner()
+			details = runner.Status(scope) == nil && h.libraryFillQuestion(r.Context(), home, runner.Offer(scope)) != nil
 		}
 	}
 	view.Library, err = h.assistantLibraryStore().HomeOverview(scope, suggestions, details)
