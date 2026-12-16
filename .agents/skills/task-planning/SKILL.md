@@ -229,8 +229,8 @@ These apply to every feature and are not written into its task list.
   conventional commit; then tick the group and add its findings entry
   (_Findings log_).
 - **The delivery group:** the acceptance demo and complete user journeys; the
-  _Second read_ of the committed branch and the fixes it calls for; the
-  permission sweep, manual test guide and PR body (_PR body and manual test
+  permission sweep; the _Second read_ of the committed branch and the fixes it
+  calls for; the manual test guide and PR body (_PR body and manual test
   guide_). Complete the _PR readiness gate_ and use `wt pr` for delivery.
 - **After the PR is open:** the merge and `wt done <feature>` belong to a
   person. Their group stays unchecked.
@@ -578,8 +578,9 @@ Every PR a builder opens has already been read once by a second reader with a
 fresh context. The person reviews by clicking through the running branch on
 their own Mac, so the reader covers what a click cannot show.
 
-**When:** after the acceptance demo, with every change committed, and before
-the manual test guide and PR body, which report it. It runs once per PR.
+**When:** after the acceptance demo and the permission sweep, with every change
+committed, and before the manual test guide and PR body, which report it. It
+runs once per PR.
 
 **What the reader gets:** the branch's diff against its merge base with `dev`
 (`git diff <merge-base> HEAD`, with the base's SHA in the brief) and the task
@@ -606,27 +607,34 @@ server, so the worktree keeps one writer.
 can show it, and check the fix with its affected tests; or list it as open with
 the reason, including a finding the builder thinks is wrong. Nothing is dropped
 silently, and zero is reported as zero. Fixes are committed like any other
-change and get no read of their own. The full gate still runs once, inside
-`wt pr`, after the fixes: the second read adds no pause and no extra full gate.
-A finding that changes what ships is the scope-invalidating stop under
+change and get no read of their own. Any other commit made after the read,
+such as a fix for a failed gate, is named in `## Second read` as unread. The
+full gate still runs once, inside `wt pr`, after the fixes: the second read
+adds no pause and no extra full gate. A finding that changes what ships is the
+scope-invalidating stop under
 _Continuous execution_, not a fix. Log the brief's inputs (base SHA, task list
 path, what was withheld) and every finding with its outcome in the findings
 log.
 
 **Who reads:** the same rule holds for Claude, Codex and Pi. Claude starts a
-new subagent that knows only the brief; a fork inherits the conversation and is
-not fresh. A harness without such a subagent runs the read as a separate fresh
-pass: a new non-interactive, read-only run of its own CLI given only the brief,
-such as `codex exec --sandbox read-only`, or `pi -p --no-session` limited to its
-read tool with the diff saved to a scratch file. The PR body says which ran.
+new subagent from the brief alone; a fork inherits the conversation and is not
+fresh. Memory the harness loads into every agent still reaches the reader, so
+write nothing about the branch's work there before the read. A harness without
+such a subagent runs the read as a separate fresh pass: a new non-interactive
+run of its own CLI given only the brief, such as `codex exec --sandbox
+read-only`, or `pi -p --no-session --tools read,bash` told to edit nothing (Pi
+does not enforce that, and the PR body says so). The PR body says which ran.
 Re-reading the diff in the builder's own context is not a second read, whatever
 it finds.
 
-**When no reader is available:** a refused or failed subagent, an unavailable
-provider or a spending limit. Report the second read as NOT RUN, with the
-reason, in the findings log, the PR body and the final report, and never
-present the PR as read. The PR still opens, with the gap stated; the builder
-writes the `Real files:` line itself and marks it as its own.
+**When no reader is available:** the subagent or separate run is refused or
+fails. Report the second read as NOT RUN, with the reason, in the findings log,
+the PR body and the final report, and never present the PR as read. The PR
+still opens, with the gap stated; the builder writes the `Real files:` line
+itself and marks it as its own. A spending or runtime limit is different: it is
+the early stop under _Continuous execution_, so stop before `wt pr` and report
+the read NOT RUN and the PR not opened. Never start the reader some other way
+to get past a limit.
 
 ## PR body and manual test guide
 
@@ -643,19 +651,19 @@ name:
    findings; each finding with its outcome, fixed (and its test, if any) or open
    with the reason; and the `Real files:` line (_Second read_).
 2. `## Start`: a first line of exactly `Empty` or `On Boarded`, then at most one
-   sentence on why. On Boarded means onboarding done, assistant hired, default
-   model set and HQ built. `Empty` is the default, and a change to onboarding or
-   hiring itself is always `Empty`. `CLAUDE.md` says how to start a branch
-   either way.
+   sentence on why. `Empty` is the branch's default start. On Boarded means
+   onboarding done, assistant hired, default model set and HQ built. Choose
+   `Empty` unless the steps need those, and always for a change to onboarding
+   or hiring itself, whose Try list then says how to reach the step it
+   changed. `CLAUDE.md` says how to start a branch either way.
 3. `## Try on this Mac`: four or five numbered steps on the person's own Mac,
    most important first, each with what they should see. Name real things to
    use ("a folder with at least two Logic projects"), never fixture names, and
    make one step an awkward case. When the `Real files:` line names a move,
    delete or overwrite, the step that causes it says to use a copy. A change
-   with nothing to
-   click gets the command to run or the file to open instead. After the steps,
-   name the states that cannot be reached by hand and the automated journey or
-   test that covers each.
+   with nothing to click gets the command to run or the file to open instead.
+   After the steps, name the states that cannot be reached by hand and the
+   automated journey or test that covers each.
 
 After those three come what changed and why, the checks run with their real
 counts (NOT RUN where so), the gate's scope and result, deviations from the
@@ -805,8 +813,8 @@ Before opening the PR, verify all of the following:
   is clean. Leave the pre-push gate pending in the evidence until it runs.
 - The second read ran on the committed branch and each finding is fixed or
   listed open with its reason, or the read is reported NOT RUN with the reason
-  (_Second read_). A NOT RUN read is unresolved, never evidence that the PR was
-  read.
+  (_Second read_). Any later commit other than its fixes is named as unread. A
+  NOT RUN read is unresolved, never evidence that the PR was read.
 - Required milestone commits, the permission sweep, manual test guide, and PR body
   are complete, the body's three sections filled in, with real evidence paths
   and any limitations recorded.
@@ -817,7 +825,9 @@ check blocks the push. Fix the cause and run `wt pr` again. Never use
 `--skip-checks`. Record the actual scope and result in the findings and PR
 body after the gate succeeds. `wt pr` opens the PR with a body filled from the
 commits; replace it with the draft (`gh pr edit <N> --body-file
-tasks/pr-body-<feature>.md`) so the three sections reach the PR. End with a
+tasks/pr-body-<feature>.md`) so the three sections reach the PR. Carry over
+every `Closes #N`, `Fixes #N` or `Resolves #N` line the filled body had:
+`wt done` closes Issues from those lines. End with a
 readiness summary and PR URL; when the second read was NOT RUN, the summary
 says so.
 The merge and post-merge cleanup items stay unchecked: a

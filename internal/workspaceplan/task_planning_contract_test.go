@@ -106,6 +106,14 @@ func TestTaskPlanningSecondReadPrecedesEveryPR(t *testing.T) {
 		"not a second read",
 		"NOT RUN",
 		"never present the PR as read",
+		// Anything committed after the read ships unread unless it says so.
+		"after the acceptance demo and the permission sweep",
+		"is named in `## Second read` as unread",
+		// Saved memory is the one account the harness itself still passes on.
+		"write nothing about the branch's work there before the read",
+		// A limit stops the builder; it is not a reason to open the PR unread.
+		"the early stop under _Continuous execution_, so stop before `wt pr`",
+		"Never start the reader some other way to get past a limit",
 	} {
 		if !strings.Contains(section, required) {
 			t.Errorf("second read is missing %q", required)
@@ -115,7 +123,7 @@ func TestTaskPlanningSecondReadPrecedesEveryPR(t *testing.T) {
 	// Part 2 holds the template, whose own "## " lines would end a section
 	// cut early, so the standing step is found in the whole protocol.
 	flat := strings.Join(strings.Fields(taskPlanningProtocol(t)), " ")
-	if !strings.Contains(flat, "**The delivery group:** the acceptance demo and complete user journeys; the _Second read_ of the committed branch") {
+	if !strings.Contains(flat, "**The delivery group:** the acceptance demo and complete user journeys; the permission sweep; the _Second read_ of the committed branch") {
 		t.Error("the delivery group's standing steps lost the second read")
 	}
 	lanes := protocolSection(t, "Execution topology and delegation")
@@ -136,6 +144,9 @@ func TestTaskPlanningSecondReadPrecedesEveryPR(t *testing.T) {
 	}
 	if !strings.Contains(execution, "A NOT RUN read is unresolved") {
 		t.Error("the PR readiness gate could count a NOT RUN second read as a read")
+	}
+	if !strings.Contains(execution, "Any later commit other than its fixes is named as unread") {
+		t.Error("the PR readiness gate lets commits made after the second read pass as read")
 	}
 }
 
@@ -163,8 +174,10 @@ func TestTaskPlanningPRBodyCarriesWhatAPersonChecksOnTheirMac(t *testing.T) {
 		"keeps its name and place",
 		"word for word as in the PR body",
 		"exactly `Empty` or `On Boarded`",
+		"`Empty` is the branch's default start",
 		"onboarding done, assistant hired, default model set and HQ built",
-		"always `Empty`",
+		"always for a change to onboarding or hiring itself",
+		"says how to reach the step it changed",
 		"`CLAUDE.md` says how to start a branch",
 		"four or five numbered steps",
 		"most important first",
@@ -191,6 +204,8 @@ func TestTaskPlanningPRBodyCarriesWhatAPersonChecksOnTheirMac(t *testing.T) {
 	for _, required := range []string{
 		"the body's three sections filled in",
 		"--body-file tasks/pr-body-<feature>.md",
+		// Replacing the filled body must not lose the Issues `wt done` closes.
+		"Carry over every `Closes #N`, `Fixes #N` or `Resolves #N` line",
 	} {
 		if !strings.Contains(execution, required) {
 			t.Errorf("the PR readiness gate is missing %q", required)
