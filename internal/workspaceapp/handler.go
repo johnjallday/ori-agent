@@ -35,6 +35,7 @@ type Handler struct {
 	Advisor     func() Advisor
 	Destination func() string
 	Isolation   bool
+	browser     browserService
 	feeds       sourceService
 	secret      [32]byte
 	draftMu     sync.Mutex // serialize review consumption with cancellation and amendment
@@ -45,6 +46,8 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 	rand.Read(h.secret[:])
 	h.feeds.client = defaultBridge
 	v.AddLockObserver(h.feeds.lock)
+	h.browser.run = runNativeReader
+	v.AddLockObserver(h.browser.lock)
 	return h
 }
 
@@ -234,7 +237,7 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		if h.Destination != nil {
 			destination = h.Destination()
 		}
-		send(w, map[string]any{"vaults": choices, "name": ws.Name, "slug": ws.FolderSlug, "goal": goal, "destination": destination, "advisor": h.assistant().offer(), "issuers": issuers, "columns": columns})
+		send(w, map[string]any{"vaults": choices, "name": ws.Name, "slug": ws.FolderSlug, "goal": goal, "destination": destination, "advisor": h.assistant().offer(), "browser_available": c.surface != "" && nativeReaderPath() != "", "issuers": issuers, "columns": columns})
 		return
 	}
 	if c.Action == "activate" {
@@ -282,6 +285,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	}
 	if n != c.Revision {
 		conflict(w)
+		return
+	}
+	if c.Action == "browser" {
+		h.browserRequest(w, r, owner, ws, c, &out)
 		return
 	}
 	if c.Action == "connection" {

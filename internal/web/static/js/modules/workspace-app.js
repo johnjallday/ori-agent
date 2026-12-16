@@ -1,4 +1,5 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
+import { browserPanel } from './workspace-app-browser.js';
 import { connectionPanel } from './workspace-app-connections.js';
 import { fileControls } from './workspace-app-files.js';
 import {
@@ -29,7 +30,7 @@ const root = byId('app');
 const proof = document.documentElement.dataset.surface;
 const [workspace, target] = decodeURIComponent(location.hash.slice(1)).split(':');
 const decision = proof ? '' : target;
-let questions, inbox;
+let questions, inbox, reading;
 let selection = {};
 function report(event, transfer = []) {
   if (!proof) return;
@@ -99,6 +100,7 @@ function note(text) {
   return el('p', text, 'meta');
 }
 function clear() {
+  reading?.abort();
   inbox?.close();
   inbox = null;
   questions = null;
@@ -138,9 +140,12 @@ async function request(action, params = {}) {
     action,
     ...params
   };
+  const browser = action === 'browser' ? new AbortController() : null;
+  if (browser) reading = browser;
   const result = await fetch(proof ? '/api/workspace-surface' : '/api/workspace-app', {
     method: 'POST',
     credentials: proof ? 'omit' : 'same-origin',
+    signal: browser?.signal,
     headers: {
       'Content-Type':
         (proof ? 'text/plain' : 'application/json') + (params.file ? ';profile=local-file' : '')
@@ -160,6 +165,7 @@ async function change(action, params) {
   state = await request(action, params);
   draw();
   if (action === 'confirm-record') questions?.saved();
+  if (action === 'browser') revealPrivate(root.querySelector('.browser-reader'), report);
   if (action === 'connection') {
     warn('Saved the reviewed changes in this Vault.');
     revealPrivate(root.querySelector('#source-controls'), report);
@@ -633,6 +639,15 @@ function sourceInfo(d) {
         proof
       )
     );
+    if (proof && !d.manual_only && (d.statements || d.fields.some(f => f.name === 'Returned'))) {
+      pane.append(
+        browserPanel(
+          { el, field, row, note, button, select, request, change, report },
+          state,
+          info.browser_available
+        )
+      );
+    }
     if (d.statements && !d.manual_only)
       pane.append(note('Fictional portal · Statements only. No live sign-in or payments.'));
   }

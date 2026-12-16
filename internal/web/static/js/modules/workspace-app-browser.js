@@ -1,0 +1,72 @@
+import { revealPrivate } from './workspace-app-private.js';
+
+// Mounted only in the private Overview document. No parent messages contain
+// the choice of site, instructions, preview, review token or account label.
+export function browserPanel(ui, state, available) {
+  const { el, note, row, field, button, select, request, change, report } = ui;
+  const panel = el('div', null, 'browser-reader');
+  const body = el('div');
+  const saved = state.browser;
+  const card = state.active.statements;
+  const accounts = (state.setup?.accounts || []).filter(a => a.kind === 'Credit cards');
+  const destination = select([['', 'Choose a local card'], ...accounts.map(a => [a.id, a.name])]);
+  const site = card
+    ? 'cedar.invalid / statement · Cedar Green'
+    : 'books.invalid / loans · Maple Reader';
+  panel.append(
+    el('h3', 'Temporary browser'),
+    el('strong', site),
+    note(
+      'Fictional site only. Sign in with the sample values in the Mac window. Observation stays off until you enable it. Close the window to cancel.'
+    ),
+    body
+  );
+  async function teach() {
+    const parent = card ? destination.value : '';
+    if (card && !parent) throw Error('Choose the local card for this fictional statement.');
+    const target = card ? destination.selectedOptions[0].textContent : state.active.collection;
+    body.replaceChildren(note('Waiting for you in the temporary browser…'));
+    try {
+      const { review, reading } = await request('browser', { mode: 'teach', parent });
+      const decide = mode => ({ mode, parent, review });
+      body.replaceChildren(
+        el('h4', `Test read → ${target} · nothing imported`),
+        note(
+          'Browser closed. Saving keeps only the selected fields and destination, not these values or a sign-in. Every read needs your permission.'
+        ),
+        ...reading.plan.fields.map(name =>
+          el('p', `${name} · ${reading.values[name].join(' / ')}`)
+        ),
+        row(
+          button('Save procedure only', () => change('browser', decide('keep')), true),
+          button('Discard selection', async () => {
+            await request('browser', decide('discard'));
+            show();
+          })
+        )
+      );
+      revealPrivate(panel, report);
+    } catch (error) {
+      show();
+      throw error;
+    }
+  }
+  function show() {
+    body.replaceChildren();
+    if (saved) body.append(el('p', `Saved → ${saved.name} · ${saved.plan.fields.join(', ')}`));
+    if (!available) {
+      body.append(note('Browser unavailable. Use manual entry or a local file instead.'));
+      return;
+    }
+    if (!saved) {
+      if (card && !accounts.length) {
+        body.append(note('Configure a local credit card in Overview first.'));
+        return;
+      }
+      if (card) body.append(field('Save readings to', destination));
+      body.append(button('Teach in temporary browser', teach));
+    }
+  }
+  show();
+  return panel;
+}

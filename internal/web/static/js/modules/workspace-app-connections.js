@@ -11,7 +11,7 @@ export function connectionPanel(ui, state, proof) {
   panel.append(
     el('strong', 'Workspace owner only · Read-only sources'),
     note(
-      `Local ${state.active.statements ? 'PDF or CSV' : 'CSV'} · Review selected rows before saving. Authenticated browsing is off.`
+      `Local ${state.active.statements ? 'PDF or CSV' : 'CSV'} · Review selected rows before saving. Real account browsing is off.`
     ),
     note(
       history
