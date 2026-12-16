@@ -33,6 +33,7 @@ type Charge struct {
 	Pending  bool   `json:"pending,omitempty"`
 }
 type Evidence struct {
+	Feed           map[string]feedLink   `json:"feed,omitempty"`
 	ConfirmedAt    *time.Time            `json:"confirmed_at,omitempty"`
 	FilePurchases  bool                  `json:"file_purchases,omitempty"`
 	IssuerComplete bool                  `json:"issuer_complete,omitempty"`

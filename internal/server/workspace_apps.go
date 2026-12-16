@@ -112,7 +112,7 @@ func serveWorkspaceSurfaceModule(w http.ResponseWriter, r *http.Request) {
 	switch name {
 	case "workspace-app.css":
 		path, contentType = "static/css/workspace-app.css", "text/css; charset=utf-8"
-	case "workspace-app.js", "workspace-app-private.js", "workspace-app-files.js", "workspace-app-operations.js", "workspace-app-changes.js", "workspace-app-queries.js", "workspace-app-setup.js", "workspace-app-evidence.js", "workspace-app-reports.js", "workspace-app-window.js":
+	case "workspace-app.js", "workspace-app-connections.js", "workspace-app-private.js", "workspace-app-files.js", "workspace-app-operations.js", "workspace-app-changes.js", "workspace-app-queries.js", "workspace-app-setup.js", "workspace-app-evidence.js", "workspace-app-reports.js", "workspace-app-window.js":
 		path, contentType = "static/js/modules/"+name, "text/javascript; charset=utf-8"
 	default:
 		http.NotFound(w, r)

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { operationRoute, designIntent } from './workspace-app-conversation.js';
-import { externalAction, prompts } from './workspace-app-operations.js';
+import { connectionIntent, externalAction, prompts } from './workspace-app-operations.js';
 
 test('uses active capabilities rather than treating a view request as design', () => {
   assert.equal(designIntent('Show my spending chart'), '');
@@ -33,6 +33,19 @@ test('uses active capabilities rather than treating a view request as design', (
     assert.equal(operationRoute(text, false), 'private', text);
     assert.equal(operationRoute(text, true, true), 'private', text);
   }
+});
+test('connection questions stay private on a locked or open view and cannot authorize payments', () => {
+  for (const [text, mode] of [
+    ['Update my accounts', 'refresh'],
+    ['Which accounts need attention?', 'attention'],
+    ['When was this last refreshed?', 'history']
+  ]) {
+    assert.equal(operationRoute(text, false, true), 'private');
+    assert.equal(operationRoute(text, true), 'private');
+    assert.equal(connectionIntent(text), mode);
+  }
+  assert.equal(connectionIntent('Update my accounts and pay this card'), '');
+  assert.ok(externalAction('Update my accounts and pay this card'));
 });
 test('private prompts follow fields and avoid unsupported actions', () => {
   assert.deepEqual(prompts({ collection: 'Seeds', fields: [{ kind: 'date' }] }), [

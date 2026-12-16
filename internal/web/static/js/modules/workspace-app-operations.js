@@ -26,6 +26,19 @@ export function externalAction(text) {
   );
 }
 
+export function connectionIntent(text) {
+  const q = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/, '');
+  if (/^(?:please )?(?:update|refresh) (?:all )?(?:my |the )?(?:accounts|cards)$/.test(q))
+    return 'refresh';
+  if (/^which (?:of my )?accounts need attention$/.test(q)) return 'attention';
+  if (/^when (?:was this|were (?:my |the )?(?:accounts|cards)) last refreshed$/.test(q))
+    return 'history';
+  return '';
+}
+
 export function operations(ui, state) {
   const { el, row, input, button, note, run, verify } = ui;
   const area = el('section', null, 'record-questions');
@@ -243,6 +256,21 @@ export function operations(ui, state) {
   async function ask(text) {
     if (!text.trim() || !(await current())) return;
     box.value = '';
+    const intent = connectionIntent(text);
+    if (intent && !pending) {
+      reset();
+      const panel = document.querySelector('#source-controls .source-connections');
+      if (panel?.manage) {
+        await panel.manage(intent);
+        return;
+      }
+      result.append(
+        note(
+          'No connected accounts here. Manual entry and file review are available in Sources & privacy.'
+        )
+      );
+      return;
+    }
     respond(text.trim());
     requestAnimationFrame(() => {
       if (!area.isConnected) return;
