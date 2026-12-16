@@ -211,9 +211,9 @@ For the optional actions (`demo-sandboxes`, `plugin-worktrees`, `builder-scope`)
 the companion reads status 2 as an older checkout and behaves as it did before
 the action existed, so `plugin-worktrees` and `builder-scope` never exit 2 themselves.
 
-### Paired plugin worktrees (Claude Code)
+### Paired plugin worktrees
 
-When the **same builder** is assigned required plugin work, name only those
+When the **same builder** (Claude, Codex or Pi) is assigned required plugin work, name only those
 plugins immediately after the title of `tasks/tasks-<feature>.md`:
 
 ```markdown
@@ -247,7 +247,9 @@ Ori work can continue. `provision` never creates a plugin worktree, so the remot
 Start, which provisions but does not prepare, grants only what is already there.
 No plugin command allowlist is imported, and no global permissions, installed
 plugins or release pins change. `bypassPermissions` gets no grant.
-This is a Claude Code setting, not OS-level isolation or a Pi/Codex setting.
+This grant is how Claude Code receives the verified list. It is not OS-level
+isolation, and Codex and Pi do not read it: they receive the same list
+differently (_One verified list for every builder_ below).
 
 If the header is added later, update the approved checklist **in the feature**
 then run `zsh scripts/devtools-project.sh v1 plugin-permissions` there and start
