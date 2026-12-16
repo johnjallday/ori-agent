@@ -27,8 +27,15 @@ func (s *sourceSession) stage(ctx context.Context, kind string, v any) string {
 	const ttl = 10 * time.Minute
 	entry := &sealedReview{s.c.Vault, b, time.Now().Add(ttl)}
 	reviews := &s.h.feeds.reviews
-	reviews.Store(s.key, entry)
-	time.AfterFunc(ttl, func() { reviews.CompareAndDelete(s.key, entry) })
+	// The timer must not capture the request, grant or sealed payload. A
+	// cancelled or superseded review can then be released immediately.
+	key, until := s.key, entry.until
+	reviews.Store(key, entry)
+	time.AfterFunc(ttl, func() {
+		if current, ok := reviews.Load(key); ok && current.(*sealedReview).until.Equal(until) {
+			reviews.CompareAndDelete(key, current)
+		}
+	})
 	return id
 }
 

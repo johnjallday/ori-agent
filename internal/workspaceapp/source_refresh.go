@@ -93,7 +93,13 @@ func (b *sourceBinding) observe(set bridgeSet, now time.Time, limit int) []feedR
 			a = x
 		}
 	}
-	if a == nil || a.Currency != "USD" || !slices.ContainsFunc(set.Connections, func(c bridgeConnection) bool { return c.ID == b.Connection }) {
+	matching := 0
+	for _, c := range set.Connections {
+		if c.ID == b.Connection {
+			matching++
+		}
+	}
+	if a == nil || a.Currency != "USD" || matching != 1 {
 		h.Gap = unavailable
 		return nil
 	}
@@ -145,7 +151,7 @@ func (b *sourceBinding) observe(set bridgeSet, now time.Time, limit int) []feedR
 
 func feedCents(amount string) (int64, bool) {
 	v := strings.TrimPrefix(amount, "-")
-	if len(v) > 32 || !number.MatchString(v) {
+	if len(v) > 32 || strings.HasSuffix(v, ".") || strings.HasPrefix(v, "-") {
 		return 0, false
 	}
 	if strings.Contains(v, ".") {

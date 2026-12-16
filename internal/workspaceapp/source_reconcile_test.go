@@ -80,6 +80,25 @@ func TestSourceDeclineReviewReplayAndPosting(t *testing.T) {
 	}
 }
 
+func TestSourceIdentityAndCoverageSurviveRemapping(t *testing.T) {
+	r := sampleBill("Card", "2030-05")
+	r.Parent, r.Source = "a", "CSV"
+	s := State{Active: &Design{Statements: true}, Records: []Record{r}}
+	c := Charge{"sf-purchase", "Shop", "2030-05-01", 700, false}
+	if _, err := s.importFeed([]feedRow{{Charge: c, Parent: "a"}}, []feedChoice{{0, "2030-05", "new"}}); err != nil {
+		t.Fatal(err)
+	}
+	r.Values["Reviewed"] = "true"
+	if facts := s.facts(r); facts.Coverage.CanConfirm || facts.Coverage.Basis != "" {
+		t.Fatal("feed conferred complete coverage on a summary CSV")
+	}
+	rows := []feedRow{{Charge: c, Parent: "b"}}
+	s.describeFeed(rows)
+	if !rows[0].Skip {
+		t.Fatal("reconnect allowed the same provider purchase on two accounts")
+	}
+}
+
 func TestSourceOverlapRequiresIdentityInEitherDirection(t *testing.T) {
 	for _, kind := range []string{"CSV", "PDF", "Manual"} {
 		t.Run(kind, func(t *testing.T) {

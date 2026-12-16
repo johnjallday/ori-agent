@@ -46,7 +46,7 @@ func TestBridgeOnlyClaimAndAccounts(t *testing.T) {
 		return bridgeResponse(200, `{"errlist":[],"accounts":[],"connections":[]}`)
 	})}
 	for _, raw := range []string{"123456", fakeAccess, "https://evil.invalid/simplefin/claim/x", root + "/claim/../x", root + "/claim/a#x", root + "/claim/%78", root + "/claim/x?q", strings.Replace(root, "https:", "http:", 1) + "/claim/x"} {
-		if _, problem := b.claim(t.Context(), setupToken(raw)); problem != badToken {
+		if _, problem := b.claim(t.Context(), setupToken(raw)); problem != invalidSetup {
 			t.Fatal("bad token accepted")
 		}
 	}
@@ -76,6 +76,20 @@ func TestBridgeRejectsRedirectsAndTranslatesErrors(t *testing.T) {
 		if _, problem := b.accounts(t.Context(), fakeAccess, nil, time.Now()); problem != want || calls != 1 {
 			t.Fatal(status, problem, calls)
 		}
+	}
+}
+
+func TestBridgeRefusesMisplacedGrantsAndMalformedRejections(t *testing.T) {
+	for _, host := range []string{"beta-bridge.simplefin.org", "bridge.simplefin.org"} {
+		if !forbiddenGoal("Please design " + setupToken("https://"+host+"/simplefin/claim/fiction")) {
+			t.Fatal("token could reach design model")
+		}
+	}
+	b := bridge{fakeBridge(func(*http.Request) *http.Response {
+		return bridgeResponse(200, `{"accounts":[{"balance":123}],"errlist":[{"code":"gen.auth"}]}`)
+	})}
+	if _, problem := b.accounts(t.Context(), fakeAccess, nil, time.Now()); problem != revoked {
+		t.Fatal("ignored rejection")
 	}
 }
 

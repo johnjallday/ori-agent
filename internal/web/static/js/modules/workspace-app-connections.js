@@ -55,8 +55,20 @@ export function connectionPanel(ui, state, proof) {
         button(
           'Inspect accounts',
           async () => {
-            const value = token.value;
+            const value = token.value.trim();
             token.value = '';
+            let claim;
+            try {
+              claim = atob(value);
+            } catch {
+              claim = '';
+            }
+            if (
+              !/^https:\/\/(?:beta-)?bridge\.simplefin\.org\/simplefin\/claim\/[A-Za-z0-9_=-]+$/.test(
+                claim
+              )
+            )
+              throw Error('Enter only a Bridge setup token. Nothing was sent.');
             const list = await load('discover', { receipt: data.receipt, token: value });
             mapAccounts(list);
           },
@@ -289,7 +301,7 @@ export function connectionPanel(ui, state, proof) {
     if (data.attempts?.length)
       body.append(
         note(
-          `Last read attempt · ${new Date(data.attempts.at(-1)).toLocaleString()} · ${data.attempts.length} recent requests including setup`
+          `Last read attempt · ${new Date(data.attempts.at(-1)).toLocaleString()} · ${data.attempts.length} recent requests`
         )
       );
     if (data.status === 'Connected')

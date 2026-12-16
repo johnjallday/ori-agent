@@ -21,12 +21,12 @@ type bridge struct{ transport http.RoundTripper }
 var defaultBridge bridge
 
 const (
-	badToken    = "Use a SimpleFIN Bridge setup token, never a bank password, MFA code or access URL."
-	claimFailed = "Setup failed. The token may be compromised or already used. Disable it at SimpleFIN Bridge before trying again."
-	revoked     = "Bridge rejected this grant. All reads stopped. Reconnect with a new setup token."
-	interrupted = "Read interrupted. Coverage unknown. Try again later."
-	limited     = "Bridge refresh limit reached. Wait for the quota to refill."
-	unavailable = "Institution unavailable or account missing. Check access at Bridge."
+	invalidSetup = "Use a SimpleFIN Bridge setup token, never a bank password, MFA code or access URL."
+	claimFailed  = "Setup failed. The token may be compromised or already used. Disable it at SimpleFIN Bridge before trying again."
+	revoked      = "Bridge rejected this grant. All reads stopped. Reconnect with a new setup token."
+	interrupted  = "Read interrupted. Coverage unknown. Try again later."
+	limited      = "Bridge refresh limit reached. Wait for the quota to refill."
+	unavailable  = "Institution unavailable or account missing. Check access at Bridge."
 )
 
 var claimPath = regexp.MustCompile(`^/simplefin/claim/[a-zA-Z0-9_=-]+$`)
@@ -74,7 +74,7 @@ func (b bridge) claim(ctx context.Context, token string) (string, string) {
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(token))
 	u, ok := bridgeURL(string(decoded), true)
 	if err != nil || !ok || len(token) > 4096 {
-		return "", badToken
+		return "", invalidSetup
 	}
 	body, _ := b.request(ctx, http.MethodPost, u.String(), nil, 4096)
 	access := strings.TrimSpace(string(body))
@@ -143,13 +143,16 @@ func (b bridge) accounts(ctx context.Context, access string, ids []string, now t
 		return bridgeSet{}, limited
 	}
 	var set bridgeSet
-	if json.Unmarshal(data, &set) != nil {
-		return bridgeSet{}, interrupted
-	}
+	// A structured rejection remains authoritative even when an unrelated
+	// account field is malformed. Never restore that credential on parse error.
+	decodeErr := json.Unmarshal(data, &set)
 	for _, e := range set.Errors {
 		if e.Code == "gen.auth" {
 			return bridgeSet{}, revoked
 		}
+	}
+	if decodeErr != nil {
+		return bridgeSet{}, interrupted
 	}
 	if set.Errors == nil || set.Accounts == nil || set.Connections == nil || len(set.Legacy) > 0 && len(set.Errors) == 0 {
 		return bridgeSet{}, "Incomplete Bridge response. Check connection and quota at Bridge."

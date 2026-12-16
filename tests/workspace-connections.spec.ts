@@ -19,9 +19,19 @@ test('private owner reviews Bridge reads before saving', async ({
   const { app, pane, press, expand } = recordsOnOverview(page);
   const button = (name: string) => page.getByRole('button', { name, exact: true }).last();
   const panel = pane.locator('.source-connections');
+  const leaks: string[] = [];
+  const secret = /PRIVATE-TEAL|Cedar Library|Cedar Books|demo-only|aHR0cHM6Ly9icmlkZ2Uuc2lt/;
+  page.on('request', r => {
+    if (!r.url().endsWith('/api/workspace-surface') && secret.test(r.url() + r.postData()))
+      leaks.push(r.method());
+  });
+  const mobile = process.env.ORI_CAPABILITIES_MOBILE === '1';
   const snap = async (name: string, target = panel) => {
     await expect(pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).resolves.toBe(true);
-    await expect(page.locator('body')).not.toContainText('PRIVATE-TEAL');
+    await expect(page.locator('body')).not.toContainText(secret);
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(
+      secret
+    );
     await page
       .locator('iframe.workspace-records')
       .evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
@@ -44,13 +54,21 @@ test('private owner reviews Bridge reads before saving', async ({
   };
   try {
     await prepareWorkspaceDemo(page, request, model);
-    await page.goto('/?view=map');
-    await button('New Workspace').click();
-    const modal = page.locator('#nameWorkspaceModal');
-    await modal.locator('#newWorkspaceName').fill('Personal Finance');
-    await modal.getByRole('button', { name: 'Create with manager' }).click();
-    await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
-    await button('Continue designing this workspace').click();
+    const create = async (name: string) => {
+      await page.setViewportSize({ width: 1280, height: 840 });
+      await page.goto('/?view=map');
+      await button('New Workspace').click();
+      const modal = page.locator('#nameWorkspaceModal');
+      await modal.locator('#newWorkspaceName').fill(name);
+      await modal.getByRole('button', { name: 'Create with manager' }).click();
+      await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
+      if (mobile) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ colorScheme: 'dark' });
+      }
+      await button('Continue designing this workspace').click();
+    };
+    await create('Personal Finance');
     const card = page.locator('.workspace-design').last();
     await card.getByLabel('Credit cards', { exact: true }).check();
     await card.getByLabel('Credit cards count').fill('4');
@@ -71,9 +89,19 @@ test('private owner reviews Bridge reads before saving', async ({
     const token = Buffer.from('https://bridge.simplefin.org/simplefin/claim/ori-fiction').toString(
       'base64'
     );
+    await page.locator('#personalAssistantLauncher').click();
+    await page.locator('#personalAssistantInput').fill(token);
+    await expect(page.locator('#personalAssistantInput')).toHaveValue('');
+    await expect(page.locator('#personalAssistantPanelStatus')).toContainText('Nothing sent');
+    await page.keyboard.press('Escape');
     const setup = async (label = 'Set up Bridge') => {
       await press(label);
       await snap('disclosure');
+      if (label === 'Set up Bridge') {
+        await panel.getByLabel('One-use Bridge setup token').fill('000000');
+        await press('Inspect accounts');
+        await expect(app.locator('#notice')).toContainText('Nothing was sent');
+      }
       await panel.getByLabel('One-use Bridge setup token').fill(token);
       await press('Inspect accounts');
       await expect(panel).toContainText('Unsupported currency');
@@ -141,9 +169,7 @@ test('private owner reviews Bridge reads before saving', async ({
     await expect(sheet.getByLabel('Include Cedar Books')).toHaveCount(0);
     await press('Decline preview');
     await expect(charges).toHaveCount(1);
-    const date = (await charges.textContent())!.match(/Original: Cedar Books/)
-      ? (await charges.textContent())!.match(/2030-05 \/ (\d{4}-\d{2}-\d{2})/)![1]
-      : '';
+    const date = (await charges.textContent())!.match(/2030-05 \/ (\d{4}-\d{2}-\d{2})/)![1];
     const upload = async () => {
       const file = pane.locator('.file-import').first();
       await file.getByLabel('Import into account').selectOption({ index: 1 });
@@ -211,7 +237,61 @@ test('private owner reviews Bridge reads before saving', async ({
     await say('Pay off my credit card');
     await expect(pane.locator('.record-answer')).toContainText('I can’t make payments');
     await snap('refusal', pane.locator('.record-answer'));
-    expect(wire.observed.leaked).toBe(false);
+    await press('Add statement');
+    await app.getByLabel('Account *').selectOption({ index: 2 });
+    await app.getByLabel('Period *').fill('2030-06');
+    await app.getByLabel('Balance').fill('80');
+    await press('Save record');
+    await expect(pane).toContainText('Still owed · 80.00');
+    await expand('Sources & privacy');
+    await upload();
+    await expand('Private blueprint');
+    await press('Inspect reusable design');
+    const blueprint = app.getByLabel('Blueprint ·');
+    await expect(blueprint).not.toHaveValue('');
+    expect(await blueprint.inputValue()).not.toMatch(
+      /simplefin|cedar|PRIVATE-TEAL|fiction|bridge|sf-|demo-only/i
+    );
+    const finance = page.url();
+    await create('Library loans');
+    await button('I only borrow').click();
+    await button('Build it').click();
+    await expand('Sources & privacy');
+    await expect(panel).not.toContainText(/Bridge|PRIVATE-TEAL/);
+    const library = pane.locator('.file-import').first();
+    await library.getByLabel('Choose a local file').setInputFiles({
+      name: 'books.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Name,Due date,Returned\nAtlas,2030-06-05,false')
+    });
+    await press('Read for review', library);
+    await press('Review values', library);
+    await library.getByLabel('Select all').check();
+    await press('Check selected information', library);
+    await press('Import selected', library);
+    await expect(pane).toContainText('Atlas');
+    await expand('Sources & privacy');
+    await expect(panel).toContainText('Latest import · CSV');
+    await snap('library');
+    await page.goto(finance);
+    await expect(charges).toContainText('Cedar Library');
+    await expand('Sources & privacy');
+    await press('Manage connections');
+    await setup('Reconnect');
+    await press('Connect selected');
+    await refresh();
+    await sheet.getByLabel('Include Alder Books').check();
+    await sheet.getByLabel('Statement month').first().fill('2030-06');
+    await press('Review selected purchases');
+    await expect(sheet).toContainText('Confirm selected purchases');
+    const { vaults } = await (await request.get('/api/vault/vaults')).json();
+    expect((await request.post(`/api/vault/lock?vault_id=${vaults[0].id}`)).ok()).toBeTruthy();
+    await expect(page.locator('iframe.workspace-records')).toHaveCount(0, { timeout: 10000 });
+    await say('Update my accounts');
+    await expect(page.locator('#personalAssistantPanelStatus')).toContainText('Nothing sent');
+    await page.screenshot({ path: info.outputPath('locked.png') });
+    expect(leaks).toEqual([]);
+    expect(wire.observed).toMatchObject({ leaked: false, unexpected: false, calls: 0 });
   } finally {
     wire.close();
   }

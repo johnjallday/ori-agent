@@ -43,7 +43,7 @@ func newSourceFixture(t *testing.T) *sourceFixture {
 	f.open()
 	return f
 }
-func (f *sourceFixture) run(code int, dst any) string {
+func (f *sourceFixture) run(code int, dst any) {
 	f.t.Helper()
 	ctx, epoch := f.Handler.Vault.WorkspaceView(f.t.Context(), f.command.Vault)
 	f.epoch = epoch
@@ -60,7 +60,6 @@ func (f *sourceFixture) run(code int, dst any) string {
 	if code == 200 && dst != nil && json.Unmarshal(w.Body.Bytes(), dst) != nil {
 		f.t.Fatal("invalid response")
 	}
-	return text
 }
 func (f *sourceFixture) open() response {
 	f.Action, f.Scope, f.Source = "open", "", nil

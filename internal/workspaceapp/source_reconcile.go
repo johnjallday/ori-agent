@@ -57,12 +57,26 @@ func feedDescription(c Charge) string {
 }
 
 func (s State) describeFeed(rows []feedRow) {
+	// Reconnecting a grant to a different destination cannot silently
+	// import a second copy of a transaction already assigned elsewhere.
+	bound := map[string]string{}
+	for _, r := range s.Records {
+		if r.Evidence != nil {
+			for key := range r.Evidence.Feed {
+				bound[key] = r.Parent
+			}
+		}
+	}
 	for i := range rows {
 		row := &rows[i]
 		if row.Skip {
 			continue
 		}
 		c := row.Charge
+		if parent := bound[c.Ref]; parent != "" && parent != row.Parent {
+			row.Skip, row.Label = true, "Already saved to a different workspace account. Verify the connection."
+			continue
+		}
 		row.Label = "New purchase"
 		for _, r := range s.Records {
 			if r.Parent != row.Parent || r.Evidence == nil {
