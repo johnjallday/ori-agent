@@ -3289,13 +3289,14 @@ function renderMusicBaseCard(card, view, doc, options) {
   const actions = el(doc, 'div', 'folder-agent-card__actions');
   const status = el(doc, 'p', 'folder-agent-card__note');
   status.setAttribute('role', 'status');
-  card.append(
-    el(doc, 'small', 'folder-agent-card__label', existing ? 'Workspace setup' : 'Base setup'),
-    title,
-    copy,
-    actions,
-    status
+  const label = el(
+    doc,
+    'small',
+    'folder-agent-card__label',
+    existing ? 'Workspace setup' : 'Base setup'
   );
+  card.append(label, title, copy, actions, status);
+  let pressing = false;
   const button = (label, fn, primary = false) => {
     const btn = el(
       doc,
@@ -3306,6 +3307,8 @@ function renderMusicBaseCard(card, view, doc, options) {
     btn.type = 'button';
     btn.addEventListener('click', async () => {
       const controls = [...actions.querySelectorAll('button')];
+      if (pressing || btn.disabled || !controls.includes(btn)) return;
+      pressing = true;
       controls.forEach(control => {
         control.disabled = true;
       });
@@ -3315,6 +3318,7 @@ function renderMusicBaseCard(card, view, doc, options) {
       } catch (e) {
         status.textContent = e.message || 'Reopen the report and try again.';
       } finally {
+        pressing = false;
         controls.forEach(control => {
           control.disabled = false;
         });
@@ -3349,6 +3353,8 @@ function renderMusicBaseCard(card, view, doc, options) {
     actions.replaceChildren();
     copy.replaceChildren();
     status.textContent = '';
+    delete card.dataset.setupPhase;
+    label.textContent = existing ? 'Workspace setup' : 'Base setup';
   };
   // One decision: a review (empty body) or a confirmation (a held review's
   // token, or a drawn plan's digest). focus is false only for the review the
@@ -3400,7 +3406,9 @@ function renderMusicBaseCard(card, view, doc, options) {
   // The plan's before → after picture: the #992 place picture, Base variant.
   const basePicture = plan => {
     const lead = (plan.after?.agents || []).find(agent => agent.lead)?.name;
-    const sentence = `Now ${plan.workspace} is a workspace whose agents can open the files in ${plan.folder}. After set-up it is your Base${lead ? `, led by ${lead}` : ''}, and ${plan.folder} is its song list, read by name only.`;
+    const roster = side =>
+      (side?.agents || []).map(a => [a.name, a.role].filter(Boolean).join(', ')).join('. ');
+    const sentence = `Now ${plan.workspace} is a workspace whose agents can open the files in ${plan.folder}. After set-up it is your Base${lead ? `, led by ${lead}` : ''}, and ${plan.folder} is its song list, read by name only. Team now. ${roster(plan.now)}. Team after setup. ${roster(plan.after)}.`;
     return renderPlacePicture(
       doc,
       {
@@ -3457,8 +3465,10 @@ function renderMusicBaseCard(card, view, doc, options) {
   };
   let shown = null;
   let watching = false;
+  let phase = 'intro';
   const show = (payload, confirmed, focus) => {
     clear();
+    if (payload !== shown) phase = 'intro';
     shown = payload;
     title.textContent = payload.title || 'Music Production Base';
     card.dataset.baseSetup = payload.plan ? 'plan' : 'step';
@@ -3471,29 +3481,81 @@ function renderMusicBaseCard(card, view, doc, options) {
         const assistant = payload.plan.assistant || null;
         const on = !(assistant && view.baseAssistantOff);
         const plan = on ? payload.plan : planWithoutAssistant(payload.plan);
+        const guided = Boolean(!existing && plan.intro && payload.digest);
+        const comparison = !guided || phase === 'team';
+        if (guided) {
+          card.dataset.setupPhase = phase;
+          const lead = plan.now?.agents?.find(person => person.lead);
+          const number = { intro: 1, team: 2, review: 3 }[phase];
+          label.textContent = [lead?.name, 'Base setup', `Step ${number} of 3`]
+            .filter(Boolean)
+            .join(' · ');
+          const folder = plan.now?.folder;
+          title.textContent =
+            phase === 'intro'
+              ? [
+                  plan.folder,
+                  folder?.count && folder.noun ? `${folder.count} ${folder.noun} found` : ''
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : phase === 'team'
+                ? 'Your team and folder access'
+                : 'Review plugins and setup';
+        }
         renderBaseSetupPlan(doc, copy, on ? payload : { ...payload, plan }, lifecycle, {
-          picture: basePicture(plan),
-          assistantRow: assistantRow(assistant, on, checked => {
-            view.baseAssistantOff = !checked;
-            show(shown, false, false);
-            card.querySelector('.music-setup-mate__switch')?.focus?.();
-          })
+          phase: guided ? phase : '',
+          picture: comparison ? basePicture(plan) : null,
+          assistantRow:
+            comparison &&
+            assistantRow(assistant, on, checked => {
+              view.baseAssistantOff = !checked;
+              show(shown, false, false);
+              card.querySelector('.music-setup-mate__switch')?.focus?.();
+            })
         });
         // A face is drawn in full once the role and character catalogs are
         // here; the plan is drawn again then, never while a press runs.
-        if (!watching) {
+        if (comparison && !watching) {
           watching = true;
           watchFaces(
             card,
             cardWindow(doc),
             () => {
-              if (card.dataset.baseSetup === 'plan' && shown?.plan) show(shown, false, false);
+              if (
+                card.dataset.baseSetup === 'plan' &&
+                shown?.plan &&
+                (!guided || phase === 'team')
+              ) {
+                const restore = doc.activeElement?.classList?.contains('music-setup-mate__switch');
+                show(shown, false, false);
+                if (restore) card.querySelector('.music-setup-mate__switch')?.focus?.();
+              }
             },
             doc
           );
         }
+        if (guided) {
+          const move = next => {
+            phase = next;
+            show(payload, false, true);
+          };
+          if (phase !== 'intro') button('Back', () => move(phase === 'team' ? 'intro' : 'team'));
+          if (phase !== 'review') {
+            button('Not now', decline);
+            if (phase === 'intro') groupButton();
+            button(
+              phase === 'intro' ? 'Review setup' : 'Review plugins',
+              () => move(phase === 'intro' ? 'team' : 'review'),
+              true
+            );
+            if (focus) title.focus();
+            return;
+          }
+        }
       } else picks = renderHomeChoice(doc, copy, payload, lifecycle);
     } catch (failure) {
+      if (payload.plan?.intro) return stopped(failure, focus);
       button('Back', redraw);
       throw failure;
     }
@@ -3524,6 +3586,7 @@ function renderMusicBaseCard(card, view, doc, options) {
     // review that adds it, which is asked for by this press.
     if (payload.existing && payload.action) button(payload.action, () => decide({}), true);
     const asksModel = Boolean(payload.models?.length);
+    if (card.dataset.setupPhase === 'review') button('Not now', decline);
     if (payload.action && (payload.token || payload.digest)) {
       const confirmButton = button(
         payload.action,
@@ -3562,8 +3625,8 @@ function renderMusicBaseCard(card, view, doc, options) {
         });
       }
     }
-    button('Not now', existing ? redraw : decline);
-    if (!existing) groupButton();
+    if (card.dataset.setupPhase !== 'review') button('Not now', existing ? redraw : decline);
+    if (!existing && !payload.plan?.intro) groupButton();
     if (focus) title.focus();
   };
   if (existing) {

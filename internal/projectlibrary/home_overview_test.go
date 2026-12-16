@@ -1,0 +1,94 @@
+package projectlibrary
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
+
+func TestHomeOverviewRanksOnlyOwnerEvidenceAndKeepsFocusSeparate(t *testing.T) {
+	state := &workspace.AssistantProgramState{}
+	choices := []projecttemplates.HomeSuggestion{
+		{Evidence: "open_goal", Action: "recap"},
+		{Evidence: "no_active", Action: "choose_active"},
+		{Evidence: "recap", Action: "plan_session"},
+		{Evidence: "priority", Action: "plan_session"},
+		{Evidence: "next_action", Action: "plan_session"},
+		{Evidence: "active", Action: "plan_session"},
+		{Evidence: "details_available", Action: "review_details"},
+	}
+	now := time.Now()
+	doc := Document{Roots: []Root{{ID: "root", Path: "/private/never-emit"}}}
+	for i := 0; i < 8; i++ {
+		id := fmt.Sprintf("draft-%d", i)
+		doc.Entries = append(doc.Entries, Entry{ID: id, Fields: Fields{DisplayName: id, Extra: map[string][]string{"personal": {"do not export"}}}, Observations: []Observation{{RootID: "root", Availability: "available", FileModifiedAt: now.Add(time.Duration(i) * time.Hour)}}})
+	}
+	view := func() HomeOverview { return homeOverview(doc, state, choices, true) }
+	recent := view()
+	if recent.Total != 8 || recent.Active != 0 || len(recent.Projects) != 5 || recent.Projects[0].ID != "draft-7" || len(recent.Offers) != 2 || recent.Offers[0].Action != "choose_active" || recent.Offers[0].Project != nil {
+		t.Fatalf("recent save implied a priority: %+v", recent)
+	}
+	state.ProjectLibraryInactiveRoots = []string{"root"}
+	if v := view(); len(v.Projects) != 0 || v.Total != 8 {
+		t.Fatalf("disconnected folder supplied a save date or lost records: %+v", v)
+	}
+	state.ProjectLibraryInactiveRoots = nil
+	state.SongDetailsOfferDismissedAt = &now
+	doc.Entries[0].Fields.Status = "active"
+	doc.Entries[2].Fields.Status = "active"
+	if v := view(); len(v.Offers) != 1 || v.Offers[0].Evidence != "active" || v.Offers[0].Project.ID != "draft-0" {
+		t.Fatalf("save or dismissed offer used: %+v", v)
+	}
+	zero := 0
+	doc.Entries[2].Fields.Priority = &zero
+	if v := view(); v.Offers[0].Evidence != "priority" || v.Offers[0].Project.ID != "draft-2" {
+		t.Fatalf("explicit zero priority lost: %+v", v)
+	}
+	doc.Sessions = []StudioSession{
+		{ID: "a", State: "accepted", EntryID: "draft-0", UpdatedAt: now, Recap: "Cut the ending", Next: "Reread the closing paragraph", Blockers: []string{"private blocker"}},
+		{ID: "b", State: "reviewed", EntryID: "draft-2", UpdatedAt: now.Add(time.Hour), Recap: "unconfirmed text"},
+	}
+	v := view()
+	if len(v.Offers) != 1 || v.Offers[0].Evidence != "recap" || v.Offers[0].Session.Next != "Reread the closing paragraph" || v.Offers[0].Project.NextAction != "" {
+		t.Fatalf("recap overwrote project next action or was ignored: %+v", v)
+	}
+	data, _ := json.Marshal(v)
+	for _, forbidden := range []string{"unconfirmed text", "do not export", "private blocker", "never-emit"} {
+		if strings.Contains(string(data), forbidden) {
+			t.Errorf("leaked %q", forbidden)
+		}
+	}
+	choices[2], choices[3] = choices[3], choices[2]
+	if v := view(); v.Offers[0].Evidence != "priority" || v.Offers[0].Session != nil {
+		t.Fatal("package ordering ignored")
+	}
+	doc.Sessions = append(doc.Sessions, StudioSession{ID: "c", EntryID: "draft-3", State: "accepted", TimeMinutes: 30, Goal: "Rewrite a paragraph", UpdatedAt: now})
+	v = view()
+	if v.Offers[0].Action != "recap" || v.Offers[0].Project.ID != "draft-3" || v.Offers[0].Session.Minutes != 30 || v.Active != 2 || doc.Entries[3].Fields.Status != "" {
+		t.Fatalf("session focus leaked into active status: %+v", v)
+	}
+}
+
+func TestHomeOverviewIsReadOnlyAndScoped(t *testing.T) {
+	ws, scope := libraryHome(t)
+	store := NewStore(ws)
+	initializeLibrary(t, store, scope)
+	before, _ := ws.Get(scope.HomeID)
+	view, err := store.HomeOverview(scope, nil, false)
+	if err != nil || len(view.Projects) != 0 || len(view.Offers) != 0 {
+		t.Fatalf("empty: %+v %v", view, err)
+	}
+	after, _ := ws.Get(scope.HomeID)
+	if after.Version != before.Version {
+		t.Fatal("view mutated library")
+	}
+	scope.OwnerUserID = "somebody-else"
+	if _, err := store.HomeOverview(scope, nil, false); err == nil {
+		t.Fatal("foreign owner")
+	}
+}

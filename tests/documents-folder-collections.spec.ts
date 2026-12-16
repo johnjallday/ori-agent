@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startJanitorBuildModel } from './helpers/janitor-build-model';
@@ -8,7 +9,8 @@ import { installLocalCdn } from './helpers/offline-cdn';
 
 const sandbox = process.env.ORI_COLLECTION_DEMO;
 const phase = process.env.ORI_COLLECTION_PHASE;
-const evidence = 'tasks/evidence-documents-folder-collections';
+const evidence =
+  process.env.ORI_COLLECTION_EVIDENCE || 'tasks/evidence-progressive-collection-discovery';
 const music = ['FabFilter', 'Native Instruments', 'Pro Tools', 'Universal Audio'];
 const all = [
   ...music,
@@ -25,7 +27,7 @@ test.afterEach(async () => {
   await stop?.();
 });
 test.skip(!sandbox, 'requires the isolated folder collection demo');
-test('First look and Library share a single decision without a filename grant', async ({
+test('First look and Library share folder decisions without a filename grant', async ({
   page,
   request,
   baseURL
@@ -50,12 +52,22 @@ test('First look and Library share a single decision without a filename grant', 
   const library = page.getByRole('dialog', { name: 'Documents Library' });
   const lib = (name: string) => library.getByRole('button', { name, exact: true });
   const shot = (name: string) => page.screenshot({ path: `${evidence}/${name}.png` });
-  const names =
-    phase === 'conversion' || phase === 'unavailable' ? ['UAD A', 'UAD B', 'UAD C', 'Spare'] : all;
+  const large = phase === 'large' || phase === 'continue';
+  const subjects = [...music, 'Flights', 'Hotels', 'Tax Returns', 'W2', 'Spare'];
+  const names = large
+    ? Array.from(
+        { length: 1200 },
+        (_, i) => `${String(i).padStart(4, '0')} ${subjects[i % subjects.length]}`
+      )
+    : phase === 'discovery'
+      ? [...music, 'Flights', 'Hotels', 'W2', 'Tax Returns', 'Other'].sort()
+      : phase === 'conversion' || phase === 'unavailable'
+        ? ['UAD A', 'UAD B', 'UAD C', 'Spare']
+        : all;
   const musicFixture = phase === 'music' || phase === 'skip';
   const metadata = async () =>
     Promise.all(
-      [...names, 'Loose.txt'].map(async name => {
+      (large ? names : [...names, 'Loose.txt']).map(async name => {
         const path = join(root, name);
         const info = await stat(path);
         return {
@@ -63,7 +75,9 @@ test('First look and Library share a single decision without a filename grant', 
           ino: info.ino,
           mode: info.mode,
           modified: info.mtimeMs,
-          attributes: execFileSync('/usr/bin/xattr', ['-lx', path], { encoding: 'utf8' })
+          attributes: large
+            ? ''
+            : execFileSync('/usr/bin/xattr', ['-lx', path], { encoding: 'utf8' })
         };
       })
     );
@@ -84,6 +98,84 @@ test('First look and Library share a single decision without a filename grant', 
       animations: 'disabled'
     });
   };
+  async function grants(path: string) {
+    const response = await request.get(path);
+    expect(response.ok()).toBeTruthy();
+    const ws = await response.json();
+    expect(ws.mcp_bindings?.length).toBeGreaterThan(0);
+    return createHash('sha256')
+      .update(JSON.stringify([ws.mcp_bindings, ws.toolboxes, ws.toolbox_assignments]))
+      .digest('hex');
+  }
+  const calls: string[][] = [];
+  if (large) {
+    expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
+    stop = await startJanitorBuildModel({
+      documentsReply: folders => {
+        calls.push(folders);
+        if (folders.length === 2)
+          return {
+            observation: `${folders[0]} and ${folders[1]} look related.`,
+            question: 'Do you search by subject?',
+            next: [1],
+            groups: [
+              {
+                name: 'Selected pair',
+                folders: [1, 2],
+                reason: `${folders[0]} has the same subject as ${folders[1]}.`
+              }
+            ]
+          };
+        const group = (name: string, labels: string[], why: string) => {
+          const ids = labels.map(label => folders.findIndex(f => f.endsWith(label)) + 1);
+          return { name, folders: ids, reason: `${folders[ids[0] - 1]} ${why}` };
+        };
+        const later = folders.findIndex((f, i) => i >= 8 && f.slice(5) === folders[0].slice(5));
+        return {
+          observation: `${folders[0]} is a recurring name.`,
+          question: 'Do you search by year?',
+          next: [1],
+          groups:
+            phase === 'large'
+              ? [
+                  group(
+                    'Music Production',
+                    music,
+                    'and the other tools are used for music production.'
+                  ),
+                  group('Travel', ['Flights', 'Hotels'], 'and accommodation are travel bookings.'),
+                  group('Tax Records', ['Tax Returns', 'W2'], 'and wage forms are tax records.')
+                ]
+              : [
+                  {
+                    name: 'Across batches',
+                    folders: [1, later + 1],
+                    reason: `${folders[0]} and ${folders[later]} have the same subject.`
+                  }
+                ]
+        };
+      }
+    });
+  }
+  if (phase === 'discovery') {
+    const group = (name: string, members: string[], reason: string) => ({
+      name,
+      folders: members.map(f => names.indexOf(f) + 1),
+      reason
+    });
+    stop = await startJanitorBuildModel({
+      nonBuildReply: {
+        observation: 'FabFilter and Pro Tools are music tools.',
+        question: 'Do you look for instruments together?',
+        next: [1],
+        groups: [
+          group('Music Production', music, 'FabFilter and Pro Tools are music tools.'),
+          group('Travel', ['Flights', 'Hotels'], 'Flights and Hotels are bookings.'),
+          group('Tax Records', ['Tax Returns', 'W2'], 'Tax Returns and W2 refer to tax forms.')
+        ]
+      }
+    });
+  }
   if (musicFixture) {
     expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
     const ids = music.map(name => names.indexOf(name) + 1);
@@ -96,13 +188,211 @@ test('First look and Library share a single decision without a filename grant', 
       }
     });
   }
+  if (phase === 'continue') {
+    const overview = page.locator('[data-interior="documents"]');
+    const requests: string[] = [];
+    page.on('request', r => {
+      if (r.url().endsWith('/documents-first-look')) requests.push(r.postDataJSON().action);
+    });
+    const before = JSON.parse(await readFile(join(base, 'synthetic-state.json'), 'utf8'));
+    await page.goto('/workspaces/documents?mode=details');
+    await overview.getByRole('button', { name: /Resume discovery/ }).press('Enter');
+    await expect(library.getByLabel('Collection name')).toHaveValue('Tax Records');
+    await expect(library.locator('.collection-queue')).toContainText('TravelSkipped');
+    expect(calls).toHaveLength(0);
+    expect(requests).toEqual(['collection']);
+    await layout(library, 390, 'dark', 'large-resume');
+    await layout(library, 390, 'light', 'large-resume');
+    await layout(library, 1280, 'light', 'large-resume');
+    await layout(library, 1280, 'dark', 'large-resume');
+    const shelves = library.locator('[data-room="shelves"]');
+    const status = library.getByLabel('Folder status');
+    const search = library.getByLabel('Search ungrouped folders');
+    const boxes = library.locator('.ungrouped-list input');
+    await shelves.click();
+    await lib('Ungrouped · 497').press('Enter');
+    await expect(search).toBeFocused();
+    await expect(status).toContainText('Pending review · 2');
+    await expect(status).toContainText('Not yet checked · 404');
+    await expect(status).toContainText('Left separate · 3');
+    await expect(status).toContainText('No match found · 88');
+    await status.selectOption('unchecked');
+    await expect(boxes).toHaveCount(50);
+    await boxes.first().press('Space');
+    await lib('Next').press('Enter');
+    await expect(library).toContainText('51–100 of 404');
+    await boxes.first().check();
+    await status.selectOption('separate');
+    await search.fill('PRO TOOLS');
+    await expect(boxes).toHaveCount(1);
+    await expect(library).toContainText('2 selected · 2 not shown');
+    await layout(library, 390, 'dark', 'ungrouped');
+    await layout(library, 390, 'light', 'ungrouped');
+    await layout(library, 1280, 'dark', 'ungrouped');
+    await layout(library, 1280, 'light', 'ungrouped');
+    await lib('Ask manager').click();
+    await expect(library.locator('.ungrouped-list li')).toHaveCount(2);
+    await lib('Cancel').press('Enter');
+    await expect(lib('Ask manager')).toBeFocused();
+    await lib('Create collection').click();
+    await library.getByLabel('Collection name').fill('My selection');
+    await lib('Save collection').press('Enter');
+    await expect(library.getByRole('heading', { name: 'My selection' })).toBeVisible();
+    await expect(library.locator('article')).toHaveCount(2);
+    await shelves.click();
+    await lib('Ungrouped · 495').click();
+    await status.selectOption('separate');
+    await search.fill('Pro Tools');
+    await boxes.check();
+    await lib('Add to existing collection').click();
+    await library.getByLabel('Existing folder collection').selectOption({ label: 'My selection' });
+    await lib('Add folders').press('Enter');
+    await expect(library.locator('article')).toHaveCount(3);
+    await expect(library).toContainText('Ungrouped · 494');
+    await shot('ungrouped-add');
+    await lib('Undo').click();
+    await expect(library.locator('article')).toHaveCount(2);
+    await lib('Undo').click();
+    await expect(library).toContainText('Collection creation undone.');
+    await expect(status).toContainText('All statuses · 497');
+    await shelves.click();
+    await library.getByRole('button', { name: /Resume discovery/ }).click();
+    await expect(library.getByLabel('Collection name')).toHaveValue('Tax Records');
+    expect(calls).toHaveLength(0);
+    await lib('Save collection').click();
+    await expect(library).toContainText('8 of 500 folders reviewed by you');
+    for (const title of ['Studio tools', 'Tax Records']) {
+      await library.getByRole('searchbox').fill(title);
+      await library.getByRole('searchbox').press('Enter');
+      await lib(title).click();
+      await expect(library.getByRole('heading', { name: title })).toBeVisible();
+    }
+    await lib('Edit collection').click();
+    await library.getByLabel('Collection name').fill('Tax files');
+    await lib('Save changes').click();
+    await expect(library.getByRole('heading', { name: 'Tax files' })).toBeVisible();
+    await lib('Undo').click();
+    await expect(library.getByRole('heading', { name: 'Tax Records' })).toBeVisible();
+    await expect(library.locator('.collection-queue')).toContainText('Studio toolsSaved');
+    await lib('List next page').click();
+    await expect(library).toContainText('1000 names listed · 96 checked by manager');
+    const review = library.getByText('Review saved names with the manager’s model');
+    await review.click();
+    await expect(library).toContainText('Includes 8 earlier names');
+    await shot('batch-consent');
+    await lib('Not now').click();
+    expect(calls).toHaveLength(0);
+    expect(requests).not.toContain('review_names');
+    await review.click();
+    await lib('Review saved names').press('Enter');
+    await expect(library.getByLabel('Collection name')).toHaveValue('Across batches');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toHaveLength(96);
+    expect(calls[0].slice(0, 8)).toEqual(before.reused);
+    await expect(library).toContainText('1000 names listed · 184 checked by manager');
+    const later = calls[0].find((f, i) => i >= 8 && f.slice(5) === calls[0][0].slice(5))!;
+    expect(before.listed).not.toContain(later);
+    await lib('Save collection').click();
+    await expect(lib(`Show ${later} in Files`)).toBeVisible();
+    await lib('List next page').click();
+    await expect(library).toContainText('1200 names listed · 184 checked by manager');
+    await expect(lib('List next page')).toHaveCount(0);
+    await library
+      .locator('.collection-queue')
+      .getByRole('button', { name: /Across batches/ })
+      .click();
+    await lib(`Show ${later} in Files`).click();
+    const original = page.getByRole('treeitem', { name: later, exact: true });
+    await expect(original).toHaveAttribute('aria-selected', 'true');
+    await expect(original).toHaveAttribute('aria-expanded', 'false');
+    await shot('later-page-files');
+    await page.getByRole('button', { name: 'Overview', exact: true }).first().click();
+    const link = overview.getByRole('button', { name: /Folder collection.*Across batches/ });
+    await link.click();
+    await expect(lib(`Show ${later} in Files`)).toBeVisible();
+    await shelves.click();
+    await library.getByRole('button', { name: /^Ungrouped ·/ }).click();
+    await status.selectOption('unchecked');
+    await search.fill('Spare');
+    const pair = await library.locator('.ungrouped-list label span').allTextContents();
+    await boxes.nth(0).check();
+    await boxes.nth(1).check();
+    await lib('Ask manager').click();
+    await shot('ungrouped-consent');
+    expect(calls).toHaveLength(1);
+    await lib('Review selected names').press('Enter');
+    await expect(library.getByLabel('Collection name')).toHaveValue('Selected pair');
+    await expect(library).toContainText('1200 names listed · 186 checked by manager');
+    expect(calls[1]).toEqual(pair.slice(0, 2));
+    await lib('Skip').click();
+    await expect(library.locator('.collection-queue')).toContainText('Selected pairSkipped');
+    await expect(library.locator('.collection-queue')).toContainText('TravelSkipped');
+    await shelves.click();
+    await lib('Across batches').click();
+    await expect(lib(`Show ${later} in Files`)).toBeVisible();
+    expect(await metadata()).toEqual(before.metadata);
+    expect(await grants(before.workspace)).toEqual(before.grants);
+    expect(await (await request.get(`${before.workspace}/memory`)).text()).toEqual(before.memory);
+    expect(
+      await (
+        await request.get('/api/file-search/sources', { headers: { 'X-Ori-Search': '1' } })
+      ).json()
+    ).toEqual([]);
+    const path = join(root, later);
+    await rename(path, path + '-old');
+    await mkdir(path);
+    try {
+      await lib(`Show ${later} in Files`).click();
+      await expect(library).toContainText('unavailable');
+      await lib('Close').click();
+      await link.click();
+      await expect(library).toContainText(`${later} · unavailable`);
+      await expect(lib(`Show ${later} in Files`)).toHaveCount(0);
+      await shot('later-page-replaced');
+    } finally {
+      await rmdir(path);
+      await rename(path + '-old', path);
+    }
+    expect(calls).toHaveLength(2);
+    return;
+  }
+  if (phase === 'resume') {
+    await page.goto('/workspaces/documents?mode=details');
+    await page
+      .getByRole('button', { name: /Resume discovery/ })
+      .first()
+      .press('Enter');
+    await expect(library.getByLabel('Collection name')).toHaveValue('Tax Records');
+    await expect(library.locator('.collection-queue')).toContainText('TravelSkipped');
+    await expect(library).toContainText('6 of 9 folders reviewed by you');
+    await library.getByText('Ungrouped · 6').click();
+    for (const name of ['Pro Tools', 'Flights', 'Hotels', 'W2', 'Tax Returns', 'Other'])
+      await expect(library.locator('.discovery-progress li', { hasText: name })).toHaveCount(1);
+    await shot('resume');
+    await lib('Finish later').click();
+    await page
+      .locator('[data-interior="documents"]')
+      .getByRole('button', { name: /Folder collection.*Studio/ })
+      .click();
+    await library.locator('[data-room="shelves"]').click();
+    await library.getByRole('button', { name: /Resume discovery/ }).press('Enter');
+    await expect(library.getByLabel('Collection name')).toHaveValue('Tax Records');
+    await lib('Save collection').click();
+    await expect(library).toContainText('8 of 9 folders reviewed by you');
+    await shot('resume-saved');
+    return;
+  }
   if (phase === 'restart') {
     await page.goto('/workspaces/documents?mode=details');
     const overview = page.locator('[data-interior="documents"]');
     const shortcut = overview.locator('[data-interior-action="collection"]');
     await expect(shortcut).toContainText('Music Production');
-    await shortcut.scrollIntoViewIfNeeded();
-    await overview.screenshot({ path: `${evidence}/overview.png` });
+    // Hydration can replace the entire room between resolving the locator
+    // and capturing it. Retry the read-only capture, never the action.
+    await expect(async () => {
+      await expect(shortcut).toBeVisible();
+      await overview.screenshot({ path: `${evidence}/overview.png` });
+    }).toPass({ timeout: 10000 });
     const opened = page.waitForResponse(
       r =>
         r.url().endsWith('/documents-first-look') &&
@@ -212,7 +502,7 @@ test('First look and Library share a single decision without a filename grant', 
     return;
   }
   await freshGuidedHQ(request);
-  if (musicFixture) {
+  if (musicFixture || phase === 'discovery' || large) {
     const model = await request.post('/api/settings/system-model', {
       data: { provider: 'lmstudio', model: 'ori-synthetic-model' }
     });
@@ -220,7 +510,7 @@ test('First look and Library share a single decision without a filename grant', 
   }
   await mkdir(root);
   for (const name of names) await mkdir(join(root, name));
-  await writeFile(join(root, 'Loose.txt'), 'Synthetic document', { flag: 'wx' });
+  if (!large) await writeFile(join(root, 'Loose.txt'), 'Synthetic document', { flag: 'wx' });
   const originals = await metadata();
   const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
   async function quick(action: string, fields = {}) {
@@ -251,11 +541,116 @@ test('First look and Library share a single decision without a filename grant', 
   await Promise.all([page.waitForEvent('load'), button('Start first look').click()]);
   await manager.click();
   await expect(card).toContainText('folders not listed inside');
-  if (phase === 'unrelated') {
+  if (large) {
+    await expect(card).toContainText('500 names listed · 96 checked by manager');
+    await expect(card.getByLabel('Collection name')).toHaveValue('Music Production');
+    const data = (await (await request.get(`${workspace}/folder-manager-draft`)).json()).first_look;
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toHaveLength(96);
+    const memory = await request.get(`${workspace}/memory`);
+    expect(memory.ok()).toBeTruthy();
+    await writeFile(
+      join(base, 'synthetic-state.json'),
+      JSON.stringify({
+        workspace,
+        metadata: originals,
+        grants: await grants(workspace),
+        memory: await memory.text(),
+        listed: data.folders,
+        reused: calls[0].slice(0, 8)
+      }),
+      { flag: 'wx', mode: 0o600 }
+    );
+    await layout(card, 390, 'light', 'large-first');
+    await layout(card, 390, 'dark', 'large-first');
+    await layout(card, 1280, 'dark', 'large-first');
+    await layout(card, 1280, 'light', 'large-first');
+    await card.getByLabel('Collection name').fill('Studio tools');
+    await card
+      .locator('fieldset')
+      .getByLabel(/Pro Tools/)
+      .filter({ visible: true })
+      .uncheck();
+    await button('Save collection').press('Enter');
+    await expect(card).toContainText('4 of 500 folders reviewed by you');
+    await card
+      .locator('.collection-queue')
+      .getByRole('button', { name: /Travel/ })
+      .press('Enter');
+    await button('Skip').click();
+    await expect(card).toContainText('6 of 500 folders reviewed by you');
+    await card.getByText('Ungrouped · 497').click();
+    const excluded = calls[0].find(f => f.endsWith('Pro Tools'))!;
+    for (const name of [excluded, ...data.suggestions[1].folders])
+      await expect(card.locator('.discovery-progress li', { hasText: name })).toHaveCount(1);
+    await shot('large-skipped');
+    await button('Finish later').press('Enter');
+    await expect(card).not.toBeVisible();
+    expect(calls).toHaveLength(1);
+    return;
+  }
+  if (phase === 'discovery') {
+    for (const title of ['Music Production', 'Travel', 'Tax Records'])
+      await expect(card).toContainText(title);
+    const select = (name: string) =>
+      card.locator('.collection-queue').getByRole('button', { name });
+    await select('Travel').press('Enter');
+    await expect(card).toContainText('Flights and Hotels are bookings.');
+    await expect(card.getByLabel('Collection name')).toHaveCount(1);
+    await shot('discovery');
+    await button('Skip').click();
+    await expect(select('Travel')).toContainText('Skipped');
+    await select('Tax Records').click();
+    await button('Save collection').click();
+    await expect(select('Tax Records')).toContainText('Saved');
+    await select('Music Production').click();
+    await card.getByLabel('Collection name').fill('Studio');
+    await card.locator('fieldset').getByLabel('Pro Tools').uncheck();
+    await button('Save collection').press('Enter');
+    await expect(select('Studio')).toContainText('Saved');
+    await shot('independent');
+    await button('Open collection').click();
+    await expect(library.locator('article')).toHaveCount(3);
+    await library.locator('[data-room="shelves"]').click();
+    await lib('Tax Records').click();
+    await expect(library.locator('article')).toHaveCount(2);
+    await lib('Edit collection').click();
+    await library.getByLabel('Collection name').fill('Taxes');
+    await lib('Save changes').click();
+    await expect(library.getByRole('heading', { name: 'Taxes' })).toBeVisible();
+    await lib('Undo').click();
+    await expect(library.getByRole('heading', { name: 'Tax Records' })).toBeVisible();
+    await expect(library.locator('.collection-queue')).toContainText('Studio');
+    await shot('independent-undo');
+    await lib('Undo').click();
+    await expect(library.getByLabel('Collection name')).toHaveValue('Tax Records');
+    await lib('Finish later').press('Enter');
+    await expect(library).not.toBeVisible();
+  } else if (phase === 'unrelated') {
     await expect(card).toContainText('No collection suggested');
     await expect(button('Save collection')).toHaveCount(0);
     await shot('no-suggestion');
-    await button('Finish').click();
+    await card.getByText(`Ungrouped · ${names.length}`).click();
+    await expect(card.locator('.discovery-progress li')).toHaveCount(6);
+    await button('Browse Ungrouped').press('Enter');
+    await expect(library.getByLabel('Folder status')).toContainText(
+      `Not yet checked · ${names.length}`
+    );
+    await library.getByRole('checkbox', { name: /Photos/ }).check();
+    await library.getByRole('checkbox', { name: /Drawings/ }).check();
+    await lib('Ask manager').click();
+    await lib('Review selected names').click();
+    await expect(library).toContainText(/No model (is|was) configured/);
+    await expect(library.getByRole('checkbox', { checked: true })).toHaveCount(2);
+    await lib('Create collection').click();
+    await library.getByLabel('Collection name').fill('Illustrations');
+    await lib('Save collection').click();
+    await expect(library.getByRole('heading', { name: 'Illustrations' })).toBeVisible();
+    await expect(library.locator('article')).toHaveCount(2);
+    await lib('Undo').click();
+    await expect(library.getByLabel('Folder status')).toContainText(
+      `Not yet checked · ${names.length}`
+    );
   } else if (phase === 'unavailable') {
     await expect(card).toContainText('Library unavailable');
     await expect(button('Save collection')).toHaveCount(0);
@@ -283,6 +678,9 @@ test('First look and Library share a single decision without a filename grant', 
     await expect(library).toContainText('No documents available');
     await expect(lib('Music Production')).toHaveCount(0);
     await expect(lib('Review First look')).toHaveCount(0);
+    await lib(`Ungrouped · ${names.length}`).click();
+    await library.getByLabel('Folder status').selectOption('separate');
+    await expect(library.getByRole('checkbox')).toHaveCount(4);
   } else if (phase === 'conversion') {
     const draft = await (await request.get(`${workspace}/folder-manager-draft`)).json();
     const kept = await request.post(`${workspace}/documents-first-look`, {

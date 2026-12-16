@@ -462,6 +462,9 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		if program.TagKinds != nil {
 			view.Additions = append(view.Additions, providerUpgradeTagKindsAddition(program.TagKinds))
 		}
+		if program.AddsExperience {
+			view.Additions = append(view.Additions, "Adds guided setup and a new Overview. Ori uses your saved priorities and session notes to suggest a next step privately. You review changes before saving.")
+		}
 		if program.AddsProjectSheet {
 			view.Additions = append(view.Additions, providerUpgradeProjectSheetAddition(program.ProjectSheetNounPlural))
 		}

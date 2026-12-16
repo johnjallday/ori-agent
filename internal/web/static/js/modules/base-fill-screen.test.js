@@ -198,7 +198,7 @@ function fakeFetch(summaries) {
   return { fetchImpl, calls };
 }
 
-async function opened(summaries, { doc = fakeDoc() } = {}) {
+async function opened(summaries, { doc = fakeDoc(), overview = false } = {}) {
   const fetch = fakeFetch(summaries);
   const screen = mountBaseFillScreen({
     workspaceId: 'b1',
@@ -206,7 +206,7 @@ async function opened(summaries, { doc = fakeDoc() } = {}) {
     fetchImpl: fetch.fetchImpl,
     doc
   });
-  doc.dispatchEvent(new CustomEvent(OPEN_FILL_EVENT, { detail: { workspaceId: 'b1' } }));
+  doc.dispatchEvent(new CustomEvent(OPEN_FILL_EVENT, { detail: { workspaceId: 'b1', overview } }));
   await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
   return { doc, screen, dialog: doc.body.children[0], ...fetch };
@@ -364,4 +364,24 @@ test('stop listens no more', async () => {
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(doc.body.children[0].open, false);
   assert.equal(doc.events.length, before + 1);
+});
+
+test('only a live Overview question can defer the shared Map offer', async () => {
+  const summary = { ...offer, fill_question: { rows: 7, not_read: [{ count: 1, name: 'Logic' }] } };
+  const { dialog, calls, doc } = await opened([summary], { overview: true });
+  assert.match(texts(dialog).join(' '), /1 Logic song/);
+  await press(dialog, 'Not now');
+  assert.deepEqual(
+    calls.filter(([method]) => method === 'POST').map(c => c[1]),
+    ['/song-details/offer']
+  );
+  assert.ok(doc.events.includes('ori:base-learning-answered'));
+  for (const changed of [offer, { ...summary, fill_reader: 'Changed reader' }]) {
+    const stale = await opened([summary, changed], { overview: true });
+    await press(stale.dialog, 'Allow');
+    assert.equal(
+      stale.calls.some(([m]) => m === 'POST'),
+      false
+    );
+  }
 });

@@ -72,12 +72,14 @@ func TestProjectCardTagKindsAreAccepted(t *testing.T) {
 	if err != nil || string(encoded) != `{"id":"tags","label":"Tags","kind":"tags"}` {
 		t.Fatalf("snapshot tags field = %s (%v)", encoded, err)
 	}
-	// Advertised after every feature before it; only home_project_teams_v1
-	// (plain-song-team) came later.
+	// Host features are append-only. Preserve the existing tag and team order
+	// when advertising support for provider-defined Base experiences.
 	features := HostFeatures()
-	if index := slices.Index(features, HostFeatureProjectCardTagKindsV1); index != len(features)-2 ||
-		features[len(features)-1] != HostFeatureHomeProjectTeamsV1 || !HostSupportsFeatures(contribution.RequiresHostFeatures) {
-		t.Fatalf("this build does not advertise %s before %s, last: %v", HostFeatureProjectCardTagKindsV1, HostFeatureHomeProjectTeamsV1, features)
+	tail := []string{HostFeatureProjectCardTagKindsV1, HostFeatureHomeProjectTeamsV1,
+		HostFeatureHomeSetupIntroV1, HostFeatureHomeOverviewV1, HostFeatureHomeManagerActionsV1}
+	if index := slices.Index(features, HostFeatureProjectCardTagKindsV1); index < 0 ||
+		!slices.Equal(features[index:], tail) || !HostSupportsFeatures(contribution.RequiresHostFeatures) {
+		t.Fatalf("expected host feature suffix %v, got %v", tail, features)
 	}
 }
 

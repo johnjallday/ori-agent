@@ -29,6 +29,11 @@ func TestEverydayDocumentsDraftRequiresLocalOwnerButNotLibrary(t *testing.T) {
 	if draft().Code != http.StatusNoContent || post(`{"action":"dismiss"}`).Code != http.StatusForbidden {
 		t.Fatal("non-local request admitted")
 	}
+	for _, action := range []string{"list_more", "review_names", "review_selected", "collection", "create_collection", "save_collection", "undo_collection"} {
+		if post(`{"action":"`+action+`"}`).Code != http.StatusForbidden {
+			t.Fatal("non-local report action", action)
+		}
+	}
 	local = true
 	w := draft()
 	var result struct {
@@ -43,12 +48,12 @@ func TestEverydayDocumentsDraftRequiresLocalOwnerButNotLibrary(t *testing.T) {
 	if h.DocumentsLibrarian(t.Context(), userprofile.LocalUserID, id) != "" {
 		t.Fatal("a metadata manager gained Library authority")
 	}
-	for _, body := range []string{`{"action":"read_once"}`, `{"action":"review_read","approval":"replay"}`, `{"action":"keep","approval":"replay"}`, `{"action":"list","path":"/"}`} {
+	for _, body := range []string{`{"action":"read_once"}`, `{"action":"review_read","approval":"replay"}`, `{"action":"keep","approval":"replay"}`, `{"action":"list","path":"/"}`, `{"action":"list_more","cursor":500}`, `{"action":"review_names","collection_id":"foreign"}`, `{"action":"collection","suggestion_id":"mixed"}`} {
 		if w := post(body); w.Code != http.StatusBadRequest || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("mixed or unrecognized choice %s: %d", body, w.Code)
 		}
 	}
-	for _, action := range []string{"collection", "locate_folder", "save_collection", "convert_group", "edit_collection", "remove_collection", "undo_collection"} {
+	for _, action := range []string{"collection", "locate_folder", "review_selected", "create_collection", "save_collection", "convert_group", "edit_collection", "remove_collection", "undo_collection"} {
 		if post(`{"action":"`+action+`"}`).Code != http.StatusForbidden {
 			t.Fatal("metadata-only manager admitted to Library", action)
 		}

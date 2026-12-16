@@ -49,7 +49,10 @@
           "plugin_dashboard_home_fill_v1",
           "home_display_words_v1",
           "project_card_tag_kinds_v1",
-          "home_project_teams_v1"
+          "home_project_teams_v1",
+          "home_setup_intro_v1",
+          "home_overview_v1",
+          "home_manager_actions_v1"
         ]
       }
     },
@@ -86,6 +89,42 @@
       "items": { "$ref": "#/$defs/assistantProgramHome" }
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "required": ["assistant_program_homes"],
+        "properties": {
+          "assistant_program_homes": { "contains": { "required": ["experience"] } }
+        }
+      },
+      "then": {
+        "required": ["requires_host_features"],
+        "properties": {
+          "requires_host_features": {
+            "allOf": [
+              { "contains": { "const": "home_setup_intro_v1" } },
+              { "contains": { "const": "home_overview_v1" } },
+              { "contains": { "const": "home_manager_actions_v1" } }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "description": "A Base's own project team has no capabilities. Ori verifies the team and its attachment against the blueprint.",
+      "if": {
+        "properties": {
+          "blueprints": { "contains": { "properties": { "capabilities": { "maxItems": 0 } } } }
+        }
+      },
+      "then": {
+        "required": ["requires_host_features"],
+        "properties": {
+          "requires_host_features": { "contains": { "const": "home_project_teams_v1" } }
+        }
+      }
+    }
+  ],
   "$defs": {
     "id": {
       "type": "string",
@@ -619,6 +658,133 @@
         "description": { "type": "string", "minLength": 1, "maxLength": 240 }
       }
     },
+    "homeExperience": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "artwork", "setup_intro", "overview", "manager_actions"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "artwork": {"$ref": "#/$defs/homeArtwork"},
+        "setup_intro": {"$ref": "#/$defs/homeSetupIntro"},
+        "overview": {"$ref": "#/$defs/homeOverview"},
+        "manager_actions": {"$ref": "#/$defs/homeManagerActions"}
+      },
+      "description": "Atomic, host-rendered contribution. Requires home_setup_intro_v1, home_overview_v1 and home_manager_actions_v1. Copy is single-line plain text. No page scripts, permissions or data reads."
+    },
+    "homeArtwork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "alt"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^artwork/[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\\.png$"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "alt": {"type": "string", "minLength": 1, "maxLength": 240}
+      }
+    },
+    "homeSetupIntro": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "intro", "benefits"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1, "maxLength": 120},
+        "intro": {"type": "string", "minLength": 1, "maxLength": 240},
+        "benefits": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 120}
+        }
+      }
+    },
+    "homeOverview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["welcome", "intro", "panels", "active", "recent", "team", "other", "empty", "stages"],
+      "properties": {
+        "welcome": {"type": "string", "minLength": 1, "maxLength": 120},
+        "intro": {"type": "string", "minLength": 1, "maxLength": 240},
+        "panels": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {"type": "string", "enum": ["projects", "team"]}
+        },
+        "active": {"type": "string", "minLength": 1, "maxLength": 120},
+        "recent": {"type": "string", "minLength": 1, "maxLength": 120},
+        "team": {"type": "string", "minLength": 1, "maxLength": 120},
+        "other": {"type": "string", "minLength": 1, "maxLength": 120},
+        "empty": {"type": "string", "minLength": 1, "maxLength": 120},
+        "stages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label"],
+            "properties": {
+              "id": {"type": "string", "enum": ["idea", "writing", "recording", "editing", "mixing", "mastering"]},
+              "label": {"type": "string", "minLength": 1, "maxLength": 40}
+            }
+          }
+        }
+      }
+    },
+    "homeManagerActions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suggestions", "default_goal", "steps"],
+      "properties": {
+        "suggestions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 7,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/homeSuggestion"}
+        },
+        "default_goal": {"type": "string", "minLength": 1, "maxLength": 120},
+        "steps": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 100}
+        }
+      }
+    },
+    "homeSuggestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence", "action", "title", "label"],
+      "properties": {
+        "evidence": {
+          "type": "string",
+          "enum": ["open_goal", "no_active", "recap", "priority", "next_action", "active", "details_available"]
+        },
+        "action": {"type": "string", "enum": ["recap", "choose_active", "plan_session", "review_details"]},
+        "title": {"type": "string", "minLength": 1, "maxLength": 120},
+        "label": {"type": "string", "minLength": 1, "maxLength": 120}
+      },
+      "description": "Declare each supported evidence kind at most once in preference order. Only the host checks the evidence and opens a native review.",
+      "oneOf": [
+        {"properties": {"evidence": {"type": "string", "enum": ["open_goal"]}, "action": {"const": "recap"}}},
+        {
+          "properties": {"evidence": {"type": "string", "enum": ["no_active"]}, "action": {"const": "choose_active"}}
+        },
+        {
+          "properties": {
+            "evidence": {"type": "string", "enum": ["recap", "priority", "next_action", "active"]},
+            "action": {"const": "plan_session"}
+          }
+        },
+        {
+          "properties": {"evidence": {"type": "string", "enum": ["details_available"]}, "action": {"const": "review_details"}}
+        }
+      ]
+    },
     "assistantProgramHome": {
       "type": "object",
       "additionalProperties": false,
@@ -673,7 +839,8 @@
         },
         "home_profile": { "$ref": "#/$defs/homeProfile" },
         "project_card": { "$ref": "#/$defs/projectCard" },
-        "project_sheet": { "$ref": "#/$defs/projectSheet" }
+        "project_sheet": { "$ref": "#/$defs/projectSheet" },
+        "experience": { "$ref": "#/$defs/homeExperience" }
       }
     },
     "projectSheet": {
@@ -945,7 +1112,6 @@
         "skeleton": { "$ref": "#/$defs/relativePath" },
         "capabilities": {
           "type": "array",
-          "minItems": 1,
           "maxItems": 16,
           "items": { "$ref": "#/$defs/id" }
         }

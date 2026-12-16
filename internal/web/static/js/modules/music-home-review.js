@@ -1,3 +1,5 @@
+import { setupIntroElement } from './home-experience.js';
+
 // A decision card, not a second trust report. Always keep the complete host
 // disclosure; only purely descriptive contributions may sit behind Details.
 // Answers the model the owner picked on the step that asks for one
@@ -68,14 +70,62 @@ export function renderBaseSetupPlan(
   copy,
   choice,
   lifecycle,
-  { picture = null, assistantRow = null } = {}
+  { picture = null, assistantRow = null, phase = '' } = {}
 ) {
   const make = maker(doc);
   const plan = choice.plan || {};
   if (choice.notice) copy.append(make('small', choice.notice, 'music-choice-ready'));
-  // The before → after picture, drawn by the caller from the same plan.
+  // A step is just another view of the same digest-bound plan. Trust and
+  // approval belong together, after the team and access comparison.
+  if (!phase || phase === 'intro') {
+    const intro = setupIntroElement(doc, plan.intro);
+    if (intro) copy.append(intro);
+    if (phase === 'intro') {
+      if (!intro) throw new Error('This introduction changed. Review setup again.');
+      copy.append(
+        make(
+          'p',
+          'Your notes, tickets and conversations stay here. Files stay where they are.',
+          'base-guide-note'
+        )
+      );
+      return;
+    }
+  }
   if (picture) copy.append(picture);
-  copy.append(make('p', 'This press', 'music-setup-label'));
+  if (phase === 'team') {
+    if (assistantRow) copy.append(assistantRow);
+    const lead = plan.steps?.find(step => step.kind === 'lead');
+    for (const step of [
+      lead,
+      ...(plan.steps || []).filter(step => step.kind === 'hire' || step.kind === 'songs')
+    ]) {
+      if (!step) continue;
+      const row = make('p', step.detail, 'base-guide-note');
+      if (step.chip) row.append(make('span', step.chip, 'music-setup-chip'));
+      copy.append(row);
+    }
+    if (plan.access) copy.append(make('p', plan.access, 'music-setup-access'));
+    return;
+  }
+  if (phase === 'review') {
+    if (
+      (plan.plugin?.step !== 'none' && !choice.plugin_disclosure) ||
+      (plan.tools?.step && !plan.tools.trust)
+    ) {
+      throw new Error('Plugin details are unavailable. Review setup again.');
+    }
+    if (plan.plugin?.step === 'none') {
+      copy.append(
+        make(
+          'p',
+          [plan.plugin.name, plan.plugin.version, 'Already enabled'].filter(Boolean).join(' · '),
+          'base-guide-plugin'
+        )
+      );
+    }
+  }
+  copy.append(make('p', phase ? 'What Set up Base will do' : 'This press', 'music-setup-label'));
   const steps = make('ol', '', 'music-setup-steps');
   steps.dataset.baseSetupSteps = 'true';
   (plan.steps || []).forEach((step, index) => {

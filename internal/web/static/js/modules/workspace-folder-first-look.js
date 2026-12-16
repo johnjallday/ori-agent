@@ -152,7 +152,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     el('description').textContent = verify
       ? 'Confirm that the linked folder is your current Documents folder. Verification saves its identity; it does not list files, enable search, or start a look.'
       : draft.everyday_documents
-        ? 'I’ll list the top of Documents and ask my configured model to suggest a starting point from those folder and file names. No document contents. No indexing or moves. You choose which folders to list next.'
+        ? 'I’ll list up to 500 top-level entries in Documents and ask my configured model to suggest collections using up to 96 folder and file names (12 KiB). No document contents, indexing or moves. You choose whether to list or review more.'
         : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
     if (draft.look_failure) {
       status.textContent = draft.look_failure;

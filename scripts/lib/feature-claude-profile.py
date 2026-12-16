@@ -1,12 +1,15 @@
 """Provision Ori's local Claude profile; never create or modify a plugin worktree.
 
-The header parser and the identity check here are also the only ones
-plugin-worktrees.py uses to prepare, list and remove those worktrees.
+The header parser, the identity check and the pairing check here are also the
+only ones plugin-worktrees.py uses to plan, prepare, scope, list and remove
+those worktrees, so a preview, a launch and a resume agree on one list.
 """
+import functools
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -56,6 +59,130 @@ def prepared(root, feature):
                for entry in entries)
 
 
+def granted_path(entry):
+    """The absolute directory a profile entry names, or None for anything else."""
+    if not isinstance(entry, str):
+        return None
+    path = os.path.expanduser(entry)
+    return Path(os.path.normpath(path)) if os.path.isabs(path) else None
+
+
+def overlaps(a, b):
+    return a == b or a.is_relative_to(b) or b.is_relative_to(a)
+
+
+def granted_dirs(checkout):
+    """additionalDirectories of a checkout's local Claude profile ([] for none or unreadable)."""
+    profile = Path(checkout) / ".claude/settings.local.json"
+    if profile.is_symlink() or not profile.is_file():
+        return []
+    try:
+        dirs = json.loads(profile.read_text()).get("permissions", {}).get("additionalDirectories", [])
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [entry for entry in dirs if isinstance(entry, str)] if isinstance(dirs, list) else []
+
+
+def ori_checkouts(ori_root):
+    """(path, branch ref) of every checkout of the Ori repository."""
+    found = []
+    for entry in git(ori_root, "worktree", "list", "--porcelain", "-z").split("\0\0"):
+        fields = entry.split("\0")
+        path = next((f.removeprefix("worktree ") for f in fields if f.startswith("worktree ")), "")
+        if path:
+            branch = next((f.removeprefix("branch ") for f in fields if f.startswith("branch ")), "")
+            found.append((Path(path), branch))
+    return found
+
+
+@functools.cache
+def _ancestors():
+    """This process and the ones running it: asking for a pairing is not competing for it."""
+    pids = {os.getpid()}
+    try:
+        table = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=30).stdout
+        parents = {int(pid): int(ppid) for pid, ppid in
+                   (line.split() for line in table.splitlines() if len(line.split()) == 2)}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        parents = {}
+    pid = os.getppid()
+    while pid > 1 and pid not in pids:
+        pids.add(pid)
+        pid = parents.get(pid, 0)
+    return frozenset(str(pid) for pid in pids)
+
+
+@functools.cache
+def _working_directories():
+    """(pid, command, cwd) of every process lsof shows, or None when it cannot tell."""
+    lsof = shutil.which("lsof")
+    if not lsof:
+        return None
+    try:
+        out = subprocess.run([lsof, "-w", "-d", "cwd", "-Fpcn"], capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    rows, pid, command = [], "", ""
+    for line in out.splitlines():
+        tag, value = line[:1], line[1:]
+        if tag == "p":
+            pid, command = value, ""
+        elif tag == "c":
+            command = value
+        elif tag == "n" and value.startswith("/"):
+            rows.append((pid, command, value))
+    # No working directory at all is no answer, never proof that a tree is free.
+    return tuple(rows) or None
+
+
+def occupants(tree):
+    """Other processes whose working directory is inside tree, or None when unknown."""
+    rows = _working_directories()
+    if rows is None:
+        return None
+    mine = _ancestors()
+    return [f"{command or 'a process'} (pid {pid})" for pid, command, cwd in rows
+            if pid not in mine and Path(cwd).is_relative_to(tree)]
+
+
+def grant_conflict(ori_root, feature, root, tree):
+    """Why the Ori checkouts' Claude grants conflict with pairing tree, or None:
+    another checkout grants it, or this feature's profile also reaches the plugin's
+    source checkout, another of its worktrees or a folder above them."""
+    own = "refs/heads/feature/" + feature
+    scopes = (root, root.with_name(root.name + "-worktrees"))
+    for checkout, branch in ori_checkouts(ori_root):
+        for entry in granted_dirs(checkout):
+            path = granted_path(entry)
+            if path is None:
+                continue
+            if path.is_relative_to(tree):
+                if branch != own:
+                    return f"the Claude profile of {checkout} already grants it"
+            elif branch == own and any(overlaps(path, scope) for scope in scopes):
+                return (f"this feature's Claude profile also grants {entry}, which reaches "
+                        f"{root.name} beyond its paired worktree; remove that entry by hand")
+    return None
+
+
+def pairing_problem(ori_root, feature, root, tree):
+    """("blocked" or "in-use", why) when a verified plugin worktree must not be
+    paired now, else None. One writer per worktree: no conflicting grant and no
+    other process working inside it. Checked before a grant is added, never to
+    revoke one."""
+    conflict = grant_conflict(ori_root, feature, root, tree)
+    if conflict:
+        return "blocked", conflict
+    busy = occupants(tree)
+    if busy is None:
+        return "in-use", "lsof could not tell whether another process works in it"
+    if busy:
+        return "in-use", "in use by " + ", ".join(busy)
+    return None
+
+
 def header_names(plan_root, feature):
     """The plugin IDs the plan's header names, or [] when it names none."""
     if not plan_root or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", feature):
@@ -78,7 +205,7 @@ def header_names(plan_root, feature):
     return names
 
 
-def paired_dirs(target, dev):
+def paired_dirs(target, dev, existing=()):
     feature = target.name
     names = header_names(dev, feature)
     if not names:
@@ -95,7 +222,20 @@ def paired_dirs(target, dev):
         if not ok:
             print(f"No Claude grant for {name}: prepare its registered feature/{feature} worktree first.", file=sys.stderr)
             continue
-        dirs.append(str(plugin_tree(root, feature)))
+        tree = plugin_tree(root, feature)
+        if str(tree) in existing:
+            # An earlier grant stays while its identity verifies: the builder
+            # working in it is the one writer it was granted to.
+            dirs.append(str(tree))
+            continue
+        try:
+            problem = pairing_problem(target, feature, root, tree)
+        except (OSError, subprocess.CalledProcessError):
+            problem = ("blocked", "the grants of the other Ori checkouts could not be read")
+        if problem:
+            print(f"No Claude grant for {name}: {problem[1]}.", file=sys.stderr)
+            continue
+        dirs.append(str(tree))
     return dirs
 
 
@@ -103,15 +243,17 @@ def provision(target, dev, mode):
     profile = target / ".claude/settings.local.json"
     if profile.parent.is_symlink() or profile.is_symlink():
         raise ValueError("refusing a symlinked Claude profile or directory")
-    dirs = paired_dirs(target, dev) if mode == "acceptEdits" else []
-    if profile.exists():
-        settings = json.loads(profile.read_text())
+    settings = json.loads(profile.read_text()) if profile.exists() else None
+    existing = []
+    if settings is not None:
         perms = settings.setdefault("permissions", {})
-        if dirs and perms.get("defaultMode") == "bypassPermissions":
-            raise ValueError("refusing to add plugin worktrees in bypassPermissions mode")
         existing = perms.get("additionalDirectories", [])
         if not isinstance(existing, list) or not all(isinstance(p, str) for p in existing):
             raise ValueError("invalid permissions.additionalDirectories in existing local profile")
+    dirs = paired_dirs(target, dev, existing) if mode == "acceptEdits" else []
+    if settings is not None:
+        if dirs and perms.get("defaultMode") == "bypassPermissions":
+            raise ValueError("refusing to add plugin worktrees in bypassPermissions mode")
         managed = {str(plugin_tree(plugin_root(name), target.name)) for name in PLUGINS}
         keep = [d for d in existing if d not in managed or d in dirs]
         updated = keep + [d for d in dirs if d not in keep]

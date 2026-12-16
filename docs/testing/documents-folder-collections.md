@@ -15,13 +15,28 @@ Open http://localhost:18931 as the local owner. Use only the printed sandbox’s
 4. Repeat the correction. **Remember preference** opens editable wording; nothing enters Memory until **Save preference**. Undo the edit and original save to see the suggestion again with the confirmed preference. Try **Correct preference** and **Forget preference**. A preference is not file access.
 5. On a fresh suggestion, **Skip** and reopen. No collection or preference appears. Try a stale editor in another tab; a conflict must not overwrite a newer choice. Rename a synthetic member on disk and put a different folder at the old path. The link must show unavailable, not select the replacement. An old kept group needs an explicit save; conversion preserves its name and exceptions.
 
-One suggestion belongs to one Quick setup report. No automatic grouping of descendants, file moves, Finder tags, recursive scans, indexing or permission changes. Listing a folder’s children and reading a document remain separate choices. Guided, hired and linked reports retain their own entry points.
+## Progressive discovery
+
+1. In a fresh isolated profile, add `Trip A`, `Trip B`, `Trip C`, `Tax A`, `Tax B` and `Tax C` to the example above before starting First look. Without a model, check for a **Local summary**, 12 names listed, zero checked by the manager and three suggestions. Switch between them by keyboard: only one editor should appear.
+2. Rename UAD to **Studio tools**, exclude `UAD Bass` and save. Skip Trip and choose **Finish later**. The four UAD and three Trip folders count as reviewed. **Ungrouped** includes `UAD Bass`, all Trip and Tax folders, and `Invoices`. Overlapping links count each folder once.
+3. From **Overview → Resume discovery** or **Documents Library → Shelves → Resume discovery**, check that Tax is next without another listing or model call. Save Tax. Search for both titles separately. Edit and undo Tax; Studio tools must not change. Trip stays skipped until explicitly undone.
+4. For the 1,200-folder journey run `large` below. **List next page** adds up to 500 entries without sending names. If the directory changes, **Restart listing** keeps earlier decisions and rechecks from the beginning. **Review saved names with the manager’s model → Not now** sends nothing. Explicit review includes the disclosed earlier names within 96 names and 12 KiB. **Show in Files** must select a later-page original collapsed and refuse a replacement.
+
+Discovery never moves, tags, indexes, reads file contents, changes permissions or writes preferences. Listing a folder’s children and reading a document remain separate choices. Guided, hired and linked reports retain their own entry points.
+
+## Ungrouped
+
+1. Open **Documents Library → Shelves → Ungrouped**, or expand **Ungrouped → Browse Ungrouped** in First look. Search across all listed folders, not just the 50 rows on screen. **Pending review** includes open suggestions, **Left separate** includes skips and exclusions, **No match found** covers checked names without a suggestion, and **Not yet checked** covers the rest. An open suggestion takes precedence over an overlapping skip. Opening, filtering and paging send nothing to the model.
+2. Select two folders across filters. Check the hidden count, then **Create collection**. Verify both names before saving. Select one more and choose **Add to existing collection**. Undo the addition and then the creation. Folders return when their last link disappears. A matching pending suggestion can be saved directly; creating from a skipped set does not undo that skip.
+3. Select two names and choose **Ask manager → Cancel**. No request should run. **Review selected names** sends only the displayed selection, including any previously checked names, with no extra context. No model? The selection stays available for manual grouping. The isolated `large` journey checks the two-name request and unchanged Memory, access and originals. There is no need to empty Ungrouped.
 
 ## Repeatable Chromium journeys
 
-Stop the manual demo first. Run separately with ports 18931 and 8940 free. The music and skip journeys use the local scripted model fixture, not an external provider. The music journey restarts the real server against the same split profile. Screenshots go to `tasks/evidence-documents-folder-collections/`.
+Stop the manual demo first. Run separately with ports 18931 and 8940 free. The music, skip, discovery and large journeys use a local scripted model fixture, not an external provider. Music, discovery and large restart the real server against the same split profile. The large journey checks Music Production, Travel and Tax Records, then a collection spanning two batches. Screenshots go to `tasks/evidence-progressive-collection-discovery/`.
 
 ```sh
+./scripts/e2e-documents-collections.sh 18931 large
+./scripts/e2e-documents-collections.sh 18931 discovery
 ./scripts/e2e-documents-collections.sh 18931 music
 ./scripts/e2e-documents-collections.sh 18931 conversion
 ./scripts/e2e-documents-collections.sh 18931 skip

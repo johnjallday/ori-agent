@@ -1,10 +1,11 @@
 import { chromeText as text } from './workspace-command-chrome.js';
+import { experienceHTML, bindExperience } from './home-experience.js';
 import { linkedAgents, placesLine } from './linked-agents.js';
 import { interiorHTML, bindInterior } from './workspace-interior.js';
 
 // Presentation and delegation only. Agent, member, work and resource state stay
 // with WorkspaceCommandView and WorkspaceDetailPage's canonical owners.
-export function compactTeamHTML(c) {
+export function compactTeamHTML(c, title = 'Team', shared = null) {
   let groups;
   try {
     groups = c.agentGroups().agents;
@@ -29,6 +30,13 @@ export function compactTeamHTML(c) {
     onlyRole.primary &&
     onlyRole.state === 'filled' &&
     onlyRole.agent?.name === agents[0].name;
+  const assistants = shared?.filter(name => !agents.some(agent => agent.name === name)) || [];
+  const sharedRows = assistants
+    .map(
+      name =>
+        `<li class="home-experience-shared"><span aria-hidden="true">${text(Array.from(name)[0])}</span><span><strong>${text(name)}</strong><small>Shared assistant</small></span></li>`
+    )
+    .join('');
   const rows = agents
     .map(
       agent =>
@@ -45,13 +53,14 @@ export function compactTeamHTML(c) {
             : (agent.entry ? entryLabel : '') + (agent.role?.label || 'Agent')
         ) +
         '</small></span><span>' +
-        text(agent.status?.label || 'Unknown') +
+        text(shared ? '' : agent.status?.label || 'Unknown') +
         '</span></button></li>'
     )
     .join('');
   return (
-    '<section class="ws-cmd-team" aria-labelledby="ws-cmd-team-title"><header><h3 id="ws-cmd-team-title">Team' +
-    (unknown ? '' : ' <span>' + agents.length + '</span>') +
+    '<section class="ws-cmd-team" aria-labelledby="ws-cmd-team-title"><header><h3 id="ws-cmd-team-title">' +
+    text(title) +
+    (unknown ? '' : ' <span>' + (agents.length + assistants.length) + '</span>') +
     '</h3>' +
     '<button type="button" class="ws-cmd-agent-action" data-cmd-team-toggle aria-expanded="' +
     Boolean(c.teamExpanded && !unknown) +
@@ -62,8 +71,8 @@ export function compactTeamHTML(c) {
     '</button></header>' +
     (unknown
       ? '<p>Team information is not yet available.</p>'
-      : rows
-        ? '<ul class="ws-cmd-team-list">' + rows + '</ul>'
+      : rows || sharedRows
+        ? '<ul class="ws-cmd-team-list">' + rows + sharedRows + '</ul>'
         : c.teamExpanded
           ? ''
           : '<div class="ws-cmd-team-empty">' +
@@ -71,9 +80,11 @@ export function compactTeamHTML(c) {
             '</div>') +
     (c.teamExpanded && !unknown
       ? '<section class="ws-cmd-garrison">' + c.renderGarrison() + '</section>'
-      : compactLead
-        ? '<p>1 of 1 role filled</p>'
-        : c.roleRosterHostHTML()) +
+      : shared && agents.length
+        ? ''
+        : compactLead
+          ? '<p>1 of 1 role filled</p>'
+          : c.roleRosterHostHTML()) +
     linkedTeamHTML(c) +
     '</section>'
   );
@@ -237,17 +248,32 @@ export function capabilityAccessHTML(c) {
 }
 
 export function overviewHTML(c) {
-  return (
-    '<div class="ws-cmd-layout ws-cmd-overview"><main class="ws-cmd-main">' +
+  const main =
+    '<main class="ws-cmd-main">' +
     interiorHTML(c) +
     c.firstFolderHTML() +
     c.renderMissionPanel() +
     c.renderFollowUpsHost() +
     linkedWorkspacesHTML(c) +
-    '</main><aside class="ws-cmd-context">' +
+    '</main>';
+  const context = conversationsHTML(c) + capabilityAccessHTML(c);
+  // Keep the workspace's canonical controls mounted with their usual owners.
+  const experience = experienceHTML(
+    c,
+    title => compactTeamHTML(c, title, c.homeExperience.shared || []),
+    '<div class="ws-cmd-layout home-experience-more">' +
+      main +
+      '<aside class="ws-cmd-context">' +
+      context +
+      '</aside></div>'
+  );
+  if (experience) return experience;
+  return (
+    '<div class="ws-cmd-layout ws-cmd-overview">' +
+    main +
+    '<aside class="ws-cmd-context">' +
     compactTeamHTML(c) +
-    conversationsHTML(c) +
-    capabilityAccessHTML(c) +
+    context +
     '</aside></div>'
   );
 }
@@ -265,6 +291,7 @@ export function captureOverview(c) {
     c.detachmentPickerDraft = { value: choice.value, focused: choice === active };
   if (!active || !c.container?.contains?.(active)) return;
   for (const attribute of [
+    'data-home-press',
     'data-cmd-team-agent',
     'data-cmd-team-toggle',
     'data-cmd-conversation',
@@ -294,6 +321,7 @@ export function bindOverview(c) {
   if (c.viewMode !== 'details' || c.isPersonalHQ()) return;
   const root = c.container?.querySelector?.('.ws-cmd-overview');
   if (!root) return;
+  bindExperience(c, root);
   const focus = c.overviewFocus;
   if (focus?.menu)
     root.querySelector('[data-cmd-add-workspace] summary')?.focus?.({ preventScroll: true });

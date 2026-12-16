@@ -1,6 +1,15 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+  realpathSync
+} from 'node:fs';
+import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
 import { confirmCreatorFinalAction } from './helpers/confirm-reviewed-creation';
 import { goToFiles } from './helpers/home-destination';
 import {
@@ -201,7 +210,11 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   const teamRole: string = teamTemplate?.assistant_project?.roles?.[0]?.label || '';
   const teamNoun = String(upgradeCard?.noun_plural || 'projects').toLowerCase();
   const addsTeam = addedTeam !== undefined;
+  const addsExperience = Boolean(
+    !homeDeclaration(PLUGIN_PATH).experience && homeDeclaration(UPGRADE_PATH).experience
+  );
   const adds =
+    addsExperience ||
     addsTeam ||
     addsProfile ||
     addsWords ||
@@ -289,6 +302,9 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     await expect(page.locator('#homeProfilePanel')).toBeHidden();
   }
 
+  const verifyOriginal =
+    addsExperience && VERSION === '0.14.0' ? await populateForExperience(request, home.id) : null;
+  if (verifyOriginal) await verifyOriginal(false);
   swapInstalledExport();
 
   // On the Plugins page, Update reviews the Home upgrade in place: no
@@ -323,6 +339,7 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   await expect(dialog).toBeHidden();
   expect(await installedVersion(request)).toBe(VERSION);
   expect((await json(await request.get(programURL))).declaration.station_name).toBe(oldType);
+  if (verifyOriginal) await verifyOriginal(false);
 
   // The Home's own link (older refusals and other surfaces still use it)
   // opens the same review of exactly the new release, and commits nothing.
@@ -347,6 +364,10 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     // The review names what the release adds, and does not call the upgrade
     // guidance-only.
     await expect(dialog).toContainText('What this release adds');
+    if (addsExperience) {
+      await expect(dialog).toContainText('Adds guided setup and a new Overview');
+      await expect(dialog).toContainText('saved priorities and session notes');
+    }
     if (newHomeName) {
       await expect(dialog).toContainText(
         `Suggests “${newHomeName}” for new Bases. Existing names stay the same.`
@@ -579,7 +600,164 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       await evidence(page, '07-songs-page-after-upgrade');
     }
   }
+  if (verifyOriginal) {
+    await verifyOriginal(true);
+    await page.goto('/workspaces/' + home.folder_slug + '?mode=details');
+    await expect(page.locator('.home-experience')).toContainText('Keep the rough mix');
+    await expect(songsTab(page)).toHaveCount(1);
+    await evidence(page, '09-reviewed-overview');
+    await page.setViewportSize({ width: 390, height: 844 });
+    const launcher = page.locator('#personalAssistantLauncher:visible');
+    const hero = page.locator('.home-experience-hero');
+    await hero.scrollIntoViewIfNeeded();
+    await expect.poll(() => hero.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    if (await launcher.count()) expect((await launcher.boundingBox())!.width).toBeLessThan(100);
+    await evidence(page, '10-phone-overview');
+    await page.setViewportSize({ width: 1440, height: 950 });
+    // Cover interrupted recovery without stopping a live server mid-write.
+    // The Go stage tests separately exercise restart, timeouts and partial scans.
+    const route = programURL + '/experience';
+    await page.route(route, async intercepted => {
+      const server = await intercepted.fetch();
+      const body = await server.json();
+      body.experience.setup = 'interrupted';
+      await intercepted.fulfill({ response: server, json: body });
+    });
+    await page.reload();
+    const resume = hero.getByRole('button', { name: 'Continue setup on the Map' });
+    await expect(resume).toBeVisible();
+    await expect(hero.getByRole('button')).toHaveCount(1);
+    await resume.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.home-experience')).toHaveCount(0);
+    await page.unroute(route);
+    await page.goto('/workspaces/' + home.folder_slug + '?mode=map');
+    await expect(page.locator('[data-cmd-view-mode="map"]').first()).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await showSongsPage(page);
+    await expect(songsPage(page).getByRole('button', { name: 'Manage songs' })).toBeVisible();
+  }
   const again = await request.post(`${programURL}/provider-upgrade/review`, { data: {} });
   expect(again.status()).toBe(409);
   expect((await again.json()).code).toBe('home_upgrade_current');
+  if (verifyOriginal) {
+    await json(await request.post('/api/plugins/' + PLUGIN + '/disable', { data: {} }));
+    await page.goto('/workspaces/' + home.folder_slug + '?mode=details');
+    await expect(page.locator('.ws-cmd-overview')).toBeVisible();
+    await expect(page.locator('.home-experience')).toHaveCount(0);
+    const fallback = await json(await request.get(programURL + '/library/projects?page_size=5'));
+    expect(fallback).toMatchObject({ provider_read_only: true, total: 5 });
+    expect((await json(await request.get(programURL + '/experience'))).experience).toBeNull();
+    await evidence(page, '11-disabled-music');
+  }
 });
+
+// Put real saved records behind the old pin through the same owner, folder,
+// library and field reviews as a person adding a folder to an existing Base.
+async function populateForExperience(request: APIRequestContext, id: string) {
+  const root = realpathSync(process.env.ORI_MUSIC_HOME_SANDBOX!);
+  expect(dirname(root)).toBe(realpathSync(tmpdir()));
+  expect(realpathSync(PLUGIN_PATH)).toBe(join(root, 'plugin-source', PLUGIN));
+  for (let i = 1; i <= 5; i++) {
+    const dir = join(root, 'Documents', 'Mix-' + i);
+    mkdirSync(dir, { recursive: true, mode: 0o750 });
+    writeFileSync(join(dir, 'Song.rpp'), '<REAPER_PROJECT\n>\n', { mode: 0o600, flag: 'wx' });
+  }
+  const pa = '/api/personal-assistant';
+  const get = async (url: string) => json(await request.get(url));
+  const post = async (url: string, data: object = {}) => json(await request.post(url, { data }));
+  const rel = (await get(pa)).personal_assistant;
+  await post(pa + '/hire', {
+    request_id: 'upgrade-hire',
+    if_version: rel.state_version ?? 0,
+    display_name: 'Atlas',
+    mandate: 'Keep my projects moving.',
+    focus_areas: ['plan_my_day']
+  });
+  await post(pa + '/hq', {
+    request_id: 'upgrade-hq',
+    if_version: (await get(pa)).personal_assistant.state_version,
+    name: 'My HQ'
+  });
+  const digest = pa + '/folder-digest';
+  const { offer } = await post(digest + '/scan', { chip: 'documents' });
+  expect(offer.portfolio).toMatchObject({ projects: 5, existing_home: true });
+  const url = digest + '/offers/' + offer.id;
+  await post(url + '/decide', { request_id: 'upgrade-decide', decision: 'yes', choice: 'project' });
+  await post(url + '/existing-home', { request_id: 'upgrade-existing' });
+  const ws = '/api/workspaces/' + id;
+  const library = ws + '/assistant-program/library';
+  const apply = async (path: string, body: object = {}, repeat = false) => {
+    const { token } = await post(library + path + '/review', body);
+    expect(token).toBeTruthy();
+    return post(library + path + '/commit', {
+      ...(repeat ? body : {}),
+      confirm: true,
+      review_token: token,
+      idempotency_key: crypto.randomUUID()
+    });
+  };
+  const init = await apply('/initialize');
+  const picked = await post(library + '/roots/pick-offer', { offer_id: offer.id });
+  const grant = await apply('/roots', {
+    if_revision: init.revision,
+    selection_token: picked.selection_token
+  });
+  const roots = async () => get(library + '/roots');
+  await apply('/roots/' + grant.root_id + '/scans', { if_revision: (await roots()).revision });
+  const list = async () => (await get(library + '/projects?page_size=25')).rows;
+  const songs = await list();
+  expect(songs).toHaveLength(5);
+  const entry = songs[0];
+  const track = '/projects/' + entry.id;
+  await apply(
+    track + '/fields',
+    {
+      if_fields_revision: entry.fields_revision,
+      patch: {
+        status: 'active',
+        next_action: 'Keep the rough mix',
+        extra: { mix_notes: ['Leave the intro dry'] }
+      }
+    },
+    true
+  );
+  const savedEntry = (await get(library + track)).row;
+  const tagResult = await post(library + '/projects/fields/bulk', {
+    entries: [{ entry_id: savedEntry.id, if_fields_revision: savedEntry.fields_revision }],
+    patch: { tags: { id: 'tags', add: ['Acoustic'] } },
+    idempotency_key: crypto.randomUUID()
+  });
+  expect(tagResult.updated).toHaveLength(1);
+  const { note } = await post(ws + '/notes', {
+    name: 'Studio note',
+    content: 'Save the guide vocal.'
+  });
+  const snapshot = async () => {
+    const roles = (await get(ws + '/roles')).roles.roles;
+    const detail = await get(library + track);
+    const saved = await get(ws + '/notes/' + note.id);
+    return {
+      songs: (await list()).map((r: any) => [r.id, r.name, r.status, r.next_action]),
+      tags: detail.fields.extra.tags,
+      mix: detail.fields.extra.mix_notes,
+      notes: saved.content ?? saved.note?.content,
+      team: roles.map((r: any) => [r.role_id, r.agent?.name, r.state]),
+      roots: (await roots()).roots.map((r: any) => [r.id, r.path]),
+      slug: (await get(ws)).folder_slug
+    };
+  };
+  const before = await snapshot();
+  expect(before.tags).toEqual(['Acoustic']);
+  expect(before.mix).toEqual(['Leave the intro dry']);
+  expect(before.notes).toContain('guide vocal');
+  expect(before.team.some((r: string[]) => r[1] === MANAGER_NAME)).toBe(true);
+  return async (adopted: boolean) => {
+    expect(await snapshot()).toEqual(before);
+    const { experience } = await get(ws + '/assistant-program/experience');
+    if (adopted) expect(experience?.library).toMatchObject({ total: 5, active: 1 });
+    else expect(experience).toBeNull();
+  };
+}

@@ -7,8 +7,10 @@ import (
 	"unicode/utf8"
 )
 
-// Each decision describes a complete virtual view of this report's one
-// suggestion. Undo marks the latest decision; history never grants access.
+// Each decision describes one suggestion. Undo marks its latest decision;
+// history never grants access.
+type decisionTrail []FolderDecision
+
 type FolderDecision struct {
 	CollectionID string    `json:"collection_id,omitempty"`
 	Action       string    `json:"action"`
@@ -27,9 +29,40 @@ func lastDecision(history []FolderDecision) *FolderDecision {
 	return nil
 }
 
-func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsChoice, now time.Time) error {
+// A manual selection and its history are committed together. Unlike a model
+// suggestion, undoing its first save leaves nothing pending for review.
+func (r *Record) recordGroupDecision(a EverydayLook, view DocumentsSummary, q DocumentsChoice, now time.Time) error {
+	d := r.DocumentsLook
+	if d.Reviews == nil {
+		d.Reviews = make(map[string][]FolderDecision)
+	}
+	if len(d.Decisions) > 0 {
+		if len(view.Suggestions) == 0 || view.Suggestions[0].Manual {
+			return ErrWrongState
+		}
+		d.Reviews[view.Suggestions[0].ID], d.Decisions = d.Decisions, nil
+	}
+	key := view.Suggestion.ID
+	history := decisionTrail(d.Reviews[key])
+	if err := r.decideGroup(a, view, q, now, &history); err != nil {
+		return err
+	}
+	d.Reviews[key] = history
+	if view.Suggestion.Manual {
+		switch {
+		case q.Action == "create_collection":
+			d.Created = append(d.Created, *view.Suggestion)
+		case lastDecision(history) == nil:
+			d.Created = slices.DeleteFunc(d.Created, func(g FolderSuggestion) bool { return g.ID == key })
+			delete(d.Reviews, key)
+		}
+	}
+	return nil
+}
+
+func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsChoice, now time.Time, trail *decisionTrail) error {
 	if q.CollectionAction() {
-		return r.decideCollection(a, view, q, now)
+		return r.decideCollection(a, view, q, now, trail)
 	}
 	// Older report clients cannot overwrite or undo a Library decision.
 	if view.Group != nil && view.Group.CollectionID != "" {
@@ -38,15 +71,14 @@ func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsC
 	if q.Action != "keep" && (len(q.Folders) != 0 || q.Name != "") {
 		return ErrWrongState
 	}
-	d := r.DocumentsLook
 	if q.Action == "undo" {
-		current := lastDecision(d.Decisions)
+		current := lastDecision(*trail)
 		if current == nil {
 			return ErrWrongState
 		}
 		current.Undone = true
 		// Undo can restore an earlier group, so verify the original family too.
-		view = r.documentsSummary()
+		view.Members = view.Suggestion.Folders
 	} else if view.Group != nil && view.Group.Action != "keep" {
 		return ErrWrongState
 	}
@@ -85,13 +117,19 @@ func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsC
 	default:
 		return ErrWrongState
 	}
-	d.appendDecision(decision)
+	trail.add(decision)
 	return nil
 }
 
-func (d *DocumentsLook) appendDecision(decision FolderDecision) {
-	d.Decisions = append(d.Decisions, decision)
-	if len(d.Decisions) > 20 {
-		d.Decisions = d.Decisions[1:]
+// Bound each suggestion independently. Prefer retiring undone history so
+// repeated edit/undo cycles cannot evict the live decision underneath.
+func (trail *decisionTrail) add(decision FolderDecision) {
+	if len(*trail) >= 20 {
+		index := slices.IndexFunc(*trail, func(d FolderDecision) bool { return d.Undone })
+		if index < 0 {
+			index = 0
+		}
+		*trail = slices.Delete(*trail, index, index+1)
 	}
+	*trail = append(*trail, decision)
 }

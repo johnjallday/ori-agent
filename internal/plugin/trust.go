@@ -275,7 +275,11 @@ func BuildTrustReport(d PluginDescriptor) TrustReport {
 			r.Blueprints = append(r.Blueprints, blueprint.ID)
 		}
 		for _, home := range contribution.AssistantProgramHomes {
-			r.AssistantProgramHomes = append(r.AssistantProgramHomes, home.ID+" — "+home.StationName)
+			description := home.ID + " — " + home.StationName
+			if home.Experience != nil {
+				description += " · Guided setup and Overview with private suggestions drawn by Ori"
+			}
+			r.AssistantProgramHomes = append(r.AssistantProgramHomes, description)
 		}
 		r.SymbolicScopes = uniqueSorted(r.SymbolicScopes)
 	}

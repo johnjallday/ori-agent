@@ -16,9 +16,9 @@
 // with the focus on its words rather than on Allow, and a held key's repeats
 // are ignored inside it.
 import { FILL_CLOSED_EVENT, OPEN_FILL_EVENT } from './base-fill-events.js';
-import { learnTheSongs } from './base-learning.js';
+import { BASE_ANSWERED_EVENT, learnTheSongs } from './base-learning.js';
 import { leaveFrame } from './home-songs.js';
-import { libraryFillView } from './library-fill.js';
+import { libraryFillQuestionView, libraryFillView } from './library-fill.js';
 import { lowerNoun } from './library-open.js';
 import { songDetailsQuestion } from './song-details-question.js';
 import { workspacePageURL } from './workspace-routes.js';
@@ -135,6 +135,17 @@ export function mountBaseFillScreen({
   let dialog = null;
   let parts = null;
   let busy = false;
+  let overview = false;
+  let question = null;
+  // A dashboard opens the manual switch. Overview answers the same single
+  // offer as the Map. Closing either without an answer never decides.
+  function currentView(summary) {
+    const view = baseFillScreenView(summary, { assistantPage });
+    if (!overview || view?.kind !== 'ask') return view;
+    const scope = libraryFillQuestionView(summary.fill_question, { words: summary.words });
+    if (!scope) return { kind: 'none', title: 'Project details', text: ANSWERED_ELSEWHERE };
+    return { ...view, text: [view.text, scope.notRead].filter(Boolean).join(' ') };
+  }
 
   const make = (tag, className, text) => {
     const node = doc.createElement(tag);
@@ -205,8 +216,10 @@ export function mountBaseFillScreen({
     dialog.dataset.kind = view?.kind || 'error';
     if (view?.kind === 'ask') {
       actions.append(
-        button('Allow', 'btn-primary', () => void allow()),
-        button('Not now', 'btn-outline-secondary', () => dialog.close())
+        button('Allow', 'btn-primary', () => void answer(true)),
+        button('Not now', 'btn-outline-secondary', () =>
+          overview ? void answer(false) : dialog.close()
+        )
       );
       return;
     }
@@ -237,27 +250,28 @@ export function mountBaseFillScreen({
   // Allow: the Base is read again first, so an answer given elsewhere while
   // this was open is not given twice; then the grant and one fill. The page
   // follows the fill from its own read once this has closed.
-  async function allow() {
+  async function answer(allow) {
     if (busy) return;
     setBusy(true);
     try {
-      const summary = await read();
-      const view = baseFillScreenView(summary, { assistantPage });
-      if (view?.kind !== 'ask') {
+      const view = currentView(await read());
+      if (!dialog.open) return;
+      if (view?.kind !== 'ask' || view.title !== question?.title || view.text !== question?.text) {
+        question = view;
         render(view, ANSWERED_ELSEWHERE);
         return;
       }
       try {
-        await learnTheSongs(call);
+        if (allow) await learnTheSongs(call);
+        else await call('/song-details/offer', { request_id: requestKey('not-now') });
       } catch (error) {
         const answered =
           !error.granted && ['song_details_not_granted', 'song_details_off'].includes(error.reason);
-        render(
-          baseFillScreenView(await read(), { assistantPage }),
-          answered ? ANSWERED_ELSEWHERE : error.message
-        );
+        render(currentView(await read()), answered ? ANSWERED_ELSEWHERE : error.message);
         return;
       }
+      if (overview)
+        doc.dispatchEvent?.(new CustomEvent(BASE_ANSWERED_EVENT, { detail: { workspaceId: id } }));
       dialog.close();
     } finally {
       busy = false;
@@ -273,15 +287,16 @@ export function mountBaseFillScreen({
       await call('/fill', { request_id: requestKey('fill') });
       dialog.close();
     } catch (error) {
-      render(baseFillScreenView(await read(), { assistantPage }), error.message);
+      render(currentView(await read()), error.message);
     } finally {
       busy = false;
       if (dialog?.open) setBusy(false);
     }
   }
 
-  async function open() {
-    if (dialog?.open) return;
+  async function open(fromOverview = false) {
+    if (busy || dialog?.open) return;
+    overview = fromOverview;
     // First, while the page's press still holds the focus there.
     leaveFrame(doc);
     ensureDialog();
@@ -289,7 +304,8 @@ export function mountBaseFillScreen({
     render({ kind: 'loading', title: 'Filling in', text: 'Reading this Base…' });
     dialog.showModal?.();
     parts.title.focus?.({ preventScroll: true });
-    const view = baseFillScreenView(await read(), { assistantPage });
+    const view = currentView(await read());
+    question = view;
     busy = false;
     if (!dialog.open) return;
     render(view);
@@ -297,7 +313,7 @@ export function mountBaseFillScreen({
   }
 
   const onOpen = event => {
-    if (String(event?.detail?.workspaceId || '') === id) void open();
+    if (String(event?.detail?.workspaceId || '') === id) void open(event.detail.overview === true);
   };
   doc.addEventListener?.(OPEN_FILL_EVENT, onOpen);
   return {

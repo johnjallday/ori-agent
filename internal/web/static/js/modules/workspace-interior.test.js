@@ -106,6 +106,24 @@ test('Library uses approved recent names, collections and proposed dates; an una
   );
 });
 
+test('Overview separates pending discovery and same-title shortcuts from indexed shelves', () => {
+  const view = librarySummary({
+    folder_shelf: {
+      pending: 2,
+      items: [
+        { id: 'a', title: 'Studio' },
+        { id: 'b', title: 'Studio' }
+      ]
+    },
+    collections: ['Indexed']
+  });
+  assert.deepEqual(
+    view.links.map(link => link[0]),
+    ['review', 'collection', 'collection-1', 'shelves', 'board']
+  );
+  assert.deepEqual(view.shortcuts, { collection: 'a', 'collection-1': 'b' });
+});
+
 test('Downloads lists only display facts, caps rows and uses the inbox’s unique linked match', () => {
   const answer = {
     count: 6,

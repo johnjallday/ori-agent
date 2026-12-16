@@ -118,6 +118,9 @@ func DetectManifest(root string, prefer SourceFormat) (locatedManifest, error) {
 	if err := ValidateContributionIdentity(contribution, identities); err != nil {
 		return locatedManifest{}, err
 	}
+	if err := inspectHomeArtwork(selected.root, contribution); err != nil {
+		return locatedManifest{}, err
+	}
 	selected.contribution = contribution
 	return selected, nil
 }

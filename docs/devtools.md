@@ -198,21 +198,22 @@ skill read-only; the retained Ori skill delegates without a harness-wide install
 
 The companion invokes the target's `scripts/devtools-project.sh` with zsh and
 separate argv: `v1 provision <dev-path> <permission-mode>`, `v1 demo [port]`,
-`v1 pre-pr`, `v1 demo-sandboxes list|remove`, `v1 plugin-permissions`, or
-`v1 plugin-worktrees plan|prepare <plan-root> <feature>` and
-`v1 plugin-worktrees list|remove` (below). Ori validates the target and
+`v1 pre-pr`, `v1 demo-sandboxes list|remove`, `v1 plugin-permissions`,
+`v1 plugin-worktrees plan|prepare <plan-root> <feature>`,
+`v1 plugin-worktrees list|remove` and `v1 builder-scope <plan-root> <feature>`
+(below). Ori validates the target and
 same-repository provisioning source; its library owns permissions/secrets,
 picker/npm, demo environment/cleanup, paired plugin worktrees, and target
 `make ci-local`. No configuration/model defaults move to the companion.
 
 An action the adapter does not know exits 2 (`Unknown project adapter action`).
-For the optional actions (`demo-sandboxes`, `plugin-worktrees`) the companion
-reads status 2 as an older checkout and behaves as it did before the action
-existed, so `plugin-worktrees` never exits 2 itself.
+For the optional actions (`demo-sandboxes`, `plugin-worktrees`, `builder-scope`)
+the companion reads status 2 as an older checkout and behaves as it did before
+the action existed, so `plugin-worktrees` and `builder-scope` never exit 2 themselves.
 
-### Paired plugin worktrees (Claude Code)
+### Paired plugin worktrees
 
-When the **same builder** is assigned required plugin work, name only those
+When the **same builder** (Claude, Codex or Pi) is assigned required plugin work, name only those
 plugins immediately after the title of `tasks/tasks-<feature>.md`:
 
 ```markdown
@@ -240,12 +241,15 @@ the builder never create one.
 The normal `acceptEdits` provision step adds only verified directories to
 `permissions.additionalDirectories` in the **Ori feature** `.claude/settings.local.json`.
 It checks the expected source origin, Git registration, branch and canonical
-path, not just folder names. Missing/unprepared plugins get no grant; unrelated
+path, not just folder names, and runs the pairing check before adding a grant
+(_One verified list for every builder_ below). Missing/unprepared plugins get no grant; unrelated
 Ori work can continue. `provision` never creates a plugin worktree, so the remote
 Start, which provisions but does not prepare, grants only what is already there.
 No plugin command allowlist is imported, and no global permissions, installed
 plugins or release pins change. `bypassPermissions` gets no grant.
-This is a Claude Code setting, not OS-level isolation or a Pi/Codex setting.
+This grant is how Claude Code receives the verified list. It is not OS-level
+isolation, and Codex and Pi do not read it: they receive the same list
+differently (_One verified list for every builder_ below).
 
 If the header is added later, update the approved checklist **in the feature**
 then run `zsh scripts/devtools-project.sh v1 plugin-permissions` there and start
@@ -281,13 +285,15 @@ repository. `list`/`remove` read the feature's own `tasks/`.
 
 - **`plan`** changes nothing and fetches nothing. `ready`: the path passes the
   identity check (registered linked worktree of the verified checkout, on
-  `feature/<feature>`, canonical path). `create`: the checkout verifies, the
-  path does not exist and the branch does not exist. Otherwise `blocked`, the
+  `feature/<feature>`, canonical path) and the pairing check. `create`: the
+  checkout verifies, the path does not exist, the branch does not exist and no
+  Ori checkout already grants the path. Otherwise `blocked`, the
   note saying why: the plugin checkout is missing, symlinked or not a Git
   checkout, or its `origin` is not `github.com/johnjallday/<id>`; something
   other than this feature's worktree is at the path (a folder, a symlink, another
-  branch's worktree such as a kept candidate); or `feature/<feature>` already
-  exists in the plugin with nothing at the path. Status 0 even with `blocked`
+  branch's worktree such as a kept candidate); `feature/<feature>` already
+  exists in the plugin with nothing at the path; or the pairing check fails
+  (a conflicting grant, or another process working in it). Status 0 even with `blocked`
   lines; 1 for a malformed header, a foreign plan root or bad arguments.
 - **`prepare`** re-plans every named plugin first and creates nothing if any is
   blocked. It then fetches `origin main` for each one to create; a failed fetch
@@ -354,6 +360,47 @@ runs the feature's `list`, names every non-`merged` line with its reason and
 keeps it, asks once about the `merged` ones, and on yes runs `remove`. Status 2
 skips silently; any other failure is reported and never stops the Ori worktree's
 removal. `wt rm` is unchanged.
+
+#### One verified list for every builder
+
+`builder-scope <plan-root> <feature>` prints the plugin worktrees a builder may
+be given, one line per named plugin in header order, in the same TAB-separated
+shape. It is the one list a preview (dev as plan root), a launch and a resume
+(the feature as plan root) read, whatever the builder. Ori stays kind-agnostic:
+how a `verified` path is handed over is the companion's choice, per the
+cross-repository contract (Claude: the grant above; Codex: one `--add-dir`
+each, Ori staying the working root; Pi: named in its instructions only, since Pi
+has no directory scope of its own).
+
+| State | Meaning |
+| --- | --- |
+| `verified` | Identity and pairing checks pass; it may be handed to the builder |
+| `create` | Not prepared yet; a start would create it (a preview only) |
+| `in-use` | Identity verifies, but another process's working directory is inside it, or `lsof` cannot tell |
+| `blocked` | Not this feature's verified worktree, or a conflicting grant; the note says why |
+
+The **pairing check** is the grant module's, so `plan`, `prepare`, `provision`,
+`plugin-permissions` and `builder-scope` agree. One writer per worktree:
+
+- No other Ori checkout's `.claude/settings.local.json` grants the path (or a
+  folder inside it). The match is exact, so an old feature's stale grant blocks
+  even a worktree still to be created.
+- This feature's own profile grants nothing else of the plugin: not its source
+  checkout, another of its worktrees (a kept candidate, say) or a folder above
+  them (`~/Projects/ori`). The person removes that entry; Ori never does.
+- No other process works in it. The process asking, and the processes running
+  it, are not counted, so a builder checking its own scope is not its own rival.
+
+A start (`plan`, `prepare`) shows `in-use` as `blocked` and so refuses. The
+checks gate only **adding** a grant. An existing grant stays while its identity
+verifies, even when its builder now works there, and nothing is ever deleted,
+reset or rewritten when a check fails. Revocation is unchanged: remove the
+header, or let the identity check fail. On a resume, `in-use` means "decide
+with the session's own identity". The companion compares the processes with its
+bound builder before continuing, and never widens a running session to a
+plugin it did not launch with. An older adapter answers 2, so the companion
+keeps the existing single-worktree scope for every builder but Claude's
+existing grant.
 
 ### Demo sandbox ownership
 
