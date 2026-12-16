@@ -54,6 +54,7 @@ type AssistantProgramHome struct {
 	// the home_sheet_v1 host feature. Like ProjectCard it stays out of the
 	// durable declaration and is part of the digest.
 	ProjectSheet *homesheet.Declaration `json:"project_sheet,omitempty"`
+	Experience   *HomeExperience        `json:"experience,omitempty"`
 }
 
 // AssistantProgramHomeRole deliberately has no scope field: its component
@@ -172,6 +173,7 @@ func CloneAssistantProgramHome(source AssistantProgramHome) AssistantProgramHome
 	clone.HomeProfile = source.HomeProfile.Clone()
 	clone.ProjectCard = source.ProjectCard.Clone()
 	clone.ProjectSheet = source.ProjectSheet.Clone()
+	clone.Experience = source.Experience.Clone()
 	return clone
 }
 
@@ -286,7 +288,7 @@ func NormalizeAssistantProgramHome(home *AssistantProgramHome) error {
 	if err := home.ProjectSheet.Validate(); err != nil {
 		return fmt.Errorf("%w: project_sheet: %w", ErrInvalidAssistantProgram, err)
 	}
-	return nil
+	return home.Experience.Validate()
 }
 
 func strictAssistantIDs(values []string, maximum int) bool {

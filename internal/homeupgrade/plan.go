@@ -187,7 +187,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	var addsProfile, addsResource, addsProjectCard, addsProjectSheet, addsDefaultName, addsTagsField, addsTagKinds bool
 	teamAttached := false
 	allowDisplayWords := slices.Contains(next.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeDisplayWordsV1)
-	var changesDisplayWords bool
+	var changesDisplayWords, addsExperience bool
 	for index := range currentHomes {
 		change, err := projecttemplates.AcceptedHomeChange(currentHomes[index], nextHomes[index], allowDisplayWords)
 		if err != nil {
@@ -202,6 +202,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		}
 		addsDefaultName = addsDefaultName || change.AddedDefaultHomeName != ""
 		addsProfile = addsProfile || change.AddsHomeProfile
+		addsExperience = addsExperience || change.AddsExperience
 		addsProjectCard = addsProjectCard || change.AddsProjectCard
 		addsProjectSheet = addsProjectSheet || change.AddsProjectSheet
 		addsTagsField = addsTagsField || change.AddsTagsField
@@ -252,6 +253,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		}
 		programs = append(programs, PlanProgram{
 			ReviewedDeclarations: declarations,
+			AddsExperience:       change.AddsExperience,
 			DisplayWords:         change.DisplayWords,
 			AddedDefaultHomeName: change.AddedDefaultHomeName,
 			AddsProjectCard:      change.AddsProjectCard, ProjectCardNoun: change.ProjectCardNoun,
@@ -314,6 +316,16 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		return nil, ErrNotGuidanceOnly
 	}
 	var setAside []string
+	if addsExperience {
+		if !plugin.HasHomeExperienceFeatures(next.WorkspaceSurfaces.RequiresHostFeatures) {
+			return nil, ErrNotGuidanceOnly
+		}
+		for _, feature := range []string{plugin.HostFeatureHomeSetupIntroV1, plugin.HostFeatureHomeOverviewV1, plugin.HostFeatureHomeManagerActionsV1} {
+			if !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, feature) {
+				setAside = append(setAside, feature)
+			}
+		}
+	}
 	if changesDisplayWords && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeDisplayWordsV1) {
 		setAside = append(setAside, plugin.HostFeatureHomeDisplayWordsV1)
 	}

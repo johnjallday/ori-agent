@@ -166,6 +166,11 @@ const (
 	// Base the same package declares must require it (ResolvePluginBlueprints);
 	// a host without it refuses the release and its resolver steps down.
 	HostFeatureHomeProjectTeamsV1 = "home_project_teams_v1"
+	// A v1 experience is installed as a whole. Older hosts step down before
+	// decoding an unknown declaration or adopting any of its panels.
+	HostFeatureHomeSetupIntroV1     = "home_setup_intro_v1"
+	HostFeatureHomeOverviewV1       = "home_overview_v1"
+	HostFeatureHomeManagerActionsV1 = "home_manager_actions_v1"
 )
 
 // MaxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
@@ -208,6 +213,9 @@ var hostFeatures = []string{
 	HostFeatureHomeDisplayWordsV1,
 	HostFeatureProjectCardTagKindsV1,
 	HostFeatureHomeProjectTeamsV1,
+	HostFeatureHomeSetupIntroV1,
+	HostFeatureHomeOverviewV1,
+	HostFeatureHomeManagerActionsV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -625,6 +633,9 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		}
 	}
 	for _, home := range c.AssistantProgramHomes {
+		if home.Experience != nil && !HasHomeExperienceFeatures(c.RequiresHostFeatures) {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a Base experience requires home_setup_intro_v1, home_overview_v1 and home_manager_actions_v1", nil)
+		}
 		if _, declared := seenHostFeatures[HostFeatureHomeCreationNameV1]; home.DefaultHomeName != "" && !declared {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "default_home_name on a Base requires home_creation_name_v1", nil)
 		}

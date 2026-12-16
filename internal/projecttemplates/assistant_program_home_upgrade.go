@@ -32,7 +32,8 @@ type HomeDisplayWordChange struct {
 // HomeUpgradeChange is what an accepted newer release of one Home declaration
 // changes for a Home that already exists.
 type HomeUpgradeChange struct {
-	DisplayWords []HomeDisplayWordChange
+	AddsExperience bool
+	DisplayWords   []HomeDisplayWordChange
 	// AddedDefaultHomeName is shown in the review, never written to a workspace.
 	AddedDefaultHomeName string
 	// RolePrompts are the roles whose system prompt changed, in declaration order.
@@ -158,6 +159,15 @@ func tagKindsExtension(current, next ProjectCardField) (*HomeTagKindsChange, boo
 // creates nothing until the owner sets the resource workspace up.
 func AcceptedHomeChange(current, next AssistantProgramHome, allowDisplayWords bool) (HomeUpgradeChange, error) {
 	change := HomeUpgradeChange{}
+	// The first experience can be adopted only by reviewed rebind. Keep
+	// changes and removals in the ordinary byte-for-byte comparison.
+	if current.Experience == nil && next.Experience != nil {
+		if next.Experience.Validate() != nil {
+			return HomeUpgradeChange{}, ErrHomeUpgradeNotGuidanceOnly
+		}
+		change.AddsExperience = true
+		next.Experience = nil
+	}
 	if allowDisplayWords {
 		// Record each difference and restore just that field on the comparison
 		// copy. All other fields, including role IDs and order, still have to

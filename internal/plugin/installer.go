@@ -47,6 +47,17 @@ type RegisterResult struct {
 func Register(d PluginDescriptor, reg MCPRegistrar) (RegisterResult, error) {
 	var res RegisterResult
 	res.Unsupported = d.Unsupported
+	// Confirmation may have waited while the package changed on disk. Do
+	// not register even one component if a reviewed Base asset changed.
+	if d.WorkspaceSurfaces != nil {
+		for _, home := range d.WorkspaceSurfaces.AssistantProgramHomes {
+			if home.Experience != nil {
+				if _, err := readHomeArtwork(d.InstallDir, home.Experience.Artwork); err != nil {
+					return RegisterResult{}, ErrSourceChanged
+				}
+			}
+		}
+	}
 
 	for _, spec := range d.MCPServers {
 		cfg := ToServerConfig(d.Name, spec, d.InstallDir)

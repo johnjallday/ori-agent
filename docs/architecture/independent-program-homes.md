@@ -210,6 +210,46 @@ name a Git URL, marketplace source, mutable plugin version, workspace, Home,
 folder, command, or grant. The installed project generation and fingerprints are
 bound separately by Ori when resolving and snapshotting an attachment.
 
+#### Optional `experience` section (schema 1)
+
+An independent Home can declare a linked-folder invitation, Overview and
+manager suggestions together. Require all three host features
+`home_setup_intro_v1`, `home_overview_v1` and `home_manager_actions_v1`.
+The surface schema, Home version and service protocol stay unchanged.
+See [the Writing Base fixture](../../internal/plugin/testdata/writing-base/.ori-plugin/plugin.json)
+for a complete example and [the Go contract](../../internal/projecttemplates/home_experience.go)
+for limits and allowed identifiers.
+
+- `artwork` supplies a package-relative `artwork/<name>.png`, lowercase
+  SHA256 and accessible alternative text. Inspection checks containment,
+  regular files, no symlinks, a maximum of 1 MiB, a full PNG decode and
+  at most 1600 pixels per side. Only verified image bytes enter the setup
+  preview. Neither page can execute provider code.
+- `setup_intro` supplies a title, introduction and up to three benefits.
+  Ori draws the actual comparison and all disclosures. The final press
+  submits the existing plan digest and optional staffing choice. Receipt
+  replay uses the same verified destination without repeating setup.
+- `overview` orders the projects and team panels and supplies labels for
+  existing field values. The owner's `GET /api/workspaces/{workspaceID}/assistant-program/experience`
+  checks the Home pin, installation and artwork. A missing or disabled
+  contribution leaves the ordinary workspace UI available. No cache,
+  dashboard read or bridge message carries this private projection.
+- `manager_actions` orders evidence and actions. Accepted open goals allow
+  a recap. With no active records the manager can offer active selection.
+  A recap, saved priority, saved next action or explicit active status
+  can support planning. File dates order recently saved records only.
+  Detail review uses the existing offer and dismissal. No grant follows
+  from a suggestion. The owner can choose another project or plan manually.
+  Only the native library field and session reviews can save changes.
+  A timed plan uses the session goal, minutes and desired outcome. A recap
+  changes the project's next action only by separate opt-in. A ticket still
+  requires the existing reviewed handoff to an eligible linked team.
+
+An existing Base adopts its first experience only through the reviewed
+upgrade in §6.1. Replacing or removing an existing experience is outside
+that upgrade. Distribution requires a released compatible Ori build.
+Local package testing never changes the reviewed minimum.
+
 #### Optional `home_profile` section (host feature `home_profile_v1`)
 
 A Home declaration may add one closed, optional section that gives the Home a
@@ -769,7 +809,7 @@ match them. No startup, list, install, enable, catalog refresh, Group Template
 read, project review, retry, reinstall, or lifecycle action rewrites that
 ownership. The only exception is the owner-reviewed package upgrade in 6.1.
 
-### 6.1 Reviewed Home package upgrade (guidance-only)
+### 6.1 Reviewed Home package upgrade
 
 Implemented in `internal/homeupgrade` (2026-09-30; routes in
 `docs/api/API_REFERENCE.md`, "Home Package Upgrade API"). It supersedes the
@@ -778,9 +818,11 @@ the owner decided that approved library folders stay approved.
 
 **Scope.** One owner operation moves every Home pinned to an installed Home
 provider package, and every project linked to those Homes, from the installed
-release to one exact newer release of the same package. It applies only when
-the newer release changes guidance: Home role `system_prompt` text and packaged
-skill text. Everything else in the Home declaration (ID, schema and version,
+release to one exact newer release of the same package. The original
+guidance-only path covers Home role `system_prompt` text and packaged
+skill text. The explicitly reviewed additions in this document include
+first adoption of the optional experience described in §3.2. For a
+guidance-only change everything else in the Home declaration (ID, schema and version,
 roles and their IDs, labels, scope, required/primary flags, capability, skill
 names, stages, reflection, allowed project attachments) must be byte-identical,
 and the release must still contribute nothing but that Home. Anything else is a

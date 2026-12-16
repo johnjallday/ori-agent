@@ -26,15 +26,16 @@ const (
 // whether its source integration is currently available. Staffing never
 // implies integration readiness, and neither is inferred from names.
 type groupTemplateStatus struct {
-	WorkspaceID string                                  `json:"workspace_id"`
-	ProgramID   string                                  `json:"program_id,omitempty"`
-	Name        string                                  `json:"name"`
-	Kind        projecttemplates.GroupTemplateKind      `json:"kind"`
-	Template    *groupTemplateStatusTemplate            `json:"template,omitempty"`
-	Provider    *projecttemplates.GroupTemplateProvider `json:"provider,omitempty"`
-	Group       groupTemplateStatusFact                 `json:"group"`
-	Team        *groupTemplateStatusTeam                `json:"team,omitempty"`
-	Integration *groupTemplateStatusFact                `json:"integration,omitempty"`
+	HomeExperience bool                                    `json:"home_experience,omitempty"`
+	WorkspaceID    string                                  `json:"workspace_id"`
+	ProgramID      string                                  `json:"program_id,omitempty"`
+	Name           string                                  `json:"name"`
+	Kind           projecttemplates.GroupTemplateKind      `json:"kind"`
+	Template       *groupTemplateStatusTemplate            `json:"template,omitempty"`
+	Provider       *projecttemplates.GroupTemplateProvider `json:"provider,omitempty"`
+	Group          groupTemplateStatusFact                 `json:"group"`
+	Team           *groupTemplateStatusTeam                `json:"team,omitempty"`
+	Integration    *groupTemplateStatusFact                `json:"integration,omitempty"`
 }
 
 type groupTemplateStatusTemplate struct {
@@ -128,6 +129,11 @@ func (h *Handler) GetGroupTemplateStatus(w http.ResponseWriter, r *http.Request)
 	status.Provider = groupTemplateStatusProvider(key, state.GroupTemplate)
 	status.Team = h.groupTemplateTeam(current, state)
 	status.Integration = h.groupTemplateIntegration(r, current, key)
+	// Only a presence hint. The private endpoint rechecks ownership, the full
+	// provider witness and image bytes before returning any presentation.
+	if installed, home, ok := h.homeProfilePinned(current); ok && installed.Enabled && home.Experience != nil {
+		status.HomeExperience = true
+	}
 	_ = orihttp.RespondSuccess(w, map[string]any{"group_template": status})
 }
 

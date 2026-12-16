@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "name": "writing-base",
+  "version": "1.1.0",
+  "protocol": {"min": 1, "max": 1},
+  "requires_host_features": [
+    "independent_program_homes_v1",
+    "home_setup_intro_v1",
+    "home_overview_v1",
+    "home_manager_actions_v1"
+  ],
+  "capabilities": [],
+  "services": [],
+  "blueprints": [],
+  "assistant_program_homes": [{
+    "schema_version": 1,
+    "version": 1,
+    "id": "writers-room",
+    "station_name": "Writing Base",
+    "station_description": "Coordinate manuscripts.",
+    "default_primary_name": "Editor",
+    "hire_title": "Choose an editor",
+    "hire_description": "Review writing roles.",
+    "disabled_message": "The editor is unavailable.",
+    "roles": [
+      {"id":"editor","label":"Editor","required":true,"primary":true,"role":"orchestrator","system_prompt":"Coordinate reviewed manuscripts."}
+    ],
+    "stages": [{"id":"foundation","label":"Foundation","accepted_completion_threshold":0}],
+    "reflection": {"minimum_projects":3,"cadence_hours":168,"max_projects":16,"max_events_per_project":16,"max_candidates":8,"max_evidence":8,"rubric":"Use approved evidence."},
+    "experience": {
+      "schema_version": 1,
+      "artwork": {"path":"artwork/paper.png","sha256":"f66b12c1f87c8fb4ab90a0cd448055ca0a9480081b0c2d7c74c97423f00e3210","alt":"A notebook and pencil"},
+      "setup_intro": {"title":"Create a Writing Base?","intro":"Plan your writing sessions.","benefits":["Keep manuscripts together","Pick a draft to revise"]},
+      "overview": {
+        "welcome":"Welcome back to your desk",
+        "intro":"Choose a draft.",
+        "panels":["team","projects"],
+        "active":"Active drafts",
+        "recent":"Recently saved manuscripts",
+        "team":"Your editors",
+        "other":"More ideas",
+        "empty":"No manuscripts yet.",
+        "stages":[{"id":"writing","label":"Drafting"},{"id":"editing","label":"Revising"}]
+      },
+      "manager_actions": {
+        "suggestions":[
+          {"evidence":"open_goal","action":"recap","title":"How did the revision go?","label":"Write a note"},
+          {"evidence":"no_active","action":"choose_active","title":"Which drafts are active?","label":"Choose drafts"},
+          {"evidence":"priority","action":"plan_session","title":"Work on your priority?","label":"Plan time"},
+          {"evidence":"recap","action":"plan_session","title":"Continue the revision?","label":"Plan time"},
+          {"evidence":"next_action","action":"plan_session","title":"Ready for another edit?","label":"Plan time"},
+          {"evidence":"active","action":"plan_session","title":"Plan a writing session?","label":"Plan time"},
+          {"evidence":"details_available","action":"review_details","title":"Review manuscript details?","label":"Review details"}
+        ],
+        "default_goal":"Review one page.",
+        "steps":["Pick a chapter.","Revise one passage.","Note the next edit."]
+      }
+    }
+  }]
+}

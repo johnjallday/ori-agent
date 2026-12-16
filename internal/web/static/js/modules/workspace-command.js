@@ -115,6 +115,10 @@ import {
   memberFolderAgentState,
   memberSetupsFinished
 } from './member-folder-agents.js';
+import { BASE_LEARNING_EVENT } from './base-learning.js';
+import { refreshExperience } from './home-experience.js';
+import { FILL_CLOSED_EVENT } from './base-fill-events.js';
+import { SONGS_CLOSED_EVENT } from './home-songs.js';
 import { openHomeFeed, pendingHomeFeeds, homeFolderChips } from './home-map-folders.js';
 import { memberCommanders } from './member-commanders.js';
 import { nodeAgentNames } from './linked-agents.js';
@@ -652,6 +656,7 @@ export class WorkspaceCommandView {
     this.capabilityInspectorRequestId = 0;
     this.pendingCapabilityInspectorFocus = '';
     this.sharedSurfaceAnchors = {};
+    this.boundExperienceRefresh = () => void refreshExperience(this);
     this.boundGoalState = () => {
       if (this.active) this.render();
     };
@@ -836,6 +841,13 @@ export class WorkspaceCommandView {
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('keydown', this.boundGlobalKeydown);
       document.addEventListener('ori:workspace-goal-state', this.boundGoalState);
+      document.addEventListener(SONGS_CLOSED_EVENT, this.boundExperienceRefresh);
+      document.addEventListener(FILL_CLOSED_EVENT, this.boundExperienceRefresh);
+      document.addEventListener(BASE_LEARNING_EVENT, event => {
+        if (this.homeExperience?.filling && event.detail?.workspaceId === this.workspaceId())
+          this.boundExperienceRefresh();
+      });
+      document.addEventListener('ori:workspace-surfaces-changed', this.boundExperienceRefresh);
       document.addEventListener('ori:filing-offer-changed', this.boundGoalState);
     }
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -903,6 +915,7 @@ export class WorkspaceCommandView {
   ensureGroupTemplateStatus() {
     if (!this.isGroupWorkspace()) {
       this.groupTemplateStatus = null;
+      void refreshExperience(this);
       return Promise.resolve(null);
     }
     const workspaceId = this.workspaceId();
@@ -913,6 +926,7 @@ export class WorkspaceCommandView {
       if (this.groupTemplateStatusToken !== token || this.workspaceId() !== workspaceId)
         return null;
       this.groupTemplateStatus = status;
+      void refreshExperience(this);
       // A managed Home's library may have projects to set up; the empty lot
       // says so (folder-to-map-handoff FR-6, FR-9).
       void this.loadLibraryEmptyState();
@@ -3204,6 +3218,11 @@ export class WorkspaceCommandView {
     // station owns the map DOM, but an external Details-only summary still
     // needs the authoritative view immediately.
     this.publishWorkspaceViewMode();
+    // Includes Back, Forward and dashboard fallback as well as tab presses.
+    if (this.experienceMode !== this.viewMode) {
+      this.experienceMode = this.viewMode;
+      void refreshExperience(this);
+    }
     this.firstVisit?.ensure();
     // An active station drag owns the DOM: render() rebuilds it wholesale,
     // which would tear the dragged element out mid-gesture. Skip background

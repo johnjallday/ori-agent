@@ -131,9 +131,13 @@ func activeTicketRefusal(title string, waiting, open bool) string {
 	return "The ticket “" + title + "” " + state + ". Finish or stop it before converting this workspace."
 }
 
-// Setup opens the Map; the persisted workspace reference keeps its canonical URL.
-func musicHomeSetupRoute(slug string) string {
-	if route := workspaceRoute(slug); route != "" {
+// An optional Overview changes only the destination of this press. The
+// persisted reference and all existing deep links stay canonical.
+func (c *musicHomeChoices) setupRoute(ws *workspace.Workspace) string {
+	if route := workspaceRoute(ws.FolderSlug); route != "" {
+		if c.b.sessionHandler.HasHomeExperience(ws) {
+			return route + "?mode=details"
+		}
 		return route + "?mode=map"
 	}
 	return ""

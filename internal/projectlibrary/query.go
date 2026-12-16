@@ -431,9 +431,7 @@ func (q *Search) normalize(doc Document) error {
 	if err := normalizeGroup(q); err != nil {
 		return err
 	}
-	switch q.Stage {
-	case "", "unknown", "idea", "writing", "recording", "editing", "mixing", "mastering":
-	default:
+	if q.Stage != "" && q.Stage != "unknown" && !projecttemplates.KnownProjectStage(q.Stage) {
 		return ErrConflict
 	}
 	switch q.Status {
@@ -766,7 +764,9 @@ func (s *Store) projectSearchRow(scope Scope, entry Entry, roots map[string]Root
 	return s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, "", factsOn)
 }
 
-func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[string]Root, linked, inactive map[string]bool, rootID string, factsOn bool) SearchRow {
+// catalogRow projects the Base's own records without opening a linked
+// workspace. Only search results need the extra connection lookup below.
+func catalogRow(entry Entry, roots map[string]Root, inactive map[string]bool, rootID string, factsOn bool) SearchRow {
 	row := SearchRow{ID: entry.ID, Name: entry.Fields.DisplayName,
 		Stage: entry.Fields.Stage, Status: entry.Fields.Status, NextAction: entry.Fields.NextAction,
 		Priority: entry.Fields.Priority, FieldsRevision: entry.Fields.Revision,
@@ -822,6 +822,11 @@ func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[strin
 		row.NeedsChoice = row.NeedsChoice || (observed.Availability == "ambiguous" && root.RevokedAt == nil && !inactive[root.ID])
 	}
 	row.LastSavedAt, row.Facts = savedValues(entry, roots, inactive, rootID, factsOn)
+	return row
+}
+
+func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[string]Root, linked, inactive map[string]bool, rootID string, factsOn bool) SearchRow {
+	row := catalogRow(entry, roots, inactive, rootID, factsOn)
 	if entry.Link == nil || !linked[entry.Link.WorkspaceID] ||
 		entry.Link.LinkID != workspace.AssistantProjectLinkID(scope.HomeID, entry.Link.WorkspaceID) {
 		if entry.Link != nil {
