@@ -35,6 +35,7 @@ type Handler struct {
 	Advisor     func() Advisor
 	Destination func() string
 	Isolation   bool
+	feeds       sourceService
 	secret      [32]byte
 	draftMu     sync.Mutex // serialize review consumption with cancellation and amendment
 }
@@ -42,10 +43,13 @@ type Handler struct {
 func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, gate *resetstate.WorkGate) *Handler {
 	h := &Handler{Users: users, Workspaces: store, Vault: v, Gate: gate, Isolation: true}
 	rand.Read(h.secret[:])
+	h.feeds.client = defaultBridge
+	v.AddLockObserver(h.feeds.lock)
 	return h
 }
 
 type command struct {
+	Source      *sourceRequest    `json:"connection,omitempty"`
 	Preview     *Preview          `json:"preview,omitempty"`
 	File        *fileRequest      `json:"file,omitempty"`
 	epoch       uint64            // Pinned by the authenticated request, never supplied by the client.
@@ -169,7 +173,7 @@ func decodePrivate(w http.ResponseWriter, r *http.Request, dst any, c *command) 
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
-	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF && (!large || fileAction(c.Action)) && (c.File == nil || fileAction(c.Action))
+	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF && (!large || fileAction(c.Action)) && (c.File == nil || fileAction(c.Action)) && (c.Source == nil || c.Action == "connection")
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -278,6 +282,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	}
 	if n != c.Revision {
 		conflict(w)
+		return
+	}
+	if c.Action == "connection" {
+		h.connection(w, r, owner, ws, c, &out)
 		return
 	}
 	if fileAction(c.Action) && !h.handleFile(w, r, owner, ws, c, &out) {
@@ -505,6 +513,10 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 		send(w, map[string]string{"review": receipt})
 		return
 	}
+	h.commitReview(ctx, w, owner, ws, c, out)
+}
+
+func (h *Handler) commitReview(ctx context.Context, w http.ResponseWriter, owner string, ws *workspace.Workspace, c command, out response) {
 	current, err := h.resolve(ctx, owner, c.Workspace, false)
 	if err != nil || current.Version != ws.Version || !current.CreatedAt.Equal(ws.CreatedAt) {
 		conflict(w)

@@ -86,6 +86,7 @@ body {
   border-left: 3px solid var(--accent);
   font-variant-numeric: tabular-nums;
 }
+.source-connections,
 .file-import {
   scroll-margin-block-start: 5rem;
   margin-top: 1rem;
@@ -95,14 +96,23 @@ body {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.source-connections strong {
+  display: block;
+}
+.source-connections label {
+  margin-block: 0.65rem;
+}
+.source-connections :is(input, select, label, button),
 .file-import :is(input, select, label, button) {
   min-width: 0;
 }
+.source-connections label:has(input[type="checkbox"]),
 .file-import label:has(input[type="checkbox"]) {
   display: flex;
   align-items: center;
   min-height: 44px;
 }
+.source-connections input[type="checkbox"],
 .file-import input[type="checkbox"] {
   accent-color: var(--accent);
   width: 1.15rem;
@@ -114,6 +124,11 @@ body {
   padding: 0 0.35rem;
   margin-bottom: 1rem;
 }
+.feed-review {
+  scroll-margin-block-start: 1rem;
+}
+.feed-row,
+.feed-health,
 .file-rows > .grid {
   border-top: 1px solid var(--rule);
   padding: 0.75rem 0;

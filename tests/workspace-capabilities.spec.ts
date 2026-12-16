@@ -105,7 +105,7 @@ test('review related workspace records without disclosing them', async ({
     await expect(card).toContainText('What would you like to change?');
     await say('Add spending by category and a live bank connection');
     const needs = card.locator('.discovery-needs');
-    await expect(needs).toContainText('Live bank access is unavailable');
+    await expect(needs).toContainText('Direct bank sign-in and automatic sync are unavailable');
     await expect(needs).toContainText('Add local categorization');
     await expect(button('Build it')).toHaveCount(0);
     await needs.locator('article').last().scrollIntoViewIfNeeded();

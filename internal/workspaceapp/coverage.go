@@ -66,6 +66,9 @@ func (s State) coverage(r Record, postings []posting) transactionCoverage {
 	if len(r.Manual) > 0 {
 		out.Issues = append(out.Issues, "Manual transactions are outside the source. Check for overlap with imported charges")
 	}
+	if !e.IssuerComplete && slices.ContainsFunc(e.Charges, func(c Charge) bool { return e.Origins[c.Ref] == bridgeSource }) {
+		out.Issues = append(out.Issues, "Match Bridge purchases against a statement before confirming coverage")
+	}
 	if !e.IssuerComplete && len(e.Charges) == 0 {
 		out.Issues = append(out.Issues, "No purchase evidence. Import transactions or review a complete issuer statement")
 	}

@@ -37,6 +37,11 @@ func (s *State) expense(c command) error {
 	}
 	if c.Mode == "remove" && at >= 0 {
 		r.reopen()
+		for key, link := range r.Evidence.Feed {
+			if link.Manual == c.ID {
+				delete(r.Evidence.Feed, key)
+			}
+		}
 		r.Manual = slices.Delete(r.Manual, at, at+1)
 		return nil
 	}

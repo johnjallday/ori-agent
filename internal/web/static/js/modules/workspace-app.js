@@ -1,4 +1,5 @@
 // The host owns all controls. A proposal supplies labels and typed data only.
+import { connectionPanel } from './workspace-app-connections.js';
 import { fileControls } from './workspace-app-files.js';
 import {
   describeRule,
@@ -159,6 +160,10 @@ async function change(action, params) {
   state = await request(action, params);
   draw();
   if (action === 'confirm-record') questions?.saved();
+  if (action === 'connection') {
+    warn('Saved the reviewed changes in this Vault.');
+    revealPrivate(root.querySelector('#source-controls'), report);
+  }
   // Long ledgers scroll inside the private frame as well as on Overview.
   // Return to the updated next step, not the old plan editor's scroll offset.
   if (action === 'setup') {
@@ -619,14 +624,18 @@ function sourceInfo(d) {
       'Only this unlocked Vault. Saved records are encrypted locally. No files or values go to chat, memory or a model. Lock the Vault to close private views.'
     )
   );
-  if (d.statements)
+  if (!d.name) {
+    pane.id = 'source-controls';
     pane.append(
-      note(
-        d.manual_only
-          ? 'Browser access off. No connected accounts.'
-          : 'Optional fictional portal · Statements only. Review the site and fields before testing. No live accounts, sign-in or payments.'
+      connectionPanel(
+        { el, field, row, note, button, input, select, request, change, report },
+        state,
+        proof
       )
     );
+    if (d.statements && !d.manual_only)
+      pane.append(note('Fictional portal · Statements only. No live sign-in or payments.'));
+  }
   pane.append(
     fileControls(
       { el, field, row, note, button, input, select, request, change },

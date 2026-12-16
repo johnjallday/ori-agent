@@ -2613,6 +2613,19 @@ function offerFilingHere(typed) {
   return true;
 }
 
+// A misplaced Bridge setup token must not become a tab draft or a chat turn.
+function rejectBridgeSecret(text) {
+  if (
+    !/aHR0cHM6Ly9(?:icmlkZ2Uuc2ltcGxlZmluLm9yZy9|iZXRhLWJyaWRnZS5zaW1wbGVmaW4ub3JnL)|(?:beta-)?bridge\.simplefin\.org\/simplefin(?:\/claim\/|\b)/i.test(
+      text.replace(/\s/g, '')
+    )
+  )
+    return false;
+  clearComposer();
+  setStatus('Nothing sent. Use the private SimpleFIN setup in Overview → Sources & privacy.');
+  return true;
+}
+
 async function submit(event) {
   event?.preventDefault();
   moveSharedWorkActivity();
@@ -2620,6 +2633,7 @@ async function submit(event) {
   const entry = entryAgentSendRecipient(recipients()?.current?.(), recipients()?.sessionId?.());
   const composerDraft = String(state.els?.input?.value || '');
   const typed = composerDraft.trim();
+  if (rejectBridgeSecret(typed)) return false;
   if (composerCommand(typed) === 'clear') return clearConversation(who);
   if (typed && WORKSPACE_PAGE_PATH.test(window.location.pathname)) {
     const unavailable = () =>
@@ -3069,6 +3083,7 @@ function init() {
     document.addEventListener(event, dismissRecordChoice);
   state.els.input?.addEventListener('input', () => {
     dismissRecordChoice();
+    if (rejectBridgeSecret(state.els.input.value)) return;
     state.draft = state.els.input.value;
     saveTabValue(PANEL_DRAFT_KEY, state.draft);
     syncComposerHeight();
