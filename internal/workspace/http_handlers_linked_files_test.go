@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
 func TestLinkedFileSourceBoundary(t *testing.T) {
@@ -76,6 +78,46 @@ func TestLinkedFileSourceBoundary(t *testing.T) {
 	if code, listing := page(""); code != 404 || strings.Contains(listing, root) {
 		t.Fatalf("missing %d %s", code, listing)
 	}
+}
+
+func TestLinkedFileSupplementRequiresStampOfOriginalTopLevelFolder(t *testing.T) {
+	root := t.TempDir()
+	source := DirectoryReference{WorkspaceID: "documents", ID: "link", Path: root}
+	name := "Travel plans"
+	path := filepath.Join(root, name)
+	if err := os.Mkdir(path, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(path, "Hidden"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	page, err := listContainedPage(root, "")
+	if err != nil || len(page.Entries) != 1 {
+		t.Fatal(err)
+	}
+	stamp := directoryid.ListingStamp(source.WorkspaceID, source.ID, name, page.rootIdentity, page.Entries[0].Version.Identity)
+	if stamp == "" {
+		t.Skip("physical identities unavailable")
+	}
+	check := func(encoded, value string, want int) {
+		t.Helper()
+		listing := DirectoryListing{rootIdentity: page.rootIdentity, Truncated: true}
+		includeLinkedOriginal(source, &listing, encoded, value)
+		includeLinkedOriginal(source, &listing, encoded, value)
+		if len(listing.Entries) != want || want == 1 && (!listing.Entries[0].folderVerified || listing.Entries[0].Name != name) {
+			t.Fatal(listing.Entries)
+		}
+	}
+	check("Travel%20plans", stamp, 1)
+	check("Travel%20plans", "wrong", 0)
+	check("Travel%20plans%2FHidden", stamp, 0)
+	if err := os.Rename(path, path+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	check("Travel%20plans", stamp, 0)
 }
 
 func TestLinkedFilePageCapsInspectedEntries(t *testing.T) {

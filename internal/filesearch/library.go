@@ -69,9 +69,16 @@ type LibraryHit struct {
 // FolderShelf is a local shortcut into the manager's report. Unlike a
 // LibraryView it has no indexed documents or cross-workspace references.
 type FolderShelf struct {
-	ID     string `json:"id,omitempty"`
-	Title  string `json:"title,omitempty"`
-	Review bool   `json:"review,omitempty"`
+	Ungrouped int              `json:"ungrouped"`
+	More      bool             `json:"more,omitempty"`
+	Pending   int              `json:"pending,omitempty"`
+	Items     []FolderShortcut `json:"items,omitempty"`
+	Review    bool             `json:"review,omitempty"`
+}
+
+type FolderShortcut struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 type LibraryResult struct {
@@ -208,9 +215,7 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 			}
 		}
 		if s.FolderShelf != nil {
-			if shelf := s.FolderShelf(owner, r.Workspace); shelf != nil && !shelf.Review {
-				board.Overview.FolderShelf = shelf
-			}
+			board.Overview.FolderShelf = s.FolderShelf(owner, r.Workspace)
 		}
 		return LibraryResult{Overview: board.Overview}, nil
 	case "confirm":
@@ -225,9 +230,17 @@ func (s *Service) Library(ctx context.Context, owner string, r LibraryRequest) (
 	}
 	result, err := s.libraryResult(ctx, owner, r)
 	if err == nil && r.Action == "search" && s.FolderShelf != nil {
-		shelf := s.FolderShelf(owner, r.Workspace)
-		if shelf != nil && !shelf.Review && strings.Contains(folded(shelf.Title), folded(strings.TrimSpace(r.Term))) {
-			result.FolderShelf = shelf
+		if shelf := s.FolderShelf(owner, r.Workspace); shelf != nil {
+			term := folded(strings.TrimSpace(r.Term))
+			var matches FolderShelf
+			for _, item := range shelf.Items {
+				if strings.Contains(folded(item.Title), term) {
+					matches.Items = append(matches.Items, item)
+				}
+			}
+			if len(matches.Items) > 0 {
+				result.FolderShelf = &matches
+			}
 		}
 	}
 	return result, err

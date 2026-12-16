@@ -15,6 +15,8 @@ type Scenario = {
 export async function startJanitorBuildModel(
   options: {
     nonBuildReply?: Record<string, unknown>;
+    // Only synthetic Documents names, never an agent prompt or transcript.
+    documentsReply?: (folders: string[]) => Record<string, unknown>;
     nonBuildText?: string;
     forbiddenMarker?: string;
   } = {}
@@ -102,6 +104,11 @@ export async function startJanitorBuildModel(
       ready: !ambiguous,
       create_now: selected.createNow === true
     };
+    let documentsReply;
+    if (options.documentsReply && payload.includes('folders_by_id_starting_at_1')) {
+      const names = JSON.parse(JSON.parse(payload).messages.at(-1).content);
+      documentsReply = options.documentsReply(names.folders_by_id_starting_at_1);
+    }
     response.end(
       JSON.stringify({
         id: 'synthetic',
@@ -119,7 +126,9 @@ export async function startJanitorBuildModel(
                   : selected.mode === 'failure'
                     ? 'not valid JSON'
                     : JSON.stringify(
-                        isBuild ? selected.reply || reply : options.nonBuildReply || reply
+                        isBuild
+                          ? selected.reply || reply
+                          : documentsReply || options.nonBuildReply || reply
                       )
             },
             finish_reason: 'stop'

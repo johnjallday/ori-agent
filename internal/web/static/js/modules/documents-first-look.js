@@ -1,5 +1,12 @@
 import { collectionContext } from './documents-library-history.js';
-import { collectionEditor, documentsChoice } from './documents-library-folders.js';
+import {
+  collectionEditor,
+  collectionQueue,
+  discoveryActions,
+  discoveryProgress,
+  focusSuggestion,
+  documentsChoice
+} from './documents-library-folders.js';
 
 // The owner sees the saved listing, never a live directory browser. Keep the
 // revision with the controls that showed it; a map repaint is not a refresh.
@@ -77,32 +84,27 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       ),
       status
     );
-    if (data.partial)
-      panel.append(node('p', 'Partial view. Some names were skipped or beyond the listing limit.'));
     if (data.basis) panel.append(node('p', data.basis, 'form-text'));
+    const ungrouped =
+      !draft.library_unavailable && openLibrary ? () => openLibrary({ room: 'ungrouped' }) : null;
+    discoveryProgress({ node, button, body: panel, ungrouped }, data, () => host.close());
+    collectionQueue({ node, button, body: panel }, data, selected => {
+      draw(selected);
+      panel.querySelector('[aria-pressed="true"]').focus();
+    });
     renderGroup({
       panel,
       node,
       button,
-      choose,
+      choose: (action, fields, receipt) =>
+        choose(action, { ...fields, suggestion_id: data.suggestion?.id }, receipt),
       data,
       openLibrary: draft.library_unavailable ? null : openLibrary,
       close: () => host.close(),
       redraw: () => draw(data)
     });
     collectionContext({ body: panel, node, button, id: draft.workspace_id }, data, previous);
-    if (data.can_ask) {
-      const retry = node('details', '');
-      retry.append(
-        node('summary', 'Review saved names with the manager’s model'),
-        node(
-          'p',
-          'With a model configured, send it only the saved top-level folder and file names. No new scan, file contents or changes to your files.'
-        ),
-        button('Review saved names', () => choose('review_names', {}, ''), true)
-      );
-      panel.append(retry);
-    }
+    discoveryActions({ node, button, body: panel }, data, choose);
     if (data.question && draft.organizing_interview) {
       const ask = node('div', '', 'documents-question');
       ask.append(
@@ -141,7 +143,7 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       );
       submit.disabled = true;
       for (const name of [...suggested, ...folders.filter(f => !suggested.includes(f))]) {
-        if (!pending.includes(name)) {
+        if (Object.hasOwn(data.listed || {}, name)) {
           const row = data.listed[name];
           list.append(
             node('strong', name),
@@ -177,7 +179,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       openLibrary: draft.library_unavailable ? null : openLibrary
     });
   }
-  draw(report);
+  const pending = report.suggestions?.find(item => !item.group);
+  draw(pending && pending.id !== report.suggestion?.id ? focusSuggestion(report, pending) : report);
 }
 
 function countOf(n, label) {

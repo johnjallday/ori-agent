@@ -21,11 +21,23 @@ export function libraryShelves(ui) {
     const choices = result.destinations || [];
     const shelf = result.folder_shelf;
     if (shelf) {
-      body.append(
-        node('h4', 'Folders'),
-        button(shelf.review ? 'Review First look' : shelf.title, () => ui.collection(shelf.id)),
-        node('h4', 'Documents')
-      );
+      body.append(node('h4', 'Folders'));
+      if (shelf.ungrouped != null)
+        body.append(button(`Ungrouped · ${shelf.ungrouped}`, ui.ungrouped));
+      for (const item of shelf.items || [])
+        body.append(button(item.title, () => ui.collection(item.id)));
+      if (shelf.review || shelf.more)
+        body.append(
+          button(
+            shelf.pending
+              ? `Resume discovery · ${shelf.pending} to review`
+              : shelf.more && !shelf.review
+                ? 'Resume discovery'
+                : 'Review First look',
+            () => ui.collection()
+          )
+        );
+      body.append(node('h4', 'Documents'));
     }
     body.append(
       node(

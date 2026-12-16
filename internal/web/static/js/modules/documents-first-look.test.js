@@ -1,6 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { correctionDraft } from './documents-library-history.js';
+import { focusSuggestion } from './documents-library-folders.js';
+
+test('switching suggestions keeps the revision and never carries corrections across collections', () => {
+  const original = { id: 'a', name: 'Travel', folders: ['Flights', 'Hotels'], reason: 'Bookings' };
+  const report = {
+    revision: 'snapshot',
+    suggestion: original,
+    group: { name: 'Trips', folders: original.folders, at: 'yesterday' },
+    history: [{ action: 'save_collection' }]
+  };
+  const pending = focusSuggestion(report, {
+    id: 'b',
+    name: 'Records',
+    folders: ['Hotels', 'Invoices'],
+    reason: 'Expenses'
+  });
+  assert.equal(pending.revision, report.revision);
+  assert.equal(pending.group, undefined);
+  assert.equal(pending.history, undefined);
+  assert.equal(pending.observation, 'Expenses');
+  const saved = focusSuggestion(pending, {
+    ...pending.suggestion,
+    group: { name: 'Receipts', folders: pending.members, at: 'today' },
+    history: [{ action: 'save_collection' }]
+  });
+  assert.equal(correctionDraft(saved, report), '');
+  assert.match(correctionDraft(saved, pending), /Receipts/);
+  assert.equal(report.group.name, 'Trips');
+});
 import { savedDocumentNames, weeklyEvidence } from './documents-first-look.js';
 
 test('a correction can draft wording but a conversion, undo or unrelated update cannot', () => {

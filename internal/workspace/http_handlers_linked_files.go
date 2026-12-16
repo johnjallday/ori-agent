@@ -2,7 +2,10 @@ package workspace
 
 import (
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
@@ -71,6 +74,24 @@ func (h *HTTPHandler) linkedFileSource(owner, id string) (DirectoryReference, er
 	return DirectoryReference{}, ErrSourceMissing
 }
 
+// A collection may point beyond Files' first page. Verify exactly one
+// top-level entry against this listing's root. The supplemental row grants
+// no move, open or preview action and never enumerates children.
+func includeLinkedOriginal(source DirectoryReference, listing *DirectoryListing, encoded, stamp string) {
+	if encoded == "" || len(encoded) > 1024 || stamp == "" {
+		return
+	}
+	name, err := url.PathUnescape(encoded)
+	if err != nil || strings.ContainsAny(name, "/\\") || slices.ContainsFunc(listing.Entries, func(e DirectoryEntry) bool { return e.Name == name }) {
+		return
+	}
+	chain, err := WitnessedFolderChain(source.Path, name, listing.rootIdentity)
+	if err != nil || len(chain) != 1 || directoryid.ListingStamp(source.WorkspaceID, source.ID, name, listing.rootIdentity, chain[0].Identity) != stamp {
+		return
+	}
+	listing.Entries = append(listing.Entries, DirectoryEntry{Name: name, RelativePath: name, Kind: "folder", Version: chain[0], folderVerified: true})
+}
+
 // ListLinkedFilePage lists only the disclosed directory. Neither this action
 // nor the source summary registers attachments, reads documents or opens apps.
 func (h *HTTPHandler) ListLinkedFilePage(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +142,10 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		orihttp.NotFound(w, "Folder unavailable")
 		return
 	}
+	pageLength := len(listing.Entries)
+	if !asking && listing.Truncated && r.URL.Query().Get("path") == "" {
+		includeLinkedOriginal(source, &listing, r.Header.Get("X-Ori-Folder-Name"), r.Header.Get("X-Ori-Folder-Stamp"))
+	}
 	type listedEntry struct {
 		DirectoryEntry
 		linkedActions
@@ -150,7 +175,7 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		if entry.folderVerified || entry.Kind == DirectoryEntryProject {
 			item.FolderStamp = directoryid.ListingStamp(source.WorkspaceID, source.ID, entry.RelativePath, listing.rootIdentity, entry.Version.Identity)
 		}
-		if local && (entry.Kind == "file" && entry.mode.IsRegular() || entry.Kind == "folder" && entry.folderVerified) {
+		if local && len(entries) < pageLength && (entry.Kind == "file" && entry.mode.IsRegular() || entry.Kind == "folder" && entry.folderVerified) {
 			item.linkedActions = h.linkedActions(source, listing.rootIdentity, entry, expires)
 			item.Asks = asking && item.SuggestFolders && item.MoveSelection != "" && !seen[entry.downloadID]
 			if asking && item.Selection != "" {

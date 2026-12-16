@@ -102,11 +102,17 @@ func (h *Handler) DocumentsShelf(owner, id string) *filesearch.FolderShelf {
 	if err != nil {
 		return nil
 	}
-	if saved := view.SavedCollection(); saved != nil {
-		return &filesearch.FolderShelf{ID: saved.CollectionID, Title: saved.Name}
+	shelf := filesearch.FolderShelf{Pending: view.Pending, More: view.More || view.CanAsk, Ungrouped: len(view.Ungrouped)}
+	for _, g := range view.Suggestions {
+		switch {
+		case g.Group == nil || g.Group.Action == "keep":
+			shelf.Review = true
+		case g.Group.CollectionID != "" && g.Group.Action != "remove_collection":
+			shelf.Items = append(shelf.Items, filesearch.FolderShortcut{ID: g.Group.CollectionID, Title: g.Group.Name})
+		}
 	}
-	if len(view.Members) >= 2 {
-		return &filesearch.FolderShelf{Review: true}
+	if len(view.Folders) > 0 || shelf.Review || shelf.More {
+		return &shelf
 	}
 	return nil
 }
@@ -133,11 +139,11 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 	if !decodeBuildBody(w, r, &choice) {
 		return
 	}
-	if choice.Action != "collection" && choice.CollectionID != "" {
+	if choice.Action != "collection" && choice.CollectionID != "" || choice.SuggestionID != "" && (choice.Action == "collection" || choice.Action == "review_read" || choice.Action == "read_once") {
 		_ = orihttp.RespondBadRequest(w, "Choose one action.")
 		return
 	}
-	if choice.Action == "collection" || choice.Action == "locate_folder" || choice.CollectionAction() {
+	if choice.Action == "collection" || choice.Action == "locate_folder" || choice.Action == "review_selected" || choice.CollectionAction() {
 		if h.folderSearch == nil || h.DocumentsLibrarian(r.Context(), ws.OwnerUserID, id) == "" {
 			_ = orihttp.RespondForbidden(w, "Documents Library is unavailable.")
 			return
@@ -147,7 +153,7 @@ func (h *Handler) handleDocumentsFirstLook(w http.ResponseWriter, r *http.Reques
 				_ = orihttp.RespondBadRequest(w, "Choose one folder.")
 				return
 			}
-			location, err := h.folderManager.LocateCollectionFolder(ws.OwnerUserID, id, choice.Revision, choice.Name)
+			location, err := h.folderManager.LocateSuggestionFolder(ws.OwnerUserID, id, choice.Revision, choice.SuggestionID, choice.Name)
 			if err != nil {
 				_ = orihttp.RespondError(w, http.StatusConflict, "Original folder unavailable. Check the collection again.")
 				return

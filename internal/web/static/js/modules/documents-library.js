@@ -145,7 +145,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
     load,
     input
   };
-  ui.collection = libraryCollection(ui, handoff);
+  Object.assign(ui, libraryCollection(ui, handoff));
   const desk = libraryDesk(ui);
   function refresh() {
     desk.desk();
@@ -209,7 +209,8 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   page.library = dialog;
   document.body.append(dialog);
   dialog.showModal();
-  if (options.collection) ui.collection(options.collection);
+  if (options.collection || options.room === 'review') ui.collection(options.collection);
+  else if (options.room === 'ungrouped') ui.ungrouped();
   else if (options.weekly) board(options.weekly);
   else if (options.access) desk.access();
   else if (options.term) {
