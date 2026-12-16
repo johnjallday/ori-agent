@@ -1,5 +1,5 @@
 import { answer, refine, recordLabel } from './workspace-app-queries.js';
-import { reportControls, knownAccounts } from './workspace-app-reports.js';
+import { reportControls, knownAccounts, latestStatement } from './workspace-app-reports.js';
 import { editProposal, proposal } from './workspace-app-changes.js';
 
 // Loaded only in the private records document. Neither turns nor answers
@@ -16,7 +16,7 @@ export function prompts(d) {
 }
 
 export function externalAction(text) {
-  return /\b(?:pay|transfer|dispute|autopay|auto-pay|withdraw|refund|wire|send money|connect (?:to )?(?:my |the )?bank|cancel (?!change|proposal)|make a payment)\b/i.test(
+  return /\b(?:pay|transfer|dispute|autopay|auto-pay|withdraw|refund|wire|send money|connect (?:to )?(?:my |the )?bank|cancel (?!change|proposal)|(?:schedule|make|send|submit|execute|initiate|arrange)\b.*\bpayment)\b/i.test(
     text
   );
 }
@@ -65,13 +65,20 @@ export function operations(ui, state) {
   function show(query) {
     result.replaceChildren();
     if (query.kind === 'accounts') {
-      const previous = context.query;
+      const previous = query.query || context.query;
       context = {};
       result.append(el('h3', 'Which account?'));
       for (const [filter, label] of knownAccounts(state)) {
         result.append(
           button(label, async () => {
-            if (await current()) show({ ...previous, filter });
+            if (await current())
+              show({
+                ...previous,
+                filter,
+                month: previous.latest
+                  ? latestStatement(state, filter, previous.cardsOnly)
+                  : previous.month
+              });
           })
         );
       }
@@ -83,7 +90,8 @@ export function operations(ui, state) {
         [...(view.items || []), ...(view.chart?.items || [])].map(item => item.id).filter(Boolean)
       )
     ];
-    if (query.id) context.selected = query.id;
+    if (query.kind === 'linked') context = { query, selected: query.id, ids: [query.id] };
+    else if (query.id) context.selected = query.id;
     else if (query.kind !== 'choose') context = { query, ids };
     const detail = el('div');
     const selectRecord = async id => {
@@ -102,8 +110,8 @@ export function operations(ui, state) {
     if (view.note) result.append(note(view.note));
     if (view.chart) {
       const chart = el('div', null, 'ledger-report');
-      const { items, prior, month } = view.chart;
-      reportControls({ ...ui, selectRecord }, state).chart(chart, items, 2, prior, month);
+      const { items, prior, month, blockers } = view.chart;
+      reportControls({ ...ui, selectRecord }, state).chart(chart, items, 2, prior, month, blockers);
       result.append(chart);
       if (view.items.length) result.append(note('Outside spending totals'));
     }
@@ -177,7 +185,7 @@ export function operations(ui, state) {
     }
     const draft = proposal(state, text, context);
     if (draft) return review(draft);
-    const query = refine(state, text, context);
+    const query = refine(state, text, context, new Date(), ui.selection());
     if (query) return show(query);
     context = {};
     examples.hidden = false;

@@ -107,6 +107,11 @@ func (s *State) configureAccount(c command) error {
 		p.Accounts[at].Name = name
 		for _, r := range s.Records {
 			if r.Parent == c.ID {
+				// Preserve the original adapter binding on pre-reconciliation
+				// records too. Renaming a card cannot move its issuer history.
+				if r.Evidence != nil && r.Evidence.IssuerAccount == "" && slices.Contains(issuers, Issuer{Site: r.Source, Account: r.Values["Account"]}) {
+					r.Evidence.IssuerAccount = r.Values["Account"]
+				}
 				r.Values["Account"] = name
 			}
 		}

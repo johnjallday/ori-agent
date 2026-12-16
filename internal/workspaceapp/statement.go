@@ -33,12 +33,18 @@ type Charge struct {
 	Pending  bool   `json:"pending,omitempty"`
 }
 type Evidence struct {
-	Origins     map[string]string     `json:"origins,omitempty"`
-	Links       map[string]chargeLink `json:"links,omitempty"`
-	Payments    []Payment             `json:"payments,omitempty"`
-	Charges     []Charge              `json:"charges,omitempty"`
-	Corrections map[string]string     `json:"corrections,omitempty"`
-	DueOverride string                `json:"due_override,omitempty"`
+	ConfirmedAt    *time.Time            `json:"confirmed_at,omitempty"`
+	FilePurchases  bool                  `json:"file_purchases,omitempty"`
+	IssuerComplete bool                  `json:"issuer_complete,omitempty"`
+	Conflicts      map[string]bool       `json:"conflicts,omitempty"`
+	Origins        map[string]string     `json:"origins,omitempty"`
+	Links          map[string]chargeLink `json:"links,omitempty"`
+	IssuerAccount  string                `json:"issuer_account,omitempty"`
+	Reports        []paymentReport       `json:"reports,omitempty"`
+	Payments       []Payment             `json:"payments,omitempty"`
+	Charges        []Charge              `json:"charges,omitempty"`
+	Corrections    map[string]string     `json:"corrections,omitempty"`
+	DueOverride    string                `json:"due_override,omitempty"`
 }
 
 func cents(v string) (int64, bool) {
@@ -63,12 +69,22 @@ func (r Record) remaining() (int64, bool) {
 	if !slices.ContainsFunc(issuers, func(i Issuer) bool { return i.Site == r.Source }) {
 		return n, true
 	}
-	seen := map[string]bool{}
+	posted := map[string]int64{}
 	for _, p := range r.Evidence.Payments {
-		if p.Status == "posted" && p.Cents > 0 && p.Ref != "" && !seen[p.Ref] && (p.Period == "" || p.Period == r.Values["Period"]) {
-			n -= p.Cents
-			seen[p.Ref] = true
+		if p.Ref == "" || p.Cents <= 0 || p.Period != "" && p.Period != r.Values["Period"] {
+			continue
 		}
+		switch p.Status {
+		case "posted":
+			if _, seen := posted[p.Ref]; !seen {
+				posted[p.Ref] = p.Cents
+			}
+		case "reversed":
+			posted[p.Ref] = 0 // terminal: even an older snapshot cannot restore it
+		}
+	}
+	for _, amount := range posted {
+		n -= amount
 	}
 	return max(0, n), true
 }
@@ -164,6 +180,7 @@ func (s *State) editStatement(id string, values map[string]string, parent string
 			values["Reviewed"] = old.Values["Reviewed"]
 		} else {
 			old.Corrected = true
+			old.reopen()
 		}
 		old.Values, old.Updated = values, time.Now().UTC()
 		s.Records[i] = old
@@ -182,6 +199,13 @@ func (s *State) correct(c command) error {
 			continue
 		}
 		switch c.Action {
+		case "keep-evidence":
+			if len(r.Evidence.Conflicts) == 0 {
+				return errStatement
+			}
+			for key := range r.Evidence.Conflicts {
+				r.Evidence.Conflicts[key] = true
+			}
 		case "reviewed":
 			if r.Values["Balance"] == "" || !r.Deposit && r.Values["Due date"] == "" {
 				return errors.New("a missing statement cannot be reviewed")
@@ -196,7 +220,7 @@ func (s *State) correct(c command) error {
 				return errStatement
 			}
 			if v != r.Values["Due date"] {
-				r.Values["Reviewed"] = "false"
+				r.reopen()
 				r.Values["Due date"] = v
 				r.Evidence.DueOverride = v
 				r.Corrected = true
@@ -216,6 +240,8 @@ func (s *State) correct(c command) error {
 				if s.Preferences == nil {
 					s.Preferences = map[string]string{}
 				}
+				before := s.merchant(*r, charge)
+				previous := s.Preferences[charge.Merchant]
 				switch c.Mode {
 				case "once":
 					r.Evidence.Corrections[charge.Ref] = v
@@ -227,6 +253,18 @@ func (s *State) correct(c command) error {
 					delete(r.Evidence.Corrections, charge.Ref)
 				default:
 					return errStatement
+				}
+				if before != s.merchant(*r, charge) {
+					r.reopen()
+				}
+				if previous != s.Preferences[charge.Merchant] {
+					for _, other := range s.Records {
+						if other.Evidence != nil && slices.ContainsFunc(other.Evidence.Charges, func(item Charge) bool {
+							return item.Merchant == charge.Merchant && other.Evidence.Corrections[item.Ref] == ""
+						}) {
+							other.reopen()
+						}
+					}
 				}
 				r.Corrected = true
 				return nil
@@ -253,7 +291,7 @@ func (s State) merchant(r Record, c Charge) string {
 // duplicate decision or a changed posting must also constrain that insight.
 func (r Record) comparableCharge(c Charge) bool {
 	link, linked := r.Evidence.Links[c.Ref]
-	return !c.Pending && (!linked || !link.Excluded && link.Posting == c)
+	return !c.Pending && !nonPurchase.MatchString(c.Merchant) && (!linked || !link.Excluded && link.Posting == c)
 }
 
 // A candidate is a comparison of posted charges, not a subscription or a
@@ -294,9 +332,7 @@ func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
 	} else {
 		lines = append(lines, "Missing statement · not included in totals")
 	}
-	for _, p := range r.Evidence.Payments {
-		lines = append(lines, p.Ref+" · "+p.Status+" · "+money(p.Cents))
-	}
+	lines = append(lines, r.paymentHistory()...)
 	month, _ := time.Parse("2006-01", r.Values["Period"])
 	previous := month.AddDate(0, -1, 0).Format("2006-01")
 	for i, c := range r.Evidence.Charges {
@@ -310,7 +346,9 @@ func (s State) statementInsights(r Record) ([]string, []recurringCandidate) {
 				continue
 			}
 			unique = false
-			if j < i && other.Date == c.Date && other.Cents == c.Cents {
+			_, first := r.Evidence.Links[other.Ref]
+			_, second := r.Evidence.Links[c.Ref]
+			if j < i && (!first || !second) && other.Date == c.Date && other.Cents == c.Cents {
 				lines = append(lines, "Possible duplicate · "+other.Ref+" / "+c.Ref)
 			}
 		}

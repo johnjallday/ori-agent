@@ -436,7 +436,7 @@ export function operationRoute(text, hasRecords, designing = false) {
   const goal = requestBody(text);
   if (!goal) return '';
   if (
-    /[$€£]\s*\d|\b\d+\.\d{2}\b|\b(?:pay off|pay my|autopay|transfer|dispute|cancel (?:my |the )?(?:subscription|payment|card))\b/i.test(
+    /[$€£]\s*\d|\b\d+\.\d{2}\b|\b(?:paid|pay|(?:record|log|schedule|scheduled|make|made|report)\b.*\bpayment|autopay|transfer|dispute|cancel (?:my |the )?(?:subscription|payment|card))\b/i.test(
       goal
     )
   )
@@ -460,7 +460,7 @@ export function operationRoute(text, hasRecords, designing = false) {
     /\b(?:owe|owed|outstanding|overdue|unreviewed|haven['’]t (?:i )?reviewed|got more expensive|mark .+ (?:returned|reviewed)|change .+ status|filter by|mixing|mastering)\b/i.test(
       goal
     ) ||
-    /^(?:just|only|compare|last month|that one|show me the details|categorize|correct|filter to|change (?:the |its )?status|mark reviewed)\b/i.test(
+    /^(?:just|only|compare|(?:what about |how about |and )?(?:this month|last month|today|yesterday|latest|previous month|\d{4}-\d{2})|that one|show me the details|categorize|correct|filter to|change (?:the |its )?status|mark reviewed)\b/i.test(
       goal
     ) ||
     (hasRecords &&
@@ -949,13 +949,13 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
             'p',
             d.deposits_only
               ? 'Available now · Manual statement review and deposit balances. Reminders off.'
-              : 'Available now · Manual statement review, balances, due dates and review status. Reminders off.'
+              : 'Available now · Manual statement review, balances, due dates and payment history. Reminders off.'
           ),
           node(
             'p',
-            d.manual_only
-              ? 'Unavailable in manual entry · Payment evidence and subscription comparisons require issuer data.'
-              : 'Needs setup · Only posted payments reduce the balance. Subscription price changes need comparable posted charges across two reviewed months. Only fictional issuers can supply this evidence here.'
+            d.deposits_only
+              ? 'Deposit balances stay separate from spending.'
+              : 'Record scheduled or reported payments without moving money. Only fictional issuer postings reduce debt. Compare reviewed months after confirming imported purchases or checking issuer coverage.'
           )
         );
         const later = draft.brief?.scope?.filter(s => ['Loans', 'Subscriptions'].includes(s.name));

@@ -3,55 +3,130 @@
 import {
   account,
   knownAccounts,
+  latestStatement,
+  localDay,
   collectionPeriod,
   format,
   groupRows,
   previous,
+  transactionStatus,
   statementPeriod
 } from './workspace-app-reports.js';
 
-export function localDay(now, offset = 0) {
-  const date = new Date(now);
-  date.setDate(date.getDate() + offset);
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-    .map(n => String(n).padStart(2, '0'))
-    .join('-');
-}
+export { localDay };
 const money = cents => `$${format(BigInt(cents))}`;
-const lastPeriod = (rows, today) =>
-  rows
-    .map(r => r.values.Period)
-    .sort()
-    .at(-1) || today.slice(0, 7);
+const monthNames =
+  'january february march april may june july august september october november december'.split(
+    ' '
+  );
+const invalidDate = {
+  kind: 'unsupported',
+  message: 'Choose one valid date (YYYY-MM-DD) or month (YYYY-MM).'
+};
+
+// A calendar request never depends on the last import or the prior turn.
+// Keep days for dated collections; statement cycles use the month prefix.
+export function calendarPeriod(text, now) {
+  const day = localDay(now);
+  const current = day.slice(0, 7);
+  const dates = text.match(/\b\d{4}-\d+(?:-\d+)?\b/g);
+  if (dates) {
+    const [date] = dates;
+    if (dates.length !== 1 || !/^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/.test(date)) return null;
+    if (date.length === 10) {
+      const parsed = new Date(date);
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return null;
+    }
+    return date;
+  }
+  if (/\btoday\b/.test(text)) return day;
+  if (/\byesterday\b/.test(text)) return localDay(now, -1);
+  if (/\btomorrow\b/.test(text)) return localDay(now, 1);
+  if (/\bthis month\b/.test(text)) return current;
+  if (/\blast month\b/.test(text)) return previous(current);
+  const named = text.match(
+    /\b(january|february|march|april|may|june|july|august|september|october|november|december)(?: (\d{4}))?\b/
+  );
+  if (!named) return '';
+  return `${named[2] || day.slice(0, 4)}-${String(monthNames.indexOf(named[1]) + 1).padStart(2, '0')}`;
+}
+
+export function matchingAccounts(state, text) {
+  const words = s =>
+    ` ${s
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()} `;
+  const input = words(text);
+  return [...knownAccounts(state)].filter(([, label]) =>
+    input.includes(words(label.split(' · ')[0]))
+  );
+}
 const has = (d, field) => d.fields.some(f => f.name === field);
 
-export function question(state, text, now = new Date()) {
+export function question(state, text, now = new Date(), selection = {}) {
   const d = state.active;
   const t = text
     .toLowerCase()
     .trim()
     .replace(/[?.!]+$/, '');
   const rows = state.records || [];
-  const today = localDay(now);
-  const month =
-    t.match(/\b\d{4}-(?:0[1-9]|1[0-2])\b/)?.[0] ||
-    (t.includes('last month')
-      ? previous(d.statements ? lastPeriod(rows, today) : today.slice(0, 7))
-      : d.statements
-        ? lastPeriod(rows, today)
-        : '');
+  const month = calendarPeriod(t, now);
+  if (month === null) return invalidDate;
+  const matches = d.statements ? matchingAccounts(state, t) : [];
+  const filter =
+    matches.length === 1
+      ? matches[0][0]
+      : /\ball (?:accounts|cards)\b/.test(t)
+        ? ''
+        : selection.filter;
   if (d.statements) {
-    if (/\b(owe|owed|outstanding|balances?|deposits?)\b/.test(t))
-      return { kind: 'balances', month };
-    if (/\b(unreviewed|not reviewed|haven['’]t (?:i )?reviewed|need review|missing)\b/.test(t))
-      return { kind: 'review', month, cardsOnly: /\bcards?\b/.test(t) };
-    if (/\b(subscriptions?|recurring|more expensive|price increases?)\b/.test(t))
-      return { kind: 'recurring', month, increases: /expensive|increase/.test(t) };
-    if (/\b(spend|spent|spending|category chart)\b/.test(t)) return { kind: 'spending', month };
+    const latest = /\b(?:latest|most recent)\b/.test(t);
+    if (latest && month)
+      return {
+        kind: 'unsupported',
+        message: 'Choose either the latest available statement or a specific calendar period.'
+      };
+    const cardsOnly = /\bcards?\b/.test(t);
+    const scope = {
+      filter,
+      cardsOnly,
+      latest,
+      month: latest
+        ? latestStatement(state, filter, cardsOnly)
+        : month.slice(0, 7) || selection.month || localDay(now).slice(0, 7)
+    };
+    let kind;
+    if (
+      /\b(unreviewed|not reviewed|haven['’]t (?:i )?reviewed|need review|missing|incomplete|coverage|pending|duplicates?)\b/.test(
+        t
+      )
+    )
+      kind = 'review';
+    else if (/\b(subscriptions?|recurring|more expensive|price increases?)\b/.test(t))
+      kind = 'recurring';
+    else if (/\b(spend|spent|spending|category chart)\b/.test(t)) kind = 'spending';
+    else if (
+      /\b(owe|owed|outstanding|balances?|deposits?|payments?|paid)\b/.test(t) ||
+      latest ||
+      (/\bstatements?\b/.test(t) && !/\bdue\b/.test(t))
+    )
+      kind = 'balances';
+    if (kind) {
+      const query = {
+        kind,
+        ...scope,
+        increases: /expensive|increase/.test(t),
+        compare: /\bcompare\b/.test(t)
+      };
+      return matches.length > 1 ? { kind: 'accounts', query } : query;
+    }
   }
   if (/\b(overdue|upcoming|due|next week)\b/.test(t)) {
     return {
       kind: 'dates',
+      month,
+      filter,
       window: t.includes('overdue')
         ? 'overdue'
         : t.includes('next week')
@@ -65,7 +140,8 @@ export function question(state, text, now = new Date()) {
   }
   for (const f of d.fields.filter(f => f.kind === 'text')) {
     const name = f.name.toLowerCase();
-    if (t.endsWith(`by ${name}`)) return { kind: 'group', field: f.name };
+    if (t.includes(`by ${name}`) && !t.startsWith('filter'))
+      return { kind: 'group', field: f.name, month };
     for (const prefix of [`filter by ${name} `, `${name} is `, `${name}: `]) {
       if (t.startsWith(prefix))
         return { kind: 'records', field: f.name, value: t.slice(prefix.length) };
@@ -90,13 +166,13 @@ export function question(state, text, now = new Date()) {
       (/projects/i.test(d.collection) && t.includes('projects')) ||
       (d.statements && t.includes('statements')))
   )
-    return { kind: 'records' };
+    return { kind: 'records', month };
   return null;
 }
 
 // Only stable IDs and a structured projection survive a turn. No transcript,
 // prompt concatenation or matching a display label to an arbitrary first row.
-export function refine(state, text, context) {
+export function refine(state, text, context, now = new Date(), selection = {}) {
   const { query, selected, ids = [] } = context;
   const t = text
     .trim()
@@ -109,26 +185,54 @@ export function refine(state, text, context) {
   const linked = state.active.related?.find(col =>
     t.split(/[^\p{L}]+/u).includes(col.name.toLowerCase())
   );
-  if (linked)
-    return pick ? { kind: 'linked', id: pick, collection: linked.name } : { kind: 'choose', ids };
+  if (linked) {
+    const month = calendarPeriod(t, now);
+    if (month === null) return invalidDate;
+    return pick
+      ? { kind: 'linked', id: pick, collection: linked.name, month }
+      : { kind: 'choose', ids };
+  }
   if (/\bsessions\b/.test(t))
     return {
       kind: 'unsupported',
       message: 'Open Design this workspace and request Add linked sessions.'
     };
-  if (query?.month) {
-    if (/^(?:compare (?:that |this |it )?(?:with |to )?)?last month$/.test(t)) {
-      if (t.startsWith('compare')) {
-        return query.kind === 'spending'
-          ? { ...query, compare: true }
-          : {
-              kind: 'unsupported',
-              message: 'Use spending by category to compare reviewed months.'
-            };
-      }
-      return { ...query, month: previous(query.month), compare: false };
+  if (query && 'month' in query) {
+    if (
+      /^compare (?:that |this |it )?(?:with |to )?(?:last|the previous|the prior) month$/.test(t)
+    ) {
+      return query.kind === 'spending'
+        ? { ...query, compare: true }
+        : { kind: 'unsupported', message: 'Use spending by category to compare reviewed months.' };
     }
-    if (query.kind === 'recurring' && /more expensive|price increase/.test(t))
+    const follow = t.replace(/^(?:and |what about |how about |show me )/, '');
+    const period = calendarPeriod(follow, now);
+    if (period === null) return invalidDate;
+    if (
+      (period && !follow.includes(' ')) ||
+      (/^(?:this month|last month|[a-z]+ \d{4})$/.test(follow) && period) ||
+      /^(?:the )?(?:prior|previous) month$/.test(follow)
+    ) {
+      const date = period || previous(query.month.slice(0, 7));
+      return {
+        ...query,
+        month: state.active.statements && query.kind !== 'dates' ? date.slice(0, 7) : date,
+        latest: false,
+        compare: false
+      };
+    }
+    if (
+      state.active.statements &&
+      query.kind !== 'dates' &&
+      /^(?:the )?latest(?: available)?$/.test(follow)
+    )
+      return {
+        ...query,
+        latest: true,
+        month: latestStatement(state, query.filter, query.cardsOnly),
+        compare: false
+      };
+    if (query.kind === 'recurring' && !period && /more expensive|price increase/.test(t))
       return { ...query, increases: true };
     if (state.active.statements && /^(?:just|only) /.test(t)) {
       const name = t.replace(/^(?:just|only) /, '');
@@ -142,10 +246,23 @@ export function refine(state, text, context) {
         );
         if (matches.length === 1) filter = matches[0][0];
       }
-      return filter ? { ...query, filter } : { kind: 'accounts' };
+      return filter
+        ? {
+            ...query,
+            filter,
+            month: query.latest ? latestStatement(state, filter, query.cardsOnly) : query.month
+          }
+        : { kind: 'accounts' };
     }
   }
-  return question(state, text);
+  return question(
+    state,
+    text,
+    now,
+    query?.filter && /^(?:and|how about|what about|show (?:the )?latest)\b/.test(t)
+      ? { ...selection, filter: query.filter }
+      : selection
+  );
 }
 
 export function recordLabel(r) {
@@ -181,13 +298,19 @@ function dated(state, rows, query, now) {
       state.facts?.[r.id]?.remaining !== 0
   );
   const items = open
-    .filter(r => r.values[key] && r.values[key] >= start && (!end || r.values[key] < end))
+    .filter(
+      r =>
+        r.values[key] &&
+        (query.month
+          ? r.values[key].startsWith(query.month)
+          : r.values[key] >= start && (!end || r.values[key] < end))
+    )
     .sort((a, b) => a.values[key].localeCompare(b.values[key]))
     .map(source);
   const missing = open.filter(r => !r.values[key]).length;
   return {
     title: `${key} · ${items.length} matching`,
-    note: `${start ? `From ${start}` : ''}${end ? ` before ${end}` : ''} · ${missing} missing dates excluded.`,
+    note: `${query.month || (start ? `From ${start}` : '') + (end ? ` before ${end}` : '')} · ${missing} missing dates excluded.`,
     items
   };
 }
@@ -215,14 +338,15 @@ function ledger(state, query) {
             : 'Open Still wanted or Design this workspace to review adding a spending chart.';
       return { title: 'Spending by category needs setup', note };
     }
-    const prior = statementPeriod(state, previous(month), filter);
+    const prior = statementPeriod(scope, previous(month), filter);
     return {
       title: `Spending by category · ${month}`,
-      note: `${data.comparable ? 'Reviewed issuer records' : 'Partial coverage'} · Manual entries are not issuer evidence. No balances or payments.`,
+      note: `${data.comparable ? 'Reviewed transactions · See sources for coverage' : 'Partial coverage'} · Manual entries are not issuer evidence. No balances or payments.`,
       chart: {
         items: data.included,
         prior: query.compare && data.comparable && prior.comparable ? prior.included : null,
-        month: query.compare ? month : ''
+        month: query.compare ? month : '',
+        blockers: [...data.blockers, ...prior.blockers]
       },
       items: data.gaps
     };
@@ -255,20 +379,19 @@ function ledger(state, query) {
       note: 'Configure an account or enter a statement before checking coverage.'
     };
   const missing = data.evidence.filter(e => !rows.get(e.id)?.values.Balance);
-  const incomplete = bills.filter(r => r.values.Balance && !r.deposit && !r.values['Due date']);
-  const unreviewed = bills.filter(
-    r => r.values.Balance && (r.deposit || r.values['Due date']) && r.values.Reviewed !== 'true'
+  const incomplete = bills.filter(
+    r => r.values.Balance && !r.deposit && !state.facts[r.id].coverage?.basis
   );
+  const unreviewed = bills.filter(r => r.values.Balance && r.values.Reviewed !== 'true');
   if (kind === 'review')
     return {
       title: `${month} · ${unreviewed.length} unreviewed · ${missing.length} missing · ${incomplete.length} incomplete`,
-      note: 'Payment coverage does not mark a statement reviewed.',
+      note: 'Inspection, transaction coverage and payment are separate. Counts can overlap.',
       items: [
-        ...unreviewed.map(r => ({
+        ...[...new Set([...unreviewed, ...incomplete])].map(r => ({
           id: r.id,
-          label: `${r.values.Account} · Unreviewed${state.facts[r.id].remaining === 0 ? ' · Statement covered' : ''}`
+          label: `${r.values.Account} · ${r.values.Reviewed === 'true' ? 'Reviewed' : 'Unreviewed'}${state.facts[r.id].remaining === 0 ? ' · Statement covered' : ''}${r.deposit ? '' : ' · ' + transactionStatus(state.facts[r.id].coverage)}`
         })),
-        ...incomplete.map(r => ({ id: r.id, label: `Missing due date · ${r.values.Account}` })),
         ...missing
       ]
     };
@@ -315,21 +438,38 @@ export function answer(state, query, now = new Date()) {
         note: recordLabel(r),
         items: (state.insights?.[r.id] || []).map(label => ({ label }))
       };
-    const children = (state.children?.[query.collection] || []).filter(
+    let children = (state.children?.[query.collection] || []).filter(
       child => child.parent === r.id
     );
+    let note = recordLabel(r);
+    if (query.month) {
+      const col = d.related?.find(c => c.name === query.collection);
+      const date = col?.fields?.find(f => f.kind === 'date')?.name;
+      if (!date) return { title: 'No date field', note: 'Add a date before filtering by period.' };
+      note += ` · ${query.month} · ${children.filter(child => !child.values[date]).length} missing dates excluded.`;
+      children = children.filter(child => child.values[date]?.startsWith(query.month));
+    }
     return {
       title: `${query.collection} · ${children.length} linked`,
-      note: recordLabel(r),
+      note,
       items: children.map(source)
     };
   }
   if (['spending', 'recurring', 'review', 'balances'].includes(query.kind)) {
-    const view = ledger(state, query);
+    const view =
+      query.latest && !query.month ? { title: 'No statement available' } : ledger(state, query);
+    if (query.latest && query.month)
+      view.title = `Latest available · ${query.month} · ${view.title}`;
+    if (query.filter) view.title += ` · ${knownAccounts(state).get(query.filter)}`;
+    else view.title += query.cardsOnly ? ' · All cards' : ' · All accounts';
+    return view;
+  }
+  if (query.filter) rows = rows.filter(r => account(r) === query.filter);
+  if (query.kind === 'dates') {
+    const view = dated(state, rows, query, now);
     if (query.filter) view.title += ` · ${knownAccounts(state).get(query.filter)}`;
     return view;
   }
-  if (query.kind === 'dates') return dated(state, rows, query, now);
   if (query.kind === 'total' || query.kind === 'group') {
     const total = query.kind === 'total';
     const { items, gaps } = collectionPeriod(rows, {
@@ -345,15 +485,27 @@ export function answer(state, query, now = new Date()) {
       title: total
         ? `${query.field} · ${items.length ? format(value, 4) : 'Unknown'}`
         : `Grouped by ${query.field}`,
-      note: total
-        ? `${gaps.length} missing dates or values excluded.`
-        : [...groups].map(([name, g]) => `${name}: ${g.value}`).join(' · '),
+      note: [
+        query.month,
+        `${gaps.length} missing dates or values excluded.`,
+        !total && [...groups].map(([name, g]) => `${name}: ${g.value}`).join(' · ')
+      ]
+        .filter(Boolean)
+        .join(' · '),
       items: [...items, ...gaps]
     };
   }
   if (query.field) rows = rows.filter(r => r.values[query.field]?.toLowerCase() === query.value);
+  let note;
+  if (query.month) {
+    const date = d.fields.find(f => f.kind === 'date')?.name;
+    if (!date) return { title: 'No date field', note: 'Add a date before filtering by period.' };
+    note = `${query.month} · ${rows.filter(r => !r.values[date]).length} missing dates excluded.`;
+    rows = rows.filter(r => r.values[date]?.startsWith(query.month));
+  }
   return {
     title: `${d.collection} · ${rows.length} matching${query.value ? ' · ' + query.value : ''}`,
+    note,
     items: rows.map(source)
   };
 }

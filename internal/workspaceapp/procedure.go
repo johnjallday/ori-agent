@@ -94,7 +94,7 @@ var errProcedure = errors.New("review the site, statement area and steps first. 
 // Synthetic issuer pages, not pre-filled user records. Page selection is made
 // at the fictional portal, never by interpreting page text as instructions.
 func (p Procedure) document() string {
-	if !slices.Contains(issuers, p.Issuer) || !slices.Contains([]string{"prior", "current", "next", "changed", "ambiguous"}, p.Condition) {
+	if !slices.Contains(issuers, p.Issuer) || !slices.Contains([]string{"prior", "current", "next", "changed", "ambiguous", "reversal", "multiple"}, p.Condition) {
 		return ""
 	}
 	period, due := "2030-05", "2030-06-20"
@@ -108,6 +108,12 @@ func (p Procedure) document() string {
 	switch p.Account {
 	case "Pine Green":
 		payments = "pay1 posted 2000"
+		switch p.Condition {
+		case "reversal":
+			payments = "pay1 reversed 2000"
+		case "multiple":
+			payments = "pay1 posted 2000;pay4 posted 1500"
+		}
 		charges = fmt.Sprintf("a1 pending 1200 CloudMusic %[1]s-14;a1 posted 1200 CloudMusic %[1]s-15;a2 posted 540 Cafe %[1]s-18;a3 posted 540 Cafe %[1]s-18", period)
 		if p.Condition == "prior" {
 			charges = "b1 posted 900 CloudMusic 2030-04-15"
@@ -333,7 +339,7 @@ func (s *State) procedure(c command, now time.Time) error {
 			p.Preview = nil
 		}
 	case "portal":
-		if p.Phase != "saved" || !slices.Contains([]string{"expired", "changed", "current", "prior", "next", "redirect", "ambiguous"}, c.Mode) {
+		if p.Phase != "saved" || !slices.Contains([]string{"expired", "changed", "current", "prior", "next", "redirect", "ambiguous", "reversal", "multiple"}, c.Mode) {
 			return errProcedure
 		}
 		p.Condition = c.Mode
@@ -368,6 +374,7 @@ func (s *State) procedure(c command, now time.Time) error {
 			}
 		}
 		event := sourceEvent{Source: p.Site, Coverage: "Fictional statement · " + strings.Join(p.Select, ", "), Partial: len(p.Select) < len(columns)}
+		p.Preview.Proof.IssuerComplete = slices.Contains(p.Select, "Charges")
 		if _, err := s.reconcileStatement(v, p.Preview.Proof, parent, false, event, p.Site, c.ID); err != nil {
 			return err
 		}

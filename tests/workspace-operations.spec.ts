@@ -77,6 +77,8 @@ test('ask privately on Overview without submitting a chat turn', async ({
   };
   try {
     await prepareWorkspaceDemo(page, request, model);
+    // The bundled issuer's current cycle is May 2030.
+    await page.clock.setFixedTime(new Date(2030, 4, 16, 12));
     await create('Personal Finance');
     await card.getByLabel('Credit cards', { exact: true }).check();
     await card.getByLabel('Credit cards count').fill('4');
@@ -100,7 +102,7 @@ test('ask privately on Overview without submitting a chat turn', async ({
       await press('Ask privately');
       await expect(input).toHaveValue('');
     };
-    const bill = pane.locator('article').filter({ hasText: 'Possible duplicate' }).first();
+    const bill = pane.locator('article').filter({ hasText: 'Issuer · pay1 · posted' }).first();
     await press('Mark reviewed', bill);
     await press('Mark reviewed', pane.locator('article').filter({ hasText: 'pay2 · scheduled' }));
     await say('How much do I owe?');
@@ -151,6 +153,8 @@ test('ask privately on Overview without submitting a chat turn', async ({
     }
     await expand('a3 · Cafe', bill);
     await press('Exclude duplicate', bill);
+    await press('Mark reviewed', bill);
+    await press('Mark reviewed', prior);
     await button('Still wanted').click();
     await card.getByRole('button', { name: 'Review category spending chart' }).click();
     await apply();
@@ -225,7 +229,8 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await expect(answer).toContainText('Vista Gold');
     await confirm();
     await ask("Which cards haven't I reviewed?");
-    await expect(answer).toContainText('0 unreviewed · 1 missing');
+    await expect(answer).toContainText('1 unreviewed · 1 missing');
+    await expect(answer).toContainText('Pine Green · Unreviewed');
     await say('How should I budget?');
     await expect(page.locator('#personalAssistantPanel')).toContainText('I can help with that.', {
       timeout: 15000
@@ -233,6 +238,7 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await expect(page.locator('#personalAssistantPanel')).not.toContainText(privateText);
     await page.screenshot({ path: info.outputPath('ordinary-chat.png') });
     await button('Close personal assistant').click();
+    await page.clock.setFixedTime(new Date());
     await create('Library loans');
     await button('I only borrow').click();
     await apply();
@@ -254,6 +260,10 @@ test('ask privately on Overview without submitting a chat turn', async ({
       await answer.getByLabel('Due date').fill(date);
       await confirm();
     }
+    await ask(`Which books are due on ${day(-2)}?`);
+    await expect(answer).toContainText('Orchard');
+    await expect(answer).not.toContainText('River');
+    await snap('loan-day');
     await say('Which books are overdue?');
     await expect(answer).toContainText('Orchard');
     await expect(answer).not.toContainText('River');
@@ -287,6 +297,11 @@ test('ask privately on Overview without submitting a chat turn', async ({
     await ask('Show its sessions');
     await expect(answer).toContainText('Studio A');
     await snap('sessions');
+    await ask('Show its sessions this month');
+    await expect(answer).toContainText('0 linked');
+    await expect(answer).toContainText('1 missing dates excluded');
+    await expect(answer).not.toContainText('Studio A');
+    await snap('session-gap');
     await ask('Change its status to mastering');
     await expect(answer.getByLabel('Status')).toHaveValue('Mastering');
     await snap('status-proposal');

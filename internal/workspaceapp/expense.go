@@ -36,11 +36,15 @@ func (s *State) expense(c command) error {
 		return errExpense
 	}
 	if c.Mode == "remove" && at >= 0 {
+		r.reopen()
 		r.Manual = slices.Delete(r.Manual, at, at+1)
 		return nil
 	}
 	amount, ok := cents(strings.TrimSpace(c.Values["amount"]))
 	merchant := strings.TrimSpace(c.Values["merchant"])
+	if nonPurchase.MatchString(merchant) {
+		return errors.New("payments and statement balances are not purchases. Use Record payment for payment history")
+	}
 	category := strings.TrimSpace(c.Values["category"])
 	date := c.Values["date"]
 	_, err := time.Parse(time.DateOnly, date)
@@ -52,6 +56,11 @@ func (s *State) expense(c command) error {
 	}
 	next := manualExpense{ID: c.ID, Merchant: merchant, Date: date, Cents: amount, Category: category, Corrected: at >= 0}
 	if at >= 0 {
+		old := r.Manual[at]
+		old.Corrected = true
+		if old == next {
+			return nil
+		}
 		r.Manual[at] = next
 	} else {
 		if len(r.Manual) >= 500 {
@@ -60,5 +69,6 @@ func (s *State) expense(c command) error {
 		next.ID = uuid.NewString()
 		r.Manual = append(r.Manual, next)
 	}
+	r.reopen()
 	return nil
 }

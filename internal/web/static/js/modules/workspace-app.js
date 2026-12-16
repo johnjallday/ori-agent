@@ -7,12 +7,17 @@ import { reportControls } from './workspace-app-reports.js';
 import { exampleWindow, windowView } from './workspace-app-window.js';
 const byId = id => document.getElementById(id);
 const evidenceUI = () =>
-  evidenceControls({ el, field, row, note, button, details, input, select, change }, info, state);
+  evidenceControls(
+    { el, field, row, note, button, details, input, select, change, request },
+    info,
+    state
+  );
 const root = byId('app');
 const proof = document.documentElement.dataset.surface;
 const [workspace, target] = decodeURIComponent(location.hash.slice(1)).split(':');
 const decision = proof ? '' : target;
 let questions, inbox;
+let selection = {};
 function report(event, transfer = []) {
   if (!proof) return;
   // No records, labels, values, grants, tokens or DOM references cross this boundary.
@@ -84,6 +89,7 @@ function clear() {
   inbox?.close();
   inbox = null;
   questions = null;
+  selection = {};
   epoch++;
   state = {};
   vault = '';
@@ -648,13 +654,21 @@ function records(col) {
     for (const [label, value] of [
       ['Statements', rows.length],
       ['To review', rows.filter(r => r.values.Reviewed !== 'true').length],
-      ['Missing fields', rows.length - known.length]
+      ['Missing fields', rows.length - known.length],
+      ...(!d.deposits_only
+        ? [
+            [
+              'Transactions incomplete',
+              rows.filter(r => !r.deposit && !state.facts[r.id].coverage.basis).length
+            ]
+          ]
+        : [])
     ]) {
       const cell = el('div');
       cell.append(el('strong', value), el('span', label));
       stats.append(cell);
     }
-    summary.append(stats);
+    summary.append(note('All statement months'), stats);
     // Safety information isn't a customizable section.
     if (!d.deposits_only)
       pane.append(
@@ -682,7 +696,12 @@ function records(col) {
       }));
     summary.append(windowView(d.component, inputs));
   }
-  if (d.statements) summary.append(reports.statements());
+  if (d.statements)
+    summary.append(
+      reports.statements(selection, next => {
+        selection = next;
+      })
+    );
   else if (state.active.analysis) summary.append(reports.grouped(d, rows, parents));
   if (d.dashboard) {
     const filter = input('', 'search');
@@ -696,7 +715,15 @@ function records(col) {
       const meter = el('meter');
       meter.max = rows.length;
       meter.value = rows.filter(r => r.values[key] === 'true').length;
-      dashboard.append(row(el('span', `${key}: ${meter.value} of ${rows.length}`), meter));
+      dashboard.append(
+        row(
+          el(
+            'span',
+            `${d.statements ? 'All statement months · ' : ''}${key}: ${meter.value} of ${rows.length}`
+          ),
+          meter
+        )
+      );
     }
   }
   const sections = {
@@ -822,8 +849,8 @@ function records(col) {
           el(
             'strong',
             [
-              latest.partial ? 'Incomplete coverage' : '',
-              latest.conflict ? 'Review conflicts or duplicates' : ''
+              latest.partial ? 'Partial import' : '',
+              latest.conflict ? 'Conflicts or duplicates at import' : ''
             ]
               .filter(Boolean)
               .join(' · ')
@@ -978,6 +1005,7 @@ function draw() {
         note,
         run,
         verify,
+        selection: () => selection,
         change,
         report,
         request,

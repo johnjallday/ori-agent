@@ -1,6 +1,11 @@
 // Private, disposable form models. Text can suggest field values but can
 // never choose a server operation outside this set or press Confirm.
-import { localDay, recordLabel } from './workspace-app-queries.js';
+import {
+  localDay,
+  recordLabel,
+  matchingAccounts,
+  calendarPeriod
+} from './workspace-app-queries.js';
 import { account, format } from './workspace-app-reports.js';
 
 const expenseFields = [
@@ -78,6 +83,53 @@ function categorize(state, record, text) {
       };
 }
 
+export function paymentDraft(state, text, selected, now = new Date()) {
+  const bills = (state.records || []).filter(r => !r.deposit && r.evidence && r.values.Balance);
+  if (!bills.length) return { message: 'Enter a card statement first. Nothing saved.' };
+  const matches = matchingAccounts(state, text);
+  // The payment date is not the statement cycle. In particular, yesterday
+  // may be in a different month than the bill being paid.
+  const cycle = text.match(/\b(\d{4}-\d{2})(?!-\d)\b/)?.[1];
+  // A stale selection must never fill in an unknown account nickname.
+  const useSelected = !text || /\b(?:that|this) (?:card|account|statement)\b/i.test(text);
+  const candidates = bills.filter(
+    r =>
+      (!cycle || cycle === r.values.Period) &&
+      (matches.length
+        ? matches.length === 1 && matches[0][0] === account(r)
+        : useSelected && selected === r.id)
+  );
+  const parent = candidates.length === 1 ? candidates[0].id : '';
+  const date = calendarPeriod(text.toLowerCase().replace(cycle || '', ''), now);
+  const scheduled = /\bscheduled\b/i.test(text);
+  return {
+    title: parent ? 'Record payment history' : 'Which account and statement month?',
+    mode: 'payment',
+    parent,
+    parents: bills.map(r => [r.id, statement(r)]),
+    note: 'History only. Ori will not send or schedule a payment. Only an issuer posting reduces what’s owed. Use the same reference to match evidence.',
+    fields: [
+      {
+        name: 'status',
+        label: 'Owner observation',
+        options: [
+          ['reported', 'Reported paid'],
+          ['scheduled', 'Already scheduled']
+        ]
+      },
+      { name: 'amount', label: 'Payment amount' },
+      { name: 'date', label: 'Payment date', kind: 'date' },
+      { name: 'ref', label: 'Payment reference (optional)' }
+    ],
+    values: {
+      status: scheduled ? 'scheduled' : 'reported',
+      amount: money(text) || '',
+      date: date?.length === 10 ? date : date === null || scheduled ? '' : localDay(now),
+      ref: ''
+    }
+  };
+}
+
 export function proposal(state, text, context) {
   const d = state.active;
   const t = text.trim().replace(/[.!?]$/, '');
@@ -90,6 +142,12 @@ export function proposal(state, text, context) {
     message: 'Select one matching record first, then ask for the change. Nothing saved.'
   };
   if (d.statements) {
+    if (
+      /^(?:i(?:'ve|’ve| have)? (?:already )?(?:paid|scheduled|made a payment)|(?:record|report|log|add)\b.*\bpayment)\b/i.test(
+        t
+      )
+    )
+      return paymentDraft(state, t, context.selected);
     const transaction = /\b(?:categorize|category|transaction|expense|charge)\b/i.test(t);
     if (transaction && (create || /\b(?:correct|edit|categorize|change|update)\b/i.test(t))) {
       if (!d.transactions)
@@ -177,12 +235,24 @@ export function editProposal(ui, state, draft, confirm, cancel) {
   if (draft.parents) {
     parent = select([['', 'Choose a statement'], ...draft.parents], draft.parent);
     grid.append(field('Target statement', parent));
+    if (draft.mode === 'payment') {
+      const targetLabel = note('');
+      const updateTarget = () => {
+        targetLabel.textContent = parent.value
+          ? `Recording against ${parent.selectedOptions[0].textContent}`
+          : 'Choose the account and statement month. The payment date does not select the statement.';
+      };
+      parent.addEventListener('change', updateTarget);
+      updateTarget();
+      pane.append(targetLabel);
+    }
   }
   const fields = new Map();
   for (const f of draft.fields) {
     const value = draft.values[f.name];
     let control;
-    if (f.kind === 'check')
+    if (f.options) control = select(f.options, value);
+    else if (f.kind === 'check')
       control = select(
         [
           ['false', 'No'],
@@ -225,6 +295,14 @@ export function editProposal(ui, state, draft, confirm, cancel) {
     },
     true
   );
+  if (draft.mode === 'payment') {
+    const validate = () => {
+      save.disabled =
+        !parent.value || !fields.get('amount').value.trim() || !fields.get('date').value;
+    };
+    grid.addEventListener('input', validate);
+    validate();
+  }
   pane.append(grid, row(save, button('Cancel change', cancel)));
   function amend(text) {
     const amount = text.match(
@@ -232,6 +310,7 @@ export function editProposal(ui, state, draft, confirm, cancel) {
     )?.[1];
     if (!amount || !fields.has('amount')) return false;
     fields.get('amount').value = amount;
+    fields.get('amount').dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   }
   return { pane, amend };

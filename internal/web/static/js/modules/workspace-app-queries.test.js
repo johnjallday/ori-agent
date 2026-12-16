@@ -35,11 +35,64 @@ test('statement follow-ups preserve the account and require a disambiguated sele
   context.selected = 'b';
   const query = refine(s, 'Just this account', context);
   assert.equal(query.filter, 'two');
-  assert.equal(refine(s, 'Last month', { query }).month, '2029-12');
+  assert.equal(refine(s, 'Last month', { query }, now).month, '2030-04');
+  assert.equal(refine(s, 'Previous month', { query }, now).month, '2029-12');
   assert.equal(refine(s, 'Compare that with last month', { query }).filter, 'two');
 });
 const ask = (s, text) => answer(s, question(s, text, now), now);
 const items = values => values.map((values, i) => ({ id: String(i), values }));
+test('local calendar, selected month and latest available are independent', () => {
+  const dec = new Date(2030, 11, 1, 0, 1);
+  const s = {
+    active: { statements: true, fields: [], collection: 'Statements' },
+    records: items([
+      { Account: 'Pine Green', Period: '2030-11', Balance: '120.00' },
+      { Account: 'Oak', Period: '2030-10', Balance: '20.00' }
+    ]),
+    facts: [{ remaining: 12000 }, { remaining: 2000 }]
+  };
+  const q = question(s, 'Which cards are missing this month?', dec);
+  assert.match(answer(s, q).title, /2030-12 .*2 missing/);
+  const latest = refine(s, 'Show the latest available statement', { query: q }, dec);
+  assert.match(answer(s, latest).title, /Latest available · 2030-11/);
+  assert.equal(latest.kind, 'balances');
+  const oak = refine(s, 'Just Oak', { query: latest }, dec);
+  assert.equal(oak.month, '2030-10');
+  assert.equal(
+    refine(s, 'Show the latest available statement', { query: oak }, dec).filter,
+    oak.filter
+  );
+  assert.equal(refine(s, 'What about this month?', { query: oak }, dec).month, '2030-12');
+  assert.equal(refine(s, 'last month', { query: oak }, dec).month, '2030-11');
+  assert.equal(question(s, 'How much do I owe today?', dec).month, '2030-12');
+  assert.equal(question(s, 'Show November 2029 statements', dec).month, '2029-11');
+  assert.equal(question(s, 'Show 2030-02-29 statements', dec).kind, 'unsupported');
+  assert.equal(question(s, 'Show 2032-02-29 statements', dec).month, '2032-02');
+  assert.equal(question(s, 'Show statements last month', new Date(2031, 0, 31)).month, '2030-12');
+  assert.equal(question(s, 'Show my spending', dec, oak).filter, oak.filter);
+});
+test('dated collections keep exact dates and report gaps outside their counts', () => {
+  const s = {
+    active: {
+      collection: 'Projects',
+      fields: [
+        { name: 'Date', kind: 'date' },
+        { name: 'Hours', kind: 'number' }
+      ]
+    },
+    records: items([
+      { Date: '2030-05-01', Hours: '1' },
+      { Date: '2030-05-02', Hours: '2' },
+      { Date: '', Hours: '4' }
+    ])
+  };
+  assert.match(ask(s, 'Total hours today').title, /· 1$/);
+  assert.match(ask(s, 'Total hours this month').title, /· 3$/);
+  assert.match(ask(s, 'Total hours last month').title, /Unknown/);
+  assert.match(ask(s, 'Show projects 2030-05-02').note, /1 missing/);
+  assert.equal(ask(s, 'Show projects 2030-05-02').items.length, 1);
+  assert.match(ask(s, 'What is due this month?').title, /2 matching/);
+});
 test('open due dates use local calendar weeks, omit completed and report gaps', () => {
   const state = {
     active: { collection: 'Books', fields: [{ name: 'Due date', kind: 'date' }] },

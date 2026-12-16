@@ -12,6 +12,13 @@ function units(text) {
   const [whole, fraction = ''] = text.split('.');
   return BigInt(whole + fraction.padEnd(4, '0'));
 }
+export function localDay(now, offset = 0) {
+  const date = new Date(now);
+  date.setDate(date.getDate() + offset);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map(n => String(n).padStart(2, '0'))
+    .join('-');
+}
 export function previous(month) {
   if (!month) return '';
   const [y, m] = month.split('-').map(Number);
@@ -31,6 +38,24 @@ export function knownAccounts(state) {
 }
 const months = dates => [...new Set(dates.filter(Boolean))].sort().reverse();
 
+export function latestStatement(state, filter, cardsOnly = false) {
+  return (
+    months(
+      (state.records || [])
+        .filter(
+          r => (!filter || account(r) === filter) && (!cardsOnly || !r.deposit) && r.values.Balance
+        )
+        .map(r => r.values.Period)
+    )[0] || ''
+  );
+}
+
+export function transactionStatus(coverage) {
+  if (coverage?.basis === 'issuer') return 'Transactions · Issuer verified';
+  if (coverage?.basis === 'owner') return 'Transactions · Owner confirmed (not issuer verified)';
+  return `Transactions incomplete · ${coverage?.issues?.join(' · ') || 'Coverage not confirmed'}`;
+}
+
 export function statementPeriod(state, month, source = '') {
   const rows = (state.records || []).filter(r => !source || source === account(r));
   const expected = knownAccounts(state);
@@ -43,9 +68,10 @@ export function statementPeriod(state, month, source = '') {
     deposits = 0n,
     depositCount = 0,
     known = 0;
-  let comparable = bills.length > 0 && bills.length === expected.size;
+  const blockers = [];
+  if (!expected.size) blockers.push(`${month} · No matching accounts`);
   for (const r of bills) {
-    const { remaining, postings = [] } = state.facts[r.id];
+    const { remaining, postings = [], coverage } = state.facts[r.id];
     const reviewed = r.values.Reviewed === 'true';
     let balance = 'Missing balance';
     if (r.deposit && r.values.Balance) {
@@ -58,17 +84,21 @@ export function statementPeriod(state, month, source = '') {
       known++;
       balance = format(BigInt(remaining)) + ' owed';
     }
-    const incomplete = r.history?.[0]?.partial || ['PDF', 'CSV'].includes(r.source);
-    if (incomplete) comparable = false;
+    const reasons = [];
+    if (r.deposit) reasons.push('Deposit balance is not card spending');
+    else {
+      if (!reviewed) reasons.push('Statement not reviewed');
+      if (remaining == null) reasons.push('Missing balance');
+      if (!['owner', 'issuer'].includes(coverage?.basis)) reasons.push(transactionStatus(coverage));
+      if (!postings.some(p => p.status === 'Linked')) reasons.push('No linked purchases');
+    }
     evidence.push({
       id: r.id,
-      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}${incomplete ? ' · Partial source coverage' : ''}`
+      label: `${accountName(r)} · ${month} · ${balance}${!r.values.Balance ? '' : reviewed ? ' · Reviewed' : ' · Unreviewed'}${r.deposit ? '' : ' · ' + transactionStatus(coverage)}`
     });
-    if (!reviewed || remaining == null || !postings.some(p => p.status === 'Linked'))
-      comparable = false;
     for (const entry of r.manual || []) {
       // Manual coverage is inherently partial, even on a reviewed statement.
-      comparable = false;
+      reasons.push('Manual entries are not source evidence');
       const amount = BigInt(entry.cents);
       const label = `${r.values.Account} · ${month} · Manual${entry.corrected ? ' · Corrected' : ''} · ${entry.date} · ${entry.merchant} · ${format(amount)}`;
       if (entry.category) included.push({ id: r.id, group: entry.category, amount, label });
@@ -76,19 +106,29 @@ export function statementPeriod(state, month, source = '') {
     }
     for (const p of postings) {
       const amount = BigInt(p.cents);
-      const label = `${accountName(r)} · ${p.date || month} · ${p.merchant} (${p.ref})${p.date ? ' · ' + format(amount) : ''}`;
+      const label = `${accountName(r)} · ${p.date || month} · ${p.merchant} (${p.ref})${p.date ? ' · ' + format(amount) : ''}${coverage?.basis ? ' · ' + transactionStatus(coverage) : ''}`;
       if (p.status === 'Linked') {
         included.push({ id: r.id, group: p.category || 'Uncategorized', amount, label });
-        if (!p.category) comparable = false;
+        if (!p.category) reasons.push(`Needs category · ${p.ref}`);
       } else {
         gaps.push({ id: r.id, label: `${p.status} · ${label}` });
-        if (p.status !== 'Excluded') comparable = false;
+        const reason = `${p.status} · ${p.ref}`;
+        if (
+          p.status !== 'Excluded' &&
+          p.status !== 'Not a purchase' &&
+          !coverage?.issues?.includes(reason)
+        )
+          reasons.push(reason);
       }
     }
+    if (reasons.length)
+      blockers.push(`${month} · ${r.values.Account} · ${[...new Set(reasons)].join('; ')}`);
   }
   for (const [key, name] of expected) {
     if (!bills.some(r => account(r) === key)) {
-      evidence.push({ label: `${name} · ${month} · No statement` });
+      const label = `${name} · ${month} · No statement`;
+      evidence.push({ label });
+      blockers.push(label);
     }
   }
   return {
@@ -97,7 +137,8 @@ export function statementPeriod(state, month, source = '') {
     depositCount,
     known,
     expected: expected.size,
-    comparable,
+    comparable: blockers.length === 0 && bills.length === expected.size && included.length > 0,
+    blockers,
     evidence,
     included,
     gaps
@@ -175,7 +216,15 @@ export function reportControls(
         );
     }
   }
-  function chart(target, items, scale, prior, month) {
+  function chart(target, items, scale, prior, month, blockers = []) {
+    if (month && !prior && blockers.length) {
+      const why = details(
+        `No comparable prior month · ${blockers.length} ${blockers.length === 1 ? 'period' : 'periods'} to check`
+      );
+      for (const reason of blockers) why.append(note(reason));
+      why.open = true;
+      target.append(why);
+    }
     if (!items.length) {
       target.append(note('No eligible records. Missing evidence is not zero.'));
       return;
@@ -191,7 +240,7 @@ export function reportControls(
           `${previous(month)} · ${format(old.total, scale)} → ${month} · ${format(total, scale)} · Change ${format(total - old.total, scale)}`
         )
       );
-    else if (month)
+    else if (month && !blockers.length)
       target.append(note('No comparable prior month. Check dates, coverage and review status.'));
     for (const [name, { value, rows }] of groups) {
       const before = old?.groups.get(name);
@@ -212,30 +261,42 @@ export function reportControls(
       target.append(earlier);
     }
   }
-  function statements() {
+  function statements(selection, onSelect) {
     const panel = el('div', null, 'ledger-report');
     const rows = state.records || [];
     const accounts = knownAccounts(state);
     if (!accounts.size) return panel;
     const configured = state.setup?.accounts?.length;
-    const dates = months(rows.map(r => r.values.Period));
-    if (configured) {
-      const now = new Date();
-      const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      if (!dates.includes(current)) dates.push(current);
-    }
-    const period = select(dates.map(m => [m, m]));
-    const source = select([
-      ['', configured ? 'All accounts' : 'All recorded accounts'],
-      ...accounts
-    ]);
+    const current = localDay(new Date()).slice(0, 7);
+    const period = input(selection.month || current, 'month');
+    const source = select(
+      [['', configured ? 'All accounts' : 'All recorded accounts'], ...accounts],
+      accounts.has(selection.filter) ? selection.filter : ''
+    );
+    const latest = button('Latest available', () => {
+      period.value = latestStatement(state, source.value);
+      update();
+    });
     const result = el('div');
     panel.append(
       row(field('Statement month', period), field('Account and source', source)),
+      row(
+        button('This month', () => {
+          period.value = localDay(new Date()).slice(0, 7);
+          update();
+        }),
+        latest
+      ),
       result
     );
     const update = () => {
       const month = period.value;
+      latest.disabled = !latestStatement(state, source.value);
+      onSelect({ month, filter: source.value });
+      if (!month) {
+        result.replaceChildren(note('Choose a statement month.'));
+        return;
+      }
       const data = statementPeriod(state, month, source.value);
       const coverage = `${data.known} of ${data.expected} ${configured ? 'accounts' : 'recorded accounts'}`;
       const detail = details(`Statement sources · ${coverage}`);
@@ -279,7 +340,7 @@ export function reportControls(
       result.append(
         el('h3', 'Spending by category'),
         note(
-          'Categorized manual spending and linked postings, by statement month. Manual entries are not issuer evidence. No balances or payments. Only comparable, reviewed issuer months show changes.'
+          'Categorized manual spending and linked postings, by statement month. Manual entries are not issuer evidence. No balances or payments. Changes require reviewed months with owner-confirmed or issuer-verified purchases for every selected account.'
         )
       );
       if (!data.comparable)
@@ -291,7 +352,8 @@ export function reportControls(
         data.included,
         2,
         data.comparable && prior.comparable ? prior.included : null,
-        month
+        month,
+        [...data.blockers, ...prior.blockers]
       );
       if (data.gaps.length) {
         const gaps = details(`Outside spending totals · ${data.gaps.length}`);
@@ -319,7 +381,11 @@ export function reportControls(
     const measure = select([['', 'Record count'], ...names('number')]);
     const period = select([
       ['', 'All dates'],
-      ...months(rows.map(r => r.values[date]?.slice(0, 7))).map(m => [m, m])
+      ...months([
+        localDay(new Date()).slice(0, 7),
+        previous(localDay(new Date()).slice(0, 7)),
+        ...rows.map(r => r.values[date]?.slice(0, 7))
+      ]).map(m => [m, m])
     ]);
     const search = input('', 'search');
     const result = el('div');

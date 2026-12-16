@@ -5,8 +5,9 @@ import "strings"
 // Facts exist only in the private response. The renderer never infers a
 // payment from a check box or computes a purchase from a statement balance.
 type statementFacts struct {
-	Remaining *int64    `json:"remaining"`
-	Postings  []posting `json:"postings,omitempty"`
+	Coverage  transactionCoverage `json:"coverage"`
+	Remaining *int64              `json:"remaining"`
+	Postings  []posting           `json:"postings,omitempty"`
 }
 
 type posting struct {
@@ -23,9 +24,18 @@ func (s State) facts(r Record) statementFacts {
 	if n, ok := r.remaining(); ok {
 		facts.Remaining = &n
 	}
-	if !s.Active.Transactions || r.Evidence == nil {
-		return facts
+	if r.Evidence != nil {
+		postings := s.postings(r)
+		facts.Coverage = s.coverage(r, postings)
+		if s.Active.Transactions {
+			facts.Postings = postings
+		}
 	}
+	return facts
+}
+
+func (s State) postings(r Record) []posting {
+	var out []posting
 	proof := r.Evidence
 	refs := make(map[string]int)
 	type fingerprint struct {
@@ -44,6 +54,8 @@ func (s State) facts(r Record) statementFacts {
 		p := posting{Ref: c.Ref, Merchant: s.merchant(r, c), Date: c.Date, Cents: c.Cents}
 		link, linked := proof.Links[c.Ref]
 		switch {
+		case nonPurchase.MatchString(c.Merchant):
+			p.Status = "Not a purchase"
 		case refs[c.Ref] != 1:
 			p.Status = "Ambiguous reference"
 		case c.Pending:
@@ -59,12 +71,12 @@ func (s State) facts(r Record) statementFacts {
 		default:
 			p.Status, p.Category = "Linked", link.Category
 		}
-		facts.Postings = append(facts.Postings, p)
+		out = append(out, p)
 	}
 	for ref := range proof.Links {
 		if refs[ref] == 0 {
-			facts.Postings = append(facts.Postings, posting{Ref: ref, Status: "Missing posting"})
+			out = append(out, posting{Ref: ref, Status: "Missing posting"})
 		}
 	}
-	return facts
+	return out
 }

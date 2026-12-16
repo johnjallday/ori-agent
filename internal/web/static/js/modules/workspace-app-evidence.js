@@ -1,10 +1,10 @@
 // Trusted evidence controls, separate from proposed views. No raw document,
 // browser URL or generated markup is inserted into the host.
-export function evidenceControls(
-  { el, field, row, note, button, details, input, select, change },
-  info,
-  state
-) {
+import { editProposal, paymentDraft } from './workspace-app-changes.js';
+import { transactionStatus } from './workspace-app-reports.js';
+
+export function evidenceControls(ui, info, state) {
+  const { el, field, row, note, button, details, input, select, change } = ui;
   const price = cents => (cents / 100).toFixed(2);
   const modes = [
     ['off', 'Off'],
@@ -89,9 +89,75 @@ export function evidenceControls(
   function evidence(article, r) {
     const proof = r.evidence;
     for (const line of state.insights[r.id]) article.append(el('p', line));
+    const coverage = state.facts[r.id].coverage;
+    if (!r.deposit) {
+      article.append(
+        el('strong', r.values.Reviewed === 'true' ? 'Statement inspected' : 'Needs inspection'),
+        note(transactionStatus(coverage))
+      );
+      if (
+        !state.active.transactions &&
+        coverage.issues?.some(issue => issue.startsWith('Possible duplicate'))
+      ) {
+        article.append(
+          note(
+            'To decide which charges are distinct, open Design this workspace and request Add linked transactions.'
+          )
+        );
+      }
+      if (coverage.can_confirm) {
+        const check = input('', 'checkbox');
+        const confirm = button('Confirm transaction coverage', async () => {
+          if (!check.checked) return;
+          const snapshot = { mode: 'coverage', id: r.id, values: { checked: 'all-purchases' } };
+          const { review } = await ui.request('check-record', snapshot);
+          if (check.isConnected && check.checked)
+            await change('confirm-record', { ...snapshot, review });
+        });
+        confirm.disabled = true;
+        check.onchange = () => {
+          confirm.disabled = !check.checked;
+        };
+        article.append(
+          note('Owner confirmation only. This does not verify issuer data or record payment.'),
+          row(
+            field(
+              `I checked the original for ${r.values.Account} · ${r.values.Period}, including skipped rows and pages. All purchases are accounted for.`,
+              check
+            ),
+            confirm
+          )
+        );
+      }
+      if (Object.values(proof.conflicts || {}).includes(false)) {
+        const decision = details('Resolve conflicting evidence');
+        decision.append(
+          note(
+            'Check each conflict above against the original. Keep the saved version only if correct. This does not mark it reviewed.'
+          ),
+          button('Keep saved values', () => change('keep-evidence', { id: r.id }))
+        );
+        article.append(decision);
+      }
+    }
     if (r.values.Reviewed !== 'true' && r.values.Balance && (r.deposit || r.values['Due date']))
       article.append(button('Mark reviewed', () => change('reviewed', { id: r.id })));
-    if (r.source !== 'Manual') {
+    if (!r.deposit && r.values.Balance) {
+      const editor = el('div');
+      const start = button('Record payment', () => {
+        const confirm = async snapshot => {
+          const { review } = await ui.request('check-record', snapshot);
+          if (editor.isConnected) await change('confirm-record', { ...snapshot, review });
+        };
+        const draft = paymentDraft(state, '', r.id);
+        const form = editProposal(ui, state, draft, confirm, () => editor.replaceChildren(start));
+        editor.replaceChildren(form.pane);
+        requestAnimationFrame(() => form.pane.querySelector('select')?.focus());
+      });
+      editor.append(start);
+      article.append(editor);
+    }
+    if (!r.deposit && r.source !== 'Manual') {
       const due = input(r.values['Due date'], 'date');
       article.append(
         row(
@@ -137,7 +203,13 @@ export function evidenceControls(
           button('Forget correction', () => correct('forget'))
         )
       );
-      if (state.active.transactions && !charge.pending) {
+      if (
+        state.facts[r.id].postings?.some(p => p.ref === charge.ref && p.status === 'Not a purchase')
+      ) {
+        edit.append(
+          note('Not a purchase · excluded from spending. This does not establish payment.')
+        );
+      } else if (state.active.transactions && !charge.pending) {
         const link = proof.links?.[charge.ref];
         const changed =
           link &&
@@ -311,6 +383,12 @@ export function evidenceControls(
           ['current', 'Current period'],
           ['prior', 'Prior period'],
           ['next', 'Next period'],
+          ...(p.account === 'Pine Green'
+            ? [
+                ['multiple', 'Second posting'],
+                ['reversal', 'Payment reversed']
+              ]
+            : []),
           ['expired', 'Sign-in expired'],
           ['changed', 'Changed page'],
           ['redirect', 'Unexpected destination'],
