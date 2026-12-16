@@ -1944,8 +1944,9 @@ export class WorkspaceFilesView {
   }
 
   /** Show one linked folder of this workspace, selected and open. */
-  revealLinked(dirId, stamp = '') {
+  revealLinked(dirId, stamp = '', name = '') {
     this.reveal = dirId;
+    this.revealName = name;
     this.revealStamp = stamp;
     if (stamp) {
       // Going to a collection member selects the original, never lists inside
@@ -2004,7 +2005,7 @@ export class WorkspaceFilesView {
           r.meta.dirId === this.reveal &&
           r.meta.folderStamp === this.revealStamp
       );
-      this.revealStamp = '';
+      this.revealStamp = this.revealName = '';
       if (!target) {
         this.reveal = null;
         this.say('Original folder unavailable. No folder selected.');
@@ -2117,6 +2118,23 @@ export class WorkspaceFilesView {
       const listing = linkedBranch(row) || songFolder(row);
       if (listing && !this.watchedOwner) this.watchLink((row.contentsSource || row).workspaceId);
       const source = row.contentsSource || row;
+      if (
+        listing &&
+        !source.meta.path &&
+        source.workspaceId === this.root.id &&
+        source.meta.dirId === this.reveal &&
+        this.revealStamp &&
+        this.revealName
+      ) {
+        const read = options.fetchImpl;
+        const name = encodeURIComponent(this.revealName),
+          stamp = this.revealStamp;
+        options.fetchImpl = (url, init) =>
+          read(url, {
+            ...init,
+            headers: { ...init.headers, 'X-Ori-Folder-Name': name, 'X-Ori-Folder-Stamp': stamp }
+          });
+      }
       if (
         listing &&
         !source.meta.path &&

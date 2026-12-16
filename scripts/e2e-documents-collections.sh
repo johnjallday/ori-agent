@@ -6,7 +6,7 @@ port="${1:-18931}"
 journey="${2:-conversion}"
 case "$journey" in
 	conversion|unavailable|unrelated) ;;
-	music|skip|discovery) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
+	music|skip|discovery|large) export LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model ;;
 	*) exit 2 ;;
 esac
 [[ $(uname -s) == Darwin && "$port" =~ ^[0-9]+$ ]] || exit 2
@@ -49,9 +49,13 @@ phase() {
 		--env "ORI_COLLECTION_PHASE=$1" tests/documents-folder-collections.spec.ts -- --retries=0 --reporter=line
 }
 phase "$journey"
-if [[ "$journey" == music || "$journey" == discovery ]]; then
+if [[ "$journey" == music || "$journey" == discovery || "$journey" == large ]]; then
 	stop
 	./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 	server=$!
-	if [[ "$journey" == music ]]; then phase restart; else phase resume; fi
+	case "$journey" in
+		music) phase restart ;;
+		discovery) phase resume ;;
+		large) phase continue ;;
+	esac
 fi

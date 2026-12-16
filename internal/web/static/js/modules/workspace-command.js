@@ -11124,9 +11124,9 @@ export class WorkspaceCommandView {
     else void this.filesView?.suggestAskingDownloads(dirId, suggestIn);
   }
 
-  openCollectionFolder({ link, stamp }) {
+  openCollectionFolder({ link, stamp, name }) {
     this.setCommandViewMode('files');
-    this.filesView?.revealLinked(link, stamp);
+    this.filesView?.revealLinked(link, stamp, name);
   }
 
   openFilesAtFolders() {

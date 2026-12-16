@@ -24,10 +24,14 @@ export function libraryShelves(ui) {
       body.append(node('h4', 'Folders'));
       for (const item of shelf.items || [])
         body.append(button(item.title, () => ui.collection(item.id)));
-      if (shelf.review)
+      if (shelf.review || shelf.more)
         body.append(
           button(
-            shelf.pending ? `Resume discovery · ${shelf.pending} to review` : 'Review First look',
+            shelf.pending
+              ? `Resume discovery · ${shelf.pending} to review`
+              : shelf.more && !shelf.review
+                ? 'Resume discovery'
+                : 'Review First look',
             () => ui.collection()
           )
         );

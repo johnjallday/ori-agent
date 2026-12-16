@@ -30,7 +30,7 @@ export function focusSuggestion(data, suggestion) {
   };
 }
 
-export function discoveryProgress({ node, button, body }, data, finish) {
+export function discoveryProgress({ node, button, body }, data, finish, choose) {
   if (data.names_listed == null) return;
   const progress = node('section', '');
   progress.className = 'discovery-progress';
@@ -59,8 +59,51 @@ export function discoveryProgress({ node, button, body }, data, finish) {
   };
   if (ungrouped.length) details.append(names);
   progress.append(details);
-  if (data.pending) progress.append(button('Finish later', finish));
+  if (data.pending || data.more || data.can_ask) progress.append(button('Finish later', finish));
   body.append(progress);
+  if (data.interrupted)
+    body.append(
+      node(
+        'p',
+        'Listing interrupted. Recheck from the beginning, one page at a time. Previous names and decisions stay saved.'
+      )
+    );
+  else if (data.limit_reached)
+    body.append(node('p', 'Partial view · report limit reached. Some names are not listed.'));
+  else if (data.partial)
+    body.append(node('p', 'Partial view. Some names were skipped or beyond the listing limit.'));
+  if (data.more) {
+    body.append(
+      button(data.interrupted ? 'Restart listing' : 'List next page', () => choose('list_more')),
+      node('small', 'Up to 500 top-level entries. No model request.')
+    );
+  }
+  if (data.can_ask) {
+    const retry = node('details', '');
+    const summary = node('summary', 'Review saved names with the manager’s model');
+    retry.append(
+      summary,
+      node(
+        'p',
+        `Send ${data.review_count} saved top-level names to the configured model? Up to 96 names and 12 KiB of name text per review. No new scan, file contents or file changes.`
+      )
+    );
+    if (data.reused?.length)
+      retry.append(
+        node(
+          'p',
+          `Includes ${data.reused.length} earlier names to find connections across batches: ${data.reused.join(' · ')}`
+        )
+      );
+    retry.append(
+      button('Review saved names', () => choose('review_names'), true),
+      button('Not now', () => {
+        retry.open = false;
+        summary.focus();
+      })
+    );
+    body.append(retry);
+  }
 }
 
 export function collectionQueue({ node, button, body }, data, select) {
@@ -180,7 +223,9 @@ export function libraryCollection(ui, handoff) {
         async () => {
           const next = await documentsChoice(id, {
             revision: data.revision,
-            suggestion_id: data.suggestion.id,
+            suggestion_id: ['list_more', 'review_names'].includes(action)
+              ? undefined
+              : data.suggestion.id,
             action,
             ...fields
           });
@@ -203,7 +248,8 @@ export function libraryCollection(ui, handoff) {
       body.replaceChildren(editor);
       editor.querySelector('input').focus();
     };
-    discoveryProgress(ui, data, () => ui.dialog.close());
+    if (data.basis) body.append(node('small', data.basis));
+    discoveryProgress(ui, data, () => ui.dialog.close(), choose);
     collectionQueue(ui, data, selected => {
       body.replaceChildren();
       render({ data: selected });

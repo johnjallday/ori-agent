@@ -102,7 +102,7 @@ func (h *Handler) DocumentsShelf(owner, id string) *filesearch.FolderShelf {
 	if err != nil {
 		return nil
 	}
-	shelf := filesearch.FolderShelf{Pending: view.Pending}
+	shelf := filesearch.FolderShelf{Pending: view.Pending, More: view.More || view.CanAsk}
 	for _, g := range view.Suggestions {
 		switch {
 		case g.Group == nil || g.Group.Action == "keep":
@@ -111,7 +111,7 @@ func (h *Handler) DocumentsShelf(owner, id string) *filesearch.FolderShelf {
 			shelf.Items = append(shelf.Items, filesearch.FolderShortcut{ID: g.Group.CollectionID, Title: g.Group.Name})
 		}
 	}
-	if len(shelf.Items) > 0 || shelf.Review {
+	if len(shelf.Items) > 0 || shelf.Review || shelf.More {
 		return &shelf
 	}
 	return nil

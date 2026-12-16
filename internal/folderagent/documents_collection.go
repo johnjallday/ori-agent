@@ -58,6 +58,7 @@ func (r *Record) checkCollectionFolders(a EverydayLook, view *DocumentsSummary) 
 // CollectionLocation is only a navigation hint. Files must match its own live
 // listing stamp before selecting a row. No lookup by name if the stamp differs.
 type CollectionLocation struct {
+	Name  string `json:"name"`
 	Link  string `json:"link"`
 	Stamp string `json:"stamp"`
 }
@@ -84,7 +85,7 @@ func (s *Service) LocateSuggestionFolder(owner, id, revision, suggestionID, name
 	if stamp == "" {
 		return CollectionLocation{}, ErrWrongState
 	}
-	return CollectionLocation{Link: a.Reference, Stamp: stamp}, nil
+	return CollectionLocation{Name: name, Link: a.Reference, Stamp: stamp}, nil
 }
 
 // Called inside the same revision-checked update as legacy decisions. A

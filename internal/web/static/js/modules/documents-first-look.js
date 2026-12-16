@@ -83,10 +83,8 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       ),
       status
     );
-    if (data.partial)
-      panel.append(node('p', 'Partial view. Some names were skipped or beyond the listing limit.'));
     if (data.basis) panel.append(node('p', data.basis, 'form-text'));
-    discoveryProgress({ node, button, body: panel }, data, () => host.close());
+    discoveryProgress({ node, button, body: panel }, data, () => host.close(), choose);
     collectionQueue({ node, button, body: panel }, data, selected => {
       draw(selected);
       panel.querySelector('[aria-pressed="true"]').focus();
@@ -103,18 +101,6 @@ export function mountDocumentsFirstLook(host, draft, openLibrary) {
       redraw: () => draw(data)
     });
     collectionContext({ body: panel, node, button, id: draft.workspace_id }, data, previous);
-    if (data.can_ask) {
-      const retry = node('details', '');
-      retry.append(
-        node('summary', 'Review saved names with the manager’s model'),
-        node(
-          'p',
-          'With a model configured, send it only the saved top-level folder and file names. No new scan, file contents or changes to your files.'
-        ),
-        button('Review saved names', () => choose('review_names', {}, ''), true)
-      );
-      panel.append(retry);
-    }
     if (data.question && draft.organizing_interview) {
       const ask = node('div', '', 'documents-question');
       ask.append(

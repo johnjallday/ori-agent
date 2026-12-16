@@ -69,6 +69,7 @@ type LibraryHit struct {
 // FolderShelf is a local shortcut into the manager's report. Unlike a
 // LibraryView it has no indexed documents or cross-workspace references.
 type FolderShelf struct {
+	More    bool             `json:"more,omitempty"`
 	Pending int              `json:"pending,omitempty"`
 	Items   []FolderShortcut `json:"items,omitempty"`
 	Review  bool             `json:"review,omitempty"`

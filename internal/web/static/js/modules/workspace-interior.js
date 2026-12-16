@@ -131,8 +131,14 @@ export function librarySummary(view) {
     rows: (view.recent || []).map(name => [name, 'Recently modified']),
     shortcuts: Object.fromEntries(folders.map((item, i) => [keys[i], item.id])),
     links: [
-      ...(view.folder_shelf?.pending
-        ? [['review', 'Resume discovery', [`${view.folder_shelf.pending} to review`]]]
+      ...(view.folder_shelf?.pending || view.folder_shelf?.more
+        ? [
+            [
+              'review',
+              'Resume discovery',
+              [view.folder_shelf.pending ? `${view.folder_shelf.pending} to review` : 'More names']
+            ]
+          ]
         : []),
       ...folders.map((item, i) => [keys[i], 'Folder collection', [item.title]]),
       ['shelves', 'Collections', view.collections],

@@ -63,23 +63,49 @@ func (r *Record) checkedNames() []string {
 // Construct a fresh allowlist rather than serializing a report. In particular
 // never include witnesses, paths, preferences or subsequent subfolder listings.
 func (r *Record) namesInput() documentsNamesInput {
-	in := documentsNamesInput{Partial: r.DocumentsLook.Partial}
+	in, _ := r.reviewBatch(nil)
+	return in
+}
+
+// Use the very same batch for the consent preview and the request. Reserve
+// up to eight places for disclosed context. Prioritize new page arrivals,
+// then fill from the backlog; never advance coverage on a failed call.
+func (r *Record) reviewBatch(checked []string) (documentsNamesInput, []string) {
+	d := r.DocumentsLook
+	in := documentsNamesInput{Partial: d.Partial || len(checked) > 0}
 	remaining := 12 << 10
+	seen := make(map[string]bool, len(checked)+96)
 	add := func(target *[]string, name string) {
-		if !stationFileName(name) || len(name) > remaining || len(in.Folders)+len(in.Files) >= 96 {
+		if seen[name] {
+			return
+		}
+		if len(name) > remaining || len(in.Folders)+len(in.Files) >= 96 || !stationFileName(name) {
 			in.Partial = true
 			return
 		}
+		seen[name] = true
 		remaining -= len(name)
 		*target = append(*target, name)
+	}
+	for _, name := range checked {
+		if len(in.Folders) < 8 {
+			if _, ok := r.Map.Folder(name); ok {
+				add(&in.Folders, name)
+			}
+		}
+		seen[name] = true
+	}
+	reused := slices.Clone(in.Folders)
+	for _, name := range d.Fresh {
+		add(&in.Folders, name)
 	}
 	for _, name := range r.documentsFolders() {
 		add(&in.Folders, name)
 	}
-	for _, f := range r.DocumentsLook.Files {
+	for _, f := range d.Files {
 		add(&in.Files, f.Name)
 	}
-	return in
+	return in, reused
 }
 
 func (in documentsNamesInput) resolve(ids []int) ([]string, bool) {
@@ -154,7 +180,7 @@ func (in documentsNamesInput) parse(text string) *DocumentsAdvice {
 // A review can take several seconds. Recheck the manager, root and the
 // original folder identities on both sides of the call, without listing them.
 func (s *Service) reviewDocumentsNames(ctx context.Context, r *Record) (*DocumentsAdvice, error) {
-	in := r.namesInput()
+	in, _ := r.reviewBatch(r.checkedNames())
 	current := func() bool {
 		a, ok := s.currentDocumentsLook(r)
 		if !ok || ctx.Err() != nil {
@@ -162,6 +188,11 @@ func (s *Service) reviewDocumentsNames(ctx context.Context, r *Record) (*Documen
 		}
 		for _, name := range in.Folders {
 			if !r.currentDocumentsFolder(a, name) {
+				return false
+			}
+		}
+		for _, name := range in.Files {
+			if !workspace.CurrentTopLevelFile(a.Root, a.Identity, name, r.DocumentsLook.Versions[name]) {
 				return false
 			}
 		}
@@ -251,9 +282,16 @@ func (out *DocumentsSummary) applyAdvice(d *DocumentsLook) {
 		if a.Limited {
 			out.Basis = "Model review · only some top-level names were available."
 		}
+		if a.Problem != "" {
+			out.Basis += " Last review interrupted. " + a.Problem + " Coverage unchanged."
+		}
 		return
 	}
-	out.CanAsk = len(d.Decisions) == 0 && len(d.Reviews) == 0
+	if a != nil && len(a.Groups) > 0 {
+		out.Suggestions = slices.Clone(a.Groups)
+		first := out.Suggestions[0]
+		out.Prefix, out.Members, out.Observation = first.Name, first.Folders, first.Reason
+	}
 	out.Basis = "Local summary · no model review."
 	if a != nil {
 		out.Basis = "Local summary · " + a.Problem

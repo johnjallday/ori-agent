@@ -18,15 +18,19 @@ import (
 // Binding is the original reviewed seat, reference, binding and root fingerprint.
 // The root and folder witnesses stay in the map, never in the HTTP response.
 type DocumentsLook struct {
-	Advice    *DocumentsAdvice                   `json:"advice,omitempty"`
-	Versions  map[string]workspace.SourceVersion `json:"versions,omitempty"`
-	Favorites []string                           `json:"favorites,omitempty"`
-	Decisions []FolderDecision                   `json:"decisions,omitempty"` // legacy single family
-	Reviews   map[string][]FolderDecision        `json:"reviews,omitempty"`
-	Binding   string                             `json:"binding"`
-	Partial   bool                               `json:"partial,omitempty"`
-	Files     []ObservedName                     `json:"files,omitempty"`
-	Listed    map[string]DocumentsListing        `json:"listed,omitempty"`
+	Cursor      workspace.DirectoryCursor          `json:"cursor,omitempty"`
+	Gaps        bool                               `json:"gaps,omitempty"`
+	Interrupted bool                               `json:"interrupted,omitempty"`
+	Fresh       []string                           `json:"fresh,omitempty"`
+	Advice      *DocumentsAdvice                   `json:"advice,omitempty"`
+	Versions    map[string]workspace.SourceVersion `json:"versions,omitempty"`
+	Favorites   []string                           `json:"favorites,omitempty"`
+	Decisions   []FolderDecision                   `json:"decisions,omitempty"` // legacy single family
+	Reviews     map[string][]FolderDecision        `json:"reviews,omitempty"`
+	Binding     string                             `json:"binding"`
+	Partial     bool                               `json:"partial,omitempty"`
+	Files       []ObservedName                     `json:"files,omitempty"`
+	Listed      map[string]DocumentsListing        `json:"listed,omitempty"`
 }
 
 type ObservedName struct {
@@ -51,6 +55,11 @@ type FolderSuggestion struct {
 }
 
 type DocumentsSummary struct {
+	More            bool                        `json:"more,omitempty"`
+	Interrupted     bool                        `json:"interrupted,omitempty"`
+	LimitReached    bool                        `json:"limit_reached,omitempty"`
+	ReviewCount     int                         `json:"review_count,omitempty"`
+	Reused          []string                    `json:"reused,omitempty"`
 	NamesListed     int                         `json:"names_listed"`
 	NamesChecked    int                         `json:"names_checked"`
 	FoldersReviewed int                         `json:"folders_reviewed"`
@@ -101,14 +110,20 @@ func keepObserved(e workspace.DirectoryEntry) bool {
 }
 
 // A normal folder walk and the model's look tool both descend into branches.
-// Here one bounded page is the entire ticket. Expansion is a separate choice.
+// The initial ticket lists one bounded page. Expansion is a separate choice.
 func (s *Service) listEverydayRoot(r *Record, root string) (*foldermap.Map, error) {
-	page, err := workspace.ListWitnessedPage(root, "", r.LinkWitness, r.LinkWitness)
+	d := r.DocumentsLook
+	var page workspace.DirectoryListing
+	var err error
+	if d != nil {
+		page, d.Cursor, err = workspace.ListWitnessedRootPage(root, r.LinkWitness, workspace.DirectoryCursor{})
+	} else {
+		page, err = workspace.ListWitnessedPage(root, "", r.LinkWitness, r.LinkWitness)
+	}
 	if err != nil {
 		return nil, err
 	}
-	d := r.DocumentsLook
-	partial := page.Incomplete || page.Truncated
+	partial := page.Incomplete
 	var files []workspace.DirectoryEntry
 	if d != nil {
 		d.Versions = make(map[string]workspace.SourceVersion)
@@ -133,10 +148,11 @@ func (s *Service) listEverydayRoot(r *Record, root string) (*foldermap.Map, erro
 		}
 	}
 	if d != nil {
-		d.Partial = partial
+		d.Gaps = partial
+		d.Partial = partial || page.Truncated
 	} else if r.DesktopLook != nil {
 		r.DesktopLook.Observation = workspace.SuggestDesktop(files, m.Updated).Observation
-		if partial {
+		if partial || page.Truncated {
 			r.DesktopLook.Observation += " I could only check part of Desktop."
 		}
 	}
@@ -203,7 +219,7 @@ func (r *Record) documentsSummary() DocumentsSummary {
 	d := r.DocumentsLook
 	out := DocumentsSummary{Folders: r.documentsFolders(), Files: d.Files, Partial: d.Partial, Listed: d.Listed, Favorites: d.Favorites, ObservedAt: r.Map.Updated,
 		Revision: scopeHash([]any{d.Binding, r.TicketID, r.Revision, r.Map, d})}
-	if d.Advice == nil || d.Advice.Observation == "" {
+	if d.Advice == nil || d.Advice.Observation == "" && len(d.Advice.Groups) == 0 {
 		out.localGroup()
 	}
 	out.applyAdvice(d)
@@ -227,7 +243,17 @@ func (r *Record) documentsSummary() DocumentsSummary {
 		g.Group = lastDecision(g.History)
 	}
 	out.NamesListed = len(out.Folders) + len(out.Files)
-	out.NamesChecked = len(r.checkedNames())
+	checked := r.checkedNames()
+	out.NamesChecked = len(checked)
+	out.LimitReached = r.Map.Stopped == foldermap.StopEntries && (d.Cursor.Offset >= foldermap.MaxFolders || len(r.Map.Folders) >= foldermap.MaxFolders)
+	out.More = r.Map.Stopped == foldermap.StopEntries && !out.LimitReached
+	out.Interrupted = out.More && (d.Interrupted || d.Cursor.Offset == 0)
+	if len(checked) < out.NamesListed {
+		batch, reused := r.reviewBatch(checked)
+		out.ReviewCount = len(batch.Folders) + len(batch.Files)
+		out.Reused = reused
+		out.CanAsk = out.ReviewCount > len(reused)
+	}
 	active := out.progress()
 	if len(out.Suggestions) > 0 {
 		out.selectSuggestion(&out.Suggestions[active])
@@ -348,7 +374,7 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 		return no, ErrWrongState
 	}
 	switch q.Action {
-	case "review_names", "list", "favorite", "unfavorite":
+	case "review_names", "list_more", "list", "favorite", "unfavorite":
 		if q.SuggestionID != "" {
 			return no, ErrWrongState
 		}
@@ -367,6 +393,14 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 			return no, err
 		}
 	}
+	if q.Action == "list_more" {
+		if !view.More || q.Name != "" || len(q.Folders) > 0 {
+			return no, ErrWrongState
+		}
+		if err := r.nextDocumentsPage(a, view); err != nil {
+			return no, err
+		}
+	}
 	var listed map[string]DocumentsListing
 	if q.Action == "list" {
 		listed, err = listSelected(r, a, view, q)
@@ -381,8 +415,18 @@ func (s *Service) ChooseDocuments(ctx context.Context, owner, id string, q Docum
 		if current, ok := s.currentDocumentsLook(live); !ok || current != a {
 			return ErrWrongState
 		}
+		if q.Action == "list_more" {
+			for _, name := range r.DocumentsLook.Fresh {
+				if !r.currentDocumentsFolder(a, name) {
+					return ErrWrongState
+				}
+			}
+			live.Map, live.DocumentsLook = r.Map, r.DocumentsLook
+			live.Facts = foldermap.FactsFrom(live.Map)
+			return nil
+		}
 		if q.Action == "review_names" {
-			live.DocumentsLook.Advice = advice
+			live.mergeDocumentsAdvice(view, advice)
 			return nil
 		}
 		if q.Action == "favorite" || q.Action == "unfavorite" {

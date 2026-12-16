@@ -6,6 +6,7 @@ export function correctionDraft(data, previous) {
   const group = data.group;
   if (!previous || !group?.folders || !data.history?.length || previous.group?.at === group.at)
     return '';
+  if (previous.suggestion?.id !== data.suggestion?.id) return '';
   const latest = data.history.at(-1);
   if (latest.undone || !['edit_collection', 'save_collection'].includes(latest.action)) return '';
   const before = previous.group || data.suggestion;

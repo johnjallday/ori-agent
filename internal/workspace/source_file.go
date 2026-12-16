@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -275,6 +277,23 @@ func readContainedFile(root, relativePath string, maxBytes int64, rootID string,
 	return ContainedFile{Data: data, Size: info.Size(), ModTime: info.ModTime()}, nil
 }
 
+// CurrentTopLevelFile checks metadata only, without opening file contents.
+func CurrentTopLevelFile(root, witness, name string, version SourceVersion) bool {
+	if name == "" || filepath.Base(name) != name || ContainedEntryExcluded(name) || version.Identity == "" || version.Placeholder {
+		return false
+	}
+	top, id, err := openLinkedRoot(root)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = top.Close() }()
+	if id != witness {
+		return false
+	}
+	info, err := top.Lstat(name)
+	return err == nil && info.Mode().IsRegular() && sourceVersion(info) == version
+}
+
 // ListContainedEntries lists names inside root below relativePath (empty for the
 // folder itself), with the linked-directory bounds: at most depth levels
 // (capped at DirectoryListMaxDepth) and DirectoryListMaxEntries entries. It
@@ -283,7 +302,7 @@ func readContainedFile(root, relativePath string, maxBytes int64, rootID string,
 // skips hidden entries and Ori's own record files. It reads names, sizes and
 // times only; no file is opened.
 func ListContainedEntries(root, relativePath string, depth int) (DirectoryListing, error) {
-	return listContainedEntries(root, relativePath, depth, false, "", "")
+	return listContainedEntries(root, relativePath, depth, false, "", "", nil)
 }
 
 // listContainedPage bounds the directory read itself, including names that are
@@ -294,7 +313,7 @@ func listContainedPage(root, relativePath string) (DirectoryListing, error) {
 			return DirectoryListing{}, ErrSourceExcluded
 		}
 	}
-	return listContainedEntries(root, relativePath, 1, true, "", "")
+	return listContainedEntries(root, relativePath, 1, true, "", "", nil)
 }
 
 // ListWitnessedPage lists one bounded level only after verifying the opened
@@ -303,7 +322,7 @@ func ListWitnessedPage(root, relativePath, rootWitness, folderWitness string) (D
 	if rootWitness == "" || folderWitness == "" {
 		return DirectoryListing{}, ErrSourceChanged
 	}
-	return listContainedEntries(root, relativePath, 1, true, rootWitness, folderWitness)
+	return listContainedEntries(root, relativePath, 1, true, rootWitness, folderWitness, nil)
 }
 
 // WitnessedFolderChain resolves one explicitly named folder beyond a bounded
@@ -349,7 +368,30 @@ func WitnessedFolderChain(root, relative, rootWitness string) ([]SourceVersion, 
 	return versions, nil
 }
 
-func listContainedEntries(root, relativePath string, depth int, page bool, witness, folderWitness string) (DirectoryListing, error) {
+// DirectoryCursor is server-side continuation state, not authority to read a
+// directory. The prefix covers raw directory order, including excluded names.
+type DirectoryCursor struct {
+	Offset  int           `json:"offset"`
+	Prefix  string        `json:"prefix"`
+	Version SourceVersion `json:"version"`
+}
+
+var ErrPageInterrupted = errors.New("directory changed during continuation")
+
+// ListWitnessedRootPage verifies a bounded prefix and examines at most one
+// new page. Never seek using a directory offset from another open handle.
+func ListWitnessedRootPage(root, witness string, cursor DirectoryCursor) (DirectoryListing, DirectoryCursor, error) {
+	if witness == "" || cursor.Offset < 0 || cursor.Offset >= 20000 || cursor.Offset%DirectoryListMaxEntries != 0 {
+		return DirectoryListing{}, DirectoryCursor{}, ErrSourceChanged
+	}
+	listing, err := listContainedEntries(root, "", 1, true, witness, witness, &cursor)
+	if err != nil {
+		return DirectoryListing{}, DirectoryCursor{}, err
+	}
+	return listing, cursor, nil
+}
+
+func listContainedEntries(root, relativePath string, depth int, page bool, witness, folderWitness string, cursor *DirectoryCursor) (DirectoryListing, error) {
 	start := "."
 	if strings.TrimSpace(relativePath) != "" && strings.TrimSpace(relativePath) != "." {
 		rel, err := ContainedRelativePath(relativePath)
@@ -393,7 +435,12 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 	walk = func(current *os.Root, dir string, level int) error {
 		var entries []fs.DirEntry
 		var err error
-		if page {
+		if cursor != nil {
+			entries, listing.Truncated, err = readDirectoryContinuation(current, cursor)
+			if err != nil {
+				return err
+			}
+		} else if page {
 			entries, listing.Truncated, err = readDirectoryPage(current)
 		} else {
 			entries, err = fs.ReadDir(current.FS(), ".")
@@ -458,6 +505,10 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 					if info, err := sub.Stat("."); err == nil {
 						item.folderVerified = sourceVersion(info) == item.Version
 					}
+					if cursor != nil && !item.folderVerified {
+						_ = sub.Close()
+						return ErrPageInterrupted
+					}
 				}
 			}
 			listing.Entries = append(listing.Entries, item)
@@ -479,6 +530,11 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 	}
 	if err := walk(top, start, 1); err != nil {
 		return DirectoryListing{}, err
+	}
+	if cursor != nil {
+		if info, err := top.Stat("."); err != nil || sourceVersion(info) != cursor.Version {
+			return DirectoryListing{}, ErrPageInterrupted
+		}
 	}
 	return listing, nil
 }
@@ -513,11 +569,41 @@ func openLinkedRoot(root string) (*os.Root, string, error) {
 }
 
 func readDirectoryPage(root *os.Root) ([]fs.DirEntry, bool, error) {
+	return readDirectoryContinuation(root, nil)
+}
+
+func readDirectoryContinuation(root *os.Root, cursor *DirectoryCursor) ([]fs.DirEntry, bool, error) {
 	dir, err := root.Open(".")
 	if err != nil {
 		return nil, false, err
 	}
 	defer func() { _ = dir.Close() }()
+	// Replay only the already listed names, one buffer at a time. Do not
+	// resolve them, follow links or enumerate the unrequested tail.
+	prefix := sha256.New()
+	if cursor != nil {
+		info, err := dir.Stat()
+		if err != nil {
+			return nil, false, ErrSourceUnreadable
+		}
+		version := sourceVersion(info)
+		if cursor.Offset > 0 && cursor.Version != version {
+			return nil, false, ErrPageInterrupted
+		}
+		cursor.Version = version
+		for n := 0; n < cursor.Offset; n += DirectoryListMaxEntries {
+			names, err := dir.Readdirnames(DirectoryListMaxEntries)
+			if err != nil || len(names) != DirectoryListMaxEntries {
+				return nil, false, ErrPageInterrupted
+			}
+			for _, name := range names {
+				prefix.Write([]byte(name + "\x00"))
+			}
+		}
+		if cursor.Offset > 0 && cursor.Prefix != hex.EncodeToString(prefix.Sum(nil)) {
+			return nil, false, ErrPageInterrupted
+		}
+	}
 	entries, err := dir.ReadDir(DirectoryListMaxEntries + 1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, false, err
@@ -525,6 +611,13 @@ func readDirectoryPage(root *os.Root) ([]fs.DirEntry, bool, error) {
 	partial := len(entries) > DirectoryListMaxEntries
 	if partial {
 		entries = entries[:DirectoryListMaxEntries]
+	}
+	if cursor != nil {
+		for _, entry := range entries {
+			prefix.Write([]byte(entry.Name() + "\x00"))
+		}
+		cursor.Offset += len(entries)
+		cursor.Prefix = hex.EncodeToString(prefix.Sum(nil))
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	return entries, partial, nil
