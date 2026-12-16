@@ -1,0 +1,183 @@
+.pv-site {
+  position: absolute;
+  width: 176px;
+  height: 170px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-primary, #263936);
+  line-height: 1.25;
+  padding: 6px;
+  cursor: pointer;
+  border-radius: 18px;
+  touch-action: manipulation;
+}
+.pv-site svg {
+  width: 124px;
+  overflow: visible;
+  filter: drop-shadow(0 6px 3px #10242230);
+}
+.pv-site strong,
+.pv-site small {
+  background: var(--bg-secondary, #fff);
+  padding: 2px 9px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.pv-site small {
+  font-size: 12px;
+}
+.pv-site .pv-window {
+  fill: #2b4247;
+}
+.pv-site[data-state="open"] :is(.pv-door, .pv-window) {
+  fill: #ffdf85;
+  filter: drop-shadow(0 0 6px #ffb139);
+}
+.pv-site[data-state="proposed"] svg {
+  opacity: 0.72;
+  stroke-dasharray: 4 3;
+}
+.pv-site[data-state="proposed"] svg g path {
+  fill: var(--bg-secondary, #fff);
+}
+.pv-site:hover,
+.pv-site:focus-visible {
+  outline: 2px solid var(--accent-color, #287561);
+  background: #558c7b1c;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pv-assemble .pv-stone,
+  .pv-assemble .pv-roof {
+    animation: pv-build 0.47s both cubic-bezier(0.18, 0.86, 0.35, 1.22);
+  }
+  .pv-assemble .pv-roof {
+    animation-delay: 0.32s;
+  }
+  @keyframes pv-build {
+    from {
+      opacity: 0;
+      transform: translateY(-32px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+.pv-sheet {
+  --pv-ink: var(--text-primary, #203934);
+  --pv-paper: var(--bg-primary, #fffcf4);
+  --pv-accent: #206654;
+  --pv-rule: color-mix(in srgb, var(--pv-ink) 22%, transparent);
+  color: var(--pv-ink);
+  background: var(--pv-paper);
+  width: min(32rem, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: clamp(1rem, 4vw, 1.6rem);
+  border: 1px solid var(--pv-rule);
+  border-top: 5px solid var(--pv-accent);
+  border-radius: 16px;
+  box-shadow: 0 16px 60px #071f2240;
+  font: normal 0.93rem/1.48 var(--font-body, system-ui);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+[data-bs-theme="dark"] .pv-sheet {
+  --pv-ink: var(--text-primary, #f8f6ee);
+  --pv-paper: var(--bg-primary, #1b2927);
+  --pv-accent: #8dd5b6;
+  color-scheme: dark;
+}
+.pv-sheet::backdrop {
+  background: #091d2466;
+}
+.pv-sheet h2 {
+  color: inherit;
+  font:
+    600 1.62rem/1.2 Georgia,
+    serif;
+  margin: 0.32rem 0 0.9rem;
+}
+.pv-eyebrow {
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pv-accent);
+}
+.pv-sheet :is(input, select, button, a) {
+  font: inherit;
+  color: inherit;
+  border-radius: 8px;
+  background: var(--pv-paper);
+  min-height: 42px;
+  border: 1px solid var(--pv-rule);
+  padding: 0.45rem 0.7rem;
+  max-width: 100%;
+}
+.pv-sheet :is(button, a) {
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.pv-sheet :is(button, a):hover {
+  border-color: var(--pv-accent);
+}
+.pv-sheet :focus-visible {
+  outline: 3px solid var(--pv-accent);
+  outline-offset: 2px;
+}
+.pv-sheet label {
+  display: block;
+  margin: 0.75rem 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.pv-sheet :is(select, input) {
+  display: block;
+  width: 100%;
+  font-size: 1rem;
+  font-weight: 400;
+  margin-top: 0.2rem;
+}
+.pv-sheet [hidden] {
+  display: none !important;
+}
+.pv-sheet .pv-primary {
+  background: var(--pv-accent);
+  color: var(--pv-paper);
+  border-color: transparent;
+}
+.pv-sheet .pv-close {
+  float: right;
+  min-height: 34px;
+  font-size: 0.8rem;
+}
+.pv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.pv-error:not(:empty) {
+  border-inline-start: 3px solid #d27c39;
+  padding-inline-start: 0.65rem;
+}
+.pv-note {
+  font-size: 0.85rem;
+  margin: 0.6rem 0;
+}
+.pv-sheet[aria-busy="true"] :is(button, input, select, a),
+.pv-sheet button:disabled {
+  pointer-events: none;
+  opacity: 0.6;
+}

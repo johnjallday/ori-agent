@@ -2407,7 +2407,11 @@
     }
 
     if (!scope) placeGroupSigns(nodes, districts, hqSite);
-    var bounds = worldBounds(nodes.concat(units), districts, hqSite);
+    // This is scenery with a control, not a workspace ID. Place it last, after
+    // saved positions, collapsed districts and signs have claimed their space.
+    var privateSite =
+      !scope && opts.privateHQ ? vaultBesideHQ(nodes, districts, opts.privateHQ) : null;
+    var bounds = worldBounds(nodes.concat(units), districts, hqSite || privateSite);
     return {
       nodes: nodes,
       units: units,
@@ -2419,6 +2423,7 @@
       hiddenDistricts: hiddenDistricts,
       districts: districts,
       hqSite: hqSite,
+      privateSite: privateSite,
       bounds: bounds,
       world: expandWorld(bounds, viewport)
     };
@@ -4215,6 +4220,32 @@
    * a scrolled layer today and by a panned/zoomed camera later without touching
    * a single node coordinate.
    */
+  function vaultBesideHQ(nodes, districts, id) {
+    var hq = nodes.find(n => n.id === id);
+    if (!hq) return null;
+    var occupied = nodes.map(n => ({ x: n.x, y: n.y, width: CELL_W, height: CELL_H }));
+    districts.forEach(d => {
+      occupied.push(d);
+      if (d.sign) occupied.push(d.sign);
+    });
+    for (var ring = 1; ring <= 12; ring++) {
+      for (var row = 0; row <= ring; row++) {
+        for (var side of [1, -1]) {
+          for (var vertical of [1, -1]) {
+            let candidate = {
+              x: hq.x + side * (ring - row) * CELL_W,
+              y: hq.y + vertical * row * CELL_H,
+              width: CELL_W,
+              height: CELL_H
+            };
+            if (!occupied.some(rect => rectsOverlap(rect, candidate))) return candidate;
+          }
+        }
+      }
+    }
+    return { x: Math.max(...occupied.map(r => r.x + r.width)), y: hq.y };
+  }
+
   function canvasHTML(workspaces, selectedId, options) {
     var opts = options || {};
     var site = hqSiteView(hqStatus);
@@ -4222,6 +4253,7 @@
       positions: layoutState.positions,
       viewport: opts.viewport,
       hqSite: site.show,
+      privateHQ: hqWorkspaceId,
       scope: scopeGroupId ? { groupId: scopeGroupId, nested: scopeNested } : null,
       units: scopeGroupId ? scopeUnits : null
     });
@@ -4282,6 +4314,16 @@
     });
     if (layout.hqSite) {
       parts.push(hqSiteHTML(toLayer(layout.hqSite), selectedId, layout.nodes.length, site));
+    }
+    if (layout.privateSite) {
+      var spot = layout.privateSite;
+      parts.push(`<button type="button" data-private-site="${escapeHtml(hqWorkspaceId)}" data-state="proposed" class="pv-site" style="left:${spot.x}px;top:${spot.y}px"><svg viewBox="0 0 120 88" aria-hidden="true" stroke="#223b40" stroke-width="2" stroke-linejoin="round">
+        <path fill="#97b9ab" d="M4 67 57 48 116 65 62 85Z"/>
+        <g class="pv-stone"><path fill="#658582" d="M21 29 60 16 100 29V63L60 76 21 63Z"/><path fill="#a3beb4" d="M21 29 60 41V76L21 63Z"/>
+        <path fill="#355557" d="M36 68V46L54 51V73Z"/><path class="pv-door" fill="#cf9657" d="M39 67V51L51 54V71Z"/><path d="M45 53V69"/><path class="pv-window" d="M68 48 79 44V55L68 59ZM85 42 94 39V50L85 53Z"/></g>
+        <g class="pv-roof"><path fill="#355557" d="M14 25 60 10 106 25V32L60 47 14 32Z"/><path fill="#557a74" d="M14 25 60 7 106 25 60 40Z"/><path fill="#e8b663" d="M41 17V12a7 7 0 0 1 14 0V17H51V12a3 3 0 0 0-6 0V17Z M38 17H58V32H38Z"/><circle cx="48" cy="24" r="2"/></g></svg><strong>Private Vault</strong><small>Set up my Vault</small></button>`);
+      if (typeof document !== 'undefined' && typeof window.requestAnimationFrame === 'function')
+        window.requestAnimationFrame(() => window.OriPrivateHome?.refreshBuilding());
     }
     var vacantLot = null;
     if (scopeGroupId && !layout.nodes.length && layout.units.length) {
@@ -13356,6 +13398,7 @@
     getHQSiteView: function () {
       return hqSiteView(hqStatus);
     },
+    vaultBesideHQ: vaultBesideHQ,
     isHQSiteId: function (id) {
       return id === HQ_SITE_ID;
     },

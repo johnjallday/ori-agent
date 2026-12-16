@@ -1134,6 +1134,29 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
   async function start() {
     info = await request(id, { action: 'start' });
     if (!current()) return;
+    if (!vault && window.OriPrivateHome) {
+      const { home, progress, setup } = await import('./personal-vault.js');
+      const hq = await home();
+      if (!current()) return;
+      const saved = progress(hq);
+      if (hq && (saved.deferred || !info.vaults.length)) {
+        const retry = () =>
+          setup(hq, id => {
+            if (current()) {
+              vault = id;
+              void run(start);
+            }
+          });
+        controls.replaceChildren(
+          action('Set up my Vault', retry),
+          action('Cancel', () => finish('Nothing applied.'))
+        );
+        status.textContent = 'Your design can continue after you choose a Vault.';
+        retry();
+        return;
+      }
+      if (info.vaults.some(v => v.id === saved.id && !v.automatic)) vault = saved.id;
+    }
     if (!vault && info.vaults.length === 1 && !info.vaults[0].automatic) vault = info.vaults[0].id;
     if (!vault) {
       status.textContent =

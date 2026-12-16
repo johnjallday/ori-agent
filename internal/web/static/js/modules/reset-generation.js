@@ -52,6 +52,7 @@
     'activeSessionId_',
     'note.tabs.workspace.',
     'ori.evolution.lastStage.',
+    'ori.private-home.',
     'ori.personalAssistantApplyRequestId.',
     'workspace-directory-explorer:',
     'ori-workspace-command-agent:',

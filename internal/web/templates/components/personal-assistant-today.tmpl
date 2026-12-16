@@ -75,11 +75,10 @@
          choice is optional; nothing here reads a folder or starts setup until
          it is pressed. -->
     <div id="personalAssistantHQFirst" class="pa-hq-card__first" hidden>
-      <p id="personalAssistantHQFirstLead" class="pa-hq-card__first-lead">Where would you like to start?</p>
+      <p id="personalAssistantHQFirstLead" class="pa-hq-card__first-lead">I recommend a Private Vault next. Your private records stay encrypted on this computer. Choose a password you can keep safe — I can’t reset it. You can use Ori without one.</p>
       <div id="personalAssistantHQFirstChoices" class="pa-hq-card__choices">
-        <button type="button" id="personalAssistantHQFirstFolder" class="pa-hq-card__choice">
-          <strong>Show me a project folder</strong><span>Start with something you already have.</span>
-        </button>
+        <button type="button" data-private-start class="pa-hq-card__choice"><strong>Set up my Vault</strong></button>
+        <button type="button" data-private-defer class="pa-hq-card__choice">Maybe later</button>
       </div>
       <a id="personalAssistantHQFirstExplore" class="btn btn-sm btn-outline-secondary pa-hq-card__explore" href="#">Explore HQ</a>
     </div>
