@@ -7447,3 +7447,88 @@ test('the pictures stand still for reduced motion, stack on a phone and keep the
     );
   }
 });
+
+function guidedPlan() {
+  const payload = assistantPlan();
+  payload.plan.intro = {
+    artwork: 'iVBORw0KGgoAAAAB',
+    alt: 'Studio',
+    title: 'Set up your studio?',
+    intro: 'Resume here.',
+    benefits: ['Track your projects', 'Plan time']
+  };
+  payload.plan.plugin = { name: 'Project Base', step: 'none', version: '1.0.0' };
+  return payload;
+}
+
+test('guided setup keeps the full comparison, opt-out and trust before one digest-bound approval', async () => {
+  const doc = stubDocument();
+  const calls = [];
+  doc.defaultView = {
+    PluginLifecycle: { renderTrustReport: () => doc.createElement('aside') },
+    location: { assign() {} }
+  };
+  const fetchImpl = async (url, options) => {
+    calls.push([url.split('/').pop(), JSON.parse(options.body)]);
+    return {
+      ok: true,
+      json: async () => (url.endsWith('confirm') ? { route: '/workspaces/base' } : guidedPlan())
+    };
+  };
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  const click = label => buttonOf(card, label).listeners.click();
+  await flush();
+  assert.equal(card.dataset.setupPhase, 'intro');
+  assert.equal(text(card, 'li'), 'Track your projects');
+  assert.ok(!buttonOf(card, 'Set up Base'));
+  await click('Not now');
+  assert.equal(calls.length, 1);
+  await click('Review Base setup');
+  await click('Review setup');
+  assert.equal(card.dataset.setupPhase, 'team');
+  assert.match(text(card, 'figcaption'), /Demo Manager.*REAPER Assistant/);
+  assert.ok(!buttonOf(card, 'Set up Base'));
+  const toggle = card.querySelector('.music-setup-mate__switch');
+  toggle.checked = false;
+  toggle.listeners.change();
+  assert.doesNotMatch(text(card, 'figcaption'), /REAPER Assistant/);
+  await click('Review plugins');
+  assert.equal(card.dataset.setupPhase, 'review');
+  assert.ok(card.querySelector('aside'));
+  assert.equal(
+    card.all().some(n => n.dataset?.step === 'assistant'),
+    false
+  );
+  await click('Back');
+  assert.equal(card.querySelector('.music-setup-mate__switch').checked, false);
+  await click('Back');
+  assert.equal(card.dataset.setupPhase, 'intro');
+  assert.deepEqual(calls, [
+    ['draw', {}],
+    ['review', {}]
+  ]);
+  await click('Review setup');
+  await click('Review plugins');
+  const press = buttonOf(card, 'Set up Base').listeners.click;
+  await Promise.all([press(), press()]);
+  assert.deepEqual(calls.slice(2), [
+    ['confirm', { plan_digest: 'a'.repeat(64), without_assistant: true }]
+  ]);
+});
+
+test('guided setup refuses approval if a required trust report is missing', async () => {
+  const doc = stubDocument();
+  const payload = guidedPlan();
+  payload.plan.plugin.step = 'install';
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl: async () => ({ ok: true, json: async () => payload })
+  });
+  await flush();
+  await buttonOf(card, 'Review setup').listeners.click();
+  await buttonOf(card, 'Review plugins').listeners.click();
+  assert.equal(card.dataset.baseSetup, 'stopped');
+  assert.ok(!buttonOf(card, 'Set up Base'));
+  assert.ok(buttonOf(card, 'Review again'));
+});
