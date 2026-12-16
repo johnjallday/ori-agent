@@ -33,7 +33,13 @@ test('deferral, cancellation, existing storage and cross-tab lock', async ({ pag
   await expect(page.locator('[data-private-site]')).toHaveCount(1);
   await press('Maybe later');
   await press('Skip interview');
+  await expect(
+    page
+      .getByRole('heading', { name: 'Where would you like to start?' })
+      .locator('svg[aria-hidden="true"]')
+  ).toBeVisible();
   await expect(page.locator('.pv-choices button')).toHaveCount(7);
+  await expect(page.locator('.pv-choices button:has(svg[aria-hidden="true"])')).toHaveCount(7);
   await press('Organize my thoughts');
   await expect(page).toHaveURL(/\/my-notes/);
   await page.goto('/');

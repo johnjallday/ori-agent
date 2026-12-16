@@ -47,7 +47,13 @@ const PATHS = {
   // The setup card's pictures: a shelf with things standing on it (a Home),
   // and the tick a member's tile gets once its workspace exists.
   homeShelf: 'M2 7h12M2 13h12M4 3.2V7M6.6 3.2V7M9.2 4l1.6 3M5 9.4V13M8 9.4V13M11 9.4V13',
-  checkMark: 'M3.6 8.5l2.8 2.8 6-6.6'
+  checkMark: 'M3.6 8.5l2.8 2.8 6-6.6',
+  compass: 'M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM11 5 9 9l-4 2 2-4Z',
+  calendarCheck: 'M2 3.5h12v10H2zM2 6.5h12M5 2v3m6-3v3M5.5 10l1.6 1.6 3.4-3.4',
+  wallet:
+    'M13 7V5H3.5a1.3 1.3 0 0 1 0-2.6H11V5M2.2 3.7V12q0 1.4 1.4 1.4H13V11M14 7.5h-3a1.7 1.7 0 0 0 0 3.4h3Z',
+  envelope: 'M1.5 3.5h13v9h-13ZM2 4l6 4.5L14 4',
+  board: 'M1.8 2.5h12.4v11H1.8ZM5 5.5v5M8 5.5v2M11 5.5v3.5'
 };
 
 const SECTION_ICONS = {

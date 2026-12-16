@@ -11,17 +11,18 @@ import {
   statusOf,
   setup
 } from './personal-vault.js';
+import { iconHTML } from './home-tree-icons.js';
 import { checkIn } from './private-controls.js';
 import { stationLink } from './workspace-station-link.js';
 
 export const activities = [
-  ['day', 'Organize my day', 'Review your Daily Brief and its schedule.'],
-  ['files', 'Organize my files', 'Choose which folders to show Ori.'],
-  ['finance', 'Manage my finances', 'Review a private statement form in HQ.'],
-  ['thoughts', 'Organize my thoughts', 'Open My Notes or choose a notebook.'],
-  ['email', 'Stay on top of email', 'Review email setup before connecting.'],
-  ['projects', 'Manage my projects', 'Show the assistant a project folder.'],
-  ['other', 'Something else', 'Start a conversation with your assistant.']
+  ['day', 'Organize my day', 'Review your Daily Brief and its schedule.', 'calendarCheck'],
+  ['files', 'Organize my files', 'Choose which folders to show Ori.', 'folder'],
+  ['finance', 'Manage my finances', 'Review a private statement form in HQ.', 'wallet'],
+  ['thoughts', 'Organize my thoughts', 'Open My Notes or choose a notebook.', 'note'],
+  ['email', 'Stay on top of email', 'Review email setup before connecting.', 'envelope'],
+  ['projects', 'Manage my projects', 'Show the assistant a project folder.', 'board'],
+  ['other', 'Something else', 'Start a conversation with your assistant.', 'chats']
 ];
 const interview = '/api/personal-assistant/knowledge/interview';
 const read = path => api(path).catch(() => null);
@@ -120,11 +121,18 @@ async function start(hq, key, dialog) {
 }
 export function choices(hq) {
   remember(hq, { step: 'choices' });
-  const { dialog, body, actions, run } = sheet('Where would you like to start?', 'First activity');
+  const { dialog, heading, body, actions, run } = sheet(
+    'Where would you like to start?',
+    'First activity'
+  );
+  const icon = name => iconHTML(name, { size: 20, className: 'pv-activity-icon' });
+  heading.classList.add('pv-activity-title');
+  heading.insertAdjacentHTML('afterbegin', icon('compass'));
   body.classList.add('pv-choices');
-  for (const [key, label, hint] of activities) {
+  for (const [key, label, hint, symbol] of activities) {
     const option = button('', () => run(() => start(hq, key, dialog)));
     option.setAttribute('aria-label', label);
+    option.insertAdjacentHTML('afterbegin', icon(symbol));
     option.append(node('strong', label), node('small', hint));
     body.append(option);
   }
