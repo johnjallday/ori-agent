@@ -135,6 +135,42 @@ func (h *Handler) connection(w http.ResponseWriter, r *http.Request, owner strin
 		return
 	}
 	switch c.Mode {
+	case "disconnect":
+		s.grant = sourceGrant{Status: disconnected}
+		if !s.save(ctx) {
+			conflict(w)
+			return
+		}
+	case "review-removal", "cancel-removal", "remove-feed":
+		if s.grant.Status != disconnected {
+			conflict(w)
+			return
+		}
+		if c.Mode == "review-removal" {
+			lines := out.removeFeed()
+			review := s.stage(ctx, "removal", true)
+			if review == "" {
+				conflict(w)
+				return
+			}
+			send(w, map[string]any{"review": review, "changes": lines})
+			return
+		}
+		if !s.recall(ctx, "removal", new(bool)) {
+			conflict(w)
+			return
+		}
+		h.feeds.reviews.Delete(s.key)
+		if c.Mode == "cancel-removal" {
+			break
+		}
+		if len(out.removeFeed()) == 0 {
+			conflict(w)
+			return
+		}
+		out.Calculated = nil
+		h.commitReview(ctx, w, owner, ws, c, *out)
+		return
 	case "refresh":
 		reply, ok := s.refresh(ctx, out.State)
 		if !ok {

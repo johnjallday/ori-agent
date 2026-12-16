@@ -78,7 +78,9 @@ func (f *sourceFixture) do(mode string, code int) sourceReply {
 	f.run(code, &reply)
 	f.Source.Token = ""
 	if code == 200 {
-		f.Source.Receipt = reply.Receipt
+		if reply.Receipt != "" {
+			f.Source.Receipt = reply.Receipt
+		}
 		f.Source.Review = reply.Review
 	}
 	return reply

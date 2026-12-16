@@ -96,6 +96,9 @@ body {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.source-connections strong {
+  display: block;
+}
 .source-connections label {
   margin-block: 0.65rem;
 }
@@ -125,6 +128,7 @@ body {
   scroll-margin-block-start: 1rem;
 }
 .feed-row,
+.feed-health,
 .file-rows > .grid {
   border-top: 1px solid var(--rule);
   padding: 0.75rem 0;

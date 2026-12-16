@@ -94,6 +94,13 @@ test('private owner reviews Bridge reads before saving', async ({
     await expect(panel).not.toContainText('Unselected');
     await expect(panel.getByText('No successful refresh yet.')).toHaveCount(4);
     await snap('connected');
+    const say = async (text: string) => {
+      await page.locator('#personalAssistantLauncher').click();
+      await page.locator('#personalAssistantInput').fill(text);
+      await page.locator('#personalAssistantForm [type="submit"]').click();
+    };
+    await say('Update my accounts');
+    await expect(panel).toContainText('Nothing imports without your approval');
     const charges = pane.locator('details[data-ref]');
     const sheet = panel.locator('.feed-review');
     const refresh = async () => {
@@ -140,16 +147,14 @@ test('private owner reviews Bridge reads before saving', async ({
     const upload = async () => {
       const file = pane.locator('.file-import').first();
       await file.getByLabel('Import into account').selectOption({ index: 1 });
-      await file
-        .getByLabel('Choose a local file')
-        .setInputFiles({
-          name: 'fiction.csv',
-          mimeType: 'text/csv',
-          buffer: Buffer.from(
-            'Account,Period,Balance,Minimum,Due date,Reference,Merchant,Date,Amount,Status\n' +
-              `PRIVATE-TEAL,2030-05,120,20,2030-06-05,file-99,Cedar Books,${date},12.50,posted`
-          )
-        });
+      await file.getByLabel('Choose a local file').setInputFiles({
+        name: 'fiction.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(
+          'Account,Period,Balance,Minimum,Due date,Reference,Merchant,Date,Amount,Status\n' +
+            `PRIVATE-TEAL,2030-05,120,20,2030-06-05,file-99,Cedar Books,${date},12.50,posted`
+        )
+      });
       await press('Read for review', file);
       await press('Review values', file);
       await file.getByLabel('Select all').check();
@@ -163,6 +168,49 @@ test('private owner reviews Bridge reads before saving', async ({
       await expect(pane).toContainText('Still owed · 120.00');
     };
     await upload();
+    await say('When was this last refreshed?');
+    await expect(panel).toContainText('Last refreshed · local time');
+    await expect(panel.getByText(/Last successful refresh/)).toHaveCount(4);
+    await refresh();
+    await expect(panel).toContainText('Reauthorize this institution');
+    await expect(sheet.locator('.feed-row')).toHaveCount(3);
+    await expect(pane).toContainText('Still owed · 120.00');
+    await press('Decline preview');
+    await say('Which accounts need attention?');
+    await expect(panel).toContainText('Accounts needing attention');
+    await expect(panel.locator('.feed-health')).toHaveCount(1);
+    await expect(panel).toContainText('Last successful refresh');
+    await snap('attention');
+    for (const [label, reason] of [
+      ['quota', 'refresh limit'],
+      ['interrupted', 'Read interrupted']
+    ]) {
+      await refresh();
+      await expect(panel).toContainText(reason);
+      await expect(panel.getByText(/Last successful refresh/)).toHaveCount(4);
+      await snap(label, panel.locator('.feed-health').first());
+    }
+    await refresh();
+    await expect(sheet.locator('.feed-row')).toHaveCount(4);
+    await refresh();
+    await expect(panel).toContainText('Bridge rejected this grant');
+    await expect(panel.getByRole('button', { name: 'Refresh selected accounts' })).toHaveCount(0);
+    await expect(sheet.locator('.feed-row')).toHaveCount(0);
+    await snap('rejected');
+    await setup('Reconnect');
+    await press('Connect selected');
+    await expect(panel).toContainText('Connected');
+    await press('Disconnect');
+    await press('Disconnect locally');
+    await expect(charges).toHaveCount(1);
+    await press('Review saved data removal');
+    await expect(panel).toContainText('Remove 0 Bridge-only purchases and 1 source matches');
+    await snap('removal');
+    await press('Cancel removal');
+    await expect(charges).toContainText('Cedar Library');
+    await say('Pay off my credit card');
+    await expect(pane.locator('.record-answer')).toContainText('I can’t make payments');
+    await snap('refusal', pane.locator('.record-answer'));
     expect(wire.observed.leaked).toBe(false);
   } finally {
     wire.close();

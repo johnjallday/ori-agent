@@ -211,12 +211,64 @@ export function connectionPanel(ui, state, proof) {
     edit();
     revealPrivate(sheet, ui.report);
   }
-  function show(data) {
+  async function removal(data) {
+    const { review, changes } = await load('review-removal', { receipt: data.receipt });
+    const connection = { receipt: data.receipt, review };
+    body.replaceChildren(
+      el('h3', 'Remove saved Bridge data?'),
+      note(
+        'This removes Bridge-only purchases, their corrections and links, plus Bridge match history. Statements, manual entries, file-backed purchases and saved preferences stay. This cannot be undone.'
+      )
+    );
+    for (const line of changes || []) body.append(el('p', line));
+    if (changes?.length)
+      body.append(
+        button('Confirm removal', () =>
+          ui.change('connection', { mode: 'remove-feed', connection })
+        )
+      );
+    else body.append(note('No saved Bridge purchases or matches.'));
+    body.append(
+      button('Cancel removal', async () => show(await load('cancel-removal', connection)))
+    );
+    revealPrivate(body, ui.report);
+  }
+  function disconnect(data) {
+    body.replaceChildren(
+      el('h3', 'Disconnect this grant?'),
+      note(
+        'Forget all connected accounts, current feed balances and access in this Vault. Saved purchases and statements stay. To revoke at the provider, disable the app grant at bridge.simplefin.org.'
+      ),
+      row(
+        button('Disconnect locally', async () =>
+          show(await load('disconnect', { receipt: data.receipt }))
+        ),
+        button('Keep connection', () => show(data))
+      )
+    );
+    revealPrivate(body, ui.report);
+  }
+  function show(data, intent = '') {
     body.replaceChildren(note(data.status || 'Not connected · No reads yet.'));
+    if (intent === 'refresh' && data.status === 'Connected')
+      body.append(
+        el('strong', 'Update my accounts'),
+        note(
+          'Choose Refresh selected accounts below to read once. Nothing imports without your approval.'
+        )
+      );
+    if (intent === 'history') body.append(el('strong', 'Last refreshed · local time'));
+    if (intent === 'attention') body.append(el('strong', 'Accounts needing attention'));
+    let affected = 0;
     if (data.simulated) body.append(el('strong', 'Fictional Bridge · offline demo'));
     for (const a of data.accounts || []) {
       const account = state.setup.accounts.find(item => item.id === a.parent);
-      body.append(
+      const stale = a.last_good && Date.now() - Date.parse(a.last_good) > 86400000;
+      if (intent === 'attention' && !a.gap && a.last_good && !stale) continue;
+      affected++;
+      const item = el('div', null, 'feed-health');
+      body.append(item);
+      item.append(
         el('strong', `${a.name} → ${account?.name}`),
         note(
           a.last_good
@@ -224,14 +276,22 @@ export function connectionPanel(ui, state, proof) {
             : 'No successful refresh yet.'
         )
       );
+      if (stale) item.append(note('Older than one day. Check for newer information.'));
       if (a.balance)
-        body.append(
+        item.append(
           note(
             `Feed balance · USD ${a.balance} as of ${new Date(a.as_of * 1000).toLocaleString()} · Not a statement balance`
           )
         );
-      if (a.gap) body.append(note(a.gap));
+      if (a.gap) item.append(el('strong', 'Coverage gap · ' + a.gap));
     }
+    if (intent === 'attention' && !affected) body.append(note('No connected accounts flagged.'));
+    if (data.attempts?.length)
+      body.append(
+        note(
+          `Last read attempt · ${new Date(data.attempts.at(-1)).toLocaleString()} · ${data.attempts.length} recent requests including setup`
+        )
+      );
     if (data.status === 'Connected')
       body.append(
         button(
@@ -242,9 +302,16 @@ export function connectionPanel(ui, state, proof) {
       );
     if (data.status !== 'Connected')
       body.append(button(data.status ? 'Reconnect' : 'Set up Bridge', () => setup(data), true));
+    if (data.accounts?.length) body.append(button('Disconnect', () => disconnect(data)));
+    if (data.status === 'Disconnected locally')
+      body.append(button('Review saved data removal', () => removal(data)));
   }
+  panel.manage = async intent => {
+    show(await load('status'), intent);
+    revealPrivate(body, ui.report);
+  };
   panel.append(
-    button('Manage connections', async () => show(await load('status'))),
+    button('Manage connections', () => panel.manage()),
     body
   );
   return panel;
