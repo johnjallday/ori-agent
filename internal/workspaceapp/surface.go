@@ -107,6 +107,7 @@ func (h *Handler) Surface(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "null")
+	c.epoch = epoch
 	c.surface = request.Proof
 	h.execute(w, r.WithContext(ctx), owner, c)
 }

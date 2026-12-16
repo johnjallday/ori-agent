@@ -110,7 +110,14 @@ async function run(fn) {
 }
 async function request(action, params = {}) {
   const turn = epoch;
-  const command = { workspace, vault, revision: state.revision || 0, action, ...params };
+  const command = {
+    workspace,
+    vault,
+    scope: state.scope,
+    revision: state.revision || 0,
+    action,
+    ...params
+  };
   const result = await fetch(proof ? '/api/workspace-surface' : '/api/workspace-app', {
     method: 'POST',
     credentials: proof ? 'omit' : 'same-origin',
@@ -579,6 +586,27 @@ function loanSummary(pane, rows, list) {
     pane.append(bar);
   }
 }
+function sourceInfo(d) {
+  const pane = details('Sources & privacy');
+  const targetVault = info.vaults.find(v => v.id === vault);
+  const fields = d.fields.filter(f => !d.statements || f.name !== 'Reviewed').map(f => f.name);
+  pane.append(
+    el('strong', `${info.name} → ${d.collection} · ${targetVault.name}`),
+    el('p', `Manual entry · ${fields.join(', ')}`),
+    note(
+      'Only this unlocked Vault. Saved records are encrypted locally. No files or values go to chat, memory or a model. Lock the Vault to close private views.'
+    )
+  );
+  if (d.statements)
+    pane.append(
+      note(
+        d.manual_only
+          ? 'Browser access off. No connected accounts.'
+          : 'Optional fictional portal · Statements only. Review the site and fields before testing. No live accounts, sign-in or payments.'
+      )
+    );
+  return pane;
+}
 function records(col) {
   const pane = el('section');
   const d = col ? { ...col, collection: col.name } : state.active;
@@ -598,7 +626,7 @@ function records(col) {
   const summary = el('div');
   const dashboard = el('div');
   const list = el('div');
-  pane.append(el('h2', d.collection));
+  pane.append(el('h2', d.collection), sourceInfo(d));
   if (col && !parents.size)
     pane.append(note(`Add a record in ${state.active.collection} first. Links need a record ID.`));
   if (!proof) pane.append(entry);

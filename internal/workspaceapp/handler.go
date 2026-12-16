@@ -45,6 +45,8 @@ func New(users userprofile.UserProvider, store workspace.Store, v *vault.Store, 
 }
 
 type command struct {
+	epoch       uint64            // Pinned by the authenticated request, never supplied by the client.
+	Scope       string            `json:"scope,omitempty"`
 	surface     string            // Set only after authenticating an opaque Overview document.
 	Collection  string            `json:"collection,omitempty"`
 	Parent      string            `json:"parent,omitempty"`
@@ -79,6 +81,7 @@ type choice struct {
 }
 type response struct {
 	State
+	Scope      string                          `json:"scope,omitempty"` // Private view receipt; never part of a design or stored state.
 	Changes    []string                        `json:"changes,omitempty"`
 	Facts      map[string]statementFacts       `json:"facts,omitempty"`
 	Pages      map[string]map[string]string    `json:"pages,omitempty"`
@@ -163,7 +166,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		bad(w, 400, "Invalid request.")
 		return
 	}
-	h.execute(w, r, owner, c)
+	ctx, epoch := h.Vault.WorkspaceView(r.Context(), c.Vault)
+	c.epoch = epoch
+	h.execute(w, r.WithContext(ctx), owner, c)
 }
 
 func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, c command) {
@@ -233,6 +238,14 @@ func (h *Handler) execute(w http.ResponseWriter, r *http.Request, owner string, 
 	}
 	if c.Action == "guide" {
 		h.guide(ctx, w, owner, ws, c, out)
+		return
+	}
+	// Bind private reads and their subsequent reviews to this workspace
+	// incarnation, owner, document and unlock interval. Revision is checked
+	// independently, including at the encrypted write.
+	out.Scope = h.frameMAC("acquisition/v1", h.viewID(owner, ws.ID, c.Vault, c.epoch), ws.CreatedAt.UTC().Format(time.RFC3339Nano), c.surface)
+	if c.Scope != "" && !hmac.Equal([]byte(c.Scope), []byte(out.Scope)) {
+		conflict(w)
 		return
 	}
 	if c.Action == "access" {
