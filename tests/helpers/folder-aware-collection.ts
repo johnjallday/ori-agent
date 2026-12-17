@@ -2,7 +2,11 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { stageReviewedFolderPackages } from './reviewed-folder-packages';
+import {
+  reviewedFolderSources,
+  reviewedFolderVersions,
+  stageReviewedFolderPackages
+} from './reviewed-folder-packages';
 
 // Shared request guard for collection and single-project recovery journeys.
 export function watchFolderRequests(page: Page) {
@@ -87,8 +91,18 @@ export async function existingCollectionHome(request: APIRequestContext, sandbox
   const installed = await json(await request.get('/api/plugins'));
   expect(installed.plugins).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ name: 'music-project-management', version: '0.4.0' }),
-      expect.objectContaining({ name: 'reaper-plugin', version: '0.11.0' })
+      expect.objectContaining({
+        name: 'music-project-management',
+        version: reviewedFolderVersions.music,
+        source: reviewedFolderSources.music,
+        enabled: true
+      }),
+      expect.objectContaining({
+        name: 'reaper-plugin',
+        version: reviewedFolderVersions.reaper,
+        source: reviewedFolderSources.reaper,
+        enabled: true
+      })
     ])
   );
   const templates = (await json(await request.get('/api/workspaces/group-templates')))

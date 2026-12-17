@@ -12,6 +12,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { confirmCreatorFinalAction } from './helpers/confirm-reviewed-creation';
 import { goToFiles } from './helpers/home-destination';
+import { installLocalCdn } from './helpers/offline-cdn';
 import {
   hasSongsPage,
   showSongsPage,
@@ -233,6 +234,7 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   await json(await request.post('/api/onboarding/skip'));
 
   // An ordinary staffed Music Home on the installed release.
+  await installLocalCdn(page);
   await page.goto('/');
   await goToFiles(page);
   await page.locator('[data-tree-new-group]').click();

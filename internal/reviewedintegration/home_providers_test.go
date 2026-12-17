@@ -23,7 +23,7 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 			provider.ProgramID, provider.HomeSchemaVersion, integration.ExpectedProgramID, integration.ExpectedProgramSchema)
 	}
 	// The fallback is the commit the published tag peels to, not the candidate.
-	if provider.MinimumVersion != "0.14.0" || provider.FallbackCommit != "e7b68c200e04151a833f8cbcac675d1e3fffcbb9" ||
+	if provider.MinimumVersion != "0.15.0" || provider.FallbackCommit != "7890e9bfbd29c3cf685b1dd5e0dc89684c3f4c9a" ||
 		provider.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed Home provider floor drifted: %#v", provider)
 	}
@@ -53,38 +53,41 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 	}
 	features0140 := append(append(append(append([]string(nil), features0130[:sheet]...),
 		plugin.HostFeatureHomeProjectTeamsV1), features0130[sheet:]...), plugin.HostFeatureTemplateGroupRequirementsV1)
-	if strings.Join(provider.RequiredHostFeatures, ",") != strings.Join(features0140, ",") {
-		t.Fatalf("required host features = %v", provider.RequiredHostFeatures)
+	features0150 := append(slices.Clone(features0140),
+		plugin.HostFeatureHomeSetupIntroV1, plugin.HostFeatureHomeOverviewV1, plugin.HostFeatureHomeManagerActionsV1)
+	slices.Sort(features0150)
+	if !slices.Equal(provider.RequiredHostFeatures, features0150) {
+		t.Fatalf("required host features = %v, want %v", provider.RequiredHostFeatures, features0150)
 	}
-	// The floors it replaced are kept, newest first, so a Base still on 0.12.0,
-	// 0.11.0 or 0.10.0 can step through them when the upgrade refuses a jump
-	// taken together. Each commit is the one its published tag peels to.
-	if len(provider.EarlierFloors) != 3 {
+	// A Base can step through these releases when a direct jump is refused.
+	// Each earlier floor keeps its exact published commit and requirements.
+	if len(provider.EarlierFloors) != 4 {
 		t.Fatalf("earlier floors = %#v", provider.EarlierFloors)
 	}
 	for index, want := range []struct {
 		version, commit string
 		features        []string
 	}{
+		{"0.14.0", "e7b68c200e04151a833f8cbcac675d1e3fffcbb9", features0140},
 		{"0.13.0", "01662b98f1710582f6fff837fdaca71309ba80e9", features0130},
 		{"0.12.0", "50842eb34da8cd76c329edb2bac84975962d6834", features0120},
 		{"0.11.0", "b925062ab9ff82f22abe47298c2e73f8f92d305b", features0110},
 	} {
 		floor := provider.EarlierFloors[index]
 		if floor.Version != want.version || floor.FallbackCommit != want.commit ||
-			strings.Join(floor.RequiredHostFeatures, ",") != strings.Join(want.features, ",") {
+			!slices.Equal(floor.RequiredHostFeatures, want.features) {
 			t.Fatalf("earlier floor %d = %#v, want %s at %s", index, floor, want.version, want.commit)
 		}
 	}
-	// Versions compare as numbers, so 0.9.0 through 0.13.0 sit below the floor
-	// and 0.14.1 above it.
-	for _, older := range []string{"0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0"} {
+	// Versions compare as numbers, so 0.9.0 through 0.14.0 sit below the floor
+	// and 0.15.1 above it.
+	for _, older := range []string{"0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0"} {
 		if below, ok := CompareVersions(older, provider.MinimumVersion); !ok || below >= 0 {
 			t.Fatalf("%s does not sit below the floor %s", older, provider.MinimumVersion)
 		}
 	}
-	if above, ok := CompareVersions("0.14.1", provider.MinimumVersion); !ok || above <= 0 {
-		t.Fatalf("0.14.1 does not sit above the floor %s", provider.MinimumVersion)
+	if above, ok := CompareVersions("0.15.1", provider.MinimumVersion); !ok || above <= 0 {
+		t.Fatalf("0.15.1 does not sit above the floor %s", provider.MinimumVersion)
 	}
 	release := provider.ReleaseEntry()
 	if release.FallbackSource() != provider.SourceRepository+"#sha="+provider.FallbackCommit ||
@@ -171,7 +174,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 	// the tree, 0.9.0 adds the card's Tags field, 0.10.0 the Songs page,
 	// 0.11.0 the page's read of how the filling in stands, 0.12.0 the type's
 	// display words, 0.13.0 the tags field's kinds and 0.14.0 the two features
-	// of the Base's own team.
+	// of the Base's own team. 0.15.0 adds the three experience features.
 	shape080 := []string{
 		plugin.HostFeatureIndependentProgramHomesV1, plugin.HostFeatureHomeProfileV1,
 		plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureHomeCreationNameV1,
@@ -187,6 +190,8 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 	shape0130 := append(append([]string(nil), shape0120...), plugin.HostFeatureProjectCardTagKindsV1)
 	shape0140 := append(append([]string(nil), shape0130...),
 		plugin.HostFeatureTemplateGroupRequirementsV1, plugin.HostFeatureHomeProjectTeamsV1)
+	shape0150 := append(slices.Clone(shape0140),
+		plugin.HostFeatureHomeSetupIntroV1, plugin.HostFeatureHomeOverviewV1, plugin.HostFeatureHomeManagerActionsV1)
 	loadable := func() (plugin.PluginDescriptor, plugin.TrustReport) {
 		descriptor := plugin.PluginDescriptor{
 			Name: provider.PluginID, Version: version, SourceLocation: source, SourceFormat: provider.SourceFormat,
@@ -194,7 +199,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 			WorkspaceSurfaces: &plugin.SurfaceContribution{
 				Name: provider.PluginID, Version: version,
 				Protocol:              plugin.ProtocolRange{Min: 1, Max: 1},
-				RequiresHostFeatures:  append([]string(nil), shape0140...),
+				RequiresHostFeatures:  slices.Clone(shape0150),
 				AssistantProgramHomes: []projecttemplates.AssistantProgramHome{{ID: provider.ProgramID, SchemaVersion: provider.HomeSchemaVersion, Version: 1}},
 			},
 		}
@@ -203,6 +208,19 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 	descriptor, report := loadable()
 	if got := provider.CheckRelease(version, source, descriptor, report, nil); got != ReleaseLoadable {
 		t.Fatalf("reviewed Home release = %v, want loadable", got)
+	}
+
+	// A version bump alone cannot qualify the old package. Each new
+	// requirement also matters if the other two are present.
+	for _, missing := range shape0150[len(shape0140):] {
+		t.Run("missing "+missing, func(t *testing.T) {
+			d, r := loadable()
+			d.WorkspaceSurfaces.RequiresHostFeatures = slices.DeleteFunc(d.WorkspaceSurfaces.RequiresHostFeatures,
+				func(feature string) bool { return feature == missing })
+			if got := provider.CheckRelease(version, source, d, r, nil); got != ReleaseRejected {
+				t.Fatalf("release without %s = %v, want rejected", missing, got)
+			}
+		})
 	}
 
 	cases := map[string]struct {
@@ -275,6 +293,9 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 		"previous sixteen-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.RequiresHostFeatures = append([]string(nil), shape0130...)
 		}, ReleaseRejected},
+		"previous eighteen-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = slices.Clone(shape0140)
+		}, ReleaseRejected},
 		"another Home": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.AssistantProgramHomes[0].ID = "another-home"
 		}, ReleaseRejected},
@@ -314,7 +335,7 @@ func TestHomeProviderCheckReleaseAcceptsTheBasesOwnTeamOnlyWithTheFeature(t *tes
 	provider := HomeProviders()[0]
 	version := provider.MinimumVersion
 	source := provider.ReleaseEntry().PinnedSource(strings.Repeat("b", 40))
-	// The 0.14.0 floor names both features of the Base's own team itself.
+	// The floor still includes both features of the Base's own team.
 	features := slices.Clone(provider.RequiredHostFeatures)
 	for _, feature := range []string{plugin.HostFeatureTemplateGroupRequirementsV1, plugin.HostFeatureHomeProjectTeamsV1} {
 		if !slices.Contains(features, feature) {

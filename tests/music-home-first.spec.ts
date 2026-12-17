@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync } from '
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { exerciseBase } from './helpers/music-base-experience';
+import { reviewedFolderSources, reviewedFolderVersions } from './helpers/reviewed-folder-packages';
 import { installLocalCdn } from './helpers/offline-cdn';
 import {
   openSongsList,
@@ -94,8 +95,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
   const library = program + '/library';
   await installLocalCdn(page);
   await page.goto(home.route);
-  // The manager's report is the review itself (base-setup-one-press): the card
-  // draws the plan by itself, with no Start setup before it.
+  // The report draws the invitation. Only the final review approves setup.
   const card = page
     .locator(`article.folder-agent-card--report[data-workspace-id="${home.id}"]:visible`)
     .last();
@@ -116,53 +116,55 @@ test('review the same workspace, then set up one song or the eligible songs toge
     expect(manifest(path)).toEqual(before);
     return;
   }
-  await expect(press).toBeVisible({ timeout: 30_000 });
-  await expect(card.getByRole('button', { name: 'Start setup', exact: true })).toHaveCount(0);
-  await expect(card.locator('figure[data-place="base"]')).toBeVisible();
-  await expect(card).toContainText('List the songs in Ori Music Demo');
-  // The workspace's own manager leads the Base (base-lead-is-your-manager):
-  // nobody is hired for the lead.
-  await expect(card).toContainText('Your manager leads the Base');
-  await expect(card).toContainText('Demo Manager keeps its name, face, model and conversations');
-  await expect(card.locator('[data-step="hire"]')).toHaveCount(0);
-  // base-hires-assistant: the same press hires the Base's assistant, drawn
-  // beside the lead with a switch that leaves out exactly its hire and face.
-  // A music release with its own song team (plain-song-team) also opens the
-  // fixture's Logic project: the Base then hires its Song Assistant too, under
-  // the same switch. A staged release says so in its manifest; a downloaded
-  // one by what the card offers.
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  const invitation = card.getByRole('button', { name: 'Review setup', exact: true });
+  const reviewPlugins = card.getByRole('button', { name: 'Review plugins', exact: true });
+  await expect(invitation).toBeVisible({ timeout: 30_000 });
+  await expect(card.locator('.home-experience-intro img')).toHaveJSProperty('naturalWidth', 1100);
+  await expect(press).toHaveCount(0);
+  await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  await card.screenshot({ path: join(evidence, 'invitation.png') });
+  await invitation.click();
+  // The reviewed Music floor includes the plain song team for Logic projects.
   const stagedMusic = join(root, 'plugin-source', 'music-project-management');
   const plainTeam = existsSync(stagedMusic)
     ? (
         JSON.parse(readFileSync(join(stagedMusic, '.ori-plugin', 'plugin.json'), 'utf8'))
           .blueprints || []
       ).some((blueprint: { id: string }) => blueprint.id === 'plain-song')
-    : (await card.locator('[data-step="assistant"]', { hasText: 'Hire Song Assistant' }).count()) >
-      0;
-  const assistants = plainTeam ? 2 : 1;
+    : true;
+  const picture = card.locator('figure[data-place="base"]');
   const assistantRow = card.locator('.music-setup-mate');
-  await expect(card.locator('[data-step="assistant"]').first()).toContainText(
-    'Hire REAPER Assistant'
-  );
-  await expect(card.locator('[data-step="assistant"]')).toHaveCount(assistants);
-  if (plainTeam)
-    await expect(card.locator('[data-step="assistant"]').nth(1)).toContainText(
-      'Hire Song Assistant'
-    );
-  await expect(card.locator('figure[data-place="base"]').first()).toContainText(
-    'Hired with the Base'
-  );
+  const hire = card.locator('.music-setup-mate__switch');
+  await expect(picture).toContainText('Hired with the Base');
+  await expect(card).toContainText('Demo Manager keeps its name, face, model and conversations');
   await expect(assistantRow).toContainText(
     plainTeam
       ? 'Turn either off any time in Team and settings'
       : 'Turn that off any time in Team and settings'
   );
-  await card.locator('.music-setup-mate__switch').uncheck();
-  await expect(card.locator('[data-step="assistant"]')).toHaveCount(0);
-  await expect(card.locator('figure[data-place="base"]')).not.toContainText('Hired with the Base');
+  await hire.uncheck();
+  await expect(picture).not.toContainText('Hired with the Base');
   await expect(assistantRow).toContainText('Nothing is approved and nobody is hired');
-  await card.locator('.music-setup-mate__switch').check();
-  await expect(card.locator('[data-step="assistant"]')).toHaveCount(assistants);
+  await reviewPlugins.click();
+  await expect(card.locator('[data-step="assistant"]')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(hire).not.toBeChecked();
+  await hire.check();
+  await card.screenshot({ path: join(evidence, 'review-team.png') });
+  await reviewPlugins.click();
+  await expect(press).toBeVisible();
+  await expect(card).toContainText('List the songs in Ori Music Demo');
+  await expect(card).toContainText('Your manager leads the Base');
+  await expect(card.locator('[data-step="hire"]')).toHaveCount(0);
+  await expect(card.locator('[data-step="assistant"]').first()).toContainText(
+    'Hire REAPER Assistant'
+  );
+  await expect(card.locator('[data-step="assistant"]')).toHaveCount(plainTeam ? 2 : 1);
+  if (plainTeam)
+    await expect(card.locator('[data-step="assistant"]').nth(1)).toContainText(
+      'Hire Song Assistant'
+    );
   const plugin = async (name = 'music-project-management') =>
     (await get('/api/plugins')).plugins.find((p: { name: string }) => p.name === name);
   if (testDownload) {
@@ -181,8 +183,31 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await card.screenshot({ path: join(evidence, 'review-home.png') });
   await card.getByRole('button', { name: 'Not now', exact: true }).click();
   expect((await get(program)).is_station).not.toBe(true);
-  if (testDownload) expect(await plugin()).toBeUndefined();
+  if (testDownload) {
+    expect(await plugin()).toBeUndefined();
+    expect(await plugin('reaper-plugin')).toBeUndefined();
+  }
   await card.getByRole('button', { name: 'Review Base setup', exact: true }).click();
+  await invitation.click({ timeout: 30_000 });
+  await reviewPlugins.click();
+  // Bind the install to this final review, since declining discarded the first one.
+  let reviewedMusic: { version: string; source: string } | undefined;
+  if (testDownload) {
+    const version = await card.locator('[data-step="plugin"] .music-setup-chip').innerText();
+    const revision = card.getByText(
+      /^Reviewed source: https:\/\/github\.com\/johnjallday\/music-project-management#/
+    );
+    const source = (await revision.textContent())!.replace('Reviewed source: ', '');
+    expect(source).toMatch(
+      /^https:\/\/github\.com\/johnjallday\/music-project-management#sha=[0-9a-f]{40}$/
+    );
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(
+      version.localeCompare(reviewedFolderVersions.music, 'en', { numeric: true })
+    ).toBeGreaterThanOrEqual(0);
+    if (version === reviewedFolderVersions.music) expect(source).toBe(reviewedFolderSources.music);
+    reviewedMusic = { version, source };
+  }
   // One press: install when needed, convert, give the manager the lead, start
   // the list, connect the folder and list its songs.
   const confirmed = page.waitForResponse(r => r.url().endsWith('/music-home/confirm'));
@@ -191,20 +216,28 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect(response.ok()).toBe(true);
   const digest = response.request().postDataJSON().plan_digest;
   expect(digest).toMatch(/^[0-9a-f]{64}$/);
+  const overviewRoute = `${home.route}?mode=details`;
   const mapRoute = `${home.route}?mode=map`;
   // The confirmation navigates immediately. Chromium may release the old
   // document's response body; assert the actual destination and the API replay.
-  await expect(page).toHaveURL(url => url.pathname + url.search === mapRoute, {
+  await expect(page).toHaveURL(url => url.pathname + url.search === overviewRoute, {
     timeout: 90_000
   });
   // A repeated press installs, hires, connects and lists nothing again.
   expect((await post(home.base + '/music-home/confirm', { plan_digest: digest })).route).toBe(
-    mapRoute
+    overviewRoute
   );
-  await expect(page.locator('[data-cmd-view-mode="map"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ws-cmd-overview.home-experience')).toBeVisible();
+  await expect(page.locator('.ws-cmd-overview.home-experience')).toContainText('Demo Manager');
+  await page.screenshot({ path: join(evidence, 'overview.png') });
   await expect(page.locator('body')).toHaveAttribute('data-workspace-id', home.id);
   expect((await get(program)).is_station).toBe(true);
-  expect((await plugin()).enabled).toBe(true);
+  const installedMusic = await plugin();
+  expect(installedMusic.enabled).toBe(true);
+  if (reviewedMusic) {
+    expect(installedMusic).toMatchObject(reviewedMusic);
+    console.log('Installed Music', installedMusic.version, installedMusic.source);
+  }
   expect(
     (await get(`${notes}/${note.id}`)).content ?? (await get(`${notes}/${note.id}`)).note?.content
   ).toContain('original drum');
@@ -241,6 +274,9 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect(
     JSON.stringify((await get(`/api/workspaces/${home.id}`)).directory_references ?? [])
   ).not.toContain(path);
+  const map = page.locator('[data-cmd-view-mode="map"]').first();
+  await map.click();
+  await expect(map).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(url => url.searchParams.get('mode') === 'map');
   const folderCard = page.locator('#musicHomeMapFolder');
   const step = (name: string) => folderCard.getByRole('button', { name, exact: true });

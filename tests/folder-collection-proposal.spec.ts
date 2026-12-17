@@ -196,7 +196,8 @@ async function reviewGeneric(page: Page) {
 }
 
 function expectExactAlbums(selected: any) {
-  expect(selected.observation.entries).toBe(15);
+  // Six folders and eight files. Sketch.logicx is one project, with no scan inside it.
+  expect(selected.observation.entries).toBe(14);
   expect(selected.observation.files).toBe(8);
   expect(selected.structure.members).toHaveLength(6);
   // Discovery is independent of the editable generic structure. Only the
@@ -547,12 +548,31 @@ test.describe('[collection:existing-home] exact Albums in a compatible Home', ()
       const reviewed = await page.evaluate(() => (window as any).PersonalAssistantFolder.current());
       expect(reviewed.plan.destination.workspace_id).toBe(home.id);
       expect(reviewed.structure.group.type).toBe('library');
-      await planLines(page);
-      await expect(card(page)).toContainText('collection-fixture');
-      await expect(card(page)).not.toContainText('Creates 6 workspaces');
+      expect(model.calls.filter(call => !call.daily)).toEqual([]);
+      await page
+        .locator('[data-source-setup-summary]')
+        .getByRole('button', { name: 'Review setup', exact: true })
+        .click();
+      const dialog = page.locator('#addFolderModal[data-source-setup-owner="music-folder"]');
+      await dialog
+        .getByRole('button', { name: 'Create an agent for Music Portfolio Manager', exact: true })
+        .click();
+      const editor = dialog.locator('.folder-home-staffing__editor');
+      await editor.locator('[data-agent-create-field="name"]').fill('Collection Manager');
+      await editor.locator('[data-agent-create-field="model"]').selectOption('collection-fixture');
+      await editor.getByRole('button', { name: 'Use for this role', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Return to setup review', exact: true }).click();
+      const review = dialog.locator('[data-source-creation-review]');
+      await expect(review).toBeVisible();
+      await expect(review).toContainText('Existing Base: Music Home collection fixture');
+      await expect(review).toContainText('Collection Manager');
+      await expect(review).toContainText('collection-fixture');
+      await expect(review).toContainText('Lists the 6 music projects in Downloads');
+      await expect(review).not.toContainText('Creates 6 workspaces');
       expect(await workspaces(request)).toEqual(before.workspaces);
       expect(hashFolder(root)).toBe(before.hash);
-      expect(model.calls.filter(call => !call.daily)).toEqual([]);
+      // Opening the team review can request saved-agent advice from the loopback model.
+      expect(model.calls.every(call => call.model === 'collection-fixture')).toBe(true);
       expectNoExecution(seen);
       await page.screenshot({ path: info.outputPath('exact-existing-home-review.png') });
 
@@ -561,7 +581,7 @@ test.describe('[collection:existing-home] exact Albums in a compatible Home', ()
           response.request().method() === 'POST' &&
           response.url().endsWith(`/offers/${reviewed.id}/setup`)
       );
-      await card(page).getByRole('button', { name: 'Set up', exact: true }).click();
+      await review.getByRole('button', { name: 'Set up Base', exact: true }).click();
       const acceptedResponse = await accepted;
       await ok(acceptedResponse);
       const acceptedBody = acceptedResponse.request().postDataJSON();
@@ -594,21 +614,20 @@ test.describe('[collection:existing-home] exact Albums in a compatible Home', ()
         root_id: roots.roots[0].id,
         projects: 6,
         coverage: 'complete',
-        unsupported_format: 1,
-        activatable: 5,
-        needs_file_choice: 1
+        unsupported_format: 0,
+        activatable: 6
       });
+      expect(summary.digest.needs_file_choice ?? 0).toBe(0);
       expect(projects.rows.map((row: any) => row.name).sort()).toEqual([...members].sort());
       expect(projects.rows.filter((row: any) => row.format === 'reaper')).toHaveLength(5);
       expect(projects.rows.every((row: any) => row.connection === 'catalog_only')).toBe(true);
-      expect(projects.rows.find((row: any) => row.name === 'Album-5')).toMatchObject({
-        alternatives: 2,
-        needs_choice: true,
-        can_open: true
-      });
+      // Two sessions from the same app default to the newest saved file.
+      const alternate = projects.rows.find((row: any) => row.name === 'Album-5');
+      expect(alternate).toMatchObject({ alternatives: 2, can_open: true });
+      expect(alternate.needs_choice ?? false).toBe(false);
       const logic = projects.rows.find((row: any) => row.name === 'Logic Sketch');
       expect(logic.format).toBe('logic');
-      expect(Boolean(logic.can_open)).toBe(false);
+      expect(logic.can_open).toBe(true);
       const after = await workspaces(request);
       expect(after.map(item => item.id).sort()).toEqual(
         before.workspaces.map(item => item.id).sort()
@@ -623,20 +642,28 @@ test.describe('[collection:existing-home] exact Albums in a compatible Home', ()
         })
       );
       expect(repeat.offer.outcome.workspace_id).toBe(home.id);
+      expect(await workspaces(request)).toEqual(after);
       await page.reload();
       if (!(await page.locator('#personalAssistantPanel').isVisible()))
         await page.locator('#personalAssistantLauncher').click();
       await expect(card(page)).toContainText('Music Home collection fixture', { timeout: 30_000 });
       await page.goto(completed.outcome.receipt.find((row: any) => row.kind === 'home').route);
-      await expect(page.locator('#projectLibraryPanel')).toBeVisible();
-      await expect(page.locator('#projectLibraryRoots')).toContainText('Downloads');
+      // The receipt opens the Songs dialog for the same Base.
+      await expect(page.locator('#projectLibraryDialog')).toBeVisible();
+      await expect(page.locator('#projectLibraryRoot')).toContainText(realpathSync(root));
       await expect(page.locator('#projectLibraryRows')).toContainText('Album-5');
       await expect(page.locator('#projectLibraryRows')).toContainText('Logic Sketch');
       await attachFolder(page, 'Downloads');
       await expect(page.locator('#personalAssistantFolderStructure')).toContainText(
         'your Music Home collection fixture library'
       );
-      expect(await workspaces(request)).toEqual(after);
+      // Visiting the Base can advance its revision. Every content field must survive the visit.
+      const content = ({
+        version,
+        updated_at,
+        ...rest
+      }: Listed & { version?: number; updated_at?: string }) => rest;
+      expect((await workspaces(request)).map(content)).toEqual(after.map(content));
       expect((await ok(await request.get(`${library}/roots`))).roots).toEqual(roots.roots);
       expect((await ok(await request.get(`${library}/projects`))).rows).toEqual(projects.rows);
       expect(hashFolder(root)).toBe(before.hash);
