@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
@@ -108,7 +108,7 @@ func (s *Service) resolveDraft(ctx context.Context, owner, id string, in Documen
 			if real, err := filepath.EvalSymlinks(guard); err == nil {
 				guard = real
 			}
-			if filejanitor.RootsOverlap(path, guard) {
+			if folderpath.RootsOverlap(path, guard) {
 				return nil, "", "", "", ErrWrongState
 			}
 		}
@@ -231,7 +231,7 @@ func (s *Service) DocumentsDraft(ctx context.Context, owner, id string, in Docum
 func disjointNotebook(root, notebook string) bool {
 	src, e1 := filepath.EvalSymlinks(root)
 	dst, e2 := filepath.EvalSymlinks(notebook)
-	return e1 == nil && e2 == nil && !filejanitor.RootsOverlap(src, dst)
+	return e1 == nil && e2 == nil && !folderpath.RootsOverlap(src, dst)
 }
 
 func (s *Service) OpenDocumentsDraft(ctx context.Context, owner, id, hq, attempt, request string) (DocumentsDraftView, error) {

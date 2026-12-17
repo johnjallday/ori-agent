@@ -6,8 +6,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 )
 
 // Found is a folder path a person wrote inside a longer message.
@@ -43,7 +41,7 @@ const (
 // surface can say why instead of pretending not to have seen it.
 //
 // It only ever asks whether a directory exists; it reads nothing inside one.
-func Find(message string, guards filejanitor.RootGuards) (Found, bool) {
+func Find(message string, guards RootGuards) (Found, bool) {
 	home := strings.TrimSpace(guards.HomeDir)
 	var refused *Found
 	starts := 0

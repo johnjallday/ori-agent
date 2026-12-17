@@ -4,8 +4,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/johnjallday/ori-agent/internal/diridentity"
 	"slices"
+
+	"github.com/johnjallday/ori-agent/internal/diridentity"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -54,7 +56,7 @@ func ObserveInbox(root string, protected []string) (folderdigest.Result, error) 
 			return false
 		}
 		path := filepath.Join(root, name)
-		return !slices.ContainsFunc(protected, func(p string) bool { return filejanitor.RootsOverlap(path, p) })
+		return !slices.ContainsFunc(protected, func(p string) bool { return folderpath.RootsOverlap(path, p) })
 	}})
 	if result.Pile != nil {
 		result.Pile.Policy = scopeHash(protected)

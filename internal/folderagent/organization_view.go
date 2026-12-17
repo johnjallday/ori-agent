@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -77,7 +78,7 @@ func (s *Service) InspectOrganizationSource(ctx context.Context, owner, id, revi
 			abs := filepath.Join(a.Root, filepath.FromSlash(rel))
 			if s.deps.DocumentsProtected != nil {
 				for _, p := range s.deps.DocumentsProtected() {
-					if filejanitor.RootsOverlap(abs, p) {
+					if folderpath.RootsOverlap(abs, p) {
 						return ErrWrongState
 					}
 				}

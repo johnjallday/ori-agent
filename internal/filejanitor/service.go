@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/logger"
 
 	workspace "github.com/johnjallday/ori-agent/internal/workspace"
@@ -136,13 +136,7 @@ func setupErr(code, message, repair string, cause error) *SetupError {
 // to read. On macOS it names the specific Files & Folders control; it never
 // asks for Full Disk Access, which is broader than this feature needs (FR-16).
 func permissionGuidance(label string) string {
-	if label == "" {
-		label = "this folder"
-	}
-	if runtime.GOOS == "darwin" {
-		return fmt.Sprintf("Ori does not have permission to read %s. Open System Settings → Privacy & Security → Files and Folders, allow Ori access to the folder, then try again.", label)
-	}
-	return fmt.Sprintf("Ori does not have permission to read %s. Check the folder's permissions and try again.", label)
+	return folderpath.PermissionGuidance(label)
 }
 
 // WorkspaceStore is the slice of workspace persistence the Janitor needs:
@@ -844,18 +838,8 @@ func resolveSetupRoot(raw string) (string, error) {
 	}
 	// Readability is part of validation, not a later surprise: a folder Ori
 	// cannot list is not a folder Ori can tidy.
-	entries, err := os.Open(abs) // #nosec G304 -- abs is the user's explicitly confirmed folder selection
-	if err != nil {
-		if os.IsPermission(err) {
-			return "", setupErr(CodePermissionDenied, permissionGuidance("that folder"), RepairGrantPermission, err)
-		}
-		return "", setupErr(CodeInvalidPath, "Ori could not read that folder.", RepairChooseFolder, err)
-	}
-	defer func() { _ = entries.Close() }()
-	if _, err := entries.Readdirnames(1); err != nil && err.Error() != "EOF" {
-		if os.IsPermission(err) {
-			return "", setupErr(CodePermissionDenied, permissionGuidance("that folder"), RepairGrantPermission, err)
-		}
+	if err := folderpath.CheckReadable(abs); err != nil {
+		return "", setupRootError(err)
 	}
 	return abs, nil
 }

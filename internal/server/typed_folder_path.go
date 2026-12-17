@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/johnjallday/ori-agent/internal/connectionshttp"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -15,13 +14,13 @@ import (
 // typed-path rules. Only then does select-path issue the selection a dialog
 // choice would get.
 type typedFolderPaths struct {
-	guards filejanitor.RootGuards
+	guards folderpath.RootGuards
 	origin *connectionshttp.OriginGuard
 }
 
 var _ workspace.TypedFolderPathChecker = typedFolderPaths{}
 
-func newTypedFolderPaths(guards filejanitor.RootGuards) typedFolderPaths {
+func newTypedFolderPaths(guards folderpath.RootGuards) typedFolderPaths {
 	return typedFolderPaths{guards: guards, origin: connectionshttp.NewOriginGuard()}
 }
 

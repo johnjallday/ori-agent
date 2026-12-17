@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 )
 
 // TestTestsCannotReachARealDownloadsFolder is FR-142 as a test about the tests.
@@ -96,7 +98,7 @@ func TestNoTestWritesOutsideATempDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve temp: %v", err)
 	}
-	if !isAncestor(resolvedTemp, resolvedRoot) {
+	if !folderpath.IsAncestor(resolvedTemp, resolvedRoot) {
 		t.Fatalf("fixture %q is not under the test sandbox %q", resolvedRoot, resolvedTemp)
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(resolvedRoot, filepath.Join(home, "Downloads")) {

@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/onboarding/detector"
 	"github.com/johnjallday/ori-agent/internal/pathselection"
@@ -180,12 +180,12 @@ func silentAppInstalled() func(context.Context, string) bool {
 	}
 }
 
-// validateShownFolder applies File Janitor's root rules (FR7) and turns the
+// validateShownFolder applies the shared root rules and turns the
 // refusal into the user-facing message the chooser shows.
 func validateShownFolder(raw string) (string, error) {
-	root, err := filejanitor.ValidateRoot(raw, filejanitor.DefaultRootGuards())
+	root, err := folderpath.ValidateRoot(raw, folderpath.DefaultRootGuards())
 	if err != nil {
-		var setupErr *filejanitor.SetupError
+		var setupErr *folderpath.RootError
 		if errors.As(err, &setupErr) && setupErr.Message != "" {
 			return "", &personalassistant.FolderRootError{Message: setupErr.Message}
 		}
