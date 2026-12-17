@@ -90,10 +90,71 @@
     <div class="tab-pane fade" id="backup-pane" role="tabpanel" aria-labelledby="backup-tab">
       <section class="vault-page-card">
         <h2 class="vault-page-card-title">Encrypted backup &amp; recovery</h2>
-        <p>Keep the encrypted export, its password and your original workspaces. Ori cannot reset your password.</p>
+        <p>Keep the downloaded file and its export password separately. Ori cannot recover lost passwords.</p>
+        <dl class="vault-coverage">
+          <dt>Included</dt>
+          <dd>Saved items with attachments, folders, private workspace collections and drafts. The file exposes the vault name, IDs, date and entry count, not the encrypted contents.</dd>
+          <dt>Not restored</dt>
+          <dd>Access grants, private source connections, routines and the workspaces themselves. Notes and files outside this vault are not backed up here.</dd>
+          <dt>Restoring</dt>
+          <dd>Ordinary items are added as copies. Private collections and drafts require the same owner, the original workspaces and a new vault with an unused name. Review the preview before confirming.</dd>
+        </dl>
         <div class="vault-page-button-row">
           <button id="vaultOpenExportDialogBtn" class="modern-btn modern-btn-primary" type="button">Export encrypted backup</button>
           <button id="vaultOpenImportDialogBtn" class="modern-btn modern-btn-secondary" type="button">Restore from backup</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="tab-pane fade" id="grants-pane" role="tabpanel" aria-labelledby="grants-tab">
+      <section class="vault-page-card">
+        <h2 class="vault-page-card-title">Access to <span id="vaultAccessName"></span></h2>
+        <p>Permissions persist until revoked. They apply only to matching saved items in one workspace. They do not unlock this vault or open private workspace collections or drafts.</p>
+        <div class="vault-page-split-grid">
+          <div>
+            <h3 class="vault-page-subtitle">Who has access</h3>
+            <div id="vaultGrantsList" class="vault-page-grants-list" aria-live="polite">Checking access…</div>
+          </div>
+          <div class="vault-access-form">
+            <h3 class="vault-page-subtitle">Give access</h3>
+            <div class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantWorkspaceId">Workspace</label>
+              <select id="vaultGrantWorkspaceId" class="form-select vault-page-input"></select>
+            </div>
+            <div class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantActorType">Give access to</label>
+              <select id="vaultGrantActorType" class="form-select vault-page-input">
+                <option value="agent">Agent</option>
+                <option value="plugin">Plugin</option>
+              </select>
+            </div>
+            <div id="vaultGrantAgentField" class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantActorId">Workspace agent</label>
+              <select id="vaultGrantActorId" class="form-select vault-page-input"></select>
+            </div>
+            <div id="vaultGrantPluginField" class="vault-page-field" hidden>
+              <label class="vault-page-label" for="vaultGrantPlugin">Plugin ID</label>
+              <input id="vaultGrantPlugin" class="form-control vault-page-input" autocomplete="off" placeholder="Exact plugin identifier">
+            </div>
+            <div class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantCapability">Permission</label>
+              <select id="vaultGrantCapability" class="form-select vault-page-input">
+                <option value="vault.personal.read">Read personal items</option>
+                <option value="vault.personal.write">Write personal items</option>
+                <option value="vault.email.read_saved">Read saved email</option>
+                <option value="vault.email.write_saved">Write saved email</option>
+                <option value="vault.secrets.read">Read secrets</option>
+                <option value="vault.secrets.write">Write secrets</option>
+              </select>
+              <small>Read and write are separate permissions.</small>
+            </div>
+            <div class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantRecordType">Record type</label>
+              <input id="vaultGrantRecordType" class="form-control vault-page-input" value="personal_note" autocomplete="off">
+              <small>Use * only for every record type covered by this permission.</small>
+            </div>
+            <button id="vaultCreateGrantBtn" class="modern-btn modern-btn-primary" type="button">Review permission</button>
+          </div>
         </div>
       </section>
     </div>
@@ -125,74 +186,7 @@
       </section>
       <details class="vault-page-advanced-details mt-3" id="vaultMailboxSettings">
         <summary>Email accounts in this vault</summary>
-        <div id="vaultMailboxPanel"></div>
-      </details>
-    </div>
-
-    <!-- Grants Pane -->
-    <div class="tab-pane fade" id="grants-pane" role="tabpanel" aria-labelledby="grants-tab">
-      <section class="vault-page-card">
-        <div class="vault-page-card-head">
-          <div>
-            <div class="vault-page-eyebrow">Workspace Grants</div>
-            <h3 class="vault-page-card-title">Grant or revoke persistent access</h3>
-          </div>
-        </div>
-
-        <div class="vault-page-split-grid">
-          <div>
-            <div class="vault-page-field">
-              <label class="vault-page-label" for="vaultGrantWorkspaceId">Workspace ID</label>
-              <input id="vaultGrantWorkspaceId" type="text" class="form-control settings-input vault-page-input" placeholder="workspace-123">
-            </div>
-            <div class="vault-page-field-grid">
-              <div class="vault-page-field">
-                <label class="vault-page-label" for="vaultGrantActorType">Actor type</label>
-                <select id="vaultGrantActorType" class="form-select settings-input vault-page-input">
-                  <option value="agent">Agent</option>
-                  <option value="plugin">Plugin</option>
-                </select>
-              </div>
-              <div class="vault-page-field">
-                <label class="vault-page-label" for="vaultGrantActorId">Actor ID</label>
-                <input id="vaultGrantActorId" type="text" class="form-control settings-input vault-page-input" placeholder="actor-id">
-              </div>
-            </div>
-            <div class="vault-page-field">
-              <label class="vault-page-label" for="vaultGrantCapability">Capability</label>
-              <select id="vaultGrantCapability" class="form-select settings-input vault-page-input">
-                <option value="vault.personal.read">vault.personal.read</option>
-                <option value="vault.personal.write">vault.personal.write</option>
-                <option value="vault.email.read_saved">vault.email.read_saved</option>
-                <option value="vault.email.write_saved">vault.email.write_saved</option>
-                <option value="vault.secrets.read">vault.secrets.read</option>
-                <option value="vault.secrets.write">vault.secrets.write</option>
-              </select>
-            </div>
-            <div class="vault-page-field">
-              <label class="vault-page-label" for="vaultGrantRecordType">Record type</label>
-              <input id="vaultGrantRecordType" type="text" class="form-control settings-input vault-page-input" placeholder="email_snippet or *">
-            </div>
-            <div class="vault-page-button-row">
-              <button id="vaultCreateGrantBtn" class="modern-btn modern-btn-primary" type="button">Add Persistent Grant</button>
-            </div>
-          </div>
-
-          <div>
-            <div class="vault-page-panel-copy">
-              <h4 class="vault-page-subtitle">Grant review</h4>
-              <p class="vault-page-help">Audit the actors that can access the currently selected vault.</p>
-            </div>
-            <div id="vaultGrantsList" class="vault-page-grants-list">
-              <div class="vault-page-empty">No persistent grants loaded yet.</div>
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <!-- Email Accounts Pane -->
-    <div id="email-accounts-pane" hidden>
+        <!-- Existing email configuration stays under the selected vault. -->
       <section class="vault-page-card vault-page-card-highlight">
         <div class="vault-page-card-head">
           <div>
@@ -393,9 +387,18 @@
           </div>
         </div>
       </section>
+      </details>
     </div>
-
   </div>
+
+  <dialog id="vaultReview" class="pv-sheet" aria-labelledby="vaultReviewTitle">
+    <h2 id="vaultReviewTitle"></h2>
+    <p id="vaultReviewDetail"></p>
+    <form method="dialog" class="pv-actions">
+      <button value="cancel" autofocus>Cancel</button>
+      <button id="vaultReviewConfirm" class="pv-primary" value="accept">Confirm</button>
+    </form>
+  </dialog>
 
   <!-- Existing Modals/Overlays -->
   <div id="vaultUnlockOverlay" class="vault-welcome" hidden>
@@ -464,8 +467,8 @@
 
       <div class="vault-modal-field">
         <label class="vault-modal-label" for="vaultExportWorkspaceId">Workspace filter</label>
-        <small>Leave blank for all entries, private collections and drafts. Keep the original workspaces and export password for recovery.</small>
-        <input id="vaultExportWorkspaceId" type="text" class="form-control vault-modal-input" placeholder="Optional scope">
+        <small>A workspace filter limits entries and private data, but all folder names are included. A filtered export is not a full backup.</small>
+        <select id="vaultExportWorkspaceId" class="form-select vault-modal-select"><option value="">All workspaces and unscoped items</option></select>
       </div>
 
       <div class="vault-modal-field">
@@ -489,8 +492,8 @@
     <button type="button" class="vault-modal-unlock-backdrop" data-action="dismiss-page-import-dialog" aria-label="Close vault import dialog"></button>
     <div class="vault-modal-unlock-dialog vault-modal-import-dialog vault-page-unlock-dialog" role="dialog" aria-modal="true" aria-labelledby="vaultImportDialogTitle">
       <div class="vault-modal-section-head">
-        <span class="vault-modal-section-kicker">Portable Import</span>
-        <h6 id="vaultImportDialogTitle" class="vault-modal-section-title">Import Vault Bundle</h6>
+        <span class="vault-modal-section-kicker">Encrypted backup</span>
+        <h6 id="vaultImportDialogTitle" class="vault-modal-section-title">Restore from backup</h6>
       </div>
 
       <div class="vault-modal-field">
@@ -503,7 +506,7 @@
       </div>
 
       <div class="vault-modal-field">
-        <label class="vault-modal-label" for="vaultImportPassword">Import password</label>
+        <label class="vault-modal-label" for="vaultImportPassword">Password used for the export</label>
         <input id="vaultImportPassword" type="password" class="form-control vault-modal-input" placeholder="Import password">
       </div>
 
@@ -532,7 +535,7 @@
 
       <div class="vault-modal-actions">
         <small>Private collections and drafts require a new Vault. No permissions or routines are restored.</small>
-        <button id="vaultImportBtn" class="modern-btn modern-btn-primary" type="button">Import Vault</button>
+        <button id="vaultImportBtn" class="modern-btn modern-btn-primary" type="button">Preview restore</button>
         <button id="vaultImportCancelBtn" class="modern-btn modern-btn-secondary" type="button">Cancel</button>
       </div>
     </div>

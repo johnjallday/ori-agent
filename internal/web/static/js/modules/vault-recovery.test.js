@@ -13,6 +13,35 @@ function recovery() {
   return window.OriVaultRecovery;
 }
 
+test('restore preview never submits a cancelled, malformed or conflicting import', async () => {
+  const { restore } = recovery();
+  const calls = [];
+  const result = { version: 2, record_count: 1, collections: 1, drafts: 0 };
+  const request = async url => {
+    calls.push(url);
+    return { result };
+  };
+  await restore(request, {}, async message => {
+    assert.match(message, /1 private collection/);
+    return false;
+  });
+  result.conflict = 'Needs new vault';
+  await assert.rejects(
+    restore(request, {}, () => true),
+    /Needs new vault/
+  );
+  result.conflict = '';
+  delete result.record_count;
+  await assert.rejects(
+    restore(request, {}, () => true),
+    /verify/
+  );
+  assert.deepEqual(calls, Array(3).fill('/api/vault/import?preview=true'));
+  result.record_count = 0;
+  await restore(request, {}, () => true);
+  assert.equal(calls.at(-1), '/api/vault/import?confirm_private=true');
+});
+
 test('lock and switch invalidate pending reads without disabling the next view', () => {
   const view = recovery().session();
   const slowResponse = view.guard();

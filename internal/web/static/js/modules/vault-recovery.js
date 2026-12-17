@@ -63,21 +63,24 @@
     }
   }
   function coverage(result) {
-    const count = (n, noun, plural = noun + 's') => `${n || 0} ${n === 1 ? noun : plural}`;
+    const count = (n, noun, plural = noun + 's') =>
+      Number.isInteger(n) && n >= 0 ? `${n} ${n === 1 ? noun : plural}` : `${plural}: unknown`;
     const entries = count(result.record_count, 'entry', 'entries');
     if (result.version === 1) return entries + ' · Older bundle: no private collections or drafts.';
     return [
       entries,
       count(result.collections, 'private collection'),
-      count(result.drafts, 'workspace design') + ' (including drafts)'
+      count(result.drafts, 'workspace design or draft', 'workspace designs or drafts')
     ].join(' · ');
   }
-  async function restore(request, body) {
+  async function restore(request, body, review = message => window.confirm(message)) {
     const options = { method: 'POST', body };
     const { result } = await request('/api/vault/import?preview=true', options);
+    if (!result || ![1, 2].includes(result.version) || !Number.isInteger(result.record_count))
+      throw new Error('Could not verify this backup. Nothing was restored.');
     if (result.conflict) throw new Error(`${coverage(result)}. ${result.conflict}`);
     const message = `Restore ${result.source_vault_name || 'Vault'}?\n${coverage(result)}\n\nEntries are added as copies. Private data can only be restored in a new Vault for the same workspaces. No grants, source connections or routines will be restored.`;
-    if (!window.confirm(message)) return null;
+    if (!(await review(message))) return null;
     return request('/api/vault/import?confirm_private=true', options);
   }
   // A notification may only close a view; unlocking always requires a new

@@ -567,6 +567,35 @@ body.vault-page-dialog-open {
 .vault-page-secondary-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.vault-coverage,
+.vault-access-form {
+  background: var(--bg-secondary);
+  padding: 1.1rem;
+  border-radius: 0.8rem;
+  border: 1px solid var(--border-color);
+}
+.vault-coverage dd {
+  margin-bottom: 1rem;
+}
+.vault-coverage dd:last-child {
+  margin-bottom: 0;
+}
+.vault-access-form .vault-page-field {
+  margin-block: 0.9rem;
+}
+#vaultReviewDetail,
+.vault-grant-identifiers {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.vault-grant-identifiers {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  margin-top: 0.6rem;
+}
+#vaultGrantsList {
+  max-height: none;
+}
 
 .vault-page-panel-copy {
   margin-bottom: 0.9rem;

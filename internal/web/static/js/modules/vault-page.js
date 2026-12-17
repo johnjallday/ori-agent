@@ -1,3 +1,5 @@
+import { directory, grantSummary } from './vault-access.js';
+
 (function () {
   const DEFAULT_VAULT_ID = '';
   const view = window.OriVaultRecovery.session();
@@ -113,6 +115,12 @@
   const grantRecordTypeInput = document.getElementById('vaultGrantRecordType');
   const createGrantBtn = document.getElementById('vaultCreateGrantBtn');
   const grantsListEl = document.getElementById('vaultGrantsList');
+  const grantPluginInput = document.getElementById('vaultGrantPlugin');
+  const reviewDialog = document.getElementById('vaultReview');
+  const permissions = new Map(Array.from(grantCapabilityInput.options, o => [o.value, o.text]));
+  let workspaces = new Map();
+  let importRevision = 0;
+  document.body.append(reviewDialog);
 
   const emailAccountsSummaryEl = document.getElementById('vaultEmailAccountsSummary');
   const emailAccountsListEl = document.getElementById('vaultEmailAccountsList');
@@ -321,9 +329,18 @@
     resetCreateForm();
     unlockPasswordInput.value = '';
     unlockPasswordInput.type = 'password';
+    reviewDialog.close('cancel');
+    document.getElementById('vaultReviewDetail').textContent = '';
     grants = [];
+    workspaces.clear();
     grantsListEl.replaceChildren();
-    grantWorkspaceInput.value = grantActorIDInput.value = grantRecordTypeInput.value = '';
+    grantWorkspaceInput.replaceChildren();
+    grantActorIDInput.replaceChildren();
+    grantPluginInput.value = '';
+    grantActorTypeInput.value = 'agent';
+    grantCapabilityInput.value = 'vault.personal.read';
+    grantRecordTypeInput.value = 'personal_note';
+    exportWorkspaceInput.replaceChildren(new Option('All workspaces and unscoped items', ''));
     window.OriVaultRecovery.locations(document.getElementById('vaultPagePrivate'));
     renderStatus({ available: false, locked: true });
   }
@@ -1533,7 +1550,9 @@
   }
 
   function closeImportDialog(options = {}) {
+    importRevision++;
     importDialogOpen = false;
+    resetImportForm();
     syncImportDialog();
 
     if (options.restoreFocus !== false) {
@@ -3063,6 +3082,68 @@
     return folder.children.length > 0;
   }
 
+  function review(title, message, confirmLabel) {
+    const detail = document.getElementById('vaultReviewDetail');
+    document.getElementById('vaultReviewTitle').textContent = title;
+    detail.textContent = message;
+    document.getElementById('vaultReviewConfirm').textContent = confirmLabel;
+    reviewDialog.returnValue = 'cancel';
+    return new Promise(resolve => {
+      reviewDialog.addEventListener(
+        'close',
+        () => {
+          detail.textContent = '';
+          resolve(reviewDialog.returnValue === 'accept');
+        },
+        { once: true }
+      );
+      reviewDialog.showModal();
+    });
+  }
+
+  function updateRecipient() {
+    const plugin = grantActorTypeInput.value === 'plugin';
+    grantPluginInput.value = '';
+    document.getElementById('vaultGrantAgentField').hidden = plugin;
+    document.getElementById('vaultGrantPluginField').hidden = !plugin;
+    const agents = workspaces.get(grantWorkspaceInput.value)?.agents;
+    grantActorIDInput.replaceChildren(
+      new Option(agents?.size ? 'Choose an agent' : 'No agents available', '')
+    );
+    for (const [id, name] of agents || []) {
+      grantActorIDInput.add(new Option(`${name} · ${id.slice(0, 8)}`, id));
+    }
+  }
+
+  async function loadDirectory() {
+    document.getElementById('vaultAccessName').textContent = vaultDisplayLabel(currentVault());
+    let unavailable = false;
+    try {
+      workspaces = directory(await apiRequest('/api/workspaces'));
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
+      workspaces = new Map();
+      unavailable = true;
+    }
+    grantWorkspaceInput.replaceChildren(
+      new Option(
+        unavailable
+          ? 'Workspaces unavailable'
+          : workspaces.size
+            ? 'Choose a workspace'
+            : 'No workspaces',
+        ''
+      )
+    );
+    exportWorkspaceInput.replaceChildren(new Option('All workspaces and unscoped items', ''));
+    for (const [id, workspace] of workspaces) {
+      const label = `${workspace.name} · ${id.slice(0, 8)}`;
+      grantWorkspaceInput.add(new Option(label, id));
+      exportWorkspaceInput.add(new Option(label, id));
+    }
+    updateRecipient();
+  }
+
   function renderGrantsList(items) {
     grants = Array.isArray(items) ? items : [];
 
@@ -3073,19 +3154,21 @@
     }
 
     grantsListEl.innerHTML = grants
-      .map(
-        grant => `
+      .map(grant => {
+        const { title, scope, identifiers } = grantSummary(grant, workspaces, permissions);
+        return `
       <div class="vault-page-grant">
         <div class="vault-page-grant-row">
           <div>
-            <div class="vault-page-grant-title">${escapeHTML(grant.actor_type)}:${escapeHTML(grant.actor_id)}</div>
-            <span class="vault-page-grant-meta">${escapeHTML(grant.workspace_id)} • ${escapeHTML(grant.capability)} • ${escapeHTML(grant.record_type || '*')}</span>
+            <div class="vault-page-grant-title">${escapeHTML(title)}</div>
+            <span class="vault-page-grant-meta">${escapeHTML(scope)}</span>
+            <details class="vault-grant-identifiers"><summary>Identifiers</summary>${escapeHTML(identifiers)}</details>
           </div>
-          <button type="button" class="btn btn-sm btn-outline-danger vault-page-danger-btn" data-grant-id="${escapeHTML(grant.id)}">Revoke</button>
+          <button type="button" class="btn btn-sm btn-outline-danger vault-page-danger-btn" data-grant-id="${escapeHTML(grant.id)}" aria-label="Revoke ${escapeHTML(scope)} for ${escapeHTML(title)}">Revoke</button>
         </div>
       </div>
-    `
-      )
+    `;
+      })
       .join('');
   }
 
@@ -3858,7 +3941,8 @@
 
     try {
       const data = await apiRequest(vaultURL('/api/vault/grants'));
-      if (!Array.isArray(data.grants)) throw new Error('Access unavailable');
+      if (!Array.isArray(data.grants) || data.grants.some(g => g.vault_id !== currentVaultID()))
+        throw new Error('Access unavailable');
       renderGrantsList(data.grants);
     } catch (error) {
       if (error.name === 'AbortError') throw error;
@@ -3878,7 +3962,7 @@
         await Promise.all([
           loadVaultFolders(),
           loadVaultRecords(),
-          loadVaultGrants(),
+          loadDirectory().then(loadVaultGrants),
           loadEmailOAuthProviders(),
           loadEmailAccounts(selectedEmailAccountID)
         ]);
@@ -4223,32 +4307,42 @@
   }
 
   async function createGrant() {
-    if (!currentVaultID()) {
-      showInlineAlert('Create or select a vault before configuring grants.', 'warning');
+    if (!vaultStatus?.available || vaultStatus.locked || !currentVaultID()) return;
+    const grant = {
+      vault_id: currentVaultID(),
+      workspace_id: grantWorkspaceInput.value,
+      actor_type: grantActorTypeInput.value,
+      actor_id:
+        grantActorTypeInput.value === 'plugin'
+          ? grantPluginInput.value.trim()
+          : grantActorIDInput.value,
+      capability: grantCapabilityInput.value,
+      record_type: grantRecordTypeInput.value.trim().toLowerCase()
+    };
+    const workspace = workspaces.get(grant.workspace_id);
+    if (
+      !workspace ||
+      !grant.actor_id ||
+      !grant.record_type ||
+      (grant.actor_type === 'agent' && !workspace.agents.has(grant.actor_id))
+    ) {
+      showInlineAlert('Choose a workspace and recipient, then specify a record type.', 'warning');
       return;
     }
-
-    const workspaceID = grantWorkspaceInput.value.trim();
-    const actorID = grantActorIDInput.value.trim();
-
-    if (!workspaceID || !actorID) {
-      showInlineAlert('Workspace ID and actor ID are required for persistent grants.', 'warning');
-      return;
-    }
-
+    const { title, scope, identifiers } = grantSummary(grant, workspaces, permissions);
+    const check = view.guard();
     try {
+      if (
+        !(await review(
+          `Give access to ${vaultDisplayLabel(currentVault())}?`,
+          `${title}\n${scope}\n\n${identifiers}\n\nThis permission stays in effect until you revoke it.`,
+          'Grant access'
+        ))
+      )
+        return;
+      check();
       setButtonLoading(createGrantBtn, true, 'Saving grant');
-      await apiRequest('/api/vault/grants', {
-        method: 'POST',
-        body: {
-          vault_id: currentVaultID(),
-          workspace_id: workspaceID,
-          actor_type: grantActorTypeInput.value,
-          actor_id: actorID,
-          capability: grantCapabilityInput.value,
-          record_type: grantRecordTypeInput.value.trim()
-        }
-      });
+      await apiRequest('/api/vault/grants', { method: 'POST', body: grant });
       notify('Persistent grant saved.', 'success');
       await loadVaultGrants();
     } catch (error) {
@@ -4260,12 +4354,20 @@
   }
 
   async function revokeGrant(grantID) {
-    const confirmed = window.confirm('Revoke this persistent vault grant?');
-    if (!confirmed) {
-      return;
-    }
-
+    const grant = grants.find(item => item.id === grantID && item.vault_id === currentVaultID());
+    if (!grant || !vaultStatus?.available || vaultStatus.locked) return;
+    const { title, scope, identifiers } = grantSummary(grant, workspaces, permissions);
+    const check = view.guard();
     try {
+      if (
+        !(await review(
+          `Revoke access to ${vaultDisplayLabel(currentVault())}?`,
+          `${title}\n${scope}\n\n${identifiers}\n\nOther permissions will not change.`,
+          'Revoke permission'
+        ))
+      )
+        return;
+      check();
       await apiRequest(vaultURL(`/api/vault/grants/${encodeURIComponent(grantID)}`), {
         method: 'DELETE'
       });
@@ -4315,8 +4417,9 @@
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      closeExportDialog({ restoreFocus: false });
-      notify('Vault export generated.', 'success');
+      resetExportForm();
+      closeExportDialog();
+      notify('Encrypted export generated. Check your downloads.', 'success');
     } catch (error) {
       console.error('Failed to export vault:', error);
       showInlineAlert(error.message || 'Failed to export vault.', 'error');
@@ -4354,10 +4457,6 @@
     } else {
       const vaultPassword = String(importVaultPasswordInput?.value || '').trim();
       const confirmPassword = String(importConfirmVaultPasswordInput?.value || '').trim();
-      if (!vaultPassword) {
-        showInlineAlert('Set a password for the imported vault before continuing.', 'warning');
-        return;
-      }
       if (vaultPassword !== confirmPassword) {
         showInlineAlert('The imported vault passwords do not match.', 'warning');
         return;
@@ -4371,8 +4470,28 @@
     }
 
     try {
-      setButtonLoading(importBtn, true, 'Importing');
-      const response = await window.OriVaultRecovery.restore(apiRequest, requestBody);
+      const revision = ++importRevision;
+      const check = view.guard();
+      setButtonLoading(importBtn, true, 'Checking backup');
+      const target =
+        mode === 'current'
+          ? vaultDisplayLabel(currentVault())
+          : `New vault: ${requestBody.get('create_vault_name') || 'original name'}`;
+      const response = await window.OriVaultRecovery.restore(
+        apiRequest,
+        requestBody,
+        async message => {
+          if (revision !== importRevision || !importDialogOpen) return false;
+          const needsPassword = mode === 'new' && !requestBody.get('create_vault_password');
+          const accepted = await review(
+            'Restore preview',
+            `${message}\n\nDestination: ${target}${needsPassword ? '\nSet a new vault password before restoring.' : ''}`,
+            needsPassword ? 'Back to setup' : 'Confirm restore'
+          );
+          check();
+          return accepted && !needsPassword && revision === importRevision;
+        }
+      );
       if (!response) return;
 
       const result = response?.result || {};
@@ -4803,6 +4922,15 @@
     clearRecordDrag();
   });
 
+  grantWorkspaceInput.addEventListener('change', updateRecipient);
+  grantActorTypeInput.addEventListener('change', updateRecipient);
+  grantCapabilityInput.addEventListener('change', () => {
+    grantRecordTypeInput.value = {
+      personal: 'personal_note',
+      email: 'email_snippet',
+      secrets: 'secret'
+    }[grantCapabilityInput.value.split('.')[1]];
+  });
   createGrantBtn?.addEventListener('click', () => {
     createGrant();
   });
@@ -4943,6 +5071,7 @@
   });
 
   document.addEventListener('keydown', event => {
+    if (reviewDialog.open) return;
     const dialog = activePageDialog();
     if (event.key === 'Tab' && dialog) {
       const controls = dialogControls(dialog);
@@ -5009,9 +5138,6 @@
       void refreshVault();
     }
   });
-  const mailbox = document.getElementById('email-accounts-pane');
-  document.getElementById('vaultMailboxPanel').append(mailbox);
-  mailbox.hidden = false;
   const tabs = {
     contents: 'explorer-tab',
     access: 'grants-tab',
