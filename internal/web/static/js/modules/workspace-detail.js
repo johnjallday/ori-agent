@@ -16961,7 +16961,13 @@ export class WorkspaceDetailPage {
     // last; a key the server left out no longer applies.
     if (workspace && typeof workspace === 'object' && workspace !== this.workspace)
       this.linkedLookOffer = {
-        hire_look: Array.isArray(workspace.hire_look) ? workspace.hire_look : [],
+        // New Workspace separates adding a manager from consenting to a look,
+        // including hires made through the older Team controls.
+        hire_look:
+          !this.workspace?.shared_data?.manual_agentless_workspace &&
+          Array.isArray(workspace.hire_look)
+            ? workspace.hire_look
+            : [],
         look_around: Array.isArray(workspace.look_around) ? workspace.look_around : []
       };
     // A newer workspace read already supplied fresher directory metadata.

@@ -206,6 +206,12 @@ func (h *Handler) DeleteWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 // The agent definition is created (or, for an assign, left exactly as it is)
 // and the attachment records which role it fills.
 func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, requested roleStaffingInput) error {
+	return h.fillReviewedRole(current, requested, nil)
+}
+
+// The welcome review pins a saved definition to what the person saw, not
+// whatever profile happens to hold that name when the request arrives.
+func (h *Handler) fillReviewedRole(current *agentworkspace.Workspace, requested roleStaffingInput, review *welcomeReview) error {
 	managerSlot, legacy := h.managerSlot(current)
 	var tpl projecttemplates.Template
 	var err error
@@ -252,6 +258,9 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 		if !exists {
 			return fmt.Errorf("the agent %q no longer exists", requested.Name)
 		}
+		if review != nil && !h.welcomeSelection(snapshot, requested.Name, review.Revision) {
+			return fmt.Errorf("that saved agent changed; review your team again")
+		}
 		if groupManager && profile.WorkspaceManager != nil && !profile.WorkspaceManager.ManagesWorkspace(current.ID) {
 			return fmt.Errorf("that manager belongs to another workspace")
 		}
@@ -284,6 +293,9 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 	err = h.updateOrdinaryRoleWithSources(context.Background(), current.ID, sources, func(ws *agentworkspace.Workspace) error {
 		if ws.OwnerUserID != current.OwnerUserID || currentRoleHolder(ws, requested.RoleID) != "" || ws.Status == agentworkspace.StatusTrashed || ws.Status == agentworkspace.StatusMissing {
 			return fmt.Errorf("this role changed; reload its current team")
+		}
+		if review != nil && (!manualWorkspace(ws) || !review.matches(ws)) {
+			return fmt.Errorf("this workspace changed; check its team")
 		}
 		if groupManager && !hasDeferredGroupManager(ws) {
 			return fmt.Errorf("the group manager changed; reload its current team")

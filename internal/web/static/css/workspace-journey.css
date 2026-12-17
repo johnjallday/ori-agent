@@ -1,3 +1,64 @@
+.journey-sheet,
+.journey-welcome {
+  color: var(--bs-body-color);
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 1.6rem);
+  overflow-wrap: anywhere;
+}
+.journey-sheet {
+  max-height: 92dvh;
+  width: min(94vw, 31rem);
+  margin: auto;
+}
+.journey-sheet::backdrop {
+  background: #101e25a8;
+}
+.journey-sheet h2,
+.journey-welcome h3 {
+  font:
+    600 1.5rem/1.18 Georgia,
+    serif;
+  margin-bottom: 1rem;
+}
+.journey-sheet label:not([hidden]) {
+  display: block;
+  margin-bottom: 0.75rem;
+}
+.journey-sheet :is(input, select) {
+  margin-top: 0.25rem;
+}
+.journey-sheet footer,
+.journey-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.journey-intro {
+  margin-bottom: 1rem;
+  border-bottom: 1px dashed var(--bs-border-color);
+}
+.journey-intro img {
+  width: 5rem;
+  height: 5rem;
+  object-fit: contain;
+}
+.journey-sheet p {
+  font-size: 0.92rem;
+  margin-block: 0.5rem;
+}
+.journey-sheet [role="alert"] {
+  color: var(--bs-danger-text-emphasis);
+}
+.journey-sheet footer {
+  margin-top: 1rem;
+  flex-wrap: wrap;
+}
+.journey-welcome {
+  margin-bottom: 1rem;
+}
 .journey-spread {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);

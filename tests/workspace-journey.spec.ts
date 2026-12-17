@@ -1,0 +1,142 @@
+import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
+import { mkdir, readFile, realpath } from 'node:fs/promises';
+import { join } from 'node:path';
+import { installLocalCdn } from './helpers/offline-cdn';
+import { listWorkspaces } from './helpers/operate-ori';
+
+const evidence = join('tasks', 'evidence-workspace-creation-journey');
+const sandbox = process.env.ORI_JOURNEY_DEMO;
+test.skip(!sandbox, 'Requires an isolated split-profile wt demo');
+test.describe.configure({ mode: 'serial' });
+
+async function prepare(page: Page, request: APIRequestContext) {
+  const root = await realpath(sandbox!);
+  expect(root).toMatch(/\/ori-demo\.[^/]+$/);
+  expect((await readFile(join(root, '.ori-demo-owner'), 'utf8')).trim()).toBe(
+    `worktree=${await realpath(process.cwd())}`
+  );
+  expect(
+    (await (await request.get('/api/settings/workspace-root')).json()).default_workspace_root
+  ).toBe(join(root, 'home', 'Ori Workspaces'));
+  await mkdir(evidence, { recursive: true });
+  await installLocalCdn(page);
+  await request.post('/api/onboarding/skip');
+  await request.post('/api/settings/workspace-root', { data: { workspace_root: '' } });
+  return join(root, 'home');
+}
+
+async function model(request: APIRequestContext) {
+  const set = await request.post('/api/settings/system-model', {
+    data: { provider: 'claude', model: 'claude-sonnet-5-5' }
+  });
+  expect(set.ok()).toBeTruthy();
+}
+
+async function linked(page: Page, home: string, name: string) {
+  const path = join(home, name);
+  await mkdir(path, { recursive: true });
+  await page.goto('/?view=map');
+  await page.getByRole('button', { name: 'New Workspace', exact: true }).press('Enter');
+  const form = page.locator('#nameWorkspaceModal');
+  await form.locator('#newWorkspaceName').fill(name);
+  await form.getByLabel('Goal').fill('Organize my references');
+  await form.locator('summary').press('Enter');
+  await form.getByRole('button', { name: 'Link a folder' }).click();
+  const input = form.getByLabel('or paste a folder path');
+  await expect(input).toBeEditable();
+  await input.fill(path);
+  return form;
+}
+
+test('a solo note survives a later hire, a lost reply and declining exploration', async ({
+  page,
+  request
+}) => {
+  const home = await prepare(page, request);
+  const before = await listWorkspaces(request);
+  const writes: string[] = [];
+  page.on('request', r => {
+    if (
+      r.method() === 'POST' &&
+      /\/welcome\/manager|\/look\b|\/create-operations\/.*\/confirm/.test(r.url())
+    )
+      writes.push(r.url());
+  });
+  const form = await linked(page, home, 'Field notes');
+  await form.getByRole('button', { name: 'Create solo' }).press('Enter');
+  await expect(page).toHaveURL(/\/field-notes$/);
+  const id = await page.locator('body').getAttribute('data-workspace-id');
+  const base = `/api/workspaces/${id}`;
+  await page.getByRole('button', { name: 'Write a note', exact: true }).click();
+  const editor = page.locator('#noteEditorModal');
+  await editor.locator('#noteNameInput').fill('Keep me');
+  await editor.locator('#notePreviewContent').click();
+  await editor.locator('.note-live-line-input').fill('The lake in winter');
+  const note = async () => {
+    const notes = (await (await request.get(base + '/notes')).json()).notes;
+    const saved = notes.find((n: { name: string }) => n.name === 'Keep me');
+    return saved && (await (await request.get('/api/notes/' + saved.id)).json()).content;
+  };
+  await expect.poll(note).toBe('The lake in winter');
+  await model(request);
+  await page.reload();
+  const welcome = page.locator('.journey-welcome');
+  await expect(welcome).toBeVisible();
+  await page.screenshot({ path: join(evidence, '10-solo.png') });
+  await welcome.getByText('Meet a manager').click();
+  const sheet = page.locator('.journey-sheet');
+  await expect(sheet.locator('input')).toHaveValue('Robin');
+  await sheet.screenshot({ path: join(evidence, '11-hire-later.png') });
+  await page.route('**/welcome/manager', async route => {
+    expect((await route.fetch()).status()).toBe(200);
+    await route.abort();
+  });
+  await sheet.getByRole('button', { name: 'Hire manager' }).click();
+  await expect(welcome).toContainText('Robin');
+  await expect(welcome).toContainText('model provider');
+  await welcome.screenshot({ path: join(evidence, '12-first-look.png') });
+  await welcome.getByText('Not now').click();
+  await expect(welcome.getByText('Allow first look')).toBeHidden();
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-id', id!);
+  expect(await note()).toBe('The lake in winter');
+  expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
+  expect(writes).toHaveLength(2);
+});
+
+test('review Back and retry a failed linked hire without repeating creation', async ({
+  page,
+  request
+}) => {
+  const home = await prepare(page, request);
+  await model(request);
+  const before = await listWorkspaces(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const form = await linked(page, home, 'Notebook');
+  const meet = form.getByText('Meet a manager');
+  await meet.click();
+  const sheet = page.locator('.journey-sheet');
+  await sheet.locator('input').fill('Clover');
+  await sheet.getByText('Back').press('Enter');
+  await expect(form.getByLabel('Goal')).toHaveValue('Organize my references');
+  await expect(form.getByText('Link read-only · Notebook')).toBeVisible();
+  expect(await listWorkspaces(request)).toHaveLength(before.length);
+  await meet.click();
+  await expect(sheet.locator('input')).toHaveValue('Clover');
+  await sheet.screenshot({ path: join(evidence, '13-linked-hire.png') });
+  await page.route(
+    '**/welcome/manager',
+    route => route.fulfill({ status: 409, json: { error: 'Choice changed' } }),
+    { times: 1 }
+  );
+  await sheet.getByText('Create & hire').click();
+  await expect(form.locator('[data-create-status]')).toContainText(
+    'Workspace created. Choice changed'
+  );
+  await form.screenshot({ path: join(evidence, '14-retry.png') });
+  await form.getByText('Retry hire').click();
+  await sheet.getByText('Hire manager').click();
+  await expect(page).toHaveURL(/\/notebook$/);
+  await expect(page.locator('.journey-welcome')).toContainText('Clover');
+  expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
+});

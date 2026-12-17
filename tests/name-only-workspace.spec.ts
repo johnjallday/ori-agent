@@ -69,7 +69,7 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
     expect((await route.fetch()).status()).toBe(201);
     await route.abort();
   });
-  await dialog.getByRole('button', { name: 'Create', exact: true }).dblclick();
+  await dialog.getByRole('button', { name: 'Create solo', exact: true }).dblclick();
   await expect(page).toHaveURL(/\/workspaces\/album-release(?:\?|$)/);
   expect(confirms).toBe(1);
   expect(reads).toBe(1);

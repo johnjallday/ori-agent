@@ -1,0 +1,87 @@
+package sessionhttp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/folderagent"
+	"github.com/johnjallday/ori-agent/internal/store"
+)
+
+func welcomeFixture(t *testing.T) (*Handler, string, welcomeReview) {
+	t.Helper()
+	h, _, _, cleanup := templateTestEnv(t)
+	t.Cleanup(cleanup)
+	id, digest := reviewCreationOperation(t, h, map[string]any{
+		"name": "Album Release", "entry_point": "new_workspace", "blank": true, "create_template_agents": false,
+		"team_intent": map[string]any{"version": 1, "mode": "agentless", "plan_revision": h.buildTemplateAgentPlan(h.blankWorkspaceTemplate("Album Release")).Revision}, "role_staffing": []string{},
+	})
+	w, created := creationOperationRequest(t, h, "POST", "/"+id+"/confirm", map[string]any{"review_digest": digest})
+	if w.Code != 201 {
+		t.Fatal(w.Body.String())
+	}
+	h.SetJourneyModels(func(context.Context) []folderagent.HireModel {
+		return []folderagent.HireModel{{Provider: "test", Model: "ready"}}
+	})
+	h.workspaceBuild = &WorkspaceBuildDeps{ProfileModelConfigured: func(provider, model string) bool { return provider == "test" && model == "ready" }}
+	return h, created["folder"].(map[string]any)["id"].(string), welcomeReview{Operation: id, Digest: digest, Choice: roleStaffingInput{Mode: "create", Name: "Milo", Provider: "test", Model: "ready"}}
+}
+
+func managerRequest(t *testing.T, h *Handler, id string, v welcomeReview, want int) {
+	t.Helper()
+	body, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.SetPathValue("workspaceID", id)
+	w := httptest.NewRecorder()
+	h.WelcomeManager(w, r)
+	if w.Code != want {
+		t.Fatalf("manager: %d want %d: %s", w.Code, want, w.Body)
+	}
+}
+
+func TestWelcomeManagerRechecksReceiptModelAndVacancy(t *testing.T) {
+	h, id, v := welcomeFixture(t)
+	managerRequest(t, h, "another", v, 409)
+	stale := v
+	stale.Choice.Model = "gone"
+	managerRequest(t, h, id, stale, 409)
+	if len(h.agentStore.ListAgents()) != 0 {
+		t.Fatal("created an unreviewed manager")
+	}
+	managerRequest(t, h, id, v, 200)
+	managerRequest(t, h, id, v, 409)
+	ws, err := h.workspaceTaskStore.Get(id)
+	if err != nil || ws.EntryAgentName() != "Milo" || len(ws.AgentInstances) != 1 || len(ws.Tasks) != 0 || ws.MissionEnabled {
+		t.Fatal("unexpected team or work")
+	}
+}
+
+func TestWelcomeManagerRechecksSavedProfileAndPreservesIt(t *testing.T) {
+	h, id, v := welcomeFixture(t)
+	if err := h.agentStore.CreateAgent("Saved", &store.CreateAgentConfig{LLMProvider: "test", Model: "ready", SystemPrompt: "Keep this"}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := store.ReadStaffingSnapshot(t.Context(), h.agentStore)
+	if len(snapshot.Profiles) != 1 {
+		t.Fatal("missing saved agent")
+	}
+	a, ok := h.welcomeAgent(snapshot.Profiles[0])
+	if !ok {
+		t.Fatal("saved profile unavailable")
+	}
+	v.Choice = roleStaffingInput{Mode: "assign", Name: a.Name}
+	v.Revision = "stale"
+	managerRequest(t, h, id, v, 409)
+	v.Revision = a.Revision
+	managerRequest(t, h, id, v, 200)
+	if !h.welcomeSelection(store.ReadStaffingSnapshot(t.Context(), h.agentStore), a.Name, a.Revision) {
+		t.Fatal("assign changed the saved profile")
+	}
+}

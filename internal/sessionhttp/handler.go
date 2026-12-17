@@ -47,6 +47,7 @@ type Handler struct {
 	everydayAllowed         func(*http.Request, string) bool
 	desktopReturn           func(context.Context, string, string) string
 	folderManager           *folderagent.Service
+	journeyModels           func(context.Context) []folderagent.HireModel
 	folderSearch            *filesearch.Service
 	folderSearchAllowed     func(*http.Request, string) bool
 	guidedLookAllowed       func(*http.Request, string) bool

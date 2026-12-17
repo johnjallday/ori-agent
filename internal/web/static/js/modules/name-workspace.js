@@ -10,6 +10,7 @@ import {
 } from './workspace-creation-operation.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { suggestedDesignGoal } from './workspace-app-starters.js';
+import { hireManager, reviewManager } from './workspace-welcome.js';
 import {
   TRASH_TWIN_START_FRESH,
   resolveTrashTwin,
@@ -107,7 +108,9 @@ function mount(dialog) {
   const previous = form.querySelector('[data-previous-workspace]');
   const review = form.querySelector('[data-review-request]');
   const field = form.querySelector('[data-creation-material]');
-  let busy, reference, blocked, submission, finished;
+  let busy, reference, blocked, submission, finished, draft;
+  const meet = form.querySelector('[data-meet-manager]');
+  const retry = form.querySelector('[data-retry-manager]');
   // A folder picker can fill the visible name. Only user input should
   // suggest a goal or be remembered after the picker grant is discarded.
   let typedName = '';
@@ -178,6 +181,8 @@ function mount(dialog) {
       (!reference && (!name.value.trim() || material.folder?.expired));
     submit.disabled = unavailable || submit.hidden;
     manager.disabled = unavailable || manager.hidden;
+    meet.hidden = reviewing || privateDesign;
+    meet.disabled = unavailable || meet.hidden;
   }
   function checkOtherOwner() {
     if (savedGroupedCreationReference(localStorage)) {
@@ -199,7 +204,8 @@ function mount(dialog) {
     // `finished` is set only once a workspace was created (or brought back).
     name.value = typedName = nameOnReopen(typedName, finished);
     busy = blocked = finished = false;
-    submission = null;
+    submission = draft = null;
+    retry.hidden = true;
     material.reset();
     previous.hidden = true;
     status.textContent = '';
@@ -239,6 +245,26 @@ function mount(dialog) {
   });
   field.addEventListener('input', paint);
   mission.addEventListener('input', paint);
+  function meetManager(creating, onConfirm) {
+    return reviewManager({
+      name: name.value.trim(),
+      goal: mission.value.trim(),
+      linked: !!material.folder,
+      creating,
+      prior: draft,
+      remember: value => {
+        draft = value;
+      },
+      onConfirm
+    });
+  }
+  retry.onclick = () =>
+    meetManager(false, async next => {
+      const { folder, reference: ref } = submission;
+      const route = await currentRoute(folder, ref);
+      await hireManager(folder.id, { operation: ref.id, digest: ref.digest }, next);
+      window.location.assign(route);
+    });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const designing = event.submitter === manager;
@@ -258,6 +284,24 @@ function mount(dialog) {
       if (busy || submit.disabled) return;
     }
     const designRequest = designing ? goal.value.trim() : '';
+    let hire;
+    if (event.submitter === meet) {
+      if (meet.disabled) return;
+      busy = true;
+      paint();
+      try {
+        await meetManager(true, next => {
+          hire = next;
+        });
+      } finally {
+        busy = false;
+        paint();
+      }
+      if (!hire) {
+        meet.focus();
+        return;
+      }
+    }
     busy = true;
     previous.hidden = true;
     status.textContent = reference ? 'Checking the original request…' : 'Creating workspace…';
@@ -296,7 +340,8 @@ function mount(dialog) {
           submission = {
             reference: reviewed,
             files: [...material.files],
-            folder: material.folder,
+            linked: !!material.folder,
+            hire,
             guided: designing && !designRequest,
             designRequest
           };
@@ -334,9 +379,23 @@ function mount(dialog) {
           mine &&
           !designIssue &&
           files.every(file => file.state === 'Copied') &&
-          (!submission.folder || link === 'linked')
+          (!submission.linked || link === 'linked')
         ) {
           finished = true;
+          if (submission.hire) {
+            submission.folder = outcome.result.folder;
+            const { id, digest } = submission.reference;
+            status.textContent = 'Workspace created. Adding your manager…';
+            try {
+              await hireManager(submission.folder.id, { operation: id, digest }, submission.hire);
+            } catch (error) {
+              previous.textContent = `Open ${submission.folder.name}`;
+              previous.href = route;
+              previous.hidden = retry.hidden = false;
+              status.textContent = `Workspace created. ${error.message} Retry only the hire, or open your workspace.`;
+              return;
+            }
+          }
           // This fragment opens the local chooser only. It carries no goal,
           // credentials or permission to create a draft.
           window.location.assign(submission.guided ? `${route}#design-workspace` : route);
@@ -347,6 +406,7 @@ function mount(dialog) {
         previous.hidden = false;
         finished = true;
         const report = files.map(file => `${file.state}: ${file.name}.`);
+        if (mine && submission.hire) report.push('No manager added. Review the team in Overview.');
         if (designIssue) report.push(designIssue);
         if (link && link !== 'linked')
           report.push(
