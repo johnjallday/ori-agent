@@ -87,17 +87,28 @@ test('deferral, cancellation, existing storage and cross-tab lock', async ({ pag
   await expect(page.locator('body')).toContainText('Fictional Pine');
   const other = await page.context().newPage();
   await installLocalCdn(other);
+  await other.setViewportSize({ width: 1366, height: 900 });
   await other.goto('/');
   const site = other.locator('[data-private-site]');
   await expect(site).toHaveAttribute('data-state', 'open');
+  if (process.env.ORI_VAULT_EVIDENCE)
+    await other.screenshot({ path: 'tasks/evidence-personal-vault-redesign/map.png' });
   await site.click();
+  await expect(other.locator('.pv-quick')).toContainText('Vault contents');
+  await expect(other.locator('.pv-quick')).not.toContainText('Fictional Pine');
+  if (process.env.ORI_VAULT_EVIDENCE)
+    await other.screenshot({ path: 'tasks/evidence-personal-vault-redesign/map-quick.png' });
   await other.getByRole('button', { name: 'Lock Vault' }).click();
   await expect(page.locator('body')).not.toContainText('Fictional Pine');
   await expect(site).toHaveAttribute('data-state', 'locked');
   await other.goto('/settings#vault-directory');
   await other.locator('[data-private-controls]:visible').first().click();
-  await expect(other.locator('.pv-sheet')).toContainText('Locked');
-  await expect(other.locator('.pv-sheet')).not.toContainText('Fictional Pine');
+  await expect(other.locator('#privacyOverview')).toContainText('Locked');
+  await expect(other.locator('#privacyOverview')).not.toContainText('Fictional Pine');
+  await expect(other.locator('.pv-outside .pv-row')).toHaveCount(5);
+  await other.mouse.move(0, 0);
+  if (process.env.ORI_VAULT_EVIDENCE)
+    await other.screenshot({ path: 'tasks/evidence-personal-vault-redesign/privacy-locked.png' });
   const rows = await list();
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ id: vault.id, private_items: 1, record_count: 0 });

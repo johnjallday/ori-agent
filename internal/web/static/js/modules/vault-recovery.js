@@ -5,6 +5,7 @@
     if (!element) return;
     const token = {};
     generations.set(element, token);
+    if (element.dataset) delete element.dataset.complete;
     element.replaceChildren();
     element.hidden =
       !item || status?.vault_id !== item.id || !status?.available || status.locked !== false;
@@ -37,6 +38,7 @@
           }
         }
       }
+      let complete = items.length >= (item.private_items || 0);
       for (const entry of items) {
         const link = document.createElement('a');
         link.textContent = (entry.draft ? 'Draft · ' : 'Workspace · ') + entry.name;
@@ -50,8 +52,10 @@
               body: { workspace: entry.id, action: 'guide', mode: 'status', vault: item.id }
             }).catch(() => null));
           if (generations.get(element) !== token) return;
-          if (!guide || !Number.isInteger(guide.draft))
+          if (!guide || !Number.isInteger(guide.draft)) {
+            complete = false;
             element.append('Draft status unavailable. ');
+          }
           if (!guide?.id || !Number.isInteger(guide.draft)) continue;
         }
         link.href =
@@ -61,8 +65,20 @@
               '#design-vault=' +
               encodeURIComponent(item.id)
             : '/workspace-app#' + encodeURIComponent(entry.id) + '::' + encodeURIComponent(item.id);
+        if (element.id === 'vaultPagePrivate') {
+          const art = document.createElement('img');
+          art.src = entry.draft ? '/icons/vault-draft.svg' : '/icons/vault-workspace.svg';
+          art.alt = '';
+          const label = document.createElement('strong');
+          label.textContent = entry.name;
+          const action = document.createElement('span');
+          action.textContent = entry.draft ? 'Resume draft →' : 'Open workspace →';
+          link.className = entry.draft ? 'pv-place pv-draft' : 'pv-place';
+          link.replaceChildren(art, label, action);
+        }
         element.append(link, ' ');
       }
+      if (element.dataset && complete) element.dataset.complete = 'true';
       if (!element.textContent) element.textContent = 'No private workspaces or drafts yet. ';
       if (items.length < item.private_items)
         element.append(

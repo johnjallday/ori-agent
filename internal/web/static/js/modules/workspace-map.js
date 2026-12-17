@@ -4317,11 +4317,17 @@
     }
     if (layout.privateSite) {
       var spot = layout.privateSite;
-      parts.push(`<button type="button" data-private-site="${escapeHtml(hqWorkspaceId)}" data-state="proposed" class="pv-site" style="left:${spot.x}px;top:${spot.y}px"><svg viewBox="0 0 120 88" aria-hidden="true" stroke="#223b40" stroke-width="2" stroke-linejoin="round">
-        <path fill="#97b9ab" d="M4 67 57 48 116 65 62 85Z"/>
-        <g class="pv-stone"><path fill="#658582" d="M21 29 60 16 100 29V63L60 76 21 63Z"/><path fill="#a3beb4" d="M21 29 60 41V76L21 63Z"/>
-        <path fill="#355557" d="M36 68V46L54 51V73Z"/><path class="pv-door" fill="#cf9657" d="M39 67V51L51 54V71Z"/><path d="M45 53V69"/><path class="pv-window" d="M68 48 79 44V55L68 59ZM85 42 94 39V50L85 53Z"/></g>
-        <g class="pv-roof"><path fill="#355557" d="M14 25 60 10 106 25V32L60 47 14 32Z"/><path fill="#557a74" d="M14 25 60 7 106 25 60 40Z"/><path fill="#e8b663" d="M41 17V12a7 7 0 0 1 14 0V17H51V12a3 3 0 0 0-6 0V17Z M38 17H58V32H38Z"/><circle cx="48" cy="24" r="2"/></g></svg><strong>Personal Vault</strong><small>Set up my Vault</small></button>`);
+      // Only bridge the adjacent lots; never draw through a district or another tile.
+      var home = layout.nodes.find(node => node.id === hqWorkspaceId);
+      var route =
+        home && home.y === spot.y && Math.abs(home.x - spot.x) === CELL_W
+          ? home.x < spot.x
+            ? 'west'
+            : 'east'
+          : '';
+      parts.push(`<button type="button" data-private-site="${escapeHtml(hqWorkspaceId)}" data-state="proposed" data-route="${route}" class="pv-site" aria-haspopup="dialog" style="left:${spot.x}px;top:${spot.y}px">
+        <span class="pv-site-art" aria-hidden="true"></span>
+        <span class="pv-placard"><strong>Personal Vault</strong><small>Set up my Vault</small></span></button>`);
       if (typeof document !== 'undefined' && typeof window.requestAnimationFrame === 'function')
         window.requestAnimationFrame(() => window.OriPrivateHome?.refreshBuilding());
     }

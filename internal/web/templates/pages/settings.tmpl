@@ -10,6 +10,7 @@
   <div class="main-content-wrapper settings-page-wrapper">
     <!-- Main Content - Settings Layout -->
     <div class="main-content" style="padding: 0;">
+      <main id="privacyOverview" class="pv-overview" aria-labelledby="privacyTitle" hidden></main>
       <div class="settings-layout">
         <!-- Settings Sidebar Navigation -->
         <nav class="settings-sidebar" aria-label="Settings navigation">
@@ -257,7 +258,7 @@
               </span>
               <span class="settings-nav-item-text">Workspace Directory</span>
             </a>
-            <button class="settings-nav-item" type="button" data-private-controls data-search="personal vault access permissions backup recovery locked password email" aria-haspopup="dialog">
+            <button class="settings-nav-item" type="button" data-private-controls data-search="personal vault access permissions backup recovery locked password email" aria-controls="privacyOverview">
               <span class="settings-nav-item-icon" aria-hidden="true"><i class="bi bi-shield-lock"></i></span>
               <span class="settings-nav-item-text">Privacy &amp; Controls</span>
             </button>

@@ -17,12 +17,10 @@ async function open(control) {
     history.pushState({ privacyControls: true }, '', '#privacy-controls');
   }
   const hq = control.dataset.privateSite || (await home().catch(() => ''));
-  if (
-    control.matches('[data-private-controls]') ||
-    (control.matches('[data-private-site]') && progress(hq).id)
-  ) {
+  if (settings || control.matches('[data-private-site]')) {
     const { controls } = await import('./private-controls.js');
-    if (!settings || location.hash === '#privacy-controls') controls(hq);
+    if (settings && location.hash !== '#privacy-controls') return;
+    controls(hq, settings ? document.getElementById('privacyOverview') : null);
     return;
   }
   if (!hq) return;
@@ -67,11 +65,7 @@ if (settingsControl) {
   const route = () => {
     if (location.hash === '#privacy-controls') void open(settingsControl);
     else {
-      const dialog = document.querySelector('.pv-overview[open], .pv-from-controls[open]');
-      if (dialog) {
-        dialog.dataset.historyClose = 'true';
-        dialog.close();
-      }
+      document.getElementById('privacyOverview')?.dispatchEvent(new Event('close'));
     }
   };
   window.addEventListener('hashchange', route);

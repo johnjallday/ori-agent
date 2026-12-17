@@ -53,23 +53,41 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
     name: 'My HQ'
   });
   await installLocalCdn(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
   const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
   const box = page.locator('dialog[open]');
   await page.goto('/settings#vault-directory');
   await page.locator('#settingsSearch').fill('privacy');
   await page.locator('.settings-nav-item[data-private-controls]').click();
-  await expect(box).toContainText('Email Vault');
+  const overview = page.locator('#privacyOverview');
+  await expect(overview).toContainText('Email Vault');
+  await expect(overview.getByText('Outside the vault')).toBeVisible();
+  await expect(page.locator('.settings-layout')).toBeHidden();
+  await evidence('privacy-first');
+  await overview.getByText('Email Vault').click();
+  await expect(box).toContainText('opens automatically');
+  await page.keyboard.press('Escape');
   await page.goBack();
-  await expect(box).toHaveCount(0);
+  await expect(overview).toBeHidden();
+  await expect(page.locator('#settingsSearch')).toHaveValue('privacy');
   await page.goForward();
   await press('Set up Personal Vault');
+  await expect(box.getByRole('button', { name: 'Confirm and create' })).toBeEnabled();
+  await evidence('setup');
   await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
   await press('Set up Personal Vault');
   const password = randomUUID();
   await page.locator('#pv-form input[type=password]').first().fill(password);
   await page.locator('#pv-form input[type=password]').last().fill(password);
   await press('Confirm and create');
-  await box.getByText('Open vault').click();
+  await expect(overview.getByText('Open vault')).toBeVisible();
+  await expect(overview.locator('.pv-hero img')).toHaveAttribute(
+    'src',
+    '/icons/personal-vault-open.svg'
+  );
+  await evidence('privacy-open');
+  await overview.getByText('Open vault').click();
   await page.getByText('Start in personal HQ').click();
   await press('Open private app');
   await press('Propose locally');
@@ -83,8 +101,9 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
   const preview = page.locator('#vaultPageExplorerPreview');
   await expect(preview).toContainText('No saved items yet');
   await expect(page.locator('#vaultPagePrivate')).toContainText('My HQ');
+  await expect(page.locator('#vaultPagePrivate img')).toBeVisible();
   await evidence('workspace-only');
-  await page.locator('#vaultPagePrivate a').filter({ hasText: 'Workspace' }).click();
+  await page.locator('#vaultPagePrivate a').filter({ hasText: 'Open workspace' }).click();
   await press('Open private app');
   await expect(page.locator('body')).toContainText('Fictional Pine');
   await page.goto('/vaults');
@@ -100,8 +119,22 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
   await press('Save Entry');
   await expect(preview).toContainText('Library card');
   const search = page.locator('#vaultPageSearchInput');
+  await expect(page.locator('#vaultPageFolderTree')).toBeHidden();
+  const folders = page.locator('#vaultFolderFilter');
+  await folders.selectOption({ label: 'Notes/Receipts' });
+  await expect(preview).toContainText('Library card');
+  await folders.selectOption({ label: 'All folders' });
+  await press('Close item');
+  await expect(preview.locator('.pv-item-detail')).toHaveCount(0);
+  await expect(page.locator('#vaultAlerts')).toBeEmpty({ timeout: 6500 });
+  await evidence('contents-private');
+  await page.keyboard.press('/');
+  await expect(search).toBeFocused();
   await search.fill('NoMatch');
+  await expect(page.locator('#vaultPagePrivate .pv-place')).toBeHidden();
   await expect(preview).not.toContainText('Library card');
+  await search.fill('My HQ');
+  await expect(page.locator('#vaultPagePrivate .pv-place')).toBeVisible();
   await search.fill('library');
   await preview.locator('[data-action=select-record]').click();
   await expect(preview).not.toContainText('Silver maple');
@@ -125,6 +158,7 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
   const grants = async () => (await get(`vault/grants?vault_id=${personal.id}`)).grants;
   const before = await grants();
   await page.getByRole('tab', { name: 'Access', exact: true }).click();
+  await press('Give access');
   await page.locator('#vaultGrantWorkspaceId').selectOption({ index: 1 });
   await page.locator('#vaultGrantActorId').selectOption({ index: 1 });
   await press('Review permission');
@@ -155,12 +189,17 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
       vault_id: personal.id
     })
   );
+  await press('Give access');
+  await expect(page.locator('#vaultAlerts')).toBeEmpty({ timeout: 6500 });
+  await evidence('access');
   await list.getByRole('button', { name: /Revoke.*fictional-plugin/ }).click();
   await press('Revoke permission');
   await expect(list).not.toContainText('fictional-plugin');
   expect(await grants()).toEqual(before);
 
   await page.getByRole('tab', { name: 'Backup & recovery' }).click();
+  await expect(page.locator('#backup-pane')).toHaveCSS('opacity', '1');
+  await evidence('recovery');
   await press('Export encrypted backup');
   const exportPassword = randomUUID();
   await page.locator('#vaultExportPassword').fill(exportPassword);
@@ -197,12 +236,16 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
   await expect(page.locator('body')).not.toContainText('New maple');
   await expect(page.locator('body')).not.toContainText('Library card');
   await expect(search).toHaveValue('');
+  await expect(page.locator('#vaultFolderFilter option')).toHaveCount(0);
+  await expect(page.locator('#vaultUnlockOverlay')).toBeVisible();
+  await evidence('unlock');
   await page.setViewportSize({ width: 390, height: 844 });
   const passwordInput = page.locator('#vaultUnlockPassword');
   await passwordInput.fill('wrong');
   await passwordInput.press('Enter');
   await expect(passwordInput).toHaveValue('');
   await expect(page.locator('#vaultTabContent')).toBeHidden();
+  await expect(page.locator('#vaultUnlockFeedback')).not.toBeEmpty();
   await evidence('failed-unlock');
   await page.goBack();
   await expect(page.locator('body')).not.toContainText('Fictional Pine');
@@ -220,24 +263,37 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
   await contents.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Access', exact: true })).toBeFocused();
-  await expect(page.locator('#vaultGrantWorkspaceId')).toBeVisible();
+  await expect(page.locator('#vaultGiveAccess')).toBeVisible();
   await expect(page.locator('#grants-pane')).toHaveCSS('opacity', '1');
   await evidence('access-narrow-dark');
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('#backup-pane')).toBeVisible();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('#settings-pane')).toBeVisible();
+  await expect(page.locator('#settings-pane')).toHaveCSS('opacity', '1');
+  await evidence('settings-narrow-dark');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1366, height: 900 });
+  await evidence('settings-dark');
   await post('vault/vaults', { name: 'Archive', vault_password: password });
   const archive = (await vaults()).find((v: { name: string }) => v.name === 'Archive');
   await post(`vault/lock?vault_id=${archive.id}`);
   await page.goto('/settings#privacy-controls');
-  await box.locator('select').selectOption(archive.id);
-  await expect(box).toContainText('Locked');
+  await overview.locator('select').selectOption(archive.id);
+  await expect(overview).toContainText('Locked');
   await evidence('multiple-dark');
-  await box.getByText('Review access').click();
+  await expect(overview.getByText('Unlock to review')).toBeVisible();
+  await expect(overview.locator('.pv-hero img')).toHaveAttribute(
+    'src',
+    '/icons/personal-vault.svg'
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await evidence('privacy-narrow');
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await overview.getByText('Access & permissions').click();
   await expect(page.locator('#vaultTab')).toBeHidden();
+  await expect(passwordInput).toBeVisible();
+  await evidence('unlock-dark');
   await passwordInput.fill(password);
   await passwordInput.press('Enter');
   await expect(page.locator('#vaultAccessName')).toHaveText('Archive');

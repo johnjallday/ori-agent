@@ -1,4 +1,5 @@
 import { directory, grantSummary } from './vault-access.js';
+import { icon } from './personal-vault.js';
 
 (function () {
   const DEFAULT_VAULT_ID = '';
@@ -37,6 +38,8 @@ import { directory, grantSummary } from './vault-access.js';
   }
 
   const unlockOverlay = document.getElementById('vaultUnlockOverlay');
+  const unlockFeedback = document.getElementById('vaultUnlockFeedback');
+  const places = document.getElementById('vaultPagePrivate');
   const unlockDialogVaultName = document.getElementById('vaultUnlockDialogVaultName');
   const unlockDialogDescription = document.getElementById('vaultUnlockDialogDescription');
   const unlockPasswordInput = document.getElementById('vaultUnlockPassword');
@@ -120,6 +123,13 @@ import { directory, grantSummary } from './vault-access.js';
   const grantsListEl = document.getElementById('vaultGrantsList');
   const grantPluginInput = document.getElementById('vaultGrantPlugin');
   const reviewDialog = document.getElementById('vaultReview');
+  const folderFilter = document.getElementById('vaultFolderFilter');
+  const grantToggle = document.getElementById('vaultGiveAccess');
+  const folderToggle = document.getElementById('vaultManageFolders');
+  function expand(toggle, show) {
+    document.getElementById(toggle.getAttribute('aria-controls')).hidden = !show;
+    toggle.setAttribute('aria-expanded', String(show));
+  }
   const permissions = new Map(Array.from(grantCapabilityInput.options, o => [o.value, o.text]));
   let workspaces = new Map();
   let importRevision = 0;
@@ -339,6 +349,8 @@ import { directory, grantSummary } from './vault-access.js';
     grants = [];
     workspaces.clear();
     grantsListEl.replaceChildren();
+    expand(grantToggle, false);
+    expand(folderToggle, false);
     grantWorkspaceInput.replaceChildren();
     grantActorIDInput.replaceChildren();
     grantPluginInput.value = '';
@@ -346,7 +358,9 @@ import { directory, grantSummary } from './vault-access.js';
     grantCapabilityInput.value = 'vault.personal.read';
     grantRecordTypeInput.value = 'personal_note';
     exportWorkspaceInput.replaceChildren(new Option('All workspaces and unscoped items', ''));
-    window.OriVaultRecovery.locations(document.getElementById('vaultPagePrivate'));
+    window.OriVaultRecovery.locations(places);
+    filterPlaces();
+    for (const detail of section.querySelectorAll('details[open]')) detail.open = false;
     renderStatus({ available: false, locked: true });
   }
 
@@ -1373,13 +1387,19 @@ import { directory, grantSummary } from './vault-access.js';
     }
 
     if (unlockDialogDescription) {
-      unlockDialogDescription.textContent =
-        'Enter your vault password to continue. Your personal storage choice will not change.';
+      const target = {
+        access: 'review permissions',
+        backup: 'manage backups',
+        settings: 'manage this vault'
+      }[arrival.get('tab')];
+      unlockDialogDescription.textContent = `Unlock to ${target || 'view your private workspaces and saved items'}.`;
     }
 
+    if (canShow && unlockOverlay.hidden) window.scrollTo({ top: 0, behavior: 'instant' });
     unlockOverlay.hidden = !canShow;
 
     if (!canShow && unlockPasswordInput) {
+      unlockFeedback.replaceChildren();
       unlockPasswordInput.value = '';
       unlockPasswordInput.type = 'password';
     }
@@ -1640,8 +1660,7 @@ import { directory, grantSummary } from './vault-access.js';
     if (options.restoreFocus !== false) {
       window.requestAnimationFrame(() => {
         const focusTarget =
-          explorerPreviewEl.querySelector('.vault-modal-preview-file.is-selected') ||
-          explorerAddBtn;
+          explorerPreviewEl.querySelector('.pv-row.is-selected') || explorerAddBtn;
         focusTarget?.focus();
       });
     }
@@ -2007,8 +2026,15 @@ import { directory, grantSummary } from './vault-access.js';
         : locked
           ? 'Locked'
           : 'Unlocked';
-    document.getElementById('vaultPageState').textContent = label;
+    const badge = document.getElementById('vaultPageState');
+    badge.replaceChildren(icon(disableVaultEditing ? 'locked' : 'open'), label);
     document.getElementById('vaultPageLock').hidden = disableVaultEditing;
+    document.getElementById('vaultNameSummary').textContent = title;
+    document.getElementById('vaultProtectionSummary').textContent = currentVault()?.auto_unlock
+      ? 'Automatic'
+      : currentVault()?.password_protected
+        ? 'On'
+        : 'Legacy';
     const launcher = document.getElementById('vaultLauncherButton');
     if (launcher) launcher.title = title + ' · ' + label;
     if (disableVaultEditing) {
@@ -2019,11 +2045,15 @@ import { directory, grantSummary } from './vault-access.js';
     if (emptySetup) emptySetup.hidden = !empty;
     document.getElementById('vaultUnavailable').hidden =
       section.dataset.vaultState !== 'unavailable';
-    document.getElementById('vaultRestoreWithoutUnlock').hidden = !disableVaultEditing;
-    if (openCreateDialogBtn) {
-      openCreateDialogBtn.classList.toggle('modern-btn-primary', empty);
-      openCreateDialogBtn.classList.toggle('modern-btn-secondary', !empty);
-    }
+    const more = document.getElementById('vaultMoreActions');
+    const actions = document.getElementById('vaultManageActions');
+    const destination = empty
+      ? document.getElementById('vaultFirstActions')
+      : disableVaultEditing
+        ? more
+        : document.getElementById('vaultSettingsActions');
+    if (actions.parentElement !== destination) destination.append(actions);
+    more.hidden = destination !== more;
 
     if (saveEntryBtn) {
       saveEntryBtn.disabled = disableVaultEditing;
@@ -2415,12 +2445,6 @@ import { directory, grantSummary } from './vault-access.js';
     }
 
     return chain;
-  }
-
-  function folderPathLabel(folder) {
-    return folderAncestorChain(folder?.path || ROOT_FOLDER_PATH)
-      .map(node => node.name)
-      .join(' / ');
   }
 
   function isRootFolderPath(nodePath) {
@@ -2879,9 +2903,7 @@ import { directory, grantSummary } from './vault-access.js';
   }
 
   function renderSelectedRecordDetail() {
-    if (!selectedRecord) {
-      return '<div class="vault-modal-preview-detail-empty">Select an item to inspect its metadata and reveal its protected payload.</div>';
-    }
+    if (!selectedRecord) return '';
 
     const record = selectedRecord;
     const attachments = entryAttachmentsFromPayload(record.payload);
@@ -2890,75 +2912,48 @@ import { directory, grantSummary } from './vault-access.js';
         ? record.tags
             .map(tag => `<span class="vault-modal-chip">${escapeHTML(tag)}</span>`)
             .join('')
-        : '<span class="vault-modal-chip is-muted">No tags</span>';
+        : '';
     const revealLabel = payloadRevealed ? 'Hide' : 'Reveal';
     const payload = payloadRevealed
       ? canUseSimpleEntryComposer(record.type, record.payload)
         ? entryContentFromPayload(record.type, record.payload)
         : prettyPayload(payloadForPreview(record.payload))
       : 'Hidden until you choose Reveal.';
-    const payloadToggleButton = `<button type="button" class="modern-btn modern-btn-secondary" data-action="toggle-payload">${escapeHTML(revealLabel)}</button>`;
-    const attachmentsHTML = attachments.length
-      ? `
-        <div class="vault-modal-attachments-wrap">
-          <div class="vault-modal-inline-head">
-            <div class="vault-modal-inline-head-copy">
-              <div class="vault-modal-payload-label">Encrypted attachments</div>
-              ${
-                payloadRevealed
-                  ? ''
-                  : '<div class="vault-modal-preview-empty-inline">Reveal the payload to inspect or download attached files.</div>'
-              }
-            </div>
-            ${payloadToggleButton}
-          </div>
-          ${
-            payloadRevealed
-              ? `<div class="vault-modal-attachment-grid">${attachments.map(renderRecordAttachmentCard).join('')}</div>`
-              : ''
-          }
-        </div>
-      `
-      : '';
-
+    const details = [
+      ['Type', recordTypeLabel(record.type)],
+      ['Folder', record.folder_path || 'Vault root'],
+      ['Workspace', record.workspace_id],
+      ['Retention', record.retention_policy],
+      ['Attachments', attachments.length],
+      ['Last updated', prettyDate(record.updated_at || record.created_at)]
+    ];
     return `
-      <div class="vault-modal-detail">
-        <div class="vault-modal-detail-header">
-          <div>
-            <div class="vault-modal-detail-title">${escapeHTML(record.label || 'Untitled entry')}</div>
-            <div class="vault-modal-detail-meta">${escapeHTML([recordTypeLabel(record.type), record.workspace_id].filter(Boolean).join(' • ') || 'Vault item')}</div>
+      <section class="pv-panel pv-item-detail">
+        <div class="pv-bar">
+          <h3>${escapeHTML(record.label || 'Untitled entry')}</h3>
+          <button type="button" class="pv-quiet" data-action="close-item">Close item</button>
+        </div>
+        <div class="pv-mask">
+          <div class="pv-bar">
+            <strong>Private content</strong>
+            <button type="button" class="pv-btn" data-action="toggle-payload">${revealLabel}</button>
           </div>
-          <div class="vault-modal-detail-actions">
-            ${payloadRevealed ? '<button type="button" class="modern-btn modern-btn-secondary" data-action="focus-editor">Edit Item</button>' : ''}
-            <button type="button" class="modern-btn modern-btn-secondary vault-modal-danger-btn" data-action="delete-record" data-record-id="${escapeHTML(record.id)}">Delete Item</button>
-          </div>
+          <pre aria-live="polite">${escapeHTML(payload)}</pre>
+          ${payloadRevealed && attachments.length ? `<div class="vault-modal-attachment-grid">${attachments.map(renderRecordAttachmentCard).join('')}</div>` : ''}
         </div>
-        <div class="vault-modal-chip-row">${tags}</div>
-        <div class="vault-modal-detail-grid">
-          <div class="vault-modal-detail-item"><span>Type</span><strong>${escapeHTML(recordTypeLabel(record.type))}</strong></div>
-          <div class="vault-modal-detail-item"><span>Folder</span><strong>${escapeHTML(record.folder_path || 'Vault root')}</strong></div>
-          <div class="vault-modal-detail-item"><span>Workspace</span><strong>${escapeHTML(record.workspace_id || 'Global')}</strong></div>
-          <div class="vault-modal-detail-item"><span>Retention</span><strong>${escapeHTML(record.retention_policy || 'Not set')}</strong></div>
-          <div class="vault-modal-detail-item"><span>Attachments</span><strong>${String(attachments.length)}</strong></div>
-          <div class="vault-modal-detail-item vault-modal-detail-item-wide"><span>Updated</span><strong>${escapeHTML(prettyDate(record.updated_at || record.created_at))}</strong></div>
+        <dl>${details
+          .filter(([, value]) => value)
+          .map(
+            ([key, value]) =>
+              `<div class="pv-bar"><dt>${key}</dt><dd>${escapeHTML(String(value))}</dd></div>`
+          )
+          .join('')}</dl>
+        ${tags ? `<div class="vault-modal-chip-row">${tags}</div>` : ''}
+        <div class="pv-bar">
+          ${payloadRevealed ? '<button type="button" class="pv-btn" data-action="focus-editor">Edit Item</button>' : ''}
+          <button type="button" class="pv-quiet" data-action="delete-record" data-record-id="${escapeHTML(record.id)}">Delete Item</button>
         </div>
-        ${attachmentsHTML}
-        <div class="vault-modal-payload-wrap">
-          ${
-            attachments.length
-              ? '<div class="vault-modal-payload-label">Protected payload</div>'
-              : `
-              <div class="vault-modal-inline-head">
-                <div class="vault-modal-inline-head-copy">
-                  <div class="vault-modal-payload-label">Protected payload</div>
-                </div>
-                ${payloadToggleButton}
-              </div>
-            `
-          }
-          <pre class="vault-modal-payload-preview">${escapeHTML(payload)}</pre>
-        </div>
-      </div>
+      </section>
     `;
   }
 
@@ -3020,62 +3015,58 @@ import { directory, grantSummary } from './vault-access.js';
       clearRecordForm({ preserveStatus: true, refreshExplorer: false });
     }
 
-    recordsSummaryEl.textContent = `${visibleRecords.length} of ${folderRecords.length} ${folderRecords.length === 1 ? 'item' : 'items'} in ${folder.name}`;
+    recordsSummaryEl.textContent =
+      visibleRecords.length === records.length
+        ? String(records.length)
+        : `${visibleRecords.length} of ${records.length}`;
 
     const filesHTML =
       visibleRecords.length > 0
         ? visibleRecords
             .map(record => {
               const selectedClass = selectedRecord?.id === record.id ? ' is-selected' : '';
-              const subtitle = [recordTypeLabel(record.type), record.workspace_id || 'Global'].join(
-                ' • '
-              );
-              const tags = Array.isArray(record.tags) ? record.tags.length : 0;
+              const subtitle = [
+                recordTypeLabel(record.type),
+                record.folder_path,
+                record.workspace_id
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              const date = new Date(record.updated_at || record.created_at);
+              const updated = Number.isFinite(date.getTime())
+                ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                : '';
+              const tone =
+                record.type === 'secret'
+                  ? 'amber'
+                  : record.type === 'email_snippet'
+                    ? 'plum'
+                    : 'sky';
 
               return `
-          <button type="button" class="vault-modal-preview-file${selectedClass}" draggable="true" data-action="select-record" data-drag-record="true" data-record-id="${escapeHTML(record.id)}">
-            <span class="vault-modal-preview-file-icon">${fileTypeIcon(record.type)}</span>
-            <span class="vault-modal-preview-file-main">
-              <span class="vault-modal-preview-file-name">${escapeHTML(record.label || 'Untitled entry')}</span>
-              <span class="vault-modal-preview-file-meta">${escapeHTML(subtitle)}</span>
-            </span>
-            <span class="vault-modal-preview-file-side">
-              <span class="vault-modal-preview-file-updated">${escapeHTML(prettyDate(record.updated_at || record.created_at))}</span>
-              <span class="vault-modal-chip">${String(tags)} ${tags === 1 ? 'tag' : 'tags'}</span>
-            </span>
+          <button type="button" class="pv-row${selectedClass}" draggable="true" data-action="select-record" data-drag-record="true" data-record-id="${escapeHTML(record.id)}">
+            <span class="pv-badge ${tone}">${fileTypeIcon(record.type)}</span>
+            <span class="pv-row-copy"><strong>${escapeHTML(record.label || 'Untitled entry')}</strong><small>${escapeHTML(subtitle)}</small></span>
+            <span class="pv-tail">${escapeHTML(updated)}</span>
+            <svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#next"/></svg>
           </button>
         `;
             })
             .join('')
         : `<div class="vault-modal-preview-empty-inline">${records.length ? 'No items match this folder and search.' : 'No saved items yet. Private workspaces and drafts are listed separately.'}</div>`;
 
-    const previewSubtitle =
-      folder.path === ROOT_FOLDER_PATH ? 'Vault root' : folderPathLabel(folder);
-    const folderDeleteAction =
-      folder.path === ROOT_FOLDER_PATH
-        ? ''
-        : `<button type="button" class="modern-btn modern-btn-secondary vault-modal-danger-btn" data-action="delete-folder" data-folder-path="${escapeHTML(folder.folderPath)}">Delete Folder</button>`;
-
-    explorerPreviewEl.innerHTML = `
-      <div class="vault-modal-preview-header">
-        <div class="vault-modal-inline-head">
-          <div class="vault-modal-inline-head-copy">
-            <div class="vault-modal-preview-title">${escapeHTML(folder.name)}</div>
-            <div class="vault-modal-preview-subtitle">${escapeHTML(previewSubtitle)}</div>
-          </div>
-          ${folderDeleteAction}
-        </div>
-      </div>
-      <div class="vault-modal-preview-stats">
-        <span class="vault-modal-chip">${String(folderRecords.length)} ${folderRecords.length === 1 ? 'item' : 'items'}</span>
-        <span class="vault-modal-chip is-muted">${escapeHTML(folder.description || 'Encrypted folder')}</span>
-      </div>
-      <div class="vault-modal-preview-file-list">${filesHTML}</div>
-      ${renderSelectedRecordDetail()}
-    `;
+    explorerPreviewEl.innerHTML = `<div class="pv-panel pv-items">${filesHTML}</div>${renderSelectedRecordDetail()}`;
   }
 
   function renderExplorer() {
+    folderFilter.replaceChildren();
+    folderFilter.disabled = folderToggle.disabled = !recordsReady;
+    if (recordsReady) {
+      for (const folder of folderIndex.values()) {
+        folderFilter.add(new Option(folder.folderPath || folder.name, folder.path));
+      }
+      folderFilter.value = selectedFolderPath;
+    }
     renderFolderVaultTabs();
     renderFolderTree();
     renderFolderBreadcrumb();
@@ -3191,7 +3182,8 @@ import { directory, grantSummary } from './vault-access.js';
         return `
       <div class="vault-page-grant">
         <div class="vault-page-grant-row">
-          <div>
+          <span class="pv-badge plum"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#team"/></svg></span>
+          <div class="pv-row-copy">
             <div class="vault-page-grant-title">${escapeHTML(title)}</div>
             <span class="vault-page-grant-meta">${escapeHTML(scope)}</span>
             <details class="vault-grant-identifiers"><summary>Identifiers</summary>${escapeHTML(identifiers)}</details>
@@ -3920,12 +3912,10 @@ import { directory, grantSummary } from './vault-access.js';
       await apiRequest(vaultURL('/api/vault/status')),
       currentVaultID()
     );
-    window.OriVaultRecovery.locations(
-      document.getElementById('vaultPagePrivate'),
-      status,
-      currentVault(),
-      apiRequest
+    void window.OriVaultRecovery.locations(places, status, currentVault(), apiRequest).then(
+      filterPlaces
     );
+    filterPlaces();
     renderStatus(status);
     return status;
   }
@@ -3965,10 +3955,15 @@ import { directory, grantSummary } from './vault-access.js';
     }
   }
 
-  async function refreshVault() {
+  async function refreshVault({ savedID } = {}) {
     const revision = ++refreshRevision;
     const selection = selectionRevision;
-    const selectedRecordID = selectedRecord?.id;
+    const selectedRecordID = savedID || selectedRecord?.id;
+    // Never offer Reveal on the pre-save copy while waiting for the new payload.
+    if (!editorDialogOpen) {
+      selectedRecord = null;
+      payloadRevealed = false;
+    }
     const selectedEmailAccountID = selectedEmailAccount?.id || '';
     recordsReady = recordsFailed = false;
     renderExplorer();
@@ -4200,20 +4195,9 @@ import { directory, grantSummary } from './vault-access.js';
 
       closeVaultEditor({ restoreFocus: false });
 
-      if (editing) {
-        notify('Vault entry updated.', 'success');
-        await refreshVault();
-      } else {
-        clearRecordForm({ hide: true, refreshList: false, refreshExplorer: false });
-        selectedFolderPath = folderNodePath(payloadBody.folder_path);
-        notify('Vault entry saved.', 'success');
-        await refreshVault();
-
-        const createdRecordID = response?.record?.id;
-        if (createdRecordID) {
-          await selectRecord(createdRecordID, { openEditor: false });
-        }
-      }
+      selectedFolderPath = folderNodePath(payloadBody.folder_path);
+      notify(editing ? 'Vault entry updated.' : 'Vault entry saved.', 'success');
+      await refreshVault({ savedID: persistedRecordID });
     } catch (error) {
       console.error('Failed to save vault entry:', error);
       if (recordPersisted) {
@@ -4224,14 +4208,7 @@ import { directory, grantSummary } from './vault-access.js';
             : 'Vault entry saved, but attachments need attention.',
           'warning'
         );
-        if (editing) {
-          await refreshVault();
-        } else {
-          await refreshVault();
-          if (persistedRecordID) {
-            await selectRecord(persistedRecordID, { openEditor: false });
-          }
-        }
+        await refreshVault({ savedID: persistedRecordID });
         showInlineAlert(
           error.message || 'The entry was saved, but attachments failed to sync.',
           'error'
@@ -4284,6 +4261,15 @@ import { directory, grantSummary } from './vault-access.js';
     }
   }
 
+  function unlockError(message) {
+    const alert = document.createElement('div');
+    alert.className = 'alert alert-danger';
+    alert.textContent = message;
+    unlockFeedback.replaceChildren(alert);
+    unlockPasswordInput.focus({ preventScroll: true });
+    unlockFeedback.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }
+
   async function unlockVault() {
     if (!currentVaultID()) {
       showInlineAlert('Create or select a vault before unlocking storage access.', 'warning');
@@ -4292,8 +4278,7 @@ import { directory, grantSummary } from './vault-access.js';
 
     if (unlockBtn.disabled) return;
     if (!String(unlockPasswordInput?.value || '').trim()) {
-      showInlineAlert('Enter the selected vault password before unlocking.', 'warning');
-      unlockPasswordInput?.focus();
+      unlockError('Enter the selected vault password before unlocking.');
       return;
     }
 
@@ -4309,12 +4294,12 @@ import { directory, grantSummary } from './vault-access.js';
       closeUnlockDialog({ restoreFocus: false });
       alertsEl.replaceChildren();
       await refreshVault();
-      document.querySelector('#vaultTab .active')?.focus();
+      document.querySelector('#vaultTab .active')?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
     } catch (error) {
+      if (error.name === 'AbortError') return;
       closeUnlockDialog();
-      unlockPasswordInput.focus();
-      console.error('Failed to unlock vault:', error);
-      showInlineAlert(error.message || 'Failed to unlock vault.', 'error');
+      unlockError(error.message || 'Failed to unlock vault.');
     } finally {
       setButtonLoading(unlockBtn, false);
     }
@@ -4752,8 +4737,36 @@ import { directory, grantSummary } from './vault-access.js';
     }
   });
 
+  function filterPlaces() {
+    const query = searchInput.value.trim().toLowerCase();
+    const links = places.querySelectorAll('.pv-place');
+    let matches = 0;
+    for (const link of links) {
+      link.hidden = !link.textContent.toLowerCase().includes(query);
+      if (!link.hidden) matches++;
+    }
+    const count = document.getElementById('vaultPlaceCount');
+    // Count verified destinations only, never statements or unresolvable scopes.
+    count.hidden = !links.length || !places.dataset.complete;
+    count.textContent = count.hidden
+      ? ''
+      : matches === links.length
+        ? String(matches)
+        : `${matches} of ${links.length}`;
+    document.getElementById('vaultPlaceEmpty').hidden = !links.length || matches !== 0;
+  }
   searchInput?.addEventListener('input', () => {
+    filterPlaces();
     renderExplorerPreview();
+  });
+  folderFilter.addEventListener('change', () => selectFolder(folderFilter.value));
+  folderToggle.addEventListener('click', () =>
+    expand(folderToggle, folderToggle.getAttribute('aria-expanded') !== 'true')
+  );
+  grantToggle.addEventListener('click', () => {
+    const show = grantToggle.getAttribute('aria-expanded') !== 'true';
+    expand(grantToggle, show);
+    if (show) grantWorkspaceInput.focus();
   });
 
   folderVaultTabsEl?.addEventListener('click', event => {
@@ -4926,8 +4939,12 @@ import { directory, grantSummary } from './vault-access.js';
       return;
     }
 
-    if (actionName === 'delete-folder') {
-      deleteFolder(action.getAttribute('data-folder-path'), action);
+    if (actionName === 'close-item') {
+      const id = selectedRecord?.id;
+      clearRecordForm();
+      Array.from(explorerPreviewEl.querySelectorAll('[data-record-id]'))
+        .find(row => row.dataset.recordId === id)
+        ?.focus();
       return;
     }
 
@@ -5106,6 +5123,19 @@ import { directory, grantSummary } from './vault-access.js';
   document.addEventListener('keydown', event => {
     if (reviewDialog.open) return;
     const dialog = activePageDialog();
+    if (
+      event.key === '/' &&
+      !dialog &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      searchInput.offsetWidth &&
+      !event.target.closest('input,textarea,select,[contenteditable]')
+    ) {
+      event.preventDefault();
+      searchInput.focus();
+      return;
+    }
     if (event.key === 'Tab' && dialog) {
       const controls = dialogControls(dialog);
       const first = controls[0] || dialog;
@@ -5180,6 +5210,7 @@ import { directory, grantSummary } from './vault-access.js';
   for (const [name, id] of Object.entries(tabs)) {
     document.getElementById(id).addEventListener('shown.bs.tab', () => {
       arrival.set('tab', name);
+      if (alertsEl.querySelector('.alert-success')) alertsEl.replaceChildren();
       history.replaceState(null, '', '#' + arrival);
       payloadRevealed = false;
       renderExplorerPreview();
@@ -5200,5 +5231,22 @@ import { directory, grantSummary } from './vault-access.js';
   syncEmailAccountAuthFields();
   syncImportControls();
   syncPageDialogs();
-  refreshVault();
+  const action = arrival.get('action');
+  if (action) {
+    arrival.delete('action');
+    history.replaceState(
+      null,
+      '',
+      location.pathname + location.search + (arrival.size ? '#' + arrival : '')
+    );
+  }
+  void refreshVault().then(() => {
+    if (action === 'restore') openImportDialog();
+    if (action === 'create') openCreateDialog();
+    if (action === 'manage') {
+      document.getElementById('vaultMoreActions').open = true;
+      if (section.dataset.vaultState === 'ready') document.getElementById('settings-tab').click();
+      document.getElementById('vaultAttachExistingBtn').focus();
+    }
+  });
 })();

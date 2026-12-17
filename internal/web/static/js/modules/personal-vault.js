@@ -70,6 +70,16 @@ export function node(tag, text, css) {
   if (css) el.className = css;
   return el;
 }
+export function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const use = document.createElementNS(ns, 'use');
+  svg.classList.add('pv-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '/icons/vault-ui.svg#' + name);
+  svg.append(use);
+  return svg;
+}
 export function button(text, fn, primary = false) {
   const b = node('button', text, primary ? 'pv-primary' : '');
   b.type = 'button';
@@ -199,6 +209,7 @@ export function setup(hq, onReady, preferred = '') {
     progress(hq).id ? 'Change personal storage' : 'Set up my Vault',
     'Personal Vault'
   );
+  dialog.classList.add('pv-setup');
   const form = node('form');
   form.id = 'pv-form';
   // Do not present the create fields until existing destinations are known.

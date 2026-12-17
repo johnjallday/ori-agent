@@ -116,6 +116,36 @@ test('a late selection and panel refresh cannot retarget a new note or lose its 
   await expect(page.locator('#vaultEntryOverlay')).toBeHidden();
 });
 
+test('an updated note cannot reveal the previous value while its new copy loads', async ({
+  page
+}) => {
+  await fixture(page);
+  await page.goto('/vaults#vault=v');
+  const preview = page.locator('#vaultPageExplorerPreview');
+  const reveal = preview.getByRole('button', { name: 'Reveal' });
+  await preview.locator('[data-action=select-record]').click();
+  await reveal.click();
+  await preview.getByRole('button', { name: 'Edit Item' }).click();
+  await page.locator('#vaultEntryContent').fill('new value');
+  const reload = gate();
+  const updated = { ...note, payload: { note: 'new value' } };
+  await page.route('**/api/vault/records/existing?*', async route => {
+    if (route.request().method() === 'PATCH') return route.fulfill({ json: { record: updated } });
+    await reload.wait;
+    return route.fulfill({ json: updated });
+  });
+  const reading = page.waitForRequest(
+    req => req.url().includes('/api/vault/records/existing?') && req.method() === 'GET'
+  );
+  await page.getByRole('button', { name: 'Update Entry' }).click();
+  await reading;
+  await expect(reveal).toHaveCount(0);
+  await expect(preview).not.toContainText('fiction');
+  reload.release();
+  await reveal.click();
+  await expect(preview).toContainText('new value');
+});
+
 test('unknown destination or catalog is not empty; panel failure keeps Lock and recovery', async ({
   page
 }) => {
@@ -148,6 +178,7 @@ test('automatic storage warns before forgetting its generated password', async (
     warnings.push(dialog.message());
     await dialog.dismiss();
   });
+  await page.locator('.pv-setting summary').filter({ hasText: 'Current vault' }).click();
   await page.locator('#vaultDeleteVaultBtn').click();
   expect(warnings).toHaveLength(1);
   expect(warnings[0]).toMatch(/Keychain.*keep the folder.*cannot reopen/);
@@ -165,7 +196,10 @@ for (const operation of ['remove', 'relink']) {
     const other = await page.context().newPage();
     const { responses } = await fixture(other);
     const relink = operation === 'relink';
-    if (relink) responses.set('vaults', { vaults: [{ ...vault, file_missing: true }] });
+    if (relink) {
+      responses.set('vaults', { vaults: [{ ...vault, file_missing: true }] });
+      responses.set('status', { ...status, available: false, locked: true, file_missing: true });
+    }
     await other.route('**/api/folder-picker/select-path', route =>
       route.fulfill({ json: { success: true, selected: true, path: 'fictional' } })
     );
@@ -181,6 +215,7 @@ for (const operation of ['remove', 'relink']) {
       other.on('dialog', dialog =>
         dialog.message().startsWith('Remove vault') ? dialog.accept() : dialog.dismiss()
       );
+      await other.locator('.pv-setting summary').filter({ hasText: 'Current vault' }).click();
       await other.locator('#vaultDeleteVaultBtn').click();
     }
     await expect(page.locator('#vaultPageState')).toHaveText('Locked');
@@ -215,12 +250,12 @@ test('interrupted setup resumes the newly created vault instead of creating twic
   await page.locator('#pv-form input[type=password]').first().fill('fictional');
   await page.locator('#pv-form input[type=password]').last().fill('fictional');
   await page.getByRole('button', { name: 'Confirm and create' }).click();
-  await expect(page.locator('.pv-error')).not.toBeEmpty();
+  await expect(page.locator('dialog[open] .pv-error')).not.toBeEmpty();
   await expect(page.getByLabel('Vault name', { exact: true })).toBeHidden();
   responses.set('status', status);
   responses.set('vaults', { vaults: [vault] });
   await page.locator('dialog[open]').getByText('Refresh', { exact: true }).click();
   await page.getByRole('button', { name: 'Confirm and use this Vault' }).click();
-  await expect(page.locator('dialog[open]')).toContainText('Default for this HQ');
+  await expect(page.locator('#privacyOverview')).toContainText('Default for this HQ');
   expect(writes).toEqual(['POST vaults']);
 });

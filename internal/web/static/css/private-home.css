@@ -15,38 +15,51 @@
   border-radius: 18px;
   touch-action: manipulation;
 }
-.pv-site svg {
-  width: 124px;
-  overflow: visible;
+.pv-site:is([data-route="west"], [data-route="east"])::before {
+  content: "";
+  position: absolute;
+  width: 58px;
+  top: 48%;
+  border-top: 3px dashed #977238;
+  pointer-events: none;
+}
+.pv-site[data-route="west"]::before {
+  left: -32px;
+}
+.pv-site[data-route="east"]::before {
+  right: -32px;
+}
+.pv-site-art {
+  width: 152px;
+  height: 115px;
+  background: url("/icons/personal-vault.svg") center / contain no-repeat;
   filter: drop-shadow(0 6px 3px #10242230);
 }
-.pv-site strong,
-.pv-site small {
-  background: var(--bg-secondary, #fff);
+.pv-site[data-state="open"] .pv-site-art {
+  background-image: url("/icons/personal-vault-open.svg");
+}
+.pv-site[data-state="proposed"] .pv-site-art {
+  opacity: 0.78;
+}
+.pv-placard {
+  display: grid;
   max-width: 100%;
-  overflow: hidden;
+  padding: 5px 15px;
+  border-radius: 11px;
+  background: #092c25;
+  border: 1px solid #a8efc3;
+  color: #fff7dc;
+  box-shadow: 0 4px 8px #0d2e2633;
+}
+.pv-placard strong {
+  font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 2px 9px;
-  border-radius: 9px;
-  font-size: 13px;
+  overflow: hidden;
 }
-.pv-site small {
+.pv-placard small {
+  color: #c7f1d7;
   font-size: 12px;
-}
-.pv-site .pv-window {
-  fill: #2b4247;
-}
-.pv-site[data-state="open"] :is(.pv-door, .pv-window) {
-  fill: #ffdf85;
-  filter: drop-shadow(0 0 6px #ffb139);
-}
-.pv-site[data-state="proposed"] svg {
-  opacity: 0.72;
-  stroke-dasharray: 4 3;
-}
-.pv-site[data-state="proposed"] svg g path {
-  fill: var(--bg-secondary, #fff);
 }
 .pv-site:hover,
 .pv-site:focus-visible {
@@ -54,12 +67,14 @@
   background: #558c7b1c;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pv-assemble .pv-stone,
-  .pv-assemble .pv-roof {
+  .pv-assemble .pv-site-art {
     animation: pv-build 0.47s both cubic-bezier(0.18, 0.86, 0.35, 1.22);
   }
-  .pv-assemble .pv-roof {
-    animation-delay: 0.32s;
+  .pv-site-art {
+    transition: transform 0.22s;
+  }
+  .pv-site:hover .pv-site-art {
+    transform: translateY(-6px);
   }
   @keyframes pv-build {
     from {
@@ -233,97 +248,6 @@
   padding: 0.6rem 0;
   margin: 0;
   border-bottom: 1px solid var(--pv-rule);
-}
-.pv-overview {
-  width: min(60rem, 94vw);
-}
-.pv-overview .pv-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: clamp(1rem, 3vw, 2rem);
-}
-.pv-protected {
-  background:
-    url("/icons/personal-vault.svg") right 0.65rem top 0.25rem / 8rem auto no-repeat,
-    color-mix(in srgb, var(--pv-accent) 9%, var(--pv-paper));
-  padding: 1rem;
-  border-radius: 0.8rem;
-  margin-bottom: 1rem;
-}
-.pv-controls .pv-protected .pv-eyebrow {
-  min-height: 3.2rem;
-  max-width: calc(100% - 7rem);
-}
-.pv-controls .pv-protected h3 {
-  font:
-    600 1.35rem/1.2 Georgia,
-    serif;
-  margin-bottom: 0.4rem;
-}
-.pv-protected strong {
-  color: var(--pv-accent);
-  font-size: 0.83rem;
-}
-.pv-protected .pv-actions :is(button, a) {
-  margin: 0;
-  font-size: 0.87rem;
-  min-height: 40px;
-}
-.pv-overview .pv-mail {
-  border: 1px solid var(--pv-rule);
-  border-inline-start: 4px solid #d59a46;
-  border-radius: 0.6rem;
-  padding: 0.85rem;
-  margin-top: 1rem;
-}
-.pv-outside {
-  padding-inline-start: 1.5rem;
-  border-inline-start: 1px solid var(--pv-rule);
-}
-.pv-outside section p {
-  font-size: 0.88rem;
-}
-@media (max-width: 740px) {
-  .pv-overview .pv-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .pv-outside {
-    padding: 0;
-    border: 0;
-  }
-  .pv-protected {
-    background-size:
-      6.5rem auto,
-      auto;
-  }
-}
-.pv-controls section {
-  border-top: 1px solid var(--pv-rule);
-  padding: 0.8rem 0;
-}
-.pv-controls h3 {
-  font-weight: 700;
-  line-height: 1.3;
-  margin: 0;
-  font-size: 1rem;
-  color: inherit;
-}
-.pv-controls p {
-  margin: 0.25rem 0;
-}
-.pv-controls a {
-  font-size: 0.85rem;
-  padding: 0.25rem 0.5rem;
-  min-height: 34px;
-  margin: 0.25rem 0.3rem 0 0;
-  color: var(--pv-accent);
-}
-.pv-controls .pv-eyebrow,
-.pv-controls .pv-actions {
-  margin: 0.7rem 0;
-}
-.pv-controls select {
-  margin-bottom: 0.5rem;
 }
 .pv-error:not(:empty) {
   border-inline-start: 3px solid #d27c39;

@@ -9,15 +9,14 @@
   <div class="main-content-wrapper">
     <div class="main-content">
       <div class="container-fluid vault-page-container">
-        <header class="vault-page-hero ui-page-header">
-          <div class="vault-page-hero-copy">
-            <a href="/settings#privacy-controls" class="vault-page-inline-link">Privacy &amp; Controls</a>
-            <h1 class="vault-page-hero-title" id="vaultPageTitle">Personal Vault</h1>
-            <p class="vault-page-hero-subtitle" role="status" id="vaultPageState">Checking storage…</p>
+        <header class="pv-bar pv-vault-header">
+          <div class="pv-inline">
+            <h1 id="vaultPageTitle">Personal Vault</h1>
+            <span class="pv-tag" role="status" id="vaultPageState">Checking storage…</span>
           </div>
-          <div class="vault-page-button-row">
-            <button id="vaultPageLock" hidden type="button" class="modern-btn modern-btn-primary">Lock vault</button>
-            <a href="/settings#privacy-controls" class="modern-btn modern-btn-secondary" title="Leave this view without locking the vault">Close</a>
+          <div class="pv-inline">
+            <a href="/settings#privacy-controls" class="pv-quiet" title="Leave this view without locking the vault">Close</a>
+            <button id="vaultPageLock" hidden type="button" class="modern-btn modern-btn-secondary"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#locked"/></svg>Lock vault</button>
           </div>
         </header>
 
