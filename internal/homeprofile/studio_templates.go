@@ -1,8 +1,9 @@
 package homeprofile
 
 import (
-	"github.com/johnjallday/ori-agent/internal/workspace"
 	"slices"
+
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 func (s *Service) atRevision(p *workspace.HomeProfile) bool {

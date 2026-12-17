@@ -159,10 +159,12 @@ type HomeProfileMainApp struct {
 // HomeProfileTemplatesConsent is the owner's agreement that Ori may list one
 // application's templates folders. RevokedAt is Forget.
 type HomeProfileTemplatesConsent struct {
-	GrantedAt time.Time  `json:"granted_at"`
-	Source    string     `json:"source"`
-	OfferID   string     `json:"offer_id,omitempty"`
-	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	// Distinguishes two approvals within a clock tick; zero on older profiles.
+	GrantRevision int64      `json:"grant_revision,omitempty"`
+	GrantedAt     time.Time  `json:"granted_at"`
+	Source        string     `json:"source"`
+	OfferID       string     `json:"offer_id,omitempty"`
+	RevokedAt     *time.Time `json:"revoked_at,omitempty"`
 }
 
 // HomeProfileTemplate is one listed template: a display name, its kind and its

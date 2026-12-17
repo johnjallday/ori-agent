@@ -516,38 +516,38 @@ export function interview(panel) {
     body.addEventListener('input', () => {
       dirty = true;
     });
-    const go = async direction => {
-      if (busy) return;
-      try {
+    const go = direction =>
+      run(async () => {
         const confirming = !step && direction === 1;
-        if (confirming && !draft()) return;
-        if (confirming || (read && (direction === 1 || dirty))) {
-          const answer = confirming ? { confirm: true } : { [step]: read() };
-          busy = true;
-          form.inert = true;
+        if (confirming && !draft()) return false;
+        if (confirming || (read && (direction === 1 || (direction === 0 && dirty)))) {
+          let answer;
+          try {
+            answer = confirming ? { confirm: true } : { [step]: read() };
+          } catch (error) {
+            if (!direction) {
+              info.replaceChildren(
+                error.message + ' ',
+                action('Leave without this edit', () => dialog.close())
+              );
+              return false;
+            }
+            throw error;
+          }
           panel.view = await panel.post('/studio', { if_revision: panel.view.revision, ...answer });
         }
         if (confirming) {
           panel.defaultsDraft = null;
           panel.status('Studio preferences confirmed.');
+        }
+        if (confirming || !direction) {
           dialog.close();
-        } else if (!direction) dialog.close();
-        else {
-          index = editing ? resumeStep(answers()) : index + direction;
-          editing = false;
-          draw();
+          return false;
         }
-      } catch (error) {
-        info.textContent = error.message;
-        if (error.status === 409) {
-          footer.replaceChildren(action('Close and reload', () => location.reload()));
-        }
-      } finally {
-        form.inert = false;
-        busy = false;
-      }
-    };
-    if (index && !editing) footer.append(action('Back', () => go(-1)));
+        index = editing ? resumeStep(answers()) : index + direction;
+        editing = false;
+      });
+    if (index || editing) footer.append(action('Back', () => go(-1)));
     footer.append(action(!step && !draft() ? 'Close' : 'Finish later', () => go(0)));
     if (read || draft()) {
       const next = node(

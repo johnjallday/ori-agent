@@ -82,7 +82,14 @@ func profileToolFixture() *workspace.HomeProfile {
 }
 
 func TestHomeProfileReadTool_OnlyTheBoundManagerReadsTheSameFactsAsItsContext(t *testing.T) {
-	file, home := profileToolHome(t, profileToolFixture())
+	profile := profileToolFixture()
+	profile.StudioDraft = &workspace.StudioDraft{Goal: &workspace.StudioGoal{Text: "unconfirmed goal"}}
+	profile.Studio = &workspace.StudioPreferences{
+		Templates: workspace.StudioTemplates{Mode: "preferred", Picks: []workspace.StudioPick{{Key: "catalog-opaque", Use: "string arrangements"}}},
+		Resources: workspace.StudioResources{Items: []string{"kits"}},
+		Goal:      workspace.StudioGoal{Text: "Finish the EP"},
+	}
+	file, home := profileToolHome(t, profile)
 	available := true
 	provider := NewWorkspaceToolProvider(nil, file, home.ID)
 	provider.SetProjectLibraryEvidence(func(projectlibrary.Scope, *workspace.Workspace) bool { return available })
@@ -126,8 +133,11 @@ func TestHomeProfileReadTool_OnlyTheBoundManagerReadsTheSameFactsAsItsContext(t 
 	if facts.Defaults == nil || facts.Defaults.TempoBPM != 120 || facts.Defaults.TimeSignature != "4/4" || facts.Defaults.Source != "set by the owner" {
 		t.Fatalf("defaults = %s", output)
 	}
-	// Nothing beyond the context block: no hidden app, file name or receipt.
-	for _, leak := range []string{"Ableton", "secret-request", ".RPP", ".RTrackTemplate", "revision", "request"} {
+	if facts.Studio == nil || facts.Studio.Goal != "Finish the EP" || len(facts.Studio.TemplateUses) != 1 || facts.Studio.TemplateUses[0] != "string arrangements" {
+		t.Fatalf("confirmed studio: %s", output)
+	}
+	// Nothing beyond the context block: no draft, catalog identity, hidden app, file name or receipt.
+	for _, leak := range []string{"unconfirmed goal", "catalog-opaque", "Ableton", "secret-request", ".RPP", ".RTrackTemplate", "revision", "request"} {
 		if strings.Contains(output, leak) {
 			t.Fatalf("the tool leaked %q: %s", leak, output)
 		}

@@ -1,0 +1,163 @@
+import { expect, test } from '@playwright/test';
+import { openSongsList } from './helpers/music-home-songs';
+
+// Opt-in, disposable local servers only. Stage Music and its project plugin,
+// two fixture applications and tests/fixtures/resource-studio/reaper-folders
+// under the sandbox HOME. For 'existing', import the portable Home exported by
+// TestExportHomeSongsDialogFixture with ORI_STUDIO_SETUP_FIXTURE=1. Reuse the
+// same server data after restarting for 'restart'. 'fresh' needs an empty Base
+// inventory, not the other server's sandbox.
+const scenario = process.env.ORI_STUDIO_SETUP_CASE;
+const shots = process.env.ORI_STUDIO_SETUP_SHOTS || 'test-results/music-studio-setup';
+const goal = 'Finish the harmonies on the EP';
+const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+
+test.skip(
+  !['existing', 'restart', 'fresh'].includes(scenario || ''),
+  'isolated studio setup demo only'
+);
+
+test('Music Manager: studio setup, review and session suggestion', async ({
+  page,
+  request,
+  baseURL
+}) => {
+  expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
+  const fresh = scenario === 'fresh';
+  const get = async (url: string) => {
+    const response = await request.get(url);
+    expect(response.ok(), url).toBeTruthy();
+    return response.json();
+  };
+  async function post(url: string, data: object) {
+    const response = await request.post(url, { data, headers });
+    expect(response.ok(), url).toBeTruthy();
+    return response.json();
+  }
+  let id = 'songs-home';
+  if (fresh) {
+    expect((await get('/api/workspaces')).folders).toHaveLength(0);
+    const template = (await get('/api/workspaces/group-templates')).group_templates.find(
+      (t: any) => t.provider?.plugin_id === 'music-project-management'
+    );
+    const input = {
+      group_template_id: template.id,
+      revision: template.revision,
+      name: 'New Music Base'
+    };
+    const review = await post('/api/workspaces/group-templates/review', input);
+    const created = await post('/api/workspaces/group-templates/commit', {
+      ...input,
+      group_review_token: review.group_template_review.review_token,
+      idempotency_key: 'studio-setup-fresh'
+    });
+    id = created.group_template.home_workspace_id;
+    await page.setViewportSize({ width: 375, height: 770 });
+    await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
+  }
+  const slug = (await get('/api/workspaces')).folders.find((f: any) => f.id === id).folder_slug;
+  const base = `/workspaces/${slug}`;
+  const api = `/api/workspaces/${id}/assistant-program/profile`;
+  const commits: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST') commits.push(new URL(r.url()).pathname);
+  });
+  const shot = async (name: string) => {
+    const dialog = page.locator('.studio-interview[open]').last();
+    if (await dialog.isVisible())
+      expect(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: `${shots}/${scenario}-${name}.png` });
+  };
+  const wizard = page.locator('dialog.studio-interview').first();
+  const click = async (name: string) =>
+    page.getByRole('button', { name, exact: true }).last().click();
+  const files = () => page.goto(base + '?view=files', { waitUntil: 'domcontentloaded' });
+  await files();
+  if (scenario === 'restart') {
+    await expect(page.locator('[data-assistant-program-entry]')).toBeVisible();
+    await expect(page.locator('[data-studio-setup]')).toHaveCount(0);
+    await page.goto(base + '/assistant#homeProfilePanel');
+    await expect(page.locator('#studioSetup')).toContainText(goal);
+    await expect(page.locator('#studioSetup')).toContainText('Vocals');
+    await shot('settings');
+    await files();
+    const list = await openSongsList(page);
+    await expect(list.locator('#projectLibraryRows tr')).toHaveCount(8);
+    await list.getByRole('button', { name: 'Inspect Glass Hours' }).click();
+    await list.getByRole('tab', { name: 'Sessions' }).click();
+    await click('Plan a session');
+    const plan = page.getByRole('dialog', { name: 'Plan a studio session' });
+    await expect(plan.getByLabel('Session goal')).toHaveValue(goal);
+    await expect(plan).toContainText('Suggested from Your studio.');
+    await shot('session');
+    await plan.getByRole('button', { name: 'Cancel' }).click();
+    expect(commits.filter(p => p.includes('/templates/') || p.includes('/goals/'))).toEqual([]);
+    return;
+  }
+  await expect(page.locator('[data-studio-setup]')).toBeVisible();
+  await shot('files');
+  await click('Set up your studio');
+  await click('Detect DAWs');
+  const daw = wizard.getByRole('checkbox', { name: /REAPER/ });
+  await expect(wizard).toContainText(fresh ? 'Detected' : 'Suggested · most songs');
+  await expect(daw).not.toBeChecked();
+  await daw.check();
+  await wizard.getByLabel('Primary DAW').selectOption('reaper');
+  await shot('daws');
+  await click('Next');
+  await click('Review template access');
+  await expect(page.locator('.home-profile-dialog')).toContainText('ProjectTemplates');
+  await shot('review-access');
+  if (fresh) {
+    await click('Not now');
+    await wizard.getByRole('radio', { name: 'I start from scratch' }).check();
+    await shot('declined');
+  } else {
+    await click('Read templates');
+    await wizard.getByRole('radio', { name: 'Choose project templates' }).check();
+    await wizard.getByRole('checkbox', { name: 'Vocals' }).check();
+    await wizard.getByRole('textbox', { name: 'Use for' }).fill('Stacked harmony parts');
+    await shot('picked');
+    await click('Finish later');
+    await expect(wizard).toHaveCount(0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await click('Resume studio setup');
+  }
+  if (fresh) await click('Next');
+  await expect(wizard).toContainText('What do you reach for?');
+  await wizard.getByRole('checkbox', { name: fresh ? 'No preference' : 'Loops' }).check();
+  await click('Next');
+  await expect(wizard).toContainText('How do you like to work?');
+  if (fresh) await wizard.getByRole('checkbox', { name: 'No preference' }).check();
+  else {
+    await wizard.getByLabel('Workflow').fill('Record chorus vocals first');
+    await wizard.getByLabel('Tempo').fill('92');
+    await wizard.getByLabel('Sample rate').selectOption('48000');
+  }
+  await shot('workflow');
+  await click('Next');
+  await expect(wizard).toContainText('What would you like to accomplish?');
+  if (fresh) await wizard.getByRole('checkbox', { name: 'No preference' }).check();
+  else await wizard.getByLabel('My goal').fill('Record the EP');
+  await click('Next');
+  await expect(wizard).toContainText('Does this sound right?');
+  if (!fresh) {
+    await click('Edit Goal');
+    await wizard.getByLabel('My goal').fill(goal);
+    await click('Review');
+    await expect(wizard).toContainText(goal);
+  }
+  await shot('review');
+  expect((await get(api)).studio_answers).toBeUndefined();
+  await click('Confirm studio');
+  await expect(wizard).toHaveCount(0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-assistant-program-entry]')).toBeVisible();
+  await expect(page.locator('[data-studio-setup]')).toHaveCount(0);
+  const saved = await get(api);
+  expect(saved.profile.studio_draft).toBeUndefined();
+  expect(saved.studio_answers.templates.mode).toBe(fresh ? 'scratch' : 'preferred');
+  if (fresh) expect(saved.profile.templates).toBeUndefined();
+  expect(commits.filter(p => p.endsWith('/templates/commit'))).toHaveLength(fresh ? 0 : 1);
+  expect(commits.filter(p => p.includes('song-details') || p.includes('/roots/'))).toEqual([]);
+});

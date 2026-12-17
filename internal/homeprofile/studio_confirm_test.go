@@ -2,9 +2,10 @@ package homeprofile
 
 import (
 	"errors"
-	"github.com/johnjallday/ori-agent/internal/workspace"
 	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 func TestStudioConfirmationUsesCanonicalRowsAndOnlyConfirmedIntent(t *testing.T) {

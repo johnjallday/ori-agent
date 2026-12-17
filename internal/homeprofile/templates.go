@@ -140,9 +140,9 @@ func templatesReviewID(homeID string, app TemplatesApp, profile *workspace.HomeP
 	consent := "none"
 	if profile != nil && profile.Templates != nil && profile.Templates.Consent != nil {
 		record := profile.Templates.Consent
-		consent = "granted:" + record.GrantedAt.UTC().Format(time.RFC3339Nano)
+		consent = fmt.Sprintf("granted:%d:%s", record.GrantRevision, record.GrantedAt.UTC().Format(time.RFC3339Nano))
 		if record.RevokedAt != nil {
-			consent = "revoked:" + record.RevokedAt.UTC().Format(time.RFC3339Nano)
+			consent = fmt.Sprintf("revoked:%d:%s", record.GrantRevision, record.RevokedAt.UTC().Format(time.RFC3339Nano))
 		}
 	}
 	sum := sha256.Sum256([]byte(strings.Join(append([]string{"home-profile-templates", homeID, app.AppID, consent}, app.Folders...), "\x00")))
@@ -269,7 +269,7 @@ func grantTemplatesConsent(profile *workspace.HomeProfile, source, offerID strin
 	if profile.Templates.Consent.Active() {
 		return
 	}
-	profile.Templates.Consent = &workspace.HomeProfileTemplatesConsent{GrantedAt: now, Source: source, OfferID: offerID}
+	profile.Templates.Consent = &workspace.HomeProfileTemplatesConsent{GrantRevision: profile.Revision + 1, GrantedAt: now, Source: source, OfferID: offerID}
 }
 
 // applyTemplatesRead stores one read under the consent already on the record:

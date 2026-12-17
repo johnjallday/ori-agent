@@ -2,8 +2,9 @@ package homeprofile
 
 import (
 	"errors"
-	"github.com/johnjallday/ori-agent/internal/workspace"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 func (f *fixture) studio(rev int64, input StudioInput) (View, error) {
@@ -87,6 +88,11 @@ func TestStudioPickBindsConsentAndSource(t *testing.T) {
 	}
 	if _, err = f.studio(v.Revision, pick); !errors.Is(err, ErrChanged) || len(f.factsCalls) != 2 {
 		t.Fatalf("old pick: %v, reads %v", err, f.factsCalls)
+	}
+	// Same name, file, modification time and clock tick, but a new grant.
+	v, err = f.commit(f.review().ReviewID)
+	if err != nil || v.StudioListing.Matches(pick.Templates.Picks) {
+		t.Fatal("revived a revoked pick", err)
 	}
 }
 

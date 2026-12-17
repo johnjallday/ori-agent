@@ -109,7 +109,13 @@ func (d *StudioDraft) validate() error {
 		}
 	}
 	if w := d.Workflow; w != nil {
-		if w.NoPreference != w.Empty() || !homeProfileLine(w.Approach, 240, true) || !homeProfileLine(w.Genres, 120, true) || !homeProfileLine(w.Naming, 120, true) || !homeProfileLine(w.Location, 120, true) || strings.ContainsAny(w.Location, `/\`) || !homeProfileLine(w.TimeSignature, 16, true) || (w.TempoBPM != 0 && (w.TempoBPM < HomeProfileMinTempo || w.TempoBPM > HomeProfileMaxTempo)) || (w.SampleRateHz != 0 && !containsInt(HomeProfileSampleRates, w.SampleRateHz)) || (w.BitDepth != 0 && !containsInt(HomeProfileBitDepths, w.BitDepth)) {
+		if w.NoPreference != w.Empty() || !homeProfileLine(w.Approach, 240, true) ||
+			!homeProfileLine(w.Genres, 120, true) || !homeProfileLine(w.Naming, 120, true) ||
+			!homeProfileLine(w.Location, 120, true) || strings.ContainsAny(w.Location, `/\`) ||
+			!homeProfileLine(w.TimeSignature, 16, true) ||
+			(w.TempoBPM != 0 && (w.TempoBPM < HomeProfileMinTempo || w.TempoBPM > HomeProfileMaxTempo)) ||
+			(w.SampleRateHz != 0 && !containsInt(HomeProfileSampleRates, w.SampleRateHz)) ||
+			(w.BitDepth != 0 && !containsInt(HomeProfileBitDepths, w.BitDepth)) {
 			return invalidHomeProfile("studio workflow")
 		}
 	}

@@ -129,26 +129,44 @@ func TestExportHomeSongsDialogFixture(t *testing.T) {
 	doc.Scans = []Scan{{ID: "listed", RootID: "songs", RootRevision: 1, RootDigest: strings.Repeat("0", 64), ResultDigest: strings.Repeat("0", 64), Status: "complete", StartedAt: now, FinishedAt: &now}}
 	doc.Readings = []FolderReading{{SchemaVersion: readingSchemaVersion, RootID: "songs", Revision: 1,
 		Rulings: []Ruling{{Branch: "Albums", Verdict: VerdictKept, GroupLevel: 1, ConfirmedAt: now}}}}
+	// The studio interview needs a mixed library, without prior song learning
+	// or any linked workspaces. Keep the existing dialog fixture unchanged.
+	interview := os.Getenv("ORI_STUDIO_SETUP_FIXTURE") == "1"
+	songs := homeSongsDialogFixtureSongs
+	if interview {
+		songs = songs[:8]
+	}
 	var linked []string
-	for i, song := range homeSongsDialogFixtureSongs {
+	for i, song := range songs {
 		rel := filepath.Join("Albums", song.group, song.name)
 		if song.group == "" {
 			rel = song.name // loose in the linked folder, under no album
 		}
 		dir := filepath.Join(source, rel)
-		file := song.name + ".rpp"
+		file, format := song.name+".rpp", "reaper"
+		if interview {
+			song.setUp, song.noFacts = false, true
+			if i == len(songs)-1 {
+				file, format = song.name+".logicx", "logic"
+			}
+		}
 		if err = os.MkdirAll(dir, 0o750); err != nil {
 			t.Fatal(err)
 		}
 		body := []byte("<REAPER_PROJECT 0.1 \"7.27\" 0\n>\n")
-		if err = os.WriteFile(filepath.Join(dir, file), body, 0o600); err != nil {
+		if format == "logic" {
+			err = os.Mkdir(filepath.Join(dir, file), 0o750)
+		} else {
+			err = os.WriteFile(filepath.Join(dir, file), body, 0o600)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		saved := now.Add(-time.Duration(song.daysAgo)*24*time.Hour - time.Duration(i)*time.Minute)
 		if err = os.Chtimes(filepath.Join(dir, file), saved, saved); err != nil {
 			t.Fatal(err)
 		}
-		observed := Observation{RootID: "songs", RelativeFolder: rel, FileIdentity: identity(dir), Format: "reaper",
+		observed := Observation{RootID: "songs", RelativeFolder: rel, FileIdentity: identity(dir), Format: format,
 			Alternates: []string{file}, ScanID: "listed", ScannedAt: now, FileModifiedAt: saved, Availability: "available"}
 		if !song.noFacts {
 			observed.Facts = &ObservedFacts{
@@ -184,6 +202,9 @@ func TestExportHomeSongsDialogFixture(t *testing.T) {
 	}
 	if err = folders.Update(home.ID, func(ws *workspace.Workspace) error {
 		s := ws.GetAssistantProgramState()
+		if interview {
+			s.SongDetailsConsent = nil
+		}
 		s.ProjectLibrary = data
 		s.LinkedProjectIDs = linked
 		ws.SetAssistantProgramState(s)

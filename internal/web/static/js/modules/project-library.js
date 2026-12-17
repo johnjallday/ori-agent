@@ -8212,8 +8212,8 @@ export class ProjectLibraryPanel {
       fields.append(
         node(
           'p',
-          'Suggested from Your studio. Edit it for this song before review.',
-          'project-library-help'
+          'project-library-help',
+          'Suggested from Your studio. Edit it for this song before review.'
         )
       );
     }
