@@ -108,7 +108,9 @@ async function start(hq, key, dialog) {
   if (key === 'email') return location.assign('/?setup=email');
   if (key === 'files') {
     const trigger = document.getElementById('cockpitQuickSetup');
-    if (!trigger || trigger.hidden)
+    // A completed setup leaves the toolbar but can still be reviewed here.
+    const pa = window.PersonalAssistantPanel?._state?.personalAssistant;
+    if (!trigger || pa?.state !== 'active' || pa.hq_workspace_id !== hq)
       throw new Error('Quick setup is unavailable. Use Home → Files to choose a folder.');
     dialog.close();
     trigger.click();

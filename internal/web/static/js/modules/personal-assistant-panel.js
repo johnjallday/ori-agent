@@ -2214,7 +2214,8 @@ function close(options = {}) {
   window.PersonalAssistantTranscript?.closed?.();
   state.els.panel.hidden = true;
   state.els.launcher.setAttribute('aria-expanded', 'false');
-  const trigger = state.lastTrigger;
+  // A one-time action such as Quick setup can disappear while the drawer is open.
+  const trigger = state.lastTrigger?.hidden ? state.els.launcher : state.lastTrigger;
   state.lastTrigger = null;
   if (options?.restoreFocus !== false) restoreAssistantPanelFocus(trigger, document);
   try {

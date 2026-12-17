@@ -455,6 +455,9 @@ type Workspace struct {
 	DownloadsDirectoryID string `json:"downloads_directory_id,omitempty"`
 	// EverydayFolder selects inert Home artwork only, never a Files surface.
 	EverydayFolder string `json:"everyday_folder,omitempty"`
+	// QuickSetupReadyFolder is a Home display hint for a completed folder,
+	// including an existing workspace reused without a Quick setup hire.
+	QuickSetupReadyFolder string `json:"quick_setup_ready_folder,omitempty"`
 
 	// Status is the current state of the workspace.
 	Status WorkspaceStatus `json:"status,omitempty"`
