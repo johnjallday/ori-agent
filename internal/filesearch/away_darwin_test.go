@@ -3,6 +3,7 @@ package filesearch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,6 +30,42 @@ func TestAwayScopeHonorsExclusionsWithoutLoadingLibraryText(t *testing.T) {
 	}
 	if _, err := f.AwayRoot(ctx, "local", "documents", []string{f.home}); !errors.Is(err, ErrOverlap) {
 		t.Fatal(err)
+	}
+}
+
+func TestAwayInventoryRechecksEvenEmptyDirectories(t *testing.T) {
+	f := setup(t)
+	must(t, os.MkdirAll(filepath.Join(f.docs, "one", "two"), 0700))
+	root, err := f.AwayRoot(t.Context(), "local", "documents", nil)
+	must(t, err)
+	checks := 0
+	_, err = root.Inventory(t.Context(), func() bool { checks++; return checks < 3 }, func([]AwayFile) error { t.Error("unexpected files"); return nil })
+	if !errors.Is(err, ErrLink) || checks != 3 {
+		t.Fatal(err, checks)
+	}
+}
+
+func TestAwayInventoryBeyondSearchSnapshot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("creates 25,001 APFS files")
+	}
+	f := setup(t)
+	for i := range 25001 {
+		must(t, os.WriteFile(filepath.Join(f.docs, fmt.Sprintf("note-%05d.md", i)), nil, 0600))
+	}
+	root, err := f.AwayRoot(t.Context(), "local", "documents", nil)
+	must(t, err)
+	total := 0
+	_, err = root.Inventory(t.Context(), func() bool { return true }, func(batch []AwayFile) error {
+		if len(batch) > 64 {
+			t.Fatal("unbounded batch", len(batch))
+		}
+		total += len(batch)
+		return nil
+	})
+	must(t, err)
+	if total != 25001 {
+		t.Fatal(total)
 	}
 }
 

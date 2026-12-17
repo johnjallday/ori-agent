@@ -130,6 +130,9 @@ func (s *Service) offer(ctx context.Context, owner, key string) Folder {
 }
 
 func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error) {
+	// Include time spent waiting for the lock and validating the selection
+	// when looking for input after the confirmation gesture.
+	confirmed := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v View
@@ -176,7 +179,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if err = s.save(ctx, owner, run); err != nil {
 			return v, err
 		}
-		s.start(owner, run)
+		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()
 	case "resume":
 		if run.State != "paused" || (s.worker != nil && s.worker.id != run.ID) {
@@ -185,8 +188,17 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if s.worker != nil {
 			s.worker.stop()
 		}
+		// An unavailable selection at resume is terminal for this run,
+		// even if a drive reconnects during the quiet period.
+		for _, sel := range run.Selected {
+			if _, ok := s.current(ctx, owner, sel); !ok {
+				if err = s.skip(ctx, owner, run.ID, sel); err != nil {
+					return v, err
+				}
+			}
+		}
 		run.State, run.Reason = "waiting", "Waiting for a quiet Mac."
-		s.start(owner, run)
+		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()
 	case "forget":
 		if s.worker != nil && s.worker.id == run.ID {
@@ -205,6 +217,11 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if s.worker != nil && s.worker.id == run.ID {
 			s.worker.stop()
 			s.worker = nil
+		}
+		// An interrupted inventory can have staging rows but no published
+		// coverage yet. These aren't saved findings and must not outlive it.
+		if _, err = s.db.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner=?`, owner); err != nil {
+			return v, err
 		}
 		if _, err = s.db.ExecContext(ctx, `DELETE FROM away_sessions WHERE owner=?`, owner); err != nil {
 			return v, err

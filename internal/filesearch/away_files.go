@@ -18,9 +18,15 @@ type AwayFile struct {
 
 func (a AwayRoot) source() Source { return Source{root: a.Path, witness: a.Witness} }
 
-func (a AwayRoot) Inventory(ctx context.Context, current func() bool) ([]AwayFile, error) {
-	var files []AwayFile
-	err := walkExcept(ctx, a.source(), a.Exclude, true, func(batch []entry) error {
+type awayWalk struct {
+	current     func() bool
+	unavailable int
+}
+
+func (a AwayRoot) Inventory(ctx context.Context, current func() bool, publish func([]AwayFile) error) (int, error) {
+	walk := &awayWalk{current: current}
+	err := walkAway(ctx, a.source(), a.Exclude, walk, func(batch []entry) error {
+		files := make([]AwayFile, 0, len(batch))
 		if !current() {
 			return ErrLink
 		}
@@ -34,9 +40,9 @@ func (a AwayRoot) Inventory(ctx context.Context, current func() bool) ([]AwayFil
 			_, f.Changed, _ = libraryReadContext(ctx, a.source(), f.document(), false)
 			files = append(files, f)
 		}
-		return nil
+		return publish(files)
 	})
-	return files, err
+	return walk.unavailable, err
 }
 
 func (f AwayFile) document() libraryFile {
@@ -52,6 +58,7 @@ func (a AwayRoot) Current(ctx context.Context, f AwayFile) bool {
 }
 
 type Observation struct {
+	Checked  string   `json:"checked,omitempty"`
 	Status   string   `json:"status"`
 	Category string   `json:"category,omitempty"`
 	Edition  string   `json:"edition,omitempty"`

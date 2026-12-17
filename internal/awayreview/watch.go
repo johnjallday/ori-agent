@@ -81,14 +81,14 @@ func (w *worker) set(state, reason string) {
 }
 func (w *worker) stop() { w.cancel(); <-w.done }
 
-func (s *Service) start(owner string, run session) {
+func (s *Service) start(owner string, run session, confirmed time.Time) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &worker{id: run.ID, state: "waiting", reason: run.Reason, cancel: cancel, done: make(chan struct{})}
 	s.worker = w
 	go func() {
 		defer close(w.done)
 		defer cancel()
-		s.watch(ctx, w, owner, run)
+		s.watch(ctx, w, owner, run, confirmed)
 	}()
 }
 
@@ -111,8 +111,7 @@ func (s *Service) beginRead(ctx context.Context, owner string, run session) (cha
 // watch stays responsive to system-wide user input even while ps, the
 // directory walk, a parser or the database is blocked. Only an explicit
 // resume creates a new input baseline. Never schedule a wake-up.
-func (s *Service) watch(ctx context.Context, w *worker, owner string, run session) {
-	started := time.Now()
+func (s *Service) watch(ctx context.Context, w *worker, owner string, run session, started time.Time) {
 	poll := time.NewTicker(150 * time.Millisecond)
 	defer poll.Stop()
 	checks := make(chan sample, 1)
@@ -185,7 +184,7 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 		switch {
 		case !gate.Known || gate.Fenced || s.host.Busy == nil:
 			reason = "Ori activity check unavailable."
-		case s.host.Busy() || (done == nil && gate.Active > 0) || (done != nil && gate.Active > 1):
+		case s.host.Busy() || (done == nil && gate.Active > gate.ReadRequests) || (done != nil && gate.Active > gate.ReadRequests+1):
 			reason = "Waiting for other Ori work to finish."
 		case !cpu.last.IsZero() && now.Sub(cpu.last) > 5*time.Second:
 			reason = "Waiting for fresh Mac checks."

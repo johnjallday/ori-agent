@@ -31,6 +31,23 @@ func fixture(t *testing.T) (*Service, *Scope) {
 	return s, scope
 }
 
+func TestAwayDismissAfterInterruptedInventory(t *testing.T) {
+	s, _ := fixture(t)
+	if err := s.save(t.Context(), "me", session{ID: "run", State: "waiting"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stage(t.Context(), "me", "documents", []filesearch.AwayFile{{Path: "draft.txt"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Do(t.Context(), "me", Request{Action: "dismiss", Revision: s.revision}); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := s.db.QueryRow(`SELECT count(*) FROM away_inventory`).Scan(&left); err != nil || left != 0 {
+		t.Fatal(left, err)
+	}
+}
+
 func TestOneExactConfirmation(t *testing.T) {
 	s, scope := fixture(t)
 	do := func(r Request) (View, error) { return s.Do(t.Context(), "me", r) }

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 )
@@ -42,6 +43,31 @@ func (s *Service) current(ctx context.Context, owner string, sel Selection) (fil
 	return scope.Root, err == nil && scope.proof(owner, sel.Key) == sel.Proof
 }
 
+// Each batch uses its own short transaction. Never hold the app's single
+// SQLite connection across access checks, filesystem I/O or parsing.
+func (s *Service) stage(ctx context.Context, owner, key string, files []filesearch.AwayFile) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	put, err := tx.PrepareContext(ctx, `INSERT INTO away_inventory(owner,path,version,modified,family) VALUES(?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = put.Close() }()
+	for _, f := range files {
+		version, err := json.Marshal(f)
+		if err != nil {
+			return err
+		}
+		if _, err = put.ExecContext(ctx, owner, f.Path, string(version), f.Modified, family(key, f.Path)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // Publish one immutable work list for this session and folder. A crash
 // before commit has not begun any content reads; a crash afterwards never
 // substitutes a later listing (or another version at the same path).
@@ -59,7 +85,24 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 		return false, s.skip(ctx, owner, id, sel)
 	}
 	current := func() bool { _, ok := s.current(ctx, owner, sel); return ok }
-	files, err := root.Inventory(ctx, current)
+	// One worker per profile. Discard any uncommitted staging from a crash.
+	const clearStage = `DELETE FROM away_inventory WHERE owner=?`
+	if _, err = s.db.ExecContext(ctx, clearStage, owner); err != nil {
+		return false, err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, _ = s.db.ExecContext(cleanup, clearStage, owner)
+	}()
+	var stageErr error
+	unavailable, err := root.Inventory(ctx, current, func(files []filesearch.AwayFile) error {
+		stageErr = s.stage(ctx, owner, sel.Key, files)
+		return stageErr
+	})
+	if stageErr != nil {
+		return false, stageErr
+	}
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
@@ -76,26 +119,18 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 	defer func() { _ = tx.Rollback() }()
 	// Only a successful observation at this exact depth, including ctime,
 	// can be reused. A previous content grant cannot enrich a metadata run.
-	put, err := tx.PrepareContext(ctx, `INSERT INTO away_files(owner,scope,path,contents,version,modified,run,family,priority,result,reused)
-	 VALUES(?,?,?,?,?,?,?,?,?,'',0) ON CONFLICT(owner,scope,path,contents) DO UPDATE SET
+	// Preserve partial evidence for inspection until a retry replaces it.
+	_, err = tx.ExecContext(ctx, `INSERT INTO away_files(owner,scope,path,contents,version,modified,run,family,priority,result,reused)
+	 SELECT owner,?,path,?,version,modified,?,family,?,'',0 FROM away_inventory WHERE owner=?
+	 ON CONFLICT(owner,scope,path,contents) DO UPDATE SET
 	 run=excluded.run,version=excluded.version,modified=excluded.modified,family=excluded.family,
 	 priority=CASE WHEN version<>excluded.version THEN ? WHEN priority=? THEN ? ELSE ? END,
-	 result=CASE WHEN version=excluded.version AND priority=? THEN result ELSE '' END,
-	 reused=(version=excluded.version AND priority=?)`)
+	 result=CASE WHEN version=excluded.version THEN result ELSE '' END,
+	 reused=(version=excluded.version AND priority=?)`, sel.Proof, sel.Contents, id, newFile, owner, newFile, finished, finished, unfinished, finished)
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = put.Close() }()
-	for _, f := range files {
-		version, err := json.Marshal(f)
-		if err != nil {
-			return false, err
-		}
-		if _, err = put.ExecContext(ctx, owner, sel.Proof, f.Path, sel.Contents, string(version), f.Modified, id, family(sel.Key, f.Path), newFile, newFile, finished, finished, unfinished, finished, finished); err != nil {
-			return false, err
-		}
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO away_coverage(owner,scope,run,problem) VALUES(?,?,?,?)`, owner, sel.Proof, id, problem); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO away_coverage(owner,scope,run,problem,unavailable) VALUES(?,?,?,?,?)`, owner, sel.Proof, id, problem, unavailable); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
@@ -163,6 +198,7 @@ func (s *Service) reviewFolder(ctx context.Context, owner, id string, sel Select
 			case "skipped", "unreadable", "partial":
 				status = retryNextTime
 			}
+			result.Checked = time.Now().UTC().Format(time.RFC3339Nano)
 			data, err := json.Marshal(result)
 			if err != nil {
 				return err
@@ -180,7 +216,7 @@ func (s *Service) forget(ctx context.Context, owner string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, q := range []string{`DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`} {
+	for _, q := range []string{`DELETE FROM away_inventory WHERE owner=?`, `DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`} {
 		if _, err = tx.ExecContext(ctx, q, owner); err != nil {
 			return err
 		}

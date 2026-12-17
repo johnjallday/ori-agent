@@ -246,9 +246,14 @@ export function awayPanel(host) {
           row.append(
             node(
               'p',
-              `${p.total - p.remaining} of ${p.total} checked · ${p.reused} reused · ${p.remaining} remaining · ${p.incomplete} partial, skipped or failed`
+              `${p.total - p.remaining} of ${p.total} checked · ${p.reused} reused · ${p.remaining} remaining`
             )
           );
+          if (p.incomplete)
+            row.append(node('p', `${p.incomplete} partial, skipped or failed during review.`));
+          if (p.unavailable)
+            row.append(node('p', `${p.unavailable} offline items skipped before review.`));
+          if (p.stale) row.append(node('p', `${p.stale} no longer available on this page.`));
           if (p.warning) row.append(node('p', p.warning));
         } else if (!f.problem && !records) row.append(node('p', 'Not yet listed'));
         if (f.findings?.length) {

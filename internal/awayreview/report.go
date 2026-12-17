@@ -2,9 +2,7 @@ package awayreview
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/filesearch"
@@ -29,22 +27,25 @@ func (s *Service) related(ctx context.Context, owner, proof, id string, root fil
 	if stem == "" {
 		return "", nil
 	}
-	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT version FROM away_files WHERE owner=? AND scope=? AND run=? AND family=? AND path<>? AND priority>=? LIMIT 1`, owner, proof, id, stem, path, finished).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
+	rows, err := s.db.QueryContext(ctx, `SELECT version FROM away_files WHERE owner=? AND scope=? AND run=? AND family=? AND path<>? AND priority>=?`, owner, proof, id, stem, path, finished)
 	if err != nil {
 		return "", err
 	}
-	var peer filesearch.AwayFile
-	if err = json.Unmarshal([]byte(raw), &peer); err != nil {
-		return "", err
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var raw string
+		var peer filesearch.AwayFile
+		if err = rows.Scan(&raw); err != nil {
+			return "", err
+		}
+		if err = json.Unmarshal([]byte(raw), &peer); err != nil {
+			return "", err
+		}
+		if root.Current(ctx, peer) {
+			return peer.Path, nil
+		}
 	}
-	if !root.Current(ctx, peer) {
-		return "", nil
-	}
-	return peer.Path, nil
+	return "", rows.Err()
 }
 
 type record struct {
@@ -57,8 +58,8 @@ type record struct {
 // dismissal, not permission to enrich a shallower session from history.
 func (s *Service) records(ctx context.Context, owner, id, proof string, offset int) ([]record, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT version,run,result,contents,reused FROM away_files
-	 WHERE owner=? AND scope=? AND (run=? OR ?='') AND priority>=?
-	 ORDER BY modified DESC,path,contents DESC LIMIT ? OFFSET ?`, owner, proof, id, id, finished, pageSize+1, offset)
+	 WHERE owner=? AND scope=? AND ((run=? AND priority>=?) OR (?='' AND result<>''))
+	 ORDER BY modified DESC,path,contents DESC LIMIT ? OFFSET ?`, owner, proof, id, finished, id, pageSize+1, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +100,9 @@ func (s *Service) project(ctx context.Context, owner, id string, f *Folder, offs
 	for _, r := range list {
 		d := r.finding
 		if d.Status == "skipped" || !root.Current(ctx, r.file) {
+			if d.Status != "skipped" && f.Progress != nil {
+				f.Progress.Stale++
+			}
 			f.Findings = append(f.Findings, Finding{Observation: filesearch.Observation{Status: "skipped"}})
 			continue
 		}

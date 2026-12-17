@@ -65,7 +65,12 @@ func TestYieldDuringReadThenPauseOnReturn(t *testing.T) {
 				return ctx.Err()
 			},
 		}
-		s.start("me", session{ID: "run"})
+		poll, err := gate.EnterReadRequest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer poll()
+		s.start("me", session{ID: "run"}, time.Now())
 		defer s.Close()
 		advance := func(d time.Duration) { time.Sleep(d); synctest.Wait() }
 		advance(121 * time.Second)
@@ -79,7 +84,7 @@ func TestYieldDuringReadThenPauseOnReturn(t *testing.T) {
 		}
 		busy.Store(true)
 		advance(200 * time.Millisecond)
-		if canceled != 1 || gate.Snapshot().Active != 0 {
+		if canceled != 1 || gate.Snapshot().Active != 1 || gate.Snapshot().ReadRequests != 1 {
 			t.Fatal("review did not yield")
 		}
 		busy.Store(false)
@@ -90,6 +95,35 @@ func TestYieldDuringReadThenPauseOnReturn(t *testing.T) {
 			t.Fatalf("%s: reads=%d, canceled=%d", state, reads, canceled)
 		}
 	})
+}
+
+func TestInputDuringValidationAndRevocationAtResume(t *testing.T) {
+	s, scope := fixture(t)
+	sel := Selection{Key: "documents", Proof: scope.proof("me", "documents"), Contents: true}
+	// The last input was after confirmation, but before worker launch.
+	s.idle = func() time.Duration { return time.Second }
+	run := session{ID: "run", State: "waiting", Selected: []Selection{sel}}
+	if err := s.save(t.Context(), "me", run); err != nil {
+		t.Fatal(err)
+	}
+	s.start("me", run, time.Now().Add(-2*time.Second))
+	select {
+	case <-s.worker.done:
+	case <-time.After(time.Second):
+		t.Fatal("missed return during validation")
+	}
+	scope.Instance = "revoked"
+	if _, err := s.Do(t.Context(), "me", Request{Action: "resume", Revision: s.revision}); err != nil {
+		t.Fatal(err)
+	}
+	scope.Instance = "seat"
+	v, err := s.Do(t.Context(), "me", Request{Action: "view"})
+	if err != nil || v.Folders[0].Problem != revoked {
+		t.Fatal(v, err)
+	}
+	if allowed, err := s.inventory(t.Context(), "me", run.ID, sel); err != nil || allowed {
+		t.Fatal(allowed, err)
+	}
 }
 
 func TestReturnWhileWaitingAndRestart(t *testing.T) {

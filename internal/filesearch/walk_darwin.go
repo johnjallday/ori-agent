@@ -165,13 +165,27 @@ func walk(ctx context.Context, v Source, publish func([]entry) error) error {
 }
 
 func walkExcept(ctx context.Context, v Source, excluded []string, library bool, publish func([]entry) error) error {
-	q := []directory{{chain: v.witness}}
+	return walkFrom(ctx, v, excluded, library, publish, directory{chain: v.witness}, nil)
+}
+
+func walkAway(ctx context.Context, v Source, excluded []string, away *awayWalk, publish func([]entry) error) error {
+	return walkFrom(ctx, v, excluded, true, publish, directory{chain: v.witness}, away)
+}
+
+// Away streams to a private staging table instead of accumulating the
+// bounded search snapshot. Walk depth-first to bound open directories and
+// memory by depth rather than dropping the tail of a large directory.
+func walkFrom(ctx context.Context, v Source, excluded []string, library bool, publish func([]entry) error, start directory, away *awayWalk) error {
+	q := []directory{start}
 	seen, dirs, files, bytes := 0, 1, 0, 0
 	var incomplete error
 	first := true
 	for len(q) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if away != nil && !away.current() {
+			return ErrLink
 		}
 		d := q[0]
 		q = q[1:]
@@ -223,13 +237,16 @@ func walkExcept(ctx context.Context, v Source, excluded []string, library bool, 
 				if err := ctx.Err(); err != nil {
 					return err
 				}
+				if away != nil && !away.current() {
+					return ErrLink
+				}
 				names, readErr := dir.Readdirnames(64)
 				for _, name := range names {
 					if err := ctx.Err(); err != nil {
 						return err
 					}
 					seen++
-					if seen > 50000 {
+					if away == nil && seen > 50000 {
 						return ErrLimit
 					}
 					if strings.HasPrefix(name, ".") || library && workspace.ContainedEntryExcluded(name) {
@@ -253,6 +270,9 @@ func walkExcept(ctx context.Context, v Source, excluded []string, library bool, 
 						continue
 					}
 					if child.Dev != st.Dev || !eligible(&child) {
+						if away != nil && child.Flags&unix.SF_DATALESS != 0 {
+							away.unavailable++
+						}
 						continue
 					}
 					switch child.Mode & unix.S_IFMT {
@@ -260,12 +280,25 @@ func walkExcept(ctx context.Context, v Source, excluded []string, library bool, 
 						if skipDirectory(name) {
 							continue
 						}
-						if d.depth >= 32 || dirs >= 4096 {
+						if d.depth >= 32 || (away == nil && dirs >= 4096) {
 							incomplete = ErrLimit
 							continue
 						}
 						dirs++
-						q = append(q, directory{rel: rel, chain: d.chain + "/" + objectWitness(v.witness, &child), depth: d.depth + 1})
+						next := directory{rel: rel, chain: d.chain + "/" + objectWitness(v.witness, &child), depth: d.depth + 1}
+						if away == nil {
+							q = append(q, next)
+							continue
+						}
+						if e := walkFrom(ctx, v, excluded, library, publish, next, away); e != nil {
+							if !errors.Is(e, ErrLimit) && !errors.Is(e, ErrMissing) && !errors.Is(e, errUnreadable) {
+								return e
+							}
+							incomplete = e
+						}
+						if !away.current() {
+							return ErrLink
+						}
 					case unix.S_IFREG:
 						if child.Nlink != 1 {
 							continue
@@ -273,7 +306,7 @@ func walkExcept(ctx context.Context, v Source, excluded []string, library bool, 
 						r := regularEntry(dir, rel, d.chain, &child)
 						bytes += len(rel) + len(name) + len(folded(name)) + len(r.witness) + len(d.chain) + 96
 						files++
-						if files > 25000 || bytes > 16<<20 {
+						if away == nil && (files > 25000 || bytes > 16<<20) {
 							return ErrLimit
 						}
 						batch = append(batch, r)

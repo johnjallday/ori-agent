@@ -11,7 +11,7 @@ import (
 
 func TestReportFiltersReplacedFilesAndRevokedManager(t *testing.T) {
 	s, scope, docs := folderFixture(t)
-	for _, name := range []string{"Plan.txt", "Plan draft.txt"} {
+	for _, name := range []string{"Plan.txt", "Plan draft.txt", "Plan final.txt"} {
 		if err := os.WriteFile(filepath.Join(docs, name), []byte("Due 2030-03-01"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -39,10 +39,14 @@ func TestReportFiltersReplacedFilesAndRevokedManager(t *testing.T) {
 	if report := read("view"); !strings.Contains(report, "Due 2030-03-01") || !strings.Contains(report, `"related"`) || strings.Contains(report, docs) || strings.Contains(report, "Witness") {
 		t.Fatal(report)
 	}
+	// Stand in for two unhydrated iCloud items, not rows we may open.
+	if _, err := s.db.Exec(`UPDATE away_coverage SET unavailable=2 WHERE run='run'`); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(filepath.Join(docs, "Plan.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if report := read("view"); strings.Contains(report, "Plan.txt") || strings.Contains(report, `"related"`) || !strings.Contains(report, "skipped") {
+	if report := read("view"); strings.Contains(report, "Plan.txt") || strings.Count(report, `"related"`) != 2 || !strings.Contains(report, `"unavailable":2`) || !strings.Contains(report, `"stale":1`) || !strings.Contains(report, "skipped") {
 		t.Fatal(report)
 	}
 	scope.Manager = "new lead"

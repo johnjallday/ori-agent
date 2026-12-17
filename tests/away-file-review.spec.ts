@@ -61,7 +61,12 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
         .toBe(state);
     if (step === 'resume') {
       await expect(panel).toContainText('Ori restarted');
-      const before = (await view()).folders[0].progress;
+      const first = (await view()).folders[0];
+      const before = first.progress;
+      const checked = first.findings.find(
+        (f: { path: string }) => f.path === 'Contract.txt'
+      ).checked;
+      expect(checked).toBeTruthy();
       expect(before.remaining).toBeGreaterThan(0);
       expect(before.remaining).toBeLessThan(before.total);
       await unlink(marker);
@@ -72,6 +77,11 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
       await expect(panel).not.toContainText('Poster');
       const result = await view();
       expect(result.folders[0].progress).toMatchObject({ total: 301, remaining: 0, reused: 0 });
+      const completed = result.folders[0].findings.find(
+        (f: { path: string }) => f.path === 'Contract.txt'
+      );
+      expect(completed.checked).toBe(checked);
+      expect(result.folders[0].progress.incomplete).toBe(0);
       expect(result.folders[1].progress).toMatchObject({ total: 2, remaining: 0, reused: 2 });
       expect(result.folders[2].findings).toBeUndefined();
       await panel.getByText(/Skipped · folder/).scrollIntoViewIfNeeded();
@@ -128,6 +138,11 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
         { timeout: 180000, intervals: [1000] }
       )
       .toBeTruthy();
+    // The overlay has read the first block of the next document and
+    // cannot return it to the parser until the monitor cancels the read.
+    await expect
+      .poll(() => readFile(join(home, 'reading'), 'utf8').catch(() => ''))
+      .toBe('in flight');
     await writeFile(marker, 'input', { flag: 'wx' });
     await wait('paused');
     await expect(button('Resume')).toBeVisible({ timeout: 10000 });

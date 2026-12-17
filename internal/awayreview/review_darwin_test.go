@@ -114,7 +114,8 @@ func TestAwayFrozenInventoryAndLostManager(t *testing.T) {
 	}
 	var raw string
 	var count int
-	if err = s.db.QueryRow(`SELECT count(*),max(CASE WHEN path=? THEN result END) FROM away_files`, batch[0].Path).Scan(&count, &raw); err != nil || count != 130 || raw != `{"status":"skipped"}` {
+	var got filesearch.Observation
+	if err = s.db.QueryRow(`SELECT count(*),max(CASE WHEN path=? THEN result END) FROM away_files`, batch[0].Path).Scan(&count, &raw); err != nil || count != 130 || json.Unmarshal([]byte(raw), &got) != nil || got.Status != "skipped" || got.Checked == "" || len(got.Dates) != 0 {
 		t.Fatal(count, raw, err)
 	}
 	if ok, err := s.inventory(t.Context(), "me", "next", sel); err != nil || !ok {
@@ -134,7 +135,7 @@ func TestAwayFrozenInventoryAndLostManager(t *testing.T) {
 
 func TestAwayCanceledBeforeReadAndPartial(t *testing.T) {
 	s, scope, docs := folderFixture(t)
-	if err := os.WriteFile(filepath.Join(docs, "long.md"), []byte(strings.Repeat("read me ", 20000)), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(docs, "long.md"), []byte("Due 2032-10-02. "+strings.Repeat("read me ", 20000)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	sel := Selection{Key: "documents", Proof: scope.proof("me", "documents"), Contents: true}
@@ -150,5 +151,12 @@ func TestAwayCanceledBeforeReadAndPartial(t *testing.T) {
 	var got filesearch.Observation
 	if err := s.db.QueryRow(`SELECT result FROM away_files WHERE run='id'`).Scan(&raw); err != nil || json.Unmarshal([]byte(raw), &got) != nil || got.Status != "partial" {
 		t.Fatal(raw, err)
+	}
+	if ok, err := s.inventory(t.Context(), "me", "retry", sel); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	v, err := s.Do(t.Context(), "me", Request{Action: "records", Revision: s.revision})
+	if err != nil || len(v.Folders[0].Findings) != 1 || len(v.Folders[0].Findings[0].Dates) != 1 || v.Folders[0].Findings[0].Checked != got.Checked {
+		t.Fatal(v, err)
 	}
 }

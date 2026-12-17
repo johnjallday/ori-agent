@@ -100,7 +100,7 @@ func (b *ServerBuilder) initializeFileSearch() {
 			}, awayreview.Host{
 				Gate: b.resetWork, Busy: func() bool {
 					return b.taskExecutor == nil || b.mapActivityTracker == nil || b.folderAgentService == nil ||
-						b.taskExecutor.GetRunningTaskCount() != 0 || len(b.mapActivityTracker.Snapshot().Running) != 0 ||
+						b.taskExecutor.GetRunningTaskCount() != 0 || b.mapActivityTracker.Busy() ||
 						b.folderAgentService.AnyRunning() || (b.cliAgentExecutor != nil && b.cliAgentExecutor.RunningCount() != 0)
 				},
 			})

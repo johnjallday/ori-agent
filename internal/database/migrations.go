@@ -353,7 +353,10 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 				owner TEXT PRIMARY KEY, session TEXT NOT NULL);
 			CREATE TABLE IF NOT EXISTS away_coverage (
 				owner TEXT NOT NULL, scope TEXT NOT NULL, run TEXT NOT NULL, problem TEXT NOT NULL,
-				PRIMARY KEY(owner, scope));
+				unavailable INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner, scope));
+			CREATE TABLE IF NOT EXISTS away_inventory (
+				owner TEXT NOT NULL, path TEXT NOT NULL, version TEXT NOT NULL, modified INTEGER NOT NULL,
+				family TEXT NOT NULL, PRIMARY KEY(owner,path));
 			CREATE TABLE IF NOT EXISTS away_files (
 				owner TEXT NOT NULL, scope TEXT NOT NULL, path TEXT NOT NULL, contents INTEGER NOT NULL,
 				version TEXT NOT NULL, modified INTEGER NOT NULL, run TEXT NOT NULL, family TEXT NOT NULL,

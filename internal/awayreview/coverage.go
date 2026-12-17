@@ -7,16 +7,18 @@ import (
 )
 
 type Progress struct {
-	Total      int    `json:"total"`
-	Remaining  int    `json:"remaining"`
-	Reused     int    `json:"reused"`
-	Incomplete int    `json:"incomplete"`
-	Warning    string `json:"warning,omitempty"`
+	Total       int    `json:"total"`
+	Remaining   int    `json:"remaining"`
+	Reused      int    `json:"reused"`
+	Incomplete  int    `json:"incomplete"`
+	Warning     string `json:"warning,omitempty"`
+	Unavailable int    `json:"unavailable,omitempty"`
+	Stale       int    `json:"stale,omitempty"`
 }
 
 func (s *Service) coverage(ctx context.Context, owner, id string, f *Folder) error {
 	var p Progress
-	err := s.db.QueryRowContext(ctx, `SELECT problem FROM away_coverage WHERE owner=? AND scope=? AND run=?`, owner, f.Proof, id).Scan(&p.Warning)
+	err := s.db.QueryRowContext(ctx, `SELECT problem,unavailable FROM away_coverage WHERE owner=? AND scope=? AND run=?`, owner, f.Proof, id).Scan(&p.Warning, &p.Unavailable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

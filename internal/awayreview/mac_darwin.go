@@ -61,29 +61,45 @@ func resources(ctx context.Context) sample {
 	for i, t := range load.cpu_ticks {
 		s.cpu[i] = uint32(t)
 	}
-	pressure, err := unix.SysctlUint32("kern.memorystatus_vm_pressure_level")
-	switch {
-	case err != nil || pressure == 0:
-		s.block = "Memory check unavailable."
-	case pressure != 1:
-		s.block = "Waiting for normal memory pressure."
-	default:
-		switch C.power() {
-		case -1:
-			s.block = "Power check unavailable."
-		case 0:
-			s.block = "Connect this Mac to external power."
-		default:
-			// Only executable names, not arguments. Never persist the list.
-			ctx, cancel := context.WithTimeout(ctx, time.Second)
-			defer cancel()
-			out, err := exec.CommandContext(ctx, "/bin/ps", "-Aww", "-o", "comm=").Output()
-			if err != nil || len(out) == 0 {
-				s.block = "Recording and rendering check unavailable."
-			} else if mediaOpen(string(out)) {
-				s.block = "A recording or rendering app is open."
-			}
+	if s.block = memoryHold(); s.block == "" {
+		if s.block = powerHold(); s.block == "" {
+			s.block = mediaHold(ctx)
 		}
 	}
 	return s
+}
+
+func memoryHold() string {
+	pressure, err := unix.SysctlUint32("kern.memorystatus_vm_pressure_level")
+	switch {
+	case err != nil || pressure == 0:
+		return "Memory check unavailable."
+	case pressure != 1:
+		return "Waiting for normal memory pressure."
+	}
+	return ""
+}
+
+func powerHold() string {
+	switch C.power() {
+	case -1:
+		return "Power check unavailable."
+	case 0:
+		return "Connect this Mac to external power."
+	}
+	return ""
+}
+
+func mediaHold(ctx context.Context) string {
+	// Only executable names, not arguments. Never persist the list.
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/bin/ps", "-Aww", "-o", "comm=").Output()
+	if err != nil || len(out) == 0 {
+		return "Recording and rendering check unavailable."
+	}
+	if mediaOpen(string(out)) {
+		return "A recording or rendering app is open."
+	}
+	return ""
 }

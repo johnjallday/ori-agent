@@ -48,28 +48,44 @@ func (h *Handler) AwayManager(ctx context.Context, owner, key string) (awayrevie
 			return no, filesearch.ErrLink
 		}
 	}
-	ids, err := h.workspaceStore.List()
+	other, err := awayBoundaries(ws.ID, manager, lead.ID, h.anchorStore(), h.workspaceStore)
 	if err != nil {
-		return no, filesearch.ErrUnavailable
-	}
-	var other []string
-	for _, id := range ids {
-		if id == ws.ID {
-			continue
-		}
-		w, err := h.workspaceStore.Get(id)
-		if err != nil || w == nil {
-			return no, filesearch.ErrUnavailable
-		}
-		for _, r := range w.DirectoryReferences {
-			if r.Path != "" {
-				other = append(other, r.Path)
-			}
-		}
+		return no, err
 	}
 	root, err := h.folderSearch.AwayRoot(ctx, owner, key, other)
 	if err != nil || root.Path != path || directoryid.At(path) != row.identity {
 		return no, filesearch.ErrRoot
 	}
 	return awayreview.Scope{Workspace: ws.ID, Reference: ref.ID, Manager: manager, Instance: lead.ID, Root: root, Slug: ws.FolderSlug}, nil
+}
+
+// Compare instance IDs, not just names. Take the union of denials: the
+// primary can have registrations which have not reached the disk mirror.
+func awayBoundaries(id, manager, instance string, stores ...workspace.Store) ([]string, error) {
+	var other []string
+	for _, store := range stores {
+		ids, err := store.List()
+		if err != nil || !slices.Contains(ids, id) {
+			return nil, filesearch.ErrUnavailable
+		}
+		for _, candidate := range ids {
+			ws, err := store.Get(candidate)
+			if err != nil || ws == nil || ws.ID != candidate {
+				return nil, filesearch.ErrUnavailable
+			}
+			if candidate == id {
+				lead, unique := ws.FindUniqueAgentInstance(manager, "")
+				if !unique || lead == nil || !lead.EntryPoint || lead.ID != instance || ws.EntryAgentName() != manager {
+					return nil, filesearch.ErrLink
+				}
+				continue
+			}
+			for _, ref := range ws.DirectoryReferences {
+				if ref.Path != "" {
+					other = append(other, ref.Path)
+				}
+			}
+		}
+	}
+	return other, nil
 }
