@@ -23,6 +23,10 @@
 .pv-site strong,
 .pv-site small {
   background: var(--bg-secondary, #fff);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 2px 9px;
   border-radius: 9px;
   font-size: 13px;
@@ -229,6 +233,69 @@
   padding: 0.6rem 0;
   margin: 0;
   border-bottom: 1px solid var(--pv-rule);
+}
+.pv-overview {
+  width: min(60rem, 94vw);
+}
+.pv-overview .pv-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: clamp(1rem, 3vw, 2rem);
+}
+.pv-protected {
+  background:
+    url("/icons/personal-vault.svg") right 0.65rem top 0.25rem / 8rem auto no-repeat,
+    color-mix(in srgb, var(--pv-accent) 9%, var(--pv-paper));
+  padding: 1rem;
+  border-radius: 0.8rem;
+  margin-bottom: 1rem;
+}
+.pv-controls .pv-protected .pv-eyebrow {
+  min-height: 3.2rem;
+  max-width: calc(100% - 7rem);
+}
+.pv-controls .pv-protected h3 {
+  font:
+    600 1.35rem/1.2 Georgia,
+    serif;
+  margin-bottom: 0.4rem;
+}
+.pv-protected strong {
+  color: var(--pv-accent);
+  font-size: 0.83rem;
+}
+.pv-protected .pv-actions :is(button, a) {
+  margin: 0;
+  font-size: 0.87rem;
+  min-height: 40px;
+}
+.pv-overview .pv-mail {
+  border: 1px solid var(--pv-rule);
+  border-inline-start: 4px solid #d59a46;
+  border-radius: 0.6rem;
+  padding: 0.85rem;
+  margin-top: 1rem;
+}
+.pv-outside {
+  padding-inline-start: 1.5rem;
+  border-inline-start: 1px solid var(--pv-rule);
+}
+.pv-outside section p {
+  font-size: 0.88rem;
+}
+@media (max-width: 740px) {
+  .pv-overview .pv-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pv-outside {
+    padding: 0;
+    border: 0;
+  }
+  .pv-protected {
+    background-size:
+      6.5rem auto,
+      auto;
+  }
 }
 .pv-controls section {
   border-top: 1px solid var(--pv-rule);

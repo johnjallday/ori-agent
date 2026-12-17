@@ -5,7 +5,7 @@ import {
   link,
   node,
   progress,
-  refreshBuilding,
+  personalChoices,
   setup,
   vaultLink,
   sheet
@@ -28,7 +28,8 @@ export function backupLabel(status) {
 export function accessLabel(item, status) {
   if (!item) return 'No Vault selected';
   if (item.file_missing || status?.file_missing) return 'Storage missing';
-  if (!status?.available || status.vault_id !== item.id) return unavailable;
+  if (!status?.available || status.vault_id !== item.id || typeof status.locked !== 'boolean')
+    return unavailable;
   return `${status.locked ? 'Locked' : 'Unlocked'} · ${item.auto_unlock ? 'opens automatically for email' : item.password_protected ? 'password protected' : 'legacy protection'}`;
 }
 async function folderCount() {
@@ -59,87 +60,142 @@ function accountState(google, github) {
       : unavailable;
   return `Google: ${states[google?.state] || unavailable} · GitHub: ${git}`;
 }
+export function overview(items, requested) {
+  const choices = personalChoices(items);
+  return {
+    choices,
+    item: requested ? choices.find(v => v.id === requested) : choices[0],
+    email: items.filter(v => v.auto_unlock)
+  };
+}
 export function controls(hq, chosen = progress(hq).id) {
   if (document.querySelector('.pv-sheet[open]')) return;
   const { dialog, body, actions, run } = sheet('Privacy & Controls', 'On this computer');
-  const vault = node('div', '', 'pv-controls');
-  const global = node('div', '', 'pv-controls');
+  dialog.classList.add('pv-overview');
+  const vault = node('div', '', 'pv-controls pv-inside');
+  const global = node('div', '', 'pv-controls pv-outside');
   body.append(vault, global);
+  let settingUp = false;
   let serial = 0;
   async function current() {
     const version = ++serial;
     const list = await safe(catalog());
     if (!dialog.open || serial !== version) return;
-    const item =
-      list?.find(v => v.id === chosen) || (!chosen && list?.length === 1 ? list[0] : null);
+    const { choices, item, email } = overview(list || [], chosen);
     const id = item?.id;
-    const response = id
-      ? await safe(api('/api/vault/privacy?vault_id=' + encodeURIComponent(id)))
-      : null;
-    const status = response?.vault_id === id && !item?.file_missing ? response : null;
+    const response =
+      id && !item.file_missing
+        ? await safe(api('/api/vault/privacy?vault_id=' + encodeURIComponent(id)))
+        : null;
     if (!dialog.open || serial !== version) return;
-    const select = node('select');
-    select.setAttribute('aria-label', 'Selected Vault');
-    if (!item) select.add(new Option(chosen ? 'Selected Vault unavailable' : 'Choose a Vault', ''));
-    for (const v of list || []) select.add(new Option(v.name, v.id));
-    select.value = id || '';
-    select.disabled = !list?.length;
-    select.onchange = () => {
-      chosen = select.value;
-      void current();
-    };
-    const state = node(
-      'strong',
-      !list ? unavailable : chosen && !item ? 'Vault unavailable' : accessLabel(item, status)
-    );
-    const manage = vaultLink(id || chosen);
-    const switches = node('div', '', 'pv-actions');
-    if (status?.available && !status.locked)
-      switches.append(
-        button(
-          'Lock Vault',
-          () =>
-            run(async () => {
-              await window.OriVaultRecovery.lock(id);
-              void refreshBuilding();
-              await current();
-            }),
-          true
+    const status =
+      response?.vault_id === id && typeof response?.locked === 'boolean' ? response : null;
+    const open = status?.available && !status.locked;
+    const first = list && !chosen && !item;
+    const summary = node('div', '', 'pv-protected');
+    summary.append(node('div', 'Personal Vault', 'pv-eyebrow'));
+    if (choices.length > 1 || (!item && choices.length)) {
+      const select = node('select');
+      select.setAttribute('aria-label', 'View personal vault');
+      if (!item) select.add(new Option('Selected vault unavailable', ''));
+      for (const v of choices) select.add(new Option(v.name, v.id));
+      select.value = id || '';
+      select.onchange = () => {
+        chosen = select.value;
+        vault.textContent = 'Checking vault…';
+        void current().then(() => vault.querySelector('select')?.focus());
+      };
+      summary.append(select);
+    } else {
+      summary.append(
+        node('h3', first ? 'A private place for your records' : item?.name || 'Vault unavailable')
+      );
+    }
+    if (item)
+      summary.append(
+        node(
+          'strong',
+          accessLabel(item, status) + (id === progress(hq).id ? ' · Default for this HQ' : '')
         )
       );
-    if (hq && list)
-      switches.append(
-        button('Choose personal storage', () => {
-          dialog.close();
-          setup(hq, next => controls(hq, next), item && !item.auto_unlock ? id : '');
-        })
-      );
-    switches.append(link(status?.locked ? 'Unlock vault' : 'Manage Vaults', manage));
-    const summary = node('div');
-    summary.append(select, state, switches);
-    const protection = item?.password_protected
-      ? 'Entries, private workspace records and drafts are encrypted. Vault names and storage locations are not.'
-      : 'Select a password-protected Vault to check storage.';
-    const mail = Number.isInteger(status?.mailboxes)
-      ? `${status.mailboxes} saved email account(s)`
-      : 'Saved email accounts unavailable';
-    vault.replaceChildren(
-      summary,
-      section('Vault storage', protection + ' ' + mail + '.'),
-      section(
-        'Agent permissions',
-        Number.isInteger(status?.grants)
-          ? `${status.grants} access grants in this Vault. Grants do not open private workspace collections.`
-          : unavailable,
-        link('Review grants', vaultLink(id || chosen, 'grants'))
-      ),
-      section(
-        'Backup & recovery',
-        backupLabel(status) +
-          ' Restore private data to a new Vault with the original workspaces. No password reset.',
-        link('Export or restore', manage)
+    summary.append(
+      node(
+        'p',
+        !list
+          ? 'Could not check storage. Refresh to try again.'
+          : chosen && !item
+            ? 'Your personal storage was not found. Choose another vault or reconnect storage.'
+            : 'Saved items, attachments, private workspace records and drafts are encrypted here. Vault names and storage locations are not.'
       )
     );
+    const switches = node('div', '', 'pv-actions');
+    if (item) {
+      const visit = link(
+        !status?.available ? 'Check storage' : open ? 'Open vault' : 'Unlock vault',
+        vaultLink(id)
+      );
+      visit.className = 'pv-primary';
+      switches.append(visit);
+    }
+    if (open)
+      switches.append(button('Lock Vault', () => run(() => window.OriVaultRecovery.lock(id))));
+    if (hq && list)
+      switches.append(
+        button(
+          first ? 'Set up Personal Vault' : 'Choose personal storage',
+          () => {
+            settingUp = true;
+            dialog.close();
+            setup(hq, null, id);
+            const form = document.querySelector('#pv-form')?.closest('dialog');
+            form?.classList.add('pv-from-controls');
+            form?.addEventListener(
+              'close',
+              () => {
+                if (location.pathname !== '/settings' || location.hash === '#privacy-controls')
+                  controls(hq);
+              },
+              { once: true }
+            );
+          },
+          first
+        )
+      );
+    if (!hq && first)
+      switches.append(link('Build your HQ', '/'), link('Create a vault', '/vaults'));
+    summary.append(switches);
+    if (open)
+      summary.append(
+        node('small', 'Close leaves this vault unlocked. Lock clears private views in other tabs.')
+      );
+    vault.replaceChildren(summary);
+    if (item) {
+      vault.append(
+        section(
+          'Access',
+          open && Number.isInteger(status.grants)
+            ? `${status.grants} persistent grants. Private workspace records are separate.`
+            : 'Unlock to review workspace, agent and plugin permissions.',
+          link('Review access', vaultLink(id, 'access'))
+        ),
+        section(
+          'Backup & recovery',
+          open
+            ? backupLabel(status)
+            : 'Keep an encrypted export and its password. Ori cannot reset a lost password.',
+          link('Backup & recovery', vaultLink(id, 'backup'))
+        ),
+        link('Vault settings', vaultLink(id, 'settings'))
+      );
+    } else vault.append(link('Manage or restore vaults', '/vaults'));
+    const automatic = section(
+      'Email Vault',
+      'Separate storage that opens automatically for email. It is not a personal storage choice.',
+      ...email.map(v => link(v.name, vaultLink(v.id, 'settings')))
+    );
+    automatic.className = 'pv-mail';
+    if (!email.length) automatic.append(link('Email connections', '/settings#google-account'));
+    vault.append(automatic);
   }
   async function shared() {
     const [knowledge, folders, pa, google, github, notes, hqInfo] = await Promise.all(
@@ -211,13 +267,25 @@ export function controls(hq, chosen = progress(hq).id) {
   global.textContent = 'Checking other controls…';
   actions.append(button('Refresh', () => run(() => Promise.all([current(), shared()]))));
   const refresh = () => void current();
+  const invalidate = () => {
+    vault.textContent = 'Checking vault…';
+    refresh();
+  };
   window.addEventListener('focus', refresh);
-  window.addEventListener('ori:vault-locked', refresh);
+  window.addEventListener('pageshow', invalidate);
+  window.addEventListener('ori:vault-default', refresh);
+  window.addEventListener('ori:vault-locked', invalidate);
   dialog.addEventListener(
     'close',
     () => {
       window.removeEventListener('focus', refresh);
-      window.removeEventListener('ori:vault-locked', refresh);
+      window.removeEventListener('ori:vault-locked', invalidate);
+      window.removeEventListener('ori:vault-default', refresh);
+      window.removeEventListener('pageshow', invalidate);
+      if (!settingUp && !dialog.dataset.historyClose && location.hash === '#privacy-controls') {
+        if (history.state?.privacyControls) history.back();
+        else history.replaceState(null, '', location.pathname + location.search);
+      }
     },
     { once: true }
   );

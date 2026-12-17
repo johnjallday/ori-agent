@@ -12,13 +12,17 @@ async function launch(hq) {
   return firstActivity(hq);
 }
 async function open(control) {
+  const settings = control.matches('[data-private-controls]');
+  if (settings && location.hash !== '#privacy-controls') {
+    history.pushState({ privacyControls: true }, '', '#privacy-controls');
+  }
   const hq = control.dataset.privateSite || (await home().catch(() => ''));
   if (
     control.matches('[data-private-controls]') ||
     (control.matches('[data-private-site]') && progress(hq).id)
   ) {
     const { controls } = await import('./private-controls.js');
-    controls(hq);
+    if (!settings || location.hash === '#privacy-controls') controls(hq);
     return;
   }
   if (!hq) return;
@@ -57,8 +61,21 @@ if (location.hash === '#private-recap' && resume) {
     }
   });
 }
-if (location.hash === '#privacy-controls' && document.querySelector('[data-private-controls]'))
-  void open(document.querySelector('[data-private-controls]'));
+const settingsControl = document.querySelector('[data-private-controls]');
+if (settingsControl) {
+  const route = () => {
+    if (location.hash === '#privacy-controls') void open(settingsControl);
+    else {
+      const dialog = document.querySelector('.pv-overview[open], .pv-from-controls[open]');
+      if (dialog) {
+        dialog.dataset.historyClose = 'true';
+        dialog.close();
+      }
+    }
+  };
+  window.addEventListener('hashchange', route);
+  route();
+}
 document.addEventListener('click', event => {
   const control = event.target.closest(
     '[data-private-site],[data-private-start],[data-private-defer],[data-private-controls],[data-first-activity]'
