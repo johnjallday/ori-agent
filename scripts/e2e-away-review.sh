@@ -22,7 +22,9 @@ reader = root / 'internal/filesearch/library_darwin.go'
 original = reader.read_text()
 line = 'return r.file.Read(p[:min(len(p), 64<<10)])'
 assert original.count(line) == 1
-(run / 'reader.go').write_text(original.replace(line, '''
+# Go discovers even gitignored *.go files during ./... checks.
+barrier = run / 'reader.go.fixture'
+barrier.write_text(original.replace(line, '''
     n, err := r.file.Read(p[:min(len(p), 64<<10)])
     home, _ := os.UserHomeDir()
     root := os.Getenv("ORI_AWAY_TEST_ROOT")
@@ -33,7 +35,7 @@ assert original.count(line) == 1
     }
     return n, err'''))
 (run / 'overlay.json').write_text(json.dumps({'Replace': {
-    str(reader): str(run / 'reader.go'),
+    str(reader): str(barrier),
     str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go.fixture')
 }}))
 PY
