@@ -39,7 +39,6 @@
   const unlockDialogDescription = document.getElementById('vaultUnlockDialogDescription');
   const unlockPasswordInput = document.getElementById('vaultUnlockPassword');
   const unlockBtn = document.getElementById('vaultUnlockBtn');
-  const unlockCancelBtn = document.getElementById('vaultUnlockCancelBtn');
   const toggleUnlockPasswordBtn = document.getElementById('toggleVaultUnlockPassword');
   const unlockPasswordHelp = document.getElementById('vaultUnlockPasswordHelp');
   const alertsEl = document.getElementById('vaultAlerts');
@@ -78,7 +77,8 @@
   const resetEntryBtn = document.getElementById('vaultResetEntryBtn');
   const revealPayloadBtn = document.getElementById('vaultRevealPayloadBtn');
   const deleteEntryBtn = document.getElementById('vaultDeleteEntryBtn');
-  const recordsListEl = document.getElementById('vaultRecordsList');
+  let recordsReady = false;
+  let selectionRevision = 0;
 
   const editorOverlay = document.getElementById('vaultEntryOverlay');
   const editorPanel = document.getElementById('vaultEditorPanel');
@@ -184,13 +184,7 @@
   const importBtn = document.getElementById('vaultImportBtn');
   const importCancelBtn = document.getElementById('vaultImportCancelBtn');
 
-  const pageDialogOverlays = [
-    unlockOverlay,
-    createOverlay,
-    exportOverlay,
-    importOverlay,
-    editorOverlay
-  ];
+  const pageDialogOverlays = [createOverlay, exportOverlay, importOverlay, editorOverlay];
   const inertRoots = new Map();
 
   function activePageDialog() {
@@ -240,7 +234,6 @@
   let expandedFolderPaths = new Set(DEFAULT_EXPANDED_FOLDERS);
   let selectedFolderPath = ROOT_FOLDER_PATH;
   let folderComposerOpen = false;
-  let unlockDialogOpen = false;
   let createDialogOpen = false;
   let exportDialogOpen = false;
   let importDialogOpen = false;
@@ -285,6 +278,7 @@
     button.disabled = false;
     if (button.dataset.originalLabel) {
       button.innerHTML = button.dataset.originalLabel;
+      delete button.dataset.originalLabel;
     }
   }
 
@@ -308,6 +302,8 @@
 
   function clearView() {
     view.reset();
+    recordsReady = false;
+    selectionRevision++;
     folderComposerOpen = false;
     selectedFolderPath = ROOT_FOLDER_PATH;
     expandedFolderPaths = new Set(DEFAULT_EXPANDED_FOLDERS);
@@ -1348,18 +1344,15 @@
 
     const selectedVault = currentVault();
     const vaultLabel = vaultDisplayLabel(selectedVault);
-    const canShow = Boolean(unlockDialogOpen && vaultStatus?.available && vaultStatus?.locked);
+    const canShow = Boolean(vaultStatus?.available && vaultStatus?.locked);
 
     if (unlockDialogVaultName) {
       unlockDialogVaultName.textContent = vaultLabel;
     }
 
     if (unlockDialogDescription) {
-      unlockDialogDescription.textContent = `Enter the password for ${vaultLabel} to load it inside Ori.`;
-    }
-
-    if (!canShow) {
-      unlockDialogOpen = false;
+      unlockDialogDescription.textContent =
+        'Enter your vault password to continue. Your personal storage choice will not change.';
     }
 
     unlockOverlay.hidden = !canShow;
@@ -1372,45 +1365,9 @@
     syncDialogBodyState();
   }
 
-  function closeUnlockDialog(options = {}) {
-    unlockDialogOpen = false;
-    syncUnlockDialog();
-
-    if (options.restoreFocus !== false) {
-      window.requestAnimationFrame(() => {
-        const focusTarget =
-          folderVaultTabsEl?.querySelector('.vault-modal-folder-vault-tab-icon') ||
-          folderVaultTabsEl?.querySelector('.vault-modal-folder-vault-tab.is-active') ||
-          explorerAddBtn;
-        focusTarget?.focus();
-      });
-    }
-  }
-
-  function openUnlockDialog() {
-    if (!currentVaultID()) {
-      showInlineAlert('Create or select a vault before unlocking storage access.', 'warning');
-      return;
-    }
-
-    if (!vaultStatus?.available) {
-      showInlineAlert('Select a vault before unlocking storage access.', 'warning');
-      return;
-    }
-
-    if (!vaultStatus.locked) {
-      return;
-    }
-
-    closeCreateDialog({ restoreFocus: false });
-    closeExportDialog({ restoreFocus: false });
-    closeImportDialog({ restoreFocus: false });
-    closeVaultEditor({ restoreFocus: false });
-    unlockDialogOpen = true;
-    syncUnlockDialog();
-    window.requestAnimationFrame(() => {
-      unlockPasswordInput?.focus();
-    });
+  function closeUnlockDialog() {
+    unlockPasswordInput.value = '';
+    unlockPasswordInput.type = 'password';
   }
 
   function resetCreateForm() {
@@ -1645,13 +1602,21 @@
   }
 
   function closeVaultEditor(options = {}) {
+    const editing = editorDialogOpen;
     editorDialogOpen = false;
     syncEditorDialog();
+    if (editing) {
+      const previous = selectedRecord;
+      clearRecordForm({ preserveStatus: true, refreshExplorer: false });
+      selectedRecord = previous;
+      renderExplorerPreview();
+    }
 
     if (options.restoreFocus !== false) {
       window.requestAnimationFrame(() => {
         const focusTarget =
-          recordsListEl?.querySelector('.vault-page-record.is-selected') || explorerAddBtn;
+          explorerPreviewEl.querySelector('.vault-modal-preview-file.is-selected') ||
+          explorerAddBtn;
         focusTarget?.focus();
       });
     }
@@ -2022,6 +1987,9 @@
     }
     const emptySetup = document.getElementById('vaultPageEmptySetup');
     if (emptySetup) emptySetup.hidden = !empty;
+    document.getElementById('vaultUnavailable').hidden =
+      section.dataset.vaultState !== 'unavailable';
+    document.getElementById('vaultRestoreWithoutUnlock').hidden = !disableVaultEditing;
     if (openCreateDialogBtn) {
       openCreateDialogBtn.classList.toggle('modern-btn-primary', empty);
       openCreateDialogBtn.classList.toggle('modern-btn-secondary', !empty);
@@ -2066,9 +2034,7 @@
       recordIndex = new Map();
       emailAccounts = [];
       rebuildFolderTree();
-      recordsListEl.innerHTML = vaultStatus?.available
-        ? '<div class="vault-page-empty">Unlock the vault to browse saved items.</div>'
-        : '<div class="vault-page-empty">Create a vault to begin storing encrypted items.</div>';
+      recordsReady = false;
       renderEmailAccountsList([]);
       clearEmailAccountForm({ refreshList: false });
       renderEmailAccountsSummary();
@@ -2140,7 +2106,6 @@
 
   function clearRecordForm(options = {}) {
     const preserveStatus = Boolean(options.preserveStatus);
-    const refreshList = options.refreshList !== false;
     const refreshExplorer = options.refreshExplorer !== false;
     const hide = Boolean(options.hide);
 
@@ -2181,9 +2146,6 @@
       setInteractiveState(vaultStatus.locked);
     }
 
-    if (refreshList) {
-      renderRecordsList(records);
-    }
     if (refreshExplorer) {
       renderExplorerPreview();
     }
@@ -2229,7 +2191,6 @@
     syncEntryComposerPresentation();
     setInteractiveState(Boolean(vaultStatus?.locked));
     syncEditorDialog();
-    renderRecordsList(records);
     renderExplorerPreview();
     window.requestAnimationFrame(() => {
       entryLabelInput?.focus();
@@ -2243,56 +2204,8 @@
     }
 
     payloadRevealed = !payloadRevealed;
-    if (payloadRevealed) {
-      entryPayloadInput.disabled = false;
-      entryPayloadInput.style.filter = 'none';
-      entryPayloadInput.value = prettyPayload(selectedRecord.payload);
-      revealPayloadBtn.textContent = 'Hide Payload';
-      renderExplorerPreview();
-      return;
-    }
-
-    entryPayloadInput.disabled = true;
-    entryPayloadInput.style.filter = 'blur(6px)';
-    entryPayloadInput.value = '{\n  "locked": true\n}';
-    revealPayloadBtn.textContent = 'Reveal Payload';
     renderExplorerPreview();
-  }
-
-  function renderRecordsList(items = records) {
-    records = Array.isArray(items) ? items : [];
-
-    if (!records.length) {
-      recordsListEl.innerHTML =
-        '<div class="vault-page-empty">No ordinary entries in this Vault.</div>';
-      return;
-    }
-
-    recordsListEl.innerHTML = records
-      .map(record => {
-        const isSelected = selectedRecord?.id === record.id ? ' is-selected' : '';
-        const subtitleParts = [recordTypeLabel(record.type)];
-        if (record.folder_path) {
-          subtitleParts.push(record.folder_path);
-        }
-        if (record.workspace_id) {
-          subtitleParts.push(record.workspace_id);
-        }
-        const subtitle = escapeHTML(subtitleParts.join(' • '));
-        const tagCount = Array.isArray(record.tags) ? record.tags.length : 0;
-        return `
-        <button type="button" class="vault-page-record${isSelected}" data-record-id="${escapeHTML(record.id)}">
-          <div class="vault-page-record-row">
-            <div>
-              <div class="vault-page-record-title">${escapeHTML(record.label || record.type || 'Untitled')}</div>
-              <span class="vault-page-record-meta">${subtitle}</span>
-            </div>
-            <span class="vault-page-record-tag">${tagCount} ${tagCount === 1 ? 'tag' : 'tags'}</span>
-          </div>
-        </button>
-      `;
-      })
-      .join('');
+    explorerPreviewEl.querySelector('[data-action="toggle-payload"]')?.focus();
   }
 
   function vaultLockIcon(locked) {
@@ -2310,9 +2223,6 @@
       name,
       parentPath: parentPath || '',
       recordIDs: Array.isArray(recordIDs) ? recordIDs.slice() : [],
-      directRecordIDs: Array.isArray(options?.directRecordIDs)
-        ? options.directRecordIDs.slice()
-        : [],
       children: [],
       description: String(options?.description || ''),
       meta: String(options?.meta || '')
@@ -2332,10 +2242,8 @@
 
   function buildFolderTree(items) {
     const index = new Map();
-    const activeVaultItem = currentVault();
-    const rootLabel = vaultDisplayLabel(activeVaultItem) || 'Vault Root';
+    const rootLabel = 'All folders';
     const folderPaths = new Set();
-    const itemsByID = new Map(items.map(record => [record.id, record]));
 
     addFolderNode(
       index,
@@ -2392,11 +2300,6 @@
           node.recordIDs.push(record.id);
         }
       });
-
-      const directNode = index.get(folderNodePath(record.folder_path || ''));
-      if (directNode) {
-        directNode.directRecordIDs.push(record.id);
-      }
     });
 
     index.forEach(node => {
@@ -2405,15 +2308,6 @@
         const rightNode = index.get(right);
         return String(leftNode?.name || '').localeCompare(
           String(rightNode?.name || ''),
-          undefined,
-          { sensitivity: 'base' }
-        );
-      });
-      node.directRecordIDs.sort((leftID, rightID) => {
-        const leftRecord = itemsByID.get(leftID);
-        const rightRecord = itemsByID.get(rightID);
-        return String(leftRecord?.label || leftRecord?.id || '').localeCompare(
-          String(rightRecord?.label || rightRecord?.id || ''),
           undefined,
           { sensitivity: 'base' }
         );
@@ -2446,14 +2340,6 @@
     }
 
     return folder.recordIDs.map(recordByID).filter(Boolean);
-  }
-
-  function directRecordsForFolder(folder) {
-    if (!folder || !Array.isArray(folder.directRecordIDs)) {
-      return [];
-    }
-
-    return folder.directRecordIDs.map(recordByID).filter(Boolean);
   }
 
   function filteredRecords(items) {
@@ -2785,44 +2671,14 @@
     }
   }
 
-  function renderFolderTreeRecord(recordID, folderPath, depth) {
-    const record = recordByID(recordID);
-    if (!record) {
-      return '';
-    }
-
-    const isSelected = selectedRecord?.id === record.id;
-    const metaParts = [recordTypeLabel(record.type)];
-    if (record.workspace_id) {
-      metaParts.push(record.workspace_id);
-    }
-
-    return `
-      <div class="vault-modal-tree-record${isSelected ? ' is-selected' : ''}">
-        <div class="vault-modal-folder-row vault-modal-tree-record-row" style="--vault-tree-depth:${String(depth)};">
-          <span class="vault-modal-folder-spacer"></span>
-          <button type="button" class="vault-modal-tree-record-main" draggable="true" data-action="select-tree-record" data-drag-record="true" data-folder-path="${escapeHTML(folderPath)}" data-record-id="${escapeHTML(record.id)}">
-            <span class="vault-modal-tree-record-icon">${fileTypeIcon(record.type)}</span>
-            <span class="vault-modal-tree-record-label">${escapeHTML(record.label || 'Untitled entry')}</span>
-            <span class="vault-modal-tree-record-meta">${escapeHTML(metaParts.join(' • '))}</span>
-          </button>
-          <button type="button" class="vault-modal-tree-row-action" data-action="delete-tree-record" data-record-id="${escapeHTML(record.id)}">Delete</button>
-        </div>
-      </div>
-    `;
-  }
-
   function renderFolderTreeNode(nodePath, depth, forceExpanded) {
     const node = folderIndex.get(nodePath);
     if (!node) {
       return '';
     }
 
-    const hasFolderChildren = Array.isArray(node.children) && node.children.length > 0;
-    const hasRecordChildren =
-      Array.isArray(node.directRecordIDs) && node.directRecordIDs.length > 0;
-    const hasChildren = hasFolderChildren || hasRecordChildren;
-    const canToggle = hasChildren;
+    const hasChildren = node.children.length > 0;
+    const canToggle = hasChildren && !forceExpanded;
     const isExpanded = hasChildren && (forceExpanded || expandedFolderPaths.has(node.path));
     const isSelected = selectedFolderPath === node.path;
 
@@ -2836,15 +2692,9 @@
       hasChildren && isExpanded
         ? node.children.map(childPath => renderFolderTreeNode(childPath, depth + 1, false)).join('')
         : '';
-    const recordChildrenHTML = isExpanded
-      ? directRecordsForFolder(node)
-          .map(record => renderFolderTreeRecord(record.id, node.path, depth + 1))
-          .join('')
+    const childrenHTML = childFoldersHTML
+      ? `<div class="vault-modal-folder-children">${childFoldersHTML}</div>`
       : '';
-    const childrenHTML =
-      childFoldersHTML || recordChildrenHTML
-        ? `<div class="vault-modal-folder-children">${childFoldersHTML}${recordChildrenHTML}</div>`
-        : '';
 
     return `
       <div class="vault-modal-folder-node${isSelected ? ' is-selected' : ''}">
@@ -2921,7 +2771,7 @@
       return;
     }
 
-    if (!vaultStatus || !vaults.length) {
+    if (!vaultStatus || !vaults.length || (vaults.length === 1 && currentVault())) {
       folderVaultTabsEl.hidden = true;
       folderVaultTabsEl.innerHTML = '';
       return;
@@ -2939,7 +2789,7 @@
 
         return `
         <div class="vault-modal-folder-vault-tab-wrap${isActive ? ' is-active' : ''}">
-          <button type="button" class="vault-modal-folder-vault-tab${isActive ? ' is-active' : ''}" role="tab" aria-selected="${isActive ? 'true' : 'false'}" data-action="select-folder-vault-tab" data-vault-id="${escapeHTML(vaultItem.id)}">
+          <button type="button" class="vault-modal-folder-vault-tab${isActive ? ' is-active' : ''}" aria-pressed="${isActive ? 'true' : 'false'}" data-action="select-folder-vault-tab" data-vault-id="${escapeHTML(vaultItem.id)}">
             <span class="vault-modal-folder-vault-tab-label">${escapeHTML(vaultDisplayLabel(vaultItem))}</span>
           </button>
           ${actionButton}
@@ -2996,8 +2846,12 @@
             .map(tag => `<span class="vault-modal-chip">${escapeHTML(tag)}</span>`)
             .join('')
         : '<span class="vault-modal-chip is-muted">No tags</span>';
-    const revealLabel = payloadRevealed ? 'Hide Payload' : 'Reveal Payload';
-    const payloadClass = `vault-modal-payload-preview${payloadRevealed ? '' : ' is-concealed'}`;
+    const revealLabel = payloadRevealed ? 'Hide' : 'Reveal';
+    const payload = payloadRevealed
+      ? canUseSimpleEntryComposer(record.type, record.payload)
+        ? entryContentFromPayload(record.type, record.payload)
+        : prettyPayload(payloadForPreview(record.payload))
+      : 'Hidden until you choose Reveal.';
     const payloadToggleButton = `<button type="button" class="modern-btn modern-btn-secondary" data-action="toggle-payload">${escapeHTML(revealLabel)}</button>`;
     const attachmentsHTML = attachments.length
       ? `
@@ -3030,7 +2884,7 @@
             <div class="vault-modal-detail-meta">${escapeHTML([recordTypeLabel(record.type), record.workspace_id].filter(Boolean).join(' • ') || 'Vault item')}</div>
           </div>
           <div class="vault-modal-detail-actions">
-            <button type="button" class="modern-btn modern-btn-secondary" data-action="focus-editor">Edit Item</button>
+            ${payloadRevealed ? '<button type="button" class="modern-btn modern-btn-secondary" data-action="focus-editor">Edit Item</button>' : ''}
             <button type="button" class="modern-btn modern-btn-secondary vault-modal-danger-btn" data-action="delete-record" data-record-id="${escapeHTML(record.id)}">Delete Item</button>
           </div>
         </div>
@@ -3057,7 +2911,7 @@
               </div>
             `
           }
-          <pre class="${payloadClass}">${escapeHTML(prettyPayload(payloadForPreview(record.payload)))}</pre>
+          <pre class="vault-modal-payload-preview">${escapeHTML(payload)}</pre>
         </div>
       </div>
     `;
@@ -3095,6 +2949,11 @@
       return;
     }
 
+    if (!recordsReady) {
+      recordsSummaryEl.textContent = 'Checking saved items…';
+      explorerPreviewEl.replaceChildren();
+      return;
+    }
     const folder = selectedFolder();
     if (!folder) {
       recordsSummaryEl.textContent = 'No view selected';
@@ -3106,7 +2965,7 @@
     const folderRecords = recordsForFolder(folder);
     const visibleRecords = filteredRecords(folderRecords);
 
-    if (selectedRecord && !folderRecords.some(record => record.id === selectedRecord.id)) {
+    if (selectedRecord && !visibleRecords.some(record => record.id === selectedRecord.id)) {
       clearRecordForm({ preserveStatus: true, refreshExplorer: false });
     }
 
@@ -3137,7 +2996,7 @@
         `;
             })
             .join('')
-        : '<div class="vault-modal-preview-empty-inline">No items match this view and search combination yet.</div>';
+        : `<div class="vault-modal-preview-empty-inline">${records.length ? 'No items match this folder and search.' : 'No saved items yet. Private workspaces and drafts are listed separately.'}</div>`;
 
     const previewSubtitle =
       folder.path === ROOT_FOLDER_PATH ? 'Vault root' : folderPathLabel(folder);
@@ -3201,10 +3060,7 @@
       return false;
     }
 
-    return (
-      (Array.isArray(folder.children) && folder.children.length > 0) ||
-      (Array.isArray(folder.directRecordIDs) && folder.directRecordIDs.length > 0)
-    );
+    return folder.children.length > 0;
   }
 
   function renderGrantsList(items) {
@@ -3967,7 +3823,8 @@
     }
 
     const data = await apiRequest(vaultURL('/api/vault/folders'));
-    folders = Array.isArray(data.folders) ? data.folders : [];
+    if (!Array.isArray(data.folders)) throw new Error('Folders unavailable.');
+    folders = data.folders;
     rebuildFolderTree();
     renderExplorer();
   }
@@ -3978,16 +3835,18 @@
       folders = [];
       recordIndex = new Map();
       rebuildFolderTree();
-      renderRecordsList([]);
+      recordsReady = false;
       renderExplorer();
       return;
     }
 
     const data = await apiRequest(vaultURL('/api/vault/records'));
-    records = Array.isArray(data.records) ? data.records : [];
+    if (!Array.isArray(data.records) || data.records.some(r => r.vault_id !== currentVaultID()))
+      throw new Error('Saved items unavailable.');
+    records = data.records;
+    recordsReady = true;
     recordIndex = new Map(records.map(record => [record.id, record]));
     rebuildFolderTree();
-    renderRecordsList(records);
     renderExplorer();
   }
 
@@ -3997,8 +3856,15 @@
       return;
     }
 
-    const data = await apiRequest(vaultURL('/api/vault/grants'));
-    renderGrantsList(data.grants || []);
+    try {
+      const data = await apiRequest(vaultURL('/api/vault/grants'));
+      if (!Array.isArray(data.grants)) throw new Error('Access unavailable');
+      renderGrantsList(data.grants);
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
+      grants = [];
+      grantsListEl.textContent = 'Access list unavailable. Refresh to try again.';
+    }
   }
 
   async function refreshVault() {
@@ -4006,11 +3872,16 @@
     const selectedEmailAccountID = selectedEmailAccount?.id || '';
 
     try {
-      await Promise.all([loadVaults(), loadEmailOAuthProviders()]);
+      await loadVaults();
       const status = await loadVaultStatus();
       if (status.available && !status.locked) {
-        await Promise.all([loadVaultFolders(), loadVaultRecords(), loadVaultGrants()]);
-        await loadEmailAccounts(selectedEmailAccountID);
+        await Promise.all([
+          loadVaultFolders(),
+          loadVaultRecords(),
+          loadVaultGrants(),
+          loadEmailOAuthProviders(),
+          loadEmailAccounts(selectedEmailAccountID)
+        ]);
         if (selectedRecordID && recordIndex.has(selectedRecordID)) {
           await selectRecord(selectedRecordID, { keepFolder: true, openEditor: editorDialogOpen });
         } else {
@@ -4032,11 +3903,20 @@
     }
 
     try {
+      const revision = ++selectionRevision;
+      payloadRevealed = false;
+      renderExplorerPreview();
       const record = await apiRequest(
         vaultURL(`/api/vault/records/${encodeURIComponent(recordID)}`)
       );
+      if (
+        revision !== selectionRevision ||
+        record.vault_id !== currentVaultID() ||
+        record.id !== recordID
+      )
+        return;
       const keepFolder = Boolean(options.keepFolder);
-      const openEditor = options.openEditor !== false;
+      const openEditor = options.openEditor === true;
       if (!keepFolder) {
         const activeFolder = selectedFolder();
         const folderHasRecord =
@@ -4052,7 +3932,6 @@
       } else {
         selectedRecord = record;
         payloadRevealed = false;
-        renderRecordsList(records);
       }
       renderExplorer();
     } catch (error) {
@@ -4062,11 +3941,7 @@
   }
 
   function focusEditor() {
-    showVaultEditor();
-    window.requestAnimationFrame(() => {
-      entryLabelInput?.focus();
-      entryLabelInput?.select();
-    });
+    if (selectedRecord && payloadRevealed) applyRecordToForm(selectedRecord);
   }
 
   async function toggleVaultAccessFromExplorer(vaultID) {
@@ -4080,7 +3955,7 @@
     }
 
     if (vaultStatus?.locked) {
-      openUnlockDialog();
+      unlockPasswordInput.focus();
       return;
     }
 
@@ -4302,6 +4177,7 @@
       return;
     }
 
+    if (unlockBtn.disabled) return;
     if (!String(unlockPasswordInput?.value || '').trim()) {
       showInlineAlert('Enter the selected vault password before unlocking.', 'warning');
       unlockPasswordInput?.focus();
@@ -4320,7 +4196,10 @@
       closeUnlockDialog({ restoreFocus: false });
       notify('Vault unlocked.', 'success');
       await refreshVault();
+      document.querySelector('#vaultTab .active')?.focus();
     } catch (error) {
+      closeUnlockDialog();
+      unlockPasswordInput.focus();
       console.error('Failed to unlock vault:', error);
       showInlineAlert(error.message || 'Failed to unlock vault.', 'error');
     } finally {
@@ -4547,16 +4426,8 @@
     unlockVault();
   });
 
-  unlockCancelBtn?.addEventListener('click', () => {
-    closeUnlockDialog();
-  });
-
-  unlockOverlay?.addEventListener('click', event => {
-    const dismissTrigger = event.target.closest('[data-action="dismiss-page-unlock-dialog"]');
-    if (dismissTrigger) {
-      closeUnlockDialog();
-    }
-  });
+  document.getElementById('vaultRetry').addEventListener('click', refreshVault);
+  document.getElementById('vaultRestoreWithoutUnlock').addEventListener('click', openImportDialog);
 
   createCancelBtn?.addEventListener('click', () => {
     closeCreateDialog();
@@ -4729,14 +4600,6 @@
     }
   });
 
-  recordsListEl?.addEventListener('click', event => {
-    const trigger = event.target.closest('[data-record-id]');
-    if (!trigger) {
-      return;
-    }
-    selectRecord(trigger.getAttribute('data-record-id'));
-  });
-
   searchInput?.addEventListener('input', () => {
     renderExplorerPreview();
   });
@@ -4770,11 +4633,6 @@
       return;
     }
 
-    if (action.getAttribute('data-action') === 'delete-tree-record') {
-      deleteRecord(action.getAttribute('data-record-id'), action);
-      return;
-    }
-
     if (action.getAttribute('data-action') === 'toggle-folder') {
       toggleFolderNode(folderPath);
       return;
@@ -4785,12 +4643,6 @@
         toggleFolderNode(folderPath);
       }
       selectFolder(folderPath);
-      return;
-    }
-
-    if (action.getAttribute('data-action') === 'select-tree-record') {
-      selectedFolderPath = folderPath || ROOT_FOLDER_PATH;
-      selectRecord(action.getAttribute('data-record-id'), { keepFolder: true, openEditor: false });
       return;
     }
 
@@ -4901,7 +4753,9 @@
 
     const actionName = action.getAttribute('data-action');
     if (actionName === 'select-record') {
-      selectRecord(action.getAttribute('data-record-id'), { keepFolder: true });
+      void selectRecord(action.getAttribute('data-record-id'), { keepFolder: true }).then(() =>
+        explorerPreviewEl.querySelector('[data-action="toggle-payload"]')?.focus()
+      );
       return;
     }
 
@@ -5113,11 +4967,6 @@
       return;
     }
 
-    if (unlockDialogOpen) {
-      closeUnlockDialog();
-      return;
-    }
-
     if (createDialogOpen) {
       closeCreateDialog();
       return;
@@ -5160,29 +5009,30 @@
       void refreshVault();
     }
   });
-  // Tab Persistence
-  const STORAGE_KEY_TAB = 'ori-vault-active-tab';
-  const tabEls = document.querySelectorAll('#vaultTab button[data-bs-toggle="tab"]');
-  if (tabEls.length && typeof bootstrap !== 'undefined' && bootstrap.Tab) {
-    tabEls.forEach(tabEl => {
-      tabEl.addEventListener('shown.bs.tab', event => {
-        localStorage.setItem(STORAGE_KEY_TAB, event.target.id);
-      });
+  const mailbox = document.getElementById('email-accounts-pane');
+  document.getElementById('vaultMailboxPanel').append(mailbox);
+  mailbox.hidden = false;
+  const tabs = {
+    contents: 'explorer-tab',
+    access: 'grants-tab',
+    backup: 'backup-tab',
+    settings: 'settings-tab'
+  };
+  for (const [name, id] of Object.entries(tabs)) {
+    document.getElementById(id).addEventListener('shown.bs.tab', () => {
+      arrival.set('tab', name);
+      history.replaceState(null, '', '#' + arrival);
+      payloadRevealed = false;
+      renderExplorerPreview();
     });
-
-    const activeTabId = arrival.has('vault')
-      ? arrival.get('tab') === 'grants'
-        ? 'grants-tab'
-        : 'explorer-tab'
-      : localStorage.getItem(STORAGE_KEY_TAB);
-    if (activeTabId) {
-      const activeTab = document.getElementById(activeTabId);
-      if (activeTab) {
-        const tabInstance = bootstrap.Tab.getOrCreateInstance(activeTab);
-        tabInstance.show();
-      }
-    }
   }
+  const tab = arrival.get('tab') === 'grants' ? 'access' : arrival.get('tab');
+  if (Object.hasOwn(tabs, tab))
+    window.bootstrap?.Tab.getOrCreateInstance(document.getElementById(tabs[tab])).show();
+  window.addEventListener('hashchange', () => {
+    clearView();
+    location.reload();
+  });
 
   clearRecordForm();
   clearEmailAccountForm({ refreshList: false });

@@ -3191,9 +3191,11 @@
       '</div>' +
       '</div>' +
       '<div class="vault-modal-detail-actions">' +
-      '<button type="button" class="modern-btn modern-btn-secondary" data-action="edit-record" data-record-id="' +
-      escapeHTML(record.id) +
-      '">Edit Entry</button>' +
+      (state.payloadRevealed
+        ? '<button type="button" class="modern-btn modern-btn-secondary" data-action="edit-record" data-record-id="' +
+          escapeHTML(record.id) +
+          '">Edit Entry</button>'
+        : '') +
       '<button type="button" class="modern-btn modern-btn-secondary vault-modal-danger-btn" data-action="delete-record" data-record-id="' +
       escapeHTML(record.id) +
       '">Delete</button>' +
@@ -3235,7 +3237,9 @@
       '<pre class="' +
       payloadClass +
       '">' +
-      escapeHTML(prettyPayload(payloadForPreview(record.payload))) +
+      (state.payloadRevealed
+        ? escapeHTML(prettyPayload(payloadForPreview(record.payload)))
+        : 'Hidden until revealed') +
       '</pre>' +
       '</div>' +
       '</div>'

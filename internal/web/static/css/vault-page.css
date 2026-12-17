@@ -24,10 +24,137 @@
 
 .vault-page-container {
   padding: 1.5rem 1.1rem 2.2rem;
+  max-width: 78rem;
+  overflow-wrap: anywhere;
 }
-
-.vault-page-hero {
-  margin-bottom: var(--space-6);
+.vault-page-shell [hidden],
+.vault-page-body [hidden].modern-btn,
+.vault-page-shell:not([data-vault-state="ready"]) :is(#vaultTab, #vaultTabContent) {
+  display: none !important;
+}
+.vault-switcher,
+.vault-private-section #vaultPagePrivate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.vault-switcher {
+  justify-content: space-between;
+}
+.vault-switcher .vault-modal-folder-vault-tabs {
+  max-width: 100%;
+  width: auto;
+}
+.vault-welcome {
+  background: var(--vault-page-panel-bg) url("/icons/personal-vault.svg") center 1.25rem / 9rem auto
+    no-repeat;
+  padding: 7.8rem clamp(1rem, 4vw, 2rem) 2rem;
+  width: min(100%, 30rem);
+  margin: 1rem auto;
+  border: 1px solid var(--border-color);
+  border-radius: 1.2rem;
+  text-align: center;
+}
+.vault-welcome h2 {
+  font:
+    600 1.7rem/1.2 Georgia,
+    serif;
+}
+.vault-welcome .vault-modal-field {
+  text-align: left;
+  margin-block: 1.25rem;
+}
+.vault-welcome .vault-modal-actions {
+  justify-content: center;
+}
+.vault-restore {
+  align-self: center;
+  order: 2;
+  white-space: normal;
+}
+.vault-private-section {
+  padding: 0 0 1.5rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--border-color);
+}
+#vaultPagePrivate {
+  margin-top: 1rem;
+  color: var(--text-secondary);
+}
+#vaultPagePrivate a {
+  background: color-mix(in srgb, var(--accent-color, #228866) 9%, transparent);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: none;
+  padding: 0.8rem 1rem;
+  border-radius: 0.7rem;
+}
+#vaultPagePrivate a::after {
+  content: " →";
+}
+#vaultPagePrivate a:hover {
+  text-decoration: underline;
+}
+.vault-page-body .vault-page-tabs .nav-link {
+  color: var(--text-secondary);
+  padding: 0.7rem;
+}
+.vault-page-body .vault-page-tabs .nav-link.active {
+  color: var(--text-primary);
+  font-weight: 700;
+  background: transparent;
+  border-color: transparent transparent currentColor;
+  border-bottom-width: 3px;
+}
+.vault-page-shell :is(button, a, summary):focus-visible {
+  outline: 3px solid var(--accent-color, #228866);
+  outline-offset: 2px;
+}
+.vault-page-body .vault-page-hero {
+  margin-bottom: 0.75rem;
+}
+.vault-page-body .vault-page-tabs {
+  margin-bottom: 0.5rem;
+}
+.vault-page-body .vault-modal-detail {
+  padding: 1rem;
+}
+.vault-page-container {
+  padding-bottom: 7rem;
+}
+.vault-page-body :is(button, a, input, textarea, select) {
+  scroll-margin-block: 6rem;
+}
+@media (max-width: 620px) {
+  .vault-page-body .vault-page-container {
+    padding-top: 0.5rem;
+  }
+  .vault-page-body .vault-page-hero {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .vault-page-body .vault-page-hero-copy {
+    min-width: 0;
+  }
+  .vault-page-body .vault-page-hero-subtitle {
+    margin-bottom: 0;
+  }
+  .vault-page-body .vault-welcome {
+    margin: 0 auto;
+    padding-top: 5.7rem;
+    background-size: 6rem auto;
+  }
+  .vault-page-body .vault-page-tabs .nav-link {
+    font-size: 0.88rem;
+    padding: 0.4rem;
+  }
+  .vault-page-body .vault-modal-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .vault-page-tabs {
@@ -379,20 +506,32 @@
   flex-basis: 100%;
 }
 
-/* One setup message, not three copies of the same empty collection. */
-.vault-page-shell[data-vault-state="empty"]
-  :is(
-    .vault-page-explorer-grid,
-    .vault-page-divider,
-    #vaultEntryGrid,
-    #vaultPageRecordsSummary,
-    #vaultPageSearchInput
-  ) {
-  display: none;
+.vault-page-body .vault-page-explorer-grid {
+  grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.3fr);
+  min-height: 15rem;
 }
-
-.vault-page-explorer-grid {
-  min-height: 30rem;
+.vault-page-body .vault-page-explorer-grid > * {
+  min-width: 0;
+}
+@media (max-width: 800px) {
+  .vault-page-body .vault-page-explorer-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vault-page-body .vault-modal-folder-tree-scroll {
+    max-height: 12rem;
+  }
+  .vault-page-body .vault-page-explorer-toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .vault-page-body .vault-page-explorer-toolbar input {
+    width: 100%;
+    min-width: 0;
+  }
+  .vault-page-body .vault-modal-detail-header {
+    flex-wrap: wrap;
+  }
 }
 
 .vault-page-unlock-overlay {

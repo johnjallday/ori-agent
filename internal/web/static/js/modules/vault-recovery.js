@@ -6,7 +6,8 @@
     const token = {};
     generations.set(element, token);
     element.replaceChildren();
-    element.hidden = !item?.private_items || !status?.available || status.locked;
+    element.hidden =
+      !item || status?.vault_id !== item.id || !status?.available || status.locked !== false;
     if (element.hidden) return;
     element.textContent = 'Checking private workspaces…';
     try {
@@ -15,10 +16,34 @@
         body: { vault_id: item.id }
       });
       if (generations.get(element) !== token) return;
-      element.textContent = 'Private workspaces: ';
+      if (!Array.isArray(items)) throw new Error('Private index unavailable');
+      element.replaceChildren();
+      if (!items.length && !item.private_items) {
+        element.textContent = 'No private workspaces or drafts yet.';
+        if (element.id === 'vaultModalPrivate') element.hidden = true;
+        else if (item.password_protected && !item.auto_unlock) {
+          const { home } = await import('./personal-vault.js');
+          const hq = await home().catch(() => '');
+          if (hq && generations.get(element) === token) {
+            const start = document.createElement('a');
+            start.href =
+              '/workspace-app#' +
+              encodeURIComponent(hq) +
+              '::' +
+              encodeURIComponent(item.id) +
+              ':first';
+            start.textContent = 'Start in personal HQ';
+            element.append(start);
+          }
+        }
+      }
       for (const entry of items) {
         const link = document.createElement('a');
-        link.textContent = entry.name + (entry.draft ? ' (design)' : '');
+        link.textContent = (entry.draft ? 'Draft · ' : 'Workspace · ') + entry.name;
+        if (entry.draft && !entry.slug) {
+          element.append('Draft unavailable. ');
+          continue;
+        }
         link.href =
           entry.draft && entry.slug
             ? '/workspaces/' +
