@@ -1,6 +1,6 @@
 ---
 name: task-planning
-description: Create Ori PRDs and implementation task lists, or execute an approved checklist through its pull-request gate. Use when asked for a PRD, specification, task breakdown, implementation plan, or when continuing a tasks-*.md checklist.
+description: Create Ori PRDs and implementation task lists, save an agreed multi-PR map, or execute an approved checklist through its pull-request gate. Use when asked for a PRD, specification, task breakdown, implementation plan, or a saved PR map, or when continuing a tasks-*.md checklist.
 ---
 
 # Task Planning
@@ -10,13 +10,15 @@ repository. Do not copy these rules into `AGENTS.md`, bootstrap prompts, or
 starter checklists; those surfaces should link here and carry only run-specific
 state.
 
-PRDs and task lists are both opt-in:
+PRDs, task lists and PR maps are all opt-in:
 
 - A **PRD** is useful when the team does not yet know exactly what to build. Its
   most valuable output is the clarification round.
 - A **task list** is useful when agreed work spans several files or surfaces and
   a builder needs its scope, boundaries, and acceptance demo written down. It
   states outcomes and constraints, not steps.
+- A **PR map** is useful when a person has agreed a plan that takes several PRs
+  and the order between them has to outlive the conversation.
 - Work whose shape is already agreed skips both and starts in an isolated
   worktree.
 
@@ -263,6 +265,105 @@ session-specific commands such as "this session stops after saving." Those
 instructions belong to the planning invocation, not the implementation scope.
 Name group dependencies explicitly; a blocked companion task must not become
 an accidental prerequisite for otherwise independent host work.
+
+## Part 3: PR map
+
+Save a PR map only when a person has agreed a plan of two or more PRs and asks
+to keep it or to have it planned formally. The plan usually comes from a
+workshop, which stays read-only: it proposes the map in the conversation, and
+saving it is this skill's step. Present a map nobody has agreed yet and wait for
+`Go` before saving it.
+
+Save it as `tasks/map-<name>.md` in the `ori-agent-dev` worktree and nowhere
+else. It is not copied into feature worktrees, so there is one copy to read and
+to correct. Saving it starts nothing and approves no PR in it: each PR is still
+planned, started and opened as its own feature. `wt map <name>` works out where
+each PR stands, so never write progress into the map.
+
+Follow this example. It is the fixture both repositories test against
+(`internal/workspaceplan/testdata/devtools-pr-map.md`), so change the two
+together:
+
+```markdown
+# PR map: a reading list people can share
+
+Agreed on 2026-01-15. Each PR merges into `dev` on its own.
+
+## PR 1. Save a page to a reading list
+Feature: `reading-list-save`
+
+- **You get:** a Save button on every page, and one list of what you saved.
+- **In:** saving, removing, and the empty list.
+- **Out:** sharing and import.
+- **Check:** save two pages, remove one and restart. One page is still listed.
+- **Needs:** nothing.
+- **Touches:** `internal/readinglist/store.go`
+
+## PR 2. Share a list by link
+Feature: `reading-list-share`
+
+- **You get:** a link that shows your list to someone else.
+- **In:** making the link and turning it off.
+- **Out:** editing someone else's list.
+- **Check:** open the link in a second browser, turn it off and reload. The list is gone.
+- **Needs:** PR 1.
+- **Touches:** `internal/readinglist/store.go`, `internal/readinglist/routes.go`
+
+## PR 3. Import a list from a file
+Feature: `reading-list-import`
+
+- **You get:** the pages in a bookmarks file, added to your list.
+- **In:** one file at a time, with duplicates skipped.
+- **Out:** importing from another service.
+- **Check:** import the same file twice. Every page is listed once.
+- **Needs:** PR 1.
+- **Touches:** `internal/readinglist/routes.go`
+
+## PR 4. A weekly digest of unread pages
+Feature: `reading-list-digest`
+
+- **You get:** one message a week naming what you have not read.
+- **In:** the schedule and turning it off.
+- **Out:** choosing the day.
+- **Check:** ask for the digest now. It names only unread pages.
+- **Needs:** PR 2, PR 3. Also a mail account on the test Mac, which no PR can add.
+- **Touches:** nothing shared
+
+## Order
+
+1. PR 1 first. PR 2 and PR 3 both need it.
+2. PR 2, then PR 3. They change the same routes file.
+3. PR 4 last.
+```
+
+`wt map` reads four lines of each PR and refuses a map that gets one wrong, so
+their wording is part of the shape. Keep each on one line, however long:
+
+- The heading, `## PR <n>. <title>`, with each number used once. Number the PRs
+  in the order they should land. A near miss such as `## PR 2: <title>` is
+  refused. Sections with any other heading, and prose outside the PR sections,
+  are for people and are not read.
+- `Feature: ` and the slug in backticks, directly under the heading with nothing
+  after it, and unique in the map. It is the name the PR is later planned,
+  started and opened under, and the only thing that ties the PR to its progress,
+  so do not change it once that PR is planned. The slug and the map's `<name>`
+  are lower-case letters, digits and hyphens, start with a letter or digit, and
+  have at most 80 characters.
+- `- **Needs:** ` and `nothing`, or the PRs that must merge first as `PR <n>`
+  separated by commas, then a full stop. Anything after that full stop is a note
+  for people. Each PR named is in the map, and no PR needs itself, directly or
+  through the others.
+- `- **Touches:** ` and `nothing shared`, or repository paths in backticks
+  separated by commas, with nothing after them. List the files where this PR and
+  another in the map both do real work. Paths compare exactly: a folder or a
+  pattern matches nothing.
+
+**You get**, **In**, **Out** and **Check** carry the workshop's outcome, scope
+and acceptance check. They are for people and for whoever plans that PR.
+
+A PR waits while one it needs has not merged. Otherwise it is held while a
+lower-numbered PR that touches the same file has not merged. Otherwise it is
+free to start.
 
 ## Companion dependency assessment
 
@@ -700,16 +801,21 @@ The default is one feature, one branch, and one PR targeting `dev`.
   PR's worktree afterwards. The action refuses to run in an agent shell.
   Changes requested on the PR are further commits on the same branch.
 
-For work too large for one reviewable PR, default to one long-lived
-`epic/<name>` branch with one final `epic → dev` PR. Merge `origin/dev` into the
-epic at group boundaries; never rebase a shared epic. Optional sub-PRs may target
-the epic for isolated review.
+For work too large for one reviewable PR, and that must land together, default to
+one long-lived `epic/<name>` branch with one final `epic → dev` PR. Merge
+`origin/dev` into the epic at group boundaries; never rebase a shared epic.
+Optional sub-PRs may target the epic for isolated review.
 
 Split directly into serialized PRs to `dev` only when every slice is:
 
-1. File-disjoint
-2. Independently shippable and verifiable
-3. Too risky to land together
+1. Independently shippable and verifiable: `dev` is sound after each merge, even
+   if the next slice never lands
+2. Started only after every slice it needs has merged, from a `dev` that holds
+   them, and never built on an unmerged PR
+3. File-disjoint from the slices built beside it: slices that do real work in the
+   same file go one after the other
+
+A PR map records such a chain (_Part 3: PR map_).
 
 ## Model recommendations
 
@@ -845,6 +951,7 @@ because a checklist contains unchecked merge, release, or cleanup items.
 ## Ori bindings
 
 - Planning artifacts: `ori-agent-dev/tasks/`
+- PR map: `ori-agent-dev/tasks/map-<name>.md`; where it stands: `wt map [name]`
 - Issue-derived identity: `<issue-number>-<slug>`
 - Planned worktree: `wt start <feature>`
 - Ad-hoc worktree: `wt new <name>`
