@@ -29,6 +29,7 @@ func outlineDoc(n int) Document {
 }
 
 func TestOutlineHasOneSizeAndShapeAtAnyLibrarySize(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{6, 60, 500, 5000} {
 		doc := outlineDoc(n)
 		outline := doc.outline(nil)
