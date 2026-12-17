@@ -120,11 +120,7 @@ export function openInbox({
   let page, places, state, learned;
   const batchRequest = body => downloadRequest(base + '/download-batch', body);
   let returnTo;
-  let sendID = '';
   const actions = downloadActions({
-    workspaceId,
-    slug,
-    anchored,
     base,
     node,
     button,
@@ -159,12 +155,11 @@ export function openInbox({
       workspaceId
     });
   }
-  async function complete(row, message, filingID = '') {
+  async function complete(row, message) {
     const { panel, status, current, footer } = view(row.label, () => load());
     // Back and History can run before the post-move read finishes.
     page = null;
     status.textContent = message;
-    if (filingID) sendID = filingID;
     actions.ticketButton(row, panel);
     footer.prepend(button('Back to inbox', () => load()));
     try {
@@ -367,8 +362,6 @@ export function openInbox({
     const { panel, status, footer, current, busy } = view('History', () => load());
     footer.replaceChildren(button('Back to inbox', () => load()));
     void batches().history({ panel, status, current, busy });
-    if (anchored && slug && !page?.readOnly)
-      void actions.filingHistory(sendID, panel, current, busy);
     status.textContent = 'Checking the last Files review…';
     let listing;
     try {

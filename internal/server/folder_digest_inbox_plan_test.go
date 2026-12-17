@@ -32,7 +32,7 @@ func TestInboxPlan_LinesInTheCardsOrderWithNoModelAndNoDownload(t *testing.T) {
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("lines =\n%s", strings.Join(lines, "\n"))
 	}
-	if got := plan.Lines[2].Detail; !plan.Intent.Inbox.HireOnly || plan.Monitoring != nil || got != "The workspace links to this folder. Hiring does not grant Filing access." {
+	if got := plan.Lines[2].Detail; !plan.Intent.Inbox.HireOnly || plan.Monitoring != nil || got != "The workspace links to this folder where it is." {
 		t.Errorf("folder disclosure = %q", got)
 	}
 	intent := plan.Intent

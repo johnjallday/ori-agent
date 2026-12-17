@@ -28,7 +28,7 @@ func TestRootPolicy_CatalogAndReferenceAgreeWithAndWithoutExistingHome(t *testin
 		}
 		inbox := CandidatesForPolicy(RootDownloads, facts, ready)
 		allowed := StepsForPolicy(RootDownloads, "Downloads", facts, append(ordinary, inbox...))
-		if len(allowed) != 1 || allowed[0].Kind != StepFileCurator || !allowed[0].Default {
+		if len(allowed) != 0 || strings.Contains(PolicyLine(RootDownloads), "Filing") {
 			t.Fatalf("allowed=%+v", allowed)
 		}
 		ref = BuildReference(ReferenceInput{Policy: RootDownloads, Facts: facts, Candidates: inbox, Steps: allowed})
@@ -37,7 +37,7 @@ func TestRootPolicy_CatalogAndReferenceAgreeWithAndWithoutExistingHome(t *testin
 		}
 	}
 	for _, facts := range []foldermap.Facts{{}, {Dump: true}, {RootProject: &foldermap.Project{Shape: "audio", Marker: "*.rpp"}}} {
-		if got := CandidatesForPolicy(RootDownloads, facts, Readiness{}); len(got) != 1 || got[0].Kind != KindFileCurator {
+		if got := CandidatesForPolicy(RootDownloads, facts, Readiness{}); len(got) != 0 {
 			t.Fatal(got)
 		}
 		if got := StepsForPolicy(RootUnresolved, "unknown", facts, nil); len(got) != 0 {

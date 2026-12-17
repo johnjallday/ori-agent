@@ -23,11 +23,11 @@ func (p RootPolicy) IsCatchAll() bool {
 func PolicyLine(policy RootPolicy) string {
 	switch policy {
 	case RootDownloads:
-		return "Downloads stays an inbox. Projects are listed for reference only. Filing needs separate folder access and your approval for every move."
+		return "Downloads stays an inbox. Projects are listed for reference only. Review downloads in the Mailroom."
 	case RootDesktop:
-		return "Desktop stays a workbench, not a Base or group. Project folders inside it can be set up on their own. Filing puts loose files into a Filed folder here; every move needs your approval."
+		return "Desktop stays a workbench, not a Base or group. Project folders inside it can be set up on their own."
 	case RootDocuments:
-		return "Documents stays a folder with its agent. Filing is optional. Project folders inside it can be set up on their own; the whole folder does not become a Base or group."
+		return "Documents stays a folder with its agent. Use the Library for collections. Project folders inside it can be set up on their own; the whole folder does not become a Base or group."
 	case RootUnresolved:
 		return "Ori could not verify this folder. Check that it is available, then reopen this report before confirming setup. Nothing has been changed."
 	default:
@@ -35,21 +35,9 @@ func PolicyLine(policy RootPolicy) string {
 	}
 }
 
-// CandidatesForPolicy keeps the generic classifier intact. Inbox installation
-// is not consent to access files: that remains File Janitor's own setup.
+// Known folders have their own native surfaces, not setup recommendations.
 func CandidatesForPolicy(policy RootPolicy, facts foldermap.Facts, ready Readiness) []Candidate {
-	if policy.IsCatchAll() {
-		why := "Downloads is an inbox, even when it contains projects. Filing organizes loose files; you approve every move."
-		switch policy {
-		case RootDesktop:
-			why = "Desktop is a workbench. Filing organizes screenshots and loose files by kind into Filed; you approve every move."
-		case RootDocuments:
-			why = "Documents is where you keep things. Filing is optional; nothing is selected to set up."
-		}
-		return []Candidate{{ID: "file-curator", Kind: KindFileCurator, Name: "Filing", Source: SourceTable,
-			Action: ActionAdd, Required: policy != RootDocuments, Detail: "recommends a Filing station; building it is a separate choice", Why: why}}
-	}
-	if policy == RootUnresolved {
+	if policy != RootOrdinary {
 		return nil
 	}
 	return RequiredCandidates(facts, ready)
@@ -61,8 +49,5 @@ func StepsForPolicy(policy RootPolicy, name string, facts foldermap.Facts, candi
 	if policy == RootOrdinary {
 		return Steps(name, facts, candidates)
 	}
-	if !policy.IsCatchAll() {
-		return nil
-	}
-	return Steps(name, foldermap.Facts{}, CandidatesForPolicy(policy, facts, Readiness{}))
+	return nil
 }

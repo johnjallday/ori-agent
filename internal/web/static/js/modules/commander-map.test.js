@@ -198,7 +198,7 @@ test('the organizing invitation sits beside the primary action and is not counte
   assert.equal(content().followUp, null);
 });
 
-test('only the workspace Filing map suppresses its completed receipt while waiting for access', () => {
+test('a stale access prompt no longer suppresses completed receipts', () => {
   const map = fakeMap({ narrow: true });
   map.filingStation = true;
   map.showing = () => map.state.visible;
@@ -212,8 +212,8 @@ test('only the workspace Filing map suppresses its completed receipt while waiti
     })
   );
   presenter.present(args(map, host, { view: completed, followed: true }));
-  assert.equal(host.hidden, true);
-  assert.equal(map.balloon.content, null);
+  assert.equal(host.hidden, false);
+  assert.match(map.balloon.content.line, /See what I made/);
 
   map.state.visible = false;
   map.fire();
@@ -223,7 +223,7 @@ test('only the workspace Filing map suppresses its completed receipt while waiti
   map.state.visible = true;
   map.state.narrow = false;
   map.fire();
-  assert.equal(map.balloon.content, null);
+  assert.match(map.balloon.content.line, /See what I made/);
   presenter.present(args(map, host, { view: { ...completed, filingPermissionRequired: false } }));
   assert.match(map.balloon.content.line, /See what I made/);
   assert.equal(map.balloon.expanded, false);

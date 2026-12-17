@@ -17,11 +17,6 @@ const furniture = {
     'Collections',
     '<path d="M10 11h60v57H10z" fill="#b87c4b"/><path d="M15 16h50v20H15zm0 25h50v22H15z" fill="#ffe9bc"/><path d="M19 19h7v17h-7zm9 4h7v13h-7zm9-4h6v17h-6zM19 46h9v17h-9zm11-1h7v18h-7z" fill="#569589"/><path d="M46 21l6-2 7 15-6 2zm-3 30h18v6H43zm-2 6h18v6H41z" fill="#d77f5f"/>'
   ],
-  cabinet: [
-    'Filing cabinet',
-    'Review & undo',
-    '<rect x="16" y="10" width="48" height="59" rx="3" fill="#679488"/><path d="M21 16h38v21H21zm0 26h38v21H21z" fill="#a9c9b4"/><path d="M33 21h14v6H33zm0 26h14v6H33z" fill="#fff6d9"/><path d="M35 32h10m-10 26h10"/>'
-  ],
   board: [
     'Notice board',
     'Follow-ups',
@@ -166,35 +161,6 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
   const rooms = {
     desk: desk.desk,
     shelves: libraryShelves(ui),
-    cabinet() {
-      body.append(
-        node(
-          'p',
-          'Review proposed moves in Filing. History shows what changed and what you can undo.'
-        )
-      );
-      const link = manager.linkedFolder;
-      const managed = window.FileJanitorConsole?.managedReferenceId();
-      if (managed && (!link || managed === link)) {
-        for (const tab of ['review', 'history'])
-          body.append(
-            button(tab === 'review' ? 'Review filing' : 'History', () =>
-              handoff(trigger => window.FileJanitorConsole.open({ tab, trigger }))
-            )
-          );
-      } else if (link)
-        body.append(
-          button('Review linked folder in Files', () =>
-            handoff(() => window.workspaceCommand.openFilesAtFolder(link))
-          )
-        );
-      else
-        body.append(
-          button('Filing setup', () =>
-            handoff(el => window.FileJanitorConsole?.openStationBuild(id, el))
-          )
-        );
-    },
     board: () => board()
   };
   for (const b of dialog.querySelectorAll('[data-room]'))

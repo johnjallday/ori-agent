@@ -15,7 +15,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
 
-func TestDownloads_OrganizeStepCopyKeepsPlanConfirmation(t *testing.T) {
+func TestDownloads_NoOrganizeStep(t *testing.T) {
 	h := downloadsHarness(t, build(t, "a.pdf", "b.png"))
 	v := h.start(t, "")
 	record, err := h.svc.deps.Store.Read(v.WorkspaceID)
@@ -23,15 +23,8 @@ func TestDownloads_OrganizeStepCopyKeepsPlanConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := BuildPlan(*record, nil)
-	want := "Organize loose files in " + record.FolderName + " (you approve every move)"
-	if len(plan.Steps) != 1 || plan.Steps[0].Title != want {
-		t.Fatalf("organize step = %+v", plan.Steps)
-	}
-	oldPlan := plan
-	oldPlan.Steps = append([]folderlook.Step(nil), plan.Steps...)
-	oldPlan.Steps[0].Title = "File loose files in " + record.FolderName + " (you approve every move)"
-	if got := planDigest(oldPlan); got != plan.Digest {
-		t.Fatalf("display-only step copy changed confirmation: %s != %s", got, plan.Digest)
+	if len(plan.Steps) != 0 || plan.Runnable {
+		t.Fatalf("unexpected setup: %+v", plan)
 	}
 }
 
@@ -40,8 +33,7 @@ func TestDownloads_PreFilingReportRequiresFreshConfirmation(t *testing.T) {
 	v := h.start(t, "")
 	// Persist the old candidate exactly as an upgraded workspace would have it.
 	if _, err := h.svc.deps.Store.Update(v.WorkspaceID, func(r *Record) error {
-		r.Candidates[0].Name = "File Janitor"
-		r.Candidates[0].Detail = "adds File Janitor; the folder's agent explains proposed filing"
+		r.Candidates = []folderlook.Candidate{{ID: "file-curator", Kind: folderlook.KindFileCurator, Name: "File Janitor", Required: true}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -51,18 +43,7 @@ func TestDownloads_PreFilingReportRequiresFreshConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldPlan := BuildPlan(*saved, nil)
-	found := false
-	for i := range oldPlan.Lines {
-		if oldPlan.Lines[i].Kind == FolderPlanFilingAdvice {
-			oldPlan.Lines[i].Kind = FolderPlanCapability
-			found = true
-			oldPlan.Lines[i].Name = "Adds File Janitor to " + saved.WorkspaceName
-			oldPlan.Lines[i].Outcome = oldPlan.Lines[i].Name
-		}
-	}
-	if !found {
-		t.Fatal("fixture has no filing outcome")
-	}
+	oldPlan.Lines = append(oldPlan.Lines, personalassistant.FolderPlanLine{Kind: FolderPlanCapability, Step: "file-curator", Name: "Adds File Janitor"})
 	oldPlan.Digest = planDigest(oldPlan)
 	restarted := NewService(h.svc.deps)
 	if _, err := restarted.SetUp(t.Context(), "u1", v.WorkspaceID, SetUpRequest{PlanDigest: oldPlan.Digest}); !errors.Is(err, personalassistant.ErrFolderPlanChanged) {
@@ -76,8 +57,8 @@ func TestDownloads_PreFilingReportRequiresFreshConfirmation(t *testing.T) {
 	if fresh.State != StateReported || fresh.Setup != nil || len(h.setups.runs) != 0 {
 		t.Fatal("stale confirmation installed something", fresh.Setup, h.setups.runs)
 	}
-	if got := fresh.Plan.Lines[0].Outcome; got != saved.AgentName+" recommends a Filing station" {
-		t.Fatalf("refreshed outcome = %q", got)
+	if fresh.Plan.Runnable || len(fresh.Plan.Steps) != 0 {
+		t.Fatal("revived retired step")
 	}
 	after, err := h.svc.deps.Store.Read(v.WorkspaceID)
 	if err != nil || !reflect.DeepEqual(saved, after) {
@@ -110,31 +91,21 @@ func TestDownloads_StoppedLegacyRetryNeedsFreshChoicesAndDoesNotReviveGoal(t *te
 	if _, err := restarted.SetUp(t.Context(), "u1", v.WorkspaceID, SetUpRequest{PlanDigest: oldPlan.Digest, Selected: oldPlan.Selected}); !errors.Is(err, personalassistant.ErrFolderPlanChanged) {
 		t.Fatal(err)
 	}
-	if _, err := restarted.SetUp(t.Context(), "u1", v.WorkspaceID, SetUpRequest{PlanDigest: report.Plan.Digest, Selected: report.Plan.Selected}); err != nil {
-		t.Fatal(err)
-	}
 	restarted.Wait()
 	done, _ := restarted.View(t.Context(), "u1", v.WorkspaceID)
-	if done.GoalOffer != nil || done.NextTicket != nil || len(h.tickets.backlog) != 0 || len(done.Plan.Steps) != 1 || done.Plan.Steps[0].Kind != folderlook.StepFileCurator {
-		t.Fatalf("legacy revived after completion: %+v", done)
-	}
-	// Another tab cannot reuse the confirmation of the now-completed run.
-	if _, err := restarted.SetUp(t.Context(), "u1", v.WorkspaceID, SetUpRequest{PlanDigest: report.Plan.Digest}); !errors.Is(err, ErrWrongState) {
-		t.Fatal(err)
-	}
-	if len(h.setups.runs) != 1 {
-		t.Fatal("second tab dispatched")
+	if done.GoalOffer != nil || done.NextTicket != nil || len(h.tickets.backlog) != 0 || len(done.Plan.Steps) != 0 || len(h.setups.runs) != 0 {
+		t.Fatalf("legacy revived: %+v", done)
 	}
 	raw, _ := h.svc.deps.Store.Read(v.WorkspaceID)
-	if raw.Sections.Goal != "" || raw.Sections.Next != "" {
-		t.Fatal("old project recommendations retained as current setup")
+	if raw.Sections.Goal != "Release songs" {
+		t.Fatal("rewrote history")
 	}
 	if done.Plan.Runnable || strings.Contains(done.StageLine, "group") || strings.Contains(done.StageLine, "Home") {
 		t.Fatal("completed receipt became a new structural offer")
 	}
 }
 
-func TestDownloads_CurrentStoppedPlanKeepsItsRecoveryMessage(t *testing.T) {
+func TestDownloads_EmptyStoppedPlanKeepsHistoryWithoutRetry(t *testing.T) {
 	root := build(t, "a.pdf", "b.png")
 	h := downloadsHarness(t, root)
 	v := h.start(t, "")
@@ -158,26 +129,15 @@ func TestDownloads_CurrentStoppedPlanKeepsItsRecoveryMessage(t *testing.T) {
 	before, _ := h.svc.deps.Store.Read(v.WorkspaceID)
 	restarted := NewService(h.svc.deps)
 	stopped, err := restarted.View(t.Context(), "u1", v.WorkspaceID)
-	if err != nil || stopped.Setup == nil || stopped.Setup.Status != personalassistant.FolderSetupStopped {
-		t.Fatal("current failure was replaced by fresh choices", stopped.Setup, err)
-	}
-	found := false
-	for _, line := range stopped.Setup.Lines {
-		found = found || line.Progress == message
-	}
-	if !found {
-		t.Fatal("plain recovery message was hidden", stopped.Setup.Lines)
+	if err != nil || stopped.Setup != nil || stopped.State != StateReported {
+		t.Fatal("offered a retry of retired setup", stopped.Setup, err)
 	}
 	after, _ := h.svc.deps.Store.Read(v.WorkspaceID)
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("reading the failure rewrote its evidence")
 	}
-	if _, err := restarted.SetUp(t.Context(), "u1", v.WorkspaceID, SetUpRequest{PlanDigest: stopped.Plan.Digest, Selected: stopped.Plan.Selected}); err != nil {
-		t.Fatal("current stopped plan cannot retry", err)
-	}
-	restarted.Wait()
-	if len(h.setups.runs) != 1 {
-		t.Fatal("retry did not dispatch exactly once")
+	if stopped.Plan.Runnable {
+		t.Fatal("offered an empty retry")
 	}
 }
 

@@ -23,9 +23,9 @@ test('only the assigned librarian gets a library map action and keeps the saved 
 
 test('each place has a keyboard control with visible action text', () => {
   const room = libraryRoom();
-  assert.equal((room.match(/<button type="button"/g) || []).length, 4);
-  for (const label of ['Reading desk', 'Shelves', 'Filing cabinet', 'Notice board'])
-    assert.ok(room.includes(label));
+  assert.equal((room.match(/<button type="button"/g) || []).length, 3);
+  assert.doesNotMatch(room, /Filing|cabinet/);
+  for (const label of ['Reading desk', 'Shelves', 'Notice board']) assert.ok(room.includes(label));
 });
 
 import { passageLabel, libraryScope } from './documents-library-desk.js';

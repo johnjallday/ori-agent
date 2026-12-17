@@ -696,13 +696,13 @@ func TestWorkspaceBuildPreparation_SeedBoundaryRefusesLateEffectiveConfiguration
 
 func TestWorkspaceBuildPreparation_ModelPromptNamesTheHostReviewNotPermission(t *testing.T) {
 	prompt := buildSystemPrompt(buildPromptInput{Session: &personalassistant.WorkspaceBuildSession{}})
-	for _, required := range []string{"Ready to create", "automatically prepares the current permission review", "Create & scan folder", "never supplies consent"} {
+	for _, required := range []string{"Ready to create", "Linking a folder", "never supplies consent"} {
 		if !strings.Contains(prompt, required) {
 			t.Fatalf("missing reviewed-create copy %q", required)
 		}
 	}
-	if strings.Contains(prompt, "on the left") {
-		t.Fatal("layout-dependent direction survived")
+	if strings.Contains(prompt, "on the left") || strings.Contains(prompt, "Create & scan folder") || strings.Contains(prompt, "Filing") {
+		t.Fatal("obsolete creation direction survived")
 	}
 }
 

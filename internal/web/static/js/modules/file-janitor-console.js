@@ -8218,7 +8218,7 @@
     window.addEventListener?.('pageshow', () => void resumeProtectionTrip());
     document.addEventListener(WORKSPACE_VIEW_MODE_EVENT, () => syncSummaryVisibility());
     document.addEventListener('ori:filing-protection-ready', () => {
-      void loadProtection().then(() => resumeProtectionTrip());
+      if (consoleOpen) void loadProtection().then(() => resumeProtectionTrip());
     });
     document.addEventListener('ori:capabilities-changed', () => {
       if (!disposed && consoleOpen) void refresh();

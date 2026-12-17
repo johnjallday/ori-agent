@@ -241,7 +241,6 @@ func (h *Handler) guidedLookDraft(w http.ResponseWriter, r *http.Request, ws *wo
 		}
 	} else if errors.Is(e, folderagent.ErrNoRecord) {
 		d["look_link"] = look.link
-		d["station_offer"] = h.folderManager.CanOfferGuidedStation(ws.OwnerUserID, ws.ID)
 	} else {
 		return false
 	}

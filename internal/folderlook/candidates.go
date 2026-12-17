@@ -329,7 +329,7 @@ func releaseOf(ready Readiness, kind, key string) *ReleaseFacts {
 
 // RequiredCandidates are the candidates the stage needs (FR20): the
 // integration for a project at the fed folder, the Home provider for a
-// portfolio, File Janitor for a dump. They come from the host's capability
+// portfolio. They come from the host's capability
 // table and installed-app check only, so they exist with or without a model.
 func RequiredCandidates(facts foldermap.Facts, ready Readiness) []Candidate {
 	var out []Candidate
@@ -383,13 +383,6 @@ func RequiredCandidates(facts foldermap.Facts, ready Readiness) []Candidate {
 		if integration, ok := integrationFor(facts.SoleProject(), ready); ok {
 			out = append(out, integration)
 		}
-	}
-	if facts.Dump && facts.RootProject == nil {
-		out = append(out, Candidate{
-			ID: "file-curator", Kind: KindFileCurator, Name: "Filing", Source: SourceTable,
-			Action: ActionAdd, Required: true, Detail: "recommends a Filing station; building it is a separate choice",
-			Why: "The files sitting directly in this folder are of many kinds.",
-		})
 	}
 	return out
 }

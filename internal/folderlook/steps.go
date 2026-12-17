@@ -118,9 +118,6 @@ func Steps(folderName string, facts foldermap.Facts, candidates []Candidate) []S
 			if c.App != "" && c.Action == ActionInstall {
 				step.Why = strings.TrimSpace(step.Why + " " + c.App + " is not on this Mac yet.")
 			}
-		case KindFileCurator:
-			step.Kind = StepFileCurator
-			step.Title = fmt.Sprintf("Organize loose files in %s (you approve every move)", folderName)
 		case KindSkill, KindMCP, KindPlugin:
 			step.Kind = StepAddOn
 			step.Default = c.Ranked
@@ -138,12 +135,7 @@ func Steps(folderName string, facts foldermap.Facts, candidates []Candidate) []S
 		default:
 			continue
 		}
-		handleName := c.Name
-		if c.Kind == KindFileCurator {
-			// Keep saved reports' issued handle when the display name changes.
-			handleName = "file-curator"
-		}
-		step.Handle = handles.take(handleName, step.Kind)
+		step.Handle = handles.take(c.Name, step.Kind)
 		if step.Kind == StepHome {
 			homeHandle, homeLabel = step.Handle, c.Name
 		}

@@ -399,21 +399,11 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	}
 	plan := BuildPlan(*rec, selected)
 	if completed(rec) {
-		v.FilingRecommendationDone = filingAdviceOnly(rec.Setup.Lines)
 		// A completed card is a receipt, not a newly generated offer catalog.
 		// Retain the confirmed lines and omit alternatives it never ran.
 		asReceipt(rec, &plan)
 		v.Stage = rec.Setup.Stage
 		v.StageLine = "Set up as confirmed. Nothing in the source folder was moved."
-	}
-	if completed(rec) && s.deps.FilingPermission != nil {
-		for _, line := range rec.Setup.Lines {
-			if line.Kind == FolderPlanCapability && line.Step == "file-curator" {
-				allowed, err := s.deps.FilingPermission(rec.WorkspaceID)
-				v.FilingPermissionRequired = err == nil && !allowed
-				break
-			}
-		}
 	}
 	v.Plan = planViewOf(plan)
 	if setUpAllowed(rec) {
@@ -1088,9 +1078,6 @@ func BuildPlan(rec Record, selected []string) Plan {
 			if note != "" {
 				plan.HiresNote = note
 			}
-		case folderlook.KindFileCurator:
-			advice := rec.AgentName + " recommends a Filing station"
-			plan.Lines = append(plan.Lines, personalassistant.FolderPlanLine{Kind: FolderPlanFilingAdvice, Name: advice, Outcome: advice, Detail: "Hiring does not add Filing, grant access or scan the folder. Review Build a Filing station on the workspace Map."})
 		case folderlook.KindSkill, folderlook.KindMCP, folderlook.KindPlugin:
 			line := addOnLine(c, rec.WorkspaceName)
 			// A plugin the install block lists is not repeated in the outcome.
@@ -1133,7 +1120,7 @@ func BuildPlan(rec Record, selected []string) Plan {
 			plan.DefaultReason = ""
 		}
 		if rec.RootPolicy == folderlook.RootDocuments {
-			plan.DefaultReason = "Documents stays a folder with its agent. Filing is optional."
+			plan.DefaultReason = "Documents stays a folder with its agent."
 		}
 		if rec.RootPolicy == folderlook.RootUnresolved {
 			plan.Unavailable = folderlook.PolicyLine(rec.RootPolicy)

@@ -143,7 +143,7 @@ func (h *Handler) ObserveWorkspaceBuildPreparation(owner string, build personala
 	if claim.InboxHireOnly {
 		view.State = "hired"
 		view.Terms = nil
-		view.Message = "Your manager is hired. Review the Filing station separately on the workspace Map."
+		view.Message = "Your manager is hired and the folder is linked. Open the workspace Map."
 		return view
 	}
 	if claim.LinkedReviewRevision == "" {

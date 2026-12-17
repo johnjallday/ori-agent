@@ -86,13 +86,13 @@ func downloadsHarness(t *testing.T, root string) *harness {
 
 func assertInbox(t *testing.T, report View) {
 	t.Helper()
-	if report.Plan == nil || !report.Plan.Runnable || len(report.Plan.Steps) != 1 || report.Plan.Steps[0].Kind != folderlook.StepFileCurator || !report.Plan.Steps[0].Chosen {
+	if report.Plan == nil || report.Plan.Runnable || len(report.Plan.Steps) != 0 {
 		t.Fatalf("plan=%+v", report.Plan)
 	}
 	if !strings.Contains(report.PolicyNote, "Downloads stays an inbox") || report.ExploreFolder {
 		t.Fatalf("policy=%+v", report)
 	}
-	if len(report.Candidates) != 1 || report.Candidates[0].ID != "file-curator" || report.Candidates[0].Name != "Filing" {
+	if len(report.Candidates) != 0 || strings.Contains(report.PolicyNote, "Filing") {
 		t.Fatalf("candidates=%+v", report.Candidates)
 	}
 }
@@ -147,11 +147,11 @@ func TestDownloads_FreshSelectionRoutesNeutralEvenWithProjects(t *testing.T) {
 			if len(h.setups.runs) != 0 {
 				t.Fatal("forbidden request ran")
 			}
-			if _, err := h.svc.SetUp(t.Context(), "u1", started.WorkspaceID, SetUpRequest{PlanDigest: report.Plan.Digest}); err != nil {
-				t.Fatal(err)
+			if _, err := h.svc.SetUp(t.Context(), "u1", started.WorkspaceID, SetUpRequest{PlanDigest: report.Plan.Digest}); err == nil {
+				t.Fatal("accepted empty setup")
 			}
 			h.svc.Wait()
-			if len(h.setups.runs) != 1 || len(h.setups.runs[0].Candidates) != 1 || h.setups.runs[0].Candidates[0].Kind != folderlook.KindFileCurator {
+			if len(h.setups.runs) != 0 {
 				t.Fatalf("runs=%+v", h.setups.runs)
 			}
 		})
@@ -235,8 +235,8 @@ func TestDownloads_ModelCannotRestoreForbiddenStepsOrGoal(t *testing.T) {
 	if report.SuggestedGoal != "" || report.FirstTicket != "" {
 		t.Fatal("project suggestions leaked")
 	}
-	if _, err := h.svc.SetUp(t.Context(), "u1", v.WorkspaceID, SetUpRequest{PlanDigest: report.Plan.Digest}); err != nil {
-		t.Fatal(err)
+	if _, err := h.svc.SetUp(t.Context(), "u1", v.WorkspaceID, SetUpRequest{PlanDigest: report.Plan.Digest}); err == nil {
+		t.Fatal("accepted empty setup")
 	}
 	h.svc.Wait()
 	if len(h.tickets.backlog) != 0 || len(h.ws.goals) != 0 {

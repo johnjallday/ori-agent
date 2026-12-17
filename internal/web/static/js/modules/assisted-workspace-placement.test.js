@@ -183,7 +183,8 @@ test('a fresh inbox hire discloses no install or scan and opens the Map, not a b
     canConfirm: true
   });
   assert.match(html, /Hire and create workspace/);
-  assert.match(html, /No Filing access, scan, monitoring or Filed/);
+  assert.match(html, /links to your folder where it is/);
+  assert.doesNotMatch(html, /Filing|Filed\//);
   assert.doesNotMatch(
     html,
     /data-placement-field="monitoring"|Create workspace &amp; scan|Create or reuse Filed/

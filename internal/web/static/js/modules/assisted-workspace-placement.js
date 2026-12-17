@@ -64,14 +64,13 @@ export function placementPanelHTML(view = {}) {
     <h2>${hire ? 'Manager hired' : 'Workspace prepared'}</h2>
     <p>${escape(view.resultName || draft.name)}</p>
     ${Array.isArray(view.members) && view.members.length ? `<p>Assigned: ${view.members.map(escape).join(', ')}</p>` : ''}
-    <p>${hire ? 'Filing was not installed. No scan was run.' : view.result.outcome === 'batch' ? `${escape(view.result.eligible_count)} ${Number(view.result.eligible_count) === 1 ? 'file' : 'files'} in the first filing review.` : 'The first scan found no eligible files.'}</p>
-    <p>Source files were not moved. Filing still needs your separate approval.</p>
+    <p>The workspace links to your folder. Source files were not moved.</p>
     <p role="status" aria-live="polite" tabindex="-1" data-placement-focus="status">${escape(view.message)}</p>
     ${view.sourceReceiptPending ? '<p>The assistant receipt is not yet saved. Read status again to reconcile this same setup; do not create another.</p>' : ''}
     <div class="assisted-placement__footer">
       ${view.sourceReceiptPending ? `<button type="button" data-placement-action="read-status"${view.busy ? ' disabled' : ''}>Read saved status</button>` : ''}
       ${view.positionFailed ? `<button type="button" data-placement-action="retry-position"${view.busy ? ' disabled' : ''}>Retry position only</button>` : ''}
-      <button type="button" data-placement-action="open"${view.busy ? ' disabled' : ''}>${hire ? 'Open workspace Map' : 'Open filing review'}</button>
+      <button type="button" data-placement-action="open"${view.busy ? ' disabled' : ''}>Open workspace Map</button>
       ${view.canDefer ? `<button type="button" data-placement-action="defer"${view.busy ? ' disabled' : ''}>Defer preparation</button>` : ''}
       <button type="button" data-placement-action="back"${view.busy ? ' disabled' : ''}>Close</button>
     </div></section>`;
@@ -140,8 +139,8 @@ export function placementPanelHTML(view = {}) {
       ${creationReviewSlotsHTML(
         [
           {
-            label: hire ? 'Manager' : 'File Curator',
-            ariaLabel: hire ? 'Manager role' : 'File Curator role',
+            label: 'Manager',
+            ariaLabel: 'Manager role',
             value: teamText || 'Choose an agent',
             slot: 'agent',
             action: 'agent',
@@ -183,7 +182,7 @@ export function placementPanelHTML(view = {}) {
           <dt>Ori’s notes and settings</dt><dd>${escape(review.sidecar_path || 'A separate workspace folder in Ori Workspaces')} — your work folder is not used for Ori’s state.</dd>
           ${
             hire
-              ? '<dt>Access</dt><dd>The workspace links to your folder. No Filing access, scan, monitoring or Filed/ folder is included.</dd>'
+              ? '<dt>Access</dt><dd>The workspace links to your folder where it is.</dd>'
               : `<dt>Access</dt><dd>Top-level names, types, sizes and dates only. No file contents.</dd>
           <dt>Destination</dt><dd>Create or reuse Filed/ inside this folder.</dd>
           <dt>Next</dt><dd>Prepare the first filing review. No model call. Nothing is moved or deleted.</dd>
