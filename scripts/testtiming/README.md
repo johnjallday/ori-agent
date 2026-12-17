@@ -218,6 +218,25 @@ All 18 commands passed without timeouts. Overlapping ranges and different
 winners give insufficient evidence to adjust the default based on load.
 These samples cannot predict full-suite duration.
 
+### Finding candidates for `t.Parallel()`
+
+Rank top-level tests in a fresh timing artifact, then follow their helpers through
+shutdown. For example, in the four successful Linux shards of [dev run
+50059964699](https://github.com/johnjallday/ori-agent/actions/runs/50059964699)
+(`05e22efa9`, Go 1.27.5 linux/amd64, `-short -race -count=1 -covermode=atomic`,
+30-minute timeout), each of these packages had a different bottleneck:
+
+| `internal/` package | Package seconds | Pass / skip incl. subtests | Covered / total blocks | What to inspect |
+| --- | ---: | ---: | ---: | --- |
+| `projectlibrary` | 1061.31 | 963 / 12 | 8033 / 9792 | Large catalogs, persisted queries and scans |
+| `sessionhttp` | 1027.90 | 1573 / 3 | 11075 / 16119 | Directory imports with independent installations |
+| `settingsreset` | 1278.60 | 310 / 1 | 1413 / 1784 | Reset and recovery change process state |
+| `server` | 734.46 | 1519 / 9 | 8474 / 13623 | Full builders change HOME and the working directory |
+
+This is one diagnostic sample, not a speed comparison. The macOS execution
+was cancelled. `events.json` gives the package and test times; count nonzero
+`coverage.txt` ranges for the exact package, not the entire shard.
+
 ## Dedicated unit caches
 
 Only unit execution jobs disable setup-go caching. Other Go jobs retain their
