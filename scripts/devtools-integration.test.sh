@@ -38,6 +38,14 @@ cmp "$ori/internal/workspaceplan/testdata/devtools-pr-map.md" \
 paired_test "$ori" ./internal/workspaceplan TestPRMapExampleInTheSkillIsTheDevtoolsFixture
 paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriPRMapFixtureShowsWhereEachPRStands
 printf 'PASS: paired PR map bytes, planning skill example, and wt map consumer\n'
+cmp "$ori/internal/workspaceplan/testdata/devtools-map-planner-stopped.md" \
+    "$devtools/tools/herdr-devflow/internal/prmap/testdata/devtools-map-planner-stopped.md"
+paired_test "$ori" ./internal/workspaceplan TestMapPlannerStoppedExampleIsTheDevtoolsFixture
+paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriStoppedStarterShowsItsReason
+# The prompt sends a planner to a mode of Ori's skill by its heading.
+paired_test "$ori" ./internal/workspaceplan TestMapPlanningModePlansOnePRWithoutAPersonAndStartsNothing
+paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestMapPlannerPromptNamesOriMapPlanningMode
+printf 'PASS: paired stopped starter bytes, map planning mode, and wt map go prompt\n'
 if [[ "$fixtures_only" == 0 ]]; then
   (cd "$devtools" && python3 scripts/lifecycle.test.py --ori "$ori")
   printf 'PASS: exact Ori wrappers/adapters + selected companion lifecycle (fake outward effects)\n'

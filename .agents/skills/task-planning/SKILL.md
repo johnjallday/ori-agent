@@ -37,6 +37,63 @@ bootstrap prompt and write the requested planning artifacts in
 run `wt start`. Stop after the approved task list is saved; a person or a
 separate handoff action starts implementation.
 
+### Map planning mode
+
+`wt map go <name>` launches this mode for one PR of a saved PR map (_Part 3: PR
+map_). The bootstrap prompt names the map file, the PR number and the feature.
+Write the task list for that one PR, and nothing else.
+
+The person agreed the map, and that is the `Go` for this task list: do not
+present it or wait for approval. Nobody is there to answer, so ask nothing. A
+choice the builder can make from the code is not a question; write it as
+`Settle first` or leave it to the builder.
+
+1. Read the PR's entry, the rest of the map for what its other PRs own, and the
+   code in `ori-agent-dev` as it is now. The entry says what was agreed; the
+   code says whether it still fits.
+2. Write `tasks/tasks-<feature>.md`, under the entry's feature name, by the
+   rules of _Part 2: Task list_. **You get** and **In** give the outcomes,
+   **Out** the non-goals, and **Check** the acceptance demo. There is no PRD and
+   no Issue. Name the configured primary as the `Implementation agent` unless
+   the entry names another, and never `worktree-only`. Do not edit the map.
+3. A starter with the `ori-devflow: planning-starter` marker is already in that
+   file. Keep the marker in every draft you save. Make the save that removes it
+   complete, and the last thing you do: the builder starts from the file as soon
+   as the marker is gone, and later edits never reach it.
+
+Do not write a task list when a person would have to decide something first.
+Stop when:
+
+- the entry no longer fits the code: the work is already there, what it builds
+  on is missing or changed, or it does not fit one PR;
+- the entry leaves open what a person would get, and the code does not settle it;
+- the note after **Needs** names something that is not in place, or you cannot
+  tell whether it is;
+- the PR needs work in another repository, or you cannot tell whether it does. A
+  paired plugin the entry names is the one exception (_Cross-repository
+  contract_);
+- the PR needs real work in a file that another unmerged PR of the map touches,
+  and its **Touches** does not say so.
+
+To stop, keep the starter and its marker, add one line directly under the marker
+with the reason in one sentence, and end:
+
+```text
+# Tasks: reading-list-share
+
+<!-- ori-devflow: planning-starter; do not implement until the planner replaces this file -->
+Stopped: PR 1 saves pages per browser, so there is no list on the server to share by link.
+```
+
+`wt map go` and `wt map` show that reason to the person. The PR stays stopped
+until they remove the line. The example is a fixture both repositories test
+against (`internal/workspaceplan/testdata/devtools-map-planner-stopped.md`), so
+change the two together.
+
+Never implement, create a branch or worktree, or run `wt start` or `wt map go`.
+The `wt map go` that launched you starts the builder, after checking again that
+the PR is still free.
+
 ### Plan-and-deliver mode
 
 Use this mode only when the user directly asked the current session to carry the
@@ -89,9 +146,9 @@ jargon.
 
 ## Part 2: Task list
 
-Generate a task list only when explicitly requested or when a `wt plan` starter
-requests one. Approved Ori Plans are exported by compiled application code, not
-by invoking this skill a second time.
+Generate a task list only when explicitly requested or when a `wt plan` or
+`wt map go` starter requests one. Approved Ori Plans are exported by compiled
+application code, not by invoking this skill a second time.
 
 A task list records what a builder cannot read off the code: the outcome of each
 parent group, the boundaries it must respect, the demo that proves the feature,
@@ -115,7 +172,8 @@ every feature, so a task list does not repeat them.
 5. Present the task list, with the companion decision and its evidence, and
    wait for `Go`. When the file began as a planning starter, a draft saved for
    review before `Go` keeps its `ori-devflow: planning-starter` marker so
-   `wt start` still refuses it.
+   `wt start` still refuses it. In _Map planning mode_ the `Go` came with the
+   map, so skip this step.
 6. After `Go`, save the approved task list as `tasks/tasks-<feature>.md`. The
    final file must not contain `ori-devflow: planning-starter`. There is no
    separate outline file and no expansion step: the approved parent groups are
@@ -277,8 +335,14 @@ saving it is this skill's step. Present a map nobody has agreed yet and wait for
 Save it as `tasks/map-<name>.md` in the `ori-agent-dev` worktree and nowhere
 else. It is not copied into feature worktrees, so there is one copy to read and
 to correct. `tasks/` is not in Git, so never save over another map of that name:
-the old one cannot be brought back. Saving a map starts nothing and approves no
-PR in it: each PR is still planned, started and opened as its own feature.
+the old one cannot be brought back. A map cannot be named `go` or `next`, which
+are words of the command.
+
+Saving a map starts nothing. Each PR is still planned, started and opened as its
+own feature: one at a time, or with `wt map go <name>`, which a person runs to
+plan and start every PR that is free, at most three at once. Agreeing the map is
+then the `Go` for each PR's task list, so say that when you present it: what an
+entry leaves open, a planner decides or stops on (_Map planning mode_).
 `wt map <name>` works out where each PR stands, so never write progress into the
 map.
 
@@ -375,6 +439,11 @@ and acceptance check. They are for people and for whoever plans that PR.
 A PR waits while one it needs has not merged. Otherwise it is held while a PR
 that touches the same file has a lower number and has not merged, or has any
 number and is already open or being built. Otherwise it is free to start.
+Between two PRs that have not started, only the lower number holds the other,
+even when the higher one already has a task list.
+
+`wt map go` never plans or starts the same feature twice, even after its branch
+is gone. To have such a PR done again, give it a new `Feature: ` name in the map.
 
 ## Companion dependency assessment
 
@@ -877,6 +946,9 @@ There are exactly two planned pauses:
 1. After the task list is presented, waiting for `Go`
 2. After the PR is open, waiting for a person to review and merge it
 
+A PR planned in _Map planning mode_ has only the second: its `Go` came with the
+map.
+
 In plan-and-deliver mode, create the worktree and then follow the same execution
 loop as implementation mode:
 
@@ -916,8 +988,8 @@ Never override cancellation, authorization, or a spending limit to keep running.
 Do not invent a per-group stopping point or treat a normal model response ending
 as proof that the assigned work is finished.
 
-In planning-only mode, saving the approved task list ends the session's assigned
-work. Do not cross the worktree boundary.
+In planning-only mode and in map planning mode, saving the task list ends the
+session's assigned work. Do not cross the worktree boundary.
 
 ### PR readiness gate
 
@@ -962,7 +1034,8 @@ because a checklist contains unchecked merge, release, or cleanup items.
 ## Ori bindings
 
 - Planning artifacts: `ori-agent-dev/tasks/`
-- PR map: `ori-agent-dev/tasks/map-<name>.md`; where it stands: `wt map [name]`
+- PR map: `ori-agent-dev/tasks/map-<name>.md`; where it stands: `wt map [name]`;
+  a person plans and starts its free PRs with `wt map go <name>`
 - Issue-derived identity: `<issue-number>-<slug>`
 - Planned worktree: `wt start <feature>`
 - Ad-hoc worktree: `wt new <name>`
