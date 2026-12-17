@@ -55,7 +55,8 @@ type FolderInboxAgent struct {
 // agent created or reused, bounded text and no path. It does not check the
 // intent against anything on disk.
 func (i FolderInboxIntent) Validate() error {
-	if !(i.BlueprintID == "file-janitor" || (i.HireOnly && i.BlueprintID == "blank")) || i.BlueprintVersion < 1 || strings.TrimSpace(i.BlueprintDigest) == "" || strings.TrimSpace(i.PlanRevision) == "" {
+	ordinaryHire := i.HireOnly && i.BlueprintID == "blank"
+	if (!ordinaryHire && i.BlueprintID != "file-janitor") || i.BlueprintVersion < 1 || strings.TrimSpace(i.BlueprintDigest) == "" || strings.TrimSpace(i.PlanRevision) == "" {
 		return fmt.Errorf("%w: inbox blueprint", errFolderDigestInvalid)
 	}
 	switch i.Agent.Action {

@@ -90,6 +90,39 @@ func TestIndependentFolderManager_RecoverAndMoveWithoutRepeatingHire(t *testing.
 	}
 }
 
+func TestIndependentFolderManager_ProtectedAliasAndReplacedSelectionCannotGrantAccess(t *testing.T) {
+	f := withoutFiling(t)
+	before, profiles := len(f.builder.workspaceFileStore.CachedWorkspaces()), len(f.builder.st.ListAgents())
+	alias := filepath.Join(os.Getenv("HOME"), "Looks Safe")
+	if err := os.Symlink(os.Getenv("ORI_DATA_DIR"), alias); err != nil {
+		t.Fatal(err)
+	}
+	status, selection := f.call(t, http.MethodPost, "http://localhost/api/folder-picker/select-path", map[string]any{"path": alias})
+	if status < 400 || selection["selection_token"] != nil {
+		t.Fatalf("protected alias received a selection: %d %v", status, selection)
+	}
+	build, root := seedEditableInbox(t, f)
+	review := reviewEditedInbox(t, f, build, false)
+	if err := os.Rename(root, root+"-original"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+build["id"].(string)+"/manager-confirm", map[string]any{
+		"version": build["version"], "review_revision": review["review_revision"],
+	})
+	if status != http.StatusConflict || response["workspace_id"] != nil {
+		t.Fatalf("replaced selection was accepted: %d %v", status, response)
+	}
+	if len(f.builder.workspaceFileStore.CachedWorkspaces()) != before || len(f.builder.st.ListAgents()) != profiles {
+		t.Fatal("refused selection created resources")
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatal("replacement was modified")
+	}
+}
+
 func TestIndependentFolderManager_CancelCreatesNothing(t *testing.T) {
 	f := withoutFiling(t)
 	before, profiles := len(f.builder.workspaceFileStore.CachedWorkspaces()), len(f.builder.st.ListAgents())
