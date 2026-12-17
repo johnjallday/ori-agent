@@ -1,0 +1,172 @@
+// Package awayreview owns one explicitly confirmed, local file review. The
+// browser can select a current offer, never a path, workspace or agent.
+package awayreview
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+
+	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/filesearch"
+)
+
+var ErrChanged = errors.New("review the folders and managers again")
+var keys = []string{"documents", "downloads", "desktop"}
+
+type Scope struct {
+	Workspace, Reference, Manager, Instance string
+	Root                                    filesearch.AwayRoot
+}
+
+type Resolve func(ctx context.Context, owner, key string) (Scope, error)
+
+func (scope Scope) proof(owner, key string) string {
+	data, _ := json.Marshal(scope)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(owner+"\x00"+key+"\x00"+string(data))))
+}
+
+type Selection struct {
+	Key      string `json:"key"`
+	Proof    string `json:"proof"`
+	Contents bool   `json:"contents"`
+}
+
+type Request struct {
+	Action   string      `json:"action"`
+	Revision string      `json:"revision,omitempty"`
+	Selected []Selection `json:"selected,omitempty"`
+}
+
+type Folder struct {
+	Selection
+	Manager    string `json:"manager,omitempty"`
+	Problem    string `json:"problem,omitempty"`
+	Exclusions int    `json:"exclusions,omitempty"`
+}
+
+type View struct {
+	Revision string   `json:"revision"`
+	Folders  []Folder `json:"folders"`
+	State    string   `json:"state,omitempty"`
+	Reason   string   `json:"reason,omitempty"`
+}
+
+type session struct {
+	ID, State, Reason string
+	Selected          []Selection
+}
+
+type Service struct {
+	mu       sync.Mutex
+	db       *sql.DB
+	resolve  Resolve
+	revision string // changes on each transition and restart; invalidates old confirmation forms
+}
+
+func New(db *sql.DB, resolve Resolve) *Service {
+	return &Service{db: db, resolve: resolve, revision: uuid.NewString()}
+}
+
+func (s *Service) load(ctx context.Context, owner string) (session, error) {
+	var raw string
+	var run session
+	err := s.db.QueryRowContext(ctx, `SELECT session FROM away_sessions WHERE owner=?`, owner).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return run, nil
+	}
+	if err != nil {
+		return run, err
+	}
+	err = json.Unmarshal([]byte(raw), &run)
+	return run, err
+}
+
+func (s *Service) save(ctx context.Context, owner string, run session) error {
+	data, err := json.Marshal(run)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO away_sessions(owner,session) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET session=excluded.session`, owner, string(data))
+	return err
+}
+
+func (s *Service) offer(ctx context.Context, owner, key string) Folder {
+	f := Folder{Selection: Selection{Key: key}}
+	scope, err := s.resolve(ctx, owner, key)
+	if err != nil || scope.Manager == "" || scope.Workspace == "" || scope.Instance == "" || scope.Reference == "" || scope.Root.Witness == "" {
+		f.Problem = "Check the folder and its manager in Quick setup."
+		if errors.Is(err, filesearch.ErrRoot) {
+			f.Problem = "Local folder unavailable or protected."
+		}
+		return f
+	}
+	f.Proof = scope.proof(owner, key)
+	f.Manager = scope.Manager
+	f.Exclusions = len(scope.Root.Exclude)
+	return f
+}
+
+func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var v View
+	if owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.Action != "view" && r.Revision != s.revision) {
+		return v, ErrChanged
+	}
+	run, err := s.load(ctx, owner)
+	if err != nil {
+		return v, err
+	}
+	switch r.Action {
+	case "view":
+	case "activate":
+		if run.ID != "" || len(r.Selected) == 0 || len(r.Selected) > len(keys) {
+			return v, ErrChanged
+		}
+		seen := map[string]bool{}
+		for _, sel := range r.Selected {
+			if !slices.Contains(keys, sel.Key) || seen[sel.Key] || sel.Proof == "" || sel.Proof != s.offer(ctx, owner, sel.Key).Proof {
+				return v, ErrChanged
+			}
+			seen[sel.Key] = true
+		}
+		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Waiting for a quiet Mac.", Selected: r.Selected}
+		if err = s.save(ctx, owner, run); err != nil {
+			return v, err
+		}
+		s.revision = uuid.NewString()
+	case "dismiss":
+		if run.ID == "" {
+			return v, ErrChanged
+		}
+		if _, err = s.db.ExecContext(ctx, `DELETE FROM away_sessions WHERE owner=?`, owner); err != nil {
+			return v, err
+		}
+		run = session{}
+		s.revision = uuid.NewString()
+	default:
+		return v, ErrChanged
+	}
+	v.Revision, v.State, v.Reason = s.revision, run.State, run.Reason
+	if run.ID == "" {
+		for _, key := range keys {
+			v.Folders = append(v.Folders, s.offer(ctx, owner, key))
+		}
+	} else {
+		for _, sel := range run.Selected {
+			f := s.offer(ctx, owner, sel.Key)
+			if f.Proof != sel.Proof {
+				f = Folder{Problem: "Skipped · access changed.", Selection: Selection{Key: sel.Key}}
+			}
+			f.Contents = sel.Contents
+			v.Folders = append(v.Folders, f)
+		}
+	}
+	return v, nil
+}

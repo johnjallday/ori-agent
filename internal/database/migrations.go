@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 109
+const schemaVersion = 110
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -336,6 +336,19 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		return db.migration107SearchMetadata(ctx)
 	case 108:
 		return db.migration108SearchLocations(ctx)
+	case 110:
+		// Installation-local only: no workspace export, index or agent memory.
+		return db.InTransaction(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS away_sessions (
+				owner TEXT PRIMARY KEY, session TEXT NOT NULL);
+			CREATE TABLE IF NOT EXISTS away_files (
+				owner TEXT NOT NULL, scope TEXT NOT NULL, path TEXT NOT NULL, contents INTEGER NOT NULL,
+				version TEXT NOT NULL, modified INTEGER NOT NULL, run TEXT NOT NULL,
+				priority INTEGER NOT NULL, result TEXT NOT NULL, reused INTEGER NOT NULL,
+				PRIMARY KEY(owner, scope, path, contents));
+			CREATE INDEX IF NOT EXISTS away_queue ON away_files(owner, scope, run, priority, modified DESC, path);`)
+			return err
+		})
 	case 109:
 		exists, err := db.tableExists(ctx, "filename_sources")
 		if err != nil || !exists {

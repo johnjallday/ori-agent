@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/awayreview"
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/filesearchhttp"
@@ -90,6 +91,7 @@ func (b *ServerBuilder) initializeFileSearch() {
 		b.server.fileSearch = service
 		if b.sessionHandler != nil {
 			b.sessionHandler.SetFolderSearch(service, localOwner)
+			b.server.away = awayreview.New(service.DB, b.sessionHandler.AwayManager)
 		}
 	}
 }
@@ -107,6 +109,7 @@ func (s *Server) chatFolderOwner(r *http.Request) (string, bool) {
 }
 
 func (s *Server) registerFileSearch(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/heading-out/review", s.awayReview)
 	mux.HandleFunc("GET /api/find-capabilities", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")

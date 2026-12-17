@@ -123,6 +123,34 @@ body.home-command-page .home-command-main {
 .heading-out-panel [role="status"] {
   font-weight: 650;
 }
+.heading-out-panel [data-away] {
+  display: grid;
+  gap: 0.6rem;
+  border-top: 1px solid var(--atlas-edge);
+  padding-top: 0.75rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.heading-out-panel [data-away] fieldset {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0 0 0.55rem;
+  border: 0;
+  border-bottom: 1px solid var(--atlas-edge);
+}
+.heading-out-panel [data-away] label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  cursor: pointer;
+}
+.heading-out-panel [data-away] small {
+  padding-inline-start: 1.3rem;
+}
+.heading-out-panel [data-away] input {
+  accent-color: var(--atlas-accent);
+}
 .heading-out-panel [hidden] {
   display: none;
 }

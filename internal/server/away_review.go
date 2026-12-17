@@ -1,0 +1,41 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/johnjallday/ori-agent/internal/awayreview"
+)
+
+func (s *Server) awayReview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	owner, ok := s.chatFolderOwner(r)
+	if !ok {
+		http.Error(w, "Local owner required", http.StatusForbidden)
+		return
+	}
+	if s.away == nil {
+		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	var req awayreview.Request
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	d.DisallowUnknownFields()
+	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+		http.Error(w, "Invalid choice", http.StatusBadRequest)
+		return
+	}
+	v, err := s.away.Do(r.Context(), owner, req)
+	if errors.Is(err, awayreview.ErrChanged) {
+		http.Error(w, "Review choices again", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}

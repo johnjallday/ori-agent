@@ -15,6 +15,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/agenthttp"
 	"github.com/johnjallday/ori-agent/internal/assistantsetup"
+	"github.com/johnjallday/ori-agent/internal/awayreview"
 	"github.com/johnjallday/ori-agent/internal/backuprecovery"
 	"github.com/johnjallday/ori-agent/internal/blueprintintake"
 	"github.com/johnjallday/ori-agent/internal/cliagent"
@@ -52,6 +53,7 @@ type Server struct {
 
 	desktopOpener platform.DesktopOpener
 	fileSearch    *filesearch.Service
+	away          *awayreview.Service
 	workspaceApps *workspaceapp.Handler
 
 	// Hosted instances share the lease's process-lifetime gate. Remaining

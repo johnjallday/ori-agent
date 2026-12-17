@@ -1,3 +1,5 @@
+import { awayPanel } from './home-away-review.js';
+
 // One user gesture starts each check. Opening Home
 // only creates controls; it never looks up a place or refreshes a forecast.
 function validPoint(p) {
@@ -140,7 +142,14 @@ function bindHeadingOut(root) {
     remember({ mode: 'device' });
     check();
   };
-  el('start').onclick = check;
+  const away = awayPanel(el('away'));
+  el('start').onclick = () => {
+    if (!el('panel').hidden) return close();
+    show('Next hour' + (preference?.label ? ` · ${preference.label}` : ''));
+    away.open();
+    el('forecast').focus();
+  };
+  el('forecast').onclick = check;
   el('retry').onclick = check;
   el('change').onclick = choose;
   el('enter').onclick = enterTown;
@@ -174,6 +183,7 @@ function bindHeadingOut(root) {
   };
   function close() {
     generation++;
+    away.close();
     el('panel').hidden = true;
     el('start').setAttribute('aria-expanded', 'false');
     el('start').focus();

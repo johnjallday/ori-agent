@@ -180,6 +180,7 @@ export default defineConfig([
       'internal/web/static/js/modules/quick-note-reader.js',
       'internal/web/static/js/modules/hq-labels.js',
       'internal/web/static/js/modules/home-heading-out.js',
+      'internal/web/static/js/modules/home-away-review.js',
       'internal/web/static/js/modules/hq-first-visit.js',
       'internal/web/static/js/modules/hq-first-visit-card.js',
       'internal/web/static/js/modules/hq-guided-*.js',

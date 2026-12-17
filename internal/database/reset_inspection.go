@@ -87,6 +87,7 @@ func ResetRecordTables() []string {
 		"learning_owners", "learning_sources", "learning_instances", "learning_operations", "learning_reviews", "learning_evidence",
 		// Search consent and derived names are local app records, not workspace data.
 		"filename_sources", "filename_entries", "filename_workspace_links", "library_sources", "library_views",
+		"away_sessions", "away_files",
 		"vaults",
 	}
 }
