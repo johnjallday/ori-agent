@@ -1,0 +1,215 @@
+package workspaceplan
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// The PR map is written by whoever follows the planning skill and read by
+// `wt map` in the companion repository. Ori has no reader of its own, so these
+// checks pin the bytes and the rules both sides work from, not a parser.
+
+func prMapFixture(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "devtools-pr-map.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// prMapPart returns the skill's PR map part with its example cut out of the
+// rules. The example has "## " headings of its own, so the part ends at the
+// section that follows it, not at the next heading.
+func prMapPart(t *testing.T) (rules, example string) {
+	t.Helper()
+	_, part, ok := strings.Cut(taskPlanningProtocol(t), "\n## Part 3: PR map\n")
+	if !ok {
+		t.Fatal("the planning skill no longer describes the PR map")
+	}
+	part, _, ok = strings.Cut(part, "\n## Companion dependency assessment\n")
+	if !ok {
+		t.Fatal("the PR map part no longer ends before the companion assessment")
+	}
+	before, rest, ok := strings.Cut(part, "```markdown\n")
+	if !ok {
+		t.Fatal("the PR map part has no example")
+	}
+	example, after, ok := strings.Cut(rest, "```\n")
+	if !ok {
+		t.Fatal("the PR map example is not closed")
+	}
+	return strings.Join(strings.Fields(before+after), " "), example
+}
+
+// A planner copies the skill's example and the companion tests the fixture, so
+// the two are the same bytes.
+func TestPRMapExampleInTheSkillIsTheDevtoolsFixture(t *testing.T) {
+	_, example := prMapPart(t)
+	if want := prMapFixture(t); example != want {
+		t.Fatalf("the skill's PR map example and testdata/devtools-pr-map.md drifted apart; change both, then tell the companion owner which line changed\nskill:\n%s\nfixture:\n%s", example, want)
+	}
+}
+
+func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
+	rules, _ := prMapPart(t)
+	for _, required := range []string{
+		// When it is saved, where, and what saving does not do.
+		"only when a person has agreed a plan of two or more PRs",
+		"which stays read-only",
+		"saving it is this skill's step",
+		"`tasks/map-<name>.md` in the `ori-agent-dev` worktree",
+		"not copied into feature worktrees",
+		"Saving a map starts nothing and approves no PR in it",
+		"never save over another map of that name",
+		"never write progress into the map",
+		// `wt map` asks one repository about PRs into one branch.
+		"Every PR in a map is an Ori PR into `dev`",
+		"Work that merges in another repository gets no section",
+		// The four lines `wt map` reads. Each of these phrases is one it refuses
+		// a map over, so a reworded rule sends planners into that refusal.
+		"refuses a map that gets one wrong",
+		"Keep each on one line, however long",
+		"`## PR <n>. <title>`, with each number used once",
+		"A near miss such as `## PR 2: <title>` is refused",
+		"`Feature: ` and the slug in backticks, directly under the heading with nothing after it, and unique in the map",
+		"lower-case letters, digits and hyphens, start with a letter or digit, and have at most 80 characters",
+		"`- **Needs:** ` and `nothing`, or the PRs that must merge first as `PR <n>` separated by commas, then a full stop",
+		// A list wrapped onto a second line would otherwise lose a PR unseen.
+		"The full stop is required",
+		"Anything after that full stop is a note for people",
+		// A need on a later PR that shares its file would leave both stuck.
+		"A PR needs only lower-numbered PRs of the same map",
+		"`- **Touches:** ` and `nothing shared`, or repository paths in backticks separated by commas, with nothing after them, not even a full stop",
+		"Paths compare exactly",
+		// What the reader cannot refuse, because the wrong line is still valid.
+		"renumber the headings and every **Needs** line together",
+		"A PR planned from an Issue takes the Issue's name, `<number>-<slug>`: put that name in the map when you plan it",
+		// The order of the checks decides which reason a person is shown.
+		"A PR waits while one it needs has not merged. Otherwise it is held while a PR that touches the same file has a lower number and has not merged, or has any number and is already open or being built. Otherwise it is free to start.",
+	} {
+		if !strings.Contains(rules, required) {
+			t.Errorf("the PR map rules are missing %q", required)
+		}
+	}
+}
+
+// The fixture has to keep the cases the companion is checked on. Once PR 1 has
+// merged, PR 2 is free and PR 3 is held by PR 2 over one shared file.
+func TestPRMapFixtureCoversEveryFormOfALineDevtoolsRead(t *testing.T) {
+	fixture := prMapFixture(t)
+	heading := regexp.MustCompile(`^## PR ([1-9][0-9]*)\. \S.*$`)
+	feature := regexp.MustCompile("^Feature: `[a-z0-9][a-z0-9-]{0,79}`$")
+
+	type entry struct {
+		needs, touches string
+		labels         []string
+	}
+	entries := map[string]*entry{}
+	features := map[string]bool{}
+	var current *entry
+	lines := strings.Split(fixture, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "## ") {
+			current = nil
+			match := heading.FindStringSubmatch(line)
+			if match == nil {
+				continue
+			}
+			if entries[match[1]] != nil {
+				t.Errorf("PR %s appears twice", match[1])
+			}
+			if slug := lines[i+1]; !feature.MatchString(slug) || features[slug] {
+				t.Errorf("PR %s: want its own feature line directly under the heading, got %q", match[1], slug)
+			} else {
+				features[slug] = true
+			}
+			current = &entry{}
+			entries[match[1]] = current
+			continue
+		}
+		label, value, ok := strings.Cut(strings.TrimPrefix(line, "- **"), ":** ")
+		if current == nil || !ok {
+			continue
+		}
+		current.labels = append(current.labels, label)
+		switch label {
+		case "Needs":
+			current.needs = value
+		case "Touches":
+			current.touches = value
+		}
+	}
+
+	for number, want := range map[string]entry{
+		"1": {needs: "nothing.", touches: "`internal/readinglist/store.go`"},
+		"2": {needs: "PR 1.", touches: "`internal/readinglist/store.go`, `internal/readinglist/routes.go`"},
+		"3": {needs: "PR 1.", touches: "`internal/readinglist/routes.go`"},
+		"4": {needs: "PR 2, PR 3. Also a mail account on the test Mac, which no PR can add.", touches: "nothing shared"},
+	} {
+		got := entries[number]
+		if got == nil {
+			t.Errorf("the fixture lost PR %s", number)
+			continue
+		}
+		if got.needs != want.needs || got.touches != want.touches {
+			t.Errorf("PR %s: got Needs %q and Touches %q, want %q and %q", number, got.needs, got.touches, want.needs, want.touches)
+		}
+		if labels := strings.Join(got.labels, ", "); labels != "You get, In, Out, Check, Needs, Touches" {
+			t.Errorf("PR %s: lines are %s", number, labels)
+		}
+	}
+	if len(entries) != 4 {
+		t.Errorf("want 4 PRs in the fixture, got %d", len(entries))
+	}
+	// A section that is not a PR proves the reader skips it.
+	if !strings.Contains(fixture, "\n## Order\n") {
+		t.Error("the fixture lost its section that is not a PR")
+	}
+}
+
+// Serialized PRs may form a chain, but only one that starts each PR from a
+// `dev` that already holds what it needs. Work that must land together keeps
+// the epic as its default.
+func TestTaskPlanningAllowsAChainOfPRsWithoutStacking(t *testing.T) {
+	section := protocolSection(t, "Commits, PRs, and epics")
+	for _, required := range []string{
+		"The default is one feature, one branch, and one PR targeting `dev`.",
+		"that must land together, default to one long-lived `epic/<name>` branch",
+		"Split directly into serialized PRs to `dev` only when every slice is:",
+		"Independently shippable and verifiable",
+		"Started only after every slice it needs has merged, from a `dev` that holds them, and never built on an unmerged PR",
+		"slices that do real work in the same file go one after the other",
+	} {
+		if !strings.Contains(section, required) {
+			t.Errorf("the serialized PR rule is missing %q", required)
+		}
+	}
+}
+
+// The workshop proposes a map and stops. Writing the file belongs to the
+// planning skill, so the workshop has to keep saying both.
+func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
+	root, err := repositoryRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, ".agents", "skills", "workshop", "SKILL.md")) // #nosec G304 -- fixed repository test path
+	if err != nil {
+		t.Fatal(err)
+	}
+	workshop := strings.Join(strings.Fields(string(data)), " ")
+	for _, required := range []string{
+		"Stop at the proposed map. This is a read-only workshop: don't write notes or prototypes to disk",
+		"the PRs it needs, and any file it and another PR in the map both do real work in",
+		"an agreed map of two or more PRs kept",
+		"[task-planning skill](../task-planning/SKILL.md) as a separate step; it decides which artifact that calls for, and only it saves a map",
+	} {
+		if !strings.Contains(workshop, required) {
+			t.Errorf("the workshop skill is missing %q", required)
+		}
+	}
+}

@@ -163,9 +163,9 @@ repair is the sole case where manual `git worktree add` is appropriate.
 ## Planning and Issue Identity
 
 Read/invoke `.agents/skills/task-planning/SKILL.md` before a PRD, task breakdown,
-or existing checklist. It is the canonical cross-harness protocol; Claude's
-entrypoint delegates to it. PRDs and task lists are opt-in. Do not duplicate the
-protocol in guidance, starter checklists or bootstrap prompts.
+saved PR map or existing checklist. It is the canonical cross-harness protocol;
+Claude's entrypoint delegates to it. PRDs, task lists and PR maps are opt-in. Do
+not duplicate the protocol in guidance, starter checklists or bootstrap prompts.
 
 Before choosing new work, `.agents/skills/feature-explore/SKILL.md` runs the
 read-only discovery pass from `docs/feature-discovery/PLAYBOOK.md` and writes a
