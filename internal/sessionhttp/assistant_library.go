@@ -824,5 +824,10 @@ func (h *Handler) GetAssistantLibraryProject(w http.ResponseWriter, r *http.Requ
 		projectlibrary.MarkSongApps(scope, rows)
 		detail.Row = rows[0]
 	}
-	_ = orihttp.RespondSuccess(w, detail)
+	// Only the owner's session form gets this optional suggestion. It isn't
+	// song metadata, a proposal or a saved session.
+	_ = orihttp.RespondSuccess(w, struct {
+		projectlibrary.Detail
+		StudioGoal string `json:"studio_goal,omitempty"`
+	}{detail, studioGoal(station.GetAssistantProgramState(), "")})
 }

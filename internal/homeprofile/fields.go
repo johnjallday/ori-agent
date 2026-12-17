@@ -10,12 +10,7 @@ import (
 
 // DefaultsInput is what a new project should start from. A zero or empty part
 // is not set. The whole set is replaced by each save.
-type DefaultsInput struct {
-	TempoBPM      int    `json:"tempo_bpm,omitempty"`
-	TimeSignature string `json:"time_signature,omitempty"`
-	SampleRateHz  int    `json:"sample_rate_hz,omitempty"`
-	BitDepth      int    `json:"bit_depth,omitempty"`
-}
+type DefaultsInput = workspace.StudioDefaults
 
 // FieldsInput is one save from the Home card. Every part is optional; what is
 // absent is left as it is.
@@ -77,6 +72,17 @@ func (s *Service) SetFields(ownerID, homeID string, input FieldsInput) (View, er
 			}
 			if !changed {
 				return errUnchanged
+			}
+			// A later settings change wins over a paused interview. Require a
+			// fresh DAW choice and merge defaults without losing other answers.
+			if d := profile.StudioDraft; d != nil {
+				if input.MainApp != nil || len(input.ConfirmApps)+len(input.HideApps)+len(input.ShowApps) > 0 {
+					d.DAWs = nil
+				}
+				if input.Defaults != nil && d.Workflow != nil {
+					d.Workflow.StudioDefaults = *input.Defaults
+					d.Workflow.NoPreference = d.Workflow.Empty()
+				}
 			}
 			return nil
 		})

@@ -613,7 +613,7 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	// reading, when there is one, and then today's brief or suggestions.
 	turnCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	spent := &turnSpend{rules: rules}
+	spent := &turnSpend{rules: rules, studio: current.GetHomeProfile().StudioRecommendationContext()}
 	// A fill that ended while this turn ran found it running, so the turn looks
 	// for it when it is over.
 	finish := func(status, reason string) (ProposalRun, error) {
@@ -746,6 +746,7 @@ func (r *ManagerRunner) briefPrompt(doc Document, state *workspace.AssistantProg
 type turnSpend struct {
 	steps, calls, tokens int
 	rules                turnRules
+	studio               string
 	// carried is the part of tokens that was the rules: the budget does not
 	// count it.
 	carried int
@@ -906,6 +907,9 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 	}
 	budget := r.tokenBudget()
 	system := spent.rules.system(prompt.system)
+	if !prompt.fill && prompt.onlyTool == nil {
+		prompt.user += spent.studio
+	}
 	messages := []llm.Message{{Role: llm.RoleUser, Content: prompt.user}}
 	limit := managerRunMaxSteps
 	if prompt.steps > 0 {

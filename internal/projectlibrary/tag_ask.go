@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/toolapi"
-	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // An ask belongs to the open draft, not the song or the proposal queue. Only
@@ -31,13 +30,6 @@ func (s *Store) tagTurnLive(doc Document) bool {
 		}
 	}
 	return false
-}
-
-// TagLead names the primary bound instance, not a role label or a fallback
-// agent. An unstaffed Base keeps its ordinary, model-free round.
-func TagLead(home *workspace.Workspace) string {
-	authority, _ := boundHomeManager(home.GetAssistantProgramState(), home)
-	return authority.AgentName
 }
 
 // TagAsk names only the songs on screen and the view that drew them. No

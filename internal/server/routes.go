@@ -1079,6 +1079,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		// The Home profile card: owner-only on that exact Home.
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/profile", s.Handlers.Session.GetAssistantProfile)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/detect", s.Handlers.Session.DetectAssistantProfile)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/studio", s.Handlers.Session.SaveStudioSetup)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/fields", s.Handlers.Session.SetAssistantProfileFields)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/templates/review", s.Handlers.Session.ReviewAssistantProfileTemplates)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/templates/commit", s.Handlers.Session.CommitAssistantProfileTemplates)

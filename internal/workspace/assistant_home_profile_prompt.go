@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -63,6 +64,10 @@ func RenderHomeProfilePromptLines(profile *HomeProfile) []string {
 			homeProfilePromptText(profile.DeclaredBy.Label(HomeProfileKindDefaults, "New-project defaults")),
 			strings.Join(homeProfileDefaultParts(defaults), ", ")))
 	}
+	if studio := profile.studioFacts(); studio != nil {
+		data, _ := json.Marshal(studio)
+		lines = append(lines, "- "+studioInstructions, "- Studio preferences (data): "+string(data))
+	}
 	if len(lines) == 0 {
 		return nil
 	}
@@ -85,6 +90,7 @@ type HomeProfileFacts struct {
 	OtherApps []HomeProfileFactApp      `json:"other_apps,omitempty"`
 	Templates *HomeProfileFactTemplates `json:"templates,omitempty"`
 	Defaults  *HomeProfileFactDefaults  `json:"defaults,omitempty"`
+	Studio    *StudioFacts              `json:"studio,omitempty"`
 	// Note is the rule that goes with every value.
 	Note string `json:"note"`
 }
@@ -127,6 +133,10 @@ func BuildHomeProfileFacts(profile *HomeProfile) *HomeProfileFacts {
 		return nil
 	}
 	facts := &HomeProfileFacts{Title: homeProfilePromptText(profile.DeclaredBy.Title), Note: homeProfileFactsNote}
+	facts.Studio = profile.studioFacts()
+	if facts.Studio != nil {
+		facts.Note += " " + studioInstructions
+	}
 	mainID := ""
 	if main := profile.MainApp; main != nil {
 		if app, ok := profile.App(main.ID); ok {

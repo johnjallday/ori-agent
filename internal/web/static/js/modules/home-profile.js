@@ -5,6 +5,7 @@
 // Nothing here names an application: every name comes from the server.
 
 import { PROVIDER_UPGRADED_EVENT } from './assistant-program.js';
+import { studioButton, interview } from './studio-setup.js';
 
 export const READ_ONLY_NOTE =
   'Saved values are readable; the Base provider is unavailable for changes.';
@@ -491,12 +492,16 @@ export class HomeProfilePanel {
     const read = id => globalThis.document?.getElementById(id)?.value;
     const tempo = read('homeProfileTempo');
     if (tempo === undefined) return;
-    this.defaultsDraft = {
+    const values = {
       tempo,
       timeSignature: read('homeProfileTimeSignature') ?? '',
       sampleRate: read('homeProfileSampleRate') ?? '',
       bitDepth: read('homeProfileBitDepth') ?? ''
     };
+    // Only carry the owner's actual edits across a new server revision.
+    const stored = defaultsView(this.view);
+    const changes = Object.entries(values).filter(([key, value]) => value !== stored[key].value);
+    this.defaultsDraft = changes.length ? Object.fromEntries(changes) : null;
   }
 
   get panel() {
@@ -584,6 +589,22 @@ export class HomeProfilePanel {
     if (line) line.textContent = message || '';
   }
 
+  studioRead() {
+    return templatesView({ ...this.view, templates: this.view.studio_read });
+  }
+
+  async openStudio() {
+    this.keepDefaultsDraft();
+    this.view = await this.request();
+    if (!this.view.studio_listing || this.view.read_only) {
+      this.render();
+      return '';
+    }
+    const state = await interview(this);
+    this.render();
+    return state;
+  }
+
   render() {
     const panel = this.panel;
     if (!panel) return;
@@ -604,6 +625,8 @@ export class HomeProfilePanel {
     detect.hidden = !card.detect.visible;
     detect.textContent = card.detect.label;
     detect.disabled = this.busy || card.detect.disabled;
+    const studio = document.getElementById('studioSetup');
+    if (studio) studioButton(studio, this);
     const rows = document.getElementById('homeProfileRows');
     rows.replaceChildren(...card.rows.map(row => this.renderRow(row)).filter(Boolean));
   }
@@ -690,9 +713,10 @@ export class HomeProfilePanel {
 
   // The consent dialog: the application, the folders, one sentence, and one
   // button that reads. Closing it any other way reads nothing.
-  confirmTemplatesRead(review) {
+  confirmTemplatesRead(review, studio = false) {
     return new Promise(resolve => {
       const dialog = element('dialog', 'assistant-program-hire-dialog home-profile-dialog');
+      if (studio) dialog.classList.add('studio-interview');
       dialog.setAttribute('aria-labelledby', 'homeProfileTemplatesDialogTitle');
       const title = element('h2', '', `Read ${review.app_name} templates?`);
       title.id = 'homeProfileTemplatesDialogTitle';
@@ -726,7 +750,9 @@ export class HomeProfilePanel {
   async readTemplates({ confirm }) {
     await this.run('Checking what would be read…', 'templates', async () => {
       const review = await this.post('/templates/review');
-      if (confirm && !(await this.confirmTemplatesRead(review))) return this.view;
+      // A stale Read again button is not proof that consent is still active.
+      if ((confirm || !review.consented) && !(await this.confirmTemplatesRead(review)))
+        return this.view;
       this.status('Listing templates…');
       return this.post('/templates/commit', { review_id: review.review_id });
     });

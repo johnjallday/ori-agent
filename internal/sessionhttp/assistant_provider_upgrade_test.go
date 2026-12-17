@@ -125,6 +125,12 @@ func TestAssistantProviderUpgradeHTTP(t *testing.T) {
 		t.Fatalf("additive review = %d %s", rr.Code, rr.Body.String())
 	}
 	fake.review.Plan.Programs[0].AddsHomeProfile, fake.review.Plan.Programs[0].HomeProfileTitle = false, ""
+	fake.review.Plan.Programs[0].AddsStudioQuestions = true
+	rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
+	if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &review) != nil || len(review.Additions) != 1 || !strings.Contains(review.Additions[0], "studio setup questions") {
+		t.Fatalf("studio questions review = %d %s", rr.Code, rr.Body.String())
+	}
+	fake.review.Plan.Programs[0].AddsStudioQuestions = false
 	fake.review.Plan.Programs[0].AddedDefaultHomeName = "New studio"
 	word := projecttemplates.HomeDisplayWordChange{Label: "Workspace type", Old: "Music Production Home", New: "Music Production Base"}
 	fake.review.Plan.Programs[0].DisplayWords = []projecttemplates.HomeDisplayWordChange{word}

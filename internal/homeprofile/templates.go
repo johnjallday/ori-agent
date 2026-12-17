@@ -59,11 +59,12 @@ type TemplatesState struct {
 
 // TemplatesReview is what the consent dialog shows before anything is read.
 type TemplatesReview struct {
-	ReviewID string   `json:"review_id"`
-	AppID    string   `json:"app_id"`
-	AppName  string   `json:"app_name"`
-	Folders  []string `json:"folders"`
-	Sentence string   `json:"sentence"`
+	Consented bool     `json:"consented"`
+	ReviewID  string   `json:"review_id"`
+	AppID     string   `json:"app_id"`
+	AppName   string   `json:"app_name"`
+	Folders   []string `json:"folders"`
+	Sentence  string   `json:"sentence"`
 }
 
 // templatesState decides the row from the saved record and the installed
@@ -118,6 +119,15 @@ func (s *Service) templatesReadable(home *workspace.Workspace, declared Declared
 		return TemplatesApp{}, ErrReadOnly
 	}
 	app, _ := s.templatesApp(home)
+	if s.studioRevision != nil {
+		if !s.atRevision(profile) || !SupportsStudio(home.GetAssistantProgramState(), declared) || profile == nil || s.studioListing(home, profile).Source != "profile" {
+			return TemplatesApp{}, ErrChanged
+		}
+		if (profile.StudioDraft == nil && profile.Studio == nil) || (profile.StudioDraft != nil && !profile.StudioDraft.DAWs.Complete()) {
+			return TemplatesApp{}, ErrChanged
+		}
+		profile = studioReadProfile(profile)
+	}
 	switch s.templatesState(home, profile).State {
 	case TemplatesUnsupported, TemplatesPluginMissing, TemplatesUpdatePlugin:
 		return TemplatesApp{}, ErrOperationUnavailable
@@ -134,9 +144,9 @@ func templatesReviewID(homeID string, app TemplatesApp, profile *workspace.HomeP
 	consent := "none"
 	if profile != nil && profile.Templates != nil && profile.Templates.Consent != nil {
 		record := profile.Templates.Consent
-		consent = "granted:" + record.GrantedAt.UTC().Format(time.RFC3339Nano)
+		consent = fmt.Sprintf("granted:%d:%s", record.GrantRevision, record.GrantedAt.UTC().Format(time.RFC3339Nano))
 		if record.RevokedAt != nil {
-			consent = "revoked:" + record.RevokedAt.UTC().Format(time.RFC3339Nano)
+			consent = fmt.Sprintf("revoked:%d:%s", record.GrantRevision, record.RevokedAt.UTC().Format(time.RFC3339Nano))
 		}
 	}
 	sum := sha256.Sum256([]byte(strings.Join(append([]string{"home-profile-templates", homeID, app.AppID, consent}, app.Folders...), "\x00")))
@@ -179,7 +189,8 @@ func (s *Service) TemplatesReview(ownerID, homeID, requestID string) (TemplatesR
 		return TemplatesReview{}, err
 	}
 	return TemplatesReview{ReviewID: templatesReviewID(home.ID, app, profile), AppID: app.AppID, AppName: app.AppName,
-		Folders: append([]string(nil), app.Folders...), Sentence: templatesSentence(app)}, nil
+		Consented: profile.Templates != nil && profile.Templates.Consent.Active(),
+		Folders:   append([]string(nil), app.Folders...), Sentence: templatesSentence(app)}, nil
 }
 
 // TemplatesCommit records the owner's consent and lists the templates once.
@@ -220,7 +231,7 @@ func (s *Service) TemplatesCommit(ctx context.Context, ownerID, homeID, requestI
 	if errors.Is(readErr, ErrOperationUnavailable) {
 		return View{}, ErrOperationUnavailable
 	}
-	return s.write(ownerID, homeID, requestID, actionTemplatesCommit, nil,
+	return s.write(ownerID, homeID, requestID, actionTemplatesCommit, s.studioRevision,
 		func(current *workspace.Workspace, profile *workspace.HomeProfile, now time.Time) error {
 			// The read took a while, and the owner agreed to what the review
 			// showed. The record being written must still be the one it
@@ -229,8 +240,12 @@ func (s *Service) TemplatesCommit(ctx context.Context, ownerID, homeID, requestI
 			if reviewID != templatesReviewID(current.ID, app, profile) {
 				return fmt.Errorf("%w: the templates consent changed while the folders were read", ErrChanged)
 			}
+			readProfile := profile
+			if s.studioRevision != nil {
+				readProfile = studioReadProfile(profile)
+			}
 			if row, listed := profile.App(app.AppID); !listed || row.Hidden ||
-				(profile.MainApp != nil && profile.MainApp.ID != app.AppID) {
+				(readProfile.MainApp != nil && readProfile.MainApp.ID != app.AppID) {
 				return ErrChanged
 			}
 			grantTemplatesConsent(profile, workspace.HomeProfileTemplatesHomeReview, "", now)
@@ -259,7 +274,7 @@ func grantTemplatesConsent(profile *workspace.HomeProfile, source, offerID strin
 	if profile.Templates.Consent.Active() {
 		return
 	}
-	profile.Templates.Consent = &workspace.HomeProfileTemplatesConsent{GrantedAt: now, Source: source, OfferID: offerID}
+	profile.Templates.Consent = &workspace.HomeProfileTemplatesConsent{GrantRevision: profile.Revision + 1, GrantedAt: now, Source: source, OfferID: offerID}
 }
 
 // applyTemplatesRead stores one read under the consent already on the record:
@@ -270,6 +285,19 @@ func applyTemplatesRead(profile *workspace.HomeProfile, app TemplatesApp, facts 
 		return
 	}
 	at := now
+	// The same file may vanish and later be replaced under the same name.
+	// Retain the identity only across uninterrupted matching observations.
+	for i := range facts.Templates {
+		item := &facts.Templates[i]
+		item.ListedSince = profile.Revision + 1
+		for _, old := range templates.Items {
+			if old.File == item.File && old.Kind == item.Kind && old.Name == item.Name &&
+				((old.ModifiedAt == nil && item.ModifiedAt == nil) || (old.ModifiedAt != nil && item.ModifiedAt != nil && old.ModifiedAt.Equal(*item.ModifiedAt))) {
+				item.ListedSince = old.ListedSince
+				break
+			}
+		}
+	}
 	templates.AppID = app.AppID
 	templates.Items, templates.ReadAt, templates.Truncated = nil, nil, false
 	templates.Problem, templates.ProblemAt, templates.EmptyReason = "", nil, ""
