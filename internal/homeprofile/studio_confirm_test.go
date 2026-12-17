@@ -77,7 +77,7 @@ func TestStudioRemovedManualAppIsNotADetection(t *testing.T) {
 }
 
 func TestStudioConfirmationRechecksTemplateAndNeverRestoresConsent(t *testing.T) {
-	f, v := templatesFixture(t)
+	f, _ := templatesFixture(t)
 	v, err := f.commit(f.review().ReviewID)
 	if err != nil {
 		t.Fatal(err)
