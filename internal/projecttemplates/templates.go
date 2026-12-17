@@ -1028,12 +1028,6 @@ func (t Template) UsesFiling() bool {
 			return true
 		}
 	}
-	for _, req := range t.DirectoryRequirements {
-		switch strings.ToLower(strings.TrimSpace(req.Key)) {
-		case "downloads-root", "file-janitor-root":
-			return true
-		}
-	}
 	if t.SetupWizard != nil {
 		for _, step := range t.SetupWizard.Steps {
 			switch strings.ToLower(strings.TrimSpace(step.Adapter)) {

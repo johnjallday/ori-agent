@@ -95,6 +95,10 @@ func (s janitorTriggerStore) Upsert(record filejanitor.TriggerRecord) (filejanit
 	return record, nil
 }
 
+func (s janitorTriggerStore) StopManagedWatches(workspaceID string, remove bool) error {
+	return s.service.StopManagedWatches(workspaceID, remove)
+}
+
 func (s janitorTriggerStore) Delete(workspaceID, triggerID string) error {
 	if s.service == nil {
 		return nil

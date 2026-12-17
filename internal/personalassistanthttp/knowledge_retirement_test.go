@@ -1,8 +1,9 @@
 package personalassistanthttp
 
 import (
-	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
 
 func TestRetiredSuggestionsPreserveSavedMemory(t *testing.T) {
@@ -12,6 +13,10 @@ func TestRetiredSuggestionsPreserveSavedMemory(t *testing.T) {
 			want := state == "candidate" && (source == "file_janitor" || source == "setup_batch")
 			if retiredKnowledgeSuggestion(item) != want {
 				t.Errorf("wrong visibility for %s %s", source, state)
+			}
+			item.CanResumeOperation = true
+			if retiredKnowledgeSuggestion(item) {
+				t.Errorf("hid interrupted %s approval", source)
 			}
 		}
 	}

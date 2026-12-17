@@ -3914,6 +3914,9 @@
           )
         );
       }
+      if (isConfigured(lastStatus)) {
+        connectionSections().forEach(section => host.appendChild(section));
+      }
       host.appendChild(removalSection());
       const message = el('p', 'fj-settings-status', settingsMessage);
       message.id = 'fileJanitorSettingsStatus';
@@ -4098,6 +4101,7 @@
       return [section];
     }
     const ctx = {
+      managementOnly: managementOnly(),
       card: connectCard,
       busyId: connectionBusy,
       agentName: connectionAgentName(),
@@ -4108,7 +4112,9 @@
       onConnectAllow: (receiverId, kinds) => void allowConnect(receiverId, kinds),
       onTurnOff: view => void turnOffConnection(view)
     };
-    const out = [drawing.renderSendsTo(document, connections, ctx)];
+    const out = [];
+    if (!ctx.managementOnly || connections.sends_to?.length)
+      out.push(drawing.renderSendsTo(document, connections, ctx));
     const receives = drawing.renderReceivesFrom(document, connections, ctx);
     if (receives) out.push(receives);
     return out;

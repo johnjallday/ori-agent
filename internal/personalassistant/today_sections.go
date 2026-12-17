@@ -24,7 +24,7 @@ func (s *TodayService) unfinishedBuildItem(ctx context.Context, userID string, o
 		return TodayItem{}, false
 	}
 	open := doc.Open()
-	if open == nil {
+	if open == nil || open.RetiredFilingDraft() {
 		return TodayItem{}, false
 	}
 	name := strings.TrimSpace(open.Draft.Name)

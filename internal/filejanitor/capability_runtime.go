@@ -208,16 +208,9 @@ func (r *CapabilityRuntime) OnCapabilityRemove(workspaceID string) error {
 	if r == nil || r.service == nil {
 		return nil
 	}
-	settings, err := r.service.store.LoadSettings(workspaceID)
-	if err != nil {
-		return err
-	}
-	if !settings.IsSetUp() {
-		// Nothing was ever granted, so there is nothing to release. Removal of
-		// an unconfigured install is a record deletion and no more.
-		return nil
-	}
-	_, err = r.service.RevokeAccess(nil, workspaceID)
+	// Workspace access is written before setup completes. A pending grant or
+	// interrupted revoke must release its recorded resources on retry too.
+	_, err := r.service.RevokeAccess(nil, workspaceID)
 	return err
 }
 

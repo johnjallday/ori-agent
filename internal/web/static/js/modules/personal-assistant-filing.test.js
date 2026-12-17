@@ -9,6 +9,10 @@ test('organization requests point to native experiences without starting work', 
     ['Organize my files', 'Files'],
     ['Please tidy my Downloads folder', 'Mailroom'],
     ['Clean up my desktop', 'Workbench'],
+    ['Organize the files on my desktop', 'Workbench'],
+    ['Please organize this folder', 'Files'],
+    ['Could you please organize the files in this folder?', 'Files'],
+    ['Help me sort the files in my Downloads folder', 'Mailroom'],
     ['Organize files in Documents', 'Library'],
     ['Add Filing here', 'Files']
   ]) {

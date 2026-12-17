@@ -177,11 +177,54 @@ func (s *Store) indexLocked(triggers []*Trigger) {
 // persistLocked writes a workspace's triggers to disk atomically (temp file +
 // rename). Caller holds s.mu.
 func (s *Store) persistLocked(wsID string) error {
+	return s.persistRecordsLocked(wsID, s.byWorkspace[wsID])
+}
+
+// stopWatches changes only existing managed file watches. A dormant workspace
+// stays dormant: never populate its cache or index a webhook while revoking.
+func (s *Store) stopWatches(wsID string, managed func(Trigger) bool, remove bool) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	records, loaded := s.byWorkspace[wsID]
+	if !loaded {
+		var err error
+		records, err = s.readWorkspaceFile(wsID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var ids []string
+	kept := make([]*Trigger, 0, len(records))
+	for _, t := range records {
+		if t.Type != TypeFileWatch || !managed(*t) {
+			kept = append(kept, t)
+			continue
+		}
+		ids = append(ids, t.ID)
+		if !remove {
+			stopped := *t
+			stopped.Enabled = false
+			kept = append(kept, &stopped)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if err := s.persistRecordsLocked(wsID, kept); err != nil {
+		return nil, err
+	}
+	if loaded {
+		s.byWorkspace[wsID] = kept
+	}
+	return ids, nil
+}
+
+func (s *Store) persistRecordsLocked(wsID string, records []*Trigger) error {
 	folder, err := s.source.GetFolderPath(wsID)
 	if err != nil {
 		return fmt.Errorf("resolve workspace folder: %w", err)
 	}
-	f := triggersFile{Triggers: s.byWorkspace[wsID]}
+	f := triggersFile{Triggers: records}
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal triggers: %w", err)

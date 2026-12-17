@@ -224,6 +224,12 @@ func (a *Automation) findWatcher(workspaceID string) (*TriggerRecord, error) {
 	return nil, nil
 }
 
+// The production trigger store can also stop watches deliberately left out
+// of the executable cache (e.g. when the Manager is missing).
+type managedWatchStore interface {
+	StopManagedWatches(workspaceID string, remove bool) error
+}
+
 // PauseWatcher disables the watcher without deleting it, used while a relink is
 // in progress so nothing fires against a folder the user is leaving.
 func (a *Automation) PauseWatcher(workspaceID string) error {
@@ -235,6 +241,9 @@ func (a *Automation) PauseWatcher(workspaceID string) error {
 		return err
 	}
 	defer release()
+	if store, ok := a.triggers.(managedWatchStore); ok {
+		return store.StopManagedWatches(workspaceID, false)
+	}
 	existing, err := a.findWatcher(workspaceID)
 	if err != nil || existing == nil {
 		return err
@@ -256,6 +265,9 @@ func (a *Automation) RemoveWatcher(workspaceID string) error {
 		return err
 	}
 	defer release()
+	if store, ok := a.triggers.(managedWatchStore); ok {
+		return store.StopManagedWatches(workspaceID, true)
+	}
 	existing, err := a.findWatcher(workspaceID)
 	if err != nil || existing == nil {
 		return err
@@ -348,11 +360,7 @@ func (a *Automation) drainScans(workspaceID string, source ScanSource) {
 // deduplication cannot diverge between automatic and manual runs (FR-42).
 func (a *Automation) runOnce(workspaceID string, source ScanSource) {
 	settings, err := a.service.store.LoadSettings(workspaceID)
-	if err != nil || !settings.IsSetUp() {
-		return
-	}
-	// Pause stops unattended work; it does not stop the user asking for a scan.
-	if settings.Paused {
+	if err != nil || !settings.IsSetUp() || settings.Paused || settings.ManualScansOnly() || !a.service.AppliesTo(workspaceID) {
 		return
 	}
 
@@ -486,7 +494,7 @@ func (a *Automation) tick(workspaces func() []string) {
 // which is the whole point of a catch-up (FR-38).
 func (a *Automation) dueForCatchUp(workspaceID string, now time.Time) bool {
 	settings, err := a.service.store.LoadSettings(workspaceID)
-	if err != nil || !settings.IsSetUp() || settings.Paused {
+	if err != nil || !settings.IsSetUp() || settings.Paused || settings.ManualScansOnly() || !a.service.AppliesTo(workspaceID) {
 		return false
 	}
 	localTime := settings.DailyScanLocalTime

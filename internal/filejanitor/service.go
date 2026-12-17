@@ -382,6 +382,13 @@ func (s *Service) AppliesTo(workspaceID string) bool {
 	return err == nil && configured
 }
 
+// CanWatch checks persisted consent before trigger startup probes a folder.
+func (s *Service) CanWatch(workspaceID, path string) bool {
+	settings, err := s.store.LoadSettings(workspaceID)
+	return err == nil && settings.IsSetUp() && !settings.Paused && !settings.ManualScansOnly() &&
+		settings.RootPath == path && s.AppliesTo(workspaceID)
+}
+
 // ExpansionRunPrefix identifies the normal creator's HQ Filing operation. It
 // selects the reviewed setup presentation only; it is not proof of payment.
 const ExpansionRunPrefix = "filing-expansion:"
@@ -1313,7 +1320,7 @@ func (s *Service) checkWatcher(settings JanitorSettings) ComponentCheck {
 	if settings.Paused {
 		check.Status = ComponentPending
 		check.Code = CodePending
-		check.Message = "Paused by you. Resume to start watching again."
+		check.Message = "Paused by you. Folder watching is off."
 		return check
 	}
 	if s.automation == nil {
@@ -1351,7 +1358,7 @@ func (s *Service) checkScheduler(settings JanitorSettings) ComponentCheck {
 	if settings.Paused {
 		check.Status = ComponentPending
 		check.Code = CodePending
-		check.Message = "Paused by you. Resume to run the daily catch-up again."
+		check.Message = "Paused by you. The daily catch-up is off."
 		return check
 	}
 	if s.automation == nil {

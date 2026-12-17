@@ -3,19 +3,25 @@
 export function organizationDirections(text) {
   const request = String(text || '')
     .trim()
-    .replace(/\s+/g, ' ');
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?(?:help me )?/i, '')
+    .replace(/[.!?]$/, '')
+    .replace(/ (?:here|(?:in|to) (?:this|the current) (?:workspace|project))$/i, '');
+  const legacy = /^(?:add|open|set up|install) filing$/i.test(request);
+  const target = /^(?:organi[sz]e|sort|tidy(?: up)?|clean up|file) (.+)$/i.exec(request)?.[1] || '';
   const match =
-    /^(?:(?:please|can you|could you|would you) )?(?:help me )?(?:(?:organize|organise|sort|tidy(?: up)?|clean up|file) (?:the |my |these )?(?:(?:incoming|loose|new) )?(?:files(?: in (?:my |the )?)?|folder |)(downloads|desktop|documents)?(?: folder| files)?|(?:add|open|set up|install) filing)(?: here| (?:in|to) (?:this|the current) (?:workspace|project))?[.!?]?$/i.exec(
-      request
+    /^(?:(?:the|my|these|this|our) )?(?:(?:incoming|loose|new) )?(?:files?(?: (?:in|on|from) (?:my |the |this )?(?:folder|directory|downloads|desktop|documents)(?: folder)?)?|folders?|directory|(?:downloads|desktop|documents)(?: folder| files)?)$/i.test(
+      target
     );
-  if (!match || !/\b(?:files|downloads|desktop|documents|filing)\b/i.test(request)) return '';
+  if (!legacy && !match) return '';
+  const folder = target.match(/\b(downloads|desktop|documents)\b/i)?.[1]?.toLowerCase();
   const where = {
     downloads: 'Open the Mailroom in Downloads to review files and choose linked folders.',
     desktop: 'Open the Desktop Workbench to group items or review cleanup.',
     documents: 'Open the Documents Library to browse collections and shelves.'
   };
   return (
-    (where[match[1]?.toLowerCase()] ||
+    (where[folder] ||
       'Use Files for a linked folder, the Mailroom for Downloads, the Library for Documents, or the Workbench for Desktop.') +
     ' Nothing was started or moved.'
   );

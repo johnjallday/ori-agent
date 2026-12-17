@@ -135,6 +135,30 @@ func TestSetup_MarksAPreExistingDirectoryReferenceAsShared(t *testing.T) {
 	if exclusive {
 		t.Fatal("a reference the user already had must be recorded as shared, not exclusively owned")
 	}
+	// Simulate retrying with the revoked settings left by an interruption
+	// between the workspace update and clearing the root in settings.
+	before, err := service.store.LoadSettings(ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := NewCapabilityRuntime(service)
+	if err := runtime.OnCapabilityRemove(ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.store.UpdateSettings(ws.ID, func(s *JanitorSettings) error {
+		before.AccessRevokedAt = s.AccessRevokedAt
+		*s = before
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.OnCapabilityRemove(ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := workspaces.Get(ws.ID)
+	if err != nil || len(stored.DirectoryReferences) != 1 || stored.DirectoryReferences[0].ID != preExistingID {
+		t.Fatal("retry revoked a shared link")
+	}
 }
 
 // TestSetup_RepeatedSetupDoesNotDuplicateOwnershipRecords keeps the metadata

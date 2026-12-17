@@ -96,11 +96,14 @@ func TestKnowledgeProposalQuotaIsSharedAndRolling(t *testing.T) {
 	}
 	// Advance another full day: the pending cap still applies independently.
 	service.now = func() time.Time { return now.Add(48 * time.Hour) }
-	if _, _, err := service.Propose(ctx, "local", testProposal("app-g", "Seventh hypothesis")); !errors.Is(err, ErrKnowledgeQuota) {
-		t.Fatalf("seventh pending proposal was admitted: %v", err)
+	if _, created, err := service.Propose(ctx, "local", testProposal("app-g", "Seventh hypothesis")); err != nil || !created {
+		t.Fatalf("invisible historical suggestion consumed a pending slot: %v", err)
+	}
+	if _, _, err := service.Propose(ctx, "local", testProposal("app-h", "Eighth hypothesis")); !errors.Is(err, ErrKnowledgeQuota) {
+		t.Fatalf("seventh visible proposal was admitted: %v", err)
 	}
 	doc, err := service.store.Read(ctx, "local")
-	if err != nil || len(doc.Items) != 6 || len(doc.Admissions) != 3 {
+	if err != nil || len(doc.Items) != 7 || len(doc.Admissions) != 1 {
 		t.Fatalf("quota state=%+v err=%v", doc, err)
 	}
 }

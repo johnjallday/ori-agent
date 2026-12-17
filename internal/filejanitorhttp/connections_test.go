@@ -77,6 +77,20 @@ func noRootIn(t *testing.T, body string, roots map[string]string) {
 	}
 }
 
+type failedStop struct{ filejanitor.WatcherLifecycle }
+
+func (failedStop) PauseWatcher(string) error { return os.ErrPermission }
+
+func TestWatcherStopFailureDoesNotHideRetry(t *testing.T) {
+	h, _ := connectionsHandler(t)
+	h.SetAutomation(failedStop{})
+	w, _ := serve(t, h, http.MethodPost, "/api/workspaces/ws-1/file-janitor/pause", `{"paused":true}`)
+	status, err := h.service.Status("ws-1")
+	if w.Code != http.StatusServiceUnavailable || err != nil || status.Settings.Paused {
+		t.Fatalf("failed stop %d: %+v %v", w.Code, status.Settings, err)
+	}
+}
+
 func TestProductionRoutesRefuseNewConnectionsAndReadGrants(t *testing.T) {
 	h, _ := connectionsHandler(t)
 	mux := http.NewServeMux()

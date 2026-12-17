@@ -154,6 +154,65 @@ func TestConfirmSetup_ConfiguresFolderAccessAndDestination(t *testing.T) {
 	}
 }
 
+func TestInterruptedGrantRemovalReleasesOnlyRecordedAccess(t *testing.T) {
+	svc, store := newTestService(t)
+	ws := store.workspaces["ws-1"]
+	if _, err := ws.AddInstalledCapability(workspace.InstalledCapability{ID: workspace.CapabilityFileJanitor, Version: 1, Source: workspace.InstallSourceInPlace}); err != nil {
+		t.Fatal(err)
+	}
+	root := inboxFixture(t)
+	if _, err := svc.ConfirmSetup(SetupRequest{WorkspaceID: ws.ID, Path: root}); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.CanWatch(ws.ID, root) || svc.CanWatch(ws.ID, root+"/other") {
+		t.Fatal("wrong watch scope")
+	}
+	// Access persisted, final grant settings did not. First revoke also
+	// crashes after durable invalidation and must be retryable.
+	if _, err := svc.store.UpdateSettings(ws.ID, func(s *JanitorSettings) error { *s = NewSettings(ws.ID); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	runtime := NewCapabilityRuntime(svc)
+	store.updateErr = errors.New("interrupted")
+	if err := runtime.OnCapabilityRemove(ws.ID); err == nil {
+		t.Fatal("ignored interrupted revoke")
+	}
+	store.updateErr = nil
+	if err := runtime.OnCapabilityRemove(ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(ws.DirectoryReferences) != 0 || len(ws.MCPBindings) != 0 {
+		t.Fatalf("leaked references or bindings: %+v %+v", ws.DirectoryReferences, ws.MCPBindings)
+	}
+}
+
+func TestTombstonePreventsUnattendedScanWithOldSettings(t *testing.T) {
+	svc, store := newTestService(t)
+	ws := store.workspaces["ws-1"]
+	if _, err := ws.AddInstalledCapability(workspace.InstalledCapability{ID: workspace.CapabilityFileJanitor, Version: 1, Source: workspace.InstallSourceInPlace}); err != nil {
+		t.Fatal(err)
+	}
+	root := inboxFixture(t)
+	if _, err := svc.ConfirmSetup(SetupRequest{WorkspaceID: ws.ID, Path: root}); err != nil {
+		t.Fatal(err)
+	}
+	ws.RemoveInstalledCapability(workspace.CapabilityFileJanitor)
+	if svc.CanWatch(ws.ID, root) {
+		t.Fatal("removed watcher admitted")
+	}
+	a := NewAutomation(svc, newFakeTriggers())
+	a.scan = func(string, ScanSource) (JanitorBatch, bool, error) {
+		t.Fatal("removed scan dispatched")
+		return JanitorBatch{}, false, nil
+	}
+	for _, source := range []ScanSource{ScanSourceDaily, ScanSourceWatcher} {
+		a.runOnce(ws.ID, source)
+		if _, _, err := svc.ScanNow(ws.ID, source); err == nil {
+			t.Fatal("queued scan ignored removal")
+		}
+	}
+}
+
 func TestConfirmSetup_GrantsOnlyReadToolsOverTheRoot(t *testing.T) {
 	service, workspaces := newTestService(t)
 	root := inboxFixture(t)

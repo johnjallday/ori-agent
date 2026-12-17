@@ -12,7 +12,7 @@ import (
 )
 
 func retiredKnowledgeSuggestion(item personalassistant.KnowledgeReviewItem) bool {
-	return item.State == personalassistant.KnowledgeCandidate && (item.SourceKind == "file_janitor" || item.SourceKind == personalassistant.SetupBatchSourceKind)
+	return !item.CanResumeOperation && item.State == personalassistant.KnowledgeCandidate && (item.SourceKind == "file_janitor" || item.SourceKind == personalassistant.SetupBatchSourceKind)
 }
 
 func (h *Handler) SetKnowledgeReview(service *personalassistant.KnowledgeLearningService) {

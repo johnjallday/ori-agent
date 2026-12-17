@@ -23,6 +23,7 @@ const watchValidateInterval = time.Minute
 // separate from the session watcher used by DirectorySyncManager), filters
 // raw events per trigger, and feeds matches into the coalescer.
 type WatchManager struct {
+	allowWatch    func(Trigger) bool
 	admissionGate *resetstate.WorkGate
 	store         *Store
 	coalescer     *Coalescer
@@ -91,6 +92,9 @@ func (m *WatchManager) Add(t Trigger) error {
 	}
 	if err := m.store.requireExecution(t.WorkspaceID, true); err != nil {
 		return err // no path probe, disabled flag, history, or failure finding
+	}
+	if m.allowWatch != nil && !m.allowWatch(t) {
+		return ErrNotFound // never even probe an unapproved or removed root
 	}
 	if err := t.CheckWatchPath(); err != nil {
 		m.markWatchBroken(t, err)
@@ -206,7 +210,7 @@ func (m *WatchManager) validateWatches() {
 		if t.Type != TypeFileWatch || !t.Enabled {
 			continue
 		}
-		if err := m.store.requireExecution(t.WorkspaceID, true); err != nil {
+		if err := m.store.requireExecution(t.WorkspaceID, true); err != nil || t.FileWatch == nil || (m.allowWatch != nil && !m.allowWatch(t)) {
 			m.Remove(t.WorkspaceID, t.ID)
 			continue
 		}
