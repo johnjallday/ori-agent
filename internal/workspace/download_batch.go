@@ -34,6 +34,15 @@ type inboxRequest struct {
 	Confirmation string             `json:"confirmation,omitempty"`
 	Scope        []string           `json:"scope,omitempty"`
 	Approved     []inboxDestination `json:"approved,omitempty"`
+	// Examples and Rules are what the page listed under "Also sent"; Ask lead
+	// sends them back and is refused when they are no longer the input's.
+	Examples []FolderSuggestionExample `json:"examples,omitempty"`
+	Rules    []string                  `json:"rules,omitempty"`
+	// AnswerID names the lead's answer the server kept for Confirm batch.
+	AnswerID string `json:"answer_id,omitempty"`
+	// Example names one earlier decision to forget; On is the learning switch.
+	Example string `json:"example,omitempty"`
+	On      *bool  `json:"on,omitempty"`
 }
 type inboxDestination struct {
 	Into      string `json:"into"`
@@ -49,7 +58,10 @@ func (h *HTTPHandler) DownloadBatch(w http.ResponseWriter, r *http.Request) {
 		writeMoveRefusal(w, err)
 		return
 	}
-	if h.ownDownloads == nil || !h.ownDownloads(ref.Path) || (req.Action != "history" && !desktopWriteAccess(ref.Path)) {
+	// History and what was learned live in Ori's own records: reading them, or
+	// forgetting and switching learning, needs no write access to Downloads.
+	private := slices.Contains([]string{"history", "learned", "forget", "forget-all", "learning"}, req.Action)
+	if h.ownDownloads == nil || !h.ownDownloads(ref.Path) || (!private && !desktopWriteAccess(ref.Path)) {
 		writeMoveRefusal(w, refuse(http.StatusForbidden, "Check Downloads access on this Mac."))
 		return
 	}
@@ -106,6 +118,12 @@ func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, e
 	if req.Action == "destinations" {
 		return h.inboxDestinations(ref, id, req.Scope, placeProbe(time.Now()))
 	}
+	if req.Action == "learned" {
+		return h.learnedView(ref, id)
+	}
+	if req.Action == "forget" || req.Action == "forget-all" || req.Action == "learning" {
+		return h.changeLearned(ref, id, req)
+	}
 	history, err := h.linkedMoves.inboxHistory(ref, id)
 	if err != nil {
 		return nil, err
@@ -142,6 +160,13 @@ func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, e
 	}
 	if req.Action == "compare" {
 		return h.compareDownloads(ref, root, id, sources)
+	}
+	if req.Action == "share" {
+		t, err := h.buildInboxTurn(ref, root, id, req, sources)
+		if err != nil {
+			return nil, err
+		}
+		return t.share(), nil
 	}
 	if req.Action == "suggest" {
 		return h.prepareInboxTurn(ref, root, id, req, sources)
@@ -200,6 +225,9 @@ func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, e
 	if err := save(); err != nil {
 		return nil, err
 	}
+	// No id, an unknown one or an expired one is a manual review: its moves
+	// are still examples, and nothing reaches the tally.
+	leads := h.inboxAnswers.take(req.AnswerID, ref, id)
 	for i, c := range req.Items {
 		if c.Decision == "later" {
 			continue
@@ -211,12 +239,17 @@ func (h *HTTPHandler) runInbox(ref DirectoryReference, req inboxRequest) (any, e
 			}
 			e.Result = "failed"
 			e.Message = err.Error()
+		} else if lead, ok := leads[e.Identity]; ok && e.Identity != "" {
+			// In the same write that records the outcome.
+			e.Asked, e.Tally = true, lead.tally(c)
 		}
 		if err := save(); err != nil {
 			return nil, err
 		}
 	}
-	return batch.receipt(), nil
+	receipt := batch.receipt()
+	receipt.Offer = h.offerRule(ref, id, batch.ID, "")
+	return receipt, nil
 }
 
 type inboxCommit struct {

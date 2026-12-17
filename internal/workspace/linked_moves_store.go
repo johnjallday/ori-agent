@@ -120,6 +120,7 @@ type LinkedMoveRecord struct {
 	DesktopScope    string             `json:"desktop_scope,omitempty"`
 	Review          bool               `json:"download_review,omitempty"` // a root-level review of the person's Downloads
 	reviewedIDs     map[string]string  // collected for one atomic finish, never serialized here
+	learned         *learnedMove       // examples and outcomes of a review, for the same finish
 	UndoCompletedAt *time.Time         `json:"undo_completed_at,omitempty"`
 	Undo            *LinkedUndoAnswer  `json:"undo,omitempty"`
 }
@@ -175,6 +176,30 @@ type linkedMovesDocument struct {
 	DesktopKeeps map[string]bool             `json:"desktop_keeps,omitempty"`
 	Desks        map[string]deskBoard        `json:"desks,omitempty"`
 	Inbox        map[string][]inboxBatch     `json:"inbox_batches,omitempty"`
+	// Learned is what Suggest folders learned in each link (folder_learning.go):
+	// a separate list beside the batches, with the same key and lifetime.
+	Learned map[string]learnedFolder `json:"learned,omitempty"`
+}
+
+// dropLink forgets everything kept beside a link's record.
+func (doc *linkedMovesDocument) dropLink(key string) {
+	delete(doc.Reviews, key)
+	delete(doc.Inbox, key)
+	delete(doc.Learned, key)
+}
+
+// editLearned changes one link's learned list in place.
+func (doc *linkedMovesDocument) editLearned(key string, fn func(*learnedFolder)) {
+	learned := doc.Learned[key]
+	fn(&learned)
+	if learned.empty() {
+		delete(doc.Learned, key)
+		return
+	}
+	if doc.Learned == nil {
+		doc.Learned = map[string]learnedFolder{}
+	}
+	doc.Learned[key] = learned
 }
 
 // LinkedMoveStore keeps the records in one file. Every change is one atomic
@@ -226,8 +251,7 @@ func (s *LinkedMoveStore) save(doc linkedMovesDocument) error {
 				}
 			}
 			delete(doc.Records, oldest)
-			delete(doc.Reviews, oldest)
-			delete(doc.Inbox, oldest)
+			doc.dropLink(oldest)
 		}
 	}
 	data, err := json.Marshal(doc)
@@ -282,8 +306,15 @@ func (s *LinkedMoveStore) Update(ref DirectoryReference, fn func(record LinkedMo
 	}
 	if keep {
 		if !found || next.RootIdentity != current.RootIdentity {
-			delete(doc.Inbox, key)
-			delete(doc.Reviews, key)
+			doc.dropLink(key)
+		}
+		// A review's examples and outcomes arrive with the write that
+		// completes it, and go with the write that claims its Undo.
+		switch {
+		case !next.learned.empty() && next.Answer.MoveID != "" && (current.ID != next.ID || current.Answer.MoveID == ""):
+			doc.editLearned(key, func(l *learnedFolder) { l.learn(next.ID, next.CreatedAt, next.learned) })
+		case found && current.ID == next.ID && current.UndoClaimedAt == nil && next.UndoClaimedAt != nil:
+			doc.editLearned(key, func(l *learnedFolder) { l.unlearn(next.ID) })
 		}
 		history := doc.Reviews[key]
 		switch {
@@ -304,10 +335,54 @@ func (s *LinkedMoveStore) Update(ref DirectoryReference, fn func(record LinkedMo
 		}
 		doc.Records[key] = next
 	} else {
-		delete(doc.Reviews, key)
+		doc.dropLink(key)
 		delete(doc.Records, key)
 	}
 	return next, s.save(doc)
+}
+
+// learned returns what this exact link learned, while its record still binds
+// the same folder root.
+func (s *LinkedMoveStore) learned(ref DirectoryReference, rootID string) (learnedFolder, error) {
+	if s == nil {
+		return learnedFolder{}, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return learnedFolder{}, err
+	}
+	key := linkedMoveKey(ref.WorkspaceID, ref.ID)
+	if r := doc.Records[key]; !r.matches(ref) || r.RootIdentity != rootID {
+		return learnedFolder{}, nil
+	}
+	return doc.Learned[key], nil
+}
+
+// changeLearned changes this link's learned list in one write: Forget, Forget
+// all and the switch. Like an Inbox batch, it starts the link's record when
+// there is none for this exact folder, dropping whatever an earlier one kept.
+func (s *LinkedMoveStore) changeLearned(ref DirectoryReference, rootID string, fn func(*learnedFolder)) error {
+	if s == nil {
+		return errInboxStore
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return errInboxStore
+	}
+	key := linkedMoveKey(ref.WorkspaceID, ref.ID)
+	if r := doc.Records[key]; !r.matches(ref) || r.RootIdentity != rootID {
+		doc.dropLink(key)
+		doc.Records[key] = newLinkedMoveRecord(&linkedMovePlan{ref: ref, rootID: rootID}, "")
+	}
+	doc.editLearned(key, fn)
+	if s.save(doc) != nil {
+		return errInboxStore
+	}
+	return nil
 }
 
 // Forget drops a link's record: the link was unlinked.
@@ -326,8 +401,7 @@ func (s *LinkedMoveStore) Forget(workspaceID, linkID string) error {
 		return nil
 	}
 	delete(doc.Records, key)
-	delete(doc.Reviews, key)
-	delete(doc.Inbox, key)
+	doc.dropLink(key)
 	return s.save(doc)
 }
 

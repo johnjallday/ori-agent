@@ -3,6 +3,7 @@ import { iconHTML, rowIconName } from './home-tree-icons.js';
 import { movePlace } from './workspace-files-actions.js';
 import { folderLabel } from './folder-proposal-chat.js';
 import { linkedFolderSign } from './workspace-link-folder.js';
+import { openLearnedDialog } from './downloads-learned.js';
 import {
   FOLDER_PROPOSAL_EVENT,
   cancelProposal,
@@ -59,7 +60,7 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null, 
   panel.setAttribute('aria-label', 'Split view');
   const source = existing?.source || root?.label || 'Downloads';
   panel.innerHTML = `<header class="wf-split-head"><div><span class="wf-kicker">Split view · ${esc(source)}</span><h2 tabindex="-1">Suggested folders</h2></div><div class="wf-actions"><button class="wf-action" type="button" data-open-chat hidden>Open in chat</button><button class="wf-action" type="button" data-cancel>Cancel</button></div></header>
-    <p class="wf-split-guide" data-guide aria-live="polite">Only selected filenames, file types and available folder names are shared with your workspace lead. Nothing moves during review.</p>
+    <p class="wf-split-guide" data-guide aria-live="polite">Only selected filenames, file types and available folder names are shared with your workspace lead, with earlier decisions and rules from this folder when there are any. Nothing moves during review.</p><button type="button" class="wf-action wf-learned-open" data-learned hidden>Learned in Downloads</button>
     <div class="wf-split-pair"><section class="wf-split-pane" aria-label="Selected files"><header><strong data-picked-count></strong></header><div class="wf-split-list"><ul data-originals></ul></div><footer data-file-editor hidden></footer></section>
     <section class="wf-split-pane" aria-label="Suggested destinations"><header><span class="wf-kicker">Preview only</span><strong>Destinations</strong></header><div class="wf-split-list" data-groups></div></section></div>
     <footer class="wf-split-result"><span data-summary role="status">Asking your workspace lead…</span> <button type="button" class="wf-action" data-manual hidden>Move to…</button><button type="button" class="wf-action" data-apply hidden disabled></button></footer>`;
@@ -102,12 +103,16 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null, 
     return `<label>${esc(label)} <select data-choice data-k="${key}">${options.join('')}</select></label>`;
   }
 
+  // What the latest ask sent besides the files and folders, in the server's
+  // words: "Also sent: 12 earlier decisions from this folder and 3 rules."
+  const also = p => (p.shared?.text ? ` ${p.shared.text}` : '');
+
   function guideText(p) {
     if (note) return note;
     if (p.state === 'asking')
-      return `Asking ${lead()}… Follow the request in ${lead()}’s chat. Nothing moves during review.`;
+      return `Asking ${lead()}…${also(p)} Follow the request in ${lead()}’s chat. Nothing moves during review.`;
     if (p.state === 'revising')
-      return `${lead()} is revising the proposal. Your changes here still count; a late answer never replaces them.`;
+      return `${lead()} is revising the proposal.${also(p)} Your changes here still count; a late answer never replaces them.`;
     if (p.state === 'unavailable') {
       const next = p.folders.length
         ? 'Choose destinations here or use Move to…'
@@ -123,8 +128,8 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null, 
     if (p.rejected)
       return `Files couldn’t use every destination ${lead()} suggested. Those files will stay unless you choose another folder.`;
     return p.advice === 'stay'
-      ? `${lead()} suggested leaving these files in place. You can change each choice before moving anything.`
-      : `${lead()} suggested these folders in ${place()}. You can change each choice before moving anything, or reply in the chat.`;
+      ? `${lead()} suggested leaving these files in place.${also(p)} You can change each choice before moving anything.`
+      : `${lead()} suggested these folders in ${place()}.${also(p)} You can change each choice before moving anything, or reply in the chat.`;
   }
 
   // One destination: its heading, the lead's reason, and for a suggested new
@@ -217,6 +222,8 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null, 
     q('h2').textContent =
       p.state === 'unavailable' ? 'Choose folders' : `Suggested folders in ${place()}`;
     q('[data-guide]').textContent = guideText(p);
+    // The full list of what an ask can send is in Learned in Downloads.
+    q('[data-learned]').hidden = !p.shared;
     const editable = isLive(p.state) && p.state !== 'asking' && p.state !== 'applying';
     keepFocus(() => {
       q('[data-groups]').innerHTML =
@@ -565,6 +572,11 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null, 
       }
     );
     if (answer?.proposal) publishProposal(answer.proposal);
+    if (answer?.learned) view.showLearned?.(answer.learned, p);
+  };
+  q('[data-learned]').onclick = () => {
+    const p = proposal();
+    if (p) openLearnedDialog({ workspaceId: p.workspace_id, link: p.dir_id });
   };
   let cancelled = false;
   const dismiss = () => {

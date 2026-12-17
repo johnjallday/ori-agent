@@ -4159,6 +4159,23 @@ a.quest-title:focus-visible {
   gap: 4px;
 }
 
+/* The Downloads report's tally and its way to Learned in Downloads. */
+.folder-agent-card__learned {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.folder-agent-card__learned p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.folder-agent-card__learned .dm-tally {
+  font-weight: 600;
+}
+
 .folder-agent-card__brief {
   width: 100%;
   min-height: 52px;

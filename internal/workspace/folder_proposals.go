@@ -123,6 +123,22 @@ type folderProposalView struct {
 	Unticked  int              `json:"unticked"`
 	Outcome   *proposalOutcome `json:"outcome,omitempty"`
 	ExpiresAt time.Time        `json:"expires_at"`
+	// Shared counts what the latest ask sent besides the files and folders:
+	// earlier decisions from this folder and the workspace's rules.
+	Shared *proposalShared `json:"shared,omitempty"`
+}
+
+type proposalShared struct {
+	Examples int    `json:"examples"`
+	Rules    int    `json:"rules"`
+	Text     string `json:"text"`
+}
+
+func sharedOf(input FolderSuggestionInput) *proposalShared {
+	if len(input.Examples) == 0 && len(input.Rules) == 0 {
+		return nil
+	}
+	return &proposalShared{Examples: len(input.Examples), Rules: len(input.Rules), Text: sharedText(len(input.Examples), len(input.Rules))}
 }
 
 type folderProposalRecord struct {
@@ -138,8 +154,18 @@ type folderProposalRecord struct {
 	identities     []string // original files proved at the ask, server only
 	// mint makes the parent's and the existing folders' selections for a
 	// Move from the identities the proposal's listing observed.
-	mint    func(expiry int64) (parentSelection string, folders []suggestedFolder)
-	input   FolderSuggestionInput
+	mint  func(expiry int64) (parentSelection string, folders []suggestedFolder)
+	input FolderSuggestionInput
+	// rules and picks are what the first ask added from what the folder
+	// learned; a revision carries the same. lead is the lead's latest answer
+	// per file, in the views' folder names, beside the person's choices: nil
+	// until the lead answered, replaced by a revision, never by an edit.
+	rules  []string
+	picks  []learnedPick
+	lead   []string
+	rootID string // the Downloads link's root when Files asked
+	// reply is the person's reply whose revised answer the person was shown.
+	reply   string
 	cancel  context.CancelFunc
 	call    int // ticket of the newest model call
 	updated time.Time
@@ -279,6 +305,8 @@ func (h *HTTPHandler) createProposal(ctx context.Context, ref DirectoryReference
 	if rec.view.Lead == "" || h.folderSuggester == nil {
 		rec.view.State = proposalUnavailable
 		rec.view.Notice = suggestionNotice(FolderSuggestionAnswer{Lead: rec.view.Lead}, ErrFolderSuggestionsUnavailable)
+	} else {
+		rec.view.Shared = sharedOf(rec.input)
 	}
 
 	h.proposals.mu.Lock()
@@ -325,7 +353,7 @@ func (h *HTTPHandler) draftProposal(ref DirectoryReference, placeDirID string, i
 		return nil, errSuggestionStale
 	}
 	witness := directoryid.Witness(info)
-	rec := &folderProposalRecord{ref: ref, parent: parent, updated: now, input: FolderSuggestionInput{Folders: []string{}}}
+	rec := &folderProposalRecord{ref: ref, parent: parent, updated: now, rootID: id, input: FolderSuggestionInput{Folders: []string{}}}
 	rec.view = folderProposalView{
 		WorkspaceID: ref.WorkspaceID, DirID: ref.ID, Source: ref.Name, Place: besideLabel(ref.Name, parent), State: proposalAsking,
 		Files: []string{}, Paths: []string{}, Folders: []proposalFolderView{}, Choices: make([]string, len(items)),
@@ -348,7 +376,11 @@ func (h *HTTPHandler) draftProposal(ref DirectoryReference, placeDirID string, i
 		return nil, err
 	}
 	if place != nil {
-		return h.draftInPlace(rec, place, now)
+		if rec, err = h.draftInPlace(rec, place, now); err != nil {
+			return nil, err
+		}
+		h.addLearned(rec, ref, id, placeExamples(place, rec.input.Folders))
+		return rec, nil
 	}
 	listing, err := ListWitnessedPage(ref.Path, parent, id, witness)
 	if err != nil {
@@ -377,7 +409,59 @@ func (h *HTTPHandler) draftProposal(ref DirectoryReference, placeDirID string, i
 		}
 		return h.destinationSelection(ref, id, parent, witness, expiry), out
 	}
+	h.addLearned(rec, ref, id, besideExamples(ref, id, parent, rec.input.Folders))
 	return rec, nil
+}
+
+// addLearned adds to the ask what the Downloads link learned that this ask
+// can write in its own folder labels, and the workspace's rules. Only the
+// person's own Downloads learns, so an ask on any other link is unchanged.
+func (h *HTTPHandler) addLearned(rec *folderProposalRecord, ref DirectoryReference, rootID string, label func(folderExample) (string, bool)) {
+	if h.ownDownloads == nil || !h.ownDownloads(ref.Path) {
+		return
+	}
+	rec.rules, rec.picks = h.learnedFor(ref, rootID, label)
+	rec.input = withLearned(rec.input, rec.rules, rec.picks)
+}
+
+// besideExamples writes an example for an ask beside the files: a folder
+// directly beside them in this same link, by its name as listed.
+func besideExamples(ref DirectoryReference, rootID, parent string, folders []string) func(folderExample) (string, bool) {
+	listed := make(map[string]bool, len(folders))
+	for _, f := range folders {
+		listed[f] = true
+	}
+	return func(e folderExample) (string, bool) {
+		if e.Into == nil {
+			return "", true
+		}
+		dir := path.Dir(e.Folder)
+		if dir == "." {
+			dir = ""
+		}
+		if !e.Into.is(ref, rootID) || e.Folder == "" || dir != parent {
+			return "", false
+		}
+		return path.Base(e.Folder), listed[path.Base(e.Folder)]
+	}
+}
+
+// placeExamples writes an example for an ask in a chosen folder: one of that
+// exact link's listed folders, as written there ("Music/Demos").
+func placeExamples(place *proposalPlace, folders []string) func(folderExample) (string, bool) {
+	listed := make(map[string]bool, len(folders))
+	for _, f := range folders {
+		listed[f] = true
+	}
+	return func(e folderExample) (string, bool) {
+		if e.Into == nil {
+			return "", true
+		}
+		if !e.Into.is(place.ref, place.rootID) || e.Folder == "" {
+			return "", false
+		}
+		return e.Folder, listed[e.Folder]
+	}
 }
 
 // draftInPlace lists the chosen folder's folders for a proposal that files
@@ -460,10 +544,11 @@ func (h *HTTPHandler) finishTurn(id string, ticket, base int, answer FolderSugge
 	}
 	rec.cancel = nil
 	seen := rec.view.Revision
+	revising := rec.view.State == proposalRevising
 	next := rec.view
 	next.Folders = append([]proposalFolderView(nil), rec.view.Folders...)
 	next.Choices = append([]string(nil), rec.view.Choices...)
-	message := h.nextTurn(rec, &next, base, answer, err)
+	message, lead := h.nextTurn(rec, &next, base, answer, err)
 	sessionID, workspaceID := rec.view.SessionID, rec.ref.WorkspaceID
 	h.proposals.mu.Unlock()
 
@@ -490,6 +575,13 @@ func (h *HTTPHandler) finishTurn(id string, ticket, base int, answer FolderSugge
 		rec.view.State, rec.view.Late, rec.view.Notice = proposalReady, true, ""
 	} else {
 		rec.view = next
+		if lead != nil {
+			// Only an answer the person was shown is the lead's answer.
+			rec.lead = lead
+			if revising {
+				rec.reply = rec.view.Instruction
+			}
+		}
 	}
 	if messageID != "" {
 		rec.view.MessageID = messageID
@@ -498,23 +590,24 @@ func (h *HTTPHandler) finishTurn(id string, ticket, base int, answer FolderSugge
 }
 
 // nextTurn writes the lead's answer into next, a copy of the record's view,
-// and returns what the lead says in the conversation. The store lock is held.
-func (h *HTTPHandler) nextTurn(rec *folderProposalRecord, next *folderProposalView, base int, answer FolderSuggestionAnswer, err error) string {
+// and returns what the lead says in the conversation and, when next now shows
+// the lead's answer, that answer per file. The store lock is held.
+func (h *HTTPHandler) nextTurn(rec *folderProposalRecord, next *folderProposalView, base int, answer FolderSuggestionAnswer, err error) (string, []string) {
 	revising := next.State == proposalRevising
 	switch {
 	case revising && next.Revision != base:
 		// The person changed the draft in Files while the lead was revising:
 		// their edits stand.
 		next.State, next.Late, next.Notice = proposalReady, true, ""
-		return "My revision came back after you changed the proposal in Files, so I kept your changes."
+		return "My revision came back after you changed the proposal in Files, so I kept your changes.", nil
 	case err != nil || answer.Choices == nil:
 		notice := suggestionNotice(FolderSuggestionAnswer{Lead: next.Lead, Provider: answer.Provider}, err)
 		if revising {
 			next.State, next.Notice = proposalReady, notice+" Your current proposal is unchanged."
-			return "I couldn’t revise the proposal. " + next.Notice
+			return "I couldn’t revise the proposal. " + next.Notice, nil
 		}
 		next.State, next.Notice = proposalUnavailable, notice
-		return "I couldn’t suggest folders. " + notice + " The selection is still in Files, where you can choose folders yourself."
+		return "I couldn’t suggest folders. " + notice + " The selection is still in Files, where you can choose folders yourself.", nil
 	default:
 		next.Choices, next.Folders, next.Reasons, next.Rejected = h.resolveChoices(rec, next.Folders, answer)
 		next.State, next.Notice, next.Late = proposalReady, "", false
@@ -527,7 +620,7 @@ func (h *HTTPHandler) nextTurn(rec *folderProposalRecord, next *folderProposalVi
 		if revising {
 			next.Revision++
 		}
-		return proposalSummary(*next, revising)
+		return proposalSummary(*next, revising), slices.Clone(next.Choices)
 	}
 }
 
@@ -791,6 +884,19 @@ func (h *HTTPHandler) ReviseFolderProposal(w http.ResponseWriter, r *http.Reques
 		input.Current[file.Name] = view.Choices[i]
 	}
 	input.Instruction = instruction
+	// The same rules and examples as the first ask, less any example forgotten
+	// since and all of them once learning is off, and fewer only when the draft
+	// and the reply leave less room under the input limit.
+	picks := rec.picks
+	if len(picks) > 0 {
+		learned, err := h.linkedMoves.learned(rec.ref, rec.rootID)
+		if err != nil {
+			learned.Off = true
+		}
+		picks = learned.stillSendable(picks)
+	}
+	input = withLearned(input, rec.rules, picks)
+	rec.view.Shared = sharedOf(input)
 	rec.view.State, rec.view.Instruction, rec.view.Notice, rec.view.Late = proposalRevising, instruction, "", false
 	rec.updated = time.Now()
 	sessionID, base := rec.view.SessionID, view.Revision
@@ -925,7 +1031,8 @@ func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Re
 		return
 	}
 	parentSelection, folders := rec.mint(time.Now().Add(linkedSelectionTTL).Unix())
-	reviewed := reviewedDownloads{RequestID: body.RequestID, ParentSelection: parentSelection}
+	// The lead's answer is the one this proposal kept, never the page's word.
+	reviewed := reviewedDownloads{RequestID: body.RequestID, ParentSelection: parentSelection, learn: true}
 	if len(body.Items) != 0 && len(body.Items) != len(view.Paths) {
 		h.proposals.mu.Unlock()
 		writeMoveRefusal(w, errSuggestionStale)
@@ -945,6 +1052,10 @@ func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Re
 		}
 		item := reviewedDownload{linkedMoveBodyItem: linkedMoveBodyItem{Path: p, Selection: selection}}
 		item.originalID = rec.identities[i]
+		if rec.lead != nil {
+			answer := rec.lead[i]
+			item.lead = &answer
+		}
 		if name := view.Choices[i]; view.waitsForTick(name) {
 			// Asked, not answered: a new folder is made only with its tick.
 			item.stay = "Left in " + view.Source + ": the new folder “" + name + "” was not ticked."
@@ -958,7 +1069,7 @@ func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Re
 		}
 		reviewed.Items = append(reviewed.Items, item)
 	}
-	previous := rec.view.State
+	previous, reply := rec.view.State, rec.reply
 	if !repeat {
 		rec.stop()
 		rec.call++
@@ -995,10 +1106,39 @@ func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Re
 		view = rec.snapshot(time.Now())
 		h.proposals.mu.Unlock()
 	}
+	// The reply is offered as a rule only when this Move moved something; the
+	// offer is made once, by the first press.
+	var offer *ruleOffer
+	if first && h.ownDownloads != nil && h.ownDownloads(ref.Path) {
+		if answer.Moved == 0 {
+			reply = ""
+		}
+		offer = h.offerRule(ref, rec.rootID, answer.MoveID, reply)
+	}
 	writeJSON(w, http.StatusOK, struct {
 		LinkedMoveAnswer
 		Proposal folderProposalView `json:"proposal"`
-	}{answer, view})
+		Learned  *learnedResult     `json:"learned,omitempty"`
+	}{answer, view, h.learnedResult(ref, rec.rootID, offer)})
+}
+
+// learnedResult is what a review's result shows under it: the tally once
+// there is one, and a rule offered by this move. Nothing when the folder
+// learns nothing.
+type learnedResult struct {
+	Tally learnedTally `json:"tally"`
+	Offer *ruleOffer   `json:"offer,omitempty"`
+}
+
+func (h *HTTPHandler) learnedResult(ref DirectoryReference, rootID string, offer *ruleOffer) *learnedResult {
+	if h.ownDownloads == nil || !h.ownDownloads(ref.Path) {
+		return nil
+	}
+	l, err := h.linkedMoves.learned(ref, rootID)
+	if err != nil || l.tally().Line == "" && offer == nil {
+		return nil
+	}
+	return &learnedResult{Tally: l.tally(), Offer: offer}
 }
 
 func outcomeOf(answer LinkedMoveAnswer) *proposalOutcome {
