@@ -76,6 +76,37 @@
   background: radial-gradient(ellipse at top right, #eb8b4936, transparent 70%), var(--bs-body-bg);
   border-bottom: 4px solid #bb563f;
 }
+.journey-brief {
+  border-inline-start: 3px solid #459876;
+  padding-inline-start: 0.8rem;
+  font-weight: 600;
+}
+.journey-sheet .journey-question {
+  font:
+    1.25rem/1.35 Georgia,
+    serif;
+}
+.journey-sheet .journey-disclosure {
+  color: var(--bs-secondary-color);
+  font-size: 0.85rem;
+}
+.journey-alternatives,
+.journey-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: baseline;
+}
+.journey-replies {
+  margin-block: 1rem;
+}
+.journey-replies button {
+  white-space: normal;
+  text-align: start;
+}
+.journey-alternatives .journey-switch {
+  margin: 0;
+}
 .journey-item {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

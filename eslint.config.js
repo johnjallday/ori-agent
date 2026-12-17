@@ -434,6 +434,7 @@ export default defineConfig([
       'internal/web/static/js/modules/workspace-welcome.js',
       'internal/web/static/js/modules/workspace-arrival.js',
       'internal/web/static/js/modules/workspace-first-tickets.js',
+      'internal/web/static/js/modules/workspace-checklist-interview.js',
       'internal/web/static/js/modules/workspace-interior.js',
       'internal/web/static/js/modules/workspace-ticket-url-state.js',
       'internal/web/static/js/modules/workspace-command-rail.js',

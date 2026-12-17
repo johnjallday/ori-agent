@@ -53,11 +53,11 @@ func TestWelcomeInviteRequiresTheSameOpenTicketAndKeepsItIdle(t *testing.T) {
 	h, id, review := welcomeFixture(t)
 	managerRequest(t, h, id, review, 200)
 	service := workspace.NewTicketService(h.workspaceTaskStore)
-	ticket, _, err := service.CreateWithKey(workspace.TicketCreateInput{WorkspaceID: id, SourceID: "welcome:" + review.Operation + ":2", Title: "Plan promotion", State: workspace.TicketStateReady})
-	if err != nil {
-		t.Fatal(err)
+	ticket := captureWelcomeTicket(t, h, id, review, "Pitch college radio stations", "promotion", 201)
+	if replay := captureWelcomeTicket(t, h, id, review, ticket.Title, "promotion", 200); replay.ID != ticket.ID {
+		t.Fatal("lost reply duplicated a ticket")
 	}
-	offer := specialistOffer{Manager: "Milo", Ticket: ticket.ID, Version: ticket.Version, Title: ticket.Title}
+	offer := specialistOffer{Manager: "Milo", Ticket: ticket.ID, Version: ticket.Version, Title: ticket.Title, Specialist: "promotion", welcomeSpecialty: welcomeSpecialists["promotion"]}
 	review.Choice.Name = "June"
 	invite := func(want int) {
 		t.Helper()
@@ -74,6 +74,9 @@ func TestWelcomeInviteRequiresTheSameOpenTicketAndKeepsItIdle(t *testing.T) {
 			t.Fatalf("invite: %d want %d %s", w.Code, want, w.Body)
 		}
 	}
+	offer.Specialist = "design"
+	invite(409)
+	offer.Specialist = "promotion"
 	offer.Version++
 	invite(409)
 	offer.Version--

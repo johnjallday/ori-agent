@@ -619,6 +619,7 @@ func (b *ServerBuilder) initializeHandlers() {
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetAssistantReflectionModel(b.assistantReflectionModel)
 		b.sessionHandler.SetJourneyModels(folderAgentHiring{builder: b}.Models)
+		b.sessionHandler.SetWelcomePlanner(b.welcomePlanner)
 		b.sessionHandler.SetAssistantModelValidator(func(providerName, modelName string) error {
 			providerName = strings.ToLower(strings.TrimSpace(providerName))
 			if providerName == "" {

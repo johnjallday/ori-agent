@@ -1,40 +1,14 @@
 import { chromeText as text } from './workspace-command-chrome.js';
-import {
-  confirmHire,
-  welcomeGoal,
-  welcomeSheet,
-  reviewManager,
-  welcomeReference
-} from './workspace-welcome.js';
+import { openInterview } from './workspace-checklist-interview.js';
+import { confirmHire, welcomeSheet, reviewManager, welcomeReference } from './workspace-welcome.js';
 
-// Local suggestions only. Do not read the folder, prompt a model, or persist a
-// plan just because Overview opened. Slot keys outlive edits and lost replies.
-export function checklist(name, goal, operation) {
-  const purpose = `${name} ${goal || ''}`;
-  let items;
-  if (/\b(album|music|ep|recording|single)\b/i.test(purpose)) {
-    items = [
-      'Finalize the track list and masters',
-      'Check artwork and credits',
-      'Plan promotion for release week',
-      'Choose a release date and distribution channels'
-    ];
-  } else if (/\b(book|novel|writing|essay)\b/i.test(purpose)) {
-    items = [
-      'Outline the opening and key sections',
-      'Finish a first draft',
-      'Review edits with a reader',
-      'Plan promotion for launch'
-    ];
-  } else {
-    const subject = (goal || name).replace(/\s+/g, ' ').slice(0, 180);
-    items = [
-      `Define success for “${subject}”`,
-      `List what’s needed for “${subject}”`,
-      'Choose a first milestone and review date'
-    ];
-  }
-  return items.map((title, slot) => ({ title, key: `welcome:${operation}:${slot}` }));
+// Slot identity belongs to Ori, not the model. A rewritten ticket no longer
+// carries the specialist suggestion made for the original work.
+export function checklistItem(operation, slot, item, value, manager) {
+  const title = value.trim();
+  const suggestion =
+    item.specialist && item.title === title ? { specialist: item.specialist, manager } : {};
+  return { slot, title, key: `welcome:${operation}:${slot}`, ...suggestion };
 }
 
 const base = id => `/api/workspaces/${encodeURIComponent(id)}`;
@@ -48,18 +22,20 @@ async function receipts(id, operation, fetcher = fetch) {
 
 // Once submitted the selection is frozen. Retry only unresolved slots, using
 // the very same keys even when the last status read also failed.
-export async function saveChecklist(id, operation, selected, fetcher = fetch) {
+export async function saveChecklist(id, reference, selected, fetcher = fetch) {
   for (const item of selected) {
     if (item.saved || item.conflict) continue;
     try {
-      const response = await fetcher(`${base(id)}/tickets`, {
+      const response = await fetcher(`${base(id)}/welcome/tickets`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          state: 'ready',
+          ...reference,
+          request_id: crypto.randomUUID(),
+          slot: item.slot,
           title: item.title,
-          idempotency_key: item.key,
-          start: false
+          specialist: item.specialist,
+          manager: item.manager
         })
       });
       const ticket = response.ok && (await response.json());
@@ -74,7 +50,7 @@ export async function saveChecklist(id, operation, selected, fetcher = fetch) {
       /* Transport failure is not proof of a missing ticket. */
     }
   }
-  const snapshot = await receipts(id, operation, fetcher);
+  const snapshot = await receipts(id, reference.operation, fetcher);
   for (const item of selected) {
     const title = snapshot.saved[item.key];
     if (!item.saved && title) {
@@ -85,9 +61,9 @@ export async function saveChecklist(id, operation, selected, fetcher = fetch) {
   return snapshot;
 }
 
-async function reviewChecklist(ws, reference, goal) {
-  const { form, dialog, content, back, confirm, error, lock } =
-    welcomeSheet('Your first checklist');
+async function reviewChecklist(ws, reference) {
+  const sheet = welcomeSheet('Your first checklist');
+  const { dialog, content, back, confirm } = sheet;
   back.textContent = 'Maybe later';
   content.textContent = 'Checking for existing tickets…';
   let data;
@@ -98,26 +74,73 @@ async function reviewChecklist(ws, reference, goal) {
     return;
   }
   if (!dialog.open) return;
-  const items = checklist(ws.name, goal, reference.operation).filter(item => !data.saved[item.key]);
-  if (!items.length) {
-    content.textContent = 'These tickets are already in your workspace.';
+  const saved = Object.values(data.saved);
+  if (saved.length) {
+    content.innerHTML = `<p>Already in Tickets:</p><ul>${saved.map(title => `<li>${text(title)}</li>`).join('')}</ul>`;
     confirm.hidden = true;
+    back.textContent = 'Close';
     return;
   }
-  content.innerHTML =
-    `<p>${text(goal || ws.name)}</p><p>Edit or uncheck any item. Only checked items become tickets. No work starts.</p>` +
-    items
-      .map(
-        (item, i) =>
-          `<div class="journey-item"><input type="checkbox" checked aria-label="Include item ${i + 1}"><input class="form-control" type="text" maxlength="300" aria-label="Ticket ${i + 1}" value="${text(item.title)}"></div>`
-      )
-      .join('');
-  const rows = Array.from(content.querySelectorAll('.journey-item'));
+  const show = (items, manager, revise) =>
+    editChecklist(sheet, ws.id, reference, items, manager, revise);
+  if (ws.entry_agent_name || ws.shared_data.entry_agent_name) {
+    await openInterview(ws.id, reference, sheet, show);
+  } else show([{ title: '' }]);
+}
+
+function editChecklist(sheet, id, reference, items, manager, revise) {
+  const { form, content, back, confirm, error, lock } = sheet;
+  const heading = form.querySelector('h2');
+  heading.textContent = manager ? `${manager}’s proposed checklist` : 'Write your checklist';
+  error.textContent = '';
+  content.innerHTML = `<p>Edit or uncheck any item. Only checked items become tickets. Nothing runs.</p>
+    <div data-items></div><button type="button" class="journey-switch" data-add>Add item</button>
+    ${
+      revise
+        ? `<details><summary>Refine with ${text(manager)}</summary>
+      <label>What should change?<input class="form-control" maxlength="600" autocomplete="off" data-feedback></label>
+      <p class="journey-disclosure">Send checked titles, feedback and interview answers to the same model.</p>
+      <button type="button" class="modern-btn modern-btn-secondary" data-revise>Revise draft</button></details>`
+        : ''
+    }`;
+  const rows = [];
+  const add = content.querySelector('[data-add]');
+  const feedback = content.querySelector('[data-feedback]');
+  const reviseButton = content.querySelector('[data-revise]');
+  function append(item, i) {
+    const row = document.createElement('div');
+    row.innerHTML = `<div class="journey-item"><input type="checkbox" checked aria-label="Include item ${i + 1}"><textarea class="form-control" rows="1" maxlength="300" aria-label="Ticket ${i + 1}">${text(item.title)}</textarea></div>
+      ${item.specialist ? `<small>Optional ${text(item.specialist)} help after saving</small>` : ''}`;
+    rows.push(row);
+    content.querySelector('[data-items]').append(row);
+    add.hidden = rows.length >= 6;
+  }
+  items.forEach(append);
+  add.onclick = () => {
+    const item = { title: '' };
+    append(item, items.length);
+    items.push(item);
+    rows.at(-1).querySelector('textarea').focus();
+    paint();
+  };
   function selection() {
     return rows.flatMap((row, index) => {
-      const [toggle, title] = row.querySelectorAll('input');
+      const toggle = row.querySelector('input');
+      const title = row.querySelector('textarea');
       title.disabled = !toggle.checked;
-      return toggle.checked ? [{ ...items[index], title: title.value.trim() }] : [];
+      // Show every word being approved, including on a narrow screen.
+      title.style.height = 'auto';
+      title.style.height = `${title.scrollHeight + 2}px`;
+      const item = checklistItem(
+        reference.operation,
+        index,
+        items[index],
+        title.value.replace(/[\r\n]+/g, ' '),
+        manager
+      );
+      const hint = row.querySelector('small');
+      if (hint) hint.hidden = !toggle.checked || !item.specialist;
+      return toggle.checked ? [item] : [];
     });
   }
   let pending;
@@ -126,17 +149,32 @@ async function reviewChecklist(ws, reference, goal) {
     const chosen = selection();
     confirm.textContent = `Create ${chosen.length} ticket${chosen.length === 1 ? '' : 's'}`;
     confirm.disabled = !chosen.length || chosen.some(item => !item.title);
+    if (reviseButton) reviseButton.disabled = confirm.disabled || !feedback.value.trim();
+  }
+  if (reviseButton) {
+    reviseButton.onclick = () =>
+      revise(
+        selection().map(item => item.title),
+        feedback.value.trim()
+      );
+    feedback.onkeydown = event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        reviseButton.click();
+      }
+    };
   }
   form.oninput = paint;
   paint();
+  heading.focus();
   form.onsubmit = async event => {
     event.preventDefault();
-    if (confirm.disabled || back.disabled) return;
+    if (confirm.disabled || back.disabled || content.inert) return;
     pending ??= selection();
     lock(true);
     error.textContent = 'Saving your tickets…';
     try {
-      await saveChecklist(ws.id, reference.operation, pending);
+      await saveChecklist(id, reference, pending);
       if (pending.every(item => item.saved)) {
         window.location.reload();
         return;
@@ -148,7 +186,9 @@ async function reviewChecklist(ws, reference, goal) {
     const retryable = pending.some(item => !item.saved && !item.conflict);
     error.textContent = `${pending.filter(item => item.saved).length} of ${pending.length} confirmed. ${conflict ? 'Another edit was saved. Check Tickets before adding anything else.' : 'Retry checks the same tickets.'}`;
     for (const row of rows)
-      for (const input of row.querySelectorAll('input')) input.disabled = true;
+      for (const input of row.querySelectorAll('input, textarea')) input.disabled = true;
+    add.hidden = true;
+    if (reviseButton) reviseButton.closest('details').hidden = true;
     back.textContent = 'Close';
     confirm.hidden = !retryable;
     confirm.textContent = 'Retry tickets';
@@ -190,7 +230,7 @@ function offerSpecialist(host, ws, reference, offer) {
   function render() {
     host.innerHTML = hidden
       ? '<button class="journey-switch" data-invite>Invite a specialist</button>'
-      : `<p><strong>June · Promotion specialist</strong><br>June can draft outreach for “${text(offer.title)}”. Hiring adds her here and assigns this ticket. It doesn’t start work or publish anything.</p><button class="modern-btn modern-btn-secondary" data-invite>Meet June</button> <button class="journey-switch" data-decline>Not now</button>`;
+      : `<p><strong>${text(offer.name)} · ${text(offer.role)}</strong><br>${text(offer.name)} can ${text(offer.help)} for “${text(offer.title)}”. Hiring adds a teammate here and assigns this ticket. It doesn’t start work or publish anything.</p><button class="modern-btn modern-btn-secondary" data-invite>Meet ${text(offer.name)}</button> <button class="journey-switch" data-decline>Not now</button>`;
     const decline = host.querySelector('[data-decline]');
     if (decline)
       decline.onclick = () => {
@@ -207,9 +247,9 @@ function offerSpecialist(host, ws, reference, offer) {
       reviewManager({
         name: ws.name,
         specialist: {
-          name: 'June',
-          role: 'Promotion specialist',
-          pitch: `I can draft outreach. Hiring adds me to this workspace and assigns “${offer.title}” to me for later.`
+          name: offer.name,
+          role: offer.role,
+          pitch: `I can ${offer.help}. Hiring adds me to this workspace and assigns “${offer.title}” to me for later.`
         },
         onConfirm: async draft => {
           await inviteSpecialist(ws.id, reference, offer, draft);
@@ -226,7 +266,7 @@ export function bindFirstTickets(c, root) {
   if (!reference) return;
   const start = root.querySelector('[data-first-checklist]');
   if (!start) return;
-  start.onclick = () => reviewChecklist(ws, reference, welcomeGoal(c));
+  start.onclick = () => reviewChecklist(ws, reference);
   const host = root.querySelector('[data-first-offer]');
   // Overview is rebuilt often. Share the read across paints of the same list,
   // and never let a late answer populate a different workspace.
@@ -237,7 +277,10 @@ export function bindFirstTickets(c, root) {
     .then(data => {
       if (!host.isConnected) return;
       const count = Object.keys(data.saved).length;
-      if (count) start.textContent = 'Review checklist';
+      if (count) {
+        start.textContent = 'Review checklist';
+        root.querySelector('[data-planning-intro]')?.remove();
+      }
       if (data.offer) offerSpecialist(host, ws, reference, data.offer);
       else if (count)
         host.textContent = `${count} checklist ticket${count === 1 ? '' : 's'} saved. Open Tickets to review.`;

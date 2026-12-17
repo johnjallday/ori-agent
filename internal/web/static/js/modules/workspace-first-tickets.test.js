@@ -1,43 +1,72 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checklist, saveChecklist, inviteSpecialist } from './workspace-first-tickets.js';
+import { checklistItem, saveChecklist, inviteSpecialist } from './workspace-first-tickets.js';
+import { planningTurn } from './workspace-checklist-interview.js';
 
-test('checklists use the goal without accessing any material', () => {
-  assert.match(checklist('My project', 'Release my album', 'op')[2].title, /promotion/);
-  assert.match(checklist('My project', 'Prepare the garden', 'op')[0].title, /garden/);
-  assert.match(checklist('My project', 'Write a novel', 'op')[1].title, /draft/);
+const reference = { operation: 'op', digest: 'digest' };
+
+test('only an unchanged proposed item retains a specialist, never a model-supplied key', () => {
+  const item = { title: 'Compare seed suppliers', specialist: 'research', key: 'other' };
+  const chosen = checklistItem('op', 1, item, item.title, 'Robin');
+  assert.equal(chosen.specialist, 'research');
+  assert.equal(chosen.manager, 'Robin');
+  assert.equal(chosen.key, 'welcome:op:1');
+  const edit = checklistItem('op', 1, item, 'Draw the garden', 'Robin');
+  assert.equal(edit.specialist, undefined);
+  assert.equal(edit.key, chosen.key);
+});
+
+test('a single explicit interview turn forwards the answer and does not retry a refusal', async () => {
+  const calls = [];
+  const turn = {
+    action: 'interview',
+    review: 'model',
+    answers: [{ question: 'Where?', answer: 'By the lake' }]
+  };
+  await assert.rejects(
+    planningTurn('mine', reference, turn, undefined, async (url, init) => {
+      calls.push([url, JSON.parse(init.body)]);
+      return { ok: false, json: async () => ({ error: 'Changed' }) };
+    }),
+    /Changed/
+  );
+  assert.equal(calls.length, 1);
+  const [[url, { request_id: id, ...body }]] = calls;
+  assert.ok(id);
+  assert.equal(url, '/api/workspaces/mine/welcome/plan');
+  assert.deepEqual(body, { ...reference, ...turn });
 });
 
 test('omit unconfirmed choices, recover one lost ticket and retry only the missing one', async () => {
-  const [a, , b] = checklist('Album Release', '', 'op');
-  a.title = 'Check files';
+  const a = checklistItem('op', 0, {}, 'Check files');
+  const b = checklistItem('op', 2, {}, 'Review credits');
   const calls = [];
   const saved = {};
   const fetcher = async (url, init) => {
-    if (url.endsWith('/welcome/tickets'))
+    if (init.method !== 'POST')
       return { ok: true, json: async () => ({ workspace_id: 'id', operation: 'op', saved }) };
     const body = JSON.parse(init.body);
     calls.push(body);
-    if (calls.length !== 2) saved[body.idempotency_key] = body.title;
+    if (calls.length !== 2) saved[`welcome:${body.operation}:${body.slot}`] = body.title;
     throw Error('lost');
   };
-  await saveChecklist('id', 'op', [a, b], fetcher);
+  await saveChecklist('id', reference, [a, b], fetcher);
   assert.ok(a.saved && !b.saved);
-  await saveChecklist('id', 'op', [a, b], fetcher);
+  await saveChecklist('id', reference, [a, b], fetcher);
   assert.ok(b.saved);
   assert.deepEqual(
-    calls.map(t => t.idempotency_key),
-    [a.key, b.key, b.key]
+    calls.map(t => t.slot),
+    [0, 2, 2]
   );
   assert.equal(calls[0].title, 'Check files');
-  assert.ok(calls.every(t => t.state === 'ready' && !t.start && !t.assignee));
+  assert.ok(calls.every(t => t.operation === 'op' && !t.start && !t.assignee));
 });
 
 test('a different title confirmed in another tab is not reported as saved or retried', async () => {
-  const [item] = checklist('Album', '', 'op');
+  const item = checklistItem('op', 0, {}, 'A title');
   let posts = 0;
-  const fetcher = async url => {
-    if (url.endsWith('/welcome/tickets'))
+  const fetcher = async (url, init) => {
+    if (init.method !== 'POST')
       return {
         ok: true,
         json: async () => ({
@@ -49,8 +78,8 @@ test('a different title confirmed in another tab is not reported as saved or ret
     posts++;
     return { ok: false };
   };
-  await saveChecklist('id', 'op', [item], fetcher);
-  await saveChecklist('id', 'op', [item], fetcher);
+  await saveChecklist('id', reference, [item], fetcher);
+  await saveChecklist('id', reference, [item], fetcher);
   assert.ok(item.conflict && !item.saved);
   assert.equal(posts, 1);
 });

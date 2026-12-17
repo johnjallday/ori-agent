@@ -83,6 +83,14 @@ test('a solo note survives a later hire, a lost reply and declining exploration'
   await expect(page).toHaveURL(/\/field-notes$/);
   const id = await page.locator('body').getAttribute('data-workspace-id');
   const base = `/api/workspaces/${id}`;
+  await page.getByText('Write a checklist', { exact: true }).press('Enter');
+  const manual = page.locator('.journey-sheet');
+  await manual.getByLabel('Ticket 1').fill('Catalogue field notes');
+  await manual.getByText('Add item').click();
+  await manual.getByLabel('Ticket 2').fill('Compare observations');
+  await expect(manual.getByText('Create 2 tickets')).toBeEnabled();
+  await manual.screenshot({ path: join(evidence, '35-manual.png') });
+  await manual.getByText('Maybe later').click();
   await page.locator('[data-welcome-note]').press('Enter');
   const editor = page.locator('#noteEditorModal');
   await editor.locator('#noteNameInput').fill('Keep me');
@@ -221,15 +229,90 @@ test('Album Release: verified map arrival, pause, retry just the layout and reac
   const base = `/api/workspaces/${id}`;
   const tickets = async () => (await (await request.get(base + '/tickets')).json()).tickets || [];
   const welcome = page.locator('.journey-studio');
-  await welcome.getByText('Suggest a checklist').click();
+  // The real preview resolves Milo's workspace model. Script only generation
+  // so retries, edits and assignment assertions never depend on paid inference.
+  const turns: string[] = [];
+  const items = [
+    { title: 'Review the finished mixes' },
+    { title: 'Check the cover artwork' },
+    { title: 'Pitch independent radio stations', specialist: 'promotion' },
+    { title: 'Choose a release date and distribution channels' }
+  ];
+  await page.route('**/welcome/plan', async route => {
+    const body = route.request().postDataJSON();
+    if (body.action === 'preview') return route.continue();
+    expect(body.review).toBeTruthy();
+    turns.push(body.action);
+    if (turns.length === 1)
+      return route.fulfill({ status: 503, json: { error: 'No usable reply' } });
+    if (body.action === 'draft') {
+      if (body.feedback) {
+        expect(body.draft).toContain('Review the finished mixes');
+        expect(body.feedback).toBe('Check credits too');
+        return route.fulfill({
+          json: {
+            items: items.map((item, i) =>
+              i === 1 ? { title: 'Review credits and artwork' } : item
+            )
+          }
+        });
+      }
+      return route.fulfill({ json: { items } });
+    }
+    if (!body.answers.length)
+      return route.fulfill({
+        json: {
+          question: 'Where are you with recording?',
+          options: ['Still writing', 'Finished mixing']
+        }
+      });
+    expect(body.answers[0].answer).toBe('Finished mixing');
+    if (body.answers.length === 1)
+      return route.fulfill({
+        json: {
+          question: 'How do you want people to discover the finished record?',
+          options: ['Radio', 'Live shows']
+        }
+      });
+    expect(body.answers[1].answer).toBe('Independent radio stations');
+    return route.fulfill({ json: { items } });
+  });
+  const plan = welcome.getByText('Plan with Milo', { exact: true });
+  await plan.click();
+  await expect(sheet).toContainText('Anthropic');
+  await sheet.screenshot({ path: join(evidence, '36-consent.png') });
+  expect(turns).toEqual([]);
+  await sheet.getByText('Draft a plan now').click();
+  await expect(sheet.getByRole('alert')).toContainText('No usable reply');
+  await sheet.getByText('Draft a plan now').click();
+  await expect(sheet.getByLabel('Ticket 1')).toHaveValue(items[0].title);
   await sheet.getByText('Maybe later').click();
   expect(await tickets()).toHaveLength(0);
-  await welcome.getByText('Suggest a checklist').click();
+  await plan.click();
+  await sheet.getByText('Start interview').press('Enter');
+  await sheet.getByText('Finished mixing').click();
+  await sheet.screenshot({ path: join(evidence, '37-interview.png') });
+  await sheet.getByLabel('Your answer').press('Enter');
+  await expect(sheet).toContainText('finished record');
+  await sheet.getByLabel('Your answer').fill('Independent radio stations');
+  await sheet.screenshot({ path: join(evidence, '38-follow-up.png') });
+  await sheet.getByText('Continue').click();
+  await sheet.getByText('Refine with Milo').click();
+  await sheet.getByLabel('What should change?').fill('Check credits too');
+  await sheet.getByLabel('What should change?').press('Enter');
+  await expect(sheet.getByLabel('Ticket 2')).toHaveValue('Review credits and artwork');
+  expect(turns).toEqual(['draft', 'draft', 'interview', 'interview', 'interview', 'draft']);
+  expect(await tickets()).toHaveLength(0);
   await sheet.getByLabel('Ticket 1').fill('Approve the final masters');
   await sheet.getByLabel('Include item 2').uncheck();
+  expect(
+    await sheet
+      .locator('.journey-item textarea')
+      .evaluateAll(fields => fields.every(field => field.scrollHeight <= field.clientHeight + 1))
+  ).toBe(true);
   await sheet.screenshot({ path: join(evidence, '25-selection.png') });
   let attempts = 0;
-  await page.route('**/api/workspaces/*/tickets', async route => {
+  await page.route('**/api/workspaces/*/welcome/tickets', async route => {
     if (route.request().method() !== 'POST') return route.continue();
     attempts++;
     if (attempts === 1) {
@@ -249,9 +332,9 @@ test('Album Release: verified map arrival, pause, retry just the layout and reac
   expect(titles).toEqual([
     'Approve the final masters',
     'Choose a release date and distribution channels',
-    'Plan promotion for release week'
+    'Pitch independent radio stations'
   ]);
-  await welcome.getByText('Meet June').scrollIntoViewIfNeeded();
+  await welcome.getByText('Meet June').evaluate(el => el.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: join(evidence, '27-june.png') });
   await welcome.getByText('Not now').click();
   await page.reload();
@@ -281,13 +364,60 @@ test('Album Release: verified map arrival, pause, retry just the layout and reac
     expect(t.state).toBe('ready');
     expect(t.awaiting_execution_intent).toBe(true);
     expect(t.schedule_enabled).not.toBe(true);
-    expect(t.assignee || '').toBe(t.title.includes('promotion') ? 'June' : '');
+    expect(t.assignee || '').toBe(t.title.includes('radio') ? 'June' : '');
   }
   await page.locator('[data-cmd-view-mode="tickets"]').click();
   await expect(page.getByText('Approve the final masters', { exact: true }).first()).toBeVisible();
   await page.screenshot({ path: join(evidence, '29-tickets.png') });
   expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
 });
+
+// Explicit opt-in: three paid turns against a disposable, Claude-configured
+// demo. No assumptions about exact wording or which specialty is useful.
+if (process.env.ORI_JOURNEY_LIVE === '1') {
+  test('live interview: a neighborhood seed swap, no ticket without confirmation', async ({
+    page,
+    request
+  }) => {
+    test.setTimeout(180_000);
+    await prepare(page, request);
+    await model(request);
+    await page.goto('/?view=map');
+    await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+    const form = page.locator('#nameWorkspaceModal');
+    await form.locator('#newWorkspaceName').fill('Neighborhood seed swap');
+    await form.getByLabel('Goal').fill('Run a free neighborhood seed exchange next March');
+    await form.getByText('Meet a manager').click();
+    const sheet = page.locator('.journey-sheet');
+    await sheet.locator('input').fill('Mara');
+    await sheet.getByText('Create & hire').click();
+    await page.locator('[data-first-checklist]').click();
+    await expect(sheet).toContainText('Anthropic (api.anthropic.com)');
+    await sheet.getByText('Start interview').click();
+    const answer = sheet.getByLabel('Your answer');
+    await expect(answer).toBeEditable({ timeout: 50_000 });
+    await sheet.screenshot({ path: join(evidence, '39-live-question.png') });
+    await answer.fill('The library is booked for 30 people. I have no budget and need volunteers.');
+    await sheet.getByText('Continue').click();
+    await expect(answer).toHaveValue('', { timeout: 50_000 });
+    await sheet.screenshot({ path: join(evidence, '40-live-follow-up.png') });
+    await answer.fill(
+      'Recruit two helpers from the garden club and provide bilingual seed labels.'
+    );
+    await sheet.getByText('Draft a plan now').click();
+    await expect(sheet.getByLabel('Ticket 1')).toBeEditable({ timeout: 50_000 });
+    await sheet.screenshot({ path: join(evidence, '41-live-draft.png') });
+    const titles = await sheet
+      .locator('.journey-item textarea')
+      .evaluateAll(inputs => inputs.map(input => (input as HTMLTextAreaElement).value));
+    expect(titles.join(' ')).toMatch(/bilingual|garden club|helper|volunteer/i);
+    await sheet.getByText('Maybe later').click();
+    const id = await page.locator('body').getAttribute('data-workspace-id');
+    expect(
+      (await (await request.get(`/api/workspaces/${id}/tickets`)).json()).tickets || []
+    ).toHaveLength(0);
+  });
+}
 
 test('a changed saved selection cannot create; re-review and skip the arrival', async ({
   page,

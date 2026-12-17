@@ -1,8 +1,8 @@
 package sessionhttp
 
 import (
+	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -10,22 +10,87 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// A suggestion is derived from the current ticket, not a cached checklist
-// label. Editing a promotion item into an unrelated job removes the offer.
-var promotionTitle = regexp.MustCompile(`(?i)\b(promotion|promote|publicity|press kit|marketing)\b`)
-
-type specialistOffer struct {
-	Ticket  string `json:"ticket"`
-	Version int64  `json:"version"`
-	Title   string `json:"title"`
-	Manager string `json:"manager"`
+// The manager can suggest one of these capabilities, never write the hire's
+// instructions. A name, appearance and model are reviewed separately.
+type welcomeSpecialty struct {
+	Name string `json:"name"`
+	Role string `json:"role"`
+	Help string `json:"help"`
 }
 
-func promotionOffer(t *workspace.Task, manager string) *specialistOffer {
-	if manager == "" || t.TicketVersion < 1 || t.CanonicalState() != workspace.TicketStateReady || t.To != "" || !t.AwaitingExecutionIntent || t.ScheduleEnabled || t.Schedule != nil || t.CurrentRunID != "" || !promotionTitle.MatchString(t.Description) {
+var welcomeSpecialists = map[string]welcomeSpecialty{
+	"promotion":  {"June", "Promotion specialist", "draft outreach for review"},
+	"editorial":  {"Bea", "Editorial specialist", "review copy and propose revisions"},
+	"research":   {"Sage", "Research specialist", "compare sources and summarize evidence"},
+	"design":     {"Ari", "Design specialist", "develop a visual brief and compare directions"},
+	"production": {"Felix", "Production specialist", "plan production steps and dependencies"},
+}
+
+// Capture only the reviewed title and, optionally, a suggested specialty. The
+// canonical ticket service owns retry keys, events and the execution hold.
+func (h *Handler) CreateWelcomeTicket(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		welcomeReview
+		welcomeItem
+		Slot    *int   `json:"slot"`
+		Manager string `json:"manager"`
+	}
+	if !orihttp.ParseJSONBody(w, r, &body) {
+		return
+	}
+	ws, ok := h.welcomeWorkspace(r, body.welcomeReview)
+	if !ok {
+		_ = orihttp.RespondConflict(w, "Check this workspace again.")
+		return
+	}
+	title, err := workspace.NormalizeTicketTitle(body.Title)
+	if err != nil || body.Slot == nil || *body.Slot < 0 || *body.Slot >= maxWelcomeItems {
+		_ = orihttp.RespondBadRequest(w, "Check this checklist item.")
+		return
+	}
+	input := workspace.TicketCreateInput{WorkspaceID: ws.ID, SourceID: fmt.Sprintf("welcome:%s:%d", body.Operation, *body.Slot), Title: title, State: workspace.TicketStateReady, Actor: workspace.TicketActorUser}
+	if body.Specialist != "" {
+		if _, known := welcomeSpecialists[body.Specialist]; !known || body.Manager == "" || body.Manager != ws.EntryAgentName() || h.NeedsManagerSetup(ws) {
+			_ = orihttp.RespondConflict(w, "Check the team before saving this suggestion.")
+			return
+		}
+		input.Context = map[string]any{"welcome_specialist": body.Specialist, "welcome_lead": body.Manager, "welcome_title": title}
+	}
+	service := workspace.NewTicketService(h.workspaceTaskStore)
+	if h.eventBus != nil {
+		service.SetEventBus(h.eventBus)
+	}
+	ticket, created, err := service.CreateWithKey(input)
+	if err != nil {
+		_ = orihttp.RespondConflict(w, "Check Tickets before retrying this item.")
+		return
+	}
+	if created {
+		_ = orihttp.RespondCreated(w, ticket)
+		return
+	}
+	_ = orihttp.RespondSuccess(w, ticket)
+}
+
+type specialistOffer struct {
+	Ticket     string `json:"ticket"`
+	Version    int64  `json:"version"`
+	Title      string `json:"title"`
+	Manager    string `json:"manager"`
+	Specialist string `json:"specialist"`
+	welcomeSpecialty
+}
+
+func ticketOffer(t *workspace.Task, manager, operation string) *specialistOffer {
+	key, _ := t.Context["welcome_specialist"].(string)
+	specialty, ok := welcomeSpecialists[key]
+	if !ok || manager == "" || t.Context["welcome_lead"] != manager || t.Context["welcome_title"] != t.Description || t.SourceType != workspace.TicketSourceManual || !strings.HasPrefix(t.SourceID, "welcome:"+operation+":") {
 		return nil
 	}
-	return &specialistOffer{Ticket: t.ID, Version: t.TicketVersion, Title: t.Description, Manager: manager}
+	if t.TicketVersion != 1 || t.CanonicalState() != workspace.TicketStateReady || t.To != "" || !t.AwaitingExecutionIntent || t.ScheduleEnabled || t.Schedule != nil || t.CurrentRunID != "" {
+		return nil
+	}
+	return &specialistOffer{Ticket: t.ID, Version: t.TicketVersion, Title: t.Description, Manager: manager, Specialist: key, welcomeSpecialty: specialty}
 }
 
 // Read just the first-action receipts and one current suggestion. Do not
@@ -54,7 +119,7 @@ func (h *Handler) WelcomeTickets(w http.ResponseWriter, r *http.Request) {
 			saved[t.SourceID] = t.Description
 		}
 		if offer == nil {
-			offer = promotionOffer(t, manager)
+			offer = ticketOffer(t, manager, operation)
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -68,7 +133,9 @@ func (offer specialistOffer) matches(ws *workspace.Workspace) bool {
 	if err != nil {
 		return false
 	}
-	current := promotionOffer(t, ws.EntryAgentName())
+	op, _ := ws.GetSharedData(creationOperationIDKey)
+	operation, _ := op.(string)
+	current := ticketOffer(t, ws.EntryAgentName(), operation)
 	return current != nil && *current == offer
 }
 
@@ -100,7 +167,7 @@ func (h *Handler) WelcomeSpecialist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item := body.Choice
-	item.RoleID = "promotion"
+	item.RoleID = body.Offer.Specialist
 	rows, err := normalizeRoleStaffing([]roleStaffingInput{item})
 	choice := rows[item.RoleID]
 	if err != nil || item.Mode != "create" || item.SystemPrompt != "" || validateTemplateAgentOverrideName(choice.Name) != nil || !h.welcomeModel(r.Context(), choice) {
@@ -111,7 +178,8 @@ func (h *Handler) WelcomeSpecialist(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondConflict(w, "Choose an unused name.")
 		return
 	}
-	spec := projecttemplates.AgentSpec{Role: "specialist", SystemPrompt: "Help plan promotion and draft outreach for review. Do not publish or send anything."}
+	specialty := welcomeSpecialists[item.RoleID]
+	spec := projecttemplates.AgentSpec{Role: "specialist", SystemPrompt: "As a " + specialty.Role + ", help the user " + specialty.Help + ". Do not publish or send anything."}
 	config, _ := h.templateAgentCreateConfig(roleStaffedSpec(spec, choice))
 	sources, err := h.prepareWelcomeProfile(r.Context(), ws, choice.Name, body.Offer.Ticket, config)
 	if err == nil {
@@ -120,7 +188,7 @@ func (h *Handler) WelcomeSpecialist(w http.ResponseWriter, r *http.Request) {
 				return workspace.ErrTicketVersionConflict
 			}
 			instance := workspace.AgentInstancesFromNames(choice.Name)[0]
-			instance.Role = "Promotion specialist"
+			instance.Role = specialty.Role
 			fresh.AgentInstances = append(fresh.AgentInstances, instance)
 			fresh.SetSharedData(specialistReceipt, body.RequestID)
 			return fresh.AssignWaitingTicket(body.Offer.Ticket, body.Offer.Version, choice.Name)

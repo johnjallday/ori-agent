@@ -265,7 +265,7 @@ export function welcomeHTML(c) {
     <h3>Welcome to ${text(ws.name)}</h3>
     ${goal ? `<p>${text(goal)}</p>` : ''}
     ${manager ? '' : '<p>Jot down a first idea, or meet someone who can help plan the work.</p><button class="modern-btn modern-btn-primary" data-welcome-note>Start a note</button> <button class="modern-btn modern-btn-secondary" data-welcome-manager>Meet a manager</button>'}
-    <div><button class="modern-btn modern-btn-secondary" data-first-checklist>Suggest a checklist</button></div>
+    <div>${manager ? `<p data-planning-intro>Let’s figure out your first steps. I can ask a few questions or draft a checklist now.</p>` : ''}<button class="modern-btn modern-btn-secondary" data-first-checklist>${manager ? `Plan with ${text(manager)}` : 'Write a checklist'}</button></div>
     <div data-first-offer></div>
     ${folder ? `<p>${text(firstLookDisclosure(folder))}</p><button class="modern-btn modern-btn-primary" data-welcome-look="${text(folder.id)}" data-review="${text(folder.review)}">Allow first look</button> <button class="modern-btn modern-btn-secondary" data-decline-look="${text(folder.id)}">Not now</button>` : ''}</section>`;
 }
