@@ -771,14 +771,11 @@ Earlier floors:
 card's Tags field) reached every build that could load it as the newest release
 above the `0.8.0` floor; the floor then moved straight to `0.10.0`.
 
-The content-only release has no platform binary. Its annotated tag
-`5966aa61e5bd23c7f622f5328e426d7e0961b49f` points to the fallback commit.
-The published archive (65,770 bytes) hashes to
-`02294414245d140b03abf1a1cde0263e79170c7a79aecc7bc6e133e346057ed7`, as its
-published `.sha256` says, and a `git archive` of the fallback commit under the
-release's prefix reproduces it byte for byte; its nineteen files are the
-fallback commit's tree, which is the tree of the tested candidate `61110f4`
-(verified 2026-12-14). To load the fallback through Ori’s release check:
+Music 0.15.0 has no platform binary. Its annotated tag
+`4a71203626ef8c60db70fe366e609d8b0a485939` points to the fallback commit
+in §5.1. Running `git archive --format=tar.gz` with the prefix
+`music-project-management-0.15.0/` at that commit reproduced all 831,534
+bytes of the published archive. To load the fallback through Ori’s release check:
 
 ```bash
 ORI_REVIEWED_HOME_PROVIDER_CANDIDATE=1 go test ./internal/reviewedintegration \

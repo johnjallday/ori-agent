@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync } from '
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { exerciseBase } from './helpers/music-base-experience';
+import { reviewedFolderSources, reviewedFolderVersions } from './helpers/reviewed-folder-packages';
 import { installLocalCdn } from './helpers/offline-cdn';
 import {
   openSongsList,
@@ -115,11 +116,13 @@ test('review the same workspace, then set up one song or the eligible songs toge
     expect(manifest(path)).toEqual(before);
     return;
   }
+  await page.setViewportSize({ width: 1440, height: 1200 });
   const invitation = card.getByRole('button', { name: 'Review setup', exact: true });
   const reviewPlugins = card.getByRole('button', { name: 'Review plugins', exact: true });
   await expect(invitation).toBeVisible({ timeout: 30_000 });
   await expect(card.locator('.home-experience-intro img')).toHaveJSProperty('naturalWidth', 1100);
   await expect(press).toHaveCount(0);
+  await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
   await card.screenshot({ path: join(evidence, 'invitation.png') });
   await invitation.click();
   // The reviewed Music floor includes the plain song team for Logic projects.
@@ -180,10 +183,31 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await card.screenshot({ path: join(evidence, 'review-home.png') });
   await card.getByRole('button', { name: 'Not now', exact: true }).click();
   expect((await get(program)).is_station).not.toBe(true);
-  if (testDownload) expect(await plugin()).toBeUndefined();
+  if (testDownload) {
+    expect(await plugin()).toBeUndefined();
+    expect(await plugin('reaper-plugin')).toBeUndefined();
+  }
   await card.getByRole('button', { name: 'Review Base setup', exact: true }).click();
   await invitation.click({ timeout: 30_000 });
   await reviewPlugins.click();
+  // Bind the install to this final review, since declining discarded the first one.
+  let reviewedMusic: { version: string; source: string } | undefined;
+  if (testDownload) {
+    const version = await card.locator('[data-step="plugin"] .music-setup-chip').innerText();
+    const revision = card.getByText(
+      /^Reviewed source: https:\/\/github\.com\/johnjallday\/music-project-management#/
+    );
+    const source = (await revision.textContent())!.replace('Reviewed source: ', '');
+    expect(source).toMatch(
+      /^https:\/\/github\.com\/johnjallday\/music-project-management#sha=[0-9a-f]{40}$/
+    );
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(
+      version.localeCompare(reviewedFolderVersions.music, 'en', { numeric: true })
+    ).toBeGreaterThanOrEqual(0);
+    if (version === reviewedFolderVersions.music) expect(source).toBe(reviewedFolderSources.music);
+    reviewedMusic = { version, source };
+  }
   // One press: install when needed, convert, give the manager the lead, start
   // the list, connect the folder and list its songs.
   const confirmed = page.waitForResponse(r => r.url().endsWith('/music-home/confirm'));
@@ -210,10 +234,8 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect((await get(program)).is_station).toBe(true);
   const installedMusic = await plugin();
   expect(installedMusic.enabled).toBe(true);
-  if (testDownload) {
-    expect(installedMusic.source).toMatch(
-      /^https:\/\/github\.com\/johnjallday\/music-project-management#sha=[0-9a-f]{40}$/
-    );
+  if (reviewedMusic) {
+    expect(installedMusic).toMatchObject(reviewedMusic);
     console.log('Installed Music', installedMusic.version, installedMusic.source);
   }
   expect(
