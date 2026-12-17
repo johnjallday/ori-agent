@@ -1416,7 +1416,6 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/interview/suggest", s.Handlers.PersonalAssistant.SuggestKnowledgeInterview)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/explicit", s.Handlers.PersonalAssistant.SaveExplicitKnowledge)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/check-saved-apps", s.Handlers.PersonalAssistant.CheckSavedAppSuggestions)
-		mux.HandleFunc("POST /api/personal-assistant/knowledge/check-janitor", s.Handlers.PersonalAssistant.CheckJanitorSuggestions)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/{item_id}/resume-forget", s.Handlers.PersonalAssistant.ResumeKnowledgeForget)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/{item_id}/resume-operation", s.Handlers.PersonalAssistant.ResumeKnowledgeOperation)
 		// Global memory: copy a fact into a workspace and track the copies.
@@ -1512,11 +1511,6 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST "+secondBrain+"/project/skip", s.Handlers.PersonalAssistant.SkipProjectSecondBrain)
 		mux.HandleFunc("POST "+secondBrain+"/week/dismiss", s.Handlers.PersonalAssistant.DismissWeekSecondBrain)
 		mux.HandleFunc("POST "+secondBrain+"/nudge/dismiss", s.Handlers.PersonalAssistant.DismissNudgeSecondBrain)
-		// What the user's approved filing taught Ori, answered on one card: the
-		// list, and turning away what is left. Approve and reject are the Profile
-		// page's own actions under /knowledge/{item_id}/{action}.
-		mux.HandleFunc("GET /api/personal-assistant/setup-learning", s.Handlers.PersonalAssistant.GetSetupLearning)
-		mux.HandleFunc("POST /api/personal-assistant/setup-learning/dismiss", s.Handlers.PersonalAssistant.DismissSetupLearning)
 		mux.HandleFunc("POST "+secondBrain+"/connect", s.Handlers.PersonalAssistant.ConnectSecondBrain)
 		mux.HandleFunc("POST "+secondBrain+"/create", s.Handlers.PersonalAssistant.CreateSecondBrain)
 		mux.HandleFunc("POST "+secondBrain+"/setup/retry", s.Handlers.PersonalAssistant.RetrySecondBrainSetup)

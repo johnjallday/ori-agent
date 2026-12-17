@@ -69,7 +69,7 @@ import {
   lookAroundPending,
   showHireLookSentence
 } from './hire-look.js';
-import { commanderWaitingForFiling, folderAgentWaiting } from './commander-speech.js';
+import { folderAgentWaiting } from './commander-speech.js';
 import { chatRefOf } from './folder-agent-chat.js';
 import { groundsLayout } from './hq-grounds-layout.js';
 import { workspaceUpdates } from './workspace-updates.js';
@@ -841,7 +841,6 @@ export class WorkspaceCommandView {
           this.boundExperienceRefresh();
       });
       document.addEventListener('ori:workspace-surfaces-changed', this.boundExperienceRefresh);
-      document.addEventListener('ori:filing-offer-changed', this.boundGoalState);
     }
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('popstate', this.boundPopState);
@@ -1340,7 +1339,7 @@ export class WorkspaceCommandView {
   }
 
   // Where a result card's primary action goes from this page: the task's
-  // result, this workspace's File Janitor review, or the Daily Brief station,
+  // result or the Daily Brief station,
   // which is where a brief is read.
   followMapParcel(parcel) {
     if (!parcel) return;
@@ -1350,11 +1349,6 @@ export class WorkspaceCommandView {
       return;
     }
     if (typeof window === 'undefined') return;
-    if (parcel.kind === 'file_janitor') {
-      const janitor = window.FileJanitorConsole;
-      if (janitor && typeof janitor.open === 'function') janitor.open({ tab: 'review' });
-      return;
-    }
     if (parcel.kind === 'daily_brief') {
       // On My HQ the station is right here; anywhere else, go to it.
       if (this.isPersonalHQ()) this.openDailyBriefPanel(null);
@@ -2871,13 +2865,11 @@ export class WorkspaceCommandView {
   // folderAgentWordsKey changes only when the words of a waiting moment do.
   folderAgentWordsKey() {
     const view = this.folderAgentView();
-    if (this.viewMode === 'map' && commanderWaitingForFiling(view))
-      return `filing-permission:${view.agent}`;
     const waiting = folderAgentWaiting(view, this.workspaceId());
     const words = waiting
       ? [waiting.phase, waiting.text, waiting.action, waiting.status].join('|')
       : '';
-    return view?.stationOffer ? `${words}|station:${view.filingPile?.count ?? 'unscanned'}` : words;
+    return words;
   }
 
   // folderAgentWaitingFor is the waiting words when the named agent is the
@@ -3211,7 +3203,6 @@ export class WorkspaceCommandView {
   }
 
   render() {
-    this.ensureFilingSubscription();
     const surfaceHost = typeof window === 'undefined' ? null : window.WorkspaceSurfaceHost;
     if (surfaceHost && typeof surfaceHost.setMapVisible === 'function') {
       surfaceHost.setMapVisible(this.active && this.viewMode === 'map');
@@ -3386,7 +3377,6 @@ export class WorkspaceCommandView {
       this.bindOperationsMap();
       this.paintMapActivity();
       this.announceMapRendered();
-      this.markFilingPreviewHandoff();
     } else {
       // Leaving Map mode takes the map's listeners and timers with it (FR-6).
       this.unmountDetachmentMap();
@@ -7358,14 +7348,6 @@ export class WorkspaceCommandView {
       return { key: 'unknown', label: 'Checking work', detail: 'Ticket status is not confirmed' };
     }
     if (agent?.status && agent.status.key !== 'idle') return agent.status;
-    const folder = this.folderAgentView();
-    if (
-      this.viewMode === 'map' &&
-      agent?.name &&
-      folder?.agent?.trim().toLowerCase() === agent.name.trim().toLowerCase() &&
-      commanderWaitingForFiling(folder)
-    )
-      return { key: 'waiting', label: 'Waiting for permission', detail: 'Filing folder access' };
     return { key: 'idle', label: 'Ready to help', detail: 'No queued or active tickets' };
   }
 

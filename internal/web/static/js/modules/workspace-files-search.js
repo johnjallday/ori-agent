@@ -6,7 +6,7 @@ import {
 } from './find-contents.js';
 import { fileFilterButton } from './file-filters.js';
 import { request } from './search-desk.js';
-import { filingSummary, openFileWorkspace } from './file-result.js';
+import { openFileWorkspace } from './file-result.js';
 import { tabFromResult } from './home-files-search.js';
 import { findWorkspaceNode, readWorkspaceTree } from './workspace-detail-members.js';
 import { loadOutputPreview } from './home-tree-sources.js';
@@ -82,11 +82,7 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
               async () => {
                 if (!turn.current()) return;
                 try {
-                  if (op === 'history')
-                    notice.textContent = filingSummary(
-                      await request(op, { source: item.source, term: item.historyName })
-                    );
-                  else if (op === 'workspace')
+                  if (op === 'workspace')
                     await openFileWorkspace(request, item, item.workspaceId, item.link, () =>
                       turn.current()
                     );
@@ -110,7 +106,6 @@ export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previe
         if (item.reader) action(`Open in ${item.reader}`, 'open');
         if (item.desktop) action('Reveal in Finder', 'reveal');
         if (item.link && !item.lastKnown) action('Open workspace', 'workspace');
-        if (item.link) action('Filing history', 'history');
         body.append(notice);
         return;
       }

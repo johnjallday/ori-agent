@@ -1,6 +1,15 @@
-# Assisted File Janitor placement
+# Assisted folder placement
 
-Status: Implemented (merged in #731).
+**Current contract:** Review and place a manager-only workspace. The linked
+folder stays in place; no folder access, scan or monitoring is approved. See
+[reviewed folder manager hire](../api/API_REFERENCE.md#reviewed-folder-manager-hire).
+Saved scan preparations cannot be resumed. Existing workspace placement and
+receipt recovery do not imply permission to provision anything.
+
+## Historical contract (#731)
+
+The remainder documents the pre-retirement protocol for interpreting saved
+records, not a current creation or recovery path.
 Scope: the built-in inbox-folder proposal only. Music Home, REAPER, generic
 folder recipes and ordinary map/wizard creation keep their existing semantics.
 The same review/placement presentation for every other creation owner is

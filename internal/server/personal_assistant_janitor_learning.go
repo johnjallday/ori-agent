@@ -172,9 +172,6 @@ type janitorKnowledgeRecovery struct {
 	reader   *janitorKnowledgeReader
 	store    *personalassistant.KnowledgeStore
 	learning *personalassistant.KnowledgeLearningService
-	producer janitorKnowledgeProducer
-	// setupBatch raises what the approved files teach (first-week FR17).
-	setupBatch setupBatchProducer
 }
 
 func (s *janitorKnowledgeRecovery) Reconcile(ctx context.Context, userID string) error {
@@ -228,19 +225,9 @@ func janitorSuspensionRequest(itemID, actionID string) string {
 
 // The File Janitor observer is host-owned. It sees only IDs after the
 // journal's durable status transition and never passes raw action data to
-// knowledge. A missing HQ, stale scope or failed sidecar is retried by the
-// explicit Check; it must not roll back or replay a real file move or undo.
+// knowledge. Only undo reconciliation remains enabled for previously saved facts.
 func (s *janitorKnowledgeRecovery) MoveApplied(_, _ string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if _, err := s.producer.Check(ctx, userprofile.LocalUserID); err != nil {
-		logger.Warn("File Janitor knowledge update deferred", logger.Fields{"reason": "source_unavailable"})
-	}
-	// What the approved files teach is its own pool, so a full queue of filing
-	// preferences does not stop it. A missing source defers it the same way.
-	if _, err := s.setupBatch.Check(ctx, userprofile.LocalUserID); err != nil && !errors.Is(err, personalassistant.ErrKnowledgePaused) {
-		logger.Warn("Setup learnings from approved files deferred", logger.Fields{"reason": "source_unavailable"})
-	}
+	// Existing reviews cannot create new Memory suggestions.
 }
 
 func (s *janitorKnowledgeRecovery) UndoSucceeded(_, _ string) {

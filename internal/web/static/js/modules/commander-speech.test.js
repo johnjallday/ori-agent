@@ -147,15 +147,15 @@ test('the run line says the step and the live words, never the time (FR6)', () =
   assert.doesNotMatch(s.line, /\d:\d\d/);
 });
 
-test('the completed banner and speech keep the filing permission qualifier', () => {
+test('the completed banner and speech ignore stale permission flags', () => {
   const done = view({
     state: 'set_up',
     setup: { status: 'done', lines: runLines },
     filing_permission_required: true
   });
-  assert.match(commanderSpeech(done).line, /One step left: allow filing/);
-  assert.match(commanderSpeech(done).announce, /One step left: allow filing/);
-  assert.match(commanderOneLine(done).text, /One step left: allow filing/);
+  assert.doesNotMatch(commanderSpeech(done).line, /filing/i);
+  assert.doesNotMatch(commanderSpeech(done).announce, /filing/i);
+  assert.doesNotMatch(commanderOneLine(done).text, /filing/i);
 });
 
 test('the receipt and stopped lines', () => {

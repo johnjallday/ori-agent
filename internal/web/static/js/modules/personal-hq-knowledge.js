@@ -242,7 +242,6 @@ export function mountPersonalHQKnowledge(root = document) {
   const sourcesElement = root.getElementById('reviewedDossierSources');
   const status = root.getElementById('personalHQKnowledgeStatus');
   const checkButton = root.getElementById('checkSavedKnowledge');
-  const janitorButton = root.getElementById('checkJanitorKnowledge');
   const buildLink = root.getElementById('personalHQBuildLink');
   const addForm = root.getElementById('addPersonalHQFact');
   const addText = root.getElementById('personalHQFactText');
@@ -916,9 +915,6 @@ export function mountPersonalHQKnowledge(root = document) {
   });
   checkButton.addEventListener('click', () =>
     checkSource(checkButton, 'check-saved-apps', 'Saved app evidence')
-  );
-  janitorButton.addEventListener('click', () =>
-    checkSource(janitorButton, 'check-janitor', 'Approved Filing decisions')
   );
   reload();
   return { reload };

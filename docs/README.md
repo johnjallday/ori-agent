@@ -52,8 +52,7 @@ This directory contains detailed documentation for Ori Agent.
   Production Base, project roles and Sample Library
 - [Backup & Recovery](./backup-and-recovery.md) - Observing an external backup application's
   metadata and guiding recovery
-- [File Curator Guidance](./file-curator-guidance.md) - Filing's optional Curator: what it
-  explains and what it cannot approve
+- [Manage a legacy installation](./file-curator-guidance.md) - Saved reviews, stopping monitoring and removal
 - [Premium Features](./premium_features.md) - Premium feature overview
 
 ### Testing & Quality
@@ -128,7 +127,7 @@ This directory contains detailed documentation for Ori Agent.
 - [Workspace Build Sessions](./architecture/workspace-build-sessions.md) - "Build with your assistant": the draft is the create request, validation, storage, privacy
 - [Workspace Goal Runs](./architecture/workspace-goal-runs.md) - How a goal run turns the workspace goal into Backlog suggestions and findings, and when it starts
 - [Assisted Workspace Placement](./architecture/assisted-workspace-placement.md) - Propose →
-  review/edit → click to place and create, for the built-in Filing inbox-folder proposal
+  review/edit → click to place and create a folder workspace with a manager
 - [Unified Workspace Placement](./architecture/unified-workspace-placement.md) - The same review
   and map placement for every other creation flow
 - [Visual Folder Setup](./architecture/visual-folder-setup.md) - One display seam for folder
@@ -156,10 +155,6 @@ This directory contains detailed documentation for Ori Agent.
   quests, including the goal-first Gmail quest for Email Ops
 - [User-owned Setup Quests](./architecture/user-owned-setup-quests.md) - One inert quest
   declaration embedded in a user-owned project template
-- [Assistant-led Setup Contract](./architecture/assistant-led-setup-contract.md) - Assistant-led
-  Filing setup: findings baseline and delivered contract
-- [Filing Creation Flow](./architecture/file-janitor-creation-flow.md) - Reviewed Filing
-  creation and preparation from an attached folder
 - [Music Setup Onboarding](./architecture/music-setup-onboarding.md) - State and consent contract
   for the Music Production Base onboarding journey
 - [Blueprint Intake](./architecture/blueprint-intake.md) - Setup step kinds, Create Workspace
@@ -249,7 +244,7 @@ docs/
 ├── user-setup-quests.md                # Setup quests for user-owned templates
 ├── reaper-integration.md               # Ori's REAPER integration
 ├── backup-and-recovery.md              # Backup & Recovery guide
-├── file-curator-guidance.md            # Filing's optional Curator
+├── file-curator-guidance.md            # Legacy installation management
 ├── workspace-next-action.md            # Map/Overview Next action
 ├── workspace-team-readiness.md         # Create Workspace staffing contract
 │

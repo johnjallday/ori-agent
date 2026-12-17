@@ -105,10 +105,10 @@ func (e inboxRefused) SetupRefusal() (message, ownerName, ownerRoute string) {
 func inboxRootRefusal(planner folderManagerPlanner, path, user string) error {
 	ws, err := planner.ReviewInboxRoot(path)
 	if ws != nil {
-		refused := inboxRefused{reason: "folder_tidied", message: "Filing already manages this folder."}
+		refused := inboxRefused{reason: "folder_tidied", message: "This folder is already managed."}
 		if ws.OwnerUserID == user && todaySafeFolderSlug(ws.FolderSlug) {
 			refused.ownerName = strings.TrimSpace(ws.Name)
-			refused.ownerRoute = "/workspaces/" + ws.FolderSlug + "?panel=file-janitor"
+			refused.ownerRoute = "/workspaces/" + ws.FolderSlug
 		}
 		return refused
 	}

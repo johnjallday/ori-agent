@@ -1,4 +1,7 @@
-# Verify the Filing station
+# Historical: verify the Filing station
+
+> Only for pre-retirement builds. For current checks, see
+> [legacy management](filing-in-current-workspace.md).
 
 Use a disposable HOME, not your own Documents or Downloads. From the feature
 worktree in zsh, `source scripts/wt.sh` and run

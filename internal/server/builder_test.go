@@ -169,8 +169,8 @@ func TestServerBuilder_Build_Integration(t *testing.T) {
 	if !builder.DailyBriefActivityWired() {
 		t.Error("Daily Brief generations are not published as map activities")
 	}
-	if !builder.FileJanitorActivityWired() {
-		t.Error("File Janitor scans are not published as map activities")
+	if builder.FileJanitorActivityWired() {
+		t.Error("retired scans should not publish map activities")
 	}
 	// Without the dev flag the real model-backed runner must be in place.
 	if builder.scriptedTaskHandler != nil {

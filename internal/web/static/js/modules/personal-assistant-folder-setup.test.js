@@ -412,17 +412,14 @@ test('only a real change in the card retires the last status sentence', () => {
     assert.notEqual(reviewStateKey(pending), reviewStateKey({ ...pending, ...changed }));
 });
 
-test('an inbox folder File Curator already tidies says so and opens it', () => {
+test('an already managed inbox folder is identified without a setup prompt', () => {
   const view = existingProjectView({
     subject: 'Downloads',
     workspace: 'Downloads',
     route: '/workspaces/downloads',
     tidied: true
   });
-  assert.equal(
-    view.message,
-    'File Curator already tidies Downloads. Nothing new has been prepared.'
-  );
+  assert.equal(view.message, 'Downloads is already managed. Nothing new has been prepared.');
   assert.equal(view.openLabel, 'Open it');
   assert.equal(view.route, '/workspaces/downloads');
 });

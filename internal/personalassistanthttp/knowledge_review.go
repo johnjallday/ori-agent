@@ -3,12 +3,17 @@ package personalassistanthttp
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
+
+func retiredKnowledgeSuggestion(item personalassistant.KnowledgeReviewItem) bool {
+	return item.State == personalassistant.KnowledgeCandidate && (item.SourceKind == "file_janitor" || item.SourceKind == personalassistant.SetupBatchSourceKind)
+}
 
 func (h *Handler) SetKnowledgeReview(service *personalassistant.KnowledgeLearningService) {
 	if h != nil {
@@ -36,6 +41,9 @@ func (h *Handler) GetKnowledgeReview(w http.ResponseWriter, r *http.Request) {
 		writeKnowledgeReviewError(w, err)
 		return
 	}
+	// Keep reviewed memories (including ones that now need attention), but
+	// don't propose old filing or batch suggestions, even in summary counts.
+	items = slices.DeleteFunc(items, retiredKnowledgeSuggestion)
 	if r.URL.Query().Get("summary") == "true" {
 		w.Header().Set("Cache-Control", "no-store")
 		approved, pending, unavailable := 0, 0, 0

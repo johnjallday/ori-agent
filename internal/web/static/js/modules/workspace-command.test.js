@@ -10479,7 +10479,7 @@ test('the page forwards its realtime events to the Operations map, not to a grou
   assert.deepEqual(group.layerCalls, [], "a group's scoped map follows the shared feed instead");
 });
 
-test('a card from this map opens a task result or the janitor review', () => {
+test('map cards open ticket results but ignore stale review parcels', () => {
   const { commandView } = showCommandView();
   const shown = [];
   commandView.page.showTaskResult = id => shown.push(id);
@@ -10493,7 +10493,7 @@ test('a card from this map opens a task result or the janitor review', () => {
     commandView.followMapParcel({ kind: 'task', ref_id: 't1' });
     commandView.followMapParcel({ kind: 'file_janitor', ref_id: 'batch-1' });
     assert.deepEqual(shown, ['t1']);
-    assert.deepEqual(opened, [{ tab: 'review' }]);
+    assert.deepEqual(opened, []);
     assert.equal(globalThis.window.location.href, '/workspaces/lab');
   } finally {
     globalThis.window = originalWindow;

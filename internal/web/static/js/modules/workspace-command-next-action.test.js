@@ -372,17 +372,17 @@ test('the Commander card says what it waits on, unless a ticket itself needs the
   );
 });
 
-test('the linked manager waits quietly for Filing permission only on the Map', () => {
+test('the linked manager ignores a stale permission prompt on both surfaces', () => {
   const command = commandWithFolderAgent();
   const receipt = { state: 'set_up', setup: { status: 'done' }, premise: undefined };
   const status = name => command.mapAgentStatus({ name, tasks: [] }).label;
   command.setFolderAgent('w', folderEntry({ ...receipt, filing_permission_required: true }));
-  assert.equal(status('Albums Manager'), 'Waiting for permission');
+  assert.equal(status('Albums Manager'), 'Ready to help');
   assert.equal(status('Someone Else'), 'Ready to help');
   command.viewMode = 'details';
   assert.equal(status('Albums Manager'), 'Ready to help');
   command.viewMode = 'map';
   command.setFolderAgent('w', folderEntry(receipt));
   assert.equal(status('Albums Manager'), 'Ready to help');
-  assert.equal(command.renders, 2);
+  assert.equal(command.renders, 0);
 });

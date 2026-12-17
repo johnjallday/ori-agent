@@ -1802,7 +1802,7 @@ for the single-binding rule, sidecar-only deletion/backup and no-migration polic
 
 ## Workspace Updates
 
-Quiet saved lead messages and Filing review counts are independent of ticket
+Quiet saved lead messages are independent of ticket
 attention and library proposals. All three routes are trusted-current-owner scoped
 and return `Cache-Control: no-store`; callers cannot supply another owner.
 
@@ -1833,11 +1833,8 @@ and return `Cache-Control: no-store`; callers cannot supply another owner.
 `welcome.state` is `ready`, `not_applicable` or `unavailable`. Ready data includes
 safe lead/session identity, `unread_count`, and delivered `messages` with exact
 message ID/revision and delivery/seen times. These are host welcomes, not all chat
-replies. `review.state` also supports `unconfigured`; ready data includes
-`pending_count`, `needs_review_count`, safe capability/install/root/batch identity
-and observation/batch times. It uses current saved Filing authority, not
-conversation text. No filename, absolute path, file content, grant or approval
-token is included. One unavailable source does not hide another usable source.
+replies. The compatibility field `review.state` is `not_applicable`.
+Saved reviews are no longer part of workspace updates.
 Unknown is not zero; retained last-known observations cannot authorize navigation.
 
 Responses: `200` success; `400` malformed/unsupported fields or invalid exact
@@ -2213,95 +2210,30 @@ Runs the build's ready `plan` as Home's own setup journey on the build's held fo
 
 For a recognized folder whose `plan` waits on its Home's plugin. The request names only the build: the plugin is the one the folder's recognition names, and the release is the one Home's folder card would install, through the same reviewed-release service. A preview (`confirm` false, no `reviewed_version`) installs nothing and returns `{ "session": …, "home_provider": { "name", "plugin_id", "version", "source", "disclosure", "ready", "installed", "update", "installed_version", "development_copy" } }`, where `disclosure` is the plugin manager's trust report. A confirmation (`"confirm": true, "reviewed_version": "0.3.0"`) installs and enables exactly that release, adds the host line "Installed <name> <version>. Hire and build can run the plan now." to the transcript, and returns the same shape with a fresh `plan`. Refusals carry `code` and an `error` to show: `400` for `reviewed_version` without `confirm`; `409` `no_provider` (the plan is not waiting on a plugin), `provider_changed` (the reviewed release is no longer the one the host would install; nothing was installed), `home_upgrade_required` (a Home is pinned to the installed release); `503` `provider_unavailable`; `version`, `closed`, `not_found` as elsewhere.
 
-### Reviewed Filing Creation
+### Reviewed folder manager hire
 
 For a fresh assistant inbox hire the reviewed placement confirms **Hire and create
 workspace**: the roster, linked folder and original source are bound to the claim.
-The outcome is `hired`, not `prepared`. It grants no Filing permission and starts
-no scan. Opening that workspace's station build card is a separate action.
-Previously accepted **Create workspace & scan** claims keep their accepted terms.
-
-For a reviewed built-in `file-janitor` (and legacy `downloads-janitor`) preparation
-with a live attached folder, review the **canonical edited BuildDraft**, not a replacement client draft:
-
-| Method / build-session suffix | Closed body | Effect |
-| --- | --- | --- |
-| `POST /{id}/janitor-review` | `{ "version": 9, "monitoring": false }` | Read-only current draft/team/folder/terms review. |
-| `POST /{id}/janitor-prepare` | `{ "version": 9, "monitoring": false, "review_revision": "<opaque revision>" }` | Explicit Create & prepare review confirmation. |
-| `POST /{id}/janitor-defer` | Same accepted version/mode/revision | Settle the accepted claim without making it retryable as a new create. |
-
-Prefix: `/api/workspaces/build-sessions`. These use the build API's body bound
-and reject unknown fields/trailing JSON. No body accepts a path, replacement
-team/draft, operation ID, or reserved workspace ID. Review is `no-store`, owner
-scoped, and returns actual edited identity/team, owner-only folder details,
-metadata/`Filed/` disclosures, default-off monitoring terms and an opaque revision.
-`ready`/model `create_now` cannot grant these permissions; they lead to this review.
-
-Confirmation freezes the accepted build, reserves stable workspace/operation IDs,
-then enters the normal creator's gates. The exact held folder must still resolve
-within its 30-minute selection window **before writes**. Later retries use canonical
-operation markers, never names or an expired observation. Preparation creates/reuses
-`Filed/`, saves the selected manual/monitoring choice and one metadata-only initial
-result; moves/Trash and file-content access remain separately gated.
-
-Success includes `workspace_id`, proven canonical `folder_slug`, and `preparation`
-with operation identity/stage, canonical status and `result` receipt. A result has
-`operation_id`, `root_id`, `privacy_mode: "metadata_only"`, `outcome` (`batch` or
-`no_eligible`), counts, `completed_at`, and `batch_id` only for a real batch.
-No-eligible/settling outcomes are successful, not fabricated empty batches.
-
-Post-create errors preserve the workspace and saved progress; `details` carries
-its identity/stage and, where proven, canonical folder slug. `monitoring_incomplete`,
-`initial_scan_incomplete`, `result_observation_incomplete` and domain codes identify
-repair. Missing/changed/pruned result evidence is `initial_receipt_unavailable`,
-not permission to rescan from old consent. Open existing Review and explicitly
-choose Scan now for a fresh attempt. A malformed/lost reply is recovered from the
-accepted claim; it never initiates another creation. An unconfirmed reservation
-is not a page route and has no Open workspace link.
-
-Defer retains the claim, joins/stops only its matching preparation where provable,
-pauses that monitoring, and keeps workspace/access/adopted references/`Filed/`/results.
-Later unrelated choices are preserved. A separate new build is allowed; old
-review/prepare calls return `409 preparation_deferred`. No native-selection success
-is implied by these API contracts.
+The outcome is `hired`, not `prepared`. It grants no file access and starts no
+scan. The build-session `janitor-review` and `janitor-prepare` suffixes are
+retained for the manager-only flow. An accepted scan preparation, stale draft
+or earlier review revision does not authorize a new workspace or a grant.
 
 ## Filing Folder Review API
 
 Prefix: `/api/workspaces/{id}/file-janitor`; retained `downloads-janitor` is an alias.
-The setup routes are owner scoped and `no-store`. Their POST bodies are closed
-single JSON objects bounded to 4 KiB. Foreign workspaces return `404`.
+Both prefixes require ownership and an existing installation. No setup,
+relink, content consent or monitoring activation route is available. Existing
+monitoring can be stopped with `POST /pause` and `{"paused":true}`. Use
+workspace Capabilities for removal, including incomplete installations.
 
-| Method / suffix | Body | Effect |
-| --- | --- | --- |
-| `GET /setup-review` | None | Read-only candidates/current setup; monitoring defaults off. |
-| `POST /setup-review` | `{ "reference_id": "<linked reference>", "monitoring": false }` | Read-only explicit candidate/mode selection. |
-| `POST /prepare-review` | Same plus `"review_revision": "<opaque revision>"` | Explicit Use attached confirmation; grant/mode/one metadata result. |
-| `POST /stop-preparation` | `{ "operation_id": "<accepted operation>" }` | Join/stop this operation; preserve saved effects, pause monitoring. |
-
-`review.state` distinguishes `review`, `no_candidate`, `choose_folder`,
-`configured`, `revoked`, `repair_required`, `folder_unavailable`, `folder_conflict`,
-`preparation_incomplete`, `preparation_changed`, `result_unavailable` and `prepared`.
-Candidates carry reference identity/name and owner-only path details. A primary
-flag, default Downloads path, scaffold or workspace name is never substituted.
-Changing bindings/ownership/privacy/schedule/root invalidates old continuation;
-changed preparation offers Stop, not silent permission repair. A prepared review
-contains its exact operation/result. These calls never create a workspace/agent
-or delegate setup/scanning to an agent. Manual readiness requires explicit saved
-manual consent, not just `paused:true` or missing approval data.
-
-See [reviewed creation architecture](../architecture/file-janitor-creation-flow.md)
-for persistence versions, dispatch/receipt refusal fences and lifecycle semantics.
-
-### Workspace Map station and shelf picture
+### Saved reviews and shelf picture
 
 The same owner-scoped prefix serves these additions. Receipt reads, preparation
 observation, method choice, folder checks and drawing a shelf are not move consent.
 
 | Method / suffix | Request or result |
 | --- | --- |
-| `GET` or `POST /setup-review?station=build` | Review the verified workspace manager and linked folder, with optional monitoring. No inventory or completed look is required. An owner-facing `station_offer` can appear without `filing_pile`; neither field is a grant. |
-| `POST /prepare-review?station=build` | Confirm the displayed `reference_id`, `monitoring` and `review_revision`. Installs, grants metadata access and obtains a first scan receipt; moves nothing. |
-| `GET /setup-review?station=progress` | `{build}` from receipts. No retry or timer-based advancement. |
 | `GET` or `POST /method` | Read `{layout}` or confirm `{revision, method}` (`own_folders` or `by_kind`). Send has its own connection flow. |
 | `GET /batches/{batchID}/picture?layout=shelves` | `{picture}` with candidate IDs, existing shelf keys, suggestions and revision; optional `parent` requests one shelf's children. |
 | `POST /batches/{batchID}/picture/find-folder` or `/picture/check-folder` | Look up an existing named shelf, or check availability of a proposed child. A name is a lookup hint, not permission to use a path. Neither call creates a directory. |
@@ -2332,10 +2264,8 @@ out both folders. No response carries a path. Architecture:
 | `GET /arrivals` | None | `{arrivals: [{id, sender_workspace_id, sender_name, arrived_at, count, names[]}]}`: sends still loose at this folder's top level. |
 | `POST /arrivals/{arrivalID}/dismiss` | None | Hides the strip. Moves nothing. |
 | `POST /arrivals/{arrivalID}/undo` | None | "Undo this send": puts that press's files still at the top level back in the sender's folder; `{undo: {back, not_back, outcomes[]}}`. |
-| `POST /batches/{batchID}/suggestion` | None | One bounded turn of the Filing agent (model mode only); `{suggestion: {agent_name, paragraph, empty, cards[]}}`, cards unticked; `409 suggestion_unavailable` otherwise. Moves and ticks nothing. |
 
-With a connection on: the picture gains `leaving[]` and, after an Ask,
-`suggestion`; the plan gains `send_count` and `sends[]` (with `name_used`) and
+With a connection on: the picture gains `leaving[]`; the plan gains `send_count` and `sends[]` (with `name_used`) and
 binds both folders' identities in `plan_digest`; the receipt gains `sent` and
 `sends[]` (`receiver_link` opens the receiver's Review); History's response gains
 `receivers {id: name}`. Saved-choice edits gain `connection_id` for the actions
@@ -2639,7 +2569,7 @@ A `needs_pick: true` offer or `409` response also carries `needs_pick_reason`: `
 
 A recognized software project adds two refusals to a `yes` with `project`: `400` while the offer's `software.needs_candidate` is true (choose a candidate first, below), and `409` with `"project_exists": true` and the offer when a workspace of the user's already has this exact folder as its primary linked folder (the offer's `software.existing` lists it; no second workspace is made). `409` with `"needs_pick": true` also covers a folder that was deleted and made again at the same path since it was shown.
 
-`decision` is `yes`, `no`, or `later`. `choice` (`project` or `tidy`) is required with `yes` when the verdict leaves both open. `no` never asks about that folder again; `later` asks again in a week. A `yes` with `tidy` runs the Filing setup for the folder on the server and the returned offer is `resolved` with `outcome.route` (the first review batch, or the workspace that already manages the folder). A `yes` with `project` and `create: true` — the card's confirmed plan ("Set up Thesis as a Writing project workspace?") — has the server set the workspace up itself (the folder's name, the shape's installed blueprint or blank, the folder linked as the primary directory, the first task seeded) and the returned offer is `resolved` with `outcome.workspace_id`, `outcome.route` and `outcome.blueprint`; a retried click reuses the workspace already made for the offer. It is offered only while the offer's `create_available` is true. A `yes` with `project` and no `create` (the card's Adjust…) leaves the offer `awaiting_outcome` until the resolve below. `request_id` makes a retry return the same result. `404` for an unknown offer; `409` when it was already answered; `503` when the workspace could not be created (the offer stays pending).
+`decision` is `yes`, `no`, or `later`. `no` never asks about that folder again; `later` asks again in a week. The old `tidy` choice is unavailable. A `yes` with `project` and `create: true` — the card's confirmed plan ("Set up Thesis as a Writing project workspace?") — has the server set the workspace up itself (the folder's name, the shape's installed blueprint or blank, the folder linked as the primary directory, the first task seeded) and the returned offer is `resolved` with `outcome.workspace_id`, `outcome.route` and `outcome.blueprint`; a retried click reuses the workspace already made for the offer. It is offered only while the offer's `create_available` is true. A `yes` with `project` and no `create` (the card's Adjust…) leaves the offer `awaiting_outcome` until the resolve below. `request_id` makes a retry return the same result. `404` for an unknown offer; `409` when it was already answered; `503` when the workspace could not be created (the offer stays pending).
 
 ### Remove a Stopped Setup
 
@@ -2979,32 +2909,11 @@ keeps every milestone reached.
 `names` list is "Save none") and completes Scan recent apps. Any other `review`
 value is `400`.
 
-## HQ Filing expansion
+## Retired HQ expansion
 
-`GET /api/progression` includes `filing_expansion` alongside `missions`.
-The expansion is optional and never alters the mission graph. Its projection
-contains `state`, `base_cost`, optional `effective_cost` and live `balance`,
-`creative`, and known `destinations` (`name`, `route`). A missing balance is
-unknown, not zero. An existing Filing workspace or paid receipt is not a new
-quote. A saved receipt can include the original `charged` and `waived` amounts.
-The state is one of `needs_hq`, `disabled`, `unavailable`, `affordable`,
-`insufficient`, `already_built`, `pending`, or `destination_unavailable`.
-
-`POST /api/economy/filing-expansion` accepts local owner confirmation as closed
-JSON (1 KiB): `{request_id, cost, creative}`. `request_id` is a canonical UUID;
-`cost` and `creative` are exactly the displayed terms. No template, workspace,
-folder, user or grant inputs are accepted. The reply is
-`{outcome, filing_expansion}`: `200` for a saved delivery (also on replay, even
-at zero Craft), `202` when it needs recovery, `409` for refused terms or a
-refunded attempt, and `503` if it cannot be verified. A pending purchase can
-be checked with `{"check_only":true}`; this can reconcile a receipt but never
-create another workspace or charge again. If the workspace is removed, the
-receipt remains with no Open destination. All purchase replies are `no-store`.
-
-The separate Filing `/setup-review` and `/prepare-review` routes accept a
-workspace-scoped picker `selection_token` when preparing the first review for
-an unconfigured expansion. The full setup and retry protocol is in the
-[Filing creation flow](../architecture/file-janitor-creation-flow.md).
+`GET /api/progression` omits `filing_expansion`. `/api/economy/filing-expansion`
+returns `410 Gone`, including replay and reconciliation requests. No purchase,
+refund, workspace creation or provisioning occurs.
 
 ## Personal Assistant Second Brain API
 

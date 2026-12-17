@@ -690,7 +690,7 @@ test('firstMissionOfferView: the folder mission shows a pending offer inline', (
   assert.equal(firstMissionOfferView(view, mixed).confirming, false);
   assert.equal(firstMissionOfferView(view, mixed, 'project').confirming, true);
   const dump = { ...pendingProjectOffer, verdict: 'dump', loose_files: 25, loose_kinds: 6 };
-  assert.equal(firstMissionOfferView(view, dump, 'tidy').actions[0].id, 'setup');
+  assert.equal(firstMissionOfferView(view, dump, 'tidy').actions[0].id, 'another');
 });
 
 // A first folder's plan that names a hire is the same hire on the mission card:

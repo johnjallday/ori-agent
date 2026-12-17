@@ -1008,10 +1008,6 @@ func (b *ServerBuilder) wireFileJanitor() {
 	b.fileJanitorHandler.SetDownloadsRoot(func(owner, workspaceID string) (string, error) {
 		return b.folderAgentService.DownloadsReviewRoot(owner, workspaceID)
 	})
-	if b.chatHandler != nil {
-		b.chatHandler.SetFileCuratorWelcomeReader(service)
-		b.chatHandler.SetFilingHistoryReader(service)
-	}
 	// "Ask <agent> what to send" reaches the Filing agent's own tool-capable
 	// model, resolved when the person asks (send_suggestion.go). The turn offers
 	// that model one recording tool and nothing else.

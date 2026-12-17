@@ -55,8 +55,8 @@ func TestSavedAppObservationBeforeHQIsReconciledAfterActivation(t *testing.T) {
 	janitorEmpty := httptest.NewRecorder()
 	handler.ServeHTTP(janitorEmpty, httptest.NewRequest(http.MethodPost,
 		"/api/personal-assistant/knowledge/check-janitor", nil))
-	if janitorEmpty.Code != http.StatusOK || !strings.Contains(janitorEmpty.Body.String(), `"candidates":[]`) {
-		t.Fatalf("healthy empty Janitor source is not read-only: %d %s", janitorEmpty.Code, janitorEmpty.Body.String())
+	if janitorEmpty.Code != http.StatusNotFound {
+		t.Fatalf("retired source still reachable: %d %s", janitorEmpty.Code, janitorEmpty.Body.String())
 	}
 	doc, err := knowledge.Read(context.Background(), "local")
 	if err != nil || len(doc.Items) != 1 || doc.Items[0].State != personalassistant.KnowledgeCandidate {
@@ -75,7 +75,7 @@ func TestSavedAppObservationBeforeHQIsReconciledAfterActivation(t *testing.T) {
 	handler.ServeHTTP(getReview, httptest.NewRequest(http.MethodGet, "/api/personal-assistant/knowledge", nil))
 	if getReview.Code != http.StatusOK || !strings.Contains(getReview.Body.String(), `"state_version":`) ||
 		!strings.Contains(getReview.Body.String(), `"saved_apps":{"status":"available","observed_at":`) ||
-		!strings.Contains(getReview.Body.String(), `"file_janitor":{"status":"not_configured"}`) {
+		!strings.Contains(getReview.Body.String(), `"file_janitor":{"status":"unavailable"}`) {
 		t.Fatalf("review did not return truthful source availability: %d %s", getReview.Code, getReview.Body.String())
 	}
 	beforeRead := doc.Version

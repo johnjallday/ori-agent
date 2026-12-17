@@ -1,4 +1,4 @@
-import { fileFacts, filingSummary, openFileWorkspace } from './file-result.js';
+import { fileFacts, openFileWorkspace } from './file-result.js';
 import { fileFilterButton } from './file-filters.js';
 import { destinationPlace } from './destination-place.js';
 
@@ -395,16 +395,6 @@ export function mountFileSearch(root, compact = false, sharedFilters = null) {
     if (ws && !facts.lastKnown)
       host.append(
         act('Open workspace', () => openFileWorkspace(request, hit, ws.id, ws.link, current))
-      );
-    if (ws)
-      host.append(
-        act('Filing history', async () => {
-          const events = await request('history', {
-            source: hit.source,
-            term: hit.previous?.split('/').pop() || hit.name
-          });
-          if (current()) notice.textContent = filingSummary(events);
-        })
       );
   }
   function select(hit) {

@@ -1,4 +1,7 @@
-# Verify Downloads filing memory
+# Historical: verify Downloads filing memory
+
+> Only for pre-retirement builds. Existing reviewed Memory is retained; new
+> filing suggestions are no longer produced. See [current checks](filing-in-current-workspace.md).
 
 Start an isolated server with a disposable home and data directory. Use a free port and keep the printed sandbox path for the restart:
 

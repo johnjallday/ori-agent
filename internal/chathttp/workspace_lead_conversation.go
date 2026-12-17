@@ -155,10 +155,7 @@ func (h *Handler) ComposeLeadWelcome(ctx context.Context, owner, id string) (ses
 		intro += "\n\n" + line
 	}
 	assessment := h.leadWelcomeContext(ctx, ws, owner, lead.ID)
-	curator, isCurator := ws.FileCurator()
-	if assessment == "" && isCurator && curator.ID == lead.ID {
-		intro += "\n\nYour saved filing review will appear here when it is available. Nothing moves without your approval in Filing."
-	} else if assessment == "" && ownManager && strings.TrimSpace(ws.Mission) == "" {
+	if assessment == "" && ownManager && strings.TrimSpace(ws.Mission) == "" {
 		intro += "\n\nTell me what you’d like done and I’ll start on it, or ask me to help work out what this workspace is for."
 	} else if assessment == "" {
 		intro += "\n\nI don’t have a saved assessment yet. Ask me about your goal, or choose a review in Goal settings when you’re ready."

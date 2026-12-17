@@ -177,11 +177,11 @@ func writeSetupRequirementTemplate(t *testing.T, libDir, id string) {
 	writeFile(t, filepath.Join(libDir, id, ManifestFileName), `{
 		"name": "Demo",
 		"directory_requirements": [
-			{"key": "downloads-root", "label": "Downloads folder", "suggested_path": "~/Downloads", "access_disclosure": "Ori can list files here."}
+			{"key": "reports-root", "label": "Reports folder", "suggested_path": "~/Reports", "access_disclosure": "Ori can list files here."}
 		],
 		"automation_recipes": [
 			{
-				"directory_key": "downloads-root",
+				"directory_key": "reports-root",
 				"watch": {"events": ["create", "rename"], "debounce_seconds": 300, "exclude_subdirectories": ["Filed"]},
 				"daily_scan": {"local_time": "09:00"}
 			}
@@ -191,7 +191,7 @@ func writeSetupRequirementTemplate(t *testing.T, libDir, id string) {
 
 func assertSetupRequirementsIntact(t *testing.T, tpl Template, context string) {
 	t.Helper()
-	if len(tpl.DirectoryRequirements) != 1 || tpl.DirectoryRequirements[0].Key != "downloads-root" || tpl.DirectoryRequirements[0].SuggestedPath != "~/Downloads" {
+	if len(tpl.DirectoryRequirements) != 1 || tpl.DirectoryRequirements[0].Key != "reports-root" || tpl.DirectoryRequirements[0].SuggestedPath != "~/Reports" {
 		t.Fatalf("%s: directory requirements not preserved: %+v", context, tpl.DirectoryRequirements)
 	}
 	if len(tpl.AutomationRecipes) != 1 {

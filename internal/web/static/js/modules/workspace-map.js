@@ -7791,15 +7791,13 @@
 
   /** Open one parcel into the result card (FR44, FR47). */
   // Where a card's primary action goes (FR44): a task's result, the Daily Brief
-  // station in My HQ (where a brief is read), or the File Janitor's review.
+  // station in My HQ (where a brief is read).
   function followParcel(parcel) {
     if (!parcel || !parcel.workspace_id) return;
     if (parcel.kind === 'task' && parcel.ref_id) {
       openWorkspace(parcel.workspace_id, { taskResultId: parcel.ref_id });
     } else if (parcel.kind === 'daily_brief') {
       openWorkspace(parcel.workspace_id, { station: 'daily-brief' });
-    } else if (parcel.kind === 'file_janitor') {
-      openWorkspace(parcel.workspace_id, { panel: 'file-janitor' });
     }
   }
 

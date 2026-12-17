@@ -9,9 +9,6 @@ function calendarDay(day) {
 
 export function fileQuestion(text, now = new Date()) {
   const line = String(text || '').trim();
-  const filing =
-    /^where (?:did|has) ori (?:move|file|put|send|moved|filed)\s+(?:my\s+)?(.+?)\??$/i.exec(line);
-  if (filing) return { term: filing[1].replace(/^screenshots$/i, 'screenshot'), history: true };
   // Content lookups belong to Documents' separate consent flow.
   if (
     /\b(containing|contents?|mentions?|inside documents)\b/i.test(line) &&

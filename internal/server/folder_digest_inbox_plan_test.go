@@ -109,7 +109,7 @@ func TestInboxPlan_AFolderAlreadyTidiedOrRefusedIsSaidBeforeAnyWrite(t *testing.
 	if !errors.As(err, &refusal) || refusal.SetupPreviewReason() != "folder_tidied" {
 		t.Fatalf("tidied folder => %v", err)
 	}
-	if _, name, route := refusal.SetupRefusal(); name != "Old Downloads" || route != "/workspaces/old-downloads?panel=file-janitor" {
+	if _, name, route := refusal.SetupRefusal(); name != "Old Downloads" || route != "/workspaces/old-downloads" {
 		t.Fatalf("owner = %q %q", name, route)
 	}
 	f.janitor.owner = nil
