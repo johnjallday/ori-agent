@@ -585,6 +585,10 @@ export class HomeProfilePanel {
     if (line) line.textContent = message || '';
   }
 
+  studioRead() {
+    return templatesView({ ...this.view, templates: this.view.studio_read });
+  }
+
   async openStudio() {
     this.keepDefaultsDraft();
     this.view = await this.request();
@@ -705,9 +709,10 @@ export class HomeProfilePanel {
 
   // The consent dialog: the application, the folders, one sentence, and one
   // button that reads. Closing it any other way reads nothing.
-  confirmTemplatesRead(review) {
+  confirmTemplatesRead(review, studio = false) {
     return new Promise(resolve => {
       const dialog = element('dialog', 'assistant-program-hire-dialog home-profile-dialog');
+      if (studio) dialog.classList.add('studio-interview');
       dialog.setAttribute('aria-labelledby', 'homeProfileTemplatesDialogTitle');
       const title = element('h2', '', `Read ${review.app_name} templates?`);
       title.id = 'homeProfileTemplatesDialogTitle';

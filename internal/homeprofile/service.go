@@ -77,6 +77,8 @@ type Dependencies struct {
 	// TemplatesApp resolves the one application whose templates this Home can
 	// list. It runs nothing.
 	TemplatesApp func(home *workspace.Workspace) (TemplatesApp, bool)
+	// CatalogTemplates resolves the owner's approved Studio listing, if any.
+	CatalogTemplates func(home *workspace.Workspace) *workspace.StudioListing
 	// ReadFacts calls the facts operation of the project plugin behind that
 	// application once and returns its checked output. It is only ever called
 	// from an owner action, never from a read.
@@ -86,7 +88,15 @@ type Dependencies struct {
 
 // Service reads and writes Home profiles.
 type Service struct {
-	deps Dependencies
+	deps           Dependencies
+	studioRevision *int64
+}
+
+// AtStudioRevision binds an interview's separate detection or consent action
+// to the same revision as its draft. Ordinary card actions do not set it.
+func (s Service) AtStudioRevision(rev *int64) *Service {
+	s.studioRevision = rev
+	return &s
 }
 
 // New binds the service to its host dependencies.

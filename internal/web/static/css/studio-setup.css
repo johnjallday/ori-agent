@@ -72,6 +72,28 @@
   border-color: var(--accent-text);
   background: var(--primary-color-light);
 }
+.studio-choice em {
+  margin-left: auto;
+  color: var(--accent-text);
+  font-size: 0.76rem;
+  font-style: normal;
+}
+.studio-picks, .studio-answer {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.studio-answer > button {
+  justify-self: start;
+}
+.studio-interview .assistant-program-dialog-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.studio-answer > p, .studio-answer > .studio-note {
+  margin: 0;
+}
 .studio-choice input {
   accent-color: var(--primary-color);
 }

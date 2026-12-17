@@ -32,13 +32,16 @@ func (s *Service) Detect(ctx context.Context, ownerID, homeID, requestID string)
 			return errUnchanged
 		})
 	}
+	if !s.atRevision(home.GetAssistantProgramState().GetHomeProfile()) {
+		return View{}, ErrChanged
+	}
 	// Every lookup happens before the Home write: the library read may wait
 	// on another write and the version comes from a plugin process, and
 	// neither belongs inside a store callback.
 	found := s.installedApps()
 	formats := s.libraryFormats(home)
 	versionApp, version := s.readVersion(ctx, home, foundIDs(found))
-	return s.write(ownerID, homeID, requestID, actionDetect, nil,
+	return s.write(ownerID, homeID, requestID, actionDetect, s.studioRevision,
 		func(_ *workspace.Workspace, profile *workspace.HomeProfile, now time.Time) error {
 			applyDetection(profile, found, now)
 			applyMainAppRule(profile, formats)

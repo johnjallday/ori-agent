@@ -118,6 +118,12 @@ func (s *Service) templatesReadable(home *workspace.Workspace, declared Declared
 		return TemplatesApp{}, ErrReadOnly
 	}
 	app, _ := s.templatesApp(home)
+	if s.studioRevision != nil {
+		if !s.atRevision(profile) || !SupportsStudio(home.GetAssistantProgramState(), declared) || profile == nil || profile.StudioDraft == nil || profile.StudioDraft.DAWs == nil || s.studioListing(home, profile).Source != "profile" {
+			return TemplatesApp{}, ErrChanged
+		}
+		profile = studioReadProfile(profile)
+	}
 	switch s.templatesState(home, profile).State {
 	case TemplatesUnsupported, TemplatesPluginMissing, TemplatesUpdatePlugin:
 		return TemplatesApp{}, ErrOperationUnavailable
@@ -220,7 +226,7 @@ func (s *Service) TemplatesCommit(ctx context.Context, ownerID, homeID, requestI
 	if errors.Is(readErr, ErrOperationUnavailable) {
 		return View{}, ErrOperationUnavailable
 	}
-	return s.write(ownerID, homeID, requestID, actionTemplatesCommit, nil,
+	return s.write(ownerID, homeID, requestID, actionTemplatesCommit, s.studioRevision,
 		func(current *workspace.Workspace, profile *workspace.HomeProfile, now time.Time) error {
 			// The read took a while, and the owner agreed to what the review
 			// showed. The record being written must still be the one it
@@ -229,8 +235,12 @@ func (s *Service) TemplatesCommit(ctx context.Context, ownerID, homeID, requestI
 			if reviewID != templatesReviewID(current.ID, app, profile) {
 				return fmt.Errorf("%w: the templates consent changed while the folders were read", ErrChanged)
 			}
+			readProfile := profile
+			if s.studioRevision != nil {
+				readProfile = studioReadProfile(profile)
+			}
 			if row, listed := profile.App(app.AppID); !listed || row.Hidden ||
-				(profile.MainApp != nil && profile.MainApp.ID != app.AppID) {
+				(readProfile.MainApp != nil && readProfile.MainApp.ID != app.AppID) {
 				return ErrChanged
 			}
 			grantTemplatesConsent(profile, workspace.HomeProfileTemplatesHomeReview, "", now)

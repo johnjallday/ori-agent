@@ -12,6 +12,52 @@ func (f *fixture) studio(rev int64, input StudioInput) (View, error) {
 	return f.service.SaveStudio(testOwner, testHome, input)
 }
 
+func TestStudioPickBindsConsentAndSource(t *testing.T) {
+	f, v := templatesFixture(t)
+	v, err := f.studio(v.Revision, StudioInput{DAWs: &workspace.StudioDAWs{Apps: []string{"reaper"}, Primary: "reaper"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := f.service.AtStudioRevision(&v.Revision)
+	review, err := svc.TemplatesReview(testOwner, testHome, f.requestID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.factsCalls) != 1 || f.factsCalls[0] {
+		t.Fatal("review read templates")
+	}
+	v, err = f.commit(review.ReviewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.StudioListing.Projects) != 2 || len(v.StudioListing.Tracks) != 1 {
+		t.Fatal(v.StudioListing)
+	}
+	pick := StudioInput{Templates: &workspace.StudioTemplates{Mode: "preferred", Picks: []workspace.StudioPick{{Key: v.StudioListing.Projects[0].Key, Use: "vocals"}}}}
+	v, err = f.studio(v.Revision, pick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.service.deps.CatalogTemplates = func(*workspace.Workspace) *workspace.StudioListing {
+		f.outside("catalog")
+		return &workspace.StudioListing{Source: "catalog", Partial: true}
+	}
+	if _, err = f.studio(v.Revision, pick); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+	if _, err = f.service.AtStudioRevision(&v.Revision).TemplatesReview(testOwner, testHome, f.requestID()); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+	f.service.deps.CatalogTemplates = nil
+	v, err = f.service.TemplatesForget(testOwner, testHome, f.requestID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.studio(v.Revision, pick); !errors.Is(err, ErrChanged) || len(f.factsCalls) != 2 {
+		t.Fatalf("old pick: %v, reads %v", err, f.factsCalls)
+	}
+}
+
 func TestStudioDraftIsPrivateResumableAndRevisionChecked(t *testing.T) {
 	f := newFixture(t)
 	input := StudioInput{DAWs: &workspace.StudioDAWs{Apps: []string{"logic-pro"}, Primary: "logic-pro"}}

@@ -73,7 +73,7 @@ function option(value, label) {
   return opt;
 }
 
-function daws(body, panel, saved) {
+function daws(body, panel, saved, run) {
   const { profile, studio_apps: apps } = panel.view;
   const main = profile?.main_app;
   body.append(
@@ -82,6 +82,24 @@ function daws(body, panel, saved) {
       'Pick the ones you use, then choose your main DAW. You can continue without a supported DAW.'
     )
   );
+  const detect = action(profile?.detected_at ? 'Detect again' : 'Detect DAWs', () =>
+    run(async () => {
+      const picked = selected();
+      const value = primary.value;
+      panel.view = await panel.post('/detect', { studio_revision: panel.view.revision });
+      return { apps: picked, primary: value, no_preference: value === 'none' };
+    })
+  );
+  body.append(
+    detect,
+    node(
+      'p',
+      'Checks the Applications folders on this Mac. Suggestions only; no songs or templates are read.',
+      'studio-note'
+    )
+  );
+  if (profile?.detected_at && !profile.apps?.some(a => a.detected && !a.hidden))
+    body.append(node('p', 'No supported DAWs found. You can still pick yours below.'));
   const grid = node('div', '', 'studio-grid');
   const primary = node('select', '', 'form-select');
   const choices = new Map();
@@ -98,24 +116,137 @@ function daws(body, panel, saved) {
     const picked = saved
       ? saved.apps?.includes(app.value)
       : current?.confirmed_at || (main?.confirmed_at && main.id === app.value);
+    const hint =
+      main?.id === app.value && !main.confirmed_at
+        ? main.reason === 'library_majority'
+          ? 'Suggested · most songs'
+          : 'Suggested'
+        : 'Detected';
     const input = check(grid, app.label, picked);
+    if (current?.detected)
+      input.parentElement.append(node('em', current.confirmed_at ? 'Confirmed' : hint));
     input.addEventListener('change', () => update(primary.value));
     choices.set(app.value, input);
   }
-  update(saved ? saved.primary || 'none' : main?.confirmed_at && main.id);
+  const selected = () => apps.filter(a => choices.get(a.value).checked).map(a => a.value);
+  update(saved ? (saved.no_preference ? 'none' : saved.primary) : main?.confirmed_at && main.id);
   body.append(grid);
   field(body, 'Primary DAW', primary);
   return () => {
     if (!primary.value) throw Error('Choose a primary DAW or No preference.');
-    const ids = apps.filter(a => choices.get(a.value).checked).map(a => a.value);
     return {
-      apps: ids,
+      apps: selected(),
       ...(primary.value === 'none' ? { no_preference: true } : { primary: primary.value })
     };
   };
 }
 
-const screens = [daws];
+export function stalePicks(answer, listing) {
+  return answer?.picks?.some(p => !listing?.projects?.some(item => item.key === p.key)) || false;
+}
+
+function templates(body, panel, saved, run) {
+  const { studio_listing: listing, studio_read: read, profile } = panel.view;
+  const row = panel.studioRead();
+  const selected = profile?.studio_draft?.daws?.apps?.includes(read?.app_id);
+  const catalog = listing.source === 'catalog';
+  const projects = selected ? listing.projects || [] : [];
+  if (!selected)
+    body.append(
+      node(
+        'p',
+        `Template listing is only available for ${read?.app_name || 'a supported DAW'}. You can finish without it.`
+      )
+    );
+  else if (catalog) {
+    body.append(
+      node(
+        'p',
+        listing.unavailable
+          ? 'Studio catalog unavailable or access withdrawn. No earlier list will be substituted.'
+          : `From your approved Studio catalog · ${projects.length} project templates.${listing.partial ? ' Partial listing — some names may be missing.' : ''}`
+      )
+    );
+  } else {
+    body.append(node('p', row.note));
+    if (row.canReview || row.canReadAgain) {
+      body.append(
+        action(row.canReview ? 'Review template access' : 'Review another read', () =>
+          run(async () => {
+            const rev = { studio_revision: panel.view.revision };
+            const review = await panel.post('/templates/review', rev);
+            if (!(await panel.confirmTemplatesRead(review, true))) return false;
+            panel.view = await panel.post('/templates/commit', {
+              ...rev,
+              review_id: review.review_id
+            });
+          })
+        )
+      );
+    }
+  }
+  if (selected && listing.tracks?.length) {
+    const details = node('details');
+    details.append(
+      node('summary', `Track templates · ${listing.tracks.length}`),
+      node('p', listing.tracks.join(', '))
+    );
+    body.append(details);
+  }
+  if (stalePicks(saved, { projects }))
+    body.append(
+      node(
+        'p',
+        'A previous pick is unavailable or changed. Choose again; nothing will replace it automatically.',
+        'studio-message'
+      )
+    );
+  const grid = node('div', '', 'studio-grid');
+  const modes = new Map();
+  const picks = node('div', '', 'studio-picks');
+  for (const [mode, label] of [
+    ['scratch', 'I start from scratch'],
+    ['none', 'No preference'],
+    ['preferred', 'Choose project templates']
+  ]) {
+    if (mode === 'preferred' && !projects.length) continue;
+    const input = check(grid, label, saved?.mode === mode, 'radio');
+    input.name = 'studio-template';
+    input.addEventListener('change', () => {
+      picks.hidden = mode !== 'preferred';
+    });
+    modes.set(mode, input);
+  }
+  picks.hidden = !modes.get('preferred')?.checked;
+  const rows = projects.map(item => {
+    const old = saved?.picks?.find(p => p.key === item.key);
+    const input = check(picks, item.name, old);
+    const use = field(picks, 'Use for', node('input', '', 'form-control'));
+    use.placeholder = 'e.g. tracking lead vocals';
+    use.maxLength = 120;
+    use.value = old?.use || '';
+    use.parentElement.hidden = !old;
+    input.addEventListener('change', () => {
+      use.parentElement.hidden = !input.checked;
+      if (input.checked) use.focus();
+    });
+    return { key: item.key, input, use };
+  });
+  body.append(grid, picks);
+  return () => {
+    const mode = [...modes].find(([, input]) => input.checked)?.[0];
+    if (!mode) throw Error('Choose how to start, or select No preference.');
+    if (mode !== 'preferred') return { mode };
+    const picks = rows
+      .filter(r => r.input.checked)
+      .map(r => ({ key: r.key, use: r.use.value.trim() }));
+    if (!picks.length || picks.length > 8 || picks.some(p => !p.use))
+      throw Error('Choose up to eight project templates and describe when to use each one.');
+    return { mode, picks };
+  };
+}
+
+const screens = [daws, templates];
 
 export function interview(panel) {
   const dialog = node('dialog', '', 'studio-interview');
@@ -123,7 +254,7 @@ export function interview(panel) {
   const draft = () => panel.view.profile?.studio_draft;
   let index = resumeStep(draft());
   let busy = false;
-  function draw() {
+  function draw(override) {
     const form = node('form');
     const track = node('progress');
     track.max = steps.length;
@@ -136,7 +267,23 @@ export function interview(panel) {
     const info = node('p', '', 'studio-message');
     info.setAttribute('role', 'alert');
     const step = steps[index];
-    const read = screens[index]?.(body, panel, draft()?.[step]);
+    const run = async work => {
+      if (busy) return;
+      busy = true;
+      form.inert = true;
+      try {
+        const result = await work();
+        if (result !== false) draw(result);
+      } catch (error) {
+        info.textContent = error.message;
+        if (error.code === 'home_profile_changed')
+          footer.replaceChildren(action('Close and reload', () => location.reload()));
+      } finally {
+        form.inert = false;
+        busy = false;
+      }
+    };
+    const read = screens[index]?.(body, panel, override || draft()?.[step], run);
     const footer = node('footer');
     let dirty = false;
     body.addEventListener('input', () => {

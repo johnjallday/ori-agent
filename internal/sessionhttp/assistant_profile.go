@@ -32,15 +32,46 @@ func (h *Handler) HomeProfiles() *homeprofile.Service {
 		return nil
 	}
 	return homeprofile.New(homeprofile.Dependencies{
-		Workspaces:     h.workspaceTaskStore,
-		Declared:       h.homeProfileDeclared,
-		Writable:       h.assistantHomeProviderAvailable,
-		InstalledApps:  h.homeProfileInstalledApps,
-		LibraryFormats: h.homeProfileLibraryFormats,
-		TimeSignatures: h.homeProfileTimeSignatures,
-		TemplatesApp:   h.homeProfileTemplatesApp,
-		ReadFacts:      h.homeProfileReadFacts,
+		Workspaces:       h.workspaceTaskStore,
+		Declared:         h.homeProfileDeclared,
+		Writable:         h.assistantHomeProviderAvailable,
+		InstalledApps:    h.homeProfileInstalledApps,
+		LibraryFormats:   h.homeProfileLibraryFormats,
+		TimeSignatures:   h.homeProfileTimeSignatures,
+		TemplatesApp:     h.homeProfileTemplatesApp,
+		ReadFacts:        h.homeProfileReadFacts,
+		CatalogTemplates: h.homeStudioCatalog,
 	})
+}
+
+// Resolve the Studio from the owner's Base, never from a submitted ID.
+func (h *Handler) homeStudioCatalog(home *workspace.Workspace) *workspace.StudioListing {
+	unavailable := &workspace.StudioListing{Source: "catalog", Unavailable: true}
+	installed, err := h.installedPluginLister.List()
+	if err != nil {
+		return unavailable
+	}
+	rows, err := resourceWorkspaceSummaries(workspace.NewAssistantProgramStore(h.workspaceTaskStore), installed, home, home.GetAssistantProgramState())
+	if err != nil {
+		return unavailable
+	}
+	for _, row := range rows {
+		if row.Workspace == nil {
+			continue
+		}
+		catalogs := h.ResourceCatalogs()
+		if catalogs == nil {
+			return unavailable
+		}
+		listing, err := catalogs.ProfileTemplates(home.OwnerUserID, home.ID, row.Workspace.ID)
+		if err != nil {
+			return unavailable
+		}
+		if listing != nil {
+			return listing
+		}
+	}
+	return nil
 }
 
 // SetHomeProfileFacts supplies the call to an installed project plugin's
@@ -301,11 +332,12 @@ func (h *Handler) DetectAssistantProfile(w http.ResponseWriter, r *http.Request)
 	}
 	var request struct {
 		RequestID string `json:"request_id"`
+		Revision  *int64 `json:"studio_revision"`
 	}
 	if !decodeStrictAction(w, r, &request, "Invalid profile request") {
 		return
 	}
-	view, err := h.HomeProfiles().Detect(r.Context(), owner, homeID, request.RequestID)
+	view, err := h.HomeProfiles().AtStudioRevision(request.Revision).Detect(r.Context(), owner, homeID, request.RequestID)
 	if err != nil {
 		respondHomeProfileError(w, err)
 		return

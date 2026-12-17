@@ -24,11 +24,12 @@ func (h *Handler) ReviewAssistantProfileTemplates(w http.ResponseWriter, r *http
 	}
 	var request struct {
 		RequestID string `json:"request_id"`
+		Revision  *int64 `json:"studio_revision"`
 	}
 	if !decodeStrictAction(w, r, &request, "Invalid profile request") {
 		return
 	}
-	review, err := h.HomeProfiles().TemplatesReview(owner, homeID, request.RequestID)
+	review, err := h.HomeProfiles().AtStudioRevision(request.Revision).TemplatesReview(owner, homeID, request.RequestID)
 	if err != nil {
 		respondHomeProfileError(w, err)
 		return
@@ -50,6 +51,7 @@ func (h *Handler) CommitAssistantProfileTemplates(w http.ResponseWriter, r *http
 	var request struct {
 		RequestID string `json:"request_id"`
 		ReviewID  string `json:"review_id"`
+		Revision  *int64 `json:"studio_revision"`
 	}
 	if !decodeStrictAction(w, r, &request, "Invalid profile request") {
 		return
@@ -58,7 +60,7 @@ func (h *Handler) CommitAssistantProfileTemplates(w http.ResponseWriter, r *http
 		_ = orihttp.RespondBadRequest(w, "Review the templates read first")
 		return
 	}
-	view, err := h.HomeProfiles().TemplatesCommit(r.Context(), owner, homeID, request.RequestID, request.ReviewID)
+	view, err := h.HomeProfiles().AtStudioRevision(request.Revision).TemplatesCommit(r.Context(), owner, homeID, request.RequestID, request.ReviewID)
 	if err != nil {
 		respondHomeProfileError(w, err)
 		return
