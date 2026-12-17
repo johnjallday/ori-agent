@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
@@ -18,12 +19,16 @@ func fixture(t *testing.T) (*Service, *Scope) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	scope := &Scope{Workspace: "ws", Reference: "link", Manager: "River", Instance: "seat", Root: filesearch.AwayRoot{Witness: "apfs"}}
-	return New(db.DB, func(_ context.Context, _, key string) (Scope, error) {
+	s := New(db.DB, func(_ context.Context, _, key string) (Scope, error) {
 		if key != "documents" {
 			return Scope{}, filesearch.ErrLink
 		}
 		return *scope, nil
-	}), scope
+	}, Host{})
+	s.idle = func() time.Duration { return time.Hour }
+	s.resources = func(context.Context) sample { return sample{} }
+	t.Cleanup(s.Close)
+	return s, scope
 }
 
 func TestOneExactConfirmation(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
@@ -63,14 +64,20 @@ type session struct {
 }
 
 type Service struct {
-	mu       sync.Mutex
-	db       *sql.DB
-	resolve  Resolve
-	revision string // changes on each transition and restart; invalidates old confirmation forms
+	mu        sync.Mutex
+	db        *sql.DB
+	resolve   Resolve
+	revision  string // changes on each transition and restart; invalidates old confirmation forms
+	host      Host
+	worker    *worker
+	closed    bool
+	idle      func() time.Duration
+	resources func(context.Context) sample
+	review    func(context.Context, string, session) error
 }
 
-func New(db *sql.DB, resolve Resolve) *Service {
-	return &Service{db: db, resolve: resolve, revision: uuid.NewString()}
+func New(db *sql.DB, resolve Resolve, host Host) *Service {
+	return &Service{db: db, resolve: resolve, revision: uuid.NewString(), host: host, idle: idleTime, resources: resources}
 }
 
 func (s *Service) load(ctx context.Context, owner string) (session, error) {
@@ -116,17 +123,24 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v View
-	if owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.Action != "view" && r.Revision != s.revision) {
+	if s.closed || owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.Action != "view" && r.Revision != s.revision) {
 		return v, ErrChanged
 	}
 	run, err := s.load(ctx, owner)
 	if err != nil {
 		return v, err
 	}
+	if run.ID != "" && run.State != "complete" {
+		if s.worker != nil && s.worker.id == run.ID {
+			run.State, run.Reason = s.worker.status()
+		} else {
+			run.State, run.Reason = "paused", "Ori restarted. Resume this review when you’re ready."
+		}
+	}
 	switch r.Action {
 	case "view":
 	case "activate":
-		if run.ID != "" || len(r.Selected) == 0 || len(r.Selected) > len(keys) {
+		if s.worker != nil || run.ID != "" || len(r.Selected) == 0 || len(r.Selected) > len(keys) {
 			return v, ErrChanged
 		}
 		seen := map[string]bool{}
@@ -140,10 +154,25 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if err = s.save(ctx, owner, run); err != nil {
 			return v, err
 		}
+		s.start(owner, run)
+		s.revision = uuid.NewString()
+	case "resume":
+		if run.State != "paused" || (s.worker != nil && s.worker.id != run.ID) {
+			return v, ErrChanged
+		}
+		if s.worker != nil {
+			s.worker.stop()
+		}
+		run.State, run.Reason = "waiting", "Waiting for a quiet Mac."
+		s.start(owner, run)
 		s.revision = uuid.NewString()
 	case "dismiss":
 		if run.ID == "" {
 			return v, ErrChanged
+		}
+		if s.worker != nil && s.worker.id == run.ID {
+			s.worker.stop()
+			s.worker = nil
 		}
 		if _, err = s.db.ExecContext(ctx, `DELETE FROM away_sessions WHERE owner=?`, owner); err != nil {
 			return v, err

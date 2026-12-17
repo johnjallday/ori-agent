@@ -820,6 +820,13 @@ func (s *Service) Running(workspaceID string) bool {
 	return s.RunningAt(RecordKey{WorkspaceID: workspaceID})
 }
 
+// AnyRunning includes both anchored and linked folder looks.
+func (s *Service) AnyRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.running) > 0
+}
+
 // RunningAt reports whether a look is in progress for the record at key.
 func (s *Service) RunningAt(key RecordKey) bool {
 	s.mu.Lock()

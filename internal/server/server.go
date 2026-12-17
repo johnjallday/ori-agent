@@ -241,6 +241,9 @@ func (s *Server) Shutdown() {
 }
 
 func (s *Server) shutdownBackground(ctx context.Context) error {
+	if s.away != nil {
+		s.away.Close()
+	}
 	if s.fileSearch != nil {
 		s.fileSearch.Close()
 	}

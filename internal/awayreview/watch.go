@@ -1,0 +1,202 @@
+package awayreview
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/resetstate"
+)
+
+// Presence, not transport state. Prefer waiting on a known idle editor to
+// competing for its disk. This cannot detect every renderer or recorder.
+func mediaOpen(list string) bool {
+	for _, line := range strings.Split(list, "\n") {
+		switch strings.ToLower(filepath.Base(strings.TrimSpace(line))) {
+		case "logic pro", "garageband", "pro tools", "reaper", "audacity", "obs", "screencapture", "quicktime player", "final cut pro", "davinci resolve", "resolve", "blender", "ffmpeg", "handbrake", "handbrakecli", "compressor", "aerender", "adobe premiere pro", "adobe media encoder", "live":
+			return true
+		}
+	}
+	return false
+}
+
+type sample struct {
+	cpu   [4]uint32 // Darwin user, system, idle, nice ticks
+	block string
+}
+
+type window struct {
+	last, since time.Time
+	cpu         [4]uint32
+}
+
+func (w *window) check(now time.Time, s sample) string {
+	var total, idle uint64
+	for i, v := range s.cpu {
+		delta := uint64(v - w.cpu[i]) // Mach counters wrap.
+		total += delta
+		if i == 2 {
+			idle = delta
+		}
+	}
+	if w.last.IsZero() || now.Sub(w.last) > 5*time.Second || total == 0 || idle*4 <= total*3 || s.block != "" {
+		w.since = now
+	}
+	w.last, w.cpu = now, s.cpu
+	if s.block != "" {
+		return s.block
+	}
+	if now.Sub(w.since) < 2*time.Minute {
+		return "Waiting for CPU below 25% for two minutes."
+	}
+	return ""
+}
+
+// Host work and native probes are independent. Only the worker holds a
+// finite reset permit, and only while it can read or persist a checkpoint.
+type Host struct {
+	Gate *resetstate.WorkGate
+	Busy func() bool
+}
+
+type worker struct {
+	mu                sync.Mutex
+	id, state, reason string
+	cancel            context.CancelFunc
+	done              chan struct{}
+}
+
+func (w *worker) status() (string, string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.state, w.reason
+}
+func (w *worker) set(state, reason string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.state, w.reason = state, reason
+}
+func (w *worker) stop() { w.cancel(); <-w.done }
+
+func (s *Service) start(owner string, run session) {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &worker{id: run.ID, state: "waiting", reason: run.Reason, cancel: cancel, done: make(chan struct{})}
+	s.worker = w
+	go func() {
+		defer close(w.done)
+		defer cancel()
+		s.watch(ctx, w, owner, run)
+	}()
+}
+
+func (s *Service) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	if s.worker != nil {
+		s.worker.stop()
+	}
+}
+
+// watch stays responsive to system-wide user input even while ps, the
+// directory walk, a parser or the database is blocked. Only an explicit
+// resume creates a new input baseline. Never schedule a wake-up.
+func (s *Service) watch(ctx context.Context, w *worker, owner string, run session) {
+	started := time.Now()
+	poll := time.NewTicker(150 * time.Millisecond)
+	defer poll.Stop()
+	checks := make(chan sample, 1)
+	go func() {
+		for {
+			v := s.resources(ctx)
+			select {
+			case checks <- v:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-time.After(2 * time.Second):
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	var cpu window
+	var done chan error
+	var cancel context.CancelFunc
+	var release func()
+	stop := func() {
+		if done != nil {
+			cancel()
+			<-done
+			release()
+			done = nil
+		}
+	}
+	defer stop()
+	block := "Checking this Mac."
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case err := <-done:
+			cancel()
+			done = nil
+			if err != nil {
+				w.set("paused", "Review interrupted. Check access and resume.")
+			} else {
+				run.State, run.Reason = "complete", "Review complete. No files changed."
+				if s.save(ctx, owner, run) != nil {
+					w.set("paused", "Couldn’t save progress. Resume to check again.")
+				} else {
+					w.set(run.State, run.Reason)
+				}
+			}
+			release()
+			return
+		case v := <-checks:
+			block = cpu.check(time.Now(), v)
+		case <-poll.C:
+		}
+		now := time.Now()
+		idle := s.idle()
+		if idle < 0 {
+			w.set("paused", "Mac activity check unavailable. Resume when available.")
+			return
+		}
+		if idle < now.Sub(started) {
+			w.set("paused", "Welcome back. Resume when you’re heading out again.")
+			return
+		}
+		gate := s.host.Gate.Snapshot()
+		reason := block
+		switch {
+		case !gate.Known || gate.Fenced || s.host.Busy == nil:
+			reason = "Ori activity check unavailable."
+		case s.host.Busy() || (done == nil && gate.Active > 0) || (done != nil && gate.Active > 1):
+			reason = "Waiting for other Ori work to finish."
+		case !cpu.last.IsZero() && now.Sub(cpu.last) > 5*time.Second:
+			reason = "Waiting for fresh Mac checks."
+		}
+		if reason != "" {
+			w.set("waiting", reason)
+			stop()
+			continue
+		}
+		if done == nil && s.review != nil {
+			var err error
+			release, err = s.host.Gate.Enter()
+			if err != nil {
+				w.set("paused", "Ori activity check unavailable.")
+				return
+			}
+			var work context.Context
+			work, cancel = context.WithCancel(ctx)
+			done = make(chan error, 1)
+			w.set("running", "Reviewing files locally.")
+			go func(result chan<- error) { result <- s.review(work, owner, run) }(done)
+		}
+	}
+}

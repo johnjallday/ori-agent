@@ -137,7 +137,9 @@ export function awayPanel(host) {
       ...view.folders.map(f =>
         node('p', f.problem ? `${folders[f.key][0]} · ${f.problem}` : describe(f))
       ),
-      button('Refresh', () => request()),
+      ...(view.state === 'paused'
+        ? [button('Resume', () => request('resume', view.revision), true)]
+        : [button('Refresh', () => request())]),
       button('Dismiss', () => request('dismiss', view.revision))
     );
   }
