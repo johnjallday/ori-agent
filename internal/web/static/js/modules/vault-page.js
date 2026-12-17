@@ -1,6 +1,6 @@
 (function () {
   const DEFAULT_VAULT_ID = '';
-  const VAULT_STORAGE_KEY = 'ori-selected-vault-id';
+  const view = window.OriVaultRecovery.session();
   const ROOT_FOLDER_PATH = 'vault';
   const DEFAULT_EXPANDED_FOLDERS = new Set([ROOT_FOLDER_PATH]);
   const MAX_ENTRY_ATTACHMENTS = 6;
@@ -297,24 +297,39 @@
       .replaceAll("'", '&#39;');
   }
 
-  function readStoredVaultID() {
-    try {
-      return String(window.localStorage.getItem(VAULT_STORAGE_KEY) || '').trim();
-    } catch (error) {
-      return '';
+  // This selection belongs only to this page, never to new personal work.
+  function writeStoredVaultID(vaultID) {
+    if (arrival.get('vault') !== vaultID) {
+      clearView();
+      arrival.set('vault', vaultID);
+      history.replaceState(null, '', '#' + arrival);
     }
   }
 
-  function writeStoredVaultID(vaultID) {
-    try {
-      if (vaultID) {
-        window.localStorage.setItem(VAULT_STORAGE_KEY, vaultID);
-      } else {
-        window.localStorage.removeItem(VAULT_STORAGE_KEY);
-      }
-    } catch (error) {
-      console.error('Failed to persist selected vault:', error);
-    }
+  function clearView() {
+    view.reset();
+    folderComposerOpen = false;
+    selectedFolderPath = ROOT_FOLDER_PATH;
+    expandedFolderPaths = new Set(DEFAULT_EXPANDED_FOLDERS);
+    searchInput.value = '';
+    alertsEl.replaceChildren();
+    clearRecordDrag();
+    clearEmailOAuthPopupState({ close: true });
+    closeUnlockDialog({ restoreFocus: false });
+    closeCreateDialog({ restoreFocus: false });
+    closeExportDialog({ restoreFocus: false });
+    closeImportDialog({ restoreFocus: false });
+    closeVaultEditor({ restoreFocus: false });
+    resetImportForm();
+    resetExportForm();
+    resetCreateForm();
+    unlockPasswordInput.value = '';
+    unlockPasswordInput.type = 'password';
+    grants = [];
+    grantsListEl.replaceChildren();
+    grantWorkspaceInput.value = grantActorIDInput.value = grantRecordTypeInput.value = '';
+    window.OriVaultRecovery.locations(document.getElementById('vaultPagePrivate'));
+    renderStatus({ available: false, locked: true });
   }
 
   function currentVaultID() {
@@ -436,8 +451,10 @@
   }
 
   async function apiRequest(url, options = {}) {
+    const check = view.guard();
     const isFormData = options.body instanceof window.FormData;
     const config = {
+      cache: 'no-store',
       method: options.method || 'GET',
       headers: {
         ...(options.headers || {})
@@ -464,8 +481,11 @@
       data = text ? { error: text } : {};
     }
 
+    check();
     if (!response.ok) {
-      throw new Error(data?.error || response.statusText || 'Request failed');
+      throw new Error(
+        data?.error?.message || data?.error || response.statusText || 'Request failed'
+      );
     }
 
     return data;
@@ -1712,18 +1732,20 @@
   }
 
   async function loadVaults() {
-    const data = await apiRequest('/api/vault/vaults');
-    vaults = Array.isArray(data.vaults) ? data.vaults : [];
-
-    const preferredVaultID = String(selectedVaultID || readStoredVaultID() || '').trim();
-    const nextVault =
-      vaults.find(item => item.id === preferredVaultID) ||
-      vaults.find(item => !item.auto_unlock) ||
-      vaults[0] ||
-      null;
-
-    selectedVaultID = nextVault?.id || DEFAULT_VAULT_ID;
-    writeStoredVaultID(selectedVaultID);
+    const check = view.guard();
+    const [data, personal, { viewedVault }] = await Promise.all([
+      apiRequest('/api/vault/vaults'),
+      window.OriPrivateHome?.selection(),
+      import('./personal-vault.js')
+    ]);
+    check();
+    if (!Array.isArray(data.vaults)) throw new Error('Vault list unavailable.');
+    vaults = data.vaults;
+    selectedVaultID = viewedVault(vaults, selectedVaultID, personal?.id);
+    if (selectedVaultID) {
+      arrival.set('vault', selectedVaultID);
+      history.replaceState(null, '', '#' + arrival);
+    }
     renderVaultSpaces();
   }
 
@@ -1735,15 +1757,8 @@
       return;
     }
 
-    closeUnlockDialog({ restoreFocus: false });
-    closeCreateDialog({ restoreFocus: false });
-    closeExportDialog({ restoreFocus: false });
-    closeImportDialog({ restoreFocus: false });
-    folderComposerOpen = false;
     selectedVaultID = nextVaultID;
     writeStoredVaultID(selectedVaultID);
-    selectedFolderPath = ROOT_FOLDER_PATH;
-    clearRecordForm({ refreshList: false, refreshExplorer: false });
     refreshVault();
   }
 
@@ -1980,8 +1995,31 @@
 
   function setInteractiveState(locked) {
     const disableVaultEditing = !vaultStatus || !vaultStatus.available || Boolean(locked);
-    const empty = vaults.length === 0;
-    section.dataset.vaultState = empty ? 'empty' : locked ? 'locked' : 'ready';
+    const empty = !currentVaultID() && vaults.length === 0;
+    section.dataset.vaultState = empty
+      ? 'empty'
+      : !vaultStatus?.available
+        ? 'unavailable'
+        : locked
+          ? 'locked'
+          : 'ready';
+    const title = currentVault()?.name || (empty ? 'Personal Vault' : 'Vault unavailable');
+    document.getElementById('vaultPageTitle').textContent = title;
+    const label = empty
+      ? 'Set up encrypted storage'
+      : !vaultStatus?.available
+        ? 'Unavailable · check storage or choose another vault'
+        : locked
+          ? 'Locked'
+          : 'Unlocked';
+    document.getElementById('vaultPageState').textContent = label;
+    document.getElementById('vaultPageLock').hidden = disableVaultEditing;
+    const launcher = document.getElementById('vaultLauncherButton');
+    if (launcher) launcher.title = title + ' · ' + label;
+    if (disableVaultEditing) {
+      editVaultDescriptionInput.value = '';
+      storageLocationSummaryEl.textContent = '';
+    }
     const emptySetup = document.getElementById('vaultPageEmptySetup');
     if (emptySetup) emptySetup.hidden = !empty;
     if (openCreateDialogBtn) {
@@ -3886,7 +3924,7 @@
   }
 
   async function loadVaultStatus() {
-    if (!currentVaultID()) {
+    if (!currentVault() || currentVault().file_missing) {
       const status = {
         available: false,
         locked: true,
@@ -3906,7 +3944,10 @@
       return status;
     }
 
-    const status = await apiRequest(vaultURL('/api/vault/status'));
+    const status = window.OriVaultRecovery.verify(
+      await apiRequest(vaultURL('/api/vault/status')),
+      currentVaultID()
+    );
     window.OriVaultRecovery.locations(
       document.getElementById('vaultPagePrivate'),
       status,
@@ -3967,32 +4008,18 @@
     try {
       await Promise.all([loadVaults(), loadEmailOAuthProviders()]);
       const status = await loadVaultStatus();
-      if (!status.available) {
-        renderVaultSpaces();
-        folders = [];
-        renderGrantsList([]);
-        renderRecordsList([]);
-        renderEmailAccountsList([]);
-        clearEmailAccountForm({ refreshList: false });
-        renderEmailAccountsSummary();
-        rebuildFolderTree();
-        renderExplorer();
-        return;
-      }
-      await loadVaultGrants();
-      if (!status.locked) {
-        await Promise.all([loadVaultFolders(), loadVaultRecords()]);
+      if (status.available && !status.locked) {
+        await Promise.all([loadVaultFolders(), loadVaultRecords(), loadVaultGrants()]);
         await loadEmailAccounts(selectedEmailAccountID);
         if (selectedRecordID && recordIndex.has(selectedRecordID)) {
           await selectRecord(selectedRecordID, { keepFolder: true, openEditor: editorDialogOpen });
         } else {
           clearRecordForm({ preserveStatus: true, refreshList: true, refreshExplorer: true });
         }
-      } else {
-        renderVaultSpaces();
-        renderEmailAccountsSummary();
       }
     } catch (error) {
+      if (error.name === 'AbortError') return;
+      clearView();
       console.error('Failed to refresh vault:', error);
       showInlineAlert(error.message || 'Failed to refresh vault.', 'error');
     }
@@ -4308,20 +4335,11 @@
     }
 
     try {
-      setButtonLoading(null, true, 'Locking');
-      await apiRequest(vaultURL('/api/vault/lock'), {
-        method: 'POST',
-        body: {}
-      });
-      window.OriVaultRecovery.locked(currentVaultID());
-      closeUnlockDialog({ restoreFocus: false });
+      await window.OriVaultRecovery.lock(currentVaultID());
       notify('Vault locked.', 'success');
-      await refreshVault();
     } catch (error) {
       console.error('Failed to lock vault:', error);
       showInlineAlert(error.message || 'Failed to lock vault.', 'error');
-    } finally {
-      setButtonLoading(null, false);
     }
   }
 
@@ -5115,12 +5133,32 @@
     }
   });
 
+  document.getElementById('vaultPageLock').addEventListener('click', lockVault);
   window.addEventListener('ori:vault-locked', event => {
     if (event.detail !== currentVaultID()) return;
-    closeVaultEditor({ restoreFocus: false });
-    clearRecordForm();
-    clearEmailAccountForm({ refreshList: false });
+    clearView();
     void refreshVault();
+  });
+  window.addEventListener('pagehide', clearView);
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) location.reload();
+  });
+  window.addEventListener('focus', async () => {
+    if (!vaultStatus?.available || vaultStatus.locked) return;
+    const id = currentVaultID();
+    try {
+      const status = window.OriVaultRecovery.verify(
+        await apiRequest(vaultURL('/api/vault/status')),
+        id
+      );
+      if (status.available && !status.locked) return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+    if (id === currentVaultID()) {
+      clearView();
+      void refreshVault();
+    }
   });
   // Tab Persistence
   const STORAGE_KEY_TAB = 'ori-vault-active-tab';

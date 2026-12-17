@@ -1,4 +1,4 @@
-import { home, progress, remember, setup, refreshBuilding } from './personal-vault.js';
+import { home, progress, remember, setup, refreshBuilding, viewedVault } from './personal-vault.js';
 
 function finish(hq, deferred = false) {
   remember(hq, { deferred });
@@ -29,6 +29,9 @@ async function open(control) {
 }
 window.OriPrivateHome = {
   refreshBuilding,
+  async viewed(vaults, requested) {
+    return viewedVault(vaults, requested, requested ? '' : (await this.selection())?.id);
+  },
   selection: async () => {
     const hq = await home().catch(() => '');
     return hq ? progress(hq) : null;
@@ -64,7 +67,10 @@ document.addEventListener('click', event => {
 });
 window.addEventListener('focus', () => void refreshBuilding());
 window.addEventListener('storage', event => {
-  if (event.key?.startsWith('ori.private-home.')) void refreshBuilding();
+  if (event.key?.startsWith('ori.private-home.')) {
+    void refreshBuilding();
+    window.dispatchEvent(new Event('ori:vault-default'));
+  }
 });
 window.addEventListener('ori:vault-locked', () => void refreshBuilding());
 void refreshBuilding();

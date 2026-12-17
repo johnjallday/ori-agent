@@ -1,7 +1,7 @@
 (function () {
   const ROOT_FOLDER_PATH = 'vault';
   const DEFAULT_VAULT_ID = '';
-  const VAULT_STORAGE_KEY = 'ori-selected-vault-id';
+  const view = window.OriVaultRecovery?.session();
   const DEFAULT_EXPANDED_FOLDERS = new Set([ROOT_FOLDER_PATH]);
   const MAX_ENTRY_ATTACHMENTS = 6;
   const MAX_ENTRY_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -234,24 +234,30 @@
     });
   }
 
-  function readStoredVaultID() {
-    try {
-      return String(window.localStorage.getItem(VAULT_STORAGE_KEY) || '').trim();
-    } catch (error) {
-      return '';
-    }
-  }
-
-  function writeStoredVaultID(vaultID) {
-    try {
-      if (vaultID) {
-        window.localStorage.setItem(VAULT_STORAGE_KEY, vaultID);
-      } else {
-        window.localStorage.removeItem(VAULT_STORAGE_KEY);
-      }
-    } catch (error) {
-      console.error('Failed to persist selected vault:', error);
-    }
+  function clearView() {
+    view.reset();
+    state.records = [];
+    state.folders = [];
+    state.recordIndex.clear();
+    state.selectedFolderPath = ROOT_FOLDER_PATH;
+    state.expandedFolderPaths = new Set(DEFAULT_EXPANDED_FOLDERS);
+    state.folderComposerOpen = false;
+    state.status = null;
+    clearSelection();
+    closeEntryDialog({ restoreFocus: false });
+    closeImportDialog({ restoreFocus: false });
+    closeExportDialog({ restoreFocus: false });
+    closeCreateDialog({ restoreFocus: false });
+    closeUnlockDialog({ restoreFocus: false });
+    resetCreateForm();
+    elements.searchInput.value = '';
+    elements.passwordInput.value = '';
+    elements.passwordInput.type = 'password';
+    showAlert('');
+    window.OriVaultRecovery.locations(document.getElementById('vaultModalPrivate'));
+    rebuildFolderTree();
+    renderExplorer();
+    applyModalMode();
   }
 
   function activeVaultID() {
@@ -277,8 +283,10 @@
   }
 
   async function apiRequest(url, options) {
+    const check = view?.guard();
     const isFormData = options?.body instanceof window.FormData;
     const request = {
+      cache: 'no-store',
       method: options?.method || 'GET',
       headers: {
         ...(options?.headers || {})
@@ -309,8 +317,15 @@
       data = text ? { error: text } : {};
     }
 
+    check?.();
     if (!response.ok) {
-      throw new Error(data?.error || data?.message || response.statusText || 'Request failed');
+      throw new Error(
+        data?.error?.message ||
+          data?.error ||
+          data?.message ||
+          response.statusText ||
+          'Request failed'
+      );
     }
 
     return data;
@@ -1139,10 +1154,14 @@
       return;
     }
 
-    // Any status read from the API is real; only init's null hides the pill.
-    // (Requiring hasHydrated here hid it for good: hydrateModal sets that flag
-    // after the refresh that renders the status.)
-    if (!status?.available) {
+    const launcher = document.getElementById('vaultLauncherButton');
+    if (launcher && !launcher.hasAttribute('aria-current')) {
+      const label = !status?.available ? 'Unavailable' : status.locked ? 'Locked' : 'Unlocked';
+      launcher.title = status
+        ? `${status.vault_name || activeVault()?.name || 'Vault'} · ${label}`
+        : 'Open vaults';
+    }
+    if (!status?.available || status.locked !== false || !Number.isInteger(status.record_count)) {
       elements.launcherCount.textContent = '0';
       elements.launcherCount.classList.add('is-hidden');
       return;
@@ -1181,33 +1200,24 @@
     }
   }
 
-  // The count the modal will show once open: its remembered vault, else the first.
-  function launcherVaultRecordCount(vaults) {
-    const list = Array.isArray(vaults) ? vaults : [];
-    const storedID = readStoredVaultID();
-    const vault =
-      list.find(function (item) {
-        return item.id === storedID;
-      }) || list[0];
-    return vaultRecordCount(vault);
-  }
-
-  async function loadLauncherVisibility() {
+  async function loadLauncherVisibility(refresh = false) {
     const launcher = document.getElementById('vaultLauncherButton');
-    if (!launcher || !launcher.hidden) {
+    if (!launcher || (!launcher.hidden && !refresh) || launcher.hasAttribute?.('aria-current')) {
       return;
     }
     try {
       const data = await apiRequest('/api/vault/vaults');
       revealLauncherIfVaultsHoldRecords(data?.vaults);
-      if (!launcher.hidden && !state.hasHydrated) {
-        updateLauncherCount({
-          available: true,
-          record_count: launcherVaultRecordCount(data.vaults)
-        });
+      if (!launcher.hidden && elements && !elements.modal.classList.contains('show')) {
+        const id = await window.OriPrivateHome.viewed(data.vaults);
+        const status = window.OriVaultRecovery.verify(
+          await apiRequest(vaultURL('/api/vault/status', id)),
+          id
+        );
+        if (!elements.modal.classList.contains('show')) updateLauncherCount(status);
       }
     } catch (error) {
-      // No vault store yet: the launcher stays hidden and Settings links to /vaults.
+      if (error.name !== 'AbortError') updateLauncherCount(null);
     }
   }
 
@@ -1565,6 +1575,7 @@
 
     if (elements.settingsLink) {
       elements.settingsLink.hidden = false;
+      elements.settingsLink.href = '/vaults#vault=' + encodeURIComponent(activeVaultID());
     }
 
     if (elements.footer) {
@@ -1949,18 +1960,10 @@
     state.vaults = Array.isArray(data.vaults) ? data.vaults : [];
     revealLauncherIfVaultsHoldRecords(state.vaults);
 
-    const preferredVaultID = String(state.selectedVaultID || readStoredVaultID() || '').trim();
-
-    const nextVault =
-      state.vaults.find(function (item) {
-        return item.id === preferredVaultID;
-      }) ||
-      state.vaults.find(item => !item.auto_unlock) ||
-      state.vaults[0] ||
-      null;
-
-    state.selectedVaultID = nextVault?.id || DEFAULT_VAULT_ID;
-    writeStoredVaultID(state.selectedVaultID);
+    const check = view.guard();
+    const id = await window.OriPrivateHome.viewed(state.vaults, state.selectedVaultID);
+    check();
+    state.selectedVaultID = id;
     applyModalMode();
     renderVaultSelector();
   }
@@ -1977,8 +1980,8 @@
       return;
     }
 
+    clearView();
     state.selectedVaultID = nextVaultID;
-    writeStoredVaultID(state.selectedVaultID);
     state.folderComposerOpen = false;
     clearSelection();
     state.selectedFolderPath = ROOT_FOLDER_PATH;
@@ -2037,8 +2040,8 @@
 
       await loadVaults(false);
       if (response?.vault?.id) {
+        clearView();
         state.selectedVaultID = response.vault.id;
-        writeStoredVaultID(state.selectedVaultID);
         renderVaultSelector();
       }
       state.folderComposerOpen = false;
@@ -2117,8 +2120,8 @@
       await apiRequest('/api/vault/vaults/' + encodeURIComponent(selectedVault.id), {
         method: 'DELETE'
       });
+      clearView();
       state.selectedVaultID = DEFAULT_VAULT_ID;
-      writeStoredVaultID(state.selectedVaultID);
       state.folderComposerOpen = false;
       clearSelection();
       state.selectedFolderPath = ROOT_FOLDER_PATH;
@@ -3440,7 +3443,10 @@
       return status;
     }
 
-    const status = await apiRequest(vaultURL('/api/vault/status'));
+    const status = window.OriVaultRecovery.verify(
+      await apiRequest(vaultURL('/api/vault/status')),
+      activeVaultID()
+    );
     window.OriVaultRecovery.locations(
       document.getElementById('vaultModalPrivate'),
       status,
@@ -3550,6 +3556,8 @@
         renderVaultSelector();
       }
     } catch (error) {
+      if (error.name === 'AbortError') return;
+      clearView();
       console.error('Failed to refresh vault:', error);
       showAlert(error.message || 'Failed to refresh vault.', 'error');
     }
@@ -3674,14 +3682,8 @@
 
     try {
       setButtonLoading(actionButton, true, 'Locking');
-      await apiRequest(vaultURL('/api/vault/lock'), {
-        method: 'POST',
-        body: {}
-      });
-      window.OriVaultRecovery.locked(activeVaultID());
+      await window.OriVaultRecovery.lock(activeVaultID());
       notify('Vault locked.', 'success');
-      closeUnlockDialog({ restoreFocus: false });
-      await refreshVault(false);
     } catch (error) {
       console.error('Failed to lock vault:', error);
       showAlert(error.message || 'Failed to lock vault.', 'error');
@@ -3981,8 +3983,8 @@
 
       const result = response?.result || {};
       if (result?.vault?.id) {
+        clearView();
         state.selectedVaultID = String(result.vault.id);
-        writeStoredVaultID(state.selectedVaultID);
       }
 
       await refreshVault();
@@ -4828,11 +4830,9 @@
 
     elements.modal.addEventListener('hidden.bs.modal', function () {
       setLauncherActive(false);
-      closeEntryDialog({ restoreFocus: false });
-      closeImportDialog({ restoreFocus: false });
-      closeExportDialog({ restoreFocus: false });
-      closeCreateDialog({ restoreFocus: false });
-      closeUnlockDialog();
+      clearView();
+      state.selectedVaultID = '';
+      void loadLauncherVisibility(true);
     });
 
     elements.modal.addEventListener('shown.bs.modal', function () {
@@ -4848,9 +4848,30 @@
     }
 
     window.addEventListener('ori:vault-locked', event => {
+      updateLauncherCount(null);
+      if (!elements.modal.classList.contains('show')) return void loadLauncherVisibility(true);
       if (event.detail !== activeVaultID()) return;
-      closeEntryDialog({ restoreFocus: false });
-      clearSelection();
+      clearView();
+      void refreshVault(false);
+    });
+    window.addEventListener('ori:vault-default', () => void loadLauncherVisibility(true));
+    window.addEventListener('pagehide', clearView);
+    window.addEventListener('pageshow', event => {
+      if (event.persisted && elements.modal.classList.contains('show')) void refreshVault(false);
+    });
+    window.addEventListener('focus', async () => {
+      if (!elements.modal.classList.contains('show')) return void loadLauncherVisibility(true);
+      if (!state.status?.available || state.status.locked) return;
+      try {
+        const status = window.OriVaultRecovery.verify(
+          await apiRequest(vaultURL('/api/vault/status')),
+          activeVaultID()
+        );
+        if (status.available && !status.locked) return;
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+      }
+      clearView();
       void refreshVault(false);
     });
     mountDialogOverlaysToModalRoot();

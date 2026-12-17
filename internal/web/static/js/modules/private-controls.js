@@ -7,6 +7,7 @@ import {
   progress,
   refreshBuilding,
   setup,
+  vaultLink,
   sheet
 } from './personal-vault.js';
 
@@ -91,7 +92,7 @@ export function controls(hq, chosen = progress(hq).id) {
       'strong',
       !list ? unavailable : chosen && !item ? 'Vault unavailable' : accessLabel(item, status)
     );
-    const manage = '/vault#vault=' + encodeURIComponent(id || '');
+    const manage = vaultLink(id || chosen);
     const switches = node('div', '', 'pv-actions');
     if (status?.available && !status.locked)
       switches.append(
@@ -99,8 +100,7 @@ export function controls(hq, chosen = progress(hq).id) {
           'Lock Vault',
           () =>
             run(async () => {
-              await api('/api/vault/lock?vault_id=' + encodeURIComponent(id), {});
-              window.OriVaultRecovery.locked(id);
+              await window.OriVaultRecovery.lock(id);
               void refreshBuilding();
               await current();
             }),
@@ -109,17 +109,12 @@ export function controls(hq, chosen = progress(hq).id) {
       );
     if (hq && list)
       switches.append(
-        button(
-          status?.available && status.locked && item?.password_protected && !item.auto_unlock
-            ? 'Unlock and select'
-            : 'Choose personal storage',
-          () => {
-            dialog.close();
-            setup(hq, next => controls(hq, next), item && !item.auto_unlock ? id : '');
-          }
-        )
+        button('Choose personal storage', () => {
+          dialog.close();
+          setup(hq, next => controls(hq, next), item && !item.auto_unlock ? id : '');
+        })
       );
-    switches.append(link('Manage Vaults', manage));
+    switches.append(link(status?.locked ? 'Unlock vault' : 'Manage Vaults', manage));
     const summary = node('div');
     summary.append(select, state, switches);
     const protection = item?.password_protected
@@ -136,7 +131,7 @@ export function controls(hq, chosen = progress(hq).id) {
         Number.isInteger(status?.grants)
           ? `${status.grants} access grants in this Vault. Grants do not open private workspace collections.`
           : unavailable,
-        link('Review grants', manage + '&tab=grants')
+        link('Review grants', vaultLink(id || chosen, 'grants'))
       ),
       section(
         'Backup & recovery',

@@ -57,15 +57,59 @@
   }
   // A notification may only close a view; unlocking always requires a new
   // server-side check. Opaque frames are removed by their same-origin host.
+  // Invalidate outstanding reads *before* clearing a view. A late response
+  // (including a successful response from before a lock) must never repaint it.
+  function session() {
+    let revision = 0;
+    return {
+      reset() {
+        revision++;
+      },
+      guard() {
+        const start = revision;
+        return () => {
+          if (revision !== start) throw new DOMException('Vault view closed.', 'AbortError');
+        };
+      }
+    };
+  }
+  function verify(status, id) {
+    if (!id || status?.vault_id !== id || typeof status.locked !== 'boolean')
+      throw new Error('Could not verify this vault. Refresh to try again.');
+    return status;
+  }
+  // The channel carries only an ID, never unlocked data or authority.
   const channel = window.BroadcastChannel ? new BroadcastChannel('ori-vault-lock') : null;
   const clear = id => {
     if (typeof id === 'string' && id)
       window.dispatchEvent(new CustomEvent('ori:vault-locked', { detail: id }));
   };
   if (channel) channel.onmessage = event => clear(event.data);
+  else
+    window.addEventListener('storage', e => {
+      if (e.key === 'ori.vault.lock') clear(e.newValue);
+    });
   function locked(id) {
+    if (channel) channel.postMessage(id);
+    else {
+      try {
+        localStorage.setItem('ori.vault.lock', id);
+        localStorage.removeItem('ori.vault.lock');
+      } catch {
+        /* storage unavailable; also recheck on focus */
+      }
+    }
     clear(id);
-    channel?.postMessage(id);
   }
-  window.OriVaultRecovery = { locations, restore, coverage, locked };
+  async function lock(id) {
+    if (!id) throw new Error('Choose a vault first.');
+    const response = await fetch('/api/vault/lock?vault_id=' + encodeURIComponent(id), {
+      method: 'POST',
+      body: '{}',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    if (!response.ok) throw new Error('Could not lock this vault. Try again.');
+    locked(id);
+  }
+  window.OriVaultRecovery = { locations, restore, coverage, session, verify, lock, locked };
 })();
