@@ -246,7 +246,156 @@ function templates(body, panel, saved, run) {
   };
 }
 
-const screens = [daws, templates];
+const materials = {
+  samples: 'Samples',
+  kits: 'Kits',
+  loops: 'Loops',
+  references: 'References',
+  exports: 'Exports'
+};
+
+function resources(body, panel, saved) {
+  body.append(
+    node(
+      'p',
+      'I’ll use these to tailor suggestions. This does not link or scan folders. Review each folder separately in Team and settings.'
+    )
+  );
+  const grid = node('div', '', 'studio-grid');
+  const items = Object.entries(materials).map(([id, label]) => ({
+    id,
+    input: check(grid, label, saved?.items?.includes(id))
+  }));
+  const none = check(grid, 'No preference', saved?.no_preference);
+  none.addEventListener('change', () => {
+    if (none.checked)
+      items.forEach(({ input }) => {
+        input.checked = false;
+      });
+  });
+  items.forEach(({ input }) =>
+    input.addEventListener('change', () => {
+      if (input.checked) none.checked = false;
+    })
+  );
+  body.append(grid);
+  return () => {
+    const picked = items.filter(item => item.input.checked).map(item => item.id);
+    if (!picked.length && !none.checked)
+      throw Error('Pick your resources or choose No preference.');
+    return none.checked ? { no_preference: true } : { items: picked };
+  };
+}
+
+function textField(parent, label, value, example, limit = 120) {
+  const input = field(parent, label, node('input', '', 'form-control'));
+  input.maxLength = limit;
+  input.value = value || '';
+  input.placeholder = example;
+  return input;
+}
+
+function optional(body, group, saved, read) {
+  const none = check(body, 'No preference', saved?.no_preference);
+  const update = () => {
+    group.disabled = none.checked;
+  };
+  none.addEventListener('change', update);
+  update();
+  return () => (none.checked ? { no_preference: true } : read());
+}
+
+function workflow(body, panel, saved) {
+  body.append(
+    node(
+      'p',
+      'Tell me how you usually start. New-song defaults never replace an individual song’s settings.'
+    )
+  );
+  const group = node('fieldset', '', 'studio-answer');
+  const grid = node('div', '', 'studio-grid');
+  const approach = textField(
+    group,
+    'Workflow',
+    saved?.approach,
+    'Sketch the chorus, then record live drums',
+    240
+  );
+  const genres = textField(group, 'Genres', saved?.genres, 'Indie rock, ambient');
+  const { choices } = panel.view;
+  const defaults = saved || panel.view.profile?.defaults || {};
+  const tempo = textField(grid, 'Tempo (BPM)', defaults.tempo_bpm, 'Not set');
+  tempo.type = 'number';
+  tempo.min = choices.min_tempo;
+  tempo.max = choices.max_tempo;
+  function select(label, key, options) {
+    const input = field(grid, label, node('select', '', 'form-select'));
+    input.append(option('', 'Not set'), ...options.map(o => option(o.value, o.label)));
+    if (defaults[key] && !options.some(o => o.value === defaults[key]))
+      input.append(option(defaults[key], `${defaults[key]} · saved`));
+    input.value = defaults[key] || '';
+    return input;
+  }
+  const signature = select('Time signature', 'time_signature', choices.time_signatures);
+  signature.disabled = !choices.time_signatures.length && !signature.value;
+  if (signature.disabled)
+    signature.parentElement.append(node('span', 'No options from a project plugin.'));
+  const rate = select(
+    'Sample rate',
+    'sample_rate_hz',
+    choices.sample_rates.map(value => ({ value, label: `${value / 1000} kHz` }))
+  );
+  const depth = select(
+    'Bit depth',
+    'bit_depth',
+    choices.bit_depths.map(value => ({ value, label: `${value}-bit` }))
+  );
+  const naming = textField(grid, 'Naming convention', saved?.naming, 'Title – take number');
+  const location = textField(grid, 'Project location (label only)', saved?.location, 'Album drive');
+  group.append(grid);
+  body.append(group, node('p', 'A location is a reminder, not folder access.', 'studio-note'));
+  return optional(body, group, saved, () => {
+    const answer = {
+      approach: approach.value.trim(),
+      genres: genres.value.trim(),
+      tempo_bpm: Number(tempo.value),
+      time_signature: signature.value,
+      sample_rate_hz: Number(rate.value),
+      bit_depth: Number(depth.value),
+      naming: naming.value.trim(),
+      location: location.value.trim()
+    };
+    if (!Object.values(answer).some(Boolean))
+      throw Error('Set at least one preference or choose No preference.');
+    if (/[\\/]/.test(answer.location)) throw Error('Use a label, not a folder path.');
+    if (!tempo.checkValidity())
+      throw Error(`Choose a whole tempo from ${tempo.min} to ${tempo.max} BPM.`);
+    return answer;
+  });
+}
+
+function goal(body, panel, saved) {
+  body.append(
+    node(
+      'p',
+      'I’ll use this goal when suggesting what to focus on next. A song’s own next step comes first.'
+    )
+  );
+  const input = textField(
+    body,
+    'My goal',
+    saved?.text,
+    'Finish the vocal harmonies for my EP',
+    240
+  );
+  return optional(body, input, saved, () => {
+    const text = input.value.trim();
+    if (!text) throw Error('Enter your goal or choose No preference.');
+    return { text };
+  });
+}
+
+const screens = [daws, templates, resources, workflow, goal];
 
 export function interview(panel) {
   const dialog = node('dialog', '', 'studio-interview');

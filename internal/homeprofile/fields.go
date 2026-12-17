@@ -10,12 +10,7 @@ import (
 
 // DefaultsInput is what a new project should start from. A zero or empty part
 // is not set. The whole set is replaced by each save.
-type DefaultsInput struct {
-	TempoBPM      int    `json:"tempo_bpm,omitempty"`
-	TimeSignature string `json:"time_signature,omitempty"`
-	SampleRateHz  int    `json:"sample_rate_hz,omitempty"`
-	BitDepth      int    `json:"bit_depth,omitempty"`
-}
+type DefaultsInput = workspace.StudioDefaults
 
 // FieldsInput is one save from the Home card. Every part is optional; what is
 // absent is left as it is.

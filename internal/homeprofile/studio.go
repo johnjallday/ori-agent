@@ -22,6 +22,9 @@ type StudioInput struct {
 	IfRevision *int64                     `json:"if_revision"`
 	DAWs       *workspace.StudioDAWs      `json:"daws"`
 	Templates  *workspace.StudioTemplates `json:"templates"`
+	Resources  *workspace.StudioResources `json:"resources"`
+	Workflow   *workspace.StudioWorkflow  `json:"workflow"`
+	Goal       *workspace.StudioGoal      `json:"goal"`
 }
 
 func studioApps(profile *workspace.HomeProfile) []Option {
@@ -39,7 +42,13 @@ func studioApps(profile *workspace.HomeProfile) []Option {
 }
 
 func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) {
-	if input.IfRevision == nil || *input.IfRevision < 0 || (input.DAWs == nil) == (input.Templates == nil) {
+	count := 0
+	for _, present := range []bool{input.DAWs != nil, input.Templates != nil, input.Resources != nil, input.Workflow != nil, input.Goal != nil} {
+		if present {
+			count++
+		}
+	}
+	if input.IfRevision == nil || *input.IfRevision < 0 || count != 1 {
 		return View{}, ErrInvalid
 	}
 	home, err := s.lookup(owner, id)
@@ -49,6 +58,10 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 	declared, ok := s.declared(home)
 	if !ok || !SupportsStudio(home.GetAssistantProgramState(), declared) {
 		return View{}, ErrNotDeclared
+	}
+	var signatures []Option
+	if input.Workflow != nil {
+		signatures = s.timeSignatures(home)
 	}
 	var listing *workspace.StudioListing
 	app, _ := s.templatesApp(home)
@@ -65,7 +78,8 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 				profile.StudioDraft = &workspace.StudioDraft{}
 			}
 			d := profile.StudioDraft
-			if input.DAWs != nil {
+			switch {
+			case input.DAWs != nil:
 				apps := studioApps(profile)
 				for _, id := range input.DAWs.Apps {
 					if !optionAllowed(apps, id) {
@@ -73,12 +87,26 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 					}
 				}
 				d.DAWs = input.DAWs
-			} else {
-				if d.DAWs == nil {
-					return ErrInvalid
-				}
+			case d.DAWs == nil:
+				return ErrInvalid
+			case input.Templates != nil:
 				d.Templates = input.Templates
 				return validatePicks(d, app.AppID, listing)
+			case d.Templates == nil:
+				return ErrInvalid
+			case input.Resources != nil:
+				d.Resources = input.Resources
+			case d.Resources == nil:
+				return ErrInvalid
+			case input.Workflow != nil:
+				if sig := input.Workflow.TimeSignature; sig != "" && !optionAllowed(signatures, sig) && (profile.Defaults == nil || profile.Defaults.TimeSignature != sig) {
+					return ErrInvalid
+				}
+				d.Workflow = input.Workflow
+			case d.Workflow == nil:
+				return ErrInvalid
+			case input.Goal != nil:
+				d.Goal = input.Goal
 			}
 			return nil
 		})

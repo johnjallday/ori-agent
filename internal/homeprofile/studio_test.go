@@ -12,6 +12,38 @@ func (f *fixture) studio(rev int64, input StudioInput) (View, error) {
 	return f.service.SaveStudio(testOwner, testHome, input)
 }
 
+func TestStudioStepsAreExplicitAndGrantNothing(t *testing.T) {
+	f := newFixture(t)
+	none := StudioInput{Goal: &workspace.StudioGoal{NoPreference: true}}
+	if _, err := f.studio(0, none); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	for i, input := range []StudioInput{
+		{DAWs: &workspace.StudioDAWs{NoPreference: true}},
+		{Templates: &workspace.StudioTemplates{Mode: "scratch"}},
+		{Resources: &workspace.StudioResources{Items: []string{"kits", "exports"}}},
+		{Workflow: &workspace.StudioWorkflow{Approach: "Live takes", Location: "External drive", StudioDefaults: workspace.StudioDefaults{TimeSignature: "3 4", TempoBPM: 92}}},
+		none,
+	} {
+		v, err := f.studio(int64(i), input)
+		if err != nil {
+			t.Fatal(i, err)
+		}
+		if v.Profile.Defaults != nil || v.Profile.Templates != nil || len(f.factsCalls) != 0 {
+			t.Fatal("answer granted access or saved defaults")
+		}
+	}
+	for _, bad := range []StudioInput{
+		{Goal: &workspace.StudioGoal{}}, {Goal: &workspace.StudioGoal{Text: "finish", NoPreference: true}},
+		{Workflow: &workspace.StudioWorkflow{Location: "/secret"}}, {Workflow: &workspace.StudioWorkflow{StudioDefaults: workspace.StudioDefaults{TimeSignature: "33 1"}}},
+		{Resources: &workspace.StudioResources{Items: []string{"/read-me"}}}, {Resources: &workspace.StudioResources{}},
+	} {
+		if _, err := f.studio(5, bad); !errors.Is(err, ErrInvalid) {
+			t.Fatal(bad, err)
+		}
+	}
+}
+
 func TestStudioPickBindsConsentAndSource(t *testing.T) {
 	f, v := templatesFixture(t)
 	v, err := f.studio(v.Revision, StudioInput{DAWs: &workspace.StudioDAWs{Apps: []string{"reaper"}, Primary: "reaper"}})
