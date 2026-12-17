@@ -1,4 +1,4 @@
-import { documentsFilingCheck, undoSummary } from './documents-filing-check.js';
+import { undoSummary } from './documents-filing-check.js';
 
 // Review is deliberately separate from chat submission and from Filing. A
 // redraw/revisit may load receipts, but only the approval button can send a POST.
@@ -6,7 +6,6 @@ export function documentsOrganizationOffer(
   doc,
   base,
   fetchImpl,
-  route = '',
   label = 'Read documents and suggest groups',
   historyOnly = false
 ) {
@@ -98,9 +97,7 @@ export function documentsOrganizationOffer(
       panel.append(
         node(
           'p',
-          historyOnly
-            ? 'You can file from this saved view or put files back. Opening it does not read any document.'
-            : 'Filing has access to names, not document contents. You can file from a saved view or put files back. New reads are unavailable.'
+          'Opening this saved view does not read any document. You can still put previously moved files back from Organizing history.'
         )
       );
     const sources = new Map();
@@ -219,19 +216,6 @@ export function documentsOrganizationOffer(
           list.append(row);
         }
         details.append(list);
-        if (group.kept && group.members.length)
-          details.append(
-            documentsFilingCheck({
-              node,
-              button,
-              group,
-              review: r,
-              sources,
-              route,
-              post,
-              refresh: showHistory
-            })
-          );
         if (group.example_folder)
           details.append(node('p', `Example folder: ${group.example_folder}`));
       }

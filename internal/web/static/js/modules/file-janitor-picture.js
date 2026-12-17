@@ -1068,9 +1068,7 @@ export function rowMenuValue(row, leaving = []) {
   return 'mixed';
 }
 
-// With a connection on, a row can also be sent: one entry per connected workspace
-// and, last, "Send to another workspace…", which opens the connect step (FR 27).
-// With no connection the menu is exactly what it was before sends.
+// Saved reviews can use existing connections, never authorize a new one.
 export function rowMenuOptions(destinations, value = 'leave', leaving = []) {
   const options = [
     { value: 'leave', label: 'Leave here' },
@@ -1081,7 +1079,6 @@ export function rowMenuOptions(destinations, value = 'leave', leaving = []) {
   if (leaving.length) {
     for (const card of leaving)
       options.push({ value: 'send:' + card.connection_id, label: 'Send to ' + card.receiver_name });
-    options.push({ value: 'connect', label: 'Send to another workspace…' });
   }
   // Some placed, some still loose or in Trash, or placed in different folders: no
   // single choice describes the row, and the note below it says exactly what.
@@ -1090,7 +1087,7 @@ export function rowMenuOptions(destinations, value = 'leave', leaving = []) {
 }
 
 export function parseChoice(value) {
-  if (value === 'leave' || value === 'stop' || value === 'connect') return { kind: value };
+  if (value === 'leave' || value === 'stop') return { kind: value };
   if (String(value).startsWith('move:')) return { kind: 'move', category: String(value).slice(5) };
   if (String(value).startsWith('send:'))
     return { kind: 'send', connectionId: String(value).slice(5) };

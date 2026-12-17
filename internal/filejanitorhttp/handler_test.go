@@ -83,6 +83,7 @@ func serve(t *testing.T, h *Handler, method, target string, body string) (*httpt
 		mux.HandleFunc("POST "+base+"/stop-preparation", h.StopPreparation)
 		mux.HandleFunc("PATCH "+base+"/settings", h.UpdateSettings)
 		mux.HandleFunc("POST "+base+"/content-consent", h.GrantConsent)
+		mux.HandleFunc("POST "+base+"/connections", h.CreateConnection)
 		mux.HandleFunc("POST "+base+"/relink", h.Relink)
 		mux.HandleFunc("POST "+base+"/batches/{batchID}/suggestion", h.AskForSuggestion)
 	}

@@ -141,6 +141,7 @@ test('moving between saved Documents views uses both revisions and still opens t
       .find(x => x.textContent === label)
       .listeners.click();
   await click('Read documents and suggest groups');
+  assert.ok(!section.all().some(node => node.textContent === 'Check selected files'));
   await click('Move to view: Contracts');
   await click('Open original');
   assert.deepEqual(calls, [

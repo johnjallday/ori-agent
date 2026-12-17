@@ -1,7 +1,8 @@
 import { WorkspaceCommandView } from './workspace-command.js';
 
 // No command-view mount or WorkspaceDetailPage on this route: even a failed
-// roster read, Escape, or Cancel can reveal only the setup and Home actions.
+// roster read, Escape, or Cancel cannot start work. An older installation
+// may also have a management-only Capabilities list for stopping monitoring.
 export function mountManagerSetup(view, action, status) {
   const roleId = action.dataset.managerRole || 'manager';
   let needsClear = false;
@@ -43,6 +44,10 @@ export function mountManagerSetup(view, action, status) {
     }
   }
   action.addEventListener('click', () => void open(needsClear));
+  if (document.getElementById('managerCapabilitiesTitle')) {
+    action.disabled = false;
+    return;
+  }
   return open();
 }
 

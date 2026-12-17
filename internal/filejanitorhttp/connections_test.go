@@ -2,6 +2,7 @@ package filejanitorhttp
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -72,6 +73,24 @@ func noRootIn(t *testing.T, body string, roots map[string]string) {
 	for id, root := range roots {
 		if strings.Contains(body, root) {
 			t.Fatalf("response carries %s's folder path: %s", id, body)
+		}
+	}
+}
+
+func TestProductionRoutesRefuseNewConnectionsAndReadGrants(t *testing.T) {
+	h, _ := connectionsHandler(t)
+	mux := http.NewServeMux()
+	h.Register(mux)
+	for _, prefix := range routePrefixes() {
+		base := "/api/workspaces/ws-1/" + prefix
+		for _, path := range []string{"/connections", "/content-consent", "/batches/saved/picture/read-review", "/batches/saved/picture/read-lines"} {
+			r := httptest.NewRequest(http.MethodPost, base+path, strings.NewReader(`{"receiver_workspace_id":"ws-2","kinds":["documents"]}`))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			if w.Code != http.StatusMethodNotAllowed && w.Code != http.StatusNotFound {
+				t.Fatalf("grant route still mounted: %s%s: %d", prefix, path, w.Code)
+			}
 		}
 	}
 }

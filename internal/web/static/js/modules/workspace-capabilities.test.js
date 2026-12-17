@@ -191,6 +191,25 @@ function load({ catalog = [fileJanitorItem()], installResponse, installStatus = 
   return { api: window.WorkspaceCapabilities, host, requests, window };
 }
 
+test('Manager setup shows only existing management actions, never installs or unrelated cards', async () => {
+  const existing = fileJanitorItem({ installed: true });
+  existing.definition.management_only = true;
+  const catalog = [
+    existing,
+    { definition: { id: 'backup', display: { name: 'Backup' } }, installed: true },
+    { definition: { id: 'other' }, installed: false }
+  ];
+  const { api, host } = load({ catalog });
+  host.dataset.managementOnly = 'true';
+  await api.init();
+  assert.equal(host.querySelector('[data-capability-open]').textContent, 'Manage Filing');
+  assert.doesNotMatch(host.textContent, /Backup|other/);
+  assert.equal(host.querySelector('[data-capability-install]'), null);
+  catalog.shift();
+  await api.reload();
+  assert.equal(host.querySelector('[data-capability-open]'), null);
+});
+
 test('the catalog renders each capability with the facts needed before installing', async () => {
   const { api, host } = load();
   await api.init();

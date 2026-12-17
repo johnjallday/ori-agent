@@ -5700,7 +5700,6 @@ if (typeof window !== 'undefined') {
         doc,
         `${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(id)}`,
         window.fetch.bind(window),
-        window.location.pathname,
         'Earlier Documents reviews',
         true
       ),

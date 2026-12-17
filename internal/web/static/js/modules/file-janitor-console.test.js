@@ -3742,6 +3742,24 @@ function openSettings(catalogRecord = { id: 'file-janitor', owned_resources: [] 
   return restore;
 }
 
+test('retired management opens only via Capabilities and never asks for provider consent', () => {
+  const doc = setup();
+  window.WorkspaceCapabilities = {
+    find: () => ({ installed: true, definition: { management_only: true } })
+  };
+  const status = statusFixture({ privacy: { consent_required: true, provider: 'Example' } });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ status }) });
+  panel.render(status);
+  assert.equal(panel.open({ source: 'workspace-updates' }), false);
+  assert.equal(panel.open({ source: 'capability-catalog' }), true);
+  assert.doesNotMatch(text(doc), /Confirm Example|Add a File Curator|Resume watching/);
+  assert.equal(doc.getElementById('fileJanitorPause').textContent, 'Stop monitoring permanently');
+  panel._selectTab('settings');
+  assert.match(text(doc), /cannot be added again/);
+  assert.ok(doc.getElementById('fileJanitorRemove'));
+  delete window.WorkspaceCapabilities;
+});
+
 test('Settings offers removal and says plainly that files are not touched', () => {
   const doc = setup();
   const restore = openSettings();

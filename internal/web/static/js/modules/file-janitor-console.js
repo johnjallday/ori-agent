@@ -2569,10 +2569,6 @@
         null,
         binding
       );
-    } else if (choice.kind === 'connect') {
-      // "Send to another workspace…" opens the connect step in Settings (FR 4).
-      renderBatch();
-      openConnectFromReview();
     } else if (choice.kind === 'leave') {
       // Nothing recorded for the row any more; nothing to ask the server when
       // nothing was placed or sent.
@@ -2652,17 +2648,6 @@
     }
     askingAgent = false;
     await loadReviewPicture();
-  }
-
-  // openConnectFromReview switches to Settings with the connect card open.
-  function openConnectFromReview() {
-    selectTab('settings');
-    if (connectionsLoadState === 'ready') {
-      openConnectStep();
-      renderSettings();
-      return;
-    }
-    connectAfterLoad = true;
   }
 
   // The files "Leave here, stop asking" will cover, which Review again must be able
@@ -3048,12 +3033,6 @@
             }
           }
         : null,
-      send: () => {
-        if (current()) {
-          methodVisit = null;
-          openConnectFromReview();
-        }
-      },
       saved(method) {
         if (!current()) return;
         methodVisit = null;
@@ -3104,6 +3083,7 @@
     lastResults = null;
     visit.surface = window.FilingStationShelves.create({
       doc: document,
+      managementOnly: managementOnly(),
       batch,
       base: apiBase(scope.id) + '/batches/' + encodeURIComponent(batch),
       current,
@@ -3883,7 +3863,7 @@
 
     // A configured-but-unconfirmed provider is the one state where something
     // is pending on the user, so it gets the action rather than a note.
-    if (privacy.consent_required) {
+    if (!managementOnly() && privacy.consent_required) {
       wrap.appendChild(
         button(
           'Confirm ' + (privacy.provider || 'provider'),
@@ -4074,7 +4054,6 @@
   let connectionsWorkspace = '';
   let connectCard = null; // { receiverId, kinds: [ids], error } while the card is open
   let connectionBusy = ''; // '' | 'connect' | the connection id being turned off
-  let connectAfterLoad = false; // a review row asked for the connect step before the list loaded
 
   function resetConnections() {
     connections = null;
@@ -4082,7 +4061,6 @@
     connectionsWorkspace = '';
     connectCard = null;
     connectionBusy = '';
-    connectAfterLoad = false;
   }
 
   // connectionAgentName is the agent named on the connect card, only when the
@@ -4160,10 +4138,6 @@
       if (wsId() !== id) return;
       connections = loaded;
       connectionsLoadState = 'ready';
-      if (connectAfterLoad) {
-        connectAfterLoad = false;
-        openConnectStep();
-      }
     } catch {
       if (wsId() !== id) return;
       connectionsLoadState = 'error';
@@ -4171,8 +4145,7 @@
     if (settingsOpen) renderSettings();
   }
 
-  // openConnectStep opens the connect card, from Settings or from a review
-  // row's "Send to another workspace…" (FR 4).
+  // Only the pre-retirement Settings renderer uses the connection editor.
   function openConnectStep() {
     const receivers = (connections && connections.receivers) || [];
     const first = receivers.find(option => !option.refusal) || receivers[0];
@@ -4300,7 +4273,8 @@
           'p',
           'fj-setting-help',
           'Stops managing this folder and removes Filing from this workspace. ' +
-            'Your files are not moved or deleted.'
+            'Your files are not moved or deleted.' +
+            (managementOnly() ? ' This installation cannot be added again.' : '')
         )
       );
       const start = button(
@@ -5416,7 +5390,11 @@
     const needsApproval =
       manualScansOnly(settings) || (paused && setupAwaitingAutomationApproval());
     const control = button(
-      paused ? 'Resume watching' : 'Pause watching',
+      managementOnly()
+        ? 'Stop monitoring permanently'
+        : paused
+          ? 'Resume watching'
+          : 'Pause watching',
       'fj-btn fj-btn-secondary',
       () => (needsApproval ? window.SetupWizard?.open?.('automation') : void setPaused(!paused))
     );

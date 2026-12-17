@@ -269,6 +269,12 @@
       );
       return;
     }
+    if (host.dataset?.managementOnly === 'true') {
+      const managed = items.filter(item => item.installed && item.definition?.management_only);
+      for (const item of managed) host.appendChild(capabilityCard(item));
+      if (host.parentElement) host.parentElement.hidden = managed.length === 0;
+      return;
+    }
     if (!items.length) {
       host.appendChild(
         el('p', {
@@ -401,7 +407,11 @@
     // calls it after changing something the catalog reports — adding a
     // companion, for instance — so the record it renders from is the one the
     // server now holds rather than the snapshot from page load.
-    reload: () => load({ force: true }),
+    async reload() {
+      const current = await load({ force: true });
+      renderAll();
+      return current;
+    },
     async reloadAfterStationBuild() {
       await load({ force: true });
       renderAll();
