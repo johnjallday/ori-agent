@@ -108,6 +108,27 @@ func (s *Store) settingsPath(workspaceID string) (string, error) {
 // A record that exists but belongs to a different workspace is an error, not a
 // fallback.
 func (s *Store) LoadSettings(workspaceID string) (JanitorSettings, error) {
+	return s.loadSettings(workspaceID, false)
+}
+
+// ReservedRoots includes in-progress access changes. A grant can already have
+// installed a binding before setup finishes, even while the service is offline.
+func (s *Store) ReservedRoots(workspaceID string) ([]string, error) {
+	settings, err := s.loadSettings(workspaceID, true)
+	if err != nil {
+		return nil, err
+	}
+	var roots []string
+	if settings.IsSetUp() {
+		roots = append(roots, settings.RootPath)
+	}
+	if pending := settings.PendingFolderGrant; pending != nil {
+		roots = append(roots, pending.RootPath)
+	}
+	return roots, nil
+}
+
+func (s *Store) loadSettings(workspaceID string, strict bool) (JanitorSettings, error) {
 	workspaceID = strings.TrimSpace(workspaceID)
 	path, err := s.settingsPath(workspaceID)
 	if err != nil {
@@ -125,6 +146,9 @@ func (s *Store) LoadSettings(workspaceID string) (JanitorSettings, error) {
 
 	var stored JanitorSettings
 	if err := json.Unmarshal(data, &stored); err != nil {
+		if strict {
+			return JanitorSettings{}, ErrInvalidSettings
+		}
 		// A corrupt record must not strand the workspace or, worse, be
 		// interpreted as a partially configured one. Fail closed to
 		// "Setup required" and let the user redo a two-minute setup.
@@ -134,7 +158,11 @@ func (s *Store) LoadSettings(workspaceID string) (JanitorSettings, error) {
 		return JanitorSettings{}, fmt.Errorf("%w: record is for %s", ErrWorkspaceMismatch, id)
 	}
 	stored.WorkspaceID = workspaceID
-	return stored.Normalize(), nil
+	normalized := stored.Normalize()
+	if strict && stored.PendingFolderGrant != nil && normalized.PendingFolderGrant == nil {
+		return JanitorSettings{}, ErrInvalidSettings
+	}
+	return normalized, nil
 }
 
 // SaveSettings validates and atomically persists the workspace's settings.

@@ -80,8 +80,11 @@ func (h *Handler) handoffInboxBuild(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) seedInboxPlacementDraft(ctx context.Context, plan personalassistant.FolderSetupPlan, input personalassistant.InboxPlacementInput) (personalassistant.BuildDraft, error) {
 	var draft personalassistant.BuildDraft
 	inbox := plan.Intent.Inbox
-	fresh, err := h.ReviewFileJanitorCreation(ctx)
-	if err != nil || inbox == nil || len(fresh.Roles) != 1 || fresh.BlueprintID != inbox.BlueprintID || fresh.BlueprintVersion != inbox.BlueprintVersion || fresh.BlueprintDigest != inbox.BlueprintDigest || fresh.PlanRevision != inbox.PlanRevision {
+	if inbox == nil || !inbox.HireOnly || input.Monitoring {
+		return draft, personalassistant.ErrValidation
+	}
+	fresh, err := h.ReviewFolderManager(inbox.WorkspaceName)
+	if err != nil || len(fresh.Roles) != 1 || fresh.BlueprintID != inbox.BlueprintID || fresh.BlueprintDigest != inbox.BlueprintDigest || fresh.PlanRevision != inbox.PlanRevision {
 		return draft, &personalassistant.InboxPlacementError{Code: "source_changed"}
 	}
 	role := fresh.Roles[0]
@@ -102,6 +105,14 @@ func (h *Handler) seedInboxPlacementDraft(ctx context.Context, plan personalassi
 	if brief == "" {
 		brief = plan.BriefDefault
 	}
+	if name != inbox.WorkspaceName {
+		// The manager slot is stable; Blank's plan revision includes the
+		// suggested manager name, which depends on the workspace name.
+		fresh, err = h.ReviewFolderManager(name)
+		if err != nil {
+			return draft, err
+		}
+	}
 	mode := roleStaffingModeCreate
 	if role.Action == "reuse" {
 		mode = roleStaffingModeAssign
@@ -114,7 +125,7 @@ func (h *Handler) seedInboxPlacementDraft(ctx context.Context, plan personalassi
 	if err != nil {
 		return draft, err
 	}
-	return personalassistant.BuildDraft{TemplateID: "file-janitor", Name: name, Mission: brief, Description: brief,
+	return personalassistant.BuildDraft{Blank: true, Name: name, Mission: brief, Description: brief,
 		TeamIntent: intent, RoleStaffing: staffing, ExistingAgentNames: []string{}}, nil
 }
 
@@ -150,19 +161,14 @@ func (h *Handler) validatePlacementFolder(ctx context.Context, target foldercont
 		return &personalassistant.FolderRootError{Message: "This folder describes a different kind of project. Choose an inbox-style folder; your current draft is unchanged."}
 	}
 	deps := h.workspaceBuild
-	if deps.FileJanitor == nil {
-		return errBuildFoldersOff
-	}
-	janitor, _ := deps.FileJanitor()
-	if janitor == nil {
-		return errBuildFoldersOff
-	}
 	root, err := deps.Folders.ResolveRoot(ctx, target, id)
 	if err != nil {
 		return err
 	}
-	_, err = janitor.ReviewSelectedSetup("", root, nil)
-	return err
+	if owner, err := h.ReviewInboxRoot(root); err != nil || owner != nil {
+		return &personalassistant.FolderRootError{Message: "This folder is unavailable or already managed. Choose another folder."}
+	}
+	return nil
 }
 
 // acquirePlacementBuild fences every material endpoint while leaving ordinary
@@ -201,6 +207,21 @@ func (h *Handler) acquirePlacementBuild(w http.ResponseWriter, r *http.Request, 
 		}
 		return h.acquireCreationBuild(w, r, owner, id)
 	}
+	if build.Draft.Blank || build.ManagerCreation != nil {
+		if action == "janitor-prepare" || action == "janitor-review" || action == "janitor-defer" {
+			respondPlacementError(w, errors.New("not a Filing build"))
+			return nil, false
+		}
+		// Ordinary SQL acceptance fences edits even if the subsequent build
+		// write failed. Cancellation also races confirmation through this gate.
+		if action == "abandon" {
+			return h.acquireCreationBuild(w, r, owner, id)
+		}
+		if err := h.checkUnacceptedCreationBuild(r.Context(), owner, id); err != nil {
+			respondPlacementError(w, err)
+			return nil, false
+		}
+	}
 	// Owner-scoped cancellation creates nothing and must remain reachable
 	// after source detach/expiry. The abandon handler still refuses acceptance.
 	if action == "abandon" {
@@ -209,7 +230,7 @@ func (h *Handler) acquirePlacementBuild(w http.ResponseWriter, r *http.Request, 
 	switch action {
 	case "draft", "folder", "detach", "abandon", "pause", "janitor-review", "janitor-prepare", "janitor-defer":
 	default:
-		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"code": "placement_only", "error": "This proposal uses reviewed Filing setup, not inference or another setup engine."})
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"code": "placement_only", "error": "This proposal uses the reviewed folder draft, not inference or another setup engine."})
 		return nil, false
 	}
 	if h.workspaceBuild.Placement == nil {

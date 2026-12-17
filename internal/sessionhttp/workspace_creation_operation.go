@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/session"
@@ -27,16 +28,17 @@ const creationOperationDigestKey = "workspace_creation_operation_digest"
 // This is a delivery journal around createWorkspace, not a second creator or
 // a resumable setup engine. An accepted operation never re-enters creation.
 type workspaceCreationOperation struct {
-	ID               string `json:"id"`
-	State            string `json:"state"`
-	Digest           string `json:"review_digest"`
-	BuildBacked      bool   `json:"build_backed,omitempty"`
-	SourceDigest     string `json:"-"`
-	WorkspaceID      string `json:"-"` // reserved identity is not creation proof
-	Owner            string `json:"-"`
-	Request          string `json:"-"`
-	ResponseStatus   int    `json:"-"`
-	Response         string `json:"-"`
+	ID               string               `json:"id"`
+	State            string               `json:"state"`
+	Digest           string               `json:"review_digest"`
+	BuildBacked      bool                 `json:"build_backed,omitempty"`
+	SourceDigest     string               `json:"-"`
+	WorkspaceID      string               `json:"-"` // reserved identity is not creation proof
+	Owner            string               `json:"-"`
+	Request          string               `json:"-"`
+	ResponseStatus   int                  `json:"-"`
+	Response         string               `json:"-"`
+	manager          *folderManagerReview // server-derived under the placement source lease, never decoded from a request
 	claimed          bool
 	deferFirstGoal   bool
 	documentsWitness string // host observation at confirmation, never taken from request JSON
@@ -193,6 +195,15 @@ func (h *Handler) handleWorkspaceCreationOperations(w http.ResponseWriter, r *ht
 		}
 		defer release()
 	}
+	current, err := h.executeReviewedCreation(r, op)
+	if err != nil {
+		creationOperationError(w, http.StatusServiceUnavailable, "creation_uncertain", "The original creation receipt could not be verified. Read its status; do not create again.")
+		return
+	}
+	h.respondWorkspaceCreationOperation(w, r, current, true)
+}
+
+func (h *Handler) executeReviewedCreation(r *http.Request, op *workspaceCreationOperation) (*workspaceCreationOperation, error) {
 	// The normal pipeline validates again. It claims the journal immediately
 	// before its first domain effect, rather than on entry to this wrapper.
 	request := r.Clone(context.WithValue(r.Context(), creationOperationContextKey{}, op))
@@ -200,15 +211,9 @@ func (h *Handler) handleWorkspaceCreationOperations(w http.ResponseWriter, r *ht
 	recorder := httptest.NewRecorder()
 	h.createWorkspace(recorder, request)
 	if err := h.finishWorkspaceCreationOperation(r.Context(), op, recorder); err != nil {
-		creationOperationError(w, http.StatusServiceUnavailable, "creation_uncertain", "The original creation receipt could not be saved. Read its status; do not create again.")
-		return
+		return nil, err
 	}
-	current, err := h.readWorkspaceCreationOperation(r.Context(), owner, op.ID)
-	if err != nil {
-		creationOperationError(w, http.StatusServiceUnavailable, "creation_uncertain", "The original creation outcome is unreadable. Read its saved status; do not create again.")
-		return
-	}
-	h.respondWorkspaceCreationOperation(w, r, current, true)
+	return h.readWorkspaceCreationOperation(r.Context(), op.Owner, op.ID)
 }
 
 func (h *Handler) reviewWorkspaceCreationOperation(w http.ResponseWriter, r *http.Request, owner string) {
@@ -289,29 +294,39 @@ func (h *Handler) reviewWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 		_ = orihttp.RespondBadRequest(w, "the blueprint review could not be serialized")
 		return
 	}
+	if op := h.saveCreationReview(w, r, owner, input.ID, body, sourceDigest); op != nil {
+		h.respondWorkspaceCreationOperation(w, r, op, false)
+	}
+}
+
+func creationReviewDigest(body []byte, sourceDigest string) string {
 	digest := sha256.Sum256(append(append(body, '\n'), []byte(sourceDigest)...))
-	digestText := hex.EncodeToString(digest[:])
-	_, err = h.store.DB().ExecContext(r.Context(), `INSERT INTO workspace_creation_operations
+	return hex.EncodeToString(digest[:])
+}
+
+func (h *Handler) saveCreationReview(w http.ResponseWriter, r *http.Request, owner, id string, body []byte, sourceDigest string) *workspaceCreationOperation {
+	digestText := creationReviewDigest(body, sourceDigest)
+	_, err := h.store.DB().ExecContext(r.Context(), `INSERT INTO workspace_creation_operations
 		(id,owner_user_id,request_digest,source_digest,request_json,workspace_id,state)
 		SELECT ?,?,?,?,?,?,'reviewed' WHERE
 		(SELECT COUNT(*) FROM workspace_creation_operations WHERE owner_user_id=? AND state='reviewed') < 64
-		ON CONFLICT(id) DO NOTHING`, input.ID, owner, digestText, sourceDigest, string(body), uuid.NewString(), owner)
+		ON CONFLICT(id) DO NOTHING`, id, owner, digestText, sourceDigest, string(body), uuid.NewString(), owner)
 	if err != nil {
 		creationOperationError(w, http.StatusServiceUnavailable, "creation_unavailable", "The review could not be saved. Nothing was created.")
-		return
+		return nil
 	}
-	op, err := h.readWorkspaceCreationOperation(r.Context(), owner, input.ID)
+	op, err := h.readWorkspaceCreationOperation(r.Context(), owner, id)
 	if err != nil {
 		// No adoption by name or fallback to an unjournaled create on an
 		// unreadable/foreign identity or exhausted review budget.
 		h.respondCreationOperationReadError(w, err)
-		return
+		return nil
 	}
 	if op.Digest != digestText {
 		creationOperationError(w, http.StatusConflict, "creation_review_changed", "This operation already belongs to another reviewed request.")
-		return
+		return nil
 	}
-	h.respondWorkspaceCreationOperation(w, r, op, false)
+	return op
 }
 
 func (h *Handler) readWorkspaceCreationOperation(ctx context.Context, owner, id string) (*workspaceCreationOperation, error) {
@@ -368,14 +383,23 @@ func (h *Handler) acceptWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 		return false
 	}
 	claim := func() error {
-		result, err := h.store.DB().ExecContext(r.Context(), `UPDATE workspace_creation_operations SET state='accepted',updated_at=CURRENT_TIMESTAMP
+		// Keep an acceptance witness in the journal until completion. A crash
+		// before the build sidecar is written must not orphan the only receipt.
+		if op.manager != nil {
+			witness, err := json.Marshal(op.manager.receipt)
+			if err != nil {
+				return err
+			}
+			op.Response = string(witness)
+		}
+		result, err := h.store.DB().ExecContext(r.Context(), `UPDATE workspace_creation_operations SET state='accepted',response_json=?,updated_at=CURRENT_TIMESTAMP
 			WHERE id=? AND owner_user_id=? AND request_digest=? AND state='reviewed'
 			AND (?=0 OR NOT EXISTS (SELECT 1 FROM workspace_creation_operations other
 				WHERE other.owner_user_id=? AND other.id<>? AND other.state IN ('accepted','complete','reconciliation_required')
 				AND json_extract(other.request_json,'$.build_session_id')=?
 				AND json_extract(other.request_json,'$.build_review_version')>0))
 			AND (?='' OR (EXISTS (SELECT 1 FROM assistant_hire_proposals p WHERE p.id=? AND p.user_id=? AND p.conversation_id=? AND p.state='workspace_draft')
-			AND NOT EXISTS (SELECT 1 FROM workspace_creation_operations other WHERE other.owner_user_id=? AND other.id<>? AND other.state IN ('accepted','complete','reconciliation_required') AND json_extract(other.request_json,'$.hire_proposal_id')=?)))`, op.ID, op.Owner, op.Digest,
+			AND NOT EXISTS (SELECT 1 FROM workspace_creation_operations other WHERE other.owner_user_id=? AND other.id<>? AND other.state IN ('accepted','complete','reconciliation_required') AND json_extract(other.request_json,'$.hire_proposal_id')=?)))`, op.Response, op.ID, op.Owner, op.Digest,
 			req.BuildReviewVersion, op.Owner, op.ID, req.BuildSessionID, req.HireProposalID, req.HireProposalID, op.Owner, req.ProposalConversationID, op.Owner, op.ID, req.HireProposalID)
 		if err != nil {
 			return err
@@ -454,10 +478,14 @@ func (h *Handler) finishWorkspaceCreationOperation(ctx context.Context, op *work
 			return nil
 		}
 	}
+	response := recorder.Body.String()
+	if op.manager != nil && state == "reconciliation_required" {
+		response = op.Response // interrupted acceptance, not a successful create response
+	}
 	err := h.store.DB().InTransaction(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE workspace_creation_operations
 		SET state=?,response_status=?,response_json=?,documents_witness=?,updated_at=CURRENT_TIMESTAMP
-		WHERE id=? AND owner_user_id=? AND state=?`, state, recorder.Code, recorder.Body.String(), op.documentsWitness, op.ID, op.Owner, prior)
+		WHERE id=? AND owner_user_id=? AND state=?`, state, recorder.Code, response, op.documentsWitness, op.ID, op.Owner, prior)
 		if err != nil || state != "complete" {
 			return err
 		}

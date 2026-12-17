@@ -763,8 +763,8 @@ function inboxRefusalView(offer, base, subject) {
   if (reason === 'root_refused') {
     return {
       ...base,
-      headline: segments(['Hire File Curator for ', { text: subject }, ' (unavailable)']),
-      question: message || 'Filing cannot use this folder. Nothing is created.',
+      headline: segments(['Hire a manager for ', { text: subject }, ' (unavailable)']),
+      question: message || 'This folder cannot be linked. Nothing is created.',
       reason: '',
       actions: [],
       plan: null,
@@ -794,10 +794,8 @@ function homeUpgradeFirstView(offer, view) {
   };
 }
 
-// inboxConfirmView is an inbox folder's hire card: Hire File Curator (or
-// Assign it, when a saved File Curator exists), the one question, the plan's
-// lines and Hire & build or Not now. It installs nothing and has no
-// step-by-step journey, so there is no Adjust.
+// A new hire hands off to one editable workspace draft. Already accepted
+// Filing runs keep their own actions and receipts.
 function inboxConfirmView(offer, base, subject) {
   if (offer.placement_handoff && offer.status !== 'resolved')
     return {
@@ -854,13 +852,11 @@ function inboxConfirmView(offer, base, subject) {
   const lines = globalThis.OriFolderRecognitionLines;
   return {
     ...base,
-    headline: hire
-      ? hire.headline
-      : segments([{ text: subject }, ' is a folder File Curator can tidy.']),
+    headline: hire ? hire.headline : segments([{ text: subject }, ' can have its own workspace.']),
     question: run
       ? run.question
       : hasPlan
-        ? `${subject} holds loose files rather than one project, so File Curator can keep it tidy.`
+        ? `Review a manager for ${subject}. Linking the folder won’t grant access to its files.`
         : `Setting up ${subject} is unavailable right now.`,
     recognitionLine: run || !lines ? '' : lines.recognitionLine(offer.recognition),
     needsLine: '',

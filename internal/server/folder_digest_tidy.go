@@ -7,6 +7,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/assistantsetup"
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
@@ -190,7 +191,7 @@ func (r folderTidyRunner) continueRun(ctx context.Context, req personalassistant
 		// An adopted workspace may already hold a folder; only the shown one
 		// gets a first review here.
 		status, statusErr := janitor.Status(workspaceID)
-		if statusErr != nil || !filejanitor.RootsOverlap(status.Settings.RootPath, root) {
+		if statusErr != nil || !folderpath.RootsOverlap(status.Settings.RootPath, root) {
 			return r.existing(workspaceID, "Filing is already set up for another folder. Change its folder there to file this one.")
 		}
 	}

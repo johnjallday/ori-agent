@@ -76,7 +76,7 @@ func TestFolderLead_ADumpBesideAProjectLeadsWithTheTidy(t *testing.T) {
 	// The other hire is the project's own review, which does not lead.
 	other := reviewOf(t, service, source, observation, project)
 	if other.Lead == nil || other.Lead.Leading || other.Lead.Reason != "" ||
-		other.Lead.AlternativeID != folderRootCandidateID || other.Lead.AlternativeLabel != "hire File Curator to tidy the loose files instead" {
+		other.Lead.AlternativeID != folderRootCandidateID || other.Lead.AlternativeLabel != "hire a manager for the whole folder instead" {
 		t.Fatalf("project lead = %+v", other.Lead)
 	}
 	if other.Subject.Shape == "inbox" || tidy.Subject.Shape != "inbox" {

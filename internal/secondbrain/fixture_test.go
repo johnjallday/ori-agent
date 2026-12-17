@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/testutil/vaultfixture"
 )
 
@@ -73,7 +73,7 @@ func TestFixtureVaultList_IsFoundByTheDetector(t *testing.T) {
 	if err := vaultfixture.WriteVaultList(VaultListPath(runtime.GOOS, home, ""), vaults...); err != nil {
 		t.Fatal(err)
 	}
-	detector := NewDetector(home, filejanitor.RootGuards{HomeDir: home, DataDir: filepath.Join(base, "data"), WorkspaceRoot: filepath.Join(home, "Ori Workspaces")})
+	detector := NewDetector(home, folderpath.RootGuards{HomeDir: home, DataDir: filepath.Join(base, "data"), WorkspaceRoot: filepath.Join(home, "Ori Workspaces")})
 	detector.AppData = ""
 	got := names(detector.Vaults())
 	if strings.Join(got, ",") != "Second Brain,Engineering Notes" {

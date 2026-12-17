@@ -998,10 +998,10 @@ func (b *ServerBuilder) wireCalendarOpsSetup() {
 // and read-only MCP binding, and the folder store to resolve where each
 // workspace's Janitor state lives on disk.
 func (b *ServerBuilder) wireFileJanitor() {
-	if b.workspaceStore == nil || b.workspaceFileStore == nil {
+	if b.newFileJanitor == nil || b.workspaceStore == nil || b.workspaceFileStore == nil {
 		return
 	}
-	service := filejanitor.NewService(filejanitor.NewStore(b.workspaceFileStore), b.workspaceStore)
+	service := b.newFileJanitor(filejanitor.NewStore(b.workspaceFileStore), b.workspaceStore)
 	service.SetExampleMemory(workspace.NewMemoryStore(b.workspaceFileStore))
 	b.fileJanitorService = service
 	b.fileJanitorHandler = filejanitorhttp.NewHandler(service, b.workspaceStore, b.userProvider)

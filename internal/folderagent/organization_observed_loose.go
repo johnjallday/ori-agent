@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 )
 
 // This is a hint about the saved look, not a selection or permission to read.
@@ -46,7 +46,7 @@ func (s *Service) observeLooseNames(root string, allowed func(string) bool) (*Lo
 			return
 		}
 		path := filepath.Join(root, name)
-		if slices.ContainsFunc(protected, func(p string) bool { return filejanitor.RootsOverlap(path, p) }) {
+		if slices.ContainsFunc(protected, func(p string) bool { return folderpath.RootsOverlap(path, p) }) {
 			return
 		}
 		out.Eligible = true

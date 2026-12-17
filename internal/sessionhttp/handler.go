@@ -230,6 +230,7 @@ type Handler struct {
 	// Serializes reviewed creation with ordinary creates naming the same build.
 	// Durable claims remain the cross-restart identity; this is only admission.
 	buildPreparationMu sync.Mutex
+	managerCreationMu  sync.Mutex
 	filingCreationMu   sync.Mutex
 	projectDiscoveryMu sync.Mutex // serialize explicit ignore/open decisions across tabs
 

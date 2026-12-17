@@ -10,6 +10,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/filewatcher"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -103,7 +104,7 @@ func (s *Service) hiredStation(r *Record) (filejanitor.StationLook, string, bool
 }
 
 func (s *Service) currentStationRoot(path, witness string) bool {
-	if witness == "" || slices.ContainsFunc(s.protectedReviewRoots(), func(p string) bool { return filejanitor.RootsOverlap(path, p) }) {
+	if witness == "" || slices.ContainsFunc(s.protectedReviewRoots(), func(p string) bool { return folderpath.RootsOverlap(path, p) }) {
 		return false
 	}
 	info, err := os.Lstat(path) // #nosec G304 G703 -- server-held anchored directory; metadata only.

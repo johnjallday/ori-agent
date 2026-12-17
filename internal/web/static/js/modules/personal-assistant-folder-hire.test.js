@@ -868,7 +868,7 @@ test('a folder another workspace already tidies, or a refused root, is said and 
     setup_unavailable_reason: 'root_refused',
     setup_unavailable_message: "Ori's own workspaces folder cannot be tidied."
   });
-  assert.equal(text(refused.headline), 'Hire File Curator for Downloads (unavailable)');
+  assert.equal(text(refused.headline), 'Hire a manager for Downloads (unavailable)');
   assert.equal(refused.question, "Ori's own workspaces folder cannot be tidied.");
   assert.deepEqual(refused.actions, []);
 });

@@ -50,8 +50,26 @@ type fakeInboxTeam struct {
 	created   []sessionhttp.ReviewedTemplateCreationRequest
 }
 
-func (f *fakeInboxTeam) ReviewFileJanitorCreation(context.Context) (sessionhttp.ReviewedTemplateCreationPlan, error) {
-	return f.plan, f.planErr
+func (f *inboxFixture) ReviewFolderManager(string) (sessionhttp.ReviewedTemplateCreationPlan, error) {
+	plan := f.team.plan
+	plan.BlueprintID = "blank"
+	role := plan.Roles[0]
+	role.Name, role.RoleID = "Downloads Manager", "manager"
+	plan.Roles = []sessionhttp.ReviewedTemplateRole{role}
+	return plan, f.team.planErr
+}
+
+func (f *inboxFixture) ReviewInboxRoot(string) (*workspace.Workspace, error) {
+	if owner := f.janitor.owner; owner != nil {
+		return f.host.inbox.workspace(owner.WorkspaceID)
+	}
+	return nil, f.janitor.reviewErr
+}
+func (f *inboxFixture) WorkspaceNameTaken(ctx context.Context, name string) bool {
+	return f.team.WorkspaceNameTaken(ctx, name)
+}
+func (f *inboxFixture) SavedAgentModel(string) (string, string, bool) {
+	return f.team.SavedAgentModel("File Curator")
 }
 
 func (f *fakeInboxTeam) CreateReviewedFileJanitor(_ context.Context, request sessionhttp.ReviewedTemplateCreationRequest) (sessionhttp.ReviewedTemplateCreationResult, error) {
@@ -285,7 +303,9 @@ func newInboxFixture(t *testing.T, action string) *inboxFixture {
 			ObservationID: "observation-1", CandidateID: "candidate-0", CandidateIdentity: identity,
 		},
 	}
-	return &inboxFixture{host: host, world: world, team: team, janitor: janitor, reviewer: reviewer, path: path, identity: identity, offer: offer}
+	f := &inboxFixture{host: host, world: world, team: team, janitor: janitor, reviewer: reviewer, path: path, identity: identity, offer: offer}
+	host.managerPlanner = f
+	return f
 }
 
 func (f *inboxFixture) plan(t *testing.T) personalassistant.FolderSetupPlan {
@@ -304,6 +324,8 @@ func (f *inboxFixture) legacyPlan(t *testing.T) personalassistant.FolderSetupPla
 	fresh := f.plan(t)
 	intent := *fresh.Intent.Inbox
 	intent.HireOnly = false
+	intent.BlueprintID, intent.BlueprintVersion = "file-janitor", 5
+	intent.Agent.Name, intent.Agent.RoleID = "File Curator", "file-curator"
 	p := foldersetup.BuildInboxPlan(foldersetup.InboxFacts{Recipe: fresh.Intent.Recipe, RecipeVersion: fresh.Intent.RecipeVersion, BlueprintLabel: "Filing", Intent: intent})
 	p.Hire = fresh.Hire
 	p.BriefDefault = fresh.BriefDefault

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
 )
 
@@ -49,7 +49,7 @@ func documentsVaults(rec *Record, root, report string, guards []string) []Docume
 		path := filepath.Join(root, filepath.FromSlash(f.Path))
 		skip := false
 		for _, g := range guards {
-			if filejanitor.RootsOverlap(path, g) {
+			if folderpath.RootsOverlap(path, g) {
 				skip = true
 				break
 			}

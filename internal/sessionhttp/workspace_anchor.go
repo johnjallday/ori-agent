@@ -112,6 +112,10 @@ func insideSecondBrainProjects(path, root string) bool {
 }
 
 func (h *Handler) validateAnchorPath(input, ignoreID string) (string, *anchorPathError) {
+	return h.checkAnchorPath(input, ignoreID, true)
+}
+
+func (h *Handler) checkAnchorPath(input, ignoreID string, readIdentity bool) (string, *anchorPathError) {
 	input = strings.TrimSpace(input)
 	if input == "~" || strings.HasPrefix(input, "~/") {
 		home, err := os.UserHomeDir()
@@ -156,7 +160,11 @@ func (h *Handler) validateAnchorPath(input, ignoreID string) (string, *anchorPat
 		}
 	}
 	configPath := filepath.Join(path, agentworkspace.WorkspaceConfigFile)
-	if _, statErr := os.Lstat(configPath); statErr == nil { // #nosec G703 -- normalized user-selected directory plus a fixed filename; inspect identity only, no writes.
+	if info, statErr := os.Lstat(configPath); statErr == nil { // #nosec G703 -- normalized user-selected directory plus a fixed filename; inspect identity only, no writes.
+		// A link-only hire has no permission to open even a regular file.
+		if !readIdentity || !info.Mode().IsRegular() {
+			return "", anchorError("anchor_contains_workspace", "This folder already contains workspace.json. Use Import Folder instead.", http.StatusConflict)
+		}
 		var existing struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
@@ -215,6 +223,9 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 	unlock := projectconnection.LockAttachCommit()
 	defer unlock()
 	path := req.AnchorPath
+	if op := creationOperationFrom(ctx); op != nil && op.manager != nil && managerRootDigest(path) != op.manager.rootDigest {
+		return anchorError("folder_review_changed", "The selected folder changed. Choose it again.", http.StatusConflict)
+	}
 	if check, ok := ctx.Value(desktopAnchorCheck{}).(func() bool); ok && !check() {
 		return anchorError("folder_review_changed", "Desktop changed. Review the folder again.", http.StatusConflict)
 	}

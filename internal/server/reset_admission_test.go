@@ -338,6 +338,8 @@ func TestResetAdmissionReviewedJanitorEndpointsStopBeforeAuthorityReadsOrWrites(
 		{http.MethodPost, "/api/workspaces/ws-1/file-janitor/prepare-review"},
 		{http.MethodPost, "/api/workspaces/ws-1/downloads-janitor/prepare-review"},
 		{http.MethodPost, "/api/workspaces/ws-1/file-janitor/stop-preparation"},
+		{http.MethodPost, "/api/workspaces/build-sessions/build-1/manager-review"},
+		{http.MethodPost, "/api/workspaces/build-sessions/build-1/manager-confirm"},
 		{http.MethodPost, "/api/workspaces/build-sessions/build-1/janitor-review"},
 		{http.MethodPost, "/api/workspaces/build-sessions/build-1/janitor-prepare"},
 		{http.MethodPost, "/api/workspaces/build-sessions/build-1/janitor-defer"},

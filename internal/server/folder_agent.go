@@ -60,7 +60,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 	// wake the welcome worker now instead of at its next check (it reads the
 	// workspace updates service when called; none yet is fine).
 	store.OnWelcomeRelease(func(string) { b.notifyWorkspaceWelcomeReady(context.Background(), "") })
-	service := folderagent.NewService(folderagent.Deps{
+	deps := folderagent.Deps{
 		HomeFirst: true,
 		AssignedRoot: func(ctx context.Context, owner, id, agent, link string) (string, string, bool) {
 			if b.sessionHandler == nil {
@@ -113,13 +113,6 @@ func (b *ServerBuilder) wireFolderAgent() {
 		Reports:                newFolderAgentReports(b.sessionStore),
 		OnReported:             b.completeFolderAgentMissions,
 		ReviewActionIdentities: b.documentsActionIdentities,
-		MatchFiling:            b.fileJanitorService.MatchDocumentsSelection,
-		PreviewFiling:          b.fileJanitorService.PreviewDocumentsFiling,
-		FileFiling:             b.fileJanitorService.FileDocumentsSelection,
-		UndoFiling:             b.fileJanitorService.UndoFiling,
-		UndoFilingFile:         b.fileJanitorService.UndoPlacedFile,
-		FilingStanding:         b.fileJanitorService.DocumentsFilingStanding,
-		StationAvailable:       b.fileJanitorService.StationAvailable,
 		GuidedStation: func(owner, id string) (filejanitor.StationLook, bool) {
 			if b.sessionHandler == nil {
 				return filejanitor.StationLook{}, false
@@ -180,7 +173,17 @@ func (b *ServerBuilder) wireFolderAgent() {
 			}
 			return b.fileJanitorService.HasSetupPermission(workspaceID)
 		},
-	})
+	}
+	if filing := b.fileJanitorService; filing != nil {
+		deps.MatchFiling = filing.MatchDocumentsSelection
+		deps.PreviewFiling = filing.PreviewDocumentsFiling
+		deps.FileFiling = filing.FileDocumentsSelection
+		deps.UndoFiling = filing.UndoFiling
+		deps.UndoFilingFile = filing.UndoPlacedFile
+		deps.FilingStanding = filing.DocumentsFilingStanding
+		deps.StationAvailable = filing.StationAvailable
+	}
+	service := folderagent.NewService(deps)
 	b.folderAgentService = service
 	if b.chatHandler != nil {
 		b.chatHandler.SetDocumentsContext(service.DocumentsChatContext)

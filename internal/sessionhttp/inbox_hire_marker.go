@@ -8,7 +8,7 @@ import (
 // An inbox hire uses the reviewed roster but is an ordinary anchored workspace.
 // Record the operation and the actual lead without claiming template origin or
 // creating a capability. This is a receipt, not consent to access the folder.
-func (h *Handler) recordInboxHire(id string, marker *workspace.AssistantSetupCreation) error {
+func (h *Handler) recordInboxHire(id string, marker *workspace.AssistantSetupCreation, op *workspaceCreationOperation) error {
 	if marker == nil || marker.OperationID == "" || marker.FolderReferenceID == "" || h.workspaceTaskStore == nil {
 		return errors.New("missing inbox hire operation")
 	}
@@ -23,6 +23,11 @@ func (h *Handler) recordInboxHire(id string, marker *workspace.AssistantSetupCre
 		digest, err := h.preparedWorkspaceTeamDigest(w)
 		if err != nil {
 			return err
+		}
+		if op != nil && op.manager != nil {
+			// The reviewed goal and the proof of hire must persist together.
+			w.Mission = op.manager.goal
+			w.GoalFirstRunPending = false
 		}
 		m := *marker
 		m.InboxHireLeadID = lead.ID

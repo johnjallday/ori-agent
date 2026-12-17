@@ -13,7 +13,9 @@ import (
 func (b *ServerBuilder) folderReviews(ctx context.Context, user string, ws *workspace.Workspace, cleanup bool) ([]personalassistant.Decision, bool) {
 	var rows []personalassistant.Decision
 	partial := false
-	if ws.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+	if ws.HasInstalledCapability(workspace.CapabilityFileJanitor) && b.fileJanitorService == nil {
+		partial = true
+	} else if ws.HasInstalledCapability(workspace.CapabilityFileJanitor) {
 		review, err := b.fileJanitorService.ReadFilingReview(ctx, user, ws.ID)
 		if err != nil || review.Revoked {
 			partial = true

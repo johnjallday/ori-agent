@@ -11,6 +11,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/foldercontext"
 	"github.com/johnjallday/ori-agent/internal/linkcontext"
 	"github.com/johnjallday/ori-agent/internal/types"
+	"github.com/johnjallday/ori-agent/internal/workspacemap"
 )
 
 // The workspace-build sidecar holds "Build with your assistant" sessions: the
@@ -323,8 +324,20 @@ func (d BuildDraft) HasBlueprint() bool {
 	return d.Blank || strings.TrimSpace(d.TemplateID) != ""
 }
 
+// ManagerCreation points to the accepted ordinary creation journal entry. It
+// survives settlement, but cannot authorize a create or a folder grant.
+type ManagerCreation struct {
+	OperationID  string              `json:"operation_id"`
+	WorkspaceID  string              `json:"workspace_id"`
+	BuildVersion int64               `json:"build_version"`
+	ReviewDigest string              `json:"review_digest"`
+	RootDigest   string              `json:"root_digest"`
+	Position     *workspacemap.Point `json:"position,omitempty"`
+}
+
 // WorkspaceBuildSession is one build (FR11).
 type WorkspaceBuildSession struct {
+	ManagerCreation     *ManagerCreation        `json:"manager_creation,omitempty"`
 	PlacementSource     *InboxPlacementSource   `json:"placement_source,omitempty"`
 	PlacementMonitoring bool                    `json:"placement_monitoring,omitempty"`
 	ID                  string                  `json:"id"`
@@ -592,9 +605,12 @@ func validateBuildSession(session WorkspaceBuildSession) error {
 	if session.PlacementSource != nil && (session.Setup != nil || session.Link != nil || session.Proposal != nil || session.CreateNow || session.InferenceID != "") {
 		return fmt.Errorf("%w: placement cannot infer or run another setup", ErrWorkspaceBuildInvalid)
 	}
-	if session.PlacementSource != nil && session.Status == WorkspaceBuildOpen &&
-		(session.Draft.TemplateID != "file-janitor" || session.Draft.Blank || session.Draft.ParentID != "") {
-		return fmt.Errorf("%w: placement is standalone File Janitor", ErrWorkspaceBuildInvalid)
+	if session.PlacementSource != nil && session.Status == WorkspaceBuildOpen {
+		legacy := session.Draft.TemplateID == "file-janitor" && !session.Draft.Blank
+		ordinary := session.Draft.Blank && session.Draft.TemplateID == "" && !session.PlacementMonitoring
+		if (!ordinary && !legacy) || session.Draft.ParentID != "" {
+			return fmt.Errorf("%w: placement must be standalone", ErrWorkspaceBuildInvalid)
+		}
 	}
 	if err := validateBuildProposalState(session); err != nil {
 		return err
@@ -602,7 +618,15 @@ func validateBuildSession(session WorkspaceBuildSession) error {
 	if session.Preparation != nil && session.Setup != nil {
 		return fmt.Errorf("%w: preparation and setup", ErrWorkspaceBuildInvalid)
 	}
-	if session.Preparation != nil {
+	if ref := session.ManagerCreation; ref != nil {
+		if session.PlacementSource == nil || session.Preparation != nil || session.PlacementMonitoring ||
+			!placementReference(ref.OperationID) || !placementReference(ref.WorkspaceID) || ref.BuildVersion < 1 ||
+			!buildPreparationDigest(ref.ReviewDigest) || !buildPreparationDigest(ref.RootDigest) ||
+			(ref.Position != nil && !ref.Position.InSafeRange()) ||
+			(session.Status != WorkspaceBuildPreparing && session.Status != WorkspaceBuildAbandoned && (session.Status != WorkspaceBuildCreated || session.CreatedWorkspaceID != ref.WorkspaceID)) {
+			return fmt.Errorf("%w: invalid manager creation receipt", ErrWorkspaceBuildInvalid)
+		}
+	} else if session.Preparation != nil {
 		if err := session.Preparation.Validate(); err != nil {
 			return err
 		}

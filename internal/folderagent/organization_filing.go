@@ -11,6 +11,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 )
@@ -181,7 +182,7 @@ func (s *Service) matchOrganizationFiling(ctx context.Context, owner, id string,
 	if s.deps.DocumentsProtected != nil {
 		for _, protected := range s.deps.DocumentsProtected() {
 			for _, f := range selected {
-				if filejanitor.RootsOverlap(filepath.Join(access.Root, f.Name), protected) {
+				if folderpath.RootsOverlap(filepath.Join(access.Root, f.Name), protected) {
 					return empty, ErrWrongState
 				}
 			}
@@ -232,7 +233,7 @@ func (s *Service) filingDestination(root string, target FilingTarget) (filejanit
 	if s.deps.DocumentsProtected != nil {
 		candidate := filepath.Join(root, filepath.Join(parts...))
 		for _, protected := range s.deps.DocumentsProtected() {
-			if filejanitor.RootsOverlap(candidate, protected) {
+			if folderpath.RootsOverlap(candidate, protected) {
 				return filejanitor.DocumentsDestination{}, false
 			}
 		}

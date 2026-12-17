@@ -29,7 +29,7 @@ type FolderInboxIntent struct {
 	// about: its canonical path's key and the directory itself.
 	SubjectKey      string `json:"subject_key"`
 	SubjectIdentity string `json:"subject_identity"`
-	// The reviewed File Janitor team plan, as the strict creator compares it.
+	// The ordinary manager declaration, or the original blueprint on a legacy run.
 	BlueprintID      string           `json:"blueprint_id"`
 	BlueprintVersion int              `json:"blueprint_version"`
 	BlueprintDigest  string           `json:"blueprint_digest"`
@@ -39,8 +39,7 @@ type FolderInboxIntent struct {
 	Conversation string `json:"conversation,omitempty"`
 }
 
-// FolderInboxAgent is the File Curator role of the reviewed team plan: created
-// from the blueprint (create) or the user's saved agent of that name (reuse).
+// FolderInboxAgent is the single reviewed role, created or assigned.
 type FolderInboxAgent struct {
 	RoleID          string `json:"role_id"`
 	Name            string `json:"name"`
@@ -52,11 +51,12 @@ type FolderInboxAgent struct {
 	Warning         string `json:"warning,omitempty"`
 }
 
-// Validate checks an inbox intent's shape: the File Janitor blueprint, one
+// Validate checks an inbox intent's shape: the host declaration, one
 // agent created or reused, bounded text and no path. It does not check the
 // intent against anything on disk.
 func (i FolderInboxIntent) Validate() error {
-	if i.BlueprintID != "file-janitor" || i.BlueprintVersion < 1 || strings.TrimSpace(i.BlueprintDigest) == "" || strings.TrimSpace(i.PlanRevision) == "" {
+	ordinaryHire := i.HireOnly && i.BlueprintID == "blank"
+	if (!ordinaryHire && i.BlueprintID != "file-janitor") || i.BlueprintVersion < 1 || strings.TrimSpace(i.BlueprintDigest) == "" || strings.TrimSpace(i.PlanRevision) == "" {
 		return fmt.Errorf("%w: inbox blueprint", errFolderDigestInvalid)
 	}
 	switch i.Agent.Action {

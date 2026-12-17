@@ -139,7 +139,7 @@ func (s *FolderObservationService) AcquireInboxPlacement(ctx context.Context, us
 			review.Target != source.Target || review.ObservationID != source.ObservationID {
 			err = placementError("source_changed")
 		} else {
-			err = s.placementSourceCurrent(ctx, offer, source.Revision, build.Preparation != nil)
+			err = s.placementSourceCurrent(ctx, offer, source.Revision, build.Preparation != nil || build.ManagerCreation != nil)
 		}
 	}
 	if err != nil {
@@ -206,7 +206,7 @@ func (s *FolderObservationService) HandoffInbox(ctx context.Context, userID stri
 			return result, err
 		}
 		if existing := doc.Session(buildID); existing != nil {
-			accepted = existing.Preparation != nil && existing.PlacementSource != nil && *existing.PlacementSource == source
+			accepted = (existing.Preparation != nil || existing.ManagerCreation != nil) && existing.PlacementSource != nil && *existing.PlacementSource == source
 		}
 	}
 	// Before acceptance the source must still be current. Once the exact bound
