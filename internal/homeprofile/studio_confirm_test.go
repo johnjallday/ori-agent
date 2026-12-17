@@ -1,0 +1,97 @@
+package homeprofile
+
+import (
+	"errors"
+	"github.com/johnjallday/ori-agent/internal/workspace"
+	"strings"
+	"testing"
+)
+
+func TestStudioConfirmationUsesCanonicalRowsAndOnlyConfirmedIntent(t *testing.T) {
+	f := newFixture(t)
+	rev := int64(0)
+	post := func(in StudioInput) View {
+		t.Helper()
+		v, err := f.studio(rev, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev = v.Revision
+		return v
+	}
+	post(StudioInput{DAWs: &workspace.StudioDAWs{Apps: []string{"logic-pro", "ableton-live"}, Primary: "logic-pro"}})
+	if _, err := f.studio(1, StudioInput{Confirm: true}); !errors.Is(err, ErrInvalid) {
+		t.Fatal("incomplete accepted", err)
+	}
+	post(StudioInput{Templates: &workspace.StudioTemplates{Mode: "scratch"}})
+	post(StudioInput{Resources: &workspace.StudioResources{Items: []string{"kits"}}})
+	post(StudioInput{Workflow: &workspace.StudioWorkflow{Genres: "Soul", StudioDefaults: workspace.StudioDefaults{TempoBPM: 94}}})
+	v := post(StudioInput{Goal: &workspace.StudioGoal{Text: "Finish harmonies"}})
+	if v.StudioAnswers != nil || workspace.BuildHomeProfileFacts(v.Profile).Studio != nil {
+		t.Fatal("draft in Manager facts")
+	}
+	v = post(StudioInput{Confirm: true})
+	if v.Profile.StudioDraft != nil || v.Profile.MainApp.ID != "logic-pro" || v.Profile.Defaults.TempoBPM != 94 || v.StudioAnswers.Workflow.Genres != "Soul" {
+		t.Fatal(v.Profile)
+	}
+	v = post(StudioInput{Goal: &workspace.StudioGoal{Text: "private draft"}})
+	facts := workspace.BuildHomeProfileFacts(v.Profile).Studio
+	prompt := strings.Join(workspace.RenderHomeProfilePromptLines(v.Profile), "\n")
+	if facts.Goal != "Finish harmonies" || facts.Start != "scratch" || len(facts.DAWs) != 2 || strings.Contains(prompt, "private draft") || !strings.Contains(prompt, "Finish harmonies") || !strings.Contains(prompt, "Explicit song choices") {
+		t.Fatal(prompt)
+	}
+	main := "ableton-live"
+	v = f.mustFields(v, FieldsInput{MainApp: &main, Defaults: &DefaultsInput{TempoBPM: 101}})
+	if v.StudioAnswers.DAWs.Primary != main || v.StudioAnswers.Workflow.TempoBPM != 101 || v.Profile.StudioDraft.DAWs != nil || v.Profile.StudioDraft.Workflow.TempoBPM != 101 {
+		t.Fatal(v.Profile)
+	}
+	if _, err := f.studio(rev, StudioInput{Confirm: true}); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+	if _, err := f.studio(v.Revision, StudioInput{Confirm: true}); !errors.Is(err, ErrInvalid) {
+		t.Fatal("reused stale draft", err)
+	}
+}
+
+func TestStudioConfirmationRechecksTemplateAndNeverRestoresConsent(t *testing.T) {
+	f, v := templatesFixture(t)
+	v, err := f.commit(f.review().ReviewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := v.StudioListing.Projects[0].Key
+	for _, in := range []StudioInput{
+		{DAWs: &workspace.StudioDAWs{Apps: []string{"reaper"}, Primary: "reaper"}},
+		{Templates: &workspace.StudioTemplates{Mode: "preferred", Picks: []workspace.StudioPick{{Key: key, Use: "demos"}}}},
+		{Resources: &workspace.StudioResources{NoPreference: true}},
+		{Workflow: &workspace.StudioWorkflow{NoPreference: true}},
+		{Goal: &workspace.StudioGoal{NoPreference: true}},
+	} {
+		v, err = f.studio(v.Revision, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.service.deps.CatalogTemplates = func(*workspace.Workspace) *workspace.StudioListing {
+		return &workspace.StudioListing{Source: "catalog", Projects: []workspace.StudioOption{{Key: "catalog-different", Name: "Band Session"}}}
+	}
+	if _, err = f.studio(v.Revision, StudioInput{Confirm: true}); !errors.Is(err, ErrChanged) {
+		t.Fatal("substituted catalog", err)
+	}
+	f.service.deps.CatalogTemplates = nil
+	v, err = f.service.TemplatesForget(testOwner, testHome, f.requestID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.studio(v.Revision, StudioInput{Confirm: true}); !errors.Is(err, ErrChanged) {
+		t.Fatal("accepted revoked", err)
+	}
+	v, err = f.studio(v.Revision, StudioInput{Templates: &workspace.StudioTemplates{Mode: "none"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err = f.studio(v.Revision, StudioInput{Confirm: true})
+	if err != nil || v.Profile.Templates.Consent.Active() || len(f.factsCalls) != 2 {
+		t.Fatal(err, f.factsCalls)
+	}
+}

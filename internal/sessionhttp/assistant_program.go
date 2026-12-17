@@ -263,9 +263,12 @@ func (h *Handler) buildAssistantProgramSummary(station, project *workspace.Works
 	} else if declared, ok := h.homeProfileDeclared(station); ok {
 		summary.HomeProfileTitle = declared.Profile.Title
 		if homeProviderAvailable && homeprofile.SupportsStudio(state, declared) {
-			summary.StudioSetup = "start"
-			if profile := state.GetHomeProfile(); profile != nil && profile.StudioDraft != nil {
+			profile := state.GetHomeProfile()
+			switch {
+			case profile != nil && profile.StudioDraft != nil:
 				summary.StudioSetup = "resume"
+			case profile == nil || profile.Studio == nil:
+				summary.StudioSetup = "start"
 			}
 		}
 	}

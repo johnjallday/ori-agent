@@ -97,6 +97,7 @@ type HomeProfile struct {
 	MainApp     *HomeProfileMainApp   `json:"main_app,omitempty"`
 	Templates   *HomeProfileTemplates `json:"templates,omitempty"`
 	Defaults    *HomeProfileDefaults  `json:"defaults,omitempty"`
+	Studio      *StudioPreferences    `json:"studio,omitempty"`
 	StudioDraft *StudioDraft          `json:"studio_draft,omitempty"`
 	// Requests are bounded idempotency receipts: a repeated request_id replays
 	// instead of writing twice.
@@ -237,6 +238,7 @@ func (p *HomeProfile) Clone() *HomeProfile {
 	}
 	clone.Templates = p.Templates.Clone()
 	clone.StudioDraft = p.StudioDraft.Clone()
+	clone.Studio = p.Studio.Clone()
 	if p.Defaults != nil {
 		defaults := *p.Defaults
 		defaults.ConfirmedAt = cloneTime(p.Defaults.ConfirmedAt)
@@ -443,6 +445,9 @@ func (p *HomeProfile) Validate() error {
 		if defaults.BitDepth != 0 && !containsInt(HomeProfileBitDepths, defaults.BitDepth) {
 			return invalidHomeProfile("bit_depth")
 		}
+	}
+	if err := p.StudioAnswers().validate(); err != nil {
+		return err
 	}
 	if err := p.StudioDraft.validate(); err != nil {
 		return err

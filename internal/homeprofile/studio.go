@@ -25,6 +25,7 @@ type StudioInput struct {
 	Resources  *workspace.StudioResources `json:"resources"`
 	Workflow   *workspace.StudioWorkflow  `json:"workflow"`
 	Goal       *workspace.StudioGoal      `json:"goal"`
+	Confirm    bool                       `json:"confirm"`
 }
 
 func studioApps(profile *workspace.HomeProfile) []Option {
@@ -43,7 +44,7 @@ func studioApps(profile *workspace.HomeProfile) []Option {
 
 func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) {
 	count := 0
-	for _, present := range []bool{input.DAWs != nil, input.Templates != nil, input.Resources != nil, input.Workflow != nil, input.Goal != nil} {
+	for _, present := range []bool{input.DAWs != nil, input.Templates != nil, input.Resources != nil, input.Workflow != nil, input.Goal != nil, input.Confirm} {
 		if present {
 			count++
 		}
@@ -60,19 +61,29 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 		return View{}, ErrNotDeclared
 	}
 	var signatures []Option
-	if input.Workflow != nil {
+	if input.Workflow != nil || input.Confirm {
 		signatures = s.timeSignatures(home)
 	}
 	var listing *workspace.StudioListing
 	app, _ := s.templatesApp(home)
-	if input.Templates != nil && len(input.Templates.Picks) > 0 {
+	if input.Confirm || (input.Templates != nil && len(input.Templates.Picks) > 0) {
 		listing = s.studioListing(home, home.GetAssistantProgramState().GetHomeProfile())
 	}
 	tie := providerTie(home)
-	return s.write(owner, id, input.RequestID, "studio", input.IfRevision,
-		func(current *workspace.Workspace, profile *workspace.HomeProfile, _ time.Time) error {
+	action := "studio"
+	if input.Confirm {
+		action = "studio_confirm"
+	}
+	return s.write(owner, id, input.RequestID, action, input.IfRevision,
+		func(current *workspace.Workspace, profile *workspace.HomeProfile, now time.Time) error {
 			if providerTie(current) != tie {
 				return ErrChanged
+			}
+			if input.Confirm {
+				return confirmStudio(profile, app.AppID, listing, signatures, now)
+			}
+			if profile.StudioDraft == nil {
+				profile.StudioDraft = profile.StudioAnswers()
 			}
 			if profile.StudioDraft == nil {
 				profile.StudioDraft = &workspace.StudioDraft{}

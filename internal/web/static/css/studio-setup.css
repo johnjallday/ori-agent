@@ -105,6 +105,25 @@
   margin-top: 1.25rem;
   font-size: 0.82rem;
 }
+.studio-summary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border-color);
+  overflow-wrap: anywhere;
+}
+.studio-summary button {
+  flex: none;
+  white-space: nowrap;
+}
+.studio-summary strong {
+  color: var(--text-primary);
+}
+.studio-summary .studio-note {
+  margin: 0.75rem 0;
+}
 .studio-interview footer {
   display: flex;
   gap: 0.5rem;

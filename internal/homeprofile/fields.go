@@ -73,6 +73,17 @@ func (s *Service) SetFields(ownerID, homeID string, input FieldsInput) (View, er
 			if !changed {
 				return errUnchanged
 			}
+			// A later settings change wins over a paused interview. Require a
+			// fresh DAW choice and merge defaults without losing other answers.
+			if d := profile.StudioDraft; d != nil {
+				if input.MainApp != nil || len(input.ConfirmApps)+len(input.HideApps)+len(input.ShowApps) > 0 {
+					d.DAWs = nil
+				}
+				if input.Defaults != nil && d.Workflow != nil {
+					d.Workflow.StudioDefaults = *input.Defaults
+					d.Workflow.NoPreference = d.Workflow.Empty()
+				}
+			}
 			return nil
 		})
 }

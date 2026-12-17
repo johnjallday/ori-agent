@@ -172,7 +172,7 @@ func mainAppIsOwners(main *workspace.HomeProfileMainApp) bool {
 // nothing found leaves it unset for the owner to pick. Folder and file names
 // are never consulted.
 func applyMainAppRule(profile *workspace.HomeProfile, formats map[string]int) {
-	if mainAppIsOwners(profile.MainApp) {
+	if mainAppIsOwners(profile.MainApp) || profile.Studio != nil {
 		return
 	}
 	var candidates []workspace.HomeProfileApp

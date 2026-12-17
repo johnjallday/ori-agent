@@ -23,6 +23,7 @@ type View struct {
 	// Profile is the stored record without its request receipts; nil before
 	// anything was detected or saved.
 	Profile       *workspace.HomeProfile   `json:"profile"`
+	StudioAnswers *workspace.StudioDraft   `json:"studio_answers,omitempty"`
 	StudioApps    []Option                 `json:"studio_apps,omitempty"`
 	StudioListing *workspace.StudioListing `json:"studio_listing,omitempty"`
 	StudioRead    *TemplatesState          `json:"studio_read,omitempty"`
@@ -60,6 +61,7 @@ func (s *Service) view(home *workspace.Workspace, state *workspace.AssistantProg
 	profile := state.GetHomeProfile()
 	if SupportsStudio(state, declared) {
 		view.StudioApps = studioApps(profile)
+		view.StudioAnswers = profile.StudioAnswers()
 		view.StudioListing = s.studioListing(home, profile)
 		read := s.templatesState(home, studioReadProfile(profile))
 		view.StudioRead = &read

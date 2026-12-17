@@ -1222,6 +1222,17 @@ export function songsDialogURL(workspaceSlug, { song = '', tab = '', round = '' 
 
 // This panel belongs to the exact Home. No browser path, child workspace ID,
 // source-file content, or model call is accepted as an authority input.
+// A specific suggestion or a song's own next action wins over the Base goal.
+export function sessionGoalSuggestion(detail, suggestion) {
+  return (
+    suggestion?.goal ||
+    detail.fields?.next_action ||
+    detail.row?.next_action ||
+    detail.studio_goal ||
+    ''
+  );
+}
+
 export class ProjectLibraryPanel {
   constructor({
     workspaceId,
@@ -8104,7 +8115,7 @@ export class ProjectLibraryPanel {
     notes.required = true;
     notes.maxLength = wrapping ? 2000 : 500;
     notes.rows = wrapping ? 5 : 3;
-    if (!wrapping && suggestedGoal) notes.value = suggestedGoal.goal;
+    if (!wrapping) notes.value = sessionGoalSuggestion(detail, suggestedGoal);
     if (wrapping && suggestedRecap) notes.value = suggestedRecap;
     const extra = node(wrapping ? 'input' : 'textarea', 'form-control');
     extra.maxLength = wrapping ? 240 : 500;
@@ -8196,6 +8207,15 @@ export class ProjectLibraryPanel {
       time.placeholder = 'Optional';
       if (suggestedGoal?.time_minutes) time.value = String(suggestedGoal.time_minutes);
       labeled('Available minutes (optional, 1–480)', time);
+    }
+    if (!wrapping && !suggestedGoal && detail.studio_goal && notes.value === detail.studio_goal) {
+      fields.append(
+        node(
+          'p',
+          'Suggested from Your studio. Edit it for this song before review.',
+          'project-library-help'
+        )
+      );
     }
     const actions = node('div', 'assistant-program-dialog-actions');
     const cancel = node('button', 'modern-btn modern-btn-secondary', 'Cancel');

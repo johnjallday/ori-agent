@@ -32,9 +32,16 @@ function action(text, click, primary = false) {
 export function studioButton(host, panel) {
   host.hidden = !panel.view.studio_apps;
   host.replaceChildren();
-  if (host.hidden || panel.view.read_only) return;
+  if (host.hidden) return;
+  const saved = panel.view.studio_answers;
+  if (saved) host.append(summary(panel.view, saved));
+  if (panel.view.read_only) return;
   const launch = action(
-    panel.view.profile?.studio_draft ? 'Resume studio setup' : 'Set up your studio',
+    panel.view.profile?.studio_draft
+      ? 'Resume studio setup'
+      : saved
+        ? 'Edit studio setup'
+        : 'Set up your studio',
     async () => {
       launch.disabled = true;
       try {
@@ -148,7 +155,9 @@ export function stalePicks(answer, listing) {
 function templates(body, panel, saved, run) {
   const { studio_listing: listing, studio_read: read, profile } = panel.view;
   const row = panel.studioRead();
-  const selected = profile?.studio_draft?.daws?.apps?.includes(read?.app_id);
+  const selected = (profile?.studio_draft || panel.view.studio_answers)?.daws?.apps?.includes(
+    read?.app_id
+  );
   const catalog = listing.source === 'catalog';
   const projects = selected ? listing.projects || [] : [];
   if (!selected)
@@ -397,11 +406,72 @@ function goal(body, panel, saved) {
 
 const screens = [daws, templates, resources, workflow, goal];
 
+export function summaryRows(view, answers) {
+  const { daws, templates, resources, workflow: w, goal } = answers;
+  const apps = (daws.apps || []).map(id => {
+    const label = view.studio_apps.find(a => a.value === id)?.label || 'Unavailable DAW';
+    return id === daws.primary ? `${label} · primary` : label;
+  });
+  if (!daws.primary) apps.push('Primary: No preference');
+  const projects = view.studio_listing?.projects || [];
+  const picks = (templates.picks || []).map(p => {
+    const item = projects.find(i => i.key === p.key);
+    const source = view.studio_listing.source === 'catalog' ? 'Studio catalog' : 'profile listing';
+    return `${item ? `${item.name} (${source})` : 'Unavailable — choose again'}: ${p.use}`;
+  });
+  const defaults = [
+    w.approach,
+    w.genres,
+    w.tempo_bpm && `${w.tempo_bpm} BPM`,
+    w.time_signature?.replace(' ', '/'),
+    w.sample_rate_hz && `${w.sample_rate_hz / 1000} kHz`,
+    w.bit_depth && `${w.bit_depth}-bit`,
+    w.naming && `Naming: ${w.naming}`,
+    w.location && `Location: ${w.location}`
+  ].filter(Boolean);
+  return [
+    ['DAWs', apps.join(', ')],
+    ['Templates', templates.mode === 'scratch' ? 'I start from scratch' : picks.join('; ')],
+    ['Resources', resources.items?.map(id => materials[id]).join(', ')],
+    ['Workflow', defaults.join(' · ')],
+    ['Goal', goal.text]
+  ];
+}
+
+function summary(view, answers, edit) {
+  const root = node('div', '', 'studio-summary');
+  summaryRows(view, answers).forEach(([label, value], i) => {
+    const row = node('div');
+    const content = node('div');
+    content.append(node('strong', label), node('div', value || 'No preference'));
+    row.append(content);
+    if (edit) {
+      const button = action('Edit', () => edit(i));
+      button.setAttribute('aria-label', `Edit ${label}`);
+      row.append(button);
+    }
+    root.append(row);
+  });
+  const access = view.templates?.consented
+    ? 'Template listing already approved. Forget it in Your studio to withdraw access.'
+    : 'No profile template access.';
+  const catalog =
+    view.studio_listing?.source === 'catalog'
+      ? ' Studio catalog permissions are managed separately.'
+      : '';
+  root.append(
+    node('p', `${access}${catalog} These answers don’t grant folder or song access.`, 'studio-note')
+  );
+  return root;
+}
+
 export function interview(panel) {
   const dialog = node('dialog', '', 'studio-interview');
   dialog.setAttribute('aria-labelledby', 'studioQuestion');
   const draft = () => panel.view.profile?.studio_draft;
-  let index = resumeStep(draft());
+  const answers = () => draft() || panel.view.studio_answers;
+  let index = resumeStep(answers());
+  let editing = false;
   let busy = false;
   function draw(override) {
     const form = node('form');
@@ -432,7 +502,15 @@ export function interview(panel) {
         busy = false;
       }
     };
-    const read = screens[index]?.(body, panel, override || draft()?.[step], run);
+    const read = screens[index]?.(body, panel, override || answers()?.[step], run);
+    if (!step)
+      body.append(
+        summary(panel.view, answers(), target => {
+          editing = true;
+          index = target;
+          draw();
+        })
+      );
     const footer = node('footer');
     let dirty = false;
     body.addEventListener('input', () => {
@@ -441,18 +519,22 @@ export function interview(panel) {
     const go = async direction => {
       if (busy) return;
       try {
-        if (read && (direction === 1 || dirty)) {
-          const answer = read();
+        const confirming = !step && direction === 1;
+        if (confirming && !draft()) return;
+        if (confirming || (read && (direction === 1 || dirty))) {
+          const answer = confirming ? { confirm: true } : { [step]: read() };
           busy = true;
           form.inert = true;
-          panel.view = await panel.post('/studio', {
-            if_revision: panel.view.revision,
-            [step]: answer
-          });
+          panel.view = await panel.post('/studio', { if_revision: panel.view.revision, ...answer });
         }
-        if (!direction) dialog.close();
+        if (confirming) {
+          panel.defaultsDraft = null;
+          panel.status('Studio preferences confirmed.');
+          dialog.close();
+        } else if (!direction) dialog.close();
         else {
-          index += direction;
+          index = editing ? resumeStep(answers()) : index + direction;
+          editing = false;
           draw();
         }
       } catch (error) {
@@ -465,10 +547,14 @@ export function interview(panel) {
         busy = false;
       }
     };
-    if (index) footer.append(action('Back', () => go(-1)));
-    footer.append(action('Finish later', () => go(0)));
-    if (read) {
-      const next = node('button', 'Next', 'modern-btn modern-btn-primary');
+    if (index && !editing) footer.append(action('Back', () => go(-1)));
+    footer.append(action(!step && !draft() ? 'Close' : 'Finish later', () => go(0)));
+    if (read || draft()) {
+      const next = node(
+        'button',
+        !step ? 'Confirm studio' : editing ? 'Review' : 'Next',
+        'modern-btn modern-btn-primary'
+      );
       next.type = 'submit';
       footer.append(next);
     }
@@ -482,12 +568,19 @@ export function interview(panel) {
       track,
       title,
       body,
-      node('p', 'Answers stay in this Base as a draft until you confirm.', 'studio-note'),
+      node(
+        'p',
+        !step && !draft()
+          ? 'Your confirmed preferences.'
+          : 'Answers stay in this Base as a draft until you confirm.',
+        'studio-note'
+      ),
       info,
       footer
     );
     dialog.replaceChildren(form);
-    title.focus();
+    dialog.scrollTop = 0;
+    title.focus({ preventScroll: true });
   }
   dialog.addEventListener('cancel', event => {
     if (busy) event.preventDefault();
@@ -500,7 +593,7 @@ export function interview(panel) {
       'close',
       () => {
         dialog.remove();
-        resolve(draft() ? 'resume' : 'start');
+        resolve(draft() ? 'resume' : panel.view.studio_answers ? '' : 'start');
       },
       { once: true }
     )
