@@ -477,14 +477,19 @@ nothing.
 
 A merge moves a map. `wt map <name>` marks an open or building PR that is
 behind a merged PR of the same map: both list a path in **Touches**, and its
-branch does not contain that PR's merge commit. `wt map go <name>` asks each
-such PR's builder once, before it plans or starts anything. It types one prompt
+branch does not contain that PR's merge commit. `wt map` fetches nothing, so a
+merge this clone has not seen is `not confirmed`. `wt map go <name>` first
+fetches `origin dev`, which moves no branch or checkout, then asks each such
+PR's builder once, before it plans or starts anything. It types one prompt
 into the builder's own Herdr.app terminal, and only while that builder waits for
 input. It never starts an agent, and never merges, rebases or pushes a branch.
 `wt done` on a PR of a saved map, when its merge is confirmed and a person is at
 the terminal, says what the merge freed and what is now behind, and asks once.
-Yes fast-forwards the dev checkout when that is safe, then goes on as
-`wt map go <name>` does. No prints that command. Ori owns one more word:
+Yes fast-forwards the dev checkout when that is safe (on `dev`, no changes to
+tracked files, and nothing that `origin/dev` lacks), then goes on as
+`wt map go <name>` does. No, or no terminal, prints that command and changes
+nothing. A feature that no map names finishes exactly as before. Ori owns one
+more word:
 
 - the heading `Map catch-up` in the planning skill, which the catch-up prompt
   names. It is read from the builder's own worktree. A builder whose branch
