@@ -71,8 +71,11 @@ func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
 		"unique in the map",
 		"lower-case letters, digits and hyphens",
 		"`- **Needs:** ` and `nothing`, or the PRs that must merge first as `PR <n>`",
+		// A list wrapped onto a second line would otherwise lose a PR unseen.
+		"The full stop is required",
 		"Anything after that full stop is a note for people",
-		"no PR needs itself, directly or through the others",
+		// A need on a later PR that shares its file would leave both stuck.
+		"A PR needs only lower-numbered PRs of the same map",
 		"`- **Touches:** ` and `nothing shared`, or repository paths in backticks",
 		"Paths compare exactly",
 		// The order of the checks decides which reason a person is shown.

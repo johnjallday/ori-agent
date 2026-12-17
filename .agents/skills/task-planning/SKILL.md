@@ -350,9 +350,11 @@ their wording is part of the shape. Keep each on one line, however long:
   are lower-case letters, digits and hyphens, start with a letter or digit, and
   have at most 80 characters.
 - `- **Needs:** ` and `nothing`, or the PRs that must merge first as `PR <n>`
-  separated by commas, then a full stop. Anything after that full stop is a note
-  for people. Each PR named is in the map, and no PR needs itself, directly or
-  through the others.
+  separated by commas, then a full stop. The full stop is required: it shows the
+  list was not cut off. Anything after that full stop is a note for people. A PR
+  needs only lower-numbered PRs of the same map, so something is always free to
+  start or already under way. To add an earlier PR later, renumber: progress
+  follows the feature, not the number.
 - `- **Touches:** ` and `nothing shared`, or repository paths in backticks
   separated by commas, with nothing after them. List the files where this PR and
   another in the map both do real work. Paths compare exactly: a folder or a
