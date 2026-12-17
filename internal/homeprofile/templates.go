@@ -59,11 +59,12 @@ type TemplatesState struct {
 
 // TemplatesReview is what the consent dialog shows before anything is read.
 type TemplatesReview struct {
-	ReviewID string   `json:"review_id"`
-	AppID    string   `json:"app_id"`
-	AppName  string   `json:"app_name"`
-	Folders  []string `json:"folders"`
-	Sentence string   `json:"sentence"`
+	Consented bool     `json:"consented"`
+	ReviewID  string   `json:"review_id"`
+	AppID     string   `json:"app_id"`
+	AppName   string   `json:"app_name"`
+	Folders   []string `json:"folders"`
+	Sentence  string   `json:"sentence"`
 }
 
 // templatesState decides the row from the saved record and the installed
@@ -185,7 +186,8 @@ func (s *Service) TemplatesReview(ownerID, homeID, requestID string) (TemplatesR
 		return TemplatesReview{}, err
 	}
 	return TemplatesReview{ReviewID: templatesReviewID(home.ID, app, profile), AppID: app.AppID, AppName: app.AppName,
-		Folders: append([]string(nil), app.Folders...), Sentence: templatesSentence(app)}, nil
+		Consented: profile.Templates != nil && profile.Templates.Consent.Active(),
+		Folders:   append([]string(nil), app.Folders...), Sentence: templatesSentence(app)}, nil
 }
 
 // TemplatesCommit records the owner's consent and lists the templates once.
@@ -280,6 +282,19 @@ func applyTemplatesRead(profile *workspace.HomeProfile, app TemplatesApp, facts 
 		return
 	}
 	at := now
+	// The same file may vanish and later be replaced under the same name.
+	// Retain the identity only across uninterrupted matching observations.
+	for i := range facts.Templates {
+		item := &facts.Templates[i]
+		item.ListedSince = profile.Revision + 1
+		for _, old := range templates.Items {
+			if old.File == item.File && old.Kind == item.Kind && old.Name == item.Name &&
+				((old.ModifiedAt == nil && item.ModifiedAt == nil) || (old.ModifiedAt != nil && item.ModifiedAt != nil && old.ModifiedAt.Equal(*item.ModifiedAt))) {
+				item.ListedSince = old.ListedSince
+				break
+			}
+		}
+	}
 	templates.AppID = app.AppID
 	templates.Items, templates.ReadAt, templates.Truncated = nil, nil, false
 	templates.Problem, templates.ProblemAt, templates.EmptyReason = "", nil, ""

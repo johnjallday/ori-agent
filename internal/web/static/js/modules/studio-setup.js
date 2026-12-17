@@ -30,7 +30,7 @@ function action(text, click, primary = false) {
 }
 
 export function studioButton(host, panel) {
-  host.hidden = !panel.view.studio_apps;
+  host.hidden = !panel.view.studio_listing;
   host.replaceChildren();
   if (host.hidden) return;
   const saved = panel.view.studio_answers;
@@ -81,7 +81,7 @@ function option(value, label) {
 }
 
 function daws(body, panel, saved, run) {
-  const { profile, studio_apps: apps } = panel.view;
+  const { profile, studio_apps: apps = [] } = panel.view;
   const main = profile?.main_app;
   body.append(
     node(
@@ -152,14 +152,17 @@ export function stalePicks(answer, listing) {
   return answer?.picks?.some(p => !listing?.projects?.some(item => item.key === p.key)) || false;
 }
 
+function availableProjects(view, daws) {
+  return daws?.apps?.includes(view.studio_read?.app_id) ? view.studio_listing.projects || [] : [];
+}
+
 function templates(body, panel, saved, run) {
   const { studio_listing: listing, studio_read: read, profile } = panel.view;
   const row = panel.studioRead();
-  const selected = (profile?.studio_draft || panel.view.studio_answers)?.daws?.apps?.includes(
-    read?.app_id
-  );
+  const daws = (profile?.studio_draft || panel.view.studio_answers)?.daws;
+  const selected = daws?.apps?.includes(read?.app_id);
   const catalog = listing.source === 'catalog';
-  const projects = selected ? listing.projects || [] : [];
+  const projects = availableProjects(panel.view, daws);
   if (!selected)
     body.append(
       node(
@@ -185,10 +188,13 @@ function templates(body, panel, saved, run) {
             const rev = { studio_revision: panel.view.revision };
             const review = await panel.post('/templates/review', rev);
             if (!(await panel.confirmTemplatesRead(review, true))) return false;
+            const current = selection();
             panel.view = await panel.post('/templates/commit', {
               ...rev,
               review_id: review.review_id
             });
+            // Only exact keys can repopulate the new listing.
+            return current;
           })
         )
       );
@@ -242,13 +248,18 @@ function templates(body, panel, saved, run) {
     return { key: item.key, input, use };
   });
   body.append(grid, picks);
+  function selection() {
+    return {
+      mode: [...modes].find(([, input]) => input.checked)?.[0],
+      picks: rows.filter(r => r.input.checked).map(r => ({ key: r.key, use: r.use.value }))
+    };
+  }
   return () => {
-    const mode = [...modes].find(([, input]) => input.checked)?.[0];
+    const selected = selection();
+    const mode = selected.mode;
     if (!mode) throw Error('Choose how to start, or select No preference.');
     if (mode !== 'preferred') return { mode };
-    const picks = rows
-      .filter(r => r.input.checked)
-      .map(r => ({ key: r.key, use: r.use.value.trim() }));
+    const picks = selected.picks.map(p => ({ ...p, use: p.use.trim() }));
     if (!picks.length || picks.length > 8 || picks.some(p => !p.use))
       throw Error('Choose up to eight project templates and describe when to use each one.');
     return { mode, picks };
@@ -400,6 +411,8 @@ function goal(body, panel, saved) {
   return optional(body, input, saved, () => {
     const text = input.value.trim();
     if (!text) throw Error('Enter your goal or choose No preference.');
+    if (new TextEncoder().encode(text).length > 500)
+      throw Error('Shorten the goal to fit the 500-byte session limit.');
     return { text };
   });
 }
@@ -409,11 +422,11 @@ const screens = [daws, templates, resources, workflow, goal];
 export function summaryRows(view, answers) {
   const { daws, templates, resources, workflow: w, goal } = answers;
   const apps = (daws.apps || []).map(id => {
-    const label = view.studio_apps.find(a => a.value === id)?.label || 'Unavailable DAW';
+    const label = view.studio_apps?.find(a => a.value === id)?.label || 'Unavailable DAW';
     return id === daws.primary ? `${label} · primary` : label;
   });
   if (!daws.primary) apps.push('Primary: No preference');
-  const projects = view.studio_listing?.projects || [];
+  const projects = availableProjects(view, daws);
   const picks = (templates.picks || []).map(p => {
     const item = projects.find(i => i.key === p.key);
     const source = view.studio_listing.source === 'catalog' ? 'Studio catalog' : 'profile listing';
@@ -473,7 +486,7 @@ export function interview(panel) {
   let index = resumeStep(answers());
   let editing = false;
   let busy = false;
-  function draw(override) {
+  function draw(override, dirty = false) {
     const form = node('form');
     const track = node('progress');
     track.max = steps.length;
@@ -492,7 +505,7 @@ export function interview(panel) {
       form.inert = true;
       try {
         const result = await work();
-        if (result !== false) draw(result);
+        if (result !== false) draw(result, dirty);
       } catch (error) {
         info.textContent = error.message;
         if (error.code === 'home_profile_changed')
@@ -512,7 +525,6 @@ export function interview(panel) {
         })
       );
     const footer = node('footer');
-    let dirty = false;
     body.addEventListener('input', () => {
       dirty = true;
     });
@@ -520,6 +532,12 @@ export function interview(panel) {
       run(async () => {
         const confirming = !step && direction === 1;
         if (confirming && !draft()) return false;
+        if (
+          confirming &&
+          stalePicks(draft().templates, { projects: availableProjects(panel.view, draft().daws) })
+        ) {
+          throw Error('Edit Templates to replace the unavailable choice or start from scratch.');
+        }
         if (confirming || (read && (direction === 1 || (direction === 0 && dirty)))) {
           let answer;
           try {
@@ -546,6 +564,7 @@ export function interview(panel) {
         }
         index = editing ? resumeStep(answers()) : index + direction;
         editing = false;
+        dirty = false;
       });
     if (index || editing) footer.append(action('Back', () => go(-1)));
     footer.append(action(!step && !draft() ? 'Close' : 'Finish later', () => go(0)));

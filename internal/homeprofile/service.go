@@ -79,6 +79,9 @@ type Dependencies struct {
 	TemplatesApp func(home *workspace.Workspace) (TemplatesApp, bool)
 	// CatalogTemplates resolves the owner's approved Studio listing, if any.
 	CatalogTemplates func(home *workspace.Workspace) *workspace.StudioListing
+	// WithCatalogLock serializes pick validation and the profile update with
+	// publication and withdrawal, before acquiring the workspace store lock.
+	WithCatalogLock func(home *workspace.Workspace, save func() error) error
 	// ReadFacts calls the facts operation of the project plugin behind that
 	// application once and returns its checked output. It is only ever called
 	// from an owner action, never from a read.

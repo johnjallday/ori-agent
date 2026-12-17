@@ -492,12 +492,16 @@ export class HomeProfilePanel {
     const read = id => globalThis.document?.getElementById(id)?.value;
     const tempo = read('homeProfileTempo');
     if (tempo === undefined) return;
-    this.defaultsDraft = {
+    const values = {
       tempo,
       timeSignature: read('homeProfileTimeSignature') ?? '',
       sampleRate: read('homeProfileSampleRate') ?? '',
       bitDepth: read('homeProfileBitDepth') ?? ''
     };
+    // Only carry the owner's actual edits across a new server revision.
+    const stored = defaultsView(this.view);
+    const changes = Object.entries(values).filter(([key, value]) => value !== stored[key].value);
+    this.defaultsDraft = changes.length ? Object.fromEntries(changes) : null;
   }
 
   get panel() {
@@ -592,7 +596,7 @@ export class HomeProfilePanel {
   async openStudio() {
     this.keepDefaultsDraft();
     this.view = await this.request();
-    if (!this.view.studio_apps || this.view.read_only) {
+    if (!this.view.studio_listing || this.view.read_only) {
       this.render();
       return '';
     }
@@ -746,7 +750,9 @@ export class HomeProfilePanel {
   async readTemplates({ confirm }) {
     await this.run('Checking what would be read…', 'templates', async () => {
       const review = await this.post('/templates/review');
-      if (confirm && !(await this.confirmTemplatesRead(review))) return this.view;
+      // A stale Read again button is not proof that consent is still active.
+      if ((confirm || !review.consented) && !(await this.confirmTemplatesRead(review)))
+        return this.view;
       this.status('Listing templates…');
       return this.post('/templates/commit', { review_id: review.review_id });
     });

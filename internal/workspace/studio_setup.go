@@ -119,7 +119,8 @@ func (d *StudioDraft) validate() error {
 			return invalidHomeProfile("studio workflow")
 		}
 	}
-	if g := d.Goal; g != nil && (g.NoPreference != (g.Text == "") || !homeProfileLine(g.Text, 240, true)) {
+	// Session goals must fit the library's 500-byte field, including for non-ASCII input.
+	if g := d.Goal; g != nil && (g.NoPreference != (g.Text == "") || len(g.Text) > 500 || !homeProfileLine(g.Text, 240, true)) {
 		return invalidHomeProfile("studio goal")
 	}
 	return d.Templates.validate()

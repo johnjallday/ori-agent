@@ -170,10 +170,12 @@ type HomeProfileTemplatesConsent struct {
 // HomeProfileTemplate is one listed template: a display name, its kind and its
 // file name inside the application's templates folder. Never a path.
 type HomeProfileTemplate struct {
-	Name       string     `json:"name"`
-	Kind       string     `json:"kind"`
-	File       string     `json:"file"`
-	ModifiedAt *time.Time `json:"modified_at,omitempty"`
+	// A new continuous appearance, even if the plugin has no modification time.
+	ListedSince int64      `json:"listed_since,omitempty"`
+	Name        string     `json:"name"`
+	Kind        string     `json:"kind"`
+	File        string     `json:"file"`
+	ModifiedAt  *time.Time `json:"modified_at,omitempty"`
 }
 
 // HomeProfileTemplates is the templates row. Items exist only under an active

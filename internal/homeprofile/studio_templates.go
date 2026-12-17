@@ -22,7 +22,10 @@ func studioReadProfile(p *workspace.HomeProfile) *workspace.HomeProfile {
 		return p
 	}
 	copy := *p
-	copy.MainApp = &workspace.HomeProfileMainApp{ID: p.StudioDraft.DAWs.Primary}
+	copy.MainApp = nil
+	if id := p.StudioDraft.DAWs.Primary; id != "" {
+		copy.MainApp = &workspace.HomeProfileMainApp{ID: id}
+	}
 	return &copy
 }
 

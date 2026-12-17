@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openSongsList } from './helpers/music-home-songs';
 
@@ -5,12 +8,32 @@ import { openSongsList } from './helpers/music-home-songs';
 // two fixture applications and tests/fixtures/resource-studio/reaper-folders
 // under the sandbox HOME. For 'existing', import the portable Home exported by
 // TestExportHomeSongsDialogFixture with ORI_STUDIO_SETUP_FIXTURE=1. Reuse the
-// same server data after restarting for 'restart'. 'fresh' needs an empty Base
+// same server data after restarting for 'restart'. Point ORI_STUDIO_SETUP_SANDBOX
+// at the disposable HOME for the mixed library. 'fresh' needs an empty Base
 // inventory, not the other server's sandbox.
 const scenario = process.env.ORI_STUDIO_SETUP_CASE;
 const shots = process.env.ORI_STUDIO_SETUP_SHOTS || 'test-results/music-studio-setup';
 const goal = 'Finish the harmonies on the EP';
 const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+
+function projectSnapshot() {
+  const sandbox = process.env.ORI_STUDIO_SETUP_SANDBOX;
+  if (!sandbox) throw Error('Set ORI_STUDIO_SETUP_SANDBOX to the disposable demo HOME');
+  const root = join(sandbox, 'home-songs-dialog-fixture', 'Song Library');
+  const tree = readdirSync(root, { recursive: true, encoding: 'utf8' }).sort();
+  expect(tree.filter(p => p.endsWith('.rpp'))).toHaveLength(7);
+  expect(tree.filter(p => p.endsWith('.logicx'))).toHaveLength(1);
+  return tree.map(name => {
+    const path = join(root, name);
+    const stat = lstatSync(path);
+    expect(stat.isSymbolicLink()).toBe(false);
+    return [
+      name,
+      stat.mtimeMs,
+      stat.isFile() ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'folder'
+    ];
+  });
+}
 
 test.skip(
   !['existing', 'restart', 'fresh'].includes(scenario || ''),
@@ -24,6 +47,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
 }) => {
   expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
   const fresh = scenario === 'fresh';
+  const before = fresh ? null : projectSnapshot();
   const get = async (url: string) => {
     const response = await request.get(url);
     expect(response.ok(), url).toBeTruthy();
@@ -92,6 +116,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await shot('session');
     await plan.getByRole('button', { name: 'Cancel' }).click();
     expect(commits.filter(p => p.includes('/templates/') || p.includes('/goals/'))).toEqual([]);
+    expect(projectSnapshot()).toEqual(before);
     return;
   }
   await expect(page.locator('[data-studio-setup]')).toBeVisible();
@@ -104,7 +129,16 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   await daw.check();
   await wizard.getByLabel('Primary DAW').selectOption('reaper');
   await shot('daws');
-  await click('Next');
+  if (fresh) {
+    const detected = page.waitForResponse(r => r.url().endsWith('/profile/detect'));
+    await click('Detect again');
+    await detected;
+    await click('Finish later');
+    await expect(wizard).toHaveCount(0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await click('Resume studio setup');
+    await expect(wizard).toContainText('How do you start a song?');
+  } else await click('Next');
   await click('Review template access');
   await expect(page.locator('.home-profile-dialog')).toContainText('ProjectTemplates');
   await shot('review-access');
@@ -158,6 +192,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   expect(saved.profile.studio_draft).toBeUndefined();
   expect(saved.studio_answers.templates.mode).toBe(fresh ? 'scratch' : 'preferred');
   if (fresh) expect(saved.profile.templates).toBeUndefined();
+  else expect(projectSnapshot()).toEqual(before);
   expect(commits.filter(p => p.endsWith('/templates/commit'))).toHaveLength(fresh ? 0 : 1);
   expect(commits.filter(p => p.includes('song-details') || p.includes('/roots/'))).toEqual([]);
 });

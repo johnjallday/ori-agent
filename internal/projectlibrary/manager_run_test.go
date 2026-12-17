@@ -284,6 +284,18 @@ func TestManagerRun_TreeScanRecommendsWorkspaceWithoutCreatingIt(t *testing.T) {
 
 func TestManagerRun_FilesProvenanceCarryingProposalsOncePerScan(t *testing.T) {
 	f := newRunFixture(t)
+	if err := f.file.Update(f.scope.HomeID, func(home *workspace.Workspace) error {
+		state := home.GetAssistantProgramState()
+		state.HomeProfile = &workspace.HomeProfile{SchemaVersion: workspace.HomeProfileSchemaVersion, Revision: 1,
+			DeclaredBy:  workspace.HomeProfileDeclaredBy{PluginID: f.scope.ProviderID, Version: "1.0.0"},
+			Studio:      &workspace.StudioPreferences{Templates: workspace.StudioTemplates{Mode: "scratch"}, Resources: workspace.StudioResources{NoPreference: true}, Goal: workspace.StudioGoal{Text: "Finish vocal harmonies"}},
+			StudioDraft: &workspace.StudioDraft{Goal: &workspace.StudioGoal{Text: "private draft"}},
+		}
+		home.SetAssistantProgramState(state)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	f.chat.steps = []func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error){
 		func(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
 			return callTools(
@@ -316,7 +328,10 @@ func TestManagerRun_FilesProvenanceCarryingProposalsOncePerScan(t *testing.T) {
 		}
 	}
 	prompt := first.SystemPrompt + first.Messages[0].Content
-	for _, leak := range []string{f.tree.root, "Song.rpp", "Single", "Alternates"} {
+	if !strings.Contains(prompt, "Finish vocal harmonies") || !strings.Contains(prompt, "Explicit song choices") {
+		t.Fatalf("missing confirmed preferences: %s", prompt)
+	}
+	for _, leak := range []string{f.tree.root, "Song.rpp", "Single", "Alternates", "private draft"} {
 		if strings.Contains(prompt, leak) {
 			t.Fatalf("prompt leaks %q: %s", leak, prompt)
 		}

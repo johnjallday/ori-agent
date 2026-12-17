@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resumeStep, stalePicks, summaryRows } from './studio-setup.js';
+import { resumeStep, stalePicks, studioButton, summaryRows } from './studio-setup.js';
 import { sessionGoalSuggestion } from './project-library.js';
 
 test('session suggestions never replace a song choice or explicit Manager proposal', () => {
@@ -26,6 +26,27 @@ test('review labels an unavailable pick rather than substituting a new one', () 
   assert.match(rows[1][1], /Unavailable.*Tracking/);
   assert.doesNotMatch(rows[1][1], /Comp/);
   assert.equal(rows[3][1], '3/4');
+});
+
+test('an empty visible DAW set does not hide setup, and a removed DAW invalidates its pick', () => {
+  const view = {
+    read_only: true,
+    studio_read: { app_id: 'primary' },
+    studio_listing: { source: 'profile', projects: [{ key: 'same', name: 'Band' }] }
+  };
+  const host = { replaceChildren() {} };
+  studioButton(host, { view });
+  assert.equal(host.hidden, false);
+  const answers = {
+    daws: { apps: ['primary'] },
+    templates: { picks: [{ key: 'same', use: 'demos' }] },
+    resources: {},
+    workflow: {},
+    goal: {}
+  };
+  assert.match(summaryRows(view, answers)[1][1], /Band/);
+  answers.daws.apps = ['other'];
+  assert.match(summaryRows(view, answers)[1][1], /Unavailable/);
 });
 
 test('an earlier pick is not matched by display name or another catalog entry', () => {

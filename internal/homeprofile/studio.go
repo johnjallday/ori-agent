@@ -1,6 +1,7 @@
 package homeprofile
 
 import (
+	"slices"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -64,11 +65,33 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 	if input.Workflow != nil || input.Confirm {
 		signatures = s.timeSignatures(home)
 	}
-	var listing *workspace.StudioListing
-	app, _ := s.templatesApp(home)
-	if input.Confirm || (input.Templates != nil && len(input.Templates.Picks) > 0) {
-		listing = s.studioListing(home, home.GetAssistantProgramState().GetHomeProfile())
+	state := home.GetAssistantProgramState()
+	profile := state.GetHomeProfile()
+	templates := input.Templates
+	if input.Confirm && profile != nil && profile.StudioDraft != nil {
+		templates = profile.StudioDraft.Templates
 	}
+	if templates == nil || len(templates.Picks) == 0 {
+		return s.saveStudio(owner, id, home, input, signatures, nil)
+	}
+	var view View
+	save := func() error {
+		listing := s.studioListing(home, profile)
+		var saveErr error
+		view, saveErr = s.saveStudio(owner, id, home, input, signatures, listing)
+		return saveErr
+	}
+	if s.deps.WithCatalogLock != nil {
+		err = s.deps.WithCatalogLock(home, save)
+	} else {
+		err = save()
+	}
+	return view, err
+}
+
+func (s *Service) saveStudio(owner, id string, home *workspace.Workspace, input StudioInput, signatures []Option, listing *workspace.StudioListing) (View, error) {
+	app, _ := s.templatesApp(home)
+	linked := home.GetAssistantProgramState().LinkedProjectIDs
 	tie := providerTie(home)
 	action := "studio"
 	if input.Confirm {
@@ -76,7 +99,7 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 	}
 	return s.write(owner, id, input.RequestID, action, input.IfRevision,
 		func(current *workspace.Workspace, profile *workspace.HomeProfile, now time.Time) error {
-			if providerTie(current) != tie {
+			if providerTie(current) != tie || (listing != nil && !slices.Equal(linked, current.GetAssistantProgramState().LinkedProjectIDs)) {
 				return ErrChanged
 			}
 			if input.Confirm {

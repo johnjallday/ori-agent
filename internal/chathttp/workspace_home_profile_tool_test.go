@@ -84,8 +84,9 @@ func profileToolFixture() *workspace.HomeProfile {
 func TestHomeProfileReadTool_OnlyTheBoundManagerReadsTheSameFactsAsItsContext(t *testing.T) {
 	profile := profileToolFixture()
 	profile.StudioDraft = &workspace.StudioDraft{Goal: &workspace.StudioGoal{Text: "unconfirmed goal"}}
+	key := workspace.StudioTemplateKey("profile", profile.Templates.AppID, profile.Templates.Consent, profile.Templates.Items[0])
 	profile.Studio = &workspace.StudioPreferences{
-		Templates: workspace.StudioTemplates{Mode: "preferred", Picks: []workspace.StudioPick{{Key: "catalog-opaque", Use: "string arrangements"}}},
+		Templates: workspace.StudioTemplates{Mode: "preferred", Picks: []workspace.StudioPick{{Key: key, Use: "string arrangements"}, {Key: "catalog-opaque", Use: "private catalog use"}}},
 		Resources: workspace.StudioResources{Items: []string{"kits"}},
 		Goal:      workspace.StudioGoal{Text: "Finish the EP"},
 	}
@@ -133,11 +134,11 @@ func TestHomeProfileReadTool_OnlyTheBoundManagerReadsTheSameFactsAsItsContext(t 
 	if facts.Defaults == nil || facts.Defaults.TempoBPM != 120 || facts.Defaults.TimeSignature != "4/4" || facts.Defaults.Source != "set by the owner" {
 		t.Fatalf("defaults = %s", output)
 	}
-	if facts.Studio == nil || facts.Studio.Goal != "Finish the EP" || len(facts.Studio.TemplateUses) != 1 || facts.Studio.TemplateUses[0] != "string arrangements" {
+	if facts.Studio == nil || facts.Studio.Goal != "Finish the EP" || len(facts.Studio.TemplateUses) != 1 || facts.Studio.TemplateUses[0].Name != "Band Session" || facts.Studio.TemplateUses[0].Use != "string arrangements" {
 		t.Fatalf("confirmed studio: %s", output)
 	}
 	// Nothing beyond the context block: no draft, catalog identity, hidden app, file name or receipt.
-	for _, leak := range []string{"unconfirmed goal", "catalog-opaque", "Ableton", "secret-request", ".RPP", ".RTrackTemplate", "revision", "request"} {
+	for _, leak := range []string{"unconfirmed goal", "catalog-opaque", "private catalog use", "Ableton", "secret-request", ".RPP", ".RTrackTemplate", "revision", "request"} {
 		if strings.Contains(output, leak) {
 			t.Fatalf("the tool leaked %q: %s", leak, output)
 		}

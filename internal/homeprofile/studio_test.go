@@ -2,6 +2,7 @@ package homeprofile
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -36,6 +37,7 @@ func TestStudioStepsAreExplicitAndGrantNothing(t *testing.T) {
 	}
 	for _, bad := range []StudioInput{
 		{Goal: &workspace.StudioGoal{}}, {Goal: &workspace.StudioGoal{Text: "finish", NoPreference: true}},
+		{Goal: &workspace.StudioGoal{Text: strings.Repeat("曲", 180)}},
 		{Workflow: &workspace.StudioWorkflow{Location: "/secret"}}, {Workflow: &workspace.StudioWorkflow{StudioDefaults: workspace.StudioDefaults{TimeSignature: "33 1"}}},
 		{Resources: &workspace.StudioResources{Items: []string{"/read-me"}}}, {Resources: &workspace.StudioResources{}},
 	} {
@@ -51,7 +53,8 @@ func TestStudioPickBindsConsentAndSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := f.service.AtStudioRevision(&v.Revision)
+	rev := v.Revision
+	svc := f.service.AtStudioRevision(&rev)
 	review, err := svc.TemplatesReview(testOwner, testHome, f.requestID())
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +62,11 @@ func TestStudioPickBindsConsentAndSource(t *testing.T) {
 	if len(f.factsCalls) != 1 || f.factsCalls[0] {
 		t.Fatal("review read templates")
 	}
-	v, err = f.commit(review.ReviewID)
+	old := rev - 1
+	if _, err = f.service.AtStudioRevision(&old).TemplatesCommit(t.Context(), testOwner, testHome, f.requestID(), review.ReviewID); !errors.Is(err, ErrChanged) || len(f.factsCalls) != 1 {
+		t.Fatal("stale wizard read", err)
+	}
+	v, err = svc.TemplatesCommit(t.Context(), testOwner, testHome, f.requestID(), review.ReviewID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +100,41 @@ func TestStudioPickBindsConsentAndSource(t *testing.T) {
 	v, err = f.commit(f.review().ReviewID)
 	if err != nil || v.StudioListing.Matches(pick.Templates.Picks) {
 		t.Fatal("revived a revoked pick", err)
+	}
+}
+
+func TestStudioListingWithNoPrimaryAndReplacedFile(t *testing.T) {
+	f, v := templatesFixture(t)
+	v, err := f.studio(v.Revision, StudioInput{DAWs: &workspace.StudioDAWs{Apps: []string{"reaper"}, NoPreference: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() {
+		svc := f.service.AtStudioRevision(&v.Revision)
+		r, err := svc.TemplatesReview(testOwner, testHome, f.requestID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err = svc.TemplatesCommit(t.Context(), testOwner, testHome, f.requestID(), r.ReviewID)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	read()
+	key := v.StudioListing.Projects[1].Key
+	read()
+	if v.StudioListing.Projects[1].Key != key {
+		t.Fatal("unchanged pick invalidated")
+	}
+	f.factsRaw = `{"app":"REAPER","installed":true,"templates_available":true,"templates":[]}`
+	read()
+	if len(v.StudioListing.Projects) != 0 {
+		t.Fatal("expected empty listing")
+	}
+	f.factsRaw = threeTemplates
+	read()
+	if v.StudioListing.Projects[1].Key == key {
+		t.Fatal("replaced file regained the old key")
 	}
 }
 

@@ -110,8 +110,10 @@ type EntryRecord struct {
 	FirstObservedAt  time.Time    `json:"first_observed_at"`
 	LastObservedAt   time.Time    `json:"last_observed_at"`
 	ObservedRevision int64        `json:"observed_revision"`
-	State            string       `json:"state"`
-	NoLongerFoundAt  *time.Time   `json:"no_longer_found_at,omitempty"`
+	// First revision of this continuous appearance, not the annotation identity.
+	PresentSince    int64      `json:"present_since,omitempty"`
+	State           string     `json:"state"`
+	NoLongerFoundAt *time.Time `json:"no_longer_found_at,omitempty"`
 }
 
 // Annotations is the owner's own metadata, kept apart from observations so a

@@ -11,6 +11,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/homeprofile"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -92,6 +93,47 @@ func TestAssistantProfileTemplatesHTTPReviewCommitForget(t *testing.T) {
 		`{"request_id":"commit-2","review_id":"`+review["review_id"].(string)+`"}`)
 	if status != http.StatusConflict || body["code"] != "home_profile_changed" || len(*calls) != 2 {
 		t.Fatalf("stale review = %d %v calls %v", status, body, *calls)
+	}
+}
+
+func TestStudioDeclineNeverCallsTemplateOperation(t *testing.T) {
+	f, calls := templatesHTTPFixture(t)
+	h := f.handler
+	// The general-purpose profile fixture is not a Music Base. Bind the
+	// installed declaration and pinned owner to its actual program identity.
+	music := &f.installed[0]
+	music.Name = "music-project-management"
+	music.WorkspaceSurfaces.Name = music.Name
+	decl := &music.WorkspaceSurfaces.AssistantProgramHomes[0]
+	decl.ID = "music-producer-assistant"
+	if err := f.store.Update(f.home.ID, func(home *workspace.Workspace) error {
+		state := home.GetAssistantProgramState()
+		state.Key.PluginID, state.Key.ProgramID = music.Name, decl.ID
+		state.HomeProvider.PluginID, state.HomeProvider.ProgramID = music.Name, decl.ID
+		state.HomeProvider.DeclarationDigest = projecttemplates.AssistantProgramHomeDigest(*decl)
+		home.SetAssistantProgramState(state)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.view(h.DetectAssistantProfile, http.MethodPost, `{"request_id":"detect","studio_revision":0}`)
+	f.view(h.SaveStudioSetup, http.MethodPost, `{"request_id":"daws","if_revision":1,"daws":{"apps":["reaper"],"primary":"reaper"}}`)
+	code, r := f.call(h.ReviewAssistantProfileTemplates, http.MethodPost, f.home.ID, `{"request_id":"decline","studio_revision":2}`)
+	if code != http.StatusOK || r["consented"] != false {
+		t.Fatal(code, r)
+	}
+	for _, body := range []string{
+		`{"request_id":"scratch","if_revision":2,"templates":{"mode":"scratch"}}`,
+		`{"request_id":"kits","if_revision":3,"resources":{"items":["kits"]}}`,
+		`{"request_id":"workflow","if_revision":4,"workflow":{"no_preference":true}}`,
+		`{"request_id":"goal","if_revision":5,"goal":{"no_preference":true}}`,
+		`{"request_id":"confirm","if_revision":6,"confirm":true}`,
+	} {
+		f.view(h.SaveStudioSetup, http.MethodPost, body)
+	}
+	v := f.view(h.GetAssistantProfile, http.MethodGet, "")
+	if v.Profile.Templates != nil || v.StudioAnswers == nil || len(*calls) != 1 || (*calls)[0] != `reaper-plugin {"include_templates":false}` {
+		t.Fatal("unexpected facts operation or consent", *calls, v.Profile)
 	}
 }
 

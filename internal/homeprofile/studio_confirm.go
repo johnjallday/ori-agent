@@ -33,6 +33,12 @@ func confirmStudio(p *workspace.HomeProfile, appID string, listing *workspace.St
 			app.ConfirmedAt = nil
 		}
 	}
+	// A manually added row isn't a detection. Retain only real sightings,
+	// explicit exclusions and rows still needed by the owner or a listing.
+	p.Apps = slices.DeleteFunc(p.Apps, func(a workspace.HomeProfileApp) bool {
+		return !a.Hidden && !a.Detected && a.DetectedAt == nil && !slices.Contains(d.DAWs.Apps, a.ID) &&
+			(p.Templates == nil || p.Templates.AppID != a.ID || p.Templates.ReadAt == nil)
+	})
 	sortByToolTable(p.Apps)
 	if _, _, err := applyAppEdits(p, FieldsInput{ConfirmApps: d.DAWs.Apps}, now); err != nil {
 		return err

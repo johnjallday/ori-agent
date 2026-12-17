@@ -54,6 +54,28 @@ func TestStudioConfirmationUsesCanonicalRowsAndOnlyConfirmedIntent(t *testing.T)
 	}
 }
 
+func TestStudioRemovedManualAppIsNotADetection(t *testing.T) {
+	f := newFixture(t)
+	var v View
+	for _, in := range []StudioInput{
+		{DAWs: &workspace.StudioDAWs{Apps: []string{"pro-tools"}, Primary: "pro-tools"}},
+		{Templates: &workspace.StudioTemplates{Mode: "none"}},
+		{Resources: &workspace.StudioResources{NoPreference: true}},
+		{Workflow: &workspace.StudioWorkflow{NoPreference: true}},
+		{Goal: &workspace.StudioGoal{NoPreference: true}}, {Confirm: true},
+		{DAWs: &workspace.StudioDAWs{NoPreference: true}}, {Confirm: true},
+	} {
+		var err error
+		v, err = f.studio(v.Revision, in)
+		if err != nil {
+			t.Fatal(in, err)
+		}
+	}
+	if len(v.Profile.Apps) != 0 || strings.Contains(strings.Join(workspace.RenderHomeProfilePromptLines(v.Profile), " "), "Pro Tools") {
+		t.Fatal("manual selection became a detection")
+	}
+}
+
 func TestStudioConfirmationRechecksTemplateAndNeverRestoresConsent(t *testing.T) {
 	f, v := templatesFixture(t)
 	v, err := f.commit(f.review().ReviewID)
@@ -73,12 +95,17 @@ func TestStudioConfirmationRechecksTemplateAndNeverRestoresConsent(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	f.service.deps.CatalogTemplates = func(*workspace.Workspace) *workspace.StudioListing {
-		return &workspace.StudioListing{Source: "catalog", Projects: []workspace.StudioOption{{Key: "catalog-different", Name: "Band Session"}}}
+	// A publication while waiting to save must be seen under the catalog lock.
+	f.service.deps.WithCatalogLock = func(_ *workspace.Workspace, save func() error) error {
+		f.service.deps.CatalogTemplates = func(*workspace.Workspace) *workspace.StudioListing {
+			return &workspace.StudioListing{Source: "catalog", Projects: []workspace.StudioOption{{Key: "catalog-different", Name: "Band Session"}}}
+		}
+		return save()
 	}
 	if _, err = f.studio(v.Revision, StudioInput{Confirm: true}); !errors.Is(err, ErrChanged) {
 		t.Fatal("substituted catalog", err)
 	}
+	f.service.deps.WithCatalogLock = nil
 	f.service.deps.CatalogTemplates = nil
 	v, err = f.service.TemplatesForget(testOwner, testHome, f.requestID())
 	if err != nil {

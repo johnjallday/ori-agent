@@ -166,17 +166,17 @@ func (r *ManagerRunner) AskReading(ctx context.Context, homeID, note string) (Pr
 	done := r.liveTurn(scope, run.ScanID)
 	go func() {
 		defer done()
-		r.readNow(scope, authority, chat, model, run.ScanID, uncovered, guidance, note)
+		r.readNow(scope, authority, chat, model, run.ScanID, uncovered, guidance, note, current.GetHomeProfile().StudioRecommendationContext())
 	}()
 	return run, nil
 }
 
 // readNow is the asked read itself, after its receipt was claimed.
 func (r *ManagerRunner) readNow(scope Scope, authority ManagerAuthority, chat ManagerChat, model, readID string,
-	uncovered int, guidance, note string) {
+	uncovered int, guidance, note, studio string) {
 	ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
 	defer cancel()
-	spent := &turnSpend{rules: r.rulesForTurn(scope.HomeID)}
+	spent := &turnSpend{rules: r.rulesForTurn(scope.HomeID), studio: studio}
 	authority.Run = ManagerRunContext{ScanID: readID, Model: model}
 	logger.Info("Library Manager is asked for a reading", logger.Fields{"home_id": scope.HomeID, "read_id": readID, "candidates": uncovered})
 	status, reason, _ := r.turn(ctx, authority, chat, model, managerAskPrompt(uncovered, guidance, note), spent)

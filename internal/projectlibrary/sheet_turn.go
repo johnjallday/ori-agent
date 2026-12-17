@@ -218,7 +218,7 @@ func (r *ManagerRunner) writeBriefAfterFill(ctx context.Context, scope Scope, fi
 	authority.Run = ManagerRunContext{ScanID: scanID, Model: model, Brief: true}
 	turnCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	spent := &turnSpend{rules: rules}
+	spent := &turnSpend{rules: rules, studio: state.GetHomeProfile().StudioRecommendationContext()}
 	status, reason, _ := r.turn(turnCtx, authority, chat, model, r.briefPrompt(doc, state), spent)
 	logger.Info("Library Manager brief after a fill", logger.Fields{"home_id": scope.HomeID, "scan_id": scanID, "fill_id": fillID,
 		"status": status, "reason": reason, "tokens": spent.tokens})

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -41,29 +42,66 @@ func (h *Handler) HomeProfiles() *homeprofile.Service {
 		TemplatesApp:     h.homeProfileTemplatesApp,
 		ReadFacts:        h.homeProfileReadFacts,
 		CatalogTemplates: h.homeStudioCatalog,
+		WithCatalogLock:  h.withStudioCatalogLock,
 	})
 }
 
 // Resolve the Studio from the owner's Base, never from a submitted ID.
-func (h *Handler) homeStudioCatalog(home *workspace.Workspace) *workspace.StudioListing {
-	unavailable := &workspace.StudioListing{Source: "catalog", Unavailable: true}
+func (h *Handler) homeStudioIDs(home *workspace.Workspace) ([]string, error) {
 	installed, err := h.installedPluginLister.List()
 	if err != nil {
-		return unavailable
+		return nil, err
 	}
 	rows, err := resourceWorkspaceSummaries(workspace.NewAssistantProgramStore(h.workspaceTaskStore), installed, home, home.GetAssistantProgramState())
 	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, row := range rows {
+		if row.Workspace != nil {
+			ids = append(ids, row.Workspace.ID)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), nil
+}
+
+func (h *Handler) withStudioCatalogLock(home *workspace.Workspace, save func() error) error {
+	ids, err := h.homeStudioIDs(home)
+	if err != nil {
+		return homeprofile.ErrChanged
+	}
+	if len(ids) == 0 {
+		return save()
+	}
+	catalogs := h.ResourceCatalogs()
+	if catalogs == nil {
+		return homeprofile.ErrChanged
+	}
+	return catalogs.WithProfileLock(home.OwnerUserID, home.ID, ids, save)
+}
+
+func (h *Handler) homeStudioCatalog(home *workspace.Workspace) *workspace.StudioListing {
+	unavailable := &workspace.StudioListing{Source: "catalog", Unavailable: true}
+	ids, err := h.homeStudioIDs(home)
+	if err != nil {
 		return unavailable
 	}
-	for _, row := range rows {
-		if row.Workspace == nil {
-			continue
+	var keep []workspace.StudioPick
+	if profile := home.GetAssistantProgramState().GetHomeProfile(); profile != nil {
+		if profile.Studio != nil {
+			keep = append(keep, profile.Studio.Templates.Picks...)
 		}
+		if draft := profile.StudioDraft; draft != nil && draft.Templates != nil {
+			keep = append(keep, draft.Templates.Picks...)
+		}
+	}
+	for _, id := range ids {
 		catalogs := h.ResourceCatalogs()
 		if catalogs == nil {
 			return unavailable
 		}
-		listing, err := catalogs.ProfileTemplates(home.OwnerUserID, home.ID, row.Workspace.ID)
+		listing, err := catalogs.ProfileTemplates(home.OwnerUserID, home.ID, id, keep...)
 		if err != nil {
 			return unavailable
 		}
