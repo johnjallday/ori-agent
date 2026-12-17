@@ -454,7 +454,10 @@ without the command prints its usage, as for any command it does not know.
 
 `wt map go <name>` plans and starts the free PRs of a map. A person runs it; it
 asks once, then stays in the foreground until each PR it took on is started,
-stopped or given up with a reason. It runs `wt start` itself, so a planner needs
+stopped or given up with a reason. At most three PRs of a map are under way at
+once; run it again for the rest. Ctrl-C ends the wait: planners go on and save
+their lists, nothing more starts, and the next run goes on from there. It runs
+`wt start` itself and answers that command's confirmation, so a planner needs
 no permission to start anything. Planners open in Herdr.app, where `wt start`
 puts builders, so Herdr.app must be running; the planner of `wt plan` still
 opens in the Herdr CLI. Three things in Ori are read by it, and the same

@@ -43,40 +43,51 @@ separate handoff action starts implementation.
 map_). The bootstrap prompt names the map file, the PR number and the feature.
 Write the task list for that one PR, and nothing else.
 
-The person agreed the map, and that is the `Go` for this task list: do not
-present it or wait for approval. Nobody is there to answer, so ask nothing. A
-choice the builder can make from the code is not a question; write it as
-`Settle first` or leave it to the builder.
+The person agreed the map and confirmed this run, and that is the `Go` for this
+task list: do not present it or wait for approval. Nobody is there to answer, so
+ask nothing. A choice the builder can make from the code is not a question;
+write it as `Settle first` or leave it to the builder.
 
-1. Read the PR's entry, the rest of the map for what its other PRs own, and the
-   code in `ori-agent-dev` as it is now. The entry says what was agreed; the
-   code says whether it still fits.
+1. Find the PR's entry by its feature, not by its number: the map may have been
+   renumbered since the launch. Read it, the rest of the map for what its other
+   PRs own, and the code in `ori-agent-dev` as it is now. The entry says what was
+   agreed; the code says whether it still fits.
 2. Write `tasks/tasks-<feature>.md`, under the entry's feature name, by the
    rules of _Part 2: Task list_. **You get** and **In** give the outcomes,
    **Out** the non-goals, and **Check** the acceptance demo. There is no PRD and
    no Issue. Name the configured primary as the `Implementation agent` unless
    the entry names another, and never `worktree-only`. Do not edit the map.
 3. A starter with the `ori-devflow: planning-starter` marker is already in that
-   file. Keep the marker in every draft you save. Make the save that removes it
-   complete, and the last thing you do: the builder starts from the file as soon
-   as the marker is gone, and later edits never reach it.
+   file. Keep the marker and the `PR map:` line in every draft you save.
+4. Read the file again right before every save. When it is gone, has no marker,
+   or differs from what you last read or saved, somebody else has taken it over:
+   save nothing and end. `tasks/` is not in Git, so their list could not be
+   brought back.
+5. Make the save that removes the marker complete, and the last thing you do: the
+   builder starts from the file as soon as the marker is gone, and later edits
+   never reach it. No line of the final list begins with `Stopped: `, which would
+   keep it from starting.
 
 Do not write a task list when a person would have to decide something first.
 Stop when:
 
+- the map has no entry with your feature any more;
 - the entry no longer fits the code: the work is already there, what it builds
   on is missing or changed, or it does not fit one PR;
 - the entry leaves open what a person would get, and the code does not settle it;
-- the note after **Needs** names something that is not in place, or you cannot
-  tell whether it is;
-- the PR needs work in another repository, or you cannot tell whether it does. A
-  paired plugin the entry names is the one exception (_Cross-repository
-  contract_);
-- the PR needs real work in a file that another unmerged PR of the map touches,
-  and its **Touches** does not say so.
+- the note after **Needs** names something that is not in place, or that you
+  cannot check and the entry does not call done;
+- the PR needs work in another repository, a paired plugin included, or you
+  cannot tell whether it does. `wt map go` confirms `wt start` by itself, so no
+  person would see which other repository the builder may write to;
+- the PR needs real work in a file where another PR of the map will do real work
+  too, as that PR's whole entry reads. It is no reason to stop when one of the
+  two needs the other, when the other has merged, or when both list the file in
+  **Touches**: then `wt map` keeps them apart.
 
-To stop, keep the starter and its marker, add one line directly under the marker
-with the reason in one sentence, and end:
+To stop, keep the whole starter, add one line directly under the marker with the
+reason in one sentence, and end. The reason says what a person has to settle.
+Here the rest of the starter is left out:
 
 ```text
 # Tasks: reading-list-share
@@ -86,9 +97,12 @@ Stopped: PR 1 saves pages per browser, so there is no list on the server to shar
 ```
 
 `wt map go` and `wt map` show that reason to the person. The PR stays stopped
-until they remove the line. The example is a fixture both repositories test
-against (`internal/workspaceplan/testdata/devtools-map-planner-stopped.md`), so
-change the two together.
+until they remove the line. The next planner knows only the map and the code, so
+they first write the answer into the PR's entry; then the next `wt map go` plans
+it again. Or they replace the file with a task list of their own, which
+`wt map go` starts. The example is a fixture both repositories test against
+(`internal/workspaceplan/testdata/devtools-map-planner-stopped.md`), so change
+the two together.
 
 Never implement, create a branch or worktree, or run `wt start` or `wt map go`.
 The `wt map go` that launched you starts the builder, after checking again that
@@ -340,15 +354,22 @@ are words of the command.
 
 Saving a map starts nothing. Each PR is still planned, started and opened as its
 own feature: one at a time, or with `wt map go <name>`, which a person runs to
-plan and start every PR that is free, at most three at once. Agreeing the map is
-then the `Go` for each PR's task list, so say that when you present it: what an
-entry leaves open, a planner decides or stops on (_Map planning mode_).
+plan and start the PRs that are free. At most three PRs of a map are under way
+at once; the person runs it again for the rest. The agreed map, and the yes to
+that command's one question, are then the `Go` for each task list. Tell the
+person so when you present a map, and also when you save one they agreed before,
+such as in a workshop: nobody shows them the lists, and what an entry leaves
+open, a planner decides or stops on (_Map planning mode_).
+
 `wt map <name>` works out where each PR stands, so never write progress into the
-map.
+map. The answer to a planner that stopped is not progress: it belongs in the
+PR's entry.
 
 Every PR in a map is an Ori PR into `dev`. Work that merges in another
 repository gets no section, because its merge would never show. Name it in the
-note after **Needs** of the PR that waits for it.
+note after **Needs** of the PR that waits for it, and say there when it is done.
+A PR that itself needs work in another repository is planned by hand: a planner
+of `wt map go` stops on it.
 
 Follow this example. It is the fixture both repositories test against
 (`internal/workspaceplan/testdata/devtools-pr-map.md`), so change the two
@@ -442,8 +463,10 @@ number and is already open or being built. Otherwise it is free to start.
 Between two PRs that have not started, only the lower number holds the other,
 even when the higher one already has a task list.
 
-`wt map go` never plans or starts the same feature twice, even after its branch
-is gone. To have such a PR done again, give it a new `Feature: ` name in the map.
+`wt map go` never starts the same feature twice, even after its branch is gone,
+and never takes up a feature again whose planning file and branch are both gone.
+To have such a PR done again, give it a new `Feature: ` name in the map. A
+stopped PR keeps its name: remove the `Stopped: ` line, not the file.
 
 ## Companion dependency assessment
 
@@ -988,8 +1011,9 @@ Never override cancellation, authorization, or a spending limit to keep running.
 Do not invent a per-group stopping point or treat a normal model response ending
 as proof that the assigned work is finished.
 
-In planning-only mode and in map planning mode, saving the task list ends the
-session's assigned work. Do not cross the worktree boundary.
+In planning-only mode, saving the approved task list ends the session's assigned
+work. In map planning mode, the save that removes the marker ends it, or the
+`Stopped: ` line; a draft does not. Do not cross the worktree boundary.
 
 ### PR readiness gate
 
