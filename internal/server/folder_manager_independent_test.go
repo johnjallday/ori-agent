@@ -41,7 +41,7 @@ func TestIndependentFolderManager_RecoverAndMoveWithoutRepeatingHire(t *testing.
 			review := reviewEditedInbox(t, f, build, false)
 			url := "/api/workspaces/build-sessions/" + build["id"].(string)
 			point := map[string]any{"x": 856, "y": 456}
-			request := map[string]any{"version": build["version"], "review_revision": review["review_revision"], "position": point}
+			request := map[string]any{"version": build["version"], "review_revision": review["review_revision"], "position": point, "layout_revision": 0}
 			for _, action := range []string{"janitor-prepare", "janitor-review"} {
 				if status, _ := f.call(t, http.MethodPost, url+"/"+action, map[string]any{"version": build["version"]}); status < 400 {
 					t.Fatal("manager draft admitted by Filing")
@@ -61,6 +61,11 @@ func TestIndependentFolderManager_RecoverAndMoveWithoutRepeatingHire(t *testing.
 				t.Fatalf("lost acceptance: %v", result)
 			}
 			id := result["workspace_id"].(string)
+			offerID := build["placement_source"].(map[string]any)["offer_id"].(string)
+			source, err := f.builder.personalAssistantFolderDigest.StoredOffer(t.Context(), "local", offerID)
+			if err != nil || (source.Outcome == nil) != unavailable {
+				t.Fatal("source must keep a position-only recovery path until layout is saved")
+			}
 			ws, err := f.builder.workspaceFileStore.Get(id)
 			if err != nil || !ws.IsAnchored() || len(ws.DirectoryReferences) != 1 || ws.DirectoryReferences[0].Path != canonicalFolderPath(t, root) || ws.EntryAgentName() != "Paper Manager" || ws.Name != "Receipts" || len(ws.AgentInstances) != 1 || len(ws.Tasks) != 0 || len(ws.MCPBindings) != 1 || ws.MCPBindings[0].Enabled || !ws.MCPBindings[0].ExplicitAccess || ws.HasInstalledCapability("file-janitor") {
 				t.Fatalf("unexpected workspace: %+v %v", ws, err)
@@ -78,6 +83,10 @@ func TestIndependentFolderManager_RecoverAndMoveWithoutRepeatingHire(t *testing.
 			layout, err = service.Load(t.Context(), "local")
 			if err != nil || status != 200 || replay["workspace_id"] != id || layout.Positions[id].X != 920 || len(f.builder.workspaceFileStore.CachedWorkspaces()) != before+1 || len(f.builder.st.ListAgents()) != profiles+1 {
 				t.Fatal("replay duplicated a hire or overwrote the repaired position")
+			}
+			source, err = f.builder.personalAssistantFolderDigest.StoredOffer(t.Context(), "local", offerID)
+			if err != nil || source.Outcome == nil || source.Outcome.WorkspaceID != id {
+				t.Fatal("position repair did not resolve the original source")
 			}
 			entries, err := os.ReadDir(root)
 			if err != nil || len(entries) != 1 || entries[0].Name() != "invoice.pdf" {
@@ -120,6 +129,56 @@ func TestIndependentFolderManager_ProtectedAliasAndReplacedSelectionCannotGrantA
 	}
 	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
 		t.Fatal("replacement was modified")
+	}
+}
+
+func TestIndependentFolderManager_QuickSetupLinksOnlySelectedFolders(t *testing.T) {
+	f := withoutFiling(t)
+	for _, name := range []string{"Documents", "Desktop", "Downloads"} {
+		if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, agents := len(f.builder.workspaceFileStore.CachedWorkspaces()), len(f.builder.st.ListAgents())
+	// The real Quick setup route requires completed onboarding and a local,
+	// same-origin browser request, not httptest's default remote address.
+	mux := f.handler
+	f.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.RemoteAddr = "127.0.0.1:54321"
+		r.Header.Set("Origin", "http://localhost")
+		mux.ServeHTTP(w, r)
+	})
+	if status, _ := f.call(t, http.MethodPost, "http://localhost/api/onboarding/skip", nil); status != http.StatusOK {
+		t.Fatalf("onboarding: %d", status)
+	}
+	const route = "http://localhost/api/personal-assistant/everyday-folders"
+	status, review := f.call(t, http.MethodPost, route, map[string]string{"action": "review", "hq": f.hqID})
+	if status != http.StatusOK {
+		t.Fatalf("review: %d %v", status, review)
+	}
+	selected := map[string]any{}
+	for _, item := range review["folders"].([]any) {
+		row := item.(map[string]any)
+		if key := row["key"].(string); key == "documents" || key == "desktop" {
+			selected[key] = row["review"]
+		}
+	}
+	status, result := f.call(t, http.MethodPost, route, map[string]any{"action": "setup", "hq": f.hqID, "selected": selected})
+	if status != http.StatusOK || len(f.builder.workspaceFileStore.CachedWorkspaces()) != before+2 || len(f.builder.st.ListAgents()) != agents {
+		t.Fatalf("expected only two links: %d %v (review: %v)", status, result, review)
+	}
+	for _, item := range result["folders"].([]any) {
+		row := item.(map[string]any)
+		if _, ok := selected[row["key"].(string)]; !ok {
+			if row["workspace_id"] != nil {
+				t.Fatal("unselected folder was connected")
+			}
+			continue
+		}
+		ws, err := f.builder.workspaceFileStore.Get(row["workspace_id"].(string))
+		if err != nil || !ws.IsAnchored() || len(ws.DirectoryReferences) != 1 || ws.DirectoryReferences[0].Path != row["path"] || len(ws.Tasks) != 0 || len(ws.AgentInstances) != 0 || len(ws.MCPBindings) != 1 || !ws.MCPBindings[0].ExplicitAccess || ws.MCPBindings[0].Enabled {
+			t.Fatalf("unexpected setup effects: %+v %v", ws, err)
+		}
 	}
 }
 

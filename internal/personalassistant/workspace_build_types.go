@@ -623,7 +623,7 @@ func validateBuildSession(session WorkspaceBuildSession) error {
 			!placementReference(ref.OperationID) || !placementReference(ref.WorkspaceID) || ref.BuildVersion < 1 ||
 			!buildPreparationDigest(ref.ReviewDigest) || !buildPreparationDigest(ref.RootDigest) ||
 			(ref.Position != nil && !ref.Position.InSafeRange()) ||
-			(session.Status != WorkspaceBuildPreparing && (session.Status != WorkspaceBuildCreated || session.CreatedWorkspaceID != ref.WorkspaceID)) {
+			(session.Status != WorkspaceBuildPreparing && session.Status != WorkspaceBuildAbandoned && (session.Status != WorkspaceBuildCreated || session.CreatedWorkspaceID != ref.WorkspaceID)) {
 			return fmt.Errorf("%w: invalid manager creation receipt", ErrWorkspaceBuildInvalid)
 		}
 	} else if session.Preparation != nil {

@@ -362,6 +362,15 @@ func (h *Handler) respondBuildSession(ctx context.Context, w http.ResponseWriter
 	if session != nil {
 		userID := h.workspaceBuildUserID(ctx)
 		public := *session
+		// Surface SQL acceptance even if a process stopped before mirroring it
+		// in the draft. The next status read reconciles the same operation.
+		if session.PlacementSource != nil && session.ManagerCreation == nil && session.Draft.Blank {
+			if id, err := h.acceptedCreationForBuild(ctx, userID, session.ID); err == nil && id != "" {
+				if op, err := h.readWorkspaceCreationOperation(ctx, userID, id); err == nil {
+					public.ManagerCreation = managerAcceptance(op, session)
+				}
+			}
+		}
 		public.Staffing = session.Staffing.Public()
 		public.SelectedStaffing = nil // private source witnesses never leave the host
 		built := buildSessionView{

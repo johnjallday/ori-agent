@@ -15273,6 +15273,8 @@ const sessionManager = {
       if (this.workspaceBuild !== build) return;
       placement.saving = false;
       placement.positionFailed = !saved;
+      if (saved && this.isFolderManagerBuild(build.session))
+        await this.readInboxWorkspacePreparation(build);
       placement.message = saved
         ? 'The requested map position is now saved.'
         : 'Setup is complete; the requested position is still not saved. Open Map and retry when that point is available. Only layout was retried.';
@@ -15418,7 +15420,7 @@ const sessionManager = {
           // point again; this is neither consent nor a material draft edit.
           placement.candidate = { x: point.x, y: point.y };
         },
-        onConfirm: async (token, point) => {
+        onConfirm: async (token, point, layoutRevision) => {
           if (!editable() || token !== placement.token) return false;
           if (
             placement.dirty ||
@@ -15432,6 +15434,7 @@ const sessionManager = {
             return false;
           }
           placement.candidate = { x: point.x, y: point.y };
+          placement.layoutRevision = layoutRevision;
           window.OriCreationTransition?.dispatch?.(placement.transition);
           await this.confirmWorkspaceBuildPreparation();
           if (this.workspaceBuild !== build) return true;
@@ -20127,7 +20130,10 @@ const sessionManager = {
     let refusedBeforeAcceptance = false;
     try {
       const manager = this.isFolderManagerBuild(build.session);
-      if (manager && build.placement?.candidate) request.position = build.placement.candidate;
+      if (manager && build.placement?.candidate) {
+        request.position = build.placement.candidate;
+        request.layout_revision = build.placement.layoutRevision;
+      }
       const result = manager
         ? await this.workspaceBuildApi().managerConfirm(build.session.id, request)
         : await this.workspaceBuildApi().janitorPrepare(build.session.id, request);

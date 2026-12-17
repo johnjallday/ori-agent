@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/pathselection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -208,7 +208,7 @@ func rootTestService(t *testing.T) (*Roots, Scope, *workspace.FileStore, *testRo
 		t.Fatalf("provider availability lost: %+v %v", stored.GetAssistantProgramState(), getErr)
 	}
 	picker := &testRootPicker{chosen: true}
-	service := NewRoots(NewStore(file), picker, pathselection.NewStore(), filejanitor.RootGuards{})
+	service := NewRoots(NewStore(file), picker, pathselection.NewStore(), folderpath.RootGuards{})
 	return service, scope, file, picker
 }
 

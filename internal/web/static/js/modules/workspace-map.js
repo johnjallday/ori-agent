@@ -11794,7 +11794,11 @@
     state.submitting = true;
     updatePlacementPresentation(container);
     Promise.resolve(
-      state.onConfirm(state.token, { x: state.candidate.x, y: state.candidate.y })
+      state.onConfirm(
+        state.token,
+        { x: state.candidate.x, y: state.candidate.y },
+        layoutState.revision
+      )
     ).then(
       function (accepted) {
         // A stale draft can refuse the confirmation. Put the Map back into a

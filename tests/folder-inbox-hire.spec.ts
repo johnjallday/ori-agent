@@ -114,6 +114,8 @@ test('hire, reload and review are inert; only Build grants Filing and scans the 
   expect((await status()).applies).toBe(false);
   expect(existsSync(join(root, 'Filed'))).toBe(false);
   await card.screenshot({ path: info.outputPath('assistant-inbox-build.png') });
+  await card.locator('#fileJanitorReviewMonitoring').check();
+  await expect(card.locator('#fileJanitorReviewMonitoring')).toBeChecked();
   const post = page.waitForResponse(
     r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/prepare-review')
   );
@@ -131,9 +133,16 @@ test('hire, reload and review are inert; only Build grants Filing and scans the 
   const saved = (await get(page, `${api}/file-janitor/setup-review`)).review;
   expect(saved.state).toBe('prepared');
   expect(saved.result.eligible_count).toBe(25);
+  expect(saved.monitoring).toBe(true);
+  expect(Date.parse((await status()).settings.automation_approved_at)).toBeGreaterThan(0);
+  // False is omitted by the existing settings codec.
+  expect(Boolean((await status()).settings.paused)).toBe(false);
   const pause = await page.request.post(`${api}/downloads-janitor/pause`, { data: { paused: true } });
   expect(pause.ok(), await pause.text()).toBeTruthy();
   expect((await status()).settings.paused).toBe(true);
+  const resume = await page.request.post(`${api}/file-janitor/pause`, { data: { paused: false } });
+  expect(resume.ok(), await resume.text()).toBeTruthy();
+  expect(Boolean((await status()).settings.paused)).toBe(false);
   const batches = await get(page, `${api}/file-janitor/batches?summary_only=true`);
   expect(batches.batches.map((batch: { id: string }) => batch.id)).toEqual([saved.result.batch_id]);
 });

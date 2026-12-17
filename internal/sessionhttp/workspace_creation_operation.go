@@ -383,14 +383,23 @@ func (h *Handler) acceptWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 		return false
 	}
 	claim := func() error {
-		result, err := h.store.DB().ExecContext(r.Context(), `UPDATE workspace_creation_operations SET state='accepted',updated_at=CURRENT_TIMESTAMP
+		// Keep an acceptance witness in the journal until completion. A crash
+		// before the build sidecar is written must not orphan the only receipt.
+		if op.manager != nil {
+			witness, err := json.Marshal(op.manager.receipt)
+			if err != nil {
+				return err
+			}
+			op.Response = string(witness)
+		}
+		result, err := h.store.DB().ExecContext(r.Context(), `UPDATE workspace_creation_operations SET state='accepted',response_json=?,updated_at=CURRENT_TIMESTAMP
 			WHERE id=? AND owner_user_id=? AND request_digest=? AND state='reviewed'
 			AND (?=0 OR NOT EXISTS (SELECT 1 FROM workspace_creation_operations other
 				WHERE other.owner_user_id=? AND other.id<>? AND other.state IN ('accepted','complete','reconciliation_required')
 				AND json_extract(other.request_json,'$.build_session_id')=?
 				AND json_extract(other.request_json,'$.build_review_version')>0))
 			AND (?='' OR (EXISTS (SELECT 1 FROM assistant_hire_proposals p WHERE p.id=? AND p.user_id=? AND p.conversation_id=? AND p.state='workspace_draft')
-			AND NOT EXISTS (SELECT 1 FROM workspace_creation_operations other WHERE other.owner_user_id=? AND other.id<>? AND other.state IN ('accepted','complete','reconciliation_required') AND json_extract(other.request_json,'$.hire_proposal_id')=?)))`, op.ID, op.Owner, op.Digest,
+			AND NOT EXISTS (SELECT 1 FROM workspace_creation_operations other WHERE other.owner_user_id=? AND other.id<>? AND other.state IN ('accepted','complete','reconciliation_required') AND json_extract(other.request_json,'$.hire_proposal_id')=?)))`, op.Response, op.ID, op.Owner, op.Digest,
 			req.BuildReviewVersion, op.Owner, op.ID, req.BuildSessionID, req.HireProposalID, req.HireProposalID, op.Owner, req.ProposalConversationID, op.Owner, op.ID, req.HireProposalID)
 		if err != nil {
 			return err
@@ -469,10 +478,14 @@ func (h *Handler) finishWorkspaceCreationOperation(ctx context.Context, op *work
 			return nil
 		}
 	}
+	response := recorder.Body.String()
+	if op.manager != nil && state == "reconciliation_required" {
+		response = op.Response // interrupted acceptance, not a successful create response
+	}
 	err := h.store.DB().InTransaction(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE workspace_creation_operations
 		SET state=?,response_status=?,response_json=?,documents_witness=?,updated_at=CURRENT_TIMESTAMP
-		WHERE id=? AND owner_user_id=? AND state=?`, state, recorder.Code, recorder.Body.String(), op.documentsWitness, op.ID, op.Owner, prior)
+		WHERE id=? AND owner_user_id=? AND state=?`, state, recorder.Code, response, op.documentsWitness, op.ID, op.Owner, prior)
 		if err != nil || state != "complete" {
 			return err
 		}

@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 )
 
 type detectFixture struct {
 	home, appData, data, workspaces string
-	guards                          filejanitor.RootGuards
+	guards                          folderpath.RootGuards
 }
 
 // newDetectFixture lays out a temporary home with Ori's data directory and
@@ -36,7 +36,7 @@ func newDetectFixture(t *testing.T) detectFixture {
 			t.Fatal(err)
 		}
 	}
-	f.guards = filejanitor.RootGuards{HomeDir: f.home, DataDir: f.data, WorkspaceRoot: f.workspaces}
+	f.guards = folderpath.RootGuards{HomeDir: f.home, DataDir: f.data, WorkspaceRoot: f.workspaces}
 	return f
 }
 

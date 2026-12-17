@@ -111,14 +111,21 @@ func (s *Store) LoadSettings(workspaceID string) (JanitorSettings, error) {
 	return s.loadSettings(workspaceID, false)
 }
 
-// ActiveRoot reads durable ownership even if the service isn't running. Unlike
-// setup repair, a conflicting grant check cannot treat corrupt state as free.
-func (s *Store) ActiveRoot(workspaceID string) (string, error) {
+// ReservedRoots includes in-progress access changes. A grant can already have
+// installed a binding before setup finishes, even while the service is offline.
+func (s *Store) ReservedRoots(workspaceID string) ([]string, error) {
 	settings, err := s.loadSettings(workspaceID, true)
-	if err != nil || !settings.IsSetUp() {
-		return "", err
+	if err != nil {
+		return nil, err
 	}
-	return settings.RootPath, nil
+	var roots []string
+	if settings.IsSetUp() {
+		roots = append(roots, settings.RootPath)
+	}
+	if pending := settings.PendingFolderGrant; pending != nil {
+		roots = append(roots, pending.RootPath)
+	}
+	return roots, nil
 }
 
 func (s *Store) loadSettings(workspaceID string, strict bool) (JanitorSettings, error) {
@@ -151,7 +158,11 @@ func (s *Store) loadSettings(workspaceID string, strict bool) (JanitorSettings, 
 		return JanitorSettings{}, fmt.Errorf("%w: record is for %s", ErrWorkspaceMismatch, id)
 	}
 	stored.WorkspaceID = workspaceID
-	return stored.Normalize(), nil
+	normalized := stored.Normalize()
+	if strict && stored.PendingFolderGrant != nil && normalized.PendingFolderGrant == nil {
+		return JanitorSettings{}, ErrInvalidSettings
+	}
+	return normalized, nil
 }
 
 // SaveSettings validates and atomically persists the workspace's settings.

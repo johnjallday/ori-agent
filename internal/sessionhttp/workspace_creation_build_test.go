@@ -100,6 +100,21 @@ func TestWorkspaceCreationBuild_AttachedSourceIsInertUntilExactConsentAndObserve
 	}
 }
 
+func TestWorkspaceCreationBuild_DistinctAnchorDoesNotDropAttachedFolder(t *testing.T) {
+	f, material, folders := attachedCreationFixture(t, true)
+	anchor := canonicalAnchorTestDir(t)
+	material["anchor_path"] = anchor
+	id, digest := reviewCreationOperation(t, f.handler, material)
+	w, body := creationOperationRequest(t, f.handler, http.MethodPost, "/"+id+"/confirm", map[string]any{"review_digest": digest})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("confirm %d: %s", w.Code, w.Body)
+	}
+	ws, err := f.handler.workspaceStore.Get(body["folder"].(map[string]any)["id"].(string))
+	if err != nil || !ws.IsAnchored() || len(ws.DirectoryReferences) != 2 || ws.DirectoryReferences[0].Path != anchor || ws.DirectoryReferences[1].Path != folders.root {
+		t.Fatalf("missing anchor or attachment: %+v %v", ws, err)
+	}
+}
+
 func TestWorkspaceCreationBuild_ChangedExpiredBusyOrRecognizedSourcesRefuseBeforeEffects(t *testing.T) {
 	for _, change := range []string{"version", "link_without_version", "detach", "expired", "recognized", "pending_attachment", "pending_inference"} {
 		t.Run(change, func(t *testing.T) {

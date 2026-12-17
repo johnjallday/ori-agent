@@ -169,6 +169,10 @@ func (h *Handler) acceptCreationBuild(ctx context.Context, op *workspaceCreation
 				return errStaffingReviewChanged
 			}
 		}
+		if op.manager != nil {
+			op.manager.receipt = &personalassistant.ManagerCreation{OperationID: op.ID, WorkspaceID: op.WorkspaceID, ReviewDigest: op.Digest,
+				BuildVersion: build.Version, RootDigest: op.manager.rootDigest, Position: op.manager.position}
+		}
 		if err := claim(); err != nil {
 			return err
 		}
@@ -177,8 +181,7 @@ func (h *Handler) acceptCreationBuild(ctx context.Context, op *workspaceCreation
 		op.deferFirstGoal = ordinaryUnattachedBuild(build) && !strings.HasPrefix(req.TemplateID, "plugin:")
 		if op.manager != nil {
 			op.deferFirstGoal = true
-			build.ManagerCreation = &personalassistant.ManagerCreation{OperationID: op.ID, WorkspaceID: op.WorkspaceID, ReviewDigest: op.Digest,
-				BuildVersion: build.Version, RootDigest: op.manager.rootDigest, Position: op.manager.position}
+			build.ManagerCreation = op.manager.receipt
 			build.Status = personalassistant.WorkspaceBuildPreparing
 		}
 		build.InvalidateBuildInference(true)

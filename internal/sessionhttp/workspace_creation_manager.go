@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -27,6 +28,8 @@ type folderManagerReview struct {
 	source, root, rootDigest string
 	member                   buildPreparationMember
 	position                 *workspacemap.Point
+	goal, savedDigest        string
+	receipt                  *personalassistant.ManagerCreation
 }
 
 func managerRootDigest(path string) string {
@@ -61,10 +64,14 @@ func (h *Handler) reviewFolderHire(ctx context.Context, owner string, build *per
 	if conflict, err := h.ReviewInboxRoot(root); err != nil || conflict != nil {
 		return nil, errCreationBuildChanged
 	}
-	if _, err := h.validateCreationAnchor(ctx, root, ""); err != nil {
+	if _, err := h.checkAnchorPath(root, "", false); err != nil {
 		return nil, errCreationBuildChanged
 	}
-	review := &folderManagerReview{root: root, rootDigest: managerRootDigest(root)}
+	sidecar := h.plannedAnchorSidecarPath(createWorkspaceRequest{Name: d.Name})
+	if _, err := os.Lstat(sidecar); sidecar == "" || !os.IsNotExist(err) { // #nosec G703 -- host workspace root and slug, existence check only
+		return nil, errCreationBuildChanged
+	}
+	review := &folderManagerReview{root: root, rootDigest: managerRootDigest(root), goal: strings.TrimSpace(d.Mission)}
 	if review.rootDigest == "" {
 		return nil, errCreationBuildChanged
 	}
@@ -100,6 +107,7 @@ func (h *Handler) reviewFolderHire(ctx context.Context, owner string, build *per
 		}
 		member.Action, member.Provider, member.Model = "attach", profile.Settings.Provider, profile.Settings.Model
 		configDigest, err = reviewedBuildProfileDigest(profile)
+		review.savedDigest = configDigest
 	} else {
 		config, _ := h.templateAgentCreateConfig(roleStaffedSpec(tpl.Agents[0], role))
 		member.Provider, member.Model = config.LLMProvider, config.Model
@@ -123,11 +131,12 @@ func (h *Handler) postFolderManager(w http.ResponseWriter, r *http.Request, id s
 		Monitoring     bool                `json:"monitoring"`
 		ReviewRevision string              `json:"review_revision"`
 		Position       *workspacemap.Point `json:"position,omitempty"`
+		LayoutRevision *int64              `json:"layout_revision,omitempty"`
 	}
 	if !decodeBuildBody(w, r, &input) {
 		return
 	}
-	if input.Version < 1 || input.Monitoring || (confirm && len(input.ReviewRevision) != 64) || (!confirm && (input.ReviewRevision != "" || input.Position != nil)) || (input.Position != nil && !input.Position.InSafeRange()) {
+	if input.Version < 1 || input.Monitoring || (confirm && len(input.ReviewRevision) != 64) || (!confirm && (input.ReviewRevision != "" || input.Position != nil)) || (input.Position == nil) != (input.LayoutRevision == nil) || (input.Position != nil && (!input.Position.InSafeRange() || *input.LayoutRevision < 0)) {
 		_ = orihttp.RespondBadRequest(w, "Review the manager and folder before confirming.")
 		return
 	}
@@ -150,26 +159,31 @@ func (h *Handler) postFolderManager(w http.ResponseWriter, r *http.Request, id s
 		refuse()
 		return
 	}
-	release, err := deps.Placement.Acquire(ctx, owner, *build)
-	if err != nil {
-		respondPlacementError(w, err)
-		return
-	}
-	defer release()
 	accepted, err := h.acceptedCreationForBuild(ctx, owner, id)
 	if err != nil {
 		refuse()
 		return
 	}
 	var op *workspaceCreationOperation
-	newlyCreated := false
 	if accepted != "" {
 		op, err = h.readWorkspaceCreationOperation(ctx, owner, accepted)
-		if err != nil || build.ManagerCreation == nil || (confirm && (input.ReviewRevision != op.Digest || input.Version != build.ManagerCreation.BuildVersion)) {
+		if err != nil {
 			refuse()
 			return
 		}
-	} else {
+		build.ManagerCreation = managerAcceptance(op, build)
+		if build.ManagerCreation == nil || (confirm && (input.ReviewRevision != op.Digest || input.Version != build.ManagerCreation.BuildVersion)) {
+			refuse()
+			return
+		}
+	}
+	release, err := deps.Placement.Acquire(ctx, owner, *build)
+	if err != nil {
+		respondPlacementError(w, err)
+		return
+	}
+	defer release()
+	if accepted == "" {
 		if input.Version != build.Version {
 			refuse()
 			return
@@ -220,22 +234,58 @@ func (h *Handler) postFolderManager(w http.ResponseWriter, r *http.Request, id s
 		}
 		doc, err = deps.Store.Read(ctx, owner)
 		build = doc.Session(id)
-		if err != nil || build == nil || build.ManagerCreation == nil {
+		if err != nil || build == nil || managerAcceptance(op, build) == nil {
 			creationOperationError(w, 503, "creation_uncertain", "Read this same draft to check the result.")
 			return
 		}
-		newlyCreated = true
 	}
-	h.respondFolderHire(w, r, op, *build, confirm, newlyCreated)
+	if build.Status != personalassistant.WorkspaceBuildCreated && build.Status != personalassistant.WorkspaceBuildAbandoned {
+		// A receipt or sidecar write was interrupted. Close the single open
+		// slot without replaying any domain work. Only a verified journal
+		// completion may promote the original draft to Created.
+		complete := op.State == "complete" && h.provesWorkspaceCreationOperation(ctx, op, []byte(op.Response))
+		_, err = deps.Store.Mutate(ctx, owner, func(doc *personalassistant.WorkspaceBuildDocument) error {
+			current := doc.Session(id)
+			if current == nil || managerAcceptance(op, current) == nil || current.PlacementSource == nil || *current.PlacementSource != *build.PlacementSource {
+				return errCreationBuildChanged
+			}
+			current.ManagerCreation = managerAcceptance(op, current)
+			current.Status = personalassistant.WorkspaceBuildAbandoned
+			if complete {
+				current.Status, current.CreatedWorkspaceID = personalassistant.WorkspaceBuildCreated, op.WorkspaceID
+			}
+			current.Settle()
+			current.Touch(deps.Store.Now())
+			build = current
+			return nil
+		})
+		if err != nil {
+			creationOperationError(w, 503, "creation_uncertain", "Read this same draft to check the result.")
+			return
+		}
+	}
+	h.respondFolderHire(w, r, op, *build, confirm, accepted == "", input.LayoutRevision)
 }
 
-func (h *Handler) respondFolderHire(w http.ResponseWriter, r *http.Request, op *workspaceCreationOperation, build personalassistant.WorkspaceBuildSession, confirm, newlyCreated bool) {
+// A provisional journal response contains only the acceptance witness. It
+// can retire an interrupted draft but never prove that a workspace exists.
+func managerAcceptance(op *workspaceCreationOperation, build *personalassistant.WorkspaceBuildSession) *personalassistant.ManagerCreation {
+	ref := build.ManagerCreation
+	if ref == nil {
+		if !build.Draft.Blank || (op.State != "accepted" && op.State != "reconciliation_required") || json.Unmarshal([]byte(op.Response), &ref) != nil || ref == nil || ref.BuildVersion != build.Version {
+			return nil
+		}
+	}
+	if ref.OperationID != op.ID || ref.WorkspaceID != op.WorkspaceID || ref.ReviewDigest != op.Digest {
+		return nil
+	}
+	return ref
+}
+
+func (h *Handler) respondFolderHire(w http.ResponseWriter, r *http.Request, op *workspaceCreationOperation, build personalassistant.WorkspaceBuildSession, confirm, newlyCreated bool, revision *int64) {
 	ctx := r.Context()
 	ref := build.ManagerCreation
 	view := h.observeFolderHire(ctx, op, build)
-	if view.State == "hired" {
-		h.recordObservedBuildPreparation(ctx, op.Owner, build, &view)
-	}
 	if confirm && view.State != "hired" {
 		respondBuildPreparationError(w, "creation_incomplete", "The original hire was accepted but cannot be verified. Do not create another.", http.StatusConflict, map[string]any{"workspace_id": op.WorkspaceID})
 		return
@@ -243,12 +293,26 @@ func (h *Handler) respondFolderHire(w http.ResponseWriter, r *http.Request, op *
 	positionSaved := ref.Position == nil
 	if ref.Position != nil && view.State == "hired" && h.workspaceBuild.WorkspaceMap != nil {
 		service := h.workspaceBuild.WorkspaceMap()
-		if newlyCreated {
-			_, err := service.Apply(ctx, op.Owner, workspacemap.Patch{Operations: []workspacemap.Operation{workspacemap.SetPositions(map[string]workspacemap.Point{op.WorkspaceID: *ref.Position})}})
-			positionSaved = err == nil
-		} else if layout, err := service.Load(ctx, op.Owner); err == nil {
+		if layout, err := service.Load(ctx, op.Owner); err == nil {
 			_, positionSaved = layout.Positions[op.WorkspaceID]
+			if newlyCreated && !positionSaved && revision != nil && layout.Revision == *revision {
+				occupied := false
+				for _, point := range layout.Positions {
+					if point == *ref.Position {
+						occupied = true
+						break
+					}
+				}
+				if !occupied {
+					_, err := service.Apply(ctx, op.Owner, workspacemap.Patch{IfRevision: revision, Operations: []workspacemap.Operation{workspacemap.SetPositions(map[string]workspacemap.Point{op.WorkspaceID: *ref.Position})}})
+					positionSaved = err == nil
+				}
+			}
 		}
+	}
+	// Keep the assistant handoff resumable until the requested point is durable.
+	if view.State == "hired" && positionSaved {
+		h.recordObservedBuildPreparation(ctx, op.Owner, build, &view)
 	}
 	result := map[string]any{"state": "accepted", "version": ref.BuildVersion, "review_revision": op.Digest, "inbox_hire_only": true, "monitoring": false, "workspace_id": op.WorkspaceID, "folder_slug": view.FolderSlug, "outcome": view, "position": ref.Position, "position_saved": positionSaved}
 	if !confirm {
@@ -265,6 +329,10 @@ func (h *Handler) observeFolderHire(ctx context.Context, op *workspaceCreationOp
 	}
 	ws, err := h.readReviewedWorkspace(op.WorkspaceID)
 	if err != nil || ws == nil || ws.OwnerUserID != op.Owner || (ws.Status != "" && ws.Status != workspace.StatusActive) || ws.FolderSlug == "" || !ws.IsAnchored() {
+		return missing
+	}
+	var request createWorkspaceRequest
+	if json.Unmarshal([]byte(op.Request), &request) != nil || request.Mission == nil || ws.Mission != strings.TrimSpace(*request.Mission) {
 		return missing
 	}
 	prov := ws.GetTemplateProvenance()

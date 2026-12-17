@@ -74,7 +74,8 @@ func (h *Handler) setupEveryday(ctx context.Context, owner, hq string, row *ever
 func (h *Handler) validateCreationAnchor(ctx context.Context, path, ignoreID string) (string, *anchorPathError) {
 	quick, ok := ctx.Value(everydayCreateKey{}).(everydayCreate)
 	if !ok {
-		return h.validateAnchorPath(path, ignoreID)
+		op := creationOperationFrom(ctx)
+		return h.checkAnchorPath(path, ignoreID, op == nil || op.manager == nil)
 	}
 	if (ignoreID == "" || ignoreID == quick.id) && h.folderManager.EverydayHQ(ctx, quick.owner) == quick.hq {
 		for _, row := range h.everydayFolders(quick.owner, quick.hq, ignoreID) {

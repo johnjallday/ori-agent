@@ -44,12 +44,14 @@ func (h *Handler) ReviewInboxRoot(path string) (*workspace.Workspace, error) {
 	}
 	grants := filejanitor.NewStore(h.workspaceStore)
 	for _, id := range ids {
-		managed, err := grants.ActiveRoot(id)
+		reserved, err := grants.ReservedRoots(id)
 		if err != nil {
 			return nil, err
 		}
-		if folderpath.RootsOverlap(root, managed) {
-			return h.workspaceStore.Get(id)
+		for _, managed := range reserved {
+			if folderpath.RootsOverlap(root, managed) {
+				return h.workspaceStore.Get(id)
+			}
 		}
 	}
 	primary, ok := h.anchorStore().(projectconnection.FolderOwnerStore)

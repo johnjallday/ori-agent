@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/database"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -96,7 +96,7 @@ func newRecentFixture(t *testing.T, count int) *recentFixture {
 		t.Fatal(err)
 	}
 	f := &recentFixture{k: k, root: p, p: RecentProviders{Home: "music1", Reader: "reader1"}, result: []int{}}
-	f.s = NewRecentProjects(db, NewRoots(s, nil, nil, filejanitor.RootGuards{HomeDir: filepath.Dir(p)}), func(Scope, *workspace.Workspace) RecentProviders { return f.p }, func(_ context.Context, _ plugin.InstalledPlugin, _ string, _ []string) ([]int, error) {
+	f.s = NewRecentProjects(db, NewRoots(s, nil, nil, folderpath.RootGuards{HomeDir: filepath.Dir(p)}), func(Scope, *workspace.Workspace) RecentProviders { return f.p }, func(_ context.Context, _ plugin.InstalledPlugin, _ string, _ []string) ([]int, error) {
 		f.calls++
 		return f.result, f.err
 	}, nil)

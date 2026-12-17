@@ -1251,7 +1251,9 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		seededStarterTasks = h.seedTemplateStarterTasksLogged(ws.ID, starterTemplate)
 	}
 	op := creationOperationFrom(r.Context())
-	h.applyCreateWorkspaceGoal(ws.ID, createWorkspaceGoal(req, kind, resolvedTemplate, templateResolved), op == nil || !op.deferFirstGoal)
+	if !managerHire {
+		h.applyCreateWorkspaceGoal(ws.ID, createWorkspaceGoal(req, kind, resolvedTemplate, templateResolved), op == nil || !op.deferFirstGoal)
+	}
 
 	// Must run after starter-task seeding above — see
 	// persistCreateWorkspaceTemplateProvenance's doc comment for why.
@@ -1276,7 +1278,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	if inboxHire || managerHire {
 		assistantSetupCreation.InboxWitness = buildFolderPlan.stationWitness
 		assistantSetupCreation.InboxPile = buildFolderPlan.pile
-		if err := h.recordInboxHire(ws.ID, assistantSetupCreation); err != nil {
+		if err := h.recordInboxHire(ws.ID, assistantSetupCreation, operation); err != nil {
 			respondBuildPreparationError(w, "hire_unconfirmed", "The workspace was created, but its hire receipt could not be verified. Reopen this same workspace.", http.StatusConflict, nil)
 			return
 		}
@@ -1917,7 +1919,7 @@ func (h *Handler) provisionCreateWorkspaceFolder(ctx context.Context, w http.Res
 	switch {
 	case tc.wantsProject:
 		out.projectWarning, out.attachErr = h.applyCreateWorkspaceTemplate(ctx, req, ws, folderWS, folderPath, tc)
-	case tc.buildFolder != nil && !folderWS.IsAnchored():
+	case tc.buildFolder != nil && tc.buildFolder.root != req.AnchorPath:
 		// Blank: no scaffold and no tool step, so the folder attached in the
 		// build conversation is linked here.
 		out.attachErr = h.recordCreateWorkspaceBuildFolder(ctx, ws, folderWS, folderPath, tc.buildFolder)

@@ -44,7 +44,7 @@ func reviewEditedInbox(t *testing.T, f *draftServerFixture, build map[string]any
 func TestInboxPlacementEditing_ActualAlternateTeamAndGoalAreCreatedOnlyAfterReview(t *testing.T) {
 	for _, mode := range []string{"assign", "create"} {
 		t.Run(mode, func(t *testing.T) {
-			f := newDraftServerFixture(t)
+			f := withoutFiling(t)
 			const selected = "Archive Expert"
 			var beforeProfile []byte
 			if mode == "assign" {
