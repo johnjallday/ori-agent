@@ -429,6 +429,16 @@ async function installFixtureRoutes(page: Page) {
       });
       return;
     }
+    // Today checks for a report, but this owner has not started Away Mode.
+    // A folder lookup or a state-changing action must still fail the scene.
+    if (
+      pathWithQuery === '/api/heading-out/review' &&
+      request.method() === 'POST' &&
+      request.postData() === JSON.stringify({ action: 'summary' })
+    ) {
+      await json(route, { revision: '', folders: null });
+      return;
+    }
     if (url.pathname === '/api/personal-assistant/today') {
       await json(route, {
         today: {
@@ -598,7 +608,10 @@ async function installFixtureRoutes(page: Page) {
     // Only the metadata lookup is expected, never a draft or record operation.
     if (url.pathname === '/api/workspace-app' && request.method() === 'POST') {
       const lookup = request.postDataJSON();
-      if (lookup.action === 'start' && lookup.workspace === README_SCENES.workspace_command.workspace_id) {
+      if (
+        lookup.action === 'start' &&
+        lookup.workspace === README_SCENES.workspace_command.workspace_id
+      ) {
         await json(route, { vaults: [], goal: '', advisor: null });
         return;
       }
