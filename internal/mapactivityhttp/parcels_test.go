@@ -32,6 +32,12 @@ func (f facts) TaskFacts(workspaceID, taskID string) (mapactivity.TaskFacts, boo
 
 func newParcelMux(t *testing.T) (*http.ServeMux, *mapactivity.Tracker) {
 	t.Helper()
+	mux, tracker, _ := newParcelMuxWithStore(t)
+	return mux, tracker
+}
+
+func newParcelMuxWithStore(t *testing.T) (*http.ServeMux, *mapactivity.Tracker, *mapactivity.SQLiteParcelStore) {
+	t.Helper()
 	db, err := database.Open(context.Background(), &database.Config{InMemory: true, WALMode: false})
 	if err != nil {
 		t.Fatalf("open database: %v", err)
@@ -40,8 +46,9 @@ func newParcelMux(t *testing.T) (*http.ServeMux, *mapactivity.Tracker) {
 
 	started := time.Date(2026, 9, 16, 9, 58, 18, 0, time.UTC)
 	tracker := mapactivity.NewTracker(nil)
+	store := mapactivity.NewSQLiteParcelStore(db)
 	tracker.SetParcels(mapactivity.ParcelOptions{
-		Store: mapactivity.NewSQLiteParcelStore(db),
+		Store: store,
 		Tasks: facts{
 			"ws-1/task-1": {Title: "Compare launch notes", Summary: "Two dates disagree.", StartedAt: &started},
 			"ws-1/task-2": {Title: "Import the venue list", StartedAt: &started},
@@ -51,7 +58,7 @@ func newParcelMux(t *testing.T) (*http.ServeMux, *mapactivity.Tracker) {
 	handler.SetCraftLookup(fakeCraft{amounts: map[string]int64{"task-1@run-1": 5}})
 	mux := http.NewServeMux()
 	handler.Register(mux)
-	return mux, tracker
+	return mux, tracker, store
 }
 
 func finish(tracker *mapactivity.Tracker, eventType workspace.EventType, taskID string, data map[string]any) {
@@ -157,15 +164,21 @@ func TestOpenParcelsByRef(t *testing.T) {
 	}
 }
 
-func TestBriefAndJanitorCardsCarryTheirFixedSentence(t *testing.T) {
-	mux, tracker := newParcelMux(t)
+func TestLegacyJanitorCardIsReadableByIDButAbsentFromMap(t *testing.T) {
+	mux, tracker, store := newParcelMuxWithStore(t)
 	scan := workspace.NewActivityEvent(workspace.EventActivityFinished, "ws-1", "file_janitor", "ws-1:1", map[string]any{
 		"outcome": "succeeded", "count": 3, "ref_id": "batch-1",
 	})
 	tracker.HandleEvent(scan)
-	parcels := tracker.Snapshot().Parcels
-	if len(parcels) != 1 {
-		t.Fatalf("parcels = %+v", parcels)
+	parcels, err := store.ListUnopened(context.Background())
+	if err != nil || len(parcels) != 1 || parcels[0].Kind != mapactivity.KindFileJanitor {
+		t.Fatalf("stored parcels = %+v, err = %v", parcels, err)
+	}
+	finish(tracker, workspace.EventTaskCompleted, "task-1", map[string]any{"run_id": "run-1"})
+	snapshot := httptest.NewRecorder()
+	mux.ServeHTTP(snapshot, httptest.NewRequest(http.MethodGet, "/api/workspace-map/activity", nil))
+	if snapshot.Code != http.StatusOK || !strings.Contains(snapshot.Body.String(), "Compare launch notes") || strings.Contains(snapshot.Body.String(), "file_janitor") {
+		t.Fatalf("expected only the ordinary ticket on the map: %d %s", snapshot.Code, snapshot.Body.String())
 	}
 	recorder := post(mux, "/api/workspace-map/parcels/"+parcels[0].ID+"/open", `{}`)
 	body := recorder.Body.String()
