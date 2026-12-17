@@ -137,18 +137,40 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await expect(wizard).toHaveCount(0);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await click('Resume studio setup');
-    await expect(wizard).toContainText('How do you start a song?');
   } else await click('Next');
-  await click('Review template access');
+  await expect(wizard).toContainText('Do you use project templates?');
+  const reviewAccess = wizard.getByRole('button', { name: 'Review template access' });
+  await expect(reviewAccess).toHaveCount(0);
+  await shot('template-usage');
+  if (fresh) {
+    await wizard.getByRole('radio', { name: 'Not yet, but I’d like to' }).check();
+    await expect(wizard).toContainText('Nothing will be created');
+    await expect(reviewAccess).toHaveCount(0);
+    await shot('interested');
+    await click('Finish later');
+    await expect(wizard).toHaveCount(0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await click('Resume studio setup');
+    await expect(wizard).toContainText('What do you reach for?');
+    await click('Back');
+    await expect(wizard.getByRole('radio', { name: 'Not yet, but I’d like to' })).toBeChecked();
+  }
+  await wizard.getByRole('radio', { name: 'Yes, I use templates' }).check();
+  expect(commits.filter(p => p.includes('/templates/'))).toEqual([]);
+  await reviewAccess.click();
   await expect(page.locator('.home-profile-dialog')).toContainText('ProjectTemplates');
   await shot('review-access');
   if (fresh) {
     await click('Not now');
-    await wizard.getByRole('radio', { name: 'I start from scratch' }).check();
+    await click('Next');
+    await expect(wizard).toContainText('What do you reach for?');
+    expect((await get(api)).profile.studio_draft.templates).toEqual({ mode: 'uses_templates' });
+    await click('Back');
+    await wizard.getByRole('radio', { name: 'No, I start from scratch' }).check();
+    await expect(reviewAccess).toHaveCount(0);
     await shot('declined');
   } else {
     await click('Read templates');
-    await wizard.getByRole('radio', { name: 'Choose project templates' }).check();
     await wizard.getByRole('checkbox', { name: 'Vocals' }).check();
     await wizard.getByRole('textbox', { name: 'Use for' }).fill('Stacked harmony parts');
     await shot('picked');

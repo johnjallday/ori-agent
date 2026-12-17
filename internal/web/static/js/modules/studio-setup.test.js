@@ -11,6 +11,18 @@ test('session suggestions never replace a song choice or explicit Manager propos
   assert.equal(sessionGoalSuggestion(detail, { goal: 'Track verse' }), 'Track verse');
 });
 
+test('review distinguishes usage without a listing, interest, scratch and an earlier neutral answer', () => {
+  const answers = { daws: {}, resources: {}, workflow: {}, goal: {} };
+  for (const [mode, label] of [
+    ['uses_templates', 'Yes, I use templates'],
+    ['wants_to_try_templates', 'Not yet, but I’d like to'],
+    ['scratch', 'No, I start from scratch'],
+    ['none', 'No preference']
+  ]) {
+    assert.equal(summaryRows({}, { ...answers, templates: { mode } })[1][1], label);
+  }
+});
+
 test('review labels an unavailable pick rather than substituting a new one', () => {
   const view = {
     studio_apps: [],

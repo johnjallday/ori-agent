@@ -47,6 +47,42 @@ func TestStudioStepsAreExplicitAndGrantNothing(t *testing.T) {
 	}
 }
 
+func TestStudioTemplateUsageDoesNotRequireOrGrantAccess(t *testing.T) {
+	for _, mode := range []string{"uses_templates", "wants_to_try_templates", "scratch", "none"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			var v View
+			for _, input := range []StudioInput{
+				{DAWs: &workspace.StudioDAWs{NoPreference: true}},
+				{Templates: &workspace.StudioTemplates{Mode: mode}},
+				{Resources: &workspace.StudioResources{NoPreference: true}},
+				{Workflow: &workspace.StudioWorkflow{NoPreference: true}},
+				{Goal: &workspace.StudioGoal{NoPreference: true}},
+			} {
+				var err error
+				v, err = f.studio(v.Revision, input)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if v.Profile.StudioDraft.Templates.Mode != mode || workspace.BuildHomeProfileFacts(v.Profile).Studio != nil {
+				t.Fatal("draft lost or visible to Manager")
+			}
+			v, err := f.studio(v.Revision, StudioInput{Confirm: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.StudioAnswers.Templates.Mode != mode || workspace.BuildHomeProfileFacts(v.Profile).Studio.Start != mode || v.Profile.Templates != nil || len(f.factsCalls) != 0 {
+				t.Fatal("preference lost or treated as access")
+			}
+			v.Profile.Studio.Templates.Picks = []workspace.StudioPick{{Key: "profile-unapproved", Use: "demo"}}
+			if v.Profile.Validate() == nil {
+				t.Fatal("accepted a pick without a preferred answer")
+			}
+		})
+	}
+}
+
 func TestStudioPickBindsConsentAndSource(t *testing.T) {
 	f, v := templatesFixture(t)
 	v, err := f.studio(v.Revision, StudioInput{DAWs: &workspace.StudioDAWs{Apps: []string{"reaper"}, Primary: "reaper"}})

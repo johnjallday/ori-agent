@@ -3,12 +3,20 @@
 const steps = ['daws', 'templates', 'resources', 'workflow', 'goal'];
 const questions = [
   'Which DAWs do you work in?',
-  'How do you start a song?',
+  'Do you use project templates?',
   'What do you reach for?',
   'How do you like to work?',
   'What would you like to accomplish?',
   'Does this sound right?'
 ];
+
+// Music-specific fallback copy. The current profile declaration supplies
+// settings labels, not interview questions or choices.
+const templateAnswers = {
+  uses_templates: 'Yes, I use templates',
+  wants_to_try_templates: 'Not yet, but I’d like to',
+  scratch: 'No, I start from scratch'
+};
 
 export function resumeStep(draft = {}) {
   const missing = steps.findIndex(step => !draft[step]);
@@ -163,15 +171,47 @@ function templates(body, panel, saved, run) {
   const selected = daws?.apps?.includes(read?.app_id);
   const catalog = listing.source === 'catalog';
   const projects = availableProjects(panel.view, daws);
+  const unavailable = (saved?.picks || []).filter(p => !projects.some(item => item.key === p.key));
+  body.append(
+    node(
+      'p',
+      'A project template lets you start with your usual tracks, instruments and routing already in place.'
+    )
+  );
+  const choices = node('div', '', 'studio-answer');
+  const followUp = node('div');
+  const picker = node('div', '', 'studio-answer');
+  const interest = node(
+    'p',
+    'I’ll remember you’d like to try templates. Nothing will be created or changed in your DAW.'
+  );
+  let mode = saved?.mode === 'preferred' ? 'uses_templates' : saved?.mode;
+  const choose = value => {
+    mode = value;
+    followUp.replaceChildren();
+    if (mode === 'uses_templates') followUp.append(picker);
+    if (mode === 'wants_to_try_templates') followUp.append(interest);
+    followUp.hidden = !followUp.childElementCount;
+  };
+  const options = Object.entries(templateAnswers);
+  // Keep earlier neutral answers editable without treating them as a “no”.
+  if (mode === 'none') options.push(['none', 'No preference']);
+  for (const [value, label] of options) {
+    const input = check(choices, label, mode === value, 'radio');
+    input.name = 'studio-template';
+    input.addEventListener('change', () => choose(value));
+  }
+  body.append(choices, followUp);
+  choose(mode);
   if (!selected)
-    body.append(
+    picker.append(
       node(
         'p',
-        `Template listing is only available for ${read?.app_name || 'a supported DAW'}. You can finish without it.`
+        `I can only list templates for ${read?.app_name || 'a supported DAW'}. You can save your answer without listing them.`
       )
     );
   else if (catalog) {
-    body.append(
+    picker.append(
       node(
         'p',
         listing.unavailable
@@ -180,9 +220,12 @@ function templates(body, panel, saved, run) {
       )
     );
   } else {
-    body.append(node('p', row.note));
+    const note = row.canReview
+      ? `Want to choose your favorites? I can list template names from ${read.app_name} with your permission, or you can continue without sharing them.`
+      : row.note;
+    picker.append(node('p', note));
     if (row.canReview || row.canReadAgain) {
-      body.append(
+      picker.append(
         action(row.canReview ? 'Review template access' : 'Review another read', () =>
           run(async () => {
             const rev = { studio_revision: panel.view.revision };
@@ -206,33 +249,19 @@ function templates(body, panel, saved, run) {
       node('summary', `Track templates · ${listing.tracks.length}`),
       node('p', listing.tracks.join(', '))
     );
-    body.append(details);
+    picker.append(details);
   }
-  if (stalePicks(saved, { projects }))
-    body.append(
+  const clearMissing = unavailable.length
+    ? check(picker, 'Remove unavailable or changed templates from my preferences', false)
+    : null;
+  if (projects.length)
+    picker.append(
       node(
         'p',
-        'A previous pick is unavailable or changed. Choose again; nothing will replace it automatically.',
-        'studio-message'
+        'Which project templates do you use? Choose up to eight, or leave this blank for now.'
       )
     );
-  const grid = node('div', '', 'studio-grid');
-  const modes = new Map();
   const picks = node('div', '', 'studio-picks');
-  for (const [mode, label] of [
-    ['scratch', 'I start from scratch'],
-    ['none', 'No preference'],
-    ['preferred', 'Choose project templates']
-  ]) {
-    if (mode === 'preferred' && !projects.length) continue;
-    const input = check(grid, label, saved?.mode === mode, 'radio');
-    input.name = 'studio-template';
-    input.addEventListener('change', () => {
-      picks.hidden = mode !== 'preferred';
-    });
-    modes.set(mode, input);
-  }
-  picks.hidden = !modes.get('preferred')?.checked;
   const rows = projects.map(item => {
     const old = saved?.picks?.find(p => p.key === item.key);
     const input = check(picks, item.name, old);
@@ -247,22 +276,22 @@ function templates(body, panel, saved, run) {
     });
     return { key: item.key, input, use };
   });
-  body.append(grid, picks);
+  if (projects.length) picker.append(picks);
   function selection() {
-    return {
-      mode: [...modes].find(([, input]) => input.checked)?.[0],
-      picks: rows.filter(r => r.input.checked).map(r => ({ key: r.key, use: r.use.value }))
-    };
+    const chosen = rows.filter(r => r.input.checked).map(r => ({ key: r.key, use: r.use.value }));
+    if (!clearMissing?.checked) chosen.push(...unavailable);
+    return { mode, picks: chosen };
   }
   return () => {
-    const selected = selection();
-    const mode = selected.mode;
-    if (!mode) throw Error('Choose how to start, or select No preference.');
-    if (mode !== 'preferred') return { mode };
-    const picks = selected.picks.map(p => ({ ...p, use: p.use.trim() }));
-    if (!picks.length || picks.length > 8 || picks.some(p => !p.use))
+    if (!mode) throw Error('Choose whether you use project templates.');
+    if (mode !== 'uses_templates') return { mode };
+    if (clearMissing && !clearMissing.checked)
+      throw Error('Remove the unavailable choices before saving, or go back to keep them.');
+    const picks = selection().picks.map(p => ({ ...p, use: p.use.trim() }));
+    if (!picks.length) return { mode };
+    if (picks.length > 8 || picks.some(p => !p.use))
       throw Error('Choose up to eight project templates and describe when to use each one.');
-    return { mode, picks };
+    return { mode: 'preferred', picks };
   };
 }
 
@@ -444,7 +473,7 @@ export function summaryRows(view, answers) {
   ].filter(Boolean);
   return [
     ['DAWs', apps.join(', ')],
-    ['Templates', templates.mode === 'scratch' ? 'I start from scratch' : picks.join('; ')],
+    ['Templates', picks.join('; ') || templateAnswers[templates.mode] || 'No preference'],
     ['Resources', resources.items?.map(id => materials[id]).join(', ')],
     ['Workflow', defaults.join(' · ')],
     ['Goal', goal.text]

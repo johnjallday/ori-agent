@@ -23,7 +23,9 @@ func (t *StudioTemplates) validate() error {
 		return nil
 	}
 	switch t.Mode {
-	case "scratch", "none":
+	case "scratch", "none", "uses_templates", "wants_to_try_templates":
+		// Usage and interest are preferences, independent of listing access.
+		// Only a preferred answer can refer to specific approved entries.
 		if len(t.Picks) != 0 {
 			return invalidHomeProfile("unexpected template picks")
 		}
