@@ -19,6 +19,13 @@ type StudioDAWs struct {
 	Apps         []string `json:"apps,omitempty"`
 	Primary      string   `json:"primary,omitempty"`
 	NoPreference bool     `json:"no_preference,omitempty"`
+	// Earlier drafts answered both DAW questions in one step. Only the new
+	// main-DAW-only save needs to stop before templates on resume.
+	PendingOthers bool `json:"pending_others,omitempty"`
+}
+
+func (d *StudioDAWs) Complete() bool {
+	return d != nil && !d.PendingOthers
 }
 
 type StudioResources struct {

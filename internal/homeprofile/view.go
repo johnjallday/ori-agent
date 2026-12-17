@@ -22,11 +22,12 @@ type View struct {
 	Revision int64 `json:"revision"`
 	// Profile is the stored record without its request receipts; nil before
 	// anything was detected or saved.
-	Profile       *workspace.HomeProfile   `json:"profile"`
-	StudioAnswers *workspace.StudioDraft   `json:"studio_answers,omitempty"`
-	StudioApps    []Option                 `json:"studio_apps,omitempty"`
-	StudioListing *workspace.StudioListing `json:"studio_listing,omitempty"`
-	StudioRead    *TemplatesState          `json:"studio_read,omitempty"`
+	Profile         *workspace.HomeProfile            `json:"profile"`
+	StudioAnswers   *workspace.StudioDraft            `json:"studio_answers,omitempty"`
+	StudioApps      []Option                          `json:"studio_apps,omitempty"`
+	StudioQuestions *projecttemplates.StudioQuestions `json:"studio_questions,omitempty"`
+	StudioListing   *workspace.StudioListing          `json:"studio_listing,omitempty"`
+	StudioRead      *TemplatesState                   `json:"studio_read,omitempty"`
 	// Choices are the values the defaults row may take.
 	Choices *Choices `json:"choices,omitempty"`
 	// Templates is the templates row's state: which application it is for and
@@ -60,6 +61,7 @@ func (s *Service) view(home *workspace.Workspace, state *workspace.AssistantProg
 	}
 	profile := state.GetHomeProfile()
 	if SupportsStudio(state, declared) {
+		view.StudioQuestions = declared.Profile.StudioQuestions
 		view.StudioApps = studioApps(profile)
 		view.StudioAnswers = profile.StudioAnswers()
 		view.StudioListing = s.studioListing(home, profile)

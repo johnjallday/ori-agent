@@ -187,7 +187,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	var addsProfile, addsResource, addsProjectCard, addsProjectSheet, addsDefaultName, addsTagsField, addsTagKinds bool
 	teamAttached := false
 	allowDisplayWords := slices.Contains(next.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeDisplayWordsV1)
-	var changesDisplayWords, addsExperience bool
+	var changesDisplayWords, addsExperience, addsStudioQuestions bool
 	for index := range currentHomes {
 		change, err := projecttemplates.AcceptedHomeChange(currentHomes[index], nextHomes[index], allowDisplayWords)
 		if err != nil {
@@ -203,6 +203,12 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		addsDefaultName = addsDefaultName || change.AddedDefaultHomeName != ""
 		addsProfile = addsProfile || change.AddsHomeProfile
 		addsExperience = addsExperience || change.AddsExperience
+		if change.AddsStudioQuestions {
+			if !nextHomes[index].HomeProfile.SupportsStudio(next.Name, nextHomes[index].ID) {
+				return nil, ErrNotGuidanceOnly
+			}
+			addsStudioQuestions = true
+		}
 		addsProjectCard = addsProjectCard || change.AddsProjectCard
 		addsProjectSheet = addsProjectSheet || change.AddsProjectSheet
 		addsTagsField = addsTagsField || change.AddsTagsField
@@ -254,6 +260,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		programs = append(programs, PlanProgram{
 			ReviewedDeclarations: declarations,
 			AddsExperience:       change.AddsExperience,
+			AddsStudioQuestions:  change.AddsStudioQuestions,
 			DisplayWords:         change.DisplayWords,
 			AddedDefaultHomeName: change.AddedDefaultHomeName,
 			AddsProjectCard:      change.AddsProjectCard, ProjectCardNoun: change.ProjectCardNoun,
@@ -284,7 +291,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	// opening new data or resource surfaces, even on a different Base in the
 	// same package. Those upgrades still have their own review. Dashboard
 	// assets (e.g. the Songs page's copy) can change under the same contract.
-	if changesDisplayWords && (addsDefaultName || addsProfile || addsProjectSheet || addsResource || addedTeam != nil ||
+	if changesDisplayWords && (addsDefaultName || addsProfile || addsStudioQuestions || addsProjectSheet || addsResource || addedTeam != nil ||
 		!sameJSON(installed.WorkspaceSurfaces.Dashboard, next.WorkspaceSurfaces.Dashboard)) {
 		return nil, ErrNotGuidanceOnly
 	}
@@ -316,6 +323,15 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		return nil, ErrNotGuidanceOnly
 	}
 	var setAside []string
+	if addsStudioQuestions {
+		features := next.WorkspaceSurfaces.RequiresHostFeatures
+		if !slices.Contains(features, plugin.HostFeatureHomeProfileV1) || !slices.Contains(features, plugin.HostFeatureHomeStudioQuestionsV1) {
+			return nil, ErrNotGuidanceOnly
+		}
+		if !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeStudioQuestionsV1) {
+			setAside = append(setAside, plugin.HostFeatureHomeStudioQuestionsV1)
+		}
+	}
 	if addsExperience {
 		if !plugin.HasHomeExperienceFeatures(next.WorkspaceSurfaces.RequiresHostFeatures) {
 			return nil, ErrNotGuidanceOnly

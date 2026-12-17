@@ -19,7 +19,7 @@ test('review distinguishes usage without a listing, interest, scratch and an ear
     ['scratch', 'No, I start from scratch'],
     ['none', 'No preference']
   ]) {
-    assert.equal(summaryRows({}, { ...answers, templates: { mode } })[1][1], label);
+    assert.equal(summaryRows({}, { ...answers, templates: { mode } })[2][1], label);
   }
 });
 
@@ -35,9 +35,9 @@ test('review labels an unavailable pick rather than substituting a new one', () 
     workflow: { time_signature: '3 4' },
     goal: { text: 'Finish EP' }
   });
-  assert.match(rows[1][1], /Unavailable.*Tracking/);
-  assert.doesNotMatch(rows[1][1], /Comp/);
-  assert.equal(rows[3][1], '3/4');
+  assert.match(rows[2][1], /Unavailable.*Tracking/);
+  assert.doesNotMatch(rows[2][1], /Comp/);
+  assert.equal(rows[4][1], '3/4');
 });
 
 test('an empty visible DAW set does not hide setup, and a removed DAW invalidates its pick', () => {
@@ -56,9 +56,9 @@ test('an empty visible DAW set does not hide setup, and a removed DAW invalidate
     workflow: {},
     goal: {}
   };
-  assert.match(summaryRows(view, answers)[1][1], /Band/);
+  assert.match(summaryRows(view, answers)[2][1], /Band/);
   answers.daws.apps = ['other'];
-  assert.match(summaryRows(view, answers)[1][1], /Unavailable/);
+  assert.match(summaryRows(view, answers)[2][1], /Unavailable/);
 });
 
 test('an earlier pick is not matched by display name or another catalog entry', () => {
@@ -71,6 +71,31 @@ test('an earlier pick is not matched by display name or another catalog entry', 
 test('resume uses the first unanswered question, not the furthest visited screen', () => {
   assert.equal(resumeStep(), 0);
   const draft = { daws: { no_preference: true }, goal: { text: 'Finish the EP' } };
-  assert.equal(resumeStep(draft), 1);
-  assert.equal(resumeStep({ ...draft, templates: {}, resources: {}, workflow: {} }), 5);
+  assert.equal(resumeStep({ daws: { primary: 'reaper', pending_others: true } }), 1);
+  assert.equal(resumeStep(draft), 2);
+  const complete = { ...draft, templates: {}, resources: {}, workflow: {} };
+  assert.equal(resumeStep(complete), 6);
+  assert.equal(resumeStep({ ...complete, daws: { pending_others: true } }), 1);
+});
+
+test('review distinguishes the main DAW and uses the pinned answer label, not a raw mode', () => {
+  const view = {
+    studio_apps: [
+      { value: 'logic-pro', label: 'Logic Pro' },
+      { value: 'reaper', label: 'REAPER' }
+    ],
+    studio_questions: { template_answers: { scratch: 'I always start blank' } }
+  };
+  const rows = summaryRows(view, {
+    daws: { apps: ['logic-pro', 'reaper'], primary: 'reaper' },
+    templates: { mode: 'scratch' },
+    resources: {},
+    workflow: {},
+    goal: {}
+  });
+  assert.deepEqual(rows.slice(0, 3), [
+    ['Main DAW', 'REAPER'],
+    ['Other DAWs', 'Logic Pro'],
+    ['Templates', 'I always start blank']
+  ]);
 });

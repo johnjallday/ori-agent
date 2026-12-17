@@ -291,9 +291,27 @@ and injects the values (`internal/homeprofile`).
   is read. The stored record snapshots the title and row labels it was last
   written under (`declared_by`) so an agent's context block can use the
   package's words from the Home alone.
-- Host code holds no trade words: every sentence about the profile is built
-  from the declared title and labels and from the host tool table's
+- The card uses the declared title and labels and the host tool table's
   application names (`internal/folderdigest/tables.go`).
+
+**Music setup interview (`home_studio_questions_v1`).** The Music Project
+Management package's `music-producer-assistant` may add `studio_questions`
+inside `home_profile` with all four rows and both profile and interview
+features required. See the [complete example](../../internal/plugin/testdata/studio-questions.json).
+The six headings are `main_daw`, `other_daws`, `templates`, `resources`,
+`workflow` and `goal`, followed by `review`. `template_picks` asks which
+listed project templates the owner uses. These eight distinct lines are at most 120
+characters each. `template_answers` labels the fixed `uses_templates`,
+`wants_to_try_templates` and `scratch` answers with three distinct lines of up
+to 60 characters. All copy is required, plain text and part of the Home pin.
+No scripts, actions, permission prompts, default answers or new data access.
+Ori still controls the choice IDs, order, detection, read review and saving.
+Bases pinned to older compatible packages use built-in questions.
+
+Both DAW screens write one private `studio_draft.daws` answer. A saved main
+DAW with `pending_others: true` resumes on the additional DAWs screen and
+cannot be confirmed yet. Older combined answers are complete. Confirming
+updates the original `main_app` and `apps`; changing the package never does.
 
 The stored record is `AssistantProgramState.home_profile`
 (`workspace.HomeProfile`): `apps`, `main_app`, `templates` (with its consent),
@@ -834,9 +852,13 @@ together with guidance changes (`projecttemplates.AcceptedHomeChange`). With the
 added section set aside, the declaration must still pass the guidance-only
 comparison. Outside the Home declarations the contribution must still be
 byte-identical, with one exception that belongs to this class: the release may
-start requiring `home_profile_v1`, and only when it actually adds a card. A
-profile section that is changed, reduced or removed between two releases, the
-feature without a card, a `home_profile_facts` reference, or any other
+start requiring `home_profile_v1`, and only when it actually adds a card.
+The first `studio_questions` block may similarly arrive with its own required
+feature. The review discloses `adds_studio_questions`; existing card words,
+rows and stored profiles (including drafts) are preserved. Changing or
+removing an existing block is not an addition. Any other change to an existing
+profile section, the feature without a card, a `home_profile_facts` reference,
+or any other
 difference is still refused (`home_upgrade_not_guidance_only`). The plan records
 `adds_home_profile` and the card's title per Home declaration, and the review
 says "Adds a <title> card to this Home. Nothing is detected or read until you

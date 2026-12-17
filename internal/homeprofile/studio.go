@@ -11,10 +11,7 @@ import (
 // SupportsStudio checks identity and the pinned declaration, not display copy.
 func SupportsStudio(state *workspace.AssistantProgramState, declared Declared) bool {
 	key := state.Key.Normalize()
-	return declared.PluginID == "music-project-management" && key.PluginID == declared.PluginID &&
-		key.ProgramID == "music-producer-assistant" && declared.Profile.Declares(workspace.HomeProfileKindApps) &&
-		declared.Profile.Declares(workspace.HomeProfileKindMainApp) && declared.Profile.Declares(workspace.HomeProfileKindTemplates) &&
-		declared.Profile.Declares(workspace.HomeProfileKindDefaults)
+	return key.PluginID == declared.PluginID && declared.Profile.SupportsStudio(declared.PluginID, key.ProgramID)
 }
 
 // StudioInput carries one answer, not a replacement profile or a grant.
@@ -121,7 +118,7 @@ func (s *Service) saveStudio(owner, id string, home *workspace.Workspace, input 
 					}
 				}
 				d.DAWs = input.DAWs
-			case d.DAWs == nil:
+			case !d.DAWs.Complete():
 				return ErrInvalid
 			case input.Templates != nil:
 				d.Templates = input.Templates

@@ -120,7 +120,10 @@ func (s *Service) templatesReadable(home *workspace.Workspace, declared Declared
 	}
 	app, _ := s.templatesApp(home)
 	if s.studioRevision != nil {
-		if !s.atRevision(profile) || !SupportsStudio(home.GetAssistantProgramState(), declared) || profile == nil || (profile.Studio == nil && (profile.StudioDraft == nil || profile.StudioDraft.DAWs == nil)) || s.studioListing(home, profile).Source != "profile" {
+		if !s.atRevision(profile) || !SupportsStudio(home.GetAssistantProgramState(), declared) || profile == nil || s.studioListing(home, profile).Source != "profile" {
+			return TemplatesApp{}, ErrChanged
+		}
+		if (profile.StudioDraft == nil && profile.Studio == nil) || (profile.StudioDraft != nil && !profile.StudioDraft.DAWs.Complete()) {
 			return TemplatesApp{}, ErrChanged
 		}
 		profile = studioReadProfile(profile)

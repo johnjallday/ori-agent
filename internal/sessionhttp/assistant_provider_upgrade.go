@@ -453,6 +453,9 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		if program.AddsHomeProfile {
 			view.Additions = append(view.Additions, providerUpgradeProfileAddition(program.HomeProfileTitle))
 		}
+		if program.AddsStudioQuestions {
+			view.Additions = append(view.Additions, "Adds Music Manager’s studio setup questions. Saved answers and permissions stay the same.")
+		}
 		if program.AddsProjectCard {
 			view.Additions = append(view.Additions, providerUpgradeProjectCardAddition(program.ProjectCardNounPlural))
 		}

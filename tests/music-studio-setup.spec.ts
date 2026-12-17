@@ -122,13 +122,14 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   await expect(page.locator('[data-studio-setup]')).toBeVisible();
   await shot('files');
   await click('Set up your studio');
+  await expect(wizard).toContainText('What’s your main DAW?');
+  await expect(wizard.getByRole('radio', { checked: true })).toHaveCount(0);
   await click('Detect DAWs');
-  const daw = wizard.getByRole('checkbox', { name: /REAPER/ });
+  const daw = wizard.getByRole('radio', { name: /REAPER/ });
   await expect(wizard).toContainText(fresh ? 'Detected' : 'Suggested · most songs');
   await expect(daw).not.toBeChecked();
   await daw.check();
-  await wizard.getByLabel('Primary DAW').selectOption('reaper');
-  await shot('daws');
+  await shot('main-daw');
   if (fresh) {
     const detected = page.waitForResponse(r => r.url().endsWith('/profile/detect'));
     await click('Detect again');
@@ -138,6 +139,16 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await page.reload({ waitUntil: 'domcontentloaded' });
     await click('Resume studio setup');
   } else await click('Next');
+  await expect(wizard).toContainText('Do you use any other DAWs?');
+  await expect(wizard).toContainText('Main DAW: REAPER');
+  await expect(wizard.getByRole('checkbox', { name: /REAPER/ })).toHaveCount(0);
+  expect((await get(api)).profile.studio_draft.daws).toMatchObject({
+    primary: 'reaper',
+    pending_others: true
+  });
+  await wizard.getByRole('checkbox', { name: fresh ? 'No other DAWs' : /Logic Pro/ }).check();
+  await shot('other-daws');
+  await click('Next');
   await expect(wizard).toContainText('Do you use project templates?');
   const reviewAccess = wizard.getByRole('button', { name: 'Review template access' });
   await expect(reviewAccess).toHaveCount(0);
@@ -198,6 +209,11 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   await click('Next');
   await expect(wizard).toContainText('Does this sound right?');
   if (!fresh) {
+    await click('Edit Main DAW');
+    await expect(daw).toBeChecked();
+    await click('Next');
+    await expect(wizard.getByRole('checkbox', { name: /Logic Pro/ })).toBeChecked();
+    await click('Review');
     await click('Edit Goal');
     await wizard.getByLabel('My goal').fill(goal);
     await click('Review');
@@ -212,6 +228,10 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   await expect(page.locator('[data-studio-setup]')).toHaveCount(0);
   const saved = await get(api);
   expect(saved.profile.studio_draft).toBeUndefined();
+  expect(saved.profile.main_app.id).toBe('reaper');
+  expect(saved.studio_answers.daws.apps.sort()).toEqual(
+    fresh ? ['reaper'] : ['logic-pro', 'reaper']
+  );
   expect(saved.studio_answers.templates.mode).toBe(fresh ? 'scratch' : 'preferred');
   if (fresh) expect(saved.profile.templates).toBeUndefined();
   else expect(projectSnapshot()).toEqual(before);

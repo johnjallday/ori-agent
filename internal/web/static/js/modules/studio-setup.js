@@ -1,25 +1,32 @@
 // A private interview on the Base profile. Neither opening nor answering a
 // question runs a detection, reads a folder or enables song learning.
-const steps = ['daws', 'templates', 'resources', 'workflow', 'goal'];
-const questions = [
-  'Which DAWs do you work in?',
-  'Do you use project templates?',
-  'What do you reach for?',
-  'How do you like to work?',
-  'What would you like to accomplish?',
-  'Does this sound right?'
-];
-
-// Music-specific fallback copy. The current profile declaration supplies
-// settings labels, not interview questions or choices.
-const templateAnswers = {
-  uses_templates: 'Yes, I use templates',
-  wants_to_try_templates: 'Not yet, but I’d like to',
-  scratch: 'No, I start from scratch'
+const steps = ['main_daw', 'other_daws', 'templates', 'resources', 'workflow', 'goal'];
+// Older Music packages predate home_studio_questions_v1. The pinned package
+// can replace this copy as a whole, never the order, control types or grants.
+const fallback = {
+  main_daw: 'What’s your main DAW?',
+  other_daws: 'Do you use any other DAWs?',
+  templates: 'Do you use project templates?',
+  template_picks: 'Which project templates do you use?',
+  template_answers: {
+    uses_templates: 'Yes, I use templates',
+    wants_to_try_templates: 'Not yet, but I’d like to',
+    scratch: 'No, I start from scratch'
+  },
+  resources: 'What do you reach for?',
+  workflow: 'How do you like to work?',
+  goal: 'What would you like to accomplish?',
+  review: 'Does this sound right?'
 };
 
+function questions(view) {
+  return view.studio_questions || fallback;
+}
+
 export function resumeStep(draft = {}) {
-  const missing = steps.findIndex(step => !draft[step]);
+  if (!draft.daws) return 0;
+  if (draft.daws.pending_others) return 1;
+  const missing = steps.findIndex((step, index) => index >= 2 && !draft[step]);
   return missing < 0 ? steps.length : missing;
 }
 
@@ -88,21 +95,19 @@ function option(value, label) {
   return opt;
 }
 
-function daws(body, panel, saved, run) {
+function mainDAW(body, panel, saved, run) {
   const { profile, studio_apps: apps = [] } = panel.view;
   const main = profile?.main_app;
-  body.append(
-    node(
-      'p',
-      'Pick the ones you use, then choose your main DAW. You can continue without a supported DAW.'
-    )
-  );
+  const previous = saved || {
+    primary: main?.confirmed_at ? main.id : '',
+    apps: profile?.apps?.filter(a => a.confirmed_at && !a.hidden).map(a => a.id)
+  };
+  body.append(node('p', 'Pick the one you use most. If yours isn’t listed, choose No preference.'));
   const detect = action(profile?.detected_at ? 'Detect again' : 'Detect DAWs', () =>
     run(async () => {
-      const picked = selected();
-      const value = primary.value;
+      const picked = selection();
       panel.view = await panel.post('/detect', { studio_revision: panel.view.revision });
-      return { apps: picked, primary: value, no_preference: value === 'none' };
+      return picked;
     })
   );
   body.append(
@@ -116,43 +121,84 @@ function daws(body, panel, saved, run) {
   if (profile?.detected_at && !profile.apps?.some(a => a.detected && !a.hidden))
     body.append(node('p', 'No supported DAWs found. You can still pick yours below.'));
   const grid = node('div', '', 'studio-grid');
-  const primary = node('select', '', 'form-select');
-  const choices = new Map();
-  const update = value => {
-    primary.replaceChildren(option('', 'Choose a primary DAW…'));
-    for (const app of apps) {
-      if (choices.get(app.value).checked) primary.append(option(app.value, app.label));
-    }
-    primary.append(option('none', 'No preference'));
-    primary.value = value || '';
-  };
-  for (const app of apps) {
+  const choices = apps.map(app => {
     const current = profile?.apps?.find(a => a.id === app.value);
-    const picked = saved
-      ? saved.apps?.includes(app.value)
-      : current?.confirmed_at || (main?.confirmed_at && main.id === app.value);
     const hint =
       main?.id === app.value && !main.confirmed_at
         ? main.reason === 'library_majority'
           ? 'Suggested · most songs'
           : 'Suggested'
         : 'Detected';
-    const input = check(grid, app.label, picked);
+    const input = check(grid, app.label, previous.primary === app.value, 'radio');
+    input.name = 'studio-main-daw';
     if (current?.detected)
       input.parentElement.append(node('em', current.confirmed_at ? 'Confirmed' : hint));
-    input.addEventListener('change', () => update(primary.value));
-    choices.set(app.value, input);
-  }
-  const selected = () => apps.filter(a => choices.get(a.value).checked).map(a => a.value);
-  update(saved ? (saved.no_preference ? 'none' : saved.primary) : main?.confirmed_at && main.id);
+    return { id: app.value, input };
+  });
+  const none = check(grid, 'No preference', previous.no_preference, 'radio');
+  none.name = 'studio-main-daw';
   body.append(grid);
-  field(body, 'Primary DAW', primary);
-  return () => {
-    if (!primary.value) throw Error('Choose a primary DAW or No preference.');
+  function selection() {
+    const primary = choices.find(c => c.input.checked)?.id;
+    const others = (previous.apps || []).filter(
+      id => !previous.pending_others || id !== previous.primary
+    );
+    // Revisiting a completed answer, including “No other DAWs”, does not
+    // invalidate it unless the owner actually changes their main DAW.
+    const unchanged =
+      saved &&
+      !saved.pending_others &&
+      saved.primary === primary &&
+      Boolean(saved.no_preference) === none.checked;
     return {
-      apps: selected(),
-      ...(primary.value === 'none' ? { no_preference: true } : { primary: primary.value })
+      primary,
+      no_preference: none.checked,
+      apps: choices.map(c => c.id).filter(id => id === primary || others.includes(id)),
+      pending_others: !unchanged
     };
+  }
+  return () => {
+    const answer = selection();
+    if (!answer.primary && !answer.no_preference)
+      throw Error('Choose your main DAW or No preference.');
+    return answer;
+  };
+}
+
+function otherDAWs(body, panel, saved) {
+  const apps = panel.view.studio_apps || [];
+  const main = apps.find(app => app.value === saved.primary);
+  body.append(
+    node(
+      'p',
+      main
+        ? `Main DAW: ${main.label}`
+        : 'You can choose the DAWs you use without naming a main one.'
+    )
+  );
+  const grid = node('div', '', 'studio-grid');
+  const options = apps
+    .filter(app => app !== main)
+    .map(app => ({
+      id: app.value,
+      label: app.label,
+      detected: panel.view.profile?.apps?.some(a => a.id === app.value && a.detected)
+    }));
+  body.append(grid);
+  const read = multipleChoice(
+    grid,
+    options,
+    saved.apps,
+    main ? 'No other DAWs' : 'None of these',
+    !saved.pending_others && !options.some(o => saved.apps?.includes(o.id))
+  );
+  return () => {
+    const others = read();
+    if (!main && !saved.no_preference) throw Error('Go back and choose your main DAW again.');
+    if (!others) throw Error('Choose any other DAWs you use or select none.');
+    return main
+      ? { primary: main.value, apps: [main.value, ...others] }
+      : { no_preference: true, apps: others };
   };
 }
 
@@ -193,7 +239,11 @@ function templates(body, panel, saved, run) {
     if (mode === 'wants_to_try_templates') followUp.append(interest);
     followUp.hidden = !followUp.childElementCount;
   };
-  const options = Object.entries(templateAnswers);
+  const copy = questions(panel.view);
+  const options = Object.keys(fallback.template_answers).map(key => [
+    key,
+    copy.template_answers[key]
+  ]);
   // Keep earlier neutral answers editable without treating them as a “no”.
   if (mode === 'none') options.push(['none', 'No preference']);
   for (const [value, label] of options) {
@@ -256,10 +306,7 @@ function templates(body, panel, saved, run) {
     : null;
   if (projects.length)
     picker.append(
-      node(
-        'p',
-        'Which project templates do you use? Choose up to eight, or leave this blank for now.'
-      )
+      node('p', `${copy.template_picks} Choose up to eight, or leave this blank for now.`)
     );
   const picks = node('div', '', 'studio-picks');
   const rows = projects.map(item => {
@@ -311,11 +358,24 @@ function resources(body, panel, saved) {
     )
   );
   const grid = node('div', '', 'studio-grid');
-  const items = Object.entries(materials).map(([id, label]) => ({
-    id,
-    input: check(grid, label, saved?.items?.includes(id))
-  }));
-  const none = check(grid, 'No preference', saved?.no_preference);
+  const options = Object.entries(materials).map(([id, label]) => ({ id, label }));
+  const read = multipleChoice(grid, options, saved?.items, 'No preference', saved?.no_preference);
+  body.append(grid);
+  return () => {
+    const items = read();
+    if (!items) throw Error('Pick your resources or choose No preference.');
+    return items.length ? { items } : { no_preference: true };
+  };
+}
+
+// An empty list is an explicit refusal; null means no answer yet.
+function multipleChoice(grid, options, saved, noneLabel, noneSelected) {
+  const items = options.map(({ id, label, detected }) => {
+    const input = check(grid, label, saved?.includes(id));
+    if (detected) input.parentElement.append(node('em', 'Detected'));
+    return { id, input };
+  });
+  const none = check(grid, noneLabel, noneSelected);
   none.addEventListener('change', () => {
     if (none.checked)
       items.forEach(({ input }) => {
@@ -327,12 +387,10 @@ function resources(body, panel, saved) {
       if (input.checked) none.checked = false;
     })
   );
-  body.append(grid);
   return () => {
+    if (none.checked) return [];
     const picked = items.filter(item => item.input.checked).map(item => item.id);
-    if (!picked.length && !none.checked)
-      throw Error('Pick your resources or choose No preference.');
-    return none.checked ? { no_preference: true } : { items: picked };
+    return picked.length ? picked : null;
   };
 }
 
@@ -446,15 +504,12 @@ function goal(body, panel, saved) {
   });
 }
 
-const screens = [daws, templates, resources, workflow, goal];
+const screens = [mainDAW, otherDAWs, templates, resources, workflow, goal];
 
 export function summaryRows(view, answers) {
   const { daws, templates, resources, workflow: w, goal } = answers;
-  const apps = (daws.apps || []).map(id => {
-    const label = view.studio_apps?.find(a => a.value === id)?.label || 'Unavailable DAW';
-    return id === daws.primary ? `${label} · primary` : label;
-  });
-  if (!daws.primary) apps.push('Primary: No preference');
+  const appName = id => view.studio_apps?.find(a => a.value === id)?.label || 'Unavailable DAW';
+  const others = (daws.apps || []).filter(id => id !== daws.primary).map(appName);
   const projects = availableProjects(view, daws);
   const picks = (templates.picks || []).map(p => {
     const item = projects.find(i => i.key === p.key);
@@ -472,8 +527,12 @@ export function summaryRows(view, answers) {
     w.location && `Location: ${w.location}`
   ].filter(Boolean);
   return [
-    ['DAWs', apps.join(', ')],
-    ['Templates', picks.join('; ') || templateAnswers[templates.mode] || 'No preference'],
+    ['Main DAW', daws.primary ? appName(daws.primary) : 'No preference'],
+    ['Other DAWs', others.join(', ') || 'None'],
+    [
+      'Templates',
+      picks.join('; ') || questions(view).template_answers[templates.mode] || 'No preference'
+    ],
     ['Resources', resources.items?.map(id => materials[id]).join(', ')],
     ['Workflow', defaults.join(' · ')],
     ['Goal', goal.text]
@@ -521,13 +580,15 @@ export function interview(panel) {
     track.max = steps.length;
     track.value = Math.min(index + 1, steps.length);
     track.setAttribute('aria-label', 'Studio setup');
-    const title = node('h2', questions[index]);
+    const title = node('h2', questions(panel.view)[steps[index] || 'review']);
     title.id = 'studioQuestion';
     title.tabIndex = -1;
     const body = node('div', '', 'studio-answer');
     const info = node('p', '', 'studio-message');
     info.setAttribute('role', 'alert');
-    const step = steps[index];
+    // Both DAW screens edit the same canonical answer. The pending marker
+    // distinguishes a paused first question from an older complete DAW choice.
+    const step = index < 2 ? 'daws' : steps[index];
     const run = async work => {
       if (busy) return;
       busy = true;
@@ -591,8 +652,14 @@ export function interview(panel) {
           dialog.close();
           return false;
         }
-        index = editing ? resumeStep(answers()) : index + direction;
-        editing = false;
+        // While correcting the main DAW, review both halves of the answer.
+        if (editing && index === 0 && direction === 1) index = 1;
+        else if (editing && index === 1 && direction === -1 && answers().daws.pending_others)
+          index = 0;
+        else {
+          index = editing ? resumeStep(answers()) : index + direction;
+          editing = false;
+        }
         dirty = false;
       });
     if (index || editing) footer.append(action('Back', () => go(-1)));
@@ -600,7 +667,7 @@ export function interview(panel) {
     if (read || draft()) {
       const next = node(
         'button',
-        !step ? 'Confirm studio' : editing ? 'Review' : 'Next',
+        !step ? 'Confirm studio' : editing && index !== 0 ? 'Review' : 'Next',
         'modern-btn modern-btn-primary'
       );
       next.type = 'submit';

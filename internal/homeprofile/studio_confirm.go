@@ -11,7 +11,7 @@ import (
 // No grant, tool call, folder or project change is part of this write.
 func confirmStudio(p *workspace.HomeProfile, appID string, listing *workspace.StudioListing, signatures []Option, now time.Time) error {
 	d := p.StudioDraft
-	if d == nil || d.DAWs == nil || d.Templates == nil || d.Resources == nil || d.Workflow == nil || d.Goal == nil {
+	if d == nil || !d.DAWs.Complete() || d.Templates == nil || d.Resources == nil || d.Workflow == nil || d.Goal == nil {
 		return ErrInvalid
 	}
 	if err := validatePicks(d, appID, listing); err != nil {

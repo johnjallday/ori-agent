@@ -69,12 +69,18 @@
   border-radius: 0.5rem;
   background: var(--bg-secondary);
 }
+.studio-choice:has([name="studio-main-daw"]) span {
+  flex-shrink: 0;
+}
 .studio-choice:has(:checked) {
   border-color: var(--accent-text);
   background: var(--primary-color-light);
 }
 .studio-choice em {
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: auto;
+  text-align: right;
   color: var(--accent-text);
   font-size: 0.76rem;
   font-style: normal;

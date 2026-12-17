@@ -106,6 +106,12 @@ func TestStudioDeclineNeverCallsTemplateOperation(t *testing.T) {
 	music.WorkspaceSurfaces.Name = music.Name
 	decl := &music.WorkspaceSurfaces.AssistantProgramHomes[0]
 	decl.ID = "music-producer-assistant"
+	music.WorkspaceSurfaces.RequiresHostFeatures = append(music.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeStudioQuestionsV1)
+	decl.HomeProfile.StudioQuestions = &projecttemplates.StudioQuestions{
+		MainDAW: "Which DAW do you use most?", OtherDAWs: "Other DAWs?", Templates: "Use templates?", TemplatePicks: "Which templates?",
+		TemplateAnswers: projecttemplates.StudioTemplateAnswers{Uses: "Yes", Interested: "Not yet", Scratch: "No"},
+		Resources:       "Resources?", Workflow: "Workflow?", Goal: "Goal?", Review: "Correct?",
+	}
 	if err := f.store.Update(f.home.ID, func(home *workspace.Workspace) error {
 		state := home.GetAssistantProgramState()
 		state.Key.PluginID, state.Key.ProgramID = music.Name, decl.ID
@@ -116,7 +122,10 @@ func TestStudioDeclineNeverCallsTemplateOperation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.view(h.DetectAssistantProfile, http.MethodPost, `{"request_id":"detect","studio_revision":0}`)
+	detected := f.view(h.DetectAssistantProfile, http.MethodPost, `{"request_id":"detect","studio_revision":0}`)
+	if detected.StudioQuestions == nil || *detected.StudioQuestions != *decl.HomeProfile.StudioQuestions {
+		t.Fatal("studio questions not taken from the pinned Music declaration")
+	}
 	f.view(h.SaveStudioSetup, http.MethodPost, `{"request_id":"daws","if_revision":1,"daws":{"apps":["reaper"],"primary":"reaper"}}`)
 	code, r := f.call(h.ReviewAssistantProfileTemplates, http.MethodPost, f.home.ID, `{"request_id":"decline","studio_revision":2}`)
 	if code != http.StatusOK || r["consented"] != false {

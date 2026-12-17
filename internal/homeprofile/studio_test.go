@@ -47,6 +47,46 @@ func TestStudioStepsAreExplicitAndGrantNothing(t *testing.T) {
 	}
 }
 
+func TestStudioMainDAWResumesBeforeOthersAndCannotGrantAccess(t *testing.T) {
+	f, v := templatesFixture(t)
+	for _, input := range []StudioInput{
+		{DAWs: &workspace.StudioDAWs{Primary: "logic-pro", Apps: []string{"logic-pro"}}},
+		{Templates: &workspace.StudioTemplates{Mode: "scratch"}},
+		{Resources: &workspace.StudioResources{NoPreference: true}},
+		{Workflow: &workspace.StudioWorkflow{NoPreference: true}},
+		{Goal: &workspace.StudioGoal{NoPreference: true}},
+		{Confirm: true},
+		{DAWs: &workspace.StudioDAWs{Primary: "reaper", Apps: []string{"reaper"}, PendingOthers: true}},
+	} {
+		var err error
+		v, err = f.studio(v.Revision, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	savedRevision := v.Revision
+	v, err := f.service.Read(testOwner, testHome)
+	if err != nil || v.Revision != savedRevision || v.Profile.StudioDraft.DAWs.Complete() || v.Profile.StudioDraft.DAWs.Primary != "reaper" || v.StudioAnswers.DAWs.Primary != "logic-pro" {
+		t.Fatal("lost or published a pending draft", err)
+	}
+	for _, input := range []StudioInput{{Confirm: true}, {Templates: &workspace.StudioTemplates{Mode: "uses_templates"}}} {
+		if _, err := f.studio(v.Revision, input); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("accepted an incomplete DAW answer: %v", err)
+		}
+	}
+	if _, err := f.service.AtStudioRevision(&v.Revision).TemplatesReview(testOwner, testHome, f.requestID()); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+	v, err = f.studio(v.Revision, StudioInput{DAWs: &workspace.StudioDAWs{Primary: "reaper", Apps: []string{"reaper", "logic-pro"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err = f.studio(v.Revision, StudioInput{Confirm: true})
+	if err != nil || v.Profile.MainApp.ID != "reaper" || len(v.StudioAnswers.DAWs.Apps) != 2 || len(f.factsCalls) != 1 || f.factsCalls[0] {
+		t.Fatal("wrong main DAW or unexpected listing", err)
+	}
+}
+
 func TestStudioTemplateUsageDoesNotRequireOrGrantAccess(t *testing.T) {
 	for _, mode := range []string{"uses_templates", "wants_to_try_templates", "scratch", "none"} {
 		t.Run(mode, func(t *testing.T) {
