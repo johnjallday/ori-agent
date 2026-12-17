@@ -1120,6 +1120,25 @@ func checkTicketVersion(task *Task, ifVersion int64) error {
 	return nil
 }
 
+// AssignWaitingTicket is for a reviewed workspace staffing update, inside
+// Store.Update. It changes who would do the work, never whether it can run.
+func (w *Workspace) AssignWaitingTicket(id string, version int64, name string) error {
+	task, err := w.GetTask(id)
+	if err != nil || version <= 0 || task.TicketVersion != version || task.CanonicalState() != TicketStateReady ||
+		!task.AwaitingExecutionIntent || task.To != "" || task.ScheduleEnabled || task.Schedule != nil || name == "" {
+		return ErrTicketVersionConflict
+	}
+	if err := w.ApplyTaskAssignment(task, TaskAssignment{AgentName: name, Mode: TaskAssignmentModeManual, AssignedBy: TaskAssignedByManual, Reason: "Assigned during specialist review"}); err != nil {
+		return err
+	}
+	// ApplyTaskAssignment normally conveys execution intent. The invite is
+	// explicitly assignment-only, as for a reviewed chat ticket.
+	task.AwaitingExecutionIntent = true
+	task.Status = legacyStatusForTicketState(TicketStateReady, name)
+	touchTicket(task)
+	return w.UpdateTask(*task)
+}
+
 // touchTicket bumps the concurrency token and last-modified stamp. Every
 // canonical mutation calls it, which is what makes a stale IfVersion detect a
 // concurrent edit rather than silently overwriting it.

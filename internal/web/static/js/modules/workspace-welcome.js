@@ -248,6 +248,8 @@ export function welcomeHTML(c) {
     <h3>Welcome to ${text(ws.name)}</h3>
     ${goal ? `<p>${text(goal)}</p>` : ''}
     ${manager ? '' : '<p>Jot down a first idea, or meet someone who can help plan the work.</p><button class="modern-btn modern-btn-primary" data-welcome-note>Start a note</button> <button class="modern-btn modern-btn-secondary" data-welcome-manager>Meet a manager</button>'}
+    <div><button class="modern-btn modern-btn-secondary" data-first-checklist>Suggest a checklist</button></div>
+    <div data-first-offer></div>
     ${folder ? `<p>Take a first look at <strong>${text(folder.name)}</strong>? Ori reads file and folder names only. Names may be shared with the manager’s model provider to suggest next steps. No files are opened or changed.</p><button class="modern-btn modern-btn-primary" data-welcome-look="${text(folder.id)}">Allow first look</button> <button class="modern-btn modern-btn-secondary" data-decline-look="${text(folder.id)}">Not now</button>` : ''}</section>`;
 }
 

@@ -190,5 +190,73 @@ test('Album Release: verified map arrival, pause, retry just the layout and reac
   await expect(page.locator('.journey-studio')).toContainText('Milo');
   await page.screenshot({ path: join(evidence, '24-studio.png') });
   expect({ layout, hires, creates }).toEqual({ layout: 1, hires: 1, creates: 1 });
+  const id = await page.locator('body').getAttribute('data-workspace-id');
+  const base = `/api/workspaces/${id}`;
+  const tickets = async () => (await (await request.get(base + '/tickets')).json()).tickets || [];
+  const welcome = page.locator('.journey-studio');
+  await welcome.getByText('Suggest a checklist').click();
+  await sheet.getByText('Maybe later').click();
+  expect(await tickets()).toHaveLength(0);
+  await welcome.getByText('Suggest a checklist').click();
+  await sheet.getByLabel('Ticket 1').fill('Approve the final masters');
+  await sheet.getByLabel('Include item 2').uncheck();
+  await sheet.screenshot({ path: join(evidence, '25-selection.png') });
+  let attempts = 0;
+  await page.route('**/api/workspaces/*/tickets', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    attempts++;
+    if (attempts === 1) {
+      expect((await route.fetch()).status()).toBe(201);
+      return route.abort();
+    }
+    if (attempts === 2) return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+    await route.continue();
+  });
+  await sheet.getByText('Create 3 tickets').dblclick();
+  await expect(sheet).toContainText('2 of 3 confirmed');
+  await sheet.screenshot({ path: join(evidence, '26-partial.png') });
+  await sheet.getByText('Retry tickets').click();
+  await expect(welcome.getByText('Meet June')).toBeVisible();
+  expect(attempts).toBe(4);
+  const titles = (await tickets()).map((t: { title: string }) => t.title).sort();
+  expect(titles).toEqual([
+    'Approve the final masters',
+    'Choose a release date and distribution channels',
+    'Plan promotion for release week'
+  ]);
+  await welcome.screenshot({ path: join(evidence, '27-june.png') });
+  await welcome.getByText('Not now').click();
+  await page.reload();
+  await expect(welcome.getByText('Meet June')).toHaveCount(0);
+  await welcome.getByText('Invite a specialist').click();
+  await expect(sheet.locator('input')).toHaveValue('June');
+  await sheet.screenshot({ path: join(evidence, '28-assign.png') });
+  let invites = 0;
+  await page.route('**/welcome/specialist', async route => {
+    invites++;
+    expect((await route.fetch()).status()).toBe(200);
+    await route.abort();
+  });
+  await sheet.getByText('Hire & assign').click();
+  await expect(sheet).toBeHidden();
+  await page.reload();
+  const workspace = await (await request.get(base)).json();
+  expect(workspace.agent_instances.map((a: { name: string }) => a.name).sort()).toEqual([
+    'June',
+    'Milo'
+  ]);
+  expect(workspace.entry_agent_name).toBe('Milo');
+  expect(invites).toBe(1);
+  const saved = await tickets();
+  expect(saved).toHaveLength(3);
+  for (const t of saved) {
+    expect(t.state).toBe('ready');
+    expect(t.awaiting_execution_intent).toBe(true);
+    expect(t.schedule_enabled).not.toBe(true);
+    expect(t.assignee || '').toBe(t.title.includes('promotion') ? 'June' : '');
+  }
+  await page.locator('[data-cmd-view-mode="tickets"]').click();
+  await expect(page.getByText('Approve the final masters', { exact: true }).first()).toBeVisible();
+  await page.screenshot({ path: join(evidence, '29-tickets.png') });
   expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
 });

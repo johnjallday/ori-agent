@@ -130,8 +130,8 @@ func (h *Handler) WelcomeManager(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	choice := rows[blankManagerRoleID]
-	if choice.Mode == roleStaffingModeCreate && !h.welcomeModel(r.Context(), choice) {
-		_ = orihttp.RespondConflict(w, "That model is no longer available. Review the manager again.")
+	if choice.Mode == roleStaffingModeCreate && (validateTemplateAgentOverrideName(choice.Name) != nil || !h.welcomeModel(r.Context(), choice)) {
+		_ = orihttp.RespondConflict(w, "Check the manager name and available model again.")
 		return
 	}
 	if err := h.fillReviewedRole(ws, choice, &review); err != nil {

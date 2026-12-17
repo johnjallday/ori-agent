@@ -9,6 +9,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/store"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 func welcomeFixture(t *testing.T) (*Handler, string, welcomeReview) {
@@ -43,6 +44,52 @@ func managerRequest(t *testing.T, h *Handler, id string, v welcomeReview, want i
 	h.WelcomeManager(w, r)
 	if w.Code != want {
 		t.Fatalf("manager: %d want %d: %s", w.Code, want, w.Body)
+	}
+}
+
+func TestWelcomeInviteRequiresTheSameOpenTicketAndKeepsItIdle(t *testing.T) {
+	h, id, review := welcomeFixture(t)
+	managerRequest(t, h, id, review, 200)
+	service := workspace.NewTicketService(h.workspaceTaskStore)
+	ticket, _, err := service.CreateWithKey(workspace.TicketCreateInput{WorkspaceID: id, SourceID: "welcome:" + review.Operation + ":2", Title: "Plan promotion", State: workspace.TicketStateReady})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer := specialistOffer{Manager: "Milo", Ticket: ticket.ID, Version: ticket.Version, Title: ticket.Title}
+	review.Choice.Name = "June"
+	invite := func(want int) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"choice": review.Choice, "operation": review.Operation, "digest": review.Digest, "offer": offer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/", bytes.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.SetPathValue("workspaceID", id)
+		w := httptest.NewRecorder()
+		h.WelcomeSpecialist(w, r)
+		if w.Code != want {
+			t.Fatalf("invite: %d want %d %s", w.Code, want, w.Body)
+		}
+	}
+	offer.Version++
+	invite(409)
+	offer.Version--
+	offer.Title = "Draft publicity"
+	invite(409)
+	if _, exists := h.agentStore.GetAgent("June"); exists {
+		t.Fatal("stale offer created an agent")
+	}
+	offer.Title = ticket.Title
+	invite(200)
+	invite(409)
+	saved, err := service.Get(id, ticket.ID)
+	if err != nil || saved.Assignee != "June" || saved.Version != ticket.Version+1 || !saved.AwaitingExecutionIntent || saved.State != workspace.TicketStateReady || saved.ScheduleEnabled {
+		t.Fatalf("unexpected ticket: %+v %v", saved, err)
+	}
+	current, err := h.workspaceTaskStore.Get(id)
+	if err != nil || len(current.AgentInstances) != 2 || current.EntryAgentName() != "Milo" || len(current.Tasks) != 1 || len(current.ScheduledTasks) != 0 {
+		t.Fatal("unexpected workspace changes")
 	}
 }
 
