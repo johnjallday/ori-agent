@@ -143,6 +143,43 @@ func TestWelcomeInterviewUsesOnlyReviewedInputAndCreatesNothing(t *testing.T) {
 	}
 }
 
+func TestWelcomeCodexRequiresTheDisclosedCLIForEveryTurn(t *testing.T) {
+	h, id, review := welcomeFixture(t)
+	managerRequest(t, h, id, review, 200)
+	h.SetHireLookCheck(func(*http.Request) bool { return true })
+	turn := welcomeTurn{welcomeReview: review, Action: "preview"}
+	planner := WelcomePlanner{Reason: "Check your Codex sign-in."}
+	h.SetWelcomePlanner(func(string, string) WelcomePlanner { return planner })
+	var refusal map[string]string
+	welcomePost(t, id, h.WelcomePlan, turn, 503, &refusal)
+	if refusal["message"] != planner.Reason {
+		t.Fatal("lost the setup reason")
+	}
+	calls := 0
+	planner = WelcomePlanner{Provider: "Codex CLI (OpenAI)", Model: "test-model", Pin: "login", CodexCLI: true, Send: func(context.Context, string, string) (string, error) {
+		calls++
+		return `{"question":"What matters?","options":["Time","Cost"]}`, nil
+	}}
+	var preview struct {
+		Review   string `json:"review"`
+		CodexCLI bool   `json:"codex_cli"`
+	}
+	welcomePost(t, id, h.WelcomePlan, turn, 200, &preview)
+	if !preview.CodexCLI || preview.Review == "" || calls != 0 {
+		t.Fatal("expected a CLI disclosure, not a model call")
+	}
+	turn.Action, turn.Review = "interview", preview.Review
+	welcomePost(t, id, h.WelcomePlan, turn, 409, nil)
+	turn.CodexCLI = true
+	planner.Pin = "other login"
+	welcomePost(t, id, h.WelcomePlan, turn, 409, nil)
+	planner.Pin = "login"
+	welcomePost(t, id, h.WelcomePlan, turn, 200, nil)
+	if calls != 1 {
+		t.Fatal("sent unreviewed data")
+	}
+}
+
 func TestWelcomeRejectsMalformedRepliesAndCapsInterview(t *testing.T) {
 	q := `{"question":"Where?","options":["Here","There"]}`
 	items := `{"items":[{"title":"First"},{"title":"Second"}]}`

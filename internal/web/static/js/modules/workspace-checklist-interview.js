@@ -49,6 +49,7 @@ export function openInterview(id, reference, sheet, onDraft) {
       `<p class="journey-brief">${text(name)}${goal ? `<br>${text(goal)}` : ''}</p>
       <p>I can ask a few questions, one at a time, or draft a checklist now. You decide what becomes a ticket.</p>
       <p class="journey-disclosure">Starting or drafting sends this workspace name, goal and your interview replies to ${text(provider)} · ${text(model)}. No files or notes are read. Closing discards the draft.</p>
+      ${preview.codex_cli ? '<p class="journey-disclosure">Each turn uses your Codex sign-in without tools. Codex controls the connection and may retry. Ori can’t verify the final endpoint or limit generated tokens. Timeout: 45 seconds. Replies up to 16 KiB.</p>' : ''}
       <div class="journey-alternatives"><span>Skip interview · ${skipButton}</span>${manualButton}</div>`,
       'Start interview',
       () => send('interview', [])
@@ -93,6 +94,7 @@ export function openInterview(id, reference, sheet, onDraft) {
     error.textContent = '';
     try {
       const turn = { action, review: preview?.review, answers, ...changes };
+      if (preview?.codex_cli) turn.codex_cli = true;
       const result = await planningTurn(id, reference, turn, controller.signal);
       if (!dialog.open) return;
       content.inert = false;

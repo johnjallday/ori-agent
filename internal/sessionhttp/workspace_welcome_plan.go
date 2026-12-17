@@ -16,10 +16,13 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// WelcomePlanner is one bounded, tool-free turn, not a chat session or an
-// approved workspace Plan. Only an explicit click sends the reviewed input.
+// WelcomePlanner is a tool-free turn, not a chat session or an approved
+// workspace Plan. A Codex review binds the local installation and sign-in,
+// not an endpoint or token cap. Reason is safe to show, never a raw error.
 type WelcomePlanner struct {
 	Provider, Model, Pin string
+	CodexCLI             bool
+	Reason               string
 	Send                 func(ctx context.Context, system, payload string) (string, error)
 }
 
@@ -30,6 +33,7 @@ func (h *Handler) SetWelcomePlanner(resolve func(string, string) WelcomePlanner)
 const (
 	maxWelcomeAnswers = 4
 	maxWelcomeItems   = 6
+	WelcomeReplyBytes = 16 << 10
 )
 
 type welcomeAnswer struct {
@@ -41,6 +45,7 @@ type welcomeTurn struct {
 	welcomeReview
 	Action   string          `json:"action"`
 	Review   string          `json:"review"`
+	CodexCLI bool            `json:"codex_cli"`
 	Answers  []welcomeAnswer `json:"answers"`
 	Draft    []string        `json:"draft"`
 	Feedback string          `json:"feedback"`
@@ -99,7 +104,7 @@ func (turn welcomeTurn) instructions() (string, bool, bool) {
 // choose ticket IDs, team members, system instructions, schedules or tools.
 func parseWelcomeProposal(raw string, turn welcomeTurn, ask, draft bool) (welcomeProposal, bool) {
 	var p welcomeProposal
-	if len(raw) > 16<<10 {
+	if len(raw) > WelcomeReplyBytes || !utf8.ValidString(raw) {
 		return p, false
 	}
 	dec := json.NewDecoder(strings.NewReader(raw))
@@ -160,9 +165,9 @@ func (h *Handler) planningReview(r *http.Request, turn welcomeTurn) (*workspace.
 	}
 	planner := h.welcomePlanner(ws.ID, ws.EntryAgentName())
 	if planner.Send == nil || planner.Model == "" || planner.Provider == "" || planner.Pin == "" {
-		return nil, WelcomePlanner{}, ""
+		return nil, planner, ""
 	}
-	data, _ := json.Marshal([]string{owner, ws.ID, turn.Operation, ws.Name, ws.Mission, ws.EntryAgentName(), planner.Provider, planner.Model, planner.Pin})
+	data, _ := json.Marshal([]any{owner, ws.ID, turn.Operation, ws.Name, ws.Mission, ws.EntryAgentName(), planner.Provider, planner.Model, planner.Pin, planner.CodexCLI})
 	return ws, planner, fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -184,15 +189,23 @@ func (h *Handler) WelcomePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	ws, planner, review := h.planningReview(r, turn)
 	if ws == nil {
-		_ = orihttp.RespondServiceUnavailable(w, "Check the manager and choose a supported API or local model, or write your own checklist.")
+		reason := planner.Reason
+		if reason == "" {
+			reason = "Check the manager and model in the workspace, or write your own checklist."
+		}
+		_ = orihttp.RespondServiceUnavailable(w, reason)
 		return
 	}
 	if turn.Action == "preview" {
-		_ = orihttp.RespondSuccess(w, map[string]string{"review": review, "manager": ws.EntryAgentName(), "provider": planner.Provider, "model": planner.Model, "name": ws.Name, "goal": ws.Mission})
+		preview := map[string]any{"review": review, "manager": ws.EntryAgentName(), "provider": planner.Provider, "model": planner.Model, "name": ws.Name, "goal": ws.Mission}
+		if planner.CodexCLI {
+			preview["codex_cli"] = true
+		}
+		_ = orihttp.RespondSuccess(w, preview)
 		return
 	}
 	const changed = "The workspace, manager or model changed. Reopen planning before sharing anything else."
-	if turn.Review != review {
+	if turn.Review != review || turn.CodexCLI != planner.CodexCLI {
 		_ = orihttp.RespondConflict(w, changed)
 		return
 	}
@@ -206,7 +219,11 @@ func (h *Handler) WelcomePlan(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	raw, err := planner.Send(ctx, instructions, string(payload))
 	if err != nil || ctx.Err() != nil {
-		_ = orihttp.RespondServiceUnavailable(w, "The manager’s model didn’t respond. Try again or write your own checklist.")
+		message := "The manager’s model didn’t respond. Try again or write your own checklist."
+		if planner.CodexCLI {
+			message = "Codex couldn’t return a complete reply. Check your subscription sign-in and that Codex lists this model, then try again."
+		}
+		_ = orihttp.RespondServiceUnavailable(w, message)
 		return
 	}
 	proposal, valid := parseWelcomeProposal(raw, turn, ask, draft)

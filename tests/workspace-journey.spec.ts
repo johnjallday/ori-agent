@@ -41,9 +41,11 @@ async function prepare(page: Page, request: APIRequestContext) {
   return join(root, 'home');
 }
 
-async function model(request: APIRequestContext) {
+async function model(request: APIRequestContext, codexModel?: string) {
   const set = await request.post('/api/settings/system-model', {
-    data: { provider: 'claude', model: 'claude-sonnet-5-5' }
+    data: codexModel
+      ? { provider: 'codex', model: codexModel }
+      : { provider: 'claude', model: 'claude-sonnet-5-5' }
   });
   expect(set.ok()).toBeTruthy();
 }
@@ -372,16 +374,25 @@ test('Album Release: verified map arrival, pause, retry just the layout and reac
   expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
 });
 
-// Explicit opt-in: three paid turns against a disposable, Claude-configured
-// demo. No assumptions about exact wording or which specialty is useful.
-if (process.env.ORI_JOURNEY_LIVE === '1') {
+// Three opt-in turns in a disposable demo. Use Claude by default, or name
+// the signed-in CLI model explicitly to exercise Codex review and delivery.
+const codexModel = process.env.ORI_JOURNEY_CODEX_MODEL;
+if (process.env.ORI_JOURNEY_LIVE === '1' || codexModel) {
   test('live interview: a neighborhood seed swap, no ticket without confirmation', async ({
     page,
     request
   }) => {
     test.setTimeout(180_000);
     await prepare(page, request);
-    await model(request);
+    await model(request, codexModel);
+    const liveEvidence = codexModel ? join(evidence, 'codex') : evidence;
+    await mkdir(liveEvidence, { recursive: true });
+    const sends: boolean[] = [];
+    page.on('request', r => {
+      if (!r.url().endsWith('/welcome/plan')) return;
+      const body = r.postDataJSON();
+      if (body.action !== 'preview') sends.push(body.codex_cli === true);
+    });
     await page.goto('/?view=map');
     await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
     const form = page.locator('#nameWorkspaceModal');
@@ -392,21 +403,28 @@ if (process.env.ORI_JOURNEY_LIVE === '1') {
     await sheet.locator('input').fill('Mara');
     await sheet.getByText('Create & hire').click();
     await page.locator('[data-first-checklist]').click();
-    await expect(sheet).toContainText('Anthropic (api.anthropic.com)');
+    if (codexModel) {
+      await expect(sheet).toContainText(`Codex CLI (OpenAI) · ${codexModel}`);
+      await expect(sheet).toContainText('Codex sign-in without tools');
+      await expect(sheet).toContainText('limit generated tokens');
+      await sheet.screenshot({ path: join(liveEvidence, '38-codex-review.png') });
+    } else await expect(sheet).toContainText('Anthropic (api.anthropic.com)');
+    expect(sends).toEqual([]);
     await sheet.getByText('Start interview').click();
     const answer = sheet.getByLabel('Your answer');
     await expect(answer).toBeEditable({ timeout: 50_000 });
-    await sheet.screenshot({ path: join(evidence, '39-live-question.png') });
+    await sheet.screenshot({ path: join(liveEvidence, '39-live-question.png') });
     await answer.fill('The library is booked for 30 people. I have no budget and need volunteers.');
     await sheet.getByText('Continue').click();
     await expect(answer).toHaveValue('', { timeout: 50_000 });
-    await sheet.screenshot({ path: join(evidence, '40-live-follow-up.png') });
+    await sheet.screenshot({ path: join(liveEvidence, '40-live-follow-up.png') });
     await answer.fill(
       'Recruit two helpers from the garden club and provide bilingual seed labels.'
     );
     await sheet.getByText('Draft a plan now').click();
     await expect(sheet.getByLabel('Ticket 1')).toBeEditable({ timeout: 50_000 });
-    await sheet.screenshot({ path: join(evidence, '41-live-draft.png') });
+    await sheet.screenshot({ path: join(liveEvidence, '41-live-draft.png') });
+    expect(sends).toEqual(Array(3).fill(Boolean(codexModel)));
     const titles = await sheet
       .locator('.journey-item textarea')
       .evaluateAll(inputs => inputs.map(input => (input as HTMLTextAreaElement).value));

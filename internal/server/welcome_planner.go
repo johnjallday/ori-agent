@@ -27,6 +27,24 @@ func (b *ServerBuilder) welcomePlanner(id, lead string) sessionhttp.WelcomePlann
 		provider = "claude"
 	}
 	model := strings.TrimSpace(a.Settings.Model)
+	if provider == "codex" {
+		if model == "" {
+			return sessionhttp.WelcomePlanner{Reason: "Choose a Codex model for this manager before planning."}
+		}
+		raw, _ := b.llmFactory.GetProvider(provider)
+		codex, _ := raw.(*llm.CodexProvider)
+		review, reason := reviewCodexText(codex, a.Settings)
+		if reason != "" {
+			return sessionhttp.WelcomePlanner{Reason: reason}
+		}
+		return sessionhttp.WelcomePlanner{
+			Provider: "Codex CLI (OpenAI)", Model: model, Pin: review.pin, CodexCLI: true,
+			Send: func(ctx context.Context, system, payload string) (string, error) {
+				reply, err := review.send(ctx, system, payload, sessionhttp.WelcomeReplyBytes)
+				return llm.StripCodeFence(reply), err
+			},
+		}
+	}
 	p, destination, pin := b.inboxProvider(provider)
 	if p == nil || model == "" {
 		return none

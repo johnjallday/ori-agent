@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,71 @@ import (
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/types"
 )
+
+func TestWelcomePlannerReviewsCodexWithoutAPIOrToolFallback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+	write := func(name, data string, mode os.FileMode) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(home, name), []byte(data), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("codex", `#!/bin/sh
+set -eu
+case "$1" in
+  features) printf 'shell_tool stable true\nunified_exec stable true\n'; exit 0 ;;
+  debug) printf '{"models":[{"slug":"test-model"}]}'; exit 0 ;;
+  exec) ;;
+  *) exit 1 ;;
+esac
+case "$*" in *'--sandbox read-only'*'--ephemeral'*'--disable shell_tool'*'--model test-model'*) ;; *) exit 1 ;; esac
+while [ "$1" != '--output-last-message' ]; do shift; done
+input=$(tr -d '\n')
+[ "$input" = 'User:seed swap' ] || exit 1
+printf '{"question":"Where?","options":["Park","Library"]}' > "$2"
+`, 0700)
+	b, id := suggestionLeadWith(t, types.Settings{Provider: "codex", Model: "test-model", ReasoningEffort: "low"})
+	blocked := func(reason string) {
+		t.Helper()
+		m := b.welcomePlanner(id, "Avery")
+		if m.Send != nil || !strings.Contains(m.Reason, reason) {
+			t.Fatalf("wanted refusal for %q, got %q", reason, m.Reason)
+		}
+	}
+	b.llmFactory.Register("codex", &isolatedCLIProvider{})
+	blocked("installation")
+	p, err := llm.NewCodexProvider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.llmFactory.Register("codex", p)
+	write("auth.json", `{"auth_mode":"apikey"}`, 0600)
+	blocked("subscription")
+	write("auth.json", `{"tokens":{"access_token":"fixture"}}`, 0600)
+	m := b.welcomePlanner(id, "Avery")
+	if !m.CodexCLI || m.Model != "test-model" || m.Send == nil || m.Pin == "" || !strings.Contains(m.Provider, "Codex CLI") {
+		t.Fatal("missing Codex review")
+	}
+	reply, err := m.Send(t.Context(), "interview", "seed swap")
+	if err != nil || !strings.Contains(reply, "Where?") {
+		t.Fatalf("isolated turn: %q, %v", reply, err)
+	}
+	a, ok, err := b.workspaceStore.GetWorkspaceAgent(id, "Avery")
+	if err != nil || !ok {
+		t.Fatal("missing manager")
+	}
+	a.Settings.ReasoningEffort = "high"
+	if next := b.welcomePlanner(id, "Avery"); next.Pin == m.Pin {
+		t.Fatal("effort change did not invalidate the review")
+	}
+	a.Settings.MaxOutputTokens = 500
+	blocked("token limit")
+	a.Settings.MaxOutputTokens = 0
+	write("AGENTS.md", "global instructions", 0600)
+	blocked("AGENTS.md")
+}
 
 func TestWelcomePlannerUsesOnlyTheManagersReviewedDestinationAndText(t *testing.T) {
 	var calls atomic.Int32

@@ -116,34 +116,17 @@ func (b *ServerBuilder) inboxModel(id, lead string) workspace.InboxModel {
 
 func inboxCodexModel(p *llm.CodexProvider, setup *workspace.InboxModelSetup, settings types.Settings, inherited bool, source string) workspace.InboxModel {
 	model := strings.TrimSpace(settings.Model)
-	var binding string
-	var err error
-	if p != nil && settings.MaxOutputTokens <= 0 {
-		binding, err = p.IsolatedReviewBinding()
-	}
-	if binding == "" {
-		setup.Reason = source + "Codex CLI (" + model + "). "
-		switch {
-		case settings.MaxOutputTokens > 0:
-			setup.Reason += "Codex can’t enforce this agent’s output token limit. Choose a direct API or local model."
-		case errors.Is(err, llm.ErrCodexUserInstructions):
-			setup.Reason += "Codex would add global AGENTS.md instructions. Choose another model for isolated chat."
-		case p == nil || errors.Is(err, llm.ErrCodexReviewLogin):
-			setup.Reason += "Check your Codex installation and subscription sign-in or choose another model."
-		default:
-			setup.Reason += "This installation can’t run without tools. Update Codex or choose another model."
-		}
+	review, reason := reviewCodexText(p, settings)
+	if reason != "" {
+		setup.Reason = source + "Codex CLI (" + model + "). " + reason
 		return workspace.InboxModel{Setup: setup}
 	}
 	setup.Providers = append(setup.Providers, "codex")
 	return workspace.InboxModel{
 		Provider: "Codex CLI (OpenAI)", Model: model, AppDefault: inherited, Setup: setup,
-		CodexCLI: true, Pin: binding + ":" + settings.ReasoningEffort,
+		CodexCLI: true, Pin: review.pin,
 		Send: func(ctx context.Context, payload string) (string, error) {
-			return p.SendIsolatedReview(ctx, binding, llm.ChatRequest{
-				Model: model, ReasoningEffort: settings.ReasoningEffort, Isolated: true, SingleAttempt: true,
-				SystemPrompt: inboxInstructions, Messages: []llm.Message{llm.NewUserMessage(payload)},
-			}, workspace.InboxReplyBytes)
+			return review.send(ctx, inboxInstructions, payload, workspace.InboxReplyBytes)
 		},
 	}
 }
