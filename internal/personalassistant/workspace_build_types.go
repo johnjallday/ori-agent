@@ -592,9 +592,12 @@ func validateBuildSession(session WorkspaceBuildSession) error {
 	if session.PlacementSource != nil && (session.Setup != nil || session.Link != nil || session.Proposal != nil || session.CreateNow || session.InferenceID != "") {
 		return fmt.Errorf("%w: placement cannot infer or run another setup", ErrWorkspaceBuildInvalid)
 	}
-	if session.PlacementSource != nil && session.Status == WorkspaceBuildOpen &&
-		(session.Draft.TemplateID != "file-janitor" || session.Draft.Blank || session.Draft.ParentID != "") {
-		return fmt.Errorf("%w: placement is standalone File Janitor", ErrWorkspaceBuildInvalid)
+	if session.PlacementSource != nil && session.Status == WorkspaceBuildOpen {
+		legacy := session.Draft.TemplateID == "file-janitor" && !session.Draft.Blank
+		ordinary := session.Draft.Blank && session.Draft.TemplateID == "" && !session.PlacementMonitoring
+		if (!ordinary && !legacy) || session.Draft.ParentID != "" {
+			return fmt.Errorf("%w: placement must be standalone", ErrWorkspaceBuildInvalid)
+		}
 	}
 	if err := validateBuildProposalState(session); err != nil {
 		return err

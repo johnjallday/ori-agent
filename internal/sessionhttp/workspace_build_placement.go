@@ -80,8 +80,11 @@ func (h *Handler) handoffInboxBuild(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) seedInboxPlacementDraft(ctx context.Context, plan personalassistant.FolderSetupPlan, input personalassistant.InboxPlacementInput) (personalassistant.BuildDraft, error) {
 	var draft personalassistant.BuildDraft
 	inbox := plan.Intent.Inbox
-	fresh, err := h.ReviewFileJanitorCreation(ctx)
-	if err != nil || inbox == nil || len(fresh.Roles) != 1 || fresh.BlueprintID != inbox.BlueprintID || fresh.BlueprintVersion != inbox.BlueprintVersion || fresh.BlueprintDigest != inbox.BlueprintDigest || fresh.PlanRevision != inbox.PlanRevision {
+	if inbox == nil || !inbox.HireOnly || input.Monitoring {
+		return draft, personalassistant.ErrValidation
+	}
+	fresh, err := h.ReviewFolderManager(inbox.WorkspaceName)
+	if err != nil || len(fresh.Roles) != 1 || fresh.BlueprintID != inbox.BlueprintID || fresh.BlueprintDigest != inbox.BlueprintDigest || fresh.PlanRevision != inbox.PlanRevision {
 		return draft, &personalassistant.InboxPlacementError{Code: "source_changed"}
 	}
 	role := fresh.Roles[0]
@@ -102,6 +105,14 @@ func (h *Handler) seedInboxPlacementDraft(ctx context.Context, plan personalassi
 	if brief == "" {
 		brief = plan.BriefDefault
 	}
+	if name != inbox.WorkspaceName {
+		// The manager slot is stable; Blank's plan revision includes the
+		// suggested manager name, which depends on the workspace name.
+		fresh, err = h.ReviewFolderManager(name)
+		if err != nil {
+			return draft, err
+		}
+	}
 	mode := roleStaffingModeCreate
 	if role.Action == "reuse" {
 		mode = roleStaffingModeAssign
@@ -114,7 +125,7 @@ func (h *Handler) seedInboxPlacementDraft(ctx context.Context, plan personalassi
 	if err != nil {
 		return draft, err
 	}
-	return personalassistant.BuildDraft{TemplateID: "file-janitor", Name: name, Mission: brief, Description: brief,
+	return personalassistant.BuildDraft{Blank: true, Name: name, Mission: brief, Description: brief,
 		TeamIntent: intent, RoleStaffing: staffing, ExistingAgentNames: []string{}}, nil
 }
 
@@ -150,19 +161,14 @@ func (h *Handler) validatePlacementFolder(ctx context.Context, target foldercont
 		return &personalassistant.FolderRootError{Message: "This folder describes a different kind of project. Choose an inbox-style folder; your current draft is unchanged."}
 	}
 	deps := h.workspaceBuild
-	if deps.FileJanitor == nil {
-		return errBuildFoldersOff
-	}
-	janitor, _ := deps.FileJanitor()
-	if janitor == nil {
-		return errBuildFoldersOff
-	}
 	root, err := deps.Folders.ResolveRoot(ctx, target, id)
 	if err != nil {
 		return err
 	}
-	_, err = janitor.ReviewSelectedSetup("", root, nil)
-	return err
+	if owner, err := h.ReviewInboxRoot(root); err != nil || owner != nil {
+		return &personalassistant.FolderRootError{Message: "This folder is unavailable or already managed. Choose another folder."}
+	}
+	return nil
 }
 
 // acquirePlacementBuild fences every material endpoint while leaving ordinary

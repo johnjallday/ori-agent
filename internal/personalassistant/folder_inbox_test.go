@@ -43,7 +43,7 @@ func inboxServiceFixture(t *testing.T) (*folderDigestFixture, *FolderObservation
 	return f, service, source, setup, look
 }
 
-func TestFolderInbox_TheAttachAnswersWithTheHireOfFileCurator(t *testing.T) {
+func TestFolderInbox_TheAttachOffersAFolderManager(t *testing.T) {
 	_, service, source, setup, _ := inboxServiceFixture(t)
 	ctx := context.Background()
 	observed, err := service.Observe(ctx, source, "chip", "desktop")
@@ -54,7 +54,7 @@ func TestFolderInbox_TheAttachAnswersWithTheHireOfFileCurator(t *testing.T) {
 		t.Fatalf("hire candidate = %+v", got)
 	}
 	options := service.ReviewOptions(ctx, source, observed.ID)
-	if len(options) != 1 || options[0].WorkspaceType != "Filing workspace" || options[0].Presentation == nil || options[0].Presentation.State == "unavailable" {
+	if len(options) != 1 || options[0].WorkspaceType != "Folder workspace" || options[0].Presentation == nil || options[0].Presentation.State == "unavailable" {
 		t.Fatalf("options = %+v", options)
 	}
 	planned := setup.planned[len(setup.planned)-1].Offer
@@ -114,8 +114,8 @@ func TestFolderInbox_ABuildKeepsItsOwnJanitorReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The build pane is told the folder suggests File Janitor (FR3) ...
-	if got, err := service.Recognize(ctx, source, observed.ID); err != nil || got.BlueprintID != "file-janitor" {
+	// Recognition suggests no installation or blueprint.
+	if got, err := service.Recognize(ctx, source, observed.ID); err != nil || got.BlueprintID != "" || got.Shape != "inbox" {
 		t.Fatalf("recognition = %+v %v", got, err)
 	}
 	// ... but a build's review of the root is never the hire card's setup.
@@ -210,7 +210,7 @@ func TestFolderInbox_DefaultBriefIsTheBlueprintGoalWithAFallback(t *testing.T) {
 	if got := FolderDefaultBrief(folderdigest.ShapeInbox, goal); got != goal {
 		t.Fatalf("brief = %q", got)
 	}
-	if got := FolderDefaultBrief(folderdigest.ShapeInbox, ""); got != "Keep this folder tidy: propose filing batches from file names and dates, explain anything uncertain, and ask before anything moves." {
+	if got := FolderDefaultBrief(folderdigest.ShapeInbox, ""); got != "Help me keep track of this folder. Ask before accessing or changing any files." {
 		t.Fatalf("fallback = %q", got)
 	}
 	for _, row := range folderdigest.AllCapabilities() {

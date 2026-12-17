@@ -136,6 +136,10 @@ func (h *Handler) ReviewFileJanitorCreation(_ context.Context) (ReviewedTemplate
 	if !tpl.Builtin || tpl.ID != "file-janitor" || tpl.BuiltinVersion < 1 || len(tpl.Agents) != 1 {
 		return ReviewedTemplateCreationPlan{}, errors.New("file janitor blueprint is unavailable or unsupported")
 	}
+	return h.reviewSingleRole(tpl)
+}
+
+func (h *Handler) reviewSingleRole(tpl projecttemplates.Template) (ReviewedTemplateCreationPlan, error) {
 	plan := h.buildTemplateAgentPlan(tpl)
 	if plan.Revision == "" || len(plan.Agents) != 1 {
 		return ReviewedTemplateCreationPlan{}, ErrReviewedPlanUnsupported

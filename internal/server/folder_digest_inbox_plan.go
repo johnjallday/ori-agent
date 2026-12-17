@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/assistantsetup"
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/foldersetup"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
@@ -26,13 +28,16 @@ func inboxRow(offer personalassistant.FolderOffer) (folderdigest.CapabilityRow, 
 	return folderdigest.InboxCapability()
 }
 
-// inboxTeam is the reviewed File Janitor creator and the roster readers an
-// inbox setup is planned and run with (the session handler).
-type inboxTeam interface {
-	ReviewFileJanitorCreation(ctx context.Context) (sessionhttp.ReviewedTemplateCreationPlan, error)
-	CreateReviewedFileJanitor(ctx context.Context, request sessionhttp.ReviewedTemplateCreationRequest) (sessionhttp.ReviewedTemplateCreationResult, error)
-	FolderOfferRoster(templateID, assistantName string) (sessionhttp.FolderOfferRoster, error)
+type folderManagerPlanner interface {
+	ReviewFolderManager(name string) (sessionhttp.ReviewedTemplateCreationPlan, error)
+	ReviewInboxRoot(path string) (*workspace.Workspace, error)
 	WorkspaceNameTaken(ctx context.Context, name string) bool
+	SavedAgentModel(name string) (provider, model string, found bool)
+}
+
+// Only previously accepted setups use the grant and scan collaborators.
+type inboxTeam interface {
+	CreateReviewedFileJanitor(ctx context.Context, request sessionhttp.ReviewedTemplateCreationRequest) (sessionhttp.ReviewedTemplateCreationResult, error)
 	SavedAgentModel(name string) (provider, model string, found bool)
 }
 
@@ -97,19 +102,23 @@ func (e inboxRefused) SetupRefusal() (message, ownerName, ownerRoute string) {
 	return e.message, e.ownerName, e.ownerRoute
 }
 
-// inboxRefusal reads the two folder refusals of FR16 from File Janitor itself.
-// nil means the folder may be hired for.
-func (h *folderSetupHost) inboxRefusal(deps inboxCollaborators, path string) error {
-	if owner, found := deps.janitor.FolderOwner(path); found && owner != nil {
-		refused := inboxRefused{reason: "folder_tidied", message: "File Curator already tidies this folder."}
-		if ws, err := deps.workspace(owner.WorkspaceID); err == nil && ws != nil && todaySafeFolderSlug(ws.FolderSlug) {
+func inboxRootRefusal(planner folderManagerPlanner, path, user string) error {
+	ws, err := planner.ReviewInboxRoot(path)
+	if ws != nil {
+		refused := inboxRefused{reason: "folder_tidied", message: "Filing already manages this folder."}
+		if ws.OwnerUserID == user && todaySafeFolderSlug(ws.FolderSlug) {
 			refused.ownerName = strings.TrimSpace(ws.Name)
 			refused.ownerRoute = "/workspaces/" + ws.FolderSlug + "?panel=file-janitor"
 		}
 		return refused
 	}
-	if _, err := deps.janitor.ReviewSelectedSetup("", path, nil); err != nil {
-		return inboxRefused{reason: "root_refused", message: inboxRefusal(err)}
+	if err != nil {
+		message := "This folder is unavailable or already belongs to another workspace."
+		var refusal *folderpath.RootError
+		if errors.As(err, &refusal) {
+			message = refusal.Message
+		}
+		return inboxRefused{reason: "root_refused", message: message}
 	}
 	return nil
 }
@@ -124,7 +133,7 @@ const inboxNameTries = 20
 // freeInboxWorkspaceName is the folder's own name, or the next free one when a
 // workspace already has it: the same " 2", " 3" rule a hire from the Agents
 // page applies. Empty when none of the tries is free.
-func freeInboxWorkspaceName(ctx context.Context, team inboxTeam, name string) string {
+func freeInboxWorkspaceName(ctx context.Context, team folderManagerPlanner, name string) string {
 	name = strings.TrimSpace(name)
 	for n := 1; n <= inboxNameTries && name != ""; n++ {
 		candidate := name
@@ -144,42 +153,36 @@ func freeInboxWorkspaceName(ctx context.Context, team inboxTeam, name string) st
 }
 
 // inboxPlan builds the review of an inbox folder's setup from canonical state:
-// the selection's witness, the File Janitor team plan the strict creator will
-// compare, and the roster's create-or-reuse answer. It reads no file in the
+// the selection's witness and the ordinary manager plan. It reads no file in the
 // folder, calls no model and creates nothing. A state it cannot describe
 // honestly yields no plan.
 func (h *folderSetupHost) inboxPlan(ctx context.Context, req personalassistant.FolderSetupRequest, row folderdigest.CapabilityRow) (personalassistant.FolderSetupPlan, error) {
-	deps, ok := h.inboxDeps()
+	planner := h.managerPlanner
+	if planner == nil && h.builder != nil && h.builder.sessionHandler != nil {
+		planner = h.builder.sessionHandler
+	}
 	review := req.Offer.ConversationReview
-	if !ok || review == nil || strings.TrimSpace(review.CandidateIdentity) == "" || strings.TrimSpace(req.Offer.Subject.Name) == "" {
+	if planner == nil || review == nil || strings.TrimSpace(review.CandidateIdentity) == "" || strings.TrimSpace(req.Offer.Subject.Name) == "" {
 		return personalassistant.FolderSetupPlan{}, errSetupUnavailable
 	}
-	// A folder another File Janitor already tidies, or a root File Janitor will
-	// not take, is said on the card itself, before any write (FR16).
 	if path := strings.TrimSpace(req.Path); path != "" {
-		if refusal := h.inboxRefusal(deps, path); refusal != nil {
+		if refusal := inboxRootRefusal(planner, path, req.UserID); refusal != nil {
 			return personalassistant.FolderSetupPlan{}, refusal
 		}
 	}
-	team, err := deps.team.ReviewFileJanitorCreation(ctx)
-	if err != nil || len(team.Roles) != 1 {
-		return personalassistant.FolderSetupPlan{}, folderSetupPreviewError("assistant_unavailable")
-	}
-	role := team.Roles[0]
-	// The roster's answer is the one the creator will act on: a saved agent of
-	// the blueprint's name is assigned, never made a second time.
-	roster, err := deps.team.FolderOfferRoster(row.Blueprint.BlueprintID, "")
-	if err != nil || roster.Assistant != role.Name || roster.Action != role.Action {
-		return personalassistant.FolderSetupPlan{}, folderSetupPreviewError("assistant_unavailable")
-	}
-	name := freeInboxWorkspaceName(ctx, deps.team, setupWorkspaceName(req))
+	name := freeInboxWorkspaceName(ctx, planner, setupWorkspaceName(req))
 	if name == "" {
 		return personalassistant.FolderSetupPlan{}, folderSetupPreviewError("name_taken")
 	}
+	team, err := planner.ReviewFolderManager(name)
+	if err != nil || len(team.Roles) != 1 || team.BlueprintID != "blank" {
+		return personalassistant.FolderSetupPlan{}, folderSetupPreviewError("assistant_unavailable")
+	}
+	role := team.Roles[0]
 	intent := personalassistant.FolderInboxIntent{
 		HireOnly:      true,
 		WorkspaceName: name, SubjectKey: req.Offer.Subject.Key, SubjectIdentity: review.CandidateIdentity,
-		BlueprintID: team.BlueprintID, BlueprintVersion: team.BlueprintVersion, BlueprintDigest: team.BlueprintDigest,
+		BlueprintID: team.BlueprintID, BlueprintVersion: row.Builtin.Version, BlueprintDigest: team.BlueprintDigest,
 		PlanRevision: team.PlanRevision,
 		Agent: personalassistant.FolderInboxAgent{
 			RoleID: role.RoleID, Name: role.Name, Action: role.Action, Provider: role.Provider, Model: role.Model,
@@ -195,17 +198,15 @@ func (h *folderSetupHost) inboxPlan(ctx context.Context, req personalassistant.F
 	})
 	plan.Hire = &personalassistant.FolderHire{
 		Mode: personalassistant.FolderHireCreate, AgentName: role.Name,
-		RoleLabel: hireRoleLabel(roster.Role, row.Blueprint.Label), Model: strings.TrimSpace(role.Model),
+		RoleLabel: "workspace manager", Model: strings.TrimSpace(role.Model),
 	}
-	// Neither the blueprint nor the system setting naming a model leaves it
-	// empty: the new agent is saved with no model of its own and the card says
-	// "No model yet". The first batch never uses it.
+	// A model is optional for both new and saved managers.
 	if role.Action == personalassistant.FolderSoftwareReuse {
 		plan.Hire.Mode = personalassistant.FolderHireBind
-		if _, model, found := deps.team.SavedAgentModel(role.Name); found {
+		if _, model, found := planner.SavedAgentModel(role.Name); found {
 			plan.Hire.Model = strings.TrimSpace(model)
 		}
 	}
-	plan.BriefDefault = personalassistant.FolderDefaultBrief(folderdigest.ShapeInbox, roster.Goal)
+	plan.BriefDefault = personalassistant.FolderDefaultBrief(folderdigest.ShapeInbox, "")
 	return plan, nil
 }

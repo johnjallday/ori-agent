@@ -77,11 +77,11 @@ func TestInboxCapability_IsKeyedByVerdictNotMarker(t *testing.T) {
 		t.Fatalf("inbox row = %+v ok=%t", row, ok)
 	}
 	b := row.Builtin
-	if b.DisplayName != "inbox folder" || b.Workspace != "Filing workspace" ||
-		b.Question != "Want File Curator to keep this folder tidy?" || b.AcceptLabel != "Review setup" || b.DeclineLabel != "No thanks" {
+	if b.DisplayName != "inbox folder" || b.Workspace != "Folder workspace" ||
+		b.Question != "Want a workspace manager for this folder?" || b.AcceptLabel != "Review setup" || b.DeclineLabel != "No thanks" {
 		t.Fatalf("inbox copy = %+v", b)
 	}
-	if row.Blueprint.BlueprintID != "file-janitor" || row.Blueprint.Label != "Filing" || row.Offer != nil {
+	if row.Blueprint.BlueprintID != "" || row.Blueprint.Label != "" || row.Offer != nil {
 		t.Fatalf("inbox blueprint = %+v offer=%v", row.Blueprint, row.Offer)
 	}
 	if len(row.Markers) != 0 || len(row.Tools) != 0 {
@@ -90,7 +90,7 @@ func TestInboxCapability_IsKeyedByVerdictNotMarker(t *testing.T) {
 	if _, ok := BuiltinCapabilityFor(ShapeInbox, ""); ok {
 		t.Fatal("the marker-keyed lookup must not find the inbox row")
 	}
-	if blueprint, ok := BlueprintForShape(ShapeInbox); !ok || blueprint.BlueprintID != "file-janitor" {
+	if blueprint, ok := BlueprintForShape(ShapeInbox); ok || blueprint.BlueprintID != "" {
 		t.Fatalf("inbox blueprint by shape = %+v ok=%t", blueprint, ok)
 	}
 	row.Builtin.Recipe = "forged"

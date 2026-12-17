@@ -140,8 +140,8 @@ export function placementPanelHTML(view = {}) {
       ${creationReviewSlotsHTML(
         [
           {
-            label: 'File Curator',
-            ariaLabel: 'File Curator role',
+            label: hire ? 'Manager' : 'File Curator',
+            ariaLabel: hire ? 'Manager role' : 'File Curator role',
             value: teamText || 'Choose an agent',
             slot: 'agent',
             action: 'agent',
@@ -156,10 +156,10 @@ export function placementPanelHTML(view = {}) {
             actionLabel: 'Choose folder'
           },
           {
-            label: hire ? 'Review Filing separately' : 'Prepare a filing review',
+            label: hire ? 'Link only' : 'Prepare a filing review',
             ariaLabel: 'First action',
             value: hire
-              ? 'Your manager may suggest a station on the Map. Only Build installs it and runs a scan.'
+              ? 'No file access, scan, monitoring or first ticket. You decide what to do next.'
               : 'A metadata-only scan. You approve any filing separately.'
           }
         ],

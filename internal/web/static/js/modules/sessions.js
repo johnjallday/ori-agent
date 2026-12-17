@@ -14825,7 +14825,7 @@ const sessionManager = {
     // once the user chooses to place on the Map.
     this.showAddWorkspaceModal({
       entryPoint: 'folder_digest',
-      blueprint: 'file-janitor',
+      blueprint: session.draft?.template_id || '',
       name: session.draft?.name,
       fixedKind: 'workspace',
       invoker,
@@ -14912,7 +14912,7 @@ const sessionManager = {
         kind: 'agent',
         id: agent.name,
         label: agent.name,
-        detail: 'Saved agent · File Curator slot'
+        detail: 'Saved agent · Manager slot'
       }));
     for (const [id, folder] of placement.approvedFolders) {
       if (!(folder.expires > Date.now())) placement.approvedFolders.delete(id);
@@ -14950,7 +14950,7 @@ const sessionManager = {
         return;
       }
       placement.selectedCard = key;
-      placement.message = `${card.label} selected. Use the ${card.kind === 'agent' ? 'File Curator' : 'Linked folder'} slot button to apply it to this draft.`;
+      placement.message = `${card.label} selected. Use the ${card.kind === 'agent' ? 'Manager' : 'Linked folder'} slot button to apply it to this draft.`;
       this.syncWorkspaceBuildPresentation();
       placement.host.querySelector(`[data-placement-slot-use="${card.kind}"]`)?.focus();
       return;
@@ -14967,27 +14967,29 @@ const sessionManager = {
       const draft = this.ensureWorkspaceTeamDraft();
       const api = window.CreateWorkspaceTeamDraft;
       const held = api?.roleFilledBy?.(draft, card.id);
+      const ordinary = build.session.draft?.blank;
+      const role = ordinary ? 'manager' : 'file-curator';
       if (
         !this.isExistingAgentAttachable(agent) ||
-        draft?.plan?.data?.templateId !== 'file-janitor' ||
-        this.workspaceRoleLockReason('file-curator') ||
-        (held && held !== 'file-curator')
+        draft?.plan?.data?.templateId !== (ordinary ? 'blank' : 'file-janitor') ||
+        this.workspaceRoleLockReason(role) ||
+        (held && held !== role)
       ) {
         refuse();
         return;
       }
-      if (held !== 'file-curator') {
+      if (held !== role) {
         // The same normal setters as Clear/Assign, synchronously coalesced into
         // one canonical draft write. No profile settings travel with the card.
-        this.clearWorkspaceRole('file-curator');
-        this.assignWorkspaceRole('file-curator', card.id);
+        this.clearWorkspaceRole(role);
+        this.assignWorkspaceRole(role, card.id);
         await this.flushWorkspaceBuildDraft({ force: true });
       }
       if (this.workspaceBuild !== build) return;
       placement.message =
         build.draftError || build.draftConflict
           ? 'The team choice needs attention before you can confirm.'
-          : `${card.id} fills File Curator. Review the updated permissions before confirming.`;
+          : `${card.id} is the manager. Review the updated choices before confirming.`;
     } else if (build.session.folder?.observation?.id !== card.id) {
       await this.attachWorkspaceBuildFolder({ mode: 'held', observationID: card.id });
       if (this.workspaceBuild !== build) return;

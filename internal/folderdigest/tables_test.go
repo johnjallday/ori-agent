@@ -65,7 +65,7 @@ func TestCapabilityTableIntegrity(t *testing.T) {
 				b.Question == "" || b.AcceptLabel == "" || b.DeclineLabel == "" {
 				t.Errorf("%q: incomplete built-in setup", row.Shape)
 			}
-			if _, err := projecttemplates.FindLibraryTemplate(library, row.Blueprint.BlueprintID); err != nil {
+			if _, err := projecttemplates.FindLibraryTemplate(library, row.Blueprint.BlueprintID); b.Recipe != folderdigest.BuiltinInboxFolder && err != nil {
 				t.Errorf("%q: built-in setup has no built-in blueprint: %v", row.Shape, err)
 			}
 			// The inbox row is the one built-in chosen by verdict (IsInbox): it

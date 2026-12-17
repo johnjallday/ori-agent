@@ -108,6 +108,20 @@ func (s *Store) settingsPath(workspaceID string) (string, error) {
 // A record that exists but belongs to a different workspace is an error, not a
 // fallback.
 func (s *Store) LoadSettings(workspaceID string) (JanitorSettings, error) {
+	return s.loadSettings(workspaceID, false)
+}
+
+// ActiveRoot reads durable ownership even if the service isn't running. Unlike
+// setup repair, a conflicting grant check cannot treat corrupt state as free.
+func (s *Store) ActiveRoot(workspaceID string) (string, error) {
+	settings, err := s.loadSettings(workspaceID, true)
+	if err != nil || !settings.IsSetUp() {
+		return "", err
+	}
+	return settings.RootPath, nil
+}
+
+func (s *Store) loadSettings(workspaceID string, strict bool) (JanitorSettings, error) {
 	workspaceID = strings.TrimSpace(workspaceID)
 	path, err := s.settingsPath(workspaceID)
 	if err != nil {
@@ -125,6 +139,9 @@ func (s *Store) LoadSettings(workspaceID string) (JanitorSettings, error) {
 
 	var stored JanitorSettings
 	if err := json.Unmarshal(data, &stored); err != nil {
+		if strict {
+			return JanitorSettings{}, ErrInvalidSettings
+		}
 		// A corrupt record must not strand the workspace or, worse, be
 		// interpreted as a partially configured one. Fail closed to
 		// "Setup required" and let the user redo a two-minute setup.
