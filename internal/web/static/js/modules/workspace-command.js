@@ -64,7 +64,12 @@ import {
   linkedLookWords
 } from './linked-folder-looks.js';
 import { observeMapHireCue } from './map-hire-cue.js';
-import { emptyRosterWords, lookAroundPending, showHireLookSentence } from './hire-look.js';
+import {
+  emptyRosterWords,
+  firstLookDisclosure,
+  lookAroundPending,
+  showHireLookSentence
+} from './hire-look.js';
 import { commanderWaitingForFiling, folderAgentWaiting } from './commander-speech.js';
 import { chatRefOf } from './folder-agent-chat.js';
 import { groundsLayout } from './hq-grounds-layout.js';
@@ -2808,17 +2813,28 @@ export class WorkspaceCommandView {
     return this.page?.workspace?.link_access?.look ? 'Look around' : '';
   }
 
-  async runLinkedLook(dirId, trigger) {
+  async runLinkedLook(dirId, trigger, reviewed) {
     const page = this.page || {};
     if (this.linkedLookFor(dirId)) {
       return page.openLinkedReport?.(dirId, trigger)
         ? { ok: true }
         : { ok: false, error: 'The report is not available right now.' };
     }
+    const offer = lookAroundPending(page.linkedLookOffer, this.linkedLookViews()).find(
+      f => f.id === dirId
+    );
+    if (offer?.review && !reviewed) {
+      if (!window.confirm(firstLookDisclosure(offer))) return { ok: true };
+      reviewed = offer.review;
+    }
     try {
       const response = await fetch(
         `/api/personal-assistant/folder-agent/${encodeURIComponent(this.workspaceId())}/links/${encodeURIComponent(dirId)}/look`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ review: reviewed })
+        }
       );
       const payload = await response.json().catch(() => ({}));
       if (!response.ok)
@@ -2840,12 +2856,12 @@ export class WorkspaceCommandView {
   }
 
   // The building uses the same Look around action as Files and reports errors in place.
-  async lookAroundFolder(dirId, trigger) {
+  async lookAroundFolder(dirId, trigger, reviewed) {
     if (this._lookAroundStarting) return;
     this._lookAroundStarting = true;
     let result;
     try {
-      result = await this.runLinkedLook(dirId, trigger);
+      result = await this.runLinkedLook(dirId, trigger, reviewed);
     } finally {
       this._lookAroundStarting = false;
     }

@@ -139,12 +139,14 @@ test('review Back and retry a failed linked hire without repeating creation', as
   await meet.click();
   const sheet = page.locator('.journey-sheet');
   await sheet.locator('input').fill('Clover');
+  await sheet.getByLabel('Appearance').selectOption('');
   await sheet.getByText('Back').press('Enter');
   await expect(form.getByLabel('Goal')).toHaveValue('Organize my references');
   await expect(form.getByText('Link read-only · Notebook')).toBeVisible();
   expect(await listWorkspaces(request)).toHaveLength(before.length);
   await meet.click();
   await expect(sheet.locator('input')).toHaveValue('Clover');
+  await expect(sheet.getByLabel('Appearance')).toHaveValue('');
   await sheet.screenshot({ path: join(evidence, '13-linked-hire.png') });
   await page.route(
     '**/welcome/manager',
@@ -157,6 +159,7 @@ test('review Back and retry a failed linked hire without repeating creation', as
   );
   await form.screenshot({ path: join(evidence, '14-retry.png') });
   await form.getByText('Retry hire').click();
+  await expect(sheet.getByLabel('Appearance')).toHaveValue('');
   await sheet.getByText('Hire manager').click();
   await expect(page).toHaveURL(/\/notebook$/);
   await expect(page.locator('.journey-welcome')).toContainText('Clover');
@@ -320,9 +323,18 @@ test('a changed saved selection cannot create; re-review and skip the arrival', 
   await sheet.getByRole('button', { name: 'Back', exact: true }).click();
   await meet.click();
   await sheet.getByText('Create & assign').click();
-  if (!mobile)
-    await page.locator('[data-creation-map-status]').getByText('Skip animation').press('Enter');
-  await expect(page).toHaveURL(/\/shared-references$/);
+  if (!mobile) {
+    const status = page.locator('[data-creation-map-status]');
+    await status.getByText('Pause').press('Enter');
+    const created = (await listWorkspaces(request)).find(w => w.name === 'Shared references')!;
+    const changed = await request.post(`/api/workspaces/${created.id}/rename`, {
+      data: { name: 'Updated references' }
+    });
+    expect(changed.ok()).toBeTruthy();
+    await status.getByText('Skip animation').press('Enter');
+    await expect(page.locator('body')).toHaveAttribute('data-workspace-id', created.id);
+    await expect(page.locator('.journey-welcome')).toContainText('Updated references');
+  } else await expect(page).toHaveURL(/\/shared-references$/);
   await expect(page.locator('.journey-welcome')).toContainText('June');
   expect(await saved()).toEqual(agent);
   expect(await listWorkspaces(request)).toHaveLength(before.length + 1);

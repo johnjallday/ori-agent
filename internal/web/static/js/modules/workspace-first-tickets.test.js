@@ -57,24 +57,40 @@ test('a different title confirmed in another tab is not reported as saved or ret
 
 test('a foreign ticket cannot resolve a lost invitation and no general hire is dispatched', async () => {
   const calls = [];
+  let requestID;
   await assert.rejects(
-    inviteSpecialist('id', {}, { ticket: 't' }, { choice: { name: 'June' } }, async (url, init) => {
-      calls.push(url);
-      if (init.method === 'POST') throw Error('lost');
-      return {
-        ok: true,
-        json: async () => ({
-          id: 't',
-          owning_workspace_id: 'other',
-          assignee: 'June',
-          awaiting_execution_intent: true
-        })
-      };
-    }),
+    inviteSpecialist(
+      'id',
+      { operation: 'op' },
+      { ticket: 't' },
+      { choice: { name: 'June' } },
+      async (url, init) => {
+        calls.push(url);
+        if (init.method === 'POST') {
+          requestID = JSON.parse(init.body).request_id;
+          throw Error('lost');
+        }
+        if (url.endsWith('/welcome/tickets'))
+          return {
+            ok: true,
+            json: async () => ({ operation: 'op', specialist_receipt: requestID })
+          };
+        return {
+          ok: true,
+          json: async () => ({
+            id: 't',
+            owning_workspace_id: 'other',
+            assignee: 'June',
+            awaiting_execution_intent: true
+          })
+        };
+      }
+    ),
     /may have changed/
   );
   assert.deepEqual(calls, [
     '/api/workspaces/id/welcome/specialist',
+    '/api/workspaces/id/welcome/tickets',
     '/api/workspaces/id/tickets/t'
   ]);
 });

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -27,8 +29,8 @@ func welcomeFixture(t *testing.T) (*Handler, string, welcomeReview) {
 	h.SetJourneyModels(func(context.Context) []folderagent.HireModel {
 		return []folderagent.HireModel{{Provider: "test", Model: "ready"}}
 	})
-	h.workspaceBuild = &WorkspaceBuildDeps{ProfileModelConfigured: func(provider, model string) bool { return provider == "test" && model == "ready" }}
-	return h, created["folder"].(map[string]any)["id"].(string), welcomeReview{Operation: id, Digest: digest, Choice: roleStaffingInput{Mode: "create", Name: "Milo", Provider: "test", Model: "ready"}}
+	h.workspaceBuild = &WorkspaceBuildDeps{ModelAvailable: func(provider, model string) bool { return provider == "test" && model == "ready" }}
+	return h, created["folder"].(map[string]any)["id"].(string), welcomeReview{RequestID: uuid.NewString(), Operation: id, Digest: digest, Choice: roleStaffingInput{Mode: "create", Name: "Milo", Provider: "test", Model: "ready"}}
 }
 
 func managerRequest(t *testing.T, h *Handler, id string, v welcomeReview, want int) {
@@ -59,7 +61,7 @@ func TestWelcomeInviteRequiresTheSameOpenTicketAndKeepsItIdle(t *testing.T) {
 	review.Choice.Name = "June"
 	invite := func(want int) {
 		t.Helper()
-		body, err := json.Marshal(map[string]any{"choice": review.Choice, "operation": review.Operation, "digest": review.Digest, "offer": offer})
+		body, err := json.Marshal(map[string]any{"request_id": uuid.NewString(), "choice": review.Choice, "operation": review.Operation, "digest": review.Digest, "offer": offer})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,6 +95,66 @@ func TestWelcomeInviteRequiresTheSameOpenTicketAndKeepsItIdle(t *testing.T) {
 	}
 }
 
+func TestWelcomeRejectsPrivateUnavailableAndCollidingProfiles(t *testing.T) {
+	h, id, v := welcomeFixture(t)
+	v.Choice.Name = "Milo James"
+	managerRequest(t, h, id, v, 200)
+	ws, err := h.workspaceTaskStore.Get(id)
+	if err != nil || availableSpecialistName(ws, "Milo-James") {
+		t.Fatal("allowed a snapshot collision")
+	}
+	for _, name := range []string{"Offline", "Private"} {
+		if err := h.agentStore.CreateAgent(name, &store.CreateAgentConfig{LLMProvider: "test", Model: "ready"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.agentStore.UpdateAgent("Private", func(a *agent.Agent) error { a.Settings.APIKey = "synthetic"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := store.ReadStaffingSnapshot(t.Context(), h.agentStore)
+	choices, _ := h.welcomeAgents(t.Context(), snapshot.Profiles)
+	if len(choices) != 1 || choices[0].Name != "Offline" {
+		t.Fatalf("unexpected choices: %v", choices)
+	}
+	h.workspaceBuild.ModelAvailable = func(string, string) bool { return false }
+	if h.welcomeSelection(snapshot, "Offline", choices[0].Revision) {
+		t.Fatal("unavailable saved model passed confirmation")
+	}
+}
+
+func TestWelcomeInterruptedHireCanOnlyResumeItsUnchangedProfile(t *testing.T) {
+	h, id, v := welcomeFixture(t)
+	ws, err := h.workspaceTaskStore.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := func() *store.CreateAgentConfig {
+		return &store.CreateAgentConfig{LLMProvider: "test", Model: "ready", WorkspaceManager: &agent.WorkspaceManagerProvenance{WorkspaceID: id}}
+	}
+	prepare := func(ticket string) error {
+		_, err := h.prepareWelcomeProfile(t.Context(), ws, v.Choice.Name, ticket, config())
+		return err
+	}
+	if err := prepare(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepare(""); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if prepare("unrelated") == nil {
+		t.Fatal("adopted another hire")
+	}
+	if err := h.agentStore.UpdateAgent(v.Choice.Name, func(a *agent.Agent) error { a.Settings.SystemPrompt = "User edit"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if prepare("") == nil {
+		t.Fatal("adopted an edited profile")
+	}
+	if a, ok := h.agentStore.GetAgent(v.Choice.Name); !ok || a.Settings.SystemPrompt != "User edit" {
+		t.Fatal("deleted or changed edited profile")
+	}
+}
+
 func TestWelcomeManagerRechecksReceiptModelAndVacancy(t *testing.T) {
 	h, id, v := welcomeFixture(t)
 	managerRequest(t, h, "another", v, 409)
@@ -119,10 +181,11 @@ func TestWelcomeManagerRechecksSavedProfileAndPreservesIt(t *testing.T) {
 	if len(snapshot.Profiles) != 1 {
 		t.Fatal("missing saved agent")
 	}
-	a, ok := h.welcomeAgent(snapshot.Profiles[0])
-	if !ok {
+	options, complete := h.welcomeAgents(t.Context(), snapshot.Profiles)
+	if !complete || len(options) != 1 {
 		t.Fatal("saved profile unavailable")
 	}
+	a := options[0]
 	v.Choice = roleStaffingInput{Mode: "assign", Name: a.Name}
 	v.Revision = "stale"
 	managerRequest(t, h, id, v, 409)

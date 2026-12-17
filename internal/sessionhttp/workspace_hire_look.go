@@ -46,12 +46,13 @@ type hireLook struct {
 	end    func()
 }
 
-// A reviewed solo creation separates the hire and the first look, even
-// through older Team controls. Keep non-journey hires on their existing path.
-func separateFirstLook(ws *agentworkspace.Workspace) bool {
+// SeparateFirstLook applies before and after hiring, including older Team,
+// Files and Map controls, without changing non-journey workspaces.
+func SeparateFirstLook(ws *agentworkspace.Workspace) bool {
 	operation, _ := ws.GetSharedData(creationOperationIDKey)
 	id, _ := operation.(string)
-	return manualWorkspace(ws) && validCreationOperationID(id)
+	manual, _ := ws.GetSharedData(manualWorkspaceKey)
+	return manual == true && validCreationOperationID(id)
 }
 
 // beginHireLook decides whether this hire starts looks: it asked, it passed
@@ -59,7 +60,7 @@ func separateFirstLook(ws *agentworkspace.Workspace) bool {
 // workspace's welcome is held until the looks have started, so the welcome is
 // written with them in it (PRD 28). nil when it starts none.
 func (h *Handler) beginHireLook(r *http.Request, before *agentworkspace.Workspace, asked bool) *hireLook {
-	if !asked || before == nil || h.folderManager == nil || workspaceHasLead(before) || separateFirstLook(before) {
+	if !asked || before == nil || h.folderManager == nil || workspaceHasLead(before) || SeparateFirstLook(before) {
 		return nil
 	}
 	if h.hireLookAllowed == nil || !h.hireLookAllowed(r) {
@@ -104,7 +105,7 @@ func (h *Handler) addLinkedLookOffer(payload map[string]any, ws *agentworkspace.
 	}
 	switch {
 	case !workspaceHasLead(ws):
-		if !separateFirstLook(ws) {
+		if !SeparateFirstLook(ws) {
 			payload["hire_look"] = folders
 		}
 	case h.folderManager.WillLookLinked(owner, ws.ID):

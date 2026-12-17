@@ -512,6 +512,9 @@ func (s *TicketService) createIdempotent(input TicketCreateInput, replay ticketR
 	}
 	var persisted Task
 	err = s.store.Update(workspaceID, func(ws *Workspace) error {
+		if ws.Status == StatusTrashed || ws.Status == StatusMissing {
+			return invalidTicketField("workspace_id", "workspace is no longer available")
+		}
 		if input.inboxOwner != "" && !InboxReviewDestination(ws, input.inboxOwner) {
 			return invalidTicketField("workspace_id", "not an active workspace for this owner")
 		}

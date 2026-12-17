@@ -1,5 +1,5 @@
 import { chromeText as text } from './workspace-command-chrome.js';
-import { lookAroundPending } from './hire-look.js';
+import { firstLookDisclosure, lookAroundPending } from './hire-look.js';
 
 export function welcomeReference(workspace) {
   const data = workspace?.shared_data;
@@ -36,13 +36,13 @@ export function managerProposal(name, goal) {
   };
 }
 
-export function currentChoice(draft, options) {
+export function currentChoice(draft, options, mayResume = false) {
   const { choice, revision } = draft;
   if (choice.mode === 'assign')
     return options.saved?.some(a => a.name === choice.name && a.revision === revision);
   return (
     choice.name &&
-    !options.taken?.some(name => name.toLowerCase() === choice.name.toLowerCase()) &&
+    (mayResume || !options.taken?.some(name => name.toLowerCase() === choice.name.toLowerCase())) &&
     options.models?.some(m => m.provider === choice.provider && m.model === choice.model)
   );
 }
@@ -129,8 +129,9 @@ export async function reviewManager({
   models.forEach((m, i) => model.add(new Option(m.label, String(i))));
   if (choice?.mode === 'assign') source.value = choice.name;
   input.value = choice?.mode === 'create' ? choice.name : proposal.name;
-  face.value =
-    choice?.appearance?.character?.catalog_id ?? characters[specialist ? 1 : 0]?.id ?? '';
+  face.value = choice?.appearance
+    ? choice.appearance.character?.catalog_id || ''
+    : characters[specialist ? 1 : 0]?.id || '';
   const selected = models.findIndex(m =>
     choice?.model ? m.provider === choice.provider && m.model === choice.model : m.default
   );
@@ -180,7 +181,7 @@ export async function reviewManager({
     const next = draft();
     lock(true);
     try {
-      if (!currentChoice(next, await teamOptions()))
+      if (!currentChoice(next, await teamOptions(), !creating))
         throw Error(
           'This name is taken or the selection changed. Check the name, or go back and review again.'
         );
@@ -194,6 +195,35 @@ export async function reviewManager({
   await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
 }
 
+// Only a lost reply needs observation. A name match in a concurrent tab
+// does not prove that our reviewed profile was the one that was bound.
+export async function confirmHire(base, kind, body, fetcher) {
+  const requestID = crypto.randomUUID();
+  let response, data;
+  try {
+    response = await fetcher(`${base}/welcome/${kind}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, request_id: requestID })
+    });
+    data = await response.json();
+  } catch {
+    // A transport failure can follow an accepted write.
+  }
+  if (response && !response.ok)
+    throw Error(
+      typeof data?.error === 'string'
+        ? data.error
+        : 'The team changed. Check Overview and review again.'
+    );
+  if (data) return data;
+  const observed = await fetcher(`${base}/welcome/tickets`, { cache: 'no-store' });
+  const snapshot = observed.ok && (await observed.json());
+  if (snapshot?.operation !== body.operation || snapshot?.[`${kind}_receipt`] !== requestID)
+    throw Error('Hire unconfirmed. Check the team before trying again.');
+  return null;
+}
+
 export async function hireManager(id, reference, draft, fetcher = fetch) {
   const base = `/api/workspaces/${encodeURIComponent(id)}`;
   const verified = payload => {
@@ -204,29 +234,16 @@ export async function hireManager(id, reference, draft, fetcher = fetch) {
         row.role_id === 'manager' && row.state === 'filled' && row.agent?.name === draft.choice.name
     )?.agent;
   };
-  let message;
-  try {
-    const reply = await fetcher(`${base}/welcome/manager`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...reference, ...draft })
-    });
-    const payload = await reply.json();
-    const agent = reply.ok && verified(payload);
-    if (agent) return agent;
-    message = payload.error;
-  } catch {
-    /* Only a roster read can resolve a lost reply. */
-  }
+  const payload = await confirmHire(base, 'manager', { ...reference, ...draft }, fetcher);
+  if (verified(payload)) return verified(payload);
   const observed = await fetcher(`${base}/roles`, { cache: 'no-store' });
   const agent = observed.ok && verified(await observed.json());
-  if (!agent)
-    throw Error(
-      typeof message === 'string'
-        ? message
-        : 'Hire unconfirmed. Check the team or review the hire again.'
-    );
+  if (!agent) throw Error('Hire unconfirmed. Check the team or review the hire again.');
   return agent;
+}
+
+export function welcomeGoal(c) {
+  return c.missionSummary?.().mission ?? c.page?.workspace?.mission ?? '';
 }
 
 export function welcomeHTML(c) {
@@ -236,10 +253,10 @@ export function welcomeHTML(c) {
   const folder =
     manager &&
     lookAroundPending(c.page.linkedLookOffer, c.linkedLookViews?.()).find(
-      f => !c.dismissedLooks?.has(f.id)
+      f => f.review && f.lead === manager && !c.dismissedLooks?.has(f.id)
     );
   const studio = window.OriWorkspaceBuildingArt?.variantForWorkspace(ws) === 'recording';
-  const goal = ws.mission || ws.shared_data.workspace_bootstrap?.goal;
+  const goal = welcomeGoal(c);
   const art = studio
     ? window.OriWorkspaceBuildingArt.svgForVariant('recording', { context: 'catalog' })
     : '';
@@ -250,7 +267,7 @@ export function welcomeHTML(c) {
     ${manager ? '' : '<p>Jot down a first idea, or meet someone who can help plan the work.</p><button class="modern-btn modern-btn-primary" data-welcome-note>Start a note</button> <button class="modern-btn modern-btn-secondary" data-welcome-manager>Meet a manager</button>'}
     <div><button class="modern-btn modern-btn-secondary" data-first-checklist>Suggest a checklist</button></div>
     <div data-first-offer></div>
-    ${folder ? `<p>Take a first look at <strong>${text(folder.name)}</strong>? Ori reads file and folder names only. Names may be shared with the manager’s model provider to suggest next steps. No files are opened or changed.</p><button class="modern-btn modern-btn-primary" data-welcome-look="${text(folder.id)}">Allow first look</button> <button class="modern-btn modern-btn-secondary" data-decline-look="${text(folder.id)}">Not now</button>` : ''}</section>`;
+    ${folder ? `<p>${text(firstLookDisclosure(folder))}</p><button class="modern-btn modern-btn-primary" data-welcome-look="${text(folder.id)}" data-review="${text(folder.review)}">Allow first look</button> <button class="modern-btn modern-btn-secondary" data-decline-look="${text(folder.id)}">Not now</button>` : ''}</section>`;
 }
 
 export function bindWelcome(c, root) {
@@ -264,7 +281,7 @@ export function bindWelcome(c, root) {
     hire.onclick = () =>
       reviewManager({
         name: ws.name,
-        goal: ws.mission || ws.shared_data.workspace_bootstrap?.goal,
+        goal: welcomeGoal(c),
         linked: !!ws.directory_references?.length,
         onConfirm: async draft => {
           await hireManager(ws.id, reference, draft);
@@ -282,6 +299,6 @@ export function bindWelcome(c, root) {
     look.onclick = () => {
       if (!c.lookAroundOffered(look.dataset.welcomeLook)) return;
       look.disabled = true;
-      void c.lookAroundFolder(look.dataset.welcomeLook, look);
+      void c.lookAroundFolder(look.dataset.welcomeLook, look, look.dataset.review);
     };
 }

@@ -202,7 +202,7 @@ function mount(dialog) {
     }
   }
   let arriving = false;
-  async function openWelcome(route, folder, agent) {
+  async function openWelcome(folder, agent, receipt) {
     arriving = true;
     busy = false;
     window.bootstrap.Modal.getInstance(dialog)?.hide();
@@ -212,6 +212,11 @@ function mount(dialog) {
       // A missing Map or animation never changes the verified receipt.
     } finally {
       arriving = false;
+    }
+    // A pause can last indefinitely. Never navigate using a slug another
+    // workspace could have claimed while the arrival was on screen.
+    try {
+      const route = await currentRoute(folder, receipt);
       // A prior Map or Tickets preference must not hide this first welcome.
       // Override just this visit, without changing other workspaces' default.
       let destination = route;
@@ -221,6 +226,11 @@ function mount(dialog) {
         // Workspace Command also defaults to Overview without storage.
       }
       window.location.assign(destination);
+    } catch {
+      window.Toast?.error?.(
+        'Workspace created, but its current address could not be verified. Open it from Home.'
+      );
+      window.OriHomeCockpit?.refreshQuietly?.();
     }
   }
   dialog.addEventListener('show.bs.modal', event => {
@@ -285,10 +295,10 @@ function mount(dialog) {
   retry.onclick = () =>
     meetManager(false, async next => {
       const { folder, reference: ref } = submission;
-      const route = await currentRoute(folder, ref);
+      await currentRoute(folder, ref);
       const agent = await hireManager(folder.id, { operation: ref.id, digest: ref.digest }, next);
       dialog.querySelector('.journey-sheet')?.close();
-      await openWelcome(route, folder, agent);
+      await openWelcome(folder, agent, ref);
     });
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -428,7 +438,7 @@ function mount(dialog) {
             }
           }
           if (!submission.designing) {
-            await openWelcome(route, outcome.result.folder, agent);
+            await openWelcome(outcome.result.folder, agent, submission.reference);
             return;
           }
           // This fragment opens the local chooser only. It carries no goal,

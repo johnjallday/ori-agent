@@ -1,5 +1,11 @@
 import { chromeText as text } from './workspace-command-chrome.js';
-import { welcomeSheet, reviewManager, welcomeReference } from './workspace-welcome.js';
+import {
+  confirmHire,
+  welcomeGoal,
+  welcomeSheet,
+  reviewManager,
+  welcomeReference
+} from './workspace-welcome.js';
 
 // Local suggestions only. Do not read the folder, prompt a model, or persist a
 // plan just because Overview opened. Slot keys outlive edits and lost replies.
@@ -79,7 +85,7 @@ export async function saveChecklist(id, operation, selected, fetcher = fetch) {
   return snapshot;
 }
 
-async function reviewChecklist(ws, reference) {
+async function reviewChecklist(ws, reference, goal) {
   const { form, dialog, content, back, confirm, error, lock } =
     welcomeSheet('Your first checklist');
   back.textContent = 'Maybe later';
@@ -92,7 +98,6 @@ async function reviewChecklist(ws, reference) {
     return;
   }
   if (!dialog.open) return;
-  const goal = ws.mission || ws.shared_data.workspace_bootstrap?.goal;
   const items = checklist(ws.name, goal, reference.operation).filter(item => !data.saved[item.key]);
   if (!items.length) {
     content.textContent = 'These tickets are already in your workspace.';
@@ -153,22 +158,14 @@ async function reviewChecklist(ws, reference) {
 
 export async function inviteSpecialist(id, reference, offer, draft, fetcher = fetch) {
   const name = draft.choice.name;
-  try {
-    const response = await fetcher(`${base(id)}/welcome/specialist`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...reference, offer, ...draft })
-    });
-    const receipt = response.ok && (await response.json());
-    if (
-      receipt?.workspace_id === id &&
-      receipt.ticket === offer.ticket &&
-      receipt.assignee === name
-    )
-      return;
-  } catch {
-    /* Read the exact ticket; do not issue another hire. */
-  }
+  const receipt = await confirmHire(
+    base(id),
+    'specialist',
+    { ...reference, offer, ...draft },
+    fetcher
+  );
+  if (receipt?.workspace_id === id && receipt.ticket === offer.ticket && receipt.assignee === name)
+    return;
   const observed = await fetcher(`${base(id)}/tickets/${encodeURIComponent(offer.ticket)}`, {
     cache: 'no-store'
   });
@@ -229,7 +226,7 @@ export function bindFirstTickets(c, root) {
   if (!reference) return;
   const start = root.querySelector('[data-first-checklist]');
   if (!start) return;
-  start.onclick = () => reviewChecklist(ws, reference);
+  start.onclick = () => reviewChecklist(ws, reference, welcomeGoal(c));
   const host = root.querySelector('[data-first-offer]');
   // Overview is rebuilt often. Share the read across paints of the same list,
   // and never let a late answer populate a different workspace.

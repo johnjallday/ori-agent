@@ -58,7 +58,9 @@ func (h *Handler) WelcomeTickets(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	_ = orihttp.RespondSuccess(w, map[string]any{"workspace_id": id, "operation": operation, "saved": saved, "offer": offer})
+	hire, _ := ws.GetSharedData(managerReceipt)
+	invite, _ := ws.GetSharedData(specialistReceipt)
+	_ = orihttp.RespondSuccess(w, map[string]any{"workspace_id": id, "operation": operation, "saved": saved, "offer": offer, "manager_receipt": hire, "specialist_receipt": invite})
 }
 
 func (offer specialistOffer) matches(ws *workspace.Workspace) bool {
@@ -68,6 +70,17 @@ func (offer specialistOffer) matches(ws *workspace.Workspace) bool {
 	}
 	current := promotionOffer(t, ws.EntryAgentName())
 	return current != nil && *current == offer
+}
+
+// Workspace snapshots are stored by slug, not by display name.
+func availableSpecialistName(ws *workspace.Workspace, name string) bool {
+	slug := workspace.Slugify(name)
+	for _, a := range ws.GetAgentInstances() {
+		if workspace.Slugify(a.Name) == slug {
+			return false
+		}
+	}
+	return slug != "" && slug != "untitled"
 }
 
 // A ticket invite is not a general hire (which can create another workspace).
@@ -94,28 +107,27 @@ func (h *Handler) WelcomeSpecialist(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondBadRequest(w, "Review the specialist’s name, appearance and model.")
 		return
 	}
-	if _, exists := h.agentStore.GetAgent(choice.Name); exists || ws.HasAgent(choice.Name) {
+	if !availableSpecialistName(ws, choice.Name) {
 		_ = orihttp.RespondConflict(w, "Choose an unused name.")
 		return
 	}
 	spec := projecttemplates.AgentSpec{Role: "specialist", SystemPrompt: "Help plan promotion and draft outreach for review. Do not publish or send anything."}
 	config, _ := h.templateAgentCreateConfig(roleStaffedSpec(spec, choice))
-	var seed seedAgentsResult
-	err = h.createSeededProfile(r.Context(), &seed, choice.Name, config)
+	sources, err := h.prepareWelcomeProfile(r.Context(), ws, choice.Name, body.Offer.Ticket, config)
 	if err == nil {
-		err = h.updateOrdinaryRoleWithSources(r.Context(), ws.ID, seed.OwnedSources, func(fresh *workspace.Workspace) error {
-			if fresh.OwnerUserID != ws.OwnerUserID || !body.welcomeReview.matches(fresh) || !body.Offer.matches(fresh) || fresh.HasAgent(choice.Name) {
+		err = h.updateOrdinaryRoleWithSources(r.Context(), ws.ID, sources, func(fresh *workspace.Workspace) error {
+			if fresh.OwnerUserID != ws.OwnerUserID || !body.welcomeReview.matches(fresh) || !body.Offer.matches(fresh) || !availableSpecialistName(fresh, choice.Name) {
 				return workspace.ErrTicketVersionConflict
 			}
 			instance := workspace.AgentInstancesFromNames(choice.Name)[0]
 			instance.Role = "Promotion specialist"
 			fresh.AgentInstances = append(fresh.AgentInstances, instance)
+			fresh.SetSharedData(specialistReceipt, body.RequestID)
 			return fresh.AssignWaitingTicket(body.Offer.Ticket, body.Offer.Version, choice.Name)
 		})
 	}
 	if err != nil {
-		h.rollbackSeededAgents(seed)
-		_ = orihttp.RespondConflict(w, "Could not confirm the invite. Check Tickets and the team before retrying.")
+		_ = orihttp.RespondConflict(w, "Check Tickets and Agents. Retry with the same details to finish an interrupted invite, or choose an unused name.")
 		return
 	}
 	_ = orihttp.RespondSuccess(w, map[string]any{"workspace_id": ws.ID, "ticket": body.Offer.Ticket, "assignee": choice.Name})
