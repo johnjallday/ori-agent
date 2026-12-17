@@ -58,6 +58,15 @@ func (s *Service) studioListing(home *workspace.Workspace, p *workspace.HomeProf
 	return listing
 }
 
+// A preferred project with an owner-supplied use answers how a song starts.
+// It says nothing about the contents of the template or new-song defaults.
+func validateStudioStart(d *workspace.StudioDraft, appID string, listing *workspace.StudioListing) error {
+	if d.Workflow == nil && !d.Templates.DescribesStart() {
+		return ErrInvalid
+	}
+	return validatePicks(d, appID, listing)
+}
+
 func validatePicks(d *workspace.StudioDraft, appID string, listing *workspace.StudioListing) error {
 	if d.Templates == nil || len(d.Templates.Picks) == 0 {
 		return nil

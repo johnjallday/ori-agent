@@ -23,10 +23,22 @@ function questions(view) {
   return view.studio_questions || fallback;
 }
 
-export function resumeStep(draft = {}) {
+// The review rows keep their stable indices even when the owner has already
+// described how they start. The server checks each pick against the current list.
+function interviewSteps(templateStart) {
+  return steps.filter(step => !templateStart || step !== 'workflow');
+}
+
+export function resumeStep(draft = {}, templateStart = false) {
   if (!draft.daws) return 0;
   if (draft.daws.pending_others) return 1;
-  const missing = steps.findIndex((step, index) => index >= 2 && !draft[step]);
+  // Fix a withdrawn start before asking for more answers. A complete
+  // interview still opens in review so the owner can see the stale choice.
+  if (!templateStart && draft.templates?.mode === 'preferred' && !draft.workflow) return 2;
+  const active = interviewSteps(templateStart);
+  const missing = steps.findIndex(
+    (step, index) => index >= 2 && active.includes(step) && !draft[step]
+  );
   return missing < 0 ? steps.length : missing;
 }
 
@@ -229,7 +241,7 @@ function templates(body, panel, saved, run) {
   const picker = node('div', '', 'studio-answer');
   const interest = node(
     'p',
-    'I’ll remember you’d like to try templates. Nothing will be created or changed in your DAW.'
+    'You can save that interest for later. Nothing will be created or changed in your DAW.'
   );
   let mode = saved?.mode === 'preferred' ? 'uses_templates' : saved?.mode;
   const choose = value => {
@@ -257,7 +269,7 @@ function templates(body, panel, saved, run) {
     picker.append(
       node(
         'p',
-        `I can only list templates for ${read?.app_name || 'a supported DAW'}. You can save your answer without listing them.`
+        `Template listing is only available for ${read?.app_name || 'a supported DAW'}. You can save your answer without listing them.`
       )
     );
   else if (catalog) {
@@ -271,7 +283,7 @@ function templates(body, panel, saved, run) {
     );
   } else {
     const note = row.canReview
-      ? `Want to choose your favorites? I can list template names from ${read.app_name} with your permission, or you can continue without sharing them.`
+      ? `Want to choose your favorites? You can allow a list of template names from ${read.app_name} or continue without sharing them.`
       : row.note;
     picker.append(node('p', note));
     if (row.canReview || row.canReadAgain) {
@@ -354,7 +366,7 @@ function resources(body, panel, saved) {
   body.append(
     node(
       'p',
-      'I’ll use these to tailor suggestions. This does not link or scan folders. Review each folder separately in Team and settings.'
+      'These choices help tailor suggestions. This does not link or scan folders. Review each folder separately in Team and settings.'
     )
   );
   const grid = node('div', '', 'studio-grid');
@@ -416,14 +428,16 @@ function workflow(body, panel, saved) {
   body.append(
     node(
       'p',
-      'Tell me how you usually start. New-song defaults never replace an individual song’s settings.'
+      panel.view.studio_template_start
+        ? 'Your template choices describe how you start. Add any other preferences here. No settings are read from templates.'
+        : 'Describe your usual first steps. New-song defaults never replace an individual song’s settings.'
     )
   );
   const group = node('fieldset', '', 'studio-answer');
   const grid = node('div', '', 'studio-grid');
   const approach = textField(
     group,
-    'Workflow',
+    panel.view.studio_template_start ? 'Other workflow notes' : 'Workflow',
     saved?.approach,
     'Sketch the chorus, then record live drums',
     240
@@ -483,10 +497,7 @@ function workflow(body, panel, saved) {
 
 function goal(body, panel, saved) {
   body.append(
-    node(
-      'p',
-      'I’ll use this goal when suggesting what to focus on next. A song’s own next step comes first.'
-    )
+    node('p', 'Your goal helps guide session suggestions. A song’s own next step comes first.')
   );
   const input = textField(
     body,
@@ -507,7 +518,9 @@ function goal(body, panel, saved) {
 const screens = [mainDAW, otherDAWs, templates, resources, workflow, goal];
 
 export function summaryRows(view, answers) {
-  const { daws, templates, resources, workflow: w, goal } = answers;
+  const { daws, templates, resources, goal } = answers;
+  // No answer on the short path means keep the existing profile defaults.
+  const w = answers.workflow || view.profile?.defaults || {};
   const appName = id => view.studio_apps?.find(a => a.value === id)?.label || 'Unavailable DAW';
   const others = (daws.apps || []).filter(id => id !== daws.primary).map(appName);
   const projects = availableProjects(view, daws);
@@ -534,7 +547,7 @@ export function summaryRows(view, answers) {
       picks.join('; ') || questions(view).template_answers[templates.mode] || 'No preference'
     ],
     ['Resources', resources.items?.map(id => materials[id]).join(', ')],
-    ['Workflow', defaults.join(' · ')],
+    ['Workflow and defaults', defaults.join(' · ') || (!answers.workflow ? 'Optional' : '')],
     ['Goal', goal.text]
   ];
 }
@@ -571,16 +584,26 @@ export function interview(panel) {
   dialog.setAttribute('aria-labelledby', 'studioQuestion');
   const draft = () => panel.view.profile?.studio_draft;
   const answers = () => draft() || panel.view.studio_answers;
-  let index = resumeStep(answers());
+  const resume = () =>
+    !draft() && panel.view.studio_answers
+      ? steps.length
+      : resumeStep(draft(), panel.view.studio_template_start);
+  let index = resume();
   let editing = false;
   let busy = false;
   function draw(override, dirty = false) {
     const form = node('form');
     const track = node('progress');
-    track.max = steps.length;
-    track.value = Math.min(index + 1, steps.length);
+    const active = interviewSteps(panel.view.studio_template_start);
+    const position = active.indexOf(steps[index]);
+    track.max = active.length;
+    track.value = position < 0 ? active.length : position + 1;
     track.setAttribute('aria-label', 'Studio setup');
-    const title = node('h2', questions(panel.view)[steps[index] || 'review']);
+    const heading =
+      steps[index] === 'workflow' && panel.view.studio_template_start
+        ? 'Workflow and defaults'
+        : questions(panel.view)[steps[index] || 'review'];
+    const title = node('h2', heading);
     title.id = 'studioQuestion';
     title.tabIndex = -1;
     const body = node('div', '', 'studio-answer');
@@ -657,7 +680,12 @@ export function interview(panel) {
         else if (editing && index === 1 && direction === -1 && answers().daws.pending_others)
           index = 0;
         else {
-          index = editing ? resumeStep(answers()) : index + direction;
+          if (editing || (direction === 1 && step === 'workflow' && answers().goal)) {
+            index = resume();
+          } else {
+            index += direction;
+            if (steps[index] === 'workflow' && panel.view.studio_template_start) index += direction;
+          }
           editing = false;
         }
         dirty = false;
@@ -677,9 +705,15 @@ export function interview(panel) {
       e.preventDefault();
       void go(1);
     });
-    const progress = step ? `${index + 1} / ${steps.length}` : 'Review';
+    const progress = !step
+      ? 'Review'
+      : position < 0
+        ? 'Optional'
+        : `${position + 1} / ${active.length}`;
+    const manager = panel.view.studio_manager;
+    const context = manager ? `Studio setup for ${manager}` : 'Self-guided studio setup';
     form.append(
-      node('small', `Music Manager · Studio setup · ${progress}`),
+      node('small', `${context} · ${progress}`),
       track,
       title,
       body,
@@ -708,7 +742,7 @@ export function interview(panel) {
       'close',
       () => {
         dialog.remove();
-        resolve(draft() ? 'resume' : panel.view.studio_answers ? '' : 'start');
+        resolve(draft() ? 'resume' : panel.view.studio_answers ? 'edit' : 'start');
       },
       { once: true }
     )

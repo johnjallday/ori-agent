@@ -76,6 +76,63 @@ func TestStudioRemovedManualAppIsNotADetection(t *testing.T) {
 	}
 }
 
+func TestStudioTemplateStartSkipsWorkflowWithoutChangingDefaults(t *testing.T) {
+	f, _ := templatesFixture(t)
+	v, err := f.commit(f.review().ReviewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v = f.mustFields(v, FieldsInput{Defaults: &DefaultsInput{TempoBPM: 101}})
+	post := func(in StudioInput) {
+		t.Helper()
+		v, err = f.studio(v.Revision, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pick := StudioInput{Templates: &workspace.StudioTemplates{Mode: "preferred", Picks: []workspace.StudioPick{{Key: v.StudioListing.Projects[0].Key, Use: "demos"}}}}
+	goal := StudioInput{Goal: &workspace.StudioGoal{Text: "Finish an EP"}}
+	post(StudioInput{DAWs: &workspace.StudioDAWs{Primary: "reaper", Apps: []string{"reaper"}}})
+	post(pick)
+	post(StudioInput{Resources: &workspace.StudioResources{NoPreference: true}})
+	v, err = New(f.service.deps).Read(testOwner, testHome)
+	if err != nil || !v.StudioTemplateStart || v.Profile.StudioDraft.Workflow != nil {
+		t.Fatal("expected the shorter interview on resume", err)
+	}
+	f.service.deps.CatalogTemplates = func(*workspace.Workspace) *workspace.StudioListing {
+		return &workspace.StudioListing{Source: "catalog", Partial: true}
+	}
+	if stale, readErr := f.service.Read(testOwner, testHome); readErr != nil || stale.StudioTemplateStart {
+		t.Fatal("superseded pick still answers workflow", readErr)
+	}
+	if _, err := f.studio(v.Revision, goal); !errors.Is(err, ErrChanged) {
+		t.Fatal("stale choice skipped workflow", err)
+	}
+	f.service.deps.CatalogTemplates = nil
+	post(goal)
+	post(StudioInput{Templates: &workspace.StudioTemplates{Mode: "scratch"}})
+	if _, err := f.studio(v.Revision, StudioInput{Confirm: true}); !errors.Is(err, ErrInvalid) || v.StudioTemplateStart {
+		t.Fatal("changing to scratch should require workflow again", err)
+	}
+	post(pick)
+	post(StudioInput{Confirm: true})
+	if !v.StudioTemplateStart || v.Profile.Defaults.TempoBPM != 101 || v.StudioAnswers.Workflow != nil || len(f.factsCalls) != 2 {
+		t.Fatal("invented workflow, changed defaults or repeated a read")
+	}
+	post(StudioInput{Goal: &workspace.StudioGoal{NoPreference: true}})
+	post(StudioInput{Confirm: true})
+	post(StudioInput{Templates: &workspace.StudioTemplates{Mode: "uses_templates"}})
+	if v.Profile.StudioDraft.Workflow != nil || v.StudioTemplateStart {
+		t.Fatal("mistook a skipped question for an explicit answer on edit")
+	}
+	post(StudioInput{Workflow: &workspace.StudioWorkflow{Approach: "Track guitar first"}})
+	post(pick)
+	post(StudioInput{Confirm: true})
+	if v.StudioAnswers.Workflow.Approach != "Track guitar first" {
+		t.Fatal("lost an explicit workflow")
+	}
+}
+
 func TestStudioConfirmationRechecksTemplateAndNeverRestoresConsent(t *testing.T) {
 	f, _ := templatesFixture(t)
 	v, err := f.commit(f.review().ReviewID)

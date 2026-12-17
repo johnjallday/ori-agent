@@ -95,11 +95,26 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   const wizard = page.locator('dialog.studio-interview').first();
   const click = async (name: string) =>
     page.getByRole('button', { name, exact: true }).last().click();
-  const files = () => page.goto(base + '?view=files', { waitUntil: 'domcontentloaded' });
+  const files = () => page.goto(base + '?mode=files', { waitUntil: 'domcontentloaded' });
+  const overview = page.locator('[data-studio-overview]');
+  async function openOverview() {
+    await page.locator('[data-cmd-view-mode="details"]').click();
+    await expect(overview).toBeInViewport();
+    await expect(page.locator('[data-cmd-program-destinations] [data-studio-setup]')).toHaveCount(
+      0
+    );
+    expect(await overview.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
   await files();
   if (scenario === 'restart') {
     await expect(page.locator('[data-assistant-program-entry]')).toBeVisible();
     await expect(page.locator('[data-studio-setup]')).toHaveCount(0);
+    await openOverview();
+    await expect(page.locator('[data-studio-setup]')).toHaveCount(0);
+    await click('Edit studio setup');
+    await expect(wizard).toContainText('Record chorus vocals first');
+    await expect(wizard).toContainText('92 BPM');
+    await click('Close');
     await page.goto(base + '/assistant#homeProfilePanel');
     await expect(page.locator('#studioSetup')).toContainText(goal);
     await expect(page.locator('#studioSetup')).toContainText('Vocals');
@@ -121,7 +136,17 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   }
   await expect(page.locator('[data-studio-setup]')).toBeVisible();
   await shot('files');
+  await openOverview();
+  const program = await get(`/api/workspaces/${id}/assistant-program`);
+  await expect(overview).toContainText(program.studio_manager || 'No agent required');
+  await overview.scrollIntoViewIfNeeded();
+  await shot('overview');
   await click('Set up your studio');
+  await expect(wizard).toContainText(
+    program.studio_manager
+      ? `Studio setup for ${program.studio_manager}`
+      : 'Self-guided studio setup'
+  );
   await expect(wizard).toContainText('What’s your main DAW?');
   await expect(wizard.getByRole('radio', { checked: true })).toHaveCount(0);
   await click('Detect DAWs');
@@ -136,7 +161,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await detected;
     await click('Finish later');
     await expect(wizard).toHaveCount(0);
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await files();
     await click('Resume studio setup');
   } else await click('Next');
   await expect(wizard).toContainText('Do you use any other DAWs?');
@@ -194,21 +219,43 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   await expect(wizard).toContainText('What do you reach for?');
   await wizard.getByRole('checkbox', { name: fresh ? 'No preference' : 'Loops' }).check();
   await click('Next');
-  await expect(wizard).toContainText('How do you like to work?');
-  if (fresh) await wizard.getByRole('checkbox', { name: 'No preference' }).check();
-  else {
-    await wizard.getByLabel('Workflow').fill('Record chorus vocals first');
-    await wizard.getByLabel('Tempo').fill('92');
-    await wizard.getByLabel('Sample rate').selectOption('48000');
+  if (fresh) {
+    await expect(wizard).toContainText('How do you like to work?');
+    await wizard.getByRole('checkbox', { name: 'No preference' }).check();
+    await shot('workflow');
+    await click('Next');
+  } else {
+    await expect(wizard).toContainText('What would you like to accomplish?');
+    await expect(wizard).toContainText('5 / 5');
+    await click('Back');
+    await expect(wizard).toContainText('What do you reach for?');
+    await click('Next');
+    await click('Finish later');
+    await expect(wizard).toHaveCount(0);
+    await files();
+    await openOverview();
+    await click('Resume studio setup');
+    await expect(wizard).toContainText('5 / 5');
+    await shot('short-path');
+    expect((await get(api)).profile.studio_draft.workflow).toBeUndefined();
   }
-  await shot('workflow');
-  await click('Next');
   await expect(wizard).toContainText('What would you like to accomplish?');
   if (fresh) await wizard.getByRole('checkbox', { name: 'No preference' }).check();
   else await wizard.getByLabel('My goal').fill('Record the EP');
   await click('Next');
   await expect(wizard).toContainText('Does this sound right?');
   if (!fresh) {
+    await expect(wizard).toContainText('Optional');
+    await shot('optional');
+    await click('Edit Workflow and defaults');
+    await expect(wizard).not.toContainText('How do you like to work?');
+    await expect(wizard.getByLabel('Tempo')).toHaveValue('');
+    await wizard.getByLabel('Other workflow notes').fill('Record chorus vocals first');
+    await wizard.getByLabel('Tempo').fill('92');
+    await wizard.getByLabel('Sample rate').selectOption('48000');
+    await shot('workflow');
+    await click('Review');
+    await expect(wizard).toContainText('92 BPM');
     await click('Edit Main DAW');
     await expect(daw).toBeChecked();
     await click('Next');

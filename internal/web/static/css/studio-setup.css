@@ -2,6 +2,37 @@
   color: var(--accent-text);
   font-weight: 650;
 }
+.ws-cmd [data-studio-overview]:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem 1.5rem;
+  padding: 1rem 1.25rem;
+  background: var(--ws-panel);
+  border: 1px solid var(--ws-line);
+  border-inline-start: 4px solid var(--ws-faction);
+  border-radius: 0.75rem;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+.ws-cmd [data-studio-overview] div {
+  flex: 1 1 20rem;
+}
+.ws-cmd [data-studio-overview] p {
+  margin: 0.25rem 0 0;
+  color: var(--ws-ink-dim);
+  line-height: 1.45;
+}
+.ws-cmd [data-studio-overview] button {
+  background: var(--ws-faction);
+  color: var(--ws-bg);
+  min-height: 2.75rem;
+}
+.ws-cmd [data-studio-overview] [data-studio-edit] {
+  background: transparent;
+  color: var(--ws-faction);
+  border-color: var(--ws-line-bright);
+}
 .studio-interview {
   color: var(--text-primary);
   background: var(--bg-primary);

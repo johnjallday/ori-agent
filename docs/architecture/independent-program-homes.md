@@ -298,7 +298,7 @@ and injects the values (`internal/homeprofile`).
 Management package's `music-producer-assistant` may add `studio_questions`
 inside `home_profile` with all four rows and both profile and interview
 features required. See the [complete example](../../internal/plugin/testdata/studio-questions.json).
-The six headings are `main_daw`, `other_daws`, `templates`, `resources`,
+The six possible headings are `main_daw`, `other_daws`, `templates`, `resources`,
 `workflow` and `goal`, followed by `review`. `template_picks` asks which
 listed project templates the owner uses. These eight distinct lines are at most 120
 characters each. `template_answers` labels the fixed `uses_templates`,
@@ -307,6 +307,21 @@ to 60 characters. All copy is required, plain text and part of the Home pin.
 No scripts, actions, permission prompts, default answers or new data access.
 Ori still controls the choice IDs, order, detection, read review and saving.
 Bases pinned to older compatible packages use built-in questions.
+
+Overview offers setup before team staffing; Files keeps a shortcut until
+confirmation. The interview runs without hiring or invoking a model. Only an
+active workspace-local primary binding can name a Manager in this UI, not the
+package's suggested name. The Manager's Music skill can guide an owner to the
+interview and use confirmed preferences. It cannot inspect drafts, answer on
+behalf of the owner, or grant access.
+
+A current preferred project template with an explicit use answers how the
+owner starts. The host skips `workflow` in both directions and on resume.
+Review still offers **Workflow and defaults**. A skipped answer is distinct
+from **No preference**: confirmation leaves existing defaults untouched, and
+changing to a start without a preferred template makes the question relevant
+again. Template names never imply settings. The host rechecks the exact picks
+before accepting a goal in place of workflow and again at confirmation.
 
 Both DAW screens write one private `studio_draft.daws` answer. A saved main
 DAW with `pending_others: true` resumes on the additional DAWs screen and

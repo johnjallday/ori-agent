@@ -18,6 +18,12 @@ type StudioPick struct {
 	Use string `json:"use"`
 }
 
+// DescribesStart requires an explicit use for each pick, not just template
+// interest or usage. Callers must also check the current listing and DAWs.
+func (t *StudioTemplates) DescribesStart() bool {
+	return t != nil && t.Mode == "preferred" && t.validate() == nil
+}
+
 func (t *StudioTemplates) validate() error {
 	if t == nil {
 		return nil

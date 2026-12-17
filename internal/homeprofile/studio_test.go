@@ -99,6 +99,12 @@ func TestStudioTemplateUsageDoesNotRequireOrGrantAccess(t *testing.T) {
 				{Workflow: &workspace.StudioWorkflow{NoPreference: true}},
 				{Goal: &workspace.StudioGoal{NoPreference: true}},
 			} {
+				if input.Workflow != nil {
+					goal := StudioInput{Goal: &workspace.StudioGoal{NoPreference: true}}
+					if _, err := f.studio(v.Revision, goal); !errors.Is(err, ErrInvalid) || v.StudioTemplateStart {
+						t.Fatal("skipped workflow without a preferred template", err)
+					}
+				}
 				var err error
 				v, err = f.studio(v.Revision, input)
 				if err != nil {
@@ -151,8 +157,8 @@ func TestStudioPickBindsConsentAndSource(t *testing.T) {
 	}
 	pick := StudioInput{Templates: &workspace.StudioTemplates{Mode: "preferred", Picks: []workspace.StudioPick{{Key: v.StudioListing.Projects[0].Key, Use: "vocals"}}}}
 	v, err = f.studio(v.Revision, pick)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !v.StudioTemplateStart {
+		t.Fatal("approved pick did not answer workflow", err)
 	}
 	f.service.deps.CatalogTemplates = func(*workspace.Workspace) *workspace.StudioListing {
 		f.outside("catalog")
@@ -171,6 +177,9 @@ func TestStudioPickBindsConsentAndSource(t *testing.T) {
 	}
 	if _, err = f.studio(v.Revision, pick); !errors.Is(err, ErrChanged) || len(f.factsCalls) != 2 {
 		t.Fatalf("old pick: %v, reads %v", err, f.factsCalls)
+	}
+	if v.StudioTemplateStart {
+		t.Fatal("revoked pick still answers workflow")
 	}
 	// Same name, file, modification time and clock tick, but a new grant.
 	v, err = f.commit(f.review().ReviewID)

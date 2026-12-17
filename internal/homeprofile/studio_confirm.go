@@ -11,10 +11,10 @@ import (
 // No grant, tool call, folder or project change is part of this write.
 func confirmStudio(p *workspace.HomeProfile, appID string, listing *workspace.StudioListing, signatures []Option, now time.Time) error {
 	d := p.StudioDraft
-	if d == nil || !d.DAWs.Complete() || d.Templates == nil || d.Resources == nil || d.Workflow == nil || d.Goal == nil {
+	if d == nil || !d.DAWs.Complete() || d.Templates == nil || d.Resources == nil || d.Goal == nil {
 		return ErrInvalid
 	}
-	if err := validatePicks(d, appID, listing); err != nil {
+	if err := validateStudioStart(d, appID, listing); err != nil {
 		return err
 	}
 	apps := studioApps(p)
@@ -46,7 +46,22 @@ func confirmStudio(p *workspace.HomeProfile, appID string, listing *workspace.St
 	if _, err := applyMainApp(p, d.DAWs.Primary, now); err != nil {
 		return err
 	}
-	w := d.Workflow
+	// A skipped workflow is not an instruction to clear any saved defaults.
+	prefs := &workspace.StudioPreferences{
+		Templates: *d.Templates, Resources: *d.Resources, Goal: *d.Goal, WorkflowSkipped: d.Workflow == nil,
+	}
+	if w := d.Workflow; w != nil {
+		if err := confirmWorkflowDefaults(p, w, signatures, now); err != nil {
+			return err
+		}
+		prefs.Approach, prefs.Genres, prefs.Naming, prefs.Location = w.Approach, w.Genres, w.Naming, w.Location
+	}
+	p.Studio = prefs
+	p.StudioDraft = nil
+	return nil
+}
+
+func confirmWorkflowDefaults(p *workspace.HomeProfile, w *workspace.StudioWorkflow, signatures []Option, now time.Time) error {
 	// A removed blueprint cannot erase a saved signature on an unrelated edit.
 	if sig := w.TimeSignature; sig != "" && !optionAllowed(signatures, sig) {
 		if p.Defaults == nil || p.Defaults.TimeSignature != sig {
@@ -54,10 +69,6 @@ func confirmStudio(p *workspace.HomeProfile, appID string, listing *workspace.St
 		}
 		signatures = append(slices.Clone(signatures), Option{Value: sig})
 	}
-	if _, err := applyDefaults(p, w.StudioDefaults, signatures, now); err != nil {
-		return err
-	}
-	p.Studio = &workspace.StudioPreferences{Templates: *d.Templates, Resources: *d.Resources, Approach: w.Approach, Genres: w.Genres, Naming: w.Naming, Location: w.Location, Goal: *d.Goal}
-	p.StudioDraft = nil
-	return nil
+	_, err := applyDefaults(p, w.StudioDefaults, signatures, now)
+	return err
 }

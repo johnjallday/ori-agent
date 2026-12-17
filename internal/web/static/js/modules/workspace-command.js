@@ -2337,6 +2337,11 @@ export class WorkspaceCommandView {
       '<div class="ws-cmd-destinations">' +
       this.commandViewSwitchHTML() +
       '</div>' +
+      // Studio preferences don't require staffing. Put the optional Overview
+      // invitation before the coordinator vacancy, including on narrow screens.
+      (this.viewMode === 'details' && this.isGroupWorkspace() && !this.homeExperience?.read_only
+        ? '<section data-studio-overview hidden></section>'
+        : '') +
       // Keep safety/setup sources visible until their Group 2 replacements exist.
       '<div class="ws-cmd-header-status">' +
       this.groupTemplateStatusHTML({ quietSuccess: true }) +

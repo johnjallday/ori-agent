@@ -65,8 +65,16 @@ func (s *Service) SaveStudio(owner, id string, input StudioInput) (View, error) 
 	state := home.GetAssistantProgramState()
 	profile := state.GetHomeProfile()
 	templates := input.Templates
-	if input.Confirm && profile != nil && profile.StudioDraft != nil {
-		templates = profile.StudioDraft.Templates
+	if profile != nil && (input.Confirm || input.Goal != nil) {
+		// A goal can be the first edit to a confirmed short interview. Use the
+		// same answers the write will resume, and validate under the catalog lock.
+		d := profile.StudioDraft
+		if d == nil && input.Goal != nil {
+			d = profile.StudioAnswers()
+		}
+		if d != nil && (input.Confirm || d.Workflow == nil) {
+			templates = d.Templates
+		}
 	}
 	if templates == nil || len(templates.Picks) == 0 {
 		return s.saveStudio(owner, id, home, input, signatures, nil)
@@ -134,9 +142,12 @@ func (s *Service) saveStudio(owner, id string, home *workspace.Workspace, input 
 					return ErrInvalid
 				}
 				d.Workflow = input.Workflow
-			case d.Workflow == nil:
-				return ErrInvalid
 			case input.Goal != nil:
+				if d.Workflow == nil {
+					if err := validateStudioStart(d, app.AppID, listing); err != nil {
+						return err
+					}
+				}
 				d.Goal = input.Goal
 			}
 			return nil

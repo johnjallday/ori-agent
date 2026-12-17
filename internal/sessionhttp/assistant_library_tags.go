@@ -88,7 +88,7 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 	readOnly := !h.assistantLibraryProviderEvidence(scope, station)
 	lead := ""
 	if !readOnly && h.libraryTagAsker != nil {
-		lead = projectlibrary.TagLead(station)
+		lead = projectlibrary.BoundManagerName(station)
 	}
 	consent := station.GetAssistantProgramState().GetSongDetailsConsent()
 	_ = orihttp.RespondSuccess(w, struct {

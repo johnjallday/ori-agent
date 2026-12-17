@@ -17,6 +17,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
+	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -41,9 +42,24 @@ func (h *Handler) HomeProfiles() *homeprofile.Service {
 		TimeSignatures:   h.homeProfileTimeSignatures,
 		TemplatesApp:     h.homeProfileTemplatesApp,
 		ReadFacts:        h.homeProfileReadFacts,
+		StudioManager:    h.studioManagerName,
 		CatalogTemplates: h.homeStudioCatalog,
 		WithCatalogLock:  h.withStudioCatalogLock,
 	})
+}
+
+// Studio setup works before hiring. A proposed primary name or another
+// workspace's agent with the same name is not this Base's Manager.
+func (h *Handler) studioManagerName(home *workspace.Workspace) string {
+	name := projectlibrary.BoundManagerName(home)
+	if name == "" {
+		return ""
+	}
+	local, found, err := h.workspaceTaskStore.GetWorkspaceAgent(home.ID, name)
+	if err != nil || !found || local == nil || local.Status == types.AgentStatusDisabled {
+		return ""
+	}
+	return name
 }
 
 // Resolve the Studio from the owner's Base, never from a submitted ID.

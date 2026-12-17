@@ -15,6 +15,9 @@ type StudioPreferences struct {
 	Naming    string          `json:"naming,omitempty"`
 	Location  string          `json:"location,omitempty"`
 	Goal      StudioGoal      `json:"goal"`
+	// Skipping the question isn't an explicit refusal. Changing the starting
+	// template later can make workflow relevant again.
+	WorkflowSkipped bool `json:"workflow_skipped,omitempty"`
 }
 
 func (s *StudioPreferences) Clone() *StudioPreferences {
@@ -27,8 +30,8 @@ func (s *StudioPreferences) Clone() *StudioPreferences {
 	return &out
 }
 
-// StudioAnswers projects a complete interview from the current saved rows,
-// including edits made on the card since confirmation.
+// StudioAnswers projects the confirmed interview. A skipped workflow stays
+// absent; the defaults row remains authoritative even when it is not asked.
 func (p *HomeProfile) StudioAnswers() *StudioDraft {
 	if p == nil || p.Studio == nil {
 		return nil
@@ -45,10 +48,14 @@ func (p *HomeProfile) StudioAnswers() *StudioDraft {
 		}
 	}
 	w := &StudioWorkflow{Approach: extra.Approach, Genres: extra.Genres, Naming: extra.Naming, Location: extra.Location}
-	if d := p.Defaults; d != nil {
-		w.StudioDefaults = StudioDefaults{d.TempoBPM, d.TimeSignature, d.SampleRateHz, d.BitDepth}
+	if extra.WorkflowSkipped && w.Empty() && extra.Templates.DescribesStart() {
+		w = nil
+	} else {
+		if d := p.Defaults; d != nil {
+			w.StudioDefaults = StudioDefaults{d.TempoBPM, d.TimeSignature, d.SampleRateHz, d.BitDepth}
+		}
+		w.NoPreference = w.Empty()
 	}
-	w.NoPreference = w.Empty()
 	return &StudioDraft{DAWs: daws, Templates: &extra.Templates, Resources: &extra.Resources, Workflow: w, Goal: &extra.Goal}
 }
 

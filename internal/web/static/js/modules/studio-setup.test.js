@@ -78,6 +78,30 @@ test('resume uses the first unanswered question, not the furthest visited screen
   assert.equal(resumeStep({ ...complete, daws: { pending_others: true } }), 1);
 });
 
+test('only a current template start skips workflow; defaults remain visible on review', () => {
+  const answers = {
+    daws: { apps: ['reaper'] },
+    templates: { mode: 'preferred', picks: [{ key: 'v', use: 'Tracking' }] }
+  };
+  assert.equal(resumeStep(answers, true), 3);
+  answers.resources = { no_preference: true };
+  assert.equal(resumeStep(answers, true), 5);
+  answers.goal = { text: 'Finish tracking' };
+  assert.equal(resumeStep(answers, true), 6);
+  assert.equal(resumeStep(answers, false), 2, 'withdrawn or replaced choice');
+  assert.equal(resumeStep({ ...answers, templates: { mode: 'scratch' } }), 4);
+  const view = {
+    studio_template_start: true,
+    studio_listing: { source: 'profile', projects: [{ key: 'v', name: 'Vocals' }] },
+    studio_read: { app_id: 'reaper' },
+    profile: { defaults: { tempo_bpm: 95 } }
+  };
+  assert.deepEqual(summaryRows(view, answers)[4], ['Workflow and defaults', '95 BPM']);
+  answers.workflow = { approach: 'Live first' };
+  assert.equal(summaryRows(view, answers)[4][1], 'Live first');
+  assert.equal(resumeStep(answers, false), 6);
+});
+
 test('review distinguishes the main DAW and uses the pinned answer label, not a raw mode', () => {
   const view = {
     studio_apps: [

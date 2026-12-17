@@ -77,6 +77,8 @@ type Dependencies struct {
 	// TemplatesApp resolves the one application whose templates this Home can
 	// list. It runs nothing.
 	TemplatesApp func(home *workspace.Workspace) (TemplatesApp, bool)
+	// StudioManager names a bound, enabled Manager for display only.
+	StudioManager func(home *workspace.Workspace) string
 	// CatalogTemplates resolves the owner's approved Studio listing, if any.
 	CatalogTemplates func(home *workspace.Workspace) *workspace.StudioListing
 	// WithCatalogLock serializes pick validation and the profile update with

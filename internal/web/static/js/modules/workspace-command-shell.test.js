@@ -184,6 +184,23 @@ test('every shared header has one real Give work door, Settings and literal iden
   }
 });
 
+test('only group Overview reserves a studio slot before team setup, never a read-only Home', () => {
+  const view = Object.create(WorkspaceCommandView.prototype);
+  const workspace = { name: 'Base', kind: 'group' };
+  view.page = { workspaceId: 'w', workspaceSlug: 'w', workspace };
+  const header = () => view.commandBarHTML(workspace, workspace.name, '', {});
+  view.viewMode = 'details';
+  assert.match(header(), /data-studio-overview hidden.*ws-cmd-header-status/);
+  view.homeExperience = { read_only: true };
+  assert.doesNotMatch(header(), /data-studio-overview/);
+  view.homeExperience = null;
+  view.viewMode = 'files';
+  assert.doesNotMatch(header(), /data-studio-overview/);
+  view.viewMode = 'details';
+  workspace.kind = 'project';
+  assert.doesNotMatch(header(), /data-studio-overview/);
+});
+
 test('Give work passes the actual clicked opener to the capture owner without creating work', () => {
   const view = Object.create(WorkspaceCommandView.prototype);
   const handlers = {};

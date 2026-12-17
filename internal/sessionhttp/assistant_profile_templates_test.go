@@ -8,10 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/homeprofile"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -122,11 +124,25 @@ func TestStudioDeclineNeverCallsTemplateOperation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	checkStudio := func(state, manager string) {
+		t.Helper()
+		home, err := f.store.Get(f.home.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		summary, err := h.buildAssistantProgramSummary(home, nil)
+		view := f.view(h.GetAssistantProfile, http.MethodGet, "")
+		if err != nil || summary.StudioSetup != state || summary.StudioManager != manager || view.StudioManager != manager {
+			t.Fatalf("studio state %q manager %q profile %q: %v", summary.StudioSetup, summary.StudioManager, view.StudioManager, err)
+		}
+	}
+	checkStudio("start", "")
 	detected := f.view(h.DetectAssistantProfile, http.MethodPost, `{"request_id":"detect","studio_revision":0}`)
 	if detected.StudioQuestions == nil || *detected.StudioQuestions != *decl.HomeProfile.StudioQuestions {
 		t.Fatal("studio questions not taken from the pinned Music declaration")
 	}
 	f.view(h.SaveStudioSetup, http.MethodPost, `{"request_id":"daws","if_revision":1,"daws":{"apps":["reaper"],"primary":"reaper"}}`)
+	checkStudio("resume", "")
 	code, r := f.call(h.ReviewAssistantProfileTemplates, http.MethodPost, f.home.ID, `{"request_id":"decline","studio_revision":2}`)
 	if code != http.StatusOK || r["consented"] != false {
 		t.Fatal(code, r)
@@ -144,6 +160,15 @@ func TestStudioDeclineNeverCallsTemplateOperation(t *testing.T) {
 	if v.Profile.Templates != nil || v.StudioAnswers == nil || len(*calls) != 1 || (*calls)[0] != `reaper-plugin {"include_templates":false}` {
 		t.Fatal("unexpected facts operation or consent", *calls, v.Profile)
 	}
+	checkStudio("edit", "")
+	bindHTTPManager(t, h, f.store, f.home)
+	checkStudio("edit", "Guide")
+	if err := f.store.SaveWorkspaceAgent(f.home.ID, "Guide", &agent.Agent{Status: types.AgentStatusDisabled}); err != nil {
+		t.Fatal(err)
+	}
+	checkStudio("edit", "")
+	music.Enabled = false
+	checkStudio("", "")
 }
 
 func TestAssistantProfileTemplatesHTTPOperationUnavailable(t *testing.T) {

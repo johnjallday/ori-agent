@@ -101,6 +101,7 @@ type assistantProgramSummary struct {
 	// that is not the Home's own can still point at the card by its name.
 	HomeProfileTitle string `json:"home_profile_title,omitempty"`
 	StudioSetup      string `json:"studio_setup,omitempty"`
+	StudioManager    string `json:"studio_manager,omitempty"`
 	// HomeProviderID is the Home's saved package identity, even when disabled.
 	HomeProviderID string `json:"home_provider_id,omitempty"`
 	// SongsNoun is the plural noun in the Home's saved project-card words
@@ -263,12 +264,15 @@ func (h *Handler) buildAssistantProgramSummary(station, project *workspace.Works
 	} else if declared, ok := h.homeProfileDeclared(station); ok {
 		summary.HomeProfileTitle = declared.Profile.Title
 		if homeProviderAvailable && homeprofile.SupportsStudio(state, declared) {
+			summary.StudioManager = h.studioManagerName(station)
 			profile := state.GetHomeProfile()
 			switch {
 			case profile != nil && profile.StudioDraft != nil:
 				summary.StudioSetup = "resume"
 			case profile == nil || profile.Studio == nil:
 				summary.StudioSetup = "start"
+			default:
+				summary.StudioSetup = "edit"
 			}
 		}
 	}
