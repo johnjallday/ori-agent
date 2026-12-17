@@ -11,6 +11,7 @@ import {
 import { workspaceRootURL } from './workspace-routes.js';
 import { suggestedDesignGoal } from './workspace-app-starters.js';
 import { hireManager, reviewManager } from './workspace-welcome.js';
+import { showArrival } from './workspace-arrival.js';
 import {
   TRASH_TWIN_START_FRESH,
   resolveTrashTwin,
@@ -200,7 +201,22 @@ function mount(dialog) {
       return null;
     }
   }
-  dialog.addEventListener('show.bs.modal', () => {
+  let arriving = false;
+  async function openWelcome(route, folder, agent) {
+    arriving = true;
+    busy = false;
+    window.bootstrap.Modal.getInstance(dialog)?.hide();
+    try {
+      await showArrival(folder, agent);
+    } catch {
+      // A missing Map or animation never changes the verified receipt.
+    } finally {
+      arriving = false;
+      window.location.assign(route);
+    }
+  }
+  dialog.addEventListener('show.bs.modal', event => {
+    if (arriving) return event.preventDefault();
     // `finished` is set only once a workspace was created (or brought back).
     name.value = typedName = nameOnReopen(typedName, finished);
     busy = blocked = finished = false;
@@ -262,8 +278,9 @@ function mount(dialog) {
     meetManager(false, async next => {
       const { folder, reference: ref } = submission;
       const route = await currentRoute(folder, ref);
-      await hireManager(folder.id, { operation: ref.id, digest: ref.digest }, next);
-      window.location.assign(route);
+      const agent = await hireManager(folder.id, { operation: ref.id, digest: ref.digest }, next);
+      dialog.querySelector('.journey-sheet')?.close();
+      await openWelcome(route, folder, agent);
     });
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -341,6 +358,7 @@ function mount(dialog) {
             reference: reviewed,
             files: [...material.files],
             linked: !!material.folder,
+            designing,
             hire,
             guided: designing && !designRequest,
             designRequest
@@ -382,12 +400,17 @@ function mount(dialog) {
           (!submission.linked || link === 'linked')
         ) {
           finished = true;
+          let agent;
           if (submission.hire) {
             submission.folder = outcome.result.folder;
             const { id, digest } = submission.reference;
             status.textContent = 'Workspace created. Adding your manager…';
             try {
-              await hireManager(submission.folder.id, { operation: id, digest }, submission.hire);
+              agent = await hireManager(
+                submission.folder.id,
+                { operation: id, digest },
+                submission.hire
+              );
             } catch (error) {
               previous.textContent = `Open ${submission.folder.name}`;
               previous.href = route;
@@ -395,6 +418,10 @@ function mount(dialog) {
               status.textContent = `Workspace created. ${error.message} Retry only the hire, or open your workspace.`;
               return;
             }
+          }
+          if (!submission.designing) {
+            await openWelcome(route, outcome.result.folder, agent);
+            return;
           }
           // This fragment opens the local chooser only. It carries no goal,
           // credentials or permission to create a draft.

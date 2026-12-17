@@ -238,8 +238,16 @@ export function welcomeHTML(c) {
     lookAroundPending(c.page.linkedLookOffer, c.linkedLookViews?.()).find(
       f => !c.dismissedLooks?.has(f.id)
     );
-  return `<section class="journey-welcome"><h3>${manager ? `${text(manager)} · Workspace manager` : 'Your space, your pace'}</h3>
-    ${manager ? '' : '<p>Work solo or add a manager whenever you’re ready.</p><button class="modern-btn modern-btn-primary" data-welcome-manager>Meet a manager</button>'}
+  const studio = window.OriWorkspaceBuildingArt?.variantForWorkspace(ws) === 'recording';
+  const goal = ws.mission || ws.shared_data.workspace_bootstrap?.goal;
+  const art = studio
+    ? window.OriWorkspaceBuildingArt.svgForVariant('recording', { context: 'catalog' })
+    : '';
+  return `<section class="journey-welcome ${studio ? 'journey-studio' : ''}">${art}
+    <small>${studio ? 'Recording studio' : 'Workspace'} · ${manager ? `${text(manager)} · Workspace manager` : 'Solo'}</small>
+    <h3>Welcome to ${text(ws.name)}</h3>
+    ${goal ? `<p>${text(goal)}</p>` : ''}
+    ${manager ? '' : '<p>Jot down a first idea, or meet someone who can help plan the work.</p><button class="modern-btn modern-btn-primary" data-welcome-note>Start a note</button> <button class="modern-btn modern-btn-secondary" data-welcome-manager>Meet a manager</button>'}
     ${folder ? `<p>Take a first look at <strong>${text(folder.name)}</strong>? Ori reads file and folder names only. Names may be shared with the manager’s model provider to suggest next steps. No files are opened or changed.</p><button class="modern-btn modern-btn-primary" data-welcome-look="${text(folder.id)}">Allow first look</button> <button class="modern-btn modern-btn-secondary" data-decline-look="${text(folder.id)}">Not now</button>` : ''}</section>`;
 }
 
@@ -247,6 +255,8 @@ export function bindWelcome(c, root) {
   const ws = c.page?.workspace;
   const reference = welcomeReference(ws);
   if (!reference) return;
+  const note = root.querySelector('[data-welcome-note]');
+  if (note) note.onclick = () => c.page.showNoteModal();
   const hire = root.querySelector('[data-welcome-manager]');
   if (hire)
     hire.onclick = () =>

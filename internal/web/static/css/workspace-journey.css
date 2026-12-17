@@ -58,6 +58,29 @@
 }
 .journey-welcome {
   margin-bottom: 1rem;
+  display: flow-root;
+  background: color-mix(in srgb, var(--bs-body-bg) 92%, #77b692);
+}
+.journey-welcome small {
+  font:
+    600 0.85rem/1.7 ui-monospace,
+    monospace;
+}
+.journey-welcome h3 {
+  margin-top: 0.4rem;
+}
+.journey-welcome button {
+  margin-block: 0.25rem;
+}
+.journey-studio {
+  background: radial-gradient(ellipse at top right, #eb8b4936, transparent 70%), var(--bs-body-bg);
+  border-bottom: 4px solid #bb563f;
+}
+.journey-studio svg {
+  float: right;
+  width: min(29%, 9rem);
+  height: auto;
+  margin-left: 0.8rem;
 }
 .journey-spread {
   display: grid;

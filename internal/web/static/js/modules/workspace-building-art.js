@@ -175,6 +175,21 @@
           <circle cx="58" cy="48" r="1.4" fill="currentColor"/><circle cx="63" cy="50" r="1.1" fill="currentColor"/>
         </g>`
     }),
+    recording: Object.freeze({
+      color: '#df8051',
+      markup: `
+        <g data-build-part="foundation"><path fill="#663e37" d="M5 63l55-20 55 20-55 24z"/><path fill="#edb583" d="M5 60l55-20 55 20-55 23z"/></g>
+        <g data-build-part="walls">
+          <path fill="#ffdca1" d="M17 35h86v28L60 78 17 63z"/><path fill="#c56146" d="M60 49l43-14v28L60 78z"/>
+          <path fill="#393341" d="M24 45l12 4v20l-12-4zm17 5l13 5v9l-13-5zm26 5l29-10v13L67 68z"/>
+          <path stroke="#f2ac68" stroke-width="2" d="M72 59v3m5-7v7m5-11v9m5-8v5m5-7v4"/>
+        </g>
+        <g data-build-part="roof"><path fill="#8f4138" d="M13 31h94v6L60 54 13 37z"/><path fill="#e58759" d="M13 31l47-18 47 18-47 18z"/></g>
+        <g data-build-part="finish" data-building-emblem="record"><circle cx="60" cy="24" r="21" fill="#272838" stroke="#ffdca1" stroke-width="2"/>
+          <circle cx="60" cy="24" r="15" stroke="#726177" stroke-width="2" fill="none"/><circle cx="60" cy="24" r="8" fill="#ffa780"/><circle cx="60" cy="24" r="2" fill="#151c2c"/>
+          <path d="M44 22a16 16 0 0 1 11-13M76 26a16 16 0 0 1-11 13" fill="none" stroke="#f6dec3" stroke-width="2"/>
+        </g>`
+    }),
     studio: Object.freeze({
       color: '#e5966b',
       markup: `
@@ -318,13 +333,18 @@
 
   // Decoration only: a name never selects a blueprint or grants capabilities.
   function journeyVariant(name) {
-    return /\b(album|ep|single|music|recording)\b/i.test(name) ? 'studio' : 'neutral';
+    return /\b(album|ep|single|music|recording)\b/i.test(name) ? 'recording' : 'neutral';
   }
 
   function variantForWorkspace(workspace) {
     if (!workspace) return '';
     if (['documents', 'downloads', 'desktop'].includes(workspace.everyday_folder))
       return workspace.everyday_folder;
+    if (
+      workspace.shared_data?.manual_agentless_workspace &&
+      journeyVariant(workspace.name) === 'recording'
+    )
+      return 'recording';
     const variant = variantForBlueprint(
       workspace.blueprint_id,
       workspace.blueprint_builtin === true

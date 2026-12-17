@@ -3,6 +3,7 @@ import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { listWorkspaces } from './helpers/operate-ori';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 
 const evidence = join('tasks', 'evidence-workspace-creation-journey');
 const sandbox = process.env.ORI_JOURNEY_DEMO;
@@ -138,5 +139,56 @@ test('review Back and retry a failed linked hire without repeating creation', as
   await sheet.getByText('Hire manager').click();
   await expect(page).toHaveURL(/\/notebook$/);
   await expect(page.locator('.journey-welcome')).toContainText('Clover');
+  expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
+});
+
+test('Album Release: verified map arrival, pause, retry just the layout and reach the studio', async ({
+  page,
+  request
+}) => {
+  await prepare(page, request);
+  await model(request);
+  await freshGuidedHQ(request);
+  const before = await listWorkspaces(request);
+  await page.goto('/?view=map');
+  await expect(page.locator('.ws-map-tile.is-hq')).toBeVisible();
+  await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+  const form = page.locator('#nameWorkspaceModal');
+  await form.locator('#newWorkspaceName').fill('Album Release');
+  await form.getByLabel('Goal').fill('Release my debut album in June');
+  await form.screenshot({ path: join(evidence, '20-album.png') });
+  await form.getByText('Meet a manager').click();
+  const sheet = page.locator('.journey-sheet');
+  await expect(sheet.locator('input')).toHaveValue('Milo');
+  await sheet.screenshot({ path: join(evidence, '21-milo.png') });
+  let layout = 0,
+    hires = 0,
+    creates = 0;
+  page.on('request', r => {
+    if (r.method() !== 'POST') return;
+    if (r.url().endsWith('/welcome/manager')) hires++;
+    if (r.url().endsWith('/confirm')) creates++;
+  });
+  await page.route('**/api/workspace-map/layout', async route => {
+    if (route.request().method() === 'PATCH' && ++layout === 1) {
+      expect((await route.fetch()).ok()).toBeTruthy();
+      return route.abort();
+    }
+    await route.continue();
+  });
+  await sheet.getByText('Create & hire').press('Enter');
+  await sheet.getByText('Retry layout').click();
+  const motion = page.locator('[data-creation-map-status]');
+  await expect(motion).toContainText('Building Album Release');
+  await motion.getByText('Pause').press('Enter');
+  await page.screenshot({ path: join(evidence, '22-building.png') });
+  await motion.getByText('Resume').press('Enter');
+  await expect(motion).toContainText('Milo is on the way');
+  await expect(page.locator('.everyday-walker')).toBeVisible();
+  await page.screenshot({ path: join(evidence, '23-walk.png') });
+  await expect(page).toHaveURL(/\/album-release$/);
+  await expect(page.locator('.journey-studio')).toContainText('Milo');
+  await page.screenshot({ path: join(evidence, '24-studio.png') });
+  expect({ layout, hires, creates }).toEqual({ layout: 1, hires: 1, creates: 1 });
   expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
 });

@@ -75,7 +75,7 @@ test('review, cancel, then link one read-only folder or copy files into an agent
   await d.screenshot({ path: join(evidence, '01-link-review.png') });
   await d.getByLabel('Goal').fill('Prepare my release');
   await expect(d.locator('[data-lot-name]')).toHaveText('Winter EP');
-  await expect(d.locator('[data-building-variant="studio"]')).toBeVisible();
+  await expect(d.locator('[data-building-variant="recording"]')).toBeVisible();
   await d.getByRole('button', { name: 'Create solo', exact: true }).click();
   await expect(page).toHaveURL(/\/workspaces\/winter-ep$/);
   const id = await page.locator('body').getAttribute('data-workspace-id');
