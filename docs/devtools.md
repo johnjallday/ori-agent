@@ -452,11 +452,34 @@ and Ori has no reader of its own. Both sides are additive: an Ori checkout
 without this fixture works with a companion that has `wt map`, and a companion
 without the command prints its usage, as for any command it does not know.
 
+`wt map go <name>` plans and starts the free PRs of a map. A person runs it; it
+asks once, then stays in the foreground until each PR it took on is started,
+stopped or given up with a reason. At most three PRs of a map are under way at
+once; run it again for the rest. Ctrl-C ends the wait: planners go on and save
+their lists, nothing more starts, and the next run goes on from there. It runs
+`wt start` itself and answers that command's confirmation, so a planner needs
+no permission to start anything. Planners open in Herdr.app, where `wt start`
+puts builders, so Herdr.app must be running; the planner of `wt plan` still
+opens in the Herdr CLI. Three things in Ori are read by it, and the same
+contract test pins them:
+
+- the heading `Map planning mode` in the planning skill, which a planner's
+  prompt names. It is read from the dev worktree; without it there no planner is
+  launched;
+- the `planning-starter` marker, as for `wt plan`: the save that removes it is
+  what starts the builder;
+- the `Stopped: ` line of a planner that could not plan its PR. Its fixture is
+  `internal/workspaceplan/testdata/devtools-map-planner-stopped.md`, also an
+  example in the skill, byte for byte.
+
+A companion without `go` refuses `wt map go <name>` as two map names and starts
+nothing.
+
 Optional paired validation compares fixture bytes/hashes between exact candidate
 paths, and requires each named producer and consumer test to have run. It fails
-against a companion that carries no copy of the PR map. Never copy/import the
-renderer into the companion. A mismatch is a cross-repository gate failure
-requiring review, not automatic fixture overwrite.
+against a companion that carries no copy of the PR map or of the stopped
+starter. Never copy/import the renderer into the companion. A mismatch is a
+cross-repository gate failure requiring review, not automatic fixture overwrite.
 
 | Combination | Required behavior / evidence |
 | --- | --- |
