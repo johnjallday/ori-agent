@@ -315,6 +315,19 @@ package's suggested name. The Manager's Music skill can guide an owner to the
 interview and use confirmed preferences. It cannot inspect drafts, answer on
 behalf of the owner, or grant access.
 
+Only **Yes** offers a custom template folder. On a writable Base, the host
+matches a completed DAW choice to its provider’s allowed resource blueprint
+and an `owner_folders` category with `profile_row: templates`. `studio_folder`
+in the owner view points to the attached Studio or its reviewed setup, never
+to a filesystem path. Choosing a path is local to the picker. **Add and review**
+registers it on this computer without reading the contents; canceling review
+leaves it registered. **Approve and inspect** approves only that folder’s
+reviewed source ID, not the other sources in the disclosure. This is the
+Studio catalog’s own grant (including lookups by linked project assistants),
+not profile listing consent or song learning. The interview refreshes from
+published results and keeps only opaque picks and use notes. Removing the
+folder in the catalog invalidates its picks. See [Studio catalog](reaper-studio.md).
+
 A current preferred project template with an explicit use answers how the
 owner starts. The host skips `workflow` in both directions and on resume.
 Review still offers **Workflow and defaults**. A skipped answer is distinct

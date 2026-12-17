@@ -16,6 +16,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/resourcecatalog"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -43,6 +44,7 @@ func (h *Handler) HomeProfiles() *homeprofile.Service {
 		TemplatesApp:     h.homeProfileTemplatesApp,
 		ReadFacts:        h.homeProfileReadFacts,
 		StudioManager:    h.studioManagerName,
+		StudioFolder:     h.homeStudioFolder,
 		CatalogTemplates: h.homeStudioCatalog,
 		WithCatalogLock:  h.withStudioCatalogLock,
 	})
@@ -63,12 +65,54 @@ func (h *Handler) studioManagerName(home *workspace.Workspace) string {
 }
 
 // Resolve the Studio from the owner's Base, never from a submitted ID.
-func (h *Handler) homeStudioIDs(home *workspace.Workspace) ([]string, error) {
+func (h *Handler) homeStudioRows(home *workspace.Workspace) ([]resourceWorkspaceSummary, error) {
 	installed, err := h.installedPluginLister.List()
 	if err != nil {
 		return nil, err
 	}
-	rows, err := resourceWorkspaceSummaries(workspace.NewAssistantProgramStore(h.workspaceTaskStore), installed, home, home.GetAssistantProgramState())
+	return resourceWorkspaceSummaries(workspace.NewAssistantProgramStore(h.workspaceTaskStore), installed, home, home.GetAssistantProgramState())
+}
+
+// Match the selected DAW's provider and resource blueprint, not a display
+// label. A folder-capable scripts category is not a template destination.
+func (h *Handler) homeStudioFolder(home *workspace.Workspace) *homeprofile.StudioFolder {
+	_, provider, ok := h.homeProfileFactsPlugin(home)
+	if !ok || !provider.Enabled || h.catalogFolderCheck() == nil || h.ResourceCatalogs() == nil {
+		return nil
+	}
+	catalog, err := provider.WorkspaceSurfaces.ResourceCatalogDeclaration()
+	if err != nil || catalog == nil || !serviceArtifactAvailable(provider, catalog.ServiceID) {
+		return nil
+	}
+	rows, err := h.homeStudioRows(home)
+	if err != nil {
+		return nil
+	}
+	for _, row := range rows {
+		if !strings.EqualFold(row.Attachment.ProviderPluginID, provider.Name) || row.Attachment.BlueprintID != catalog.BlueprintID {
+			continue
+		}
+		for _, category := range catalog.FolderCategories() {
+			if category.ProfileRow != resourcecatalog.ProfileRowTemplates {
+				continue
+			}
+			target := &homeprofile.StudioFolder{Label: row.Attachment.Label, Category: category.ID}
+			switch {
+			case row.State == resourceWorkspaceAvailable && row.Workspace != nil:
+				target.StudioID, target.URL = row.Workspace.ID, row.Workspace.URL
+			case row.State == resourceWorkspaceNotCreated && row.TemplateID != "":
+				target.TemplateID = row.TemplateID
+			default:
+				return nil
+			}
+			return target
+		}
+	}
+	return nil
+}
+
+func (h *Handler) homeStudioIDs(home *workspace.Workspace) ([]string, error) {
+	rows, err := h.homeStudioRows(home)
 	if err != nil {
 		return nil, err
 	}

@@ -241,36 +241,12 @@ export function operationLine(operation) {
   }
 }
 
-export class ResourceCatalogPage {
-  constructor({
-    workspaceId,
-    workspaceSlug,
-    fetchImpl = globalThis.fetch?.bind(globalThis),
-    documentImpl = globalThis.document,
-    locationImpl = globalThis.location,
-    pollMs = 1000
-  } = {}) {
+// The Studio page and the Base's template picker use exactly the same
+// folder registration, scope review and inspection endpoints.
+export class ResourceCatalogClient {
+  constructor({ workspaceId, fetchImpl = globalThis.fetch?.bind(globalThis) } = {}) {
     this.workspaceId = String(workspaceId || '');
-    this.workspaceSlug = String(workspaceSlug || '');
     this.fetchImpl = fetchImpl;
-    this.document = documentImpl;
-    this.location = locationImpl;
-    this.pollMs = pollMs;
-    this.view = null;
-    this.category = '';
-    this.rows = [];
-    this.entriesError = '';
-    this.cursor = '';
-    this.review = null;
-    this.withdraw = null;
-    this.removing = null;
-    this.pollTimer = null;
-    this.dialogDoors = new Map();
-    this.boundDialogs = new WeakSet();
-  }
-
-  el(id) {
-    return this.document?.getElementById(id) || null;
   }
 
   api(suffix = '') {
@@ -291,6 +267,67 @@ export class ResourceCatalogPage {
     } catch (_) {
       return { ok: false, status: 0, body: {} };
     }
+  }
+
+  pickFolder() {
+    return this.request('/api/folder-picker/select-path', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Choose a folder for this catalog' })
+    });
+  }
+
+  addFolder(category, path) {
+    return this.request(this.api('/folders'), {
+      method: 'POST',
+      body: JSON.stringify({ category, path })
+    });
+  }
+
+  reviewSources() {
+    return this.request(this.api('/sources/review'), { method: 'POST', body: '{}' });
+  }
+
+  approveSources(token, ids) {
+    return this.request(this.api('/sources/commit'), {
+      method: 'POST',
+      body: JSON.stringify({
+        review_token: token,
+        idempotency_key: crypto.randomUUID(),
+        source_ids: ids
+      })
+    });
+  }
+}
+
+export class ResourceCatalogPage extends ResourceCatalogClient {
+  constructor({
+    workspaceId,
+    workspaceSlug,
+    fetchImpl = globalThis.fetch?.bind(globalThis),
+    documentImpl = globalThis.document,
+    locationImpl = globalThis.location,
+    pollMs = 1000
+  } = {}) {
+    super({ workspaceId, fetchImpl });
+    this.workspaceSlug = String(workspaceSlug || '');
+    this.document = documentImpl;
+    this.location = locationImpl;
+    this.pollMs = pollMs;
+    this.view = null;
+    this.category = '';
+    this.rows = [];
+    this.entriesError = '';
+    this.cursor = '';
+    this.review = null;
+    this.withdraw = null;
+    this.removing = null;
+    this.pollTimer = null;
+    this.dialogDoors = new Map();
+    this.boundDialogs = new WeakSet();
+  }
+
+  el(id) {
+    return this.document?.getElementById(id) || null;
   }
 
   async init() {
@@ -797,7 +834,7 @@ export class ResourceCatalogPage {
   async openReview(invoker = null) {
     const error = this.el('resourceCatalogReviewError');
     if (error) error.textContent = '';
-    const result = await this.request(this.api('/sources/review'), { method: 'POST', body: '{}' });
+    const result = await this.reviewSources();
     if (!result.ok) {
       this.showStatus(result.body?.message || 'The sources could not be reviewed.');
       return;
@@ -845,14 +882,7 @@ export class ResourceCatalogPage {
       if (error) error.textContent = 'Choose at least one source.';
       return;
     }
-    const result = await this.request(this.api('/sources/commit'), {
-      method: 'POST',
-      body: JSON.stringify({
-        review_token: this.review?.review_token,
-        idempotency_key: crypto.randomUUID(),
-        source_ids: ids
-      })
-    });
+    const result = await this.approveSources(this.review?.review_token, ids);
     if (!result.ok) {
       if (error) error.textContent = result.body?.message || 'The sources could not be approved.';
       return;
@@ -986,10 +1016,7 @@ export class ResourceCatalogPage {
     const note = this.el('resourceCatalogFolderNote');
     const error = this.el('resourceCatalogFolderError');
     if (error) error.textContent = '';
-    const result = await this.request('/api/folder-picker/select-path', {
-      method: 'POST',
-      body: JSON.stringify({ title: 'Choose a folder for this catalog' })
-    });
+    const result = await this.pickFolder();
     if (result.ok && result.body?.selected && result.body?.path) {
       const path = this.el('resourceCatalogFolderPath');
       if (path) path.value = result.body.path;
@@ -1015,10 +1042,7 @@ export class ResourceCatalogPage {
       if (error) error.textContent = 'Type or paste a folder path first.';
       return;
     }
-    const result = await this.request(this.api('/folders'), {
-      method: 'POST',
-      body: JSON.stringify({ category, path })
-    });
+    const result = await this.addFolder(category, path);
     if (!result.ok) {
       if (error) error.textContent = result.body?.message || 'The folder could not be added.';
       return;

@@ -152,6 +152,7 @@ export default defineConfig([
       'internal/web/static/js/modules/personal-assistant-arrangement.js',
       'internal/web/static/js/modules/home-profile.js',
       'internal/web/static/js/modules/studio-setup.js',
+      'internal/web/static/js/modules/studio-template-folder.js',
       'internal/web/static/js/modules/home-package-upgrade.js',
       'internal/web/static/js/modules/home-resource-workspaces.js',
       'internal/web/static/js/modules/home-song-suggestions.js',

@@ -79,6 +79,8 @@ type Dependencies struct {
 	TemplatesApp func(home *workspace.Workspace) (TemplatesApp, bool)
 	// StudioManager names a bound, enabled Manager for display only.
 	StudioManager func(home *workspace.Workspace) string
+	// StudioFolder offers a declared, owner-only catalog folder destination.
+	StudioFolder func(home *workspace.Workspace) *StudioFolder
 	// CatalogTemplates resolves the owner's approved Studio listing, if any.
 	CatalogTemplates func(home *workspace.Workspace) *workspace.StudioListing
 	// WithCatalogLock serializes pick validation and the profile update with

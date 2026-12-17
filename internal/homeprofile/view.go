@@ -1,6 +1,8 @@
 package homeprofile
 
 import (
+	"slices"
+
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -26,6 +28,7 @@ type View struct {
 	StudioAnswers       *workspace.StudioDraft            `json:"studio_answers,omitempty"`
 	StudioApps          []Option                          `json:"studio_apps,omitempty"`
 	StudioManager       string                            `json:"studio_manager,omitempty"`
+	StudioFolder        *StudioFolder                     `json:"studio_folder,omitempty"`
 	StudioTemplateStart bool                              `json:"studio_template_start,omitempty"`
 	StudioQuestions     *projecttemplates.StudioQuestions `json:"studio_questions,omitempty"`
 	StudioListing       *workspace.StudioListing          `json:"studio_listing,omitempty"`
@@ -40,6 +43,16 @@ type View struct {
 	FactsOperation bool `json:"facts_operation"`
 	// Replayed is true when this response repeats an earlier request_id.
 	Replayed bool `json:"replayed,omitempty"`
+}
+
+// StudioFolder is a destination, not permission. Only the Studio catalog
+// receives a chosen path; neither a draft nor the confirmed profile stores it.
+type StudioFolder struct {
+	Label      string `json:"label"`
+	Category   string `json:"category"`
+	StudioID   string `json:"studio_id,omitempty"`
+	URL        string `json:"url,omitempty"`
+	TemplateID string `json:"template_id,omitempty"`
 }
 
 // Choices lists what each part of the new-project defaults may be set to.
@@ -75,6 +88,9 @@ func (s *Service) view(home *workspace.Workspace, state *workspace.AssistantProg
 		answers := view.StudioAnswers
 		if profile != nil && profile.StudioDraft != nil {
 			answers = profile.StudioDraft
+		}
+		if !view.ReadOnly && s.deps.StudioFolder != nil && answers != nil && answers.DAWs.Complete() && slices.Contains(answers.DAWs.Apps, read.AppID) {
+			view.StudioFolder = s.deps.StudioFolder(home)
 		}
 		view.StudioTemplateStart = answers != nil && answers.Templates.DescribesStart() &&
 			validatePicks(answers, read.AppID, view.StudioListing) == nil

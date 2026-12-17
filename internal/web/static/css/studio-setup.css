@@ -125,10 +125,15 @@
 .studio-answer > button {
   justify-self: start;
 }
+.studio-folder-links,
 .studio-interview .assistant-program-dialog-actions {
   display: flex;
   gap: 0.75rem;
   flex-wrap: wrap;
+}
+.studio-folder-links {
+  align-items: center;
+  font-size: 0.88rem;
 }
 .studio-answer > p,
 .studio-answer > .studio-note {
@@ -138,6 +143,7 @@
   accent-color: var(--primary-color);
 }
 .studio-interview .studio-message:not(:empty) {
+  margin-top: 0.75rem;
   color: var(--danger-text, var(--text-primary));
   font-weight: 600;
 }

@@ -40,6 +40,42 @@ func templatesHTTPFixture(t *testing.T) (*homeProfileHTTP, *[]string) {
 	return f, &calls
 }
 
+func TestStudioFolderMatchesOnlyTheAttachedProvidersTemplateCategory(t *testing.T) {
+	h, f, id := newCatalogHandler(t)
+	h.SetResourceCatalogCall(func(context.Context, plugin.InstalledPlugin, string, json.RawMessage) (json.RawMessage, error) {
+		t.Fatal("resolving a destination must not call the plugin")
+		return nil, nil
+	})
+	if got := h.homeStudioFolder(f.home); got != nil {
+		t.Fatalf("no folder validation: %+v", got)
+	}
+	h.SetResourceCatalogFolderCheck(func(*http.Request, string) (string, string, error) {
+		t.Fatal("unexpected folder access")
+		return "", "", nil
+	})
+	if got := h.homeStudioFolder(f.home); got == nil || got.StudioID != id || got.Category != "templates" || got.TemplateID != "" {
+		t.Fatalf("attached destination: %+v", got)
+	}
+	provider := &f.installed[1]
+	other := newResourceSummaryFixture(t)
+	other.installed[1] = *provider
+	h.workspaceTaskStore = other.store
+	h.installedPluginLister = staticPluginLister(other.installed)
+	if got := h.homeStudioFolder(other.home); got == nil || got.StudioID != "" || got.TemplateID != resourceSummaryStudioBlueprint().Template.ID {
+		t.Fatalf("new Base must offer reviewed setup, never another Base's Studio: %+v", got)
+	}
+	other.installed[1].Enabled = false
+	if got := h.homeStudioFolder(other.home); got != nil {
+		t.Fatalf("disabled provider: %+v", got)
+	}
+	other.installed[1].Enabled = true
+	catalog := provider.WorkspaceSurfaces.ResourceCatalog
+	provider.WorkspaceSurfaces.ResourceCatalog = json.RawMessage(strings.Replace(string(catalog), `"owner_folders": true`, `"owner_folders": false`, 1))
+	if got := h.homeStudioFolder(other.home); got != nil {
+		t.Fatalf("only scripts accept folders: %+v", got)
+	}
+}
+
 func TestAssistantProfileTemplatesHTTPReviewCommitForget(t *testing.T) {
 	f, calls := templatesHTTPFixture(t)
 	h := f.handler

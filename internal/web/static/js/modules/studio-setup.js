@@ -1,5 +1,7 @@
 // A private interview on the Base profile. Neither opening nor answering a
 // question runs a detection, reads a folder or enables song learning.
+import { currentStudioView, openTemplateFolder } from './studio-template-folder.js';
+
 const steps = ['main_daw', 'other_daws', 'templates', 'resources', 'workflow', 'goal'];
 // Older Music packages predate home_studio_questions_v1. The pinned package
 // can replace this copy as a whole, never the order, control types or grants.
@@ -265,6 +267,8 @@ function templates(body, panel, saved, run) {
   }
   body.append(choices, followUp);
   choose(mode);
+  const folder = selected && panel.view.studio_folder;
+  if (folder && !catalog) picker.append(node('strong', 'Where do you keep your templates?'));
   if (!selected)
     picker.append(
       node(
@@ -278,13 +282,17 @@ function templates(body, panel, saved, run) {
         'p',
         listing.unavailable
           ? 'Studio catalog unavailable or access withdrawn. No earlier list will be substituted.'
-          : `From your approved Studio catalog · ${projects.length} project templates.${listing.partial ? ' Partial listing — some names may be missing.' : ''}`
+          : `From your approved Studio catalog · ${projects.length} project template${projects.length === 1 ? '' : 's'}.${listing.partial ? ' Partial listing — some names may be missing.' : ''}`
       )
     );
   } else {
-    const note = row.canReview
-      ? `Want to choose your favorites? You can allow a list of template names from ${read.app_name} or continue without sharing them.`
-      : row.note;
+    let note = row.note;
+    if (row.canReview)
+      note = `Review access to the default ${read.app_name} folders or continue without sharing template names.`;
+    else if (folder && read.state === 'detect_first')
+      note = `To list the default folders, go back and detect ${read.app_name} first.`;
+    else if (folder && read.state === 'other_app')
+      note = `Default folders require ${read.app_name} as your detected main DAW.`;
     picker.append(node('p', note));
     if (row.canReview || row.canReadAgain) {
       picker.append(
@@ -304,6 +312,35 @@ function templates(body, panel, saved, run) {
         )
       );
     }
+  }
+  if (folder) {
+    const reload = async target => {
+      const current = selection();
+      panel.view = await currentStudioView(panel, target);
+      return current;
+    };
+    picker.append(
+      action('Choose a custom folder…', () =>
+        run(async () => {
+          const target = await openTemplateFolder(panel, { node, action });
+          return target ? reload(target) : false;
+        })
+      )
+    );
+    if (folder.studio_id && folder.url) {
+      const links = node('div', '', 'studio-folder-links');
+      const catalogLink = node('a', `Manage folders in ${folder.label} ↗`);
+      catalogLink.href = `${folder.url}/catalog`;
+      catalogLink.target = '_blank';
+      catalogLink.rel = 'noopener';
+      links.append(
+        catalogLink,
+        action('Update list', () => run(() => reload(folder)))
+      );
+      picker.append(links);
+    }
+    if (!row.canReview && !projects.length)
+      picker.append(node('p', 'You can continue without sharing a folder.'));
   }
   if (selected && listing.tracks?.length) {
     const details = node('details');
@@ -615,6 +652,7 @@ export function interview(panel) {
     const run = async work => {
       if (busy) return;
       busy = true;
+      const opener = document.activeElement;
       form.inert = true;
       try {
         const result = await work();
@@ -626,6 +664,7 @@ export function interview(panel) {
       } finally {
         form.inert = false;
         busy = false;
+        if (form.isConnected && form.contains(opener)) opener.focus({ preventScroll: true });
       }
     };
     const read = screens[index]?.(body, panel, override || answers()?.[step], run);

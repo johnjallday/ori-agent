@@ -87,6 +87,32 @@ func TestStudioMainDAWResumesBeforeOthersAndCannotGrantAccess(t *testing.T) {
 	}
 }
 
+func TestStudioFolderNeedsCompleteMatchingDAWsAndWritableHome(t *testing.T) {
+	f := newFixture(t)
+	f.templatesApp = reaperTemplates
+	f.service.deps.StudioFolder = func(*workspace.Workspace) *StudioFolder {
+		f.outside("the Studio attachment")
+		return &StudioFolder{Category: "template-files", StudioID: "attached"}
+	}
+	var v View
+	for _, daws := range []workspace.StudioDAWs{
+		{Primary: "logic-pro", Apps: []string{"logic-pro"}},
+		{Primary: "reaper", Apps: []string{"reaper"}, PendingOthers: true},
+		{Primary: "logic-pro", Apps: []string{"logic-pro", "reaper"}},
+	} {
+		var err error
+		v, err = f.studio(v.Revision, StudioInput{DAWs: &daws})
+		if err != nil || (v.StudioFolder != nil) != (len(daws.Apps) == 2) {
+			t.Fatalf("DAWs %+v: destination %+v, %v", daws, v.StudioFolder, err)
+		}
+	}
+	f.writable = false
+	v, err := f.service.Read(testOwner, testHome)
+	if err != nil || v.StudioFolder != nil || v.Profile.Templates != nil || len(f.factsCalls) != 0 {
+		t.Fatalf("read-only: destination %+v, calls %v, %v", v.StudioFolder, f.factsCalls, err)
+	}
+}
+
 func TestStudioTemplateUsageDoesNotRequireOrGrantAccess(t *testing.T) {
 	for _, mode := range []string{"uses_templates", "wants_to_try_templates", "scratch", "none"} {
 		t.Run(mode, func(t *testing.T) {

@@ -1,16 +1,17 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openSongsList } from './helpers/music-home-songs';
+import { confirmCreatorFinalAction } from './helpers/confirm-reviewed-creation';
 
 // Opt-in, disposable local servers only. Stage Music and its project plugin,
 // two fixture applications and tests/fixtures/resource-studio/reaper-folders
 // under the sandbox HOME. For 'existing', import the portable Home exported by
 // TestExportHomeSongsDialogFixture with ORI_STUDIO_SETUP_FIXTURE=1. Reuse the
 // same server data after restarting for 'restart'. Point ORI_STUDIO_SETUP_SANDBOX
-// at the disposable HOME for the mixed library. 'fresh' needs an empty Base
-// inventory, not the other server's sandbox.
+// at the disposable HOME for the mixed library or custom folder. 'fresh' and
+// 'folder' each need an empty Base inventory, not the other server's sandbox.
 const scenario = process.env.ORI_STUDIO_SETUP_CASE;
 const shots = process.env.ORI_STUDIO_SETUP_SHOTS || 'test-results/music-studio-setup';
 const goal = 'Finish the harmonies on the EP';
@@ -36,7 +37,7 @@ function projectSnapshot() {
 }
 
 test.skip(
-  !['existing', 'restart', 'fresh'].includes(scenario || ''),
+  !['existing', 'restart', 'fresh', 'folder'].includes(scenario || ''),
   'isolated studio setup demo only'
 );
 
@@ -46,7 +47,8 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   baseURL
 }) => {
   expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
-  const fresh = scenario === 'fresh';
+  const fresh = scenario === 'fresh' || scenario === 'folder';
+  if (scenario === 'folder') test.setTimeout(120_000);
   const before = fresh ? null : projectSnapshot();
   const get = async (url: string) => {
     const response = await request.get(url);
@@ -176,12 +178,15 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   await click('Next');
   await expect(wizard).toContainText('Do you use project templates?');
   const reviewAccess = wizard.getByRole('button', { name: 'Review template access' });
+  const custom = wizard.getByRole('button', { name: 'Choose a custom folder…' });
+  await expect(custom).toHaveCount(0);
   await expect(reviewAccess).toHaveCount(0);
   await shot('template-usage');
   if (fresh) {
     await wizard.getByRole('radio', { name: 'Not yet, but I’d like to' }).check();
     await expect(wizard).toContainText('Nothing will be created');
     await expect(reviewAccess).toHaveCount(0);
+    await expect(custom).toHaveCount(0);
     await shot('interested');
     await click('Finish later');
     await expect(wizard).toHaveCount(0);
@@ -192,7 +197,152 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await expect(wizard.getByRole('radio', { name: 'Not yet, but I’d like to' })).toBeChecked();
   }
   await wizard.getByRole('radio', { name: 'Yes, I use templates' }).check();
-  expect(commits.filter(p => p.includes('/templates/'))).toEqual([]);
+  expect(
+    commits.filter(p => p.includes('/templates/') || p.includes('/resource-catalog/'))
+  ).toEqual([]);
+  await expect(custom).toBeVisible();
+  if (scenario === 'folder') {
+    const sandbox = process.env.ORI_STUDIO_SETUP_SANDBOX!;
+    expect(readFileSync(join(sandbox, '.ori-demo-owner'), 'utf8')).toContain(
+      `worktree=${process.cwd()}`
+    );
+    const path = mkdtempSync(join(sandbox, 'Custom Templates '));
+    const file = join(path, 'Live Choir.RPP');
+    const original = '<REAPER_PROJECT 0.1 "7.80" 0\n>\n';
+    writeFileSync(file, original, { mode: 0o600 });
+    const modified = lstatSync(file).mtimeMs;
+    await custom.click();
+    await shot('setup');
+    await click('Not now');
+    expect((await get(api)).studio_folder.studio_id).toBeUndefined();
+    await custom.click();
+    const opened = page.context().waitForEvent('page');
+    await page.getByRole('link', { name: /Set up REAPER Studio/ }).click();
+    const setup = await opened;
+    await setup.setViewportSize({ width: 1280, height: 900 });
+    const creator = setup.locator('#addFolderModal');
+    await expect(creator).toContainText('REAPER Studio');
+    const next = creator.locator('#wizardNextBtn');
+    await next.click();
+    await expect(creator.locator('#workspaceGroupDestinationCard')).toContainText(
+      'Existing verified group'
+    );
+    await next.click();
+    await expect(creator.locator('#wizardStep3')).toBeVisible();
+    const manager = creator.getByRole('button', {
+      name: 'Set up Music Portfolio Manager',
+      exact: true
+    });
+    if (await manager.count()) {
+      await manager.click();
+      await setup.getByRole('button', { name: 'Create and fill group role' }).click();
+    }
+    await creator
+      .getByRole('button', { name: 'Create an agent for REAPER Studio Assistant' })
+      .click();
+    await setup.locator('[data-agent-create-field="name"]').fill('Studio Catalog Assistant');
+    await expect(setup.locator('#toastContainer .toast.show')).toHaveCount(0, { timeout: 15_000 });
+    await setup.locator('#createAgentBtn').click();
+    await expect(setup.locator('#addAgentModal')).toBeHidden();
+    await next.click();
+    await expect(creator.locator('#workspaceReviewSummary')).toContainText('REAPER Studio');
+    await confirmCreatorFinalAction(setup);
+    await expect.poll(async () => (await get(api)).studio_folder?.studio_id).toBeTruthy();
+    await setup.close();
+    await click('Continue to folder');
+    const dialog = page.locator('.studio-interview[open]').last();
+    const input = dialog.getByLabel('Folder path on this computer');
+    await input.fill('~');
+    await click('Add and review');
+    await expect(dialog.getByRole('alert')).not.toBeEmpty();
+    await input.fill(`~/${basename(path)}`);
+    await expect(dialog.getByRole('alert')).toBeEmpty();
+    await shot('choose');
+    await click('Add and review');
+    await expect(dialog).toContainText('Only this folder');
+    await expect(dialog).toContainText(path);
+    await shot('review');
+    await click('Not now');
+    const { studio_id } = (await get(api)).studio_folder;
+    const catalog = `/api/workspaces/${studio_id}/resource-catalog`;
+    const pending = await get(catalog);
+    expect(pending.revision).toBe(0);
+    expect(pending.sources).toMatchObject([{ folder: true, approved: false }]);
+    expect(commits.filter(p => p.endsWith('/sources/commit'))).toEqual([]);
+    await custom.click();
+    // The actual OS picker is off in a demo. Exercise its selection result;
+    // the server still checks the path and serves the real catalog review.
+    await page.route('**/api/folder-picker/select-path', route =>
+      route.fulfill({ json: { success: true, selected: true, path } })
+    );
+    await click('Choose folder…');
+    await expect(input).toHaveValue(path);
+    await click('Add and review');
+    await click('Approve and inspect');
+    const pick = wizard.getByRole('checkbox', { name: /Live Choir/ });
+    await expect(pick).toBeVisible({ timeout: 20_000 });
+    expect((await get(catalog)).operation.sources).toMatchObject([
+      { source_id: pending.sources[0].source_id, state: 'complete' }
+    ]);
+    await pick.check();
+    await wizard.getByLabel('Use for').fill('Live harmonies');
+    await click('Update list');
+    // Wait for the replacement form, not the same value on the old input.
+    await expect(
+      wizard.getByRole('heading', { name: 'Do you use project templates?' })
+    ).toBeFocused();
+    await expect(wizard.getByLabel('Use for')).toHaveValue('Live harmonies');
+    await wizard.getByLabel('Use for').scrollIntoViewIfNeeded();
+    await shot('picked');
+    await click('Finish later');
+    await expect(wizard).toHaveCount(0);
+    const draft = (await get(api)).profile;
+    expect(draft.templates).toBeUndefined();
+    expect(draft.studio_draft.templates.mode).toBe('preferred');
+    expect(JSON.stringify(draft)).not.toContain('Custom Templates');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await click('Resume studio setup');
+    await wizard.getByRole('checkbox', { name: 'Loops' }).check();
+    await click('Next');
+    await expect(wizard).toContainText('5 / 5');
+    await wizard.getByLabel('My goal').fill(goal);
+    await click('Next');
+    await expect(wizard).toContainText('Live harmonies');
+    await click('Confirm studio');
+    await expect(wizard).toHaveCount(0);
+    const confirmed = await get(api);
+    expect(confirmed.studio_answers.templates).toEqual(draft.studio_draft.templates);
+    expect(confirmed.profile.templates).toBeUndefined();
+    expect(JSON.stringify(confirmed.profile)).not.toContain('Custom Templates');
+    await openOverview();
+    await click('Edit studio setup');
+    await click('Edit Goal');
+    await wizard.getByLabel('My goal').fill('Another take');
+    await click('Review');
+    await expect(wizard).toContainText('Another take');
+    const removal = await request.delete(`${catalog}/folders/${pending.sources[0].source_id}`, {
+      headers
+    });
+    expect(removal.ok()).toBeTruthy();
+    await click('Confirm studio');
+    await expect(wizard.getByRole('button', { name: 'Close and reload' })).toBeVisible();
+    await click('Close and reload');
+    await click('Resume studio setup');
+    await expect(wizard).toContainText('Remove unavailable');
+    await expect(pick).toHaveCount(0);
+    await wizard.getByLabel(/Remove unavailable/).scrollIntoViewIfNeeded();
+    await shot('withdrawn');
+    expect((await get(api)).studio_answers.goal.text).toBe(goal);
+    expect(commits.filter(p => p.endsWith('/sources/commit'))).toHaveLength(1);
+    expect(
+      commits.filter(
+        p => p.includes('/templates/') || p.includes('song-details') || p.includes('/roots/')
+      )
+    ).toEqual([]);
+    expect(lstatSync(file).mtimeMs).toBe(modified);
+    expect(readFileSync(file, 'utf8')).toBe(original);
+    return;
+  }
   await reviewAccess.click();
   await expect(page.locator('.home-profile-dialog')).toContainText('ProjectTemplates');
   await shot('review-access');
@@ -204,6 +354,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await click('Back');
     await wizard.getByRole('radio', { name: 'No, I start from scratch' }).check();
     await expect(reviewAccess).toHaveCount(0);
+    await expect(custom).toHaveCount(0);
     await shot('declined');
   } else {
     await click('Read templates');
