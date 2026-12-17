@@ -721,47 +721,37 @@ update and its availability never do. It exists because a Base on an old
 release may need the release between to move forward one review at a time
 (§6.1, "One release at a time"). Rule for floor PRs: when the floor moves, the
 floor it replaces joins `EarlierFloors` (at most four); the owner approved the
-rule on 2026-12-12. For Music Project Management, the 0.14.0 floor keeps
-0.13.0 (`01662b9…`), 0.12.0 (`50842eb…`) and 0.11.0 (`b925062…`).
+rule on 2026-12-12. For Music Project Management, the four
+earlier floors are 0.14.0, 0.13.0, 0.12.0 and 0.11.0.
 
-The reviewed Home provider is Music Project Management with a floor of
-`0.14.0` and fallback commit `e7b68c200e04151a833f8cbcac675d1e3fffcbb9`.
-[Music v0.14.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.14.0)
-ships the package's first blueprint, `plain-song`: the **plain song team**, for
-songs made in apps that have no plugin in Ori, with one shared **Song
-Assistant** (§3.6). Its Base declaration appends a third allowed attachment,
-for that team. Its skill and Songs page are byte-identical to `0.13.0`, and its
-release notes say the same of the roles, prompts, stages, the card and its tag
-kinds, the sheet and the profile; the Base's schema and version stay 1/1. An
-existing Base takes the team only through the reviewed Base upgrade, which
-names it, puts nothing on the map and adds no Song Assistant (§6.1, "Eighth
-accepted class"). A Base still on `0.12.0` takes `0.14.0` in one review, which
-names the tag kinds and the team together: the upgrade's check accepts the two
-classes in one release. A Base on `0.11.0` is refused `0.14.0` and `0.13.0`
-(each carries the rename's wording together with a changed Files tree), takes
-`0.12.0` first ("One release at a time") and `0.14.0` in the next review. So
-no Base stops at `0.13.0` today; it stays an earlier floor under the rule
-above. (Checked on 2026-12-14 by giving the upgrade's check each pair of the
-four published releases.) It requires Ori `v0.0.143`:
-`template_group_requirements_v1` and `home_project_teams_v1` join the sixteen
-features of the `0.13.0` floor, and `v0.0.143` is the first release that lets
-a manifest require more than sixteen (24). The floor names all eighteen, so a
-release that does not require the features of the Base's own team cannot pass
-as reviewed. The package's own notes and README say it needs an Ori release
-"after `v0.0.143`"; they were written before `v0.0.143` was held open to take
-the feature, and `v0.0.143` is enough.
+The reviewed Music Project Management minimum is
+[0.15.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.15.0).
+Its annotated tag resolves to commit
+`7890e9bfbd29c3cf685b1dd5e0dc89684c3f4c9a`, the fallback when Ori cannot
+resolve the release listing. The [published archive](https://github.com/johnjallday/music-project-management/releases/download/v0.15.0/music-project-management_v0.15.0.tar.gz)
+matched its [SHA-256 checksum](https://github.com/johnjallday/music-project-management/releases/download/v0.15.0/music-project-management_v0.15.0.tar.gz.sha256)
+`4b1488cb4bf54fb924ead5dbacb076909cfaa001464eaa9f669014b18a98dc63`.
+Both manifests declare 0.15.0. All 21 files matched the tested tree on
+2026-12-16.
 
-The floor brings `0.14.0` to nobody by itself: `v0.0.143` already installs it
-as the newest release it can load above the `0.13.0` floor, and `v0.0.142`,
-which lacks `home_project_teams_v1`, keeps `0.13.0`. What the floor changes:
-where Ori checks the floor, a copy below `0.14.0` reads as out of date (a
-folder's Base recommendation says the Base provider needs an update through
-reviewed setup); a first install with the release listing unreachable takes
-`e7b68c2`; and no release below `0.14.0` is offered as a replacement, except
-`0.13.0`, `0.12.0` and `0.11.0` as earlier floors in the reviewed Base upgrade
-(above). Music `v0.14.0` was released on 2026-12-14, after Ori `v0.0.143`.
+[Ori v0.0.144](https://github.com/johnjallday/ori-agent/releases/tag/v0.0.144)
+is the first stable host with all 21 required features. The three additions
+are `home_setup_intro_v1`, `home_overview_v1` and `home_manager_actions_v1`.
+The package supplies its studio illustration, setup guidance, Overview and
+manager suggestions. Ori handles the reviews and saves session plans and
+recaps. The Base stays at schema and version 1. The Songs page, project
+teams, attachments, sheet, profile and existing grants are unchanged.
+
+Fresh reviewed installs select the newest compatible release at or above
+0.15.0. A folder recommendation reports an older installed copy as needing
+an update. An existing Base stays on its installed declaration until its
+owner approves a reviewed Base update (§6.1). A Base on 0.14.0 can adopt
+the experience in one review. Earlier floors are available only to the
+reviewed Base upgrade when a direct jump is incompatible.
 
 Earlier floors:
+
+- `0.14.0` at `e7b68c200e04151a833f8cbcac675d1e3fffcbb9` ([Music v0.14.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.14.0), 2026-12-14) adds the plain song team and a third allowed attachment (§3.6). It needs Ori v0.0.143 and all eighteen features, including `template_group_requirements_v1` and `home_project_teams_v1`. An existing Base takes the team through the reviewed Base upgrade (§6.1). That review places no songs and hires no assistant. A Base on 0.11.0 can first take 0.12.0 to separate the display wording change from the Files tree change.
 
 - `0.13.0` at `01662b98f1710582f6fff837fdaca71309ba80e9` (`v0.13.0`, 2026-12-12): the card's **Tags** field has kinds, Genre, Type and Mood, with 19 starter words (§3.2, "Tag kinds"), which Ori offers by kind wherever the owner picks tags; each Base keeps its own list ([project-library.md](project-library.md), "Tag kinds"). Its file tree keeps Last saved only; Tempo, Length and Tracks stay on the Songs page. An existing Base takes the kinds only through the reviewed Base upgrade, which names them and keeps every song's tags (§6.1, "Seventh accepted class"). It required Ori `v0.0.142` (`project_card_tag_kinds_v1`). Kept in `EarlierFloors` with its sixteen features.
 

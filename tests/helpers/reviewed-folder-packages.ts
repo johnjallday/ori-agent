@@ -5,7 +5,7 @@ import { expect, type APIRequestContext } from '@playwright/test';
 // Keep these at the already-reviewed fallback commits in reviewedintegration/entries.go.
 export const reviewedFolderSources = {
   music:
-    'https://github.com/johnjallday/music-project-management#sha=e7b68c200e04151a833f8cbcac675d1e3fffcbb9',
+    'https://github.com/johnjallday/music-project-management#sha=7890e9bfbd29c3cf685b1dd5e0dc89684c3f4c9a',
   reaper:
     'https://github.com/johnjallday/reaper-plugin#sha=827c472ffa1c12df9c6389247cd39dab888350f7'
 };

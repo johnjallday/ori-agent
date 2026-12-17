@@ -574,10 +574,12 @@ sheet's empty numbers and asks Ori to fill them in, then to 0.12.0
 (`50842eb34da8cd76c329edb2bac84975962d6834`, 2026-12-12), which calls the type
 Music Production Base, then to 0.13.0
 (`01662b98f1710582f6fff837fdaca71309ba80e9`, 2026-12-12), which gives the Tags
-field kinds and keeps Last saved only in the Files tree, and then to 0.14.0
+field kinds and keeps Last saved only in the Files tree, then to 0.14.0
 (`e7b68c200e04151a833f8cbcac675d1e3fffcbb9`, 2026-12-14), which ships the plain
-song team for songs made in other apps. All six keep the sheet unchanged; see
-[independent-program-homes.md](independent-program-homes.md).
+song team for songs made in other apps. Music 0.15.0
+(`7890e9bfbd29c3cf685b1dd5e0dc89684c3f4c9a`, 2026-12-16) adds guided setup,
+Overview and manager actions. These releases keep the sheet unchanged.
+See [independent-program-homes.md](independent-program-homes.md).
 
 An older Ori that does not know `home_sheet_v1` steps down to the previous
 release of each plugin.

@@ -15,9 +15,8 @@ func earlierFloorProvider() HomeProvider {
 	if !ok {
 		panic("music provider missing")
 	}
-	// The built-in floor is 0.14.0. The stand-in earlier floors here drop the
-	// tag kinds (0.12.0) and then the display words too (0.11.0), with stand-in
-	// commits; each list stays inside the floor's own.
+	// These synthetic earlier floors need nested feature sets. Drop tag
+	// kinds for 0.12.0 and display words as well for 0.11.0.
 	without := func(drop ...string) []string {
 		return slices.DeleteFunc(slices.Clone(provider.RequiredHostFeatures),
 			func(feature string) bool { return slices.Contains(drop, feature) })
