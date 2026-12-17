@@ -2766,6 +2766,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 	workspace.TaskSummaryAvailable = false
 	workspace.DownloadsDirectoryID = ""
 	workspace.EverydayFolder = ""
+	workspace.QuickSetupReadyFolder = ""
 	if h.workspaceStore == nil {
 		return
 	}
@@ -2775,17 +2776,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 		return
 	}
 
-	// The Downloads mailroom lists files on mount and every 30 seconds.
-	// Neither Quick setup nor a single first look opts into that polling.
-	if id := diskWorkspace.AnchorDirectoryReferenceID(); id != "" && diskWorkspace.Kind != "group" {
-		if ref, err := diskWorkspace.GetDirectoryReference(id); err == nil {
-			if diskWorkspace.SharedData[everydayRootKey] != nil {
-				workspace.EverydayFolder = h.knownAnchorKind(diskWorkspace, ref)
-			} else if h.downloadsReference(diskWorkspace.ID, ref) {
-				workspace.DownloadsDirectoryID = id
-			}
-		}
-	}
+	h.projectHomeAnchor(workspace, diskWorkspace)
 	fallback := session.ConvertAgentWorkspace(diskWorkspace)
 	if fallback == nil {
 		return
