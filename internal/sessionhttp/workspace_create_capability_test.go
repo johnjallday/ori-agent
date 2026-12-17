@@ -57,7 +57,15 @@ func capabilityTemplateEnv(t *testing.T) (*Handler, string, func()) {
 	handler.SetWorkspaceStore(fileStore)
 	syncStore := agentworkspace.NewSyncStore(session.NewWorkspaceStoreAdapter(handler.store), fileStore)
 	handler.SetWorkspaceTaskStore(syncStore)
-	registry, err := workspacecapability.NewBuiltinRegistry()
+	// Exercise generic blueprint attachment with the historical fixture.
+	// Exercise old creation snapshots without removing the other built-ins.
+	defs := workspacecapability.BuiltinDefinitions()
+	for i := range defs {
+		if defs[i].ID == agentworkspace.CapabilityFileJanitor {
+			defs[i].ManagementOnly = false
+		}
+	}
+	registry, err := workspacecapability.NewRegistry(defs...)
 	if err != nil {
 		cleanup()
 		t.Fatalf("NewBuiltinRegistry: %v", err)

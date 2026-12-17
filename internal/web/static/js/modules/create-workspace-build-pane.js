@@ -73,7 +73,7 @@
     removeFolder: 'Remove folder',
     folderTitle: 'Add a folder',
     folderDisclosure:
-      'Choosing a folder records file and folder names, kinds, counts and project markers. File contents are not read. Ori first checks for a supported setup plan; otherwise this metadata, and any attached link metadata, is shared with your configured model to suggest a draft. Ordinary creation only links the folder. Filing offers a separate permission review to create Filed/ and prepare a metadata-only scan; moves and Trash still need approval.',
+      'Choosing a folder records file and folder names, kinds, counts and project markers. File contents are not read. Ori first checks for a supported setup plan; otherwise this metadata, and any attached link metadata, is shared with your configured model to suggest a draft. Creation links the folder where it is. No files are moved.',
     folderLoading: 'Loading folder choices…',
     folderPickerLabel: 'Pick another folder…',
     folderPathLabel: 'or paste a folder path',
@@ -198,13 +198,7 @@
     const shared = globalThis.OriFolderRecognitionLines;
     if (!shared) return '';
     const line = shared.recognitionLine(recognition, { collectionHint: COPY.folderCollectionHint });
-    // An inbox folder is no project of its own: the line names the blueprint
-    // Ori suggests for it, so the build starts from File Janitor without a model
-    // having to say so. The build keeps its own reviewed File Janitor consent.
-    const suggested = String(recognition?.blueprint_label || '').trim();
-    return line && recognition?.shape === 'inbox' && suggested
-      ? `${line} · ${suggested} suggested`
-      : line;
+    return line;
   }
 
   // A reason code ("desktop_off") is for code, never for the user; a note
@@ -2379,7 +2373,7 @@
     }
     if (accepted && review?.folder_slug) {
       const open = createElement('a', 'modern-btn modern-btn-secondary', 'Open workspace');
-      open.href = '/workspaces/' + encodeURIComponent(review.folder_slug) + '?panel=file-janitor';
+      open.href = '/workspaces/' + encodeURIComponent(review.folder_slug);
       open.dataset.buildReviewAction = 'open';
       actions.appendChild(open);
     }

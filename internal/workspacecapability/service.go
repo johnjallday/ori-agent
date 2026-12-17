@@ -142,6 +142,15 @@ func (s *Service) Catalog(workspaceID string) ([]CatalogItem, error) {
 
 	items := make([]CatalogItem, 0, len(installed)+1)
 	for _, def := range s.registry.Definitions() {
+		if def.ManagementOnly {
+			if _, installed := byID[def.ID]; !installed {
+				continue
+			}
+			def.Companion = nil
+			def.Display.Tagline = "Manage saved reviews and monitoring, or remove this installation."
+			def.Display.Summary = ""
+			def.Display.Highlights = nil
+		}
 		item := CatalogItem{Definition: def, Available: true}
 		if def.Requirements.OrdinaryWorkspaceOnly && !isOrdinaryCapabilityWorkspace(ws) {
 			item.Available = false
@@ -521,7 +530,7 @@ func enforceInstallLimit(w *workspace.Workspace, def Definition) error {
 // error. A capability this build does not know about can never be installed.
 func (s *Service) resolveInstallable(id string) (Definition, error) {
 	def, ok := s.registry.Definition(id)
-	if !ok {
+	if !ok || def.ManagementOnly {
 		return Definition{}, &Error{
 			Code:    CodeCapabilityUnavailable,
 			Message: "That capability is not available in this version of Ori.",

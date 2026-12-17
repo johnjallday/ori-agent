@@ -7846,7 +7846,7 @@ test('bare plugin deep links require one exact source; qualified links select on
   assert.equal(f.clicks(), 1);
 });
 
-test('File Janitor conversational create opens a host review and cannot manufacture consent', async () => {
+test('a retired conversational draft opens no review and cannot fall back to ordinary creation', async () => {
   const { manager } = loadBuildWizard();
   manager.workspaceBuild.session = {
     id: 'b-1',
@@ -7865,7 +7865,7 @@ test('File Janitor conversational create opens a host review and cannot manufact
     creates++;
   };
   await manager.createFromWorkspaceBuild();
-  assert.equal(reviews, 1);
+  assert.equal(reviews, 0);
   assert.equal(creates, 0);
 });
 
@@ -7921,10 +7921,11 @@ function permissionReviewFixture() {
     clearTimeout: id => timers.delete(id)
   });
   const { manager } = fixture;
-  const payload = { template_id: 'file-janitor', name: 'Reviewed inbox', role_staffing: [] };
+  const payload = { blank: true, name: 'Reviewed inbox', role_staffing: [] };
   const build = manager.workspaceBuild;
   build.session = {
     id: 'build-review',
+    placement_source: { offer_id: 'reviewed' },
     version: 7,
     status: 'open',
     draft: { ...payload },
@@ -7952,6 +7953,9 @@ function permissionReviewFixture() {
     terms: {}
   });
   manager.workspaceBuildTransport = {
+    // Exercise the shared review/confirmation race guards through manager placement.
+    managerReview: (...args) => manager.workspaceBuildTransport.janitorReview(...args),
+    managerConfirm: (...args) => manager.workspaceBuildTransport.janitorPrepare(...args),
     janitorReview: async (_id, body) => {
       requests.push(body);
       return { ok: true, body: { review: review(body.monitoring) } };
@@ -8152,7 +8156,7 @@ test('failed permission keys require deliberate retry, and stale local fields ca
   assert.equal(f.timers.size, 0, 'a conflict cannot start another preview/save loop');
 });
 
-test('a recognized plan outranks an earlier File Janitor draft, including missing prerequisites', async () => {
+test('a recognized plan outranks an earlier manager draft, including missing prerequisites', async () => {
   const f = permissionReviewFixture();
   f.build.session.folder.recognition = { verdict: 'project' };
   f.build.session.plan = { ready: true };
@@ -8180,6 +8184,8 @@ test('a recognized plan outranks an earlier File Janitor draft, including missin
 
 test('folder create chips and required groups lead to the current review, not an implicit create', async () => {
   const f = permissionReviewFixture();
+  delete f.build.session.placement_source;
+  f.build.session.draft.blank = f.payload.blank = false;
   f.build.session.draft.template_id = f.payload.template_id = 'content-production';
   f.build.session.group_prerequisite = {
     state: 'home_creation_review_required',

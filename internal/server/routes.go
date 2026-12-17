@@ -621,9 +621,7 @@ func registerOnboardingRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("/api/economy/harvest", s.Handlers.Economy.Harvest)
 		mux.HandleFunc("/api/economy/quote", s.Handlers.Economy.Quote)
 	}
-	if s.Handlers.FilingPurchase != nil {
-		mux.HandleFunc("/api/economy/filing-expansion", s.Handlers.FilingPurchase)
-	}
+	mux.HandleFunc("/api/economy/filing-expansion", retiredSetup)
 
 	// Smart onboarding endpoints (AI-powered profile inference)
 	localReview := http.NewCrossOriginProtection()
@@ -1555,14 +1553,8 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("GET /api/personal-assistant/first-assignment", s.Handlers.PersonalAssistant.GetFirstAssignment)
 		mux.HandleFunc("POST /api/personal-assistant/first-assignment/preview", s.Handlers.PersonalAssistant.PreviewFirstAssignment)
 		mux.HandleFunc("POST /api/personal-assistant/first-assignment/apply", s.Handlers.PersonalAssistant.ApplyFirstAssignment)
-		const fileJanitorSetup = "/api/personal-assistant/setup/file-janitor"
-		mux.HandleFunc("GET "+fileJanitorSetup, s.Handlers.PersonalAssistant.GetAssistantSetup)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/accept", s.Handlers.PersonalAssistant.AcceptAssistantSetup)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/defer", s.Handlers.PersonalAssistant.DeferAssistantSetupRecommendation)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/runs/{runID}/folder-intent", s.Handlers.PersonalAssistant.BeginAssistantSetupFolderIntent)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/runs/{runID}/prepare-review", s.Handlers.PersonalAssistant.PrepareAssistantSetupReview)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/runs/{runID}/defer", s.Handlers.PersonalAssistant.DeferAssistantSetupRun)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/runs/{runID}/resume", s.Handlers.PersonalAssistant.ResumeAssistantSetupRun)
+		mux.HandleFunc("/api/personal-assistant/setup/file-janitor", retiredSetup)
+		mux.HandleFunc("/api/personal-assistant/setup/file-janitor/", retiredSetup)
 	}
 }
 
@@ -1777,6 +1769,10 @@ func registerExternalMemoryRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("POST /api/external-memory/sync", s.Handlers.ExternalMemory.Sync)
 	mux.HandleFunc("GET /api/external-memory/entries", s.Handlers.ExternalMemory.GetEntries)
 	mux.HandleFunc("POST /api/external-memory/entries/{id}/promote", s.Handlers.ExternalMemory.PromoteEntry)
+}
+
+func retiredSetup(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, "This feature is retired. Nothing was changed.", http.StatusGone)
 }
 
 // registerFileJanitorRoutes registers the workspace-scoped Downloads

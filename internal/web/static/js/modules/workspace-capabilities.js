@@ -249,6 +249,7 @@
   function openActionLabel(item) {
     const status = (item && item.status) || {};
     const name = ((item && item.definition && item.definition.display) || {}).name || 'capability';
+    if (item?.definition?.management_only) return 'Manage ' + name;
     if (status.state === 'setup_needed' || status.configured === false) {
       return 'Set up ' + name;
     }

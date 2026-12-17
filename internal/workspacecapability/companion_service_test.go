@@ -49,7 +49,7 @@ func installedWorkspaceFixture() *workspace.Workspace {
 
 func companionService(t *testing.T, store WorkspaceStore, provisioner CompanionProvisioner, status Status) *Service {
 	t.Helper()
-	svc := NewService(mustBuiltinRegistry(t), store)
+	svc := NewService(installableFixture(t), store)
 	svc.SetCompanionProvisioner(provisioner)
 	if err := svc.Registry().BindRuntime(workspace.CapabilityFileJanitor, &stubRuntime{status: status}); err != nil {
 		t.Fatalf("BindRuntime: %v", err)
@@ -223,7 +223,7 @@ func TestAddCompanion_FailureLeavesTheCapabilityWorking(t *testing.T) {
 
 func TestAddCompanion_UnavailableWithoutAProvisioner(t *testing.T) {
 	store := newMemStore(installedWorkspaceFixture())
-	svc := NewService(mustBuiltinRegistry(t), store)
+	svc := NewService(installableFixture(t), store)
 
 	_, err := svc.AddCompanion("ws-1", workspace.CapabilityFileJanitor)
 	var lifecycleErr *Error

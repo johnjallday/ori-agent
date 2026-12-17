@@ -709,10 +709,8 @@ func (b *ServerBuilder) Build() (*Server, error) {
 
 	b.createDomainFacades() // Phase 25
 	b.initializeResetCoordinator()
-	b.recoverFilingPurchase()
-	if b.assistantSetupRetries != nil {
-		b.assistantSetupRetries.Start(context.Background())
-	}
+	// Retired setup operations and Craft reservations are historical records,
+	// never authorization to resume work or change the balance at startup.
 
 	// Log success
 	if !verbose {
@@ -859,7 +857,6 @@ func (b *ServerBuilder) createDomainFacades() {
 		DailyBrief:            b.dailyBriefHandler,
 		Characters:            b.characterHandler,
 		Economy:               b.economyHandler,
-		FilingPurchase:        b.purchaseFiling,
 		MapActivity:           b.mapActivityHandler,
 		OriGuide:              b.oriGuideHandler,
 		FileJanitor:           b.fileJanitorHandler,

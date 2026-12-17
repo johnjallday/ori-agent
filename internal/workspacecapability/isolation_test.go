@@ -136,10 +136,7 @@ func TestUnavailableCapability_IsStillRemovable(t *testing.T) {
 // File Janitor's. This is the isolation that keeps one capability's rules from
 // becoming everyone's.
 func TestInstallLimit_IsScopedToOneCapability(t *testing.T) {
-	registry, err := NewBuiltinRegistry()
-	if err != nil {
-		t.Fatalf("NewBuiltinRegistry: %v", err)
-	}
+	registry := installableFixture(t)
 	ws := &workspace.Workspace{ID: "ws-1"}
 	store := newMemStore(ws)
 	service := NewService(registry, store)

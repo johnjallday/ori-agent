@@ -808,6 +808,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	var templateResolveErr error
 	if wantsProject {
 		resolvedTemplate, templateResolveErr = h.resolveProjectTemplate(req.TemplateID, req.TemplatePath)
+		if errors.Is(templateResolveErr, errFilingRetired) {
+			_ = orihttp.RespondBadRequest(w, errFilingRetired.Error())
+			return
+		}
 		templateResolved = templateResolveErr == nil
 	}
 	if req.GroupRequirementReview && !templateResolved {

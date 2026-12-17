@@ -1006,7 +1006,7 @@ func ListLibraryWithCatalog(dir string, catalog RuntimeCatalog) ([]Template, err
 		}
 		path := filepath.Join(dir, entry.Name())
 		tmpl := newTemplateWithManifest(path, readManifest(path), catalog)
-		if tmpl.Retired {
+		if tmpl.Retired || tmpl.UsesFiling() {
 			continue
 		}
 		templates = append(templates, tmpl)
@@ -1014,6 +1014,35 @@ func ListLibraryWithCatalog(dir string, catalog RuntimeCatalog) ([]Template, err
 
 	sort.Slice(templates, func(i, j int) bool { return templates[i].ID < templates[j].ID })
 	return templates, nil
+}
+
+// UsesFiling also recognizes saved copies under other names, including older
+// starter manifests that predate installed capability records.
+func (t Template) UsesFiling() bool {
+	switch workspace.NormalizeCapabilityID(t.ID) {
+	case workspace.CapabilityFileJanitor, "downloads-janitor":
+		return true
+	}
+	for _, c := range t.Capabilities {
+		if workspace.NormalizeCapabilityID(c.ID) == workspace.CapabilityFileJanitor {
+			return true
+		}
+	}
+	for _, req := range t.DirectoryRequirements {
+		switch strings.ToLower(strings.TrimSpace(req.Key)) {
+		case "downloads-root", "file-janitor-root":
+			return true
+		}
+	}
+	if t.SetupWizard != nil {
+		for _, step := range t.SetupWizard.Steps {
+			switch strings.ToLower(strings.TrimSpace(step.Adapter)) {
+			case "file_janitor", "downloads_janitor":
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // FindLibraryTemplate resolves a template ID against the library directory.

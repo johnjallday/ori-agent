@@ -519,18 +519,18 @@ func TestAppliesTo_OnlyFileJanitorWorkspaces(t *testing.T) {
 		TemplateID: LegacyTemplateID,
 		Builtin:    true,
 	})
-	if !service.AppliesTo("ws-1") {
-		t.Fatal("a workspace created from the built-in template must mount the Janitor surface")
+	if service.AppliesTo("ws-1") {
+		t.Fatal("template provenance alone is not an installation")
 	}
 
 	// A workspace that only carries the directory requirement (e.g. a
-	// duplicated template) also counts.
+	// duplicated template) is not installed either.
 	workspaces.workspaces["ws-2"].SetTemplateProvenance(&workspace.TemplateProvenance{
 		TemplateID:            "my-copy",
 		DirectoryRequirements: []workspace.DirectoryRequirement{{Key: DirectoryRequirementKey, Label: "Downloads"}},
 	})
-	if !service.AppliesTo("ws-2") {
-		t.Fatal("a workspace declaring the Janitor directory requirement must mount the surface")
+	if service.AppliesTo("ws-2") {
+		t.Fatal("a directory requirement alone is not an installation")
 	}
 }
 

@@ -118,7 +118,6 @@ func (b *ServerBuilder) initializeProgression() {
 	}
 
 	b.progressionHandler = progressionhttp.NewHandler(engine)
-	b.progressionHandler.SetFilingExpansion(b.filingExpansionQuote)
 }
 
 // countHandRunTicket records a finished ticket toward Finish two tickets when

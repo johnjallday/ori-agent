@@ -4901,6 +4901,7 @@ const sessionManager = {
       (!session?.link || Boolean(session.link.observation?.id)) &&
       (!session?.folder?.recognition?.verdict || session.folder.recognition.verdict === 'none') &&
       !session?.placement_source &&
+      !this.retiredFolderDraft(session) &&
       !this.workspaceBuildPreparationEligible() &&
       !session?.setup &&
       !session?.plan?.ready &&
@@ -5391,7 +5392,7 @@ const sessionManager = {
           : 'No new search permission.',
         detail:
           this.anchorChoice.review.kind === 'downloads'
-            ? 'No file contents are indexed. Reviewing Downloads and allowing Filing are separate choices.'
+            ? 'No file contents are indexed. Review Downloads in the Mailroom.'
             : this.anchorChoice.review.kind === 'documents'
               ? 'No file contents are indexed. This does not set up Notes or share documents.'
               : 'No file contents are indexed. Refresh manually.'
@@ -19682,6 +19683,10 @@ const sessionManager = {
     const pane = this.workspaceBuildPane();
     if (!build || !pane || this.isCreatingFolder || !this.workspaceBuildCanApply(build, revision))
       return;
+    if (this.retiredFolderDraft(build.session)) {
+      pane.showLine?.('This blueprint has been retired. Start over with a new workspace.');
+      return;
+    }
     if (this.workspaceBuildAttachmentPending(build)) {
       pane.showLine(
         'Not yet — wait for the attached link or folder to finish, then say “create it”.'
@@ -19721,8 +19726,11 @@ const sessionManager = {
     await this.createFolder();
   },
 
-  // New assistant placements use the ordinary creation journal. Only a
-  // legacy draft or explicit Filing blueprint may call preparation routes.
+  retiredFolderDraft(session) {
+    return ['file-janitor', 'downloads-janitor'].includes(session?.draft?.template_id);
+  },
+
+  // Only manager placement can request a new folder review.
   isFolderManagerBuild(session) {
     return Boolean(session?.placement_source && (session.draft?.blank || session.manager_creation));
   },
@@ -19737,15 +19745,10 @@ const sessionManager = {
   workspaceBuildPreparationEligible() {
     const build = this.workspaceBuild;
     if (this.isFolderManagerBuild(build?.session))
-      return Boolean(build.acceptedPreparation || build.session.folder);
-    return Boolean(
-      build?.acceptedPreparation ||
-      (build?.session?.folder &&
-        !build.session.plan?.ready &&
-        (!build.session.folder.recognition?.verdict ||
-          build.session.folder.recognition.verdict === 'none') &&
-        ['file-janitor', 'downloads-janitor'].includes(build.session.draft?.template_id))
-    );
+      return Boolean(
+        build.acceptedPreparation || (build.session.folder && !build.session.plan?.ready)
+      );
+    return false;
   },
 
   // Preview identity includes the effective create payload, not focus, render
@@ -19790,12 +19793,7 @@ const sessionManager = {
     )
       return false;
     const draft = this.workspaceBuildDraftBody(true).draft;
-    return (
-      (this.isFolderManagerBuild(build.session)
-        ? draft.blank && !draft.template_id
-        : !draft.blank && ['file-janitor', 'downloads-janitor'].includes(draft.template_id)) &&
-      !this.workspaceBuildGateProblem()
-    );
+    return draft.blank && !draft.template_id && !this.workspaceBuildGateProblem();
   },
 
   workspaceBuildPreparationCurrent() {
@@ -19921,7 +19919,7 @@ const sessionManager = {
       build.preparationMessage = build.acceptedPreparation
         ? 'An earlier confirmation was saved. Resume that exact workspace.'
         : review.inbox_hire_only
-          ? 'Review the team and folder. Hiring does not install Filing or scan.'
+          ? 'Review the manager and the folder to link.'
           : build.placement
             ? 'Review these permissions. Only Create workspace & scan starts this work.'
             : 'Review these permissions. Only the Create & scan folder button starts this work.';

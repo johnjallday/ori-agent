@@ -329,7 +329,11 @@ func (h *Handler) SetPaused(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
-	status, err := h.service.SetPaused(workspaceID, req.Paused)
+	if !req.Paused {
+		_ = orihttp.RespondConflict(w, "Monitoring cannot be started again.")
+		return
+	}
+	status, err := h.service.SetPaused(workspaceID, true)
 	if err != nil {
 		h.respondError(w, err, "Failed to update File Janitor")
 		return

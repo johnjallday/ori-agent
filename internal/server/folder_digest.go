@@ -66,7 +66,6 @@ func (b *ServerBuilder) wireFolderDigest(knowledge *personalassistant.KnowledgeS
 		InspectSoftware: inspectSoftwareProject,
 		SoftwareProject: setupHost.softwareProject,
 		InboxProject:    setupHost.inboxProject,
-		InboxRetry:      setupHost.inboxRetryFirstBatch,
 		StructureGroup: func(_ context.Context, userID string, offer personalassistant.FolderOffer, root, groupID string) (personalassistant.FolderCreateResult, error) {
 			return structureGroupReceipt(b, userID, offer, root, groupID)
 		},
@@ -95,7 +94,6 @@ func (b *ServerBuilder) wireFolderDigest(knowledge *personalassistant.KnowledgeS
 			handler: b.sessionHandler,
 			linker:  folderWorkspaceLinker{files: b.workspaceFileStore, sessions: b.sessionStore, tasks: b.sessionHandler},
 		},
-		Tidier:      b.newFolderTidyRunner(),
 		Journey:     folderJourneyVerifier{builder: b},
 		HomeJourney: folderHomeVerifier{builder: b},
 		Handoff:     folderHandoffVerifier{builder: b},

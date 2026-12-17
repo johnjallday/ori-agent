@@ -156,22 +156,16 @@ func TestInboxPlacementHandoff_NoModelNoEffectsReplayAndExactPreparation(t *test
 	if _, err := os.Stat(filepath.Join(root, "Filed")); !os.IsNotExist(err) {
 		t.Fatal("hire created Filed")
 	}
-	view, err := f.builder.folderAgentService.View(context.Background(), "local", workspaceID)
-	if err != nil || view.FilingPile == nil || view.FilingPile.Count != 1 || view.FilingPile.Names[0] != "invoice.pdf" {
-		t.Fatalf("missing pile on the workspace Map: %+v %v", view.FilingPile, err)
-	}
-	if _, err := f.builder.folderAgentService.StationLook("local", workspaceID); err != nil {
-		t.Fatalf("no station on Map: %v", err)
-	}
-	if _, err := f.builder.folderAgentService.StationLook("another-owner", workspaceID); err == nil {
-		t.Fatal("foreign owner could use pile")
+	view, _ := f.builder.folderAgentService.View(t.Context(), "local", workspaceID)
+	if view.StationOffer || view.FilingPile != nil {
+		t.Fatal("manager hire offered a retired station")
 	}
 	if err := os.WriteFile(filepath.Join(root, "new.pdf"), []byte("new"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	view, err = f.builder.folderAgentService.View(t.Context(), "local", workspaceID)
-	if err != nil || !view.StationOffer || view.FilingPile != nil {
-		t.Fatal("the inventory changed, not the approved folder", view.FilingPile, err)
+	view, _ = f.builder.folderAgentService.View(t.Context(), "local", workspaceID)
+	if view.StationOffer || view.FilingPile != nil {
+		t.Fatal("inventory change offered a retired station")
 	}
 
 	if bytes, err := os.ReadFile(filepath.Join(root, "invoice.pdf")); err != nil || string(bytes) != "unchanged synthetic source" {

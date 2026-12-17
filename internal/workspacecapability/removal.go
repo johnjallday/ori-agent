@@ -243,7 +243,7 @@ func (s *Service) Remove(workspaceID, capabilityID string, opts RemoveOptions) (
 
 	// 3. Companion, only when the user made that separate choice AND the
 	// capability actually created the agent.
-	if opts.RemoveCompanion {
+	if opts.RemoveCompanion && !resolved.Definition.ManagementOnly {
 		for _, resource := range record.ResourcesOfKind(workspace.ResourceCompanionAgent) {
 			if resource.Shared {
 				// Adopted, not created. Removing it would take away an agent

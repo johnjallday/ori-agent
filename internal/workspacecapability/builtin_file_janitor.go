@@ -44,8 +44,9 @@ const (
 // (PRD FR-1, FR-3). It is a pure value: callers receive an independent copy.
 func FileJanitorDefinition() Definition {
 	return Definition{
-		ID:      workspace.CapabilityFileJanitor,
-		Version: FileJanitorDefinitionVersion,
+		ID:             workspace.CapabilityFileJanitor,
+		ManagementOnly: true,
+		Version:        FileJanitorDefinitionVersion,
 		Display: Display{
 			Name:    "Filing",
 			Tagline: "Review and file one intake folder safely.",

@@ -60,6 +60,10 @@ func (h *Handler) handleWorkspaceAnchorRelink(w http.ResponseWriter, r *http.Req
 	if installed, ok := ws.GetInstalledCapability(workspace.CapabilityFileJanitor); ok {
 		_, owned = installed.Owns(workspace.ResourceDirectoryReference, ref.ID)
 	}
+	if owned && h.filingRetired() {
+		_ = orihttp.RespondConflict(w, "Remove the folder's existing capability in Capabilities before changing its location.")
+		return
+	}
 	if owned {
 		// Use the capability's real lifecycle: stop watching, invalidate pending
 		// approvals, retain history and require a fresh monitoring decision.

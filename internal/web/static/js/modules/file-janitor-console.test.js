@@ -175,6 +175,7 @@ function setup() {
   doc.register('fileJanitorMount');
   globalThis.window = globalThis;
   globalThis.window.currentWorkspaceId = 'ws-1';
+  delete globalThis.window.WorkspaceCapabilities;
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ status: { applies: false } }) });
   // A fresh document is a fresh page load; the module is a singleton that
   // remembers the tab it last showed, so it is reset alongside it.
@@ -2894,85 +2895,26 @@ test('station state follows the required priority order', () => {
   assert.equal(panel.stationState().value, 'Watching');
 });
 
-test('the station keeps product identity, managed folder, depot art, and state distinct', () => {
-  setup();
-  panel._setBatch(batchFixture(), candidatesFixture(), CATEGORIES);
-  const status = statusFixture();
-  status.settings.root_path = '/tmp/A very long approved inbox folder';
-  panel.render(status);
-  globalThis.window.WorkspaceCapabilities = {
-    find: () => ({
-      installed: true,
-      available: true,
-      status: { folder_display_name: 'Previous folder before relink' }
-    })
-  };
-  const adapter = globalThis.window.WorkspaceBuiltinStationAdapters.find(
-    entry => entry.key === 'file-janitor'
-  );
-
-  const station = adapter.station();
-  assert.equal(station.label, 'Filing');
-  assert.equal(station.location, 'A very long approved inbox folder');
-  assert.equal(station.visualVariant, 'depot');
-  assert.equal(station.state().value, '2 files ready for review');
-});
-
-test('only the map depot opens the map review panel, on Review rather than a remembered tab', () => {
+test('management is available only in Capabilities, never as a station or a new grant', () => {
   const doc = setup();
-  panel.render(statusFixture());
-  globalThis.window.WorkspaceCapabilities = { find: () => ({ installed: true }) };
-  const station = window.WorkspaceBuiltinStationAdapters.find(
-    a => a.key === 'file-janitor'
-  ).station();
-  const trigger = doc.register('depot');
-  const host = () => doc.getElementById('fileJanitorConsole');
-  station.action(trigger);
-  assert.equal(host().getAttribute('data-fj-map-review'), undefined);
-  panel._selectTab('history');
-  panel.close();
-  station.mapAction(trigger);
-  assert.equal(host().getAttribute('data-fj-map-review'), 'true');
-  assert.equal(panel.activeTab(), 'review');
-  panel.close();
-  station.action(trigger);
-  assert.equal(host().getAttribute('data-fj-map-review'), undefined);
-  assert.equal(panel.activeTab(), 'history');
-});
-
-test('the station sends consent-required workspaces to the existing consent control', () => {
-  const doc = setup();
-  panel._setBatch(null, [], CATEGORIES);
-  panel.render(
-    statusFixture({
-      privacy: {
-        mode: 'cloud_model',
-        headline: 'Ori may inspect a short text extract.',
-        detail: 'Nothing has been sent yet.',
-        provider: 'Example Cloud',
-        leaves_device: true,
-        consent_required: true
-      }
-    })
-  );
-  globalThis.window.WorkspaceCapabilities = {
-    find: () => ({ installed: true, available: true, status: {} })
+  window.WorkspaceCapabilities = {
+    find: () => ({ installed: true, definition: { management_only: true } })
   };
-  const adapter = globalThis.window.WorkspaceBuiltinStationAdapters.find(
-    entry => entry.key === 'file-janitor'
-  );
-  const station = adapter.station();
-  const trigger = new FakeElement('button');
-  doc.body.appendChild(trigger);
-
-  station.action(trigger);
-
-  assert.equal(panel.activeTab(), 'settings');
-  assert.match(surface(doc).textContent, /Confirm Example Cloud/);
-  panel.close();
-  station.mapAction(trigger);
-  assert.equal(panel.activeTab(), 'settings');
-  assert.match(surface(doc).textContent, /Confirm Example Cloud/);
+  try {
+    assert.ok(!window.WorkspaceBuiltinStationAdapters?.some(a => a.key === 'file-janitor'));
+    panel.render({ applies: true, settings: {} });
+    assert.equal(panel.open({ source: 'map-depot' }), false);
+    assert.equal(panel.open({ source: 'capability-catalog' }), true);
+    assert.match(surface(doc).textContent, /Remove Filing/);
+    assert.doesNotMatch(surface(doc).textContent, /Choose a folder|Resume watching|Add a Curator/);
+    panel.render(statusFixture());
+    panel._selectTab('settings');
+    assert.match(surface(doc).textContent, /Remove Filing/);
+    assert.doesNotMatch(surface(doc).textContent, /Choose a different folder|Add a Curator/);
+  } finally {
+    panel.close();
+    delete window.WorkspaceCapabilities;
+  }
 });
 
 test('Workspace Details carries no review table and no settings form', () => {

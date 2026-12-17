@@ -181,7 +181,6 @@ func (b *ServerBuilder) wireFolderAgent() {
 		deps.UndoFiling = filing.UndoFiling
 		deps.UndoFilingFile = filing.UndoPlacedFile
 		deps.FilingStanding = filing.DocumentsFilingStanding
-		deps.StationAvailable = filing.StationAvailable
 	}
 	service := folderagent.NewService(deps)
 	b.folderAgentService = service

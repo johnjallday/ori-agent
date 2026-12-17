@@ -460,10 +460,7 @@ test('accepted preparation can be explicitly deferred without offering ordinary 
     review: { ...review, folder_slug: 'canonical-folder' },
     accepted: true
   });
-  assert.equal(
-    host.querySelectorAll('a')[0].href,
-    '/workspaces/canonical-folder?panel=file-janitor'
-  );
+  assert.equal(host.querySelectorAll('a')[0].href, '/workspaces/canonical-folder');
   assert.match(
     host.textContent,
     /Any existing workspace, saved access, Filed\/ and results are kept/
@@ -972,7 +969,7 @@ test('the recognition line says what Ori recognized, from server facts only', ()
       blueprint_id: 'file-janitor',
       blueprint_label: 'File Janitor'
     }),
-    'Recognized: inbox folder · File Janitor suggested'
+    'Recognized: inbox folder'
   );
   assert.equal(
     pane.folderRecognitionText({ verdict: 'none' }),

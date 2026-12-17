@@ -2615,6 +2615,7 @@
   let askingAgent = false;
 
   function suggestionAgentName() {
+    if (managementOnly()) return '';
     const settings = (lastStatus && lastStatus.settings) || {};
     const guidance = lastStatus && lastStatus.guidance;
     if (!settings.content_mode || settings.content_mode === 'metadata_only') return '';
@@ -3912,11 +3913,34 @@
     }
   ];
 
+  // The retired console is reached through Capabilities only. Unfinished
+  // installations can be removed, never completed or granted a new root.
+  function managementOnly() {
+    return window.WorkspaceCapabilities?.find?.('file-janitor')?.definition?.management_only;
+  }
+
   function renderSettings() {
     const host = document.getElementById('fileJanitorSettingsHost');
     if (!host) return;
     clear(host);
     if (!settingsOpen) return;
+    if (managementOnly()) {
+      if (!isConfigured(lastStatus)) {
+        host.appendChild(
+          el(
+            'p',
+            'fj-setting-help',
+            'Setup is no longer available. No new folder access can be granted.'
+          )
+        );
+      }
+      host.appendChild(removalSection());
+      const message = el('p', 'fj-settings-status', settingsMessage);
+      message.id = 'fileJanitorSettingsStatus';
+      message.setAttribute('role', 'status');
+      host.appendChild(message);
+      return;
+    }
 
     const settings = (lastStatus && lastStatus.settings) || {};
     const panel = el('section', 'fj-settings');
@@ -4335,7 +4359,7 @@
     confirmation.appendChild(consequences);
 
     // The companion is a separate decision, presented as one.
-    if (summary.companion && summary.companion.removable) {
+    if (!managementOnly() && summary.companion && summary.companion.removable) {
       const label = el('label', 'fj-removal-companion');
       const box = document.createElement('input');
       box.type = 'checkbox';
@@ -4347,7 +4371,7 @@
       label.appendChild(box);
       label.appendChild(el('span', '', ' Also remove the Curator agent from this workspace'));
       confirmation.appendChild(label);
-    } else if (summary.companion) {
+    } else if (!managementOnly() && summary.companion) {
       confirmation.appendChild(
         el('p', 'fj-setting-help', summary.companion.reason || 'The Curator agent is left alone.')
       );
@@ -5383,6 +5407,9 @@
   // saves the user wondering whether pausing loses their pending review.
   function pauseControl(settings) {
     const paused = Boolean(settings && settings.paused);
+    if (managementOnly() && (paused || manualScansOnly(settings))) {
+      return el('span', 'fj-sub fj-sub-muted', 'Monitoring is off.');
+    }
     if (manualScansOnly(settings) && !setupWizardOwnsSetup()) {
       return el('span', 'fj-sub fj-sub-muted', 'Manual scans only. Monitoring is off.');
     }
@@ -5739,6 +5766,14 @@
   // the inline panel already had: they address their hosts by id, so moving
   // those hosts into the console moves the surfaces with them.
   function renderConsoleBody(host, status) {
+    if (managementOnly() && !isConfigured(status)) {
+      const settingsHost = el('div', 'fj-settings-host');
+      settingsHost.id = 'fileJanitorSettingsHost';
+      host.appendChild(settingsHost);
+      settingsOpen = true;
+      renderSettings();
+      return;
+    }
     if (downloadsReviewRequested() && status?.downloads_review !== 'ready') {
       const state = status?.downloads_review;
       const message =
@@ -5863,7 +5898,7 @@
     } else {
       host.appendChild(readinessRows(status));
     }
-    const repair = !downloadsReviewRequested() && repairAction(status);
+    const repair = !managementOnly() && !downloadsReviewRequested() && repairAction(status);
     if (repair) host.appendChild(repair);
     // What other workspaces sent here, above the review (FR 36). Drawn only when
     // something that arrived is still loose at the top level.
@@ -6097,6 +6132,7 @@
   const DOWNLOADS_REVIEW_QUERY = '?review=downloads';
 
   function downloadsReviewRequested() {
+    if (managementOnly()) return false;
     const params = new URLSearchParams(window.location?.search || '');
     return params.get('panel') === CONSOLE_PANEL_PARAM && params.get('review') === 'downloads';
   }
@@ -6223,6 +6259,11 @@
   function open(options = {}) {
     const id = wsId();
     if (!id || disposed) return false;
+    if (
+      (managementOnly() || window.WorkspaceCapabilities?.registerOpenHandler) &&
+      options.source !== 'capability-catalog'
+    )
+      return false;
     // A workspace the capability is not installed in has no console to open.
     // The check is against a status we have actually read: on a cold load
     // lastStatus is still null, and refusing then would make the first press
@@ -6665,7 +6706,7 @@
       actions.appendChild(scan);
       actions.appendChild(pauseControl(settings));
     }
-    const backToMap = depotBar || workspaceViewMode() === 'map';
+    const backToMap = !managementOnly() && (depotBar || workspaceViewMode() === 'map');
     const closeButton = button(backToMap ? 'Back to map' : 'Close', 'fj-btn fj-btn-secondary', () =>
       close()
     );
@@ -6852,7 +6893,7 @@
   // and on popstate, which is what makes Back close a deep-linked console
   // without leaving the workspace (FR-124).
   function applyUrlState(options = {}) {
-    if (disposed) return;
+    if (disposed || window.WorkspaceCapabilities?.registerOpenHandler) return;
     if (typeof window === 'undefined' || !window.location) return;
     const params = new URLSearchParams(window.location.search || '');
     const wants = params.get('panel') === CONSOLE_PANEL_PARAM;
@@ -8072,7 +8113,12 @@
       const status = body.status;
       if (!current()) return;
       if (typeof status?.applies !== 'boolean') throw new Error('invalid status');
-      if (!preparation && !buildProgress?.revealing && !buildProgress?.running) {
+      if (
+        !managementOnly() &&
+        !preparation &&
+        !buildProgress?.revealing &&
+        !buildProgress?.running
+      ) {
         if (
           status.settings?.setup_preparation &&
           !status.settings.setup_preparation.scan_receipt_digest
@@ -8086,6 +8132,7 @@
       if (downloads && !['install', 'access', 'ready'].includes(status.downloads_review))
         throw new Error('invalid review status');
       if (
+        !managementOnly() &&
         !downloads &&
         (stationBuildOpen() || status?.applies) &&
         (!isConfigured(status) || status.settings?.setup_preparation)
@@ -8156,7 +8203,7 @@
     if (workspaceId && workspaceId !== next) dispose();
     disposed = false;
     workspaceId = next;
-    if (!workspaceId) return;
+    if (!workspaceId || window.WorkspaceCapabilities?.registerOpenHandler) return;
     const epoch = generation;
     void refresh().then(() => {
       if (disposed || epoch !== generation || workspaceId !== next) return;
@@ -8174,7 +8221,7 @@
       void loadProtection().then(() => resumeProtectionTrip());
     });
     document.addEventListener('ori:capabilities-changed', () => {
-      if (!disposed) void refresh();
+      if (!disposed && consoleOpen) void refresh();
     });
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => init(), { once: true });
@@ -8822,7 +8869,7 @@
   // panel re-reads rather than showing what was true before.
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('ori:setup-status', () => {
-      if (wsId()) void refresh();
+      if (consoleOpen && wsId()) void refresh();
     });
   }
 
@@ -8833,9 +8880,15 @@
     const registerOpen = () => {
       const catalog = typeof window === 'undefined' ? null : window.WorkspaceCapabilities;
       if (!catalog || typeof catalog.registerOpenHandler !== 'function') return;
-      catalog.registerOpenHandler('file-janitor', trigger =>
-        open({ source: 'capability-catalog', trigger })
-      );
+      catalog.registerOpenHandler('file-janitor', async trigger => {
+        if (!catalog.find('file-janitor')?.installed) return;
+        await refresh();
+        if (!lastStatus?.applies || statusLoadState === 'unavailable') {
+          window.Toast?.error?.('Could not load this installation. Try again.');
+          return;
+        }
+        open({ source: 'capability-catalog', trigger });
+      });
     };
     document.addEventListener('DOMContentLoaded', registerOpen);
     registerOpen();
@@ -9094,67 +9147,4 @@
   // pointing it at the identical object means there is no way for the two to
   // diverge, and retiring it is a deletion rather than a migration.
   window.DownloadsJanitorPanel = controller;
-
-  // Built-in adapter: Workspace Command consumes this through the same
-  // descriptor registry as every other compiled station. The command renderer
-  // no longer knows File Janitor's capability id or controller global.
-  window.WorkspaceBuiltinStationAdapters = window.WorkspaceBuiltinStationAdapters || [];
-  if (!window.WorkspaceBuiltinStationAdapters.some(adapter => adapter?.key === 'file-janitor')) {
-    window.WorkspaceBuiltinStationAdapters.push({
-      key: 'file-janitor',
-      station() {
-        const catalog = window.WorkspaceCapabilities;
-        const item =
-          catalog && typeof catalog.find === 'function' ? catalog.find('file-janitor') : null;
-        const underway =
-          buildProgress?.id === wsId() &&
-          buildProgress.operation_id &&
-          buildProgress.part !== 'plot' &&
-          (buildProgress.running || buildProgress.revealing);
-        if ((!item?.installed && !underway) || item?.available === false) return null;
-        const status = item?.status || {};
-        const folder =
-          lastStatus?.applies && isConfigured(lastStatus)
-            ? compactFolderName(lastStatus.settings.root_path)
-            : status.folder_display_name || '';
-        return {
-          key: 'file-janitor',
-          label: 'Filing',
-          location: folder || 'No folder approved',
-          icon: 'bi-folder-symlink',
-          visualVariant: 'depot',
-          defaultX: 0.87,
-          state: () => {
-            const derived = controller.stationState();
-            if (derived && derived.applies) return derived;
-            return {
-              applies: true,
-              ...(status.state === 'setup_required' ? { buildPart: 'foundation' } : {}),
-              value: status.detail || '',
-              description: status.detail || '',
-              tone: status.state === 'needs_attention' ? 'degraded' : ''
-            };
-          },
-          mapAction: trigger =>
-            controller.open({
-              source: 'map-depot',
-              tab: controller.stationState()?.actionTab || 'review',
-              trigger
-            }),
-          action: trigger => {
-            if (typeof controller.open === 'function') {
-              const state = controller.stationState();
-              controller.open({
-                source: 'map-station',
-                tab: state?.actionTab || undefined,
-                trigger
-              });
-              return;
-            }
-            catalog.onOpen?.('file-janitor', trigger);
-          }
-        };
-      }
-    });
-  }
 })();

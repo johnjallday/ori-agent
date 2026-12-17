@@ -39,8 +39,7 @@ func NewCapabilityRuntime(service *Service) *CapabilityRuntime {
 
 // HasConfiguredJanitorState implements workspacecapability.LegacyStateProbe: it
 // reports whether this workspace completed File Janitor setup before
-// capabilities existed, which is one of the three authoritative migration
-// signals (FR-126).
+// capabilities existed. A pending requirement is not sufficient.
 //
 // It is deliberately strict. IsSetUp requires an approved root AND a directory
 // reference AND a completed-setup timestamp, so a state file that exists but
@@ -82,7 +81,7 @@ func (r *CapabilityRuntime) CapabilityStatus(workspaceID string) (workspacecapab
 	if !settings.IsSetUp() {
 		return workspacecapability.Status{
 			State:      workspacecapability.StatusSetupNeeded,
-			Detail:     "Choose a folder to manage.",
+			Detail:     "Setup was not completed. You can remove this installation.",
 			Configured: false,
 		}, nil
 	}

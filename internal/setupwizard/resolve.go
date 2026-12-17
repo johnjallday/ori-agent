@@ -45,6 +45,13 @@ func (s *Service) resolve(ws *workspace.Workspace) (resolvedWizard, error) {
 
 	seen := make(map[string]bool, len(wizard.Steps))
 	for _, step := range wizard.Steps {
+		// Do not present an unfinished, retired permission flow as a blocked
+		// setup step. Its persisted snapshot and progress stay intact.
+		if step.Adapter == "file_janitor" || step.Adapter == "downloads_janitor" {
+			if _, registered := s.registry.Lookup(step.Adapter); !registered {
+				return resolvedWizard{}, ErrNoWizard
+			}
+		}
 		if strings.TrimSpace(step.ID) == "" {
 			return resolvedWizard{}, fmt.Errorf("%w: a recorded step has no id", ErrUnsupportedSnapshot)
 		}

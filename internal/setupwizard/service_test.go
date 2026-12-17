@@ -461,7 +461,11 @@ func TestService_ReadinessRegressionMovesToNeedsAttention(t *testing.T) {
 
 func TestService_UnregisteredAdapterBlocksWithoutRunningAnything(t *testing.T) {
 	// The blueprint is valid; this build simply has not wired that adapter.
-	service, _ := newTestService(t, downloadsWizard())
+	wizard := downloadsWizard()
+	for i := range wizard.Steps {
+		wizard.Steps[i].Adapter = "example"
+	}
+	service, _ := newTestService(t, wizard)
 	ctx := context.Background()
 
 	status, err := service.Status(ctx, "ws-1")
