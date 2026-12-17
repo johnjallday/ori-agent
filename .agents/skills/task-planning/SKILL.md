@@ -229,8 +229,9 @@ These apply to every feature and are not written into its task list.
   conventional commit; then tick the group and add its findings entry
   (_Findings log_).
 - **The delivery group:** the acceptance demo and complete user journeys; the
-  permission sweep, manual test guide and PR body with evidence and limitations.
-  Complete the _PR readiness gate_ and use `wt pr` for delivery.
+  permission sweep; the _Second read_ of the committed branch and the fixes it
+  calls for; the manual test guide and PR body (_PR body and manual test
+  guide_). Complete the _PR readiness gate_ and use `wt pr` for delivery.
 - **After the PR is open:** the merge and `wt done <feature>` belong to a
   person. Their group stays unchecked.
 
@@ -485,10 +486,15 @@ worth keeping afterwards belongs in the PR body or the findings log.
   owner implements the contract and resumes the same consult if an invariant
   proves wrong. A consult on the builder's own model buys a fresh context and
   nothing else, so it is rarely worth one.
+- **Second read:** every PR, once, before `wt pr`. A reader with a fresh
+  context reads the committed diff and the task list and returns findings only
+  (_Second read_). Here the fresh context is the point, so the reader runs on
+  the builder's model or a stronger one.
 
 Parent groups are never separate agents: implementation is edit-heavy and needs
 the owner's accumulated context. A harness without a lane runs that step inline
-and still keeps findings out of the checklist.
+and still keeps findings out of the checklist. The second read is the one step
+never run inline.
 
 ## Demo checkpoints
 
@@ -566,17 +572,107 @@ list holds checkbox state only.
   list that does not prescribe steps leaves these decisions recorded nowhere
   else.
 
-## Manual test guide
+## Second read
 
-Write the guide after implementation, so it reflects the code that exists. Keep
-it short and include:
+Every PR a builder opens has already been read once by a second reader with a
+fresh context. The person reviews by clicking through the running branch on
+their own Mac, so the reader covers what a click cannot show.
 
-1. How to run this branch and its isolated demo
-2. Exact navigation path to the feature
-3. Setup and required permissions
-4. Numbered golden-path steps with expected results
-5. Negative and edge cases with expected results
-6. Explicitly out-of-scope behavior
+**When:** after the acceptance demo and the permission sweep, with every change
+committed, and before the manual test guide and PR body, which report it. It
+runs once per PR.
+
+**What the reader gets:** the branch's diff against its merge base with `dev`
+(`git diff <merge-base> HEAD`, with the base's SHA in the brief) and the task
+list file itself, read directly for its outcomes, boundaries and acceptance
+demo. With no task list, the request as the person wrote it, or the Issue,
+takes its place. The reader may read any other source in the repository to
+check the diff. It does not get, and is told not to open, the builder's own
+account of the work: the conversation, the findings log, the test guide and PR
+body drafts, the evidence folder and commit messages. The brief says nothing
+about what was built or why it is right.
+
+**What it returns:** findings only, numbered, each with its file and line, what
+is wrong and a concrete case where it goes wrong, or `0 findings`. It looks
+hardest at what a click cannot reach: failure and interrupted states,
+refusals, data written or lost, permissions, concurrency, tests that do not
+test what they claim, and outcomes the task list requires that the diff lacks.
+It ends with one line, `Real files:`, naming every move, delete or overwrite of
+a person's file and every write outside the Workspace Directory (Ori's own data
+directory does not count), each with whether it can be undone, or saying the
+change touches none. The reader edits nothing, commits nothing and starts no
+server, so the worktree keeps one writer.
+
+**What the builder does with it:** fix each finding, with a test where a test
+can show it, and check the fix with its affected tests; or list it as open with
+the reason, including a finding the builder thinks is wrong. Nothing is dropped
+silently, and zero is reported as zero. Fixes are committed like any other
+change and get no read of their own. Any other commit made after the read,
+such as a fix for a failed gate, is named in `## Second read` as unread. The
+full gate still runs once, inside `wt pr`, after the fixes: the second read
+adds no pause and no extra full gate. A finding that changes what ships is the
+scope-invalidating stop under
+_Continuous execution_, not a fix. Log the brief's inputs (base SHA, task list
+path, what was withheld) and every finding with its outcome in the findings
+log.
+
+**Who reads:** the same rule holds for Claude, Codex and Pi. Claude starts a
+new subagent from the brief alone; a fork inherits the conversation and is not
+fresh. Memory the harness loads into every agent still reaches the reader, so
+write nothing about the branch's work there before the read. A harness without
+such a subagent runs the read as a separate fresh pass: a new non-interactive
+run of its own CLI given only the brief, such as `codex exec --sandbox
+read-only`, or `pi -p --no-session --tools read,bash` told to edit nothing (Pi
+does not enforce that, and the PR body says so). The PR body says which ran.
+Re-reading the diff in the builder's own context is not a second read, whatever
+it finds.
+
+**When no reader is available:** the subagent or separate run is refused or
+fails. Report the second read as NOT RUN, with the reason, in the findings log,
+the PR body and the final report, and never present the PR as read. The PR
+still opens, with the gap stated; the builder writes the `Real files:` line
+itself and marks it as its own. A spending or runtime limit is different: it is
+the early stop under _Continuous execution_, so stop before `wt pr` and report
+the read NOT RUN and the PR not opened. Never start the reader some other way
+to get past a limit.
+
+## PR body and manual test guide
+
+The person checks a PR by starting the branch on their own Mac and clicking
+through it, not by reading the diff, so the PR body tells them what to click.
+Write it and the manual test guide after the second read and its fixes, so both
+describe the code that exists.
+
+The PR body draft is `tasks/pr-body-<feature>.md`. It opens with three
+sections, in this order, under these exact headings, because tools find them by
+name:
+
+1. `## Second read`: how the read ran, or NOT RUN and why; the count of
+   findings; each finding with its outcome, fixed (and its test, if any) or open
+   with the reason; and the `Real files:` line (_Second read_).
+2. `## Start`: a first line of exactly `Empty` or `On Boarded`, then at most one
+   sentence on why. `Empty` is the branch's default start. On Boarded means
+   onboarding done, assistant hired, default model set and HQ built. Choose
+   `Empty` unless the steps need those, and always for a change to onboarding
+   or hiring itself, whose Try list then says how to reach the step it
+   changed. `CLAUDE.md` says how to start a branch either way.
+3. `## Try on this Mac`: four or five numbered steps on the person's own Mac,
+   most important first, each with what they should see. Name real things to
+   use ("a folder with at least two Logic projects"), never fixture names, and
+   make one step an awkward case. When the `Real files:` line names a move,
+   delete or overwrite, the step that causes it says to use a copy. A change
+   with nothing to click gets the command to run or the file to open instead.
+   After the steps, name the states that cannot be reached by hand and the
+   automated journey or test that covers each.
+
+After those three come what changed and why, the checks run with their real
+counts (NOT RUN where so), the gate's scope and result, deviations from the
+task list, and limitations. The sandbox demo and its evidence are the builder's
+own check: report them in that part of the body, never in the Try list.
+
+The manual test guide keeps its name and place, `tasks/test-guide-<feature>.md`,
+and holds the `## Start` and `## Try on this Mac` sections, word for word as in
+the PR body.
 
 ## Permission sweep
 
@@ -715,14 +811,25 @@ Before opening the PR, verify all of the following:
   not as evidence of readiness.
 - Required tests and demos passed for the committed changes. The worktree
   is clean. Leave the pre-push gate pending in the evidence until it runs.
+- The second read ran on the committed branch and each finding is fixed or
+  listed open with its reason, or the read is reported NOT RUN with the reason
+  (_Second read_). Any later commit other than its fixes is named as unread. A
+  NOT RUN read is unresolved, never evidence that the PR was read.
 - Required milestone commits, the permission sweep, manual test guide, and PR body
-  are complete, with real evidence paths and any limitations recorded.
+  are complete, the body's three sections filled in, with real evidence paths
+  and any limitations recorded.
 
 Then open the PR with `wt pr`. Its target `make ci-local` is the one required local validation.
 Do not run a duplicate gate beforehand. A missing, failed, interrupted or stale
 check blocks the push. Fix the cause and run `wt pr` again. Never use
 `--skip-checks`. Record the actual scope and result in the findings and PR
-body after the gate succeeds. End with a readiness summary and PR URL.
+body after the gate succeeds. `wt pr` opens the PR with a body filled from the
+commits; replace it with the draft (`gh pr edit <N> --body-file
+tasks/pr-body-<feature>.md`) so the three sections reach the PR. Carry over
+every `Closes #N`, `Fixes #N` or `Resolves #N` line the filled body had:
+`wt done` closes Issues from those lines. End with a
+readiness summary and PR URL; when the second read was NOT RUN, the summary
+says so.
 The merge and post-merge cleanup items stay unchecked: a
 person reviews the PR on GitHub and squash-merges it (`devops.sh merge` does so
 for a feature head), and `wt done` runs only after that. Opening the PR
@@ -748,5 +855,7 @@ because a checklist contains unchecked merge, release, or cleanup items.
 - Findings log: `tasks/findings-<feature>.md`; evidence: `tasks/evidence-<feature>/`
 - Archive after merge: `tasks/archive/` (planning markdown only, labelled `(done #N)`)
 - Claude lanes: the user-level `demo-verifier` and `task-scribe` agents (not
-  tracked here) plus the built-in `Explore` agent. Codex and Pi run the lanes
-  inline or through Herdr's tester and reviewer roles.
+  tracked here) plus the built-in `Explore` agent; the second read is a new
+  subagent, never a fork. Codex and Pi run the lanes inline or through Herdr's
+  tester and reviewer roles, and the second read as a separate run of their
+  CLI (_Second read_).

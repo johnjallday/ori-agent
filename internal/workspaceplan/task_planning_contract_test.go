@@ -66,6 +66,153 @@ func TestTaskPlanningKeepsCheckpointsNonTerminalWithoutBypassingStops(t *testing
 	}
 }
 
+// protocolSection returns one "## " section of the protocol, its "### "
+// subsections included, with line wrapping flattened: wrapping is not part of
+// the contract.
+func protocolSection(t *testing.T, heading string) string {
+	t.Helper()
+	_, section, ok := strings.Cut(taskPlanningProtocol(t), "\n## "+heading+"\n")
+	if !ok {
+		t.Fatalf("missing protocol section: %s", heading)
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	return strings.Join(strings.Fields(section), " ")
+}
+
+// Every PR a builder opens is read once, before `wt pr`, by a reader with a
+// fresh context. The read stays independent of the builder's account of the
+// work, is never claimed when it did not run, and adds neither a third pause
+// nor a second full gate.
+func TestTaskPlanningSecondReadPrecedesEveryPR(t *testing.T) {
+	section := protocolSection(t, "Second read")
+	for _, required := range []string{
+		"fresh context",
+		"diff against its merge base",
+		"the task list file itself",
+		"the findings log, the test guide and PR body drafts, the evidence folder and commit messages",
+		"findings only",
+		"`0 findings`",
+		"`Real files:`",
+		"whether it can be undone",
+		"The reader edits nothing",
+		"with a test where a test can show it",
+		"list it as open with the reason",
+		"zero is reported as zero",
+		"The full gate still runs once, inside `wt pr`",
+		"adds no pause and no extra full gate",
+		"the same rule holds for Claude, Codex and Pi",
+		"a fork inherits the conversation and is not fresh",
+		"separate fresh pass",
+		"not a second read",
+		"NOT RUN",
+		"never present the PR as read",
+		// Anything committed after the read ships unread unless it says so.
+		"after the acceptance demo and the permission sweep",
+		"is named in `## Second read` as unread",
+		// Saved memory is the one account the harness itself still passes on.
+		"write nothing about the branch's work there before the read",
+		// A limit stops the builder; it is not a reason to open the PR unread.
+		"the early stop under _Continuous execution_, so stop before `wt pr`",
+		"Never start the reader some other way to get past a limit",
+	} {
+		if !strings.Contains(section, required) {
+			t.Errorf("second read is missing %q", required)
+		}
+	}
+
+	// Part 2 holds the template, whose own "## " lines would end a section
+	// cut early, so the standing step is found in the whole protocol.
+	flat := strings.Join(strings.Fields(taskPlanningProtocol(t)), " ")
+	if !strings.Contains(flat, "**The delivery group:** the acceptance demo and complete user journeys; the permission sweep; the _Second read_ of the committed branch") {
+		t.Error("the delivery group's standing steps lost the second read")
+	}
+	lanes := protocolSection(t, "Execution topology and delegation")
+	for _, required := range []string{"**Second read:**", "never run inline"} {
+		if !strings.Contains(lanes, required) {
+			t.Errorf("standard lanes are missing %q", required)
+		}
+	}
+
+	execution := protocolSection(t, "Continuous execution")
+	if !strings.Contains(execution, "There are exactly two planned pauses") {
+		t.Error("continuous execution no longer limits the planned pauses to two")
+	}
+	read := strings.Index(execution, "The second read ran on the committed branch")
+	open := strings.Index(execution, "Then open the PR with `wt pr`")
+	if read < 0 || open < 0 || read > open {
+		t.Error("the PR readiness gate does not require the second read before `wt pr`")
+	}
+	if !strings.Contains(execution, "A NOT RUN read is unresolved") {
+		t.Error("the PR readiness gate could count a NOT RUN second read as a read")
+	}
+	if !strings.Contains(execution, "Any later commit other than its fixes is named as unread") {
+		t.Error("the PR readiness gate lets commits made after the second read pass as read")
+	}
+}
+
+// A person checks a PR by clicking through the running branch on their own
+// Mac. The PR body's three headings are spelled exactly because tools find
+// them by name, and the user-level task-scribe takes the shape of the PR body
+// and the test guide from the passage that names both, so the file names and
+// both phrases stay in one section.
+func TestTaskPlanningPRBodyCarriesWhatAPersonChecksOnTheirMac(t *testing.T) {
+	section := protocolSection(t, "PR body and manual test guide")
+	previous := -1
+	// The numbered list defines the body; the headings appear again in prose.
+	for _, heading := range []string{"1. `## Second read`:", "2. `## Start`:", "3. `## Try on this Mac`:"} {
+		index := strings.Index(section, heading)
+		if index < 0 || index <= previous {
+			t.Errorf("missing or out-of-order PR body heading: %s", heading)
+		}
+		previous = index
+	}
+	for _, required := range []string{
+		"PR body",
+		"manual test guide",
+		"`tasks/pr-body-<feature>.md`",
+		"`tasks/test-guide-<feature>.md`",
+		"keeps its name and place",
+		"word for word as in the PR body",
+		"exactly `Empty` or `On Boarded`",
+		"`Empty` is the branch's default start",
+		"onboarding done, assistant hired, default model set and HQ built",
+		"always for a change to onboarding or hiring itself",
+		"says how to reach the step it changed",
+		"`CLAUDE.md` says how to start a branch",
+		"four or five numbered steps",
+		"most important first",
+		"never fixture names",
+		"an awkward case",
+		"cannot be reached by hand",
+		"never in the Try list",
+	} {
+		if !strings.Contains(section, required) {
+			t.Errorf("PR body and manual test guide are missing %q", required)
+		}
+	}
+	// The six-part guide is replaced, not kept beside the new shape.
+	if strings.Contains(section, "Explicitly out-of-scope behavior") {
+		t.Error("the manual test guide still carries its old six-part structure")
+	}
+	// On Boarded is a named start; the switch that makes it belongs to the
+	// branch-server guidance in CLAUDE.md, so the protocol never names one.
+	if strings.Contains(taskPlanningProtocol(t), "ORI_BRANCH") {
+		t.Error("the protocol names a branch-server switch; point at CLAUDE.md instead")
+	}
+
+	execution := protocolSection(t, "Continuous execution")
+	for _, required := range []string{
+		"the body's three sections filled in",
+		"--body-file tasks/pr-body-<feature>.md",
+		// Replacing the filled body must not lose the Issues `wt done` closes.
+		"Carry over every `Closes #N`, `Fixes #N` or `Resolves #N` line",
+	} {
+		if !strings.Contains(execution, required) {
+			t.Errorf("the PR readiness gate is missing %q", required)
+		}
+	}
+}
+
 func TestTaskPlanningScopesValidationWithoutDeferringRiskChecks(t *testing.T) {
 	protocol := taskPlanningProtocol(t)
 	for _, tc := range []struct {
