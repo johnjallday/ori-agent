@@ -34,7 +34,7 @@ assert original.count(line) == 1
     return n, err'''))
 (run / 'overlay.json').write_text(json.dumps({'Replace': {
     str(reader): str(run / 'reader.go'),
-    str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go')
+    str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go.fixture')
 }}))
 PY
 # wt demo owns the normal build path. Protect it even if startup fails
