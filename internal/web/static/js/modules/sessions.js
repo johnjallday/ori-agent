@@ -14054,6 +14054,8 @@ const sessionManager = {
       entry: (id, body) => call('POST', sessionURL(id, 'entry'), body),
       softwareReview: (id, body) => call('POST', sessionURL(id, 'software-review'), body),
       homeProvider: (id, body) => call('POST', sessionURL(id, 'home-provider'), body),
+      managerReview: (id, body) => call('POST', sessionURL(id, 'manager-review'), body),
+      managerConfirm: (id, body) => call('POST', sessionURL(id, 'manager-confirm'), body),
       janitorReview: (id, body) => call('POST', sessionURL(id, 'janitor-review'), body),
       janitorPrepare: (id, body) => call('POST', sessionURL(id, 'janitor-prepare'), body),
       janitorDefer: (id, body) => call('POST', sessionURL(id, 'janitor-defer'), body)
@@ -15407,7 +15409,7 @@ const sessionManager = {
         initialCandidate: placement.candidate,
         preview: {
           name: build.session.draft.name,
-          blueprintID: 'file-janitor',
+          blueprintID: hireOnly ? 'blank' : 'file-janitor',
           blueprintBuiltin: true
         },
         onCandidate: (token, point) => {
@@ -15911,20 +15913,22 @@ const sessionManager = {
       return;
     const revision = options.revision ?? this.workspaceBuildRevision();
     const current = () => this.workspaceBuildCanApply(build, revision);
-    if ((build.acceptedPreparation || build.preparationUncertain) && !session.preparation) return;
-    if (build.janitorReview && !session.preparation) {
+    const accepted = session.manager_creation || session.preparation;
+    if ((build.acceptedPreparation || build.preparationUncertain) && !accepted) return;
+    if (build.janitorReview && !accepted) {
       build.janitorReview = null;
       build.janitorReviewSequence = (build.janitorReviewSequence || 0) + 1;
     }
     build.session = session;
-    if (session.preparation) {
+    if (accepted) {
       build.acceptedPreparation = true;
       build.janitorReview = {
         state: 'accepted',
-        version: session.preparation.build_version,
-        review_revision: session.preparation.review_revision,
-        monitoring: session.preparation.monitoring,
-        workspace_id: session.preparation.workspace_id
+        version: accepted.build_version,
+        review_revision: accepted.review_digest || accepted.review_revision,
+        inbox_hire_only: Boolean(session.manager_creation || accepted.inbox_hire_only),
+        monitoring: Boolean(accepted.monitoring),
+        workspace_id: accepted.workspace_id
       };
       pane.applySession(session);
       this.syncWorkspaceBuildPresentation();
@@ -17986,6 +17990,10 @@ const sessionManager = {
     this.workspaceBuildApplyDepth += 1;
     let restored = false;
     try {
+      // Blank pre-fills a suggested manager as soon as the plan loads.
+      // restore() deliberately preserves occupied slots, but this suggestion
+      // must not replace the placement's saved choice (including a clear).
+      if (this.isFolderManagerBuild(build?.session)) api.clearRoleFill(draft, 'manager');
       restored = api.restore(draft, teamState);
     } finally {
       this.workspaceBuildApplyDepth -= 1;
@@ -18129,6 +18137,11 @@ const sessionManager = {
       const value = payload[key];
       if (value === undefined || value === null || value === '') continue;
       draft[key] = value;
+    }
+    // A manager link has a goal, not Blank's optional first-work setup.
+    if (this.isFolderManagerBuild(this.workspaceBuild?.session)) {
+      delete draft.workspace_bootstrap;
+      delete draft.workspace_preset;
     }
     // The picker's initial Blank is not a decision. Keep it absent from an
     // undecided assisted draft so a partial answer/resume never promotes it.
@@ -19705,8 +19718,23 @@ const sessionManager = {
     await this.createFolder();
   },
 
+  // New assistant placements use the ordinary creation journal. Only a
+  // legacy draft or explicit Filing blueprint may call preparation routes.
+  isFolderManagerBuild(session) {
+    return Boolean(session?.placement_source && (session.draft?.blank || session.manager_creation));
+  },
+
+  readPlacementReview(session, body) {
+    const api = this.workspaceBuildApi();
+    return this.isFolderManagerBuild(session)
+      ? api.managerReview(session.id, body)
+      : api.janitorReview(session.id, body);
+  },
+
   workspaceBuildPreparationEligible() {
     const build = this.workspaceBuild;
+    if (this.isFolderManagerBuild(build?.session))
+      return Boolean(build.acceptedPreparation || build.session.folder);
     return Boolean(
       build?.acceptedPreparation ||
       (build?.session?.folder &&
@@ -19760,8 +19788,9 @@ const sessionManager = {
       return false;
     const draft = this.workspaceBuildDraftBody(true).draft;
     return (
-      !draft.blank &&
-      ['file-janitor', 'downloads-janitor'].includes(draft.template_id) &&
+      (this.isFolderManagerBuild(build.session)
+        ? draft.blank && !draft.template_id
+        : !draft.blank && ['file-janitor', 'downloads-janitor'].includes(draft.template_id)) &&
       !this.workspaceBuildGateProblem()
     );
   },
@@ -19837,7 +19866,7 @@ const sessionManager = {
       )
         return;
       request.key = this.workspaceBuildPreparationKey();
-      const result = await this.workspaceBuildApi().janitorReview(build.session.id, {
+      const result = await this.readPlacementReview(build.session, {
         version: build.session.version,
         monitoring: Boolean(build.janitorMonitoring)
       });
@@ -19962,6 +19991,7 @@ const sessionManager = {
     const placement = build.placement;
     const outcome = review?.outcome;
     placement.recoveryRoute =
+      !review?.inbox_hire_only &&
       outcome?.workspace_id === review?.workspace_id &&
       typeof outcome?.folder_slug === 'string' &&
       /^[a-z0-9][a-z0-9-]*$/.test(outcome.folder_slug)
@@ -19981,7 +20011,11 @@ const sessionManager = {
         'The saved result could not be verified. Read its status again; do not create another workspace.';
       return false;
     }
-    if (!placement.result && placement.candidate) placement.positionFailed = true;
+    if (review.position_saved !== undefined) {
+      placement.candidate = review.position || null;
+      placement.positionFailed = Boolean(review.position && !review.position_saved);
+      if (review.position && review.position_saved) void window.OriWorkspaceMap?.refreshLayout?.();
+    } else if (!placement.result && placement.candidate) placement.positionFailed = true;
     placement.workspaceID = proven.id;
     placement.result = proven.receipt;
     placement.route = proven.route;
@@ -20004,7 +20038,7 @@ const sessionManager = {
     build.preparationReading = true;
     this.syncWorkspaceBuildPresentation();
     try {
-      const result = await this.workspaceBuildApi().janitorReview(build.session.id, {
+      const result = await this.readPlacementReview(build.session, {
         version: review.version,
         monitoring: Boolean(review.monitoring)
       });
@@ -20092,7 +20126,11 @@ const sessionManager = {
     };
     let refusedBeforeAcceptance = false;
     try {
-      const result = await this.workspaceBuildApi().janitorPrepare(build.session.id, request);
+      const manager = this.isFolderManagerBuild(build.session);
+      if (manager && build.placement?.candidate) request.position = build.placement.candidate;
+      const result = manager
+        ? await this.workspaceBuildApi().managerConfirm(build.session.id, request)
+        : await this.workspaceBuildApi().janitorPrepare(build.session.id, request);
       if (this.workspaceBuild !== build) return;
       if (!result?.ok) {
         const details = result?.body?.details || result?.body?.error?.details || {};
@@ -20130,7 +20168,15 @@ const sessionManager = {
         placement.members = result.body.outcome?.members;
         placement.result = receipt;
         placement.route = route;
-        if (placement.candidate) {
+        if (manager) {
+          // The host saved the position before responding, so losing this
+          // response cannot strand the workspace at an automatic position.
+          placement.candidate = result.body.position || null;
+          placement.positionFailed = Boolean(placement.candidate && !result.body.position_saved);
+          window.OriWorkspaceMap?.endPlacement?.(placement.token);
+          if (placement.candidate && !placement.positionFailed)
+            void window.OriWorkspaceMap?.refreshLayout?.();
+        } else if (placement.candidate) {
           placement.saving = true;
           let position;
           try {
@@ -20173,7 +20219,7 @@ const sessionManager = {
       // A lost response may have committed. Read the current build review;
       // never retry ordinary POST /workspaces or guess from a display name.
       try {
-        const recovered = await this.workspaceBuildApi().janitorReview(build.session.id, {
+        const recovered = await this.readPlacementReview(build.session, {
           version: request.version,
           monitoring: request.monitoring
         });

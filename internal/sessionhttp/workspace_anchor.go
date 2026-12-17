@@ -215,6 +215,9 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 	unlock := projectconnection.LockAttachCommit()
 	defer unlock()
 	path := req.AnchorPath
+	if op := creationOperationFrom(ctx); op != nil && op.manager != nil && managerRootDigest(path) != op.manager.rootDigest {
+		return anchorError("folder_review_changed", "The selected folder changed. Choose it again.", http.StatusConflict)
+	}
 	if check, ok := ctx.Value(desktopAnchorCheck{}).(func() bool); ok && !check() {
 		return anchorError("folder_review_changed", "Desktop changed. Review the folder again.", http.StatusConflict)
 	}

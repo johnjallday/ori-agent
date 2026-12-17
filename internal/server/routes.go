@@ -2095,6 +2095,11 @@ func (s *Server) handleWorkspaceAPI(w http.ResponseWriter, r *http.Request) {
 	// don't get misrouted to the notes handler and rejected as "Invalid path".
 	trimmed := strings.TrimPrefix(path, "/api/workspaces/")
 	parts := strings.Split(trimmed, "/")
+	// A missing optional handler must not fall through to workspace CRUD.
+	if len(parts) >= 2 && (parts[1] == "file-janitor" || parts[1] == "downloads-janitor") && s.Handlers.FileJanitor == nil {
+		http.NotFound(w, r)
+		return
+	}
 	if len(parts) >= 2 && parts[1] == "notes" {
 		s.Handlers.Session.HandleWorkspaceNotes(w, r)
 		return

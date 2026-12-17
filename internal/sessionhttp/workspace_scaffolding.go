@@ -30,7 +30,7 @@ var anchorFolderReadTools = [...]string{
 // provisionAnchoredScaffolding prepares the complete portable shape before the
 // first record write. FileStore sees the anchor on its first Save and therefore
 // creates only the sidecar, not managed files/ or notes/ directories.
-func provisionAnchoredScaffolding(ws *session.Workspace, path string) error {
+func provisionAnchoredScaffolding(ws *session.Workspace, path string, linkOnly bool) error {
 	// The hybrid store normally allocates this during CreateWorkspace, but the
 	// complete anchor reference must already name its owner at that first write.
 	if ws.ID == "" {
@@ -51,9 +51,9 @@ func provisionAnchoredScaffolding(ws *session.Workspace, path string) error {
 		AllowedTools:      append([]string(nil), anchorFolderReadTools[:]...),
 		CreatedAt:         now, UpdatedAt: now,
 	}
-	// Quick setup records an anchor, not a grant. Even the very first
-	// primary row and sidecar must be inert, including across migration.
-	if _, quick := ws.SharedData[everydayRootKey]; quick {
+	// Quick setup and manager hires record an anchor, not a grant. Even the
+	// very first primary row and sidecar must be inert, including across migration.
+	if _, quick := ws.SharedData[everydayRootKey]; quick || linkOnly {
 		binding.Enabled = false
 		binding.ExplicitAccess = true
 	}

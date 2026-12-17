@@ -852,9 +852,7 @@ function inboxConfirmView(offer, base, subject) {
   const lines = globalThis.OriFolderRecognitionLines;
   return {
     ...base,
-    headline: hire
-      ? hire.headline
-      : segments([{ text: subject }, ' can have its own workspace.']),
+    headline: hire ? hire.headline : segments([{ text: subject }, ' can have its own workspace.']),
     question: run
       ? run.question
       : hasPlan

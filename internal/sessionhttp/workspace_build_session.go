@@ -23,6 +23,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/personalhq"
 	"github.com/johnjallday/ori-agent/internal/session"
 	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspacemap"
 )
 
 // Build with your assistant: the Personal Assistant fills the Create
@@ -50,8 +51,9 @@ type WorkspaceBuildStore interface {
 
 // WorkspaceBuildDeps is what build sessions need from the server.
 type WorkspaceBuildDeps struct {
-	Store     WorkspaceBuildStore
-	Placement WorkspaceBuildPlacement
+	Store        WorkspaceBuildStore
+	Placement    WorkspaceBuildPlacement
+	WorkspaceMap func() *workspacemap.Service
 	// Assistant reads the Personal Assistant relationship (GET
 	// /api/personal-assistant's projection).
 	Assistant func(ctx context.Context, userID string) (*personalassistant.Projection, error)
@@ -214,6 +216,10 @@ func (h *Handler) handleWorkspaceBuildSessions(w http.ResponseWriter, r *http.Re
 		}
 		// Preparation instead takes buildPreparationMu before its source lease.
 		switch {
+		case action == "manager-review" || action == "manager-confirm":
+			if orihttp.RequireMethod(w, r, http.MethodPost) {
+				h.postFolderManager(w, r, id, action == "manager-confirm")
+			}
 		case action == "janitor-defer" && r.Method == http.MethodPost:
 			h.deferWorkspaceBuildPreparation(w, r, id)
 		case action == "janitor-defer":

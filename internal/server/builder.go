@@ -481,6 +481,7 @@ type ServerBuilder struct {
 	// Daily Brief configuration, generation, and scheduling
 	dailyBriefService     *dailybrief.Service
 	dailyBriefHandler     *dailybriefhttp.Handler
+	newFileJanitor        func(*filejanitor.Store, filejanitor.WorkspaceStore) *filejanitor.Service
 	fileJanitorHandler    *filejanitorhttp.Handler
 	fileJanitorService    *filejanitor.Service
 	fileJanitorAutomation *filejanitor.Automation
@@ -583,10 +584,11 @@ func NewServerBuilderWithResetLease(lease *resetstate.Lease) (*ServerBuilder, er
 		return nil, err
 	}
 	return &ServerBuilder{
-		desktopOpener: desktopOpener,
-		resetWork:     resetWork,
-		resetLease:    lease,
-		resetPolicy:   resetPolicy,
+		newFileJanitor: filejanitor.NewService,
+		desktopOpener:  desktopOpener,
+		resetWork:      resetWork,
+		resetLease:     lease,
+		resetPolicy:    resetPolicy,
 		server: &Server{
 			Core:          &CoreSystemFacade{},
 			Storage:       &StorageSystemFacade{},

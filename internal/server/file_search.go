@@ -64,6 +64,9 @@ func (b *ServerBuilder) initializeFileSearch() {
 		Native:              filesearch.HostNativeSearch(),
 		ResolveAgent:        b.resolveSearchRecipient,
 		Filing: func(ctx context.Context, owner string, m filesearch.WorkspaceMatch, path, term string) ([]filesearch.HistoryEvent, error) {
+			if b.fileJanitorService == nil {
+				return nil, filesearch.ErrUnavailable
+			}
 			lookup, err := b.fileJanitorService.LookupLinkedHistory(ctx, owner, m.ID, m.Link, path, term)
 			if err != nil {
 				return nil, filesearch.ErrUnavailable

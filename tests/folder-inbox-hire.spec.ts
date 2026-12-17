@@ -31,9 +31,9 @@ async function attach(page: Page, name: string, entry = '/') {
   await openFolderAttach(page);
   await panel(page).locator('.personal-assistant-panel__chip', { hasText: name }).first().click();
 }
-async function expectCurator(page: Page, name: string) {
+async function expectManager(page: Page, name: string) {
   await expect(panel(page).locator('.folder-visual__source h4')).toHaveText(name);
-  await expect(panel(page).locator('.folder-visual__agent strong')).toHaveText('File Curator');
+  await expect(panel(page).locator('.folder-visual__agent strong')).toHaveText(`${name} Manager`);
 }
 async function hire(page: Page) {
   const count = (await get(page, '/api/workspaces')).folders.length;
@@ -47,7 +47,7 @@ async function hire(page: Page) {
   await expect(review.getByRole('checkbox')).toHaveCount(0);
   expect((await get(page, '/api/workspaces')).folders.length).toBe(count);
   const posted = page.waitForResponse(
-    r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/janitor-prepare')
+    r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/manager-confirm')
   );
   await confirm.click();
   const response = await posted;
@@ -69,7 +69,7 @@ test.beforeEach(async ({ page }) => {
 test('Home and composer show the reviewed hire without installing Filing', async ({ page }) => {
   for (const entry of ['/', '/agents']) {
     await attach(page, 'Downloads', entry);
-    await expectCurator(page, 'Downloads');
+    await expectManager(page, 'Downloads');
     await expect(panel(page).getByLabel(/Also watch this folder/)).not.toBeVisible();
     await expect(
       panel(page).getByRole('button', { name: 'Review setup', exact: true })
@@ -94,7 +94,7 @@ test('hire, reload and review are inert; only Build grants Filing and scans the 
   const original = names.map(n => readFileSync(join(root, n)));
   expect(names.length).toBe(25);
   await attach(page, 'Downloads');
-  await expectCurator(page, 'Downloads');
+  await expectManager(page, 'Downloads');
   const { review, id } = await hire(page);
   const status = async () => (await get(page, `/api/workspaces/${id}/file-janitor`)).status;
   expect((await status()).applies).toBe(false);
@@ -106,7 +106,7 @@ test('hire, reload and review are inert; only Build grants Filing and scans the 
   const close = page.locator('#personalAssistantClose');
   if (await close.isVisible()) await close.click();
   await expect(page.locator('.filing-station-plot')).toHaveText('25');
-  await page.getByRole('button', { name: 'Review station build', exact: true }).click();
+  await page.getByRole('button', { name: 'Build a Filing station', exact: true }).click();
   const card = page.getByRole('dialog', { name: 'Filing', exact: true });
   await expect(
     card.getByRole('heading', { name: 'Build a Filing station for Downloads' })
@@ -126,42 +126,52 @@ test('hire, reload and review are inert; only Build grants Filing and scans the 
   );
   expect(readdirSync(root).sort()).toEqual(names);
   expect(names.map(n => readFileSync(join(root, n)))).toEqual(original);
+  // Reopen an installed station through its canonical and compatible APIs.
+  const api = `/api/workspaces/${id}`;
+  const saved = (await get(page, `${api}/file-janitor/setup-review`)).review;
+  expect(saved.state).toBe('prepared');
+  expect(saved.result.eligible_count).toBe(25);
+  const pause = await page.request.post(`${api}/downloads-janitor/pause`, { data: { paused: true } });
+  expect(pause.ok(), await pause.text()).toBeTruthy();
+  expect((await status()).settings.paused).toBe(true);
+  const batches = await get(page, `${api}/file-janitor/batches?summary_only=true`);
+  expect(batches.batches.map((batch: { id: string }) => batch.id)).toEqual([saved.result.batch_id]);
 });
 
-test('a mixed folder shows the reason for its lead; swapping to the Curator creates nothing', async ({
+test('a mixed folder shows the reason for its lead; swapping to the manager creates nothing', async ({
   page
 }) => {
   const count = (await get(page, '/api/workspaces')).folders.length;
   await attach(page, 'Desktop');
   const card = panel(page);
-  const swap = card.getByText('Or: hire File Curator to tidy the loose files instead');
+  const swap = card.getByText('Or: hire a manager for the whole folder instead');
   await expect(swap).toBeVisible();
   await card.locator('#personalAssistantFolderLeadWhy summary').click();
   await expect(card.locator('#personalAssistantFolderLeadReason')).toContainText(
     /5 loose files of 5 kinds sit beside a Go module/
   );
   await swap.click();
-  await expectCurator(page, 'Desktop');
+  await expectManager(page, 'Desktop');
   await card.getByRole('button', { name: /Keep chatting/ }).click();
   await attach(page, 'Documents');
-  await expectCurator(page, 'Documents');
+  await expectManager(page, 'Documents');
   await card.getByText('Or: hire Development Assistant for widget instead').click();
   await expect(card.getByText(/widget looks like a Go module/)).toBeVisible();
-  await card.getByText('Or: hire File Curator to tidy the loose files instead').click();
-  await expectCurator(page, 'Documents');
+  await card.getByText('Or: hire a manager for the whole folder instead').click();
+  await expectManager(page, 'Documents');
   expect((await get(page, '/api/workspaces')).folders.length).toBe(count);
   await card.getByRole('button', { name: /Keep chatting/ }).click();
 });
 
-test('a second hire assigns the saved Curator and keeps new shelves untouched', async ({
+test('a second hire suggests its own manager and keeps new shelves untouched', async ({
   page
 }) => {
   const root = join(home, 'Documents');
   mkdirSync(join(root, 'Invoices'), { mode: 0o750 });
   const names = readdirSync(root).sort();
   await attach(page, 'Documents');
-  await expectCurator(page, 'Documents');
-  await expect(panel(page).locator('.folder-visual__agent')).toContainText('Already hired');
+  await expectManager(page, 'Documents');
+  await expect(panel(page).locator('.folder-visual__agent')).not.toContainText('Already hired');
   const { review, id } = await hire(page);
   await review.getByRole('button', { name: 'Close', exact: true }).click();
   expect((await get(page, `/api/workspaces/${id}/file-janitor`)).status.applies).toBe(false);

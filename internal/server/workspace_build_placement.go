@@ -32,11 +32,15 @@ func (p inboxBuildPlacement) Acquire(ctx context.Context, owner string, build pe
 // browser receipt or the default source plan. It records facts only: no first
 // task, provider call, scan, dossier production or attachment selection.
 func (p inboxBuildPlacement) RecordPreparedOutcome(ctx context.Context, owner string, build personalassistant.WorkspaceBuildSession, observed sessionhttp.WorkspaceBuildPreparationObservation) error {
-	if p.builder == nil || p.builder.personalAssistantFolderDigest == nil || build.Preparation == nil || observed.WorkspaceID != build.Preparation.WorkspaceID || observed.FolderSlug == "" {
+	if p.builder == nil || p.builder.personalAssistantFolderDigest == nil || observed.FolderSlug == "" || (build.Preparation == nil && build.ManagerCreation == nil) {
+		return personalassistant.ErrFolderWorkspaceRefused
+	}
+	if (build.Preparation != nil && observed.WorkspaceID != build.Preparation.WorkspaceID) ||
+		(build.ManagerCreation != nil && observed.WorkspaceID != build.ManagerCreation.WorkspaceID) {
 		return personalassistant.ErrFolderWorkspaceRefused
 	}
 	route := "/workspaces/" + url.PathEscape(observed.FolderSlug)
-	if build.Preparation.InboxHireOnly {
+	if build.ManagerCreation != nil || build.Preparation.InboxHireOnly {
 		if observed.State != "hired" || observed.Preparation != nil || len(observed.Members) != 1 {
 			return personalassistant.ErrFolderWorkspaceRefused
 		}

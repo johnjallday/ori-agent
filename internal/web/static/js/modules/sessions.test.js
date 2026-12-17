@@ -8393,6 +8393,59 @@ function observedPreparation() {
   };
 }
 
+test('a manager placement recovers a lost reply from its ordinary journal, not Filing', async () => {
+  const { manager } = loadBuildWizard();
+  const build = manager.workspaceBuild;
+  const position = { x: 420, y: 192 };
+  const revision = 'a'.repeat(64);
+  build.session = { id: 'bound-build', placement_source: {}, draft: { blank: true } };
+  build.placement = { candidate: position };
+  build.janitorReview = { version: 4, review_revision: revision, inbox_hire_only: true };
+  manager.workspaceBuildPreparationCurrent = () => true;
+  manager.syncWorkspaceBuildPresentation = () => {};
+  manager.workspaceBuildPane = () => ({ setBusy() {} });
+  manager.notifyWorkspacesChanged = () => {};
+  const calls = [];
+  manager.workspaceBuildTransport = {
+    managerConfirm: async (id, request) => {
+      calls.push([id, request.position]);
+      throw new Error('Lost reply');
+    },
+    managerReview: async id => {
+      calls.push([id]);
+      return {
+        ok: true,
+        body: {
+          review: {
+            state: 'accepted',
+            version: 4,
+            review_revision: revision,
+            inbox_hire_only: true,
+            workspace_id: 'original',
+            position,
+            position_saved: true,
+            outcome: {
+              state: 'hired',
+              workspace_id: 'original',
+              folder_slug: 'papers',
+              members: ['Paper Manager']
+            }
+          }
+        }
+      };
+    }
+  };
+  await manager.confirmWorkspaceBuildPreparation();
+  assert.deepEqual(calls, [['bound-build', position], ['bound-build']]);
+  assert.equal(build.placement.workspaceID, 'original');
+  assert.equal(build.placement.positionFailed, false);
+  assert.equal(build.placement.route, '/workspaces/papers?mode=map');
+  assert.equal(build.placement.recoveryRoute, '');
+  build.session = { ...build.session, draft: { name: 'papers' }, manager_creation: {} };
+  await manager.readInboxWorkspacePreparation(build);
+  assert.deepEqual(calls[2], ['bound-build']);
+});
+
 test('a lost placement confirmation reads its real result without replaying setup or saving layout', async () => {
   const { manager } = loadBuildWizard();
   manager.workspaceBuildPreparationCurrent = () => true;

@@ -16,6 +16,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
 	"github.com/johnjallday/ori-agent/internal/store"
+	"github.com/johnjallday/ori-agent/internal/workspacemap"
 )
 
 var (
@@ -55,8 +56,9 @@ func (b *ServerBuilder) wireWorkspaceBuild(knowledge *personalassistant.Knowledg
 	buildStore := personalassistant.NewWorkspaceBuildStore(knowledge)
 	b.workspaceBuildStore = buildStore
 	deps := sessionhttp.WorkspaceBuildDeps{
-		Store:     buildStore,
-		Assistant: b.personalAssistantService.Get,
+		Store:        buildStore,
+		Assistant:    b.personalAssistantService.Get,
+		WorkspaceMap: func() *workspacemap.Service { return b.workspaceMapService },
 		FileJanitor: func() (*filejanitor.Service, filejanitor.PreparationAutomation) {
 			return b.fileJanitorService, b.fileJanitorAutomation
 		},

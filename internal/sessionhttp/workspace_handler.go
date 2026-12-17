@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/johnjallday/ori-agent/internal/agentappearance"
 	"github.com/johnjallday/ori-agent/internal/grouprequirements"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -874,7 +875,13 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	// A reviewed inbox build uses the server-held folder, never a browser path
 	// or an inferred binding. Other folder-setup profiles keep their shape.
-	if buildFolderPlan != nil && templateResolved && resolvedTemplate.Builtin && isReviewedJanitorBlueprint(resolvedTemplate.ID) {
+	operation := creationOperationFrom(r.Context())
+	managerHire := operation != nil && operation.manager != nil
+	if managerHire && (buildFolderPlan == nil || buildFolderPlan.root != operation.manager.root) {
+		respondCreateWorkspaceAttachError(w, errBuildFolderLost)
+		return
+	}
+	if buildFolderPlan != nil && (managerHire || (templateResolved && resolvedTemplate.Builtin && isReviewedJanitorBlueprint(resolvedTemplate.ID))) {
 		req.AnchorPath = buildFolderPlan.root
 	}
 	if strings.TrimSpace(req.AnchorPath) != "" {
@@ -1111,7 +1118,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			ws.ID, ws.OwnerUserID = quick.id, quick.owner
 			ws.SharedData[everydayRootKey] = quick.folder.identity
 		}
-		if err := provisionAnchoredScaffolding(ws, req.AnchorPath); err != nil {
+		if err := provisionAnchoredScaffolding(ws, req.AnchorPath, managerHire); err != nil {
 			_ = orihttp.RespondInternalError(w, "Failed to prepare the anchored workspace")
 			return
 		}
@@ -1263,7 +1270,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			assistantSetupCreation.FolderReferenceID = buildFolderPlan.referenceID
 		}
 	}
-	if inboxHire {
+	if managerHire {
+		assistantSetupCreation = &agentworkspace.AssistantSetupCreation{RunID: req.BuildSessionID, OperationID: operation.ID, ReviewDigest: operation.Digest, FolderReferenceID: workspaceAnchorDirectoryID(ws)}
+	}
+	if inboxHire || managerHire {
 		assistantSetupCreation.InboxWitness = buildFolderPlan.stationWitness
 		assistantSetupCreation.InboxPile = buildFolderPlan.pile
 		if err := h.recordInboxHire(ws.ID, assistantSetupCreation); err != nil {
@@ -1271,7 +1281,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if capabilityWarning := h.persistCreateWorkspaceTemplateProvenance(ws.ID, resolvedTemplate, templateResolved, seed, assistantSetupCreation, groupSnapshot); capabilityWarning != "" {
+	if capabilityWarning := h.persistCreateWorkspaceTemplateProvenance(ws.ID, resolvedTemplate, templateResolved && !managerHire, seed, assistantSetupCreation, groupSnapshot); capabilityWarning != "" {
 		if prov.projectWarning == "" {
 			prov.projectWarning = capabilityWarning
 		} else {
@@ -1907,7 +1917,7 @@ func (h *Handler) provisionCreateWorkspaceFolder(ctx context.Context, w http.Res
 	switch {
 	case tc.wantsProject:
 		out.projectWarning, out.attachErr = h.applyCreateWorkspaceTemplate(ctx, req, ws, folderWS, folderPath, tc)
-	case tc.buildFolder != nil:
+	case tc.buildFolder != nil && !folderWS.IsAnchored():
 		// Blank: no scaffold and no tool step, so the folder attached in the
 		// build conversation is linked here.
 		out.attachErr = h.recordCreateWorkspaceBuildFolder(ctx, ws, folderWS, folderPath, tc.buildFolder)

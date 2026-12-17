@@ -207,6 +207,21 @@ func (h *Handler) acquirePlacementBuild(w http.ResponseWriter, r *http.Request, 
 		}
 		return h.acquireCreationBuild(w, r, owner, id)
 	}
+	if build.Draft.Blank || build.ManagerCreation != nil {
+		if action == "janitor-prepare" || action == "janitor-review" || action == "janitor-defer" {
+			respondPlacementError(w, errors.New("not a Filing build"))
+			return nil, false
+		}
+		// Ordinary SQL acceptance fences edits even if the subsequent build
+		// write failed. Cancellation also races confirmation through this gate.
+		if action == "abandon" {
+			return h.acquireCreationBuild(w, r, owner, id)
+		}
+		if err := h.checkUnacceptedCreationBuild(r.Context(), owner, id); err != nil {
+			respondPlacementError(w, err)
+			return nil, false
+		}
+	}
 	// Owner-scoped cancellation creates nothing and must remain reachable
 	// after source detach/expiry. The abandon handler still refuses acceptance.
 	if action == "abandon" {
@@ -215,7 +230,7 @@ func (h *Handler) acquirePlacementBuild(w http.ResponseWriter, r *http.Request, 
 	switch action {
 	case "draft", "folder", "detach", "abandon", "pause", "janitor-review", "janitor-prepare", "janitor-defer":
 	default:
-		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"code": "placement_only", "error": "This proposal uses reviewed Filing setup, not inference or another setup engine."})
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"code": "placement_only", "error": "This proposal uses the reviewed folder draft, not inference or another setup engine."})
 		return nil, false
 	}
 	if h.workspaceBuild.Placement == nil {

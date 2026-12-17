@@ -393,7 +393,7 @@ func TestAnchorRebaseAndBackfillPreserveExternalAccess(t *testing.T) {
 	h, _, _, cleanup := templateTestEnv(t)
 	defer cleanup()
 	ws := &session.Workspace{ID: "anchored", Name: "Inbox", FolderSlug: "inbox"}
-	if err := provisionAnchoredScaffolding(ws, canonicalAnchorTestDir(t)); err != nil {
+	if err := provisionAnchoredScaffolding(ws, canonicalAnchorTestDir(t), false); err != nil {
 		t.Fatal(err)
 	}
 	// Same names used to trigger the name-keyed rebind to the sidecar.

@@ -34,7 +34,7 @@ func saveEditedInbox(t *testing.T, f *draftServerFixture, build map[string]any, 
 
 func reviewEditedInbox(t *testing.T, f *draftServerFixture, build map[string]any, monitoring bool) map[string]any {
 	t.Helper()
-	status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+build["id"].(string)+"/janitor-review", map[string]any{"version": build["version"], "monitoring": monitoring})
+	status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+build["id"].(string)+"/manager-review", map[string]any{"version": build["version"], "monitoring": monitoring})
 	if status != http.StatusOK {
 		t.Fatalf("review: %d %v", status, response)
 	}
@@ -58,7 +58,7 @@ func TestInboxPlacementEditing_ActualAlternateTeamAndGoalAreCreatedOnlyAfterRevi
 			build, root := seedEditableInbox(t, f)
 			draft := build["draft"].(map[string]any)
 			draft["name"], draft["mission"] = "Edited inbox", "  음악 — exact\ninterior whitespace  "
-			role := map[string]any{"role_id": "file-curator", "mode": mode, "name": selected}
+			role := map[string]any{"role_id": "manager", "mode": mode, "name": selected}
 			if mode == "create" {
 				role["system_prompt"] = "My draft instructions."
 			}
@@ -77,7 +77,7 @@ func TestInboxPlacementEditing_ActualAlternateTeamAndGoalAreCreatedOnlyAfterRevi
 			if _, err := os.Stat(filepath.Join(root, "Filed")); !os.IsNotExist(err) {
 				t.Fatal("editing granted the folder")
 			}
-			status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+build["id"].(string)+"/janitor-prepare", map[string]any{"version": build["version"], "monitoring": false, "review_revision": review["review_revision"]})
+			status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+build["id"].(string)+"/manager-confirm", map[string]any{"version": build["version"], "monitoring": false, "review_revision": review["review_revision"]})
 			if status != http.StatusOK {
 				t.Fatalf("prepare: %d %v", status, response)
 			}
@@ -126,14 +126,14 @@ func TestInboxPlacementEditing_RemovedSavedAgentInvalidatesFinalConsentWithoutWr
 		t.Fatal(err)
 	}
 	build, root := seedEditableInbox(t, f)
-	build["draft"].(map[string]any)["role_staffing"] = []any{map[string]any{"role_id": "file-curator", "mode": "assign", "name": "Archive Expert"}}
+	build["draft"].(map[string]any)["role_staffing"] = []any{map[string]any{"role_id": "manager", "mode": "assign", "name": "Archive Expert"}}
 	build = saveEditedInbox(t, f, build, false)
 	review := reviewEditedInbox(t, f, build, false)
 	if err := f.builder.st.DeleteAgent("Archive Expert"); err != nil {
 		t.Fatal(err)
 	}
 	before, profiles := len(f.builder.workspaceFileStore.CachedWorkspaces()), len(f.builder.st.ListAgents())
-	status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+build["id"].(string)+"/janitor-prepare", map[string]any{"version": build["version"], "monitoring": false, "review_revision": review["review_revision"]})
+	status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+build["id"].(string)+"/manager-confirm", map[string]any{"version": build["version"], "monitoring": false, "review_revision": review["review_revision"]})
 	if status < 400 {
 		t.Fatalf("removed profile confirmed: %d %v", status, response)
 	}
@@ -185,7 +185,7 @@ func TestInboxPlacementEditing_TrustedReplacementDoesNotEnableMonitoringOrAccept
 			t.Fatalf("replace: %d %v", status, response)
 		}
 		build = response["session"].(map[string]any)
-		if build["placement_monitoring"] == true || build["folder_path"] != canonicalFolderPath(t, currentPath) || build["proposal"] != nil || build["draft"].(map[string]any)["template_id"] != "file-janitor" {
+		if build["placement_monitoring"] == true || build["folder_path"] != canonicalFolderPath(t, currentPath) || build["proposal"] != nil || build["draft"].(map[string]any)["blank"] != true {
 			t.Fatalf("replacement changed intent: %v", build)
 		}
 		observation := build["folder"].(map[string]any)["observation"].(map[string]any)
@@ -195,7 +195,7 @@ func TestInboxPlacementEditing_TrustedReplacementDoesNotEnableMonitoringOrAccept
 		initial = observation["id"]
 		reviewEditedInbox(t, f, build, false)
 	}
-	status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-prepare", map[string]any{"version": oldReview["version"], "monitoring": false, "review_revision": oldReview["review_revision"]})
+	status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-confirm", map[string]any{"version": oldReview["version"], "monitoring": false, "review_revision": oldReview["review_revision"]})
 	if status != http.StatusConflict {
 		t.Fatalf("old folder/mode review accepted: %d %v", status, response)
 	}
@@ -227,7 +227,7 @@ func TestInboxPlacementEditing_TrustedReplacementDoesNotEnableMonitoringOrAccept
 	if err := os.Mkdir(currentPath, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-review", map[string]any{"version": build["version"], "monitoring": false}); status < 400 {
+	if status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-review", map[string]any{"version": build["version"], "monitoring": false}); status < 400 {
 		t.Fatalf("replacement root revived authority: %d %v", status, response)
 	}
 	if len(f.builder.workspaceFileStore.CachedWorkspaces()) != before || len(f.builder.st.ListAgents()) != profiles {
@@ -295,6 +295,9 @@ func TestInboxPlacementEditing_AlreadyOwnedAndOverlappingFoldersDoNotReplaceTheD
 		t.Fatal(err)
 	}
 	before, profiles := len(f.builder.workspaceFileStore.CachedWorkspaces()), len(f.builder.st.ListAgents())
+	// Stopping the live service must not erase an existing durable claim.
+	service := f.builder.fileJanitorService
+	f.builder.fileJanitorService = nil
 	for _, candidate := range []string{root, filepath.Join(root, "nested"), filepath.Dir(root)} {
 		status, selection := f.call(t, http.MethodPost, "http://localhost/api/folder-picker/select-path", map[string]any{"path": candidate})
 		if status != http.StatusOK {
@@ -316,7 +319,7 @@ func TestInboxPlacementEditing_AlreadyOwnedAndOverlappingFoldersDoNotReplaceTheD
 	if _, err := os.Stat(filepath.Join(source, "Filed")); !os.IsNotExist(err) {
 		t.Fatal("editing granted the original folder")
 	}
-	batches, err := f.builder.fileJanitorService.ListBatches(existing.ID)
+	batches, err := service.ListBatches(existing.ID)
 	if err != nil || len(batches) != 0 {
 		t.Fatalf("editing ran a scan: %v %v", batches, err)
 	}
@@ -336,10 +339,10 @@ func TestInboxPlacementEditing_UnsupportedRoleConfigurationCannotBePrepared(t *t
 			case "extra-agent":
 				draft["existing_agent_names"] = []string{"Atlas"}
 			case "assigned-config":
-				draft["role_staffing"] = []any{map[string]any{"role_id": "file-curator", "mode": "assign", "name": "Atlas", "system_prompt": "Do not change saved settings"}}
+				draft["role_staffing"] = []any{map[string]any{"role_id": "manager", "mode": "assign", "name": "Atlas", "system_prompt": "Do not change saved settings"}}
 			}
 			build = saveEditedInbox(t, f, build, false)
-			status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+build["id"].(string)+"/janitor-review", map[string]any{"version": build["version"], "monitoring": false})
+			status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+build["id"].(string)+"/manager-review", map[string]any{"version": build["version"], "monitoring": false})
 			if status < 400 {
 				t.Fatalf("unsupported team reviewed: %d %v", status, response)
 			}
