@@ -2,6 +2,7 @@ package awayreview
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -134,15 +135,17 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 	var done chan error
 	var cancel context.CancelFunc
 	var release func()
-	stop := func() {
-		if done != nil {
-			cancel()
-			<-done
-			release()
-			done = nil
+	stop := func() error {
+		if done == nil {
+			return nil
 		}
+		cancel()
+		err := <-done // Join the canceled read before releasing the reset permit.
+		release()
+		done = nil
+		return err
 	}
-	defer stop()
+	defer func() { _ = stop() }()
 	block := "Checking this Mac."
 	for {
 		select {
@@ -189,7 +192,10 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 		}
 		if reason != "" {
 			w.set("waiting", reason)
-			stop()
+			if err := stop(); err != nil && !errors.Is(err, context.Canceled) {
+				w.set("paused", "Review interrupted. Check access and resume.")
+				return
+			}
 			continue
 		}
 		if done == nil && s.review != nil {

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -17,11 +17,7 @@ const originals = {
 };
 
 test.skip(!sandbox, 'requires a fresh split-profile wt demo');
-test('Heading out asks once for exact scope; no weather or review on cancel', async ({
-  page,
-  request,
-  baseURL
-}) => {
+test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
   test.setTimeout(90000);
   expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
   expect(await realpath(sandbox!)).toBe(sandbox);
@@ -49,9 +45,100 @@ test('Heading out asks once for exact scope; no weather or review on cancel', as
   const panel = page.locator('#homeHeadingOut');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const shot = async (state: string) => page.screenshot({ path: `${evidence}/${state}.png` });
-  if (step === 'report') {
+  // Optional continuation phases use the dev scripted ticket runner, a
+  // controlled Mac input fixture and the same preserved demo across restart.
+  if (step === 'interrupt' || step === 'resume') {
+    test.setTimeout(240000);
+    await page.goto('/?view=map');
+    await button('Heading out').click();
+    const marker = join(home, 'simulate-return');
+    const changed = 'Contract expires on 2033-10-04.';
+    const contract = join(home, 'Documents', 'Contract.txt');
+    const desktop = join(home, 'Desktop');
+    const wait = async (state: string) =>
+      expect
+        .poll(async () => (await view()).state, { timeout: 180000, intervals: [2000] })
+        .toBe(state);
+    if (step === 'resume') {
+      await expect(panel).toContainText('Ori restarted');
+      const before = (await view()).folders[0].progress;
+      expect(before.remaining).toBeGreaterThan(0);
+      expect(before.remaining).toBeLessThan(before.total);
+      await unlink(marker);
+      await button('Resume').click();
+      await wait('complete');
+      await button('Refresh').click();
+      await expect(panel).toContainText('Skipped · folder or manager access changed');
+      await expect(panel).not.toContainText('Poster');
+      const result = await view();
+      expect(result.folders[0].progress).toMatchObject({ total: 301, remaining: 0, reused: 0 });
+      expect(result.folders[1].progress).toMatchObject({ total: 2, remaining: 0, reused: 2 });
+      expect(result.folders[2].findings).toBeUndefined();
+      await panel.getByText(/Skipped · folder/).scrollIntoViewIfNeeded();
+      await shot('revoked');
+      await rename(desktop + '-revoked', desktop);
+      for (const [path, bytes] of Object.entries(originals))
+        expect(await readFile(join(home, path), 'utf8')).toBe(
+          path.startsWith('Documents/') ? changed : bytes
+        );
+      await button('Dismiss').click();
+      await button('Inspect saved records').click();
+      await expect(panel).toContainText('Saved Away records');
+      await button('Forget Away records').click();
+      await button('Forget all records').click();
+      await expect(button('Activate Away Mode')).toBeVisible();
+      expect((await view()).saved).toBeUndefined();
+      return;
+    }
+    expect((await view()).state).toBe('complete');
+    await button('Dismiss').click();
+    expect(await readFile(contract, 'utf8')).toBe(originals['Documents/Contract.txt']);
+    await rename(contract, join(home, 'original-contract.txt'));
+    for (let i = 0; i < 300; i++)
+      await writeFile(
+        join(home, 'Documents', `sample-${i}.md`),
+        'Synthetic sample. '.repeat(1000),
+        { flag: 'wx' }
+      );
+    await writeFile(contract, changed, { flag: 'wx' });
+    for (const name of managers)
+      await panel.getByRole('checkbox', { name: new RegExp(name) }).check();
+    await panel.getByLabel('Read contents locally for Documents').check();
+    await button('Activate Away Mode').click();
+    const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
+    const ticket = await request.post('/api/orchestration/tasks', {
+      data: { workspace_id: hq, description: 'Synthetic busy interval', priority: 2 }
+    });
+    expect(ticket.ok(), await ticket.text()).toBe(true);
+    const execution = request.post('/api/orchestration/tasks/execute', {
+      data: { task_id: (await ticket.json()).task.id }
+    });
+    await button('Confirm this review').click();
+    await expect(panel).toContainText('Waiting for other Ori work', { timeout: 10000 });
+    await shot('busy');
+    expect((await execution).ok()).toBeTruthy();
+    await rename(desktop, desktop + '-revoked');
     await expect
-      .poll(async () => (await view()).state, { timeout: 65000, intervals: [3000] })
+      .poll(
+        async () => {
+          const v = await view();
+          const p = v.folders[0].progress;
+          return !!p && p.remaining > 0 && p.remaining < p.total;
+        },
+        { timeout: 180000, intervals: [1000] }
+      )
+      .toBeTruthy();
+    await writeFile(marker, 'input', { flag: 'wx' });
+    await wait('paused');
+    await expect(button('Resume')).toBeVisible({ timeout: 10000 });
+    await expect(panel).toContainText('2033-10-04');
+    await shot('interrupted');
+    return;
+  }
+  if (step === 'report') {
+    test.setTimeout(240000);
+    await expect
+      .poll(async () => (await view()).state, { timeout: 180000, intervals: [3000] })
       .toBe('complete');
     for (const phone of [false, true]) {
       await page.setViewportSize(
