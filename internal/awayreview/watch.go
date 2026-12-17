@@ -100,6 +100,13 @@ func (s *Service) Close() {
 	}
 }
 
+func (s *Service) beginRead(ctx context.Context, owner string, run session) (chan error, context.CancelFunc) {
+	work, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- s.review(work, owner, run) }()
+	return done, cancel
+}
+
 // watch stays responsive to system-wide user input even while ps, the
 // directory walk, a parser or the database is blocked. Only an explicit
 // resume creates a new input baseline. Never schedule a wake-up.
@@ -192,11 +199,8 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 				w.set("paused", "Ori activity check unavailable.")
 				return
 			}
-			var work context.Context
-			work, cancel = context.WithCancel(ctx)
-			done = make(chan error, 1)
 			w.set("running", "Reviewing files locally.")
-			go func(result chan<- error) { result <- s.review(work, owner, run) }(done)
+			done, cancel = s.beginRead(ctx, owner, run)
 		}
 	}
 }

@@ -30,3 +30,6 @@ func walkExcept(context.Context, Source, []string, bool, func([]entry) error) er
 	return ErrUnavailable
 }
 func libraryRead(Source, libraryFile, bool) ([]byte, int64, error) { return nil, 0, ErrUnavailable }
+func libraryReadContext(context.Context, Source, libraryFile, bool) ([]byte, int64, error) {
+	return nil, 0, ErrUnavailable
+}

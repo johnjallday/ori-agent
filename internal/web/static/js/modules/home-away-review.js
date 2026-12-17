@@ -52,6 +52,25 @@ export function awayPanel(host) {
       if (run !== generation) return;
       if (view.state) report(view);
       else configure(view);
+      if (view.saved)
+        host.append(
+          button('Forget Away records', () => {
+            const forget = button(
+              'Forget all records',
+              () => request('forget', view.revision),
+              true
+            );
+            host.replaceChildren(
+              node(
+                'p',
+                'End this review and remove all local Away findings and progress? Your files stay where they are.'
+              ),
+              forget,
+              button('Cancel', () => request())
+            );
+            forget.focus();
+          })
+        );
     } catch (error) {
       if (run !== generation) return;
       host.replaceChildren(
@@ -134,9 +153,21 @@ export function awayPanel(host) {
     host.replaceChildren(
       node('strong', 'While you were away'),
       node('p', view.reason),
-      ...view.folders.map(f =>
-        node('p', f.problem ? `${folders[f.key][0]} · ${f.problem}` : describe(f))
-      ),
+      ...view.folders.map(f => {
+        const row = node('fieldset');
+        row.append(node('strong', f.problem ? `${folders[f.key][0]} · ${f.problem}` : describe(f)));
+        const p = f.progress;
+        if (p) {
+          row.append(
+            node(
+              'p',
+              `${p.total - p.remaining} of ${p.total} checked · ${p.reused} reused · ${p.remaining} remaining · ${p.incomplete} partial, skipped or failed`
+            )
+          );
+          if (p.warning) row.append(node('p', p.warning));
+        } else if (!f.problem) row.append(node('p', 'Not yet listed'));
+        return row;
+      }),
       ...(view.state === 'paused'
         ? [button('Resume', () => request('resume', view.revision), true)]
         : [button('Refresh', () => request())]),

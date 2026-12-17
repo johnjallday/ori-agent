@@ -2,9 +2,12 @@ package awayreview
 
 import (
 	"context"
-	"github.com/johnjallday/ori-agent/internal/resetstate"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/resetstate"
 )
 
 func TestQuietNeedsContinuousSamples(t *testing.T) {
@@ -37,6 +40,56 @@ func TestQuietNeedsContinuousSamples(t *testing.T) {
 	if !mediaOpen("/Applications/Logic Pro.app/Contents/MacOS/Logic Pro\n") || mediaOpen("/bin/ps\n") {
 		t.Fatal("media detector")
 	}
+}
+
+func TestYieldDuringReadThenPauseOnReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := new(resetstate.WorkGate)
+		var busy, returned atomic.Bool
+		busy.Store(true)
+		var ticks uint32
+		reads, canceled := 0, 0
+		s := &Service{
+			host: Host{Gate: gate, Busy: busy.Load},
+			idle: func() time.Duration {
+				if returned.Load() {
+					return 0
+				}
+				return time.Hour
+			},
+			resources: func(context.Context) sample { ticks += 100; return sample{cpu: [4]uint32{0, 0, ticks, 0}} },
+			review: func(ctx context.Context, _ string, _ session) error {
+				reads++
+				<-ctx.Done()
+				canceled++
+				return ctx.Err()
+			},
+		}
+		s.start("me", session{ID: "run"})
+		defer s.Close()
+		advance := func(d time.Duration) { time.Sleep(d); synctest.Wait() }
+		advance(121 * time.Second)
+		if reads != 0 {
+			t.Fatal("ran while busy")
+		}
+		busy.Store(false)
+		advance(time.Second)
+		if reads != 1 {
+			t.Fatal("quiet Mac did not start work")
+		}
+		busy.Store(true)
+		advance(200 * time.Millisecond)
+		if canceled != 1 || gate.Snapshot().Active != 0 {
+			t.Fatal("review did not yield")
+		}
+		busy.Store(false)
+		advance(time.Second)
+		returned.Store(true)
+		advance(200 * time.Millisecond)
+		if state, _ := s.worker.status(); state != "paused" || reads != 2 || canceled != 2 {
+			t.Fatalf("%s: reads=%d, canceled=%d", state, reads, canceled)
+		}
+	})
 }
 
 func TestReturnWhileWaitingAndRestart(t *testing.T) {

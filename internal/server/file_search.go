@@ -91,7 +91,13 @@ func (b *ServerBuilder) initializeFileSearch() {
 		b.server.fileSearch = service
 		if b.sessionHandler != nil {
 			b.sessionHandler.SetFolderSearch(service, localOwner)
-			b.server.away = awayreview.New(service.DB, b.sessionHandler.AwayManager, awayreview.Host{
+			b.server.away = awayreview.New(service.DB, func(ctx context.Context, owner, key string) (awayreview.Scope, error) {
+				current, err := b.userProvider.CurrentUserID(ctx)
+				if err != nil || current != owner || !b.server.folderSearchReady() {
+					return awayreview.Scope{}, filesearch.ErrUnavailable
+				}
+				return b.sessionHandler.AwayManager(ctx, owner, key)
+			}, awayreview.Host{
 				Gate: b.resetWork, Busy: func() bool {
 					return b.taskExecutor == nil || b.mapActivityTracker == nil || b.folderAgentService == nil ||
 						b.taskExecutor.GetRunningTaskCount() != 0 || len(b.mapActivityTracker.Snapshot().Running) != 0 ||

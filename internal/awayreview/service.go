@@ -46,9 +46,10 @@ type Request struct {
 
 type Folder struct {
 	Selection
-	Manager    string `json:"manager,omitempty"`
-	Problem    string `json:"problem,omitempty"`
-	Exclusions int    `json:"exclusions,omitempty"`
+	Manager    string    `json:"manager,omitempty"`
+	Problem    string    `json:"problem,omitempty"`
+	Exclusions int       `json:"exclusions,omitempty"`
+	Progress   *Progress `json:"progress,omitempty"`
 }
 
 type View struct {
@@ -56,6 +57,7 @@ type View struct {
 	Folders  []Folder `json:"folders"`
 	State    string   `json:"state,omitempty"`
 	Reason   string   `json:"reason,omitempty"`
+	Saved    bool     `json:"saved,omitempty"`
 }
 
 type session struct {
@@ -77,7 +79,9 @@ type Service struct {
 }
 
 func New(db *sql.DB, resolve Resolve, host Host) *Service {
-	return &Service{db: db, resolve: resolve, revision: uuid.NewString(), host: host, idle: idleTime, resources: resources}
+	s := &Service{db: db, resolve: resolve, revision: uuid.NewString(), host: host, idle: idleTime, resources: resources}
+	s.review = s.reviewFiles
+	return s
 }
 
 func (s *Service) load(ctx context.Context, owner string) (session, error) {
@@ -166,6 +170,16 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		run.State, run.Reason = "waiting", "Waiting for a quiet Mac."
 		s.start(owner, run)
 		s.revision = uuid.NewString()
+	case "forget":
+		if s.worker != nil && s.worker.id == run.ID {
+			s.worker.stop()
+			s.worker = nil
+		}
+		if err = s.forget(ctx, owner); err != nil {
+			return v, err
+		}
+		run = session{}
+		s.revision = uuid.NewString()
 	case "dismiss":
 		if run.ID == "" {
 			return v, ErrChanged
@@ -183,6 +197,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		return v, ErrChanged
 	}
 	v.Revision, v.State, v.Reason = s.revision, run.State, run.Reason
+	if err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Saved); err != nil {
+		return View{}, err
+	}
 	if run.ID == "" {
 		for _, key := range keys {
 			v.Folders = append(v.Folders, s.offer(ctx, owner, key))
@@ -191,7 +208,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		for _, sel := range run.Selected {
 			f := s.offer(ctx, owner, sel.Key)
 			if f.Proof != sel.Proof {
-				f = Folder{Problem: "Skipped · access changed.", Selection: Selection{Key: sel.Key}}
+				f = Folder{Problem: revoked, Selection: Selection{Key: sel.Key}}
+			} else if err = s.coverage(ctx, owner, run.ID, &f); err != nil {
+				return View{}, err
 			}
 			f.Contents = sel.Contents
 			v.Folders = append(v.Folders, f)
