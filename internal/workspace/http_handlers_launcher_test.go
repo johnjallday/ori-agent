@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,6 +35,73 @@ func TestFolderPickerLaunchErrorResponse_GenericFailure(t *testing.T) {
 	}
 	if message != "Failed to launch folder picker: launch failed" {
 		t.Fatalf("unexpected message: %q", message)
+	}
+}
+
+// A branch server runs from the Go build cache and keeps its data in a
+// throwaway folder, so neither leads back to the checkout whose picker was
+// built. The directory it was started from does.
+func TestFolderPickerSearchPaths_LaunchDirectoryReachesTheCheckout(t *testing.T) {
+	root := filepath.Join(string(filepath.Separator), "Users", "riley")
+	checkout := filepath.Join(root, "Projects", "ori", "worktrees", "test")
+	dataDir := filepath.Join(root, "Test", ".ori-data")
+	execDir := filepath.Join(root, "Library", "Caches", "go-build", "61", "abc-d")
+
+	for goos, name := range map[string]string{
+		"darwin": "ori-folder-picker.app", "windows": "ori-folder-picker.exe", "linux": "ori-folder-picker",
+	} {
+		t.Run(goos, func(t *testing.T) {
+			built := []string{
+				filepath.Join(checkout, "bin", name),
+				filepath.Join(checkout, "cmd", "folder-picker", "build", "bin", name),
+			}
+			without := folderPickerSearchPaths(goos, execDir, dataDir, "", root)
+			for _, path := range built {
+				if slices.Contains(without, path) {
+					t.Fatalf("fixture: %s is searched without the launch directory", path)
+				}
+			}
+			with := folderPickerSearchPaths(goos, execDir, dataDir, checkout, root)
+			for _, path := range built {
+				if !slices.Contains(with, path) {
+					t.Errorf("%s is not searched from the launch directory; searched %q", path, with)
+				}
+			}
+			// The launch directory only adds places to look: everything searched
+			// before keeps its place, so an installed picker still wins.
+			if len(with) <= len(without) || !slices.Equal(with[:len(without)], without) {
+				t.Fatalf("the launch directory changed the existing search order:\n with    %q\n without %q", with, without)
+			}
+		})
+	}
+}
+
+func TestFindFolderPickerApp_FindsThePickerFromTheLaunchDirectory(t *testing.T) {
+	name := "ori-folder-picker"
+	switch runtime.GOOS {
+	case "darwin":
+		name += ".app"
+	case "windows":
+		name += ".exe"
+	}
+	checkout := t.TempDir()
+	picker := filepath.Join(checkout, "bin", name)
+	if err := os.MkdirAll(picker, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	// The data directory, outside the checkout, is where the server works.
+	t.Chdir(t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Cleanup(func() { SetFolderPickerLaunchDir("") })
+
+	SetFolderPickerLaunchDir("")
+	if installed, err := findFolderPickerApp(); err == nil {
+		t.Skipf("a folder picker is installed on this machine at %s", installed)
+	}
+	SetFolderPickerLaunchDir("  " + checkout + "  ")
+	found, err := findFolderPickerApp()
+	if err != nil || found != picker {
+		t.Fatalf("findFolderPickerApp() = %q, %v; want %q", found, err, picker)
 	}
 }
 
