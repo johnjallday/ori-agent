@@ -475,6 +475,23 @@ contract test pins them:
 A companion without `go` refuses `wt map go <name>` as two map names and starts
 nothing.
 
+A merge moves a map. `wt map <name>` marks an open or building PR that is
+behind a merged PR of the same map: both list a path in **Touches**, and its
+branch does not contain that PR's merge commit. `wt map go <name>` asks each
+such PR's builder once, before it plans or starts anything. It types one prompt
+into the builder's own Herdr.app terminal, and only while that builder waits for
+input. It never starts an agent, and never merges, rebases or pushes a branch.
+`wt done` on a PR of a saved map, when its merge is confirmed and a person is at
+the terminal, says what the merge freed and what is now behind, and asks once.
+Yes fast-forwards the dev checkout when that is safe, then goes on as
+`wt map go <name>` does. No prints that command. Ori owns one more word:
+
+- the heading `Map catch-up` in the planning skill, which the catch-up prompt
+  names. It is read from the builder's own worktree. A builder whose branch
+  has no such heading is not asked, and `wt map go` names it instead.
+
+A companion without this step finishes `wt done` as before and asks no builder.
+
 Optional paired validation compares fixture bytes/hashes between exact candidate
 paths, and requires each named producer and consumer test to have run. It fails
 against a companion that carries no copy of the PR map or of the stopped

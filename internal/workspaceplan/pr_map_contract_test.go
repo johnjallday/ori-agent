@@ -295,6 +295,123 @@ func TestMapPlanningModePlansOnePRWithoutAPersonAndStartsNothing(t *testing.T) {
 	}
 }
 
+// skillHeadings returns the headings of the planning skill as the companion
+// finds them: ATX headings outside code blocks, by their text.
+func skillHeadings(t *testing.T) []string {
+	t.Helper()
+	heading := regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
+	fenceMark := regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
+	var headings []string
+	fence := ""
+	for _, line := range strings.Split(taskPlanningProtocol(t), "\n") {
+		if mark := fenceMark.FindStringSubmatch(line); mark != nil {
+			if fence == "" {
+				fence = mark[1]
+			} else if strings.HasPrefix(mark[1], fence) && strings.TrimSpace(mark[2]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if match := heading.FindStringSubmatch(line); fence == "" && match != nil {
+			headings = append(headings, match[1])
+		}
+	}
+	return headings
+}
+
+// mapCatchUp returns the section a builder that is behind a merge is sent to
+// by its heading, with line wrapping flattened.
+func mapCatchUp(t *testing.T) string {
+	t.Helper()
+	_, section, ok := strings.Cut(taskPlanningProtocol(t), "\n### Map catch-up\n")
+	if !ok {
+		t.Fatal("the planning skill lost the heading the catch-up prompt names")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	section, _, _ = strings.Cut(section, "\n### ")
+	return strings.Join(strings.Fields(section), " ")
+}
+
+// The companion names `Map catch-up` in its prompt and, before it sends one,
+// looks for that heading in the builder's own worktree. It finds headings the
+// way this does, so the words must be a heading of their own, once, outside
+// every example.
+func TestMapCatchUpIsAHeadingTheCompanionFinds(t *testing.T) {
+	found := 0
+	for _, heading := range skillHeadings(t) {
+		if heading == "Map catch-up" {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("want the heading `Map catch-up` once outside code blocks, found it %d times", found)
+	}
+}
+
+// A builder gets the prompt once for each merge, with nobody watching. It
+// merges `dev` in and never rewrites its branch, and it stops for a person
+// rather than change what a PR does. Rules that only hold as a whole are pinned
+// as a whole.
+func TestMapCatchUpMergesDevInAndStopsForAPerson(t *testing.T) {
+	section := mapCatchUp(t)
+	for _, required := range []string{
+		"`wt map go <name>`, or the step after `wt done`, sends a builder here with one prompt.",
+		"when another PR of the builder's map has merged into `dev` over a file both PRs list in **Touches**, and this PR's branch does not hold that merge",
+		// What the prompt carries: names and paths, never text from the map.
+		"The prompt names this heading, your worktree, the map file, your feature, and each merged PR with the files you share. It comes once for each merge.",
+		"The tool never merges, rebases or pushes your branch for you.",
+		// Behind is a fact from Git, and `wt map` looks at these two tips.
+		"Git decides when you have caught up: `wt map` shows the PR as behind until the merge is in your pushed branch once a PR is open, or in your local branch before that.",
+		"Catch up, then go back to what you were doing before the prompt",
+		"Start from a clean worktree: commit uncommitted work that is a finished step.",
+		"Run `git fetch origin dev`, then `git merge --no-commit origin/dev`. " +
+			"Never rebase, reset or force-push: every commit already on the branch stays as it is.",
+		"Resolve each conflict so that both the merged PR's change and your feature hold.",
+		"Rerun the checks for the files your branch changes and for every file a conflict touched (_Validation cadence_). " +
+			"Fix what the merge broke inside the merge itself.",
+		"Commit the merge. Push it with a plain `git push` only when the branch is already on `origin`. " +
+			"A branch with no PR yet stays local: `wt pr` pushes it later and runs the full gate.",
+		"Add a findings entry: the merged PRs, each conflict and how you resolved it, and the checks you ran with their counts.",
+		"Stop when the worktree holds half-done work, when resolving a conflict would change what your feature or the merged PR does, or when you cannot make the checks pass. " +
+			"To stop, abort an unfinished merge with `git merge --abort`, so the branch is as it was, and push nothing. " +
+			"Then say in one sentence, in your reply and in the findings log, what a person has to settle.",
+		"The PR stays behind, so `wt map` keeps showing it, and nothing asks you again.",
+		"Do not edit the map, and do not run `wt map go`, `wt start` or `wt done`.",
+	} {
+		if !strings.Contains(section, required) {
+			t.Errorf("map catch-up is missing %q", required)
+		}
+	}
+	// A stop must leave the branch as it was, so nothing in the section may
+	// tell a builder to rewrite it.
+	for _, forbidden := range []string{"git rebase", "--force", "reset --hard", "push -f"} {
+		if strings.Contains(section, forbidden) {
+			t.Errorf("map catch-up tells a builder to run %q", forbidden)
+		}
+	}
+}
+
+// A person's merge moves a map, and only a person's command moves it on: the
+// step after `wt done` asks once, and its no leaves the command to run later.
+func TestPRMapMovesOnlyWhenAPersonFinishesAMerge(t *testing.T) {
+	rules, _ := prMapPart(t)
+	for _, required := range []string{
+		"A person's merge moves the map. When they finish a merged PR of a map with `wt done`, " +
+			"it says which PR of which map merged, what that freed, and which open or building PRs of the map are now behind it over a file both list in **Touches**. " +
+			"Then it asks once. Yes brings the dev checkout up to date when it safely can, and asks the builder of each PR that is behind to catch up (_Map catch-up_). " +
+			"Then it plans and starts what was freed, as `wt map go <name>` does. " +
+			"No, or no terminal, changes nothing and prints `wt map go <name>`. " +
+			"After a merge finished any other way, `wt map go <name>` does the same by hand. " +
+			"Nothing moves a map without one of those commands, and the merge itself stays a person's.",
+		// `next` stays a name no map can have.
+		"`next` stays reserved, though there is no `wt map next`",
+	} {
+		if !strings.Contains(rules, required) {
+			t.Errorf("the PR map rules are missing %q", required)
+		}
+	}
+}
+
 // Serialized PRs may form a chain, but only one that starts each PR from a
 // `dev` that already holds what it needs. Work that must land together keeps
 // the epic as its default.
