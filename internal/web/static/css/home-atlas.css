@@ -148,6 +148,26 @@ body.home-command-page .home-command-main {
 .heading-out-panel [data-away] small {
   padding-inline-start: 1.3rem;
 }
+.heading-out-panel [data-away] ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.heading-out-panel [data-away] li {
+  display: grid;
+  border-inline-start: 2px solid var(--atlas-edge);
+  margin-block: 0.45rem;
+  padding-inline-start: 0.65rem;
+  font-size: 0.82rem;
+}
+.heading-out-panel [data-away] bdi {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.heading-out-panel [data-away] a {
+  color: var(--atlas-accent);
+  font-weight: 600;
+}
 .heading-out-panel [data-away] input {
   accent-color: var(--atlas-accent);
 }

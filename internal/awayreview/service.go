@@ -21,8 +21,8 @@ var ErrChanged = errors.New("review the folders and managers again")
 var keys = []string{"documents", "downloads", "desktop"}
 
 type Scope struct {
-	Workspace, Reference, Manager, Instance string
-	Root                                    filesearch.AwayRoot
+	Workspace, Reference, Manager, Instance, Slug string
+	Root                                          filesearch.AwayRoot
 }
 
 type Resolve func(ctx context.Context, owner, key string) (Scope, error)
@@ -39,13 +39,18 @@ type Selection struct {
 }
 
 type Request struct {
-	Action   string      `json:"action"`
-	Revision string      `json:"revision,omitempty"`
-	Selected []Selection `json:"selected,omitempty"`
+	Action   string         `json:"action"`
+	Revision string         `json:"revision,omitempty"`
+	Selected []Selection    `json:"selected,omitempty"`
+	Offsets  map[string]int `json:"offsets,omitempty"`
 }
 
 type Folder struct {
 	Selection
+	Slug       string    `json:"slug,omitempty"`
+	Findings   []Finding `json:"findings,omitempty"`
+	Offset     int       `json:"offset,omitempty"`
+	Next       int       `json:"next,omitempty"`
 	Manager    string    `json:"manager,omitempty"`
 	Problem    string    `json:"problem,omitempty"`
 	Exclusions int       `json:"exclusions,omitempty"`
@@ -119,6 +124,7 @@ func (s *Service) offer(ctx context.Context, owner, key string) Folder {
 	}
 	f.Proof = scope.proof(owner, key)
 	f.Manager = scope.Manager
+	f.Slug = scope.Slug
 	f.Exclusions = len(scope.Root.Exclude)
 	return f
 }
@@ -127,8 +133,13 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v View
-	if s.closed || owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.Action != "view" && r.Revision != s.revision) {
+	if s.closed || owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.Action != "view" && r.Action != "summary" && r.Revision != s.revision) {
 		return v, ErrChanged
+	}
+	for key, offset := range r.Offsets {
+		if (r.Action != "view" && r.Action != "records") || !slices.Contains(keys, key) || offset < 0 || offset%pageSize != 0 {
+			return v, ErrChanged
+		}
 	}
 	run, err := s.load(ctx, owner)
 	if err != nil {
@@ -142,6 +153,13 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 	}
 	switch r.Action {
+	case "summary":
+		// Today gets a presence signal, never names, managers or findings.
+		return View{State: run.State, Reason: run.Reason}, nil
+	case "records":
+		if run.ID != "" {
+			return v, ErrChanged
+		}
 	case "view":
 	case "activate":
 		if s.worker != nil || run.ID != "" || len(r.Selected) == 0 || len(r.Selected) > len(keys) {
@@ -202,19 +220,15 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	}
 	if run.ID == "" {
 		for _, key := range keys {
-			v.Folders = append(v.Folders, s.offer(ctx, owner, key))
+			run.Selected = append(run.Selected, Selection{Key: key})
 		}
-	} else {
-		for _, sel := range run.Selected {
-			f := s.offer(ctx, owner, sel.Key)
-			if f.Proof != sel.Proof {
-				f = Folder{Problem: revoked, Selection: Selection{Key: sel.Key}}
-			} else if err = s.coverage(ctx, owner, run.ID, &f); err != nil {
-				return View{}, err
-			}
-			f.Contents = sel.Contents
-			v.Folders = append(v.Folders, f)
+	}
+	for _, sel := range run.Selected {
+		f, err := s.folder(ctx, owner, run.ID, sel, r.Action == "records", r.Offsets[sel.Key])
+		if err != nil {
+			return View{}, err
 		}
+		v.Folders = append(v.Folders, f)
 	}
 	return v, nil
 }

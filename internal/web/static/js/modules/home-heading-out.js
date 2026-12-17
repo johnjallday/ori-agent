@@ -143,12 +143,25 @@ function bindHeadingOut(root) {
     check();
   };
   const away = awayPanel(el('away'));
-  el('start').onclick = () => {
-    if (!el('panel').hidden) return close();
+  function open() {
     show('Next hour' + (preference?.label ? ` · ${preference.label}` : ''));
     away.open();
     el('forecast').focus();
-  };
+  }
+  el('start').onclick = () => (el('panel').hidden ? open() : close());
+  const today = document.getElementById('todayAwayReview');
+  if (today) {
+    document.addEventListener('personal-assistant:opened', () => away.summary(today));
+    if (
+      document.getElementById('personalAssistantLauncher')?.getAttribute('aria-expanded') === 'true'
+    )
+      away.summary(today);
+    today.onclick = () => {
+      window.PersonalAssistantPanel?.close({ restoreFocus: false });
+      open();
+      el('panel').scrollIntoView({ block: 'center' });
+    };
+  }
   el('forecast').onclick = check;
   el('retry').onclick = check;
   el('change').onclick = choose;

@@ -31,30 +31,89 @@ function describe(f) {
   return `${folders[f.key][0]} · ${f.manager} · ${f.contents ? 'Local text + metadata' : 'Metadata only'}`;
 }
 
+async function post(body) {
+  const res = await fetch('/api/heading-out/review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    cache: 'no-store',
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+
+const depth = {
+  readable: 'Read locally',
+  partial: 'Partial local read',
+  metadata: 'Metadata only',
+  unsupported: 'Metadata only · unsupported format',
+  unreadable: 'Metadata only · text unavailable'
+};
+const rooms = { documents: 'Library', downloads: 'Mailroom', desktop: 'Workbench' };
+
+function evidence(key, d) {
+  const item = node('li');
+  if (!d.path) {
+    item.textContent = 'Skipped · file changed or unavailable.';
+    return item;
+  }
+  item.append(
+    node('bdi', d.path),
+    node('span', `${depth[d.status]}${d.reused ? ' · reused' : ''}`)
+  );
+  const date = new Date(d.arrival || d.modified).toLocaleString();
+  item.append(node('span', `${d.arrival ? 'Downloaded' : 'Modified'} ${date}`));
+  if (d.category) item.append(node('span', `Possible category: ${d.category}`));
+  if (d.edition) item.append(node('span', d.edition));
+  for (const date of d.dates || []) item.append(node('strong', date));
+  if (d.related) {
+    const label =
+      key === 'downloads'
+        ? 'Possible copy or version'
+        : key === 'documents'
+          ? 'Related name'
+          : /^screen ?shot /i.test(d.path.split('/').pop())
+            ? 'Screenshot group'
+            : 'Working group or export';
+    item.append(node('span', `${label}: ${d.related}`));
+  }
+  return item;
+}
+
 export function awayPanel(host) {
   let generation = 0;
+  let timer;
+  let today;
+  async function summary(trigger) {
+    today = trigger;
+    trigger.hidden = true;
+    const run = generation;
+    try {
+      const view = await post({ action: 'summary' });
+      if (generation === run) trigger.hidden = !view.state;
+    } catch {
+      /* An unavailable local check offers no shortcut. */
+    }
+  }
   function close() {
     generation++;
+    clearTimeout(timer);
     host.replaceChildren();
   }
-  async function request(action = 'view', revision, selected) {
+  async function request(action = 'view', revision, selected, offsets) {
+    clearTimeout(timer);
     const run = ++generation;
     host.replaceChildren(node('p', 'Checking Away Mode…'));
     try {
-      const res = await fetch('/api/heading-out/review', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        cache: 'no-store',
-        body: JSON.stringify({ action, revision, selected })
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      const view = await res.json();
+      const view = await post({ action, revision, selected, offsets });
       if (run !== generation) return;
-      if (view.state) report(view);
+      if (today) today.hidden = !view.state;
+      if (view.state || action === 'records') report(view, action === 'records');
       else configure(view);
       if (view.saved)
         host.append(
           button('Forget Away records', () => {
+            close();
             const forget = button(
               'Forget all records',
               () => request('forget', view.revision),
@@ -125,6 +184,8 @@ export function awayPanel(host) {
       };
     }
     host.append(activate);
+    if (view.saved)
+      host.append(button('Inspect saved records', () => request('records', view.revision)));
   }
   function confirmScope(view, selected) {
     const start = button(
@@ -149,13 +210,37 @@ export function awayPanel(host) {
     );
     start.focus();
   }
-  function report(view) {
+  function report(view, records) {
+    const message = node('p', records ? 'Current files only. No text is read again.' : view.reason);
+    message.setAttribute('aria-live', 'polite');
+    const run = generation;
+    const watch = async () => {
+      try {
+        const status = await post({ action: 'summary' });
+        if (generation !== run) return;
+        if (!['waiting', 'running'].includes(status.state)) return request();
+        message.textContent = status.reason;
+        timer = setTimeout(watch, 3000);
+      } catch {
+        if (generation === run) message.textContent = 'Couldn’t refresh. Check again.';
+      }
+    };
+    if (['waiting', 'running'].includes(view.state)) timer = setTimeout(watch, 3000);
     host.replaceChildren(
-      node('strong', 'While you were away'),
-      node('p', view.reason),
+      node('strong', records ? 'Saved Away records' : 'While you were away'),
+      message,
+      ...(view.state === 'paused'
+        ? [button('Resume', () => request('resume', view.revision), true)]
+        : []),
       ...view.folders.map(f => {
         const row = node('fieldset');
-        row.append(node('strong', f.problem ? `${folders[f.key][0]} · ${f.problem}` : describe(f)));
+        const title = `${folders[f.key][0]} · ${f.manager}`;
+        row.append(
+          node(
+            'strong',
+            f.problem ? `${folders[f.key][0]} · ${f.problem}` : records ? title : describe(f)
+          )
+        );
         const p = f.progress;
         if (p) {
           row.append(
@@ -165,14 +250,32 @@ export function awayPanel(host) {
             )
           );
           if (p.warning) row.append(node('p', p.warning));
-        } else if (!f.problem) row.append(node('p', 'Not yet listed'));
+        } else if (!f.problem && !records) row.append(node('p', 'Not yet listed'));
+        if (f.findings?.length) {
+          const list = node('ul');
+          list.append(...f.findings.map(d => evidence(f.key, d)));
+          row.append(list);
+        } else if (records && !f.problem) row.append(node('p', 'No saved records.'));
+        const page = offset =>
+          request(records ? 'records' : 'view', view.revision, undefined, { [f.key]: offset });
+        if (f.offset) row.append(button('Previous files', () => page(f.offset - 8)));
+        if (f.next) row.append(button('More files', () => page(f.next)));
+        if (!f.problem && /^[a-z0-9][a-z0-9-]{0,79}$/.test(f.slug || '')) {
+          const link = node('a', `Investigate in ${rooms[f.key]} →`);
+          link.href = `/workspaces/${encodeURIComponent(f.slug)}?mode=details`;
+          row.append(link);
+        }
         return row;
       }),
-      ...(view.state === 'paused'
-        ? [button('Resume', () => request('resume', view.revision), true)]
-        : [button('Refresh', () => request())]),
-      button('Dismiss', () => request('dismiss', view.revision))
+      button(records ? 'Back' : 'Refresh', () => request()),
+      ...(records
+        ? []
+        : [
+            button(view.state === 'complete' ? 'Dismiss' : 'End review and dismiss', () =>
+              request('dismiss', view.revision)
+            )
+          ])
     );
   }
-  return { open: () => request(), close };
+  return { open: () => request(), close, summary };
 }

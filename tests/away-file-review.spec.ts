@@ -6,6 +6,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 
 const sandbox = process.env.ORI_AWAY_DEMO;
 const evidence = 'tasks/evidence-away-file-review';
+const step = process.env.ORI_AWAY_STEP || 'activate';
 const managers = ['Robin', 'Arthur', 'Drew'];
 const originals = {
   'Documents/Contract.txt': 'Contract expires on 2031-03-12.',
@@ -48,6 +49,55 @@ test('Heading out asks once for exact scope; no weather or review on cancel', as
   const panel = page.locator('#homeHeadingOut');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const shot = async (state: string) => page.screenshot({ path: `${evidence}/${state}.png` });
+  if (step === 'report') {
+    await expect
+      .poll(async () => (await view()).state, { timeout: 65000, intervals: [3000] })
+      .toBe('complete');
+    for (const phone of [false, true]) {
+      await page.setViewportSize(
+        phone ? { width: 390, height: 844 } : { width: 1440, height: 960 }
+      );
+      await page.goto(phone ? '/?view=tree' : '/?view=map');
+      if (phone) {
+        await page.locator('#personalAssistantLauncher').click();
+        const today = page.locator('#todayAwayReview');
+        await expect(today).toBeVisible();
+        await shot('phone-today');
+        await today.click();
+      } else await button('Heading out').click();
+      await expect(panel).toContainText('Review complete');
+      for (const [key, text] of Object.entries({
+        documents: 'expires on 2031-03-12',
+        downloads: 'Possible copy or version',
+        desktop: 'Working group or export'
+      })) {
+        const result = panel.getByText(text, { exact: false }).first();
+        await expect(result).toBeVisible();
+        await result.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        await shot(`${phone ? 'phone' : 'desktop'}-${key}`);
+      }
+      const box = panel.locator('[data-panel]');
+      expect(await box.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
+    for (const [key, room] of Object.entries({
+      documents: 'Library',
+      downloads: 'Mailroom',
+      desktop: 'Workbench'
+    })) {
+      const path = await panel
+        .getByRole('link', { name: `Investigate in ${room} →` })
+        .getAttribute('href');
+      const tab = await page.context().newPage();
+      await installLocalCdn(tab);
+      await tab.goto(path!);
+      await expect(tab.locator(`[data-interior="${key}"]`)).toBeVisible({ timeout: 10000 });
+      await tab.close();
+    }
+    expect(weather).toEqual([]);
+    for (const [path, bytes] of Object.entries(originals))
+      expect(await readFile(join(home, path), 'utf8')).toBe(bytes);
+    return;
+  }
   if (!(await (await request.get('/api/personal-hq/status')).json()).status.valid) {
     await freshGuidedHQ(request);
     for (const name of ['Documents', 'Downloads', 'Desktop']) await mkdir(join(home, name));

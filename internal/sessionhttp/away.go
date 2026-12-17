@@ -71,5 +71,5 @@ func (h *Handler) AwayManager(ctx context.Context, owner, key string) (awayrevie
 	if err != nil || root.Path != path || directoryid.At(path) != row.identity {
 		return no, filesearch.ErrRoot
 	}
-	return awayreview.Scope{Workspace: ws.ID, Reference: ref.ID, Manager: manager, Instance: lead.ID, Root: root}, nil
+	return awayreview.Scope{Workspace: ws.ID, Reference: ref.ID, Manager: manager, Instance: lead.ID, Root: root, Slug: ws.FolderSlug}, nil
 }
