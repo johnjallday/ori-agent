@@ -8,15 +8,25 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 )
 
 // Presence, not transport state. Prefer waiting on a known idle editor to
 // competing for its disk. This cannot detect every renderer or recorder.
 func mediaOpen(list string) bool {
+	// Audio tool identities belong to the host capability table. Reading
+	// its inert metadata does not discover installed apps or invoke tools.
+	audio, _ := folderdigest.CapabilityForShape(folderdigest.ShapeAudio)
 	for _, line := range strings.Split(list, "\n") {
-		switch strings.ToLower(filepath.Base(strings.TrimSpace(line))) {
-		case "logic pro", "garageband", "pro tools", "reaper", "audacity", "obs", "screencapture", "quicktime player", "final cut pro", "davinci resolve", "resolve", "blender", "ffmpeg", "handbrake", "handbrakecli", "compressor", "aerender", "adobe premiere pro", "adobe media encoder", "live":
+		name := filepath.Base(strings.TrimSpace(line))
+		for _, tool := range audio.Tools {
+			if strings.EqualFold(name, tool.ToolName) {
+				return true
+			}
+		}
+		switch strings.ToLower(name) {
+		case "garageband", "audacity", "obs", "screencapture", "quicktime player", "final cut pro", "davinci resolve", "resolve", "blender", "ffmpeg", "handbrake", "handbrakecli", "compressor", "aerender", "adobe premiere pro", "adobe media encoder", "live":
 			return true
 		}
 	}

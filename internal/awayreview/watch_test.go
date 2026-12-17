@@ -37,8 +37,16 @@ func TestQuietNeedsContinuousSamples(t *testing.T) {
 	if w.check(now.Add(time.Hour), v) == "" {
 		t.Fatal("sleep counted as quiet")
 	}
-	if !mediaOpen("/Applications/Logic Pro.app/Contents/MacOS/Logic Pro\n") || mediaOpen("/bin/ps\n") {
-		t.Fatal("media detector")
+}
+
+func TestMediaOpenUsesHostAudioNamesAndRenderingProcesses(t *testing.T) {
+	for _, name := range []string{"Logic Pro", "REAPER", "Pro Tools", "FL Studio", "Live", "ffmpeg", "OBS"} {
+		if !mediaOpen("/bin/ps\n/Applications/Editor.app/Contents/MacOS/" + name + "\n") {
+			t.Errorf("missed %q", name)
+		}
+	}
+	if mediaOpen("/bin/ps\n/usr/bin/git\n") {
+		t.Fatal("ordinary processes held the review")
 	}
 }
 
