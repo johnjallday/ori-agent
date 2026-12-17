@@ -116,7 +116,7 @@ func (h *Handler) WelcomeSpecialist(w http.ResponseWriter, r *http.Request) {
 	sources, err := h.prepareWelcomeProfile(r.Context(), ws, choice.Name, body.Offer.Ticket, config)
 	if err == nil {
 		err = h.updateOrdinaryRoleWithSources(r.Context(), ws.ID, sources, func(fresh *workspace.Workspace) error {
-			if fresh.OwnerUserID != ws.OwnerUserID || !body.welcomeReview.matches(fresh) || !body.Offer.matches(fresh) || !availableSpecialistName(fresh, choice.Name) {
+			if fresh.OwnerUserID != ws.OwnerUserID || !body.matches(fresh) || !body.Offer.matches(fresh) || !availableSpecialistName(fresh, choice.Name) {
 				return workspace.ErrTicketVersionConflict
 			}
 			instance := workspace.AgentInstancesFromNames(choice.Name)[0]
