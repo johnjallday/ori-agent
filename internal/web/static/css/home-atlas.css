@@ -88,6 +88,70 @@ body.home-command-page .home-command-main {
   flex-wrap: wrap;
   gap: 6px;
 }
+#homeHeadingOut:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.away-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--hc-ink);
+  cursor: pointer;
+}
+.away-switch:hover:not(:disabled) {
+  background: var(--atlas-center);
+}
+.away-switch:focus-visible {
+  outline: 2px solid var(--atlas-accent);
+  outline-offset: 2px;
+}
+.away-switch:disabled {
+  cursor: default;
+}
+.away-switch__copy {
+  display: grid;
+  text-align: start;
+  font-size: 0.86rem;
+  font-weight: 650;
+  line-height: 1.2;
+  min-width: 4.4em;
+}
+.away-switch__copy [data-switch-state] {
+  color: var(--hc-ink-dim);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.away-switch__track {
+  display: flex;
+  padding: 3px;
+  width: 32px;
+  border-radius: 99px;
+  background: var(--hc-ink-dim);
+}
+.away-switch__track::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--atlas-paper);
+}
+.away-switch[aria-checked="true"] .away-switch__track {
+  background: var(--atlas-accent);
+  justify-content: flex-end;
+}
+.away-switch[data-state="waiting"] .away-switch__track {
+  background: #a77a22;
+}
+.away-switch[data-state="paused"] .away-switch__track {
+  background: #bf662f;
+}
 /* Anchor the departure check to the toolbar, not the narrow button. The map
    keeps its height, and a phone can use the full width of the action row. */
 .heading-out-panel:not([hidden]) {

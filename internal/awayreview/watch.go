@@ -185,7 +185,9 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 			w.set("paused", "Mac activity check unavailable. Resume when available.")
 			return
 		}
-		if idle < now.Sub(started) {
+		// A manual review tolerates input, not missing checks, contention
+		// or resource pressure. Ordinary Heading out still pauses on return.
+		if !run.KeepRunning && idle < now.Sub(started) {
 			w.set("paused", "Welcome back. Resume when you’re heading out again.")
 			return
 		}

@@ -80,36 +80,100 @@ function evidence(key, d) {
   return item;
 }
 
-export function awayPanel(host) {
+const states = { waiting: 'Waiting', running: 'Active', paused: 'Paused', complete: 'Done' };
+const enabled = state => state === 'waiting' || state === 'running';
+
+function inputPolicy(checked) {
+  const label = node('label');
+  const input = node('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  label.append(input, 'Keep running while I use this Mac');
+  return { label, input };
+}
+
+export function awayPanel(host, control) {
   let generation = 0;
   let timer;
   let today;
+  let current;
+  let message;
+  let pending = false;
+  // A status poll never requests folder details. It outlives the open panel,
+  // but must not overwrite a newer command or a different tab's revision.
+  let sequence = 0;
+  const label = control.querySelector('[data-switch-state]');
+  function display({ state, revision, reason }) {
+    current = { state, revision };
+    const on = enabled(state);
+    control.disabled = false;
+    control.dataset.state = state || 'off';
+    control.setAttribute('aria-checked', String(on));
+    label.textContent = states[state] || 'Off';
+    control.title = on
+      ? `${reason} Switch off to pause and save progress.`
+      : state === 'complete'
+        ? 'Open your report before starting another review.'
+        : 'Switch on to keep reviewing while you use this Mac.';
+    if (today) today.hidden = !state;
+    clearTimeout(timer);
+    if (on) timer = setTimeout(summary, 3000);
+  }
   async function summary(trigger) {
-    today = trigger;
-    trigger.hidden = true;
-    const run = generation;
+    if (trigger) today = trigger;
+    if (pending) return;
+    const seq = ++sequence;
     try {
       const view = await post({ action: 'summary' });
-      if (generation === run) trigger.hidden = !view.state;
+      if (seq !== sequence) return;
+      const changed = current?.revision !== view.revision || current?.state !== view.state;
+      display(view);
+      if (message && changed) return request();
+      if (message) message.textContent = view.reason;
     } catch {
-      /* An unavailable local check offers no shortcut. */
+      if (seq !== sequence) return;
+      if (today) today.hidden = true;
+      control.disabled = true;
+      label.textContent = 'Unavailable';
+      if (message) message.textContent = 'Couldn’t refresh. Check again.';
+      if (enabled(current?.state)) timer = setTimeout(summary, 3000);
     }
   }
   function close() {
     generation++;
-    clearTimeout(timer);
+    message = null;
     host.replaceChildren();
   }
-  async function request(action = 'view', revision, selected, offsets) {
+  function toggle() {
+    if (enabled(current?.state)) return request('pause', current.revision);
+    if (current?.state === 'paused')
+      return request('resume', current.revision, { keepRunning: true });
+    // A switch isn't permission to read folders. A new review still needs
+    // folder choices and confirmation, and a completed report stays intact.
+    return request('view', undefined, { keepRunning: true });
+  }
+  async function request(action = 'view', revision, { selected, offsets, keepRunning } = {}) {
     clearTimeout(timer);
     const run = ++generation;
+    const seq = ++sequence;
+    pending = true;
+    control.disabled = true;
+    message = null;
     host.replaceChildren(node('p', 'Checking Away Mode…'));
     try {
-      const view = await post({ action, revision, selected, offsets });
+      const view = await post({
+        action,
+        revision,
+        selected,
+        offsets,
+        keep_running: action === 'activate' || action === 'resume' ? keepRunning : undefined
+      });
+      if (seq !== sequence) return;
+      pending = false;
+      display(view);
       if (run !== generation) return;
-      if (today) today.hidden = !view.state;
       if (view.state || action === 'records') report(view, action === 'records');
-      else configure(view);
+      else configure(view, keepRunning);
       if (view.saved)
         host.append(
           button('Forget Away records', () => {
@@ -131,6 +195,9 @@ export function awayPanel(host) {
           })
         );
     } catch (error) {
+      if (seq !== sequence) return;
+      pending = false;
+      summary();
       if (run !== generation) return;
       host.replaceChildren(
         node('strong', 'Away Mode'),
@@ -144,18 +211,18 @@ export function awayPanel(host) {
       );
     }
   }
-  function configure(view) {
+  function configure(view, keepRunning = false) {
     host.replaceChildren(
       node('strong', 'Away Mode'),
       node(
         'p',
-        'One read-only review when this Mac is quiet. Choose folders and their subfolders. No cloud processing or file changes.'
+        'One read-only review when this Mac has capacity. Choose folders and their subfolders. No cloud processing or file changes.'
       )
     );
     const selected = new Map();
     const activate = button(
       'Activate Away Mode',
-      () => confirmScope(view, [...selected.values()]),
+      () => confirmScope(view, [...selected.values()], keepRunning),
       true
     );
     activate.disabled = true;
@@ -187,15 +254,15 @@ export function awayPanel(host) {
     if (view.saved)
       host.append(button('Inspect saved records', () => request('records', view.revision)));
   }
-  function confirmScope(view, selected) {
+  function confirmScope(view, selected, keepRunning) {
+    const policy = inputPolicy(keepRunning);
     const start = button(
       'Confirm this review',
       () =>
-        request(
-          'activate',
-          view.revision,
-          selected.map(({ key, proof, contents }) => ({ key, proof, contents }))
-        ),
+        request('activate', view.revision, {
+          selected: selected.map(({ key, proof, contents }) => ({ key, proof, contents })),
+          keepRunning: policy.input.checked
+        }),
       true
     );
     host.replaceChildren(
@@ -203,35 +270,47 @@ export function awayPanel(host) {
       ...selected.map(f => node('p', describe(f))),
       node(
         'p',
-        'Includes subfolders, except protected and excluded items. Ori saves local findings and progress until you forget them. Activity on this Mac pauses the review.'
+        'Includes subfolders, except protected and excluded items. Ori saves local findings and progress until you forget them.'
+      ),
+      policy.label,
+      node(
+        'small',
+        'Leave unchecked to pause on keyboard or mouse activity. Power and workload checks always apply.'
       ),
       start,
-      button('Cancel', () => configure(view))
+      button('Cancel', () => configure(view, keepRunning))
     );
     start.focus();
   }
   function report(view, records) {
-    const message = node('p', records ? 'Current files only. No text is read again.' : view.reason);
-    message.setAttribute('aria-live', 'polite');
-    const run = generation;
-    const watch = async () => {
-      try {
-        const status = await post({ action: 'summary' });
-        if (generation !== run) return;
-        if (!['waiting', 'running'].includes(status.state)) return request();
-        message.textContent = status.reason;
-        timer = setTimeout(watch, 3000);
-      } catch {
-        if (generation === run) message.textContent = 'Couldn’t refresh. Check again.';
-      }
-    };
-    if (['waiting', 'running'].includes(view.state)) timer = setTimeout(watch, 3000);
+    const reason = node('p', records ? 'Current files only. No text is read again.' : view.reason);
+    reason.setAttribute('aria-live', 'polite');
+    if (!records) message = reason;
+    const actions = [];
+    if (view.state === 'paused') {
+      const policy = inputPolicy(view.keep_running);
+      actions.push(
+        policy.label,
+        button(
+          'Resume',
+          () => request('resume', view.revision, { keepRunning: policy.input.checked }),
+          true
+        )
+      );
+    } else if (enabled(view.state)) {
+      actions.push(
+        node(
+          'small',
+          view.keep_running
+            ? 'Keeps running while you use this Mac. Switch Away off to pause.'
+            : 'Keyboard or mouse activity pauses this review.'
+        )
+      );
+    }
     host.replaceChildren(
       node('strong', records ? 'Saved Away records' : 'While you were away'),
-      message,
-      ...(view.state === 'paused'
-        ? [button('Resume', () => request('resume', view.revision), true)]
-        : []),
+      reason,
+      ...actions,
       ...view.folders.map(f => {
         const row = node('fieldset');
         const title = `${folders[f.key][0]} · ${f.manager}`;
@@ -262,7 +341,7 @@ export function awayPanel(host) {
           row.append(list);
         } else if (records && !f.problem) row.append(node('p', 'No saved records.'));
         const page = offset =>
-          request(records ? 'records' : 'view', view.revision, undefined, { [f.key]: offset });
+          request(records ? 'records' : 'view', view.revision, { offsets: { [f.key]: offset } });
         if (f.offset) row.append(button('Previous files', () => page(f.offset - 8)));
         if (f.next) row.append(button('More files', () => page(f.next)));
         if (!f.problem && /^[a-z0-9][a-z0-9-]{0,79}$/.test(f.slug || '')) {
@@ -282,5 +361,5 @@ export function awayPanel(host) {
           ])
     );
   }
-  return { open: () => request(), close, summary };
+  return { open: () => request(), close, summary, toggle };
 }

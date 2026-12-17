@@ -48,6 +48,59 @@ func TestAwayDismissAfterInterruptedInventory(t *testing.T) {
 	}
 }
 
+func TestAwaySwitchRequiresConfirmationAndPreservesScope(t *testing.T) {
+	s, _ := fixture(t)
+	do := func(r Request) View {
+		t.Helper()
+		v, err := s.Do(t.Context(), "me", r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	refuse := func(r Request) {
+		t.Helper()
+		if _, err := s.Do(t.Context(), "me", r); !errors.Is(err, ErrChanged) {
+			t.Fatalf("expected changed, got %v", err)
+		}
+	}
+	view := do(Request{Action: "view"})
+	for _, action := range []string{"pause", "resume", "activate"} {
+		refuse(Request{Action: action, Revision: view.Revision})
+	}
+	refuse(Request{Action: "summary", KeepRunning: true})
+	sel := view.Folders[0].Selection
+	sel.Contents = true
+	active := do(Request{Action: "activate", Revision: view.Revision, Selected: []Selection{sel}, KeepRunning: true})
+	status := do(Request{Action: "summary"})
+	if status.Revision != active.Revision || !status.KeepRunning || status.State != "waiting" || len(status.Folders) != 0 {
+		t.Fatal(status)
+	}
+	refuse(Request{Action: "pause", Revision: view.Revision})
+	paused := do(Request{Action: "pause", Revision: status.Revision})
+	if paused.State != "paused" || paused.Folders[0].Selection != sel || !paused.KeepRunning {
+		t.Fatal(paused)
+	}
+	refuse(Request{Action: "resume", Revision: status.Revision, KeepRunning: true})
+	refuse(Request{Action: "resume", Revision: paused.Revision, KeepRunning: true, Selected: []Selection{sel}})
+	normal := do(Request{Action: "resume", Revision: paused.Revision})
+	if normal.KeepRunning || normal.State != "waiting" || normal.Folders[0].Selection != sel {
+		t.Fatal(normal)
+	}
+	paused = do(Request{Action: "pause", Revision: normal.Revision})
+	manual := do(Request{Action: "resume", Revision: paused.Revision, KeepRunning: true})
+	if !manual.KeepRunning || manual.Folders[0].Selection != sel {
+		t.Fatal(manual)
+	}
+	s.Close()
+	next := New(s.db, s.resolve, s.host)
+	defer next.Close()
+	v, err := next.Do(t.Context(), "me", Request{Action: "summary"})
+	if err != nil || next.worker != nil || v.State != "paused" || !v.KeepRunning {
+		t.Fatal(v, err)
+	}
+}
+
 func TestOneExactConfirmation(t *testing.T) {
 	s, scope := fixture(t)
 	do := func(r Request) (View, error) { return s.Do(t.Context(), "me", r) }

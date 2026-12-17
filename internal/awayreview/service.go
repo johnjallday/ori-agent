@@ -39,10 +39,11 @@ type Selection struct {
 }
 
 type Request struct {
-	Action   string         `json:"action"`
-	Revision string         `json:"revision,omitempty"`
-	Selected []Selection    `json:"selected,omitempty"`
-	Offsets  map[string]int `json:"offsets,omitempty"`
+	Action      string         `json:"action"`
+	KeepRunning bool           `json:"keep_running,omitempty"`
+	Revision    string         `json:"revision,omitempty"`
+	Selected    []Selection    `json:"selected,omitempty"`
+	Offsets     map[string]int `json:"offsets,omitempty"`
 }
 
 type Folder struct {
@@ -58,16 +59,18 @@ type Folder struct {
 }
 
 type View struct {
-	Revision string   `json:"revision"`
-	Folders  []Folder `json:"folders"`
-	State    string   `json:"state,omitempty"`
-	Reason   string   `json:"reason,omitempty"`
-	Saved    bool     `json:"saved,omitempty"`
+	Revision    string   `json:"revision"`
+	Folders     []Folder `json:"folders"`
+	State       string   `json:"state,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+	Saved       bool     `json:"saved,omitempty"`
+	KeepRunning bool     `json:"keep_running,omitempty"`
 }
 
 type session struct {
 	ID, State, Reason string
 	Selected          []Selection
+	KeepRunning       bool
 }
 
 type Service struct {
@@ -139,6 +142,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if s.closed || owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.Action != "view" && r.Action != "summary" && r.Revision != s.revision) {
 		return v, ErrChanged
 	}
+	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
+		return v, ErrChanged
+	}
 	for key, offset := range r.Offsets {
 		if (r.Action != "view" && r.Action != "records") || !slices.Contains(keys, key) || offset < 0 || offset%pageSize != 0 {
 			return v, ErrChanged
@@ -157,8 +163,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	}
 	switch r.Action {
 	case "summary":
-		// Today gets a presence signal, never names, managers or findings.
-		return View{State: run.State, Reason: run.Reason}, nil
+		// Bind the toolbar switch to the displayed session without looking
+		// up folders or exposing names, managers or findings to Today.
+		return View{Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning}, nil
 	case "records":
 		if run.ID != "" {
 			return v, ErrChanged
@@ -175,11 +182,29 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			}
 			seen[sel.Key] = true
 		}
-		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Waiting for a quiet Mac.", Selected: r.Selected}
+		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: r.KeepRunning}
 		if err = s.save(ctx, owner, run); err != nil {
 			return v, err
 		}
 		s.start(owner, run, confirmed)
+		s.revision = uuid.NewString()
+	case "pause":
+		// Moving the pointer to the switch can itself pause an ordinary
+		// review before the click reaches us. Off is already satisfied.
+		if run.State == "paused" || run.State == "complete" {
+			break
+		}
+		if (run.State != "waiting" && run.State != "running") || s.worker == nil || s.worker.id != run.ID {
+			return v, ErrChanged
+		}
+		// Join the reader before acknowledging Off. Completion can win
+		// this race; never turn a finished review back into resumable work.
+		s.worker.stop()
+		run.State, run.Reason = s.worker.status()
+		if run.State != "complete" {
+			run.State, run.Reason = "paused", "Paused. Your progress is saved."
+			s.worker.set(run.State, run.Reason)
+		}
 		s.revision = uuid.NewString()
 	case "resume":
 		if run.State != "paused" || (s.worker != nil && s.worker.id != run.ID) {
@@ -197,7 +222,10 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 				}
 			}
 		}
-		run.State, run.Reason = "waiting", "Waiting for a quiet Mac."
+		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", r.KeepRunning
+		if err = s.save(ctx, owner, run); err != nil {
+			return v, err
+		}
 		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()
 	case "forget":
@@ -231,7 +259,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	default:
 		return v, ErrChanged
 	}
-	v.Revision, v.State, v.Reason = s.revision, run.State, run.Reason
+	v.Revision, v.State, v.Reason, v.KeepRunning = s.revision, run.State, run.Reason, run.KeepRunning
 	if err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Saved); err != nil {
 		return View{}, err
 	}

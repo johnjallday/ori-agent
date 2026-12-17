@@ -105,6 +105,46 @@ func TestYieldDuringReadThenPauseOnReturn(t *testing.T) {
 	})
 }
 
+func TestManualSwitchToleratesInputButYieldsToOtherWork(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var busy atomic.Bool
+		var ticks uint32
+		gate := new(resetstate.WorkGate)
+		var reads, canceled atomic.Int32
+		s := &Service{
+			host:      Host{Gate: gate, Busy: busy.Load},
+			idle:      func() time.Duration { return 0 },
+			resources: func(context.Context) sample { ticks += 100; return sample{cpu: [4]uint32{0, 0, ticks, 0}} },
+			review: func(ctx context.Context, _ string, _ session) error {
+				reads.Add(1)
+				<-ctx.Done()
+				canceled.Add(1)
+				return ctx.Err()
+			},
+		}
+		s.start("me", session{ID: "run", KeepRunning: true}, time.Now())
+		defer s.Close()
+		check := func(after time.Duration, want string, started, stopped int32) {
+			t.Helper()
+			time.Sleep(after)
+			synctest.Wait()
+			if state, reason := s.worker.status(); state != want || reads.Load() != started || canceled.Load() != stopped {
+				t.Fatalf("%s: %s, reads %d canceled %d", state, reason, reads.Load(), canceled.Load())
+			}
+		}
+		check(time.Minute, "waiting", 0, 0)
+		check(65*time.Second, "running", 1, 0)
+		busy.Store(true)
+		check(time.Second, "waiting", 1, 1)
+		busy.Store(false)
+		check(time.Second, "running", 2, 1)
+		s.worker.stop()
+		if canceled.Load() != 2 || gate.Snapshot().Active != 0 {
+			t.Fatal("switch did not join the reader")
+		}
+	})
+}
+
 func TestInputDuringValidationAndRevocationAtResume(t *testing.T) {
 	s, scope := fixture(t)
 	sel := Selection{Key: "documents", Proof: scope.proof("me", "documents"), Contents: true}
@@ -152,6 +192,11 @@ func TestReturnWhileWaitingAndRestart(t *testing.T) {
 		t.Fatal("did not pause")
 	}
 	view, err = s.Do(t.Context(), "me", Request{Action: "view"})
+	if err != nil || view.State != "paused" {
+		t.Fatal(view, err)
+	}
+	// The return can be the pointer movement to turn the switch off.
+	view, err = s.Do(t.Context(), "me", Request{Action: "pause", Revision: view.Revision})
 	if err != nil || view.State != "paused" {
 		t.Fatal(view, err)
 	}

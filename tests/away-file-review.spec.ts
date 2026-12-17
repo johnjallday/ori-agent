@@ -43,6 +43,8 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
     if (req.url().endsWith('/api/heading-out')) weather.push(req.url());
   });
   const panel = page.locator('#homeHeadingOut');
+  const toggle = panel.getByRole('switch', { name: 'Away Mode' });
+  const keepRunning = panel.getByLabel('Keep running while I use this Mac');
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const shot = async (state: string) => page.screenshot({ path: `${evidence}/${state}.png` });
   // Optional continuation phases use the dev scripted ticket runner, a
@@ -69,10 +71,34 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
       expect(checked).toBeTruthy();
       expect(before.remaining).toBeGreaterThan(0);
       expect(before.remaining).toBeLessThan(before.total);
-      await unlink(marker);
+      // Keep the HID fixture reporting continuous input through completion.
+      // Ordinary Resume should pause; switching on explicitly should not.
+      await expect(toggle).toHaveText(/Paused/);
+      await expect(keepRunning).not.toBeChecked();
       await button('Resume').click();
+      await expect(panel).toContainText('Welcome back', { timeout: 10000 });
+      await toggle.click();
+      await expect(toggle).toBeChecked();
+      await expect(panel).toContainText('Keeps running while you use this Mac');
+      await button('Close departure check').click();
+      await toggle.click();
+      await expect(toggle).not.toBeChecked();
+      await expect(panel).toContainText('Your progress is saved');
+      expect((await view()).folders[0].progress).toEqual(before);
+      await expect(keepRunning).toBeChecked();
+      await shot('switch-paused');
+      await toggle.click();
+      await expect(toggle).toHaveText(/Waiting/);
+      await page.reload();
+      await expect(toggle).toBeChecked();
+      await expect(toggle).toHaveText(/Waiting/);
+      await expect(button('Check the forecast')).not.toBeVisible();
+      await shot('switch-waiting');
       await wait('complete');
-      await button('Refresh').click();
+      await expect(toggle).toHaveText(/Done/, { timeout: 10000 });
+      await expect(toggle).not.toBeChecked();
+      await unlink(marker);
+      await button('Heading out').click();
       await expect(panel).toContainText('Skipped · folder or manager access changed');
       await expect(panel).not.toContainText('Poster');
       const result = await view();
@@ -143,6 +169,8 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
     await expect
       .poll(() => readFile(join(home, 'reading'), 'utf8').catch(() => ''))
       .toBe('in flight');
+    await expect(toggle).toHaveText(/Active/, { timeout: 10000 });
+    await shot('switch-active');
     await writeFile(marker, 'input', { flag: 'wx' });
     await wait('paused');
     await expect(button('Resume')).toBeVisible({ timeout: 10000 });
@@ -242,13 +270,17 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
     await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1440, height: 960 });
     await page.goto(mobile ? '/?view=tree' : '/?view=map');
     await expect(page.locator('#cockpitCaptureBtn + #homeHeadingOut')).toBeVisible();
-    await button('Heading out').click();
+    await expect(toggle).toHaveText(/Off/);
+    if (mobile) await toggle.click();
+    else await button('Heading out').click();
+    await expect(toggle).not.toBeChecked();
     await expect(button('Activate Away Mode')).toBeDisabled();
     for (const name of managers)
       await panel.getByRole('checkbox', { name: new RegExp(name) }).check();
     await panel.getByLabel('Read contents locally for Documents').check();
     await shot(mobile ? 'phone-scope' : 'desktop-scope');
     await button('Activate Away Mode').click();
+    await expect(keepRunning).toBeChecked({ checked: mobile });
     await expect(panel).toContainText('Documents · Robin · Local text + metadata');
     await expect(panel).toContainText('Downloads · Arthur · Metadata only');
     await expect(panel).toContainText('Desktop · Drew · Metadata only');
@@ -261,6 +293,9 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
   }
   await button('Confirm this review').click();
   await expect(panel).toContainText('While you were away');
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toHaveText(/Waiting/);
+  expect((await view()).keep_running).toBe(true);
   await shot('phone-waiting');
   expect(weather).toEqual([]);
   expect((await view()).folders.map(f => f.contents)).toEqual([true, false, false]);
