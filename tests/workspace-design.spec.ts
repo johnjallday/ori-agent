@@ -72,9 +72,10 @@ test('visible manager discovery and Home handoff', async ({ page: p, request }, 
   const create = async (name: string) => {
     const dialog = p.locator('#nameWorkspaceModal');
     await dialog.locator('input#newWorkspaceName').fill(name + ' ' + suffix);
+    if (name === 'Monthly') await dialog.locator('[data-design-switch]').click();
     await dialog
       .getByRole('button', {
-        name: name !== 'Monthly' ? 'Create' : 'Create with manager',
+        name: name !== 'Monthly' ? 'Create solo' : 'Create with manager',
         exact: true
       })
       .click();

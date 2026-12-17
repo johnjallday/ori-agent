@@ -316,6 +316,11 @@
       : '';
   }
 
+  // Decoration only: a name never selects a blueprint or grants capabilities.
+  function journeyVariant(name) {
+    return /\b(album|ep|single|music|recording)\b/i.test(name) ? 'studio' : 'neutral';
+  }
+
   function variantForWorkspace(workspace) {
     if (!workspace) return '';
     if (['documents', 'downloads', 'desktop'].includes(workspace.everyday_folder))
@@ -362,6 +367,7 @@
 
   window.OriWorkspaceBuildingArt = Object.freeze({
     variantForBlueprint,
+    journeyVariant,
     variantForWorkspace,
     svgForVariant
   });

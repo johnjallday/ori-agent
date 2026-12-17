@@ -105,6 +105,7 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
     await button('New Workspace').click();
     const modal = page.locator('#nameWorkspaceModal');
     await modal.locator('#newWorkspaceName').fill('Personal Finance');
+    await modal.locator('[data-design-switch]').click();
     await modal.getByRole('button', { name: 'Create with manager' }).click();
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
     await button('Continue designing this workspace').click();
@@ -266,6 +267,7 @@ test('customize the guided design on Overview', async ({ page, request, baseURL 
       await page.goto('/?view=map');
       await button('New Workspace').click();
       await modal.locator('#newWorkspaceName').fill(name);
+      await modal.locator('[data-design-switch]').click();
       await modal.getByRole('button', { name: 'Create with manager' }).click();
       await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
       await button('Continue designing this workspace').click();

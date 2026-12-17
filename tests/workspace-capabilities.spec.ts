@@ -47,6 +47,7 @@ test('review related workspace records without disclosing them', async ({
       await button('New Workspace').click();
       const modal = page.locator('#nameWorkspaceModal');
       await modal.locator('#newWorkspaceName').fill(name);
+      await modal.locator('[data-design-switch]').click();
       await modal.getByRole('button', { name: 'Create with manager' }).click();
       await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
       if (mobile) await page.setViewportSize({ width: 390, height: 844 });

@@ -47,7 +47,7 @@ export async function settleTypedFolder(material, withManager) {
   return null;
 }
 
-async function reviewName(name, id, folder, startFresh, withManager) {
+async function reviewName(name, id, folder, startFresh, withManager, mission) {
   const response = await fetch('/api/workspaces/template-agent-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -62,6 +62,7 @@ async function reviewName(name, id, folder, startFresh, withManager) {
   }
   return reviewCreationOperation(fetch, id, {
     ...(folder ? { read_only_folder_token: folder.token } : {}),
+    ...(mission && !withManager ? { mission } : {}),
     name,
     entry_point: 'new_workspace',
     blank: true,
@@ -110,7 +111,15 @@ function mount(dialog) {
   // A folder picker can fill the visible name. Only user input should
   // suggest a goal or be remembered after the picker grant is discarded.
   let typedName = '';
-  let fromChat = false;
+  let privateDesign = false;
+  const mission = form.querySelector('#newWorkspaceMission');
+  const designSwitch = form.querySelector('[data-design-switch]');
+  const art = form.querySelector('[data-lot-art]');
+  designSwitch.onclick = () => {
+    privateDesign = !privateDesign;
+    paint();
+    (privateDesign ? goal : mission).focus();
+  };
   let goalEdited = false;
   const goalField = form.querySelector('#newWorkspaceGoalField');
   const goal = form.querySelector('#newWorkspaceGoal');
@@ -120,7 +129,7 @@ function mount(dialog) {
   });
   dialog.addEventListener('workspace-design-request', event => {
     if (busy || reference || blocked) return;
-    fromChat = true;
+    privateDesign = goalEdited = true;
     goal.value = event.detail;
     paint();
   });
@@ -129,30 +138,38 @@ function mount(dialog) {
   function paint() {
     const reviewing = blocked || !!reference || finished;
     const hasMaterial = !!material.folder || material.files.length > 0;
-    name.disabled = field.disabled = goal.disabled = busy || reviewing;
-    goalField.hidden = reviewing;
-    if (!fromChat && !goalEdited) goal.value = hasMaterial ? '' : suggestedDesignGoal(typedName);
-    const text = goal.value.trim();
-    // A name-based suggestion is not permission to hire a manager. Only an
-    // explicit goal needs the managed path; never drop already picked items.
-    const managerOnly = !reviewing && !hasMaterial && (fromChat || (goalEdited && !!text));
-    field.hidden = reviewing || managerOnly;
-    manager.hidden = managerHelp.hidden = reviewing || hasMaterial;
-    manager.classList.toggle('modern-btn-primary', managerOnly);
-    manager.classList.toggle('modern-btn-secondary', !managerOnly);
-    // Match the encrypted handoff's byte limit before creating the workspace.
+    name.disabled = busy || reviewing;
+    field.hidden = mission.parentElement.hidden = reviewing || privateDesign;
+    field.disabled = mission.disabled = busy || field.hidden;
+    goalField.hidden = manager.hidden = managerHelp.hidden = reviewing || !privateDesign;
+    goal.disabled = busy || goalField.hidden;
+    designSwitch.hidden = reviewing || hasMaterial || !!mission.value.trim();
+    designSwitch.disabled = busy || material.picking || !!material.typedPath;
+    designSwitch.textContent = privateDesign ? 'Back to workspace' : 'Design a private app instead';
+    if (!goalEdited) goal.value = suggestedDesignGoal(typedName);
     goal.setCustomValidity(
-      hasMaterial && text
-        ? 'Remove the selected files or folder to use a goal, or clear the goal to keep them.'
-        : new TextEncoder().encode(text).length > 1200
-          ? 'This description is too long. Try a few sentences or leave it blank.'
-          : ''
+      new TextEncoder().encode(goal.value.trim()).length > 1200
+        ? 'This description is too long. Try a few sentences or leave it blank.'
+        : ''
     );
+    const variant = window.OriWorkspaceBuildingArt?.journeyVariant(name.value);
+    if (variant && art.dataset.variant !== variant) {
+      art.innerHTML = window.OriWorkspaceBuildingArt.svgForVariant(variant, { context: 'catalog' });
+      art.dataset.variant = variant;
+    }
+    form.querySelector('[data-lot-name]').textContent = name.value.trim() || 'Your workspace';
+    form.querySelector('[data-lot-detail]').textContent = privateDesign
+      ? 'Private app · Manager'
+      : material.folder
+        ? 'Read-only folder'
+        : material.files.length
+          ? `${material.files.length} to copy`
+          : 'No files yet';
     cancel.disabled = review.disabled = busy;
     review.hidden = !blocked && !reference;
     cancel.textContent = reference || blocked || finished ? 'Close' : 'Cancel';
-    submit.hidden = finished || managerOnly;
-    submit.textContent = reference ? 'Check status' : 'Create';
+    submit.hidden = finished || (privateDesign && !reviewing);
+    submit.textContent = reference ? 'Check status' : 'Create solo';
     const unavailable =
       busy ||
       blocked ||
@@ -199,8 +216,8 @@ function mount(dialog) {
   });
   dialog.addEventListener('hidden.bs.modal', () => material.reset());
   dialog.addEventListener('hidden.bs.modal', () => {
-    fromChat = goalEdited = false;
-    goal.value = '';
+    privateDesign = goalEdited = false;
+    mission.value = goal.value = '';
     goal.setCustomValidity('');
   });
   review.addEventListener('click', () => {
@@ -220,6 +237,8 @@ function mount(dialog) {
     typedName = name.value;
     paint();
   });
+  field.addEventListener('input', paint);
+  mission.addEventListener('input', paint);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const designing = event.submitter === manager;
@@ -268,7 +287,8 @@ function mount(dialog) {
             material.id,
             material.folder,
             twin.action === 'fresh',
-            designing
+            designing,
+            mission.value.trim()
           );
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);

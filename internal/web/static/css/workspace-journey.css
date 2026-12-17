@@ -1,0 +1,92 @@
+.journey-spread {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: clamp(1rem, 3vw, 2rem);
+}
+.journey-lot {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+  padding: 2rem 1rem;
+  margin: 0;
+  border-radius: 0.8rem;
+  color: #194437;
+  background-color: #e4f0db;
+  background-image:
+    repeating-linear-gradient(27deg, transparent 0 24px, #57896021 24px 25px),
+    repeating-linear-gradient(-27deg, transparent 0 24px, #57896021 24px 25px);
+  box-shadow: inset 0 0 0 1px #57896040;
+}
+.journey-lot small {
+  font:
+    600 0.7rem/1.3 ui-monospace,
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.journey-lot svg {
+  width: 10rem;
+  height: 8rem;
+  filter: drop-shadow(0 6px 2px #244d3820);
+}
+.journey-lot figcaption {
+  font:
+    600 1.45rem/1.1 Georgia,
+    serif;
+  max-width: 100%;
+  padding: 0.4rem 0.8rem;
+  border-radius: 0.4rem;
+  background: #fffced;
+  color: #163b30;
+  box-shadow: 0 3px 0 #203a2d35;
+}
+.journey-lot span {
+  margin-top: 0.65rem;
+  font-size: 0.85rem;
+}
+[data-bs-theme="dark"] .journey-lot {
+  background-color: #1b3631;
+  color: #e2f4cd;
+}
+.journey-fields {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+.journey-switch {
+  color: inherit;
+  background: none;
+  padding: 0.6rem 0;
+  margin-top: 0.5rem;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+  font-size: 0.9rem;
+}
+#nameWorkspaceModal .modal-footer [data-bs-dismiss] {
+  margin-right: auto;
+}
+@media (max-width: 991px) {
+  .journey-spread {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .journey-lot {
+    padding: 0.8rem;
+    grid-template-columns: 30% minmax(0, 1fr);
+  }
+  .journey-lot [data-lot-art] {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    align-self: center;
+  }
+  .journey-lot svg {
+    width: 100%;
+    height: 5rem;
+  }
+  .journey-lot figcaption {
+    margin-top: 0.45rem;
+    font-size: 1.15rem;
+  }
+}

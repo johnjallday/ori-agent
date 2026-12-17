@@ -53,7 +53,7 @@ test('a Manager hired after linking Documents opens the Library and the original
     await input.fill(documents);
     await input.press('Enter');
     await expect(d.getByLabel('Name', { exact: true })).toHaveValue('Documents');
-    await d.getByRole('button', { name: 'Create', exact: true }).click();
+    await d.getByRole('button', { name: 'Create solo', exact: true }).click();
     await expect(page).toHaveURL(/\/workspaces\/documents$/);
     const roster = page.locator('.ws-cmd-map-empty.is-agent-empty');
     await expect(roster).toContainText('Documents is linked.');
