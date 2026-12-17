@@ -19,8 +19,8 @@ PRDs, task lists and PR maps are all opt-in:
   states outcomes and constraints, not steps.
 - A **PR map** is useful when a person has agreed a plan that takes several PRs
   and the order between them has to outlive the conversation.
-- Work whose shape is already agreed skips both and starts in an isolated
-  worktree.
+- Work whose shape is already agreed, and that fits one PR, skips all three and
+  starts in an isolated worktree.
 
 Implementation always happens in its own worktree, never in the shared
 `ori-agent-dev` planning worktree.
@@ -276,9 +276,15 @@ saving it is this skill's step. Present a map nobody has agreed yet and wait for
 
 Save it as `tasks/map-<name>.md` in the `ori-agent-dev` worktree and nowhere
 else. It is not copied into feature worktrees, so there is one copy to read and
-to correct. Saving it starts nothing and approves no PR in it: each PR is still
-planned, started and opened as its own feature. `wt map <name>` works out where
-each PR stands, so never write progress into the map.
+to correct. `tasks/` is not in Git, so never save over another map of that name:
+the old one cannot be brought back. Saving a map starts nothing and approves no
+PR in it: each PR is still planned, started and opened as its own feature.
+`wt map <name>` works out where each PR stands, so never write progress into the
+map.
+
+Every PR in a map is an Ori PR into `dev`. Work that merges in another
+repository gets no section, because its merge would never show. Name it in the
+note after **Needs** of the PR that waits for it.
 
 Follow this example. It is the fixture both repositories test against
 (`internal/workspaceplan/testdata/devtools-pr-map.md`), so change the two
@@ -346,26 +352,29 @@ their wording is part of the shape. Keep each on one line, however long:
 - `Feature: ` and the slug in backticks, directly under the heading with nothing
   after it, and unique in the map. It is the name the PR is later planned,
   started and opened under, and the only thing that ties the PR to its progress,
-  so do not change it once that PR is planned. The slug and the map's `<name>`
-  are lower-case letters, digits and hyphens, start with a letter or digit, and
-  have at most 80 characters.
+  so the two must stay the same. A PR planned from an Issue takes the Issue's
+  name, `<number>-<slug>`: put that name in the map when you plan it. The slug
+  and the map's `<name>` are lower-case letters, digits and hyphens, start with a
+  letter or digit, and have at most 80 characters.
 - `- **Needs:** ` and `nothing`, or the PRs that must merge first as `PR <n>`
   separated by commas, then a full stop. The full stop is required: it shows the
   list was not cut off. Anything after that full stop is a note for people. A PR
   needs only lower-numbered PRs of the same map, so something is always free to
-  start or already under way. To add an earlier PR later, renumber: progress
-  follows the feature, not the number.
+  start or already under way. To add an earlier PR later, renumber the headings
+  and every **Needs** line together. Progress follows the feature, not the
+  number, but **Needs** follows the number: a line left behind names the wrong PR
+  and is not refused.
 - `- **Touches:** ` and `nothing shared`, or repository paths in backticks
-  separated by commas, with nothing after them. List the files where this PR and
-  another in the map both do real work. Paths compare exactly: a folder or a
-  pattern matches nothing.
+  separated by commas, with nothing after them, not even a full stop. List the
+  files where this PR and another in the map both do real work. Paths compare
+  exactly: a folder or a pattern matches nothing.
 
 **You get**, **In**, **Out** and **Check** carry the workshop's outcome, scope
 and acceptance check. They are for people and for whoever plans that PR.
 
-A PR waits while one it needs has not merged. Otherwise it is held while a
-lower-numbered PR that touches the same file has not merged. Otherwise it is
-free to start.
+A PR waits while one it needs has not merged. Otherwise it is held while a PR
+that touches the same file has a lower number and has not merged, or has any
+number and is already open or being built. Otherwise it is free to start.
 
 ## Companion dependency assessment
 

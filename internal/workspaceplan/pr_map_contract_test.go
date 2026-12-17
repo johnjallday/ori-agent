@@ -63,23 +63,33 @@ func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
 		"saving it is this skill's step",
 		"`tasks/map-<name>.md` in the `ori-agent-dev` worktree",
 		"not copied into feature worktrees",
-		"Saving it starts nothing and approves no PR in it",
+		"Saving a map starts nothing and approves no PR in it",
+		"never save over another map of that name",
 		"never write progress into the map",
-		// The four lines `wt map` reads.
+		// `wt map` asks one repository about PRs into one branch.
+		"Every PR in a map is an Ori PR into `dev`",
+		"Work that merges in another repository gets no section",
+		// The four lines `wt map` reads. Each of these phrases is one it refuses
+		// a map over, so a reworded rule sends planners into that refusal.
+		"refuses a map that gets one wrong",
+		"Keep each on one line, however long",
 		"`## PR <n>. <title>`, with each number used once",
-		"`Feature: ` and the slug in backticks, directly under the heading",
-		"unique in the map",
-		"lower-case letters, digits and hyphens",
-		"`- **Needs:** ` and `nothing`, or the PRs that must merge first as `PR <n>`",
+		"A near miss such as `## PR 2: <title>` is refused",
+		"`Feature: ` and the slug in backticks, directly under the heading with nothing after it, and unique in the map",
+		"lower-case letters, digits and hyphens, start with a letter or digit, and have at most 80 characters",
+		"`- **Needs:** ` and `nothing`, or the PRs that must merge first as `PR <n>` separated by commas, then a full stop",
 		// A list wrapped onto a second line would otherwise lose a PR unseen.
 		"The full stop is required",
 		"Anything after that full stop is a note for people",
 		// A need on a later PR that shares its file would leave both stuck.
 		"A PR needs only lower-numbered PRs of the same map",
-		"`- **Touches:** ` and `nothing shared`, or repository paths in backticks",
+		"`- **Touches:** ` and `nothing shared`, or repository paths in backticks separated by commas, with nothing after them, not even a full stop",
 		"Paths compare exactly",
+		// What the reader cannot refuse, because the wrong line is still valid.
+		"renumber the headings and every **Needs** line together",
+		"A PR planned from an Issue takes the Issue's name, `<number>-<slug>`: put that name in the map when you plan it",
 		// The order of the checks decides which reason a person is shown.
-		"A PR waits while one it needs has not merged. Otherwise it is held while a lower-numbered PR that touches the same file has not merged. Otherwise it is free to start.",
+		"A PR waits while one it needs has not merged. Otherwise it is held while a PR that touches the same file has a lower number and has not merged, or has any number and is already open or being built. Otherwise it is free to start.",
 	} {
 		if !strings.Contains(rules, required) {
 			t.Errorf("the PR map rules are missing %q", required)
@@ -195,7 +205,8 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 	for _, required := range []string{
 		"Stop at the proposed map. This is a read-only workshop: don't write notes or prototypes to disk",
 		"the PRs it needs, and any file it and another PR in the map both do real work in",
-		"[task-planning skill](../task-planning/SKILL.md) as a separate step, which saves the map",
+		"an agreed map of two or more PRs kept",
+		"[task-planning skill](../task-planning/SKILL.md) as a separate step; it decides which artifact that calls for, and only it saves a map",
 	} {
 		if !strings.Contains(workshop, required) {
 			t.Errorf("the workshop skill is missing %q", required)
