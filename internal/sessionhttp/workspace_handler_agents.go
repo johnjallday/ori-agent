@@ -275,6 +275,9 @@ func (h *Handler) buildWorkspaceDetailResponse(workspace *session.Workspace) map
 	}
 	if h.workspaceStore != nil {
 		if canonical, err := h.workspaceStore.Get(workspace.ID); err == nil && canonical != nil {
+			if SeparateFirstLook(canonical) {
+				payload["mission"] = canonical.Mission // An intentionally cleared goal stays empty.
+			}
 			if status := agentworkspace.EvaluateGroupRequirementLifecycle(canonical, h.workspaceStore.Get); status != nil {
 				payload["group_requirement_status"] = status
 			}

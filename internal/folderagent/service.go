@@ -220,6 +220,8 @@ type Deps struct {
 	// (hire-starts-look): plain links LinkedFolder resolves, never a folder
 	// inside the workspace's own folder or one Filing holds. Lead or not.
 	LinkedLinks func(owner, workspaceID string) []string
+	// SeparateLinkConsent keeps a reviewed hire independent of exploration.
+	SeparateLinkConsent func(owner, workspaceID string) bool
 	// Places is the host's side of a linked folder becoming its workspace's
 	// place (linked-folder-becomes-place). Nil offers the hand-off only.
 	Places LinkedPlaces

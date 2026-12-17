@@ -84,6 +84,10 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
   await page.goto('/');
   await page.locator('#cockpitWelcome [data-home-welcome-action="primary"]').click();
   await page.locator('#personalAssistantHQBuild').click();
+  // The Vault welcome now owns the HQ receipt. Quick setup is opt-in.
+  await page.getByRole('button', { name: 'Dismiss HQ welcome' }).click();
+  await page.reload();
+  await quick.click();
   await expect(button('Set up 3 workspaces')).toBeVisible({ timeout: 15000 });
   await expect(card.locator('input:checked')).toHaveCount(3);
   await shot('welcome');

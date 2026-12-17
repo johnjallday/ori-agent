@@ -225,6 +225,7 @@ func adoptAgentDefinition(live, draft *agent.Agent) {
 	live.Appearance = draft.Appearance
 	live.AssistantSetup = draft.AssistantSetup
 	live.WorkspaceManager = draft.WorkspaceManager
+	live.WelcomeHire = draft.WelcomeHire
 }
 
 func cloneBool(p *bool) *bool {

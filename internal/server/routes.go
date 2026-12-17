@@ -1138,6 +1138,12 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		// Workspace role roster. Explicit for the same reason as the
 		// assistant-program routes above: the legacy /api/workspaces/ subtree
 		// router would otherwise swallow it.
+		mux.HandleFunc("GET /api/workspace-team-options", s.Handlers.Session.WorkspaceTeamOptions)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/manager", s.Handlers.Session.WelcomeManager)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/plan", s.Handlers.Session.WelcomePlan)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/welcome/tickets", s.Handlers.Session.WelcomeTickets)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/tickets", s.Handlers.Session.CreateWelcomeTicket)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/specialist", s.Handlers.Session.WelcomeSpecialist)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/roles", s.Handlers.Session.GetWorkspaceRoles)
 		mux.HandleFunc("PUT /api/workspaces/{workspaceID}/roles/{roleID}", s.Handlers.Session.PutWorkspaceRole)
 		mux.HandleFunc("DELETE /api/workspaces/{workspaceID}/roles/{roleID}", s.Handlers.Session.DeleteWorkspaceRole)

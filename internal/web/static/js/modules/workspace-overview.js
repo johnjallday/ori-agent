@@ -2,6 +2,8 @@ import { chromeText as text } from './workspace-command-chrome.js';
 import { experienceHTML, bindExperience } from './home-experience.js';
 import { linkedAgents, placesLine } from './linked-agents.js';
 import { interiorHTML, bindInterior } from './workspace-interior.js';
+import { welcomeHTML, bindWelcome } from './workspace-welcome.js';
+import { bindFirstTickets } from './workspace-first-tickets.js';
 
 // Presentation and delegation only. Agent, member, work and resource state stay
 // with WorkspaceCommandView and WorkspaceDetailPage's canonical owners.
@@ -250,6 +252,7 @@ export function capabilityAccessHTML(c) {
 export function overviewHTML(c) {
   const main =
     '<main class="ws-cmd-main">' +
+    welcomeHTML(c) +
     interiorHTML(c) +
     c.firstFolderHTML() +
     c.renderMissionPanel() +
@@ -306,6 +309,11 @@ export function captureOverview(c) {
     'data-cmd-setup-projects',
     'data-cmd-first-folder',
     'data-interior-action',
+    'data-welcome-note',
+    'data-first-checklist',
+    'data-welcome-manager',
+    'data-welcome-look',
+    'data-decline-look',
     'data-interior-search'
   ]) {
     if (active.hasAttribute?.(attribute))
@@ -322,6 +330,8 @@ export function bindOverview(c) {
   const root = c.container?.querySelector?.('.ws-cmd-overview');
   if (!root) return;
   bindExperience(c, root);
+  bindWelcome(c, root);
+  bindFirstTickets(c, root);
   const focus = c.overviewFocus;
   if (focus?.menu)
     root.querySelector('[data-cmd-add-workspace] summary')?.focus?.({ preventScroll: true });

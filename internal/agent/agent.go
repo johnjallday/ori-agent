@@ -85,6 +85,9 @@ type Agent struct {
 	// WorkspaceManager is creation provenance for a workspace's own manager;
 	// see WorkspaceManagerProvenance. Reused or assigned agents never get it.
 	WorkspaceManager *WorkspaceManagerProvenance `json:"workspace_manager,omitempty"`
+	// WelcomeHire binds an interrupted profile creation to the reviewed
+	// workspace hire and original definition. Never authorizes deletion.
+	WelcomeHire string `json:"welcome_hire,omitempty"`
 }
 
 // InitializeDefaultToolbox safely initializes the Default Toolbox if nil.

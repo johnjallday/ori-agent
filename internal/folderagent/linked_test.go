@@ -138,6 +138,32 @@ func oneSong(t *testing.T, name string) string {
 	return root
 }
 
+func TestStartReviewedLinkRejectsMissingConsentChangedLeadAndRelink(t *testing.T) {
+	l := newLinkedHarness(t)
+	l.svc.deps.SeparateLinkConsent = func(string, string) bool { return true }
+	l.svc.deps.LinkedLinks = func(string, string) []string { return []string{"night"} }
+	l.host.links["night"] = t.TempDir()
+	review := l.svc.Unlooked("me", "studio")[0].Review
+	for _, change := range []string{"missing", "lead", "link"} {
+		value := review
+		switch change {
+		case "missing":
+			value = ""
+		case "lead":
+			l.host.lead = "Another"
+		case "link":
+			l.host.lead = "Studio Manager"
+			l.host.links["night"] = t.TempDir()
+		}
+		if started, err := l.svc.StartReviewedLink("me", "studio", "night", value); started || !errors.Is(err, ErrLinkUnverified) {
+			t.Fatalf("%s: %v, %v", change, started, err)
+		}
+	}
+	if started, err := l.svc.StartReviewedLink("me", "studio", "night", l.svc.Unlooked("me", "studio")[0].Review); !started || err != nil {
+		t.Fatalf("fresh consent: %v, %v", started, err)
+	}
+}
+
 func TestStartLinked_LooksAtTheFolderAndChangesNothingWorkspaceWide(t *testing.T) {
 	l := newLinkedHarness(t)
 	key := l.link(t, "night", oneSong(t, "Night Drive"))

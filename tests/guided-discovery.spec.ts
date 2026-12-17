@@ -168,7 +168,9 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await snap('live-overview');
     await expect(card).toContainText('fictional issuers');
     await expect(card).toContainText('Suggested frequency: monthly');
-    await expect(card).toContainText('Needs setup');
+    await expect(card).toContainText(
+      'SimpleFIN Bridge requires separate setup. No automatic reads or payments.'
+    );
     await expect(card).toContainText('1 × Checking accounts · 1 × Savings accounts');
     await expect(card).not.toContainText('Later · 1 × Checking accounts');
     await card.locator('.discovery-brief').scrollIntoViewIfNeeded();
@@ -239,7 +241,10 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await expect(app.getByRole('button', { name: 'Add statement' })).toBeVisible();
     await page.goto('/?view=map');
     await button('New Workspace').click();
-    const plain = dialog.getByRole('button', { name: 'Create', exact: true });
+    const plain = dialog.getByRole('button', { name: 'Create solo', exact: true });
+    const privateApp = dialog.locator('[data-design-switch]');
+    await expect(name).toBeFocused();
+    await privateApp.click();
     const managed = dialog.getByRole('button', { name: 'Create with manager' });
     await expect(dialog.getByRole('button', { name: 'Design with Ori' })).toHaveCount(0);
     await expect(description).toBeEditable();
@@ -250,21 +255,20 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await expect(description).toHaveAccessibleDescription(
       'Optional. Leave blank to choose an example later. Don’t include private records or sign-in details.'
     );
-    await expect(name).toBeFocused();
+    await name.focus();
     await name.press('Tab');
     await expect(description).toBeFocused();
     await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
     await snap('new-workspace-dark');
     await name.fill('Personal Finance');
-    await expect(plain).toBeEnabled();
+    await expect(plain).toBeHidden();
     await expect(description).toHaveValue('I want to manage my personal finances.');
     await snap('name-suggestion');
     const originalSize = page.viewportSize()!;
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(description).toBeInViewport({ ratio: 1 });
     await expect(managed).toBeInViewport({ ratio: 1 });
-    await expect(plain).toBeInViewport({ ratio: 1 });
-    expect((await plain.boundingBox())!.y).toBe((await managed.boundingBox())!.y);
+    await expect(privateApp).toBeInViewport({ ratio: 1 });
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
     await snap('name-suggestion-mobile');
     await page.setViewportSize(originalSize);
@@ -277,8 +281,8 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await description.fill('');
     await name.fill('Library loans');
     await expect(description).toHaveValue('');
-    await expect(plain).toBeEnabled();
-    await expect(dialog.locator('[data-creation-material]')).toBeVisible();
+    await expect(plain).toBeHidden();
+    await expect(dialog.locator('[data-creation-material]')).toBeHidden();
     await expect(dialog).toContainText('one new manager');
     await snap('new-workspace-design');
     const beforeStarter = mutations.filter(m => m === 'begin').length;
@@ -296,6 +300,7 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await page.goto('/?view=map');
     await button('New Workspace').click();
     await name.fill('Card reviews');
+    await privateApp.click();
     await expect(description).toHaveValue('');
     await description.fill('Review my four credit cards monthly.');
     await expect(plain).toBeHidden();
@@ -317,19 +322,19 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
       mimeType: 'text/plain',
       buffer: Buffer.from('Fictional')
     });
-    await expect(description).toBeEditable();
+    await expect(description).toBeHidden();
     await expect(managed).toBeHidden();
-    await description.fill('Discard this goal');
-    await plain.click();
-    await expect(description).toBeFocused();
+    await expect(privateApp).toBeHidden();
+    await dialog.getByLabel('Goal').fill('Discard this goal');
+    await expect(plain).toBeEnabled();
     await expect(dialog.getByRole('button', { name: 'Remove example.txt' })).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await button('New Workspace').click();
     await expect(name).toHaveValue('Projects');
-    await expect(description).toHaveValue('');
+    await expect(dialog.getByLabel('Goal')).toHaveValue('');
     await expect(dialog.locator('[data-creation-material]')).toBeVisible();
     await name.fill('Music projects');
-    await expect(description).toHaveValue('I want to track music production projects.');
+    await expect(dialog.getByLabel('Goal')).toHaveValue('');
     await name.press('Enter');
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
     await page

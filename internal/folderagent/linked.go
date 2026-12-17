@@ -10,7 +10,9 @@ package folderagent
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -45,13 +47,25 @@ const StartedByHire = "hire"
 // workspace has no lead, is not ordinary, the folder cannot be identified, or
 // the link already has a record.
 func (s *Service) StartLinked(ctx context.Context, owner, workspaceID, link string) (bool, error) {
-	return s.startLinked(owner, workspaceID, link, "")
+	return s.startLinked(owner, workspaceID, link, "", "")
+}
+
+// StartReviewedLink checks what was displayed against the very same folder
+// identity and lead that will be recorded for the walk.
+func (s *Service) StartReviewedLink(owner, workspaceID, link, review string) (bool, error) {
+	return s.startLinked(owner, workspaceID, link, "", review)
+}
+
+func linkReview(owner, id, link, root, witness, lead string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{owner, id, link, root, witness, lead}, "\x00"))))
 }
 
 // UnlookedFolder is a linked folder that has had no look and could get one.
 type UnlookedFolder struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Lead   string `json:"lead,omitempty"`
+	Review string `json:"review,omitempty"`
 }
 
 // Unlooked are the linked folders of the owner's ordinary workspace that have
@@ -62,6 +76,17 @@ type UnlookedFolder struct {
 func (s *Service) Unlooked(owner, workspaceID string) []UnlookedFolder {
 	if s == nil || s.deps.Store == nil || s.deps.LinkedLinks == nil || s.deps.LinkedFolder == nil {
 		return nil
+	}
+	var lead string
+	if s.deps.SeparateLinkConsent != nil && s.deps.SeparateLinkConsent(owner, workspaceID) {
+		if s.deps.LinkedLead == nil {
+			return nil
+		}
+		var ok bool
+		lead, _, ok = s.deps.LinkedLead(owner, workspaceID)
+		if !ok || lead == "" {
+			return nil
+		}
 	}
 	var out []UnlookedFolder
 	for _, link := range s.deps.LinkedLinks(owner, workspaceID) {
@@ -76,7 +101,11 @@ func (s *Service) Unlooked(owner, workspaceID string) []UnlookedFolder {
 		if !ok || root == "" || witness == "" {
 			continue
 		}
-		out = append(out, UnlookedFolder{ID: link, Name: filepath.Base(root)})
+		folder := UnlookedFolder{ID: link, Name: filepath.Base(root), Lead: lead}
+		if lead != "" {
+			folder.Review = linkReview(owner, workspaceID, link, root, witness, lead)
+		}
+		out = append(out, folder)
 	}
 	return out
 }
@@ -97,7 +126,7 @@ func (s *Service) StartHired(ctx context.Context, owner, workspaceID string) int
 	}
 	started := 0
 	for _, folder := range s.Unlooked(owner, workspaceID) {
-		ok, err := s.startLinked(owner, workspaceID, folder.ID, StartedByHire)
+		ok, err := s.startLinked(owner, workspaceID, folder.ID, StartedByHire, "")
 		if err != nil {
 			logger.Warn("Could not start the look at a linked folder after a hire", logger.Fields{"workspace_id": workspaceID, "link": folder.ID, "error": err.Error()})
 		}
@@ -108,7 +137,7 @@ func (s *Service) StartHired(ctx context.Context, owner, workspaceID string) int
 	return started
 }
 
-func (s *Service) startLinked(owner, workspaceID, link, startedBy string) (bool, error) {
+func (s *Service) startLinked(owner, workspaceID, link, startedBy, review string) (bool, error) {
 	if s == nil || s.deps.Store == nil || s.deps.Tickets == nil || s.deps.LinkedLead == nil || s.deps.LinkedFolder == nil {
 		return false, ErrUnavailable
 	}
@@ -122,6 +151,11 @@ func (s *Service) startLinked(owner, workspaceID, link, startedBy string) (bool,
 	root, witness, ok := s.deps.LinkedFolder(owner, workspaceID, link)
 	if !ok || root == "" || witness == "" {
 		return false, nil
+	}
+	if review != "" || (s.deps.SeparateLinkConsent != nil && s.deps.SeparateLinkConsent(owner, workspaceID)) {
+		if review != linkReview(owner, workspaceID, link, root, witness, agent) {
+			return false, ErrLinkUnverified
+		}
 	}
 	key := RecordKey{WorkspaceID: workspaceID, Link: link}
 	if _, err := s.deps.Store.ReadAt(key); !errors.Is(err, ErrNoRecord) {

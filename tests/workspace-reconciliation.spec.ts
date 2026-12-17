@@ -44,6 +44,7 @@ test('calendar and evidence stay inside the private workspace', async ({
     await button('New Workspace').click();
     const modal = page.locator('#nameWorkspaceModal');
     await modal.locator('#newWorkspaceName').fill('Personal Finance');
+    await modal.locator('[data-design-switch]').click();
     await modal.getByRole('button', { name: 'Create with manager' }).click();
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
     if (process.env.ORI_CAPABILITIES_MOBILE === '1') {

@@ -2,12 +2,33 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/johnjallday/ori-agent/internal/agent"
 )
+
+func welcomeHireSeal(review string, data []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(append([]byte(review+"\x00"), data...)))
+}
+
+// MatchesWelcomeHire accepts a detached definition under WithStaffingProfiles.
+// Unlike a process-local witness the seal survives a server interruption, but
+// changing the provider, prompt, appearance or other settings invalidates it.
+func MatchesWelcomeHire(profile *agent.Agent, review string) bool {
+	if profile == nil || profile.WelcomeHire == "" || review == "" || profile.Settings.APIKey != "" {
+		return false
+	}
+	copy := cloneAgentDefinition(profile)
+	copy.WelcomeHire = ""
+	data, err := encodeDefinition(copy)
+	return err == nil && profile.WelcomeHire == welcomeHireSeal(review, data)
+}
 
 var ErrStaffingNameTaken = errors.New("the selected agent name is no longer available; review the team again")
 

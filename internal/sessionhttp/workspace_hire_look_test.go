@@ -172,6 +172,25 @@ func TestPutWorkspaceRole_AHireFromOrisPageStartsTheLookAtEachLinkedFolder(t *te
 	}
 }
 
+func TestPutWorkspaceRole_ReviewedSoloRequiresASeparateLook(t *testing.T) {
+	env := newHireLookEnv(t)
+	ws, err := env.h.workspaceTaskStore.Get("album")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws.SetSharedData(creationOperationIDKey, "e93229f1-7730-43b2-9009-d9e992d9ef20")
+	if err := env.h.workspaceTaskStore.Save(ws); err != nil {
+		t.Fatal(err)
+	}
+	if env.payload(t)["hire_look"] != nil {
+		t.Fatal("offered a combined hire and look")
+	}
+	code, out := env.hire(t, `{"mode":"create","name":"Album Manager","look":true}`, true)
+	if code != http.StatusOK || len(env.records()) != 0 || len(offerNames(env.payload(t)["look_around"])) != 2 {
+		t.Fatalf("expected only the hire and a separate offer: %d %v", code, out)
+	}
+}
+
 // PRD 10: a request from outside Ori's page that asks for the look fills the
 // role and starts nothing; the Map then offers Look around (PRD 19).
 func TestPutWorkspaceRole_ALookAskedFromOutsideOrisPageFillsTheRoleOnly(t *testing.T) {

@@ -11,6 +11,18 @@ function loadBuildingArt() {
   return window.OriWorkspaceBuildingArt;
 }
 
+test('a live preview uses local art without inferring a blueprint or HQ', () => {
+  const art = loadBuildingArt();
+  assert.equal(art.journeyVariant('Album Release'), 'recording');
+  const recording = { name: 'Album Release', shared_data: { manual_agentless_workspace: true } };
+  assert.equal(art.variantForWorkspace(recording), 'recording');
+  for (const part of ['foundation', 'walls', 'roof', 'finish'])
+    assert.ok(art.svgForVariant('recording').includes(`data-build-part="${part}"`));
+  assert.equal(art.journeyVariant('Personal HQ'), 'neutral');
+  assert.equal(art.journeyVariant(''), 'neutral');
+  assert.equal(art.variantForWorkspace({ name: 'Album Release' }), '');
+});
+
 test('maps each curated built-in blueprint to its stable building variant', () => {
   const art = loadBuildingArt();
   const expected = {

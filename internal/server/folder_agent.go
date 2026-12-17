@@ -74,9 +74,13 @@ func (b *ServerBuilder) wireFolderAgent() {
 			}
 			return b.sessionHandler.EverydayListing(owner, id)
 		},
-		LinkedLead:          b.linkedLookLead,
-		LinkedFolder:        b.linkedLookFolder,
-		LinkedLinks:         b.linkedLookLinks,
+		LinkedLead:   b.linkedLookLead,
+		LinkedFolder: b.linkedLookFolder,
+		LinkedLinks:  b.linkedLookLinks,
+		SeparateLinkConsent: func(owner, id string) bool {
+			ws := b.linkedLookWorkspace(owner, id)
+			return ws == nil || sessionhttp.SeparateFirstLook(ws)
+		},
 		CanSuggestDownloads: func(id, link string) bool { return b.workspaceHandler.CanSuggestDownloads(id, link) },
 		Places:              folderAgentPlaces{builder: b},
 		OpenTicket: func(id string) (string, bool, bool) {

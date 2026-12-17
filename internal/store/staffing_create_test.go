@@ -9,7 +9,28 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/types"
 )
+
+func TestWelcomeHireSealSurvivesRestartWithoutCopyingCredentials(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agents.json")
+	open := func() Store {
+		st, err := NewFileStore(path, types.Settings{APIKey: "synthetic"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	st := open()
+	if _, err := st.(StaffingProfileCreator).CreateStaffingProfile(t.Context(), "Milo", &CreateAgentConfig{WelcomeHire: "review", Model: "fixture", WorkspaceManager: &agent.WorkspaceManagerProvenance{WorkspaceID: "ws"}}); err != nil {
+		t.Fatal(err)
+	}
+	st = open()
+	p, ok := st.GetAgent("Milo")
+	if !ok || p.Settings.APIKey != "" || !MatchesWelcomeHire(p, "review") || MatchesWelcomeHire(p, "another") {
+		t.Fatal("reloaded hire did not match only the original review")
+	}
+}
 
 func TestCreateStaffingProfileConcurrentCreatesHaveExactlyOneOwner(t *testing.T) {
 	c, _, _ := compositeWithWorkspaces(t)

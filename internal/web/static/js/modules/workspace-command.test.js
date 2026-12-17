@@ -17,6 +17,35 @@ globalThis.localStorage = {
 };
 const view = new WorkspaceCommandView(null);
 
+test('declining a first look in Map or Files discloses model sharing but sends nothing', async () => {
+  const previous = globalThis.window;
+  const fetcher = globalThis.fetch;
+  const folder = { id: 'link', name: 'Notes', lead: 'Milo', review: 'reviewed' };
+  const command = new WorkspaceCommandView({
+    workspaceId: 'w',
+    linkedLookOffer: { look_around: [folder] }
+  });
+  let message,
+    calls = 0;
+  try {
+    globalThis.window = {
+      confirm: copy => {
+        message = copy;
+        return false;
+      }
+    };
+    globalThis.fetch = async () => {
+      calls++;
+    };
+    await command.runLinkedLook('link');
+    assert.match(message, /Milo.*Notes.*names only.*model provider/);
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = fetcher;
+    globalThis.window = previous;
+  }
+});
+
 test('anchored header and folder rows show the real root, sidecar and relink state', () => {
   const workspace = {
     shape: 'anchored',

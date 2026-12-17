@@ -16,7 +16,7 @@ func TestReviewedNewWorkspaceLinksOnlyItsSelectionOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	material := map[string]any{"name": "Winter EP", "blank": true, "entry_point": "new_workspace", "create_template_agents": false, "team_intent": map[string]any{"version": 1, "mode": "agentless", "plan_revision": h.buildTemplateAgentPlan(h.blankWorkspaceTemplate("Winter EP")).Revision}, "role_staffing": []string{}, "read_only_folder_token": token}
+	material := map[string]any{"name": "Winter EP", "mission": "Plan the release", "blank": true, "entry_point": "new_workspace", "create_template_agents": false, "team_intent": map[string]any{"version": 1, "mode": "agentless", "plan_revision": h.buildTemplateAgentPlan(h.blankWorkspaceTemplate("Winter EP")).Revision}, "role_staffing": []string{}, "read_only_folder_token": token}
 	review := func(op string) (int, map[string]any) {
 		w, result := creationOperationRequest(t, h, "POST", "", map[string]any{"id": op, "request": material})
 		return w.Code, result
@@ -42,6 +42,9 @@ func TestReviewedNewWorkspaceLinksOnlyItsSelectionOnce(t *testing.T) {
 		ws, err := h.workspaceTaskStore.Get(result["folder"].(map[string]any)["id"].(string))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if ws.Mission != "Plan the release" || ws.GoalFirstRunPending || ws.MissionEnabled || ws.Cadence != nil {
+			t.Fatalf("expected an inert saved goal, got %q, pending=%t", ws.Mission, ws.GoalFirstRunPending)
 		}
 		path, err := selections.ResolveForCreation(token, id)
 		if err != nil {

@@ -14,10 +14,12 @@ for (const motion of ['no-preference', 'reduce'] as const) {
     await page.goto('/?create=1');
     const creator = page.locator('#nameWorkspaceModal');
     await creator.getByLabel('Name', { exact: true }).fill(`Map hire ${motion} ${Date.now()}`);
-    await creator.getByRole('button', { name: 'Create', exact: true }).click();
+    await creator.getByRole('button', { name: 'Create solo', exact: true }).click();
     await page.waitForURL('**/workspaces/*');
     const id = await page.locator('body').getAttribute('data-workspace-id');
     try {
+      await expect(page.locator('.journey-welcome')).toBeVisible();
+      await page.locator('[data-cmd-view-mode="map"]').click();
       const roster = page.locator('.ws-cmd-map-empty.is-agent-empty');
       const hire = roster.getByRole('button', { name: 'Hire a manager', exact: true });
       await expect(roster).toHaveText(/No one works here yet\.\s*Hire a manager$/);

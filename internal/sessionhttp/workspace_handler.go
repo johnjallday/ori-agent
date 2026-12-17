@@ -477,7 +477,7 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 		}
 		for key := range fields {
 			switch key {
-			case "name", "entry_point", "blank", "team_intent", "role_staffing", "create_template_agents", "read_only_folder_token", "trash_twin":
+			case "name", "entry_point", "blank", "team_intent", "role_staffing", "create_template_agents", "read_only_folder_token", "trash_twin", "mission":
 			default:
 				return fmt.Errorf("read-only folder creation cannot include %q", key)
 			}
@@ -1126,7 +1126,9 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.EntryPoint == "new_workspace" && creationOperationFrom(r.Context()) != nil && teamIntent != nil && teamIntent.Mode == workspaceTeamModeAgentless {
+	if op := creationOperationFrom(r.Context()); req.EntryPoint == "new_workspace" && op != nil && teamIntent != nil && teamIntent.Mode == workspaceTeamModeAgentless {
+		// A goal on the manual path is context, not consent to run work.
+		op.deferFirstGoal = true
 		ws.SharedData[manualWorkspaceKey] = true
 	}
 

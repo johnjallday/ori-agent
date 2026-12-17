@@ -203,11 +203,17 @@ func (p folderAgentPlaces) NarrowLink(_ context.Context, owner, workspaceID, lin
 type folderAgentLinkedLooks struct{ builder *ServerBuilder }
 
 func (l folderAgentLinkedLooks) WillLook(_ context.Context, ws *workspace.Workspace) bool {
+	if ws != nil && sessionhttp.SeparateFirstLook(ws) {
+		return false
+	}
 	service := l.builder.folderAgentService
 	return service != nil && ws != nil && service.WillLookLinked(sessionhttp.LinkedLookOwner(ws), ws.ID)
 }
 
 func (l folderAgentLinkedLooks) Linked(ctx context.Context, ws *workspace.Workspace, ref workspace.DirectoryReference) bool {
+	if ws != nil && sessionhttp.SeparateFirstLook(ws) {
+		return false
+	}
 	service := l.builder.folderAgentService
 	if service == nil || ws == nil {
 		return false

@@ -58,6 +58,21 @@ func TestTicketService_Create_RequiresExplicitCaptureState(t *testing.T) {
 	}
 }
 
+func TestTicketService_CreateWithKeyRejectsRemovedDestination(t *testing.T) {
+	svc, store := newTicketTestService(t)
+	for _, status := range []WorkspaceStatus{StatusMissing, StatusTrashed} {
+		ws := newTicketTestWorkspace(t, store, string(status))
+		ws.Status = status
+		if err := store.Save(ws); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := svc.CreateWithKey(TicketCreateInput{WorkspaceID: ws.ID, Title: "Review artwork", State: TicketStateReady, SourceID: "welcome:op:0"})
+		if err == nil {
+			t.Fatalf("wrote to %s workspace", status)
+		}
+	}
+}
+
 func TestTicketService_CreateIdempotent_SourceKeyConvergesAcrossConcurrentRetries(t *testing.T) {
 	svc, store := newTicketTestService(t)
 	ws := newTicketTestWorkspace(t, store, "Idempotent")
