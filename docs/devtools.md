@@ -442,9 +442,21 @@ Source-mode unknown commands exit 1 through `go run`, while prebuilt execution
 returns 2; companion tests preserve that distinction. Cleanup is deliberately
 separate: its selected-source temporary executable preserves safety codes 20/21.
 
+Ori also owns `internal/workspaceplan/testdata/devtools-pr-map.md`, the PR map
+that `wt map` is tested on. It is the example in the planning skill
+([Part 3: PR map](../.agents/skills/task-planning/SKILL.md)), byte for byte, and
+`internal/workspaceplan/pr_map_contract_test.go` fails when the two differ. The
+skill states the lines `wt map` reads; change a line there, in the fixture and in
+the companion's copy together. A map lives only in the dev worktree's `tasks/`,
+and Ori has no reader of its own. Both sides are additive: an Ori checkout
+without this fixture works with a companion that has `wt map`, and a companion
+without the command prints its usage, as for any command it does not know.
+
 Optional paired validation compares fixture bytes/hashes between exact candidate
-paths. Never copy/import the renderer into the companion. A mismatch is a
-cross-repository gate failure requiring review, not automatic fixture overwrite.
+paths, and requires each named producer and consumer test to have run. It fails
+against a companion that carries no copy of the PR map. Never copy/import the
+renderer into the companion. A mismatch is a cross-repository gate failure
+requiring review, not automatic fixture overwrite.
 
 | Combination | Required behavior / evidence |
 | --- | --- |

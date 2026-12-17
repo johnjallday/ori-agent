@@ -20,11 +20,24 @@ ori="$(CDPATH= cd -- "$ori" && pwd -P)"
 devtools="$(CDPATH= cd -- "$devtools" && pwd -P)"
 [[ "$ori" != "$devtools" ]] || { echo 'Ori and tool roots must differ' >&2; exit 2; }
 [[ "$(< "$devtools/devtools-contract")" == ori-devtools-v1 ]] || { echo 'Incompatible companion contract' >&2; exit 2; }
+# go test passes when no test has the name, so a renamed one must not look paired.
+paired_test() {
+  local root="$1" package="$2" name="$3" output status=0
+  output="$(cd "$root" && GOWORK=off GOFLAGS=-mod=readonly go test "$package" -run "^$name\$" -count=1 -v 2>&1)" || status=$?
+  printf '%s\n' "$output"
+  [[ "$status" == 0 ]] || return "$status"
+  [[ "$output" == *"--- PASS: $name ("* ]] || { echo "$name did not run in $root ($package)" >&2; return 1; }
+}
 cmp "$ori/internal/workspaceplan/testdata/devtools-approved-tasks.md" \
     "$devtools/tools/herdr-devflow/internal/agents/testdata/approved-tasks.md"
-(cd "$ori" && GOWORK=off GOFLAGS=-mod=readonly go test ./internal/workspaceplan -run '^TestApprovedTaskListMatchesDevtoolsFixture$' -count=1)
-(cd "$devtools" && GOWORK=off GOFLAGS=-mod=readonly go test ./tools/herdr-devflow/internal/agents -run '^TestApprovedOriTaskListIsImmediatelyActionableByWtHandoff$' -count=1)
+paired_test "$ori" ./internal/workspaceplan TestApprovedTaskListMatchesDevtoolsFixture
+paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestApprovedOriTaskListIsImmediatelyActionableByWtHandoff
 printf 'PASS: paired artifact bytes, producer, and next-actionable-task consumer\n'
+cmp "$ori/internal/workspaceplan/testdata/devtools-pr-map.md" \
+    "$devtools/tools/herdr-devflow/internal/prmap/testdata/devtools-pr-map.md"
+paired_test "$ori" ./internal/workspaceplan TestPRMapExampleInTheSkillIsTheDevtoolsFixture
+paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriPRMapFixtureShowsWhereEachPRStands
+printf 'PASS: paired PR map bytes, planning skill example, and wt map consumer\n'
 if [[ "$fixtures_only" == 0 ]]; then
   (cd "$devtools" && python3 scripts/lifecycle.test.py --ori "$ori")
   printf 'PASS: exact Ori wrappers/adapters + selected companion lifecycle (fake outward effects)\n'
