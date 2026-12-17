@@ -40,7 +40,10 @@ export async function api(path, data) {
 }
 export async function home() {
   const { status } = await api('/api/personal-hq/status');
-  return status?.valid ? status.workspace_id || status.workspace?.id : '';
+  const id = status?.workspace_id || status?.workspace?.id;
+  if (typeof status?.valid !== 'boolean' || (status.valid && !id))
+    throw new Error('Could not verify your personal HQ. Refresh to try again.');
+  return status.valid ? id : '';
 }
 export function personalChoices(items) {
   return items.filter(v => v.password_protected && !v.auto_unlock);
@@ -286,7 +289,7 @@ export function setup(hq, onReady, preferred = '') {
     select.replaceChildren(new Option('Create a new Vault', ''));
     for (const item of items)
       select.add(new Option(item.name + (item.file_missing ? ' · missing' : ''), item.id));
-    const choice = preferred || progress(hq).pendingVault || progress(hq).id;
+    const choice = progress(hq).pendingVault || preferred || progress(hq).id;
     select.value = items.some(v => v.id === choice) ? choice : '';
     if (!choice && items.length === 1) select.value = items[0].id;
     else if (!choice && items.some(v => v.name.toLowerCase() === 'personal'))
@@ -314,6 +317,7 @@ export function setup(hq, onReady, preferred = '') {
           storage
         });
         id = vault.id;
+        items.push(vault);
         // If verification is interrupted, resume the existing vault rather than creating twice.
         remember(hq, { pendingVault: id });
         select.add(new Option(vault.name, id));

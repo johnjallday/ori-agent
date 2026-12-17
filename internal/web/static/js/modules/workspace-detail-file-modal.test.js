@@ -48,3 +48,28 @@ test('a verified locked response leaves the attachment picker ready to unlock', 
   await manager.loadFileModalVaultAttachments();
   assert.deepEqual(renders, ['loading', true]);
 });
+
+test('selecting a stored attachment downloads its own vault file only on demand', async t => {
+  const manager = new WorkspaceFileModalManager({});
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('fiction'));
+  const [item] = manager.extractVaultAttachmentsForWorkspaceModal(
+    {
+      id: 'note',
+      vault_id: 'v&1',
+      payload: {
+        attachments: [
+          { id: 'attached', name: 'fiction.txt', download_url: 'https://example.invalid/' }
+        ]
+      }
+    },
+    'Personal'
+  );
+  assert.equal(fetch.mock.callCount(), 0);
+  const file = await manager.selectedVaultFile(item);
+  assert.equal(
+    fetch.mock.calls[0].arguments[0],
+    '/api/vault/records/note/attachments/attached?vault_id=v%261'
+  );
+  assert.equal(file.name, 'fiction.txt');
+  assert.equal(await file.text(), 'fiction');
+});

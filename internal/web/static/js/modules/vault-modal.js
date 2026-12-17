@@ -28,6 +28,8 @@
     records: [],
     folders: [],
     recordIndex: new Map(),
+    recordsReady: false,
+    selectionRevision: 0,
     selectedRecord: null,
     payloadRevealed: false,
     folderIndex: new Map(),
@@ -82,7 +84,7 @@
   }
 
   function canImportIntoCurrentVault() {
-    return Boolean(activeVaultID() && state.status?.available && !state.status?.locked);
+    return window.OriVaultRecovery.canRestoreInto(activeVault(), state.status);
   }
 
   function notify(message, type) {
@@ -236,6 +238,9 @@
 
   function clearView() {
     view.reset();
+    clearRecordDrag();
+    elements.entryOverlay.inert = false;
+    state.recordsReady = false;
     state.records = [];
     state.folders = [];
     state.recordIndex.clear();
@@ -1730,6 +1735,14 @@
 
   function closeCreateDialog(options) {
     state.createDialogOpen = false;
+    for (const input of [
+      elements.newVaultNameInput,
+      elements.newVaultDescriptionInput,
+      elements.newVaultPasswordInput,
+      elements.confirmVaultPasswordInput
+    ]) {
+      if (input) input.value = '';
+    }
     syncCreateDialog();
     const restoreFocus = options?.restoreFocus !== false;
     if (restoreFocus && elements?.modal?.classList.contains('show')) {
@@ -1783,6 +1796,7 @@
   }
 
   function closeEntryDialog(options) {
+    if (elements.entryOverlay.inert && options?.restoreFocus !== false) return;
     resetEntryDialogState();
     state.entryDialogOpen = false;
     syncEntryDialog();
@@ -1856,6 +1870,14 @@
       }
     }
 
+    if (
+      record.vault_id !== activeVaultID() ||
+      record.id !== recordID ||
+      !Array.from(elements.entryTypeInput.options).some(option => option.value === record.type)
+    ) {
+      showAlert('This item cannot be edited here. Its contents have not changed.', 'warning');
+      return;
+    }
     state.entryDialogMode = 'edit';
     state.entryDialogRecord = record;
     populateEntryForm(record);
@@ -1960,7 +1982,8 @@
 
   async function loadVaults(/* preserveSelection */) {
     const data = await apiRequest('/api/vault/vaults');
-    state.vaults = Array.isArray(data.vaults) ? data.vaults : [];
+    if (!Array.isArray(data.vaults)) throw new Error('Vault list unavailable.');
+    state.vaults = data.vaults;
     revealLauncherIfVaultsHoldRecords(state.vaults);
 
     const check = view.guard();
@@ -2101,23 +2124,17 @@
       showAlert('Select a vault before deleting it.', 'warning');
       return;
     }
-    const recordCount = vaultRecordCount(selectedVault);
     const confirmed = window.confirm(
-      'Delete vault "' +
-        selectedVault.name +
-        '"?' +
-        (recordCount > 0
-          ? ' This will permanently remove ' +
-            String(recordCount) +
-            ' encrypted ' +
-            (recordCount === 1 ? 'entry' : 'entries') +
-            '.'
+      `Remove "${selectedVault.name}" from Ori and keep its storage on disk?` +
+        (selectedVault.auto_unlock
+          ? ' Removing the automatic Email Vault deletes its generated Keychain password. The retained package may be inaccessible. Verify a separate backup first.'
           : '')
     );
     if (!confirmed) {
       return;
     }
 
+    let removed = false;
     try {
       setButtonLoading(elements.deleteVaultBtn, true, 'Deleting vault');
       await apiRequest('/api/vault/vaults/' + encodeURIComponent(selectedVault.id), {
@@ -2125,6 +2142,8 @@
       });
       clearView();
       state.selectedVaultID = DEFAULT_VAULT_ID;
+      removed = true;
+      window.OriVaultRecovery.locked(selectedVault.id);
       state.folderComposerOpen = false;
       clearSelection();
       state.selectedFolderPath = ROOT_FOLDER_PATH;
@@ -2134,6 +2153,7 @@
       console.error('Failed to delete vault:', error);
       showAlert(error.message || 'Failed to delete vault.', 'error');
     } finally {
+      if (!removed) window.OriVaultRecovery.locked(selectedVault.id);
       setButtonLoading(elements.deleteVaultBtn, false);
     }
   }
@@ -2278,6 +2298,7 @@
   }
 
   function clearSelection() {
+    state.selectionRevision++;
     state.selectedRecord = null;
     state.payloadRevealed = false;
   }
@@ -2567,6 +2588,7 @@
   }
 
   async function deleteFolder(folderPath, triggerButton) {
+    if (!state.recordsReady) return;
     const normalizedFolderPath = normalizeFolderPathInput(
       folderPathFromNodePath(folderPath) || folderPath
     );
@@ -3005,6 +3027,10 @@
       return;
     }
 
+    if (!state.recordsReady) {
+      elements.folderTree.textContent = 'Checking folders…';
+      return;
+    }
     const root = state.folderIndex.get(ROOT_FOLDER_PATH);
     if (!root) {
       elements.folderTree.innerHTML =
@@ -3275,6 +3301,11 @@
       return;
     }
 
+    if (!state.recordsReady) {
+      elements.recordsSummary.textContent = 'Checking saved items…';
+      elements.preview.replaceChildren();
+      return;
+    }
     const folder = selectedFolder();
     if (!folder) {
       elements.recordsSummary.textContent = 'No view selected';
@@ -3464,41 +3495,6 @@
     return status;
   }
 
-  async function loadVaultRecords() {
-    if (!state.status || !state.status.available || state.status.locked) {
-      state.records = [];
-      state.folders = [];
-      state.recordIndex = new Map();
-      rebuildFolderTree();
-      renderExplorer();
-      return;
-    }
-
-    const data = await apiRequest(vaultURL('/api/vault/records'));
-    state.records = Array.isArray(data.records) ? data.records : [];
-    state.recordIndex = new Map(
-      state.records.map(function (record) {
-        return [record.id, record];
-      })
-    );
-    rebuildFolderTree();
-    renderExplorer();
-  }
-
-  async function loadVaultFolders() {
-    if (!state.status || !state.status.available || state.status.locked) {
-      state.folders = [];
-      rebuildFolderTree();
-      renderExplorer();
-      return;
-    }
-
-    const data = await apiRequest(vaultURL('/api/vault/folders'));
-    state.folders = Array.isArray(data.folders) ? data.folders : [];
-    rebuildFolderTree();
-    renderExplorer();
-  }
-
   async function selectRecord(recordID) {
     if (!recordID) {
       clearSelection();
@@ -3507,9 +3503,16 @@
     }
 
     try {
+      const revision = ++state.selectionRevision;
       const record = await apiRequest(
         vaultURL('/api/vault/records/' + encodeURIComponent(recordID))
       );
+      if (
+        revision !== state.selectionRevision ||
+        record.id !== recordID ||
+        record.vault_id !== activeVaultID()
+      )
+        return;
       const activeFolder = selectedFolder();
       const folderHasRecord =
         activeFolder &&
@@ -3529,6 +3532,8 @@
 
   async function refreshVault(preserveSelection) {
     const selectedID = preserveSelection === false ? '' : state.selectedRecord?.id;
+    state.recordsReady = false;
+    renderExplorer();
 
     try {
       showAlert('');
@@ -3546,7 +3551,10 @@
       }
 
       if (!status.locked) {
-        await Promise.all([loadVaultFolders(), loadVaultRecords()]);
+        const data = await window.OriVaultRecovery.inventory(apiRequest, vaultURL, activeVaultID());
+        Object.assign(state, data, { recordsReady: true });
+        rebuildFolderTree();
+        renderExplorer();
         if (selectedID && state.recordIndex.has(selectedID)) {
           await selectRecord(selectedID);
         } else {
@@ -3674,6 +3682,8 @@
       console.error('Failed to unlock vault:', error);
       showAlert(error.message || 'Failed to unlock vault.', 'error');
     } finally {
+      elements.passwordInput.value = '';
+      elements.passwordInput.type = 'password';
       setButtonLoading(elements.unlockBtn, false);
       setInteractiveState(Boolean(state.status?.locked));
     }
@@ -3812,6 +3822,10 @@
       return;
     }
 
+    if (!body.type || elements.entryOverlay.inert) return;
+    const previousFiles = cloneEntryAttachments(state.entryAttachmentSnapshot);
+    const nextFiles = cloneEntryAttachments(state.entryAttachments);
+    elements.entryOverlay.inert = true;
     let persistedRecordID = recordID;
     let recordPersisted = false;
 
@@ -3829,11 +3843,7 @@
       persistedRecordID = persistedRecordID || String(response?.record?.id || '').trim();
       recordPersisted = true;
 
-      await syncRecordAttachments(
-        persistedRecordID,
-        state.entryAttachmentSnapshot,
-        state.entryAttachments
-      );
+      await syncRecordAttachments(persistedRecordID, previousFiles, nextFiles);
 
       closeEntryDialog({ restoreFocus: false });
 
@@ -3878,6 +3888,7 @@
         'error'
       );
     } finally {
+      elements.entryOverlay.inert = false;
       setButtonLoading(elements.saveBtn, false);
       setInteractiveState(Boolean(state.status?.locked));
     }
@@ -4001,7 +4012,10 @@
       );
       closeImportDialog({ restoreFocus: false });
     } catch (error) {
-      console.error('Failed to import vault bundle:', error);
+      if (error.partialRestore) {
+        closeImportDialog();
+        await refreshVault();
+      }
       showAlert(error.message || 'Failed to import vault bundle.', 'error');
     } finally {
       setButtonLoading(elements.importBtn, false);
@@ -4061,8 +4075,10 @@
       link.remove();
       window.URL.revokeObjectURL(url);
 
-      notify('Vault export generated.', 'success');
       closeExportDialog({ restoreFocus: false });
+      const warning = window.OriVaultRecovery.exportNotice(blob);
+      if (warning) showAlert(warning, 'warning');
+      else notify('Vault export generated.', 'success');
     } catch (error) {
       console.error('Failed to export vault:', error);
       showAlert(error.message || 'Failed to export vault.', 'error');
@@ -4835,6 +4851,9 @@
       refreshVault();
     });
 
+    elements.modal.addEventListener('hide.bs.modal', event => {
+      if (elements.entryOverlay.inert) event.preventDefault();
+    });
     elements.modal.addEventListener('hidden.bs.modal', function () {
       setLauncherActive(false);
       clearView();

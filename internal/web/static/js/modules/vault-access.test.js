@@ -31,7 +31,7 @@ test('access distinguishes plugins, exact scopes, missing identities and indepen
   };
   const summary = grantSummary(grant, workspaces, permissions);
   assert.equal(summary.title, 'Shared (agent) · Studio');
-  assert.equal(summary.scope, 'Write personal items · personal_note');
+  assert.match(summary.scope, /Write personal items · personal_note.*delete.*return its contents/);
   assert.match(summary.identifiers, /instance-id/);
   const plugin = grantSummary(
     { ...grant, actor_type: 'plugin', record_type: '*' },
@@ -47,4 +47,5 @@ test('access distinguishes plugins, exact scopes, missing identities and indepen
   );
   assert.equal(stale.title, 'instance-id (agent) · gone');
   assert.match(stale.scope, /vault.personal.read/);
+  assert.doesNotMatch(stale.scope, /delete/);
 });

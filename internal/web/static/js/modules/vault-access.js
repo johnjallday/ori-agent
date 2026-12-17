@@ -26,9 +26,12 @@ export function grantSummary(grant, workspaces, permissions) {
   const actor = name || grant.actor_id;
   const permission = permissions.get(grant.capability) || grant.capability;
   const type = grant.record_type || '*';
+  const write = grant.capability.includes('.write')
+    ? ' Write can change or delete matching items and attachments. Updating an item can return its contents even without a read grant.'
+    : '';
   return {
     title: `${actor} (${grant.actor_type}) · ${workspace?.name || grant.workspace_id}`,
-    scope: `${permission} · ${type === '*' ? 'All matching types (*)' : type}`,
+    scope: `${permission} · ${type === '*' ? 'All matching types (*)' : type}.${write}`,
     identifiers: `Workspace: ${grant.workspace_id}\n${grant.actor_type} ID: ${grant.actor_id}\nPermission: ${grant.capability}`
   };
 }

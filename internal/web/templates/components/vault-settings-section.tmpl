@@ -90,7 +90,7 @@
     <div class="tab-pane fade" id="backup-pane" role="tabpanel" aria-labelledby="backup-tab">
       <section class="vault-page-card">
         <h2 class="vault-page-card-title">Encrypted backup &amp; recovery</h2>
-        <p>Keep the downloaded file and its export password separately. Ori cannot recover lost passwords.</p>
+        <p>Keep the downloaded file and its export password separately. Ori cannot recover lost passwords. Restore accepts files up to 100 MiB. Preview each download to check it before relying on it.</p>
         <dl class="vault-coverage">
           <dt>Included</dt>
           <dd>Saved items with attachments, folders, private workspace collections and drafts. The file exposes the vault name, IDs, date and entry count, not the encrypted contents.</dd>
@@ -146,7 +146,7 @@
                 <option value="vault.secrets.read">Read secrets</option>
                 <option value="vault.secrets.write">Write secrets</option>
               </select>
-              <small>Read and write are separate permissions.</small>
+              <small>Read and write are separate. Write allows deletion and can return the updated item's contents.</small>
             </div>
             <div class="vault-page-field">
               <label class="vault-page-label" for="vaultGrantRecordType">Record type</label>

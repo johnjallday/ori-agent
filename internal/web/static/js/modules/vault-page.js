@@ -79,8 +79,11 @@ import { directory, grantSummary } from './vault-access.js';
   const resetEntryBtn = document.getElementById('vaultResetEntryBtn');
   const revealPayloadBtn = document.getElementById('vaultRevealPayloadBtn');
   const deleteEntryBtn = document.getElementById('vaultDeleteEntryBtn');
+  let catalogReady = false;
   let recordsReady = false;
+  let recordsFailed = false;
   let selectionRevision = 0;
+  let refreshRevision = 0;
 
   const editorOverlay = document.getElementById('vaultEntryOverlay');
   const editorPanel = document.getElementById('vaultEditorPanel');
@@ -311,7 +314,10 @@ import { directory, grantSummary } from './vault-access.js';
 
   function clearView() {
     view.reset();
+    refreshRevision++;
     recordsReady = false;
+    recordsFailed = false;
+    editorPanel.inert = false;
     selectionRevision++;
     folderComposerOpen = false;
     selectedFolderPath = ROOT_FOLDER_PATH;
@@ -449,7 +455,7 @@ import { directory, grantSummary } from './vault-access.js';
   }
 
   function canImportIntoCurrentVault() {
-    return Boolean(currentVaultID() && vaultStatus?.available && !vaultStatus?.locked);
+    return window.OriVaultRecovery.canRestoreInto(currentVault(), vaultStatus);
   }
 
   function vaultURL(path, vaultID = currentVaultID()) {
@@ -1620,6 +1626,7 @@ import { directory, grantSummary } from './vault-access.js';
   }
 
   function closeVaultEditor(options = {}) {
+    if (editorPanel.inert && options.restoreFocus !== false) return;
     const editing = editorDialogOpen;
     editorDialogOpen = false;
     syncEditorDialog();
@@ -1719,15 +1726,14 @@ import { directory, grantSummary } from './vault-access.js';
 
   async function loadVaults() {
     const check = view.guard();
-    const [data, personal, { viewedVault }] = await Promise.all([
-      apiRequest('/api/vault/vaults'),
-      window.OriPrivateHome?.selection(),
-      import('./personal-vault.js')
-    ]);
-    check();
+    catalogReady = false;
+    const data = await apiRequest('/api/vault/vaults');
     if (!Array.isArray(data.vaults)) throw new Error('Vault list unavailable.');
+    const id = await window.OriPrivateHome.viewed(data.vaults, selectedVaultID);
+    check();
     vaults = data.vaults;
-    selectedVaultID = viewedVault(vaults, selectedVaultID, personal?.id);
+    catalogReady = true;
+    selectedVaultID = id;
     if (selectedVaultID) {
       arrival.set('vault', selectedVaultID);
       history.replaceState(null, '', '#' + arrival);
@@ -1871,6 +1877,13 @@ import { directory, grantSummary } from './vault-access.js';
       showInlineAlert('Select a vault before deleting it.', 'warning');
       return;
     }
+    if (
+      selectedVault.auto_unlock &&
+      !window.confirm(
+        'Removing the automatic Email Vault also deletes its generated password from Keychain. Even if you keep the folder, Ori cannot reopen it without that password. Export and verify a separate backup first. Continue removing it?'
+      )
+    )
+      return;
     const recordCount = vaultRecordCount(selectedVault);
     const confirmed = window.confirm(
       `Remove vault "${selectedVault.name}" from Ori?${recordCount > 0 ? ` It currently references ${recordCount} encrypted ${recordCount === 1 ? 'entry' : 'entries'}.` : ''} This default action keeps the backing vault storage on disk.`
@@ -1885,6 +1898,7 @@ import { directory, grantSummary } from './vault-access.js';
         `Also permanently delete the backing vault folder from disk? Click OK to remove it permanently, or Cancel to keep the vault storage and only remove it from Ori.`
       );
 
+    let removed = false;
     try {
       setButtonLoading(deleteVaultBtn, true, 'Deleting vault');
       const deleteURL = new URL(
@@ -1898,6 +1912,8 @@ import { directory, grantSummary } from './vault-access.js';
         method: 'DELETE'
       });
       changeViewedVault(DEFAULT_VAULT_ID);
+      removed = true;
+      window.OriVaultRecovery.locked(selectedVault.id);
       closeUnlockDialog({ restoreFocus: false });
       closeCreateDialog({ restoreFocus: false });
       closeExportDialog({ restoreFocus: false });
@@ -1916,6 +1932,7 @@ import { directory, grantSummary } from './vault-access.js';
       console.error('Failed to delete vault:', error);
       showInlineAlert(error.message || 'Failed to delete vault.', 'error');
     } finally {
+      if (!removed) window.OriVaultRecovery.locked(selectedVault.id);
       setButtonLoading(deleteVaultBtn, false);
     }
   }
@@ -1934,6 +1951,7 @@ import { directory, grantSummary } from './vault-access.js';
       return;
     }
 
+    let submitted = false;
     try {
       const nextDirectory = await browseForFolderPath(
         `Select Vault Folder for ${vaultDisplayLabel(selectedVault)}`,
@@ -1943,6 +1961,7 @@ import { directory, grantSummary } from './vault-access.js';
         return;
       }
 
+      submitted = true;
       const response = await apiRequest(
         `/api/vault/vaults/${encodeURIComponent(selectedVault.id)}/relink`,
         {
@@ -1957,18 +1976,21 @@ import { directory, grantSummary } from './vault-access.js';
       );
 
       if (response?.vault?.id) changeViewedVault(response.vault.id);
+      window.OriVaultRecovery.locked(selectedVault.id);
+      submitted = false;
       notify('Vault relinked. Unlock it again before browsing records.', 'success');
-      await refreshVault();
+      if (currentVaultID() !== selectedVault.id) await refreshVault();
     } catch (error) {
       console.error('Failed to relink vault:', error);
       showInlineAlert(error.message || 'Failed to relink vault.', 'error');
-      return;
+    } finally {
+      if (submitted) window.OriVaultRecovery.locked(selectedVault.id);
     }
   }
 
   function setInteractiveState(locked) {
     const disableVaultEditing = !vaultStatus || !vaultStatus.available || Boolean(locked);
-    const empty = !currentVaultID() && vaults.length === 0;
+    const empty = catalogReady && !currentVaultID() && vaults.length === 0;
     section.dataset.vaultState = empty
       ? 'empty'
       : !vaultStatus?.available
@@ -2114,6 +2136,7 @@ import { directory, grantSummary } from './vault-access.js';
   }
 
   function clearRecordForm(options = {}) {
+    selectionRevision++;
     const preserveStatus = Boolean(options.preserveStatus);
     const refreshExplorer = options.refreshExplorer !== false;
     const hide = Boolean(options.hide);
@@ -2161,6 +2184,14 @@ import { directory, grantSummary } from './vault-access.js';
   }
 
   function applyRecordToForm(record) {
+    if (!Array.from(entryTypeInput.options).some(option => option.value === record.type)) {
+      showInlineAlert(
+        'This item type cannot be edited here. Its contents have not changed.',
+        'warning'
+      );
+      return;
+    }
+    selectionRevision++;
     selectedRecord = record;
     payloadRevealed = false;
     showVaultEditor();
@@ -2455,6 +2486,7 @@ import { directory, grantSummary } from './vault-access.js';
   }
 
   async function deleteFolder(folderPath, triggerButton) {
+    if (!recordsReady) return;
     const normalizedFolderPath = normalizeFolderPathInput(
       folderPathFromNodePath(folderPath) || folderPath
     );
@@ -2743,6 +2775,10 @@ import { directory, grantSummary } from './vault-access.js';
       return;
     }
 
+    if (!recordsReady) {
+      folderTreeEl.textContent = recordsFailed ? 'Folders unavailable.' : 'Checking folders…';
+      return;
+    }
     const root = folderIndex.get(ROOT_FOLDER_PATH);
     if (!root) {
       folderTreeEl.innerHTML =
@@ -2959,7 +2995,9 @@ import { directory, grantSummary } from './vault-access.js';
     }
 
     if (!recordsReady) {
-      recordsSummaryEl.textContent = 'Checking saved items…';
+      recordsSummaryEl.textContent = recordsFailed
+        ? 'Saved items unavailable. Refresh to try again.'
+        : 'Checking saved items…';
       explorerPreviewEl.replaceChildren();
       return;
     }
@@ -2974,7 +3012,11 @@ import { directory, grantSummary } from './vault-access.js';
     const folderRecords = recordsForFolder(folder);
     const visibleRecords = filteredRecords(folderRecords);
 
-    if (selectedRecord && !visibleRecords.some(record => record.id === selectedRecord.id)) {
+    if (
+      !editorDialogOpen &&
+      selectedRecord &&
+      !visibleRecords.some(record => record.id === selectedRecord.id)
+    ) {
       clearRecordForm({ preserveStatus: true, refreshExplorer: false });
     }
 
@@ -3888,38 +3930,19 @@ import { directory, grantSummary } from './vault-access.js';
     return status;
   }
 
-  async function loadVaultFolders() {
-    if (!vaultStatus?.available || vaultStatus?.locked) {
-      folders = [];
-      rebuildFolderTree();
-      renderExplorer();
-      return;
-    }
-
-    const data = await apiRequest(vaultURL('/api/vault/folders'));
-    if (!Array.isArray(data.folders)) throw new Error('Folders unavailable.');
-    folders = data.folders;
-    rebuildFolderTree();
-    renderExplorer();
-  }
-
-  async function loadVaultRecords() {
-    if (!vaultStatus?.available || vaultStatus?.locked) {
+  async function loadInventory(revision) {
+    try {
+      const data = await window.OriVaultRecovery.inventory(apiRequest, vaultURL, currentVaultID());
+      if (revision !== refreshRevision) return;
+      ({ records, folders, recordIndex } = data);
+      recordsReady = true;
+    } catch (error) {
+      if (revision !== refreshRevision || error.name === 'AbortError') return;
+      recordsFailed = true;
       records = [];
       folders = [];
-      recordIndex = new Map();
-      rebuildFolderTree();
-      recordsReady = false;
-      renderExplorer();
-      return;
+      recordIndex.clear();
     }
-
-    const data = await apiRequest(vaultURL('/api/vault/records'));
-    if (!Array.isArray(data.records) || data.records.some(r => r.vault_id !== currentVaultID()))
-      throw new Error('Saved items unavailable.');
-    records = data.records;
-    recordsReady = true;
-    recordIndex = new Map(records.map(record => [record.id, record]));
     rebuildFolderTree();
     renderExplorer();
   }
@@ -3943,28 +3966,38 @@ import { directory, grantSummary } from './vault-access.js';
   }
 
   async function refreshVault() {
-    const selectedRecordID = selectedRecord?.id || '';
+    const revision = ++refreshRevision;
+    const selection = selectionRevision;
+    const selectedRecordID = selectedRecord?.id;
     const selectedEmailAccountID = selectedEmailAccount?.id || '';
-
+    recordsReady = recordsFailed = false;
+    renderExplorer();
     try {
       await loadVaults();
+      if (revision !== refreshRevision) return;
       const status = await loadVaultStatus();
-      if (status.available && !status.locked) {
-        await Promise.all([
-          loadVaultFolders(),
-          loadVaultRecords(),
-          loadDirectory().then(loadVaultGrants),
-          loadEmailOAuthProviders(),
-          loadEmailAccounts(selectedEmailAccountID)
-        ]);
-        if (selectedRecordID && recordIndex.has(selectedRecordID)) {
-          await selectRecord(selectedRecordID, { keepFolder: true, openEditor: editorDialogOpen });
-        } else {
-          clearRecordForm({ preserveStatus: true, refreshList: true, refreshExplorer: true });
-        }
+      if (revision !== refreshRevision || !status.available || status.locked) return;
+      renderExplorer();
+      // Optional panels must never hide Lock or recovery, or reset a newer edit.
+      await Promise.all([
+        loadInventory(revision),
+        loadDirectory().then(loadVaultGrants),
+        loadEmailOAuthProviders(),
+        loadEmailAccounts(selectedEmailAccountID).catch(error => {
+          if (revision !== refreshRevision || error.name === 'AbortError') return;
+          emailAccounts = [];
+          clearEmailAccountForm({ refreshList: false });
+          renderEmailAccountsList([]);
+          showInlineAlert('Email accounts unavailable. Refresh to try again.', 'warning');
+        })
+      ]);
+      if (revision !== refreshRevision || selection !== selectionRevision || editorDialogOpen)
+        return;
+      if (selectedRecordID && recordIndex.has(selectedRecordID)) {
+        await selectRecord(selectedRecordID, { keepFolder: true });
       }
     } catch (error) {
-      if (error.name === 'AbortError') return;
+      if (revision !== refreshRevision || error.name === 'AbortError') return;
       clearView();
       console.error('Failed to refresh vault:', error);
       showInlineAlert(error.message || 'Failed to refresh vault.', 'error');
@@ -4096,6 +4129,7 @@ import { directory, grantSummary } from './vault-access.js';
         'Choose a password-only Vault for personal entries. This Vault opens automatically for email.',
         'warning'
       );
+    if (!editorDialogOpen || editorPanel.inert || !entryTypeInput.value) return;
     const editing = Boolean(selectedRecord?.id);
 
     if (!currentVaultID()) {
@@ -4135,6 +4169,9 @@ import { directory, grantSummary } from './vault-access.js';
       return;
     }
 
+    const previousFiles = cloneEntryAttachments(entryAttachmentSnapshot);
+    const nextFiles = cloneEntryAttachments(entryAttachments);
+    editorPanel.inert = true;
     let persistedRecordID = selectedRecord?.id || '';
     let recordPersisted = false;
 
@@ -4159,7 +4196,7 @@ import { directory, grantSummary } from './vault-access.js';
       persistedRecordID = persistedRecordID || String(response?.record?.id || '').trim();
       recordPersisted = true;
 
-      await syncRecordAttachments(persistedRecordID, entryAttachmentSnapshot, entryAttachments);
+      await syncRecordAttachments(persistedRecordID, previousFiles, nextFiles);
 
       closeVaultEditor({ restoreFocus: false });
 
@@ -4207,6 +4244,7 @@ import { directory, grantSummary } from './vault-access.js';
         'error'
       );
     } finally {
+      editorPanel.inert = false;
       setButtonLoading(saveEntryBtn, false);
     }
   }
@@ -4410,7 +4448,9 @@ import { directory, grantSummary } from './vault-access.js';
       window.URL.revokeObjectURL(url);
       resetExportForm();
       closeExportDialog();
-      notify('Encrypted export generated. Check your downloads.', 'success');
+      const warning = window.OriVaultRecovery.exportNotice(blob);
+      if (warning) showInlineAlert(warning, 'warning');
+      else notify('Encrypted export generated. Check your downloads.', 'success');
     } catch (error) {
       console.error('Failed to export vault:', error);
       showInlineAlert(error.message || 'Failed to export vault.', 'error');
@@ -4506,7 +4546,10 @@ import { directory, grantSummary } from './vault-access.js';
       );
       await refreshVault();
     } catch (error) {
-      console.error('Failed to import vault bundle:', error);
+      if (error.partialRestore) {
+        closeImportDialog();
+        await refreshVault();
+      }
       showInlineAlert(error.message || 'Failed to import vault bundle.', 'error');
     } finally {
       setButtonLoading(importBtn, false);

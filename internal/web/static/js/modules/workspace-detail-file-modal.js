@@ -708,7 +708,12 @@ export class WorkspaceFileModalManager {
 
     const attachments = Array.isArray(payload.attachments) ? payload.attachments : [];
     return attachments
-      .filter(attachment => attachment && String(attachment.content_base64 || '').trim())
+      .filter(
+        attachment =>
+          attachment &&
+          (String(attachment.content_base64 || '').trim() ||
+            (attachment.id && attachment.download_url))
+      )
       .map((attachment, index) => ({
         source: 'vault',
         id: `${record.id}:${attachment.id || index}:${attachment.name || 'attachment'}`,
@@ -919,6 +924,19 @@ export class WorkspaceFileModalManager {
       }
     }
   }
+  async selectedVaultFile(item) {
+    if (item.contentBase64) return this.host.buildWorkspaceFileFromVaultAttachment(item);
+    // Only fetch selected files, and reconstruct the local route rather than
+    // following a URL supplied by record content.
+    const path = `/api/vault/records/${encodeURIComponent(item.recordId)}/attachments/${encodeURIComponent(item.attachmentId)}`;
+    const response = await fetch(`${path}?vault_id=${encodeURIComponent(item.vaultId)}`, {
+      cache: 'no-store',
+      redirect: 'error'
+    });
+    if (!response.ok) throw new Error('Could not read the selected vault attachment.');
+    return new File([await response.blob()], item.name, { type: item.mimeType });
+  }
+
   async uploadSelectedFileModalItems() {
     const { submitBtn, titleInput, notesInput } = this.fileModalElements;
     const items = Array.isArray(this.fileModalState.selectedItems)
@@ -939,12 +957,16 @@ export class WorkspaceFileModalManager {
 
     let added = 0;
     const paths = [];
+    const read = this.vaultRead;
     try {
       for (const item of items) {
-        const file =
-          item.source === 'vault'
-            ? this.host.buildWorkspaceFileFromVaultAttachment(item)
-            : item.file;
+        let file = item.file;
+        if (item.source === 'vault') {
+          if (read !== this.vaultRead || item.vaultId !== this.fileModalState.selectedVaultId)
+            return;
+          file = await this.selectedVaultFile(item);
+          if (read !== this.vaultRead) return;
+        }
 
         if (!file) {
           throw new Error(`Missing file data for ${item.name || 'selected item'}`);

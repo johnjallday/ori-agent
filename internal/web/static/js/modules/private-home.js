@@ -34,7 +34,8 @@ async function open(control) {
 window.OriPrivateHome = {
   refreshBuilding,
   async viewed(vaults, requested) {
-    return viewedVault(vaults, requested, requested ? '' : (await this.selection())?.id);
+    const hq = requested ? '' : await home();
+    return viewedVault(vaults, requested, hq && progress(hq).id);
   },
   selection: async () => {
     const hq = await home().catch(() => '');

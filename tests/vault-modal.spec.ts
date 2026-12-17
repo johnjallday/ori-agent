@@ -126,7 +126,15 @@ test.describe('Vault Modal', () => {
     await expect(page.locator('#vaultModal')).not.toContainText('Private test content');
     await reveal.click();
     await expect(page.locator('#vaultModal')).toContainText('Private test content');
+    await page.locator('#vaultModalOpenCreateVaultBtn').click();
+    await page.locator('#vaultModalNewVaultPassword').fill('fictional');
+    await page.locator('#vaultModalConfirmVaultPassword').fill('fictional');
+    await page.locator('#vaultModalCreateCancelBtn').click();
+    await expect(page.locator('#vaultModalNewVaultPassword')).toHaveValue('');
+    await expect(page.locator('#vaultModalConfirmVaultPassword')).toHaveValue('');
+    await page.evaluate(() => Reflect.set(window, '__oriVaultDragRecord', { payload: 'private' }));
     await page.locator('#vaultModal .vault-modal-close').click();
     await expect(page.locator('#vaultModal')).not.toContainText('Passport details');
+    expect(await page.evaluate(() => Reflect.get(window, '__oriVaultDragRecord'))).toBeNull();
   });
 });

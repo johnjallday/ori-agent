@@ -135,12 +135,14 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
   await box.getByText('Cancel').click();
   expect(await grants()).toEqual(before);
 
-  // Exercise a distinct write-only plugin grant, then revoke it without
-  // changing the existing set. The plugin itself is not installed or invoked.
+  // Verify the exact stored write capability; the Go store test exercises
+  // effective access. The plugin itself is not installed or invoked.
   await page.locator('#vaultGrantActorType').selectOption('plugin');
   await page.locator('#vaultGrantPlugin').fill('fictional-plugin');
   await page.locator('#vaultGrantCapability').selectOption('vault.email.write_saved');
   await press('Review permission');
+  await expect(box).toContainText('delete matching items and attachments');
+  await expect(box).toContainText('return its contents');
   await press('Grant access');
   const list = page.locator('#vaultGrantsList');
   await expect(list).toContainText('fictional-plugin');
