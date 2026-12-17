@@ -300,7 +300,8 @@ import { directory, grantSummary } from './vault-access.js';
   }
 
   // This selection belongs only to this page, never to new personal work.
-  function writeStoredVaultID(vaultID) {
+  function changeViewedVault(vaultID) {
+    selectedVaultID = vaultID;
     if (arrival.get('vault') !== vaultID) {
       clearView();
       arrival.set('vault', vaultID);
@@ -324,11 +325,9 @@ import { directory, grantSummary } from './vault-access.js';
     closeExportDialog({ restoreFocus: false });
     closeImportDialog({ restoreFocus: false });
     closeVaultEditor({ restoreFocus: false });
-    resetImportForm();
     resetExportForm();
     resetCreateForm();
-    unlockPasswordInput.value = '';
-    unlockPasswordInput.type = 'password';
+    document.getElementById('vaultMailboxSettings').open = false;
     reviewDialog.close('cancel');
     document.getElementById('vaultReviewDetail').textContent = '';
     grants = [];
@@ -1681,12 +1680,14 @@ import { directory, grantSummary } from './vault-access.js';
       return;
     }
 
+    const verified =
+      vaultStatus?.vault_id === selectedVault.id && vaultStatus.available && !vaultStatus.locked;
     if (editVaultNameInput) {
       editVaultNameInput.value = selectedVault.name || '';
       editVaultNameInput.disabled = false;
     }
     if (editVaultDescriptionInput) {
-      editVaultDescriptionInput.value = selectedVault.description || '';
+      editVaultDescriptionInput.value = verified ? selectedVault.description || '' : '';
       editVaultDescriptionInput.disabled = false;
     }
     if (renameVaultBtn) {
@@ -1698,8 +1699,9 @@ import { directory, grantSummary } from './vault-access.js';
         : vaultStorageModeLabel(selectedVault);
     }
     if (storageLocationSummaryEl) {
-      storageLocationSummaryEl.textContent =
-        vaultLocationSummary(selectedVault) || 'Ori-managed vault folder';
+      storageLocationSummaryEl.textContent = verified
+        ? vaultLocationSummary(selectedVault) || 'Ori-managed vault folder'
+        : '';
     }
     if (relinkVaultBtn) {
       relinkVaultBtn.disabled = !vaultIsMissing(selectedVault);
@@ -1741,8 +1743,7 @@ import { directory, grantSummary } from './vault-access.js';
       return;
     }
 
-    selectedVaultID = nextVaultID;
-    writeStoredVaultID(selectedVaultID);
+    changeViewedVault(nextVaultID);
     refreshVault();
   }
 
@@ -1791,12 +1792,7 @@ import { directory, grantSummary } from './vault-access.js';
       if (newVaultPasswordInput) newVaultPasswordInput.value = '';
       if (confirmVaultPasswordInput) confirmVaultPasswordInput.value = '';
 
-      await loadVaults();
-      if (response?.vault?.id) {
-        selectedVaultID = response.vault.id;
-        writeStoredVaultID(selectedVaultID);
-        renderVaultSpaces();
-      }
+      if (response?.vault?.id) changeViewedVault(response.vault.id);
       folderComposerOpen = false;
       closeCreateDialog({ restoreFocus: false });
       selectedFolderPath = ROOT_FOLDER_PATH;
@@ -1822,10 +1818,7 @@ import { directory, grantSummary } from './vault-access.js';
         method: 'POST',
         body: { package_directory: packageDirectory }
       });
-      if (response?.vault?.id) {
-        selectedVaultID = response.vault.id;
-        writeStoredVaultID(selectedVaultID);
-      }
+      if (response?.vault?.id) changeViewedVault(response.vault.id);
       notify('Existing vault attached. Unlock it with its original password.', 'success');
       await refreshVault();
     } catch (error) {
@@ -1904,8 +1897,7 @@ import { directory, grantSummary } from './vault-access.js';
       await apiRequest(deleteURL.pathname + deleteURL.search, {
         method: 'DELETE'
       });
-      selectedVaultID = DEFAULT_VAULT_ID;
-      writeStoredVaultID(selectedVaultID);
+      changeViewedVault(DEFAULT_VAULT_ID);
       closeUnlockDialog({ restoreFocus: false });
       closeCreateDialog({ restoreFocus: false });
       closeExportDialog({ restoreFocus: false });
@@ -1964,10 +1956,7 @@ import { directory, grantSummary } from './vault-access.js';
         }
       );
 
-      if (response?.vault?.id) {
-        selectedVaultID = response.vault.id;
-        writeStoredVaultID(selectedVaultID);
-      }
+      if (response?.vault?.id) changeViewedVault(response.vault.id);
       notify('Vault relinked. Unlock it again before browsing records.', 'success');
       await refreshVault();
     } catch (error) {
@@ -2086,6 +2075,7 @@ import { directory, grantSummary } from './vault-access.js';
     }
 
     const locked = Boolean(vaultStatus.locked);
+    if (!locked) renderVaultSpaces();
     const passwordProtected = Boolean(vaultStatus.password_protected);
 
     if (unlockPasswordHelp) {
@@ -3865,6 +3855,7 @@ import { directory, grantSummary } from './vault-access.js';
   async function loadVaultStatus() {
     if (!currentVault() || currentVault().file_missing) {
       const status = {
+        file_missing: Boolean(currentVault()?.file_missing),
         available: false,
         locked: true,
         writable: false,
@@ -4278,7 +4269,7 @@ import { directory, grantSummary } from './vault-access.js';
         }
       });
       closeUnlockDialog({ restoreFocus: false });
-      notify('Vault unlocked.', 'success');
+      alertsEl.replaceChildren();
       await refreshVault();
       document.querySelector('#vaultTab .active')?.focus();
     } catch (error) {
@@ -4496,8 +4487,7 @@ import { directory, grantSummary } from './vault-access.js';
 
       const result = response?.result || {};
       if (result?.vault?.id) {
-        selectedVaultID = result.vault.id;
-        writeStoredVaultID(selectedVaultID);
+        changeViewedVault(result.vault.id);
       }
 
       if (importFileInput) importFileInput.value = '';

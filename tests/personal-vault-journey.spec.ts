@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 
-// Run only against a fresh, isolated wt demo. No models or OS keychain needed.
+// Set PLAYWRIGHT_BASE_URL and ORI_UI_SANDBOX from a fresh wt demo. No model or keychain needed.
 test.skip(process.env.ORI_VAULT_JOURNEY !== '1', 'Disposable personal vault profile only');
 
 test('personal storage, private workspace, saved item and cross-tab lock', async ({
@@ -13,7 +15,10 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
   page.setDefaultTimeout(8000);
   const evidence = async (name: string) => {
     if (process.env.ORI_VAULT_EVIDENCE === '1')
-      await page.screenshot({ path: `tasks/evidence-personal-vault-redesign/${name}.png` });
+      await page.screenshot({
+        animations: 'disabled',
+        path: `tasks/evidence-personal-vault-redesign/${name}.png`
+      });
   };
   const get = async (path: string) => (await request.get('/api/' + path)).json();
   const post = async (path: string, data = {}) => {
@@ -21,6 +26,16 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
     expect(response.ok(), path).toBeTruthy();
   };
   const assistant = async () => (await get('personal-assistant')).personal_assistant;
+  const url = new URL(process.env.PLAYWRIGHT_BASE_URL || '');
+  expect(['localhost', '127.0.0.1', '[::1]']).toContain(url.hostname);
+  const sandbox = realpathSync(process.env.ORI_UI_SANDBOX || '');
+  expect(readFileSync(join(sandbox, '.ori-demo-owner'), 'utf8').trim()).toBe(
+    `worktree=${realpathSync(process.cwd())}`
+  );
+  expect(await get('settings/workspace-root')).toMatchObject({
+    confirmed: false,
+    default_workspace_root: join(sandbox, 'Ori Workspaces')
+  });
   expect((await assistant()).state).toBe('needs_hire');
   expect((await get('vault/vaults')).vaults).toHaveLength(0);
   await post('onboarding/skip');
@@ -197,4 +212,41 @@ test('personal storage, private workspace, saved item and cross-tab lock', async
   await expect(preview).toContainText('Library card');
   await expect(preview).not.toContainText('New maple');
   await evidence('returning-narrow');
+  await page.locator('#darkModeToggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-bs-theme', 'dark');
+  const contents = page.getByRole('tab', { name: 'Contents' });
+  await contents.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Access', exact: true })).toBeFocused();
+  await expect(page.locator('#vaultGrantWorkspaceId')).toBeVisible();
+  await expect(page.locator('#grants-pane')).toHaveCSS('opacity', '1');
+  await evidence('access-narrow-dark');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#backup-pane')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#settings-pane')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await post('vault/vaults', { name: 'Archive', vault_password: password });
+  const archive = (await vaults()).find((v: { name: string }) => v.name === 'Archive');
+  await post(`vault/lock?vault_id=${archive.id}`);
+  await page.goto('/settings#privacy-controls');
+  await box.locator('select').selectOption(archive.id);
+  await expect(box).toContainText('Locked');
+  await evidence('multiple-dark');
+  await box.getByText('Review access').click();
+  await expect(page.locator('#vaultTab')).toBeHidden();
+  await passwordInput.fill(password);
+  await passwordInput.press('Enter');
+  await expect(page.locator('#vaultAccessName')).toHaveText('Archive');
+  await expect(page.locator('#grants-pane')).toBeVisible();
+  await expect(page.locator('#grants-pane')).toHaveCSS('opacity', '1');
+  await evidence('access-wide-dark');
+  await page.goto('/vaults');
+  await expect(page.locator('#vaultPageTitle')).toHaveText('Personal');
+  await expect(preview).toContainText('Library card');
+  await page.goto('/vaults#vault=missing');
+  await expect(page.locator('#vaultUnavailable')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Library card');
+  await evidence('missing-dark');
 });

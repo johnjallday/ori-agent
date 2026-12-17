@@ -249,6 +249,8 @@
     closeExportDialog({ restoreFocus: false });
     closeCreateDialog({ restoreFocus: false });
     closeUnlockDialog({ restoreFocus: false });
+    resetImportForm();
+    resetExportForm();
     resetCreateForm();
     elements.searchInput.value = '';
     elements.passwordInput.value = '';
@@ -1525,7 +1527,7 @@
     if (elements.title) {
       elements.title.textContent = showEmptyCreateMode
         ? 'Create Your First Vault'
-        : 'Private Vaults';
+        : activeVault()?.name || 'Vaults';
     }
 
     if (elements.subtitle) {
@@ -1536,11 +1538,12 @@
         elements.subtitle.textContent =
           'Start with a single encrypted vault. Once it is created, you can organize items into your own folders.';
       } else if (hasVaults && !unlocked) {
-        elements.subtitle.textContent =
-          'Choose a vault from the tabs, unlock it, and then browse or organize items without leaving this surface.';
+        elements.subtitle.textContent = state.status?.available
+          ? 'Locked · Unlock to view saved items.'
+          : 'Check storage or choose another vault.';
       } else {
         elements.subtitle.textContent =
-          'The loaded vault stays focused on folder browsing. Switch vaults from the tabs and use the header actions when you need a new vault, folder, or encrypted item.';
+          'Unlocked · Close leaves the vault unlocked. Use the lock icon to clear private views in every tab.';
       }
     }
 
