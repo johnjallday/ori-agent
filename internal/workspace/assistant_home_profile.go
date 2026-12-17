@@ -92,11 +92,12 @@ type HomeProfile struct {
 	DeclaredBy HomeProfileDeclaredBy `json:"declared_by"`
 	// DetectedAt is the last time installed applications were looked for. Nil
 	// means never: the card offers Detect instead of saying none was found.
-	DetectedAt *time.Time            `json:"detected_at,omitempty"`
-	Apps       []HomeProfileApp      `json:"apps,omitempty"`
-	MainApp    *HomeProfileMainApp   `json:"main_app,omitempty"`
-	Templates  *HomeProfileTemplates `json:"templates,omitempty"`
-	Defaults   *HomeProfileDefaults  `json:"defaults,omitempty"`
+	DetectedAt  *time.Time            `json:"detected_at,omitempty"`
+	Apps        []HomeProfileApp      `json:"apps,omitempty"`
+	MainApp     *HomeProfileMainApp   `json:"main_app,omitempty"`
+	Templates   *HomeProfileTemplates `json:"templates,omitempty"`
+	Defaults    *HomeProfileDefaults  `json:"defaults,omitempty"`
+	StudioDraft *StudioDraft          `json:"studio_draft,omitempty"`
 	// Requests are bounded idempotency receipts: a repeated request_id replays
 	// instead of writing twice.
 	Requests []HomeProfileRequest `json:"requests,omitempty"`
@@ -235,6 +236,7 @@ func (p *HomeProfile) Clone() *HomeProfile {
 		clone.MainApp = &main
 	}
 	clone.Templates = p.Templates.Clone()
+	clone.StudioDraft = p.StudioDraft.Clone()
 	if p.Defaults != nil {
 		defaults := *p.Defaults
 		defaults.ConfirmedAt = cloneTime(p.Defaults.ConfirmedAt)
@@ -441,6 +443,9 @@ func (p *HomeProfile) Validate() error {
 		if defaults.BitDepth != 0 && !containsInt(HomeProfileBitDepths, defaults.BitDepth) {
 			return invalidHomeProfile("bit_depth")
 		}
+	}
+	if err := p.StudioDraft.validate(); err != nil {
+		return err
 	}
 	if len(p.Requests) > HomeProfileMaxRequests {
 		return invalidHomeProfile("too many request receipts")

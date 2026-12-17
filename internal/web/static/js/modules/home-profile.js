@@ -5,6 +5,7 @@
 // Nothing here names an application: every name comes from the server.
 
 import { PROVIDER_UPGRADED_EVENT } from './assistant-program.js';
+import { studioButton, interview } from './studio-setup.js';
 
 export const READ_ONLY_NOTE =
   'Saved values are readable; the Base provider is unavailable for changes.';
@@ -584,6 +585,18 @@ export class HomeProfilePanel {
     if (line) line.textContent = message || '';
   }
 
+  async openStudio() {
+    this.keepDefaultsDraft();
+    this.view = await this.request();
+    if (!this.view.studio_apps || this.view.read_only) {
+      this.render();
+      return '';
+    }
+    const state = await interview(this);
+    this.render();
+    return state;
+  }
+
   render() {
     const panel = this.panel;
     if (!panel) return;
@@ -604,6 +617,8 @@ export class HomeProfilePanel {
     detect.hidden = !card.detect.visible;
     detect.textContent = card.detect.label;
     detect.disabled = this.busy || card.detect.disabled;
+    const studio = document.getElementById('studioSetup');
+    if (studio) studioButton(studio, this);
     const rows = document.getElementById('homeProfileRows');
     rows.replaceChildren(...card.rows.map(row => this.renderRow(row)).filter(Boolean));
   }

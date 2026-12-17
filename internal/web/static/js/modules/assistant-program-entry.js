@@ -112,6 +112,32 @@ export class AssistantProgramEntry {
       );
     else this.addLink(host, 'assistantProgramEntry', 'assistant', homeName, `Open ${homeName}`);
     this.songs?.render();
+    if (
+      this.program?.is_station &&
+      this.program.studio_setup &&
+      !host.querySelector('[data-studio-setup]')
+    ) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ws-cmd-view-btn';
+      button.dataset.studioSetup = '';
+      button.textContent =
+        this.program.studio_setup === 'resume' ? 'Resume studio setup' : 'Set up your studio';
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const { HomeProfilePanel } = await import('./home-profile.js');
+          const profile = new HomeProfilePanel(this);
+          this.program.studio_setup = await profile.openStudio();
+          button.remove();
+          this.render();
+        } catch (_) {
+          button.disabled = false;
+          button.textContent = 'Retry studio setup';
+        }
+      });
+      host.appendChild(button);
+    }
     if (this.program?.resource_workspace) {
       this.addLink(
         host,

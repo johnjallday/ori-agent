@@ -22,7 +22,8 @@ type View struct {
 	Revision int64 `json:"revision"`
 	// Profile is the stored record without its request receipts; nil before
 	// anything was detected or saved.
-	Profile *workspace.HomeProfile `json:"profile"`
+	Profile    *workspace.HomeProfile `json:"profile"`
+	StudioApps []Option               `json:"studio_apps,omitempty"`
 	// Choices are the values the defaults row may take.
 	Choices *Choices `json:"choices,omitempty"`
 	// Templates is the templates row's state: which application it is for and
@@ -55,6 +56,9 @@ func (s *Service) view(home *workspace.Workspace, state *workspace.AssistantProg
 		Fields: append([]projecttemplates.HomeProfileField(nil), declared.Profile.Fields...),
 	}
 	profile := state.GetHomeProfile()
+	if SupportsStudio(state, declared) {
+		view.StudioApps = studioApps(profile)
+	}
 	if app, ok := s.templatesApp(home); ok {
 		view.FactsOperation = app.OperationAvailable
 	}

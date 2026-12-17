@@ -313,6 +313,24 @@ func (h *Handler) DetectAssistantProfile(w http.ResponseWriter, r *http.Request)
 	_ = orihttp.RespondSuccess(w, view)
 }
 
+// SaveStudioSetup saves one explicit answer on the signed-in owner's Base.
+func (h *Handler) SaveStudioSetup(w http.ResponseWriter, r *http.Request) {
+	owner, homeID, ok := h.homeProfileOwner(w, r)
+	if !ok {
+		return
+	}
+	var request homeprofile.StudioInput
+	if !decodeStrictAction(w, r, &request, "Invalid studio setup request") {
+		return
+	}
+	view, err := h.HomeProfiles().SaveStudio(owner, homeID, request)
+	if err != nil {
+		respondHomeProfileError(w, err)
+		return
+	}
+	_ = orihttp.RespondSuccess(w, view)
+}
+
 // SetAssistantProfileFields handles
 // POST /api/workspaces/{workspaceID}/assistant-program/profile/fields
 // {request_id, if_revision, main_app?, defaults?, confirm_apps?, hide_apps?,

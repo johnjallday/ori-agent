@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/homeprofile"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
@@ -99,6 +100,7 @@ type assistantProgramSummary struct {
 	// Home itself and only when its installed package declares one, so a page
 	// that is not the Home's own can still point at the card by its name.
 	HomeProfileTitle string `json:"home_profile_title,omitempty"`
+	StudioSetup      string `json:"studio_setup,omitempty"`
 	// HomeProviderID is the Home's saved package identity, even when disabled.
 	HomeProviderID string `json:"home_provider_id,omitempty"`
 	// SongsNoun is the plural noun in the Home's saved project-card words
@@ -260,6 +262,12 @@ func (h *Handler) buildAssistantProgramSummary(station, project *workspace.Works
 		}
 	} else if declared, ok := h.homeProfileDeclared(station); ok {
 		summary.HomeProfileTitle = declared.Profile.Title
+		if homeProviderAvailable && homeprofile.SupportsStudio(state, declared) {
+			summary.StudioSetup = "start"
+			if profile := state.GetHomeProfile(); profile != nil && profile.StudioDraft != nil {
+				summary.StudioSetup = "resume"
+			}
+		}
 	}
 	if project != nil && state.HomeProvider != nil && h.installedPluginLister != nil {
 		if link := project.GetAssistantProjectLink(); link != nil && link.ProjectProvider != nil {
