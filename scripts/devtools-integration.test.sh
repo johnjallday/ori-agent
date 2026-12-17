@@ -46,6 +46,12 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriStoppedStart
 paired_test "$ori" ./internal/workspaceplan TestMapPlanningModePlansOnePRWithoutAPersonAndStartsNothing
 paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestMapPlannerPromptNamesOriMapPlanningMode
 printf 'PASS: paired stopped starter bytes, map planning mode, and wt map go prompt\n'
+# A builder behind a merge of its map is sent to a section of Ori's skill by
+# its heading, which the companion looks for in the builder's own worktree.
+paired_test "$ori" ./internal/workspaceplan TestMapCatchUpIsAHeadingTheCompanionFinds
+paired_test "$ori" ./internal/workspaceplan TestMapCatchUpMergesDevInAndStopsForAPerson
+paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestMapCatchUpPromptNamesOriMapCatchUp
+printf 'PASS: paired map catch-up heading, its rules, and the catch-up prompt\n'
 if [[ "$fixtures_only" == 0 ]]; then
   (cd "$devtools" && python3 scripts/lifecycle.test.py --ori "$ori")
   printf 'PASS: exact Ori wrappers/adapters + selected companion lifecycle (fake outward effects)\n'
