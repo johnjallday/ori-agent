@@ -44,7 +44,7 @@ async function receipts(id, operation, fetcher = fetch) {
 // the very same keys even when the last status read also failed.
 export async function saveChecklist(id, operation, selected, fetcher = fetch) {
   for (const item of selected) {
-    if (item.saved) continue;
+    if (item.saved || item.conflict) continue;
     try {
       const response = await fetcher(`${base(id)}/tickets`, {
         method: 'POST',
@@ -57,14 +57,25 @@ export async function saveChecklist(id, operation, selected, fetcher = fetch) {
         })
       });
       const ticket = response.ok && (await response.json());
-      if (ticket?.id && ticket.owning_workspace_id === id && ticket.source_id === item.key)
+      if (
+        ticket?.id &&
+        ticket.owning_workspace_id === id &&
+        ticket.source_id === item.key &&
+        ticket.title === item.title
+      )
         item.saved = true;
     } catch {
       /* Transport failure is not proof of a missing ticket. */
     }
   }
   const snapshot = await receipts(id, operation, fetcher);
-  for (const item of selected) item.saved ||= !!snapshot.saved[item.key];
+  for (const item of selected) {
+    const title = snapshot.saved[item.key];
+    if (!item.saved && title) {
+      if (title === item.title) item.saved = true;
+      else item.conflict = true;
+    }
+  }
   return snapshot;
 }
 
@@ -128,10 +139,13 @@ async function reviewChecklist(ws, reference) {
     } catch {
       /* Keep the exact confirmed set for a manual retry. */
     }
-    error.textContent = `${pending.filter(item => item.saved).length} of ${pending.length} confirmed. Retry checks the same tickets.`;
+    const conflict = pending.some(item => item.conflict);
+    const retryable = pending.some(item => !item.saved && !item.conflict);
+    error.textContent = `${pending.filter(item => item.saved).length} of ${pending.length} confirmed. ${conflict ? 'Another edit was saved. Check Tickets before adding anything else.' : 'Retry checks the same tickets.'}`;
     for (const row of rows)
       for (const input of row.querySelectorAll('input')) input.disabled = true;
     back.textContent = 'Close';
+    confirm.hidden = !retryable;
     confirm.textContent = 'Retry tickets';
     lock(false);
   };

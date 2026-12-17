@@ -168,7 +168,9 @@ test('guided discovery without a usable model', async ({ page, request, baseURL 
     await snap('live-overview');
     await expect(card).toContainText('fictional issuers');
     await expect(card).toContainText('Suggested frequency: monthly');
-    await expect(card).toContainText('Needs setup');
+    await expect(card).toContainText(
+      'SimpleFIN Bridge requires separate setup. No automatic reads or payments.'
+    );
     await expect(card).toContainText('1 × Checking accounts · 1 × Savings accounts');
     await expect(card).not.toContainText('Later · 1 × Checking accounts');
     await card.locator('.discovery-brief').scrollIntoViewIfNeeded();

@@ -5,7 +5,18 @@ import { installLocalCdn } from './helpers/offline-cdn';
 import { listWorkspaces } from './helpers/operate-ori';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 
-const evidence = join('tasks', 'evidence-workspace-creation-journey');
+const mobile = process.env.ORI_JOURNEY_MOBILE === '1';
+const evidence = join(
+  'tasks',
+  'evidence-workspace-creation-journey',
+  mobile ? 'mobile' : 'desktop'
+);
+if (mobile)
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    colorScheme: 'dark'
+  });
 const sandbox = process.env.ORI_JOURNEY_DEMO;
 test.skip(!sandbox, 'Requires an isolated split-profile wt demo');
 test.describe.configure({ mode: 'serial' });
@@ -21,6 +32,10 @@ async function prepare(page: Page, request: APIRequestContext) {
   ).toBe(join(root, 'home', 'Ori Workspaces'));
   await mkdir(evidence, { recursive: true });
   await installLocalCdn(page);
+  if (mobile) {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
+  }
   await request.post('/api/onboarding/skip');
   await request.post('/api/settings/workspace-root', { data: { workspace_root: '' } });
   return join(root, 'home');
@@ -68,7 +83,7 @@ test('a solo note survives a later hire, a lost reply and declining exploration'
   await expect(page).toHaveURL(/\/field-notes$/);
   const id = await page.locator('body').getAttribute('data-workspace-id');
   const base = `/api/workspaces/${id}`;
-  await page.getByRole('button', { name: 'Write a note', exact: true }).click();
+  await page.locator('[data-welcome-note]').press('Enter');
   const editor = page.locator('#noteEditorModal');
   await editor.locator('#noteNameInput').fill('Keep me');
   await editor.locator('#notePreviewContent').click();
@@ -95,12 +110,18 @@ test('a solo note survives a later hire, a lost reply and declining exploration'
   await sheet.getByRole('button', { name: 'Hire manager' }).click();
   await expect(welcome).toContainText('Robin');
   await expect(welcome).toContainText('model provider');
-  await welcome.screenshot({ path: join(evidence, '12-first-look.png') });
+  await welcome.getByText('Allow first look').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(evidence, '12-first-look.png') });
   await welcome.getByText('Not now').click();
   await expect(welcome.getByText('Allow first look')).toBeHidden();
   await page.reload();
   await expect(page.locator('body')).toHaveAttribute('data-workspace-id', id!);
   expect(await note()).toBe('The lake in winter');
+  expect((await (await request.get(base + '/tickets')).json()).tickets || []).toEqual([]);
+  const linkedDirs = (await (await request.get(base + '/directories')).json()).directories;
+  expect(linkedDirs).toContainEqual(
+    expect.objectContaining({ path: join(home, 'Field notes'), access: 'read' })
+  );
   expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
   expect(writes).toHaveLength(2);
 });
@@ -177,19 +198,22 @@ test('Album Release: verified map arrival, pause, retry just the layout and reac
     await route.continue();
   });
   await sheet.getByText('Create & hire').press('Enter');
-  await sheet.getByText('Retry layout').click();
-  const motion = page.locator('[data-creation-map-status]');
-  await expect(motion).toContainText('Building Album Release');
-  await motion.getByText('Pause').press('Enter');
-  await page.screenshot({ path: join(evidence, '22-building.png') });
-  await motion.getByText('Resume').press('Enter');
-  await expect(motion).toContainText('Milo is on the way');
-  await expect(page.locator('.everyday-walker')).toBeVisible();
-  await page.screenshot({ path: join(evidence, '23-walk.png') });
+  if (!mobile) {
+    await sheet.getByText('Retry layout').click();
+    const motion = page.locator('[data-creation-map-status]');
+    await expect(motion).toContainText('Building Album Release');
+    await motion.getByText('Pause').press('Enter');
+    await page.screenshot({ path: join(evidence, '22-building.png') });
+    await motion.getByText('Resume').press('Enter');
+    await expect(motion).toContainText('Milo is on the way');
+    await expect(page.locator('.everyday-walker')).toBeVisible();
+    await page.screenshot({ path: join(evidence, '23-walk.png') });
+  }
   await expect(page).toHaveURL(/\/album-release$/);
   await expect(page.locator('.journey-studio')).toContainText('Milo');
+  await page.locator('.journey-studio').evaluate(el => el.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: join(evidence, '24-studio.png') });
-  expect({ layout, hires, creates }).toEqual({ layout: 1, hires: 1, creates: 1 });
+  expect({ layout, hires, creates }).toEqual({ layout: mobile ? 0 : 1, hires: 1, creates: 1 });
   const id = await page.locator('body').getAttribute('data-workspace-id');
   const base = `/api/workspaces/${id}`;
   const tickets = async () => (await (await request.get(base + '/tickets')).json()).tickets || [];
@@ -224,7 +248,8 @@ test('Album Release: verified map arrival, pause, retry just the layout and reac
     'Choose a release date and distribution channels',
     'Plan promotion for release week'
   ]);
-  await welcome.screenshot({ path: join(evidence, '27-june.png') });
+  await welcome.getByText('Meet June').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(evidence, '27-june.png') });
   await welcome.getByText('Not now').click();
   await page.reload();
   await expect(welcome.getByText('Meet June')).toHaveCount(0);
@@ -258,5 +283,47 @@ test('Album Release: verified map arrival, pause, retry just the layout and reac
   await page.locator('[data-cmd-view-mode="tickets"]').click();
   await expect(page.getByText('Approve the final masters', { exact: true }).first()).toBeVisible();
   await page.screenshot({ path: join(evidence, '29-tickets.png') });
+  expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
+});
+
+test('a changed saved selection cannot create; re-review and skip the arrival', async ({
+  page,
+  request
+}) => {
+  await prepare(page, request);
+  const before = await listWorkspaces(request);
+  const options = '/api/workspace-team-options';
+  const saved = async () =>
+    (await (await request.get(options)).json()).saved.find(
+      (a: { name: string }) => a.name === 'June'
+    );
+  const agent = await saved();
+  expect(agent?.revision).toBeTruthy();
+  await page.goto('/?view=map');
+  await expect(page.locator('.ws-map-tile.is-hq')).toBeVisible();
+  await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+  const form = page.locator('#nameWorkspaceModal');
+  await form.locator('#newWorkspaceName').fill('Shared references');
+  const meet = form.getByText('Meet a manager');
+  await meet.click();
+  const sheet = page.locator('.journey-sheet');
+  await expect(sheet.getByLabel('Team member')).toBeVisible();
+  // A workspace-specific manager can't be borrowed from another workspace.
+  await expect(sheet.locator('[data-source] option[value="Robin"]')).toHaveCount(0);
+  await sheet.getByLabel('Team member').selectOption('June');
+  await expect(sheet).toContainText('stay unchanged');
+  await page.route('**' + options, route => route.fulfill({ json: { saved: [] } }), { times: 1 });
+  await sheet.getByText('Create & assign').press('Enter');
+  await expect(sheet.getByRole('alert')).toContainText('selection changed');
+  await sheet.screenshot({ path: join(evidence, '32-stale.png') });
+  expect(await listWorkspaces(request)).toHaveLength(before.length);
+  await sheet.getByRole('button', { name: 'Back', exact: true }).click();
+  await meet.click();
+  await sheet.getByText('Create & assign').click();
+  if (!mobile)
+    await page.locator('[data-creation-map-status]').getByText('Skip animation').press('Enter');
+  await expect(page).toHaveURL(/\/shared-references$/);
+  await expect(page.locator('.journey-welcome')).toContainText('June');
+  expect(await saved()).toEqual(agent);
   expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
 });

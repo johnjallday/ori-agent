@@ -50,7 +50,8 @@ func (h *Handler) WelcomeTickets(w http.ResponseWriter, r *http.Request) {
 	for i := range ws.Tasks {
 		t := &ws.Tasks[i]
 		if t.SourceType == workspace.TicketSourceManual && strings.HasPrefix(t.SourceID, "welcome:"+operation+":") {
-			saved[t.SourceID] = t.ID
+			// A concurrent tab can have confirmed a different title for this slot.
+			saved[t.SourceID] = t.Description
 		}
 		if offer == nil {
 			offer = promotionOffer(t, manager)

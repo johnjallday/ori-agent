@@ -59,6 +59,16 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   await expect(input).toBeFocused();
   await input.fill('Album release');
   await dialog.screenshot({ path: join(evidence, '01-create.png') });
+  if (!claude) {
+    await dialog.getByRole('button', { name: 'Meet a manager' }).press('Enter');
+    const review = page.locator('.journey-sheet');
+    await expect(review).toContainText('No connected model');
+    await expect(review.getByText('Create & hire')).toBeDisabled();
+    await review.screenshot({ path: join(evidence, '01-no-model.png') });
+    await page.keyboard.press('Escape');
+    await expect(dialog.getByRole('button', { name: 'Create solo' })).toBeEnabled();
+    expect(await listWorkspaces(request)).toEqual(before);
+  }
   let confirms = 0,
     reads = 0;
   page.on('request', req => {

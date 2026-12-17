@@ -212,7 +212,15 @@ function mount(dialog) {
       // A missing Map or animation never changes the verified receipt.
     } finally {
       arriving = false;
-      window.location.assign(route);
+      // A prior Map or Tickets preference must not hide this first welcome.
+      // Override just this visit, without changing other workspaces' default.
+      let destination = route;
+      try {
+        if (localStorage.getItem('oriWorkspaceCommandViewMode')) destination += '?mode=details';
+      } catch {
+        // Workspace Command also defaults to Overview without storage.
+      }
+      window.location.assign(destination);
     }
   }
   dialog.addEventListener('show.bs.modal', event => {

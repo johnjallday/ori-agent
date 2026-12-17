@@ -517,7 +517,7 @@ test.describe('specialist setup journey browser evidence', () => {
     await expect(
       page.getByRole('heading', { name: 'Staff Home and this project independently' })
     ).toBeVisible();
-    await dialog.getByRole('button', { name: 'Review Home staffing' }).click();
+    await dialog.getByRole('button', { name: 'Review Base staffing' }).click();
     await expect(dialog).toContainText('These profiles belong only to Producer Home.');
     await expect(dialog).not.toContainText('These profiles belong only to Night Drive.');
     await expect(dialog.getByLabel('Profile name')).toHaveValue('Home coordinator');
@@ -558,6 +558,11 @@ test.describe('specialist setup journey browser evidence', () => {
     const workspaceId = String(createdBody.folder?.id || createdBody.workspace?.id);
 
     try {
+      // The assistant route requires a staffed workspace, even for a fixture.
+      const staffed = await request.put(`/api/workspaces/${workspaceId}/roles/manager`, {
+        data: { mode: 'create', name: `Sample coordinator ${Date.now()}` }
+      });
+      expect(staffed.ok(), await staffed.text()).toBeTruthy();
       const detailsResponse = await request.get(`/api/workspaces/${workspaceId}`);
       expect(detailsResponse.ok(), await detailsResponse.text()).toBeTruthy();
       const detailsBody = await detailsResponse.json();
@@ -834,15 +839,15 @@ test.describe('specialist setup journey browser evidence', () => {
       await addOnRemoval.getByRole('button', { name: 'Cancel' }).click();
       await expect(panel.getByRole('button', { name: 'Review add-on removal' })).toBeFocused();
 
-      await page.getByRole('button', { name: 'Review Home removal' }).click();
-      const homeRemoval = page.getByRole('dialog', { name: 'Review Home removal' });
+      await page.getByRole('button', { name: 'Review Base removal' }).click();
+      const homeRemoval = page.getByRole('dialog', { name: 'Review Base removal' });
       await expect(homeRemoval).toContainText('1 linked projects will be retained.');
       await expect(homeRemoval).toContainText(
         'External project and sample folders are never deletion targets.'
       );
       await capture(page, '14-home-removal-impact-review');
       await homeRemoval.getByRole('button', { name: 'Cancel' }).click();
-      await expect(page.getByRole('button', { name: 'Review Home removal' })).toBeFocused();
+      await expect(page.getByRole('button', { name: 'Review Base removal' })).toBeFocused();
 
       await page.getByRole('button', { name: 'Review disconnect' }).click();
       const disconnect = page.getByRole('dialog', { name: 'Review disconnect for Night Drive' });
