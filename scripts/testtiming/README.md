@@ -290,6 +290,28 @@ completed trial commands matched the 18 passing test identities and 3,781
 nonzero coverage ranges; no test-cache replays, races or timeouts. The
 five-minute wait target is unproven for unfiltered suites.
 
+**Interleaved confirmation.** With the current queue on both sides, repeat
+three rounds of single then pair, reversing mode order in round two. Same
+exports, units and method; shared-host load varied, including other focused
+checks. `ORI_CI_LOCAL_ADAPTIVE=1` uses six here. Compare by admission order:
+
+| Mode | Wait 1 | Run 1 | Wait 2 | Run 2 | Elapsed | Desktop p95 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| Serial pair | .01 (0–.01) | 21.37 (19.94–22.62) | 22.08 (20.08–23.09) | 24.46 (20.25–30.19) | 47.67 (40.44–52.35) | 14.28 (10.89–14.40) |
+| Adaptive pair | .01 (.01–.01) | 29.72 (26.67–36.82) | 3.02 (3.02–3.03) | 27.93 (24.92–36.08) | 31.00 (28.04–39.25) | 10.50 (10.31–17.03) |
+| Serial single | .01 (0–.01) | 21.35 (18.72–23.32) | — | — | 21.46 (18.82–23.47) | 10.75 (10.03–18.59) |
+| Adaptive single | .01 (.01–.01) | 22.48 (19.94–28.52) | — | — | 22.61 (20.03–28.67) | 11.32 (9.25–16.57) |
+
+Individual commands often took longer, but paired median elapsed fell 35%.
+Build and other time **outside** the union of package start/pass intervals
+was 5.32/8.37 s per serial pair member vs 10.55/6.37 s adaptive (medians);
+this cannot separate compilation overlapping execution. All 18 confirmation
+commands passed the same tests. One adaptive command covered 3,780 instead
+of 3,781 ranges: `internal/server/builder_handlers.go:533` selects a default
+model only when the first usable provider has one. `ListProviders` iterates a
+Go map. Observed hits varied from zero to four; the union matched, not every
+individual profile. No selection, verification or assertion was relaxed.
+
 Reproduce from the repository root on a quiet Mac. Use fresh output paths,
 not a shared Git worktree. Warm compilation separately under the same queue
 (`-exec true` warmups here: 33.87/33.15/37.14 s, not cold builds). Then alternate

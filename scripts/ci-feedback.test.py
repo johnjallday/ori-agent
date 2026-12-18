@@ -46,6 +46,8 @@ class Feedback(unittest.TestCase):
         self.put('internal/app/app.go', 'package app\n')
         self.put('internal/web/assets.go', 'package web\n\nimport "embed"\n\n//go:embed static/*\nvar Data embed.FS\n')
         self.put('internal/web/static/ui.js', 'export {}\n')
+        # A sandbox under the worktree must not inherit Ori's ESM package type.
+        self.put('package.json', '{"type":"commonjs"}\n')
         self.put('internal/web/static/ui.test.js', 'require("node:test")("UI", () => {});\n')
         self.put('internal/app/app_test.go', f'''package app
 
@@ -152,6 +154,14 @@ check-wails-modes lint-new test-devtools test-js readme-check:
         self.deliver(success=False, GOFLAGS='-run=^$', REAL_INPUT='fail')
         self.assertEqual(self.effects.read_text().splitlines(), ['validation', 'validation'])
 
+    def test_unavailable_adaptive_lock_cannot_deliver(self):
+        self.put('broad-change', 'full')
+        self.commit()
+        result = self.deliver(success=False, ORI_CI_LOCAL_ADAPTIVE='1',
+                              ORI_CI_LOCAL_LOCK_DIR=str(self.root / 'not-a-lock-root'))
+        self.assertIn('unit queue refused', result)
+        self.assertEqual(self.effects.read_text().splitlines(), ['validation'])
+
     def test_go_cache_rechecks_fixture_environment_and_source(self):
         def sample(**env):
             return self.cmd('./scripts/run-test-command.sh', 'go', 'test', '-short', './internal/app',
@@ -186,6 +196,10 @@ check-wails-modes lint-new test-devtools test-js readme-check:
                         self.assertTrue(time.monotonic() < end and proc.poll() is None, log.read_text())
                         time.sleep(0.05)
                     if trial == 'interrupt':
+                        # A second validation cannot adopt the queued one's result,
+                        # even when it requests different scheduling settings.
+                        duplicate = self.deliver(success=False, ORI_CI_LOCAL_ADAPTIVE='1')
+                        self.assertIn('duplicate request', duplicate)
                         os.killpg(proc.pid, signal.SIGTERM)
                     else:
                         self.cmd('git', 'switch', '-qc', 'feature/same-commit')
@@ -197,7 +211,7 @@ check-wails-modes lint-new test-devtools test-js readme-check:
             if trial == 'switch':
                 self.assertIn('superseded', log.read_text())
             self.assertEqual(os.readlink(link), record)
-        self.assertEqual(self.effects.read_text().splitlines(), ['validation', 'validation'])
+        self.assertEqual(self.effects.read_text().splitlines(), ['validation'] * 3)
 
     def test_missing_entry_point_cannot_authorize_delivery(self):
         self.put('scripts/ci-local.sh', '# missing gate\n')
