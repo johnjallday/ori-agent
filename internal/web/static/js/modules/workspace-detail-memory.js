@@ -17,6 +17,7 @@
  */
 
 import { workspacePageURL } from './workspace-routes.js';
+import { observePanel } from './observe.js';
 import {
   droppedEntryCount,
   memoryDiffCounts,
@@ -253,6 +254,7 @@ export class WorkspaceMemoryManager {
 
   bindEvents() {
     this.elements = {
+      observe: document.getElementById('workspace-detail-observe'),
       tab: document.getElementById('workspace-detail-config-memory-tab'),
       meta: document.getElementById('workspace-detail-memory-meta'),
       learnings: document.getElementById('workspace-detail-memory-learnings'),
@@ -269,6 +271,7 @@ export class WorkspaceMemoryManager {
       if (!this.loaded) this.load();
     });
 
+    this.elements.observe?.addEventListener('observe-saved', () => this.load());
     this.elements.addForm?.addEventListener('submit', event => {
       event.preventDefault();
       this.addEntry();
@@ -443,6 +446,17 @@ export class WorkspaceMemoryManager {
     strip.innerHTML = `
       <h4 class="workspace-detail-memory-heading" id="workspace-detail-memory-learnings-title">What recent runs learned</h4>
       <ul class="workspace-detail-memory-learnings-list" aria-labelledby="workspace-detail-memory-learnings-title">${rows}</ul>`;
+  }
+
+  // The shared config node is parked (still connected) between visits. Never
+  // leave the private view or its lock subscription in that hidden host.
+  showObserve(open) {
+    const observe = this.elements.observe;
+    if (!observe) return;
+    observe.hidden = !open;
+    if (!open) observe.replaceChildren();
+    else if (observe.firstElementChild?.hq !== this.workspaceId)
+      observe.replaceChildren(observePanel(this.workspaceId, 'memory'));
   }
 
   // renderGlobal is the workspace's line to global memory (FR21): how many

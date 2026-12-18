@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/observe"
 )
 
 // allowedHostsEnv lists extra hostnames a listening server answers to, comma
@@ -37,14 +38,26 @@ var oauthCallbackPaths = []string{
 // whether it answers this computer only or the network.
 func (s *Server) listenerHandler(addr string) http.Handler {
 	local := listensLocally(addr)
-	return orihttp.RequestGuard(orihttp.RequestGuardConfig{
+	config := orihttp.RequestGuardConfig{
 		LocalOnly:              local,
 		Hosts:                  guardHostNames(local),
 		TrustedOrigins:         s.trustedOrigins,
 		SandboxedAssetPrefixes: []string{workspaceSurfaceFramePrefix, "/workspace-surface-assets/"},
 		SandboxedPostPath:      workspaceRecordPath,
 		NavigationCallbacks:    oauthCallbackPaths,
-	})(s.Handler())
+	}
+	handler := s.Handler()
+	ordinary := orihttp.RequestGuard(config)(handler)
+	// Never add the extension to the general CORS or API allowlist.
+	config.TrustedOrigins = func() []string { return []string{observe.ChromeOrigin} }
+	chrome := orihttp.RequestGuard(config)(handler)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if observe.ChromeRequest(r) {
+			chrome.ServeHTTP(w, r)
+			return
+		}
+		ordinary.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) trustedOrigins() []string {

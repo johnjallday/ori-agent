@@ -68,6 +68,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/memoryhttp"
 	"github.com/johnjallday/ori-agent/internal/modelcategoryhttp"
 	"github.com/johnjallday/ori-agent/internal/notehttp"
+	"github.com/johnjallday/ori-agent/internal/observe"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
 	"github.com/johnjallday/ori-agent/internal/onboardinghttp"
 	"github.com/johnjallday/ori-agent/internal/orchestration"
@@ -127,6 +128,16 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspacesurfacehttp"
 	"github.com/johnjallday/ori-agent/internal/workspaceupdates"
 )
+
+func (b *ServerBuilder) newObserve() *observe.Service {
+	if b.vaultStore == nil || b.personalHQService == nil {
+		return nil
+	}
+	home := &homeAssistantHQAdapter{service: b.personalHQService, provider: b.userProvider}
+	service := observe.New(b.sessionStore.DB().DB, b.vaultStore, home.CurrentHQWorkspaceID)
+	service.Memory = observeMemory{b}
+	return service
+}
 
 // ServerBuilder builds a Server instance through a series of initialization phases.
 // It provides a structured, testable way to construct a server with all its dependencies.
@@ -822,6 +833,7 @@ func (b *ServerBuilder) createDomainFacades() {
 		Review:                b.reviewHandler,
 		Evolution:             b.evolutionHandler,
 		Vault:                 b.vaultHandler,
+		Observe:               b.newObserve(),
 		Connections:           b.connectionsHandler,
 		EmailSetup:            b.emailSetupHandler,
 		GitHub:                b.githubHandler,

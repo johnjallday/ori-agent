@@ -777,6 +777,7 @@ func (s *Store) RelinkVault(ctx context.Context, vaultID string, storage VaultSt
 	s.mu.Lock()
 	delete(s.cachedDEKs, vaultID)
 	s.mu.Unlock()
+	s.notifyLocked(vaultID)
 
 	updatedVault, err := s.getVault(ctx, vaultID)
 	if err != nil {
@@ -830,6 +831,7 @@ func (s *Store) DeleteVaultWithOptions(ctx context.Context, vaultID string, opts
 	s.mu.Lock()
 	delete(s.cachedDEKs, vaultID)
 	s.mu.Unlock()
+	s.notifyLocked(vaultID)
 
 	if opts.DeleteFile && selectedVault.FilePath != "" {
 		targetPath := s.resolveVaultFileAbsolutePath(selectedVault.FilePath)

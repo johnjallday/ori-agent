@@ -40,6 +40,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/memoryhttp"
 	"github.com/johnjallday/ori-agent/internal/modelcategoryhttp"
 	"github.com/johnjallday/ori-agent/internal/notehttp"
+	"github.com/johnjallday/ori-agent/internal/observe"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
 	"github.com/johnjallday/ori-agent/internal/onboardinghttp"
 	"github.com/johnjallday/ori-agent/internal/orchestrationhttp"
@@ -195,6 +196,7 @@ type HandlerFacade struct {
 	Review           *reviewhttp.Handler
 	Evolution        *evolutionhttp.Handler
 	Vault            *vaulthttp.Handler
+	Observe          *observe.Service
 	Connections      *connectionshttp.Handler
 	EmailSetup       *emailsetuphttp.Handler
 	GitHub           *githubhttp.Handler

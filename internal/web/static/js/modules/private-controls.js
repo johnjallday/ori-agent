@@ -12,6 +12,8 @@ import {
   icon
 } from './personal-vault.js';
 
+import { observePanel } from './observe.js';
+
 const unavailable = 'Unavailable';
 const safe = promise => promise.catch(() => null);
 export function checkIn(brief) {
@@ -214,6 +216,8 @@ export function controls(hq, page) {
     const grid = node('div', '', 'pv-overview-grid');
     vault.classList.add('pv-panel');
     grid.append(vault, other);
+    // Manage the server's pairing even if this browser lost its local default.
+    if (hq) grid.append(observePanel(hq, 'settings'));
     page.replaceChildren(top, error, grid, footer);
     page.hidden = false;
     window.scrollTo(0, 0);

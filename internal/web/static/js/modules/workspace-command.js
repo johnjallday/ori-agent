@@ -4594,6 +4594,7 @@ export class WorkspaceCommandView {
       this.refreshConfigData(section);
       this._configModalVisit = visit;
     }
+    this.page?.memoryManager?.showObserve?.(section === MEMORY_STATION && this.isPersonalHQ());
     if (section === MEMORY_STATION) this._memoryPanelLoaded = true;
     // expandMountedConfig must run LAST: refreshConfigData re-collapses the config
     // content, so the rail (syncSystemsSurface) also expands last — mirror that order.
@@ -4604,6 +4605,7 @@ export class WorkspaceCommandView {
   // expanded on a config-host tab, re-mount it there so Triggers is not left blank
   // (single-node arbitration).
   releaseConfigModalSurface() {
+    this.page?.memoryManager?.showObserve?.(false);
     const record = this.sharedSurfaceAnchors && this.sharedSurfaceAnchors.config;
     if (record && record.node && record.node.classList) {
       record.node.classList.remove('is-command-modal');

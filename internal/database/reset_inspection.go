@@ -89,7 +89,7 @@ func ResetRecordTables() []string {
 		"filename_sources", "filename_entries", "filename_workspace_links", "library_sources", "library_views",
 		// Reset deletes in reverse order. Count decisions before file cleanup triggers run.
 		"away_sessions", "away_coverage", "away_files", "away_inventory", "away_decisions",
-		"vaults",
+		"vaults", "observe_selection", // revoke local Chrome pairing on reset
 	}
 }
 
