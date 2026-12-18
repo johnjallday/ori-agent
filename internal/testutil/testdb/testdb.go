@@ -42,6 +42,23 @@ func Open(t testing.TB) *database.DB {
 	return db
 }
 
+// NewSessionDir gives a caller that opens its own sessions.db (e.g. the
+// server builder) a private data directory with the sealed image already in
+// place. The caller still runs the real open and owns store shutdown. As with
+// Open, do not use this for tests of migration or first startup.
+func NewSessionDir(t testing.TB) string {
+	t.Helper()
+	image, err := pristineImage()
+	if err != nil {
+		t.Fatalf("initialize test database image: %v", err)
+	}
+	path, err := writeImage(t.TempDir(), "sessions.db", image)
+	if err != nil {
+		t.Fatalf("prepare isolated session database: %v", err)
+	}
+	return filepath.Dir(path)
+}
+
 // OpenWithCleanup is for direct callers and stores that borrow the connection.
 // Use Open instead if an owning store must flush and close the database itself.
 func OpenWithCleanup(t testing.TB) *database.DB {
@@ -98,18 +115,27 @@ func openImage(ctx context.Context, dir string, image []byte) (db *database.DB, 
 			err = errors.Join(err, os.RemoveAll(dir))
 		}
 	}()
+	path, err := writeImage(dir, "test.db", image)
+	if err != nil {
+		return nil, err
+	}
+	return database.Open(ctx, &database.Config{Path: path, WALMode: true})
+}
+
+func writeImage(dir, name string, image []byte) (string, error) {
+	if len(image) == 0 {
+		return "", errors.New("empty test database image")
+	}
 	// testing.TempDir's numbered child may be 0755. MkdirTemp guarantees a
 	// private 0700 directory for the database and all SQLite sidecars.
 	privateDir, err := os.MkdirTemp(dir, "db-")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	path := filepath.Join(privateDir, "test.db")
-	if len(image) == 0 {
-		return nil, errors.New("empty test database image")
-	}
+	path := filepath.Join(privateDir, name)
+	// #nosec G304 G703 -- both callers supply constant filenames in a new private directory.
 	if err := os.WriteFile(path, image, 0o600); err != nil {
-		return nil, err
+		return "", err
 	}
-	return database.Open(ctx, &database.Config{Path: path, WALMode: true})
+	return path, nil
 }

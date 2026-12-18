@@ -39,7 +39,12 @@ func newConversationServerFixture(t *testing.T) *conversationServerFixture {
 	ctx := context.Background()
 	db := testdb.Open(t)
 	sessions := session.NewHybridStoreWithDB(db, 10)
-	t.Cleanup(func() { _ = sessions.Close() })
+	f := &conversationServerFixture{sessions: sessions}
+	t.Cleanup(func() {
+		if err := f.sessions.Close(); err != nil {
+			t.Errorf("close conversation store: %v", err)
+		}
+	})
 
 	hq := &session.Workspace{Name: "My HQ"}
 	if err := sessions.CreateWorkspace(ctx, hq); err != nil {
@@ -58,7 +63,8 @@ func newConversationServerFixture(t *testing.T) *conversationServerFixture {
 	handler := agenthttp.NewHomeAssistantAskHandler(agenthttp.HomeSnapshotSources{}, factory, fixedSystemModel{})
 	handler.SetPersonalAssistantContextProvider(fixedPersonalAssistantContext{context: workContext}, "local")
 	handler.SetConversationStore(personalAssistantConversationAdapter{store: sessions})
-	return &conversationServerFixture{handler: handler, sessions: sessions, provider: provider, context: workContext, hq: hq.ID}
+	f.handler, f.provider, f.context, f.hq = handler, provider, workContext, hq.ID
+	return f
 }
 
 func (f *conversationServerFixture) say(prompt, conversationID string) agenthttp.HomeAssistantAskResponse {
@@ -69,6 +75,7 @@ func (f *conversationServerFixture) say(prompt, conversationID string) agenthttp
 }
 
 func TestAssistantConversationRoute_ProductionAdapterChecksCanonicalOwner(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	ctx := context.Background()
 	chat := &session.Session{AgentName: "Atlas", FolderID: f.hq}
@@ -111,6 +118,7 @@ func TestAssistantConversationRoute_ProductionAdapterChecksCanonicalOwner(t *tes
 // messages, a restart reads them back, a rename keeps them, and deleting the
 // session with the existing control ends the conversation without recreating it.
 func TestAssistantConversation_IsACanonicalSessionInPersonalHQ(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newConversationServerFixture(t)
 
@@ -142,8 +150,17 @@ func TestAssistantConversation_IsACanonicalSessionInPersonalHQ(t *testing.T) {
 		t.Fatalf("HQ session list=%+v err=%v", listed, err)
 	}
 
-	// "Restart": a fresh store over the same database has an empty cache.
-	restarted := session.NewHybridStoreWithDB(f.sessions.DB(), 10)
+	// Close the old cache before reopening the file. Two owners of one
+	// connection would flush the deleted conversation again at cleanup.
+	path := f.sessions.DB().Path()
+	if err := f.sessions.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := session.NewHybridStore(ctx, &session.HybridStoreConfig{DatabasePath: path, CacheSize: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.sessions = restarted
 	f.handler.SetConversationStore(personalAssistantConversationAdapter{store: restarted})
 	second := f.say("make it warmer", id)
 	if second.Conversation == nil || second.Conversation.ID != id || second.Conversation.Started || !second.Conversation.Stored {
@@ -195,6 +212,7 @@ func TestAssistantConversation_IsACanonicalSessionInPersonalHQ(t *testing.T) {
 // A session that belongs to another workspace or another agent is never the
 // assistant's conversation, even when its ID is sent explicitly.
 func TestAssistantConversation_RefusesSessionsOutsideItsScope(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newConversationServerFixture(t)
 	project := &session.Workspace{Name: "Thesis"}

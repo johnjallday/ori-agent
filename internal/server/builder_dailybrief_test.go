@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -48,42 +47,17 @@ func newDailyBriefTestServer(t *testing.T) (*ServerBuilder, http.Handler) {
 // is built (a clock).
 func newDailyBriefTestServerWithHome(t *testing.T, home string, configure ...func(*ServerBuilder)) (*ServerBuilder, http.Handler) {
 	t.Helper()
-	originalWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("failed to get working directory: %v", err)
-	}
-	tmpDir := newServerFixtureRoot(t)
-	if err := os.Chdir(tmpDir); err != nil {
-		t.Fatalf("failed to chdir to temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(originalWD) })
-	// The default sandbox puts staging and app data under HOME. Tests that
-	// need a real user folder outside protected app data pass a separate HOME.
-	if home == "" {
-		home = tmpDir
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("ORI_DATA_DIR", tmpDir)
-
-	builder, err := NewServerBuilder()
-	if err != nil {
-		t.Fatalf("NewServerBuilder failed: %v", err)
-	}
-	// Folder previews can check plugins even when the tests never request an
-	// install. Keep the shared fixture off GitHub and retain the real readers.
-	builder.integrationReleases = noReviewedTestReleases{}
-	for _, fn := range configure {
-		fn(builder)
-	}
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("Build failed: %v", err)
-	}
-	closeInjectionTestServer(t, srv)
+	builder := newBuiltTestBuilder(t, home, func(b *ServerBuilder) {
+		// Folder previews can check plugins even without an install request.
+		b.integrationReleases = noReviewedTestReleases{}
+		for _, fn := range configure {
+			fn(b)
+		}
+	})
 	if builder.dailyBriefService == nil {
 		t.Fatal("expected dailyBriefService to be wired")
 	}
-	return builder, srv.Handler()
+	return builder, builder.server.Handler()
 }
 
 func TestDailyBrief_FollowUpSourceIsWiredAndGroundedWithoutModel(t *testing.T) {

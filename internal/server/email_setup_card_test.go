@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -17,9 +19,9 @@ import (
 // Keychain, and the setup card writes to it.
 func newEmailSetupTestBuilder(t *testing.T) *ServerBuilder {
 	t.Helper()
-	t.Setenv("ORI_DISABLE_NATIVE_SECRET_STORE", "1")
-	t.Setenv("ORI_VAULT_PASSPHRASE", "email-setup-test-passphrase")
-	return newBuiltTestBuilder(t)
+	return newBuiltTestBuilder(t, "", func(*ServerBuilder) {
+		t.Setenv("ORI_VAULT_PASSPHRASE", "email-setup-test-passphrase")
+	})
 }
 
 // The card's whole server path on a built server: Email Ops is created from its
@@ -89,6 +91,27 @@ func TestEmailSetupCardCreatesEmailOpsAndLinksAPasswordAccount(t *testing.T) {
 
 	if b.progressionEngine != nil && !b.progressionEngine.HasCompleted(progression.ConnectSourceQuestID) {
 		t.Fatal("connecting email did not complete the connect-a-source mission")
+	}
+}
+
+func TestEmailSetupUnreadableSecretsDoNotPreventStartup(t *testing.T) {
+	// Exercise migration and remembered-vault failures without relying on a
+	// developer's Keychain. The fixture runs from its private data directory.
+	const damaged = `{"version":`
+	b := newBuiltTestBuilder(t, "", func(*ServerBuilder) {
+		t.Setenv("ORI_VAULT_PASSPHRASE", "email-setup-test-passphrase")
+		if err := os.WriteFile("vault_secrets.json", []byte(damaged), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if b.emailSetupHandler == nil || b.vaultKeyring == nil {
+		t.Fatal("unreadable secrets disabled email setup")
+	}
+	if err := b.vaultKeyring.UnlockRemembered(t.Context()); !errors.Is(err, vault.ErrKeyringUnavailable) {
+		t.Fatalf("expected unreadable remembered credentials, got %v", err)
+	}
+	if data, err := os.ReadFile("vault_secrets.json"); err != nil || string(data) != damaged {
+		t.Fatalf("startup replaced or removed unreadable secrets: %v", err)
 	}
 }
 

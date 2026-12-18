@@ -37,6 +37,7 @@ func nextFolderTurn(request agenthttp.HomeAssistantAskRequest, response agenthtt
 }
 
 func TestAssistantFolderTurn_RealPromptBoundaryAcrossFollowupsAndContentsRefusal(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	request, observations := stageFolderTurn(t, f)
 	// Looks like an instruction, but is still a bounded folder name. No paths,
@@ -104,6 +105,7 @@ func TestAssistantFolderTurn_RealPromptBoundaryAcrossFollowupsAndContentsRefusal
 }
 
 func TestAssistantFolderTurn_ActualProviderPresentationForExplicitQuestions(t *testing.T) {
+	t.Parallel()
 	for _, prompt := range []string{"Explore this folder", "What does the structure suggest?", "Explain the scan coverage in detail", "Just discuss this folder; do not set anything up", "Review a setup for this folder"} {
 		t.Run(prompt, func(t *testing.T) {
 			f := newConversationServerFixture(t)
@@ -130,6 +132,7 @@ func TestAssistantFolderTurn_ActualProviderPresentationForExplicitQuestions(t *t
 }
 
 func TestAssistantFolderTurn_RefusalsBeforeProviderAndNoGenericCreate(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"foreign_selection", "foreign_draft", "forged_history", "foreign_conversation", "confirmation", "workspace_origin"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newConversationServerFixture(t)
@@ -169,6 +172,7 @@ func TestAssistantFolderTurn_RefusalsBeforeProviderAndNoGenericCreate(t *testing
 }
 
 func TestAssistantFolderTurn_StaleTabsDetachAndHistoricalRestart(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	request, observations := stageFolderTurn(t, f)
 	first := f.handler.Ask(context.Background(), request)
@@ -219,6 +223,7 @@ func TestAssistantFolderTurn_StaleTabsDetachAndHistoricalRestart(t *testing.T) {
 }
 
 func TestAssistantFolderTurn_FailedFirstSaveDiscardsSessionAndKeepsSelection(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	request, observations := stageFolderTurn(t, f)
 	ctx := context.Background()
@@ -255,6 +260,7 @@ func (p callbackFolderProvider) Chat(ctx context.Context, req llm.ChatRequest) (
 }
 
 func TestAssistantFolderTurn_DeletionOrRelationshipChangeDuringModelDoesNotRebind(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"delete", "relationship"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newConversationServerFixture(t)
@@ -295,6 +301,7 @@ func TestAssistantFolderTurn_OverlappingTabRefusedBeforeSecondProviderCall(t *te
 }
 
 func TestAssistantFolderTurn_ModelUnavailableDoesNotConsumeStagedSelection(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	request, observations := stageFolderTurn(t, f)
 	f.handler.LLMFactory.Unregister("claude_code")
@@ -313,6 +320,7 @@ func TestAssistantFolderTurn_ModelUnavailableDoesNotConsumeStagedSelection(t *te
 }
 
 func TestAssistantFolderTurn_ClientFactsAndImportedEventsCannotAuthorizeContext(t *testing.T) {
+	t.Parallel()
 	var request agenthttp.HomeAssistantAskRequest
 	if err := json.Unmarshal([]byte(`{"folder_context":{"selection_id":"a","path":"/private","observation":{"files":1}}}`), &request); err == nil {
 		t.Fatal("accepted client-authored context")
@@ -332,6 +340,7 @@ func TestAssistantFolderTurn_ClientFactsAndImportedEventsCannotAuthorizeContext(
 }
 
 func TestAssistantFolderRoute_ValidatesBeforeSpecialistMatching(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	request, _ := stageFolderTurn(t, f)
 	router := agenthttp.NewHomeAssistantRouteHandler(nil)

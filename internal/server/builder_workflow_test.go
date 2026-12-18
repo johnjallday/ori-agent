@@ -175,21 +175,8 @@ func prepareBuilderDataRoot(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("EvalSymlinks: %v", err)
 	}
-	originalCWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd: %v", err)
-	}
-	if err := os.Chdir(physicalDir); err != nil {
-		t.Fatalf("Chdir: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := os.Chdir(originalCWD); err != nil {
-			t.Errorf("restore cwd: %v", err)
-		}
-	})
-	t.Setenv("HOME", filepath.Join(physicalDir, "home"))
-	t.Setenv("ORI_DATA_DIR", physicalDir)
-	t.Setenv("WORKSPACE_DIR", "")
+	t.Chdir(physicalDir)
+	isolateBuilderPaths(t, filepath.Join(physicalDir, "home"), physicalDir)
 	return physicalDir
 }
 
@@ -199,6 +186,11 @@ func seedFolderWorkspace(t *testing.T, root, name string) string {
 	if err != nil {
 		t.Fatalf("NewFileStore: %v", err)
 	}
+	defer func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close workspace fixture store: %v", err)
+		}
+	}()
 	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: name})
 	if err := store.Save(ws); err != nil {
 		t.Fatalf("Save workspace: %v", err)
@@ -237,19 +229,7 @@ func buildTestServer(t *testing.T) (*Server, *ServerBuilder) {
 		t.Fatalf("NewServerBuilder: %v", err)
 	}
 	builder.WithDesktopOpener(discardDesktopOpener{})
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	t.Cleanup(func() {
-		srv.Shutdown()
-		if builder.sessionStore != nil {
-			if err := builder.sessionStore.Close(); err != nil {
-				t.Errorf("close session store: %v", err)
-			}
-		}
-	})
-	return srv, builder
+	return buildFixtureServer(t, builder), builder
 }
 
 func fetchWorkspacePayload(t *testing.T, srv *Server) workspacePayload {
