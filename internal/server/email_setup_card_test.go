@@ -17,9 +17,9 @@ import (
 // Keychain, and the setup card writes to it.
 func newEmailSetupTestBuilder(t *testing.T) *ServerBuilder {
 	t.Helper()
-	t.Setenv("ORI_DISABLE_NATIVE_SECRET_STORE", "1")
-	t.Setenv("ORI_VAULT_PASSPHRASE", "email-setup-test-passphrase")
-	return newBuiltTestBuilder(t)
+	return newBuiltTestBuilder(t, "", func(*ServerBuilder) {
+		t.Setenv("ORI_VAULT_PASSPHRASE", "email-setup-test-passphrase")
+	})
 }
 
 // The card's whole server path on a built server: Email Ops is created from its

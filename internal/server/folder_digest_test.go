@@ -39,6 +39,11 @@ func newFolderLinkerFixture(t *testing.T) *folderLinkerFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := files.Close(); err != nil {
+			t.Errorf("close workspace index: %v", err)
+		}
+	})
 	handler := sessionhttp.New(sessions)
 	handler.SetWorkspaceStore(files)
 	return &folderLinkerFixture{

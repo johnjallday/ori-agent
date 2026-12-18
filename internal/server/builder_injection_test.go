@@ -27,31 +27,6 @@ func prepareBuilderInjectionRoot(t *testing.T) string {
 	return root
 }
 
-func closeInjectionTestServer(t *testing.T, srv *Server) {
-	t.Helper()
-	t.Cleanup(func() {
-		srv.Shutdown()
-		if srv.Integration.MCPRegistry != nil {
-			if err := srv.Integration.MCPRegistry.StopAll(); err != nil {
-				t.Errorf("stop MCP registry: %v", err)
-			}
-		}
-		if srv.workspaceFileStore != nil {
-			if err := srv.workspaceFileStore.Close(); err != nil {
-				t.Errorf("close folder store: %v", err)
-			}
-		}
-		if srv.Core.CostTracker != nil {
-			srv.Core.CostTracker.Close()
-		}
-		if srv.Storage.SessionStore != nil {
-			if err := srv.Storage.SessionStore.Close(); err != nil {
-				t.Errorf("close session store: %v", err)
-			}
-		}
-	})
-}
-
 func TestServerBuilder_BuildPreservesInjectedDependencies(t *testing.T) {
 	for _, name := range []string{"in_memory_workspace", "folder_workspace", "composed_workspace"} {
 		t.Run(name, func(t *testing.T) {
@@ -86,11 +61,7 @@ func TestServerBuilder_BuildPreservesInjectedDependencies(t *testing.T) {
 			}
 			builder.WithConfigManager(cfg).WithLLMFactory(factory).WithStore(agents).WithWorkspaceStore(workspaces)
 			builder.WithDesktopOpener(discardDesktopOpener{})
-			srv, err := builder.Build()
-			if err != nil {
-				t.Fatalf("build with injected dependencies: %v", err)
-			}
-			closeInjectionTestServer(t, srv)
+			srv := buildFixtureServer(t, builder)
 
 			if srv.Core.ConfigManager != cfg || builder.configManager != cfg {
 				t.Error("Build replaced the injected config manager")
@@ -153,11 +124,7 @@ func TestServerBuilder_BuildCreatesDefaultsForNilDependencies(t *testing.T) {
 	}
 	builder.WithStore(agents).WithStore(nil)
 	builder.WithDesktopOpener(discardDesktopOpener{})
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("build default dependencies: %v", err)
-	}
-	closeInjectionTestServer(t, srv)
+	srv := buildFixtureServer(t, builder)
 	if srv.Core.ConfigManager == nil || srv.Core.LLMFactory == nil || srv.Storage.AgentStore == nil || srv.Storage.WorkspaceStore == nil {
 		t.Fatal("Build left a default dependency unset")
 	}
@@ -177,11 +144,7 @@ func TestServerBuilder_BuildWithOnlyLLMFactoryOverride(t *testing.T) {
 	}
 	factory := llm.NewFactory()
 	builder.WithLLMFactory(factory).WithDesktopOpener(discardDesktopOpener{})
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("build with one override: %v", err)
-	}
-	closeInjectionTestServer(t, srv)
+	srv := buildFixtureServer(t, builder)
 	if srv.Core.LLMFactory != factory {
 		t.Error("Build replaced the only injected dependency")
 	}

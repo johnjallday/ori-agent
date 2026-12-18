@@ -80,16 +80,11 @@ func TestServerBuilder_Build_Integration(t *testing.T) {
 		t.Fatalf("NewServerBuilder failed: %v", err)
 	}
 
-	server, err := builder.Build()
-	if err != nil {
-		t.Fatalf("Build failed: %v", err)
-	}
-
+	server := buildFixtureServer(t, builder)
 	if server == nil {
 		t.Fatal("Expected server to be non-nil")
 		return
 	}
-	closeInjectionTestServer(t, server)
 
 	// Verify key dependencies were initialized
 	if server.Core.ConfigManager == nil {
@@ -211,11 +206,7 @@ func TestSetupWizardRegistry_MatchesTheAuthorableAdapters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServerBuilder failed: %v", err)
 	}
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("Build failed: %v", err)
-	}
-	closeInjectionTestServer(t, srv)
+	buildFixtureServer(t, builder)
 	if builder.setupWizardRegistry == nil {
 		t.Fatal("Setup Wizard registry not wired")
 	}
@@ -274,7 +265,7 @@ func TestNew_UsesBuilder(t *testing.T) {
 		t.Fatal("Expected server to be non-nil")
 		return
 	}
-	closeInjectionTestServer(t, server)
+	t.Cleanup(func() { drainFixtureServer(t, server) })
 
 	// Verify key components initialized
 	if server.Core.ConfigManager == nil {

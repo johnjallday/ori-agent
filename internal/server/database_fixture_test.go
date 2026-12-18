@@ -66,8 +66,7 @@ func isolateServerBuildEnv(t *testing.T) {
 	t.Helper()
 	dataDir := newServerFixtureRoot(t)
 	t.Chdir(t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("ORI_DATA_DIR", dataDir)
+	isolateBuilderPaths(t, t.TempDir(), dataDir)
 }
 
 // newFixtureDatabase is only for ordinary fixtures whose services do not own

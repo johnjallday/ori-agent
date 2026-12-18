@@ -15,11 +15,7 @@ func TestServerBuilder_EvolutionFeatureFlagDisabled(t *testing.T) {
 		t.Fatalf("NewServerBuilder failed: %v", err)
 	}
 
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("Build failed: %v", err)
-	}
-	closeInjectionTestServer(t, srv)
+	srv := buildFixtureServer(t, builder)
 	if srv.Handlers.Evolution != nil {
 		t.Fatal("expected evolution handler to be disabled")
 	}
