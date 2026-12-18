@@ -826,18 +826,23 @@ func TestGroupNotesAndSettings(t *testing.T) {
 	noteReq := httptest.NewRequest(http.MethodPost, "/api/workspaces/"+groupID+"/notes", bytes.NewBufferString(`{"name":"Plan","content":"# plan"}`))
 	noteReq.Header.Set("Content-Type", "application/json")
 	noteW := httptest.NewRecorder()
-	handler.HandleWorkspaces(noteW, noteReq)
+	// The server dispatches notes before the generic workspace handler.
+	// A workspace named Plan must never satisfy this test.
+	handler.HandleWorkspaceNotes(noteW, noteReq)
 	if noteW.Code != http.StatusCreated {
 		t.Fatalf("create note on group: got %d, want 201: %s", noteW.Code, noteW.Body.String())
 	}
 
 	listW := httptest.NewRecorder()
-	handler.HandleWorkspaces(listW, httptest.NewRequest(http.MethodGet, "/api/workspaces/"+groupID+"/notes", nil))
+	handler.HandleWorkspaceNotes(listW, httptest.NewRequest(http.MethodGet, "/api/workspaces/"+groupID+"/notes", nil))
 	if listW.Code != http.StatusOK {
 		t.Fatalf("list group notes: got %d, want 200: %s", listW.Code, listW.Body.String())
 	}
-	if !bytes.Contains(listW.Body.Bytes(), []byte("Plan")) {
-		t.Fatalf("expected listed notes to contain the created note, got %s", listW.Body.String())
+	var listed struct {
+		Notes []session.WorkspaceNoteListItem `json:"notes"`
+	}
+	if err := json.Unmarshal(listW.Body.Bytes(), &listed); err != nil || len(listed.Notes) != 1 || listed.Notes[0].WorkspaceID != groupID || listed.Notes[0].Name != "Plan" || listed.Notes[0].Preview != "# plan" {
+		t.Fatalf("expected the group's saved note, got %s (%v)", listW.Body.String(), err)
 	}
 
 	getW := httptest.NewRecorder()

@@ -223,6 +223,11 @@ func (h *Handler) HandleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		// Only the collection root may create a workspace. Unknown or retired
 		// subpaths (including legacy /folders aliases) are never collection POSTs.
 		if strings.Contains(path, "/") {
+			// Preserve the existing method refusal for unsupported verbs.
+			if r.Method != http.MethodGet && r.Method != http.MethodPost {
+				_ = orihttp.RespondMethodNotAllowed(w)
+				return
+			}
 			orihttp.NotFound(w, "Not found")
 			return
 		}
