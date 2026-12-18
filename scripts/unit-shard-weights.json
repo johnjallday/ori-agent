@@ -13,8 +13,6 @@
   "github.com/johnjallday/ori-agent/internal/economy": 25,
   "github.com/johnjallday/ori-agent/internal/economyhttp": 28,
   "github.com/johnjallday/ori-agent/internal/emailtriage": 26,
-  "github.com/johnjallday/ori-agent/internal/filejanitor": 28,
-  "github.com/johnjallday/ori-agent/internal/filejanitorhttp": 19,
   "github.com/johnjallday/ori-agent/internal/filesearchhttp": 17,
   "github.com/johnjallday/ori-agent/internal/foldersetup": 58,
   "github.com/johnjallday/ori-agent/internal/followup": 88,

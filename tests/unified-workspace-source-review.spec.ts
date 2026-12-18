@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { openMapReceiptDetails } from './helpers/confirm-reviewed-creation';
-import { startJanitorBuildModel } from './helpers/janitor-build-model';
+import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 import {
   prepareFolderCreationRuntime,
   abandonOpenBuild,
@@ -118,9 +118,9 @@ test.describe('ordinary attached-source review on a real isolated host', () => {
     process.env.ORI_TEST_REVIEW_SOURCES !== '1',
     'requires isolated LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1; no paid provider'
   );
-  let model: Awaited<ReturnType<typeof startJanitorBuildModel>>;
+  let model: Awaited<ReturnType<typeof startWorkspaceBuildModel>>;
   test.beforeAll(async ({ request }) => {
-    model = await startJanitorBuildModel();
+    model = await startWorkspaceBuildModel();
     model.scenario({ mode: 'ordinary', createNow: true });
     await prepareFolderCreationRuntime(request);
   });
@@ -208,69 +208,6 @@ test.describe('ordinary attached-source review on a real isolated host', () => {
     expect(readFileSync(join(root, 'Set.als'))).toEqual(bytes);
     expect(readdirSync(root)).toEqual(files);
     expect(model.calls()).toBe(calls + 1);
-  });
-
-  test('an explicitly selected File Janitor draft shares review but retains its own preparation and scan authority', async ({
-    page,
-    request
-  }) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ori-build-janitor-review-')));
-    const file = join(root, 'invoice.pdf');
-    writeFileSync(file, 'synthetic source bytes', { mode: 0o600 });
-    const old = new Date(Date.now() - 3600000);
-    utimesSync(file, old, old);
-    // A genuine Home dump offer (rather than an unanswered tiny-folder result)
-    // is the independently declined prerequisite for this generic draft.
-    for (let index = 0; index < 24; index++) {
-      const extension = ['txt', 'csv', 'png', 'zip', 'docx', 'pdf'][index % 6];
-      const extra = join(root, `fixture-${index}.${extension}`);
-      writeFileSync(extra, 'synthetic source bytes', { mode: 0o600 });
-      utimesSync(extra, old, old);
-    }
-    const originals = readdirSync(root);
-    await declineAutomaticSetup(request, root);
-    const before = await snapshot(request),
-      calls = model.calls();
-    model.scenario({ mode: 'success', createNow: true });
-    try {
-      await attachFirst(page, request, root);
-      const review = page.locator('#assistedWorkspacePlacementPanel');
-      await expect(review).toBeVisible();
-      await expect(review).toContainText('Filed/');
-      await expect(review).toContainText('No file contents');
-      expect(await snapshot(request)).toEqual(before);
-      const team = await page.evaluate(() =>
-        (window as any).sessionManager.workspaceBuild.janitorReview.team.map(
-          (member: { name: string }) => member.name
-        )
-      );
-      expect(team).toHaveLength(1);
-      const confirm = review.getByRole('button', { name: 'Create workspace & scan', exact: true });
-      await expect(confirm).toBeEnabled();
-      await confirm.click();
-      await expect(
-        review.getByRole('heading', { name: 'Workspace prepared', exact: true })
-      ).toBeVisible({ timeout: 20000 });
-      await expect(review).toContainText('25 files in the first filing review');
-      const id = await page.evaluate(
-        () => (window as any).sessionManager.workspaceBuild.placement.workspaceID
-      );
-      expect(await snapshot(request)).toEqual({
-        workspaces: [...before.workspaces, id].sort(),
-        agents: [...before.agents, ...team].sort()
-      });
-      const status = (await (await request.get(`/api/workspaces/${id}/file-janitor`)).json())
-        .status;
-      expect(status.settings.root_path).toBe(root);
-      expect(status.settings.setup_decision.mode).toBe('manual');
-      expect(status.settings.paused).toBeTruthy();
-      for (const original of originals)
-        expect(readFileSync(join(root, original), 'utf8')).toBe('synthetic source bytes');
-      expect(readdirSync(root).sort()).toEqual([...originals, 'Filed'].sort());
-      expect(model.calls()).toBe(calls + 1);
-    } finally {
-      model.scenario({ mode: 'ordinary', createNow: true });
-    }
   });
 
   test('a recognized software plan uses its fixed team and existing setup owner with an optional unstarted first task', async ({

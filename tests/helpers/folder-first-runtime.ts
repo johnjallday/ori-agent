@@ -92,17 +92,10 @@ export async function resources(request: APIRequestContext) {
   const permissions = await Promise.all(
     workspaces.map(
       async (w: { id: string; directory_references: unknown; mcp_bindings: unknown }) => {
-        const base = `/api/workspaces/${w.id}/file-janitor`;
-        const status = (await (await request.get(base)).json()).status;
-        const { checked_at: _checkedAt, ...readiness } = status.readiness;
         return {
           id: w.id,
           references: w.directory_references,
-          bindings: w.mcp_bindings,
-          settings: status.settings,
-          readiness,
-          batches: await (await request.get(`${base}/batches`)).json(),
-          history: await (await request.get(`${base}/history`)).json()
+          bindings: w.mcp_bindings
         };
       }
     )
@@ -118,7 +111,7 @@ export async function resources(request: APIRequestContext) {
 }
 
 export function inbox(name = '') {
-  let root = realpathSync(mkdtempSync(join(tmpdir(), 'ori-janitor-creation-')));
+  let root = realpathSync(mkdtempSync(join(tmpdir(), 'ori-folder-creation-')));
   if (name) {
     root = join(root, name);
     mkdirSync(root, { mode: 0o700 });

@@ -2,7 +2,7 @@ import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { openMapReceiptDetails } from './helpers/confirm-reviewed-creation';
-import { startJanitorBuildModel } from './helpers/janitor-build-model';
+import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 import { prepareFolderCreationRuntime, abandonOpenBuild } from './helpers/folder-first-runtime';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,9 +69,9 @@ test.describe('ordinary blueprint review with a local catalog-only model fixture
     process.env.ORI_TEST_REVIEW_BLUEPRINTS !== '1',
     'requires isolated LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1; no paid provider'
   );
-  let model: Awaited<ReturnType<typeof startJanitorBuildModel>> | undefined;
+  let model: Awaited<ReturnType<typeof startWorkspaceBuildModel>> | undefined;
   test.beforeAll(async ({ request }) => {
-    model = await startJanitorBuildModel();
+    model = await startWorkspaceBuildModel();
     const configured = await request.post('/api/settings/system-model', {
       data: { provider: 'lmstudio', model: 'ori-synthetic-model' }
     });
@@ -493,9 +493,9 @@ test.describe('ordinary assistant draft review with a real host and local model'
     process.env.ORI_TEST_REVIEW_BUILDS !== '1',
     'requires the isolated loopback-only build runtime'
   );
-  let model: Awaited<ReturnType<typeof startJanitorBuildModel>> | undefined;
+  let model: Awaited<ReturnType<typeof startWorkspaceBuildModel>> | undefined;
   test.beforeAll(async ({ request }) => {
-    model = await startJanitorBuildModel();
+    model = await startWorkspaceBuildModel();
     await prepareFolderCreationRuntime(request);
   });
   test.afterAll(async () => {

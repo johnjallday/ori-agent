@@ -113,7 +113,7 @@ async function reviewAndCancel(
   if (map && !manual)
     await panel.getByRole('button', { name: 'Use automatic placement', exact: true }).click();
   const confirm = panel.getByRole('button', {
-    name: manual ? 'Place & create on map' : 'Create workspace & scan',
+    name: manual ? 'Place & create on map' : 'Hire and create workspace',
     exact: true
   });
   await expect(confirm).toBeEnabled({ timeout: 30_000 });
@@ -173,7 +173,7 @@ async function reviewAndCancel(
     await canvas.press('Tab');
     await expect(canvas).not.toBeFocused();
     const create = page.locator('[data-ws-map-placement-confirm]');
-    await expect(create).toHaveText('Create workspace & scan here');
+    await expect(create).toHaveText('Hire and create workspace here');
     await expect(create).toBeEnabled();
     await unobscured(create);
     await accessibility(page, '[data-ws-map-placement-controls]');
@@ -323,16 +323,16 @@ test('narrow keyboard-only suggested setup confirms once without dragging', asyn
   await entry.focus();
   await entry.press('Enter');
   const panel = page.locator('#assistedWorkspacePlacementPanel');
-  const confirm = panel.getByRole('button', { name: 'Create workspace & scan', exact: true });
+  const confirm = panel.getByRole('button', { name: 'Hire and create workspace', exact: true });
   await expect(confirm).toBeEnabled({ timeout: 30_000 });
   await unobscured(confirm);
   await confirm.press('Enter');
-  await expect(panel.getByRole('heading', { name: 'Workspace prepared' })).toBeVisible({
+  await expect(panel.getByRole('heading', { name: 'Manager hired' })).toBeVisible({
     timeout: 30_000
   });
   await expect(panel.getByRole('status')).toBeFocused();
-  await expect(panel).toContainText('Assigned: File Curator');
-  await expect(panel).toContainText('first scan found no eligible files');
+  await expect(panel).toContainText('Assigned: Desktop Manager');
+  await expect(panel).toContainText('Source files were not moved');
   expect((await json(page, '/api/workspaces')).folders.length).toBe(before.folders.length + 1);
   await accessibility(page);
   await page.screenshot({ path: `${evidence}/a11y-narrow-keyboard-result.png`, fullPage: true });

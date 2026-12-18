@@ -601,7 +601,7 @@ async function drawer() {
     },
     {
       id: 'demo-w2',
-      kind: 'janitor_work',
+      kind: 'task',
       title: 'Drafting a reply to the studio booking',
       detail: 'Email Ops',
       route: `/workspaces/${slug}`

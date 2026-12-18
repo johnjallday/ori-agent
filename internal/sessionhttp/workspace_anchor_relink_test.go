@@ -28,7 +28,7 @@ func relinkAnchorTest(t *testing.T, h *Handler, ws *workspace.Workspace, path st
 func TestAnchorDetailAndRelinkPreserveExplicitAuthority(t *testing.T) {
 	for _, mode := range []string{"default", "removed", "disabled"} {
 		t.Run(mode, func(t *testing.T) {
-			h, _, store, cleanup := anchorTestHandler(t)
+			h, store, cleanup := anchorTestHandler(t)
 			defer cleanup()
 			root := canonicalAnchorTestDir(t)
 			old := filepath.Join(root, "Original")
@@ -103,7 +103,7 @@ func TestAnchorDetailAndRelinkPreserveExplicitAuthority(t *testing.T) {
 }
 
 func TestAnchorRelinkRefusesManagedSidecarAndOtherOwners(t *testing.T) {
-	h, _, store, cleanup := anchorTestHandler(t)
+	h, store, cleanup := anchorTestHandler(t)
 	defer cleanup()
 	var workspaces []*workspace.Workspace
 	for _, name := range []string{"First", "Second"} {

@@ -69,7 +69,7 @@ func (a *leakyAdapter) Confirm(context.Context, StepRequest, StepAction) (StepRe
 // user.
 func TestEvents_CarryNothingIdentifying(t *testing.T) {
 	captured := captureEvents(t)
-	service, _ := newTestService(t, downloadsWizard(), &leakyAdapter{id: "downloads_janitor"})
+	service, _ := newTestService(t, downloadsWizard(), &leakyAdapter{id: "example_inbox"})
 	ws := workspaceUnderTest(t, service)
 	ws.Name = secrets[3]
 
@@ -114,7 +114,7 @@ func TestEvents_CarryNothingIdentifying(t *testing.T) {
 // events a full journey must produce.
 func TestEvents_ReportTheFlowTheyClaimTo(t *testing.T) {
 	captured := captureEvents(t)
-	adapter := &fakeAdapter{id: "downloads_janitor"}
+	adapter := &fakeAdapter{id: "example_inbox"}
 	service, _ := newTestService(t, downloadsWizard(), adapter)
 
 	ctx := context.Background()
@@ -158,7 +158,7 @@ func TestEvents_ReportTheFlowTheyClaimTo(t *testing.T) {
 		if _, ok := fields[eventFieldDurationSec]; !ok {
 			t.Errorf("completion event has no duration: %v", fields)
 		}
-		if fields[eventFieldBlueprint] != "downloads-janitor" {
+		if fields[eventFieldBlueprint] != "example-inbox" {
 			t.Errorf("completion event does not say which blueprint: %v", fields)
 		}
 	}
@@ -168,7 +168,7 @@ func TestEvents_ReportTheFlowTheyClaimTo(t *testing.T) {
 // anything about what went wrong.
 func TestEvents_FailureIsCountedByCategoryOnly(t *testing.T) {
 	captured := captureEvents(t)
-	service, _ := newTestService(t, downloadsWizard(), &leakyAdapter{id: "downloads_janitor"})
+	service, _ := newTestService(t, downloadsWizard(), &leakyAdapter{id: "example_inbox"})
 
 	if _, err := service.Status(context.Background(), "ws-1"); err != nil {
 		t.Fatalf("Status: %v", err)
@@ -195,7 +195,7 @@ func TestEvents_FailureIsCountedByCategoryOnly(t *testing.T) {
 // escape: workspace.json is synced, backed up, and read by other tools, so the
 // progress record must be as free of domain detail as the logs are.
 func TestPersistedState_KeepsNoDomainDetail(t *testing.T) {
-	service, store := newTestService(t, downloadsWizard(), &leakyAdapter{id: "downloads_janitor"})
+	service, store := newTestService(t, downloadsWizard(), &leakyAdapter{id: "example_inbox"})
 
 	if _, err := service.Status(context.Background(), "ws-1"); err != nil {
 		t.Fatalf("Status: %v", err)
@@ -230,7 +230,7 @@ func TestPersistedState_KeepsNoDomainDetail(t *testing.T) {
 // anything the dialog does not render — and it must stay free of the request
 // plumbing an attacker could use.
 func TestStatusPayload_CarriesOnlyWhatTheDialogRenders(t *testing.T) {
-	service, _ := newTestService(t, downloadsWizard(), &fakeAdapter{id: "downloads_janitor"})
+	service, _ := newTestService(t, downloadsWizard(), &fakeAdapter{id: "example_inbox"})
 
 	status, err := service.Status(context.Background(), "ws-1")
 	if err != nil {

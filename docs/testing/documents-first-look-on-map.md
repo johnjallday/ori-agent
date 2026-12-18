@@ -1,6 +1,6 @@
 # Verify the Documents Manager’s first look
 
-Use a fresh local macOS/APFS split demo profile, not your Documents folder. The repeatable, credential-free walkthrough creates synthetic files and tests the map, the saved report and Filing through Undo:
+Use a fresh local macOS/APFS split demo profile, not your Documents folder. The repeatable, credential-free walkthrough creates synthetic files and tests the map, the saved report:
 
 ```sh
 ORI_DEMO_SPLIT_PROFILE=1 ./scripts/e2e-fresh.sh \
@@ -14,4 +14,4 @@ This checks the manual fallback. With an available assistant and folder support,
 3. Choose **Start first look**. Review the single ready cue, close the report, leave and return. The cue stays quiet; **Documents Manager → First-look report** opens the same report without approving anything. A failed look offers its ticket instead.
 4. At phone width, use the manager button above the map with Enter, even when the marker is out of sight. **Find projects…** opens the names-only folder picker. Escape returns focus without moving the map. Check the manager is also available under Overview.
 
-An unrelated workspace has no guided manager menu. A review, search grant, Filing station build and file moves are separate decisions, not effects of visiting the map.
+An unrelated workspace has no guided manager menu. A review, search grant and file moves are separate decisions, not effects of visiting the map.

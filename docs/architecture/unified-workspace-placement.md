@@ -36,8 +36,7 @@ compact review/status entry; there is only one active confirmation surface.
 
 `personal-assistant-folder.js` still owns `startOneCardSetup`, the source setters,
 `actOnSourceCreationReview`, plan/currentness fences and the original
-`/folder-digest/offers/:id/setup` operation. The File Janitor-only `/from-inbox`
-transfer is never used. Home identity/team remain fixed, while supported brief
+`/folder-digest/offers/:id/setup` operation. Home identity/team remain fixed, while supported brief
 and project-file choices stay with their existing owners. Home/catalog setup
 creates no song workspace; later Open remains a separate Home/library action.
 
@@ -68,8 +67,7 @@ adapter kind, and contains display-only fields:
   Home. State already-completed prerequisites explicitly; Cancel is not rollback.
 - Separate immediate effects, later steps, permission/readiness facts and actual
   next action. Ordinary creation never claims to scan, connect accounts, execute
-  starter tasks or verify a live application. File Janitor retains its full
-  access/Filed/first metadata-review/monitoring disclosure.
+  starter tasks or verify a live application.
 - Owner-supplied final labels, including the effect of a map click, automatic
   confirmation, progress, partial result and recovery. No inferred executable
   plan, serialized authority or generic fallback when an adapter is unavailable.
@@ -110,8 +108,8 @@ own their key events; map Enter/Escape must not intercept focused controls.
 ## Ordinary creation operation boundary
 
 The existing `POST /api/workspaces` pipeline remains the creation implementation.
-Its group-policy operation and File Janitor preparation claims are not general
-ordinary-create replay protection. Legacy callers keep their API; reviewed UI
+Its group-policy operation is not general ordinary-create replay protection.
+Legacy callers keep their API; reviewed UI
 ordinary creation uses a bounded durable wrapper around that same pipeline:
 
 1. `POST /api/workspaces/create-operations` stores one immutable bounded material
@@ -200,8 +198,8 @@ that resource. The existing map controller dispatches the exact source owner's
 setup action, then saves geometry once after canonical completion. Reading a
 result cannot repeat that position attempt; repair is explicitly layout-only.
 
-Recognized software/project plans, source offer/run commits and File Janitor
-preparation do not acquire ordinary creation authority through this adapter.
+Recognized software/project plans and source offer/run commits do not acquire
+ordinary creation authority through this adapter.
 Their separate confirmation and observation protocols still apply. In particular,
 `from-inbox` admission has not been generalized. The same inert review can be
 mounted inside a current Home/conversation source card. Its offer/thread/digest,
@@ -212,11 +210,7 @@ conversation. Its result verifies the canonical outcome and resource before
 saving geometry. Source receipt, attachment consumption, task controls and
 continuation remain with the existing controller.
 
-File Janitor's shared result and accepted/uncertain review retain the original
-explicit defer operation. A lost response is observed, not resubmitted; an actual
-accepted preparation failure can continue only the same saved preparation after
-explicit repair. Neither reading its status nor closing its presentation starts
-another scan or changes monitoring. Unstarted software assessment/summary work
+Unstarted software assessment/summary work
 remains in the workspace and requires its separate Start action.
 
 ## Destination and layout policy
@@ -338,7 +332,7 @@ buildings; geometry conveys no access, staffing or membership.
 | --- | --- | --- |
 | Blank, built-in/user/plugin ordinary declarations; Home/hub/map/deep link | existing ordinary create via immutable operation / canonical receipt | same draft before accept; operation observation afterward |
 | Assistant ordinary build | build setters + ordinary operation / actual created build/resource | exact build version; no create_now bypass or render-time inference |
-| Inbox File Janitor | janitor-review / janitor-prepare claim and linked scan receipt | retain exact source transfer, hold TTL, consumed attachment and empty-scan receipt |
+| Inbox manager hire | Reviewed placement and ordinary creation journal | Recover only the accepted workspace |
 | Generic folder/link / software / recognized setup | source run or build plan owner, selected by actual proposal | retain source owner unless exact durable transfer is specifically implemented; no relaxation of from-inbox restrictions |
 | Ordinary Group | reviewed Group Manager or setup-journey group commit / returned group ID | member approval is separate, not geometry |
 | Group selected | named unstaffed group POST / returned group ID; PATCH only top-level selected members | stay in the source view, report confirmed/failed/unverified moves; opening the group requires hiring its manager |
@@ -384,7 +378,6 @@ compatibility.
 | `calendar-ops` | Real Tree automatic creation; optional vacancy, pending tasks, scoped workspace-files binding and not-started setup |
 | `email-ops`, `github-ops`, `backup-and-recovery` | Catalog/preview contracts project their own setup steps; Calendar exercises the shared real setup-result observation adapter, not those external connections |
 | `personal-ops`, `daily-briefings`, `travels` | Shipped declaration/role and goal-inheritance contracts; ordinary task/goal effect families exercised above |
-| `file-janitor`, retired `downloads-janitor` | Declarations covered; source-backed filing retains the separate preparation owner and group-1 real acceptance; the retired alias is not reintroduced into listings |
 | User catalog, advanced folder, direct user-blueprint link | Real typed values and invalid-range refusal, return from advanced editing, exact scaffold bytes and unchanged source bytes |
 | Neutral plugin declaration | Real server contract tests, including exact changed-source refusal; no installation/live application claim |
 
@@ -437,9 +430,8 @@ own canonical confirm, status and retry callbacks.
 
 Details is the existing full receipt: the creator modal for ordinary, Group,
 managed Home and build-setup owners; the source-owned shared dialog for eligible
-REAPER folder reviews; and the drawer for other source reviews and Home projects. File Janitor keeps its own map-hosted accepted panel
-(`assisted-placement-host--map`), which already satisfies this contract, and uses
-the coordinator only for the drawer and lifetime. Automatic placement, Tree, narrow
+REAPER folder reviews; and the drawer for other source reviews and Home projects.
+Automatic placement, Tree, narrow
 widths and unavailable maps never enter a lifetime and behave as before. Without a
 coordinator every owner falls back to its earlier modal or drawer reopen.
 

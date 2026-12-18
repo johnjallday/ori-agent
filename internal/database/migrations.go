@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 109
+const schemaVersion = 110
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -345,6 +345,11 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		if isDuplicateColumnError(err) {
 			return nil
 		}
+		return err
+	case 110:
+		// Leave the historical claims and ledger untouched. Even registering
+		// a workspace must no longer advance a pending Filing purchase.
+		_, err := db.ExecContext(ctx, `DROP TRIGGER IF EXISTS economy_filing_remember_registration`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

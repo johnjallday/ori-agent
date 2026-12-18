@@ -14,7 +14,7 @@ import (
 )
 
 func TestNestedAnchorIsAllowedWithParentWorkspaceHint(t *testing.T) {
-	h, _, _, cleanup := anchorTestHandler(t)
+	h, _, cleanup := anchorTestHandler(t)
 	defer cleanup()
 	root := canonicalAnchorTestDir(t)
 	child := filepath.Join(root, "Invoices")

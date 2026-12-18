@@ -9,10 +9,10 @@ type Scenario = {
 };
 
 // The only synthetic integration: a local OpenAI-compatible model endpoint.
-// Build sessions, held selections, creator gates, grants and scans remain real.
+// Build sessions, held selections and creator gates remain real.
 // Use only an isolated app with LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1
 // and LM_STUDIO_MODEL=ori-synthetic-model. Never change production settings.
-export async function startJanitorBuildModel(
+export async function startWorkspaceBuildModel(
   options: {
     nonBuildReply?: Record<string, unknown>;
     // Only synthetic Documents names, never an agent prompt or transcript.
@@ -53,13 +53,10 @@ export async function startJanitorBuildModel(
     if (held) await held.wait;
     const suffix = `${Date.now()}-${sequence}`;
     const ambiguous = selected.mode === 'ambiguous';
-    const ordinary = selected.mode === 'ordinary';
     const reply = {
       say: ambiguous
         ? 'The metadata does not establish what you want to do.'
-        : ordinary
-          ? 'Suggested a blank notebook workspace. Review and edit it before creating.'
-          : 'Suggested a Filing workspace. Review and edit it before creating.',
+        : 'Suggested a blank notebook workspace. Review and edit it before creating.',
       ask: {
         question: ambiguous ? 'What would you like to do with this folder?' : '',
         choices: ambiguous
@@ -72,8 +69,8 @@ export async function startJanitorBuildModel(
       },
       patch: {
         set: ambiguous ? ['none'] : ['blueprint_id', 'name', 'description', 'goal', 'team'],
-        blueprint_id: ordinary ? '' : 'file-janitor',
-        name: selected.name || `Synthetic Janitor ${suffix}`,
+        blueprint_id: '',
+        name: selected.name || `Synthetic project ${suffix}`,
         description: 'Synthetic folder review fixture',
         goal: 'Review synthetic inbox files',
         inputs: [],
@@ -82,21 +79,10 @@ export async function startJanitorBuildModel(
         tags: [],
         color: '',
         team: {
-          mode: ordinary ? 'agentless' : 'staffed',
+          mode: 'agentless',
           roles: [],
           saved_agents: [],
-          agents: ordinary
-            ? []
-            : [
-                {
-                  name: 'File Curator',
-                  action: 'create',
-                  rename: `Synthetic Curator ${suffix}`,
-                  provider: 'lmstudio',
-                  model: 'ori-synthetic-model',
-                  system_prompt: 'Synthetic edited curator prompt.'
-                }
-              ]
+          agents: []
         }
       },
       why: [],

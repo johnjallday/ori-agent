@@ -45,17 +45,17 @@ func (a plainAdapter) Confirm(context.Context, StepRequest, StepAction) (StepRea
 // step no adapter serves.
 func TestRegistry_ResolvesAdapterUnderItsAliases(t *testing.T) {
 	registry := NewRegistry()
-	adapter := aliasedAdapter{id: "downloads_janitor", aliases: []string{"file_janitor"}}
+	adapter := aliasedAdapter{id: "example_inbox", aliases: []string{"alternate_inbox"}}
 	if err := registry.Register(adapter); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 
-	for _, key := range []string{"downloads_janitor", "file_janitor", "  FILE_JANITOR  "} {
+	for _, key := range []string{"example_inbox", "alternate_inbox", "  ALTERNATE_INBOX  "} {
 		resolved, ok := registry.Lookup(key)
 		if !ok {
 			t.Fatalf("key %q did not resolve", key)
 		}
-		if resolved.ID() != "downloads_janitor" {
+		if resolved.ID() != "example_inbox" {
 			t.Fatalf("key %q resolved to %q", key, resolved.ID())
 		}
 	}
@@ -73,7 +73,7 @@ func TestRegistry_ResolvesAdapterUnderItsAliases(t *testing.T) {
 // not appear as if a manifest were expected to declare them.
 func TestRegistry_IDsListsCanonicalKeysOnly(t *testing.T) {
 	registry := NewRegistry()
-	if err := registry.Register(aliasedAdapter{id: "downloads_janitor", aliases: []string{"file_janitor"}}); err != nil {
+	if err := registry.Register(aliasedAdapter{id: "example_inbox", aliases: []string{"alternate_inbox"}}); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	if err := registry.Register(plainAdapter{id: "reaper_song"}); err != nil {
@@ -81,12 +81,12 @@ func TestRegistry_IDsListsCanonicalKeysOnly(t *testing.T) {
 	}
 
 	ids := registry.IDs()
-	if !slices.Equal(ids, []string{"downloads_janitor", "reaper_song"}) {
+	if !slices.Equal(ids, []string{"example_inbox", "reaper_song"}) {
 		t.Fatalf("IDs() = %v, want the canonical ids only", ids)
 	}
 
 	keys := registry.Keys()
-	if !slices.Equal(keys, []string{"downloads_janitor", "file_janitor", "reaper_song"}) {
+	if !slices.Equal(keys, []string{"alternate_inbox", "example_inbox", "reaper_song"}) {
 		t.Fatalf("Keys() = %v, want every resolvable key", keys)
 	}
 }
@@ -96,24 +96,24 @@ func TestRegistry_IDsListsCanonicalKeysOnly(t *testing.T) {
 // names but not others — would be far harder to diagnose than an absent one.
 func TestRegistry_ConflictingAliasLeavesRegistryUnchanged(t *testing.T) {
 	registry := NewRegistry()
-	if err := registry.Register(plainAdapter{id: "file_janitor"}); err != nil {
+	if err := registry.Register(plainAdapter{id: "alternate_inbox"}); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 
 	// This adapter's alias collides with the already-registered adapter.
-	err := registry.Register(aliasedAdapter{id: "downloads_janitor", aliases: []string{"file_janitor"}})
+	err := registry.Register(aliasedAdapter{id: "example_inbox", aliases: []string{"alternate_inbox"}})
 	if err == nil {
 		t.Fatal("expected a conflicting alias to fail registration")
 	}
 
-	if _, ok := registry.Lookup("downloads_janitor"); ok {
+	if _, ok := registry.Lookup("example_inbox"); ok {
 		t.Fatal("the rejected adapter was registered under its primary id anyway")
 	}
-	resolved, ok := registry.Lookup("file_janitor")
-	if !ok || resolved.ID() != "file_janitor" {
+	resolved, ok := registry.Lookup("alternate_inbox")
+	if !ok || resolved.ID() != "alternate_inbox" {
 		t.Fatal("the pre-existing adapter was disturbed by a rejected registration")
 	}
-	if ids := registry.IDs(); !slices.Equal(ids, []string{"file_janitor"}) {
+	if ids := registry.IDs(); !slices.Equal(ids, []string{"alternate_inbox"}) {
 		t.Fatalf("IDs() = %v, want only the surviving adapter", ids)
 	}
 }
@@ -132,11 +132,11 @@ func TestRegistry_DuplicatePrimaryIDStillRejected(t *testing.T) {
 // listing its own ID among its aliases must not collide with itself.
 func TestRegistry_SelfAliasIsIgnored(t *testing.T) {
 	registry := NewRegistry()
-	adapter := aliasedAdapter{id: "downloads_janitor", aliases: []string{"downloads_janitor", "", "   "}}
+	adapter := aliasedAdapter{id: "example_inbox", aliases: []string{"example_inbox", "", "   "}}
 	if err := registry.Register(adapter); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	if keys := registry.Keys(); !slices.Equal(keys, []string{"downloads_janitor"}) {
+	if keys := registry.Keys(); !slices.Equal(keys, []string{"example_inbox"}) {
 		t.Fatalf("Keys() = %v, want just the primary id", keys)
 	}
 }

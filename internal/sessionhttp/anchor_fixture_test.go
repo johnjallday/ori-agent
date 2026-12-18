@@ -11,7 +11,7 @@ import (
 	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-func anchorTestHandler(t *testing.T) (*Handler, *agentstore.CompositeStore, agentworkspace.Store, func()) {
+func anchorTestHandler(t *testing.T) (*Handler, agentworkspace.Store, func()) {
 	t.Helper()
 	handler, cleanup := createTestHandler(t)
 	base := t.TempDir()
@@ -42,5 +42,5 @@ func anchorTestHandler(t *testing.T) (*Handler, *agentstore.CompositeStore, agen
 	handler.SetWorkspaceTaskStore(workspaces)
 	templates := filepath.Join("..", "projecttemplates", "starter")
 	handler.SetTemplatesRootResolver(func() string { return templates })
-	return handler, agents, workspaces, cleanup
+	return handler, workspaces, cleanup
 }

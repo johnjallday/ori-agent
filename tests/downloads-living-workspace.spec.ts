@@ -314,6 +314,14 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
   for (let i = 0; i < 510; i++) writeFileSync(join(src, 'Photo ' + i + '.png'), 'photo');
   const writes: string[] = [];
   page.on('request', r => {
+    // The Inbox reads remembered destinations through the batch endpoint.
+    // Do not exempt suggestions, corrections, moves or any other batch action.
+    if (
+      r.method() === 'POST' &&
+      r.url().endsWith('/download-batch') &&
+      r.postData() === JSON.stringify({ action: 'learned' })
+    )
+      return;
     if (r.method() !== 'GET' && /directories|suggest-folders|file-janitor|\/tickets/.test(r.url()))
       writes.push(r.url());
   });

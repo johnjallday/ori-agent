@@ -282,9 +282,7 @@ for (const state of ['seeded', 'running', 'waiting', 'failed']) {
   });
 }
 
-test('fixture ticket-only output and File Janitor preserve truthful link labels', async ({
-  page
-}) => {
+test('fixture ticket-only output preserves truthful link labels', async ({ page }) => {
   const offer: any = completed();
   offer.first_task = { state: 'finished', ticket_route: '/workspaces/album-three?ticket=legacy' };
   const { card, effects } = await mount(page, offer);
@@ -295,21 +293,6 @@ test('fixture ticket-only output and File Janitor preserve truthful link labels'
   await redraw(page, offer);
   await expect(card).toContainText('No saved excerpt is available here.');
   await expect(card.getByRole('link', { name: /ticket|task|summary|report/i })).toHaveCount(0);
-  delete offer.first_task;
-  offer.outcome.first_look = {
-    batch: { outcome: 'batch', route: '/workspaces/album-three?panel=file-janitor&batch_id=one' }
-  };
-  await redraw(page, offer);
-  await expect(card.getByRole('link', { name: 'Open workspace', exact: true })).toHaveAttribute(
-    'href',
-    '/workspaces/album-three'
-  );
-  await expect(card.getByRole('link', { name: 'Review batch', exact: true })).toHaveAttribute(
-    'href',
-    '/workspaces/album-three?panel=file-janitor&batch_id=one'
-  );
-  await expect(card.locator('#personalAssistantFolderOptionalTask')).toBeHidden();
-  expect(effects).toEqual([]);
 });
 
 test('fixture completed composer consumes its attachment, preserves draft and sends only typed follow-up', async ({

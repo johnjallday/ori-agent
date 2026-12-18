@@ -49,13 +49,12 @@ func (s *Service) resolve(ws *workspace.Workspace) (resolvedWizard, error) {
 	for _, step := range wizard.Steps {
 		// Do not present an unfinished, retired permission flow as a blocked
 		// setup step. Its persisted snapshot and progress stay intact.
-		if step.Adapter == "file_janitor" || step.Adapter == "downloads_janitor" {
-			if _, registered := s.registry.Lookup(step.Adapter); !registered {
-				if !step.Required {
-					continue
-				}
-				return resolvedWizard{}, ErrNoWizard
+		switch strings.ToLower(strings.TrimSpace(step.Adapter)) {
+		case "file_janitor", "downloads_janitor":
+			if !step.Required {
+				continue
 			}
+			return resolvedWizard{}, ErrNoWizard
 		}
 		active.Steps = append(active.Steps, step)
 		if strings.TrimSpace(step.ID) == "" {
@@ -80,6 +79,9 @@ func (s *Service) resolve(ws *workspace.Workspace) (resolvedWizard, error) {
 			return resolvedWizard{}, fmt.Errorf("%w: step %q references %q, which the workspace does not record",
 				ErrUnsupportedSnapshot, step.ID, ref.Key)
 		}
+	}
+	if len(active.Steps) == 0 {
+		return resolvedWizard{}, ErrNoWizard
 	}
 	return resolvedWizard{wizard: &active, provenance: provenance}, nil
 }

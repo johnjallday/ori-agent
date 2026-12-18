@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { startJanitorBuildModel } from './helpers/janitor-build-model';
+import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 import { abandonOpenBuild } from './helpers/folder-first-runtime';
 import { installLocalCdn } from './helpers/offline-cdn';
 
@@ -45,7 +45,7 @@ test.describe.configure({ mode: 'serial' });
 test.use({ viewport: { width: 1280, height: 1000 }, actionTimeout: 15_000 });
 test.skip(!SONG, 'NARRATED_SONG names a seeded song folder in a fresh isolated sandbox');
 
-let model: Awaited<ReturnType<typeof startJanitorBuildModel>>;
+let model: Awaited<ReturnType<typeof startWorkspaceBuildModel>>;
 test.beforeAll(async () => {
   // This suite creates retained-song fixtures beside SONG. Refuse personal
   // folders before any HTTP mutation or filesystem write, even if misconfigured.
@@ -54,7 +54,7 @@ test.beforeAll(async () => {
     /^ori-demo\.narrated-[^/]+\/Documents\/[^/]+$/
   );
   if (SECOND_SONG) expect(dirname(realpathSync(SECOND_SONG))).toBe(dirname(song));
-  model = await startJanitorBuildModel({
+  model = await startWorkspaceBuildModel({
     nonBuildText:
       '## What it is\nA synthetic REAPER song project.\n## Plan\nConnect the REAPER tools [reaper-tools].'
   });

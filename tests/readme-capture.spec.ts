@@ -361,30 +361,6 @@ async function installFixtureRoutes(page: Page) {
       });
       return;
     }
-    // Assistant-led File Janitor setup is globally mounted for eligible
-    // relationships. This fictional README user already dismissed that
-    // recommendation, so the real controller keeps its card hidden while the
-    // Home and Map scenes remain exhaustive and deterministic.
-    if (url.pathname === '/api/personal-assistant/setup/file-janitor') {
-      await json(route, {
-        setup: {
-          schema_version: 1,
-          capability_id: 'file-janitor',
-          view_state: 'recommendation_deferred',
-          stale: false,
-          status_message: 'Filing setup is saved for later.',
-          relationship: {
-            assistant_id: 'assistant-readme',
-            display_name: 'Mira',
-            state: 'active',
-            eligible: true,
-            proactive: true
-          },
-          actions: []
-        }
-      });
-      return;
-    }
     // "Show me a folder" loads its chooser for an active relationship. The
     // README user has no pending offer and no chip folders in this fixture,
     // so the section stays a single button and the scenes stay deterministic.
@@ -1118,29 +1094,6 @@ async function installFixtureRoutes(page: Page) {
     }
     if (/^\/api\/workspaces\/[^/]+\/native-mcp$/.test(url.pathname)) {
       await json(route, { servers: [] });
-      return;
-    }
-    // The File Janitor panel mounts on every workspace page and asks whether it
-    // applies before it can know that it does not. The README fixture workspace
-    // is not a Janitor workspace, so it answers no and the panel stays hidden —
-    // which is what these screenshots should show.
-    //
-    // Both prefixes are matched: in-repo callers use the canonical one, and the
-    // legacy alias is still served for this release.
-    if (/^\/api\/workspaces\/[^/]+\/(file|downloads)-janitor$/.test(url.pathname)) {
-      await json(route, { status: { applies: false } });
-      return;
-    }
-    // The stored-only protection projection mounts beside that status check.
-    // This fixture has no approved Janitor root, so no folder facts or destination
-    // are available; do not fabricate backup evidence for README screenshots.
-    if (/^\/api\/workspaces\/[^/]+\/(file|downloads)-janitor\/protection$/.test(url.pathname)) {
-      await json(route, {
-        workspace_id: url.pathname.split('/')[3],
-        state: 'unavailable',
-        reason: 'managed_folder_unavailable',
-        as_of: README_CAPTURE_CLOCK
-      });
       return;
     }
     // Blueprint Intake's Command-view status check also mounts on every

@@ -30,19 +30,18 @@ async function prototype(page: Page) {
       prototype: true,
       automatic: true,
       draft: { name: 'Music', mission: 'Help me review and file my incoming music documents.' },
-      team: [{ name: 'File Curator', action: 'create' }],
+      team: [{ name: 'Folder Manager', action: 'create' }],
       folder: { name: 'Music', path: '/synthetic/Inbox/Music' },
-      monitoring: false,
+      hireOnly: true,
       message:
         'Prototype only. No setup API is connected; this is not permission or creation evidence.'
     };
     const panel = mountPlacementPanel(host, (intent: any) => {
       if (intent.action === 'dirty') return;
       if (intent.action === 'edit') {
-        if (intent.field === 'monitoring') view.monitoring = intent.value;
-        else view.draft[intent.field] = intent.value;
+        view.draft[intent.field] = intent.value;
       } else if (intent.action === 'agent') {
-        view.team = [{ name: 'Saved Curator', action: 'attach' }];
+        view.team = [{ name: 'Saved Manager', action: 'attach' }];
       } else if (intent.action === 'folder') {
         view.folder = { name: 'Music', path: '/synthetic/Another/Music' };
       } else if (intent.action === 'cancel') {
@@ -57,8 +56,7 @@ async function prototype(page: Page) {
         workspace: view.draft,
         team: view.team,
         folder: view.folder,
-        monitoring: view.monitoring,
-        terms: { daily_scan_local_time: '09:00' }
+        inbox_hire_only: true
       };
       view.canConfirm = !view.closed;
       // Map authority/confirmation is intentionally absent from this fixture.
@@ -86,9 +84,9 @@ for (const narrow of [false, true]) {
       'Music inbox'
     );
     await panel.getByRole('button', { name: 'Choose agent' }).click();
-    await expect(panel).toContainText('Saved Curator · saved agent');
-    await expect(panel).toContainText('Off · manual scans only.');
-    await expect(panel.getByRole('button', { name: 'Create workspace & scan' })).toBeEnabled();
+    await expect(panel).toContainText('Saved Manager · saved agent');
+    await expect(panel).toContainText('No file access, scan, monitoring or first ticket.');
+    await expect(panel.getByRole('button', { name: 'Hire and create workspace' })).toBeEnabled();
     await expect(panel.getByRole('button', { name: 'Place & create on map' })).toBeDisabled();
     await mkdir('tasks/evidence-assisted-workspace-placement/group-1', { recursive: true });
     const prefix = `tasks/evidence-assisted-workspace-placement/group-1/prototype-${narrow ? 'narrow' : 'desktop'}`;
@@ -99,7 +97,7 @@ for (const narrow of [false, true]) {
       await page.keyboard.press('Enter');
     } else await cancel.click();
     await expect(panel.getByRole('status')).toContainText('No workspace, agent, access');
-    await expect(panel.getByRole('button', { name: 'Create workspace & scan' })).toBeDisabled();
+    await expect(panel.getByRole('button', { name: 'Hire and create workspace' })).toBeDisabled();
     await page.screenshot({ path: `${prefix}-cancel.png` });
     expect(effects).toEqual([]);
   });

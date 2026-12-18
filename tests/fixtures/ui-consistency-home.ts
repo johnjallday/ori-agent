@@ -190,7 +190,6 @@ export async function homeReads(
       unavailable_sources: []
     }
   });
-  await readFixture(page, '**/api/personal-assistant/setup/file-janitor', { setup: { run: null } });
   // The Quests list as the server resolves it: one list of firsts, no tiers, and
   // `next_quest` the first open quest that can start (the "Next up" card).
   const readOne = {
