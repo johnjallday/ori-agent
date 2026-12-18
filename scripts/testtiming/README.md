@@ -252,9 +252,11 @@ or coverage flags, or the checks required to push.
   valid across exits. Each runner inherits its own locked ticket and the suite
   lock, so killing a launcher does not free its workers early. There is no
   installed service. Adaptive runs remove only their own temporary sandbox.
-  A dead CI sandbox owner alone does not prove its children exited; a leftover
-  slot can shift the cache path until stale-artifact cleanup. Do not disable
-  locking to enable overlap.
+  A dead CI sandbox owner alone does not prove its children exited. Automatic
+  sweeps skip numbered unit slots; a leftover slot can shift the cache path
+  until explicit cleanup. Check that no gate or child still uses a slot
+  before removing it. Loss of the symlink or its guard invalidates the run.
+  Do not disable locking to enable overlap.
 
 #### Bounded local trial, 2026-12-18
 
@@ -312,6 +314,34 @@ model only when the first usable provider has one. `ListProviders` iterates a
 Go map. Observed hits varied from zero to four; the union matched, not every
 individual profile. No selection, verification or assertion was relaxed.
 
+**Execution without compilation.** Also tested five prebuilt race/atomic
+binaries, so a single run could occupy all five workers. Build separately in
+both exports with `go test -c -race -covermode=atomic -p 5 -o "$bin/"` for
+`./internal/{server,sessionhttp,projectlibrary,workspaceplan,workspacerun}`
+(12.48/12.31 s, excluded). From each export, use the current queue with
+`full '' --workers 5` and current sandbox runner. In that sandbox dispatch
+those packages in that order with `xargs -P "$ORI_UNIT_TEST_PARALLEL" -n1`.
+From each package directory run its binary with `-test.v -test.short
+-test.count=1 -test.timeout=30m`, distinct absolute `-test.coverprofile` paths
+and `-test.run` set to the probe's `CASES` for the first three, `^TestDraft`
+and `^TestHandler` respectively for the last two. Same three interleaved
+rounds and desktop measurement. Includes startup (first launch was slow),
+sandbox work and cleanup; no Go compiler, linker or result cache in the timed
+commands. This is a diagnostic, never a replacement for `go test` at delivery.
+
+| Mode | Wait 1 | Run 1 | Wait 2 | Run 2 | Elapsed | Desktop p95 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| Serial pair | .01 (.01–.01) | 16.11 (15.35–27.44) | 17.08 (16.06–28.10) | 16.54 (16.23–16.83) | 33.77 (33.00–44.47) | 11.93 (9.35–14.90) |
+| Adaptive pair | .02 (.01–.02) | 17.34 (16.51–29.99) | 7.04 (3.03–8.05) | 19.36 (17.40–37.81) | 26.54 (25.57–41.00) | 11.73 (8.22–13.21) |
+| Serial single | .01 (.01–.02) | 19.00 (17.04–45.35) | — | — | 19.21 (17.13–45.48) | 11.03 (9.51–13.06) |
+| Adaptive single | .02 (.01–.02) | 15.56 (15.50–16.01) | — | — | 15.73 (15.63–16.15) | 9.58 (9.31–10.07) |
+
+All 18 commands had the same 33 passes and 4,579 nonzero ranges. Paired
+medians favored overlap, but ranges overlapped and the last two selections
+were light. This is not evidence that reducing five heavy workers to three
+is free. The earlier three-package trials used the exported sandbox launcher
+with fresh slots; the prebuilt trial and current probe use the branch's runner.
+
 Reproduce from the repository root on a quiet Mac. Use fresh output paths,
 not a shared Git worktree. Warm compilation separately under the same queue
 (`-exec true` warmups here: 33.87/33.15/37.14 s, not cold builds). Then alternate
@@ -321,12 +351,13 @@ covered `file:range` entries, not profile byte counts.
 ```bash
 set -euo pipefail
 out=$(mktemp -d)
+runner="$PWD/scripts/run-test-command.sh"
 export GOTOOLCHAIN=go1.27.5 GOWORK=off
 for tree in a b c; do
   mkdir "$out/$tree"
   git archive dbe98d82b | tar -xf - -C "$out/$tree"
   (cd "$out/$tree"; ORI_SKIP_CACHE_PRUNE=1 ORI_CI_LOCAL_UNIT_SANDBOX=1 \
-    python3 scripts/ci-unit-queue.py full '' env TZ=UTC ./scripts/run-test-command.sh \
+    python3 scripts/ci-unit-queue.py full '' env TZ=UTC "$runner" \
     go test -short -race -count=1 -covermode=atomic -timeout 30m -p=5 \
     -run '^$' -exec true ./internal/{server,sessionhttp,projectlibrary})
 done

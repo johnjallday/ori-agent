@@ -195,6 +195,14 @@ def legacy_guard(suite):
                                 start_new_session=True, cwd='/')
 
 
+def verify_guard(link, record):
+    # An older caller relies only on the symlink and its live owner. Neither
+    # an inherited flock nor a successful test suffices if that witness dies.
+    pid, started, _ = record.split('|', 2)
+    if os.readlink(link) != record or process_start(int(pid)) != started:
+        raise ValueError('lost legacy lock owner')
+
+
 def grant(job, running, suite, link, branch):
     # The older queue takes LOCK_EX on this same inode. Never infer that
     # the absence of a symlink (or of our own tickets) implies exclusivity.
@@ -202,11 +210,9 @@ def grant(job, running, suite, link, branch):
         return 'exclusive unit lock'
     if running:
         record = running[0]['record']
-        if os.readlink(link) != record or any(r['record'] != record for r in running):
+        if any(r['record'] != record for r in running):
             raise ValueError('inconsistent unit lock owners')
-        pid, started, acquired, _ = record.split('|', 3)
-        if not owner_alive(int(pid), started, int(acquired)):
-            raise ValueError('lost legacy lock owner')
+        verify_guard(link, record)
     else:
         # A new cohort must first prove all older leases drained. Admission
         # remains locked across the downgrade, even on non-atomic platforms.
@@ -223,23 +229,36 @@ def grant(job, running, suite, link, branch):
     return None
 
 
-def execute(command, suite, ticket, parent, workers):
+def execute(command, suite, ticket, parent, job, link):
     # A surviving runner retains BOTH its allocation and the shared lock.
     # The runner manages its own nested Go process group.
     env = os.environ.copy()
-    if workers:
-        env['ORI_UNIT_TEST_PARALLEL'] = str(workers)
+    if job['workers']:
+        env['ORI_UNIT_TEST_PARALLEL'] = str(job['workers'])
+    verify_guard(link, job['record'])
     child = subprocess.Popen(command, env=env, start_new_session=True,
                              pass_fds=(suite.fileno(), ticket.fileno()))
-    while child.poll() is None:
-        if cancelled or os.getppid() != parent:
+    guard = int(job['record'].split('|', 1)[0])
+    try:
+        while child.poll() is None:
+            if cancelled or os.getppid() != parent:
+                return cancelled or 143
+            if os.readlink(link) != job['record']:
+                raise ValueError('legacy lock replaced during execution')
+            # Reap our own waiter if it crashed; a zombie still answers kill(0).
+            try:
+                if os.waitpid(guard, os.WNOHANG)[0]:
+                    raise ValueError('legacy lock owner exited during execution')
+            except ChildProcessError:  # The group was started by another gate.
+                os.kill(guard, 0)
+            time.sleep(0.1)
+    finally:
+        if child.poll() is None:
             try:
                 os.killpg(child.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
             child.wait()
-            return cancelled or 143
-        time.sleep(0.1)
     return child.returncode if child.returncode >= 0 else 128 - child.returncode
 
 
@@ -304,13 +323,17 @@ def run(kind, expected, command):
                     owner = f'earlier {first["kind"]} request (pid {first["pid"]})'
                     if first['pid'] == pid:
                         running = tickets(directory, 'run-')
-                        workers, reason = schedule(job, running, headroom)
+                        # Pressure/fallback is a decision for this attempt only.
+                        # Publish it to peers only if the lock was acquired.
+                        candidate = job.copy()
+                        workers, reason = schedule(candidate, running, headroom)
                         if workers is None:
                             used = sum(r['workers'] for r in running)
                             owner = f'admission policy: {reason} · {used} workers allocated'
                         else:
-                            owner = grant(job, running, suite, link, branch)
+                            owner = grant(candidate, running, suite, link, branch)
                         if owner is None:
+                            job = candidate
                             job['workers'] = workers
                             ticket.seek(0)
                             json.dump(job, ticket)
@@ -334,11 +357,13 @@ def run(kind, expected, command):
             print(f'ci-local: waited {began-start:.2f}s for the unit-test lock ({kind})')
             if workers:
                 print(f'ci-local: allocated {workers} package workers · {reason}')
-            status = execute(command, suite, ticket, parent, workers)
+            status = execute(command, suite, ticket, parent, job, link)
             if expected and not status and snapshot() != expected:
                 raise ValueError('stale unit result: branch or files changed during execution')
             if os.getppid() != parent:
                 return 143
+            if not status:
+                verify_guard(link, job['record'])
             return cancelled or status
         finally:
             with admission(directory):

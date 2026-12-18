@@ -79,7 +79,8 @@ def main():
             queue = ['scripts/ci-unit-queue.py' if args.baseline else SCRIPTS / 'ci-unit-queue.py', kind, '']
             if not args.baseline:
                 queue.extend(['--workers', '5'])
-            command = [sys.executable, '-Bu', *queue, 'env', 'TZ=UTC', './scripts/run-test-command.sh',
+            # Exported code supplies the workload, not sandbox reclamation policy.
+            command = [sys.executable, '-Bu', *queue, 'env', 'TZ=UTC', SCRIPTS / 'run-test-command.sh',
                        'bash', '-c', 'export HOME="$ORI_TEST_RUN_DIR" ORI_DATA_DIR="$ORI_TEST_RUN_DIR/data"; '
                        'exec go test -p "${ORI_UNIT_TEST_PARALLEL:-5}" "$@" > "$0"', out / f'{i}.json',
                        '-json', '-short', '-race', '-count=1', '-timeout', '30m', '-covermode=atomic',

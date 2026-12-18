@@ -152,7 +152,7 @@ finish_test_run() {
 	elif [[ "${ORI_CI_LOCAL_UNIT_SANDBOX:-0}" == 1 && "${ORI_CI_LOCAL_ADAPTIVE:-0}" == 1 ]]; then
 		# Even a caller-provided zero age must not prune another running gate.
 		printf 'Shared unit gate: cleaned only its own sandbox.\n'
-	elif cleanup_output="$("$cleanup_script" --delete --quiet --temp-dir "$temp_parent" \
+	elif cleanup_output="$(ORI_AUTOMATIC_TEST_CLEANUP=1 "$cleanup_script" --delete --quiet --temp-dir "$temp_parent" \
 		--older-than-hours "${ORI_STALE_ARTIFACT_HOURS:-24}")"; then
 		if [[ "$cleanup_output" != *"Removed 0 of 0 Ori test artifact(s)"* ]]; then
 			printf '%s\n' "$cleanup_output"

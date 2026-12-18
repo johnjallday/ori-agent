@@ -106,6 +106,10 @@ class Queue(unittest.TestCase):
         self.root = Path(temp.name)
         self.link = self.root / 'ori-ci-local-unit-tests.lock'
         self.env = dict(os.environ, ORI_CI_LOCAL_LOCK_DIR=str(self.root), ORI_CI_LOCAL_LOCK_POLL='0.05')
+        # Running inside a hook must never redirect fixture Git commands to
+        # the developer's checkout, index, object store or configuration.
+        self.env = {k: v for k, v in self.env.items() if not k.startswith('GIT_')}
+        self.env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
         self.env.pop('ORI_UNIT_TEST_PARALLEL', None)
         self.env['ORI_CI_LOCAL_ADAPTIVE'] = '0'
         self.jobs = []
@@ -196,9 +200,45 @@ class Queue(unittest.TestCase):
         pressure.unlink()
         self.shared('next')
         self.queued()
+        self.assertIn('serialized unit gate', Path(self.jobs[-1][2].name).read_text())
         self.assertEqual(self.order(), ['blind'])
         self.release('blind')
         self.assertEqual(self.allocation('next')[0], 3)
+
+    def test_readings_recover_before_an_exclusive_owner_releases(self):
+        directory = self.root / 'ori-ci-local-unit-tests.queue'
+        directory.mkdir(mode=0o700)
+        pressure = self.root / 'pressure'
+        pressure.write_text('missing')
+        with (directory / 'suite').open('a') as older:
+            fcntl.flock(older, fcntl.LOCK_EX)
+            self.shared('first')
+            self.queued()
+            self.assertIn('exclusive unit lock', Path(self.jobs[-1][2].name).read_text())
+            pressure.unlink()
+        self.assertEqual(self.allocation('first')[0], 3)
+        self.shared('second')
+        self.assertEqual(self.allocation('second')[0], 3)
+
+    def test_lost_guard_invalidates_surviving_run(self):
+        first = self.shared('first')
+        self.allocation('first')
+        peer = self.shared('peer')
+        self.allocation('peer')
+        self.release('first')
+        self.assertEqual(first.wait(timeout=5), 0)
+        os.kill(int(os.readlink(self.link).split('|')[0]), signal.SIGKILL)
+        self.assertNotEqual(peer.wait(timeout=5), 0)
+        self.assertIn('unit queue refused', Path(self.jobs[-1][2].name).read_text())
+
+    def test_replaced_owner_cannot_authorize_or_remove_another_lock(self):
+        job = self.shared('first')
+        self.allocation('first')
+        self.link.unlink()
+        self.link.symlink_to('replacement')
+        self.release('first')
+        self.assertNotEqual(job.wait(timeout=5), 0)
+        self.assertEqual(os.readlink(self.link), 'replacement')
 
     def test_mixed_shared_budget_and_private_sandboxes(self):
         first = self.shared('large')
@@ -321,10 +361,12 @@ class Queue(unittest.TestCase):
     def test_checkout_change_during_overlap_refuses_success(self):
         path = self.root / 'edits'
         path.mkdir()
-        subprocess.run(['git', 'init', '-q', path], check=True)
+        subprocess.run(['git', 'init', '-q', path], env=self.env, check=True)
         subprocess.run(['git', '-c', 'user.name=Queue', '-c', 'user.email=test@example.invalid',
-                        '-c', 'commit.gpgsign=false', 'commit', '-qm', 'base', '--allow-empty'], cwd=path, check=True)
-        expected = subprocess.check_output([sys.executable, QUEUE, 'snapshot'], cwd=path, text=True).strip()
+                        '-c', 'commit.gpgsign=false', 'commit', '-qm', 'base', '--allow-empty'],
+                       cwd=path, env=self.env, check=True)
+        expected = subprocess.check_output([sys.executable, QUEUE, 'snapshot'], cwd=path,
+                                           env=self.env, text=True).strip()
         self.shared('neighbor')
         self.allocation('neighbor')
         job = self.shared('edits', expected=expected)
