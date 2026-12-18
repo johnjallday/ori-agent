@@ -312,6 +312,31 @@ only). Compile-only warm-ups took 37.77 → 30.42, 48.33 → 23.18 and 41.66 →
 20.85 seconds respectively. Shared-host load varied; individual samples waited
 up to 8,250 seconds in the queue. These are not end-to-end or hosted CI gains.
 
+### Server fixture costs after #1116
+
+On the merged `2717d6855` baseline, a fresh `internal/server` run (Darwin
+arm64, Go 1.27.5, seed 911, flags above) took 847.59 s. Of 348 successful
+server initializations, 221 came from draft tests, 56 from other daily brief
+users and 50 from the route helpers. Their top-level tests took about 517,
+90 and 61 s respectively, **including** the work after startup. Count each
+parent once; draft calls through daily brief, not the other way around.
+
+In a separate six-test probe, timestamping fixture setup, the existing
+`Database initialized` / `Server initialized successfully` events and cleanup
+showed where to start. After the one-time schema build, a fresh ordinary root
+cost 115–121 ms to prepare: it opened a clone, checkpointed, closed and copied
+it, only for the builder to reopen it. Another 0.32–0.34 s got to the builder's
+session database and 0.35–0.43 s from there to the initialization log. The
+legacy route check then took 20 ms to reach cleanup; the draft save took
+337 ms to hire and build HQ and 302 ms more to reach cleanup. Shutdown and
+store closure took 5–11 ms. These are local phase samples, not a CI estimate.
+
+A full build uses relative paths (`settings.json`, `app_state.json`,
+`session_files`), HOME, operator overrides and a process-wide memory observer.
+A clone alone cannot make it parallel-safe. Keep these builds and reset,
+startup and recovery checks serial; look for independent store-backed handlers
+and services instead.
+
 ## Dedicated unit caches
 
 Only unit execution jobs disable setup-go caching. Other Go jobs retain their
