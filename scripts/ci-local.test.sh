@@ -89,7 +89,7 @@ chmod 700 "$unit_sandbox/scripts/run-unit-tests.sh"
 # The tests own their lock directory, so a real gate running on this machine
 # neither blocks them nor sees their locks, and a caller's queue or package
 # settings do not leak in.
-unset ORI_CI_LOCAL_LOCK ORI_UNIT_TEST_PARALLEL ORI_UNIT_TEST_CACHE
+unset ORI_CI_LOCAL_LOCK ORI_UNIT_TEST_PARALLEL ORI_UNIT_TEST_CACHE ORI_CI_LOCAL_ADAPTIVE ORI_CI_LOCAL_BUDGET
 export ORI_CI_LOCAL_LOCK_DIR="$unit_sandbox/locks" ORI_CI_LOCAL_LOCK_POLL=0.1 UNIT_RAN="$unit_sandbox/ran"
 lock="$ORI_CI_LOCAL_LOCK_DIR/ori-ci-local-unit-tests.lock"
 run_unit_gate() {
@@ -167,7 +167,9 @@ grep -qx "parallel=$(ci_local_unit_parallel)" <<<"$unit_result" || fail "unit ga
     fi
   done
 )
+grep -q 'serialized (adaptive off) · 0 workers free' <<<"$unit_result" || fail 'missing serial allocation' "$unit_result"
 unit_result="$(ORI_UNIT_TEST_PARALLEL=7 run_unit_gate)"
+grep -q 'allocated 7 package workers .*0 workers free' <<<"$unit_result" || fail 'missing exclusive allocation' "$unit_result"
 grep -qx 'parallel=7' <<<"$unit_result" || fail "ORI_UNIT_TEST_PARALLEL was not passed through" "$unit_result"
 
 # Go's test cache serves unchanged packages by default; the caller can insist on
@@ -249,4 +251,4 @@ fi
 grep -q 'go-toolchain-gofmt.sh' "$repo_root/scripts/ci-local.sh" || fail "the ci-local gofmt gate does not use the pinned toolchain's gofmt"
 grep -q 'go-toolchain-gofmt.sh' "$repo_root/scripts/pre-release-check.sh" || fail "pre-release-check does not use the pinned toolchain's gofmt"
 
-printf 'ci-local pins gosec to CI, selects the README gate, plans in CI order, uses the full canonical unit runner, queues unit runs behind one machine-wide lock, and formats with the Go that go.mod pins\n'
+printf 'ci-local pins gosec to CI, selects the README gate, plans in CI order, uses the full canonical unit runner, respects the shared unit queue, and formats with the Go that go.mod pins\n'

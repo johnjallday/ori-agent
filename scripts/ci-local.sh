@@ -20,11 +20,11 @@
 #   unit-tests  CI's canonical scripts/run-unit-tests.sh, with the full package
 #               scope, race detector and atomic coverage (not make test, which
 #               also runs suites CI does not gate on). --quick uses affected
-#               or full short units on branch and working changes. One full
-#               run at a time per machine: a lock in $TMPDIR queues other
-#               worktrees' gates (ORI_CI_LOCAL_LOCK=0 turns the queue off), and
-#               half the CPUs' worth of packages run at once
-#               (ORI_UNIT_TEST_PARALLEL=N overrides). The heaviest packages
+#               or full short units on branch and working changes. Worktrees
+#               sharing $TMPDIR serialize by default, using half the CPUs for
+#               package workers. ORI_CI_LOCAL_ADAPTIVE=1 opts into bounded
+#               overlap on sustained Mac headroom; ORI_UNIT_TEST_PARALLEL=N
+#               fixes the per-run worker count. The heaviest packages
 #               start first, and packages whose inputs did not change come
 #               back from Go's test cache (ORI_UNIT_TEST_CACHE=0 reruns every
 #               package, as CI does; use it when chasing a flake)

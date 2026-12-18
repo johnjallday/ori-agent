@@ -153,20 +153,22 @@ def allocation(job, running):
     if not budget:
         if running:
             return None, 'serialized unit gate'
-        return job['limit'], 'serialized'
+        return job['limit'], 'serialized (adaptive off) · 0 workers free'
     if any(r['tree'] == job['tree'] for r in running):
         return None, 'active validation in this checkout'
     full = job['kind'] == 'full'
     cap = 2 if full or any(r['kind'] == 'full' for r in running) else 3
     if len(running) >= cap:
         return None, f'{cap}-suite limit'
-    free = budget - sum(r['workers'] for r in running)
+    free = max(0, budget - sum(r['workers'] for r in running))
     workers = job['limit']
     if not job['fixed']:
         workers = min(workers, 3 if full else 2, max(1, free))
     if running and workers > free:
         return None, f'worker budget ({free} free, {workers} requested)'
-    return workers, f'{max(0, free-workers)}/{budget} workers free'
+    if workers > budget:
+        return workers, 'oversize override runs alone · 0 workers free'
+    return workers, f'{free-workers}/{budget} workers free'
 
 
 def schedule(job, running, headroom):
@@ -179,7 +181,7 @@ def schedule(job, running, headroom):
     if mode == 'serial':
         # Do not allow another process to join this fallback after recovery.
         job['budget'] = 0
-        return job['limit'], f'serialized: {message}'
+        return job['limit'], f'serialized: {message} · 0 workers free'
     return workers, f'{reason} · {message}'
 
 
@@ -303,7 +305,11 @@ def run(kind, expected, command):
                     if first['pid'] == pid:
                         running = tickets(directory, 'run-')
                         workers, reason = schedule(job, running, headroom)
-                        owner = reason if workers is None else grant(job, running, suite, link, branch)
+                        if workers is None:
+                            used = sum(r['workers'] for r in running)
+                            owner = f'admission policy: {reason} · {used} workers allocated'
+                        else:
+                            owner = grant(job, running, suite, link, branch)
                         if owner is None:
                             job['workers'] = workers
                             ticket.seek(0)

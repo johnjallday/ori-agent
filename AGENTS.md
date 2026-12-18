@@ -93,13 +93,17 @@ fetch. Standalone PR scoping on a dirty checkout or after a failed fetch
 uses full units.
 `ORI_CI_LOCAL_PR_UNITS=0 wt pr` forces full units; standalone `make ci-local`
 still defaults to full. For less simultaneous load use `ORI_UNIT_TEST_PARALLEL=2 wt pr`.
-Worktrees sharing `$TMPDIR` run one unit gate at a time. The queue alternates
+Worktrees sharing `$TMPDIR` run one unit gate at a time by default. On a Mac
+with at least ten CPUs, `ORI_CI_LOCAL_ADAPTIVE=1` in each participating shell
+opts into bounded overlap on sustained headroom. See
+[scheduling measurements and limits](scripts/testtiming/README.md#adaptive-local-unit-queue).
+The queue alternates
 affected and full runs when both are waiting, in arrival order within each
 class. Queue and execution seconds are separate. Duplicate, interrupted or
 superseded requests exit unsuccessfully. The queue recovers abandoned tickets
 and dead owners. Unavailable locking fails the run. Use `ORI_CI_LOCAL_LOCK=0`
 only for an intentionally isolated run.
-It tests half the CPUs' worth of packages at once (`ORI_UNIT_TEST_PARALLEL=N`
+Serialized mode tests half the CPUs' worth of packages at once (`ORI_UNIT_TEST_PARALLEL=N`
 overrides), starts the heaviest packages first on full runs, and lets packages whose inputs
 did not change come back from Go's test cache (`ORI_UNIT_TEST_CACHE=0` reruns
 every package, as CI does; use it when chasing a flake). CI keeps Go's default

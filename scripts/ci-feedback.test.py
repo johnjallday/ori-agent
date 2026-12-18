@@ -26,7 +26,8 @@ class Feedback(unittest.TestCase):
                         GIT_COMMITTER_NAME='Test', GIT_COMMITTER_EMAIL='test@example.invalid',
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', TMPDIR=str(self.root),
                         ORI_CI_LOCAL_LOCK_DIR=str(self.root), ORI_CI_LOCAL_LOCK_POLL='0.05',
-                        ORI_CI_LOCAL_LOCK='1', ORI_UNIT_TEST_CACHE='1', ORI_TOOLS_DIR=str(self.root),
+                        ORI_CI_LOCAL_LOCK='1', ORI_CI_LOCAL_ADAPTIVE='0', ORI_UNIT_TEST_CACHE='1',
+                        ORI_TOOLS_DIR=str(self.root),
                         EFFECTS=str(self.effects), PATH=str(self.root) + os.pathsep + os.environ['PATH'])
         for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'HERDR_DEVFLOW_REPO_ROOT',
                     'ORI_CI_LOCAL_DELIVERY', 'ORI_CI_LOCAL_PR_UNITS', 'CI_LOCAL_ARGS', 'MAKEFLAGS',
