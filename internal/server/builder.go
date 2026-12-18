@@ -134,7 +134,9 @@ func (b *ServerBuilder) newObserve() *observe.Service {
 		return nil
 	}
 	home := &homeAssistantHQAdapter{service: b.personalHQService, provider: b.userProvider}
-	return observe.New(b.sessionStore.DB().DB, b.vaultStore, home.CurrentHQWorkspaceID)
+	service := observe.New(b.sessionStore.DB().DB, b.vaultStore, home.CurrentHQWorkspaceID)
+	service.Memory = observeMemory{b}
+	return service
 }
 
 // ServerBuilder builds a Server instance through a series of initialization phases.

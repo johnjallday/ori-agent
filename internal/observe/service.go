@@ -60,10 +60,12 @@ type invitation struct {
 }
 
 type Service struct {
-	db    *sql.DB
-	vault *vault.Store
-	home  func(context.Context) (string, bool)
-	now   func() time.Time
+	Memory Memory
+	review review
+	db     *sql.DB
+	vault  *vault.Store
+	home   func(context.Context) (string, bool)
+	now    func() time.Time
 
 	// Serialize consent changes with the final authority check and write.
 	// Never hold this lock while waiting for a socket or a user.
@@ -90,6 +92,7 @@ func (s *Service) invalidate() {
 	s.cancel()
 	s.generation, s.cancel = context.WithCancel(context.Background())
 	s.invite = invitation{}
+	s.review = review{}
 	s.viewKey = randomKey()
 	s.notify()
 }

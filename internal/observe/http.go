@@ -13,6 +13,9 @@ import (
 
 type request struct {
 	Action  string `json:"action"`
+	Index   int    `json:"index"`
+	Review  string `json:"review"`
+	Text    string `json:"text"`
 	HQ      string `json:"hq"`
 	Vault   string `json:"vault"`
 	Version string `json:"version"`
@@ -21,13 +24,16 @@ type request struct {
 }
 
 type response struct {
-	Version string                     `json:"version,omitempty"`
-	Code    string                     `json:"code,omitempty"`
-	Paired  bool                       `json:"paired"`
-	Paused  bool                       `json:"paused"`
-	Web     bool                       `json:"web"`
-	Python  bool                       `json:"python"`
-	Days    map[string]map[string]bool `json:"days,omitempty"`
+	Reflections []reflection               `json:"reflections,omitempty"`
+	Review      string                     `json:"review,omitempty"`
+	Today       string                     `json:"today"`
+	Version     string                     `json:"version,omitempty"`
+	Code        string                     `json:"code,omitempty"`
+	Paired      bool                       `json:"paired"`
+	Paused      bool                       `json:"paused"`
+	Web         bool                       `json:"web"`
+	Python      bool                       `json:"python"`
+	Days        map[string]map[string]bool `json:"days,omitempty"`
 }
 
 func (s *Service) control(ctx context.Context, q request) (response, error) {
@@ -66,6 +72,19 @@ func (s *Service) control(ctx context.Context, q request) (response, error) {
 	var out response
 	switch q.Action {
 	case "view":
+	case "review":
+		out.Review, err = s.begin(v, q.Index, reflections(s.now(), v.Days))
+		if err != nil {
+			return response{}, err
+		}
+	case "cancel-review":
+		if q.Review == s.review.id {
+			s.review = review{}
+		}
+	case "confirm":
+		if err := s.confirm(v, q); err != nil {
+			return response{}, err
+		}
 	case "pair":
 		if !q.Web && !q.Python {
 			return response{}, vault.ErrPermissionDenied
@@ -102,7 +121,9 @@ func (s *Service) control(ctx context.Context, q request) (response, error) {
 	out.Version = s.version(v)
 	out.Paired = v.Key != ""
 	out.Web, out.Python, out.Paused = v.Web, v.Python, v.Paused
+	out.Today = s.now().Format(time.DateOnly)
 	out.Days = v.Days
+	out.Reflections = reflections(s.now(), v.Days)
 	return out, nil
 }
 

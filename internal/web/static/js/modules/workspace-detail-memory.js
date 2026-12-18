@@ -271,6 +271,7 @@ export class WorkspaceMemoryManager {
       if (!this.loaded) this.load();
     });
 
+    this.elements.observe?.addEventListener('observe-saved', () => this.load());
     this.elements.addForm?.addEventListener('submit', event => {
       event.preventDefault();
       this.addEntry();

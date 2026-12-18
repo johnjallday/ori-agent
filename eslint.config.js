@@ -349,6 +349,7 @@ export default defineConfig([
       'internal/web/static/js/modules/onboarding.js',
       'internal/web/static/js/modules/personal-hq-onboarding.js',
       'internal/web/static/js/modules/observe.js',
+      'internal/web/static/js/modules/observe-week.js',
       'internal/web/static/js/modules/personal-vault.js',
       'internal/web/static/js/modules/vault-access.js',
       'internal/web/static/js/modules/vault-page.js',

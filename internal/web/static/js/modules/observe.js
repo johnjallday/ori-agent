@@ -1,4 +1,5 @@
 import { button, link, node, progress, vaultLink } from './personal-vault.js';
+import { sections, weeklyView, editor } from './observe-week.js';
 
 const privacy = '/settings#privacy-controls';
 const disclosure =
@@ -98,6 +99,8 @@ export function mountObserve(host) {
   const { hq, surface } = host;
   const controller = new AbortController();
   const { signal } = controller;
+  let section = 'Overview';
+  const memory = surface === 'memory';
   let serial = 0,
     stream,
     timer;
@@ -106,8 +109,26 @@ export function mountObserve(host) {
     clearTimeout(timer);
     host.replaceChildren();
   }
+  function navigation() {
+    if (!memory) return;
+    host.dataset.view = section;
+    const nav = node('nav');
+    nav.setAttribute('aria-label', 'Memory views');
+    for (const name of sections) {
+      const item = button(name, () => {
+        section = name;
+        clear();
+        refresh();
+      });
+      item.setAttribute('aria-pressed', String(name === section));
+      nav.append(item);
+    }
+    host.append(nav);
+  }
   function unavailable(message, href = privacy) {
     clear();
+    navigation();
+    if (memory && section === 'Saved') host.append(weeklyView({}, section));
     host.append(
       node('strong', 'Observe · Chrome'),
       node('p', message),
@@ -123,6 +144,8 @@ export function mountObserve(host) {
       );
       return;
     }
+    const moveFocus = host.contains(document.activeElement);
+    if (['confirm', 'cancel-review'].includes(action)) clear();
     const token = ++serial;
     try {
       const response = await fetch('/api/observe', {
@@ -144,6 +167,26 @@ export function mountObserve(host) {
       const open = host.querySelector('details')?.open;
       clear();
       const act = (name, data) => void load(name, data, state.version);
+      if (action === 'confirm') {
+        section = 'Saved';
+        host.dispatchEvent(new Event('observe-saved', { bubbles: true }));
+      }
+      navigation();
+      if (state.review) {
+        host.append(editor(state, extra.index, act));
+        host.querySelector('input').focus();
+        timer = setTimeout(() => {
+          clear();
+          refresh();
+        }, 300000);
+        return;
+      }
+      if (memory) host.append(weeklyView(state, section, act));
+      if (action === 'confirm') {
+        const notice = node('p', 'Saved to Global memory.');
+        notice.setAttribute('role', 'status');
+        host.prepend(notice);
+      }
       const title = node(
         'strong',
         `Observe · ${state.paired ? (state.paused ? 'Paused' : 'Chrome paired') : 'Not connected'}`
@@ -151,10 +194,18 @@ export function mountObserve(host) {
       const panel = controls(state, act);
       panel.open ||= open || surface === 'onboarding';
       host.append(title, panel);
-      if (state.code) timer = setTimeout(refresh, 300000);
+      if (state.code) {
+        host.querySelector('input[readonly]').select();
+        timer = setTimeout(refresh, 300000);
+      } else if (moveFocus && memory)
+        host.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
     } catch {
       if (token === serial && !signal.aborted)
-        unavailable('Could not verify this view. Check your selected Vault and refresh.');
+        unavailable(
+          ['review', 'confirm'].includes(action)
+            ? 'Review expired or Global memory unavailable. Check Global memory before trying again.'
+            : 'Could not verify this view. Check your selected Vault and refresh.'
+        );
     }
   }
   function refresh() {
