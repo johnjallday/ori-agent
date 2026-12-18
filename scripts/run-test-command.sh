@@ -57,7 +57,7 @@ esac
 run_root=""
 slot_prefix="$temp_parent/ori-test-run"
 if [[ "${ORI_CI_LOCAL_UNIT_SANDBOX:-0}" == 1 ]]; then
-	# A concurrent Node or focused test must not move the serialized unit
+	# A concurrent Node or focused test must not move the local unit
 	# gate to a different TMPDIR. Still allocate a fresh private directory.
 	slot_prefix="$temp_parent/ori-test-ci"
 	# resetfixture clears every key with testing.T.Setenv. Its implicit
@@ -80,7 +80,9 @@ while [[ -z "$run_root" ]]; do
 	if [[ -f "$candidate/.owner" ]]; then
 		IFS= read -r owner < "$candidate/.owner" || true
 	fi
-	if [[ "$owner" =~ ^[0-9]+$ ]] && ! kill -0 "$owner" 2>/dev/null; then
+	# A dead unit launcher is not proof its children left. Never race a
+	# concurrent reclaimer to move a numbered CI slot out from under a peer.
+	if [[ "${ORI_CI_LOCAL_UNIT_SANDBOX:-0}" != 1 && "$owner" =~ ^[0-9]+$ ]] && ! kill -0 "$owner" 2>/dev/null; then
 		stale="$candidate.stale.$$"
 		if mv "$candidate" "$stale" 2>/dev/null; then
 			rm -rf -- "$stale"
@@ -147,6 +149,9 @@ finish_test_run() {
 	local cleanup_output
 	if is_true "${ORI_SKIP_CACHE_PRUNE:-}"; then
 		printf 'Stale artifact cleanup skipped (ORI_SKIP_CACHE_PRUNE=1).\n'
+	elif [[ "${ORI_CI_LOCAL_UNIT_SANDBOX:-0}" == 1 && "${ORI_CI_LOCAL_ADAPTIVE:-0}" == 1 ]]; then
+		# Even a caller-provided zero age must not prune another running gate.
+		printf 'Shared unit gate: cleaned only its own sandbox.\n'
 	elif cleanup_output="$("$cleanup_script" --delete --quiet --temp-dir "$temp_parent" \
 		--older-than-hours "${ORI_STALE_ARTIFACT_HOURS:-24}")"; then
 		if [[ "$cleanup_output" != *"Removed 0 of 0 Ori test artifact(s)"* ]]; then

@@ -128,9 +128,12 @@ def try_lock(file, mode=fcntl.LOCK_EX):
         return False
 
 
-def tickets(directory, pattern):
+def tickets(directory, prefix):
+    # glob can hide a failed directory scan. Missing an allocation is unsafe.
     entries = []
-    for path in directory.glob(pattern):
+    for path in directory.iterdir():
+        if not path.name.startswith(prefix):
+            continue
         with path.open() as ticket:
             if try_lock(ticket):
                 path.unlink()  # Kernel released this ticket when its owner died.
@@ -166,6 +169,20 @@ def allocation(job, running):
     return workers, f'{max(0, free-workers)}/{budget} workers free'
 
 
+def schedule(job, running, headroom):
+    workers, reason = allocation(job, running)
+    if not headroom or workers is None:
+        return workers, reason
+    mode, message = headroom.check(tuple(r['arrival'] for r in running))
+    if mode == 'wait' or (mode == 'serial' and running):
+        return None, message
+    if mode == 'serial':
+        # Do not allow another process to join this fallback after recovery.
+        job['budget'] = 0
+        return job['limit'], f'serialized: {message}'
+    return workers, f'{reason} · {message}'
+
+
 def legacy_guard(suite):
     # Symlink-only gates need one live PID even when the first launcher dies
     # or finishes before the others. This tiny waiter exits in the kernel's
@@ -179,13 +196,19 @@ def legacy_guard(suite):
 def grant(job, running, suite, link, branch):
     # The older queue takes LOCK_EX on this same inode. Never infer that
     # the absence of a symlink (or of our own tickets) implies exclusivity.
-    if not try_lock(suite, fcntl.LOCK_SH):
+    if not try_lock(suite, fcntl.LOCK_SH if running else fcntl.LOCK_EX):
         return 'exclusive unit lock'
     if running:
         record = running[0]['record']
         if os.readlink(link) != record or any(r['record'] != record for r in running):
             raise ValueError('inconsistent unit lock owners')
+        pid, started, acquired, _ = record.split('|', 3)
+        if not owner_alive(int(pid), started, int(acquired)):
+            raise ValueError('lost legacy lock owner')
     else:
+        # A new cohort must first prove all older leases drained. Admission
+        # remains locked across the downgrade, even on non-atomic platforms.
+        fcntl.flock(suite, fcntl.LOCK_SH)
         guard = legacy_guard(suite)
         stamp = time.strftime('%H:%M', time.localtime())
         record = f'{guard.pid}|{process_start(guard.pid)}|{int(time.time())}|{stamp}|{branch}|{Path.cwd()}'
@@ -261,7 +284,7 @@ def run(kind, expected, command):
     with (directory / 'suite').open('a') as suite:
         try:
             with admission(directory):
-                for other in tickets(directory, 'job-*') + tickets(directory, 'run-*'):
+                for other in tickets(directory, 'job-') + tickets(directory, 'run-'):
                     if other['key'] == key:
                         raise ValueError(f'duplicate request for this checkout (pid {other["pid"]}), no result reused')
                 ticket = tempfile.NamedTemporaryFile(mode='w', dir=directory, prefix='job-', delete=False)
@@ -274,28 +297,21 @@ def run(kind, expected, command):
                 if expected and tip() != expected.split(':')[0]:
                     raise ValueError('superseded unit request: branch or files changed before execution')
                 with admission(directory):
-                    entries = tickets(directory, 'job-*')
+                    entries = tickets(directory, 'job-')
                     first = next_job(entries, last.read_text() if last.exists() else 'full')
                     owner = f'earlier {first["kind"]} request (pid {first["pid"]})'
                     if first['pid'] == pid:
-                        running = tickets(directory, 'run-*')
-                        workers, reason = allocation(job, running)
-                        if headroom and workers is not None:
-                            mode, message = headroom.check(tuple(r['arrival'] for r in running))
-                            if mode == 'wait' or (mode == 'serial' and running):
-                                workers, reason = None, message
-                            elif mode == 'serial':
-                                job['budget'] = 0
-                                workers, reason = limit, f'serialized: {message}'
-                            else:
-                                reason += f' · {message}'
+                        running = tickets(directory, 'run-')
+                        workers, reason = schedule(job, running, headroom)
                         owner = reason if workers is None else grant(job, running, suite, link, branch)
                         if owner is None:
                             job['workers'] = workers
                             ticket.seek(0)
                             json.dump(job, ticket)
                             ticket.flush()
-                            Path(ticket.name).rename(directory / f'run-{pid}')
+                            # A killed launcher can leave a live child past PID reuse.
+                            path = Path(ticket.name)
+                            path.rename(directory / ('run-' + path.name))
                             last.write_text(kind)
                             break
                 if owner != previous:
@@ -315,13 +331,15 @@ def run(kind, expected, command):
             status = execute(command, suite, ticket, parent, workers)
             if expected and not status and snapshot() != expected:
                 raise ValueError('stale unit result: branch or files changed during execution')
+            if os.getppid() != parent:
+                return 143
             return cancelled or status
         finally:
             with admission(directory):
                 if ticket:
                     ticket.close()
                     Path(ticket.name).unlink(missing_ok=True)
-                if ('record' in job and not tickets(directory, 'run-*')
+                if ('record' in job and not tickets(directory, 'run-')
                         and link.is_symlink() and os.readlink(link) == job['record']):
                     link.unlink()
             end = time.monotonic()
@@ -335,6 +353,8 @@ if __name__ == '__main__':
         else:
             for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
                 signal.signal(sig, cancel)
-            sys.exit(run(sys.argv[1], sys.argv[2], sys.argv[3:]))
+            status = run(sys.argv[1], sys.argv[2], sys.argv[3:])
+            # Include signals received during the final lease handoff.
+            sys.exit(cancelled or status)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f'ci-local: unit queue refused: {error}')

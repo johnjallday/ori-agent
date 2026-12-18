@@ -73,7 +73,6 @@ class Host(unittest.TestCase):
             with self.assertRaises(ValueError):
                 after.idle_since(before)
 
-
     def test_sustained_windows_reset_on_gaps_dips_and_new_grants(self):
         policy = Headroom()
         policy.host = Mock()
@@ -135,7 +134,7 @@ class Queue(unittest.TestCase):
         self.jobs.append((name, job, log))
         return job
 
-    def shared(self, name, kind='full', budget=6, override=None, tree=None):
+    def shared(self, name, kind='full', budget=6, override=None, tree=None, expected=''):
         work = self.root / (tree or name)
         work.mkdir(exist_ok=True)
         env = dict(self.env, ORI_CI_LOCAL_ADAPTIVE='1', ORI_CI_LOCAL_BUDGET=str(budget),
@@ -143,7 +142,8 @@ class Queue(unittest.TestCase):
         if override:
             env['ORI_UNIT_TEST_PARALLEL'] = str(override)
         log = (self.root / f'{len(self.jobs)}.log').open('w')
-        job = subprocess.Popen([sys.executable, '-Bu', '-c', CONTROLLED, QUEUE, kind, '', '--workers', str(override or 5),
+        job = subprocess.Popen([sys.executable, '-Bu', '-c', CONTROLLED, QUEUE, kind, expected,
+                                '--workers', str(override or 5),
                                 QUEUE.with_name('run-test-command.sh'), sys.executable, '-c', SHARED, name],
                                cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT)
         self.jobs.append((name, job, log))
@@ -252,6 +252,94 @@ class Queue(unittest.TestCase):
             self.assertEqual(self.order(), [])
         self.release('new')
         self.assertEqual(job.wait(timeout=10), 0)
+
+    def test_waiting_large_request_is_not_starved_by_smaller_jobs(self):
+        self.shared('running', 'short')
+        self.allocation('running')
+        self.shared('big', override=5)
+        self.queued()
+        for name in ('small', 'later'):
+            self.shared(name, 'short', override=2)
+            self.queued()
+        self.assertEqual(self.order(), ['running'])
+        self.release('running')
+        self.assertEqual(self.allocation('big')[0], 5)
+        self.assertEqual(self.order(), ['running', 'big'])
+        self.release('big')
+        self.allocation('later')
+        self.assertEqual(self.order(), ['running', 'big', 'small', 'later'])
+
+    def test_surviving_command_keeps_capacity_and_rejects_duplicate(self):
+        launcher = self.shared('orphan', override=4)
+        _, sandbox, child = self.allocation('orphan')
+        record = os.readlink(self.link)
+        launcher.kill()
+        self.assertNotEqual(launcher.wait(timeout=5), 0)
+        duplicate = self.shared('orphan')
+        self.assertNotEqual(duplicate.wait(timeout=5), 0)
+        self.assertIn('duplicate request', Path(self.jobs[-1][2].name).read_text())
+        peer = self.shared('neighbor', override=3)
+        self.queued()
+        self.assertIn('2 free', Path(self.jobs[-1][2].name).read_text())
+        self.assertTrue(sandbox.is_dir())
+        self.assertEqual(os.readlink(self.link), record)
+        os.kill(child, 0)
+        os.kill(int(record.split('|')[0]), 0)
+        marker = sandbox / 'orphan-data'
+        marker.touch()
+        self.release('orphan')
+        workers, fresh, _ = self.allocation('neighbor')
+        self.assertEqual(workers, 3)
+        self.assertEqual(sandbox, fresh)  # stable cache path, not shared contents
+        self.assertFalse(marker.exists())
+        self.release('neighbor')
+        self.assertEqual(peer.wait(timeout=5), 0)
+        self.assertFalse(list(self.root.glob('*.queue/run-*')))
+
+    def test_cancel_one_overlap_and_recover_abandoned_ticket(self):
+        first = self.shared('cancel')
+        _, _, child = self.allocation('cancel')
+        other = self.shared('stay')
+        _, kept, peer = self.allocation('stay')
+        pending = self.shared('abandon')
+        self.queued()
+        pending.kill()
+        pending.wait(timeout=5)
+        first.terminate()
+        self.assertEqual(first.wait(timeout=10), 143)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
+        self.shared('next')
+        self.allocation('next')
+        self.assertEqual(self.order(), ['cancel', 'stay', 'next'])
+        self.assertTrue(kept.exists())
+        os.kill(peer, 0)
+        self.release('stay')
+        self.assertEqual(other.wait(timeout=5), 0)
+        self.assertFalse(list(self.root.glob('*.queue/job-*')))
+
+    def test_checkout_change_during_overlap_refuses_success(self):
+        path = self.root / 'edits'
+        path.mkdir()
+        subprocess.run(['git', 'init', '-q', path], check=True)
+        subprocess.run(['git', '-c', 'user.name=Queue', '-c', 'user.email=test@example.invalid',
+                        '-c', 'commit.gpgsign=false', 'commit', '-qm', 'base', '--allow-empty'], cwd=path, check=True)
+        expected = subprocess.check_output([sys.executable, QUEUE, 'snapshot'], cwd=path, text=True).strip()
+        self.shared('neighbor')
+        self.allocation('neighbor')
+        job = self.shared('edits', expected=expected)
+        self.allocation('edits')
+        (path / 'new-input').write_text('changed')
+        self.release('edits')
+        self.assertNotEqual(job.wait(timeout=5), 0)
+        self.assertIn('stale unit result', Path(self.jobs[-1][2].name).read_text())
+
+    def test_inaccessible_lock_and_invalid_budget_never_launch(self):
+        self.assertNotEqual(self.shared('invalid', budget=7).wait(timeout=5), 0)
+        directory = self.root / 'ori-ci-local-unit-tests.queue'
+        (directory / 'suite').mkdir()
+        self.assertNotEqual(self.shared('unsafe').wait(timeout=5), 0)
+        self.assertEqual(self.order(), [])
 
     def test_short_turns_and_bounded_full_wait(self):
         first = self.start('active')

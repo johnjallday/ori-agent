@@ -57,6 +57,12 @@ env ORI_SKIP_CACHE_PRUNE=1 ORI_CI_LOCAL_UNIT_SANDBOX=1 TMPDIR="$host_temp" \
 [[ ! -e "$host_temp/ori-test-ci.0" ]]
 mkdir "$host_temp/ori-test-ci.0"
 [[ "$(run_slot "$fixture_root/units" env ORI_CI_LOCAL_UNIT_SANDBOX=1 ORI_SKIP_CACHE_PRUNE=1 TMPDIR="$host_temp")" == "$host_temp/ori-test-ci.1" ]]
+# Neither a dead launcher's PID nor an aggressive cleanup age lets a shared
+# gate claim or delete a possibly still occupied unit sandbox.
+printf '%s\n' 2147483647 > "$host_temp/ori-test-ci.0/.owner"
+[[ "$(run_slot "$fixture_root/survivor" env ORI_CI_LOCAL_UNIT_SANDBOX=1 ORI_CI_LOCAL_ADAPTIVE=1 \
+	ORI_SKIP_CACHE_PRUNE=0 ORI_STALE_ARTIFACT_HOURS=0 TMPDIR="$host_temp")" == "$host_temp/ori-test-ci.1" ]]
+rm "$host_temp/ori-test-ci.0/.owner"
 rmdir "$host_temp/ori-test-ci.0"
 printf '%s\n' 2147483647 > "$host_temp/ori-test-run.0/.owner"
 [[ "$(run_slot "$fixture_root/reclaimed" env ORI_SKIP_CACHE_PRUNE=1 TMPDIR="$host_temp")" == "$host_temp/ori-test-run.0" ]]
