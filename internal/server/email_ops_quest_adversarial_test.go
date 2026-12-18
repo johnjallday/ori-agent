@@ -67,6 +67,7 @@ func linkedEmailOpsQuest(t *testing.T, h *emailOpsQuestHarness) *setupjourney.Jo
 // journey row, a binding, a sink call, or a wizard confirmation once the root
 // exists, and status never creates one.
 func TestEmailOpsQuestReadsNeverMutate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newEmailOpsQuestHarness(t, connectedWithGmail(connections.HealthHealthy))
 
@@ -112,6 +113,7 @@ func TestEmailOpsQuestReadsNeverMutate(t *testing.T) {
 // run they do not own, and a review token only commits the run and user it was
 // issued to.
 func TestEmailOpsQuestRejectsCrossUserRunsAndTokens(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newEmailOpsQuestHarness(t, connectedWithGmail(connections.HealthHealthy))
 	mine, err := h.service.Read(ctx, "local", "")
@@ -170,6 +172,7 @@ func TestEmailOpsQuestRejectsCrossUserRunsAndTokens(t *testing.T) {
 // FR 49, FR 51: request input cannot pick the workspace, account, vault, or
 // quest source, and an expired or forged review token never commits.
 func TestEmailOpsQuestRejectsForgedInputAndDeadReviewTokens(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newEmailOpsQuestHarness(t, connectedWithGmail(connections.HealthHealthy))
 	start, err := h.service.Read(ctx, "local", "")
@@ -228,6 +231,7 @@ func TestEmailOpsQuestRejectsForgedInputAndDeadReviewTokens(t *testing.T) {
 // FR 51: an idempotency key replayed with a different revision is a conflict,
 // never a second link, and a stale revision with a new key is refused.
 func TestEmailOpsQuestReplayWithADifferentRevisionConflicts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newEmailOpsQuestHarness(t, connectedWithGmail(connections.HealthHealthy))
 	start, err := h.service.Read(ctx, "local", "")
@@ -258,6 +262,7 @@ func TestEmailOpsQuestReplayWithADifferentRevisionConflicts(t *testing.T) {
 // regresses the quest honestly, keeps its first completion, and never relinks
 // on read. Repair through the owners makes it ready again.
 func TestEmailOpsQuestRegressesAfterCompletionWithoutRelinking(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("revoked grant", func(t *testing.T) {
@@ -349,6 +354,7 @@ func TestEmailOpsQuestRegressesAfterCompletionWithoutRelinking(t *testing.T) {
 // review taken against the older one goes stale when a newer one appears, and
 // the older workspace is never linked.
 func TestEmailOpsQuestFollowsTheNewestOfTwoEmailOpsWorkspaces(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newEmailOpsQuestHarness(t, connectedWithGmail(connections.HealthHealthy))
 	start, err := h.service.Read(ctx, "local", "")

@@ -19,6 +19,7 @@ import (
 // system text as a backstop; production code outside internal/llm still never
 // builds one.
 func TestProductionCodeSendsInstructionsAsSystemPromptNotSystemMessages(t *testing.T) {
+	t.Parallel()
 	// Each allowed file says why it builds a system-role message.
 	allowed := map[string]string{
 		// Replays a stored chat session's own system-role turns in place, as the

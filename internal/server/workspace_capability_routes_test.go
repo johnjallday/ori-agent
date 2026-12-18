@@ -88,6 +88,7 @@ func TestWorkspaceCapabilityRegistryWiredWithFileJanitorRuntime(t *testing.T) {
 // nor the rest of the API may break. An unwired handler must answer 503, which
 // is visible and repairable, rather than panicking at request time.
 func TestWorkspaceCapabilityWiringFailureIsIsolated(t *testing.T) {
+	t.Parallel()
 	mux := http.NewServeMux()
 
 	// A nil handler is what an unwired capability subsystem leaves behind.

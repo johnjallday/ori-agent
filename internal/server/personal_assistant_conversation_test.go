@@ -75,6 +75,7 @@ func (f *conversationServerFixture) say(prompt, conversationID string) agenthttp
 }
 
 func TestAssistantConversationRoute_ProductionAdapterChecksCanonicalOwner(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	ctx := context.Background()
 	chat := &session.Session{AgentName: "Atlas", FolderID: f.hq}
@@ -117,6 +118,7 @@ func TestAssistantConversationRoute_ProductionAdapterChecksCanonicalOwner(t *tes
 // messages, a restart reads them back, a rename keeps them, and deleting the
 // session with the existing control ends the conversation without recreating it.
 func TestAssistantConversation_IsACanonicalSessionInPersonalHQ(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newConversationServerFixture(t)
 
@@ -210,6 +212,7 @@ func TestAssistantConversation_IsACanonicalSessionInPersonalHQ(t *testing.T) {
 // A session that belongs to another workspace or another agent is never the
 // assistant's conversation, even when its ID is sent explicitly.
 func TestAssistantConversation_RefusesSessionsOutsideItsScope(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newConversationServerFixture(t)
 	project := &session.Workspace{Name: "Thesis"}

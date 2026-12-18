@@ -24,6 +24,7 @@ func addFolderFocusTree(observations *folderObservationStub) {
 }
 
 func TestAssistantFolderFocus_ActualProviderAndCanonicalImmutableReplay(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	req, observations := stageFolderTurn(t, f)
 	addFolderFocusTree(observations)
@@ -86,6 +87,7 @@ func TestAssistantFolderFocus_ActualProviderAndCanonicalImmutableReplay(t *testi
 }
 
 func TestAssistantFolderFocus_BulkSubsetReachesProviderAndCanonicalReplay(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	req, observations := stageFolderTurn(t, f)
 	o := &observations.observation
@@ -166,6 +168,7 @@ func TestAssistantFolderFocus_BulkSubsetReachesProviderAndCanonicalReplay(t *tes
 }
 
 func TestAssistantFolderFocus_InvalidIDsFailBeforeProviderOrWrites(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"unknown", "path", "duplicate", "too-many", "legacy", "ambiguous"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newConversationServerFixture(t)

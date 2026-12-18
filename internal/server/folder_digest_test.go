@@ -57,6 +57,7 @@ func newFolderLinkerFixture(t *testing.T) *folderLinkerFixture {
 // pipeline for the offer, the folder linked, the first task seeded; a retried
 // click for the same offer reuses the workspace instead of making a second.
 func TestFolderWorkspaceCreator_CreatesLinksAndReusesForTheSameOffer(t *testing.T) {
+	t.Parallel()
 	f := newFolderLinkerFixture(t)
 	ctx := context.Background()
 	creator := folderWorkspaceCreator{handler: f.handler, linker: f.linker}
@@ -152,6 +153,7 @@ func (f *folderLinkerFixture) folder(t *testing.T, name string) string {
 }
 
 func TestFolderWorkspaceLinker_AttachesOnceAndSeedsTheFirstTask(t *testing.T) {
+	t.Parallel()
 	f := newFolderLinkerFixture(t)
 	ctx := context.Background()
 	f.seed(t, "ws-thesis", "Thesis", "offer-1", session.WorkspaceKindWorkspace)
@@ -215,6 +217,7 @@ func TestFolderWorkspaceLinker_AttachesOnceAndSeedsTheFirstTask(t *testing.T) {
 }
 
 func TestFolderWorkspaceLinker_ShownFolderSupersedesABlueprintScaffold(t *testing.T) {
+	t.Parallel()
 	f := newFolderLinkerFixture(t)
 	ctx := context.Background()
 	f.seed(t, "ws-scaffold", "Scaffold", "offer-1", session.WorkspaceKindWorkspace)
@@ -275,6 +278,7 @@ func TestFolderWorkspaceLinker_ShownFolderSupersedesABlueprintScaffold(t *testin
 }
 
 func TestFolderWorkspaceLinker_RefusesWorkspacesNotCreatedForTheOffer(t *testing.T) {
+	t.Parallel()
 	f := newFolderLinkerFixture(t)
 	ctx := context.Background()
 	thesis := f.folder(t, "Thesis")
@@ -309,6 +313,7 @@ func TestFolderWorkspaceLinker_RefusesWorkspacesNotCreatedForTheOffer(t *testing
 }
 
 func TestFolderWorkspaceLinker_FirstTaskPerShapeAndAbsentWithoutTaskStore(t *testing.T) {
+	t.Parallel()
 	f := newFolderLinkerFixture(t)
 	ctx := context.Background()
 	for i, scenario := range []struct {

@@ -65,6 +65,26 @@ func TestConcurrentOpen(t *testing.T) {
 	}
 }
 
+func TestSessionDirsContainOnlyIndependentSealedCopies(t *testing.T) {
+	for _, name := range []string{"first", "second"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := NewSessionDir(t)
+			entries, err := os.ReadDir(root)
+			if err != nil || len(entries) != 1 || entries[0].Name() != "sessions.db" {
+				t.Fatalf("expected just the sealed main file, got %v, %v", entries, err)
+			}
+			db, err := database.Open(t.Context(), &database.Config{Path: filepath.Join(root, "sessions.db"), WALMode: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { closeDB(t, db) })
+			execSQL(t, db, "INSERT INTO users (id, display_name, created_at, updated_at) VALUES ('same-id', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", name)
+			wantInt(t, db, "SELECT COUNT(*) FROM users WHERE id='same-id' AND display_name=?", 1, name)
+		})
+	}
+}
+
 func TestTemplateOutlivesFirstCallerAndIgnoresDataEnvironment(t *testing.T) {
 	// A private cache exercises genuine first initialization regardless of the
 	// ordering/shuffling of other tests, without resetting the package global.

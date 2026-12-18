@@ -22,7 +22,11 @@ func learningSourceFixture(t *testing.T) (learningMissionSource, learningmission
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = workspaces.Close() })
+	t.Cleanup(func() {
+		if err := workspaces.Close(); err != nil {
+			t.Errorf("close workspace index: %v", err)
+		}
+	})
 	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Practice"})
 	ws.OwnerUserID = "local"
 	if err := workspaces.Save(ws); err != nil {
@@ -86,6 +90,7 @@ func learningSourceFixture(t *testing.T) (learningMissionSource, learningmission
 }
 
 func TestLearningSourceFixturesKeepCanonicalStateIndependent(t *testing.T) {
+	t.Parallel()
 	first, original, firstDB := learningSourceFixture(t)
 	second, next, secondDB := learningSourceFixture(t)
 	if firstDB.Path() == secondDB.Path() {
@@ -107,6 +112,7 @@ func TestLearningSourceFixturesKeepCanonicalStateIndependent(t *testing.T) {
 }
 
 func TestLearningMissionsCanonicalResultIgnoresLatestTicketText(t *testing.T) {
+	t.Parallel()
 	source, i, _ := learningSourceFixture(t)
 	if err := source.workspaces.Update(i.Definition.WorkspaceID, func(ws *workspace.Workspace) error {
 		return ws.MutateTask(i.Progress.TicketID, func(task *workspace.Task) error {
@@ -127,6 +133,7 @@ func TestLearningMissionsCanonicalResultIgnoresLatestTicketText(t *testing.T) {
 }
 
 func TestLearningMissionsCanonicalResultRefusesAmbiguityAndDeletedRegistration(t *testing.T) {
+	t.Parallel()
 	source, i, db := learningSourceFixture(t)
 	if _, err := source.runs.AddArtifact(t.Context(), i.Definition.WorkspaceID, i.Progress.RunID,
 		workspacerun.NewArtifact(i.Progress.RunID, workspacerun.ArtifactFile, workspacerun.ArtifactInline([]byte("Another result")),

@@ -9,6 +9,7 @@ import (
 )
 
 func TestCompiledDomainExtractionLeavesOnlyGenericHostProductionCode(t *testing.T) {
+	t.Parallel()
 	root := filepath.Clean(filepath.Join("..", ".."))
 	for _, retired := range []string{
 		"internal/reaper", "internal/reaperhttp", "internal/reapersetup",
@@ -87,6 +88,7 @@ func TestCompiledDomainExtractionLeavesOnlyGenericHostProductionCode(t *testing.
 // neither file type and neither format. The filing janitor's list of audio
 // project kinds predates them and lists file types for tidying, not songs.
 func TestFLStudioAndProToolsLiveOnlyInTheHostTable(t *testing.T) {
+	t.Parallel()
 	root := filepath.Clean(filepath.Join("..", ".."))
 	allowed := map[string]bool{
 		"internal/folderdigest/tables.go":       true,
