@@ -82,7 +82,7 @@ type Service struct {
 	worker    *worker
 	closed    bool
 	idle      func() time.Duration
-	resources func(context.Context) sample
+	resources func(ctx context.Context, manual bool) sample
 	review    func(context.Context, string, session) error
 }
 

@@ -34,6 +34,13 @@ func idleTime() time.Duration {
 	return 24 * time.Hour
 }
 
-func resources(context.Context) sample {
-	return sample{cpu: [4]uint32{0, 0, ticks.Add(100), 0}}
+func resources(_ context.Context, manual bool) sample {
+	v := sample{cpu: [4]uint32{0, 0, ticks.Add(100), 0}}
+	if manual {
+		home, _ := os.UserHomeDir()
+		if _, err := os.Stat(filepath.Join(home, "simulate-pressure")); err == nil {
+			v.block = memoryPressure
+		}
+	}
+	return v
 }

@@ -12,9 +12,9 @@ import (
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 )
 
-// Presence, not transport state. Prefer waiting on a known idle editor to
-// competing for its disk. This cannot detect every renderer or recorder.
-func mediaOpen(list string) bool {
+// Unattended reviews conservatively check presence, not transport state.
+// Return only the matched application name, never the list or a path.
+func mediaApp(list string) string {
 	// Audio tool identities belong to the host capability table. Reading
 	// its inert metadata does not discover installed apps or invoke tools.
 	audio, _ := folderdigest.CapabilityForShape(folderdigest.ShapeAudio)
@@ -22,16 +22,18 @@ func mediaOpen(list string) bool {
 		name := filepath.Base(strings.TrimSpace(line))
 		for _, tool := range audio.Tools {
 			if strings.EqualFold(name, tool.ToolName) {
-				return true
+				return tool.ToolName
 			}
 		}
 		switch strings.ToLower(name) {
 		case "garageband", "audacity", "obs", "screencapture", "quicktime player", "final cut pro", "davinci resolve", "resolve", "blender", "ffmpeg", "handbrake", "handbrakecli", "compressor", "aerender", "adobe premiere pro", "adobe media encoder", "live":
-			return true
+			return name
 		}
 	}
-	return false
+	return ""
 }
+
+const memoryPressure = "Mac memory pressure is high."
 
 type sample struct {
 	cpu   [4]uint32 // Darwin user, system, idle, nice ticks
@@ -41,6 +43,8 @@ type sample struct {
 type window struct {
 	last, since time.Time
 	cpu         [4]uint32
+	manual      bool
+	cpuBusy     bool
 }
 
 func (w *window) check(now time.Time, s sample) string {
@@ -52,15 +56,37 @@ func (w *window) check(now time.Time, s sample) string {
 			idle = delta
 		}
 	}
-	if w.last.IsZero() || now.Sub(w.last) > 5*time.Second || total == 0 || idle*4 <= total*3 || s.block != "" {
+	first := w.last.IsZero()
+	gap := now.Sub(w.last) > 5*time.Second
+	w.last, w.cpu = now, s.cpu
+	if w.manual {
+		// Start on the first healthy sample, without interpreting ticks
+		// since boot as current load. Require fresh readings after sleep.
+		if first || s.block != "" {
+			return s.block
+		}
+		if gap || total == 0 {
+			return "Checking current CPU use."
+		}
+		// Yield at 90% utilization and resume below 80% to avoid flapping.
+		if idle*10 <= total {
+			w.cpuBusy = true
+		} else if idle*5 > total {
+			w.cpuBusy = false
+		}
+		if w.cpuBusy {
+			return "High CPU use. Resumes below 80%."
+		}
+		return ""
+	}
+	if first || gap || total == 0 || idle*4 <= total*3 || s.block != "" {
 		w.since = now
 	}
-	w.last, w.cpu = now, s.cpu
 	if s.block != "" {
 		return s.block
 	}
 	if now.Sub(w.since) < 2*time.Minute {
-		return "Waiting for CPU below 25% for two minutes."
+		return "CPU must stay below 25% for 2 minutes."
 	}
 	return ""
 }
@@ -127,7 +153,7 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 	checks := make(chan sample, 1)
 	go func() {
 		for {
-			v := s.resources(ctx)
+			v := s.resources(ctx, run.KeepRunning)
 			select {
 			case checks <- v:
 			case <-ctx.Done():
@@ -140,7 +166,7 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 			}
 		}
 	}()
-	var cpu window
+	cpu := window{manual: run.KeepRunning}
 	var done chan error
 	var cancel context.CancelFunc
 	var release func()
@@ -163,7 +189,9 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 		case err := <-done:
 			cancel()
 			done = nil
-			if err != nil {
+			if errors.Is(err, errPriority) {
+				w.set("paused", "Couldn’t start a low-priority review. Try resuming.")
+			} else if err != nil {
 				w.set("paused", "Review interrupted. Check access and resume.")
 			} else {
 				run.State, run.Reason = "complete", "Review complete. No files changed."
@@ -197,9 +225,9 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 		case !gate.Known || gate.Fenced || s.host.Busy == nil:
 			reason = "Ori activity check unavailable."
 		case s.host.Busy() || (done == nil && gate.Active > gate.ReadRequests) || (done != nil && gate.Active > gate.ReadRequests+1):
-			reason = "Waiting for other Ori work to finish."
+			reason = "Other Ori work is running."
 		case !cpu.last.IsZero() && now.Sub(cpu.last) > 5*time.Second:
-			reason = "Waiting for fresh Mac checks."
+			reason = "Refreshing Mac checks."
 		}
 		if reason != "" {
 			w.set("waiting", reason)

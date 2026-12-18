@@ -77,10 +77,14 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
       await expect(keepRunning).not.toBeChecked();
       await button('Resume').click();
       await expect(panel).toContainText('Welcome back', { timeout: 10000 });
+      const pressure = join(home, 'simulate-pressure');
+      await writeFile(pressure, 'high', { flag: 'wx' });
       await toggle.click();
       await expect(toggle).toBeChecked();
-      await expect(panel).toContainText('Keeps running while you use this Mac');
+      await expect(panel).toContainText('Runs at low priority while you use this Mac');
       await button('Close departure check').click();
+      await expect(toggle).toContainText('Mac memory pressure is high.');
+      await expect(toggle).toHaveAccessibleDescription(/Waiting.*memory pressure/);
       await toggle.click();
       await expect(toggle).not.toBeChecked();
       await expect(panel).toContainText('Your progress is saved');
@@ -91,11 +95,19 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
       await expect(toggle).toHaveText(/Waiting/);
       await page.reload();
       await expect(toggle).toBeChecked();
-      await expect(toggle).toHaveText(/Waiting/);
+      await expect(toggle).toContainText('Mac memory pressure is high.');
       await expect(button('Check the forecast')).not.toBeVisible();
       await shot('switch-waiting');
-      await wait('complete');
-      await expect(toggle).toHaveText(/Done/, { timeout: 10000 });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(toggle.locator('[data-switch-reason]')).toBeInViewport();
+      expect(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth)).toBe(true);
+      await shot('switch-phone');
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await unlink(pressure);
+      // No two-minute quiet window after actual pressure clears.
+      await expect(toggle).toHaveText(/Done/, { timeout: 45000 });
+      await expect(toggle.locator('[data-switch-reason]')).toBeHidden();
+      await expect(toggle).not.toContainText('memory pressure');
       await expect(toggle).not.toBeChecked();
       await unlink(marker);
       await button('Heading out').click();
@@ -150,7 +162,7 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
       data: { task_id: (await ticket.json()).task.id }
     });
     await button('Confirm this review').click();
-    await expect(panel).toContainText('Waiting for other Ori work', { timeout: 10000 });
+    await expect(toggle).toContainText('Other Ori work is running.', { timeout: 10000 });
     await shot('busy');
     expect((await execution).ok()).toBeTruthy();
     await rename(desktop, desktop + '-revoked');
@@ -293,10 +305,10 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
   }
   await button('Confirm this review').click();
   await expect(panel).toContainText('While you were away');
-  await expect(toggle).toBeChecked();
-  await expect(toggle).toHaveText(/Waiting/);
   expect((await view()).keep_running).toBe(true);
-  await shot('phone-waiting');
+  // A small manual review may finish before the very first status poll.
+  await expect(toggle).toHaveText(/Done/, { timeout: 15000 });
+  await shot('phone-done');
   expect(weather).toEqual([]);
   expect((await view()).folders.map(f => f.contents)).toEqual([true, false, false]);
   for (const [path, bytes] of Object.entries(originals))

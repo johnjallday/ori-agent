@@ -26,7 +26,7 @@ func fixture(t *testing.T) (*Service, *Scope) {
 		return *scope, nil
 	}, Host{})
 	s.idle = func() time.Duration { return time.Hour }
-	s.resources = func(context.Context) sample { return sample{} }
+	s.resources = func(context.Context, bool) sample { return sample{} }
 	t.Cleanup(s.Close)
 	return s, scope
 }

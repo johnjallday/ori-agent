@@ -103,13 +103,21 @@ export function awayPanel(host, control) {
   // but must not overwrite a newer command or a different tab's revision.
   let sequence = 0;
   const label = control.querySelector('[data-switch-state]');
-  function display({ state, revision, reason }) {
+  const detail = control.querySelector('[data-switch-reason]');
+  function setStatus(state, text, reason = '') {
+    control.dataset.state = state;
+    const wait = state === 'waiting' ? reason : '';
+    // Don't re-announce the same status on every poll.
+    if (label.textContent !== text) label.textContent = text;
+    if (detail.textContent !== wait) detail.textContent = wait;
+    detail.hidden = !wait;
+  }
+  function display({ state, revision, reason }, delay = 3000) {
     current = { state, revision };
     const on = enabled(state);
     control.disabled = false;
-    control.dataset.state = state || 'off';
     control.setAttribute('aria-checked', String(on));
-    label.textContent = states[state] || 'Off';
+    setStatus(state || 'off', states[state] || 'Off', reason);
     control.title = on
       ? `${reason} Switch off to pause and save progress.`
       : state === 'complete'
@@ -117,7 +125,7 @@ export function awayPanel(host, control) {
         : 'Switch on to keep reviewing while you use this Mac.';
     if (today) today.hidden = !state;
     clearTimeout(timer);
-    if (on) timer = setTimeout(summary, 3000);
+    if (on) timer = setTimeout(summary, delay);
   }
   async function summary(trigger) {
     if (trigger) today = trigger;
@@ -129,12 +137,13 @@ export function awayPanel(host, control) {
       const changed = current?.revision !== view.revision || current?.state !== view.state;
       display(view);
       if (message && changed) return request();
-      if (message) message.textContent = view.reason;
+      if (message && message.textContent !== view.reason) message.textContent = view.reason;
     } catch {
       if (seq !== sequence) return;
       if (today) today.hidden = true;
       control.disabled = true;
-      label.textContent = 'Unavailable';
+      setStatus('unavailable', 'Unavailable');
+      control.title = 'Couldn’t refresh Away Mode.';
       if (message) message.textContent = 'Couldn’t refresh. Check again.';
       if (enabled(current?.state)) timer = setTimeout(summary, 3000);
     }
@@ -170,7 +179,8 @@ export function awayPanel(host, control) {
       });
       if (seq !== sequence) return;
       pending = false;
-      display(view);
+      // Activation acknowledges consent before the first Mac check returns.
+      display(view, action === 'activate' || action === 'resume' ? 250 : 3000);
       if (run !== generation) return;
       if (view.state || action === 'records') report(view, action === 'records');
       else configure(view, keepRunning);
@@ -275,7 +285,7 @@ export function awayPanel(host, control) {
       policy.label,
       node(
         'small',
-        'Leave unchecked to pause on keyboard or mouse activity. Power and workload checks always apply.'
+        'Start at low priority, even on battery. Ori waits if resources are low or other Ori work is running. Leave unchecked to wait for a quiet, plugged-in Mac and pause on input.'
       ),
       start,
       button('Cancel', () => configure(view, keepRunning))
@@ -302,7 +312,7 @@ export function awayPanel(host, control) {
         node(
           'small',
           view.keep_running
-            ? 'Keeps running while you use this Mac. Switch Away off to pause.'
+            ? 'Runs at low priority while you use this Mac. Switch Away off to pause.'
             : 'Keyboard or mouse activity pauses this review.'
         )
       );

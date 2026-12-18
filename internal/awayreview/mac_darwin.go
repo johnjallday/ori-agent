@@ -51,7 +51,7 @@ import (
 
 func idleTime() time.Duration { return time.Duration(C.idleNS()) }
 
-func resources(ctx context.Context) sample {
+func resources(ctx context.Context, manual bool) sample {
 	var s sample
 	var load C.host_cpu_load_info_data_t
 	if C.ticks(&load) == 0 {
@@ -61,10 +61,14 @@ func resources(ctx context.Context) sample {
 	for i, t := range load.cpu_ticks {
 		s.cpu[i] = uint32(t)
 	}
-	if s.block = memoryHold(); s.block == "" {
-		if s.block = powerHold(); s.block == "" {
-			s.block = mediaHold(ctx)
-		}
+	s.block = memoryHold()
+	if s.block == "" {
+		s.block = powerHold(manual)
+	}
+	// Open apps are not evidence of resource pressure. Only an unattended
+	// review should inspect the process list.
+	if s.block == "" && !manual {
+		s.block = mediaHold(ctx)
 	}
 	return s
 }
@@ -75,19 +79,33 @@ func memoryHold() string {
 	case err != nil || pressure == 0:
 		return "Memory check unavailable."
 	case pressure != 1:
-		return "Waiting for normal memory pressure."
+		return memoryPressure
 	}
 	return ""
 }
 
-func powerHold() string {
+func powerHold(manual bool) string {
 	switch C.power() {
 	case -1:
 		return "Power check unavailable."
 	case 0:
-		return "Connect this Mac to external power."
+		return batteryHold(manual, C.IOPSGetBatteryWarningLevel())
 	}
 	return ""
+}
+
+func batteryHold(manual bool, warning C.IOPSLowBatteryWarningLevel) string {
+	if !manual {
+		return "Connect this Mac to external power."
+	}
+	switch warning {
+	case C.kIOPSLowBatteryWarningNone:
+		return ""
+	case C.kIOPSLowBatteryWarningEarly, C.kIOPSLowBatteryWarningFinal:
+		return "Low battery. Plug in this Mac."
+	default:
+		return "Battery check unavailable."
+	}
 }
 
 func mediaHold(ctx context.Context) string {
@@ -98,8 +116,8 @@ func mediaHold(ctx context.Context) string {
 	if err != nil || len(out) == 0 {
 		return "Recording and rendering check unavailable."
 	}
-	if mediaOpen(string(out)) {
-		return "A recording or rendering app is open."
+	if name := mediaApp(string(out)); name != "" {
+		return name + " is open."
 	}
 	return ""
 }

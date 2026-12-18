@@ -123,13 +123,26 @@ body.home-command-page .home-command-main {
   line-height: 1.2;
   min-width: 4.4em;
 }
-.away-switch__copy [data-switch-state] {
+.away-switch__copy [data-switch-state],
+.away-switch__copy [data-switch-reason] {
   color: var(--hc-ink-dim);
   font-size: 0.75rem;
   font-weight: 500;
 }
+.away-switch[data-state="waiting"] .away-switch__copy {
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 0.4rem;
+  max-width: 15rem;
+}
+.away-switch__copy [data-switch-reason] {
+  grid-column: 1 / -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .away-switch__track {
   display: flex;
+  flex-shrink: 0;
   padding: 3px;
   width: 32px;
   border-radius: 99px;

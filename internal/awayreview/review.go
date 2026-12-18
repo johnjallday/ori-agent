@@ -162,7 +162,13 @@ func (s *Service) pending(ctx context.Context, owner, id, proof string) ([]files
 	return batch, rows.Err()
 }
 
+var errPriority = errors.New("background priority unavailable")
+
+// beginRead gives each attempt its own goroutine, including after a yield.
 func (s *Service) reviewFiles(ctx context.Context, owner string, run session) error {
+	if run.KeepRunning && !backgroundReader() {
+		return errPriority
+	}
 	for _, sel := range run.Selected {
 		if err := s.reviewFolder(ctx, owner, run.ID, sel); err != nil {
 			return err

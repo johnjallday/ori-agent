@@ -39,13 +39,40 @@ func TestQuietNeedsContinuousSamples(t *testing.T) {
 	}
 }
 
-func TestMediaOpenUsesHostAudioNamesAndRenderingProcesses(t *testing.T) {
-	for _, name := range []string{"Logic Pro", "REAPER", "Pro Tools", "FL Studio", "Live", "ffmpeg", "OBS"} {
-		if !mediaOpen("/bin/ps\n/Applications/Editor.app/Contents/MacOS/" + name + "\n") {
-			t.Errorf("missed %q", name)
+func TestManualCPUStartsImmediatelyAndRecoversWithoutQuietWindow(t *testing.T) {
+	w := window{manual: true}
+	now := time.Now()
+	v := sample{cpu: [4]uint32{999, 0, 1, 0}}
+	check := func(load uint32, want string) {
+		t.Helper()
+		now = now.Add(2 * time.Second)
+		v.cpu[0] += load
+		v.cpu[2] += 100 - load
+		if got := w.check(now, v); got != want {
+			t.Fatalf("load %d: got %q, want %q", load, got, want)
 		}
 	}
-	if mediaOpen("/bin/ps\n/usr/bin/git\n") {
+	const busy = "High CPU use. Resumes below 80%."
+	check(100, "") // No prior interval; never use the load since boot.
+	check(89, "")
+	check(90, busy)
+	check(80, busy)
+	check(79, "")
+	now = now.Add(time.Hour)
+	check(20, "Checking current CPU use.")
+	check(50, "")
+	if got := w.check(now.Add(time.Second), v); got == "" {
+		t.Fatal("accepted stalled CPU counters")
+	}
+}
+
+func TestMediaOpenUsesHostAudioNamesAndRenderingProcesses(t *testing.T) {
+	for _, name := range []string{"Logic Pro", "REAPER", "Pro Tools", "FL Studio", "Live", "ffmpeg", "OBS", "QuickTime Player"} {
+		if got := mediaApp("/bin/ps\n/Applications/Editor.app/Contents/MacOS/" + name + "\n"); got != name {
+			t.Errorf("matched %q as %q", name, got)
+		}
+	}
+	if mediaApp("/bin/ps\n/usr/bin/git\n") != "" {
 		t.Fatal("ordinary processes held the review")
 	}
 }
@@ -65,7 +92,7 @@ func TestYieldDuringReadThenPauseOnReturn(t *testing.T) {
 				}
 				return time.Hour
 			},
-			resources: func(context.Context) sample { ticks += 100; return sample{cpu: [4]uint32{0, 0, ticks, 0}} },
+			resources: func(context.Context, bool) sample { ticks += 100; return sample{cpu: [4]uint32{0, 0, ticks, 0}} },
 			review: func(ctx context.Context, _ string, _ session) error {
 				reads++
 				<-ctx.Done()
@@ -107,14 +134,23 @@ func TestYieldDuringReadThenPauseOnReturn(t *testing.T) {
 
 func TestManualSwitchToleratesInputButYieldsToOtherWork(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var busy atomic.Bool
+		var busy, pressure atomic.Bool
 		var ticks uint32
 		gate := new(resetstate.WorkGate)
 		var reads, canceled atomic.Int32
 		s := &Service{
-			host:      Host{Gate: gate, Busy: busy.Load},
-			idle:      func() time.Duration { return 0 },
-			resources: func(context.Context) sample { ticks += 100; return sample{cpu: [4]uint32{0, 0, ticks, 0}} },
+			host: Host{Gate: gate, Busy: busy.Load},
+			idle: func() time.Duration { return 0 },
+			resources: func(_ context.Context, manual bool) sample {
+				ticks += 50
+				v := sample{cpu: [4]uint32{ticks, 0, ticks, 0}}
+				if !manual {
+					v.block = "QuickTime Player is open."
+				} else if pressure.Load() {
+					v.block = memoryPressure
+				}
+				return v
+			},
 			review: func(ctx context.Context, _ string, _ session) error {
 				reads.Add(1)
 				<-ctx.Done()
@@ -132,14 +168,20 @@ func TestManualSwitchToleratesInputButYieldsToOtherWork(t *testing.T) {
 				t.Fatalf("%s: %s, reads %d canceled %d", state, reason, reads.Load(), canceled.Load())
 			}
 		}
-		check(time.Minute, "waiting", 0, 0)
-		check(65*time.Second, "running", 1, 0)
+		check(0, "running", 1, 0)
+		pressure.Store(true)
+		check(3*time.Second, "waiting", 1, 1)
+		if _, reason := s.worker.status(); reason != memoryPressure {
+			t.Fatal(reason)
+		}
+		pressure.Store(false)
+		check(2*time.Second, "running", 2, 1)
 		busy.Store(true)
-		check(time.Second, "waiting", 1, 1)
+		check(time.Second, "waiting", 2, 2)
 		busy.Store(false)
-		check(time.Second, "running", 2, 1)
+		check(time.Second, "running", 3, 2)
 		s.worker.stop()
-		if canceled.Load() != 2 || gate.Snapshot().Active != 0 {
+		if canceled.Load() != 3 || gate.Snapshot().Active != 0 {
 			t.Fatal("switch did not join the reader")
 		}
 	})
@@ -204,7 +246,7 @@ func TestReturnWhileWaitingAndRestart(t *testing.T) {
 	next := New(s.db, s.resolve, s.host)
 	defer next.Close()
 	next.idle = func() time.Duration { return time.Hour }
-	next.resources = func(context.Context) sample { return sample{} }
+	next.resources = func(context.Context, bool) sample { return sample{} }
 	view, err = next.Do(t.Context(), "me", Request{Action: "view"})
 	if err != nil || view.State != "paused" || next.worker != nil {
 		t.Fatal(view, err)
@@ -214,7 +256,7 @@ func TestReturnWhileWaitingAndRestart(t *testing.T) {
 		t.Fatal(view, err)
 	}
 	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
-		if _, r := next.worker.status(); r == "Waiting for other Ori work to finish." {
+		if _, r := next.worker.status(); r == "Other Ori work is running." {
 			return
 		}
 	}
