@@ -154,7 +154,8 @@ The supervisor won't stop an unrelated port owner or retry a failed launch.
 source scripts/wt.sh
 wt status
 wt map             # the saved multi-PR maps; wt map <name> shows where each PR stands
-                   # wt map go <name> plans and starts the free ones, after one question
+                   # wt map go <name> plans and starts the free ones, after one question;
+                   # wt done offers it after a PR of a map merges
 ./scripts/devops.sh ready
 ```
 

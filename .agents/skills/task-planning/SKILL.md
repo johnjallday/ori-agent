@@ -128,6 +128,55 @@ continuous execution rules; a saved plan cannot authorize its own implementation
 A later authorized implementation handoff does not inherit the planner's stop.
 All worktree, dependency, permission, and scope restrictions still apply.
 
+### Map catch-up
+
+`wt map go <name>`, or the step after `wt done`, sends a builder here with one
+prompt. It does so when another PR of the builder's map has merged into `dev`
+over a file both PRs list in **Touches**, and this PR's branch does not hold
+that merge. The prompt names this heading, your worktree, the map file, your
+feature, and each merged PR with the files you share. It comes once for each
+merge. The tool never merges, pushes or otherwise changes your branch. Git decides
+when you have caught up: `wt map` shows the PR as behind until the merge is in
+your pushed branch once a PR is open, or in your local branch before that.
+
+Catch up, then go back to what you were doing before the prompt:
+
+1. Start from a clean worktree. If uncommitted work completes a parent group,
+   commit it as that group's commit, as usual. Any other uncommitted work is a
+   reason to stop.
+2. Run `git fetch origin dev`, then `git merge --no-ff --no-commit origin/dev`.
+   That way nothing is committed, and the branch does not move until you commit.
+   Never rebase, reset or force-push: every commit already on the branch stays
+   as it is.
+3. Resolve each conflict so that both the merged PR's change and your feature
+   hold. For what the merged PR meant, read its entry in the map and its diff.
+4. Rerun the checks for the files your branch changes and for every file a
+   conflict touched (_Validation cadence_). Fix what the merge broke inside the
+   merge itself.
+5. Commit the merge. When a PR is open for the branch, push it with
+   `git push origin HEAD`, which pushes this branch to its own name only. A
+   branch with no PR yet stays local: `wt pr` pushes it later and runs the full
+   gate.
+6. Add a findings entry: the merged PRs, each conflict and how you resolved
+   it, and the checks you ran with their counts. If the PR body draft or the
+   manual test guide in `tasks/` no longer describes the branch, update the
+   draft and say so in your reply. Do not edit the open PR on GitHub: a person
+   may have changed it there.
+
+Stop in any of these cases:
+
+- the worktree holds uncommitted work that does not complete a group;
+- resolving a conflict would change what your feature or the merged PR does;
+- you cannot make the checks pass;
+- the push is refused.
+
+To stop before the merge is committed, run `git merge --abort`, so the branch
+is as it was. A merge that was committed before a refused push stays as it is,
+unpushed. Then say in one sentence, in your reply and in the findings log, what
+a person has to settle. The PR stays behind, so `wt map` keeps showing it, and
+nothing asks you again. Do not edit the map, and do not run `wt map go`,
+`wt start` or `wt done`.
+
 ## Part 1: PRD
 
 Generate a PRD only when explicitly requested or when an Issue is routed as
@@ -349,8 +398,9 @@ saving it is this skill's step. Present a map nobody has agreed yet and wait for
 Save it as `tasks/map-<name>.md` in the `ori-agent-dev` worktree and nowhere
 else. It is not copied into feature worktrees, so there is one copy to read and
 to correct. `tasks/` is not in Git, so never save over another map of that name:
-the old one cannot be brought back. A map cannot be named `go` or `next`, which
-are words of the command.
+the old one cannot be brought back. A map cannot be named `go` or `next`: `go`
+is a word of the command, and `next` stays reserved, though there is no
+`wt map next`.
 
 Saving a map starts nothing. Each PR is still planned, started and opened as its
 own feature: one at a time, or with `wt map go <name>`, which a person runs to
@@ -360,6 +410,17 @@ that command's one question, are then the `Go` for each task list. Tell the
 person so when you present a map, and also when you save one they agreed before,
 such as in a workshop: nobody shows them the lists, and what an entry leaves
 open, a planner decides or stops on (_Map planning mode_).
+
+A person's merge moves the map. When they finish a merged PR of a map with
+`wt done`, it says which PR of which map merged, what that freed, and which open
+or building PRs of the map are now behind it over a file both list in
+**Touches**. Then it asks once. Yes brings the dev checkout up to date when it
+safely can, and asks the builder of each PR that is behind to catch up
+(_Map catch-up_). Then it plans and starts what was freed, as `wt map go <name>`
+does. No, or no terminal, changes nothing and prints `wt map go <name>`. After a
+merge finished any other way, `wt map go <name>` does the same by hand. Nothing
+moves a map without one of those commands, and the merge itself stays a
+person's.
 
 `wt map <name>` works out where each PR stands, so never write progress into the
 map. The answer to a planner that stopped is not progress: it belongs in the
@@ -1059,7 +1120,8 @@ because a checklist contains unchecked merge, release, or cleanup items.
 
 - Planning artifacts: `ori-agent-dev/tasks/`
 - PR map: `ori-agent-dev/tasks/map-<name>.md`; where it stands: `wt map [name]`;
-  a person plans and starts its free PRs with `wt map go <name>`
+  a person plans and starts its free PRs with `wt map go <name>`, which
+  `wt done` offers after a PR of a map merges
 - Issue-derived identity: `<issue-number>-<slug>`
 - Planned worktree: `wt start <feature>`
 - Ad-hoc worktree: `wt new <name>`

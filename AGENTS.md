@@ -150,7 +150,7 @@ branch disrupts other sessions and possibly a running server/build.
 | --- | --- |
 | Existing PRD and/or approved task list in dev `tasks/` | `wt start [feature]` |
 | Ready GitHub Issue not yet planned | `wt plan --issue N`, then human `wt start` |
-| Saved PR map in dev `tasks/` | a person runs `wt map go <name>`: it plans and starts the free PRs, at most three at once; run it again for the rest |
+| Saved PR map in dev `tasks/` | a person runs `wt map go <name>`, which `wt done` offers after a map PR merges: it asks PRs that are behind to catch up, then plans and starts the free PRs, at most three at once; run it again for the rest |
 | Agreed ad-hoc work without planning artifacts | `wt new <name>` or `wt new <type>/<name>` |
 
 Source `scripts/wt.sh` in zsh; navigation must happen in the caller's shell.
