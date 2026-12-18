@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 111
+const schemaVersion = 112
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -374,6 +374,13 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 			CREATE INDEX IF NOT EXISTS away_family ON away_files(owner, scope, run, family);`)
 			return err
 		})
+	case 112:
+		// Device-local destination and revocation handle only. The pairing
+		// secret and observations live in the encrypted Personal Vault.
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS observe_selection (
+			singleton INTEGER PRIMARY KEY CHECK(singleton=1), hq TEXT NOT NULL,
+			vault TEXT NOT NULL, generation TEXT NOT NULL)`)
+		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}

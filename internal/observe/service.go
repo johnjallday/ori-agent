@@ -104,9 +104,6 @@ func (s *Service) notify() {
 
 func (s *Service) selected(ctx context.Context) (destination, error) {
 	var d destination
-	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS observe_selection(singleton INTEGER PRIMARY KEY CHECK(singleton=1),hq TEXT NOT NULL,vault TEXT NOT NULL,generation TEXT NOT NULL)`); err != nil {
-		return d, err
-	}
 	err := s.db.QueryRowContext(ctx, `SELECT hq,vault,generation FROM observe_selection WHERE singleton=1`).Scan(&d.HQ, &d.ID, &d.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, nil
