@@ -60,6 +60,73 @@ func TestFileDecisionsPersistWithoutEditingEvidence(t *testing.T) {
 	}
 }
 
+func reviewAgain(t *testing.T, s *Service, scope *Scope, id string, contents bool) {
+	t.Helper()
+	sel := Selection{Key: "documents", Proof: scope.proof("me", "documents"), Contents: contents}
+	run := session{ID: id, State: "complete", Selected: []Selection{sel}}
+	if err := s.reviewFiles(t.Context(), "me", run); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.save(t.Context(), "me", run); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestForgetIncludesPriorScopesAndAllDepthsWithoutConnectionPragma(t *testing.T) {
+	s, scope, q := reviewFixture(t, map[string]string{"Plan.txt": "Estimate.", "Plan v2.txt": "Other."})
+	a := fileNamed(t, s, q, "Plan.txt")
+	b := fileNamed(t, s, q, "Plan v2.txt")
+	change(t, s, a, FileEdit{Action: "correct", Field: "category", Value: "Garden"})
+	change(t, s, b, FileEdit{Action: "reject", Peer: a.Ref})
+	reviewAgain(t, s, scope, "metadata", false)
+	old := scope.Root.Exclude
+	scope.Root.Exclude = nil
+	reviewAgain(t, s, scope, "new-scope", true)
+	if _, err := s.db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		t.Fatal(err)
+	}
+	change(t, s, fileNamed(t, s, q, "Plan.txt"), FileEdit{Action: "forget"})
+	scope.Root.Exclude = old
+	if _, err := s.Do(t.Context(), "me", Request{Action: "dismiss", Revision: s.revision}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range inspectFile(t, s, q) {
+		if d.Path == "Plan.txt" || d.Related != "" {
+			t.Fatal(d)
+		}
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM away_decisions`).Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}
+
+func TestRejectionFollowsOnlySameVersionsAcrossDepths(t *testing.T) {
+	s, scope, q := reviewFixture(t, map[string]string{"Plan.txt": "Estimate.", "Plan v2.txt": "Other."})
+	a := fileNamed(t, s, q, "Plan.txt")
+	change(t, s, a, FileEdit{Action: "correct", Field: "category", Value: "Private"})
+	reviewAgain(t, s, scope, "metadata", false)
+	b := fileNamed(t, s, q, "Plan v2.txt")
+	peer := fileNamed(t, s, q, "Plan.txt")
+	if d := inspectFile(t, s, peer)[0]; len(d.Corrections) != 0 {
+		t.Fatal(d)
+	}
+	change(t, s, b, FileEdit{Action: "reject", Peer: peer.Ref})
+	reviewAgain(t, s, scope, "text", true)
+	for _, d := range inspectFile(t, s, q) {
+		if d.Related != "" {
+			t.Fatal(d)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(scope.Root.Path, "Plan v2.txt"), []byte("New peer"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reviewAgain(t, s, scope, "changed", true)
+	if d := inspectFile(t, s, fileNamed(t, s, q, "Plan.txt"))[0]; d.Related != "Plan v2.txt" || d.Corrections["category"] != "Private" {
+		t.Fatal(d)
+	}
+}
+
 func TestFileEditsCannotFollowReplacementOrRevokedScope(t *testing.T) {
 	s, scope, q := reviewFixture(t, map[string]string{"Plan.txt": "Estimate.", "Plan v2.txt": "Other."})
 	a := fileNamed(t, s, q, "Plan.txt")
@@ -79,7 +146,9 @@ func TestFileEditsCannotFollowReplacementOrRevokedScope(t *testing.T) {
 	deny(a, forget)
 	scope.Manager = "River"
 	change(t, s, a, FileEdit{Action: "correct", Field: "category", Value: "Budget"})
-	change(t, s, b, FileEdit{Action: "reject", Peer: a.Ref})
+	if d := inspectFile(t, s, b)[0]; len(d.Matches) != 1 || d.Matches[0].Ref != *a.Ref {
+		t.Fatal("expected a live, not yet rejected match", d)
+	}
 	path := filepath.Join(scope.Root.Path, "Plan.txt")
 	if err := os.Rename(path, path+".old"); err != nil {
 		t.Fatal(err)
@@ -89,17 +158,7 @@ func TestFileEditsCannotFollowReplacementOrRevokedScope(t *testing.T) {
 	}
 	deny(a, forget)
 	deny(b, FileEdit{Action: "reject", Peer: a.Ref})
-	run, err := s.load(t.Context(), "me")
-	if err != nil {
-		t.Fatal(err)
-	}
-	run.ID = "replacement"
-	if err := s.reviewFiles(t.Context(), "me", run); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.save(t.Context(), "me", run); err != nil {
-		t.Fatal(err)
-	}
+	reviewAgain(t, s, scope, "replacement", true)
 	deny(a, forget)
 	fresh := fileNamed(t, s, q, "Plan.txt")
 	if d := inspectFile(t, s, fresh)[0]; len(d.Corrections) != 0 || d.Related != "Plan v2.txt" {

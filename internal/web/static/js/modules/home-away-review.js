@@ -49,17 +49,7 @@ function evidence({ key, workspace }, d, refresh) {
     const corrected = edits[`date:${i}`];
     item.append(node('strong', corrected ? `Your correction: ${corrected}` : date));
   }
-  if (d.related) {
-    const label =
-      key === 'downloads'
-        ? 'Possible copy or version'
-        : key === 'documents'
-          ? 'Possibly related document'
-          : /^screen ?shot /i.test(d.path.split('/').pop())
-            ? 'Screenshot group'
-            : 'Working group or export';
-    item.append(node('span', `${label}: ${d.related}`));
-  }
+  if (d.related) item.append(node('span', `${d.related_kind}: ${d.related}`));
   if (d.ref)
     item.append(button('File details', () => openAwayFiles(key, workspace, d.ref, refresh)));
   return item;
@@ -83,6 +73,7 @@ export function awayPanel(host, control) {
   let today;
   let current;
   let message;
+  let savedRecords = false;
   let pending = false;
   // A status poll never requests folder details. It outlives the open panel,
   // but must not overwrite a newer command or a different tab's revision.
@@ -121,6 +112,7 @@ export function awayPanel(host, control) {
       if (seq !== sequence) return;
       const changed = current?.revision !== view.revision || current?.state !== view.state;
       display(view);
+      if (savedRecords && changed) return request(view.state ? 'view' : 'records', view.revision);
       if (message && changed) return request();
       if (message && message.textContent !== view.reason) message.textContent = view.reason;
     } catch {
@@ -129,12 +121,19 @@ export function awayPanel(host, control) {
       control.disabled = true;
       setStatus('unavailable', 'Unavailable');
       control.title = 'Couldn’t refresh Away Mode.';
-      if (message) message.textContent = 'Couldn’t refresh. Check again.';
+      if (savedRecords || message) {
+        close();
+        host.append(
+          node('p', 'Couldn’t refresh.'),
+          button('Check again', () => request())
+        );
+      }
       if (enabled(current?.state)) timer = setTimeout(summary, 3000);
     }
   }
   function close() {
     generation++;
+    savedRecords = false;
     message = null;
     host.replaceChildren();
   }
@@ -152,6 +151,7 @@ export function awayPanel(host, control) {
     const seq = ++sequence;
     pending = true;
     control.disabled = true;
+    savedRecords = false;
     message = null;
     host.replaceChildren(node('p', 'Checking Away Mode…'));
     try {
@@ -280,6 +280,7 @@ export function awayPanel(host, control) {
   function report(view, records) {
     const reason = node('p', records ? 'Current files only. No text is read again.' : view.reason);
     reason.setAttribute('aria-live', 'polite');
+    savedRecords = records;
     if (!records) message = reason;
     const actions = [];
     if (view.state === 'paused') {

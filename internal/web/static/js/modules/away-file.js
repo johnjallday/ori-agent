@@ -210,7 +210,7 @@ function details(body, folder, d, load, save) {
     if (save) correction(line, source, corrected, save);
     body.append(line);
   }
-  if (u) finding('Summary · opening text', u.summary, 'summary');
+  if (u?.summary) finding('Summary · opening text', u.summary, 'summary');
   if (d.category) {
     const text = d.category_source === 'text';
     finding(
@@ -244,7 +244,7 @@ function details(body, folder, d, load, save) {
     actions.replaceChildren(
       node(
         'p',
-        'Remove Away findings, corrections and matches for this version at both review depths? The file stays where it is.'
+        'Remove all saved Away findings, corrections and matches for this version, including earlier reviews? The file stays where it is.'
       ),
       confirm,
       button('Cancel', () => {

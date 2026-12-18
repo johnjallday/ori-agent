@@ -122,6 +122,29 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
       'Working notes. Ref: OAK-413.'
     );
     expect(await readFile(estimate)).toEqual(old);
+    await close();
+    await report();
+    await panel.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await panel.getByRole('button', { name: 'Inspect saved records' }).click();
+    await expect(panel).toContainText('Long.md');
+    // An independent client changes the saved records while the report is open.
+    const file = { key: 'documents', workspace: docs.workspace };
+    const list = await (
+      await request.post(endpoint, { headers, data: { action: 'file', file } })
+    ).json();
+    const ref = list.folders[0].findings.find(d => d.path === 'Long.md').ref;
+    const forget = await request.post(endpoint, {
+      headers,
+      data: {
+        action: 'file',
+        revision: list.revision,
+        file: { ...file, ref, edit: { action: 'forget' } }
+      }
+    });
+    expect(forget.ok()).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(panel).toContainText('Saved Away records');
+    await expect(panel).not.toContainText('Long.md');
     return;
   }
   await freshGuidedHQ(request);
@@ -203,7 +226,7 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
       } else {
         await expect(dialog).not.toContainText('View evidence');
         await expect(dialog).toContainText(
-          key === 'downloads' ? 'Possible version' : 'Possible working group'
+          key === 'downloads' ? 'Possible copy or version' : 'Working group or export'
         );
         await expect(dialog).toContainText('Filename clue: both names group under');
       }

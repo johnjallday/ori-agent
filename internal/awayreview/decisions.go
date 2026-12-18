@@ -2,7 +2,6 @@ package awayreview
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode"
@@ -26,7 +25,7 @@ func (d Finding) fields() map[string]string {
 	if d.Edition != "" {
 		fields["edition"] = "edition"
 	}
-	if d.Understanding != nil {
+	if d.Understanding != nil && d.Understanding.Summary != "" {
 		fields["summary"] = "summary"
 	}
 	for i, date := range d.Dates {
@@ -35,9 +34,14 @@ func (d Finding) fields() map[string]string {
 	return fields
 }
 
-func (s *Service) decisions(ctx context.Context, owner, proof string, d Finding) (map[string]string, map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT path,peer,field,value FROM away_decisions
-		WHERE owner=? AND scope=? AND contents=? AND (path=? OR peer=?)`, owner, proof, d.Contents, d.Path, d.Path)
+func (s *Service) decisions(ctx context.Context, owner, proof, version string, d Finding) (map[string]string, map[string]bool, error) {
+	// A rejection can only narrow results. Apply it to both depths for the
+	// same pair of versions, without ever importing a deeper correction.
+	rows, err := s.db.QueryContext(ctx, `SELECT a.version,b.version,d.field,d.value FROM away_decisions d
+		JOIN away_files a ON a.owner=d.owner AND a.scope=d.scope AND a.path=d.path AND a.contents=d.contents
+		JOIN away_files b ON b.owner=d.owner AND b.scope=d.scope AND b.path=d.peer AND b.contents=d.contents
+		WHERE d.owner=? AND d.scope=? AND (d.contents=? OR d.field='reject') AND (d.path=? OR d.peer=?)`,
+		owner, proof, d.Contents, d.Path, d.Path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -46,15 +50,16 @@ func (s *Service) decisions(ctx context.Context, owner, proof string, d Finding)
 	rejected := map[string]bool{}
 	fields := d.fields()
 	for rows.Next() {
-		var path, peer, field, value string
-		if err := rows.Scan(&path, &peer, &field, &value); err != nil {
+		var a, b, field, value string
+		if err := rows.Scan(&a, &b, &field, &value); err != nil {
 			return nil, nil, err
 		}
 		if field == "reject" {
-			if peer == d.Path {
-				peer = path
+			if a == version {
+				rejected[b] = true
+			} else if b == version {
+				rejected[a] = true
 			}
-			rejected[peer] = true
 			continue
 		}
 		for id, key := range fields {
@@ -77,13 +82,10 @@ func (s *Service) edit(ctx context.Context, owner string, f Folder, r record, d 
 		if edit.Peer != nil || edit.Field != "" || edit.Value != "" {
 			return ErrChanged
 		}
-		// Forget both depths for this exact version. Both incoming and
-		// outgoing decisions cascade; relationships themselves are projections.
-		version, err := json.Marshal(r.file)
-		if err != nil {
-			return err
-		}
-		res, err := s.db.ExecContext(ctx, `DELETE FROM away_files WHERE owner=? AND scope=? AND path=? AND version=?`, owner, f.Proof, path, string(version))
+		// The serialized version binds the physical root and full chain.
+		// Include historical scope proofs (e.g. different exclusions) so
+		// restoring an old configuration cannot resurrect a forgotten file.
+		res, err := s.db.ExecContext(ctx, `DELETE FROM away_files WHERE owner=? AND path=? AND version=?`, owner, path, r.version)
 		if err != nil {
 			return err
 		}

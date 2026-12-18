@@ -15,15 +15,17 @@ type Match struct {
 	Reason string  `json:"reason"`
 }
 
-// Fetch only a bounded pool from each index, closing the DB cursor before
-// validating files. A large screenshot family must not monopolize SQLite.
-func (s *Service) candidates(ctx context.Context, owner, proof string, r record, stem string, reference bool) ([]record, error) {
-	const base = `SELECT ` + recordColumns + ` FROM away_files WHERE owner=? AND scope=? AND run=? AND contents=? AND path<>? AND priority>=? AND `
-	query := base + `family=? LIMIT 16`
+const candidateBatch = 16
+
+// Close the cursor before checking files. Continue after unavailable and
+// rejected peers without holding the single DB connection or a whole family.
+func (s *Service) candidates(ctx context.Context, owner, proof string, r record, stem string, reference bool, after int64) ([]record, error) {
+	const base = `SELECT ` + recordColumns + ` FROM away_files WHERE owner=? AND scope=? AND run=? AND contents=? AND path<>? AND priority>=? AND rowid>? AND `
+	query := base + `family=? ORDER BY rowid LIMIT ?`
 	if reference {
-		query = base + `contents=1 AND CASE WHEN json_valid(result) THEN json_extract(result,'$.understanding.reference') END=? LIMIT 16`
+		query = base + `contents=1 AND CASE WHEN json_valid(result) THEN json_extract(result,'$.understanding.reference') END=? ORDER BY rowid LIMIT ?`
 	}
-	rows, err := s.db.QueryContext(ctx, query, owner, proof, r.run, r.finding.Contents, r.file.Path, finished, stem)
+	rows, err := s.db.QueryContext(ctx, query, owner, proof, r.run, r.finding.Contents, r.file.Path, finished, after, stem, candidateBatch)
 	if err != nil {
 		return nil, err
 	}
@@ -64,33 +66,46 @@ func (s *Service) matches(ctx context.Context, owner string, sel Selection, root
 			continue
 		}
 		byCode := i == 0
-		peers, err := s.candidates(ctx, owner, sel.Proof, r, clue, byCode)
-		if err != nil {
-			return nil, err
-		}
-		for _, peer := range peers {
-			if seen[peer.file.Path] || rejected[peer.file.Path] || peer.finding.Status == "skipped" || !root.Current(ctx, peer.file) {
-				continue
+		var after int64
+		for {
+			peers, err := s.candidates(ctx, owner, sel.Proof, r, clue, byCode, after)
+			if err != nil {
+				return nil, err
 			}
-			m := Match{Ref: peer.ref(sel.Proof), Path: peer.file.Path, Kind: "Possible version"}
-			if byCode {
-				other := peer.finding.Understanding
-				if other == nil || other.Reference != code {
+			for _, peer := range peers {
+				if seen[peer.file.Path] || rejected[peer.version] || peer.finding.Status == "skipped" || !root.Current(ctx, peer.file) {
 					continue
 				}
-				m.Kind = "Possibly related document"
-				m.Reason = "Shared reference in the text: here " + citation(u.Sources["reference"]) + "; there " + citation(other.Sources["reference"]) + "."
-			} else {
-				if sel.Key == "desktop" {
-					m.Kind = "Possible working group"
+				m := Match{Ref: peer.ref(sel.Proof), Path: peer.file.Path, Kind: "Possible version"}
+				if byCode {
+					other := peer.finding.Understanding
+					if other == nil || other.Reference != code {
+						continue
+					}
+					m.Kind = "Possibly related document"
+					m.Reason = "Shared reference in the text: here " + citation(u.Sources["reference"]) + "; there " + citation(other.Sources["reference"]) + "."
+				} else {
+					switch sel.Key {
+					case "desktop":
+						m.Kind = "Working group or export"
+						if stem == "screenshots" {
+							m.Kind = "Screenshot group"
+						}
+					case "downloads":
+						m.Kind = "Possible copy or version"
+					}
+					m.Reason = fmt.Sprintf("Filename clue: both names group under “%s”. Names don’t establish identical contents or version order.", stem)
 				}
-				m.Reason = fmt.Sprintf("Filename clue: both names group under “%s”. Names don’t establish identical contents or version order.", stem)
+				seen[m.Path] = true
+				matches = append(matches, m)
+				if len(matches) == 4 {
+					return matches, nil
+				}
 			}
-			seen[m.Path] = true
-			matches = append(matches, m)
-			if len(matches) == 4 {
-				return matches, nil
+			if len(peers) < candidateBatch {
+				break
 			}
+			after = peers[len(peers)-1].row
 		}
 	}
 	return matches, nil

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,18 +70,30 @@ func (o *Observation) understand(path string, read fileparser.Reading) {
 	if m := awayCategory.FindStringSubmatch(strings.TrimSuffix(name, filepath.Ext(name))); m != nil {
 		o.Category, o.CategorySource = strings.ToLower(m[1]), "filename"
 	}
+	if len(read.Passages) == 0 && read.Pages == 0 {
+		return
+	}
+	u := &Understanding{
+		Passages: len(read.Passages), Pages: read.Pages,
+		Missing: read.Missing, Unprocessed: read.Unprocessed,
+	}
+	o.Understanding = u
 	if len(read.Passages) == 0 {
 		return
 	}
 	first := read.Passages[0]
-	u := &Understanding{
-		Summary: opening(first.Text), Passages: len(read.Passages), Pages: read.Pages,
-		Missing: read.Missing, Unprocessed: read.Unprocessed,
-		Sources: map[string]fileparser.Passage{"summary": excerpt(first, 0)},
-	}
-	o.Understanding = u
-	seen := map[string]bool{}
-	for _, p := range read.Passages {
+	u.Summary = opening(first.Text)
+	u.Sources = map[string]fileparser.Passage{"summary": excerpt(first, 0)}
+	var dates dateCandidates
+	for i, p := range read.Passages {
+		// Chunks overlap by 128 runes. Avoid treating a clipped word as a
+		// complete code, category or date; use the adjacent chunk instead.
+		if i > 0 && read.Passages[i-1].Page == p.Page {
+			_, p.Text, _ = strings.Cut(p.Text, " ")
+		}
+		if i+1 < len(read.Passages) && read.Passages[i+1].Page == p.Page {
+			p.Text = p.Text[:max(0, strings.LastIndexByte(p.Text, ' '))]
+		}
 		if u.Reference == "" {
 			if m := projectCode.FindStringSubmatch(p.Text); m != nil {
 				u.Reference = strings.ToUpper(m[1])
@@ -95,30 +108,59 @@ func (o *Observation) understand(path string, read fileparser.Reading) {
 				u.Sources["category"] = excerpt(p, m[0])
 			}
 		}
-		if len(o.Dates) == 8 {
-			continue
-		}
-		for _, m := range awayDate.FindAllStringSubmatchIndex(p.Text, -1) {
-			label := p.Text[m[0]:m[1]]
-			if seen[label] || !statedDate(p.Text[m[2]:m[3]]) {
-				continue
-			}
-			seen[label] = true
-			where := fmt.Sprintf("passage %d", p.Number)
-			if p.Page != 0 {
-				where = fmt.Sprintf("page %d", p.Page)
-			}
-			if p.OCR {
-				where += " · OCR"
-			}
-			u.Sources[fmt.Sprintf("date:%d", len(o.Dates))] = excerpt(p, m[0])
-			o.Dates = append(o.Dates, label+" · "+where)
-			if len(o.Dates) == 8 {
-				break
-			}
-		}
+		dates.collect(p)
 	}
+	dates.publish(o)
 	if o.Category == "" {
 		o.Category, o.CategorySource = strings.ToUpper(strings.TrimPrefix(filepath.Ext(path), "."))+" document", "filename"
+	}
+}
+
+const dateLimit = 8
+
+type dateCandidate struct {
+	label string
+	quote fileparser.Passage
+}
+
+// Reserve room for explicit terms even after a page of historical dates.
+// Bound both the temporary selection and the citations retained on disk.
+type dateCandidates [3][]dateCandidate
+
+func (dates *dateCandidates) collect(p fileparser.Passage) {
+	for _, m := range awayDate.FindAllStringSubmatchIndex(p.Text, -1) {
+		label := p.Text[m[0]:m[1]]
+		priority := 0
+		if m[0] == m[2] {
+			priority = 2
+		} else if strings.HasPrefix(strings.ToLower(label), "issued") || strings.HasPrefix(strings.ToLower(label), "dated") {
+			priority = 1
+		}
+		group := dates[priority]
+		if len(group) == dateLimit || !statedDate(p.Text[m[2]:m[3]]) {
+			continue
+		}
+		if !slices.ContainsFunc(group, func(d dateCandidate) bool { return d.label == label }) {
+			dates[priority] = append(group, dateCandidate{label, excerpt(p, m[0])})
+		}
+	}
+}
+
+func (dates dateCandidates) publish(o *Observation) {
+	for _, group := range dates {
+		for _, d := range group {
+			if len(o.Dates) == dateLimit {
+				return
+			}
+			where := fmt.Sprintf("passage %d", d.quote.Number)
+			if d.quote.Page != 0 {
+				where = fmt.Sprintf("page %d", d.quote.Page)
+			}
+			if d.quote.OCR {
+				where += " · OCR"
+			}
+			o.Understanding.Sources[fmt.Sprintf("date:%d", len(o.Dates))] = d.quote
+			o.Dates = append(o.Dates, d.label+" · "+where)
+		}
 	}
 }

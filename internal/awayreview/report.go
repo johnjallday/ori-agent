@@ -17,6 +17,7 @@ type Finding struct {
 	Modified    string            `json:"modified,omitempty"`
 	Arrival     string            `json:"arrival,omitempty"`
 	Related     string            `json:"related,omitempty"`
+	RelatedKind string            `json:"related_kind,omitempty"`
 	Matches     []Match           `json:"matches,omitempty"`
 	Corrections map[string]string `json:"corrections,omitempty"`
 	Contents    bool              `json:"contents,omitempty"`
@@ -25,6 +26,7 @@ type Finding struct {
 
 type record struct {
 	row     int64
+	version string
 	file    filesearch.AwayFile
 	run     string
 	finding Finding
@@ -33,11 +35,11 @@ type record struct {
 const recordColumns = `rowid,version,run,result,contents,reused`
 
 func (r *record) scan(row interface{ Scan(...any) error }) error {
-	var version, raw string
-	if err := row.Scan(&r.row, &version, &r.run, &raw, &r.finding.Contents, &r.finding.Reused); err != nil {
+	var raw string
+	if err := row.Scan(&r.row, &r.version, &r.run, &raw, &r.finding.Contents, &r.finding.Reused); err != nil {
 		return err
 	}
-	if err := json.Unmarshal([]byte(version), &r.file); err != nil {
+	if err := json.Unmarshal([]byte(r.version), &r.file); err != nil {
 		return err
 	}
 	return json.Unmarshal([]byte(raw), &r.finding.Observation)
@@ -115,7 +117,7 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 	if sel.Key == "downloads" && r.file.Downloaded > 0 {
 		d.Arrival = time.Unix(0, r.file.Downloaded).Format(time.RFC3339)
 	}
-	corrections, rejected, err := s.decisions(ctx, owner, sel.Proof, d)
+	corrections, rejected, err := s.decisions(ctx, owner, sel.Proof, r.version, d)
 	if err != nil {
 		return Finding{}, err
 	}
@@ -123,6 +125,7 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 	d.Matches, err = s.matches(ctx, owner, sel, root, r, rejected)
 	if len(d.Matches) != 0 {
 		d.Related = d.Matches[0].Path
+		d.RelatedKind = d.Matches[0].Kind
 	}
 	return d, err
 }

@@ -391,6 +391,12 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 			FOREIGN KEY(owner,scope,path,contents) REFERENCES away_files(owner,scope,path,contents) ON DELETE CASCADE,
 			FOREIGN KEY(owner,scope,peer,contents) REFERENCES away_files(owner,scope,path,contents) ON DELETE CASCADE);
 			CREATE INDEX IF NOT EXISTS away_peer ON away_decisions(owner,scope,contents,peer);
+			-- FK enforcement is connection-local. Also clean up on connections
+			-- opened after the initial PRAGMA, including global forget.
+			CREATE TRIGGER IF NOT EXISTS away_delete AFTER DELETE ON away_files BEGIN
+			 DELETE FROM away_decisions WHERE owner=OLD.owner AND scope=OLD.scope AND contents=OLD.contents
+			 AND (path=OLD.path OR peer=OLD.path);
+			END;
 			CREATE TRIGGER IF NOT EXISTS away_replace AFTER UPDATE OF version ON away_files
 			WHEN OLD.version<>NEW.version BEGIN
 			 DELETE FROM away_decisions WHERE owner=OLD.owner AND scope=OLD.scope AND contents=OLD.contents
