@@ -500,6 +500,32 @@ more word:
 
 A companion without this step finishes `wt done` as before and asks no builder.
 
+A map can land on its own branch. The line ``Lands on: `epic/<name>` ``, on a
+line of its own before the first PR section and naming the map's own name, marks
+it. Its PRs are then cut from `epic/<name>` and opened into it. `wt pr` arms
+GitHub's auto-merge on each one as a squash, and only when GitHub's rules for
+the epic require checks: `rules/branches/epic/<name>` lists a
+`required_status_checks` rule from an `active` ruleset. The ruleset is a
+person's to import, from `tasks/epic-ruleset.json` in the dev worktree. The
+tool arms auto-merge through the GraphQL mutation and never through
+`gh pr merge`, which merges at once when GitHub could merge the PR now.
+
+For a marked map, `wt map go <name>` stays in the foreground until one PR from
+the epic into `dev` is open. Nothing arms that PR, and a person merges it. A
+map without the line reads and runs as before. Ori owns three more things here:
+
+- the mark, and the marked map in the skill, byte for byte the same as
+  `internal/workspaceplan/testdata/devtools-pr-map-epic.md`, the map
+  `reading-list`;
+- the heading `Map checks failed`, which the prompt names when a PR's required
+  checks fail again after the one rerun. It is read from the builder's own
+  worktree, as `Map catch-up` is;
+- the rule that no other path arms auto-merge.
+  `TestOnlyWtPrArmsAutoMergeAndOnlyIntoAMarkedEpic` counts every mention.
+
+A companion that predates the mark reads a marked map as a map into `dev`, so
+mark a real map only once the companion that reads it is selected.
+
 Optional paired validation compares fixture bytes/hashes between exact candidate
 paths, and requires each named producer and consumer test to have run. It fails
 against a companion that carries no copy of the PR map or of the stopped

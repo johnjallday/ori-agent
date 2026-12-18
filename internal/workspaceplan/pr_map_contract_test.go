@@ -14,17 +14,31 @@ import (
 
 func prMapFixture(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", "devtools-pr-map.md"))
+	return readTestdata(t, "devtools-pr-map.md")
+}
+
+// epicPRMapFixture is the map `reading-list`, marked to land on its own branch.
+// A consumer saves it as tasks/map-reading-list.md, since the mark names the
+// map's own name and the file is where that name comes from.
+func epicPRMapFixture(t *testing.T) string {
+	t.Helper()
+	return readTestdata(t, "devtools-pr-map-epic.md")
+}
+
+func readTestdata(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name)) // #nosec G304 -- fixed test fixture names
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(data)
 }
 
-// prMapPart returns the skill's PR map part with its example cut out of the
-// rules. The example has "## " headings of its own, so the part ends at the
+// prMapPart returns the skill's PR map part with its examples cut out of the
+// rules: first the map into `dev`, then the map that lands on its own branch.
+// The examples have "## " headings of their own, so the part ends at the
 // section that follows it, not at the next heading.
-func prMapPart(t *testing.T) (rules, example string) {
+func prMapPart(t *testing.T) (rules string, examples []string) {
 	t.Helper()
 	_, part, ok := strings.Cut(taskPlanningProtocol(t), "\n## Part 3: PR map\n")
 	if !ok {
@@ -34,23 +48,43 @@ func prMapPart(t *testing.T) (rules, example string) {
 	if !ok {
 		t.Fatal("the PR map part no longer ends before the companion assessment")
 	}
-	before, rest, ok := strings.Cut(part, "```markdown\n")
-	if !ok {
-		t.Fatal("the PR map part has no example")
+	var prose []string
+	for {
+		before, rest, ok := strings.Cut(part, "```markdown\n")
+		if !ok {
+			prose = append(prose, part)
+			break
+		}
+		example, after, ok := strings.Cut(rest, "```\n")
+		if !ok {
+			t.Fatal("a PR map example is not closed")
+		}
+		prose = append(prose, before)
+		examples = append(examples, example)
+		part = after
 	}
-	example, after, ok := strings.Cut(rest, "```\n")
-	if !ok {
-		t.Fatal("the PR map example is not closed")
+	if len(examples) != 2 {
+		t.Fatalf("want two PR map examples, the map into `dev` and the map that lands on its own branch, got %d", len(examples))
 	}
-	return strings.Join(strings.Fields(before+after), " "), example
+	return strings.Join(strings.Fields(strings.Join(prose, "\n")), " "), examples
 }
 
 // A planner copies the skill's example and the companion tests the fixture, so
 // the two are the same bytes.
 func TestPRMapExampleInTheSkillIsTheDevtoolsFixture(t *testing.T) {
-	_, example := prMapPart(t)
-	if want := prMapFixture(t); example != want {
-		t.Fatalf("the skill's PR map example and testdata/devtools-pr-map.md drifted apart; change both, then tell the companion owner which line changed\nskill:\n%s\nfixture:\n%s", example, want)
+	_, examples := prMapPart(t)
+	if want := prMapFixture(t); examples[0] != want {
+		t.Fatalf("the skill's PR map example and testdata/devtools-pr-map.md drifted apart; change both, then tell the companion owner which line changed\nskill:\n%s\nfixture:\n%s", examples[0], want)
+	}
+}
+
+// The marked map is a second example and a second fixture, read by the same
+// consumer, so a map that lands on its own branch is copied and tested from the
+// same bytes too.
+func TestEpicPRMapExampleInTheSkillIsTheDevtoolsFixture(t *testing.T) {
+	_, examples := prMapPart(t)
+	if want := epicPRMapFixture(t); examples[1] != want {
+		t.Fatalf("the skill's marked PR map example and testdata/devtools-pr-map-epic.md drifted apart; change both, then tell the companion owner which line changed\nskill:\n%s\nfixture:\n%s", examples[1], want)
 	}
 }
 
@@ -75,8 +109,9 @@ func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
 		// `wt map go` would otherwise be read as showing a map of that name.
 		"A map cannot be named `go` or `next`",
 		"never write progress into the map",
-		// `wt map` asks one repository about PRs into one branch.
-		"Every PR in a map is an Ori PR into `dev`",
+		// `wt map` asks one repository about PRs into one branch: `dev`, or the
+		// map's own epic.
+		"Every PR in a map is an Ori PR, into `dev` or, in a map that lands on its own branch, into that map's epic.",
 		"Work that merges in another repository gets no section",
 		// The four lines `wt map` reads. Each of these phrases is one it refuses
 		// a map over, so a reworded rule sends planners into that refusal.
@@ -115,16 +150,69 @@ func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
 // merged, PR 2 is free and PR 3 is held by PR 2 over one shared file.
 func TestPRMapFixtureCoversEveryFormOfALineDevtoolsRead(t *testing.T) {
 	fixture := prMapFixture(t)
+	checkPRMapEntries(t, "testdata/devtools-pr-map.md", fixture, map[string]prMapEntry{
+		"1": {needs: "nothing.", touches: "`internal/readinglist/store.go`"},
+		"2": {needs: "PR 1.", touches: "`internal/readinglist/store.go`, `internal/readinglist/routes.go`"},
+		"3": {needs: "PR 1.", touches: "`internal/readinglist/routes.go`"},
+		"4": {needs: "PR 2, PR 3. Also a mail account on the test Mac, which no PR can add.", touches: "nothing shared"},
+	})
+	// A section that is not a PR proves the reader skips it.
+	if !strings.Contains(fixture, "\n## Order\n") {
+		t.Error("the fixture lost its section that is not a PR")
+	}
+	// A map without the mark is a map into `dev`, and the fixture proves it.
+	if strings.Contains(strings.ToLower(fixture), "lands on") {
+		t.Error("the map into `dev` must carry no `Lands on:` line")
+	}
+}
+
+// The marked fixture has to keep the case the acceptance run is built on: PR 2
+// needs PR 1, both do real work in one file, and the mark sits on a line of its
+// own before the first PR, naming the map's own branch.
+func TestEpicPRMapFixtureMarksItsOwnBranch(t *testing.T) {
+	fixture := epicPRMapFixture(t)
+	checkPRMapEntries(t, "testdata/devtools-pr-map-epic.md", fixture, map[string]prMapEntry{
+		"1": {needs: "nothing.", touches: "`internal/readinglist/store.go`"},
+		"2": {needs: "PR 1.", touches: "`internal/readinglist/store.go`, `internal/readinglist/routes.go`"},
+	})
+
+	mark, firstPR := -1, -1
+	for i, line := range strings.Split(fixture, "\n") {
+		if strings.Contains(strings.ToLower(line), "lands on") {
+			if mark >= 0 {
+				t.Errorf("the mark appears twice: line %d", i+1)
+			}
+			mark = i
+			// The whole line is the mark: the map's own name, `reading-list`,
+			// in backticks, with nothing after it.
+			if line != "Lands on: `epic/reading-list`" {
+				t.Errorf("want the line exactly as the skill gives it, got %q", line)
+			}
+		}
+		if strings.HasPrefix(line, "## PR ") && firstPR < 0 {
+			firstPR = i
+		}
+	}
+	if mark < 0 || firstPR < 0 || mark > firstPR {
+		t.Errorf("want the mark before the first PR section, got the mark at %d and the first PR at %d", mark, firstPR)
+	}
+}
+
+type prMapEntry struct {
+	needs, touches string
+	labels         []string
+}
+
+// checkPRMapEntries reads the PR sections of a map the way the skill states
+// the lines `wt map` reads, and compares each PR's Needs and Touches.
+func checkPRMapEntries(t *testing.T, name, fixture string, want map[string]prMapEntry) {
+	t.Helper()
 	heading := regexp.MustCompile(`^## PR ([1-9][0-9]*)\. \S.*$`)
 	feature := regexp.MustCompile("^Feature: `[a-z0-9][a-z0-9-]{0,79}`$")
 
-	type entry struct {
-		needs, touches string
-		labels         []string
-	}
-	entries := map[string]*entry{}
+	entries := map[string]*prMapEntry{}
 	features := map[string]bool{}
-	var current *entry
+	var current *prMapEntry
 	lines := strings.Split(fixture, "\n")
 	for i, line := range lines {
 		if strings.HasPrefix(line, "## ") {
@@ -134,14 +222,14 @@ func TestPRMapFixtureCoversEveryFormOfALineDevtoolsRead(t *testing.T) {
 				continue
 			}
 			if entries[match[1]] != nil {
-				t.Errorf("PR %s appears twice", match[1])
+				t.Errorf("%s: PR %s appears twice", name, match[1])
 			}
 			if slug := lines[i+1]; !feature.MatchString(slug) || features[slug] {
-				t.Errorf("PR %s: want its own feature line directly under the heading, got %q", match[1], slug)
+				t.Errorf("%s: PR %s: want its own feature line directly under the heading, got %q", name, match[1], slug)
 			} else {
 				features[slug] = true
 			}
-			current = &entry{}
+			current = &prMapEntry{}
 			entries[match[1]] = current
 			continue
 		}
@@ -158,30 +246,21 @@ func TestPRMapFixtureCoversEveryFormOfALineDevtoolsRead(t *testing.T) {
 		}
 	}
 
-	for number, want := range map[string]entry{
-		"1": {needs: "nothing.", touches: "`internal/readinglist/store.go`"},
-		"2": {needs: "PR 1.", touches: "`internal/readinglist/store.go`, `internal/readinglist/routes.go`"},
-		"3": {needs: "PR 1.", touches: "`internal/readinglist/routes.go`"},
-		"4": {needs: "PR 2, PR 3. Also a mail account on the test Mac, which no PR can add.", touches: "nothing shared"},
-	} {
+	for number, want := range want {
 		got := entries[number]
 		if got == nil {
-			t.Errorf("the fixture lost PR %s", number)
+			t.Errorf("%s lost PR %s", name, number)
 			continue
 		}
 		if got.needs != want.needs || got.touches != want.touches {
-			t.Errorf("PR %s: got Needs %q and Touches %q, want %q and %q", number, got.needs, got.touches, want.needs, want.touches)
+			t.Errorf("%s: PR %s: got Needs %q and Touches %q, want %q and %q", name, number, got.needs, got.touches, want.needs, want.touches)
 		}
 		if labels := strings.Join(got.labels, ", "); labels != "You get, In, Out, Check, Needs, Touches" {
-			t.Errorf("PR %s: lines are %s", number, labels)
+			t.Errorf("%s: PR %s: lines are %s", name, number, labels)
 		}
 	}
-	if len(entries) != 4 {
-		t.Errorf("want 4 PRs in the fixture, got %d", len(entries))
-	}
-	// A section that is not a PR proves the reader skips it.
-	if !strings.Contains(fixture, "\n## Order\n") {
-		t.Error("the fixture lost its section that is not a PR")
+	if len(entries) != len(want) {
+		t.Errorf("want %d PRs in %s, got %d", len(want), name, len(entries))
 	}
 }
 
@@ -245,7 +324,17 @@ func TestMapPlanningModePlansOnePRWithoutAPersonAndStartsNothing(t *testing.T) {
 		"names the map file, the PR number and the feature",
 		"that is the `Go` for this task list: do not present it or wait for approval. Nobody is there to answer, so ask nothing",
 		"Find the PR's entry by its feature, not by its number",
+		// An epic map's planner reads the code its PR will be cut from, and
+		// still writes its task list where `wt start` copies it from.
+		"The code is in `ori-agent-dev`. A map that lands on its own branch is the exception: " +
+			"read the code in the checkout of its epic that your prompt names, which holds the PRs of the map that have merged. Write nothing there.",
 		"`tasks/tasks-<feature>.md`, under the entry's feature name",
+		// The companion classifies a checkbox line by these words: without
+		// them an unattended agent would take GitHub's merge as its own step.
+		"In a map that lands on its own branch, the opening paragraph says the PR goes into `epic/<name>`, not `dev`. " +
+			"The merge's checkbox line reads `Merge: GitHub squash-merges the open PR into epic/<name> once its required checks pass`, " +
+			"and the line under it says that `wt map go` finishes it, or a person runs `wt done <feature>`, and that it is not an agent step. " +
+			"Keep \"squash-merges\" and \"open PR\" on the checkbox line",
 		"There is no PRD and no Issue",
 		"never `worktree-only`",
 		"Do not edit the map",
@@ -319,32 +408,182 @@ func skillHeadings(t *testing.T) []string {
 	return headings
 }
 
-// mapCatchUp returns the section a builder that is behind a merge is sent to
-// by its heading, with line wrapping flattened.
-func mapCatchUp(t *testing.T) string {
+// promptedSection returns a "### " section a prompt sends a builder to by its
+// heading, up to the next heading, with line wrapping flattened.
+func promptedSection(t *testing.T, heading string) string {
 	t.Helper()
-	_, section, ok := strings.Cut(taskPlanningProtocol(t), "\n### Map catch-up\n")
+	_, section, ok := strings.Cut(taskPlanningProtocol(t), "\n### "+heading+"\n")
 	if !ok {
-		t.Fatal("the planning skill lost the heading the catch-up prompt names")
+		t.Fatalf("the planning skill lost the heading %q that a prompt names", heading)
 	}
 	section, _, _ = strings.Cut(section, "\n## ")
 	section, _, _ = strings.Cut(section, "\n### ")
 	return strings.Join(strings.Fields(section), " ")
 }
 
+// mapCatchUp returns the section a builder that is behind a merge is sent to.
+func mapCatchUp(t *testing.T) string {
+	t.Helper()
+	return promptedSection(t, "Map catch-up")
+}
+
 // The companion names `Map catch-up` in its prompt and, before it sends one,
 // looks for that heading in the builder's own worktree. It finds headings the
 // way this does, so the words must be a heading of their own, once, outside
-// every example.
+// every example. `Map checks failed` is sent and looked for the same way.
 func TestMapCatchUpIsAHeadingTheCompanionFinds(t *testing.T) {
+	requireHeadingOnce(t, "Map catch-up")
+}
+
+func TestMapChecksFailedIsAHeadingTheCompanionFinds(t *testing.T) {
+	requireHeadingOnce(t, "Map checks failed")
+}
+
+func requireHeadingOnce(t *testing.T, words string) {
+	t.Helper()
 	found := 0
 	for _, heading := range skillHeadings(t) {
-		if heading == "Map catch-up" {
+		if heading == words {
 			found++
 		}
 	}
 	if found != 1 {
-		t.Fatalf("want the heading `Map catch-up` once outside code blocks, found it %d times", found)
+		t.Fatalf("want the heading `%s` once outside code blocks, found it %d times", words, found)
+	}
+}
+
+// branchRewrites are the words no prompted section may use outside the one
+// sentence that forbids them: a stop must leave the branch as it was, and the
+// stash is shared by every worktree.
+var branchRewrites = []string{"rebase", "reset", "force", "+HEAD", "push -f", "git pull", "stash"}
+
+// A builder whose PR into the epic failed its checks twice gets one prompt,
+// with nobody watching and auto-merge armed: whatever it pushes can merge
+// without a person. So it fixes only its own change, never makes a check
+// easier to pass, and leaves reruns, auto-merge and the merge alone. Rules that
+// only hold as a whole are pinned as a whole.
+func TestMapChecksFailedFixesInsideThePRAndNeverWeakensACheck(t *testing.T) {
+	section := promptedSection(t, "Map checks failed")
+	for _, required := range []string{
+		"`wt map go <name>` sends a builder here with one prompt, only in a map that lands on its own branch.",
+		"It does so when a required check failed on the builder's open PR into `epic/<name>`, the command reran the failed jobs once, and they failed again on the same commit.",
+		// What the prompt carries: names and paths, and the checks by name.
+		"The prompt names this heading, your worktree, the map file, your feature, the pull request and the failed checks. " +
+			"It comes at most once for each commit at the head of your branch.",
+		"Auto-merge stays armed: when the checks pass on a commit you push, GitHub merges the PR, and the map goes on.",
+		"Fix it, then go back to what you were doing before the prompt",
+		"Start from a clean worktree, as in _Map catch-up_.",
+		"Read the failed jobs, for example with `gh run view <run> --log-failed`, and find what failed and why.",
+		"Fix it inside the PR's scope, and rerun the checks for the files you changed (_Validation cadence_).",
+		// The PR is open, so the push goes to its own branch only.
+		"Commit the fix and push it with `git push origin HEAD`, which pushes this branch to its own name only.",
+		"Add a findings entry: the failed checks, the cause, the fix, and the checks you ran with their counts.",
+		"Never weaken or skip a check to get past it: do not change a workflow, skip or delete a test, or loosen an assertion or a time limit.",
+		// One rerun per commit is the command's, and the merge is GitHub's.
+		"Do not rerun jobs, turn auto-merge on or off, merge, or edit the open PR on GitHub: those belong to the command and to a person.",
+		"Stop in any of these cases: " +
+			"- the worktree holds uncommitted work that does not complete a group; " +
+			"- the failure lies outside your change, such as a flaky test, a runner that never started, or a failure the epic already had; " +
+			"- the fix would change what your feature does, or reach outside the PR's scope; " +
+			"- you cannot make the checks pass; " +
+			"- the push is refused. " +
+			"To stop, push nothing, and say in one sentence, in your reply and in the findings log, what a person has to settle. " +
+			"The map waits at your PR for a person, and nothing asks you again about the same commit.",
+		"Do not edit the map, and do not run `wt map go`, `wt start`, `wt pr` or `wt done`.",
+	} {
+		if !strings.Contains(section, required) {
+			t.Errorf("map checks failed is missing %q", required)
+		}
+	}
+	rest := strings.Replace(section, "Never rebase, reset or force-push", "", 1)
+	for _, forbidden := range append([]string{"--no-verify", "--skip-checks", "gh run rerun", "gh pr merge", "--admin", "t.Skip"}, branchRewrites...) {
+		if strings.Contains(rest, forbidden) {
+			t.Errorf("map checks failed tells a builder about %q outside the sentence that forbids it", forbidden)
+		}
+	}
+}
+
+// A marked map changes who merges: GitHub into the epic, a person into `dev`.
+// The rules say how a person marks a map, what `wt map` refuses, and what the
+// one yes to `wt map go` then covers, so the wording a planner copies and the
+// behavior a person agrees to are pinned together.
+func TestPRMapRulesSayHowAMapLandsOnItsOwnBranch(t *testing.T) {
+	rules, _ := prMapPart(t)
+	for _, required := range []string{
+		"A map can land on its own branch. Use it for work a person wants to review as one. " +
+			"GitHub merges the map's PRs into the epic, and a person merges the epic into `dev`.",
+		// The mark is a line `wt map` reads, so its wording is part of the shape.
+		"Mark the map with the line ``Lands on: `epic/<name>` `` on a line of its own, before the first PR section, " +
+			"where `<name>` is the map's own name, as in `tasks/map-<name>.md`.",
+		"`wt map` reads that line too: a near miss, or another name, refuses the map. " +
+			"A map without the line lands on `dev`, and nothing above changes for it.",
+		"(`internal/workspaceplan/testdata/devtools-pr-map-epic.md`), so change the two together",
+		"For a marked map, the one yes to `wt map go <name>` covers the whole map, and the command stays in the foreground until the final PR is open",
+		"It creates `epic/<name>` from `dev` when it is missing, and keeps a checkout of the epic that nobody works in, where planners read the code.",
+		// Without a rule that makes the epic wait, arming would merge at once.
+		"Each PR is planned against the epic, cut from it and opened into it. " +
+			"`wt pr` arms GitHub's auto-merge on it as a squash, and only when GitHub's rules for the epic make it wait for the required checks. " +
+			"A PR of a marked map is never cut from `dev` or opened into it.",
+		"When a PR merges into the epic, the command finishes it as `wt done` would, asks the PRs now behind it to catch up (_Map catch-up_), " +
+			"takes in `dev` through a PR of its own, and plans and starts what was freed.",
+		"When a required check fails, it reruns the failed jobs once. If they fail again on the same commit, it asks the builder once (_Map checks failed_). " +
+			"Then the map waits at that PR for a person.",
+		// The one PR into `dev` stays a person's merge.
+		"Once every PR has merged into the epic, it opens one PR from the epic into `dev`, which names each PR of the map. " +
+			"Nothing arms it: a person reviews the whole map there and merges it.",
+		// No timer and no background job: the map moves only in a person's terminal.
+		"Ctrl-C ends the wait, and the same command goes on from there. The map moves only while the command runs.",
+	} {
+		if !strings.Contains(rules, required) {
+			t.Errorf("the PR map rules are missing %q", required)
+		}
+	}
+}
+
+// Nothing but `wt pr` arms auto-merge, and only on a PR into a marked map's
+// epic. Every mention of auto-merge in the protocol is pinned, so a new one, such
+// as an instruction to arm a PR into `dev`, fails here and has to be read
+// against that one exception.
+func TestOnlyWtPrArmsAutoMergeAndOnlyIntoAMarkedEpic(t *testing.T) {
+	commits := protocolSection(t, "Commits, PRs, and epics")
+	for _, required := range []string{
+		"Never enable auto-merge, run `gh pr merge`, run `devops.sh merge`, or push to `dev`.",
+		"The one exception: on a PR into the epic of a map marked to land there (_Part 3: PR map_), `wt pr` itself arms auto-merge, " +
+			"and GitHub merges the PR once its required checks pass. " +
+			"Nothing arms auto-merge on a PR into `dev`, and a builder never arms, merges or reruns anything itself.",
+		"A PR map can land on its own epic this way (_Part 3: PR map_).",
+	} {
+		if !strings.Contains(commits, required) {
+			t.Errorf("commits, PRs, and epics is missing %q", required)
+		}
+	}
+	execution := protocolSection(t, "Continuous execution")
+	if want := "Opening the PR authorizes nothing else: no auto-merge beyond what `wt pr` arms itself on a PR into a marked map's epic"; !strings.Contains(execution, want) {
+		t.Errorf("the PR readiness gate is missing %q", want)
+	}
+	bindings := protocolSection(t, "Ori bindings")
+	if want := "PR: `wt pr [feature]`, targeting `dev`, or the epic of a map that lands on its own branch"; !strings.Contains(bindings, want) {
+		t.Errorf("the Ori bindings are missing %q", want)
+	}
+
+	flat := strings.Join(strings.Fields(taskPlanningProtocol(t)), " ")
+	// Each line is one mention: where it is, and why it may be there.
+	mentions := []string{
+		"Never enable auto-merge",                       // the rule
+		"`wt pr` itself arms auto-merge",                // its one exception
+		"Nothing arms auto-merge on a PR into `dev`",    // the exception's limit
+		"no auto-merge beyond what `wt pr` arms itself", // the readiness gate
+		"`wt pr` arms GitHub's auto-merge on it",        // the marked map in Part 3
+		"Auto-merge stays armed",                        // map checks failed
+		"turn auto-merge on or off",                     // map checks failed
+	}
+	for _, mention := range mentions {
+		if !strings.Contains(flat, mention) {
+			t.Errorf("the protocol lost the mention %q", mention)
+		}
+	}
+	if got := strings.Count(strings.ToLower(flat), "auto-merge"); got != len(mentions) {
+		t.Errorf("the protocol mentions auto-merge %d times, want %d; read the new one against the one exception, then pin it here", got, len(mentions))
 	}
 }
 
@@ -356,7 +595,8 @@ func TestMapCatchUpMergesDevInAndStopsForAPerson(t *testing.T) {
 	section := mapCatchUp(t)
 	for _, required := range []string{
 		"`wt map go <name>`, or the step after `wt done`, sends a builder here with one prompt.",
-		"when another PR of the builder's map has merged into `dev` over a file both PRs list in **Touches**, and this PR's branch does not hold that merge",
+		"when another PR of the builder's map has merged into the map's base over a file both PRs list in **Touches**, and this PR's branch does not hold that merge. " +
+			"The base is `dev`, or `epic/<name>` when the map has the line ``Lands on: `epic/<name>` `` (_Part 3: PR map_).",
 		// What the prompt carries: names and paths, never text from the map.
 		"The prompt names this heading, your worktree, the map file, your feature, and each merged PR with the files you share. It comes once for each merge.",
 		"The tool never merges, pushes or otherwise changes your branch.",
@@ -369,9 +609,12 @@ func TestMapCatchUpMergesDevInAndStopsForAPerson(t *testing.T) {
 			"Any other uncommitted work is a reason to stop.",
 		// --no-commit alone cannot stop a fast-forward, after which there is
 		// nothing to abort.
-		"Run `git fetch origin dev`, then `git merge --no-ff --no-commit origin/dev`. " +
+		"Run `git fetch origin <base>`, then `git merge --no-ff --no-commit origin/<base>`, with the map's base: `dev`, or `epic/<name>`. " +
 			"That way nothing is committed, and the branch does not move until you commit. " +
-			"Never rebase, reset or force-push: every commit already on the branch stays as it is.",
+			"Never rebase, reset or force-push: every commit already on the branch stays as it is. " +
+			// The epic takes in `dev` through a PR of its own; a branch of the map
+			// that merged dev itself would carry dev's commits into the epic twice.
+			"Never merge `origin/dev` into a branch of a map that lands on its own branch: the epic takes in `dev` itself.",
 		"Resolve each conflict so that both the merged PR's change and your feature hold.",
 		"Rerun the checks for the files your branch changes and for every file a conflict touched (_Validation cadence_). " +
 			"Fix what the merge broke inside the merge itself.",
@@ -400,7 +643,7 @@ func TestMapCatchUpMergesDevInAndStopsForAPerson(t *testing.T) {
 	// forbids them, no word may send a builder to rewrite the branch or touch
 	// the stash every worktree shares, so an added "or rebase instead" fails.
 	rest := strings.Replace(section, "Never rebase, reset or force-push", "", 1)
-	for _, forbidden := range []string{"rebase", "reset", "force", "+HEAD", "push -f", "git pull", "stash"} {
+	for _, forbidden := range branchRewrites {
 		if strings.Contains(rest, forbidden) {
 			t.Errorf("map catch-up tells a builder about %q outside the sentence that forbids it", forbidden)
 		}
@@ -418,7 +661,8 @@ func TestPRMapMovesOnlyWhenAPersonFinishesAMerge(t *testing.T) {
 			"Then it plans and starts what was freed, as `wt map go <name>` does. " +
 			"No, or no terminal, changes nothing and prints `wt map go <name>`. " +
 			"After a merge finished any other way, `wt map go <name>` does the same by hand. " +
-			"Nothing moves a map without one of those commands, and the merge itself stays a person's.",
+			"Nothing moves a map without one of those commands, and the merge itself stays a person's. " +
+			"A map that lands on its own branch is the one exception: there GitHub merges each PR into the epic, and the command moves the map while it runs (below).",
 		// `next` stays a name no map can have.
 		"`next` stays reserved, though there is no `wt map next`",
 	} {
