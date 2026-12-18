@@ -30,6 +30,7 @@ func healthFixture(t *testing.T) (connectionGrantHealth, *vault.Store, string) {
 
 // The reported bug: the grant references a credential the vault no longer has.
 func TestGmailGrantHealth_MissingCredentialNeedsReconnect(t *testing.T) {
+	t.Parallel()
 	health, _, _ := healthFixture(t)
 
 	got, ok := health.LiveHealth(connections.ProductGmail, "acct-that-never-existed")
@@ -44,6 +45,7 @@ func TestGmailGrantHealth_MissingCredentialNeedsReconnect(t *testing.T) {
 // A healthy credential keeps the stored health — reconciliation must not
 // downgrade a working connection.
 func TestGmailGrantHealth_PresentCredentialKeepsStoredHealth(t *testing.T) {
+	t.Parallel()
 	health, store, vaultID := healthFixture(t)
 	account := createAccount(t, store, vault.EmailAccountInput{
 		VaultID: vaultID, EmailAddress: "me@example.com", Source: googleConnectionEmailSource,
@@ -58,6 +60,7 @@ func TestGmailGrantHealth_PresentCredentialKeepsStoredHealth(t *testing.T) {
 // The credential is fine; only the vault is closed. Reporting reconnect here
 // would send the user through a Google reauthorization they do not need.
 func TestGmailGrantHealth_LockedVaultIsNotAReconnect(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	health, store, vaultID := healthFixture(t)
 	account := createAccount(t, store, vault.EmailAccountInput{
@@ -87,6 +90,7 @@ func TestGmailGrantHealth_AbstainsWithoutAVaultStore(t *testing.T) {
 // The link path is the symptom the user hits. A dangling credential must be a
 // typed, actionable conflict — not an opaque failure.
 func TestLinkGmailToWorkspace_DanglingCredentialIsTyped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sink, _, vaultID := sinkFixture(t)
 

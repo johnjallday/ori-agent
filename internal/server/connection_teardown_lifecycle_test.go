@@ -47,6 +47,7 @@ func seedConnectionWithGmail(t *testing.T, b *ServerBuilder, credentialRef, vaul
 // FR 73, 74: the shared authoritative credential survives a workspace unlink,
 // because every other workspace — and the account itself — still needs it.
 func TestUnlinkGmail_KeepsTheSharedCredential(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	teardown, b, store, workspaces := teardownFixture(t)
 	vaultID := vaultIDOf(t, store)
@@ -79,6 +80,7 @@ func TestUnlinkGmail_KeepsTheSharedCredential(t *testing.T) {
 
 // A workspace-only legacy copy that nothing else references IS cleaned up.
 func TestUnlinkGmail_RemovesAnUnreferencedWorkspaceCopy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	teardown, b, store, workspaces := teardownFixture(t)
 	vaultID := vaultIDOf(t, store)
@@ -108,6 +110,7 @@ func TestUnlinkGmail_RemovesAnUnreferencedWorkspaceCopy(t *testing.T) {
 // The binding is removed BEFORE any deletion is considered, so no ordering can
 // leave a binding pointing at a removed credential (FR 77).
 func TestUnlinkGmail_NeverLeavesAnOrphanedBinding(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	teardown, b, store, workspaces := teardownFixture(t)
 	vaultID := vaultIDOf(t, store)
@@ -139,6 +142,7 @@ func TestUnlinkGmail_NeverLeavesAnOrphanedBinding(t *testing.T) {
 
 // Unlinking Gmail must leave a workspace's unrelated MCP bindings alone.
 func TestUnlinkGmail_LeavesOtherBindingsAlone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	teardown, b, store, workspaces := teardownFixture(t)
 	vaultID := vaultIDOf(t, store)
@@ -180,6 +184,7 @@ func TestUnlinkGmail_LeavesOtherBindingsAlone(t *testing.T) {
 
 // FR 75, 76: disconnecting Gmail removes its credential and nothing else.
 func TestDisconnectGmail_IsProductScoped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	teardown, b, store, _ := teardownFixture(t)
 	vaultID := vaultIDOf(t, store)
@@ -212,6 +217,7 @@ func TestDisconnectGmail_IsProductScoped(t *testing.T) {
 // Repeating a teardown must stay safe — a half-completed disconnect is resumed,
 // not compounded.
 func TestTeardown_IsRepeatable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	teardown, b, store, workspaces := teardownFixture(t)
 	vaultID := vaultIDOf(t, store)

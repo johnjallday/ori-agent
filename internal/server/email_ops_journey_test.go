@@ -85,6 +85,7 @@ func (f *journeyFixture) emailOpsWithRoster(t *testing.T) *workspace.Workspace {
 
 // FR 87: the complete path, asserted at each hop.
 func TestJourney_ConnectedIdentityToInboxRead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newJourneyFixture(t)
 	ws := f.emailOpsWithRoster(t)
@@ -156,6 +157,7 @@ func TestJourney_ConnectedIdentityToInboxRead(t *testing.T) {
 // FR 90, the hard regression: nothing in a linked Email Ops workspace may look
 // up, launch, or fail on a `gmail` MCP server.
 func TestJourney_NoGmailMCPServerIsEverRequested(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newJourneyFixture(t)
 	ws := f.emailOpsWithRoster(t)
@@ -214,6 +216,7 @@ func TestJourney_NoGmailMCPServerIsEverRequested(t *testing.T) {
 // FR 89: repairing a blocker does not execute anything. The user's explicit
 // action is what starts work.
 func TestJourney_RepairDoesNotExecuteTheTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newJourneyFixture(t)
 	ws := f.emailOpsWithRoster(t)
@@ -285,6 +288,7 @@ func TestJourney_QuotaFailureStopsAndBlamesTheProvider(t *testing.T) {
 
 // FR 19, 20, 91: nothing token-bearing may reach a browser-facing surface.
 func TestJourney_NoSurfaceLeaksCredentialMaterial(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newJourneyFixture(t)
 	ws := f.emailOpsWithRoster(t)

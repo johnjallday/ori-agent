@@ -49,13 +49,6 @@ func TestBackupRecoveryUnavailableCompositionRegistersHonestEndpoint(t *testing.
 func TestBackupRecoveryServerCompositionWithoutToolAndRetryableClose(t *testing.T) {
 	isolateServerBuildEnv(t)
 	t.Setenv("WORKSPACE_DIR", filepath.Join(t.TempDir(), "workspaces"))
-	t.Setenv("ORI_BACKUP_RESTIC_EXECUTABLE", "")
-	t.Setenv("ORI_DISABLE_NATIVE_SECRET_STORE", "1")
-	for _, key := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GROK_API_KEY"} {
-		t.Setenv(key, "")
-	}
-	t.Setenv("CODEX_HOME", t.TempDir())
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	manager := config.NewManagerWithSecretStore(filepath.Join(config.DefaultDataDir(), "settings.json"), vault.NewMemorySecretStore())
 	if err := manager.Load(); err != nil {
 		t.Fatal(err)
@@ -65,16 +58,7 @@ func TestBackupRecoveryServerCompositionWithoutToolAndRetryableClose(t *testing.
 		t.Fatal(err)
 	}
 	builder.WithConfigManager(manager).WithDesktopOpener(discardDesktopOpener{})
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		srv.Shutdown()
-		if err := builder.sessionStore.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	srv := buildFixtureServer(t, builder)
 	if builder.backupRecoveryService == nil || srv.backupRecoveryService != builder.backupRecoveryService || srv.Handlers.BackupRecovery == nil || builder.setupWizardService == nil {
 		t.Fatal("incomplete startup composition")
 	}

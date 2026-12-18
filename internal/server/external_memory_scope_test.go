@@ -24,8 +24,9 @@ func TestExternalMemoryReachesTheHiredAssistantAndNoTaskRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEX_HOME", root)
-	builder, handler := newDailyBriefTestServer(t)
+	builder, handler := newDailyBriefTestServerWithHome(t, "", func(*ServerBuilder) {
+		t.Setenv("CODEX_HOME", root)
+	})
 	ctx := context.Background()
 	post := func(path string, body []byte, want int) {
 		t.Helper()

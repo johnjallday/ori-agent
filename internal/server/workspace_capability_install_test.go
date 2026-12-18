@@ -11,7 +11,7 @@ import (
 )
 
 func TestIncompleteFilingIsInertWithoutManager(t *testing.T) {
-	b := newBuiltTestBuilder(t)
+	b := newBuiltTestBuilder(t, "")
 	const id = "ws-capability-slice"
 	ws := &workspace.Workspace{ID: id, Name: "Research Notes", FolderSlug: "research-notes", OwnerUserID: "local", Status: workspace.StatusActive, CreatedAt: time.Now(), UpdatedAt: time.Now(), Tasks: []workspace.Task{{ID: "task-1", Description: "Pre-existing task", Status: workspace.TaskStatusPending}}}
 	if _, err := ws.AddInstalledCapability(workspace.InstalledCapability{ID: workspace.CapabilityFileJanitor, Version: 1, Source: workspace.InstallSourceInPlace}); err != nil {

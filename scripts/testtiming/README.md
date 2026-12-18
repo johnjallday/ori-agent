@@ -312,6 +312,95 @@ only). Compile-only warm-ups took 37.77 → 30.42, 48.33 → 23.18 and 41.66 →
 20.85 seconds respectively. Shared-host load varied; individual samples waited
 up to 8,250 seconds in the queue. These are not end-to-end or hosted CI gains.
 
+### Server fixture costs after #1116
+
+On the merged `2717d6855` baseline, a fresh `internal/server` run (Darwin
+arm64, Go 1.27.5, seed 911, flags above) took 847.59 s. Of 348 successful
+server initializations, 221 came from draft tests, 56 from other daily brief
+users and 50 from the route helpers. Their top-level tests took about 517,
+90 and 61 s respectively, **including** the work after startup. Count each
+parent once; draft calls through daily brief, not the other way around.
+
+In a separate six-test probe, timestamping fixture setup, the existing
+`Database initialized` / `Server initialized successfully` events and cleanup
+showed where to start. After the one-time schema build, a fresh ordinary root
+cost 115–121 ms to prepare: it opened a clone, checkpointed, closed and copied
+it, only for the builder to reopen it. Another 0.32–0.34 s got to the builder's
+session database and 0.35–0.43 s from there to the initialization log. The
+legacy route check then took 20 ms to reach cleanup; the draft save took
+337 ms to hire and build HQ and 302 ms more to reach cleanup. Shutdown and
+store closure took 5–11 ms. These are local phase samples, not a CI estimate.
+
+A full build uses relative paths (`settings.json`, `app_state.json`,
+`session_files`), HOME, operator overrides and a process-wide memory observer.
+A clone alone cannot make it parallel-safe. Keep these builds and reset,
+startup and recovery checks serial; look for independent store-backed handlers
+and services instead.
+
+### Why server builders still run in one process
+
+After the fixture changes (`4de5024b0`), a local probe used the same
+race/atomic server test binary for eight expensive builder tests, once in
+one process and once as two concurrent groups of four with separate sandbox
+roots. Seeds 951–953, alternating order, same machine as above. Wall seconds
+through the **last** exit, including sandbox setup and cleanup but not linking:
+60.50 (55.71–87.05) vs 32.63 (30.91–32.92), median (range). This is a subset,
+not a package or hosted speedup. All three pairs reproduced the 35 test and
+subtest outcomes and the union of 2,593 covered ranges.
+
+The existing gate verifies **packages**, not groups. Feeding just one successful
+half to `unit-shards.py record` satisfied the package list; concatenating both
+was rejected as a duplicate. The profiles also overlapped on 2,054 covered
+ranges. Joining them safely would require enforcing a complete, disjoint test
+assignment, checking every child exit and cancellation and combining atomic
+counts before reporting one result. Don't weaken the gate or hand-maintain
+filters for that tradeoff. Keep one `go test` package result, with Go scheduling
+only the independently owned fixtures concurrently.
+
+### Whole server package after fixture isolation (2026-12-18)
+
+Local `go version go1.27.5 darwin/arm64`, 10 CPUs, UTC, merged #1116
+(`2717d6855`) vs the `internal` Git tree `b6d96b12ad` (check with
+`git rev-parse HEAD:internal`). Use the controlled procedure below with a fresh
+HOME and data directory inside each sandbox, `-p=1`, default `-parallel`,
+`-short -race -count=1 -covermode=atomic -timeout 30m -json`, a new coverage
+profile and **no** `-run` filter. Three runs per side with `-shuffle=911`
+through 913, plus seeds 914–916 with two CPU workers running during the
+command. Baseline repeats used a Go overlay of the original tests and testdb
+sources. Other load varied on this shared host.
+
+Seconds, median (range). Package = Go's `Elapsed`; build/other = Go command
+wall minus package execution, not just compiler time. Queue is the separate
+unit lock wait. Build warm-ups (`-run '^$'`) took 76.15 and 5.54 s on a shared
+build cache, not a cold-build comparison. No cached test results.
+
+| Load | Revision | Package | Build/other | Queue |
+| --- | --- | ---: | ---: | ---: |
+| Normal | Before | 847.59 (827.06–867.72) | 10.25 (10.09–11.86) | 90.30 (0–1176.62) |
+| Normal | After | 633.18 (629.58–634.58) | 7.37 (3.49–30.99) | 0 (0–0) |
+| Busy | Before | 818.18 (776.59–837.48) | 8.54 (6.98–12.70) | 0 (0–94.22) |
+| Busy | After | 635.64 (634.38–646.94) | 15.82 (13.21–30.71) | 0.01 (0–0.01) |
+
+Median execution fell 25.3% normally and 22.3% under load. No final run
+beat 10 minutes; the normal median missed by 33.18 s. These are package
+results, **not** queue or delivery improvements. End-to-end local and
+hosted speed comparisons: **NOT RUN**.
+
+All twelve runs passed without a race or timeout. Each candidate preserved
+all 1,528 passing identities (including subtests), seven skips and 8,351
+covered production ranges, adding three passing tests and six ranges. Compare
+sets: an early trial had equal totals but lost two secret-store error branches
+and a model-list guard. A corrupt private fallback file and duplicate model
+now exercise those paths independent of installed providers or native secrets.
+Top-level parallel cases rose from 2 to 79. Keep checkout walks sequential:
+with a repository-local TMPDIR, concurrent fixture cleanup can remove a
+directory during traversal. Writing the sealed image straight
+to each ordinary fixture's private `sessions.db` reduced database initializations
+from 878 to 541 even with the extra tests. Real migrations stayed at 27 and
+full builds rose from 348 to 350. The reporter accepted a complete stream but
+returned nonzero for the same stream without its last event and for an actual
+failed run.
+
 ## Dedicated unit caches
 
 Only unit execution jobs disable setup-go caching. Other Go jobs retain their

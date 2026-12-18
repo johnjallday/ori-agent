@@ -28,6 +28,7 @@ func createTestVault(t *testing.T, store *vault.Store, name string) vault.Vault 
 // A freshly created vault is unlocked for this process, so preflight can use it
 // without prompting.
 func TestConnectionVaultCatalog_ListsCreatedVaultAsAvailable(t *testing.T) {
+	t.Parallel()
 	store := newTestVaultStore(t)
 	created := createTestVault(t, store, "Personal")
 
@@ -50,6 +51,7 @@ func TestConnectionVaultCatalog_ListsCreatedVaultAsAvailable(t *testing.T) {
 // vault) must surface as locked, which is what drives the unlock prompt instead
 // of a failed authorization at callback time.
 func TestConnectionVaultCatalog_LockedVaultReportsLocked(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := newTestVaultStore(t)
 	created := createTestVault(t, store, "Personal")
@@ -78,6 +80,7 @@ func TestConnectionVaultCatalog_LockedVaultReportsLocked(t *testing.T) {
 // A remembered vault id that no longer exists is a repair prompt, not an error:
 // the user picks or creates a replacement.
 func TestConnectionVaultCatalog_UnknownVaultIsMissingNotError(t *testing.T) {
+	t.Parallel()
 	catalog := newConnectionVaultCatalog(newTestVaultStore(t))
 	availability, err := catalog.VaultAvailability(context.Background(), "v-does-not-exist")
 	if err != nil {
@@ -89,6 +92,7 @@ func TestConnectionVaultCatalog_UnknownVaultIsMissingNotError(t *testing.T) {
 }
 
 func TestConnectionVaultCatalog_BlankVaultIDIsMissing(t *testing.T) {
+	t.Parallel()
 	catalog := newConnectionVaultCatalog(newTestVaultStore(t))
 	availability, err := catalog.VaultAvailability(context.Background(), "  ")
 	if err != nil {
@@ -116,6 +120,7 @@ func TestConnectionVaultCatalog_NoStoreErrors(t *testing.T) {
 // on the connection is the "choose" state, and locking the recorded one flips it
 // to "unlock".
 func TestConnectionVaultCatalog_DrivesPreflight(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := newTestVaultStore(t)
 	first := createTestVault(t, store, "Personal")

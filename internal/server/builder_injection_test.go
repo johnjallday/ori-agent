@@ -21,35 +21,7 @@ func prepareBuilderInjectionRoot(t *testing.T) string {
 	t.Helper()
 	root := prepareBuilderDataRoot(t)
 	t.Setenv("AGENT_STORE_PATH", filepath.Join(root, "default-agents", "agents.json"))
-	for _, key := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "ORI_TEMPLATES_DIR", "ORI_VAULT_DIR", "ORI_DEV_SCRIPTED_TASK_RUNS"} {
-		t.Setenv(key, "")
-	}
 	return root
-}
-
-func closeInjectionTestServer(t *testing.T, srv *Server) {
-	t.Helper()
-	t.Cleanup(func() {
-		srv.Shutdown()
-		if srv.Integration.MCPRegistry != nil {
-			if err := srv.Integration.MCPRegistry.StopAll(); err != nil {
-				t.Errorf("stop MCP registry: %v", err)
-			}
-		}
-		if srv.workspaceFileStore != nil {
-			if err := srv.workspaceFileStore.Close(); err != nil {
-				t.Errorf("close folder store: %v", err)
-			}
-		}
-		if srv.Core.CostTracker != nil {
-			srv.Core.CostTracker.Close()
-		}
-		if srv.Storage.SessionStore != nil {
-			if err := srv.Storage.SessionStore.Close(); err != nil {
-				t.Errorf("close session store: %v", err)
-			}
-		}
-	})
 }
 
 func TestServerBuilder_BuildPreservesInjectedDependencies(t *testing.T) {
@@ -64,6 +36,10 @@ func TestServerBuilder_BuildPreservesInjectedDependencies(t *testing.T) {
 			if err != nil {
 				t.Fatalf("create injected agent store: %v", err)
 			}
+			builder, err := NewServerBuilder()
+			if err != nil {
+				t.Fatalf("create builder: %v", err)
+			}
 			var workspaces workspace.Store = workspace.NewInMemoryStore()
 			var folders *workspace.FileStore
 			if name != "in_memory_workspace" {
@@ -71,6 +47,14 @@ func TestServerBuilder_BuildPreservesInjectedDependencies(t *testing.T) {
 				if err != nil {
 					t.Fatalf("create injected folder store: %v", err)
 				}
+				// A seed or early build failure leaves this index unadopted.
+				t.Cleanup(func() {
+					if builder.workspaceFileStore != folders {
+						if err := folders.Close(); err != nil {
+							t.Errorf("close injected index: %v", err)
+						}
+					}
+				})
 				workspaces = folders
 				if name == "composed_workspace" {
 					workspaces = workspace.NewSyncStore(workspace.NewInMemoryStore(), folders)
@@ -80,17 +64,9 @@ func TestServerBuilder_BuildPreservesInjectedDependencies(t *testing.T) {
 			if err := workspaces.Save(seed); err != nil {
 				t.Fatalf("seed injected workspace: %v", err)
 			}
-			builder, err := NewServerBuilder()
-			if err != nil {
-				t.Fatalf("create builder: %v", err)
-			}
 			builder.WithConfigManager(cfg).WithLLMFactory(factory).WithStore(agents).WithWorkspaceStore(workspaces)
 			builder.WithDesktopOpener(discardDesktopOpener{})
-			srv, err := builder.Build()
-			if err != nil {
-				t.Fatalf("build with injected dependencies: %v", err)
-			}
-			closeInjectionTestServer(t, srv)
+			srv := buildFixtureServer(t, builder)
 
 			if srv.Core.ConfigManager != cfg || builder.configManager != cfg {
 				t.Error("Build replaced the injected config manager")
@@ -153,11 +129,7 @@ func TestServerBuilder_BuildCreatesDefaultsForNilDependencies(t *testing.T) {
 	}
 	builder.WithStore(agents).WithStore(nil)
 	builder.WithDesktopOpener(discardDesktopOpener{})
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("build default dependencies: %v", err)
-	}
-	closeInjectionTestServer(t, srv)
+	srv := buildFixtureServer(t, builder)
 	if srv.Core.ConfigManager == nil || srv.Core.LLMFactory == nil || srv.Storage.AgentStore == nil || srv.Storage.WorkspaceStore == nil {
 		t.Fatal("Build left a default dependency unset")
 	}
@@ -177,11 +149,7 @@ func TestServerBuilder_BuildWithOnlyLLMFactoryOverride(t *testing.T) {
 	}
 	factory := llm.NewFactory()
 	builder.WithLLMFactory(factory).WithDesktopOpener(discardDesktopOpener{})
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("build with one override: %v", err)
-	}
-	closeInjectionTestServer(t, srv)
+	srv := buildFixtureServer(t, builder)
 	if srv.Core.LLMFactory != factory {
 		t.Error("Build replaced the only injected dependency")
 	}

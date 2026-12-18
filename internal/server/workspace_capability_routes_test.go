@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -12,37 +11,6 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspacecapability"
 	"github.com/johnjallday/ori-agent/internal/workspacecapabilityhttp"
 )
-
-// newBuiltTestBuilder builds a real server and returns the builder, so a test
-// can inspect wiring the Server facade does not expose. It mirrors
-// newRoutesTestHandler's isolation: a temp CWD and a temp HOME, so nothing
-// touches the developer's real workspace tree.
-func newBuiltTestBuilder(t *testing.T) *ServerBuilder {
-	t.Helper()
-
-	originalWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("failed to get working directory: %v", err)
-	}
-	tmpDir := newServerFixtureRoot(t)
-	if err := os.Chdir(tmpDir); err != nil {
-		t.Fatalf("failed to chdir to temp dir: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(originalWD) })
-	t.Setenv("HOME", tmpDir)
-	t.Setenv("ORI_DATA_DIR", tmpDir)
-
-	builder, err := NewServerBuilder()
-	if err != nil {
-		t.Fatalf("NewServerBuilder failed: %v", err)
-	}
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("Build failed: %v", err)
-	}
-	closeInjectionTestServer(t, srv)
-	return builder
-}
 
 // TestWorkspaceCapabilityRoutesRegistered proves the capability lifecycle API is
 // mounted on the real server, wired through the real builder — not just that the
@@ -90,7 +58,7 @@ func TestWorkspaceCapabilityRoutesRegistered(t *testing.T) {
 // binding the capability would still list, but every status would report
 // "unavailable" — a station that never leaves an error state.
 func TestWorkspaceCapabilityRegistryWiredWithBackupRecoveryRuntime(t *testing.T) {
-	builder := newBuiltTestBuilder(t)
+	builder := newBuiltTestBuilder(t, "")
 
 	if builder.workspaceCapabilityRegistry == nil {
 		t.Fatal("capability registry was not wired")
@@ -119,6 +87,7 @@ func TestWorkspaceCapabilityRegistryWiredWithBackupRecoveryRuntime(t *testing.T)
 // nor the rest of the API may break. An unwired handler must answer 503, which
 // is visible and repairable, rather than panicking at request time.
 func TestWorkspaceCapabilityWiringFailureIsIsolated(t *testing.T) {
+	t.Parallel()
 	mux := http.NewServeMux()
 
 	// A nil handler is what an unwired capability subsystem leaves behind.

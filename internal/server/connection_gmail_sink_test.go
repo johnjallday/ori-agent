@@ -25,6 +25,7 @@ func sinkFixture(t *testing.T) (*gmailCredentialSink, *vault.Store, string) {
 // it with the empty string would silently destroy long-lived access, and the
 // user would only discover it when the access token expired an hour later.
 func TestSaveGmailCredential_PreservesRefreshTokenWhenGoogleOmitsIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sink, store, vaultID := sinkFixture(t)
 
@@ -63,6 +64,7 @@ func TestSaveGmailCredential_PreservesRefreshTokenWhenGoogleOmitsIt(t *testing.T
 
 // A re-auth that DOES return a new refresh token must adopt it.
 func TestSaveGmailCredential_AdoptsANewRefreshToken(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sink, store, vaultID := sinkFixture(t)
 
@@ -90,6 +92,7 @@ func TestSaveGmailCredential_AdoptsANewRefreshToken(t *testing.T) {
 
 // FR 68-70: linking references the authoritative credential; it copies nothing.
 func TestLinkGmailToWorkspace_CreatesNoSecondCopy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sink, store, vaultID := sinkFixture(t)
 
@@ -129,6 +132,7 @@ func TestLinkGmailToWorkspace_CreatesNoSecondCopy(t *testing.T) {
 
 // FR 69: relinking the same workspace is idempotent.
 func TestLinkGmailToWorkspace_IsIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sink, store, vaultID := sinkFixture(t)
 	ref, err := sink.SaveGmailCredential(ctx, connections.GmailCredential{
@@ -155,6 +159,7 @@ func TestLinkGmailToWorkspace_IsIdempotent(t *testing.T) {
 
 // A broken reference must surface at link time, not at the first mailbox read.
 func TestLinkGmailToWorkspace_RejectsAMissingCredential(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sink, _, vaultID := sinkFixture(t)
 
@@ -169,6 +174,7 @@ func TestLinkGmailToWorkspace_RejectsAMissingCredential(t *testing.T) {
 // FR 88/89: migration folds a legacy record in only when it can prove it is a
 // duplicate — and never leaves a binding pointing at a deleted id.
 func TestMigrateAccount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	newFixture := func(t *testing.T) (*gmailCredentialSink, *vault.Store, workspace.Store, string) {

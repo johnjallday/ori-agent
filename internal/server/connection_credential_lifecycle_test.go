@@ -198,6 +198,7 @@ func TestProveDuplicate_IdentityComparisonIsCaseInsensitive(t *testing.T) {
 // --- The reverse-reference scan ---------------------------------------------
 
 func TestReferencesTo_FindsEveryUse(t *testing.T) {
+	t.Parallel()
 	lifecycle, store, workspaces, _ := lifecycleFixture(t)
 	acct := createAccount(t, store, vault.EmailAccountInput{EmailAddress: "me@example.com", Source: googleConnectionEmailSource})
 
@@ -234,6 +235,7 @@ func TestReferencesTo_FindsEveryUse(t *testing.T) {
 
 // A binding that is not native email is not a mailbox reference.
 func TestReferencesTo_IgnoresNonEmailBindings(t *testing.T) {
+	t.Parallel()
 	lifecycle, store, workspaces, _ := lifecycleFixture(t)
 	acct := createAccount(t, store, vault.EmailAccountInput{EmailAddress: "me@example.com", Source: googleConnectionEmailSource})
 
@@ -260,6 +262,7 @@ func TestReferencesTo_IgnoresNonEmailBindings(t *testing.T) {
 // --- Proven consolidation ----------------------------------------------------
 
 func TestConsolidateDuplicate_RepointsThenDeletes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	lifecycle, store, workspaces, inv := lifecycleFixture(t)
 
@@ -299,6 +302,7 @@ func TestConsolidateDuplicate_RepointsThenDeletes(t *testing.T) {
 // Running it twice must be safe — a partially-completed consolidation is
 // resumable, and a completed one is a no-op.
 func TestConsolidateDuplicate_IsIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	lifecycle, store, workspaces, _ := lifecycleFixture(t)
 
@@ -324,6 +328,7 @@ func TestConsolidateDuplicate_IsIdempotent(t *testing.T) {
 // Every unprovable case preserves the record. This is the test that matters
 // most: each row is a credential a user would otherwise have lost.
 func TestConsolidateDuplicate_PreservesAmbiguousRecords(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	cases := []struct {
@@ -363,6 +368,7 @@ func TestConsolidateDuplicate_PreservesAmbiguousRecords(t *testing.T) {
 // If the connection's own grant points at the candidate, it IS the live
 // credential. Deleting it would disconnect the account entirely.
 func TestConsolidateDuplicate_RefusesWhenTheGrantReferencesIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	lifecycle, store, workspaces, _ := lifecycleFixture(t)
 
@@ -386,6 +392,7 @@ func TestConsolidateDuplicate_RefusesWhenTheGrantReferencesIt(t *testing.T) {
 // A workspace we cannot read might hold a reference, so "zero references" must
 // not be concluded from an incomplete scan.
 func TestConsolidateDuplicate_RefusesOnAnIncompleteScan(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := newTestVaultStore(t)
 	createTestVault(t, store, "Personal")
@@ -405,6 +412,7 @@ func TestConsolidateDuplicate_RefusesOnAnIncompleteScan(t *testing.T) {
 // --- Workspace-only deletion (unlink) ---------------------------------------
 
 func TestDeleteWorkspaceCredentialIfUnreferenced(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("deletes an unreferenced workspace copy", func(t *testing.T) {
