@@ -28,13 +28,17 @@ def monitor(jobs, host):
     release.argtypes = [c.c_void_p]
     release.restype = None
     samples, latency, idle = [], [], []
+    unavailable = 0
     next_sample = time.monotonic()
     while any(job.poll() is None for job in jobs):
         if time.monotonic() >= next_sample:
             samples.append(host.sample())
             if len(samples) > 1:
-                idle.append(samples[-1].idle_since(samples[-2]))
-            next_sample += 1
+                try:
+                    idle.append(samples[-1].idle_since(samples[-2]))
+                except ValueError:
+                    unavailable += 1  # Never treat stale readings as idle.
+            next_sample = time.monotonic() + 1
         due = time.monotonic() + 0.1
         time.sleep(0.1)
         windows = graphics.CGWindowListCreate(1, 0)
@@ -46,7 +50,8 @@ def monitor(jobs, host):
         raise RuntimeError('sample too short; inspect queue logs')
     print(f'desktop p95={sorted(latency)[math.ceil(len(latency)*0.95)-1]:.2f}ms '
           f'idle median={statistics.median(idle):.1%} min={min(idle):.1%} max={max(idle):.1%} '
-          f'pressure={max(x.pressure for x in samples)} thermal={max(x.thermal for x in samples)}')
+          f'pressure={max(x.pressure for x in samples)} thermal={max(x.thermal for x in samples)} '
+          f'unavailable={unavailable}')
 
 
 def main():

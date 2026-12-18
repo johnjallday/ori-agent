@@ -34,7 +34,7 @@ class Feedback(unittest.TestCase):
             self.env.pop(key, None)
         self.cmd('git', 'init', '-qb', 'dev')
         self.cmd('git', 'remote', 'add', 'origin', self.repo)
-        for name in ('ci-local.sh', 'ci-feedback.py', 'ci-unit-queue.py', 'pr-unit-scope.py', 'list-unit-packages.sh',
+        for name in ('ci-local.sh', 'ci-feedback.py', 'ci-unit-queue.py', 'ci_host.py', 'pr-unit-scope.py', 'list-unit-packages.sh',
                      'run-test-command.sh', 'devtools-project.sh', 'lib/devtools-selector.sh',
                      'lib/devtools-project.zsh'):
             dest = self.repo / 'scripts' / name

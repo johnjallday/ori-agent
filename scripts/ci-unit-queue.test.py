@@ -8,8 +8,9 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock, patch
 
-from ci_host import Sample
+from ci_host import Headroom, Sample
 
 QUEUE = Path(__file__).resolve().with_name('ci-unit-queue.py')
 RUNNER = '''
@@ -25,6 +26,28 @@ while not pathlib.Path("release-" + name).exists() and time.monotonic() < until:
 os.unlink("active")
 '''
 
+
+# Inject only the host readings and their clock, never an admission decision.
+# Production has no environment variable for forging healthy readings.
+CONTROLLED = '''
+import os, pathlib, runpy, sys, types
+sys.argv.pop(0)
+sys.path.insert(0, str(pathlib.Path(sys.argv[0]).parent))
+import ci_host
+class Host:
+    tick = 0
+    def sample(self):
+        Host.tick += 1
+        path = pathlib.Path(os.environ['ORI_CI_LOCAL_LOCK_DIR']) / 'pressure'
+        mode = path.read_text() if path.exists() else 'normal'
+        if mode == 'missing':
+            raise OSError('missing counters')
+        return ci_host.Sample((self.tick, 0, self.tick, 0), 2 if mode == 'memory' else 1, int(mode == 'hot'))
+ci_host.MacHost = Host
+ci_host.time = types.SimpleNamespace(monotonic=lambda: Host.tick)
+ci_host.os = types.SimpleNamespace(cpu_count=lambda: 10)
+runpy.run_path(sys.argv[0], run_name='__main__')
+'''
 
 SHARED = '''
 import os, pathlib, sys, time
@@ -49,6 +72,32 @@ class Host(unittest.TestCase):
         for after in (before, Sample((99, 60, 900, 0), 1, 0)):
             with self.assertRaises(ValueError):
                 after.idle_since(before)
+
+
+    def test_sustained_windows_reset_on_gaps_dips_and_new_grants(self):
+        policy = Headroom()
+        policy.host = Mock()
+        user = idle = 0
+
+        def check(second, percent=30, group=(1,)):
+            nonlocal user, idle
+            user += 100 - percent
+            idle += percent
+            policy.host.sample.return_value = Sample((user, 0, idle, 0), 1, 0)
+            with patch('ci_host.time.monotonic', return_value=second):
+                return policy.check(group)[0]
+
+        for second in (0, 0.1, 0.2, 1, 2):
+            self.assertEqual(check(second), 'wait')
+        self.assertEqual(check(3, 29), 'wait')
+        for second in (4, 5, 11, 12, 13):
+            self.assertEqual(check(second), 'wait')
+        self.assertEqual(check(14), 'allow')
+        self.assertEqual(check(15, group=(1, 2)), 'wait')
+        policy.host.sample.side_effect = OSError('unreadable')
+        self.assertEqual(policy.check((1, 2))[0], 'serial')
+        policy.host.sample.side_effect = None
+        self.assertEqual(check(16, group=(1, 2)), 'wait')
 
 
 class Queue(unittest.TestCase):
@@ -94,7 +143,7 @@ class Queue(unittest.TestCase):
         if override:
             env['ORI_UNIT_TEST_PARALLEL'] = str(override)
         log = (self.root / f'{len(self.jobs)}.log').open('w')
-        job = subprocess.Popen([sys.executable, '-Bu', QUEUE, kind, '', '--workers', str(override or 5),
+        job = subprocess.Popen([sys.executable, '-Bu', '-c', CONTROLLED, QUEUE, kind, '', '--workers', str(override or 5),
                                 QUEUE.with_name('run-test-command.sh'), sys.executable, '-c', SHARED, name],
                                cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT)
         self.jobs.append((name, job, log))
@@ -115,6 +164,41 @@ class Queue(unittest.TestCase):
 
     def release(self, name):
         (self.root / ('release-' + name)).touch()
+
+    def test_pressure_holds_admission_until_recovery(self):
+        pressure = self.root / 'pressure'
+        pressure.write_text('memory')
+        first = self.shared('first')
+        self.queued()
+        self.assertEqual(self.order(), [])
+        pressure.write_text('normal')
+        self.assertEqual(self.allocation('first')[0], 3)
+        pressure.write_text('hot')
+        second = self.shared('second')
+        log = Path(self.jobs[-1][2].name)
+        self.until(lambda: 'thermal pressure' in log.read_text())
+        pressure.write_text('missing')
+        self.until(lambda: 'unavailable' in log.read_text())
+        self.assertEqual(self.order(), ['first'])
+        pressure.write_text('normal')
+        self.assertEqual(self.allocation('second')[0], 3)
+        self.assertIsNone(first.poll())
+        self.assertIn('sustained CPU headroom', log.read_text())
+        for name, job in [('second', second), ('first', first)]:
+            self.release(name)
+            self.assertEqual(job.wait(timeout=10), 0)
+
+    def test_missing_signals_start_only_an_exclusive_run(self):
+        pressure = self.root / 'pressure'
+        pressure.write_text('missing')
+        self.shared('blind')
+        self.assertEqual(self.allocation('blind')[0], 5)
+        pressure.unlink()
+        self.shared('next')
+        self.queued()
+        self.assertEqual(self.order(), ['blind'])
+        self.release('blind')
+        self.assertEqual(self.allocation('next')[0], 3)
 
     def test_mixed_shared_budget_and_private_sandboxes(self):
         first = self.shared('large')

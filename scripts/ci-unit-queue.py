@@ -227,7 +227,7 @@ def run(kind, expected, command):
     info = directory.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError(f'unsafe queue directory {directory}')
-    poll = float(os.environ.get('ORI_CI_LOCAL_LOCK_POLL', '2'))
+    poll = float(os.environ.get('ORI_CI_LOCAL_LOCK_POLL', '1'))
     if not math.isfinite(poll) or poll <= 0 or kind not in ('short', 'full') or not command:
         raise ValueError('invalid unit queue arguments or polling interval')
     # Only ci-local's managed commands promise to consume the assigned -p.
@@ -241,7 +241,10 @@ def run(kind, expected, command):
     if adaptive not in ('0', '1'):
         raise ValueError('ORI_CI_LOCAL_ADAPTIVE must be 0 or 1')
     budget = 0
+    headroom = None
     if limit and adaptive == '1':
+        from ci_host import Headroom
+        headroom = Headroom()
         budget = int(os.environ.get('ORI_CI_LOCAL_BUDGET', '6'))
         if budget not in (5, 6):
             raise ValueError('ORI_CI_LOCAL_BUDGET must be 5 or 6')
@@ -277,6 +280,15 @@ def run(kind, expected, command):
                     if first['pid'] == pid:
                         running = tickets(directory, 'run-*')
                         workers, reason = allocation(job, running)
+                        if headroom and workers is not None:
+                            mode, message = headroom.check(tuple(r['arrival'] for r in running))
+                            if mode == 'wait' or (mode == 'serial' and running):
+                                workers, reason = None, message
+                            elif mode == 'serial':
+                                job['budget'] = 0
+                                workers, reason = limit, f'serialized: {message}'
+                            else:
+                                reason += f' · {message}'
                         owner = reason if workers is None else grant(job, running, suite, link, branch)
                         if owner is None:
                             job['workers'] = workers

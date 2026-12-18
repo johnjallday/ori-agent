@@ -1,6 +1,8 @@
 """Read-only macOS host counters for the local unit queue and timing probes."""
 import ctypes as c
+import os
 import sys
+import time
 from typing import NamedTuple
 
 
@@ -54,3 +56,43 @@ class MacHost:
         if pressure.value not in (1, 2, 4) or thermal not in (0, 1, 2, 3):
             raise ValueError('unknown pressure or thermal state')
         return Sample(tuple(ticks), pressure.value, thermal)
+
+
+class Headroom:
+    """A new grant changes the load. Never reuse evidence from another cohort."""
+
+    def __init__(self):
+        self.host = None
+        self.previous = None
+
+    def check(self, cohort):
+        try:
+            if self.host is None:
+                if (os.cpu_count() or 0) < 10:
+                    raise OSError('fewer than ten available CPUs')
+                self.host = MacHost()
+            sample = self.host.sample()
+            now = time.monotonic()
+            if sample.pressure != 1:
+                self.previous = None
+                return 'wait', 'memory pressure'
+            if sample.thermal:
+                self.previous = None
+                return 'serial', 'thermal pressure'
+            if not cohort:
+                self.previous = None
+                return 'allow', 'first suite'
+            if self.previous is None or self.cohort != cohort or now - self.when > 5:
+                self.cohort = cohort
+                self.previous, self.when, self.good = sample, now, 0
+            # A short lock poll must not turn one CPU dip into three votes.
+            if now - self.when >= 1:
+                idle = sample.idle_since(self.previous)
+                self.previous, self.when = sample, now
+                self.good = self.good + 1 if idle >= 0.30 else 0
+            if self.good >= 3:
+                return 'allow', 'sustained CPU headroom'
+            return 'wait', 'sustained CPU idle >=30% (three intervals)'
+        except (OSError, AttributeError, ValueError, c.ArgumentError) as error:
+            self.previous = None
+            return 'serial', f'host readings unavailable: {error}'
