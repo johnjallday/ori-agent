@@ -237,6 +237,70 @@ This is one diagnostic sample, not a speed comparison. The macOS execution
 was cancelled. `events.json` gives the package and test times; count nonzero
 `coverage.txt` ranges for the exact package, not the entire shard.
 
+**Check ownership before opting in.** Call `t.Parallel()` at the start of an
+independent top-level test, before setup. Go pauses it until sequential tests
+finish. Follow the helpers: allocate a private root, stores and connections per
+test, not just a new handler pointing at shared state. Register cleanup in
+reverse shutdown order so writers stop, the owning store joins its workers and
+closes its database, and `t.TempDir` removes files last. Close reopened indexes
+too. For example, `newContinuityInstallationAt` uses real migrations and drives
+preparation synchronously; its hybrid store owns database shutdown.
+
+Leave environment, cwd and global mutations sequential, including helpers
+such as `resetfixture.New` and `newDailyBriefTestServerWithHome`. In the library,
+`TestSongFactsFill_NamesAreCutToTheLibraryBudget` replaces `maxLibraryNamesBytes`;
+`TestQuery_BoundedRevisionCursorAtThousandRecords` measures process-wide
+allocations. Neither should overlap other tests. Also exclude latency probes,
+shared subtest fixtures and workers whose shutdown you cannot prove.
+
+### Measuring within-package parallelism (2026-12-17)
+
+`-p` limits package concurrency. `-parallel` limits opted-in tests **per test
+binary** and defaults to GOMAXPROCS. Increasing both can raise contention.
+Keep `-p=1` for this experiment. Use the [controlled local procedure](#reproducible-baseline-and-comparison-procedure)
+below on both revisions, with a fresh events file and coverage profile for
+each command. For a bounded sweep use these four `projectlibrary` tests:
+
+```bash
+cases='^Test(PortfolioBridge_Over32EditedLinkedProjectsUseManagedFields|Fields_MoreThan32ReviewedEditsAndStaleReview|StudioSessions_ReviewHistoryBeyondFormer128CapPreservesReplay|ArrangementCharacterization_SavedMultiRootCatalogIsInertAndPaged)$'
+# One sample. Rotate 1, 2, 3, 4 and default for each seed (811, 812, 813).
+# Omit -parallel entirely for the default. Omit -run for a whole package.
+source scripts/ci-local.sh
+out=$(mktemp -d)
+export GOTOOLCHAIN=go$(awk '/^go /{print $2}' go.mod)
+ci_local_with_unit_lock env TZ=UTC ORI_SKIP_CACHE_PRUNE=1 \
+  ./scripts/run-test-command.sh bash -c 'events=$1; shift; exec go test "$@" > "$events"' \
+  sample "$out/events.json" -json -short -race -count=1 -covermode=atomic \
+  -coverprofile="$out/coverage.txt" -timeout 30m -p=1 -shuffle=811 \
+  -parallel=2 -run "$cases" ./internal/projectlibrary
+go run ./scripts/testtiming < "$out/events.json"
+```
+
+Local Darwin arm64, 10 CPUs, Go 1.27.5, UTC, `-short -race -count=1
+-covermode=atomic -timeout 30m`. Baseline `05e22efa9` (original test files via
+Go overlay) vs `535a54b64`, three fresh executions per condition. Median
+package seconds (range), **excluding** queue and build time:
+
+| Selection | Baseline | Candidate, Go default (10) |
+| --- | ---: | ---: |
+| `projectlibrary` | 542.80 (541.79–600.35) | 495.38 (465.53–495.95) |
+| `sessionhttp` | 417.44 (384.08–551.34) | 332.50 (329.85–357.60) |
+| `server` two tests only¹ | 11.45 (11.41–11.64) | 8.75 (8.68–8.90) |
+| Four library tests above | 24.06 (23.31–28.41) | 10.68 (10.48–11.14) |
+
+¹ `-run '^Test(AutomaticWorkspacesSkipsInactiveImports|HomePackageUpgradeThroughTheRealManagerAndGuard)$'`.
+For the four library tests, candidate limits 1 / 2 / 3 / 4 gave 25.10
+(23.88–27.47) / 16.16 (14.81–16.30) / 15.74 (12.63–15.94) / 10.89
+(10.36–11.18) seconds. Four and the default overlap; four cases cannot
+show a benefit from more than four slots. No CI setting changed.
+
+Whole-package before/after test identities, skips and covered block sets
+matched: `projectlibrary` 963 pass / 12 skip / 8,032 blocks, `sessionhttp`
+1,578 / 3 / 11,249, `server` 1,525 / 7 / 8,517 (one full pair for parity
+only). Compile-only warm-ups took 37.77 → 30.42, 48.33 → 23.18 and 41.66 →
+20.85 seconds respectively. Shared-host load varied; individual samples waited
+up to 8,250 seconds in the queue. These are not end-to-end or hosted CI gains.
+
 ## Dedicated unit caches
 
 Only unit execution jobs disable setup-go caching. Other Go jobs retain their
