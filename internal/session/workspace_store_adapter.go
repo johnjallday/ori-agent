@@ -681,6 +681,7 @@ func (a *WorkspaceStoreAdapter) toAgentWorkspace(ws *Workspace) *workspace.Works
 	// record carried no capability data", which is what lets SyncStore.Save
 	// restore the canonical collection instead of writing an erasure. Contrast
 	// with MCPBindings above, where an empty slice is the intended zero value.
+	agentWS.RetireFiling()
 	agentWS.InstalledCapabilities = workspace.NormalizeInstalledCapabilities(agentWS.InstalledCapabilities)
 
 	if len(ws.ToolboxStateJSON) > 0 {

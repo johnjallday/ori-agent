@@ -19,7 +19,7 @@ func completenessSeed(t *testing.T, store workspace.Store) *workspace.Workspace 
 	ws.MarkMissionLoaded()
 	ws.MCPBindings = []workspace.MCPBinding{{ID: "binding-1", ServerName: "fixture", Enabled: true}}
 	ws.SetInstalledCapabilities([]workspace.InstalledCapability{{
-		ID: workspace.CapabilityFileJanitor, Version: 1, InstalledAt: time.Now().UTC(),
+		ID: workspace.CapabilityBackupRecovery, Version: 1, InstalledAt: time.Now().UTC(),
 	}})
 	if err := store.Save(ws); err != nil {
 		t.Fatal(err)

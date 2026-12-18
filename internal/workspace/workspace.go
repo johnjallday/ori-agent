@@ -160,6 +160,7 @@ func initializeDecodedWorkspace(ws *Workspace) {
 	// matches tickets to stores by the raw agent node ids, which
 	// NormalizeAgentInstances rewrites.
 	MigrateLegacyStoreNodes(ws)
+	ws.RetireFiling()
 	ws.NormalizeAgentInstances()        // Collapse duplicate agent instances to one per profile
 	ws.NormalizeInstalledCapabilities() // Canonicalize IDs, drop unusable records, one per capability
 	ws.MigrateScheduledTasksToTasks()   // Auto-migrate legacy scheduled tasks
@@ -195,14 +196,7 @@ func FromJSONMetadata(data []byte) (*Workspace, error) {
 	}
 	ws := &lite.Workspace
 	ws.Messages = nil
-	MigrateLegacyStoreNodes(ws) // Before agent instances are normalized, as in initializeDecodedWorkspace
-	ws.NormalizeAgentInstances()
-	ws.NormalizeInstalledCapabilities()
-	ws.MigrateScheduledTasksToTasks()
-	if ws.Folders == nil {
-		ws.Folders = []Folder{}
-	}
-	ws.rebuildTaskIndex()
+	initializeDecodedWorkspace(ws)
 	return ws, nil
 }
 

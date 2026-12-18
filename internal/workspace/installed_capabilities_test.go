@@ -17,7 +17,7 @@ func testInstall(id string) InstalledCapability {
 }
 
 func TestInstalledCapability_ValidateRejectsIncompleteRecords(t *testing.T) {
-	valid := testInstall(CapabilityFileJanitor)
+	valid := testInstall(CapabilityBackupRecovery)
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid record rejected: %v", err)
 	}
@@ -35,7 +35,7 @@ func TestInstalledCapability_ValidateRejectsIncompleteRecords(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			c := testInstall(CapabilityFileJanitor)
+			c := testInstall(CapabilityBackupRecovery)
 			tc.mutate(&c)
 			err := c.Validate()
 			if err == nil {
@@ -49,9 +49,9 @@ func TestInstalledCapability_ValidateRejectsIncompleteRecords(t *testing.T) {
 }
 
 func TestNormalizeInstalledCapabilities_CanonicalizesAndDeduplicates(t *testing.T) {
-	first := testInstall("  File-Janitor  ")
+	first := testInstall("  Backup-Recovery  ")
 	first.Source = "  Blueprint  "
-	second := testInstall("FILE-JANITOR")
+	second := testInstall("BACKUP-RECOVERY")
 	second.Source = InstallSourceLegacyMigration
 	second.InstalledAt = first.InstalledAt.Add(time.Hour)
 
@@ -60,7 +60,7 @@ func TestNormalizeInstalledCapabilities_CanonicalizesAndDeduplicates(t *testing.
 	if len(got) != 1 {
 		t.Fatalf("expected one record per capability ID, got %d: %+v", len(got), got)
 	}
-	if got[0].ID != CapabilityFileJanitor {
+	if got[0].ID != CapabilityBackupRecovery {
 		t.Fatalf("id not canonicalized: %q", got[0].ID)
 	}
 	if got[0].Source != InstallSourceBlueprint {
@@ -78,14 +78,14 @@ func TestNormalizeInstalledCapabilities_DropsUnusableButKeepsIncompleteProvenanc
 
 	// Incomplete provenance is NOT grounds for a drop: erasing a real install
 	// because its source or timestamp went missing would lose user state.
-	noProvenance := InstalledCapability{ID: CapabilityFileJanitor, Version: 2}
+	noProvenance := InstalledCapability{ID: CapabilityBackupRecovery, Version: 2}
 
 	got := NormalizeInstalledCapabilities([]InstalledCapability{noID, badVersion, noProvenance})
 
 	if len(got) != 1 {
 		t.Fatalf("expected only the usable record to survive, got %d: %+v", len(got), got)
 	}
-	if got[0].ID != CapabilityFileJanitor || got[0].Version != 2 {
+	if got[0].ID != CapabilityBackupRecovery || got[0].Version != 2 {
 		t.Fatalf("wrong record survived: %+v", got[0])
 	}
 	if !got[0].InstalledAt.IsZero() || got[0].Source != "" {
@@ -111,19 +111,19 @@ func TestCloneInstalledCapabilities_IsIndependentAndPreservesNil(t *testing.T) {
 		t.Fatalf("nil input must stay nil, got %+v", got)
 	}
 
-	original := []InstalledCapability{testInstall(CapabilityFileJanitor)}
+	original := []InstalledCapability{testInstall(CapabilityBackupRecovery)}
 	clone := CloneInstalledCapabilities(original)
 	clone[0].ID = "mutated"
 	clone[0].Version = 99
 
-	if original[0].ID != CapabilityFileJanitor || original[0].Version != 1 {
+	if original[0].ID != CapabilityBackupRecovery || original[0].Version != 1 {
 		t.Fatalf("clone shares backing storage with the original: %+v", original[0])
 	}
 }
 
 func TestWorkspaceInstalledCapabilities_GetReturnsDetachedCopy(t *testing.T) {
 	ws := &Workspace{ID: "ws-1"}
-	if _, err := ws.AddInstalledCapability(testInstall(CapabilityFileJanitor)); err != nil {
+	if _, err := ws.AddInstalledCapability(testInstall(CapabilityBackupRecovery)); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
 
@@ -138,12 +138,12 @@ func TestWorkspaceInstalledCapabilities_GetReturnsDetachedCopy(t *testing.T) {
 func TestAddInstalledCapability_IsIdempotentAndPreservesOriginalProvenance(t *testing.T) {
 	ws := &Workspace{ID: "ws-1"}
 
-	added, err := ws.AddInstalledCapability(testInstall(CapabilityFileJanitor))
+	added, err := ws.AddInstalledCapability(testInstall(CapabilityBackupRecovery))
 	if err != nil || !added {
 		t.Fatalf("first install: added=%v err=%v", added, err)
 	}
 
-	repeat := testInstall("FILE-JANITOR")
+	repeat := testInstall("BACKUP-RECOVERY")
 	repeat.Source = InstallSourceLegacyMigration
 	repeat.InstalledAt = repeat.InstalledAt.Add(48 * time.Hour)
 
@@ -167,7 +167,7 @@ func TestAddInstalledCapability_IsIdempotentAndPreservesOriginalProvenance(t *te
 func TestAddInstalledCapability_RejectsMalformedWithoutMutating(t *testing.T) {
 	ws := &Workspace{ID: "ws-1"}
 
-	bad := testInstall(CapabilityFileJanitor)
+	bad := testInstall(CapabilityBackupRecovery)
 	bad.Version = 0
 	if _, err := ws.AddInstalledCapability(bad); err == nil {
 		t.Fatal("expected a non-positive version to be rejected")
@@ -179,7 +179,7 @@ func TestAddInstalledCapability_RejectsMalformedWithoutMutating(t *testing.T) {
 
 func TestAddInstalledCapability_StampsMissingInstalledAt(t *testing.T) {
 	ws := &Workspace{ID: "ws-1"}
-	c := testInstall(CapabilityFileJanitor)
+	c := testInstall(CapabilityBackupRecovery)
 	c.InstalledAt = time.Time{}
 
 	before := time.Now()
@@ -195,38 +195,38 @@ func TestAddInstalledCapability_StampsMissingInstalledAt(t *testing.T) {
 
 func TestRemoveInstalledCapability_IsIdempotent(t *testing.T) {
 	ws := &Workspace{ID: "ws-1"}
-	if _, err := ws.AddInstalledCapability(testInstall(CapabilityFileJanitor)); err != nil {
+	if _, err := ws.AddInstalledCapability(testInstall(CapabilityBackupRecovery)); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
 
-	if !ws.RemoveInstalledCapability("File-Janitor") {
+	if !ws.RemoveInstalledCapability("Backup-Recovery") {
 		t.Fatal("remove reported no change for an installed capability")
 	}
-	if ws.HasInstalledCapability(CapabilityFileJanitor) {
+	if ws.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatal("capability still installed after removal")
 	}
-	if ws.RemoveInstalledCapability(CapabilityFileJanitor) {
+	if ws.RemoveInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatal("removing an absent capability reported a change")
 	}
 
 	// Removal leaves a tombstone rather than deleting the record. "Removed" and
 	// "never installed" are different facts, and only the first should stop the
-	// startup migration from installing it again — a Downloads Janitor workspace
+	// startup migration from installing it again — a example blueprint workspace
 	// keeps the template provenance that made it a migration candidate, so
 	// without this marker every restart would undo the user's uninstall.
-	if !ws.CapabilityWasRemoved(CapabilityFileJanitor) {
+	if !ws.CapabilityWasRemoved(CapabilityBackupRecovery) {
 		t.Fatal("the removal was not recorded")
 	}
 	// The tombstone must be invisible to everything that asks about installs.
-	if ws.HasInstalledCapability(CapabilityFileJanitor) {
+	if ws.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatal("a tombstone must not read as installed")
 	}
-	if _, ok := ws.GetInstalledCapability(CapabilityFileJanitor); ok {
+	if _, ok := ws.GetInstalledCapability(CapabilityBackupRecovery); ok {
 		t.Fatal("a tombstone must not be returned as an install record")
 	}
 	// And it must not carry resources: they were released by the removal, and a
 	// stale list would make a later removal try to release them twice.
-	record, ok := FindCapabilityRecord(ws.InstalledCapabilities, CapabilityFileJanitor)
+	record, ok := FindCapabilityRecord(ws.InstalledCapabilities, CapabilityBackupRecovery)
 	if !ok {
 		t.Fatal("expected the tombstone to be persisted")
 	}
@@ -240,7 +240,7 @@ func TestRemoveInstalledCapability_IsIdempotent(t *testing.T) {
 // those describe a grant the user has since taken away (FR-30).
 func TestAddInstalledCapability_ReplacesATombstoneWholesale(t *testing.T) {
 	ws := &Workspace{ID: "ws-1"}
-	original := testInstall(CapabilityFileJanitor)
+	original := testInstall(CapabilityBackupRecovery)
 	original.Source = InstallSourceBlueprint
 	original.OwnedResources = []CapabilityResource{
 		{Kind: ResourceDirectoryReference, ID: "ref-old"},
@@ -248,11 +248,11 @@ func TestAddInstalledCapability_ReplacesATombstoneWholesale(t *testing.T) {
 	if _, err := ws.AddInstalledCapability(original); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
-	if !ws.RemoveInstalledCapability(CapabilityFileJanitor) {
+	if !ws.RemoveInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatal("remove reported no change")
 	}
 
-	fresh := testInstall(CapabilityFileJanitor)
+	fresh := testInstall(CapabilityBackupRecovery)
 	fresh.Source = InstallSourceInPlace
 	fresh.InstalledAt = original.InstalledAt.Add(time.Hour)
 	added, err := ws.AddInstalledCapability(fresh)
@@ -263,7 +263,7 @@ func TestAddInstalledCapability_ReplacesATombstoneWholesale(t *testing.T) {
 		t.Fatal("reinstalling over a tombstone must report a new install")
 	}
 
-	got, ok := ws.GetInstalledCapability(CapabilityFileJanitor)
+	got, ok := ws.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatal("the capability should be installed again")
 	}
@@ -279,33 +279,33 @@ func TestAddInstalledCapability_ReplacesATombstoneWholesale(t *testing.T) {
 	if len(got.OwnedResources) != 0 {
 		t.Errorf("the reinstall inherited the old grant's resources: %+v", got.OwnedResources)
 	}
-	if ws.CapabilityWasRemoved(CapabilityFileJanitor) {
+	if ws.CapabilityWasRemoved(CapabilityBackupRecovery) {
 		t.Error("an explicit reinstall must clear the removal marker")
 	}
 
 	// Exactly one record for the capability, tombstone replaced not appended.
 	count := 0
 	for _, record := range ws.InstalledCapabilities {
-		if NormalizeCapabilityID(record.ID) == CapabilityFileJanitor {
+		if NormalizeCapabilityID(record.ID) == CapabilityBackupRecovery {
 			count++
 		}
 	}
 	if count != 1 {
-		t.Fatalf("records for file-janitor = %d, want 1", count)
+		t.Fatalf("records for backup-recovery = %d, want 1", count)
 	}
 }
 
 func TestHasAndGetInstalledCapability_NormalizeLookups(t *testing.T) {
 	ws := &Workspace{ID: "ws-1"}
-	if _, err := ws.AddInstalledCapability(testInstall(CapabilityFileJanitor)); err != nil {
+	if _, err := ws.AddInstalledCapability(testInstall(CapabilityBackupRecovery)); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
 
-	if !ws.HasInstalledCapability("  FILE-JANITOR  ") {
+	if !ws.HasInstalledCapability("  BACKUP-RECOVERY  ") {
 		t.Fatal("lookup did not normalize the requested ID")
 	}
-	if _, ok := ws.GetInstalledCapability("downloads-janitor"); ok {
-		t.Fatal("an unrelated ID resolved to the File Janitor install")
+	if _, ok := ws.GetInstalledCapability("example-blueprint"); ok {
+		t.Fatal("an unrelated ID resolved to the Backup & Recovery install")
 	}
 	if _, ok := ws.GetInstalledCapability(""); ok {
 		t.Fatal("an empty ID resolved to an install")
@@ -314,20 +314,20 @@ func TestHasAndGetInstalledCapability_NormalizeLookups(t *testing.T) {
 
 func TestSetInstalledCapabilities_NormalizesAndDetaches(t *testing.T) {
 	ws := &Workspace{ID: "ws-1"}
-	input := []InstalledCapability{testInstall("File-Janitor"), testInstall("FILE-JANITOR")}
+	input := []InstalledCapability{testInstall("Backup-Recovery"), testInstall("BACKUP-RECOVERY")}
 
 	ws.SetInstalledCapabilities(input)
 	input[0].ID = "mutated-after-set"
 
 	caps := ws.GetInstalledCapabilities()
-	if len(caps) != 1 || caps[0].ID != CapabilityFileJanitor {
+	if len(caps) != 1 || caps[0].ID != CapabilityBackupRecovery {
 		t.Fatalf("expected one canonicalized record, got %+v", caps)
 	}
 }
 
 func TestWorkspaceJSON_RoundTripsInstalledCapabilities(t *testing.T) {
 	ws := &Workspace{ID: "ws-1", Name: "Inbox"}
-	if _, err := ws.AddInstalledCapability(testInstall(CapabilityFileJanitor)); err != nil {
+	if _, err := ws.AddInstalledCapability(testInstall(CapabilityBackupRecovery)); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
 
@@ -343,11 +343,11 @@ func TestWorkspaceJSON_RoundTripsInstalledCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromJSON: %v", err)
 	}
-	got, ok := decoded.GetInstalledCapability(CapabilityFileJanitor)
+	got, ok := decoded.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("install lost through the JSON round trip: %+v", decoded.GetInstalledCapabilities())
 	}
-	want := testInstall(CapabilityFileJanitor)
+	want := testInstall(CapabilityBackupRecovery)
 	if got.Version != want.Version || got.Source != want.Source || !got.InstalledAt.Equal(want.InstalledAt) {
 		t.Fatalf("record changed through the round trip: got %+v want %+v", got, want)
 	}
@@ -365,8 +365,8 @@ func TestWorkspaceJSON_LegacyRecordWithoutFieldDecodesEmpty(t *testing.T) {
 	if caps := ws.GetInstalledCapabilities(); caps != nil {
 		t.Fatalf("legacy workspace gained capabilities: %+v", caps)
 	}
-	if ws.HasInstalledCapability(CapabilityFileJanitor) {
-		t.Fatal("legacy workspace reports File Janitor installed")
+	if ws.HasInstalledCapability(CapabilityBackupRecovery) {
+		t.Fatal("legacy workspace reports Backup & Recovery installed")
 	}
 }
 
@@ -374,8 +374,8 @@ func TestFromJSON_NormalizesPersistedDuplicatesAndGarbage(t *testing.T) {
 	raw := []byte(`{
 		"id":"ws-1","name":"Hand edited","status":"active",
 		"installed_capabilities":[
-			{"id":"File-Janitor","version":1,"installed_at":"2026-07-30T12:00:00Z","source":"In-Place"},
-			{"id":"file-janitor","version":3,"installed_at":"2026-07-31T12:00:00Z","source":"blueprint"},
+			{"id":"Backup-Recovery","version":1,"installed_at":"2026-07-30T12:00:00Z","source":"In-Place"},
+			{"id":"backup-recovery","version":3,"installed_at":"2026-07-31T12:00:00Z","source":"blueprint"},
 			{"id":"","version":1,"installed_at":"2026-07-30T12:00:00Z","source":"in-place"},
 			{"id":"broken","version":0,"installed_at":"2026-07-30T12:00:00Z","source":"in-place"}
 		]
@@ -390,7 +390,7 @@ func TestFromJSON_NormalizesPersistedDuplicatesAndGarbage(t *testing.T) {
 	if len(caps) != 1 {
 		t.Fatalf("expected one surviving record, got %d: %+v", len(caps), caps)
 	}
-	if caps[0].ID != CapabilityFileJanitor || caps[0].Version != 1 || caps[0].Source != InstallSourceInPlace {
+	if caps[0].ID != CapabilityBackupRecovery || caps[0].Version != 1 || caps[0].Source != InstallSourceInPlace {
 		t.Fatalf("wrong record survived normalization: %+v", caps[0])
 	}
 }
@@ -401,7 +401,7 @@ func TestFromJSONMetadata_KeepsInstalledCapabilities(t *testing.T) {
 	// metadata-only cache copy straight back to workspace.json — see
 	// tasks/trace-installed-capabilities-persistence.md (H3).
 	ws := &Workspace{ID: "ws-1", Name: "Inbox"}
-	if _, err := ws.AddInstalledCapability(testInstall(CapabilityFileJanitor)); err != nil {
+	if _, err := ws.AddInstalledCapability(testInstall(CapabilityBackupRecovery)); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
 	data, err := ws.ToJSON()
@@ -413,7 +413,7 @@ func TestFromJSONMetadata_KeepsInstalledCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromJSONMetadata: %v", err)
 	}
-	if !lean.HasInstalledCapability(CapabilityFileJanitor) {
+	if !lean.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatalf("install lost through the metadata decode: %+v", lean.GetInstalledCapabilities())
 	}
 }
@@ -440,7 +440,7 @@ func TestInstalledCapabilities_DoNotDisturbCapabilityMappings(t *testing.T) {
 		t.Fatalf("marshal before: %v", err)
 	}
 
-	if _, err := ws.AddInstalledCapability(testInstall(CapabilityFileJanitor)); err != nil {
+	if _, err := ws.AddInstalledCapability(testInstall(CapabilityBackupRecovery)); err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
 

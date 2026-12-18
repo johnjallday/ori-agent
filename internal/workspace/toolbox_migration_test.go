@@ -326,7 +326,7 @@ func TestPlanToolboxMigration_RecordsInstalledCapabilityProvenance(t *testing.T)
 			{ID: "mb-plain", ServerName: "docs", Enabled: true, AllowedTools: []string{"read_doc"}},
 		},
 		InstalledCapabilities: []InstalledCapability{{
-			ID:             CapabilityFileJanitor,
+			ID:             CapabilityBackupRecovery,
 			Version:        1,
 			InstalledAt:    time.Now(),
 			OwnedResources: []CapabilityResource{{Kind: ResourceMCPBinding, ID: "mb-owned"}},
@@ -337,7 +337,7 @@ func TestPlanToolboxMigration_RecordsInstalledCapabilityProvenance(t *testing.T)
 	for _, ref := range instancePlan.MCPBindings {
 		switch ref.BindingID {
 		case "mb-owned":
-			if ref.OwnerCapabilityID != CapabilityFileJanitor {
+			if ref.OwnerCapabilityID != CapabilityBackupRecovery {
 				t.Fatalf("expected the owned binding to record its capability provenance, got %q", ref.OwnerCapabilityID)
 			}
 		case "mb-plain":
@@ -356,7 +356,7 @@ func TestPlanToolboxMigration_IgnoresRemovedCapabilityOwnership(t *testing.T) {
 		AgentInstances: []AgentInstance{{ID: "inst-1", Name: "Coder", NodeID: "coder-1"}},
 		MCPBindings:    []MCPBinding{{ID: "mb-1", ServerName: "notes", Enabled: true, AllowedTools: []string{"read_note"}}},
 		InstalledCapabilities: []InstalledCapability{{
-			ID:             CapabilityFileJanitor,
+			ID:             CapabilityBackupRecovery,
 			Version:        1,
 			OwnedResources: []CapabilityResource{{Kind: ResourceMCPBinding, ID: "mb-1"}},
 			RemovedAt:      &removedAt,

@@ -52,59 +52,6 @@ func webhookTrigger() Trigger {
 	}
 }
 
-func TestDormantManagedWatcherCannotBeReactivated(t *testing.T) {
-	store, source := newTestStore(t, "ws1")
-	const domain = "downloads_janitor"
-	watch := Trigger{WorkspaceID: "ws1", Name: "Saved watch", Type: TypeFileWatch, Enabled: true, FileWatch: &FileWatchConfig{Path: t.TempDir(), Events: []string{"create"}}, Action: Action{Kind: ActionDomainScan, Domain: domain}}
-	saved, err := store.Create(watch)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := store.Create(webhookTrigger())
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The new service has not admitted any definitions from disk.
-	svc, err := NewService(ServiceConfig{Source: source, ManagedScanDomain: domain})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer svc.Close()
-	if _, err := svc.Create(watch); err == nil {
-		t.Fatal("generic watch created")
-	}
-	if err := svc.StopManagedWatches("ws1", false); err != nil {
-		t.Fatal(err)
-	}
-	if len(svc.List("ws1")) != 0 {
-		t.Fatal("stopping loaded dormant triggers")
-	}
-	if err := svc.store.LoadAll(); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := svc.Get("ws1", saved.ID); err != nil || got.Enabled {
-		t.Fatalf("saved watch: %+v %v", got, err)
-	}
-	if _, err := svc.SetEnabled("ws1", saved.ID, true); err == nil {
-		t.Fatal("generic re-enable succeeded")
-	}
-	if _, err := svc.Update("ws1", other.ID, func(t *Trigger) error { t.Action = watch.Action; return nil }); err == nil {
-		t.Fatal("retarget succeeded")
-	}
-	if err := svc.watch.Add(saved); err == nil {
-		t.Fatal("registered without consent")
-	}
-	if err := svc.StopManagedWatches("ws1", true); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.LoadAll(); err != nil {
-		t.Fatal(err)
-	}
-	if left := store.List("ws1"); len(left) != 1 || left[0].ID != other.ID {
-		t.Fatalf("unexpected triggers: %+v", left)
-	}
-}
-
 func TestStoreCreatePersistsAndReloads(t *testing.T) {
 	s, src := newTestStore(t, "ws1")
 

@@ -34,9 +34,8 @@ var ErrServiceNotReady = errors.New("trigger service not started")
 // registers its watch; deleting one tears it down and forgets its rate
 // bucket).
 type Service struct {
-	// Serialize re-admission from disk with permanent watcher shutdown.
+	// Serialize re-admission and rebuilding watches from disk.
 	reconcileMu   sync.Mutex
-	managedDomain string
 	admissionGate *resetstate.WorkGate
 	store         *Store
 	coalescer     *Coalescer
@@ -52,10 +51,6 @@ type ServiceConfig struct {
 	Mission           MissionRunner
 	Opportunities     workspace.OpportunityStore
 	WebhookRatePerMin int
-	// A retired domain can retain approved watches, but generic trigger
-	// edits must never create or re-enable them.
-	ManagedScanDomain string
-	AllowManagedWatch func(workspaceID, path string) bool
 }
 
 // NewService constructs a trigger Service. Call Start to load persisted
@@ -69,15 +64,11 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	svc := &Service{
-		managedDomain: cfg.ManagedScanDomain,
-		store:         store,
-		coalescer:     coalescer,
-		dispatcher:    dispatcher,
-		watch:         watch,
-		rateLimiter:   newRateLimiter(cfg.WebhookRatePerMin),
-	}
-	watch.allowWatch = func(t Trigger) bool {
-		return !svc.ManagedScan(t) || (cfg.AllowManagedWatch != nil && cfg.AllowManagedWatch(t.WorkspaceID, t.FileWatch.Path))
+		store:       store,
+		coalescer:   coalescer,
+		dispatcher:  dispatcher,
+		watch:       watch,
+		rateLimiter: newRateLimiter(cfg.WebhookRatePerMin),
 	}
 	return svc, nil
 }
@@ -161,31 +152,6 @@ func (s *Service) RegisterDomainScanHandler(domain string, handler DomainScanHan
 	s.dispatcher.RegisterDomainScanHandler(domain, handler)
 }
 
-// ManagedScan identifies a capability-owned trigger, never an editable routine.
-func (s *Service) ManagedScan(t Trigger) bool {
-	return s.managedDomain != "" && t.Action.Kind == ActionDomainScan && strings.TrimSpace(t.Action.Domain) == s.managedDomain
-}
-
-// StopManagedWatches can only reduce authority. It must work even when a
-// missing Manager prevents loading any executable definitions into the cache.
-func (s *Service) StopManagedWatches(workspaceID string, remove bool) error {
-	s.reconcileMu.Lock()
-	defer s.reconcileMu.Unlock()
-	release, err := s.admissionGate.Enter()
-	if err != nil {
-		return err
-	}
-	defer release()
-	ids, err := s.store.stopWatches(workspaceID, s.ManagedScan, remove)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		s.watch.Remove(workspaceID, id)
-	}
-	return nil
-}
-
 // List returns a workspace's triggers.
 func (s *Service) List(workspaceID string) []Trigger { return s.store.List(workspaceID) }
 
@@ -202,9 +168,6 @@ func (s *Service) Create(t Trigger) (Trigger, error) {
 		return Trigger{}, err
 	}
 	defer release()
-	if s.ManagedScan(t) {
-		return Trigger{}, ErrNotFound
-	}
 	created, err := s.store.Create(t)
 	if err != nil {
 		return Trigger{}, err
@@ -227,18 +190,7 @@ func (s *Service) Update(workspaceID, triggerID string, fn func(*Trigger) error)
 		return Trigger{}, err
 	}
 	defer release()
-	updated, err := s.store.Update(workspaceID, triggerID, func(t *Trigger) error {
-		if s.ManagedScan(*t) {
-			return ErrNotFound
-		}
-		if err := fn(t); err != nil {
-			return err
-		}
-		if s.ManagedScan(*t) {
-			return ErrNotFound
-		}
-		return nil
-	})
+	updated, err := s.store.Update(workspaceID, triggerID, fn)
 	if err != nil {
 		return Trigger{}, err
 	}

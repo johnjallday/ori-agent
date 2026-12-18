@@ -56,6 +56,17 @@ type Action struct {
 	Domain string `json:"domain,omitempty"`
 }
 
+func (a Action) retiredScan() bool {
+	if a.Kind != ActionDomainScan {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(a.Domain)) {
+	case "downloads_janitor", "file_janitor", "downloads-janitor", "file-janitor":
+		return true
+	}
+	return false
+}
+
 // WebhookConfig is the source config for TypeWebhook.
 type WebhookConfig struct {
 	// Token is the unguessable URL path segment (POST /api/hooks/{token}).
@@ -221,6 +232,9 @@ func (t *Trigger) Validate() error {
 			return fmt.Errorf("task_prompt action requires a target agent")
 		}
 	case ActionDomainScan:
+		if t.Action.retiredScan() {
+			return fmt.Errorf("this scan is no longer available")
+		}
 		if strings.TrimSpace(t.Action.Domain) == "" {
 			return fmt.Errorf("domain_scan action requires a domain")
 		}

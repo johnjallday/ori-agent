@@ -99,9 +99,6 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	triggers := h.service.List(wsID)
 	views := make([]triggerView, 0, len(triggers))
 	for _, t := range triggers {
-		if h.service.ManagedScan(t) {
-			continue
-		}
 		views = append(views, toView(r, t))
 	}
 	respond(w, http.StatusOK, map[string]any{"triggers": views})

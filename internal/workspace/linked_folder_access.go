@@ -187,7 +187,7 @@ func (w *Workspace) linkedFolderConnection() (linkedFolderConnection, *LinkedFol
 		}
 	}
 	conn := linkedFolderConnection{create: true}
-	if !hasFilesystem && !w.IsAnchored() {
+	if !hasFilesystem && w.allowsImplicitFilesystem() {
 		for _, ref := range w.DirectoryReferences {
 			if strings.TrimSpace(ref.Purpose) == "" && filepath.IsAbs(ref.Path) {
 				conn.carried = append(conn.carried, ref)

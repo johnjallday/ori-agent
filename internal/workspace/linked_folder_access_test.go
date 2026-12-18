@@ -375,15 +375,6 @@ func TestLinkedFolderWrite_OverlapIsReadOnlyWithTheReason(t *testing.T) {
 				f.t.Fatal(err)
 			}
 		}},
-		{"a folder Filing manages", LinkedFolderRefusedFiling, "Filing", func(f *linkFixture, folder string) {
-			f.update(func(ws *Workspace) {
-				ws.DirectoryReferences = append(ws.DirectoryReferences, DirectoryReference{ID: "inbox", WorkspaceID: ws.ID, Name: "Inbox", Path: folder})
-				ws.MCPBindings = append(ws.MCPBindings, MCPBinding{ID: "filing", ServerName: "filesystem", Alias: "downloads_janitor_root", Enabled: true,
-					AllowedTools: readTools, Config: map[string]any{"roots": []string{folder}}})
-				ws.InstalledCapabilities = []InstalledCapability{{ID: CapabilityFileJanitor, Version: 1, OwnedResources: []CapabilityResource{
-					{Kind: ResourceDirectoryReference, ID: "inbox"}, {Kind: ResourceMCPBinding, ID: "filing"}}}}
-			})
-		}},
 		{"a folder a connection narrows", LinkedFolderRefusedRestricted, "may only read", func(f *linkFixture, folder string) {
 			f.update(func(ws *Workspace) {
 				ws.MCPBindings = append(ws.MCPBindings, MCPBinding{ID: "mine", ServerName: "filesystem", Alias: "archive", Enabled: true,
