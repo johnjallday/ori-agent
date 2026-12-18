@@ -62,6 +62,7 @@ func importWorkspaceOnly(t *testing.T, dest *continuityInstallation, path string
 // A parent and its physical child travel together; each keeps its own history
 // and the local assistant (none here) is never touched by an ordinary import.
 func TestContinuityImportRestoresParentAndChildHistory(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	source := newContinuityInstallation(t, "source")
@@ -101,6 +102,7 @@ func TestContinuityImportRestoresParentAndChildHistory(t *testing.T) {
 // A folder copied (or retained after a reset) straight into the Workspace
 // Directory stays invisible until reviewed, then is imported where it is.
 func TestContinuityDiscoveryGuardAndInPlaceImport(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	source := newContinuityInstallation(t, "source")
@@ -164,6 +166,7 @@ func mustEval(t *testing.T, path string) string {
 // Review binds exact bytes: a copy that changes after review needs a new one,
 // and nothing is written.
 func TestContinuityImportRefusesStaleReview(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	source := newContinuityInstallation(t, "source")
@@ -201,6 +204,7 @@ func TestContinuityImportRefusesStaleReview(t *testing.T) {
 // edit). A retry never installs a file it did not review or write: an agent
 // profile rewritten after the first attempt stops the import, still inactive.
 func TestContinuityInPlaceRetryRefusesAFileChangedAfterReview(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 8, 30, 7, 0, 0, 0, time.UTC)
 	source := newContinuityInstallation(t, "source")
@@ -250,6 +254,7 @@ func TestContinuityInPlaceRetryRefusesAFileChangedAfterReview(t *testing.T) {
 // A folder imported where it is may hold agent profiles the checkpoint never
 // declared. They would be honored as they are, so the import refuses them.
 func TestContinuityInPlaceImportRefusesUnreviewedAgentProfile(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	source := newContinuityInstallation(t, "source")
@@ -281,6 +286,7 @@ func TestContinuityInPlaceImportRefusesUnreviewedAgentProfile(t *testing.T) {
 // A page on another site can send a text/plain POST without a CORS preflight;
 // the consent endpoints take only JSON, so such a request changes nothing.
 func TestContinuityConsentEndpointsRefuseNonJSONRequests(t *testing.T) {
+	t.Parallel()
 	dest := newContinuityInstallation(t, "destination")
 	for _, target := range []string{"/api/workspaces/import/continuity", "/api/workspaces/import/continuity/op-1/retry"} {
 		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(`{"path":"/tmp/x","action":"continue"}`))
@@ -357,6 +363,7 @@ func TestContinuityImportResumesAfterUploadWriteFailure(t *testing.T) {
 // An interrupted import keeps its receipt, resumes without duplicating
 // anything, and an identical re-import after local edits changes nothing.
 func TestContinuityImportResumesAndRepeatsWithoutDuplicates(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	source := newContinuityInstallation(t, "source")

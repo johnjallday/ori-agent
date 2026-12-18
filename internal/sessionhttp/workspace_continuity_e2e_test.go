@@ -53,7 +53,7 @@ func newContinuityInstallationAt(t *testing.T, name, root string) *continuityIns
 		t.Fatal(err)
 	}
 	store := session.NewHybridStoreWithDB(db, 50)
-	t.Cleanup(func() { _ = store.Close() })
+	cleanupTestHybridStore(t, store)
 	local := workspacecontinuity.NewLocalStore(db)
 	if root == "" {
 		root = filepath.Join(base, "Ori Workspaces")
@@ -62,6 +62,11 @@ func newContinuityInstallationAt(t *testing.T, name, root string) *continuityIns
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := files.Close(); err != nil {
+			t.Errorf("close continuity workspace index: %v", err)
+		}
+	})
 	uploads, err := sessionfiles.NewStore(filepath.Join(base, "session_files"))
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +109,7 @@ func (c *continuityInstallation) request(t *testing.T, method, target string, bo
 // folder → fresh destination review → confirmed import → history back in the
 // normal stores, inactive, with no source database or upload root.
 func TestContinuityDirectoryOnlyImportRestoresSavedWork(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	source := newContinuityInstallation(t, "source")
 	at := time.Date(2026, 9, 1, 9, 30, 0, 0, time.UTC)

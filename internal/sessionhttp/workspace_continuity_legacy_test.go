@@ -42,6 +42,7 @@ func legacyImport(t *testing.T, dest *continuityInstallation, path string, adopt
 // assistant back from the folder's own evidence — paused, with the agreement's
 // choices unknown, the HQ designated, routines off — and nothing else.
 func TestLegacyHQImportAdoptsProvenAssistantOnlyWhenConfirmed(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	copied, hq := legacyHQCopy(t)
 
@@ -92,6 +93,7 @@ func TestLegacyHQImportAdoptsProvenAssistantOnlyWhenConfirmed(t *testing.T) {
 // An incumbent keeps its place; a copy whose profile does not prove the
 // presented assistant offers nothing and adopts nothing.
 func TestLegacyHQImportRefusesIncumbentAndContradictoryEvidence(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	copied, _ := legacyHQCopy(t)
 
