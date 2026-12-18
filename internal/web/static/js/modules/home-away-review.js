@@ -47,7 +47,7 @@ function evidence({ key, workspace }, d) {
       key === 'downloads'
         ? 'Possible copy or version'
         : key === 'documents'
-          ? 'Related name'
+          ? 'Possibly related document'
           : /^screen ?shot /i.test(d.path.split('/').pop())
             ? 'Screenshot group'
             : 'Working group or export';

@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 111
+const schemaVersion = 112
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -374,6 +374,12 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 			CREATE INDEX IF NOT EXISTS away_family ON away_files(owner, scope, run, family);`)
 			return err
 		})
+	case 112:
+		// Empty results are unprocessed rows. An exact reference lookup must
+		// not deserialize every document to display a single reviewed file.
+		_, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS away_reference ON away_files(owner, scope, run,
+			CASE WHEN json_valid(result) THEN json_extract(result,'$.understanding.reference') END) WHERE contents=1`)
+		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}

@@ -73,12 +73,12 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
   await freshGuidedHQ(request);
   for (const [name] of Object.values(rooms)) await mkdir(join(home, name));
   await page.setContent(
-    '<p>Oak estimate for a garden bench.</p><p style="break-before: page">Offer terms. Expires on 2031-03-12. Delivery included.</p>'
+    '<p>Oak estimate for a garden bench. Project: OAK-413.</p><p style="break-before: page">Offer terms. Expires on 2031-03-12. Delivery included.</p>'
   );
   const pdf = await page.pdf();
   for (const [path, bytes] of Object.entries({
     'Documents/Oak estimate.pdf': pdf,
-    'Documents/Oak estimate draft.txt': 'Oak estimate. Working notes.',
+    'Documents/Bench notes.txt': 'Working notes. Ref: OAK-413.',
     'Downloads/Handbook.pdf': 'synthetic download',
     'Downloads/Handbook (1).pdf': 'a different download',
     'Desktop/Poster export.png': 'synthetic design',
@@ -134,8 +134,18 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
       await expect(dialog).toContainText(
         key === 'documents' ? '2031-03-12 · page 2' : 'Metadata only'
       );
-      if (key === 'documents') await expiry();
-      else await expect(dialog).not.toContainText('View evidence');
+      if (key === 'documents') {
+        await expect(dialog).toContainText('Bench notes.txt');
+        await expect(dialog).toContainText('“Project: OAK-413” (page 1)');
+        await expect(dialog).toContainText('“Ref: OAK-413” (passage 1)');
+        await expiry();
+      } else {
+        await expect(dialog).not.toContainText('View evidence');
+        await expect(dialog).toContainText(
+          key === 'downloads' ? 'Possible version' : 'Possible working group'
+        );
+        await expect(dialog).toContainText('Filename clue: both names group under');
+      }
       await shot(`${layout}-${key}`);
       await close();
     }

@@ -160,5 +160,11 @@ function details(body, folder, d, load) {
   }
   if (d.edition) finding('Filename clue', d.edition);
   for (const [i, date] of (d.dates || []).entries()) finding('Stated date', date, `date:${i}`);
-  if (d.related) body.append(node('p', `Similar filename: ${d.related}`));
+  for (const match of d.matches || []) {
+    const row = node('article');
+    const other = node('p');
+    other.append(node('bdi', match.path));
+    row.append(node('strong', match.kind), other, node('p', match.reason));
+    body.append(row);
+  }
 }

@@ -17,36 +17,9 @@ type Finding struct {
 	Modified string   `json:"modified,omitempty"`
 	Arrival  string   `json:"arrival,omitempty"`
 	Related  string   `json:"related,omitempty"`
+	Matches  []Match  `json:"matches,omitempty"`
 	Contents bool     `json:"contents,omitempty"`
 	Reused   bool     `json:"reused,omitempty"`
-}
-
-// A relationship needs a second, still current file in the same folder and
-// review. Never reveal an old name from a changed, excluded or missing file.
-func (s *Service) related(ctx context.Context, owner, proof, id string, root filesearch.AwayRoot, key, path string) (string, error) {
-	stem := family(key, path)
-	if stem == "" {
-		return "", nil
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT version FROM away_files WHERE owner=? AND scope=? AND run=? AND family=? AND path<>? AND priority>=?`, owner, proof, id, stem, path, finished)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var raw string
-		var peer filesearch.AwayFile
-		if err = rows.Scan(&raw); err != nil {
-			return "", err
-		}
-		if err = json.Unmarshal([]byte(raw), &peer); err != nil {
-			return "", err
-		}
-		if root.Current(ctx, peer) {
-			return peer.Path, nil
-		}
-	}
-	return "", rows.Err()
 }
 
 type record struct {
@@ -119,6 +92,7 @@ func (s *Service) project(ctx context.Context, owner, id string, f *Folder, offs
 		}
 		// A list or report isn't a request for text excerpts.
 		d.Understanding = nil
+		d.Matches = nil
 		f.Findings = append(f.Findings, d)
 	}
 	if _, ok = s.current(ctx, owner, f.Selection); !ok {
@@ -140,7 +114,10 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 		d.Arrival = time.Unix(0, r.file.Downloaded).Format(time.RFC3339)
 	}
 	var err error
-	d.Related, err = s.related(ctx, owner, sel.Proof, r.run, root, sel.Key, d.Path)
+	d.Matches, err = s.matches(ctx, owner, sel, root, r)
+	if len(d.Matches) != 0 {
+		d.Related = d.Matches[0].Path
+	}
 	return d, err
 }
 

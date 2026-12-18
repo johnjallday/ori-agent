@@ -13,6 +13,7 @@ import (
 // Keep a few local citations, not a searchable copy of the document. Passage
 // numbers and page numbers come from the authorized reader, including gaps.
 type Understanding struct {
+	Reference   string                        `json:"reference,omitempty"`
 	Summary     string                        `json:"summary"`
 	Passages    int                           `json:"passages"`
 	Pages       int                           `json:"pages,omitempty"`
@@ -20,6 +21,9 @@ type Understanding struct {
 	Unprocessed int                           `json:"unprocessed,omitempty"`
 	Sources     map[string]fileparser.Passage `json:"sources,omitempty"`
 }
+
+// A labelled code, not a common word, date or an arbitrary number.
+var projectCode = regexp.MustCompile(`(?i)\b(?:project|reference|ref)\s*(?:id|no\.)?\s*[:#]\s*([a-z]{2,12}-[0-9]{2,12})\b`)
 
 var awayCategory = regexp.MustCompile(`(?i)\b(estimate|quote|proposal|invoice|receipt|agreement|contract|statement|letter|report|manual|handbook|plan|note|budget|itinerary)s?\b`)
 
@@ -77,6 +81,14 @@ func (o *Observation) understand(path string, read fileparser.Reading) {
 	o.Understanding = u
 	seen := map[string]bool{}
 	for _, p := range read.Passages {
+		if u.Reference == "" {
+			if m := projectCode.FindStringSubmatch(p.Text); m != nil {
+				u.Reference = strings.ToUpper(m[1])
+				source := p
+				source.Text = m[0]
+				u.Sources["reference"] = source
+			}
+		}
 		if o.CategorySource != "text" {
 			if m := awayCategory.FindStringSubmatchIndex(p.Text); m != nil {
 				o.Category, o.CategorySource = strings.ToLower(p.Text[m[2]:m[3]]), "text"
