@@ -56,7 +56,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
   };
   dialog.showModal();
   let offset = 0;
-  async function load(ref, source, edit, revision) {
+  async function load(ref, source, edit, revision, explain = false) {
     body.replaceChildren(
       node('p', edit ? 'Updating saved findings…' : 'Checking the saved review…')
     );
@@ -82,7 +82,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
         if (!initial) body.append(button('← Reviewed files', () => load()));
         const active = result.state === 'waiting' || result.state === 'running';
         const save = active ? null : change => load(ref, undefined, change, result.revision);
-        details(body, folder, folder.findings[0], load, save);
+        details(body, folder, folder.findings[0], load, save, explain);
       } else {
         body.append(node('h2', `${folder.manager} · Reviewed files`));
         if (!folder.findings?.length) body.append(node('p', 'No saved findings in this review.'));
@@ -114,7 +114,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
         )
       );
     }
-    const quote = body.querySelector('blockquote');
+    const quote = body.querySelector('blockquote, .away-reasons');
     body.scrollTop = 0;
     (quote || body).focus();
     quote?.scrollIntoView({ block: 'nearest' });
@@ -158,7 +158,7 @@ function correction(line, field, value, save) {
   if (value) line.append(button('Remove correction', () => save({ action: 'clear', field })));
 }
 
-function details(body, folder, d, load, save) {
+function details(body, folder, d, load, save, explain) {
   const title = node('h2');
   title.append(node('bdi', d.path));
   body.append(
@@ -172,6 +172,23 @@ function details(body, folder, d, load, save) {
     node('p', `Modified ${new Date(d.modified).toLocaleString()}`)
   );
   if (d.arrival) body.append(node('p', `Downloaded ${new Date(d.arrival).toLocaleString()}`));
+  if (d.advice) {
+    const note = node('aside');
+    note.className = 'away-advice';
+    const why = button(explain ? 'Hide explanation' : 'Why this?', () =>
+      load(d.ref, undefined, undefined, undefined, !explain)
+    );
+    why.setAttribute('aria-expanded', String(explain));
+    note.append(node('strong', d.advice.title), why);
+    if (explain) {
+      const reasons = node('div');
+      reasons.className = 'away-reasons';
+      reasons.tabIndex = -1;
+      for (const reason of d.advice.reasons) reasons.append(node('p', reason));
+      note.append(reasons);
+    }
+    body.append(note);
+  }
   const u = d.understanding;
   if (u) {
     const coverage = [`${u.passages} passage${u.passages === 1 ? '' : 's'} read`];

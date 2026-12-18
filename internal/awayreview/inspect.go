@@ -85,6 +85,11 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		if err != nil {
 			return View{}, err
 		}
+		if d.Ref != nil {
+			if err := s.explain(ctx, owner, f.Selection, &d); err != nil {
+				return View{}, err
+			}
+		}
 		if _, ok := s.current(ctx, owner, f.Selection); !ok || d.Ref == nil || !root.Current(ctx, r.file) {
 			return View{}, ErrChanged
 		}

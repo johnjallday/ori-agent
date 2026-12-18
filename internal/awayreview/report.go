@@ -12,6 +12,7 @@ const pageSize = 8
 
 type Finding struct {
 	filesearch.Observation
+	Advice      *Advice           `json:"advice,omitempty"`
 	Ref         *FileRef          `json:"ref,omitempty"`
 	Path        string            `json:"path,omitempty"`
 	Modified    string            `json:"modified,omitempty"`

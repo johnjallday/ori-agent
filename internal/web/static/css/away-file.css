@@ -69,6 +69,22 @@ dialog.away-file {
   font-weight: 400;
   color: var(--ink);
 }
+.away-advice {
+  margin-block: 1rem;
+  padding: 0.5rem 0.9rem;
+  border-inline-start: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--paper));
+}
+.away-advice > strong {
+  font:
+    1.18rem/1.4 Georgia,
+    serif;
+  margin-inline-end: 0.5rem;
+}
+.away-reasons {
+  border-top: 1px solid var(--rule);
+  font-size: 0.9rem;
+}
 .away-file article {
   margin-top: 1rem;
   padding-top: 0.85rem;

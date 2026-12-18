@@ -230,6 +230,14 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
         );
         await expect(dialog).toContainText('Filename clue: both names group under');
       }
+      await dialog.getByRole('button', { name: 'Why this?' }).click();
+      await expect(dialog.locator('.away-reasons')).toContainText(
+        key === 'documents'
+          ? 'related work'
+          : key === 'downloads'
+            ? 'recurring download'
+            : 'working group'
+      );
       await shot(`${layout}-${key}`);
       await close();
     }
