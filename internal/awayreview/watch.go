@@ -197,7 +197,7 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 				w.set("paused", "Review interrupted. Check access and resume.")
 			} else {
 				run.State, run.Reason = "complete", "Review complete. No files changed."
-				if s.save(ctx, owner, run) != nil {
+				if s.transition(ctx, owner, &run) != nil {
 					w.set("paused", "Couldn’t save progress. Resume to check again.")
 				} else {
 					w.set(run.State, run.Reason)

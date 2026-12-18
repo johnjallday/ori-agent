@@ -16,7 +16,7 @@ func (b *ServerBuilder) awayChoices(ctx context.Context, owner, key string, scop
 	case "documents":
 		c.Convention = b.libraryPreference(ctx, owner, scope.Workspace, scope.Manager)
 	case "downloads":
-		c.Destination, c.Reason, c.DownloadLearning = b.workspaceHandler.AwayDownload(scope.Workspace, scope.Reference, scope.Root.Path, path, scope.Root.AllowsFolder)
+		c.Destination, c.Reason, c.Example, c.DownloadLearning = b.workspaceHandler.AwayDownload(scope.Workspace, scope.Reference, scope.Root.Path, path, scope.Root.AllowsFolder)
 	case "desktop":
 		c.Desktop, c.Reason = b.workspaceHandler.AwayDesktop(ctx, owner, scope.Workspace, scope.Reference, scope.Root.Path, path)
 	}

@@ -179,21 +179,52 @@ func (s *Service) reserve(ctx context.Context, owner string, run session, ref Fi
 	return n == 1, err
 }
 
+// The idempotency key follows the frozen physical version, not mutable
+// observation data (two readers can publish different Checked times).
+func (r record) analysisRef(proof string) FileRef {
+	stamp := sha256.Sum256([]byte(proof + "\x00" + r.version))
+	return FileRef{Row: r.row, Stamp: fmt.Sprintf("%x", stamp)}
+}
+
 // This is a fresh consent and access check, not a cached worker snapshot.
-func (s *Service) approved(ctx context.Context, owner string, run session, sel Selection, r record) (Processor, bool) {
+func (s *Service) approved(ctx context.Context, owner string, run session, sel Selection, r record) (Processor, bool, error) {
 	current, err := s.load(ctx, owner)
-	if err != nil || current.ID != r.run || current.ID != run.ID || current.AI == nil || run.AI == nil || *current.AI != *run.AI || !slices.Contains(current.Selected, sel) || sel.Share == "" || r.finding.Contents != sel.Contents {
-		return Processor{}, false
+	if err != nil {
+		return Processor{}, false, err
+	}
+	if current.ID != r.run || current.ID != run.ID || current.AI == nil || run.AI == nil || *current.AI != *run.AI || !slices.Contains(current.Selected, sel) || sel.Share == "" || r.finding.Contents != sel.Contents {
+		return Processor{}, false, nil
 	}
 	root, ok := s.current(ctx, owner, sel)
 	if !ok || !root.Current(ctx, r.file) {
-		return Processor{}, false
+		return Processor{}, false, ctx.Err()
 	}
 	var valid bool
 	err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_files f JOIN away_coverage c USING(owner,scope,run)
 	 WHERE f.owner=? AND f.scope=? AND f.run=? AND f.rowid=? AND f.version=? AND c.problem<>?)`, owner, sel.Proof, run.ID, r.row, r.version, revoked).Scan(&valid)
 	p, offer := s.processor()
-	return p, err == nil && valid && offer != nil && offer.Proof == current.AI.Proof && offer.Maximum == current.AI.Maximum && ctx.Err() == nil
+	return p, err == nil && valid && offer != nil && offer.Proof == current.AI.Proof && offer.Maximum == current.AI.Maximum && ctx.Err() == nil, err
+}
+
+// Don't collect unrelated workspace context (pins, destination examples or
+// organizing conventions) just to decide whether AI has anything to add.
+func (s *Service) hasPreference(ctx context.Context, owner string, sel Selection, d Finding) (bool, error) {
+	if d.Advice == nil {
+		scope, err := s.resolve(ctx, owner, sel.Key)
+		if err != nil || scope.proof(owner, sel.Key) != sel.Proof {
+			return false, ErrChanged
+		}
+		var c Choices
+		if sel.Key == "downloads" && s.host.Choices != nil {
+			c = s.host.Choices(ctx, owner, sel.Key, scope, "")
+		}
+		d.Advice = &Advice{}
+		if err := s.preferences(ctx, owner, scope, sel, &d, c); err != nil {
+			return false, err
+		}
+	}
+	l := d.Advice.Learning
+	return l.Enabled && len(l.Matches) > 0, nil
 }
 
 func (s *Service) analyzeOne(ctx context.Context, owner string, run session, sel Selection, r record) error {
@@ -201,16 +232,27 @@ func (s *Service) analyzeOne(ctx context.Context, owner string, run session, sel
 	if payload == "" || r.finding.Status == "skipped" {
 		return nil
 	}
-	if _, ok := s.approved(ctx, owner, run, sel, r); !ok {
-		return nil
+	if _, ok, err := s.approved(ctx, owner, run, sel, r); !ok {
+		return err
 	}
-	ref := r.ref(sel.Proof)
+	// Don't send (or spend on) files already classified by the owner.
+	var corrected bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_decisions WHERE owner=? AND scope=? AND contents=? AND path=? AND field='category')`, owner, sel.Proof, sel.Contents, r.file.Path).Scan(&corrected)
+	if err != nil || corrected {
+		return err
+	}
+	d := r.finding
+	d.Path = r.file.Path
+	if learned, err := s.hasPreference(ctx, owner, sel, d); err != nil || learned {
+		return err
+	}
+	ref := r.analysisRef(sel.Proof)
 	if admitted, err := s.reserve(ctx, owner, run, ref); err != nil || !admitted {
 		return err
 	}
-	p, ok := s.approved(ctx, owner, run, sel, r)
+	p, ok, err := s.approved(ctx, owner, run, sel, r)
 	if !ok {
-		return nil
+		return err
 	}
 	call, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -222,8 +264,8 @@ func (s *Service) analyzeOne(ctx context.Context, owner string, run session, sel
 	if !slices.Contains(strings.Split(categories, ", "), category) || category == "Other" {
 		return nil
 	}
-	if _, ok := s.approved(ctx, owner, run, sel, r); !ok {
-		return nil
+	if _, ok, err := s.approved(ctx, owner, run, sel, r); !ok {
+		return err
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE away_ai SET category=? WHERE owner=? AND run=? AND stamp=?`, category, owner, run.ID, ref.Stamp)
 	return err
@@ -239,7 +281,10 @@ func (s *Service) analyze(ctx context.Context, owner string, run session) error 
 		var after int64
 		for {
 			v, err := s.aiView(ctx, owner, run)
-			if err != nil || v.Unavailable || v.Limit-v.Reserved < v.Maximum {
+			if err != nil {
+				return err
+			}
+			if v.Unavailable || v.Limit-v.Reserved < v.Maximum {
 				return ctx.Err()
 			}
 			var r record
@@ -247,8 +292,11 @@ func (s *Service) analyze(ctx context.Context, owner string, run session) error 
 			if errors.Is(err, sql.ErrNoRows) {
 				break
 			}
-			if err != nil || s.analyzeOne(ctx, owner, run, sel, r) != nil {
-				return ctx.Err()
+			if err != nil {
+				return err
+			}
+			if err := s.analyzeOne(ctx, owner, run, sel, r); err != nil {
+				return err
 			}
 			after = r.row
 		}
@@ -261,19 +309,14 @@ func (s *Service) suggestion(ctx context.Context, owner string, run session, sel
 		return nil
 	}
 	var category string
-	err := s.db.QueryRowContext(ctx, `SELECT category FROM away_ai WHERE owner=? AND run=? AND file_row=? AND stamp=?`, owner, run.ID, r.row, d.Ref.Stamp).Scan(&category)
+	err := s.db.QueryRowContext(ctx, `SELECT category FROM away_ai WHERE owner=? AND run=? AND file_row=? AND stamp=?`, owner, run.ID, r.row, r.analysisRef(sel.Proof).Stamp).Scan(&category)
 	if err != nil || category == "" {
 		return nil
 	}
-	if d.Advice == nil {
-		if err := s.explain(ctx, owner, sel, &d); err != nil {
-			return nil
-		}
-	}
-	if l := d.Advice.Learning; l.Enabled && len(l.Matches) > 0 {
+	if learned, err := s.hasPreference(ctx, owner, sel, d); err != nil || learned {
 		return nil
 	}
-	if _, ok := s.approved(ctx, owner, run, sel, r); !ok {
+	if _, ok, _ := s.approved(ctx, owner, run, sel, r); !ok {
 		return nil
 	}
 	_, source := aiEvidence(sel, r)

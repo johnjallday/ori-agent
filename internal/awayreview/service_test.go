@@ -11,6 +11,16 @@ import (
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 )
 
+// Seed an arbitrary review without a live worker.
+func (s *Service) save(ctx context.Context, owner string, run session) error {
+	previous, err := s.load(ctx, owner)
+	if err != nil {
+		return err
+	}
+	run.persisted = previous.persisted
+	return s.transition(ctx, owner, &run)
+}
+
 func fixture(t *testing.T) (*Service, *Scope) {
 	t.Helper()
 	db, err := database.Open(t.Context(), &database.Config{InMemory: true})

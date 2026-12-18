@@ -64,6 +64,26 @@ func TestAIProjectionNeverCombinesPermissions(t *testing.T) {
 	}
 }
 
+func TestAIWithdrawalCannotBeOverwrittenByStaleWorker(t *testing.T) {
+	s, _ := fixture(t)
+	run := session{ID: "first", State: "waiting", AI: &AIView{AIConsent: AIConsent{Proof: "p", Limit: 21}, Maximum: 21}}
+	if err := s.transition(t.Context(), "me", &run); err != nil {
+		t.Fatal(err)
+	}
+	other := New(s.db, s.resolve, s.host)
+	defer other.Close()
+	if _, err := other.Do(t.Context(), "me", Request{Action: "disable-ai", Revision: other.revision}); err != nil {
+		t.Fatal(err)
+	}
+	run.State = "complete"
+	if err := s.transition(t.Context(), "me", &run); !errors.Is(err, ErrChanged) {
+		t.Fatal("stale completion", err)
+	}
+	if current, err := s.load(t.Context(), "me"); err != nil || current.AI != nil {
+		t.Fatal("consent restored", err)
+	}
+}
+
 func TestAIAtomicSessionLimitAndUncertainRestart(t *testing.T) {
 	s, _ := fixture(t)
 	run := session{ID: "run", AI: &AIView{AIConsent: AIConsent{Proof: "proof", Limit: 41}, Maximum: 21}}

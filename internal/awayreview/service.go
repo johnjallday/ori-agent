@@ -73,6 +73,7 @@ type View struct {
 }
 
 type session struct {
+	persisted         string  // last durable snapshot for compare-and-swap across workers
 	AI                *AIView `json:",omitempty"`
 	ID, State, Reason string
 	Selected          []Selection
@@ -109,15 +110,25 @@ func (s *Service) load(ctx context.Context, owner string) (session, error) {
 		return run, err
 	}
 	err = json.Unmarshal([]byte(raw), &run)
+	run.persisted = raw
 	return run, err
 }
 
-func (s *Service) save(ctx context.Context, owner string, run session) error {
+// An old worker must never recreate a dismissed session or overwrite a
+// withdrawal, even if another Ori process owns the newer transition.
+func (s *Service) transition(ctx context.Context, owner string, run *session) error {
 	data, err := json.Marshal(run)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO away_sessions(owner,session) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET session=excluded.session`, owner, string(data))
+	if run.persisted == "" {
+		err = changedOne(s.db.ExecContext(ctx, `INSERT OR IGNORE INTO away_sessions(owner,session) VALUES(?,?)`, owner, string(data)))
+	} else {
+		err = changedOne(s.db.ExecContext(ctx, `UPDATE away_sessions SET session=? WHERE owner=? AND session=?`, string(data), owner, run.persisted))
+	}
+	if err == nil {
+		run.persisted = string(data)
+	}
 	return err
 }
 
@@ -208,7 +219,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			return v, err
 		}
 		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: r.KeepRunning, AI: ai}
-		if err = s.save(ctx, owner, run); err != nil {
+		if err = s.transition(ctx, owner, &run); err != nil {
 			return v, err
 		}
 		s.start(owner, run, confirmed)
@@ -219,9 +230,14 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 		if s.worker != nil && s.worker.id == run.ID {
 			s.worker.stop()
-			run.State, run.Reason = s.worker.status()
 			s.worker = nil
 		}
+		// Completion may have won the race with cancellation.
+		latest, err := s.load(ctx, owner)
+		if err != nil || latest.ID != run.ID || latest.AI == nil {
+			return v, ErrChanged
+		}
+		run = latest
 		if run.State != "complete" {
 			run.State, run.Reason = "paused", "AI off. Resume for local review only."
 		}
@@ -229,7 +245,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		for i := range run.Selected {
 			run.Selected[i].Share = ""
 		}
-		if err = s.save(ctx, owner, run); err != nil {
+		if err = s.transition(ctx, owner, &run); err != nil {
 			return v, err
 		}
 		s.revision = uuid.NewString()
@@ -268,7 +284,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			}
 		}
 		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", r.KeepRunning
-		if err = s.save(ctx, owner, run); err != nil {
+		if err = s.transition(ctx, owner, &run); err != nil {
 			return v, err
 		}
 		s.start(owner, run, confirmed)

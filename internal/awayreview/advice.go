@@ -2,13 +2,15 @@ package awayreview
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 )
 
 // Choices are local context, not part of the access proof and never model input.
 type Choices struct {
-	Convention, Destination, Desktop, Reason string
-	DownloadLearning                         bool
+	Convention, Destination, Desktop, Reason, Example string
+	DownloadLearning                                  bool
 }
 
 type Advice struct {
@@ -32,6 +34,17 @@ func (s *Service) explain(ctx context.Context, owner string, sel Selection, d *F
 		return s.host.Choices(ctx, owner, sel.Key, scope, path)
 	}
 	c := choices(d.Path)
+	if c.Destination != "" {
+		// A move receipt does not override a rejected or forgotten pair.
+		var peer record
+		err := peer.scan(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM away_files WHERE owner=? AND scope=? AND run=? AND contents=? AND path=? AND priority>=?`, owner, sel.Proof, d.run, d.Contents, c.Example, finished))
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err != nil || d.rejected[peer.version] || peer.finding.Status == "skipped" || !scope.Root.Current(ctx, peer.file) {
+			c.Destination = ""
+		}
+	}
 	a := &Advice{Title: "Review individually"}
 	d.Advice = a
 	add := func(reason string) { a.Reasons = append(a.Reasons, reason) }

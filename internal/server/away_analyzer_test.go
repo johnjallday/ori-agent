@@ -19,13 +19,20 @@ func TestAwayAnalyzerRequiresDirectBoundedPricedModel(t *testing.T) {
 	}
 	for _, endpoint := range []string{"https://example.invalid", ""} {
 		t.Setenv("ANTHROPIC_BASE_URL", endpoint)
-		b.llmFactory.Register("claude", llm.NewClaudeProvider(llm.ProviderConfig{APIKey: "test-only"}))
+		api := llm.NewClaudeProvider(llm.ProviderConfig{APIKey: "test-only"})
+		b.llmFactory.Register("claude", api)
 		p := b.awayAnalyzer()
 		if endpoint != "" && p.Chat != nil {
 			t.Fatal("accepted override")
 		}
 		if endpoint == "" && (p.Model != "claude-haiku-4-5-20251001" || p.MaxCents != 21 || p.Pin == "" || p.Chat == nil) {
 			t.Fatal("missing direct route")
+		}
+		if endpoint == "" {
+			api.UpdateClient("different-test-account")
+			if p.Pin == b.awayAnalyzer().Pin {
+				t.Fatal("credential change kept consent")
+			}
 		}
 	}
 }

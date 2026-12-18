@@ -11,6 +11,52 @@ import (
 	"github.com/johnjallday/ori-agent/internal/llm"
 )
 
+func TestAnalysisSkipsClassifiedFilesAndPropagatesReservationFailure(t *testing.T) {
+	s, _, q := reviewFixture(t, map[string]string{"Hotel receipt 1.txt": "Receipt", "Hotel receipt 2.txt": "Receipt", "Shop receipt.txt": "Receipt", "Taxi receipt.txt": "Receipt"})
+	file := fileNamed(t, s, q, "Hotel receipt 1.txt")
+	change(t, s, fileNamed(t, s, q, "Taxi receipt.txt"), FileEdit{Action: "correct", Field: "category", Value: "Travel"})
+	change(t, s, file, FileEdit{Action: "learn"})
+	change(t, s, file, FileEdit{Action: "correct", Field: "category", Value: "Travel", Preference: &Preference{Pattern: "hotel receipt", Suggestion: "Travel"}})
+	calls := 0
+	s.host.Analyzer = func() Processor {
+		return recordingProcessor(func(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+			calls++
+			if req.Messages[0].Content != `{"filename":"Shop receipt.txt"}` {
+				t.Fatal("classified file sent")
+			}
+			return nil, errors.New("lost response")
+		})
+	}
+	run, err := s.load(t.Context(), "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Selected[0].Share = "name"
+	_, run.AI = s.processor()
+	run.AI.Limit = 42
+	if err = s.transition(t.Context(), "me", &run); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`CREATE TRIGGER block_ai BEFORE INSERT ON away_ai BEGIN SELECT RAISE(ABORT,'unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.analyze(t.Context(), "me", run); err == nil || calls != 0 {
+		t.Fatal("failed ledger reported complete", err, calls)
+	}
+	if _, err = s.db.Exec(`DROP TRIGGER block_ai`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.analyze(t.Context(), "me", run); err != nil || calls != 1 {
+		t.Fatal(err, calls)
+	}
+	if _, err = s.db.Exec(`UPDATE away_files SET result=json_set(result,'$.checked','another worker')`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.analyze(t.Context(), "me", run); err != nil || calls != 1 {
+		t.Fatal("replayed after competing observation", err, calls)
+	}
+}
+
 func TestAnalysisNeverReplaysOrDisplaysUnapprovedResults(t *testing.T) {
 	for _, scenario := range []string{"success", "failed", "canceled", "replaced", "revoked", "changed-provider", "bad-response", "withdrawn"} {
 		t.Run(scenario, func(t *testing.T) {

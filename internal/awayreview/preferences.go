@@ -26,13 +26,42 @@ type Learning struct {
 	Locked  bool         `json:"locked,omitempty"`
 	Preview string       `json:"preview,omitempty"`
 	Matches []Preference `json:"matches,omitempty"`
+	CanSave bool         `json:"can_save,omitempty"`
+	stale   []string
 }
 
-func nameWords(path string) []string { return filewords.Words(filepath.Base(path)) }
+func nameWords(path string) []string {
+	name := filepath.Base(path)
+	if filepath.Ext(name) == "" {
+		name += ".away"
+	}
+	return filewords.Words(name)
+}
 
 func matchesWords(path, pattern string) bool {
 	return pattern != "" && strings.Contains(" "+strings.Join(nameWords(path), " ")+" ", " "+pattern+" ")
 }
+
+// Suggest a pattern the owner could actually save, even for a numeric
+// prefix, a name without a suffix, or a word beyond the byte limit.
+func previewPattern(path string) string {
+	words := nameWords(path)
+	if leading := filewords.Leading(words); len(leading) > 0 {
+		words = leading
+	}
+	pair := words[:min(len(words), 2)]
+	if pattern := strings.Join(pair, " "); len(pattern) <= maxPatternBytes && filewords.Meaningful(pair) {
+		return pattern
+	}
+	for _, w := range words {
+		if len(w) <= maxPatternBytes && filewords.Meaningful([]string{w}) {
+			return w
+		}
+	}
+	return ""
+}
+
+const maxPatternBytes = 100
 
 func (s *Service) preferences(ctx context.Context, owner string, scope Scope, sel Selection, d *Finding, c Choices) error {
 	l := &d.Advice.Learning
@@ -42,8 +71,8 @@ func (s *Service) preferences(ctx context.Context, owner string, scope Scope, se
 	}
 	l.Enabled = l.Enabled && !l.Locked
 	if l.Enabled {
-		words := filewords.Leading(nameWords(d.Path))
-		l.Preview = strings.Join(words[:min(len(words), 2)], " ")
+		l.Preview = previewPattern(d.Path)
+		l.CanSave = l.Preview != ""
 	}
 	// Reading a rule is not authority to name its source. Require an exact,
 	// current observation at the same depth, even on the saved records page.
@@ -81,6 +110,8 @@ func (s *Service) preferences(ctx context.Context, owner string, scope Scope, se
 	for _, example := range candidates {
 		if scope.Root.Current(ctx, example.file) {
 			l.Matches = append(l.Matches, example.p)
+		} else {
+			l.stale = append(l.stale, example.p.ID)
 		}
 	}
 	if l.Enabled && len(l.Matches) > 0 && d.Corrections["category"] == "" {
@@ -95,7 +126,7 @@ func (s *Service) preferences(ctx context.Context, owner string, scope Scope, se
 }
 
 func validDecision(text string) bool {
-	return text != "" && utf8.RuneCountInString(text) <= 240 && strings.IndexFunc(text, unicode.IsControl) < 0
+	return strings.TrimSpace(text) != "" && utf8.RuneCountInString(text) <= 240 && strings.IndexFunc(text, unicode.IsControl) < 0
 }
 
 func changedOne(res sql.Result, err error) error {
@@ -146,7 +177,7 @@ func (s *Service) editLearning(ctx context.Context, owner string, f Folder, d Fi
 }
 
 func (p Preference) valid(example string) bool {
-	return p.Example == "" && validDecision(p.Suggestion) && len(p.Pattern) <= 100 &&
+	return p.Example == "" && validDecision(p.Suggestion) && len(p.Pattern) <= maxPatternBytes &&
 		filewords.Meaningful(strings.Fields(p.Pattern)) && matchesWords(example, p.Pattern) && p.Pattern == strings.TrimSpace(p.Pattern)
 }
 
@@ -159,6 +190,13 @@ func (s *Service) savePreference(ctx context.Context, owner string, f Folder, d 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// A missing example is hidden and cannot be edited. Allow an explicit
+	// replacement of that exact pattern, never overwrite another live rule.
+	for _, id := range d.Advice.Learning.stale {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM away_preferences WHERE id=? AND owner=? AND scope=? AND contents=? AND pattern=?`, id, owner, f.Proof, d.Contents, p.Pattern); err != nil {
+			return err
+		}
+	}
 	if err = changedOne(tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_preferences(id,owner,scope,contents,path,pattern,suggestion)
 	 SELECT ?,?,?,?,?,?,? WHERE (SELECT count(*) FROM away_preferences WHERE owner=? AND scope=?)<64`, uuid.NewString(), owner, f.Proof, d.Contents, d.Path, p.Pattern, p.Suggestion, owner, f.Proof)); err != nil {
 		return err

@@ -69,6 +69,42 @@ func TestLearningRequiresExplicitCurrentPreference(t *testing.T) {
 	}
 }
 
+func TestPreferencePreviewOnlyOffersUsablePatterns(t *testing.T) {
+	long := strings.Repeat("雪", 34)
+	for name, want := range map[string]string{long + ".txt": "", long + " draft.pdf": "draft", "01-02 receipt.pdf": "receipt", "Dec 2026 receipt": "dec"} {
+		if got := previewPattern(name); got != want {
+			t.Errorf("%s: preview %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestMissingExampleCanBeReplacedAndExtensionlessNamesCanLearn(t *testing.T) {
+	s, scope, q := reviewFixture(t, map[string]string{"Hotel receipt": "Receipt", "Hotel receipt 2.txt": "Two", "Hotel receipt 3.txt": "Three", "01.txt": "Receipt"})
+	a := fileNamed(t, s, q, "Hotel receipt")
+	b := fileNamed(t, s, q, "Hotel receipt 2.txt")
+	c := fileNamed(t, s, q, "Hotel receipt 3.txt")
+	change(t, s, a, FileEdit{Action: "learn"})
+	if l := inspectFile(t, s, a)[0].Advice.Learning; !l.CanSave || l.Preview != "hotel receipt" {
+		t.Fatal(l)
+	}
+	if inspectFile(t, s, fileNamed(t, s, q, "01.txt"))[0].Advice.Learning.CanSave {
+		t.Fatal("offered unusable rule")
+	}
+	edit := FileEdit{Action: "correct", Field: "category", Value: "Travel", Preference: &Preference{Pattern: "hotel receipt", Suggestion: "Travel"}}
+	change(t, s, a, edit)
+	if err := os.Remove(filepath.Join(scope.Root.Path, "Hotel receipt")); err != nil {
+		t.Fatal(err)
+	}
+	if l := inspectFile(t, s, c)[0].Advice.Learning; len(l.Matches) != 0 {
+		t.Fatal(l)
+	}
+	edit.Preference.Suggestion = "Trips"
+	change(t, s, b, edit)
+	if d := inspectFile(t, s, c)[0]; !strings.Contains(d.Advice.Title, "Trips") {
+		t.Fatal(d.Advice)
+	}
+}
+
 func TestPreferenceFollowsOnlyCurrentExample(t *testing.T) {
 	for _, op := range []string{"forget", "replace", "shallower", "forget-all"} {
 		t.Run(op, func(t *testing.T) {

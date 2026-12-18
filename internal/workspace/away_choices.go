@@ -3,9 +3,12 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
 // AwayDesktop reads only the saved decision for one already reviewed item.
@@ -57,25 +60,25 @@ func (h *HTTPHandler) AwayDesktop(ctx context.Context, owner, id, link, path, na
 
 // AwayDownload only suggests an existing folder on this exact link, based on
 // a confirmed, not forgotten move. An example never grants a new root.
-func (h *HTTPHandler) AwayDownload(id, link, path, name string, allowed func(string) bool) (destination, reason string, learning bool) {
+func (h *HTTPHandler) AwayDownload(id, link, path, name string, allowed func(string) bool) (destination, reason, example string, learning bool) {
 	if h == nil || h.linkedMoves == nil || h.ownDownloads == nil || !h.ownDownloads(path) {
-		return "", "", false
+		return "", "", "", false
 	}
 	ref, err := h.linkedFileSource(id, link)
 	if err != nil || ref.Path != path {
-		return "", "", false
+		return "", "", "", false
 	}
 	root, witness, err := openLinkedRoot(path)
 	if err != nil {
-		return "", "", false
+		return "", "", "", false
 	}
 	defer func() { _ = root.Close() }()
 	learned, err := h.linkedMoves.learned(ref, witness)
 	if err != nil || learned.Off {
-		return "", "", false
+		return "", "", "", false
 	}
-	if name == "" || filepath.Base(name) != name || !learnableName(name) {
-		return "", "", true
+	if name == "" || filepath.Base(name) != name || !learnableName(name) || !h.validMutationFolder(path) || !desktopWriteAccess(path) {
+		return "", "", "", true
 	}
 	kind := exampleKind(name)
 	for i := len(learned.Examples) - 1; i >= 0; i-- {
@@ -86,12 +89,45 @@ func (h *HTTPHandler) AwayDownload(id, link, path, name string, allowed func(str
 		if e.Into == nil || !e.Into.is(ref, witness) || e.Folder == "" || !allowed(e.Folder) {
 			break
 		}
-		_, release, err := openLinkedFolder(root, e.Folder)
-		if err != nil {
+		example = filepath.Join(e.Folder, e.Name)
+		if !allowed(example) || !h.currentInboxMove(ref, root, witness, e) {
 			break
 		}
-		release()
-		return "Downloads / " + e.Folder, fmt.Sprintf("Recurring download: same name pattern and file type as “%s”, which you filed here. See Learned in Downloads to forget that move.", e.Name), true
+		return "Downloads / " + e.Folder, fmt.Sprintf("Recurring download: same name pattern and file type as “%s”, which you filed here. See Learned in Downloads to forget that move.", e.Name), example, true
 	}
-	return "", "", true
+	return "", "", "", true
+}
+
+// A remembered label alone cannot prove a destination. Only use a still
+// available Mailroom receipt with the folder and post-move file witnesses.
+func (h *HTTPHandler) currentInboxMove(ref DirectoryReference, root *os.Root, witness string, e folderExample) bool {
+	if filepath.Base(e.Name) != e.Name || e.Move == "" {
+		return false
+	}
+	history, err := h.linkedMoves.inboxHistory(ref, witness)
+	if err != nil {
+		return false
+	}
+	for _, batch := range history {
+		if batch.ID != e.Move {
+			continue
+		}
+		for _, entry := range batch.Entries {
+			if entry.Name != e.Name || entry.Folder != e.Folder || entry.Result != "moved" || entry.Undo != "" || !entry.Into.is(ref, witness) {
+				continue
+			}
+			folder, release, err := openLinkedFolder(root, e.Folder)
+			if err != nil {
+				return false
+			}
+			defer release()
+			info, err := folder.Stat(".")
+			if err != nil || directoryid.Witness(info) != entry.Witness || !desktopWriteAccess(filepath.Join(ref.Path, e.Folder)) {
+				return false
+			}
+			file, err := folder.Lstat(e.Name)
+			return err == nil && file.Mode().IsRegular() && sourceVersion(file) == entry.Version
+		}
+	}
+	return false
 }

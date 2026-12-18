@@ -14,6 +14,8 @@ const pageSize = 8
 
 type Finding struct {
 	filesearch.Observation
+	rejected    map[string]bool
+	run         string
 	Analyzed    bool              `json:"analyzed,omitempty"`
 	Advice      *Advice           `json:"advice,omitempty"`
 	Ref         *FileRef          `json:"ref,omitempty"`
@@ -133,6 +135,7 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 		return Finding{}, err
 	}
 	d.Corrections = corrections
+	d.rejected, d.run = rejected, r.run
 	d.Matches, err = s.matches(ctx, owner, sel, root, r, rejected)
 	if len(d.Matches) != 0 {
 		d.Related = d.Matches[0].Path

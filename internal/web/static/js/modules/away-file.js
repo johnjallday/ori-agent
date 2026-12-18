@@ -200,7 +200,7 @@ function correction(line, field, value, save, learning) {
     input.maxLength = 240;
     input.value = value || '';
     label.append(input);
-    const canLearn = field === 'category' && learning?.enabled;
+    const canLearn = field === 'category' && learning?.enabled && learning.can_save;
     const submit = button(canLearn ? 'Just this file' : 'Save correction', null, true);
     submit.type = 'submit';
     submit.disabled = !input.value.trim();

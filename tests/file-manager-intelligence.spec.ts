@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -14,7 +14,8 @@ const first = 'Hotel receipt 1.txt',
   match = 'Hotel receipt 3.txt';
 const pin = 'Poster draft.pdf',
   poster = 'Poster export.png';
-const incoming = 'Handbook 2.pdf';
+const incoming = 'Handbook v2.pdf';
+const downloadDay = '2024-06-25';
 
 test.skip(!sandbox, 'requires an isolated split-profile wt demo');
 test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
@@ -116,8 +117,13 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
       await mkdir(join(home, name));
     for (const [path, text] of Object.entries(originals))
       await writeFile(join(home, path), text, { flag: 'wx' });
-    const example = 'Handbook 1.pdf';
+    const example = 'Handbook v1.pdf';
     await writeFile(join(home, 'Downloads', example), 'example', { flag: 'wx' });
+    // Only approved Downloads metadata has this date. A payload with the
+    // right keys from either unapproved folder must fail the assertion.
+    const date = new Date(`${downloadDay}T12:00:00Z`);
+    for (const name of [example, incoming, 'Hotel receipt 4.txt'])
+      await utimes(join(home, 'Downloads', name), date, date);
     const hq = (await get('/api/personal-hq/status')).status.workspace.id;
     const quick = async (action: string, fields = {}) =>
       (await post('/api/personal-assistant/everyday-folders', { action, hq, ...fields })).folders;
@@ -264,6 +270,7 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
   await expect(panel).toContainText('Not enough budget');
   const analyzed = panel.locator('li').filter({ hasText: 'AI suggestion available' });
   await expect(analyzed).toHaveCount(1);
+  await expect(analyzed.locator('xpath=ancestor::fieldset')).toContainText('Downloads · Arthur');
   await analyzed.getByRole('button', { name: 'File details' }).click();
   await expect(dialog).toContainText('AI suggestion: Research');
   await expect(dialog).toContainText('Modified (UTC)');
@@ -277,11 +284,19 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
   await expect(button('Dismiss')).toBeVisible();
   const calls = await requests();
   expect(calls).toHaveLength(2);
+  expect(calls[0]).toEqual(calls[1]);
   for (const call of calls)
     expect(call).toEqual({
       type: expect.stringMatching(/^\.(pdf|txt)$/),
-      modified_utc: expect.stringMatching(/^\d{4}-\d\d-\d\d$/)
+      modified_utc: downloadDay
     });
+  await open(incoming);
+  await expect(dialog).toContainText('Downloads / Manuals');
+  await click('Reject match');
+  await click('Why this?');
+  await expect(dialog.locator('.away-reasons')).toBeVisible();
+  await expect(dialog).not.toContainText('Manuals');
+  await click('Close');
   await open(match);
   await click('Why this?');
   await expect(dialog).toContainText(`Saved from ${second}`);
