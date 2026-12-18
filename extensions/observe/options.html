@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Observe for Ori</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 17px/1.5 system-ui;
+    }
+    body {
+      margin: 8vh auto;
+      max-width: 32rem;
+      padding: 1rem;
+      font: inherit;
+    }
+    h1 {
+      font:
+        2.4rem Georgia,
+        serif;
+      margin-bottom: 0;
+    }
+    label {
+      display: block;
+      margin-block: 0.75rem;
+    }
+    input,
+    button {
+      accent-color: #24725f;
+      font: inherit;
+    }
+    input[type='password'] {
+      display: block;
+      width: 95%;
+      padding: 0.45rem;
+    }
+    button {
+      padding: 0.45rem 1rem;
+      border-radius: 0.5rem;
+      border: 1px solid;
+      cursor: pointer;
+    }
+    button[type='submit'] {
+      background: #195946;
+      color: white;
+    }
+  </style>
+  <h1>Observe for Ori</h1>
+  <p>
+    Choose public documentation sites. Chrome grants site access; Observe checks only the address of a focused page,
+    never its contents, title, history or private windows. After 12 active seconds a broad topic can go to Ori on this
+    computer. Addresses are discarded.
+  </p>
+  <fieldset>
+    <legend>Site permissions</legend>
+    <label><input type="checkbox" /> developer.mozilla.org · CSS and JavaScript</label>
+    <label><input type="checkbox" /> docs.python.org · Python and its library</label>
+  </fieldset>
+  <form>
+    <label>One-time code from Ori → Memory → Observe<input type="password" autocomplete="off" required /></label>
+    <button type="submit">Connect to Ori</button>
+    <button type="button">Forget connection</button>
+  </form>
+  <p role="status"></p>
+  <p>
+    Pause, disconnect or clear private activity in Ori → Privacy &amp; Controls. Removing site access stops new visits;
+    it doesn’t erase earlier days.
+  </p>
+  <script type="module" src="options.js"></script>
+</html>

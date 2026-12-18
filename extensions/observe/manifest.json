@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Observe for Ori",
+  "description": "Send broad documentation topics to your unlocked Personal Vault, only on sites you choose.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAujeV9lBZbA4XgEuRp/TZ/YO0g5W5gGMMN1Ugibeq3FhYSjmd7HFzQ5sykjacsIjyOs3p/RkUTR+Xi1qultBNbjtKK5V974/uLCBb8dHM/nZ2Ca1hK3+YtCQ+r1bLJRwSXLc5op444LvXtuF0+2f9P0d7/fiSihc5D+v/TJhh8tAcrfcCGDjyx4PozQDD8ChgbEI2bV8WdXPRiV2ehsdYkRXNmYU5kSYbboFlkDliCQSBrZk+dJCAIIr068HtowtX+XQOomRzCKM2v+pe3phnXOrpZGL3Go/1YDJtwijwdLtXFugMT6Elxdo5aVHwrtljFrs1gWMHQ16psp6Toon/gQIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": ["idle", "storage"],
+  "optional_host_permissions": ["https://developer.mozilla.org/*", "https://docs.python.org/*"],
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "options_page": "options.html",
+  "action": { "default_title": "Observe settings" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*"
+  }
+}
