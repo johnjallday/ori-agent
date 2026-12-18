@@ -45,7 +45,7 @@ func TestRegistryRegistersAndUnregistersOwnerAwarePluginDefinitions(t *testing.T
 	if resolved.Available || resolved.Unavailable == "" || resolved.Definition.Owner == nil {
 		t.Fatalf("unavailable plugin capability = %+v", resolved)
 	}
-	if !registry.Has(workspace.CapabilityFileJanitor) {
+	if !registry.Has(workspace.CapabilityBackupRecovery) {
 		t.Fatal("plugin unregister removed a built-in definition")
 	}
 }
@@ -55,7 +55,7 @@ func TestRegistryRejectsPluginCollisionsAtomically(t *testing.T) {
 	owner := pluginCapabilityOwner("collision-tools", "1.0.0")
 	err := registry.RegisterPluginDefinitions(owner, []Definition{
 		pluginCapabilityDefinition(owner, "safe-new-id"),
-		pluginCapabilityDefinition(owner, workspace.CapabilityFileJanitor),
+		pluginCapabilityDefinition(owner, workspace.CapabilityBackupRecovery),
 	})
 	if err == nil {
 		t.Fatal("built-in collision was accepted")

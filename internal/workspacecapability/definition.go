@@ -116,8 +116,7 @@ type Requirements struct {
 	// LocalFolderAccess marks a capability that needs access to a local
 	// directory, so it can be offered only where that is possible (FR-19).
 	LocalFolderAccess bool `json:"local_folder_access,omitempty"`
-	// MaxInstallsPerWorkspace caps concurrent active installs. V1 File Janitor
-	// is 1 (FR-8).
+	// MaxInstallsPerWorkspace caps concurrent active installs.
 	MaxInstallsPerWorkspace int `json:"max_installs_per_workspace,omitempty"`
 	// AssistantProgramHomeOnly restricts installation to a dedicated Assistant
 	// Program Home whose declaration explicitly offers a Home-scoped optional
@@ -182,24 +181,6 @@ type AutomationDescriptor struct {
 	DefaultDailyLocalTime string `json:"default_daily_local_time,omitempty"`
 }
 
-// CompanionDescriptor declares the capability's optional companion agent
-// (FR-35–FR-40). It carries no tool grants: the read-only tool allowlist is
-// compiled into the companion's binding logic, not described by data.
-type CompanionDescriptor struct {
-	// DefaultDisplayName is used when no folder-specific name applies (FR-40).
-	DefaultDisplayName string `json:"default_display_name,omitempty"`
-	// IncludedByBlueprint adds the companion to blueprint-created workspaces
-	// by default (FR-35).
-	IncludedByBlueprint bool `json:"included_by_blueprint,omitempty"`
-	// OfferedOnInPlaceInstall exposes the companion as a separate opt-in after
-	// an in-place install (FR-36). Declining leaves the capability fully
-	// functional (FR-37).
-	OfferedOnInPlaceInstall bool `json:"offered_on_in_place_install,omitempty"`
-	// ReadOnly records the product guarantee that this companion never
-	// receives approval, scan, configuration, or mutation tools (FR-42).
-	ReadOnly bool `json:"read_only,omitempty"`
-}
-
 // Definition is the compiled description of one built-in Workspace Capability.
 //
 // Every field is inert metadata. Adding a field that could name executable
@@ -209,9 +190,6 @@ type CompanionDescriptor struct {
 type Definition struct {
 	// ID is the stable capability identifier, normalized to lower case.
 	ID string `json:"id"`
-	// ManagementOnly keeps existing installs resolvable for status and removal,
-	// but closes catalog offers, installs and companion provisioning together.
-	ManagementOnly bool `json:"management_only,omitempty"`
 	// Owner is nil for compiled built-ins. Plugin definitions carry inert owner
 	// provenance; executable bindings remain in trusted plugin registries.
 	Owner *workspace.CapabilityOwner `json:"owner,omitempty"`
@@ -227,7 +205,6 @@ type Definition struct {
 	Station      StationDescriptor    `json:"station,omitempty"`
 	Console      ConsoleDescriptor    `json:"console,omitempty"`
 	Automation   AutomationDescriptor `json:"automation,omitempty"`
-	Companion    *CompanionDescriptor `json:"companion,omitempty"`
 }
 
 // Clone returns a deep copy so a caller (e.g. a catalog HTTP response builder)
@@ -243,10 +220,6 @@ func (d Definition) Clone() Definition {
 	cp.Setup.LegacyDirectoryRequirementKeys = append([]string(nil), d.Setup.LegacyDirectoryRequirementKeys...)
 	cp.API.LegacyPrefixes = append([]string(nil), d.API.LegacyPrefixes...)
 	cp.Console.Tabs = append([]string(nil), d.Console.Tabs...)
-	if d.Companion != nil {
-		companion := *d.Companion
-		cp.Companion = &companion
-	}
 	return cp
 }
 

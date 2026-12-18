@@ -107,9 +107,9 @@ func (a *fakeAdapter) Confirm(ctx context.Context, req StepRequest, action StepA
 func downloadsWizard() *workspace.SetupWizard {
 	return &workspace.SetupWizard{
 		Version: workspace.SetupWizardSchemaVersion,
-		Title:   "Set up Downloads Janitor",
+		Title:   "Set up Example Inbox",
 		Steps: []workspace.SetupWizardStep{
-			{ID: "folder", Kind: workspace.SetupStepKindDirectory, RequirementKey: "downloads-root", Required: true, Adapter: "downloads_janitor"},
+			{ID: "folder", Kind: workspace.SetupStepKindDirectory, RequirementKey: "downloads-root", Required: true, Adapter: "example_inbox"},
 			{ID: "automation", Kind: workspace.SetupStepKindAutomationReview, RequirementKey: "downloads-root", Required: true},
 			{ID: "summary", Kind: workspace.SetupStepKindSummary, Required: false},
 		},
@@ -123,8 +123,8 @@ func newTestService(t *testing.T, wizard *workspace.SetupWizard, adapters ...Ada
 	ws.ID = "ws-1"
 	if wizard != nil {
 		ws.SetTemplateProvenance(&workspace.TemplateProvenance{
-			TemplateID:             "downloads-janitor",
-			TemplateName:           "Downloads Janitor",
+			TemplateID:             "example-inbox",
+			TemplateName:           "Example Inbox",
 			Builtin:                true,
 			Version:                2,
 			DirectoryRequirements:  []workspace.DirectoryRequirement{{Key: "downloads-root", Label: "Downloads folder", SuggestedPath: "~/Downloads", AccessDisclosure: "Ori lists files here."}},
@@ -158,11 +158,27 @@ func statusStep(t *testing.T, status Status, id string) StepStatus {
 func TestOptionalRetiredAdapterLeavesOtherStepsIntact(t *testing.T) {
 	wizard := downloadsWizard()
 	wizard.Steps[0].Required = false
+	wizard.Steps[0].Adapter = "file_janitor"
 	wizard.Steps[1].Adapter = "backup_recovery"
 	svc, store := newTestService(t, wizard, &fakeAdapter{id: "backup_recovery"})
 	resolved, err := svc.resolve(store.ws)
 	if err != nil || len(resolved.wizard.Steps) != 2 || resolved.wizard.Steps[0].Adapter != "backup_recovery" || len(store.ws.GetTemplateProvenance().SetupWizard.Steps) != 3 {
 		t.Fatalf("wrong filtered wizard: %+v %v", resolved, err)
+	}
+}
+
+func TestRetiredWizardCannotResumeThroughRegisteredAlias(t *testing.T) {
+	for _, adapter := range []string{"file_janitor", "downloads_janitor"} {
+		for _, required := range []bool{true, false} {
+			wizard := downloadsWizard()
+			wizard.Steps = wizard.Steps[:1]
+			wizard.Steps[0].Adapter = " " + adapter + " "
+			wizard.Steps[0].Required = required
+			svc, store := newTestService(t, wizard, &fakeAdapter{id: adapter, ready: true})
+			if _, err := svc.resolve(store.ws); !errors.Is(err, ErrNoWizard) {
+				t.Fatalf("retired adapter %q required=%v: %v", adapter, required, err)
+			}
+		}
 	}
 }
 
@@ -185,7 +201,7 @@ func TestService_WorkspaceWithoutWizardIsNotApplicable(t *testing.T) {
 }
 
 func TestService_FreshWizardResumesAtFirstRequiredStep(t *testing.T) {
-	adapter := &fakeAdapter{id: "downloads_janitor"}
+	adapter := &fakeAdapter{id: "example_inbox"}
 	service, _ := newTestService(t, downloadsWizard(), adapter)
 
 	status, err := service.Status(context.Background(), "ws-1")
@@ -201,7 +217,7 @@ func TestService_FreshWizardResumesAtFirstRequiredStep(t *testing.T) {
 	if status.CurrentStepID != "folder" {
 		t.Fatalf("expected to resume at the first required step, got %q", status.CurrentStepID)
 	}
-	if status.Title != "Set up Downloads Janitor" || status.BlueprintID != "downloads-janitor" {
+	if status.Title != "Set up Example Inbox" || status.BlueprintID != "example-inbox" {
 		t.Fatalf("status is missing blueprint identity: %+v", status)
 	}
 	folder := statusStep(t, status, "folder")
@@ -219,7 +235,7 @@ func TestService_FreshWizardResumesAtFirstRequiredStep(t *testing.T) {
 }
 
 func TestService_OpenAndDismissChangeNoReadiness(t *testing.T) {
-	adapter := &fakeAdapter{id: "downloads_janitor"}
+	adapter := &fakeAdapter{id: "example_inbox"}
 	service, _ := newTestService(t, downloadsWizard(), adapter)
 	ctx := context.Background()
 
@@ -268,7 +284,7 @@ func TestService_OpenAndDismissChangeNoReadiness(t *testing.T) {
 }
 
 func TestService_CompletionRequiresServerEvaluatedReadiness(t *testing.T) {
-	adapter := &fakeAdapter{id: "downloads_janitor"}
+	adapter := &fakeAdapter{id: "example_inbox"}
 	service, _ := newTestService(t, downloadsWizard(), adapter)
 	ctx := context.Background()
 
@@ -335,7 +351,7 @@ func TestService_CompletionRequiresServerEvaluatedReadiness(t *testing.T) {
 }
 
 func TestService_ConfirmIsRetrySafe(t *testing.T) {
-	adapter := &fakeAdapter{id: "downloads_janitor"}
+	adapter := &fakeAdapter{id: "example_inbox"}
 	service, _ := newTestService(t, downloadsWizard(), adapter)
 	ctx := context.Background()
 
@@ -373,7 +389,7 @@ func TestService_ConfirmIsRetrySafe(t *testing.T) {
 }
 
 func TestService_OptionalStepsSkipAndRequiredStepsCannot(t *testing.T) {
-	service, _ := newTestService(t, downloadsWizard(), &fakeAdapter{id: "downloads_janitor", ready: true})
+	service, _ := newTestService(t, downloadsWizard(), &fakeAdapter{id: "example_inbox", ready: true})
 	ctx := context.Background()
 
 	if _, err := service.Skip(ctx, "ws-1", "folder"); !errors.Is(err, ErrInvalidAction) {
@@ -404,7 +420,7 @@ func TestService_OptionalStepsSkipAndRequiredStepsCannot(t *testing.T) {
 }
 
 func TestService_ReadinessRegressionMovesToNeedsAttention(t *testing.T) {
-	adapter := &fakeAdapter{id: "downloads_janitor"}
+	adapter := &fakeAdapter{id: "example_inbox"}
 	service, _ := newTestService(t, downloadsWizard(), adapter)
 	ctx := context.Background()
 
@@ -499,7 +515,7 @@ func TestService_UnregisteredAdapterBlocksWithoutRunningAnything(t *testing.T) {
 }
 
 func TestService_RejectsUnknownStepsAndActions(t *testing.T) {
-	service, _ := newTestService(t, downloadsWizard(), &fakeAdapter{id: "downloads_janitor"})
+	service, _ := newTestService(t, downloadsWizard(), &fakeAdapter{id: "example_inbox"})
 	ctx := context.Background()
 
 	if _, err := service.Confirm(ctx, "ws-1", "made-up", StepAction{}); !errors.Is(err, ErrUnknownStep) {
@@ -519,7 +535,7 @@ func TestService_RejectsUnknownStepsAndActions(t *testing.T) {
 func TestService_UnsupportedSnapshotRunsNothing(t *testing.T) {
 	future := downloadsWizard()
 	future.Version = workspace.SetupWizardSchemaVersion + 1
-	adapter := &fakeAdapter{id: "downloads_janitor", ready: true}
+	adapter := &fakeAdapter{id: "example_inbox", ready: true}
 	service, store := newTestService(t, future, adapter)
 	ctx := context.Background()
 
@@ -555,7 +571,7 @@ func TestService_SnapshotReferenceMustResolveInsideTheWorkspace(t *testing.T) {
 	// A hand-edited workspace.json pointing at a folder the blueprint never
 	// declared.
 	wizard.Steps[0].RequirementKey = "somewhere-else"
-	adapter := &fakeAdapter{id: "downloads_janitor", ready: true}
+	adapter := &fakeAdapter{id: "example_inbox", ready: true}
 	service, _ := newTestService(t, wizard, adapter)
 
 	status, err := service.Status(context.Background(), "ws-1")
@@ -571,7 +587,7 @@ func TestService_SnapshotReferenceMustResolveInsideTheWorkspace(t *testing.T) {
 }
 
 func TestService_ProgressSurvivesTheSQLiteShapedUpdatePath(t *testing.T) {
-	adapter := &fakeAdapter{id: "downloads_janitor"}
+	adapter := &fakeAdapter{id: "example_inbox"}
 	service, store := newTestService(t, downloadsWizard(), adapter)
 	ctx := context.Background()
 
@@ -604,10 +620,10 @@ func TestService_ProgressSurvivesTheSQLiteShapedUpdatePath(t *testing.T) {
 
 func TestRegistry_RejectsDuplicateAndBlankAdapters(t *testing.T) {
 	registry := NewRegistry()
-	if err := registry.Register(&fakeAdapter{id: "downloads_janitor"}); err != nil {
+	if err := registry.Register(&fakeAdapter{id: "example_inbox"}); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	if err := registry.Register(&fakeAdapter{id: "Downloads_Janitor"}); err == nil {
+	if err := registry.Register(&fakeAdapter{id: "Example_Inbox"}); err == nil {
 		t.Fatal("registering the same adapter id twice must fail")
 	}
 	if err := registry.Register(&fakeAdapter{id: "  "}); err == nil {
@@ -616,7 +632,7 @@ func TestRegistry_RejectsDuplicateAndBlankAdapters(t *testing.T) {
 	if err := registry.Register(nil); err == nil {
 		t.Fatal("registering a nil adapter must fail")
 	}
-	if _, ok := registry.Lookup("  DOWNLOADS_JANITOR "); !ok {
+	if _, ok := registry.Lookup("  EXAMPLE_INBOX "); !ok {
 		t.Fatal("lookup should normalize the name")
 	}
 	for _, miss := range []string{"", "   ", "downloads", "internal/setupwizard"} {
@@ -625,7 +641,7 @@ func TestRegistry_RejectsDuplicateAndBlankAdapters(t *testing.T) {
 		}
 	}
 	var nilRegistry *Registry
-	if _, ok := nilRegistry.Lookup("downloads_janitor"); ok {
+	if _, ok := nilRegistry.Lookup("example_inbox"); ok {
 		t.Fatal("a nil registry resolves nothing")
 	}
 }
@@ -674,7 +690,7 @@ func modeWizard() *workspace.SetupWizard {
 		Version: workspace.SetupWizardSchemaVersion,
 		Title:   "Set up",
 		Steps: []workspace.SetupWizardStep{
-			{ID: "mode", Kind: workspace.SetupStepKindPluginReadiness, RequirementKey: "reaper-plugin", Required: true, Adapter: "downloads_janitor"},
+			{ID: "mode", Kind: workspace.SetupStepKindPluginReadiness, RequirementKey: "reaper-plugin", Required: true, Adapter: "example_inbox"},
 		},
 	}
 }
@@ -685,7 +701,7 @@ func modeWizard() *workspace.SetupWizard {
 // "they chose the simpler path" becomes indistinguishable from "they never
 // finished".
 func TestService_RecordsTheChoiceAStepOffers(t *testing.T) {
-	adapter := &optionAdapter{id: "downloads_janitor"}
+	adapter := &optionAdapter{id: "example_inbox"}
 	service, store := newTestService(t, modeWizard(), adapter)
 	ctx := context.Background()
 
@@ -745,7 +761,7 @@ func TestService_RecordsTheChoiceAStepOffers(t *testing.T) {
 }
 
 func TestService_ChangingTheChosenOptionReRunsTheAdapter(t *testing.T) {
-	adapter := &optionAdapter{id: "downloads_janitor"}
+	adapter := &optionAdapter{id: "example_inbox"}
 	service, _ := newTestService(t, modeWizard(), adapter)
 	ctx := context.Background()
 
@@ -822,7 +838,7 @@ func TestStatus_OptionsCrossTheWireInSnakeCase(t *testing.T) {
 // and it holds for every blueprint rather than each one remembering to check.
 func TestService_OnlyAnOfferedOptionCanBeChosen(t *testing.T) {
 	adapter := &fakeAdapter{
-		id: "downloads_janitor",
+		id: "example_inbox",
 		options: []StepOption{
 			{ID: "keep", Label: "Keep"},
 			{ID: "move", Label: "Move"},
@@ -854,7 +870,7 @@ func TestService_OnlyAnOfferedOptionCanBeChosen(t *testing.T) {
 // the service itself handles has no adapter to declare choices, so any option
 // sent for it is a value with no source.
 func TestService_AStepWithNoAdapterOffersNoOptions(t *testing.T) {
-	service, store := newTestService(t, downloadsWizard(), &fakeAdapter{id: "downloads_janitor", ready: true})
+	service, store := newTestService(t, downloadsWizard(), &fakeAdapter{id: "example_inbox", ready: true})
 
 	_, err := service.Confirm(context.Background(), "ws-1", "automation", StepAction{
 		Type:   ActionConfirm,
@@ -877,7 +893,7 @@ func TestService_AStepWithNoAdapterOffersNoOptions(t *testing.T) {
 // one, and guessing would let a stale client's token through during an outage.
 func TestService_AnUncheckableStepAcceptsNoChoice(t *testing.T) {
 	adapter := &fakeAdapter{
-		id:      "downloads_janitor",
+		id:      "example_inbox",
 		evalErr: errors.New("domain is down"),
 		options: []StepOption{{ID: "keep"}},
 	}

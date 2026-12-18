@@ -1,15 +1,15 @@
 import { openWorkspaceAction } from './helpers/workspace-action';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { startJanitorBuildModel } from './helpers/janitor-build-model';
+import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 
 // Real owner/journal/roster/layout acceptance on an isolated branch server.
 // The loopback fixture supplies a model catalog only; no inference is needed.
 test.describe('ordinary Group shared review', () => {
   test.skip(process.env.ORI_TEST_REVIEW_GROUPS !== '1', 'requires isolated loopback catalog demo');
-  let model: Awaited<ReturnType<typeof startJanitorBuildModel>>;
+  let model: Awaited<ReturnType<typeof startWorkspaceBuildModel>>;
   test.beforeAll(async ({ request }) => {
-    model = await startJanitorBuildModel();
+    model = await startWorkspaceBuildModel();
     const result = await request.post('/api/settings/system-model', {
       data: { provider: 'lmstudio', model: 'ori-synthetic-model' }
     });

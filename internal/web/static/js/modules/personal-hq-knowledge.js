@@ -84,7 +84,6 @@ function actionButton(label, onClick, className = 'modern-btn modern-btn-seconda
 function sourceLabel(item) {
   if (item.source?.kind === 'interview') return 'Your interview with Ori';
   if (item.source_kind === 'saved_app') return 'Saved app evidence';
-  if (item.source_kind === 'file_janitor') return 'Approved Filing actions';
   if (item.source_kind === 'folder_scan') return 'A folder you showed Ori';
   if (item.source_kind === 'second_brain') return 'Your connected notes';
   if (item.source_kind === 'explicit') return 'You told Ori';
@@ -120,12 +119,11 @@ const APPROVED_SOURCE_CHIPS = {
   workspace_agent: 'From a workspace',
   folder_scan: 'From a folder scan',
   second_brain: 'From your notes',
-  saved_app: 'From saved apps',
-  file_janitor: 'From Filing'
+  saved_app: 'From saved apps'
 };
 
 // approvedSourceChip names the origin of an approved global fact (FR 14):
-// you, interview, workspace, folder scan, saved apps or janitor.
+// you, interview, workspace, folder scan, saved apps.
 // The agents whose memory Ori mirrors (externalmemory.SourceLabel).
 const EXTERNAL_MEMORY_LABELS = {
   codex: 'Codex',
@@ -457,29 +455,22 @@ export function mountPersonalHQKnowledge(root = document) {
       return;
     }
     const key = `${item.id}:${action}`;
-    const checkpoint = action === 'reconfirm' ? item.evidence_checkpoint : undefined;
     const prior = retries.get(key);
     let requestID;
     try {
       requestID =
-        prior?.text === text && prior?.version === item.version && prior?.checkpoint === checkpoint
-          ? prior.id
-          : newRequestID();
+        prior?.text === text && prior?.version === item.version ? prior.id : newRequestID();
     } catch (error) {
       setStatus(error.message, true);
       return;
     }
-    retries.set(key, { id: requestID, version: item.version, text, checkpoint });
+    retries.set(key, { id: requestID, version: item.version, text });
     busy = true;
     button.disabled = true;
     setStatus('Saving this reviewed change…');
     try {
       const body = { version: item.version, request_id: requestID };
       if (text !== undefined) body.text = text;
-      if (action === 'reconfirm') {
-        body.revision_id = item.revision_id;
-        body.evidence_checkpoint = checkpoint;
-      }
       await request(`${REVIEW_API}/${encodeURIComponent(item.id)}/${action}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -674,37 +665,15 @@ export function mountPersonalHQKnowledge(root = document) {
     input.addEventListener('input', () => {
       limit.textContent = `${factByteLength(input.value)} / 500 UTF-8 bytes`;
     });
-    const save = element(
-      'button',
-      'modern-btn modern-btn-primary',
-      action === 'reconfirm' ? 'Reconfirm this reviewed fact' : 'Save exact wording'
-    );
+    const save = element('button', 'modern-btn modern-btn-primary', 'Save exact wording');
     save.type = 'submit';
     form.append(label, input, limit);
-    let acknowledgement;
-    if (action === 'reconfirm') {
-      const confirmLabel = element(
-        'label',
-        'reviewed-knowledge-acknowledge',
-        'I reviewed the current verified filing decisions and this exact wording.'
-      );
-      acknowledgement = element('input');
-      acknowledgement.type = 'checkbox';
-      acknowledgement.required = true;
-      confirmLabel.prepend(acknowledgement);
-      form.append(confirmLabel);
-    }
     form.append(
       save,
       actionButton('Cancel', () => form.remove())
     );
     form.addEventListener('submit', event => {
       event.preventDefault();
-      if (acknowledgement && !acknowledgement.checked) {
-        setStatus('Review and acknowledge the current evidence before reconfirming.', true);
-        acknowledgement.focus();
-        return;
-      }
       mutate(item, action, input.value, save);
     });
     parent.append(form);
@@ -759,11 +728,9 @@ export function mountPersonalHQKnowledge(root = document) {
         element(
           'p',
           'reviewed-knowledge-warning',
-          item.source_kind === 'file_janitor'
-            ? 'A supporting filing decision was undone or became unavailable. Ori stopped using this fact. Reconfirm only after reviewing new evidence, or forget it.'
-            : item.review_unavailable
-              ? 'Source or canonical value changed. This fact is not in assistant context.'
-              : 'This fact needs a fresh review before it can enter assistant context.'
+          item.review_unavailable
+            ? 'Source or canonical value changed. This fact is not in assistant context.'
+            : 'This fact needs a fresh review before it can enter assistant context.'
         )
       );
       if (Array.isArray(item.fresh_evidence) && item.fresh_evidence.length === 3) {
@@ -859,12 +826,6 @@ export function mountPersonalHQKnowledge(root = document) {
         if (item.scope !== 'global_profile') {
           actions.append(actionButton('Copy to workspace…', () => copyForm(item, card)));
         }
-      } else if (item.source_kind === 'file_janitor' && item.evidence_checkpoint) {
-        actions.append(
-          actionButton('Review current evidence and reconfirm', () =>
-            editForm(item, card, 'reconfirm')
-          )
-        );
       }
       const forget = actionButton('Forget', () => {
         if (window.confirm('Forget this fact and suppress the same automatic suggestion?'))

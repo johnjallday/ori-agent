@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -54,7 +53,6 @@ type Handler struct {
 	guidedLookAllowed       func(*http.Request, string) bool
 	hireLookAllowed         func(*http.Request) bool
 	documentsWitness        func(string, time.Time) string
-	managedFilingRoot       func(string, string) (filejanitor.ManagedRoot, error)
 	hireConversationAllowed func(context.Context, string, string) bool
 	// replyNoteModel is the conversation agent's model, for "Turn into a note".
 	replyNoteModel ReplyNoteModel
@@ -219,11 +217,10 @@ type Handler struct {
 	// workspaceBuild wires "Build with your assistant" sessions; nil leaves
 	// the Create Workspace wizard manual everywhere.
 	workspaceBuild *WorkspaceBuildDeps
-	// Host bookkeeping at successful creation / explicitly requested preparation.
+	// Host bookkeeping at successful creation.
 	// These are never invoked from import, status GETs or recovery replays.
-	workspaceUpdates              *workspaceupdates.Service
-	workspaceWelcomeCreated       func(context.Context, string) error
-	workspacePreparationCompleted func(context.Context, string) error
+	workspaceUpdates        *workspaceupdates.Service
+	workspaceWelcomeCreated func(context.Context, string) error
 	// buildReviews is the lease on the folder setups builds run: one setup
 	// request at a time per build.
 	buildReviews buildReviewGate
@@ -231,7 +228,6 @@ type Handler struct {
 	// Durable claims remain the cross-restart identity; this is only admission.
 	buildPreparationMu sync.Mutex
 	managerCreationMu  sync.Mutex
-	filingCreationMu   sync.Mutex
 	projectDiscoveryMu sync.Mutex // serialize explicit ignore/open decisions across tabs
 
 	// rescanMu serializes disk reconciles so concurrent rescan requests

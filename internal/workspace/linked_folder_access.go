@@ -187,7 +187,7 @@ func (w *Workspace) linkedFolderConnection() (linkedFolderConnection, *LinkedFol
 		}
 	}
 	conn := linkedFolderConnection{create: true}
-	if !hasFilesystem && !w.IsAnchored() {
+	if !hasFilesystem && w.allowsImplicitFilesystem() {
 		for _, ref := range w.DirectoryReferences {
 			if strings.TrimSpace(ref.Purpose) == "" && filepath.IsAbs(ref.Path) {
 				conn.carried = append(conn.carried, ref)
@@ -621,7 +621,8 @@ func restrictedFolders(w *Workspace, own bool, except string) []restrictedFolder
 		return ""
 	}
 	filingBindings := map[string]bool{}
-	const filingReason = "It overlaps a folder Filing manages."
+	// Refuse an unprojected, still-owned root, never a name or stale path.
+	const filingReason = "It overlaps a reserved folder."
 	if filing, ok := w.GetInstalledCapability(CapabilityFileJanitor); ok {
 		for _, resource := range filing.ResourcesOfKind(ResourceDirectoryReference) {
 			add(refPath(resource.ID), LinkedFolderRefusedFiling, filingReason)

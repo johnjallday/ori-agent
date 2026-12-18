@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/johnjallday/ori-agent/internal/filecuratorguidance"
 )
 
 // Goal-run output contract (workspace-goal-suggestions FR14-FR18, FR21).
@@ -625,42 +623,6 @@ const (
 	MissionSuggestionSourceModel = "model"
 	MissionSuggestionSourceHost  = "host"
 )
-
-// backupPreconditionFirstStep is the backup task's first step (PRD §6.2), and
-// backupPreconditionWhy its reason. Neither claims a backup exists or not.
-const (
-	backupPreconditionFirstStep = "Press Back up and approve one metadata read."
-	backupPreconditionWhy       = "Filing moves the originals, so a recovery copy of this folder should exist first."
-)
-
-// BackupPrecondition is a File Janitor folder's backup precondition: unmet
-// while its stored protection fact is not_covered, unknown or configured (a
-// saved configuration is not a completed backup). Its statement is the fact's
-// own prompt wording. false for covered, unavailable or an unnamed folder.
-func BackupPrecondition(folderName string, fact filecuratorguidance.ProtectionFact) (MissionPrecondition, bool) {
-	folder := missionPromptLine(folderName)
-	switch fact.State {
-	case "not_covered", "unknown", "configured":
-	default:
-		return MissionPrecondition{}, false
-	}
-	// Prompt() opens with its own heading; the section supplies one.
-	statement := strings.TrimSpace(fact.Prompt())
-	if _, body, headed := strings.Cut(statement, "\n"); headed && strings.HasPrefix(statement, "## ") {
-		statement = strings.TrimSpace(body)
-	}
-	if folder == "" || statement == "" {
-		return MissionPrecondition{}, false
-	}
-	return MissionPrecondition{
-		Kind:               MissionPreconditionBackup,
-		Statement:          statement,
-		SuggestedTitle:     "Back up " + folder + " before the first filing batch",
-		SuggestedFirstStep: backupPreconditionFirstStep,
-		Why:                backupPreconditionWhy,
-		Action:             MissionActionCheckProtection,
-	}, true
-}
 
 // HostPreconditionSuggestion is the ticket the host stores for an unmet
 // precondition the run's answer left out (backup-first FR11): its own title,

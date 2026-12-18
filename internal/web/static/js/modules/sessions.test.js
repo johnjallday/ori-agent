@@ -18,6 +18,12 @@ const continuitySource = readFileSync(
   'utf8'
 );
 
+test('interrupted hire-only preparation cannot occupy a new Manager slot', () => {
+  const manager = loadSessionManager();
+  assert.equal(manager.retiredFolderDraft({ preparation: { inbox_hire_only: true } }), true);
+  assert.equal(manager.retiredFolderDraft({ manager_creation: { operation_id: 'new' } }), false);
+});
+
 function loadSessionManager(
   fetchImpl = async () => ({ ok: true, json: async () => ({}) }),
   windowOverrides = {},
@@ -1241,7 +1247,7 @@ test('placement conflict recovery explicitly reads the same draft and preserves 
       placement: {},
       draftConflict: true,
       draftError: true,
-      janitorMonitoring: false
+      managerMonitoring: false
     };
     manager.workspaceBuild = build;
     manager.syncWorkspaceBuildPresentation = () => {};
@@ -1273,7 +1279,7 @@ test('placement conflict recovery explicitly reads the same draft and preserves 
     else await manager.reloadInboxWorkspaceDraft(build);
     assert.equal(applied, current ? 1 : 0);
     assert.equal(build.draftConflict, !current);
-    assert.equal(build.janitorMonitoring, outcome === 'accepted');
+    assert.equal(build.managerMonitoring, outcome === 'accepted');
   }
 });
 
@@ -1453,7 +1459,7 @@ test('reviewed inbox map gestures confirm once; previews and stale or changed re
   };
   const build = {
     session: { status: 'open', draft: { name: 'Inbox' } },
-    janitorReview: { inbox_hire_only: true },
+    managerReview: { inbox_hire_only: true },
     placement
   };
   manager.workspaceBuild = build;
@@ -1726,14 +1732,14 @@ test('placement monitoring alone changes the canonical draft sync key', async ()
     const writes = [];
     const build = {
       session: { id: 'draft', status: 'open', version: 1 },
-      janitorMonitoring: false,
+      managerMonitoring: false,
       draftUser: true
     };
     manager.workspaceBuild = build;
     manager.workspaceBuildDraftBody = () => ({
       draft: { name: 'Same draft' },
       version: build.session.version,
-      ...(placement ? { monitoring: build.janitorMonitoring } : {})
+      ...(placement ? { monitoring: build.managerMonitoring } : {})
     });
     manager.workspaceBuildApi = () => ({
       draft: async (_id, body) => {
@@ -1745,7 +1751,7 @@ test('placement monitoring alone changes the canonical draft sync key', async ()
     manager.rememberWorkspaceBuildSession = () => {};
     manager.syncWorkspaceBuildPresentation = () => {};
     for (const mode of [false, true, false]) {
-      build.janitorMonitoring = mode;
+      build.managerMonitoring = mode;
       build.draftUser = true;
       await manager.flushWorkspaceBuildDraft({ force: true });
     }
@@ -7872,13 +7878,13 @@ test('a retired conversational draft opens no review and cannot fall back to ord
 test('draft edits invalidate a displayed permission review but cannot overwrite accepted authority', () => {
   const { manager } = loadBuildWizard();
   manager.workspaceCreatorContext = { buildRevision: 1 };
-  manager.workspaceBuild.janitorReview = { review_revision: 'old' };
+  manager.workspaceBuild.managerReview = { review_revision: 'old' };
   manager.noteWorkspaceBuildIntent();
-  assert.equal(manager.workspaceBuild.janitorReview, null);
+  assert.equal(manager.workspaceBuild.managerReview, null);
   manager.workspaceBuild.acceptedPreparation = true;
-  manager.workspaceBuild.janitorReview = { review_revision: 'accepted' };
+  manager.workspaceBuild.managerReview = { review_revision: 'accepted' };
   manager.noteWorkspaceBuildIntent();
-  assert.equal(manager.workspaceBuild.janitorReview.review_revision, 'accepted');
+  assert.equal(manager.workspaceBuild.managerReview.review_revision, 'accepted');
   assert.equal(
     manager.workspaceBuildCanApply(manager.workspaceBuild, manager.workspaceBuildRevision()),
     false
@@ -7954,13 +7960,11 @@ function permissionReviewFixture() {
   });
   manager.workspaceBuildTransport = {
     // Exercise the shared review/confirmation race guards through manager placement.
-    managerReview: (...args) => manager.workspaceBuildTransport.janitorReview(...args),
-    managerConfirm: (...args) => manager.workspaceBuildTransport.janitorPrepare(...args),
-    janitorReview: async (_id, body) => {
+    managerReview: async (_id, body) => {
       requests.push(body);
       return { ok: true, body: { review: review(body.monitoring) } };
     },
-    janitorPrepare: async () => {
+    managerConfirm: async () => {
       confirms++;
       throw new Error('unrequested confirmation');
     }
@@ -7996,7 +8000,7 @@ test('automatic permissions coalesce edits, preserve monitoring, and never confi
   assert.equal(timers.size, 1);
   await f.tick();
   assert.equal(requests.length, 1);
-  assert.equal(build.janitorReview.workspace.name, payload.name);
+  assert.equal(build.managerReview.workspace.name, payload.name);
   assert.equal(manager.workspaceBuildPreparationCurrent(), true);
   manager.syncWorkspaceBuildPresentation();
   assert.equal(timers.size, 0);
@@ -8058,9 +8062,9 @@ test('Start over uses a new client identity with default-off monitoring and no o
   build.context = manager.workspaceCreatorContext;
   build.context.buildEditedFields = new Set(['team']);
   build.editedFields = new Set(['team']);
-  build.janitorMonitoring = true;
-  build.janitorReview = { review_revision: 'old' };
-  build.janitorReviewRequest = { key: 'old in-flight read' };
+  build.managerMonitoring = true;
+  build.managerReview = { review_revision: 'old' };
+  build.managerReviewRequest = { key: 'old in-flight read' };
   manager.workspaceBuildTransport.abandon = async () => ({ ok: true });
   manager.setWorkspaceBuildBusy = busy => {
     manager.workspaceBuild.busy = busy;
@@ -8074,9 +8078,9 @@ test('Start over uses a new client identity with default-off monitoring and no o
   await manager.startOverWorkspaceBuild();
   const next = manager.workspaceBuild;
   assert.notEqual(next, build, 'old request callbacks cannot adopt into the new build');
-  assert.equal(next.janitorMonitoring, false);
-  assert.equal(next.janitorReview, undefined);
-  assert.equal(next.janitorReviewRequest, undefined);
+  assert.equal(next.managerMonitoring, false);
+  assert.equal(next.managerReview, undefined);
+  assert.equal(next.managerReviewRequest, undefined);
   assert.equal(next.editedFields.size, 0);
   assert.equal(next.context.buildEditedFields.size, 0);
 });
@@ -8087,7 +8091,7 @@ test('permission reads discard late results for edited, replaced, closed, manual
       const f = permissionReviewFixture();
       let release;
       const old = f.review();
-      f.manager.workspaceBuildTransport.janitorReview = () =>
+      f.manager.workspaceBuildTransport.managerReview = () =>
         new Promise(resolve => {
           release = resolve;
         });
@@ -8102,14 +8106,14 @@ test('permission reads discard late results for edited, replaced, closed, manual
       if (change === 'manual') f.build.collapsed = true;
       if (change === 'accepted') {
         f.build.acceptedPreparation = true;
-        f.build.janitorReview = { state: 'accepted', review_revision: 'kept' };
+        f.build.managerReview = { state: 'accepted', review_revision: 'kept' };
       }
       if (change === 'monitoring')
         await f.manager.reviewWorkspaceBuildPreparation({ monitoring: true });
       release({ ok: true, body: { review: old } });
       await reading;
-      assert.notEqual(f.build.janitorReview?.review_revision, old.review_revision);
-      if (change === 'accepted') assert.equal(f.build.janitorReview.review_revision, 'kept');
+      assert.notEqual(f.build.managerReview?.review_revision, old.review_revision);
+      if (change === 'accepted') assert.equal(f.build.managerReview.review_revision, 'kept');
       assert.equal(f.confirms(), 0);
     });
   }
@@ -8118,7 +8122,7 @@ test('permission reads discard late results for edited, replaced, closed, manual
 test('permission replies cannot substitute monitoring consent or an incomplete review identity', async () => {
   for (const patch of [{ monitoring: true }, { review_revision: 'incomplete' }]) {
     const f = permissionReviewFixture();
-    f.manager.workspaceBuildTransport.janitorReview = async () => ({
+    f.manager.workspaceBuildTransport.managerReview = async () => ({
       ok: true,
       body: { review: { ...f.review(false), ...patch } }
     });
@@ -8133,9 +8137,9 @@ test('permission replies cannot substitute monitoring consent or an incomplete r
 test('failed permission keys require deliberate retry, and stale local fields cannot confirm', async () => {
   const f = permissionReviewFixture();
   const transport = f.manager.workspaceBuildTransport;
-  const succeed = transport.janitorReview;
+  const succeed = transport.managerReview;
   let failed = 0;
-  transport.janitorReview = async () => {
+  transport.managerReview = async () => {
     failed++;
     return { ok: false, body: { error: 'Offline' } };
   };
@@ -8144,7 +8148,7 @@ test('failed permission keys require deliberate retry, and stale local fields ca
   f.manager.syncWorkspaceBuildPresentation();
   assert.equal(f.timers.size, 0);
   assert.equal(failed, 1);
-  transport.janitorReview = succeed;
+  transport.managerReview = succeed;
   await f.manager.reviewWorkspaceBuildPreparation();
   assert.equal(f.manager.workspaceBuildPreparationCurrent(), true);
   f.payload.name = 'Not yet reviewed';
@@ -8225,7 +8229,7 @@ test('confirmation locks draft geometry and only a definite pre-admission refusa
     };
     f.build.placement = { token: 'point-owner' };
     await f.manager.reviewWorkspaceBuildPreparation();
-    f.manager.workspaceBuildTransport.janitorPrepare = async () => ({
+    f.manager.workspaceBuildTransport.managerConfirm = async () => ({
       ok: false,
       status: refused ? 409 : 503,
       body: { code: refused ? 'review_changed' : 'upstream_timeout', error: 'Unavailable' }
@@ -8239,14 +8243,14 @@ test('confirmation locks draft geometry and only a definite pre-admission refusa
 test('an uncertain confirmation freezes its exact request even when a read sees no accepted operation yet', async () => {
   const f = permissionReviewFixture();
   await f.manager.reviewWorkspaceBuildPreparation();
-  const exact = f.build.janitorReview;
+  const exact = f.build.managerReview;
   await f.manager.confirmWorkspaceBuildPreparation();
   assert.equal(f.build.preparationUncertain, true);
   assert.equal(f.build.acceptedPreparation, false);
   f.manager.noteWorkspaceBuildIntent();
   await f.manager.reviewWorkspaceBuildPreparation({ monitoring: true });
-  assert.equal(f.build.janitorReview, exact);
-  assert.notEqual(f.build.janitorMonitoring, true);
+  assert.equal(f.build.managerReview, exact);
+  assert.notEqual(f.build.managerMonitoring, true);
   assert.equal(f.timers.size, 0);
   assert.equal(f.confirms(), 1);
 });
@@ -8255,9 +8259,9 @@ test('an upstream error or a refused retry cannot settle an earlier uncertain co
   for (const priorUnknown of [false, true]) {
     const f = permissionReviewFixture();
     await f.manager.reviewWorkspaceBuildPreparation();
-    const exact = f.build.janitorReview;
+    const exact = f.build.managerReview;
     if (priorUnknown) await f.manager.confirmWorkspaceBuildPreparation();
-    f.manager.workspaceBuildTransport.janitorPrepare = async (_id, request) => {
+    f.manager.workspaceBuildTransport.managerConfirm = async (_id, request) => {
       assert.equal(request.review_revision, exact.review_revision);
       return {
         ok: false,
@@ -8268,13 +8272,13 @@ test('an upstream error or a refused retry cannot settle an earlier uncertain co
         }
       };
     };
-    f.manager.workspaceBuildTransport.janitorReview = async () => ({
+    f.manager.workspaceBuildTransport.managerReview = async () => ({
       ok: true,
       body: { review: { ...f.review(false), review_revision: 'b'.repeat(64) } }
     });
     await f.manager.confirmWorkspaceBuildPreparation();
     assert.equal(f.build.preparationUncertain, true);
-    assert.equal(f.build.janitorReview, exact);
+    assert.equal(f.build.managerReview, exact);
     assert.equal(f.timers.size, 0);
   }
 });
@@ -8283,121 +8287,21 @@ test('a definite stale-terms refusal reads a new review but never confirms it au
   const f = permissionReviewFixture();
   await f.manager.reviewWorkspaceBuildPreparation({ monitoring: true });
   let confirms = 0;
-  f.manager.workspaceBuildTransport.janitorPrepare = async () => {
+  f.manager.workspaceBuildTransport.managerConfirm = async () => {
     confirms++;
     return { ok: false, body: { code: 'review_changed', error: 'Terms changed' } };
   };
-  f.manager.workspaceBuildTransport.janitorReview = async () => ({
+  f.manager.workspaceBuildTransport.managerReview = async () => ({
     ok: true,
     body: { review: { ...f.review(true), review_revision: 'b'.repeat(64) } }
   });
   await f.manager.confirmWorkspaceBuildPreparation();
   assert.equal(confirms, 1);
   assert.equal(f.build.preparationUncertain, false);
-  assert.equal(f.build.janitorReview.review_revision, 'b'.repeat(64));
+  assert.equal(f.build.managerReview.review_revision, 'b'.repeat(64));
   assert.equal(f.manager.workspaceBuildPreparationCurrent(), true);
   assert.equal(f.timers.size, 0);
 });
-
-test('malformed preparation success observes the accepted identity instead of claiming readiness', async () => {
-  const { manager } = loadBuildWizard();
-  manager.workspaceBuildPreparationCurrent = () => true;
-  const build = manager.workspaceBuild;
-  build.session = { id: 'b-1', status: 'open' };
-  build.janitorReview = { version: 4, review_revision: 'reviewed', monitoring: false };
-  manager.workspaceCreatorContext = {};
-  manager.syncWorkspaceBuildPresentation = () => {};
-  manager.workspaceBuildPane = () => ({ setBusy() {} });
-  let notifications = 0;
-  manager.notifyWorkspacesChanged = () => {
-    notifications++;
-  };
-  manager.workspaceBuildTransport = {
-    janitorPrepare: async () => ({ ok: true, body: {} }),
-    janitorReview: async () => ({
-      ok: true,
-      body: {
-        review: {
-          state: 'accepted',
-          version: 4,
-          review_revision: 'reviewed',
-          workspace_id: 'exact-workspace'
-        }
-      }
-    })
-  };
-  await manager.confirmWorkspaceBuildPreparation();
-  assert.equal(notifications, 0);
-  assert.equal(build.janitorReview.workspace_id, 'exact-workspace');
-  assert.equal(build.acceptedPreparation, true);
-  assert.equal(build.preparationBusy, false);
-});
-
-test('lost preparation responses recover accepted identity and a double click sends only once', async () => {
-  const { manager } = loadBuildWizard();
-  manager.workspaceBuildPreparationCurrent = () => true;
-  const build = manager.workspaceBuild;
-  build.session = { id: 'b-1', status: 'open' };
-  build.janitorReview = { version: 4, review_revision: 'reviewed', monitoring: false };
-  manager.workspaceCreatorContext = {};
-  manager.syncWorkspaceBuildPresentation = () => {};
-  manager.workspaceBuildPane = () => ({ setBusy() {} });
-  let calls = 0;
-  let release;
-  const pending = new Promise(resolve => {
-    release = resolve;
-  });
-  manager.workspaceBuildTransport = {
-    janitorPrepare: async () => {
-      calls++;
-      await pending;
-      throw new Error('Lost response');
-    },
-    janitorReview: async () => ({
-      ok: true,
-      body: {
-        review: {
-          state: 'accepted',
-          version: 4,
-          review_revision: 'reviewed',
-          workspace_id: 'exact-workspace'
-        }
-      }
-    })
-  };
-  const first = manager.confirmWorkspaceBuildPreparation();
-  await manager.confirmWorkspaceBuildPreparation();
-  release();
-  await first;
-  assert.equal(calls, 1);
-  assert.equal(build.acceptedPreparation, true);
-  assert.equal(build.janitorReview.workspace_id, 'exact-workspace');
-  assert.equal(build.preparationBusy, false);
-});
-
-function observedPreparation() {
-  return {
-    state: 'prepared',
-    workspace_id: 'exact-workspace',
-    folder_slug: 'actual-workspace',
-    name: 'Observed workspace',
-    members: ['Actual Curator'],
-    preparation: {
-      workspace_id: 'exact-workspace',
-      operation_id: 'preparation',
-      result: {
-        operation_id: 'preparation:scan',
-        root_id: 'held-root',
-        privacy_mode: 'metadata_only',
-        outcome: 'batch',
-        batch_id: 'first-batch',
-        eligible_count: 1,
-        ineligible_count: 0,
-        completed_at: '2026-01-01T10:00:00Z'
-      }
-    }
-  };
-}
 
 test('a manager placement recovers a lost reply from its ordinary journal, not Filing', async () => {
   const { manager } = loadBuildWizard();
@@ -8406,7 +8310,7 @@ test('a manager placement recovers a lost reply from its ordinary journal, not F
   const revision = 'a'.repeat(64);
   build.session = { id: 'bound-build', placement_source: {}, draft: { blank: true } };
   build.placement = { candidate: position };
-  build.janitorReview = { version: 4, review_revision: revision, inbox_hire_only: true };
+  build.managerReview = { version: 4, review_revision: revision, inbox_hire_only: true };
   manager.workspaceBuildPreparationCurrent = () => true;
   manager.syncWorkspaceBuildPresentation = () => {};
   manager.workspaceBuildPane = () => ({ setBusy() {} });
@@ -8446,132 +8350,10 @@ test('a manager placement recovers a lost reply from its ordinary journal, not F
   assert.equal(build.placement.workspaceID, 'original');
   assert.equal(build.placement.positionFailed, false);
   assert.equal(build.placement.route, '/workspaces/papers?mode=map');
-  assert.equal(build.placement.recoveryRoute, '');
+  assert.equal(build.placement.recoveryRoute, undefined);
   build.session = { ...build.session, draft: { name: 'papers' }, manager_creation: {} };
   await manager.readInboxWorkspacePreparation(build);
   assert.deepEqual(calls[2], ['bound-build']);
-});
-
-test('a lost placement confirmation reads its real result without replaying setup or saving layout', async () => {
-  const { manager } = loadBuildWizard();
-  manager.workspaceBuildPreparationCurrent = () => true;
-  const build = manager.workspaceBuild;
-  build.session = { id: 'bound-build', status: 'open' };
-  build.placement = { candidate: { x: 760, y: 456 } };
-  build.janitorReview = { version: 4, review_revision: 'a'.repeat(64), monitoring: false };
-  manager.workspaceCreatorContext = {};
-  manager.syncWorkspaceBuildPresentation = () => {};
-  manager.workspaceBuildPane = () => ({ setBusy() {} });
-  manager.notifyWorkspacesChanged = () => {};
-  let confirms = 0,
-    reads = 0;
-  manager.workspaceBuildTransport = {
-    janitorPrepare: async () => {
-      confirms++;
-      throw new Error('Lost reply');
-    },
-    janitorReview: async id => {
-      assert.equal(id, 'bound-build');
-      reads++;
-      return {
-        ok: true,
-        body: {
-          review: {
-            state: 'accepted',
-            version: 4,
-            review_revision: 'a'.repeat(64),
-            monitoring: false,
-            workspace_id: 'exact-workspace',
-            outcome: observedPreparation()
-          }
-        }
-      };
-    }
-  };
-  await manager.confirmWorkspaceBuildPreparation();
-  assert.equal(confirms, 1);
-  assert.equal(reads, 1);
-  assert.equal(build.placement.workspaceID, 'exact-workspace');
-  assert.equal(build.placement.result.batch_id, 'first-batch');
-  assert.equal(build.placement.resultName, 'Observed workspace');
-  assert.equal(
-    build.placement.positionFailed,
-    true,
-    'a status read does not write the requested point'
-  );
-  assert.match(build.placement.route, /^\/workspaces\/actual-workspace\?/);
-  await manager.readInboxWorkspacePreparation(build);
-  assert.equal(reads, 2);
-  assert.equal(confirms, 1);
-});
-
-test('failed or late saved-status reads keep the frozen request and cannot continue or claim another editor', async () => {
-  const manager = loadSessionManager();
-  const review = { version: 4, review_revision: 'a'.repeat(64), monitoring: false };
-  const build = {
-    session: { id: 'bound-build' },
-    placement: {},
-    janitorReview: review,
-    preparationUncertain: true
-  };
-  manager.workspaceBuild = build;
-  manager.syncWorkspaceBuildPresentation = () => {};
-  manager.notifyWorkspacesChanged = () => assert.fail('late or failed observation claimed success');
-  manager.workspaceBuildTransport = {
-    janitorReview: async () => ({ ok: false, status: 503 }),
-    janitorPrepare: () => assert.fail('a status read continued setup')
-  };
-  await manager.readInboxWorkspacePreparation();
-  assert.equal(build.janitorReview, review);
-  assert.equal(build.preparationUncertain, true);
-  assert.equal(build.placement.result, undefined);
-  assert.match(build.placement.message, /still uncertain/);
-  let finish;
-  manager.workspaceBuildTransport.janitorReview = () =>
-    new Promise(resolve => {
-      finish = resolve;
-    });
-  const reading = manager.readInboxWorkspacePreparation();
-  const newer = { placement: {}, session: { id: 'newer' } };
-  manager.workspaceBuild = newer;
-  finish({
-    ok: true,
-    body: {
-      review: {
-        state: 'accepted',
-        ...review,
-        workspace_id: 'exact-workspace',
-        outcome: observedPreparation()
-      }
-    }
-  });
-  await reading;
-  assert.equal(newer.placement.result, undefined);
-  assert.equal(build.placement.result, undefined);
-  assert.equal(build.janitorReview, review);
-});
-
-test('observed placement results refuse mismatched identities, operations and malformed receipts', () => {
-  for (const mismatch of ['workspace', 'operation', 'date', 'missing-result']) {
-    const manager = loadSessionManager();
-    const build = { placement: {} };
-    manager.workspaceBuild = build;
-    manager.notifyWorkspacesChanged = () => assert.fail('unproven result was announced');
-    const outcome = observedPreparation();
-    if (mismatch === 'workspace') outcome.workspace_id = 'foreign';
-    if (mismatch === 'operation') outcome.preparation.result.operation_id = 'foreign:scan';
-    if (mismatch === 'date') outcome.preparation.result.completed_at = 'invalid';
-    if (mismatch === 'missing-result') outcome.preparation.result = null;
-    assert.equal(
-      manager.adoptInboxWorkspaceObservedResult(build, {
-        workspace_id: 'exact-workspace',
-        outcome
-      }),
-      false
-    );
-    assert.equal(build.placement.result, undefined);
-    assert.equal(build.placement.reconciliationRequired, true);
-  }
 });
 
 test('position repair uses the proven id and original point and handles the map’s boolean contract', async () => {

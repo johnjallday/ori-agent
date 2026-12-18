@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openMapReceiptDetails } from './helpers/confirm-reviewed-creation';
-import { startJanitorBuildModel } from './helpers/janitor-build-model';
+import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 
 // Shared review accessibility on a real isolated branch server. Only the
 // loopback model catalog is synthetic (for staging a multi-role team); all
@@ -227,9 +227,9 @@ test('a General Group review is labelled and accessible before any creation', as
 });
 
 test.describe('multi-role review with the loopback model catalog', () => {
-  let stopModel: Awaited<ReturnType<typeof startJanitorBuildModel>> | undefined;
+  let stopModel: Awaited<ReturnType<typeof startWorkspaceBuildModel>> | undefined;
   test.beforeAll(async ({ request }) => {
-    stopModel = await startJanitorBuildModel();
+    stopModel = await startWorkspaceBuildModel();
     const model = await request.post('/api/settings/system-model', {
       data: { provider: 'lmstudio', model: 'ori-synthetic-model' }
     });

@@ -34,7 +34,7 @@ Chat is limited to eight files and six questions per five-minute review. Expired
 2. Expand a group and preview one text file. Select exactly two originals and choose **More → Compare contents**. It checks bytes only on this Mac; expect identical, different, or inconclusive (unavailable, changed or over 32 MiB each). Similar names alone prove nothing. Filter to hide a selection; check the hidden count and that **All visible** does not add later arrivals.
 3. Use **Move to…** for manual review. Alternatively, with a configured lead, choose **More → Suggest folders**. Expand **Approved destinations** and inspect the exact filenames and destinations before sending. Names and file types go to the lead, with the workspace's approved rules and up to 40 earlier decisions from this folder when there are any: both are listed under **Also sent** (**Earlier decisions to send**, **Rules to send**), and **Ask lead** is refused if either changed since. Try Downloads, one other link, or explicitly select all eligible links. Limits: 200 files, 32 links, 200 destination labels, two levels deep. With no lead, the selection and manual controls must still work.
 4. Edit a group, change an individual destination, and leave a proposed new folder unticked. That file and **Decide later** stay pending. Mark an installer **Move to Trash…**. **Review changes** must list every original, even filtered ones. Cancel and verify the original bytes. Confirm again and check actual outcomes. Replace a file or unlink a destination before confirming another batch: expect a named failure, no substitution, overwrite or copy.
-5. Reload and use **History → Undo batch**. The Inbox retains the last eight batches separately from Files and Filing. Verified moves, Trash entries and Keep decisions return; changed files and occupied names are reported, never overwritten. Tickets are unaffected. Resolve everything with moves and Keep: **All caught up** requires a complete listing, and kept files are still in **All files**. A new arrival reopens the queue.
+5. Reload and use **History → Undo batch**. The Inbox retains the last eight batches separately from Files. Verified moves, Trash entries and Keep decisions return; changed files and occupied names are reported, never overwritten. Tickets are unaffected. Resolve everything with moves and Keep: **All caught up** requires a complete listing, and kept files are still in **All files**. A new arrival reopens the queue.
 
 **What Suggest folders learns.** A confirmed batch (moved and kept files, never Trash or Decide later) and a confirmed Files review in Downloads become earlier decisions the lead sees on its next ask; Undo takes them back. Where the lead had answered, each file is counted as kept, changed or left in place: from 5 outcomes the Inbox, the batch result, Files' review result and the Downloads report show "Last N suggestions: …". A correction made twice, or a reply in Files followed by a Move, is offered once as a rule (**Save rule**, **Edit**, **Not now**); only saving it makes a rule, and it also waits under Suggested rules in Memory. **Learned in Downloads** (beside History) lists the tally, the rules and every earlier decision with **Forget**, **Forget all** and **Learn from my moves in this folder**; Forget never moves a file, and switching off stops recording and sending earlier decisions at once while rules still go with every ask.
 
@@ -43,9 +43,8 @@ No automatic sorting, automatic rules, permanent deletion, new monitoring or imp
 ## Other checks
 
 - Anchor a workspace to the sandbox Downloads. Home shows one building with a count. Click that count or focus the building and press M. A different directory named Downloads must remain an ordinary link. A missing link offers relinking.
-- In a fresh demo with Downloads Manager, separately install Filing, allow Downloads, connect a receiver for documents and run a scan of two disposable PDFs. Review one in the inbox. Confirming sends only that PDF to the receiver’s top level. Reopening History offers Undo. Disconnect after previewing the second send and verify it stays in Downloads.
 - Check a 390 px dark viewport and reduced motion. A new arrival stays legible without animation. Similar names only indicate possible copies. Try sorting by size and filtering by type. More than 500 entries should show a partial listing. Missing access keeps All files available.
-- Opening or closing the inbox must never install Filing, grant access, start a scan, request model suggestions, extract archives or delete files. Music plugins are outside this flow.
+- Opening or closing the inbox must never grant access, start a scan, request model suggestions, extract archives or delete files. Music plugins are outside this flow.
 
 ## Browser regression checks
 
@@ -53,12 +52,8 @@ Use a **fresh** `wt demo` for each test (not just each spec). Set `ORI_MAILROOM_
 
 ```sh
 node_modules/.bin/playwright test tests/downloads-living-workspace.spec.ts --workers=1
-# Stop the demo, start another and update the sandbox variable.
-node_modules/.bin/playwright test tests/downloads-mailroom-filing.spec.ts --workers=1
 # New sandbox for each: 'select, filter', 'manual mixed', 'manual fallback'.
 node_modules/.bin/playwright test tests/downloads-inbox.spec.ts -g 'manual mixed' --workers=1
 ```
 
 For the 14-file acceptance test, run a **credential-free** server with `ANTHROPIC_BASE_URL=http://127.0.0.1:19849 ANTHROPIC_API_KEY=local-fixture ORI_DEMO_NO_CODEX=1 wt demo 8931`. Set the two browser variables above, then run `ORI_SUGGESTION_FIXTURE_PORT=19849 node_modules/.bin/playwright test tests/downloads-inbox.spec.ts -g 'approved fixture' --workers=1`. Only the lead response is deterministic: expect nine moves, five undecided; edit one destination and mark one undecided file for Trash. Verify nine moved, one trashed and four pending, reload, Undo twice and verify all bytes. For the separate live check, use a fresh demo started with `with-keys` and the direct Claude API, set `ORI_SUGGESTION_LIVE_MODEL` to a supported Claude API model and run the same spec with `-g 'live Claude'`. Never mix real credentials and the fixture endpoint. Inbox evidence goes to `tasks/evidence-inbox-preview-and-chat/`.
-
-The Filing fixture sets a synthetic model in the disposable profile and needs no provider key. Screenshots go to `tasks/evidence-downloads-living-workspace/` in this checkout. Stop each demo with Ctrl-C.

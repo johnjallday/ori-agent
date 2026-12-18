@@ -232,7 +232,7 @@ func TestBuildWorkshopInventory_ReportsCapacityPosition(t *testing.T) {
 func TestBuildWorkshopInventory_CarriesCapabilityProvenance(t *testing.T) {
 	ws := newWorkshopWorkspace()
 	ws.InstalledCapabilities = []InstalledCapability{{
-		ID:             CapabilityFileJanitor,
+		ID:             CapabilityBackupRecovery,
 		Version:        1,
 		InstalledAt:    time.Now(),
 		OwnedResources: []CapabilityResource{{Kind: ResourceMCPBinding, ID: "mb-1"}},
@@ -242,7 +242,7 @@ func TestBuildWorkshopInventory_CarriesCapabilityProvenance(t *testing.T) {
 	inventory := BuildWorkshopInventory(ws, &instance, nil, nil, nil, 4, false)
 
 	owned := findWorkshopItem(inventory.WorkspaceProvided, "mb-1")
-	if owned == nil || owned.OwnerCapabilityID != CapabilityFileJanitor {
+	if owned == nil || owned.OwnerCapabilityID != CapabilityBackupRecovery {
 		t.Fatalf("expected the binding to record its capability provenance, got %+v", owned)
 	}
 	unowned := findWorkshopItem(inventory.WorkspaceProvided, "mb-3")

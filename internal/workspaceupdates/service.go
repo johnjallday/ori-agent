@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
@@ -28,10 +27,6 @@ type WorkspaceReader interface {
 	Get(string) (*workspace.Workspace, error)
 }
 
-type ReviewReader interface {
-	ReadFilingReview(context.Context, string, string) (filejanitor.FilingReview, error)
-}
-
 const (
 	// reconcilePageSize bounds one pass. A full page means the keyset may hold
 	// more enrollments, so the worker keeps its base cadence instead of backing off.
@@ -50,7 +45,6 @@ type Service struct {
 	store       Store
 	workspaces  WorkspaceReader
 	composer    Composer
-	reviews     ReviewReader
 	gate        *resetstate.WorkGate
 	interval    time.Duration
 	maxInterval time.Duration
@@ -81,9 +75,6 @@ func (s *Service) nextWait(current time.Duration, progressed bool) time.Duration
 	}
 	return next
 }
-
-// SetReviewReader wires the independent saved-state reader before Start.
-func (s *Service) SetReviewReader(reader ReviewReader) { s.reviews = reader }
 
 // ReadWorkspace combines SQLite-owned identity/version/work with folder-owned
 // setup facts. Ordinary creation can write folder scaffolding without changing

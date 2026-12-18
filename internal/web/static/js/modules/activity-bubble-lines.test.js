@@ -47,16 +47,10 @@ test('every row of the FR25 table', () => {
     [{ kind: 'task', phase: 'blocked' }, 'I need your input.'],
     [{ kind: 'task', phase: 'resumed' }, 'Back to it.'],
     [{ kind: 'daily_brief', phase: 'started' }, 'Preparing today’s brief…'],
-    [{ kind: 'file_janitor', phase: 'started' }, 'Sorting through the folder…'],
     [{ kind: 'task', phase: 'finished', outcome: 'succeeded' }, 'Done.'],
     [{ kind: 'task', phase: 'finished', outcome: 'partial' }, 'Done.'],
     [{ kind: 'task', phase: 'finished', outcome: 'failed' }, 'This one didn’t work out.'],
-    [{ kind: 'task', phase: 'finished', outcome: 'timeout' }, 'This one didn’t work out.'],
-    [
-      { kind: 'file_janitor', phase: 'finished', outcome: 'succeeded', count: 0 },
-      'Nothing to tidy.'
-    ],
-    [{ kind: 'file_janitor', phase: 'finished', outcome: 'succeeded', count: 3 }, 'Done.']
+    [{ kind: 'task', phase: 'finished', outcome: 'timeout' }, 'This one didn’t work out.']
   ];
   for (const [event, want] of rows) {
     assert.equal(lineFor(event), want, JSON.stringify(event));

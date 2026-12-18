@@ -534,10 +534,7 @@ export class WorkspaceDetailPage {
       command.disposeCommandSubscriptions?.();
       command.workspacePanels?.destroy?.();
       document.removeEventListener?.('ori:workspace-goal-state', command.boundGoalState);
-      document.removeEventListener?.('ori:filing-offer-changed', command.boundGoalState);
     }
-    const janitor = window.FileJanitorConsole;
-    if (janitor?.getActionState?.().workspaceId === this.workspaceId) janitor.dispose();
     for (const dispose of this._pageDisposers || []) dispose();
     this._pageDisposers = [];
     for (const timer of this._pageTimeouts || []) window.clearTimeout(timer);

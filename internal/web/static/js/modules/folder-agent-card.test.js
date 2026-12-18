@@ -105,6 +105,38 @@ function stubDocument() {
 const text = (node, selector) => node.querySelector(selector)?.textContent ?? null;
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test('earlier Documents reviews remain readable without offering retired Undo', async () => {
+  const record = {
+    id: 'old',
+    created: '2026-01-01',
+    processor: {},
+    status: 'reviewed',
+    files: [{ source: { ref: 'ref', path: 'letter.txt' }, status: 'read' }]
+  };
+  const calls = [];
+  const section = documentsOrganizationOffer(
+    stubDocument(),
+    '/workspace',
+    async (path, options) => {
+      calls.push([path, options.method || 'GET']);
+      return { ok: true, json: async () => ({ reviews: [record] }) };
+    },
+    'Earlier Documents reviews',
+    true
+  );
+  await section
+    .all()
+    .find(x => x.textContent === 'Earlier Documents reviews')
+    .listeners.click();
+  assert.deepEqual(calls, [['/workspace/organization-reviews', 'GET']]);
+  const copy = section
+    .all()
+    .map(node => node.textContent)
+    .join(' ');
+  assert.match(copy, /letter\.txt/);
+  assert.doesNotMatch(copy, /put previously moved files back|undo|preview another batch/i);
+});
+
 test('moving between saved Documents views uses both revisions and still opens the original review source', async () => {
   const group = title => ({ id: title, title, kept: true, members: [], reasons: {} });
   const review = (id, title) => ({

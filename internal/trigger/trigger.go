@@ -36,8 +36,8 @@ const (
 	// handler instead of starting a mission or creating a task.
 	//
 	// It exists because some features want "something changed in this folder,
-	// go look" rather than "ask an agent about it". File Janitor is the
-	// first: a hundred new files must produce one scan, not a hundred tasks and
+	// go look" rather than "ask an agent about it". For blueprint intake,
+	// a hundred new files must produce one scan, not a hundred tasks and
 	// not a hundred prompts. The handler receives the workspace and a summary
 	// of the fire — never the filenames as instructions.
 	ActionDomainScan ActionKind = "domain_scan"
@@ -51,9 +51,20 @@ type Action struct {
 	Prompt   string `json:"prompt,omitempty"`
 	Priority int    `json:"priority,omitempty"`
 	// Domain names the registered handler for ActionDomainScan (e.g.
-	// "downloads_janitor"). It is a key into a server-side registry, never
+	// "blueprint_intake"). It is a key into a server-side registry, never
 	// anything the fire itself can choose.
 	Domain string `json:"domain,omitempty"`
+}
+
+func (a Action) retiredScan() bool {
+	if a.Kind != ActionDomainScan {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(a.Domain)) {
+	case "downloads_janitor", "file_janitor", "downloads-janitor", "file-janitor":
+		return true
+	}
+	return false
 }
 
 // WebhookConfig is the source config for TypeWebhook.
@@ -221,6 +232,9 @@ func (t *Trigger) Validate() error {
 			return fmt.Errorf("task_prompt action requires a target agent")
 		}
 	case ActionDomainScan:
+		if t.Action.retiredScan() {
+			return fmt.Errorf("this scan is no longer available")
+		}
 		if strings.TrimSpace(t.Action.Domain) == "" {
 			return fmt.Errorf("domain_scan action requires a domain")
 		}

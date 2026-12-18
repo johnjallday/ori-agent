@@ -10,10 +10,10 @@ import (
 func fullyLoadedWorkspace(t *testing.T) *Workspace {
 	t.Helper()
 	ws := &Workspace{ID: "ws-1", Name: "Files", CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	ws.SetTemplateProvenance(&TemplateProvenance{TemplateID: "downloads-janitor"})
+	ws.SetTemplateProvenance(&TemplateProvenance{TemplateID: "example-blueprint"})
 
 	if _, err := ws.AddInstalledCapability(InstalledCapability{
-		ID:          CapabilityFileJanitor,
+		ID:          CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC),
 		Source:      InstallSourceBlueprint,
@@ -25,7 +25,7 @@ func fullyLoadedWorkspace(t *testing.T) *Workspace {
 		{Kind: ResourceMCPBinding, ID: "binding-1"},
 		{Kind: ResourceCompanionAgent, ID: "agent-1", Shared: true},
 	} {
-		if !ws.RecordCapabilityResource(CapabilityFileJanitor, resource) {
+		if !ws.RecordCapabilityResource(CapabilityBackupRecovery, resource) {
 			t.Fatalf("RecordCapabilityResource(%v) did not record", resource)
 		}
 	}
@@ -34,7 +34,7 @@ func fullyLoadedWorkspace(t *testing.T) *Workspace {
 
 func assertCapabilityStateIntact(t *testing.T, got *Workspace, where string) {
 	t.Helper()
-	record, ok := got.GetInstalledCapability(CapabilityFileJanitor)
+	record, ok := got.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("%s: the install record was lost", where)
 	}
@@ -62,7 +62,7 @@ func assertCapabilityStateIntact(t *testing.T, got *Workspace, where string) {
 			t.Errorf("%s: an exclusively-owned resource became shared: %v", where, resource)
 		}
 	}
-	if !got.IsFromTemplate("downloads-janitor") {
+	if !got.IsFromTemplate("example-blueprint") {
 		t.Errorf("%s: template provenance was lost", where)
 	}
 }
@@ -115,7 +115,7 @@ func TestCapabilityState_IsStableAcrossRepeatedRoundTrips(t *testing.T) {
 // next boot — which is the failure the tombstone exists to prevent.
 func TestRemoval_SurvivesAJSONRoundTrip(t *testing.T) {
 	ws := fullyLoadedWorkspace(t)
-	if !ws.RemoveInstalledCapability(CapabilityFileJanitor) {
+	if !ws.RemoveInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatal("removal did not happen")
 	}
 
@@ -128,14 +128,14 @@ func TestRemoval_SurvivesAJSONRoundTrip(t *testing.T) {
 		t.Fatalf("FromJSON: %v", err)
 	}
 
-	if restored.HasInstalledCapability(CapabilityFileJanitor) {
+	if restored.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatal("a removed capability came back after a reload")
 	}
-	if !restored.CapabilityWasRemoved(CapabilityFileJanitor) {
+	if !restored.CapabilityWasRemoved(CapabilityBackupRecovery) {
 		t.Fatal("the removal marker did not survive the round trip")
 	}
 	// Template provenance survives, which is exactly why the marker is needed.
-	if !restored.IsFromTemplate("downloads-janitor") {
+	if !restored.IsFromTemplate("example-blueprint") {
 		t.Error("template provenance should be unaffected by removal")
 	}
 }
@@ -144,7 +144,7 @@ func TestRemoval_SurvivesAJSONRoundTrip(t *testing.T) {
 // grant owned must not come back with it.
 func TestReinstallAfterReload_DoesNotResurrectTheOldGrant(t *testing.T) {
 	ws := fullyLoadedWorkspace(t)
-	if !ws.RemoveInstalledCapability(CapabilityFileJanitor) {
+	if !ws.RemoveInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatal("removal did not happen")
 	}
 	data, err := ws.ToJSON()
@@ -157,7 +157,7 @@ func TestReinstallAfterReload_DoesNotResurrectTheOldGrant(t *testing.T) {
 	}
 
 	if _, err := restored.AddInstalledCapability(InstalledCapability{
-		ID:          CapabilityFileJanitor,
+		ID:          CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Now(),
 		Source:      InstallSourceInPlace,
@@ -165,7 +165,7 @@ func TestReinstallAfterReload_DoesNotResurrectTheOldGrant(t *testing.T) {
 		t.Fatalf("reinstall: %v", err)
 	}
 
-	record, ok := restored.GetInstalledCapability(CapabilityFileJanitor)
+	record, ok := restored.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatal("the reinstall did not take")
 	}
@@ -187,7 +187,7 @@ func TestClone_DeepCopiesCapabilityState(t *testing.T) {
 	copied[0].OwnedResources[0].ID = "mutated"
 	copied[0].Version = 99
 
-	record, ok := original.GetInstalledCapability(CapabilityFileJanitor)
+	record, ok := original.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatal("original lost its record")
 	}

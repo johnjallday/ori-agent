@@ -105,11 +105,11 @@ func (s *Service) currentDocumentsLook(r *Record) (EverydayLook, bool) {
 	}
 	a, ok := s.deps.EverydayListing(r.OwnerUserID, r.WorkspaceID)
 	return a, ok && a.Owner == r.OwnerUserID && a.WorkspaceID == r.WorkspaceID && a.Agent == r.AgentName && a.Identity == r.LinkWitness &&
-		a.Review() == r.DocumentsLook.Binding && s.KnownRootPolicy(a.Root) == folderlook.RootDocuments && s.currentStationRoot(a.Root, a.Identity)
+		a.Review() == r.DocumentsLook.Binding && s.KnownRootPolicy(a.Root) == folderlook.RootDocuments && s.currentLookRoot(a.Root, a.Identity)
 }
 
 func keepObserved(e workspace.DirectoryEntry) bool {
-	return (e.Kind == "file" || e.Kind == "folder") && e.Version.Identity != "" && !e.Version.Placeholder && stationFileName(e.Name) &&
+	return (e.Kind == "file" || e.Kind == "folder") && e.Version.Identity != "" && !e.Version.Placeholder && safeLookName(e.Name) &&
 		(e.Kind != "folder" || !folderdigest.IsSkippedFolder(e.Name))
 }
 

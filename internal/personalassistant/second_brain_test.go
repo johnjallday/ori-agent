@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/followup"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
@@ -101,7 +100,7 @@ func newSecondBrainHarness(t *testing.T) *secondBrainHarness {
 		tickets: &recordingProjectTickets{made: map[string]bool{}},
 	}
 	h.vaultID = secondbrain.SourceID(music.Path)
-	guards := filejanitor.RootGuards{HomeDir: home, DataDir: filepath.Join(base, "data"), WorkspaceRoot: filepath.Join(home, "Ori Workspaces")}
+	guards := folderpath.RootGuards{HomeDir: home, DataDir: filepath.Join(base, "data"), WorkspaceRoot: filepath.Join(home, "Ori Workspaces")}
 	ids := 0
 	h.service = NewSecondBrainService(NewSecondBrainStore(NewKnowledgeStore(kf.resolver(), kf.folder)), SecondBrainDeps{
 		Vaults: fixedVaults{{ID: h.vaultID, Name: music.Name, Path: music.Path}},

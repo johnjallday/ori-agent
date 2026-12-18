@@ -33,17 +33,6 @@ export function sourceCardSummary(kind, source) {
       return 'No durable app observation is saved. Ori will not scan for one here; tell your assistant directly instead.';
     return 'Saved app evidence is unavailable. No recent scan or review status is assumed.';
   }
-  if (kind === 'file_janitor') {
-    if (status === 'available')
-      return 'Eligible approved filing decisions exist. Ori can propose a narrow filing hypothesis for your review.';
-    if (status === 'healthy_empty')
-      return 'Approved folder access is ready; no currently supported three-move pattern. No suggestion is inferred.';
-    if (status === 'not_configured')
-      return 'No eligible built-in Filing workspace is selected in Personal HQ’s Daily Brief scope.';
-    if (status === 'revoked')
-      return 'Filing folder read access is missing or revoked. Review its setup before checking for suggestions.';
-    return 'Filing evidence is unavailable or its ownership, scope or folder access could not be verified.';
-  }
   if (status === 'available' || status === 'healthy_empty')
     return 'Connected for existing assistant workflows. Reviewed memory suggestions from this source are not enabled here.';
   if (status === 'revoked')

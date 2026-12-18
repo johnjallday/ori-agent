@@ -21,7 +21,7 @@ type FolderSetupVisual struct {
 	// Legacy/partial rows cannot imply zero downloads.
 	RequirementsChecked bool `json:"requirements_checked,omitempty"`
 	// Builtin names the capability a host recipe uses that ships with Ori, so
-	// the requirements say why nothing is downloaded ("File Janitor"). Only a
+	// the requirements say why nothing is downloaded. Only a
 	// checked set with no plugin rows carries it.
 	Builtin string `json:"builtin,omitempty"`
 }

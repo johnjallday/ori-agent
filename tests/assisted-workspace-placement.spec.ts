@@ -164,14 +164,19 @@ test('review then one map click creates only the linked workspace and manager; p
   expect(created.parent_id || '').toBe('');
   expect(created.agents).toEqual(['Downloads Manager']);
   expect(created.open_task_count).toBe(0);
-  await expect(sheet).toContainText('Filing was not installed. No scan was run.');
   expect(created.shape).toBe('anchored');
   expect(created.directory_references).toHaveLength(1);
   expect(created.directory_references[0].path).toBe(source);
-  const stored = JSON.parse(readFileSync(join(sandbox, 'Ori Workspaces', created.folder_slug, 'workspace.json'), 'utf8'));
-  expect(stored.mcp_bindings).toEqual([expect.objectContaining({
-    alias: 'anchor-folder', explicit_access: true, enabled: false
-  })]);
+  const stored = JSON.parse(
+    readFileSync(join(sandbox, 'Ori Workspaces', created.folder_slug, 'workspace.json'), 'utf8')
+  );
+  expect(stored.mcp_bindings).toEqual([
+    expect.objectContaining({
+      alias: 'anchor-folder',
+      explicit_access: true,
+      enabled: false
+    })
+  ]);
   expect(stored.tasks || []).toEqual([]);
   const layout = await json(page, '/api/workspace-map/layout');
   expect(layout.layout.positions[created.id]).toMatchObject(candidate);
@@ -214,9 +219,7 @@ test('editable slots stage a new agent, assign a saved agent and replace the fol
   await sheet.getByRole('button', { name: 'Choose agent', exact: true }).click();
   const roster = page.locator('#workspaceRoleRoster');
   await roster.getByRole('button', { name: 'Clear Manager', exact: true }).click();
-  await roster
-    .getByRole('button', { name: 'Create an agent for Manager', exact: true })
-    .click();
+  await roster.getByRole('button', { name: 'Create an agent for Manager', exact: true }).click();
   const form = page.locator('#addAgentModal');
   await expect(form).toBeVisible();
   await form.locator('[data-agent-create-field=name]').fill('Staged Manager');
@@ -261,20 +264,18 @@ test('editable slots stage a new agent, assign a saved agent and replace the fol
   await roster
     .getByRole('button', { name: 'Use an agent you have for Manager', exact: true })
     .click();
-  await page
-    .getByRole('button', { name: `Assign ${savedAgent} to Manager`, exact: true })
-    .click();
+  await page.getByRole('button', { name: `Assign ${savedAgent} to Manager`, exact: true }).click();
   await page.getByRole('button', { name: 'Return to workspace review', exact: true }).click();
   await expect(sheet).toContainText(`${savedAgent} · saved agent`);
-  await sheet.getByLabel('Workspace name').fill('Filing desk');
+  await sheet.getByLabel('Workspace name').fill('Studio desk');
   await sheet.getByLabel('Goal', { exact: true }).fill('음악 — retain this exact goal.');
   await sheet.getByLabel('Goal', { exact: true }).press('Tab');
   await sheet.getByRole('button', { name: 'Place & create on map', exact: true }).click();
   await expect(page.locator('[data-ws-map-placement-preview]')).toBeVisible();
-  await expect(page.locator('.ws-map-placement-preview-name')).toHaveText('Draft · Filing desk');
+  await expect(page.locator('.ws-map-placement-preview-name')).toHaveText('Draft · Studio desk');
   await expect(sheet).toBeHidden();
   await page.locator('[data-ws-map-placement-back]').click();
-  await expect(sheet.getByLabel('Workspace name')).toHaveValue('Filing desk');
+  await expect(sheet.getByLabel('Workspace name')).toHaveValue('Studio desk');
   await expect(sheet.getByLabel('Goal', { exact: true })).toHaveValue(
     '음악 — retain this exact goal.'
   );
@@ -297,7 +298,7 @@ test('editable slots stage a new agent, assign a saved agent and replace the fol
   await expect(sheet.getByRole('region', { name: 'Anchored folder', exact: true })).toContainText(
     folder
   );
-  await expect(sheet.getByLabel('Workspace name')).toHaveValue('Filing desk');
+  await expect(sheet.getByLabel('Workspace name')).toHaveValue('Studio desk');
   await sheet.getByRole('status').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${editingEvidence}/refused-folder.png`, fullPage: true });
   const cards = sheet.getByRole('list', { name: 'Available setup cards' });
@@ -333,7 +334,6 @@ test('editable slots stage a new agent, assign a saved agent and replace the fol
   await expect(sheet.getByLabel(/Also watch/)).toHaveCount(0);
   const confirm = sheet.getByRole('button', { name: 'Hire and create workspace', exact: true });
   await expect(confirm).toBeEnabled({ timeout: 30_000 });
-  await expect(sheet).toContainText('No Filing access, scan, monitoring or Filed/');
   await expect(sheet.getByRole('region', { name: 'Before you confirm' })).toContainText(
     '음악 — retain this exact goal.'
   );
@@ -348,7 +348,7 @@ test('editable slots stage a new agent, assign a saved agent and replace the fol
     timeout: 60_000
   });
   const workspaces = (await json(page, '/api/workspaces')).folders;
-  const created = workspaces.find((workspace: any) => workspace.name === 'Filing desk');
+  const created = workspaces.find((workspace: any) => workspace.name === 'Studio desk');
   expect(workspaces.length).toBe(before.folders.length + 1);
   expect(created.agents).toEqual([savedAgent]);
   expect(created.directory_references.some((reference: any) => reference.path === folder)).toBe(
@@ -361,7 +361,9 @@ test('editable slots stage a new agent, assign a saved agent and replace the fol
     expect(after[field]).toEqual(saved[field]);
   expect(readFileSync(file, 'utf8')).toBe('synthetic receipt, unchanged');
   expect(existsSync(join(sandbox, 'Desktop', 'Filed'))).toBe(false);
-  const detail = JSON.parse(readFileSync(join(sandbox, 'Ori Workspaces', created.folder_slug, 'workspace.json'), 'utf8'));
+  const detail = JSON.parse(
+    readFileSync(join(sandbox, 'Ori Workspaces', created.folder_slug, 'workspace.json'), 'utf8')
+  );
   expect(detail.mission).toBe('음악 — retain this exact goal.');
   expect(inference).toEqual([]);
   // The roster's file-watched origin projection trails the real assignment.
@@ -559,7 +561,7 @@ test('a lost real confirmation retains the reviewed map position without replay'
     timeout: 30_000
   });
   await expect(sheet).toContainText('Assigned: Desktop Manager');
-  await expect(sheet).toContainText('No scan was run');
+  await expect(sheet).toContainText('Source files were not moved');
   expect(confirmations).toBe(1);
   expect(positionWrites).toBe(0);
   const folders = (await json(page, '/api/workspaces')).folders;

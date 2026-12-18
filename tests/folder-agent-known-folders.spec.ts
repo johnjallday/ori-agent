@@ -141,7 +141,9 @@ test('Desktop and Documents know their jobs before hire and refuse whole-folder 
       );
     await expect.poll(async () => (await get())?.state).toBe('reported');
     const view = await get();
-    expect(view.plan.steps.map((step: { kind: string }) => step.kind)).toEqual(['file_curator']);
+    expect(view.plan?.steps?.map((step: { kind: string }) => step.kind) || []).not.toContain(
+      'file_curator'
+    );
     expect(view.premise).toBeUndefined();
     const workspacesBefore = await (await request.get('/api/workspaces')).json();
     for (const selected of [
@@ -151,7 +153,7 @@ test('Desktop and Documents know their jobs before hire and refuse whole-folder 
       ['file-curator', 'integration:ori_reaper']
     ]) {
       const refused = await request.post(`${endpoint}/${view.workspace_id}/setup`, {
-        data: { plan_digest: view.plan.digest, selected }
+        data: { plan_digest: view.plan?.digest || 'retired', selected }
       });
       expect(refused.status(), await refused.text()).toBe(409);
     }
@@ -162,24 +164,13 @@ test('Desktop and Documents know their jobs before hire and refuse whole-folder 
     await page.getByRole('button', { name: 'Open in chat', exact: true }).click();
     const report = page.locator('.folder-agent-card--report:visible');
     const checkbox = report.getByRole('checkbox');
-    await expect(checkbox).toHaveCount(1);
+    await expect(checkbox).toHaveCount(0);
     await expect(report).not.toContainText('Create your Music Production Home');
     if (folder === 'Documents') {
-      await expect(checkbox).not.toBeChecked();
       await expect(report).toContainText('Documents stays a folder with its agent');
       await expect(report).toContainText('folders not opened yet');
       await expect(report).toContainText('Not in any backup Ori observes');
       await expect(report.getByRole('link', { name: 'Check protection' })).toBeVisible();
-      await expect(report.getByRole('button', { name: 'Set it up', exact: true })).toBeDisabled();
-      await checkbox.focus();
-      await page.keyboard.press('Space');
-      await expect(report.getByRole('button', { name: 'Set it up', exact: true })).toBeEnabled();
-      await expect(report.getByRole('checkbox')).toBeFocused();
-      await page.keyboard.press('Space');
-      await expect(report.getByRole('button', { name: 'Set it up', exact: true })).toBeDisabled();
-    } else {
-      await expect(checkbox).toBeChecked();
-      await expect(report).toContainText('Filed');
     }
     await captureThemes(
       page,
@@ -213,12 +204,8 @@ test('Desktop and Documents know their jobs before hire and refuse whole-folder 
   await expect.poll(async () => (await getOrdinary())?.state).toBe('reported');
   const inbox = await getOrdinary();
   expect(inbox.root_policy).toBeUndefined();
-  expect(inbox.plan.runnable).toBe(true);
-  const setup = await request.post(`${endpoint}/${inbox.workspace_id}/setup`, {
-    data: { plan_digest: inbox.plan.digest, selected: inbox.plan.selected }
-  });
-  expect(setup.ok(), await setup.text()).toBe(true);
-  await expect.poll(async () => (await getOrdinary()).setup?.status).toBe('done');
+  expect(inbox.plan?.selected || []).not.toContain('file-curator');
+  await expect(page.getByRole('button', { name: 'Build a Filing station' })).toHaveCount(0);
 });
 
 for (const theme of ['light', 'dark']) {
@@ -317,7 +304,6 @@ for (const theme of ['light', 'dark']) {
       const report = page.locator('.folder-agent-card--report:visible');
       await assertReachable(report.getByRole('button', { name: 'Set up Projects', exact: true }));
       await assertReachable(report.getByRole('link', { name: 'Check protection', exact: true }));
-      await assertReachable(report.getByRole('checkbox'));
       await captureNative('report');
       // No hire or setup is submitted by this native zoom check.
       expect((await (await request.get(endpoint)).json()).folder_agents).toHaveLength(3);

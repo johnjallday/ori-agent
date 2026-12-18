@@ -90,7 +90,6 @@ type folderSetupHost struct {
 	availabilities map[string]cachedAvailability
 	// inbox replaces the inbox setup's collaborators in tests; nil reads them
 	// from the builder at call time.
-	inbox          *inboxCollaborators
 	managerPlanner folderManagerPlanner
 }
 

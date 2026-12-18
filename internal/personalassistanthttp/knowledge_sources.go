@@ -13,8 +13,7 @@ type KnowledgeSourceCard struct {
 }
 
 type KnowledgeSources struct {
-	SavedApps   KnowledgeSourceCard `json:"saved_apps"`
-	FileJanitor KnowledgeSourceCard `json:"file_janitor"`
+	SavedApps KnowledgeSourceCard `json:"saved_apps"`
 }
 
 type KnowledgeSourceReader interface {

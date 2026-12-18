@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,11 +33,8 @@ import (
 	"github.com/johnjallday/ori-agent/internal/externalagents"
 	"github.com/johnjallday/ori-agent/internal/externalagentshttp"
 	"github.com/johnjallday/ori-agent/internal/featureflags"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
-	"github.com/johnjallday/ori-agent/internal/filejanitorhttp"
 	"github.com/johnjallday/ori-agent/internal/fileshttp"
 	"github.com/johnjallday/ori-agent/internal/filewatcher"
-	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/followup"
 	"github.com/johnjallday/ori-agent/internal/githubhttp"
 	"github.com/johnjallday/ori-agent/internal/llm"
@@ -58,7 +54,6 @@ import (
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/pluginhttp"
 	"github.com/johnjallday/ori-agent/internal/pluginworkspace"
-	"github.com/johnjallday/ori-agent/internal/progression"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/review"
 	"github.com/johnjallday/ori-agent/internal/reviewhttp"
@@ -991,61 +986,11 @@ func (b *ServerBuilder) wireCalendarOpsSetup() {
 	}
 }
 
-// wireFileJanitor constructs the File Janitor service and handler.
-// Like wireCalendarOpsSetup it runs in the workspace-store
-// phase (18) rather than initializeHandlers (17): the service needs the
-// composed workspace store to record the approved folder's directory reference
-// and read-only MCP binding, and the folder store to resolve where each
-// workspace's Janitor state lives on disk.
-func (b *ServerBuilder) wireFileJanitor() {
-	if b.newFileJanitor == nil || b.workspaceStore == nil || b.workspaceFileStore == nil {
-		return
-	}
-	service := b.newFileJanitor(filejanitor.NewStore(b.workspaceFileStore), b.workspaceStore)
-	service.SetExampleMemory(workspace.NewMemoryStore(b.workspaceFileStore))
-	b.fileJanitorService = service
-	b.fileJanitorHandler = filejanitorhttp.NewHandler(service, b.workspaceStore, b.userProvider)
-	b.fileJanitorHandler.SetDownloadsRoot(func(owner, workspaceID string) (string, error) {
-		return b.folderAgentService.DownloadsReviewRoot(owner, workspaceID)
-	})
-	// "Ask <agent> what to send" reaches the Filing agent's own tool-capable
-	// model, resolved when the person asks (send_suggestion.go). The turn offers
-	// that model one recording tool and nothing else.
-	service.SetSuggestionModel(func(workspaceID, agentName string) (filejanitor.SuggestionChat, string, error) {
-		chat, ref, err := b.agentToolModel(workspaceID, agentName)
-		if err != nil {
-			// The same plain sentence a folder agent's first look gives.
-			var modelErr *folderlook.ModelError
-			if errors.As(err, &modelErr) {
-				cause := modelErr.Cause
-				if cause.Kind == folderlook.CauseNotConfigured && strings.TrimSpace(cause.Provider) == "" {
-					// No provider runs the agent's model at all: name the model, not
-					// a placeholder provider.
-					model := strings.TrimSpace(cause.Model)
-					if model == "" {
-						model = "its model"
-					}
-					return nil, "", &filejanitor.SuggestionModelError{
-						Sentence: agentName + " uses " + model + ", which no set-up provider runs. Choose another model for it in its settings.",
-						Err:      err,
-					}
-				}
-				if sentence, _ := folderlook.CauseSentence(cause, agentName); sentence != "" {
-					sentence = strings.Replace(sentence, "which the look needs", "which a suggestion needs", 1)
-					return nil, "", &filejanitor.SuggestionModelError{Sentence: sentence, Err: err}
-				}
-			}
-			return nil, "", err
-		}
-		return filejanitor.SuggestionChat(chat), ref.Model, nil
-	})
-}
-
 // wireWorkspaceCapabilities constructs the built-in Workspace Capability
 // registry, the install lifecycle service over it, and its HTTP handler, then
 // binds each capability's compiled runtime.
 //
-// Like wireFileJanitor it runs in the workspace-store phase (18): the
+// It runs in the workspace-store phase (18): the
 // lifecycle service reads and updates the composed workspace store, which does
 // not exist during initializeHandlers (17).
 //
@@ -1071,16 +1016,6 @@ func (b *ServerBuilder) wireWorkspaceCapabilities() {
 
 	// Runtimes are bound from code, never from configuration: a persisted
 	// capability ID is a key into this registry and nothing else (FR-14).
-	var legacyProbe workspacecapability.LegacyStateProbe
-	if b.fileJanitorService != nil {
-		runtime := filejanitor.NewCapabilityRuntime(b.fileJanitorService)
-		if err := registry.BindRuntime(workspace.CapabilityFileJanitor, runtime); err != nil {
-			// The definition stays listed; its status reports unavailable.
-			logger.Warn("File Janitor capability runtime not bound", logger.Fields{"error": err})
-		}
-		legacyProbe = runtime
-		b.fileJanitorCapabilityRuntime = runtime
-	}
 
 	if b.backupRecoveryService != nil {
 		if err := registry.BindRuntime(workspace.CapabilityBackupRecovery, backuprecovery.NewCapabilityRuntime(b.backupRecoveryService)); err != nil {
@@ -1091,26 +1026,12 @@ func (b *ServerBuilder) wireWorkspaceCapabilities() {
 	if b.pluginHandler != nil {
 		service.SetPluginComponentReconciler(pluginworkspace.New(b.pluginHandler.Manager(), b.workspaceStore))
 	}
-	// Companion creation belongs to the layer that owns the agent store; the
-	// capability service only decides whether one is wanted. Without this the
-	// offer reports itself unavailable rather than failing obscurely.
-	if b.sessionHandler != nil {
-		service.SetCompanionProvisioner(sessionhttp.NewCapabilityCompanionProvisioner(b.sessionHandler))
-	}
 	b.workspaceCapabilityService = service
-	if b.fileJanitorService != nil {
-		b.fileJanitorService.SetPlacementMemory(workspace.NewMemoryStore(b.workspaceFileStore))
-		b.fileJanitorService.SetStationReadHost(func(id, lead string) (filejanitor.StationProcessor, filejanitor.StationChat) {
-			p, chat := b.documentsReviewModel(id, lead)
-			return filejanitor.StationProcessor{Provider: p.Name, Model: p.Model, Pin: p.Pin, OffDevice: chat != nil}, chat
-		}, func() []string { return []string{config.DefaultDataDir(), resolveWorkspaceRoot(b.configManager)} })
-	}
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetTemplateCapabilityService(service)
 	}
 	b.workspaceCapabilityHandler = workspacecapabilityhttp.NewHandler(service, b.workspaceStore, b.userProvider)
 
-	b.backfillLegacyCapabilities(registry, legacyProbe)
 }
 
 // wireWorkspaceMap constructs the current user's coordinate-map layout storage,
@@ -1220,39 +1141,6 @@ func (b *ServerBuilder) wireAgentMap() {
 type agentListerFunc func() []string
 
 func (f agentListerFunc) ListAgents() []string { return f() }
-
-// backfillLegacyCapabilities records the file-janitor install for workspaces
-// that were already using File Janitor before capabilities existed
-// (FR-125).
-//
-// It runs on every startup and is idempotent: a workspace that already holds
-// the record is skipped, so repeated boots cannot duplicate anything. It writes
-// only the install record — no folder is granted, no watcher registered, and no
-// schedule enabled, so a workspace's automation is exactly as active after the
-// backfill as it was before (FR-130).
-//
-// A failure here degrades the backfill alone. Migration is a convenience that
-// makes an existing workspace's capability visible; it is not a precondition
-// for the server, the workspace, or the Janitor itself to work.
-func (b *ServerBuilder) backfillLegacyCapabilities(registry *workspacecapability.Registry, probe workspacecapability.LegacyStateProbe) {
-	store, ok := b.workspaceStore.(workspacecapability.MigrationWorkspaceStore)
-	if !ok {
-		logger.Warn("File Janitor backfill skipped: workspace store cannot list workspaces", logger.Fields{})
-		return
-	}
-	workspacecapability.NewMigrator(registry, store, probe).Run()
-
-	// Cross-workspace folder conflicts are prevented at setup from this release
-	// on, but an existing install can already have two workspaces tidying the
-	// same folder — nothing stopped it before. Reconcile those once at startup:
-	// it preserves every folder and all state, keeps the earliest owner running,
-	// and pauses later conflicts with a repairable explanation.
-	if b.fileJanitorService != nil {
-		if ids, err := store.List(); err == nil {
-			b.fileJanitorService.ReconcileOverlappingRoots(ids)
-		}
-	}
-}
 
 // wireRuntimeCapabilities constructs the generalized runtime contract service
 // before Setup Wizard and orchestration consume it. The built-in registry
@@ -1398,32 +1286,8 @@ func (b *ServerBuilder) wireSetupWizard() {
 			sessionHandler.CompleteSetupHelpTaskOnWizardReady(workspaceID)
 		})
 	}
-	// A File Janitor workspace reaching ready completes Mission 02, Tidy your
-	// Downloads (tasks/prd-starter-missions.md FR10).
-	onReady = append(onReady, b.completeShowFolderOnWizardReady, b.notifyWorkspaceWelcomeReady)
+	onReady = append(onReady, b.notifyWorkspaceWelcomeReady)
 	service.SetCompletionHook(composeCompletionHooks(onReady...))
-	if b.fileJanitorHandler != nil {
-		b.fileJanitorHandler.SetOnInitialSelectedScan(func(ctx context.Context, id string) {
-			// Use the real readiness hook for Show Folder and the newly
-			// prepared result for First Look (a real empty result counts too).
-			// Reopening and receipt replay do not pass through this hook.
-			status, err := service.Status(ctx, id)
-			if err == nil && status.Ready() && b.progressionEngine != nil {
-				b.progressionEngine.Complete(progression.FolderFirstLookQuestID)
-			}
-		})
-	}
-	if b.sessionHandler != nil {
-		// This runs only on the user's explicit successful preparation request,
-		// not from update recovery. Preserve the wizard's canonical derivation.
-		b.sessionHandler.SetWorkspacePreparationCompleted(func(ctx context.Context, id string) error {
-			_, err := service.Status(ctx, id)
-			if err == nil {
-				b.notifyWorkspaceWelcomeReady(ctx, id)
-			}
-			return err
-		})
-	}
 }
 
 // blueprintWizardLookup resolves a blueprint by the template ID a workspace
@@ -1462,48 +1326,6 @@ func (b *ServerBuilder) blueprintWizardLookup() setupwizard.BlueprintLookup {
 		}
 		return blueprint, true
 	}
-}
-
-// wireFileJanitorMover gives the Janitor its execution mechanism: the
-// workspace's own root-scoped filesystem MCP binding.
-//
-// Split from wireFileJanitor because the runtime resolver is built later
-// in the same phase. Until this runs the service has no mover, and an apply
-// fails loudly rather than pretending — which is the right failure: a Janitor
-// that cannot move files must say so, not silently report success.
-func (b *ServerBuilder) wireFileJanitorMover() {
-	if b.fileJanitorService == nil || b.runtimeResolver == nil || b.mcpRegistry == nil {
-		return
-	}
-	// The Trash mechanism is Ori's own recoverable-Trash abstraction, never
-	// filesystem MCP: delete_file unlinks, and an unlinked file has no restore
-	// token and no way back.
-	b.fileJanitorService.SetTrash(filejanitor.NewPlatformTrash())
-	mover := filejanitor.NewMCPMover(
-		b.workspaceStore,
-		b.runtimeResolver,
-		janitorToolCaller{registry: b.mcpRegistry},
-	)
-	// The connector is a process; it may not be running when the first approved
-	// move arrives. Lazy-start it the same way the chat path does.
-	mover.SetStarter(b.mcpRegistry)
-	b.fileJanitorService.SetMover(mover)
-}
-
-// janitorToolCaller adapts the MCP registry to the narrow caller the Janitor
-// needs: whether the tool reported an error, not what it returned. What
-// actually happened to the file is decided against the filesystem.
-type janitorToolCaller struct{ registry *mcp.Registry }
-
-func (c janitorToolCaller) CallTool(ctx context.Context, serverName, toolName string, arguments map[string]any) (bool, error) {
-	result, err := c.registry.CallTool(ctx, serverName, toolName, arguments)
-	if err != nil {
-		return false, err
-	}
-	if result == nil {
-		return true, nil
-	}
-	return result.IsError, nil
 }
 
 // wireCalendarOpsPrepTaskExecutor gives the already-constructed Calendar Ops

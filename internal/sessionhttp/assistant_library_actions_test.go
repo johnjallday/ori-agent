@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/pathselection"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
@@ -164,7 +164,7 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 	}
 	rootPath, _ = filepath.EvalSymlinks(rootPath)
 	handler.ConfigureAssistantLibraryRoots(libraryTestPicker{rootPath}, pathselection.NewStore(),
-		filejanitor.RootGuards{DataDir: t.TempDir()})
+		folderpath.RootGuards{DataDir: t.TempDir()})
 	if handler.assistantLibraryRoots == nil {
 		t.Fatal("host failed to wire native picker")
 	}
@@ -216,17 +216,17 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 		_ = json.Unmarshal(response.Body.Bytes(), &body)
 		return response.Code, body
 	}
-	handler.ConfigureAssistantLibraryRoots(libraryCancelPicker{}, pathselection.NewStore(), filejanitor.RootGuards{DataDir: t.TempDir()})
+	handler.ConfigureAssistantLibraryRoots(libraryCancelPicker{}, pathselection.NewStore(), folderpath.RootGuards{DataDir: t.TempDir()})
 	if status, body := pickRaw(); status != http.StatusOK || body["cancelled"] != true || body["selection_token"] != nil {
 		t.Fatalf("dismissing the chooser was not a plain cancellation: %d %+v", status, body)
 	}
-	handler.ConfigureAssistantLibraryRoots(libraryNoPicker{}, pathselection.NewStore(), filejanitor.RootGuards{DataDir: t.TempDir()})
+	handler.ConfigureAssistantLibraryRoots(libraryNoPicker{}, pathselection.NewStore(), folderpath.RootGuards{DataDir: t.TempDir()})
 	if status, body := pickRaw(); status != http.StatusConflict || body["reason"] != "picker_unavailable" ||
 		!strings.Contains(strings.ToLower(body["error"].(string)), "picker") {
 		t.Fatalf("a host with no chooser did not say so: %d %+v", status, body)
 	}
 	handler.ConfigureAssistantLibraryRoots(libraryTestPicker{rootPath}, pathselection.NewStore(),
-		filejanitor.RootGuards{DataDir: t.TempDir()})
+		folderpath.RootGuards{DataDir: t.TempDir()})
 	if status, _ := libraryAction(t, handler.PickAssistantLibraryOfferRoot, station.ID, "", `{"offer_id":"foreign-offer"}`); status != http.StatusConflict {
 		t.Fatalf("foreign offer provided root authority: %d", status)
 	}

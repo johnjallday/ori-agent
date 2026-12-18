@@ -22,12 +22,20 @@ func checkGoalSetup(ctx context.Context, ws *workspace.Workspace, service goalSe
 	if p == nil || p.SetupWizard == nil {
 		return nil
 	}
+	onlyOptionalRetired := p.SetupWizard.Version == workspace.SetupWizardSchemaVersion && len(p.SetupWizard.Steps) > 0
 	for _, step := range p.SetupWizard.Steps {
-		if step.Required && (step.Adapter == "file_janitor" || step.Adapter == "downloads_janitor") {
+		if !step.RetiredAdapter() {
+			onlyOptionalRetired = false
+			continue
+		}
+		if step.Required {
 			// Never bypass the saved goal's required permission checks, or
 			// send the owner to a setup wizard that no longer exists.
 			return &workspace.MissionBlockedError{Code: "goal_setup_unavailable", Reason: "This goal requires a retired setup and cannot run."}
 		}
+	}
+	if onlyOptionalRetired {
+		return nil
 	}
 	if service == nil {
 		return goalSetupUnavailable()

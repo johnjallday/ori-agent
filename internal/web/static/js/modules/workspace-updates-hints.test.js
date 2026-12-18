@@ -15,8 +15,7 @@ const summary = seen => ({
     session_id: 'chat',
     unread_count: seen ? 0 : 1,
     messages: [{ message_id: 'hello', revision: 1, ...(seen ? { seen_at: 'saved' } : {}) }]
-  },
-  review: { state: 'ready', pending_count: 3 }
+  }
 });
 
 function broadcastBus() {
@@ -52,23 +51,6 @@ function broadcastBus() {
   return { tab, sent, channels };
 }
 
-function filingHint(document, count = 3) {
-  document.dispatchEvent(
-    new CustomEvent('ori:file-janitor-changed', {
-      detail: {
-        state: {
-          workspaceId: 'ws',
-          actionState: {
-            status: { state: 'ready', root_path: '/PRIVATE/folder', approval_token: 'SECRET' },
-            batch: { state: 'ready' },
-            pendingCount: count
-          }
-        }
-      }
-    })
-  );
-}
-
 test('two tabs converge through canonical reads after exact seen commits; hints contain no counts or private content', async () => {
   const bus = broadcastBus();
   const left = bus.tab();
@@ -96,16 +78,12 @@ test('two tabs converge through canonical reads after exact seen commits; hints 
     );
     await settled();
     assert.equal(b.read('ws').data.welcome.unread_count, 0);
-    assert.equal(b.read('ws').data.review.pending_count, 3);
     assert.equal(
       calls.filter(call => call.method === 'POST').length,
       1,
       'receiving never acknowledges'
     );
     assert.equal(bus.sent.length, 1, 'receiving does not echo');
-    filingHint(left.document);
-    await settled();
-    assert.equal(bus.sent.length, 2);
     for (const hint of bus.sent)
       assert.deepEqual(Object.keys(hint).sort(), ['kind', 'source', 'workspace_id']);
     assert.doesNotMatch(
@@ -114,7 +92,6 @@ test('two tabs converge through canonical reads after exact seen commits; hints 
     );
     const before = calls.filter(call => call.tab === 'right').length;
     right.document.visibilityState = 'hidden';
-    filingHint(left.document, 2);
     await settled();
     assert.equal(calls.filter(call => call.tab === 'right').length, before);
     right.document.visibilityState = 'visible';
@@ -159,9 +136,8 @@ test('page recovery is one selected window, not tree traversal; hidden/inactive 
     }
   });
   assert.equal(reads, 1);
-  filingHint(document);
-  filingHint(document);
-  assert.equal(reads, 2, 'unchanged local observations do not invalidate repeatedly');
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(reads, 2, 'returning to the page refreshes once');
   document.visibilityState = 'hidden';
   poll();
   window.dispatchEvent(new Event('focus'));
@@ -176,7 +152,7 @@ test('page recovery is one selected window, not tree traversal; hidden/inactive 
   poll();
   assert.equal(reads, 5);
   stop();
-  filingHint(document, 2);
+  document.dispatchEvent(new Event('visibilitychange'));
   window.dispatchEvent(new Event('focus'));
   poll();
   assert.equal(reads, 5);

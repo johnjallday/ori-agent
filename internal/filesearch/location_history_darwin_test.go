@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestHistoryAndWorkspaceActionsRequireCurrentLinkAndObject(t *testing.T) {
+func TestWorkspaceActionsRequireCurrentLinkAndObject(t *testing.T) {
 	f := setup(t)
 	ctx := t.Context()
 	linked := true
@@ -19,14 +19,6 @@ func TestHistoryAndWorkspaceActionsRequireCurrentLinkAndObject(t *testing.T) {
 	conn, err := f.Connect(ctx, "local", r.ID, "music", "ref-music", true)
 	must(t, err)
 	f.wg.Wait()
-	f.Filing = func(_ context.Context, owner string, m WorkspaceMatch, root, term string) ([]HistoryEvent, error) {
-		if m.Link != "ref-music" || owner != "local" || root != f.docs || term != "Song" {
-			t.Fatal("history widened")
-		}
-		return []HistoryEvent{{Name: "Song.wav", Outcome: "Filed to Music."}}, nil
-	}
-	history := func() error { _, err := f.History(ctx, "local", conn.Source, "Song"); return err }
-	must(t, history())
 	must(t, os.Rename(p, filepath.Join(f.docs, "Mix.wav")))
 	must(t, f.Refresh(ctx, "local", conn.Source, 1))
 	f.wg.Wait()
@@ -47,7 +39,7 @@ func TestHistoryAndWorkspaceActionsRequireCurrentLinkAndObject(t *testing.T) {
 	must(t, reveal())
 	linked = false
 	must(t, f.Act(ctx, "local", h.ID, h.Generation, true))
-	if history() != ErrMissing || open() != ErrMissing || reveal() != ErrMissing {
+	if open() != ErrMissing || reveal() != ErrMissing {
 		t.Fatal("unlinked workspace retained access")
 	}
 	linked = true

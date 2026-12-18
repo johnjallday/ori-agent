@@ -2035,8 +2035,7 @@ html:has(body.agents-roster-page) {
 
 /* Above the application's own fixed furniture, not just this page's — a
    plain z-index in the tens or hundreds loses to the global nav alone
-   (measured at 10002; see the --app-modal-layer note in variables.css). The
-   File Janitor console hit the identical bug for the same reason. */
+   (measured at 10002; see the --app-modal-layer note in variables.css). */
 .inspector-backdrop {
   position: fixed;
   inset: 0;

@@ -3,8 +3,7 @@
 The Personal Assistant builds a workspace **with** the user: Create Workspace opens with
 a conversation pane with a read-only preview of the same draft the wizard edits. The
 assistant suggests values; the user reviews them and confirms creation from the
-existing placement flow. An attached File Janitor folder keeps its separate reviewed
-preparation action. PRD: `tasks/prd-build-with-your-assistant.md`.
+existing placement flow. PRD: `tasks/prd-build-with-your-assistant.md`.
 HTTP contract: [API reference](../api/API_REFERENCE.md#workspace-build-sessions-api).
 
 ## The one rule: the draft is the create request
@@ -37,7 +36,6 @@ user edits form ─► PATCH …/draft (said back in the transcript, seen on the
   button after selecting automatic placement. `ready` is not operational readiness
   or consent. In an ordinary build, `create_now` may open review but cannot confirm;
   the host ignores it on the first turn. A blocked gate is shown instead of submitting.
-  For attached File Janitor setup see the [reviewed preparation contract](file-janitor-creation-flow.md).
 - The ordinary journal binds the exact material, blueprint and build version. Entering
   review or choosing placement makes no workspace or agent. Escape returns to review;
   material changes require an updated review. A lost confirmation response is recovered
@@ -306,26 +304,10 @@ always created inside its own group`. Choosing **Group** while a folder is attac
 pane back with "The attached folder will not be linked to a group." and **Keep building the
 workspace** / **Continue as a group** (which removes the folder from the build).
 
-### Reviewed File Janitor preparation
+### Retired preparations
 
-`janitor-review` reads the canonical edited draft/team and live folder hold;
-`janitor-prepare` explicitly confirms its owner/version/root/terms revision.
-The normal creator's gates still run before the first write. Attaching, ordinary
-Create, and model output grant no File Janitor access. Manual monitoring-off is
-explicit completed setup, not missing consent; opting in binds the actual
-watch/debounce/exclusion and local daily schedule. Preparation creates/reuses
-`Filed/` and performs one top-level metadata scan, never file-content inspection
-or file-action approval.
-
-A preparing claim reserves stable operation/workspace IDs and freezes edits and
-late turns. Creation uses the actual draft, not a default one-role proposal.
-Workspace/profile provenance proves exact replay; uncertain partial creation is
-not retried by name. Canonical grant/mode/scan records own downstream retry.
-`janitor-defer` retains the claim as abandoned, stops only provably matching
-preparation, and permits a separate new build without making the old claim
-create-capable again. Recovery links use a proven canonical folder slug, never
-an unconfirmed reservation ID. Full request/recovery details live in the
-[reviewed creation contract](file-janitor-creation-flow.md).
+A legacy scan preparation is not a placement authorization. Starting a new build
+releases the old draft slot without retrying its effects or spending Craft.
 
 ### Storage
 

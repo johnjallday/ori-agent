@@ -14,7 +14,6 @@ const (
 	StepHome        = "home"
 	StepIntegration = "integration"
 	StepGroup       = "group"
-	StepFileCurator = "file_curator"
 	StepAddOn       = "add_on"
 )
 

@@ -96,8 +96,6 @@ type Handler struct {
 	calendarOpsPreference    chatCalendarOpsPreference
 	backupAdvisorReader      backupAdvisorReader
 	workspaceProtection      workspaceProtectionReader
-	fileCuratorWelcome       fileCuratorWelcomeReader
-	filingHistory            filingHistoryReader
 	folderWelcome            folderWelcomeReader
 	hireLooks                hireLookReader
 

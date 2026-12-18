@@ -22,9 +22,6 @@ func (h *outcomeWorkspaceHost) lookup(_ context.Context, workspaceID string) (Fo
 	return h.now, h.read
 }
 
-var readyDesktopBatch = FolderFirstBatch{Outcome: FolderFirstBatchReady, BatchID: "batch-1", Eligible: 3,
-	Route: "/workspaces/desktop?panel=file-janitor&batch_id=batch-1"}
-
 // namedOffer reads one offer the way the drawer polls it.
 func namedOffer(t *testing.T, f *folderDigestFixture, offerID string) FolderOfferView {
 	t.Helper()
@@ -33,70 +30,6 @@ func namedOffer(t *testing.T, f *folderDigestFixture, offerID string) FolderOffe
 		t.Fatalf("read %s = %+v, %v", offerID, view, err)
 	}
 	return *view.Offer
-}
-
-// A receipt whose workspace was deleted leads nowhere: Review batch and the
-// workspace link are dropped and the view says why. The stored receipt is kept
-// as it was, so a restore brings the links back.
-func TestFolderDigest_DeletedWorkspaceReceiptDropsItsLinks(t *testing.T) {
-	for _, gone := range []string{FolderWorkspaceTrashed, FolderWorkspaceRemoved} {
-		f, offerID := resolvedInboxHire(t, readyDesktopBatch)
-		host := &outcomeWorkspaceHost{now: FolderOutcomeWorkspace{Gone: gone}, read: true}
-		f.service.deps.OutcomeWorkspace = host.lookup
-
-		offer := namedOffer(t, f, offerID)
-		if offer.WorkspaceGone != gone || offer.Outcome.Route != "" || offer.Outcome.FirstLook.Batch.Route != "" {
-			t.Fatalf("%s: workspace_gone %q, route %q, batch route %q", gone, offer.WorkspaceGone,
-				offer.Outcome.Route, offer.Outcome.FirstLook.Batch.Route)
-		}
-		if offer.Outcome.FirstLook.Batch.Eligible != 3 || offer.Outcome.WorkspaceID != "ws-desktop" {
-			t.Fatalf("%s: the receipt lost more than its links: %+v", gone, offer.Outcome.FirstLook.Batch)
-		}
-		if len(host.asked) != 1 || host.asked[0] != "ws-desktop" {
-			t.Fatalf("%s: the host was asked about %v", gone, host.asked)
-		}
-
-		stored, batch := storedFirstBatch(t, f, offerID)
-		if stored.Outcome.Route != "/workspaces/desktop" || batch.Route != readyDesktopBatch.Route {
-			t.Fatalf("%s: the stored receipt was changed: route %q, batch %q", gone, stored.Outcome.Route, batch.Route)
-		}
-
-		host.now, host.asked = FolderOutcomeWorkspace{Slug: "desktop"}, nil
-		restored := namedOffer(t, f, offerID)
-		if restored.WorkspaceGone != "" || restored.Outcome.FirstLook.Batch.Route != readyDesktopBatch.Route {
-			t.Fatalf("%s: a restored workspace's receipt = %q %q", gone, restored.WorkspaceGone, restored.Outcome.FirstLook.Batch.Route)
-		}
-	}
-}
-
-// A renamed workspace keeps its receipt's links working: they open it by the
-// name it has now.
-func TestFolderDigest_RenamedWorkspaceReceiptFollowsItsName(t *testing.T) {
-	f, offerID := resolvedInboxHire(t, readyDesktopBatch)
-	f.service.deps.OutcomeWorkspace = (&outcomeWorkspaceHost{now: FolderOutcomeWorkspace{Slug: "desktop-files"}, read: true}).lookup
-
-	offer := namedOffer(t, f, offerID)
-	if offer.WorkspaceGone != "" || offer.Outcome.Route != "/workspaces/desktop-files" ||
-		offer.Outcome.FirstLook.Batch.Route != "/workspaces/desktop-files?panel=file-janitor&batch_id=batch-1" {
-		t.Fatalf("renamed receipt: gone %q, route %q, batch %q", offer.WorkspaceGone, offer.Outcome.Route, offer.Outcome.FirstLook.Batch.Route)
-	}
-}
-
-// A host that cannot say where the workspace stands, or has no read wired,
-// leaves the receipt exactly as it was recorded: not knowing is not gone.
-func TestFolderDigest_UnreadableWorkspaceKeepsTheRecordedLinks(t *testing.T) {
-	for name, lookup := range map[string]func(context.Context, string) (FolderOutcomeWorkspace, bool){
-		"unreadable": (&outcomeWorkspaceHost{now: FolderOutcomeWorkspace{Gone: FolderWorkspaceTrashed}}).lookup,
-		"not wired":  nil,
-	} {
-		f, offerID := resolvedInboxHire(t, readyDesktopBatch)
-		f.service.deps.OutcomeWorkspace = lookup
-		offer := namedOffer(t, f, offerID)
-		if offer.WorkspaceGone != "" || offer.Outcome.Route != "/workspaces/desktop" ||
-			offer.Outcome.FirstLook.Batch.Route != readyDesktopBatch.Route {
-			t.Fatalf("%s: gone %q, route %q, batch %q", name, offer.WorkspaceGone, offer.Outcome.Route, offer.Outcome.FirstLook.Batch.Route)
-		}
-	}
 }
 
 // Only links to the receipt's own workspace move: a parent Home's library and
@@ -128,18 +61,6 @@ func TestOutcomeOnWorkspace_MovesOnlyItsOwnWorkspaceLinks(t *testing.T) {
 		if got := rerouteWorkspace(route, "desktop", "desk"); got != route {
 			t.Fatalf("rerouteWorkspace(%q) = %q", route, got)
 		}
-	}
-}
-
-// Today's report opens the batch in the workspace by the name it has now.
-func TestFirstBatchReport_OpensTheBatchByTheWorkspacesCurrentName(t *testing.T) {
-	f, offerID := resolvedInboxHire(t, readyDesktopBatch)
-	offer, _ := storedFirstBatch(t, f, offerID)
-	ws := &workspace.Workspace{ID: "ws-desktop", Name: "Desktop", FolderSlug: "desktop-files"}
-	needs, _ := firstBatchReportItems(context.Background(), offer, ws, offer.Outcome.FirstLook.At.Add(time.Minute), nil)
-	want := "/workspaces/desktop-files?panel=file-janitor&batch_id=batch-1"
-	if len(needs) != 1 || needs[0].Route != want || needs[0].ReportRoute != want {
-		t.Fatalf("report = %+v", needs)
 	}
 }
 

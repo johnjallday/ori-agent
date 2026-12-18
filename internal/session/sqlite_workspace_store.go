@@ -477,6 +477,9 @@ func (s *SQLiteStore) GetWorkspace(ctx context.Context, id string) (*Workspace, 
 		workspace.AssistantProgramJSON = json.RawMessage(assistantProgramJSON.String)
 	}
 
+	if _, err := workspace.ProjectRetiredFiling(nil); err != nil {
+		return nil, fmt.Errorf("project workspace grants: %w", err)
+	}
 	return workspace, nil
 }
 
@@ -726,6 +729,9 @@ func (s *SQLiteStore) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
 		if installedCapabilitiesJSON.Valid && installedCapabilitiesJSON.String != "" {
 			workspace.InstalledCapabilitiesJSON = json.RawMessage(installedCapabilitiesJSON.String)
 		}
+		if _, err := workspace.ProjectRetiredFiling(nil); err != nil {
+			return nil, fmt.Errorf("project listed workspace grants: %w", err)
+		}
 		// toolbox_state_json is deliberately NOT projected here. It is heavy, and
 		// no cross-workspace listing question needs it — unlike installed
 		// capabilities above, which conflict detection scans. A listed workspace
@@ -852,6 +858,9 @@ func (s *SQLiteStore) ListWorkspacesForScheduling(ctx context.Context) ([]Worksp
 		}
 		if missionStateJSON.Valid && missionStateJSON.String != "" {
 			workspace.MissionStateJSON = json.RawMessage(missionStateJSON.String)
+		}
+		if _, err := workspace.ProjectRetiredFiling(nil); err != nil {
+			return nil, fmt.Errorf("project scheduled workspace grants: %w", err)
 		}
 
 		workspaces = append(workspaces, workspace)

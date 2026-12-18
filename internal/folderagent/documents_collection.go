@@ -160,7 +160,7 @@ func (r *Record) decideCollection(a EverydayLook, view DocumentsSummary, q Docum
 		return ErrWrongState
 	}
 	next.Name = strings.TrimSpace(q.Name)
-	if !stationFileName(next.Name) || utf8.RuneCountInString(next.Name) > 64 || len(q.Folders) < 2 || len(q.Folders) > len(view.Folders) {
+	if !safeLookName(next.Name) || utf8.RuneCountInString(next.Name) > 64 || len(q.Folders) < 2 || len(q.Folders) > len(view.Folders) {
 		return ErrWrongState
 	}
 	// Use report order, reject duplicates, descendants, loose files and

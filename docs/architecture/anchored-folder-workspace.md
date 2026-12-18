@@ -5,11 +5,11 @@ Ori distinguishes where work lives from where its own state lives.
 | Shape | Work folder | Ori state | Creation |
 | --- | --- | --- | --- |
 | Managed | Workspace Directory / slug | Same folder | Ordinary New Workspace, templates and groups |
-| Anchored | An existing external folder | Workspace Directory / slug (the sidecar) | New Workspace → Use an existing folder; new reviewed File Janitor folder hires |
+| Anchored | An existing external folder | Workspace Directory / slug (the sidecar) | New Workspace → Use an existing folder; reviewed folder manager hires |
 | Imported | An existing folder | Inside that folder | Advanced Import Folder |
 
 These are derived shapes, not three workspace kinds. Groups remain managed.
-Existing Downloads/Janitor workspaces are **not migrated**. Software-project,
+Existing personal files and workspaces stay in place. Software-project,
 song and portfolio setup profiles retain their existing behavior.
 
 ## Portable identity and local presentation
@@ -64,8 +64,8 @@ its allowlist is explicit:
 
 No write, edit, create, move, delete or copy tool is included. Users can explicitly
 add other bindings through Add Tool. Removing or disabling the default does not
-restore access: runtime synthesis, frontend synthesis, Janitor's legacy access
-pin and folder-rebase scaffolding all exclude anchored workspaces (a rebase of
+restore access: runtime synthesis, frontend synthesis and folder-rebase
+scaffolding all exclude anchored workspaces (a rebase of
 an anchored workspace moves only what points inside its moved folder).
 
 An anchored folder is writable to agents in exactly two cases, both given by
@@ -85,33 +85,10 @@ the person and never inferred (linked-folder-becomes-place):
   roots of its own, beside the creation's `anchor-folder` connection over the
   same folder.
 
-Relinking the anchored folder and setting Filing up on it still end that
+Relinking the anchored folder ends that
 access (`NarrowLinkedFolders`), and their confirmations say so. Other links over
 the folder, in this workspace or another, stay read only as for every anchored
 folder.
-
-For a new File Janitor hire, its metadata-only `downloads_janitor_root` grant
-**replaces** the creation default in the same workspace update that records
-capability ownership. The stable binding ID survives. The anchor reference is
-shared, so uninstall cannot delete it. Janitor's existing four-tool allowlist,
-forbidden-content/mutation policy, consent and filing destination are unchanged.
-Its recorded reference remains excluded from generic `AdoptedFolders` advice.
-An unrelated explicit user grant is not silently deleted or repointed.
-
-A Filing **connection** ("Downloads sends to Documents") is explicit access of
-the same kind: only the person turns it on, from the sender's Filing Settings;
-grouping workspaces or folders being near each other never creates one. It is one
-way, carries only the kinds the person ticked, and either workspace can turn it
-off. It grants no MCP binding and no agent tool: each folder keeps only its own
-Filing grant, and the Filing agent keeps its four read-only tools on its own
-folder. Only the Filing service moves a file across, at the person's press, to
-the receiver's top level, through the conditional mover that never replaces a
-name. The connection records both folders' identities; pointing either workspace
-at another folder, revoking access or removing Filing ends it.
-
-Pinned Toolbox selections are intersected with the binding's current allowlist.
-A recipe pinned before Janitor narrowed a grant cannot retain content-reading
-operations afterward.
 
 ## Creation and ownership
 
@@ -222,7 +199,7 @@ report, by the workspace's lead (`internal/folderagent/linked.go`,
   that fill gave the workspace a lead it did not have; the role is filled
   either way. The request names no folder: the folder agent takes the
   workspace's plain links in link order (never the anchor or a second link to
-  it, a folder inside the workspace's own folder, or one Filing holds), skips
+  it or a folder inside the workspace’s own folder), skips
   any folder not found and any that already has a record of any kind, and
   starts each through `StartLinked`, marking the record `started_by: "hire"`.
   The same list is the workspace payload's `hire_look` (no lead yet: the empty
@@ -268,9 +245,7 @@ report, by the workspace's lead (`internal/folderagent/linked.go`,
   write it back. A restart closes an interrupted linked look and its ticket.
 - **Steps.** The group and Home steps, and Home providers, are never offered or
   run for a linked folder (the catalog, the candidates, the plan check and the
-  setup runner all refuse them). A folder of loose files is offered Filing only,
-  whose button opens Filing's own review for that folder; its projects are
-  listed with their own hire cards. A folder of many projects is offered a
+  setup runner all refuse them). A folder of many projects is offered a
   place, or its app's tools here, never both, and only while the owner's
   Personal HQ is active:
   - **Becoming** (linked-folder-becomes-place), when the folder is the
@@ -323,20 +298,8 @@ disabled known folder does not block another folder.
 
 These three roots stay folders with their hired agents: the host never offers
 or runs whole-root project tools, Home membership or group conversion, including
-old pending reports or forged selections. A Filing step on a new hire is a
-recommendation: **Set it up** does not install Filing, grant it access, or scan.
-A recommendation-only plan neither widens nor releases the first-look toolbox.
-An older guided Documents run that already released that exact toolbox may show
-its completed recommendation as a read-only receipt; it cannot authorize Build
-or a Documents review. Build is a separate offer: the original workspace owner,
-manager, reference, access configuration and physical folder must still match.
-A complete current look can supply a count and filenames. With no count, the
-station can still be built; looking inside subfolders is not a prerequisite. On
-**Build the station** the existing manager becomes Curator without another hire;
-uninstall leaves that agent attached. The first scan reads metadata and creates
-no `Filed/`. The filing method and File press come later. Documents retains its
-existing stored backup-protection fact and navigation. An already accepted older
-install or preparation receipt keeps its original meaning.
+old pending reports or forged selections. An old recommendation may appear as a
+read-only receipt. It grants no permission to inspect the folder or its contents.
 
 **Projects inside** lists up to three direct child folders, largest first, with
 found-project counts and kinds, plus a remainder. **Set up <name>** opens a
@@ -373,10 +336,6 @@ The HQ action looks up that exact report and ranks individual walked projects by
 - Relink retains the default binding's ID, allowlist and enabled/removed state.
   Other user-authored grants keep their own roots. Generic directory PUT cannot
   bypass the anchor ownership check.
-- A File Janitor-owned anchor relink uses its existing lifecycle: stop watching,
-  invalidate pending approvals, retain history, update the same shared reference
-  and scoped binding, and require a fresh monitoring decision. Changing only the
-  capability's folder remains distinct from moving the workspace anchor.
 - Trash, permanent deletion and restoration operate only on the sidecar, even
   when the anchor is unavailable. Confirmation explicitly says the external
   folder is not touched.
@@ -389,4 +348,3 @@ The HQ action looks up that exact report and ranks individual walked projects by
 Copying, syncing or backing up the sidecar covers **Ori's state only**. It does
 not copy or protect the anchor's files. Back up that folder independently with
 your chosen backup application; see [Backup & Recovery](../backup-and-recovery.md).
-File Janitor filing is still not a backup.

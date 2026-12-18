@@ -159,32 +159,8 @@ func TestOpenParcelsByRef(t *testing.T) {
 		t.Fatalf("a task without its reference = %d, want 400", bad.Code)
 	}
 	// The console shows every waiting batch, so it opens them all.
-	if all := post(mux, "/api/workspace-map/parcels/open-by-ref", `{"kind":"file_janitor","workspace_id":"ws-1"}`); all.Code != http.StatusOK {
-		t.Fatalf("janitor open without a reference = %d %s, want 200", all.Code, all.Body.String())
-	}
-}
-
-func TestLegacyJanitorCardIsReadableByIDButAbsentFromMap(t *testing.T) {
-	mux, tracker, store := newParcelMuxWithStore(t)
-	scan := workspace.NewActivityEvent(workspace.EventActivityFinished, "ws-1", "file_janitor", "ws-1:1", map[string]any{
-		"outcome": "succeeded", "count": 3, "ref_id": "batch-1",
-	})
-	tracker.HandleEvent(scan)
-	parcels, err := store.ListUnopened(context.Background())
-	if err != nil || len(parcels) != 1 || parcels[0].Kind != mapactivity.KindFileJanitor {
-		t.Fatalf("stored parcels = %+v, err = %v", parcels, err)
-	}
-	finish(tracker, workspace.EventTaskCompleted, "task-1", map[string]any{"run_id": "run-1"})
-	snapshot := httptest.NewRecorder()
-	mux.ServeHTTP(snapshot, httptest.NewRequest(http.MethodGet, "/api/workspace-map/activity", nil))
-	if snapshot.Code != http.StatusOK || !strings.Contains(snapshot.Body.String(), "Compare launch notes") || strings.Contains(snapshot.Body.String(), "file_janitor") {
-		t.Fatalf("expected only the ordinary ticket on the map: %d %s", snapshot.Code, snapshot.Body.String())
-	}
-	recorder := post(mux, "/api/workspace-map/parcels/"+parcels[0].ID+"/open", `{}`)
-	body := recorder.Body.String()
-	if recorder.Code != http.StatusOK || !strings.Contains(body, `"summary":"3 files are ready to review."`) ||
-		!strings.Contains(body, `"kind":"file_janitor"`) || strings.Contains(body, `"rewards"`) {
-		t.Fatalf("card = %d %s", recorder.Code, body)
+	if all := post(mux, "/api/workspace-map/parcels/open-by-ref", `{"kind":"file_janitor","workspace_id":"ws-1"}`); all.Code != http.StatusBadRequest {
+		t.Fatalf("janitor open without a reference = %d %s, want 400", all.Code, all.Body.String())
 	}
 }
 

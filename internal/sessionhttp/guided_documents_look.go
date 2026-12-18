@@ -8,13 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/diridentity"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -28,14 +25,8 @@ func (h *Handler) SetGuidedDocumentsLook(local func(*http.Request, string) bool,
 	h.guidedLookAllowed, h.documentsWitness = local, witness
 }
 
-// SetGuidedFilingRoot resolves Filing's independently approved, current grant.
-func (h *Handler) SetGuidedFilingRoot(resolve func(string, string) (filejanitor.ManagedRoot, error)) {
-	h.managedFilingRoot = resolve
-}
-
 type guidedLook struct {
 	op, root, agent, link, witness, verification string
-	filingBinding                                string // populated only for the metadata-only Filing conversion
 }
 
 // Inspect only the anchor directory and local authority records. No listing,
@@ -56,37 +47,7 @@ func (h *Handler) ReleasedDocumentsAdviceReceipt(ctx context.Context, owner, id,
 		return false
 	}
 	look, ok := h.checkGuidedDocumentsLook(ctx, ws, folderagent.ReleasedFirstLookRecipe)
-	return ok && look.agent == agent && look.link == link && look.verification == "" && look.filingBinding == ""
-}
-
-// GuidedStation verifies the original workspace creation, not a folder report or its
-// file count. The result can review a new metadata-only grant; it is never
-// accepted by the manager's look, Documents review, or content tools.
-func (h *Handler) GuidedStation(owner, id string) (filejanitor.StationLook, bool) {
-	var no filejanitor.StationLook
-	if h.workspaceStore == nil || owner == "" {
-		return no, false
-	}
-	ws, err := h.workspaceStore.Get(id)
-	if err != nil || ws == nil || ws.ID != id || ws.OwnerUserID != owner {
-		return no, false
-	}
-	ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
-	if err != nil || ref == nil {
-		return no, false
-	}
-	info, err := os.Lstat(ref.Path) // #nosec G304 G703 -- stored workspace anchor; metadata only, verified against the original creation below.
-	if err != nil || diridentity.Of(info) == "" {
-		return no, false
-	}
-	look, ok := h.checkGuidedDocumentsLook(context.Background(), ws, func(w *workspace.Workspace, lead, binding string) bool {
-		return folderagent.ListingPinAllowed(w, lead, binding) || folderagent.ReleasedFirstLookRecipe(w, lead, binding)
-	})
-	if !ok || look.verification != "" || look.filingBinding != "" || look.root != ref.Path {
-		return no, false
-	}
-	hash := sha256.Sum256([]byte(strings.Join([]string{owner, id, look.op, look.agent, look.link, look.witness}, "\x00")))
-	return filejanitor.StationLook{ReferenceID: ref.ID, Manager: look.agent, Witness: diridentity.Of(info), Revision: hex.EncodeToString(hash[:])}, true
+	return ok && look.agent == agent && look.link == link && look.verification == ""
 }
 
 type guidedPinCheck func(*workspace.Workspace, string, string) bool
@@ -139,19 +100,8 @@ func (h *Handler) checkGuidedDocumentsLook(ctx context.Context, ws *workspace.Wo
 		return no, false
 	}
 	grant := original.Grants[0].ID
-	filingBinding := ""
 	if !guidedListingAllowed(ws, lead.ID, grant, ref.Path, workspace.AnchorFolderMCPAlias, checkAnchorPin) {
-		// Filing setup intentionally narrows the *same* binding to listing. A
-		// different binding, an alias edit alone, or an unverified old receipt
-		// cannot stand in for the independently approved Filing root.
-		if !saved.Valid || h.managedFilingRoot == nil || !guidedListingAllowed(ws, lead.ID, grant, ref.Path, filejanitor.LegacyBindingAlias, folderagent.ListingPinAllowed) {
-			return no, false
-		}
-		managed, err := h.managedFilingRoot(ws.OwnerUserID, ws.ID)
-		if err != nil || managed.Owner != ws.OwnerUserID || managed.WorkspaceID != ws.ID || managed.Path != ref.Path || managed.DirectoryReferenceID != ref.ID || managed.BindingID != grant || managed.Generation == "" {
-			return no, false
-		}
-		filingBinding = strings.Join([]string{lead.ID, ref.ID, grant}, "\x00")
+		return no, false
 	}
 	at := time.Time{}
 	if !saved.Valid {
@@ -164,28 +114,12 @@ func (h *Handler) checkGuidedDocumentsLook(ctx context.Context, ws *workspace.Wo
 	if current == "" || (saved.Valid && current != saved.String) || (filesWitness.Valid && current != filesWitness.String) {
 		return no, false
 	}
-	result := guidedLook{op: op, root: ref.Path, agent: lead.Name, link: documentsLinkPrefix + ref.ID, witness: current, filingBinding: filingBinding}
+	result := guidedLook{op: op, root: ref.Path, agent: lead.Name, link: documentsLinkPrefix + ref.ID, witness: current}
 	if !saved.Valid {
 		hash := sha256.Sum256([]byte(strings.Join([]string{op, ref.ID, lead.ID, original.Grants[0].ID, current}, "\x00")))
 		result.verification = hex.EncodeToString(hash[:])
 	}
 	return result, true
-}
-
-// GuidedFilingAccess identifies the original review after Filing narrows its
-// grant. Its callers may project saved results or hand them to Filing, never
-// read a source, open an original or approve a new review with this proof.
-func (h *Handler) GuidedFilingAccess(owner, id, agent, link string) (folderagent.DocumentsAccess, error) {
-	if h.workspaceStore != nil && owner != "" && strings.HasPrefix(link, documentsLinkPrefix) {
-		ws, err := h.workspaceStore.Get(id)
-		if err == nil && ws != nil && ws.ID == id && ws.OwnerUserID == owner {
-			look, ok := h.guidedDocumentsLook(context.Background(), ws)
-			if ok && look.agent == agent && look.link == link && look.filingBinding != "" {
-				return folderagent.DocumentsAccess{Root: look.root, Lead: agent, Binding: look.filingBinding}, nil
-			}
-		}
-	}
-	return folderagent.DocumentsAccess{}, folderagent.ErrWrongState
 }
 
 func guidedListingAllowed(ws *workspace.Workspace, instance, binding, root, alias string, checkPin guidedPinCheck) bool {
@@ -230,7 +164,7 @@ func (h *Handler) guidedLookDraft(w http.ResponseWriter, r *http.Request, ws *wo
 		return false
 	}
 	d := map[string]any{"workspace_id": ws.ID, "owner": ws.OwnerUserID, "manager": identity, "brief": folderagent.WorkspaceManagerBrief("documents")}
-	d["project_discovery"] = look.verification == "" && look.filingBinding == ""
+	d["project_discovery"] = look.verification == ""
 	if look.verification != "" {
 		d["verify_folder"] = look.verification
 	} else if rec, e := h.folderManager.Record(ws.OwnerUserID, ws.ID); e == nil {

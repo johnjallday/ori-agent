@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/agenthttp"
-	"github.com/johnjallday/ori-agent/internal/assistantsetup"
 	"github.com/johnjallday/ori-agent/internal/backuprecovery"
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -94,19 +93,6 @@ type SpecialistOfferService interface {
 	Answer(ctx context.Context, userID string, request personalassistant.SpecialistOfferRequest) (*personalassistant.State, error)
 }
 
-// AssistantSetupService is the owner-scoped File Janitor setup coordinator.
-// Owner identity is supplied separately by this HTTP handler and never appears
-// in a request body.
-type AssistantSetupService interface {
-	Get(ctx context.Context, ownerUserID, selectedWorkspaceID string) (*assistantsetup.Projection, error)
-	Accept(ctx context.Context, ownerUserID, proposalRevision, selectedWorkspaceID string) (*assistantsetup.Projection, bool, error)
-	DeferRecommendation(ctx context.Context, ownerUserID, proposalRevision string) (*assistantsetup.Projection, error)
-	DeferRun(ctx context.Context, ownerUserID, runID string, ifVersion int64) (*assistantsetup.Projection, error)
-	ResumeRun(ctx context.Context, ownerUserID, runID string, ifVersion int64) (*assistantsetup.Projection, error)
-	BeginFolderIntent(ctx context.Context, ownerUserID, runID string, ifVersion int64) (*assistantsetup.Projection, string, error)
-	PrepareReview(ctx context.Context, ownerUserID, runID string, ifVersion int64, reviewRevision string) (*assistantsetup.Projection, error)
-}
-
 // Handler serves /api/personal-assistant.
 type Handler struct {
 	service                    StateReader
@@ -117,14 +103,11 @@ type Handler struct {
 	today                      TodayReader
 	firstLook                  FirstLookActioner
 	hireLook                   HireLookActioner
-	firstBatch                 FirstBatchActioner
 	continuity                 ContinuityService
 	renamer                    RenameService
 	capabilities               CapabilityReader
 	specialistOffers           SpecialistOfferService
-	assistantSetup             AssistantSetupService
 	savedAppSuggestions        SavedAppSuggestions
-	janitorSuggestions         SavedAppSuggestions
 	knowledgeReview            *personalassistant.KnowledgeLearningService
 	knowledgeSources           KnowledgeSourceReader
 	workspaces                 GlobalMemoryWorkspaces
@@ -133,7 +116,6 @@ type Handler struct {
 	folderDigest               FolderDigestService
 	secondBrain                SecondBrainService
 	secondBrainOrigin          func(*http.Request) error
-	setupLearning              SetupLearningService
 	folderHomeProvider         FolderHomeProviderSetup
 	folderProjectSelections    FolderProjectSelectionIssuer
 	provider                   userprofile.UserProvider
@@ -229,12 +211,6 @@ func (h *Handler) SetCapabilityService(service CapabilityReader) {
 func (h *Handler) SetSpecialistOfferService(service SpecialistOfferService) {
 	if h != nil {
 		h.specialistOffers = service
-	}
-}
-
-func (h *Handler) SetAssistantSetupService(service AssistantSetupService) {
-	if h != nil {
-		h.assistantSetup = service
 	}
 }
 
@@ -337,8 +313,6 @@ func (h *Handler) GetReview(w http.ResponseWriter, r *http.Request) {
 			case "follow_up":
 				params.Set("mode", "details")
 				params.Set("follow_up", d.ID)
-			case "filing":
-				params.Set("panel", "file-janitor")
 				params.Set("batch_id", d.ID)
 			case "schedule":
 				params.Set("review_schedule", d.ID)

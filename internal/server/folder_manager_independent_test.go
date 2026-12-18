@@ -12,10 +12,7 @@ import (
 
 func withoutFiling(t *testing.T) *draftServerFixture {
 	t.Helper()
-	f := newDraftServerFixtureWithHome(t, t.TempDir(), func(b *ServerBuilder) { b.newFileJanitor = nil })
-	if f.builder.fileJanitorService != nil || f.builder.fileJanitorHandler != nil || f.builder.fileJanitorAutomation != nil {
-		t.Fatal("Filing must be absent from the server, not just uninstalled from the workspace")
-	}
+	f := newDraftServerFixture(t)
 	f.builder.sessionHandler.SetProjectTemplateResolver(func(id, path string) (projecttemplates.Template, error) {
 		if id == "file-janitor" || id == "downloads-janitor" {
 			t.Errorf("folder hire tried to resolve %q", id)

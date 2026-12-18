@@ -1190,15 +1190,8 @@ func TestWorkspaceDetailFileJanitorContract(t *testing.T) {
 		}
 	}
 
-	// The controller and the one overlay coordinator are both loaded. Without
-	// the coordinator the console would open with no single-modal rule and no
-	// inert background.
 	for _, want := range []string{
 		`/js/modules/workspace-capabilities.js`,
-		`/js/modules/file-janitor-console.js`,
-		`/js/modules/file-janitor-picture.js`,
-		`/js/modules/file-janitor-receipt.js`,
-		`/js/modules/file-janitor-connections.js`,
 		`/js/modules/workspace-overlay-coordinator.js`,
 	} {
 		if !strings.Contains(html, want) {
@@ -1207,8 +1200,8 @@ func TestWorkspaceDetailFileJanitorContract(t *testing.T) {
 	}
 
 	// The retired module name must not linger in a second script tag.
-	if strings.Contains(html, "downloads-janitor.js") {
-		t.Error("downloads-janitor.js was renamed; a stale script tag would 404")
+	if strings.Contains(html, "downloads-janitor") || strings.Contains(html, "file-janitor") {
+		t.Error("retired console script is still mounted")
 	}
 }
 

@@ -77,10 +77,7 @@ type Service struct {
 	registry *Registry
 	store    WorkspaceStore
 	now      func() time.Time
-	// companions creates the optional companion agent. Nil until wired, which
-	// makes the offer unavailable rather than broken.
-	companions CompanionProvisioner
-	plugins    PluginComponentReconciler
+	plugins  PluginComponentReconciler
 }
 
 // NewService builds the lifecycle service.
@@ -142,15 +139,6 @@ func (s *Service) Catalog(workspaceID string) ([]CatalogItem, error) {
 
 	items := make([]CatalogItem, 0, len(installed)+1)
 	for _, def := range s.registry.Definitions() {
-		if def.ManagementOnly {
-			if _, installed := byID[def.ID]; !installed {
-				continue
-			}
-			def.Companion = nil
-			def.Display.Tagline = "Manage saved reviews and monitoring, or remove this installation."
-			def.Display.Summary = ""
-			def.Display.Highlights = nil
-		}
 		item := CatalogItem{Definition: def, Available: true}
 		if def.Requirements.OrdinaryWorkspaceOnly && !isOrdinaryCapabilityWorkspace(ws) {
 			item.Available = false
@@ -214,25 +202,6 @@ type InstallRequest struct {
 	// Source records which flow performed the install (FR-5). Defaults to
 	// InstallSourceInPlace.
 	Source string
-
-	// Internal, exact installation claimed by a reviewed Filing preparation.
-	station *stationInstall
-}
-
-type stationInstall struct {
-	at       time.Time
-	manager  string
-	validate func(*workspace.Workspace) error
-}
-
-// InstallFilingStation binds the install and existing manager association to a
-// reviewed operation in the same workspace update. It never adds agent tools.
-func (s *Service) InstallFilingStation(id, manager string, at time.Time, validate func(*workspace.Workspace) error) error {
-	if at.IsZero() || manager == "" || validate == nil {
-		return errors.New("missing station review")
-	}
-	_, err := s.Install(InstallRequest{WorkspaceID: id, CapabilityID: workspace.CapabilityFileJanitor, Source: workspace.InstallSourceInPlace, station: &stationInstall{at, manager, validate}})
-	return err
 }
 
 // InstallResult describes the outcome of an install.
@@ -318,7 +287,7 @@ func (s *Service) Install(req InstallRequest) (result InstallResult, resultErr e
 	// Idempotent fast path. Also checked inside the Update below, under the
 	// per-workspace lock, which is what actually makes concurrent installs safe;
 	// this only avoids a pointless write.
-	if existing, ok := ws.GetInstalledCapability(def.ID); ok && req.station == nil {
+	if existing, ok := ws.GetInstalledCapability(def.ID); ok {
 		if def.Owner != nil {
 			if s.plugins == nil {
 				return InstallResult{}, &Error{
@@ -361,20 +330,7 @@ func (s *Service) Install(req InstallRequest) (result InstallResult, resultErr e
 		if err := enforceOrdinaryCapabilityWorkspace(w, def); err != nil {
 			return err
 		}
-		if st := req.station; st != nil {
-			if err := st.validate(w); err != nil {
-				return err
-			}
-			if w.CapabilityWasRemoved(def.ID) {
-				return errors.New("the Filing capability was removed")
-			}
-			record.InstalledAt = st.at
-			record.OwnedResources = []workspace.CapabilityResource{{Kind: workspace.ResourceCompanionAgent, ID: st.manager, Shared: true}}
-		}
 		if existing, ok := w.GetInstalledCapability(def.ID); ok {
-			if req.station != nil && !existing.InstalledAt.Equal(req.station.at) {
-				return errors.New("the Filing installation changed")
-			}
 			alreadyInstalled = true
 			record = existing
 			return nil
@@ -412,7 +368,7 @@ func (s *Service) Install(req InstallRequest) (result InstallResult, resultErr e
 		}, nil
 	}
 
-	// Capability-specific install work, if this capability has any. File Janitor
+	// Capability-specific install work, if this capability has any. Backup & Recovery
 	// deliberately has none in v1 — the narrow transaction above IS the install.
 	// The hook and its rollback exist so a capability that does need setup work
 	// cannot leave a half-built install behind (FR-15).
@@ -530,7 +486,7 @@ func enforceInstallLimit(w *workspace.Workspace, def Definition) error {
 // error. A capability this build does not know about can never be installed.
 func (s *Service) resolveInstallable(id string) (Definition, error) {
 	def, ok := s.registry.Definition(id)
-	if !ok || def.ManagementOnly {
+	if !ok {
 		return Definition{}, &Error{
 			Code:    CodeCapabilityUnavailable,
 			Message: "That capability is not available in this version of Ori.",

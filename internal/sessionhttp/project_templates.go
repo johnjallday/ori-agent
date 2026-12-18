@@ -48,17 +48,9 @@ func (h *Handler) BlueprintInstalled(templateID string) bool {
 
 var errFilingRetired = errors.New("this blueprint is retired; choose another blueprint or a blank workspace")
 
-func (h *Handler) filingRetired() bool {
-	if h.templateCapabilityService == nil {
-		return true
-	}
-	def, ok := h.templateCapabilityService.Registry().Definition("file-janitor")
-	return !ok || def.ManagementOnly
-}
-
 func (h *Handler) resolveProjectTemplate(templateID, templatePath string) (projecttemplates.Template, error) {
 	tpl, err := h.lookupProjectTemplate(templateID, templatePath)
-	if (isReviewedJanitorBlueprint(strings.ToLower(strings.TrimSpace(templateID))) || tpl.UsesFiling()) && h.filingRetired() {
+	if isReviewedJanitorBlueprint(strings.ToLower(strings.TrimSpace(templateID))) || tpl.UsesFiling() {
 		return projecttemplates.Template{}, errFilingRetired
 	}
 	return tpl, err

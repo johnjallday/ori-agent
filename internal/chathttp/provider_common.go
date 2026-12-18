@@ -727,7 +727,7 @@ func resolveSystemPromptForAgent(ag *agent.Agent, defaultPrompt string) string {
 // When the resolved chat agent carries pre-resolved workspace skills, those
 // are used directly; otherwise falls back to SkillManager.
 func (h *Handler) buildSystemPromptWithSkills(ag *resolvedChatAgent, agentName, defaultPrompt string) string {
-	base := workspace.AppendHostContext(resolveSystemPromptForAgent(ag.Agent, defaultPrompt), ag.HostContext)
+	base := resolveSystemPromptForAgent(ag.Agent, defaultPrompt)
 	// A Base role the agent holds on top of its own definition adds its skills
 	// after the agent's own, whichever way those resolved.
 	return workspace.AppendSkillPromptsFromResolved(base, workspace.MergeRoleSkills(h.ownChatSkills(ag, agentName), ag.RoleSkills))

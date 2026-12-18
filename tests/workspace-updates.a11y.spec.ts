@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page, type Locator } from '@playwright/test';
-import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { goToFiles } from './helpers/home-destination';
@@ -13,7 +13,7 @@ test.setTimeout(120_000);
 let ws: { id: string; folder_slug: string; name: string };
 let axe = '';
 let calls = 0;
-const lead = 'Alexandra Curator with a deliberately long display name';
+const lead = 'Alexandra Morgan with a deliberately long display name';
 async function ok(response: Awaited<ReturnType<APIRequestContext['get']>>) {
   expect(response.ok(), `${response.status()}: ${await response.text()}`).toBe(true);
   return response.json();
@@ -106,32 +106,13 @@ test.beforeAll(async ({ request }) => {
     )
   ).folder;
   ws = created;
-  await ok(
-    await request.post(`/api/workspaces/${ws.id}/capabilities/file-janitor/install`, {
-      data: { source: 'in-place' }
-    })
-  );
-  await ok(
-    await request.post(`/api/workspaces/${ws.id}/capabilities/file-janitor/companion`, {
-      data: {
-        agent_instance_id: created.agent_instances.find(
-          (agent: { name: string }) => agent.name === lead
-        ).id
-      }
-    })
-  );
-  const root = mkdtempSync(join(sandbox, 'updates-a11y-inbox-'));
-  for (const name of ['report.pdf', 'uncertain.qqq']) {
-    writeFileSync(join(root, name), 'synthetic accessibility fixture', { mode: 0o600 });
-    const old = new Date(Date.now() - 3_600_000);
-    utimesSync(join(root, name), old, old);
-  }
-  await ok(
-    await request.post(`/api/workspaces/${ws.id}/file-janitor/setup`, {
-      data: { path: root, paused: true }
-    })
-  );
-  await ok(await request.post(`/api/workspaces/${ws.id}/file-janitor/scan`, { data: {} }));
+  await expect
+    .poll(
+      async () =>
+        (await ok(await request.get(`/api/workspaces/${ws.id}/updates`))).welcome.unread_count,
+      { timeout: 45_000 }
+    )
+    .toBeGreaterThan(0);
   const asset = await request.get('https://cdn.jsdelivr.net/npm/axe-core@4.10.3/axe.min.js');
   expect(asset.ok()).toBe(true);
   axe = await asset.text();
@@ -191,18 +172,17 @@ for (const theme of ['light', 'dark']) {
         await toggle.focus();
         await page.keyboard.press('Enter');
         const section = page.locator('#cockpitWorkspaceUpdates');
-        await expect(section).toContainText('2 files to review');
         const pageCount = (await ok(await request.get('/api/workspace-updates'))).items.length;
         await expect(section).toContainText(
           `${pageCount} ${pageCount === 1 ? 'workspace' : 'workspaces'} in this page.`
         );
         await fits(section, variant.width);
         await scan(page, '#cockpitWorkspaceUpdates');
-        const review = section.locator(
-          `[data-update-row="${ws.id}"] [data-workspace-update="review"]`
+        const messageControl = section.locator(
+          `[data-update-row="${ws.id}"] [data-workspace-update="welcome"]`
         );
-        await review.focus();
-        await expect(review).toHaveCSS('outline-style', 'solid');
+        await messageControl.focus();
+        await expect(messageControl).toHaveCSS('outline-style', 'solid');
         const refresh = section.locator('[data-workspace-updates-refresh]');
         // Other specs can leave independent saved updates in this real sandbox.
         // Follow native tab order through those rows, rather than assuming ours
@@ -228,31 +208,32 @@ for (const theme of ['light', 'dark']) {
         await page.screenshot({ path: info.outputPath('home-updates.png') });
         await page.getByRole('button', { name: 'Close Updates', exact: true }).click();
         const tile = page.locator(`#cockpitMap .ws-map-tile[data-ws-id="${ws.id}"]`);
-        await expect(tile).toHaveAttribute(
-          'aria-label',
-          /New message.*2 files to review.*Shift\+F10/
-        );
+        await expect(tile).toHaveAttribute('aria-label', /New message.*Shift\+F10/);
         expect(await tile.locator('a, button').count()).toBe(0);
         await tile.focus();
         await page.keyboard.press('Shift+F10');
         await expect(
-          page.getByRole('menuitem', { name: /Review.*files|files.*review/i })
+          page.getByRole('menuitem', { name: 'New message', exact: true })
         ).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(tile).toBeFocused();
         await scan(page, '#cockpitMap .ws-map-update-markers', true);
         await goToFiles(page);
         const row = page.locator(`#cockpitTreeNav [data-tree-row="${ws.id}"]`);
+        // Let Files finish selecting the first workspace before exercising its
+        // roving tab stop. The initial tree can be replaced during selection.
+        await expect(row).toHaveAttribute('aria-selected', 'true');
+        const message = row.locator('[data-workspace-update="welcome"]');
+        await expect(message).toBeVisible();
         await row.focus();
+        await expect(row).toBeFocused();
         await page.keyboard.press('Tab');
-        await expect(row.locator('[data-workspace-update="welcome"]')).toBeFocused();
-        await page.keyboard.press('Tab');
-        await expect(row.locator('[data-workspace-update="review"]')).toBeFocused();
+        await expect(message).toBeFocused();
         await fits(row, variant.width);
         if (variant.width <= 390) {
           expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
           expect(
-            (await row.locator('[data-workspace-update="review"]').boundingBox())!.height
+            (await row.locator('[data-workspace-update="welcome"]').boundingBox())!.height
           ).toBeGreaterThanOrEqual(44);
         }
         await scan(page, '#cockpitTreeNav .workspace-update-signal');
@@ -263,33 +244,6 @@ for (const theme of ['light', 'dark']) {
         const card = page.locator('#workspaceNextActionRegion');
         await expect(card).toHaveCount(0);
         await expect(page.locator('#personalAssistantPanel')).toBeHidden();
-        for (const mode of ['details', 'map']) {
-          await page.locator(`[data-cmd-view-mode="${mode}"]`).click();
-          const selector =
-            mode === 'details'
-              ? '#fileJanitorCardOpen'
-              : '.ws-cmd-opmap [data-cmd-hq-station="file-janitor"]';
-          const open = page.locator(selector);
-          await open.scrollIntoViewIfNeeded();
-          await fits(open, variant.width);
-          await scan(page, selector);
-          await page.screenshot({ path: info.outputPath(`filing-${mode}.png`) });
-          await open.focus();
-          await page.keyboard.press('Enter');
-          await expect(page.locator('#fileJanitorConsoleDialog')).toBeVisible();
-          await expect
-            .poll(() =>
-              page
-                .locator('#fileJanitorConsoleDialog')
-                .evaluate(node => node.contains(document.activeElement))
-            )
-            .toBe(true);
-          // Actual owner repaint, not a detached test-only replacement button.
-          await page.evaluate(() => (window as any).workspaceCommand.render());
-          await page.keyboard.press('Escape');
-          await expect(page.locator('#fileJanitorConsoleDialog')).toBeHidden();
-          await expect(open).toBeFocused();
-        }
         expect(
           (await ok(await request.get(`/api/workspaces/${ws.id}/updates`))).welcome.unread_count
         ).toBeGreaterThan(0);

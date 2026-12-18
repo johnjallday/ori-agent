@@ -309,7 +309,7 @@ func TestAgentSnapshotStore_AgentWorkSurvivesSetupProgress(t *testing.T) {
 	}
 	if err := store.Update(ws.ID, func(w *Workspace) error {
 		w.SetTemplateProvenance(&TemplateProvenance{
-			TemplateID: "downloads-janitor",
+			TemplateID: "example-blueprint",
 			Builtin:    true,
 			SetupWizard: &SetupWizard{Version: 1, Title: "Set up", Steps: []SetupWizardStep{
 				{ID: "folder", Kind: SetupStepKindDirectory, RequirementKey: "downloads-root", Required: true},
@@ -428,7 +428,7 @@ func TestAgentSnapshotStore_InstalledCapabilitySurvivesAgentWork(t *testing.T) {
 	}
 	if err := store.Update(ws.ID, func(w *Workspace) error {
 		_, addErr := w.AddInstalledCapability(InstalledCapability{
-			ID:          CapabilityFileJanitor,
+			ID:          CapabilityBackupRecovery,
 			Version:     1,
 			InstalledAt: time.Now(),
 			Source:      InstallSourceInPlace,
@@ -451,7 +451,7 @@ func TestAgentSnapshotStore_InstalledCapabilitySurvivesAgentWork(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetFolderWorkspace: %v", err)
 	}
-	if !got.HasInstalledCapability(CapabilityFileJanitor) {
+	if !got.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatalf("capability install lost through the wrapped store: %+v", got.GetInstalledCapabilities())
 	}
 	if got.GetTemplateProvenance() != nil {

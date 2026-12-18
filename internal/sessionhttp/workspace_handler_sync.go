@@ -584,9 +584,15 @@ func (h *Handler) reconcileWorkspacesFromDiskLocked(ctx context.Context, opts wo
 			continue
 		}
 
+		// A partial SQLite mirror may carry the grant but not its ownership.
+		// Retire it before detail, imports and other direct row readers start.
+		retired, err := sessionWS.ProjectRetiredFiling(diskWS)
+		if err != nil {
+			return stats, warnings, fmt.Errorf("reconcile workspace grants: %w", err)
+		}
 		// Disk wins for structure: reconcile parent_id / kind / order_index.
 		parentChanged := sessionWS.ParentID != diskWS.ParentID
-		changed := parentChanged
+		changed := parentChanged || retired
 		sessionWS.ParentID = diskWS.ParentID
 		if sessionWS.FolderSlug != diskWS.FolderSlug {
 			sessionWS.FolderSlug = diskWS.FolderSlug
@@ -610,6 +616,9 @@ func (h *Handler) reconcileWorkspacesFromDiskLocked(ctx context.Context, opts wo
 			if updateErr := h.store.UpdateWorkspace(ctx, sessionWS); updateErr != nil {
 				if errors.Is(updateErr, session.ErrWorkspaceSlugConflict) {
 					return stats, warnings, fmt.Errorf("workspace %s slug %q conflicts during disk reconciliation: %w", sessionWS.ID, sessionWS.FolderSlug, updateErr)
+				}
+				if retired {
+					return stats, warnings, fmt.Errorf("retire workspace grants: %w", updateErr)
 				}
 				warnings = append(warnings, fmt.Sprintf("Failed to update %s", sessionWS.Name))
 				continue

@@ -21,13 +21,6 @@ func (h *Handler) SetWorkspaceWelcomeCreated(created func(context.Context, strin
 	h.workspaceWelcomeCreated = created
 }
 
-// SetWorkspacePreparationCompleted composes the existing wizard readiness
-// projection after the user's explicit File Janitor preparation succeeds. It
-// never belongs on a status GET or a background delivery retry.
-func (h *Handler) SetWorkspacePreparationCompleted(completed func(context.Context, string) error) {
-	h.workspacePreparationCompleted = completed
-}
-
 func (h *Handler) SetWorkspaceUpdates(service *workspaceupdates.Service) {
 	h.workspaceUpdates = service
 }

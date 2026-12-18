@@ -145,10 +145,6 @@ func TestInboxPlacementHandoff_NoModelNoEffectsReplayAndExactPreparation(t *test
 	if len(f.builder.workspaceFileStore.CachedWorkspaces()) != before+1 {
 		t.Fatal("wrong workspace count")
 	}
-	batches, err := f.builder.fileJanitorService.ListBatches(workspaceID)
-	if err != nil || len(batches) != 0 {
-		t.Fatalf("hire created a filing batch: %v %v", batches, err)
-	}
 	ws, err := f.builder.workspaceFileStore.Get(workspaceID)
 	if err != nil || ws.HasInstalledCapability("file-janitor") {
 		t.Fatalf("unexpected Filing install: %v", err)
@@ -156,16 +152,8 @@ func TestInboxPlacementHandoff_NoModelNoEffectsReplayAndExactPreparation(t *test
 	if _, err := os.Stat(filepath.Join(root, "Filed")); !os.IsNotExist(err) {
 		t.Fatal("hire created Filed")
 	}
-	view, _ := f.builder.folderAgentService.View(t.Context(), "local", workspaceID)
-	if view.StationOffer || view.FilingPile != nil {
-		t.Fatal("manager hire offered a retired station")
-	}
 	if err := os.WriteFile(filepath.Join(root, "new.pdf"), []byte("new"), 0600); err != nil {
 		t.Fatal(err)
-	}
-	view, _ = f.builder.folderAgentService.View(t.Context(), "local", workspaceID)
-	if view.StationOffer || view.FilingPile != nil {
-		t.Fatal("inventory change offered a retired station")
 	}
 
 	if bytes, err := os.ReadFile(filepath.Join(root, "invoice.pdf")); err != nil || string(bytes) != "unchanged synthetic source" {

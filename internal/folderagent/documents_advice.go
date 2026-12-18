@@ -84,7 +84,7 @@ func (r *Record) reviewBatch(checked []string) (documentsNamesInput, []string) {
 		if seen[name] {
 			return
 		}
-		if len(name) > remaining || len(in.Folders)+len(in.Files) >= maxReviewNames || !stationFileName(name) {
+		if len(name) > remaining || len(in.Folders)+len(in.Files) >= maxReviewNames || !safeLookName(name) {
 			in.Partial = true
 			return
 		}
@@ -171,7 +171,7 @@ func (in documentsNamesInput) parse(text string) *DocumentsAdvice {
 		members, ok := in.resolve(g.Folders)
 		if !ok || len(members) < 2 || len(members) > 12 || !adviceLine(g.Reason, 320) ||
 			!slices.ContainsFunc(members, func(name string) bool { return strings.Contains(g.Reason, name) }) ||
-			!stationFileName(g.Name) || strings.TrimSpace(g.Name) != g.Name || utf8.RuneCountInString(g.Name) > 64 {
+			!safeLookName(g.Name) || strings.TrimSpace(g.Name) != g.Name || utf8.RuneCountInString(g.Name) > 64 {
 			return nil
 		}
 		slices.Sort(members)
@@ -192,7 +192,7 @@ func (out DocumentsSummary) selectedBatch(folders []string) (documentsNamesInput
 	remaining := maxReviewBytes
 	for _, name := range folders {
 		remaining -= len(name)
-		if remaining < 0 || out.UngroupedStatus[name] == "" || !stationFileName(name) || slices.Contains(in.Folders, name) {
+		if remaining < 0 || out.UngroupedStatus[name] == "" || !safeLookName(name) || slices.Contains(in.Folders, name) {
 			return in, false
 		}
 		in.Folders = append(in.Folders, name)

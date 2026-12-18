@@ -19,9 +19,9 @@ func newCapabilityTestWorkspace(id string, now time.Time) *workspace.Workspace {
 	}
 }
 
-func fileJanitorInstall(now time.Time) workspace.InstalledCapability {
+func backupInstall(now time.Time) workspace.InstalledCapability {
 	return workspace.InstalledCapability{
-		ID:          workspace.CapabilityFileJanitor,
+		ID:          workspace.CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: now,
 		Source:      workspace.InstallSourceInPlace,
@@ -42,7 +42,7 @@ func TestWorkspaceInstalledCapabilityPersistence(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	wsID := "ws-capability-test"
 	ws := newCapabilityTestWorkspace(wsID, now)
-	if _, err := ws.AddInstalledCapability(fileJanitorInstall(now)); err != nil {
+	if _, err := ws.AddInstalledCapability(backupInstall(now)); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 
@@ -55,7 +55,7 @@ func TestWorkspaceInstalledCapabilityPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	installed, ok := got.GetInstalledCapability(workspace.CapabilityFileJanitor)
+	installed, ok := got.GetInstalledCapability(workspace.CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("after Save/Get: install lost, got %+v", got.GetInstalledCapabilities())
 	}
@@ -68,8 +68,8 @@ func TestWorkspaceInstalledCapabilityPersistence(t *testing.T) {
 
 	// UPDATE: a second Save of an existing workspace must persist the change,
 	// not just the initial INSERT.
-	got.RemoveInstalledCapability(workspace.CapabilityFileJanitor)
-	bumped := fileJanitorInstall(now.Add(time.Hour))
+	got.RemoveInstalledCapability(workspace.CapabilityBackupRecovery)
+	bumped := backupInstall(now.Add(time.Hour))
 	bumped.Version = 2
 	bumped.Source = workspace.InstallSourceBlueprint
 	if _, err := got.AddInstalledCapability(bumped); err != nil {
@@ -83,7 +83,7 @@ func TestWorkspaceInstalledCapabilityPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get after update: %v", err)
 	}
-	installed, ok = updated.GetInstalledCapability(workspace.CapabilityFileJanitor)
+	installed, ok = updated.GetInstalledCapability(workspace.CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("install lost on update: %+v", updated.GetInstalledCapabilities())
 	}
@@ -104,7 +104,7 @@ func TestWorkspaceInstalledCapabilityPersistence(t *testing.T) {
 			continue
 		}
 		found = true
-		if !item.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+		if !item.HasInstalledCapability(workspace.CapabilityBackupRecovery) {
 			t.Fatalf("ListActive dropped the install: %+v", item.GetInstalledCapabilities())
 		}
 	}
@@ -119,7 +119,7 @@ func TestWorkspaceInstalledCapabilityPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload get: %v", err)
 	}
-	if !reloaded.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+	if !reloaded.HasInstalledCapability(workspace.CapabilityBackupRecovery) {
 		t.Fatalf("after restart: install not persisted, got %+v", reloaded.GetInstalledCapabilities())
 	}
 }
@@ -146,8 +146,8 @@ func TestWorkspaceInstalledCapability_AbsentReadsAsNoData(t *testing.T) {
 	if caps := got.GetInstalledCapabilities(); caps != nil {
 		t.Fatalf("expected nil collection for a workspace with no installs, got %+v", caps)
 	}
-	if got.HasInstalledCapability(workspace.CapabilityFileJanitor) {
-		t.Fatal("workspace reports File Janitor installed without ever installing it")
+	if got.HasInstalledCapability(workspace.CapabilityBackupRecovery) {
+		t.Fatal("workspace reports Backup & Recovery installed without ever installing it")
 	}
 }
 
@@ -158,7 +158,7 @@ func TestWorkspaceInstalledCapability_AbsentReadsAsNoData(t *testing.T) {
 func TestConvertAgentWorkspace_CarriesInstalledCapabilities(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	ws := newCapabilityTestWorkspace("ws-import", now)
-	if _, err := ws.AddInstalledCapability(fileJanitorInstall(now)); err != nil {
+	if _, err := ws.AddInstalledCapability(backupInstall(now)); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 
@@ -173,7 +173,7 @@ func TestConvertAgentWorkspace_CarriesInstalledCapabilities(t *testing.T) {
 	// And back again, so the bridge is lossless in both directions.
 	adapter := &WorkspaceStoreAdapter{}
 	roundTripped := adapter.toAgentWorkspace(converted)
-	installed, ok := roundTripped.GetInstalledCapability(workspace.CapabilityFileJanitor)
+	installed, ok := roundTripped.GetInstalledCapability(workspace.CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("install lost on the return trip: %+v", roundTripped.GetInstalledCapabilities())
 	}
@@ -191,8 +191,8 @@ func TestToAgentWorkspace_NormalizesPersistedCapabilities(t *testing.T) {
 		ID:   "ws-garbage",
 		Name: "Garbage",
 		InstalledCapabilitiesJSON: []byte(`[
-			{"id":"File-Janitor","version":1,"installed_at":"2026-07-30T12:00:00Z","source":"in-place"},
-			{"id":"file-janitor","version":9,"installed_at":"2026-07-31T12:00:00Z","source":"blueprint"},
+			{"id":"Backup-Recovery","version":1,"installed_at":"2026-07-30T12:00:00Z","source":"in-place"},
+			{"id":"backup-recovery","version":9,"installed_at":"2026-07-31T12:00:00Z","source":"blueprint"},
 			{"id":"","version":1,"installed_at":"2026-07-30T12:00:00Z","source":"in-place"}
 		]`),
 	}
@@ -202,7 +202,7 @@ func TestToAgentWorkspace_NormalizesPersistedCapabilities(t *testing.T) {
 	if len(caps) != 1 {
 		t.Fatalf("expected one canonicalized record, got %d: %+v", len(caps), caps)
 	}
-	if caps[0].ID != workspace.CapabilityFileJanitor || caps[0].Version != 1 {
+	if caps[0].ID != workspace.CapabilityBackupRecovery || caps[0].Version != 1 {
 		t.Fatalf("wrong record survived: %+v", caps[0])
 	}
 }

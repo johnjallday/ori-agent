@@ -113,19 +113,6 @@ func TestFolderDigest_OnlyResolvedProjectOffersHaveAFirstLook(t *testing.T) {
 		t.Fatalf("an offer set aside carried a first look: %+v", later.FirstTask)
 	}
 
-	// A tidy sets up File Janitor, not a folder workspace with a first look.
-	f.now = f.now.Add(time.Minute)
-	tidy, err := f.service.ScanChip(ctx, "local", "downloads")
-	if err != nil {
-		t.Fatal(err)
-	}
-	done, err := f.service.Decide(ctx, "local", tidy.ID, FolderDecisionInput{Decision: FolderDecisionYes, Choice: FolderChoiceTidy, RequestID: "tidy-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if done.Status != FolderOfferResolved || done.FirstTask != nil {
-		t.Fatalf("a tidy carried a first look: %+v", done)
-	}
 	if len(host.asked) != 0 {
 		t.Fatalf("the host was asked about %v", host.asked)
 	}

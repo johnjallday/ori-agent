@@ -15,8 +15,8 @@ func TestRetiredSuggestionsPreserveSavedMemory(t *testing.T) {
 				t.Errorf("wrong visibility for %s %s", source, state)
 			}
 			item.CanResumeOperation = true
-			if retiredKnowledgeSuggestion(item) {
-				t.Errorf("hid interrupted %s approval", source)
+			if retiredKnowledgeSuggestion(item) != want {
+				t.Errorf("wrong interrupted %s approval visibility", source)
 			}
 		}
 	}

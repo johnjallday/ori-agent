@@ -89,8 +89,7 @@ func TestCompiledDomainExtractionLeavesOnlyGenericHostProductionCode(t *testing.
 func TestFLStudioAndProToolsLiveOnlyInTheHostTable(t *testing.T) {
 	root := filepath.Clean(filepath.Join("..", ".."))
 	allowed := map[string]bool{
-		"internal/folderdigest/tables.go":       true,
-		"internal/filejanitor/review_groups.go": true,
+		"internal/folderdigest/tables.go": true,
 	}
 	var findings []string
 	err := fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, walkErr error) error {

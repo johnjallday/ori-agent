@@ -3,7 +3,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { mockHiredAssistant, mockUnhiredAssistant } from './helpers/hired-assistant';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { checkNextActionReflow } from './helpers/next-action-reflow';
-import { startJanitorBuildModel } from './helpers/janitor-build-model';
+import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 import { abandonOpenBuild, prepareFolderCreationRuntime } from './helpers/folder-first-runtime';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -437,9 +437,9 @@ async function assisted(page: Page) {
 
 // Isolated demo only: model metadata for the real final create, not a paid
 // inference dependency. Build turns are still the explicit route fixture below.
-let catalogModel: Awaited<ReturnType<typeof startJanitorBuildModel>>;
+let catalogModel: Awaited<ReturnType<typeof startWorkspaceBuildModel>>;
 test.beforeAll(async ({ request }) => {
-  catalogModel = await startJanitorBuildModel({ nonBuildReply: { items: [] } });
+  catalogModel = await startWorkspaceBuildModel({ nonBuildReply: { items: [] } });
   // The real creation gate also needs a real build owner. A UI-only hired
   // assistant response cannot supply that server authority.
   await prepareFolderCreationRuntime(request);

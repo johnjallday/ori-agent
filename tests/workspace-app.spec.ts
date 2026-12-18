@@ -1,12 +1,12 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { installLocalCdn } from './helpers/offline-cdn';
-import { startJanitorBuildModel } from './helpers/janitor-build-model';
+import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 import { abandonOpenBuild, prepareFolderCreationRuntime } from './helpers/folder-first-runtime';
 import { openWorkspaceAction } from './helpers/workspace-action';
 
 // Opt in only on a disposable wt demo with the loopback model from
-// tests/helpers/janitor-build-model.ts. Only model replies are synthetic.
+// tests/helpers/workspace-build-model.ts. Only model replies are synthetic.
 test.skip(process.env.ORI_APP_DEMO !== '1', 'Isolated private app demo only');
 const marker = 'SKY-LOCAL-7319';
 const click = async (inPage: Page | Locator, name: string) => {
@@ -17,7 +17,7 @@ const click = async (inPage: Page | Locator, name: string) => {
 };
 const expand = (inPage: Page | Locator, name: string) =>
   inPage.locator('summary').filter({ hasText: name }).first().click();
-let model: Awaited<ReturnType<typeof startJanitorBuildModel>>;
+let model: Awaited<ReturnType<typeof startWorkspaceBuildModel>>;
 async function build(p: Page, name: string, goal: string, vault: string) {
   await abandonOpenBuild(p.request);
   model.scenario({
@@ -67,7 +67,7 @@ test('two conversations, private review, recovery and an untrusted design round 
   test.setTimeout(120000);
   p.setDefaultTimeout(8000);
   await installLocalCdn(p);
-  model = await startJanitorBuildModel({ nonBuildReply: { items: [] }, forbiddenMarker: marker });
+  model = await startWorkspaceBuildModel({ nonBuildReply: { items: [] }, forbiddenMarker: marker });
   const snap = async (name: string) => {
     await p.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true });
     expect(

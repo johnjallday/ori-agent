@@ -72,9 +72,9 @@ func TestKnowledgeProposalQuotaIsSharedAndRolling(t *testing.T) {
 	for _, id := range []string{"app-a", "app-b", "app-c"} {
 		proposal := testProposal(id, "Work-style hypothesis for "+id)
 		if id == "app-c" {
-			proposal.SourceKind = "file_janitor"
+			proposal.SourceKind = FolderScanSourceKind
 			proposal.ScopeID = "workspace-1/root-generation-1"
-			proposal.Evidence[0].SourceKind = "file_janitor"
+			proposal.Evidence[0].SourceKind = FolderScanSourceKind
 		}
 		if _, created, err := service.Propose(ctx, "local", proposal); err != nil || !created {
 			t.Fatalf("admit %s: created=%v err=%v", id, created, err)
@@ -93,6 +93,29 @@ func TestKnowledgeProposalQuotaIsSharedAndRolling(t *testing.T) {
 		if _, created, err := service.Propose(ctx, "local", testProposal(id, "Work-style hypothesis for "+id)); err != nil || !created {
 			t.Fatalf("admit %s: created=%v err=%v", id, created, err)
 		}
+	}
+	// Simulate a pre-upgrade suggestion by editing stored history, not by
+	// granting the retired source permission to propose a new fact.
+	prior, err := service.store.Read(ctx, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.store.Update(ctx, "local", prior.Version, func(d *KnowledgeDocument) error {
+		d.Items[2].SourceKind = "file_janitor"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	old := prior.Items[2]
+	if _, err := service.EditCandidateWithReceipt(ctx, "local", old.ID, old.Version, "old-edit", "Another suggestion"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("edited retired suggestion: %v", err)
+	}
+	if _, err := service.SuppressCandidateWithReceipt(ctx, "local", old.ID, old.Version, "old-reject", KnowledgeRejected); !errors.Is(err, ErrConflict) {
+		t.Fatalf("rejected retired suggestion: %v", err)
+	}
+	after, err := service.store.Read(ctx, "local")
+	if err != nil || after.Version != prior.Version+1 || len(after.Receipts) != len(prior.Receipts) || len(after.Tombstones) != len(prior.Tombstones) {
+		t.Fatalf("retired actions mutated history: %v", err)
 	}
 	// Advance another full day: the pending cap still applies independently.
 	service.now = func() time.Time { return now.Add(48 * time.Hour) }

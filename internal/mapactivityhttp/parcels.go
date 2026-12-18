@@ -101,9 +101,9 @@ func (h *Handler) OpenParcelsByRef(w http.ResponseWriter, r *http.Request) {
 	}
 	kind := mapactivity.Kind(strings.TrimSpace(req.Kind))
 	switch kind {
-	case mapactivity.KindTask, mapactivity.KindDailyBrief, mapactivity.KindFileJanitor:
+	case mapactivity.KindTask, mapactivity.KindDailyBrief:
 	default:
-		_ = orihttp.RespondBadRequest(w, "kind must be task, daily_brief, or file_janitor")
+		_ = orihttp.RespondBadRequest(w, "kind must be task or daily_brief")
 		return
 	}
 	if strings.TrimSpace(req.WorkspaceID) == "" {

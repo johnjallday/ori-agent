@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/agenthttp"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/pathselection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -32,7 +32,7 @@ func newAssistantFolderPaths(t *testing.T) (assistantFolderPaths, string, *works
 	}
 	store := workspace.NewInMemoryStore()
 	return assistantFolderPaths{
-		guards: filejanitor.RootGuards{
+		guards: folderpath.RootGuards{
 			HomeDir: home, DataDir: filepath.Join(home, "Library", "OriData"), WorkspaceRoot: filepath.Join(home, "Ori Workspaces"),
 		},
 		selections: pathselection.NewStore(),

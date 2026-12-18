@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { startJanitorBuildModel } from './helpers/janitor-build-model';
+import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
 
@@ -22,7 +22,7 @@ const all = [
   'Drafts',
   'Drawings'
 ].sort();
-let stop: Awaited<ReturnType<typeof startJanitorBuildModel>> | undefined;
+let stop: Awaited<ReturnType<typeof startWorkspaceBuildModel>> | undefined;
 test.afterEach(async () => {
   await stop?.();
 });
@@ -110,7 +110,7 @@ test('First look and Library share folder decisions without a filename grant', a
   const calls: string[][] = [];
   if (large) {
     expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
-    stop = await startJanitorBuildModel({
+    stop = await startWorkspaceBuildModel({
       documentsReply: folders => {
         calls.push(folders);
         if (folders.length === 2)
@@ -163,7 +163,7 @@ test('First look and Library share folder decisions without a filename grant', a
       folders: members.map(f => names.indexOf(f) + 1),
       reason
     });
-    stop = await startJanitorBuildModel({
+    stop = await startWorkspaceBuildModel({
       nonBuildReply: {
         observation: 'FabFilter and Pro Tools are music tools.',
         question: 'Do you look for instruments together?',
@@ -179,7 +179,7 @@ test('First look and Library share folder decisions without a filename grant', a
   if (musicFixture) {
     expect(process.env.LM_STUDIO_BASE_URL).toBe('http://127.0.0.1:8940/v1');
     const ids = music.map(name => names.indexOf(name) + 1);
-    stop = await startJanitorBuildModel({
+    stop = await startWorkspaceBuildModel({
       nonBuildReply: {
         observation: 'FabFilter and Pro Tools are both names associated with making music.',
         question: 'Do you usually look for these tools together?',

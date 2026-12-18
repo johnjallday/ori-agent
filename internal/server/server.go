@@ -14,7 +14,6 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/agenthttp"
-	"github.com/johnjallday/ori-agent/internal/assistantsetup"
 	"github.com/johnjallday/ori-agent/internal/awayreview"
 	"github.com/johnjallday/ori-agent/internal/backuprecovery"
 	"github.com/johnjallday/ori-agent/internal/blueprintintake"
@@ -22,7 +21,6 @@ import (
 	"github.com/johnjallday/ori-agent/internal/continuityprep"
 	"github.com/johnjallday/ori-agent/internal/externalmemory"
 	"github.com/johnjallday/ori-agent/internal/featureflags"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -68,11 +66,9 @@ type Server struct {
 	// owned by any request, so shutdown has to stop them explicitly or a
 	// closing process keeps dispatching work.
 	workspacePlanAuto        *workspaceplan.AutoRunner
-	fileJanitorAutomation    *filejanitor.Automation
 	workspaceUpdates         *workspaceupdates.Service
 	backupRecoveryService    *backuprecovery.Service
 	blueprintReintake        *blueprintintake.ReintakeAutomation
-	assistantSetupRetries    *assistantsetup.RetryRunner
 	workspaceSurfaceServices *workspacesurface.ServiceManager
 	workspaceFileStore       *workspace.FileStore
 	// continuityWorker keeps each local workspace folder's portable
@@ -297,14 +293,8 @@ func (s *Server) shutdownBackground(ctx context.Context) error {
 		if s.workspacePlanAuto != nil {
 			s.workspacePlanAuto.Stop()
 		}
-		if s.assistantSetupRetries != nil {
-			s.assistantSetupRetries.Close()
-		}
 		if s.blueprintReintake != nil {
 			s.blueprintReintake.Stop()
-		}
-		if s.fileJanitorAutomation != nil {
-			s.fileJanitorAutomation.Stop()
 		}
 		if s.Workflow != nil {
 			s.Workflow.Shutdown()
@@ -712,7 +702,6 @@ type workspacePageIdentity struct {
 	ProjectListEntry     bool
 	ManagerSetupRequired bool
 	GroupManagerSetup    bool
-	HasFilingManagement  bool
 }
 
 // resolveWorkspacePageIdentity resolves only the canonical browser slug. It
@@ -738,7 +727,6 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetupForVisit(ws)
 		identity.GroupManagerSetup = identity.ManagerSetupRequired && ws.Kind == "group"
 		// A missing Manager must never prevent stopping existing monitoring.
-		identity.HasFilingManagement = ws.HasInstalledCapability(workspace.CapabilityFileJanitor) && !ws.CapabilityWasRemoved(workspace.CapabilityFileJanitor)
 		identity.FileTree = s.Handlers.Session.HomeDeclaresFileTree(ws)
 	}
 	if s.Handlers != nil {
@@ -820,7 +808,6 @@ func (s *Server) handleWorkspacesRoutes(w http.ResponseWriter, r *http.Request) 
 		data.Extra["WorkspaceSlug"] = workspaceSlug
 		data.Extra["ManagerSetupRequired"] = true
 		data.Extra["GroupManagerSetup"] = identity.GroupManagerSetup
-		data.Extra["HasFilingManagement"] = identity.HasFilingManagement
 		s.renderAndWritePage(w, "workspace-detail", data)
 		return
 	}

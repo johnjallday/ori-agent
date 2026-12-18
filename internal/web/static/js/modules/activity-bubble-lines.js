@@ -32,8 +32,7 @@
 
   var STARTED_LINES = {
     task: 'On it.',
-    daily_brief: 'Preparing today’s brief…',
-    file_janitor: 'Sorting through the folder…'
+    daily_brief: 'Preparing today’s brief…'
   };
 
   /** The tool name as a label: underscores become spaces, cut to 28 characters. */
@@ -85,7 +84,6 @@
         return 'Back to it.';
       case 'finished':
         if (ev.outcome === 'succeeded' || ev.outcome === 'partial') {
-          if (kind === 'file_janitor' && Number(ev.count) === 0) return 'Nothing to tidy.';
           return 'Done.';
         }
         if (ev.outcome === 'failed' || ev.outcome === 'timeout') return 'This one didn’t work out.';

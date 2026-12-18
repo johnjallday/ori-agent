@@ -402,6 +402,8 @@ func (s *SyncStore) save(ws *Workspace) error {
 		// canonical workspace.json should refill it.
 		if portableWorkspaceStateMissing(ws) && diskBefore != nil {
 			restorePortableWorkspaceState(ws, diskBefore)
+		} else {
+			ws.RetireFilingFrom(diskBefore)
 		}
 		if err := s.fileSync.saveFenced(ws, fence); err != nil {
 			return fmt.Errorf("failed to sync workspace to disk: %w", err)
@@ -472,6 +474,7 @@ func restorePortableWorkspaceState(ws, diskWorkspace *Workspace) {
 	if ws.RuntimeState == nil {
 		ws.RuntimeState = CloneWorkspaceRuntimeState(diskWorkspace.RuntimeState)
 	}
+	ws.RetireFilingFrom(diskWorkspace)
 	if capabilitiesMissing(ws) {
 		ws.InstalledCapabilities = CloneInstalledCapabilities(diskWorkspace.InstalledCapabilities)
 	}
@@ -566,7 +569,20 @@ func cloneToolboxAssignments(assignments []AgentToolboxAssignment) []AgentToolbo
 
 // Get retrieves a workspace from the primary store.
 func (s *SyncStore) Get(id string) (*Workspace, error) {
-	return s.primary.Get(id)
+	ws, err := s.primary.Get(id)
+	s.projectRetiredGrants(ws)
+	return ws, err
+}
+
+// Use the already-admitted metadata, not a second workspace/history read per
+// scheduler row. A partial primary must not serve an old grant before a save.
+func (s *SyncStore) projectRetiredGrants(ws *Workspace) {
+	if s.fileSync == nil || ws == nil {
+		return
+	}
+	s.fileSync.mu.RLock()
+	defer s.fileSync.mu.RUnlock()
+	ws.RetireFilingFrom(s.fileSync.cache[ws.ID])
 }
 
 // ResolveSlug delegates to the primary store because it includes DB-only
@@ -576,7 +592,9 @@ func (s *SyncStore) ResolveSlug(slug string) (*Workspace, error) {
 	if !ok {
 		return nil, ErrWorkspaceSlugNotFound
 	}
-	return resolver.ResolveSlug(slug)
+	ws, err := resolver.ResolveSlug(slug)
+	s.projectRetiredGrants(ws)
+	return ws, err
 }
 
 // List returns all workspace IDs from the primary store.
@@ -698,7 +716,11 @@ func storeContainsProtectedAssistantProgram(store Store, rootID string) (bool, e
 
 // ListActive returns all active workspaces from the primary store.
 func (s *SyncStore) ListActive() ([]*Workspace, error) {
-	return s.primary.ListActive()
+	rows, err := s.primary.ListActive()
+	for _, ws := range rows {
+		s.projectRetiredGrants(ws)
+	}
+	return rows, err
 }
 
 // ListActiveForScheduling returns active workspaces for the scheduler, delegating
@@ -706,9 +728,13 @@ func (s *SyncStore) ListActive() ([]*Workspace, error) {
 // falling back to the full ListActive otherwise.
 func (s *SyncStore) ListActiveForScheduling() ([]*Workspace, error) {
 	if sl, ok := s.primary.(schedulingLister); ok {
-		return sl.ListActiveForScheduling()
+		rows, err := sl.ListActiveForScheduling()
+		for _, ws := range rows {
+			s.projectRetiredGrants(ws)
+		}
+		return rows, err
 	}
-	return s.primary.ListActive()
+	return s.ListActive()
 }
 
 // GetFilesPath returns the files path from the FileStore so uploads
@@ -772,7 +798,7 @@ func (s *SyncStore) Update(wsID string, fn func(*Workspace) error) error {
 	unlock := s.Lock(wsID)
 	defer unlock()
 
-	ws, err := s.primary.Get(wsID)
+	ws, err := s.Get(wsID)
 	if err != nil {
 		return err
 	}

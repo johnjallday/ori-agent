@@ -564,29 +564,7 @@ a setup from before), then the project question.
    behind **Set up your notes** ("After you set up your notes"), and left out of
    the Quests list (cannot apply, never failed or skipped) for a user who declined
    the ask or connected a vault Ori does not write to.
-2. **Downloads teaches Ori.** After the user approves files for filing, the
-   `approved_files` producer reads the File Janitor action journal's file *names*
-   (the base name without its extension, for moves that are approved, applied and
-   not undone, through the same gate as the filing-preference suggestions). A
-   company or person whose name recurs in at least two of those names becomes one
-   reviewable learning: "You deal with Acme (seen in 2 files you filed)." A name is
-   a run of capitalised words joined by exactly one space, underscore or hyphen;
-   digits never reach a learning, every line passes
-   `sensitive.ContainsSecretLikeText`, and no file is opened. Learnings live in
-   the `setup_batch` pool of reviewed knowledge (12 pending, no daily limit), so
-   they neither use up nor wait behind the shared suggestions' 6 pending and 3 a
-   day. Their evidence is `<workspaceId>:<actionId>`, the count follows the
-   journal as more files are filed, and a rejected one is not proposed again. The
-   first-batch report gains "I learned N things from this folder; approve them
-   and they go into your notes." with **Review what Ori learned**, which
-   opens a card listing these and the Janitor's filing preferences
-   (`GET /api/personal-assistant/setup-learning`; `POST …/setup-learning/dismiss
-   {request_id}` turns the rest away for good). Approving or rejecting is the
-   Profile page's own `POST /api/personal-assistant/knowledge/{id}/approve|reject
-   {version, request_id}`: nothing is a fact until the user says so. An approved
-   person then reaches the notes the ordinary way, as `People/<Name>.md`, through
-   the sync.
-3. **The current project.** Since Issue 776 a new setup asks this first, in the
+2. **The current project.** Since Issue 776 a new setup asks this first, in the
    setup turn, and records it answered or skipped ("Setting one up"); the drawer
    asks it again only on request (the checklist's **Tell Ori your project** and
    the **Give Ori a project** mission, `/?quest=second-brain-project`). For a setup
@@ -610,7 +588,7 @@ a setup from before), then the project question.
    (`fill_in.project_ask: skipped`); the question never returns to the drawer and
    stays on the Profile page. Answering writes only where the setup allows project
    notes, and never over a README the user already has.
-4. **The week.** Seven local days after `connected_at`, Today's Done section shows
+3. **The week.** Seven local days after `connected_at`, Today's Done section shows
    one row, kind `second_brain_week`: "This week your notes gained 4 facts,
    2 people, 1 project and 5 captures.", linking to the Notes station, with
    **Dismiss**. The counts are the ledger's notes by kind (people, projects,

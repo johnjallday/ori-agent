@@ -7,7 +7,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -35,13 +34,12 @@ type WelcomeSource struct {
 }
 
 type Summary struct {
-	version     int64                    // internal fence for a bounded aggregate's final authority read
-	WorkspaceID string                   `json:"workspace_id"`
-	FolderSlug  string                   `json:"folder_slug"`
-	Name        string                   `json:"name"`
-	ObservedAt  time.Time                `json:"observed_at"`
-	Welcome     WelcomeSource            `json:"welcome"`
-	Review      filejanitor.FilingReview `json:"review"`
+	version     int64         // internal fence for a bounded aggregate's final authority read
+	WorkspaceID string        `json:"workspace_id"`
+	FolderSlug  string        `json:"folder_slug"`
+	Name        string        `json:"name"`
+	ObservedAt  time.Time     `json:"observed_at"`
+	Welcome     WelcomeSource `json:"welcome"`
 }
 
 func safeLabel(value string, limit int) string {
@@ -84,7 +82,7 @@ func (s *Service) summary(ctx context.Context, owner, id string, retried bool) (
 	}
 	version := ws.Version
 	out := Summary{version: version, WorkspaceID: ws.ID, FolderSlug: ws.FolderSlug, Name: safeLabel(ws.Name, 120), ObservedAt: time.Now().UTC(),
-		Welcome: WelcomeSource{State: "not_applicable"}, Review: filejanitor.FilingReview{State: "not_applicable"}}
+		Welcome: WelcomeSource{State: "not_applicable"}}
 	if scope, eligible := Scope(ws, owner); eligible {
 		out.Welcome.AgentInstanceID, out.Welcome.AgentName = scope.AgentInstanceID, safeLabel(scope.AgentName, 100)
 		delivery, err := s.store.ReadWelcome(ctx, scope)
@@ -93,14 +91,6 @@ func (s *Service) summary(ctx context.Context, owner, id string, retried bool) (
 		} else {
 			out.Welcome.State = StateReady
 			out.Welcome.WelcomeDelivery = &delivery
-		}
-	}
-	if s.reviews != nil {
-		review, err := s.reviews.ReadFilingReview(ctx, owner, id)
-		if err != nil {
-			out.Review = filejanitor.FilingReview{State: StateUnavailable}
-		} else {
-			out.Review = review
 		}
 	}
 	// A transfer/deletion while another source is read cannot lend the first

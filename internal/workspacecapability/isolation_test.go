@@ -25,14 +25,14 @@ func TestCatalog_SurvivesARuntimeThatCannotReportStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
-	if err := registry.BindRuntime(workspace.CapabilityFileJanitor,
+	if err := registry.BindRuntime(workspace.CapabilityBackupRecovery,
 		brokenRuntime{err: errors.New("state file is unreadable")}); err != nil {
 		t.Fatalf("BindRuntime: %v", err)
 	}
 
-	ws := &workspace.Workspace{ID: "ws-1"}
+	ws := &workspace.Workspace{ID: "ws-1", Status: workspace.StatusActive}
 	if _, err := ws.AddInstalledCapability(workspace.InstalledCapability{
-		ID: workspace.CapabilityFileJanitor, Version: 1,
+		ID: workspace.CapabilityBackupRecovery, Version: 1,
 		InstalledAt: time.Now(), Source: workspace.InstallSourceInPlace,
 	}); err != nil {
 		t.Fatalf("AddInstalledCapability: %v", err)
@@ -70,7 +70,7 @@ func TestCatalog_ReportsAnUnknownCapabilityAsUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
-	ws := &workspace.Workspace{ID: "ws-1"}
+	ws := &workspace.Workspace{ID: "ws-1", Status: workspace.StatusActive}
 	ws.SetInstalledCapabilities([]workspace.InstalledCapability{{
 		ID: "some-future-capability", Version: 1,
 		InstalledAt: time.Now(), Source: workspace.InstallSourceInPlace,
@@ -102,9 +102,6 @@ func TestCatalog_ReportsAnUnknownCapabilityAsUnavailable(t *testing.T) {
 	if unknown.Definition.Setup.AdapterID != "" {
 		t.Error("an unavailable capability must name no setup adapter")
 	}
-	if unknown.Definition.Companion != nil {
-		t.Error("an unavailable capability must not offer a companion")
-	}
 }
 
 // A capability that cannot be resolved must still be removable. Otherwise a
@@ -115,7 +112,7 @@ func TestUnavailableCapability_IsStillRemovable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}
-	ws := &workspace.Workspace{ID: "ws-1"}
+	ws := &workspace.Workspace{ID: "ws-1", Status: workspace.StatusActive}
 	ws.SetInstalledCapabilities([]workspace.InstalledCapability{{
 		ID: "some-future-capability", Version: 1,
 		InstalledAt: time.Now(), Source: workspace.InstallSourceInPlace,
@@ -123,7 +120,7 @@ func TestUnavailableCapability_IsStillRemovable(t *testing.T) {
 	store := newMemStore(ws)
 	service := NewService(registry, store)
 
-	result, err := service.Remove("ws-1", "some-future-capability", RemoveOptions{})
+	result, err := service.Remove("ws-1", "some-future-capability")
 	if err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
@@ -133,17 +130,17 @@ func TestUnavailableCapability_IsStillRemovable(t *testing.T) {
 }
 
 // The install limit is per capability, so a second capability is unaffected by
-// File Janitor's. This is the isolation that keeps one capability's rules from
+// Backup & Recovery's. This is the isolation that keeps one capability's rules from
 // becoming everyone's.
 func TestInstallLimit_IsScopedToOneCapability(t *testing.T) {
 	registry := installableFixture(t)
-	ws := &workspace.Workspace{ID: "ws-1"}
+	ws := &workspace.Workspace{ID: "ws-1", Status: workspace.StatusActive}
 	store := newMemStore(ws)
 	service := NewService(registry, store)
 
 	if _, err := service.Install(InstallRequest{
 		WorkspaceID:  "ws-1",
-		CapabilityID: workspace.CapabilityFileJanitor,
+		CapabilityID: workspace.CapabilityBackupRecovery,
 		Source:       workspace.InstallSourceInPlace,
 	}); err != nil {
 		t.Fatalf("first install: %v", err)
@@ -153,7 +150,7 @@ func TestInstallLimit_IsScopedToOneCapability(t *testing.T) {
 	// user pressing Install twice has done nothing wrong (FR-9).
 	result, err := service.Install(InstallRequest{
 		WorkspaceID:  "ws-1",
-		CapabilityID: workspace.CapabilityFileJanitor,
+		CapabilityID: workspace.CapabilityBackupRecovery,
 		Source:       workspace.InstallSourceInPlace,
 	})
 	if err != nil {

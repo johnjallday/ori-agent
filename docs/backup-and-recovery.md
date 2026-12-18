@@ -19,7 +19,6 @@ files stay in the external folder you selected. Backing up or syncing the Ori
 sidecar covers **that state only**, not the anchor's files. Protect the external
 folder independently with your backup application. A copied sidecar may require
 Relink on the destination machine; it does not restore a missing anchor.
-Filing is not a backup.
 
 ## Supported integrations
 
@@ -67,7 +66,7 @@ see", naming up to three workspaces. **Check protection** opens the **Protect
 your folders** chooser when no Backup & Recovery workspace exists, otherwise
 the owning console's Overview at its coverage section. **Not now** hides the
 line; it returns once, when five project folders are uncovered, and a second
-"Not now" is final. Downloads, Filing folders, a workspace's own Ori
+"Not now" is final. Downloads, a workspace's own Ori
 folder and folders Ori only scanned never count.
 
 The chooser lists **Time Machine (built into this Mac)** first on a Mac, then
@@ -90,41 +89,6 @@ is computed from stored evidence only and never checks a drive.
 A fed **Documents** folder shows this same stored sentence and protection link
 on its folder report. Showing the report makes no new backup check. Existing
 managed folders remain outside the general adopted-folder count.
-
-## Optional protection advice for existing installations
-
-Filing review has its own **Check protection** note for the exact folder
-approved in that workspace. It uses saved settings and backup evidence, not the
-workspace's Ori storage folder. **Covered**, **configured without an observed
-completion**, **unknown**, and **unavailable** are different states. Observation
-time is when metadata was read; completion time is when a backup finished. None
-of these claims that today's files are recoverable. The fact reader performs no
-live folder, drive, provider or credential check.
-
-This note is confined to [saved review management](file-curator-guidance.md).
-It is not a chat instruction, a Home recommendation or a goal prerequisite.
-
-**Not now** keeps manual filing usable. It remembers dismissal in this browser
-for the owner/workspace/folder generation, not per batch; a passive link remains.
-A relinked folder may prompt again. If browser storage is blocked, dismissal is
-page-only and says so. This is separate from Today's adopted-folder policy above:
-Filing folders still do not enter that generic coverage count.
-
-**Check protection** opens the existing chooser or an owned, in-scope Backup &
-Recovery console. It does not create a workspace, approve metadata access or run
-a backup. Explicit creation and provider approval remain separate controls.
-**Return to filing review** reloads the original batch and current category
-choices, retains eligible move/Trash selections, and explains dropped or stale
-choices. A new preview and fresh confirmation—including Trash acknowledgement—are
-always required. Ordinary Filing close/reopen is unchanged.
-
-Same-page return uses memory. Cross-page return uses one same-tab browser record,
-expiring after 30 minutes and limited to 64 KiB. It contains opaque IDs and review
-choices only: no names, paths, categories, file contents, passwords or approval
-tokens. Starting another trip supersedes it. Blocked/oversized storage keeps review
-in place rather than silently losing choices; open backup separately if needed.
-Changed folder, batch, ownership or access can make restoration unavailable.
-Neither a return record nor its correlation nonce grants filing authority.
 
 ## Set up Time Machine in Ori
 

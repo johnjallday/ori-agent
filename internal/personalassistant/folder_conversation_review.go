@@ -354,9 +354,7 @@ func (s *FolderObservationService) prepareReviewOffer(ctx context.Context, held 
 	// the user to choose it explicitly, with the same canonical Home checks.
 	tombstoned := func(c folderdigest.Candidate) bool { return doc.Tombstoned(FolderKey(c.Path)) }
 	verdict := folderdigest.Exclude(held.result, now, tombstoned)
-	// The root of an inbox folder is reviewed as the host's File Janitor setup.
-	// A build keeps its own reviewed janitor consent, and a supporting link is
-	// not a setup.
+	// A Manager hire reviews the root. Builds and supporting links are separate.
 	// A folder that holds a project beside loose files has two hires: the host
 	// chooses which leads from the digest, and the root's review is the tidy.
 	lead, mixed := folderdigest.MixedHireLead(held.result, now, tombstoned)
@@ -541,7 +539,7 @@ func (s *FolderObservationService) reviewOption(ctx context.Context, held heldFo
 			unavailable(FolderAvailabilityPlanUnavailable)
 		}
 	case isInbox:
-		// An inbox folder's File Janitor setup is reviewed on its hire card.
+		// Review the folder Manager on the hire card.
 		option.WorkspaceType = inbox.Builtin.Workspace
 		if view.Plan == nil {
 			unavailable(view.Availability)
@@ -609,8 +607,7 @@ func (s *FolderObservationService) HireCandidate(ctx context.Context, target fol
 	// A recognized integration can explain its prerequisites before it has a
 	// complete plan. Opening that canonical review is observational, not a
 	// confirmation. Software keeps its existing eligibility rules.
-	// An inbox folder's card says why it cannot be hired for (already tidied,
-	// or a root File Janitor refuses), so it opens even then.
+	// Even an unavailable inbox card explains an owned or protected root.
 	if option.Presentation != nil && option.Presentation.State == "unavailable" && recognition.IntegrationKey == "" &&
 		recognition.Shape != string(folderdigest.ShapeInbox) {
 		return FolderHireCandidate{}

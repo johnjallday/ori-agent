@@ -15,7 +15,7 @@ func legacyWorkspace(templateID string) *workspace.Workspace {
 	ws.ID = "ws-1"
 	ws.SetTemplateProvenance(&workspace.TemplateProvenance{
 		TemplateID:   templateID,
-		TemplateName: "Downloads Janitor",
+		TemplateName: "Example Inbox",
 		Builtin:      true,
 		Version:      1,
 	})
@@ -30,11 +30,11 @@ func legacyWorkspace(templateID string) *workspace.Workspace {
 func migrationWizard() *workspace.SetupWizard {
 	return &workspace.SetupWizard{
 		Version: workspace.SetupWizardSchemaVersion,
-		Title:   "Set up Downloads Janitor",
+		Title:   "Set up Example Inbox",
 		Steps: []workspace.SetupWizardStep{
-			{ID: "folder", Kind: workspace.SetupStepKindDirectory, RequirementKey: "downloads-root", Required: true, Adapter: "downloads_janitor"},
-			{ID: "automation", Kind: workspace.SetupStepKindAutomationReview, RequirementKey: "downloads-root", Required: true, Adapter: "downloads_janitor"},
-			{ID: "summary", Kind: workspace.SetupStepKindSummary, Required: false, Adapter: "downloads_janitor"},
+			{ID: "folder", Kind: workspace.SetupStepKindDirectory, RequirementKey: "downloads-root", Required: true, Adapter: "example_inbox"},
+			{ID: "automation", Kind: workspace.SetupStepKindAutomationReview, RequirementKey: "downloads-root", Required: true, Adapter: "example_inbox"},
+			{ID: "summary", Kind: workspace.SetupStepKindSummary, Required: false, Adapter: "example_inbox"},
 		},
 	}
 }
@@ -47,7 +47,7 @@ func blueprintLibrary(id string) BlueprintLookup {
 		}
 		return Blueprint{
 			ID:      id,
-			Name:    "Downloads Janitor",
+			Name:    "Example Inbox",
 			Version: 2,
 			Wizard:  migrationWizard(),
 			DirectoryRequirements: []workspace.DirectoryRequirement{
@@ -80,9 +80,9 @@ func migrationService(t *testing.T, ws *workspace.Workspace, lookup BlueprintLoo
 // an existing workspace gains the wizard its blueprint has since declared, from
 // one snapshot, and looking again changes nothing.
 func TestMigration_BackfillsOnFirstLookAndOnlyOnce(t *testing.T) {
-	service, store := migrationService(t, legacyWorkspace("downloads-janitor"),
-		blueprintLibrary("downloads-janitor"),
-		&fakeAdapter{id: "downloads_janitor"})
+	service, store := migrationService(t, legacyWorkspace("example-inbox"),
+		blueprintLibrary("example-inbox"),
+		&fakeAdapter{id: "example_inbox"})
 
 	status, err := service.Status(context.Background(), "ws-1")
 	if err != nil {
@@ -91,7 +91,7 @@ func TestMigration_BackfillsOnFirstLookAndOnlyOnce(t *testing.T) {
 	if !status.Applicable {
 		t.Fatalf("the workspace did not gain its blueprint's wizard: %+v", status)
 	}
-	if status.BlueprintID != "downloads-janitor" || len(status.Steps) != 3 {
+	if status.BlueprintID != "example-inbox" || len(status.Steps) != 3 {
 		t.Fatalf("unexpected migrated wizard: %+v", status)
 	}
 	// The requirement its steps reference came along, or the steps would not
@@ -125,9 +125,9 @@ func TestMigration_BackfillsOnFirstLookAndOnlyOnce(t *testing.T) {
 // just created and one they have had for months. The second is in the middle of
 // being used; setup arriving as a modal over it is an ambush.
 func TestMigration_NeverAutoOpens(t *testing.T) {
-	service, _ := migrationService(t, legacyWorkspace("downloads-janitor"),
-		blueprintLibrary("downloads-janitor"),
-		&fakeAdapter{id: "downloads_janitor"})
+	service, _ := migrationService(t, legacyWorkspace("example-inbox"),
+		blueprintLibrary("example-inbox"),
+		&fakeAdapter{id: "example_inbox"})
 
 	status, err := service.Status(context.Background(), "ws-1")
 	if err != nil {
@@ -151,9 +151,9 @@ func TestMigration_NeverAutoOpens(t *testing.T) {
 // — and must not have their setup help task reopened.
 func TestMigration_HealthyWorkspaceIsReadyWithoutBeingAsked(t *testing.T) {
 	completions := 0
-	service, store := migrationService(t, legacyWorkspace("downloads-janitor"),
-		blueprintLibrary("downloads-janitor"),
-		&fakeAdapter{id: "downloads_janitor", ready: true})
+	service, store := migrationService(t, legacyWorkspace("example-inbox"),
+		blueprintLibrary("example-inbox"),
+		&fakeAdapter{id: "example_inbox", ready: true})
 	service.SetCompletionHook(func(context.Context, string) { completions++ })
 
 	status, err := service.Status(context.Background(), "ws-1")
@@ -221,9 +221,9 @@ func TestMigration_BrokenSetupAsksForRepairNotSetup(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			adapter := &categoryAdapter{id: "downloads_janitor", category: tc.category}
-			service, _ := migrationService(t, legacyWorkspace("downloads-janitor"),
-				blueprintLibrary("downloads-janitor"), adapter)
+			adapter := &categoryAdapter{id: "example_inbox", category: tc.category}
+			service, _ := migrationService(t, legacyWorkspace("example-inbox"),
+				blueprintLibrary("example-inbox"), adapter)
 
 			status, err := service.Status(context.Background(), "ws-1")
 			if err != nil {
@@ -254,7 +254,7 @@ func TestMigration_LeavesEverythingElseAlone(t *testing.T) {
 		{
 			name: "a plain workspace the user made themselves",
 			workspace: func() *workspace.Workspace {
-				ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Downloads Janitor"})
+				ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Example Inbox"})
 				ws.ID = "ws-1"
 				return ws
 			},
@@ -277,8 +277,8 @@ func TestMigration_LeavesEverythingElseAlone(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ws := tc.workspace()
-			service, store := migrationService(t, ws, blueprintLibrary("downloads-janitor"),
-				&fakeAdapter{id: "downloads_janitor"})
+			service, store := migrationService(t, ws, blueprintLibrary("example-inbox"),
+				&fakeAdapter{id: "example_inbox"})
 
 			status, err := service.Status(context.Background(), "ws-1")
 			if err != nil {
@@ -299,7 +299,7 @@ func TestMigration_LeavesEverythingElseAlone(t *testing.T) {
 // has already answered, and re-pointing requirements their existing setup was
 // done against.
 func TestMigration_NeverReplacesWhatTheWorkspaceAlreadyRecorded(t *testing.T) {
-	ws := legacyWorkspace("downloads-janitor")
+	ws := legacyWorkspace("example-inbox")
 	provenance := ws.GetTemplateProvenance()
 	provenance.SetupWizard = migrationWizard()
 	provenance.DirectoryRequirements = []workspace.DirectoryRequirement{
@@ -314,8 +314,8 @@ func TestMigration_NeverReplacesWhatTheWorkspaceAlreadyRecorded(t *testing.T) {
 		},
 	})
 
-	service, store := migrationService(t, ws, blueprintLibrary("downloads-janitor"),
-		&fakeAdapter{id: "downloads_janitor"})
+	service, store := migrationService(t, ws, blueprintLibrary("example-inbox"),
+		&fakeAdapter{id: "example_inbox"})
 	if _, err := service.Status(context.Background(), "ws-1"); err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -341,13 +341,13 @@ func TestMigration_NeverReplacesWhatTheWorkspaceAlreadyRecorded(t *testing.T) {
 // what it was. Nothing was chosen, installed, granted, registered, or seeded,
 // because a migration that could do any of those would have to write it here.
 func TestMigration_TouchesOnlyTheSnapshotAndItsMarker(t *testing.T) {
-	ws := legacyWorkspace("downloads-janitor")
+	ws := legacyWorkspace("example-inbox")
 	ws.Description = "Kept"
 	ws.Tags = []string{"tidy"}
 	before := cloneWorkspace(ws)
 
-	service, store := migrationService(t, ws, blueprintLibrary("downloads-janitor"),
-		&fakeAdapter{id: "downloads_janitor"})
+	service, store := migrationService(t, ws, blueprintLibrary("example-inbox"),
+		&fakeAdapter{id: "example_inbox"})
 	if _, err := service.Status(context.Background(), "ws-1"); err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -384,9 +384,9 @@ func TestMigration_TouchesOnlyTheSnapshotAndItsMarker(t *testing.T) {
 // TestMigration_EvaluatesWithoutMutating pins that the first look at a migrated
 // workspace asks its adapters what is true and never tells them to do anything.
 func TestMigration_EvaluatesWithoutMutating(t *testing.T) {
-	adapter := &fakeAdapter{id: "downloads_janitor"}
-	service, _ := migrationService(t, legacyWorkspace("downloads-janitor"),
-		blueprintLibrary("downloads-janitor"), adapter)
+	adapter := &fakeAdapter{id: "example_inbox"}
+	service, _ := migrationService(t, legacyWorkspace("example-inbox"),
+		blueprintLibrary("example-inbox"), adapter)
 
 	if _, err := service.Status(context.Background(), "ws-1"); err != nil {
 		t.Fatalf("Status: %v", err)
@@ -404,9 +404,9 @@ func TestMigration_EvaluatesWithoutMutating(t *testing.T) {
 // workspace.json-only fields missing. A backfill written into that copy and then
 // re-hydrated from the stale record would vanish on the next read.
 func TestMigration_StaleWriteCannotLoseTheSnapshot(t *testing.T) {
-	service, store := migrationService(t, legacyWorkspace("downloads-janitor"),
-		blueprintLibrary("downloads-janitor"),
-		&fakeAdapter{id: "downloads_janitor", ready: true})
+	service, store := migrationService(t, legacyWorkspace("example-inbox"),
+		blueprintLibrary("example-inbox"),
+		&fakeAdapter{id: "example_inbox", ready: true})
 
 	if _, err := service.Status(context.Background(), "ws-1"); err != nil {
 		t.Fatalf("Status: %v", err)
@@ -428,7 +428,7 @@ func TestMigration_StaleWriteCannotLoseTheSnapshot(t *testing.T) {
 func TestMigration_BlueprintWithoutAWizardChangesNothing(t *testing.T) {
 	service, store := migrationService(t, legacyWorkspace("some-other-blueprint"),
 		func(string) (Blueprint, bool) { return Blueprint{}, false },
-		&fakeAdapter{id: "downloads_janitor"})
+		&fakeAdapter{id: "example_inbox"})
 
 	status, err := service.Status(context.Background(), "ws-1")
 	if err != nil {
@@ -446,9 +446,9 @@ func TestMigration_BlueprintWithoutAWizardChangesNothing(t *testing.T) {
 // migrated marker is what keeps the dialog from auto-opening, so a later write
 // must not drop it.
 func TestMigration_MarkerSurvivesLaterProgress(t *testing.T) {
-	adapter := &fakeAdapter{id: "downloads_janitor"}
-	service, store := migrationService(t, legacyWorkspace("downloads-janitor"),
-		blueprintLibrary("downloads-janitor"), adapter)
+	adapter := &fakeAdapter{id: "example_inbox"}
+	service, store := migrationService(t, legacyWorkspace("example-inbox"),
+		blueprintLibrary("example-inbox"), adapter)
 
 	if _, err := service.Status(context.Background(), "ws-1"); err != nil {
 		t.Fatalf("Status: %v", err)

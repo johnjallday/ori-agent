@@ -4,9 +4,7 @@ import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  utimesSync,
   writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
@@ -41,7 +39,7 @@ async function capture(page: Page, name: string) {
   await page.screenshot({ path: join(dir, name), fullPage: true });
 }
 
-test('Updates restart: unread, exact seen after a lost response, and saved filing survive a new server process', async ({
+test('Updates restart: unread and exact seen after a lost response survive a new server process', async ({
   page,
   request,
   baseURL
@@ -80,7 +78,7 @@ test('Updates restart: unread, exact seen after a lost response, and saved filin
     const unread = (
       await ok(
         await request.post('/api/workspaces', {
-          data: { name: 'Restart · Unread filing', entry_agent_name: LEAD_AGENT }
+          data: { name: 'Restart · Unread', entry_agent_name: LEAD_AGENT }
         })
       )
     ).folder;
@@ -156,55 +154,21 @@ test('Updates restart: unread, exact seen after a lost response, and saved filin
       return record;
     });
 
-    // Save readiness last, then stop the host. Startup can recover the existing
-    // eligible assessment if the ordinary periodic recovery has not run yet.
-    await ok(
-      await request.post(`/api/workspaces/${unread.id}/capabilities/file-janitor/install`, {
-        data: { source: 'in-place' }
-      })
-    );
-    await ok(
-      await request.post(`/api/workspaces/${unread.id}/capabilities/file-janitor/companion`, {
-        data: {
-          agent_instance_id: unread.agent_instances.find(
-            (agent: { name: string }) => agent.name === LEAD_AGENT
-          ).id
-        }
-      })
-    );
-    const root = mkdtempSync(join(sandbox, 'restart-inbox-'));
-    for (const name of ['report.pdf', 'uncertain.qqq']) {
-      writeFileSync(join(root, name), 'synthetic restart fixture', { mode: 0o600 });
-      const old = new Date(Date.now() - 3_600_000);
-      utimesSync(join(root, name), old, old);
-    }
-    await ok(
-      await request.post(`/api/workspaces/${unread.id}/file-janitor/setup`, {
-        data: { path: root, paused: true }
-      })
-    );
-    await ok(await request.post(`/api/workspaces/${unread.id}/file-janitor/scan`, { data: {} }));
     const unreadSummary = await updates(request, unread.id);
     expect(unreadSummary.welcome.unread_count).toBeGreaterThan(0);
-    expect(unreadSummary.review.pending_count).toBe(2);
     const unreadMessages = (await savedSession(request, unreadSummary.welcome.session_id)).messages;
-    const batches = await ok(
-      await request.get(`/api/workspaces/${unread.id}/file-janitor/batches`)
-    );
     writeFileSync(
       statePath,
       JSON.stringify({
         pid,
         unread,
         seen,
-        root,
         unreadSummary,
         seenSummary,
         unreadMessages,
         seenMessages,
         deleted,
         legacy,
-        batches,
         modelCalls: modelCalls(),
         lost
       }),
@@ -218,16 +182,10 @@ test('Updates restart: unread, exact seen after a lost response, and saved filin
     expect(
       (await ok(await request.get(`/api/sessions?folder_id=${before.deleted.id}`))).sessions
     ).toHaveLength(0);
-    await expect
-      .poll(async () => (await updates(request, before.unread.id)).welcome.messages.length, {
-        timeout: 45_000
-      })
-      .toBe(2);
     const unread = await updates(request, before.unread.id);
     const seen = await updates(request, before.seen.id);
     expect(unread.welcome.session_id).toBe(before.unreadSummary.welcome.session_id);
-    expect(unread.welcome.unread_count).toBe(2);
-    expect(unread.review.pending_count).toBe(2);
+    expect(unread.welcome.unread_count).toBe(before.unreadSummary.welcome.unread_count);
     expect(unread.welcome.messages.slice(0, before.unreadSummary.welcome.messages.length)).toEqual(
       before.unreadSummary.welcome.messages
     );
@@ -236,24 +194,17 @@ test('Updates restart: unread, exact seen after a lost response, and saved filin
       before.seenMessages
     );
     const recovered = (await savedSession(request, unread.welcome.session_id)).messages;
-    expect(recovered).toHaveLength(2);
+    expect(recovered).toHaveLength(before.unreadMessages.length);
     expect(recovered.slice(0, before.unreadMessages.length)).toEqual(before.unreadMessages);
-    expect(recovered[1].content).toContain('2 files ready for review');
-    expect(
-      await ok(await request.get(`/api/workspaces/${before.unread.id}/file-janitor/batches`))
-    ).toEqual(before.batches);
     for (const ws of [before.unread, before.seen])
       expect(
         (await ok(await request.get(`/api/sessions?folder_id=${ws.id}`))).sessions
       ).toHaveLength(1);
-    for (const name of ['report.pdf', 'uncertain.qqq'])
-      expect(readFileSync(join(before.root, name), 'utf8')).toBe('synthetic restart fixture');
     await page.goto(`/workspaces/${before.unread.folder_slug}`);
     await page.locator('[data-cmd-view-mode="details"]').click();
-    await expect(page.locator('#fileJanitorMount')).toContainText('2 files waiting for review');
     await expect(page.locator('#personalAssistantUnread')).toBeVisible();
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
-    await capture(page, 'after-restart-quiet-unread-and-filing.png');
+    await capture(page, 'after-restart-quiet-unread.png');
     await page.reload();
     expect((await updates(request, before.unread.id)).welcome).toEqual(unread.welcome);
     expect(modelCalls()).toBe(before.modelCalls);
@@ -297,8 +248,6 @@ test('Updates restart: unread, exact seen after a lost response, and saved filin
       lost_seen_responses: before.lost,
       seen_survived: true,
       deleted_history_not_resurrected: true,
-      batch_unchanged: true,
-      file_bytes_unchanged: true,
       navigation_execution: execution,
       provider_calls_before: before.modelCalls,
       provider_calls_after: modelCalls()

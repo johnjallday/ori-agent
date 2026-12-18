@@ -514,7 +514,7 @@ func TestSyncStore_SavePreservesInstalledCapabilitiesFromStalePrimaryWorkspace(t
 		t.Fatal(err)
 	}
 	if _, err := canonicalWorkspace.AddInstalledCapability(InstalledCapability{
-		ID:          CapabilityFileJanitor,
+		ID:          CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Now(),
 		Source:      InstallSourceInPlace,
@@ -529,7 +529,7 @@ func TestSyncStore_SavePreservesInstalledCapabilitiesFromStalePrimaryWorkspace(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if staleWorkspace.HasInstalledCapability(CapabilityFileJanitor) {
+	if staleWorkspace.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatal("precondition: the stale copy should carry no capability install")
 	}
 	staleWorkspace.Tasks = append(staleWorkspace.Tasks, Task{ID: "after-install", Status: TaskStatusPending})
@@ -541,7 +541,7 @@ func TestSyncStore_SavePreservesInstalledCapabilitiesFromStalePrimaryWorkspace(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	installed, ok := diskWorkspace.GetInstalledCapability(CapabilityFileJanitor)
+	installed, ok := diskWorkspace.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("capability install was clobbered by an unrelated task update: %+v", diskWorkspace.GetInstalledCapabilities())
 	}
@@ -572,7 +572,7 @@ func TestSyncStore_SaveWritesThroughNewInstalledCapability(t *testing.T) {
 
 	if err := store.Update(ws.ID, func(w *Workspace) error {
 		_, addErr := w.AddInstalledCapability(InstalledCapability{
-			ID:          CapabilityFileJanitor,
+			ID:          CapabilityBackupRecovery,
 			Version:     1,
 			InstalledAt: time.Now(),
 			Source:      InstallSourceBlueprint,
@@ -586,7 +586,7 @@ func TestSyncStore_SaveWritesThroughNewInstalledCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	installed, ok := diskWorkspace.GetInstalledCapability(CapabilityFileJanitor)
+	installed, ok := diskWorkspace.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("install never reached workspace.json: %+v", diskWorkspace.GetInstalledCapabilities())
 	}
@@ -600,7 +600,7 @@ func TestSyncStore_SaveWritesThroughNewInstalledCapability(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !primaryWorkspace.HasInstalledCapability(CapabilityFileJanitor) {
+	if !primaryWorkspace.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatalf("install did not reach the primary store: %+v", primaryWorkspace.GetInstalledCapabilities())
 	}
 }
@@ -628,7 +628,7 @@ func TestSyncStore_SaveWritesThroughDeliberateUninstall(t *testing.T) {
 
 	if err := store.Update(ws.ID, func(w *Workspace) error {
 		_, addErr := w.AddInstalledCapability(InstalledCapability{
-			ID:          CapabilityFileJanitor,
+			ID:          CapabilityBackupRecovery,
 			Version:     1,
 			InstalledAt: time.Now(),
 			Source:      InstallSourceInPlace,
@@ -641,12 +641,12 @@ func TestSyncStore_SaveWritesThroughDeliberateUninstall(t *testing.T) {
 	// Precondition: it really is on disk, so a failed removal would be visible.
 	if diskWorkspace, err := fileSync.Get(ws.ID); err != nil {
 		t.Fatal(err)
-	} else if !diskWorkspace.HasInstalledCapability(CapabilityFileJanitor) {
+	} else if !diskWorkspace.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatal("precondition: install should be on disk before removal")
 	}
 
 	if err := store.Update(ws.ID, func(w *Workspace) error {
-		if !w.RemoveInstalledCapability(CapabilityFileJanitor) {
+		if !w.RemoveInstalledCapability(CapabilityBackupRecovery) {
 			t.Fatal("RemoveInstalledCapability reported no change")
 		}
 		return nil
@@ -658,7 +658,7 @@ func TestSyncStore_SaveWritesThroughDeliberateUninstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diskWorkspace.HasInstalledCapability(CapabilityFileJanitor) {
+	if diskWorkspace.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatalf("uninstall was undone by the stale-write guard: %+v", diskWorkspace.GetInstalledCapabilities())
 	}
 
@@ -666,7 +666,7 @@ func TestSyncStore_SaveWritesThroughDeliberateUninstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if primaryWorkspace.HasInstalledCapability(CapabilityFileJanitor) {
+	if primaryWorkspace.HasInstalledCapability(CapabilityBackupRecovery) {
 		t.Fatalf("uninstall did not reach the primary store: %+v", primaryWorkspace.GetInstalledCapabilities())
 	}
 }
@@ -674,7 +674,7 @@ func TestSyncStore_SaveWritesThroughDeliberateUninstall(t *testing.T) {
 func TestWorkspace_CapabilityEditIntentDoesNotSurviveReload(t *testing.T) {
 	ws := newTestWorkspace("ws-intent", "Intent")
 	if _, err := ws.AddInstalledCapability(InstalledCapability{
-		ID:          CapabilityFileJanitor,
+		ID:          CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Now(),
 		Source:      InstallSourceInPlace,

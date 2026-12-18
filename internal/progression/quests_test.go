@@ -556,8 +556,7 @@ func TestStatus_ResolveOverlaysOnlyWhatItSets(t *testing.T) {
 		TotalTiers: 1,
 	}
 	provided := MissionContext{
-		FocusAreas:  []string{"help_with_email"},
-		FileJanitor: &MissionWorkspace{Slug: "tidy"},
+		FocusAreas: []string{"help_with_email"},
 	}
 	e := New(&fakeStore{}, WithGraph(graph), WithMissionContext(func() MissionContext { return provided }))
 
@@ -572,7 +571,7 @@ func TestStatus_ResolveOverlaysOnlyWhatItSets(t *testing.T) {
 	if second := st.Missions[1]; second.Title != "Keep me" || second.ActionURL != "/keep" || second.InProgress {
 		t.Fatalf("zero presentation changed the quest: %+v", second)
 	}
-	if seen.FileJanitor == nil || seen.FileJanitor.Slug != "tidy" || len(seen.FocusAreas) != 1 {
+	if len(seen.FocusAreas) != 1 {
 		t.Fatalf("Resolve did not receive the provider's context: %+v", seen)
 	}
 	// The resolved copy is the one the tier list shows too.
@@ -594,7 +593,7 @@ func TestStatus_NoProviderResolvesWithZeroContext(t *testing.T) {
 			ID: "m", Tier: 1, Featured: true, Order: 1, Title: "Static",
 			Resolve: func(ctx MissionContext) MissionPresentation {
 				calls++
-				if ctx.FileJanitor != nil || len(ctx.FocusAreas) != 0 {
+				if len(ctx.FocusAreas) != 0 {
 					t.Errorf("zero context expected, got %+v", ctx)
 				}
 				return MissionPresentation{}
@@ -637,23 +636,17 @@ func TestStatus_CallsTheProviderOutsideTheLock(t *testing.T) {
 	}
 }
 
-// Show your assistant a folder has no resolver: the card's Start always opens
-// the chooser, whatever File Janitor workspaces exist. A janitor mid-setup no
-// longer turns the card into "Finish setup".
-func TestShowFolder_PresentsTheSameCardWhateverTheJanitorState(t *testing.T) {
-	for _, janitor := range []*MissionWorkspace{nil, {Slug: "tidy-downloads"}, {Slug: "tidy-downloads", WizardReady: true}} {
-		provider := func() MissionContext { return MissionContext{FileJanitor: janitor} }
-		e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()), WithMissionContext(provider))
-		e.Complete(MeetAssistantQuestID)
-		view := questView(e, ShowFolderQuestID)
-		if view == nil || view.ActionURL != ShowFolderActionURL || view.ActionLabel != "Start" || view.InProgress {
-			t.Fatalf("janitor %+v: card = %+v", janitor, view)
-		}
+func TestShowFolder_AlwaysOpensChooser(t *testing.T) {
+	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
+	e.Complete(MeetAssistantQuestID)
+	view := questView(e, ShowFolderQuestID)
+	if view == nil || view.ActionURL != ShowFolderActionURL || view.ActionLabel != "Start" || view.InProgress {
+		t.Fatalf("card = %+v", view)
 	}
 }
 
 // The mission's grandfathering evidence (FR43): a completed Tidy your
-// Downloads, a ready File Janitor, or a linked outside folder. A Tidy that was
+// Downloads or a linked outside folder. A Tidy that was
 // only skipped is no evidence.
 func TestShowFolder_Satisfied(t *testing.T) {
 	cases := []struct {
@@ -663,7 +656,6 @@ func TestShowFolder_Satisfied(t *testing.T) {
 	}{
 		{"fresh", Snapshot{}, false},
 		{"legacy tidy completed", Snapshot{LegacyTidyCompleted: true}, true},
-		{"file janitor ready", Snapshot{FileJanitorReady: true}, true},
 		{"linked project folder", Snapshot{LinkedProjectWorkspaces: 1}, true},
 		{"project workspaces alone", Snapshot{ProjectWorkspaces: 3}, false},
 	}
@@ -726,7 +718,7 @@ func TestReconcileOnce_GrandfathersNewQuestsSilentlyOnce(t *testing.T) {
 	e := New(store, WithGraph(PersonalAssistantGraph()), WithOnComplete(func(Quest) { fires++ }))
 
 	scans := 0
-	snap := Snapshot{FileJanitorReady: true, HasBriefRevision: true, Workspaces: 4}
+	snap := Snapshot{LinkedProjectWorkspaces: 1, HasBriefRevision: true, Workspaces: 4}
 	scanner := ScannerFunc(func() Snapshot { scans++; return snap })
 
 	marked, err := e.ReconcileOnce("starter-missions-v1", scanner, ShowFolderQuestID, ConnectSourceQuestID, FirstBriefQuestID)
@@ -767,7 +759,7 @@ func TestReconcileOnce_FreshInstallDefersToBackfill(t *testing.T) {
 	store := &fakeStore{}
 	e := New(store, WithGraph(PersonalAssistantGraph()))
 	scans := 0
-	scanner := ScannerFunc(func() Snapshot { scans++; return Snapshot{FileJanitorReady: true} })
+	scanner := ScannerFunc(func() Snapshot { scans++; return Snapshot{LinkedProjectWorkspaces: 1} })
 
 	if marked, err := e.ReconcileOnce("starter-missions-v1", scanner, ShowFolderQuestID); err != nil || marked != 0 {
 		t.Fatalf("marked=%d err=%v on a fresh install", marked, err)
@@ -996,7 +988,7 @@ func TestConnectSource_BackfillFromAnyBranch(t *testing.T) {
 	}
 	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
 	if err := e.Backfill(ScannerFunc(func() Snapshot {
-		return Snapshot{Workspaces: 3, HasPersonalHQ: true, FileJanitorReady: true}
+		return Snapshot{Workspaces: 3, HasPersonalHQ: true, LinkedProjectWorkspaces: 1}
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -1029,7 +1021,6 @@ func TestPersonalAssistantGraph_BackfillEvidence(t *testing.T) {
 	}{
 		{"fresh", Snapshot{}, nil},
 		{"assistant hired", Snapshot{AssistantHired: true}, []string{MeetAssistantQuestID}},
-		{"janitor ready", Snapshot{FileJanitorReady: true}, []string{ShowFolderQuestID}},
 		{"legacy tidy completed", Snapshot{LegacyTidyCompleted: true}, []string{ShowFolderQuestID}},
 		{"linked project folder", Snapshot{LinkedProjectWorkspaces: 1}, []string{ShowFolderQuestID}},
 		{"first look finished", Snapshot{FolderFirstTaskFinished: true}, []string{FolderFirstLookQuestID}},
@@ -1377,7 +1368,7 @@ func TestPersonalAssistantGraph_LockedMissionsStillComplete(t *testing.T) {
 
 	// Backfill runs for locked quests too.
 	b := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
-	if err := b.Backfill(ScannerFunc(func() Snapshot { return Snapshot{FileJanitorReady: true} })); err != nil {
+	if err := b.Backfill(ScannerFunc(func() Snapshot { return Snapshot{LinkedProjectWorkspaces: 1} })); err != nil {
 		t.Fatal(err)
 	}
 	if !completed(b, ShowFolderQuestID) {

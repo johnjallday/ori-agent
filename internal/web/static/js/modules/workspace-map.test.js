@@ -14,7 +14,7 @@ const updateSignalBridge = {
   renderMap: renderWorkspaceUpdateMapMarkers,
   safeRoute: safeSignalRoute
 };
-function mapUpdateView({ seen = false, message = 'welcome', pending = 2 } = {}) {
+function mapUpdateView({ seen = false, message = 'welcome' } = {}) {
   return workspaceUpdateSignals({
     state: 'ready',
     data: {
@@ -28,8 +28,7 @@ function mapUpdateView({ seen = false, message = 'welcome', pending = 2 } = {}) 
         agent_instance_id: 'lead',
         session_id: 'chat',
         messages: [{ message_id: message, revision: 1, ...(seen ? { seen_at: 'saved' } : {}) }]
-      },
-      review: { state: 'ready', batch_id: 'batch', root_id: 'root', pending_count: pending }
+      }
     }
   });
 }
@@ -9730,11 +9729,10 @@ test('workspace update markers are separate labelled spans, not nested controls 
     row: 0
   });
   assert.match(html, /New message/);
-  assert.match(html, /2 files to review/);
   assert.match(html, /7 ready/);
   assert.match(html, /Shift\+F10 for update actions/);
   assert.doesNotMatch(map.workspaceUpdates.markerHTML('ws-1'), /<(?:a|button)\b/);
-  assert.equal(Object.keys(map.workspaceUpdates.routes('ws-1')).length, 2);
+  assert.deepEqual(Object.keys(map.workspaceUpdates.routes('ws-1')), ['welcome']);
   map.workspaceUpdates.setSnapshot({ 'ws-1': { ...mapUpdateView(), workspaceId: 'foreign' } });
   assert.equal(map.workspaceUpdates.markerHTML('ws-1'), '');
   assert.equal(Object.keys(map.workspaceUpdates.routes('ws-1')).length, 0);
@@ -9815,13 +9813,13 @@ test('a Map update marker navigates without selecting or dragging, and rejects a
     closest: selector =>
       selector === '[data-map-update-route]' ? { getAttribute: () => route } : null
   });
-  tile.fire('pointerdown', tilePointer(0, 0, { target: target(view.signals[1].route) }));
+  tile.fire('pointerdown', tilePointer(0, 0, { target: target(view.signals[0].route) }));
   tile.fire('pointermove', tilePointer(80, 60));
   tile.fire('pointerup', tilePointer(80, 60));
-  tile.fire('click', tilePointer(0, 0, { target: target(view.signals[1].route) }));
+  tile.fire('click', tilePointer(0, 0, { target: target(view.signals[0].route) }));
   assert.equal(tile.pointerCaptures, 0);
   assert.deepEqual(selected, []);
-  assert.deepEqual(destinations, [view.signals[1].route]);
+  assert.deepEqual(destinations, [view.signals[0].route]);
   tile.fire('click', tilePointer(0, 0, { target: target('javascript:alert(1)') }));
   assert.equal(destinations.length, 1);
   map.unmount(harness.container);

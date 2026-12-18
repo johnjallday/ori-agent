@@ -72,9 +72,8 @@ type ParcelStore interface {
 	ListUnopened(ctx context.Context) ([]Parcel, error)
 	// Open marks a parcel opened the first time and returns it every time.
 	Open(ctx context.Context, id string, now time.Time) (Parcel, error)
-	// OpenByRef opens every unopened parcel for one thing — a task, a brief, a
-	// janitor scan — and returns the ones it opened. An empty refID opens every
-	// brief or janitor parcel in the workspace; for a task it opens nothing.
+	// OpenByRef returns the parcels it opened. An empty refID opens every
+	// brief in the workspace; for a task it opens nothing.
 	OpenByRef(ctx context.Context, kind Kind, workspaceID, refID string, now time.Time) ([]Parcel, error)
 	DeleteForWorkspace(ctx context.Context, workspaceID string) (int64, error)
 	DeleteForTask(ctx context.Context, workspaceID, taskID string) (int64, error)
@@ -194,9 +193,8 @@ func (s *SQLiteParcelStore) OpenByRef(ctx context.Context, kind Kind, workspaceI
 	if kind == "" || workspaceID == "" {
 		return nil, nil
 	}
-	// The Daily Brief view and the File Janitor console each show everything
-	// that is waiting, so seeing them opens every parcel of that kind in the
-	// workspace. A task result is always one task's.
+	// The Daily Brief view shows every waiting brief in the workspace.
+	// A task result is always one task's.
 	where := `kind = ? AND workspace_id = ? AND opened_at IS NULL`
 	args := []any{string(kind), workspaceID}
 	if refID != "" {

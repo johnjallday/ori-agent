@@ -154,7 +154,7 @@ func (h *Handler) ComposeLeadWelcome(ctx context.Context, owner, id string) (ses
 	if line := h.hireLookLine(owner, id, name); line != "" {
 		intro += "\n\n" + line
 	}
-	assessment := h.leadWelcomeContext(ctx, ws, owner, lead.ID)
+	assessment := leadWelcomeAssessment(ws)
 	if assessment == "" && ownManager && strings.TrimSpace(ws.Mission) == "" {
 		intro += "\n\nTell me what you’d like done and I’ll start on it, or ask me to help work out what this workspace is for."
 	} else if assessment == "" {

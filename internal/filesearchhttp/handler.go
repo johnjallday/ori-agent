@@ -268,15 +268,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				h.Service.DeclineAgentSearch(owner, in.Token)
 			}
 		}
-	case "history":
-		var in struct {
-			Source string `json:"source"`
-			Term   string `json:"term"`
-		}
-		if !decode(&in) {
-			return
-		}
-		out, e = h.Service.History(r.Context(), owner, in.Source, in.Term)
 	case "open-workspace":
 		var in struct {
 			ID         string `json:"id"`

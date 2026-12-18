@@ -25,7 +25,7 @@ test.describe.serial('Global memory across workspaces', () => {
 
   // A brand-new workspace without agents offers to hire a Commander, and
   // hiring one starts a first task behind a confirmation. Clear both the way a
-  // user would (see tests/file-janitor.spec.ts).
+  // user would.
   async function clearBlockingModals(page: Page) {
     const gate = page.locator('#workspace-detail-task-confirm-modal');
     const notNow = gate.getByRole('button', { name: 'Not now' });

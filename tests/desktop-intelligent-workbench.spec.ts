@@ -9,7 +9,7 @@ test.skip(
   !sandbox || process.platform !== 'darwin',
   'requires a fresh split-profile macOS wt demo'
 );
-test('Desktop manager: a first look, a corrected group and reversible filing', async ({
+test('Desktop manager: a first look, a corrected group and reversible move', async ({
   page,
   request,
   baseURL
@@ -241,11 +241,11 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
   const preview = await (await request.get(`/api/${workspace}/directories`)).json();
   if (preview.link_access.access !== 'write') {
     await post('agents', {
-      name: 'Filing fixture',
+      name: 'Move fixture',
       provider: 'claude',
       model: 'claude-sonnet-4-6'
     });
-    await post(`${workspace}/agents`, { agent_name: 'Filing fixture' });
+    await post(`${workspace}/agents`, { agent_name: 'Move fixture' });
   }
   const { selection_token } = await post('folder-picker/select-path', {
     workspace_id: row.workspace_id,
@@ -260,20 +260,20 @@ test('Desktop manager: a first look, a corrected group and reversible filing', a
   await button('Back to Overview').click();
   await open();
   await button('Recording session').click();
-  async function filing() {
+  async function move() {
     await button('Move to…').click();
     await button('Documents').click();
     await expect(bench.locator('li')).toHaveCount(2);
     await expect(bench).not.toContainText(notes);
     await expect(button('Confirm: Move to Documents')).toBeVisible();
   }
-  await filing();
-  await layout(390, 'dark', 'filing-narrow');
-  await layout(1440, 'light', 'filing');
+  await move();
+  await layout(390, 'dark', 'move-narrow');
+  await layout(1440, 'light', 'move');
   await button('Cancel').click();
   expect((await readdir(desk)).sort()).toEqual(original);
   expect(await readdir(docs)).toEqual([]);
-  await filing();
+  await move();
   await button('Confirm: Move to Documents').click();
   await button('Undo').waitFor();
   expect((await readdir(docs)).sort()).toEqual(versions);

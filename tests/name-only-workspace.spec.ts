@@ -143,7 +143,7 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   await dialog.screenshot({ path: join(evidence, '02-conflict.png') });
   expect((await listWorkspaces(request)).length).toBe(after.length);
 
-  // The Filing offer is a deterministic host action. Configure the Personal
+  // Directions are local and cannot install a capability or grant access.
   // Assistant relationship in the same demo; don't mock chat or send model calls.
   if (claude) {
     const configured = await request.post('/api/settings/system-model', {
@@ -161,10 +161,9 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   await panel.locator('#personalAssistantInput').fill('Help me organize incoming files here.');
   await panel.locator('#personalAssistantSend').click();
   const offer = panel.locator('[data-message-role="assistant"]').last();
-  await expect(offer.getByRole('button', { name: 'Add Filing', exact: true })).toBeVisible();
-  await expect(offer).toContainText('Album release');
-  await offer.screenshot({ path: join(evidence, '04-filing-offer.png') });
-  await offer.getByRole('button', { name: 'Not now' }).click();
+  await expect(offer).toContainText('Nothing was started or moved.');
+  await expect(offer.getByRole('button', { name: 'Add Filing' })).toHaveCount(0);
+  await offer.screenshot({ path: join(evidence, '04-directions.png') });
   expect((await listWorkspaces(request)).map(w => w.id).sort()).toEqual(
     installed.map(w => w.id).sort()
   );

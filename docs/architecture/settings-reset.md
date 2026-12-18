@@ -907,9 +907,7 @@ ownership now spans webhook acknowledgement, an open fixed debounce window,
 durable pending-fire merge/claim, synchronous mission/task/domain dispatch and
 final fire-history persistence. Claim uncertainty retains its permit instead of
 stranding unowned durable work. Trigger file-watch events and validation enter
-before store/stat/watch changes. File Janitor domain handoff acquires its scan
-child before trigger dispatch returns; coalesced follow-ups retain that ownership,
-scheduler callbacks enter first, and Stop joins scans. Home Assistant task
+before store/stat/watch changes. Home Assistant task
 confirmation transfers a child permit before acknowledgement. Gateway channels
 are registered with a lifetime permit before launch; inbound/outbound dispatch
 enters the same gate, and the console channel no longer hides its input loop in
@@ -951,12 +949,12 @@ unimplemented. No production, native-child or browser reset completion is claime
 Validation on macOS/arm64: repeated focused race tests pass; complete
 `-race -short` workspace, CLI, CLI HTTP, settingsreset, settingshttp, resetstate,
 orchestration HTTP, Daily Brief/HTTP, Workspace Run and Workspace Plan,
-LLM/CostTracker, session, location, directory-sync, trigger, File Janitor,
+LLM/CostTracker, session, location, directory-sync, trigger,
 gateway, Home action, MCP/workspace-surface and plugin-update suites pass.
 Scoped server
 admission/host/preview/lifecycle/route-golden checks and both launcher builds
 pass. Ratcheted lint reports zero issues. The latest scoped
-LLM/session/location/plugin/workspace/trigger/File Janitor/Plan/Run/orchestration/
+LLM/session/location/plugin/workspace/trigger/Plan/Run/orchestration/
 Daily Brief/server gosec reports 113 existing
 findings and zero overlap with branch-added/changed Go lines. Full delivery gates
 remain pending.

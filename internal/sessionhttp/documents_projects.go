@@ -26,7 +26,7 @@ func (h *Handler) projectDiscovery(r *http.Request, id string) (folderagent.Proj
 		return no, false
 	}
 	look, ok := h.guidedDocumentsLook(r.Context(), ws)
-	if !ok || look.verification != "" || look.filingBinding != "" {
+	if !ok || look.verification != "" {
 		return no, false
 	}
 	info, err := os.Lstat(look.root) // #nosec G304 G703 -- server-verified Documents creation receipt, metadata only

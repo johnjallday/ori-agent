@@ -1,11 +1,10 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
-import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { ensureLeadAgent, LEAD_AGENT } from './helpers/lead-agent';
-import { goToFiles } from './helpers/home-destination';
 
-// Real host sources, sessions, filing and navigation. The existing goal wrapper
+// Real host sources, sessions and navigation. The existing goal wrapper
 // supplies only a deterministic provider and disposable HOME/data:
 // ./scripts/e2e-goal-suggestions.sh --lead-welcome -- tests/workspace-updates.spec.ts --grep 'Home updates:'
 const sandbox = process.env.ORI_GOAL_E2E_SANDBOX || '';
@@ -20,7 +19,7 @@ type Workspace = {
   agent_instances: { id: string; name: string }[];
 };
 let letters: Workspace;
-let filing: Workspace;
+let other: Workspace;
 let providerCallsBefore = 0;
 const navigationWrites: string[] = [];
 
@@ -76,39 +75,15 @@ test.beforeAll(async ({ request }) => {
       })
     )
   ).folder;
-  filing = (
+  other = (
     await ok(
       await request.post('/api/workspaces', {
-        data: { name: 'Updates · Filing', entry_agent_name: LEAD_AGENT }
+        data: { name: 'Updates · Studio', entry_agent_name: LEAD_AGENT }
       })
     )
   ).folder;
-  await ok(
-    await request.post(`/api/workspaces/${filing.id}/capabilities/file-janitor/install`, {
-      data: { source: 'in-place' }
-    })
-  );
-  await ok(
-    await request.post(`/api/workspaces/${filing.id}/capabilities/file-janitor/companion`, {
-      data: {
-        agent_instance_id: filing.agent_instances.find(agent => agent.name === LEAD_AGENT)!.id
-      }
-    })
-  );
-  const root = mkdtempSync(join(sandbox, 'updates-inbox-'));
-  const old = new Date(Date.now() - 3_600_000);
-  for (const name of ['report.pdf', 'uncertain.qqq']) {
-    writeFileSync(join(root, name), 'synthetic workspace updates fixture', { mode: 0o600 });
-    utimesSync(join(root, name), old, old);
-  }
-  await ok(
-    await request.post(`/api/workspaces/${filing.id}/file-janitor/setup`, {
-      data: { path: root, paused: true }
-    })
-  );
-  await ok(await request.post(`/api/workspaces/${filing.id}/file-janitor/scan`, { data: {} }));
   // Explicit fixture bookkeeping, not execution: a waiting ticket provides an
-  // independently owned attention count beside the new message/file labels.
+  // independently owned attention count beside the new message labels.
   const { task } = await ok(
     await request.post('/api/orchestration/tasks', {
       data: { workspace_id: letters.id, description: 'Choose the synthetic letter outline' }
@@ -140,17 +115,16 @@ test.beforeAll(async ({ request }) => {
         operations: [
           {
             op: 'set_positions',
-            positions: { [letters.id]: { x: 380, y: 380 }, [filing.id]: { x: 608, y: 380 } }
+            positions: { [letters.id]: { x: 380, y: 380 }, [other.id]: { x: 608, y: 380 } }
           }
         ]
       }
     })
   );
-  for (const ws of [letters, filing])
+  for (const ws of [letters, other])
     await expect
       .poll(async () => (await updates(request, ws.id)).welcome.unread_count, { timeout: 45_000 })
       .toBeGreaterThan(0);
-  expect((await updates(request, filing.id)).review.pending_count).toBe(2);
   providerCallsBefore = modelCalls();
 });
 
@@ -167,41 +141,30 @@ test.afterEach(async ({ page }) => {
   expect(modelCalls()).toBe(providerCallsBefore);
 });
 
-test('Home updates: distinct rows open current Review without opening or acknowledging chat', async ({
+test('Home updates: listing new messages does not acknowledge chat', async ({
   page,
   request
 }, testInfo) => {
-  const unread = (await updates(request, filing.id)).welcome.unread_count;
+  const unread = (await updates(request, other.id)).welcome.unread_count;
   await home(page);
   const lettersTile = page.locator(`#cockpitMap [data-ws-id="${letters.id}"]`);
-  const filingTile = page.locator(`#cockpitMap [data-ws-id="${filing.id}"]`);
+  const otherTile = page.locator(`#cockpitMap [data-ws-id="${other.id}"]`);
   await expect(lettersTile).toContainText('Read new message');
-  await expect(filingTile).toContainText('2 files to review');
+  await expect(otherTile).toContainText('Read new message');
   await expect(page.locator('[data-cockpit-rail-toggle-count]')).toHaveText('1');
   await page.screenshot({
     path: testInfo.outputPath('home-map-distinct-updates.png'),
     fullPage: true
   });
   await page.getByRole('button', { name: 'Show Updates', exact: true }).click();
-  const row = page.locator(`#cockpitWorkspaceUpdates [data-update-row="${filing.id}"]`);
+  const row = page.locator(`#cockpitWorkspaceUpdates [data-update-row="${other.id}"]`);
   await expect(row).toContainText('New message');
-  await expect(row).toContainText('2 files to review');
   await expect(page.locator('#cockpitTodayAttention')).toContainText('1 ticket needing attention');
   await page.screenshot({ path: testInfo.outputPath('home-update-rows.png'), fullPage: true });
-  await row.locator('[data-workspace-update="review"]').click();
-  await expect(page.locator('#fileJanitorConsoleDialog')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('#fileJanitorConsoleBody')).toContainText('report.pdf');
-  await expect(page.locator('#personalAssistantPanel')).toBeHidden();
-  expect(new URL(page.url()).searchParams.has('update')).toBe(false);
-  expect((await updates(request, filing.id)).welcome.unread_count).toBe(unread);
-  expect((await updates(request, filing.id)).review.pending_count).toBe(2);
-  await page.screenshot({
-    path: testInfo.outputPath('home-arrival-review-chat-closed.png'),
-    fullPage: true
-  });
+  expect((await updates(request, other.id)).welcome.unread_count).toBe(unread);
 });
 
-test('Home updates: keyboard Map message arrival exposes only its saved conversation; return keeps filing and ticket counts', async ({
+test('Home updates: keyboard Map arrival reads only its saved conversation', async ({
   page,
   request
 }, testInfo) => {
@@ -220,7 +183,7 @@ test('Home updates: keyboard Map message arrival exposes only its saved conversa
     await route.fulfill(reply);
   });
   const before = await updates(request, letters.id);
-  const otherUnread = (await updates(request, filing.id)).welcome.unread_count;
+  const otherUnread = (await updates(request, other.id)).welcome.unread_count;
   await home(page);
   const tile = page.locator(`#cockpitMap .ws-map-tile[data-ws-id="${letters.id}"]`);
   await tile.focus();
@@ -247,13 +210,13 @@ test('Home updates: keyboard Map message arrival exposes only its saved conversa
     page.locator(`[data-lead-session-id="${before.welcome.session_id}"]`).first()
   ).toBeVisible();
   await expect.poll(async () => (await updates(request, letters.id)).welcome.unread_count).toBe(0);
-  expect((await updates(request, filing.id)).welcome.unread_count).toBe(otherUnread);
+  expect((await updates(request, other.id)).welcome.unread_count).toBe(otherUnread);
   await page.goBack();
   await expect(
     page.locator(`#cockpitMap .ws-map-tile[data-ws-id="${letters.id}"]`)
   ).not.toContainText('Read new message');
-  await expect(page.locator(`#cockpitMap .ws-map-tile[data-ws-id="${filing.id}"]`)).toContainText(
-    '2 files to review'
+  await expect(page.locator(`#cockpitMap .ws-map-tile[data-ws-id="${other.id}"]`)).toContainText(
+    'Read new message'
   );
   await expect(page.locator('[data-cockpit-rail-toggle-count]')).toHaveText('1');
   await page.screenshot({
@@ -262,7 +225,7 @@ test('Home updates: keyboard Map message arrival exposes only its saved conversa
   });
 });
 
-test('Home updates: existing library presentation remains separate from real message, filing and ticket sources', async ({
+test('Home updates: library, saved messages and ticket counts stay separate', async ({
   page
 }, testInfo) => {
   // Controlled fixture for the UNCHANGED library surface only. No plugin is
@@ -303,14 +266,14 @@ test('Home updates: existing library presentation remains separate from real mes
   );
   await home(page);
   const library = page.locator(`[data-library-badge="${libraryID}"]`);
-  await expect(library).toContainText('4 to set up · 3 to review');
+  await expect(library).toContainText('4 to put on the map · 3 to review');
   await page.getByRole('button', { name: 'Fit all', exact: true }).click();
   await expect(library).toHaveAttribute(
     'data-library-route',
     `/workspaces/${libraryID}/assistant#projectLibraryProposals`
   );
-  await expect(page.locator(`#cockpitMap .ws-map-tile[data-ws-id="${filing.id}"]`)).toContainText(
-    '2 files to review'
+  await expect(page.locator(`#cockpitMap .ws-map-tile[data-ws-id="${other.id}"]`)).toContainText(
+    'Read new message'
   );
   await expect(page.locator('[data-cockpit-rail-toggle-count]')).toHaveText('1');
   await page.screenshot({
@@ -319,10 +282,11 @@ test('Home updates: existing library presentation remains separate from real mes
   });
 });
 
-test('Home updates: Tree keyboard navigation survives a qualified outage and retry without clearing pending work', async ({
+test('Home updates: a qualified outage and retry do not acknowledge a message', async ({
   page,
   request
 }, testInfo) => {
+  const unread = (await updates(request, other.id)).welcome.unread_count;
   let failed = false;
   await page.route('**/api/workspace-updates?*', async route => {
     if (failed) await route.fulfill({ status: 503, json: { error: 'fixture unavailable' } });
@@ -330,17 +294,14 @@ test('Home updates: Tree keyboard navigation survives a qualified outage and ret
   });
   await home(page);
   await page.getByRole('button', { name: 'Show Updates', exact: true }).click();
-  await expect(page.locator('#cockpitWorkspaceUpdates')).toContainText('2 files to review');
+  await expect(page.locator('#cockpitWorkspaceUpdates')).toContainText('New message');
   failed = true;
   await page.locator('[data-workspace-updates-refresh]').click();
   await expect(page.locator('#cockpitWorkspaceUpdates')).toContainText(
     'Previous results may be out of date'
   );
-  await expect(page.locator('#cockpitWorkspaceUpdates')).toContainText(
-    '2 files to review · last known'
-  );
   await expect(
-    page.locator('#cockpitWorkspaceUpdates [data-workspace-update="review"]')
+    page.locator('#cockpitWorkspaceUpdates [data-workspace-update="welcome"]')
   ).toHaveCount(0);
   await page.screenshot({
     path: testInfo.outputPath('home-qualified-unavailable.png'),
@@ -350,34 +311,17 @@ test('Home updates: Tree keyboard navigation survives a qualified outage and ret
   await page.locator('[data-workspace-updates-refresh]').click();
   await expect(
     page.locator(
-      `#cockpitWorkspaceUpdates [data-update-row="${filing.id}"] [data-workspace-update="review"]`
+      `#cockpitWorkspaceUpdates [data-update-row="${other.id}"] [data-workspace-update="welcome"]`
     )
   ).toHaveCount(1);
   await page.getByRole('button', { name: 'Hide Updates', exact: true }).click();
-  await goToFiles(page);
-  const row = page.locator(`#cockpitTreeNav [data-tree-row="${filing.id}"]`);
-  await row.focus();
-  const review = row.locator('[data-workspace-update="review"]');
-  // Roving row navigation makes its two separate update links reachable by Tab.
-  await page.keyboard.press('ArrowUp');
-  await row.focus();
-  await page.keyboard.press('Tab');
-  if (!(await review.evaluate(el => el === document.activeElement)))
-    await page.keyboard.press('Tab');
-  await expect(review).toBeFocused();
-  await page.screenshot({ path: testInfo.outputPath('tree-keyboard-updates.png'), fullPage: true });
-  const unread = (await updates(request, filing.id)).welcome.unread_count;
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#fileJanitorConsoleDialog')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('#personalAssistantPanel')).toBeHidden();
-  expect((await updates(request, filing.id)).welcome.unread_count).toBe(unread);
-  expect((await updates(request, filing.id)).review.pending_count).toBe(2);
+  expect((await updates(request, other.id)).welcome.unread_count).toBe(unread);
   writeFileSync(
     testInfo.outputPath('navigation-operations.json'),
     JSON.stringify(
       {
-        authorized_fixture_setup: 1,
-        authorized_fixture_scans: 1,
+        authorized_fixture_setup: 0,
+        authorized_fixture_scans: 0,
         navigation_execution_writes: navigationWrites,
         provider_calls_before_navigation: providerCallsBefore,
         provider_calls_after_navigation: modelCalls()

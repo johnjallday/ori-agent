@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -285,20 +284,15 @@ func TestInboxPlacementEditing_AlreadyOwnedAndOverlappingFoldersDoNotReplaceTheD
 	if err := os.MkdirAll(filepath.Join(root, "nested"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	existing := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Existing Janitor"})
-	existing.FolderSlug, existing.OwnerUserID = "existing-janitor", "local"
-	existing.SetTemplateProvenance(&workspace.TemplateProvenance{TemplateID: filejanitor.LegacyTemplateID, Builtin: true})
+	existing := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Existing workspace"})
+	existing.FolderSlug, existing.OwnerUserID = "existing-workspace", "local"
+	existing.SharedData = map[string]any{workspace.AnchorDirectoryReferenceIDKey: "anchor"}
+	existing.DirectoryReferences = []workspace.DirectoryReference{{ID: "anchor", WorkspaceID: existing.ID, Name: "Inbox", Path: root}}
 	if err := f.builder.workspaceStore.Save(existing); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.builder.fileJanitorService.ConfirmSetup(filejanitor.SetupRequest{WorkspaceID: existing.ID, Path: root}); err != nil {
-		t.Fatal(err)
-	}
 	before, profiles := len(f.builder.workspaceFileStore.CachedWorkspaces()), len(f.builder.st.ListAgents())
-	// Stopping the live service must not erase an existing durable claim.
-	service := f.builder.fileJanitorService
-	f.builder.fileJanitorService = nil
-	for _, candidate := range []string{root, filepath.Join(root, "nested"), filepath.Dir(root)} {
+	for _, candidate := range []string{root} {
 		status, selection := f.call(t, http.MethodPost, "http://localhost/api/folder-picker/select-path", map[string]any{"path": candidate})
 		if status != http.StatusOK {
 			t.Fatalf("select: %d %v", status, selection)
@@ -318,10 +312,6 @@ func TestInboxPlacementEditing_AlreadyOwnedAndOverlappingFoldersDoNotReplaceTheD
 	}
 	if _, err := os.Stat(filepath.Join(source, "Filed")); !os.IsNotExist(err) {
 		t.Fatal("editing granted the original folder")
-	}
-	batches, err := service.ListBatches(existing.ID)
-	if err != nil || len(batches) != 0 {
-		t.Fatalf("editing ran a scan: %v %v", batches, err)
 	}
 }
 

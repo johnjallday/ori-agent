@@ -130,9 +130,6 @@ test('assistant-only requests survive injected failure without mixing maintenanc
       json: { status: { valid: true, workspace_id: 'hq', folder_slug: 'personal-hq' } }
     })
   );
-  await page.route('**/api/personal-assistant/setup/file-janitor', route =>
-    route.fulfill({ json: { setup: { run: null } } })
-  );
   const item = {
     id: 'request-1',
     kind: 'decision',
@@ -1959,7 +1956,9 @@ test.describe('Sparse map invitation and compact assistant', () => {
       await routeAssistant(page, state);
       await ensureWorkspace(page);
       await page.goto('/');
-      await expect(page.locator('#personalAssistantLauncher').getByText(cue, { exact: true })).toBeVisible();
+      await expect(
+        page.locator('#personalAssistantLauncher').getByText(cue, { exact: true })
+      ).toBeVisible();
     });
   }
 

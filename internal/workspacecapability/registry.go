@@ -22,7 +22,7 @@ type Runtime interface {
 }
 
 // Installer is an optional Runtime capability invoked when an install record is
-// created. File Janitor deliberately implements nothing here in v1: installing
+// created. Installing
 // must not request folder access, start automation, or create resources
 // (FR-20, FR-23).
 type Installer interface {
@@ -83,6 +83,12 @@ type Registry struct {
 	defs     map[string]Definition
 	order    []string
 	runtimes map[string]Runtime
+}
+
+// BuiltinDefinitions is the entire built-in allowlist. Persisted install
+// records cannot add definitions to this list.
+func BuiltinDefinitions() []Definition {
+	return []Definition{BackupRecoveryDefinition(), SampleLibraryDefinition()}
 }
 
 // NewRegistry builds a registry from compiled definitions. It rejects malformed

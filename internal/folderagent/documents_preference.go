@@ -45,7 +45,7 @@ func (s *Service) interviewPreference(ctx context.Context, owner, id, manager st
 	case binding == "":
 		report, ok = s.hiredDocumentsInterview(rec)
 		if ok {
-			binding = rec.LooseDocuments.StationBinding
+			binding = rec.LooseDocuments.LookBinding
 		}
 	case strings.HasPrefix(binding, GuidedDocumentsLinkPrefix) && s.deps.AssignedRoot != nil:
 		if root, _, current := s.deps.AssignedRoot(ctx, owner, id, manager, binding); current {

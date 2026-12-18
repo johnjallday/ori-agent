@@ -1335,13 +1335,11 @@ The sample definition has **no** generic `CompanionDescriptor`: the optional
 Sample Library Manager is provisioned only by the scoped Assistant Program Home
 role action.
 
-File Janitor supplies patterns, not an implementation to reuse. Its root
-validation canonicalizes and overlap-checks a reviewed folder; its action paths
+Use shared folder safety checks. Root
+validation canonicalizes and overlap-checks a reviewed folder; action paths
 re-resolve the Directory Reference, compare file identity, use `Lstat` and
 `O_NOFOLLOW` where available, keep errors bounded, and separate a read-only
-agent from deterministic file actions. Its scanner is intentionally
-non-recursive and its store/action semantics are for one filing inbox, so they
-cannot represent a multi-root sample catalog or sample copies.
+agent from deterministic file actions.
 
 The generic Directory Reference API is not a setup boundary. It accepts a raw
 path, `Stat` follows a final symlink, its list operation performs an unbounded

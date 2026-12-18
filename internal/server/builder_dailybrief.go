@@ -332,15 +332,8 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		b.wireFolderDigest(knowledge)
 		b.wireSecondBrain(knowledge)
 		b.wireWorkspaceBuild(knowledge)
-		var janitorEvidence *janitorKnowledgeReader
-		if b.fileJanitorService != nil {
-			janitorEvidence = &janitorKnowledgeReader{
-				bindings: resolver, briefs: briefService, workspaces: b.workspaceFileStore,
-				janitor: b.fileJanitorService, now: time.Now,
-			}
-		}
 		authority := scopedKnowledgeAuthority{
-			apps: personalassistant.NewSavedAppAuthority(b.onboardingMgr), janitor: janitorEvidence,
+			apps: personalassistant.NewSavedAppAuthority(b.onboardingMgr),
 		}
 		if b.personalAssistantFolderDigest != nil {
 			authority.folderScan = &folderScanAuthority{
@@ -387,13 +380,6 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		}
 		appProducer := personalassistant.NewSavedAppProducer(learning, b.onboardingMgr, b.userStore)
 		b.personalAssistantHandler.SetSavedAppSuggestions(appProducer)
-		// Retain evidence validation for saved Memory, but do not produce new
-		// suggestions from historical decisions or from the review console.
-		if janitorEvidence != nil {
-			b.fileJanitorService.SetReviewedKnowledgeObserver(&janitorKnowledgeRecovery{
-				reader: janitorEvidence, store: knowledge, learning: learning,
-			})
-		}
 		b.onboardingMgr.SetSavedProfileObserver(func() {
 			// This observer sees a durable saved observation only. A missing HQ,
 			// pause or full review queue must not roll back the canonical save;
@@ -454,12 +440,6 @@ func (b *ServerBuilder) initializeDailyBrief() {
 	todayService.SetBackupReader(dailyBriefBackupSource{reader: b.backupRecoveryService})
 	// Managed-root facts are independent of the optional entry-agent/Today
 	// line and of whether a companion is attached. Both consumers use one read.
-	if b.fileJanitorService != nil && b.backupRecoveryService != nil {
-		protection := fileCuratorProtection{roots: b.fileJanitorService, scope: todayService, coverage: b.backupRecoveryService}
-		if b.fileJanitorHandler != nil {
-			b.fileJanitorHandler.SetProtectionReader(protection)
-		}
-	}
 	// The protection line: stored coverage of adopted folders, and its one
 	// sticky "Not now" kept in the folder digest (wired above).
 	if b.personalAssistantFolderDigest != nil {

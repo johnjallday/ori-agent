@@ -29,7 +29,7 @@ const known = state => ['ready', 'not_applicable', 'unconfigured'].includes(stat
 
 // URLs carry a one-shot navigation request, never a seen mark or approval. A
 // welcome names the saved identity selected here so a replacement lead/thread
-// cannot inherit a stale link. Review always reopens the current saved review.
+// cannot inherit a stale link.
 export function workspaceUpdateRoute(data, kind) {
   const slug = data?.folder_slug;
   if (
@@ -44,19 +44,18 @@ export function workspaceUpdateRoute(data, kind) {
     hasControl(slug)
   )
     return '';
-  if (!['welcome', 'review'].includes(kind) || data[kind]?.state !== 'ready' || data[kind]?.stale)
+  const welcome = data.welcome;
+  if (kind !== 'welcome' || welcome?.state !== 'ready' || welcome.stale) return '';
+  const message = welcome.messages?.find(item => !item.seen_at);
+  if (!id(welcome.session_id) || !id(welcome.agent_instance_id) || !id(message?.message_id))
     return '';
-  if (kind === 'review' && (!id(data.review.root_id) || !id(data.review.batch_id))) return '';
-  const query = new URLSearchParams({ update: kind, update_workspace: data.workspace_id });
-  if (kind === 'welcome') {
-    const welcome = data.welcome;
-    const message = welcome?.messages?.find(item => !item.seen_at);
-    if (!id(welcome?.session_id) || !id(welcome?.agent_instance_id) || !id(message?.message_id))
-      return '';
-    query.set('update_session', welcome.session_id);
-    query.set('update_lead', welcome.agent_instance_id);
-    query.set('update_message', message.message_id);
-  }
+  const query = new URLSearchParams({
+    update: kind,
+    update_workspace: data.workspace_id,
+    update_session: welcome.session_id,
+    update_lead: welcome.agent_instance_id,
+    update_message: message.message_id
+  });
   return workspacePageURL(slug, [], { search: query });
 }
 
@@ -73,11 +72,11 @@ export function parseWorkspaceUpdateIntent(search) {
   };
   const valid =
     INTENT_KEYS.every(key => params.getAll(key).length <= 1) &&
-    ['welcome', 'review'].includes(kind) &&
+    kind === 'welcome' &&
     id(intent.workspaceId) &&
-    (kind === 'welcome'
-      ? id(intent.sessionId) && id(intent.leadId) && id(intent.messageId)
-      : !intent.sessionId && !intent.leadId && !intent.messageId);
+    id(intent.sessionId) &&
+    id(intent.leadId) &&
+    id(intent.messageId);
   return valid ? intent : { invalid: true };
 }
 
@@ -89,8 +88,7 @@ export function withoutWorkspaceUpdateIntent(search) {
 
 export function matchesWorkspaceUpdateIntent(intent, data) {
   if (!intent || intent.invalid || intent.workspaceId !== data?.workspace_id) return false;
-  if (intent.kind === 'review')
-    return data.review?.state === 'ready' && !data.review.stale && Boolean(data.review.root_id);
+  if (intent.kind !== 'welcome') return false;
   const welcome = data.welcome;
   return (
     welcome?.state === 'ready' &&
@@ -101,8 +99,7 @@ export function matchesWorkspaceUpdateIntent(intent, data) {
   );
 }
 
-// All surfaces share these two independently labelled facts. No ticket count,
-// per-file notification, historical welcome prose or local unread counter is used.
+// Ticket and library counts are independent of saved workspace messages.
 export function workspaceUpdateSignals(view, { stale = false } = {}) {
   const data = view?.data;
   if (!data || view.state === 'not_found')
@@ -111,39 +108,24 @@ export function workspaceUpdateSignals(view, { stale = false } = {}) {
   const fresh = view.state === 'ready' && !view.stale && !stale;
   const signals = [];
   const welcome = data.welcome || {};
-  const review = data.review || {};
-  const add = (kind, label, spoken, source) => {
-    const current = fresh && source.state === 'ready' && !source.stale;
-    const route = current ? workspaceUpdateRoute(data, kind) : '';
+  const unread = count(welcome.unread_count);
+  if (unread) {
+    const current = fresh && welcome.state === 'ready' && !welcome.stale;
+    const from = welcome.agent_name ? ` from ${welcome.agent_name}` : '';
+    const spoken = `${unread} unread ${unread === 1 ? 'message' : 'messages'}${from}. Open the saved conversation.`;
     signals.push({
-      kind,
-      text: current ? label : `${label} · last known`,
+      kind: 'welcome',
+      text: current ? 'New message' : 'New message · last known',
       label: `${name}: ${spoken}${current ? '' : ' Last known; refresh to confirm.'}`,
-      route,
+      route: current ? workspaceUpdateRoute(data, 'welcome') : '',
       stale: !current
     });
-  };
-  const unread = count(welcome.unread_count);
-  if (unread)
-    add(
-      'welcome',
-      'New message',
-      `${unread} unread ${unread === 1 ? 'message' : 'messages'}${welcome.agent_name ? ` from ${welcome.agent_name}` : ''}. Open the saved conversation.`,
-      welcome
-    );
-  const pending = count(review.pending_count);
-  if (pending)
-    add(
-      'review',
-      `${pending} ${pending === 1 ? 'file' : 'files'} to review`,
-      `${pending} ${pending === 1 ? 'file' : 'files'} to review. Nothing moves without your approval.`,
-      review
-    );
+  }
   return {
     workspaceId: data.workspace_id,
     name,
     signals,
-    state: fresh && known(welcome.state) && known(review.state) ? 'ready' : 'unavailable'
+    state: fresh && known(welcome.state) ? 'ready' : 'unavailable'
   };
 }
 
@@ -202,10 +184,8 @@ export function renderWorkspaceUpdateMapMarkers(view) {
 export function workspaceUpdateBadgeText(page, views = []) {
   const signals = views.flatMap(view => view.signals);
   const message = signals.some(signal => signal.kind === 'welcome' && !signal.stale);
-  const review = signals.some(signal => signal.kind === 'review' && !signal.stale);
   const label = [
     message ? 'New message' : '',
-    review ? 'Files to review' : '',
     signals.some(signal => signal.stale) ? 'Last known updates' : ''
   ]
     .filter(Boolean)

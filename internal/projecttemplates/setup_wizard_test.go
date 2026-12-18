@@ -21,12 +21,12 @@ const downloadsWizardManifest = `{
 	"automation_recipes": [{"directory_key": "downloads-root", "watch": {"events": ["create"]}, "daily_scan": {"local_time": "09:00"}}],
 	"setup_wizard": {
 		"version": 1,
-		"title": "  Set up Downloads Janitor  ",
+		"title": "  Set up Backup  ",
 		"steps": [
 			{"id": " Folder ", "kind": " Directory ", "requirement_key": " Downloads-Root ", "required": true,
 			 "title": " Choose a folder ", "description": " Pick one folder to tidy. ", "disclosure": " Ori lists files here. "},
 			{"id": "automation", "kind": "automation_review", "requirement_key": "downloads-root", "required": true},
-			{"id": "readiness", "kind": "readiness", "adapter": " Downloads_Janitor ", "required": true},
+			{"id": "readiness", "kind": "readiness", "adapter": " Backup_Recovery ", "required": true},
 			{"id": "summary", "kind": "summary", "required": false}
 		]
 	}
@@ -53,7 +53,7 @@ func TestNewTemplate_NormalizesSetupWizard(t *testing.T) {
 		t.Fatalf("HasSetupWizard=%v HasInvalidSetupWizard=%v", tpl.HasSetupWizard(), tpl.HasInvalidSetupWizard())
 	}
 	wizard := tpl.SetupWizard
-	if wizard.Version != workspace.SetupWizardSchemaVersion || wizard.Title != "Set up Downloads Janitor" {
+	if wizard.Version != workspace.SetupWizardSchemaVersion || wizard.Title != "Set up Backup" {
 		t.Fatalf("wizard header not normalized: %+v", wizard)
 	}
 	if len(wizard.Steps) != 4 {
@@ -73,7 +73,7 @@ func TestNewTemplate_NormalizesSetupWizard(t *testing.T) {
 	if ref, ok := folder.Reference(); !ok || ref.Scope != workspace.SetupStepReferenceDirectory || ref.Key != "downloads-root" {
 		t.Fatalf("directory step reference = %+v ok=%v", ref, ok)
 	}
-	if wizard.Steps[2].Adapter != "downloads_janitor" {
+	if wizard.Steps[2].Adapter != "backup_recovery" {
 		t.Fatalf("adapter not normalized: %+v", wizard.Steps[2])
 	}
 	if wizard.Steps[3].Required {
@@ -198,7 +198,7 @@ func TestNewTemplate_InvalidWizardFailsClosed(t *testing.T) {
 		},
 		{
 			name:     "reference on a kind that takes none",
-			wizard:   `{"version": 1, "title": "T", "steps": [{"id": "s", "kind": "readiness", "adapter": "downloads_janitor", "requirement_key": "downloads-root", "required": true}]}`,
+			wizard:   `{"version": 1, "title": "T", "steps": [{"id": "s", "kind": "readiness", "adapter": "backup_recovery", "requirement_key": "downloads-root", "required": true}]}`,
 			contains: "takes no requirement_key",
 		},
 		{
@@ -342,7 +342,7 @@ func TestValidateSetupWizard_AcceptsEveryAllowlistedKind(t *testing.T) {
 		{ID: "configure", Kind: "capability_configure", RequirementKey: "calendar", Adapter: "calendar_ops", Required: &required},
 		{ID: "mailbox", Kind: "account_link", RequirementKey: "email", Adapter: "email_ops", Required: &required},
 		{ID: "plugin", Kind: "plugin_readiness", RequirementKey: "reaper-plugin", Adapter: "calendar_ops", Required: &required},
-		{ID: "readiness", Kind: "readiness", Adapter: "downloads_janitor", Required: &required},
+		{ID: "readiness", Kind: "readiness", Adapter: "backup_recovery", Required: &required},
 		{ID: "runtime-mode", Kind: "runtime_mode", Required: &required},
 		{ID: "runtime", Kind: "runtime_readiness", RequirementKey: "test_runtime", Required: &required},
 		{ID: "summary", Kind: "summary", Required: &required},
@@ -409,7 +409,7 @@ func TestUpdateManifest_PreservesSetupWizard(t *testing.T) {
 	if !updated.HasSetupWizard() || len(updated.SetupWizard.Steps) != 4 {
 		t.Fatalf("wizard did not survive the save: %+v", updated.SetupWizard)
 	}
-	if updated.SetupWizard.Title != "Set up Downloads Janitor" || updated.SetupWizard.Steps[0].ID != "folder" {
+	if updated.SetupWizard.Title != "Set up Backup" || updated.SetupWizard.Steps[0].ID != "folder" {
 		t.Fatalf("wizard changed across the save: %+v", updated.SetupWizard)
 	}
 	// Reloading from disk sees the same thing: the block is preserved in the
@@ -440,7 +440,7 @@ func TestDuplicate_CarriesSetupWizardIntoTheCopy(t *testing.T) {
 	if !dup.HasSetupWizard() || dup.SetupWizardError != "" {
 		t.Fatalf("duplicate lost its wizard: %+v / %q", dup.SetupWizard, dup.SetupWizardError)
 	}
-	if len(dup.SetupWizard.Steps) != 4 || dup.SetupWizard.Steps[2].Adapter != "downloads_janitor" {
+	if len(dup.SetupWizard.Steps) != 4 || dup.SetupWizard.Steps[2].Adapter != "backup_recovery" {
 		t.Fatalf("duplicate wizard changed: %+v", dup.SetupWizard)
 	}
 }
@@ -482,12 +482,12 @@ func TestBuiltinStarters_DeclareOnlyValidSetupWizards(t *testing.T) {
 }
 
 func TestValidSetupWizardAdapters_CoversShippedBlueprints(t *testing.T) {
-	for _, want := range []string{"downloads_janitor", "calendar_ops", "email_ops"} {
+	for _, want := range []string{"backup_recovery", "calendar_ops", "email_ops"} {
 		if !isKnownSetupWizardAdapter(want) {
 			t.Errorf("adapter %q must be authorable", want)
 		}
 	}
-	for _, reject := range []string{"", "   ", "downloads", "internal/setupwizard", "../evil", "downloads_janitor2"} {
+	for _, reject := range []string{"", "   ", "downloads", "internal/setupwizard", "../evil", "backup_recovery2"} {
 		if isKnownSetupWizardAdapter(reject) {
 			t.Errorf("adapter %q must not be authorable", reject)
 		}
@@ -507,11 +507,11 @@ func TestShippedBlueprintsDeclareRunnableWizards(t *testing.T) {
 
 	// Blueprints that existed before wizards and gained one by migration. They
 	// must carry builtin_version >= 2 so existing installs refresh.
-	migrated := []string{"downloads-janitor", "calendar-ops", "email-ops"}
+	migrated := []string{"calendar-ops", "email-ops"}
 	// Blueprints that shipped with a wizard from their first release. There are
 	// no pre-wizard installs of these to refresh, so version 1 is correct and
 	// requiring a bump would only invite a meaningless one.
-	shippedWithWizard := []string{"file-janitor", "github-ops", "backup-and-recovery"}
+	shippedWithWizard := []string{"github-ops", "backup-and-recovery"}
 
 	used := map[string]bool{}
 	for _, id := range append(append([]string{}, migrated...), shippedWithWizard...) {

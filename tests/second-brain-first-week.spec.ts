@@ -1,5 +1,4 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { attachPlacementFolder } from './helpers/assisted-workspace-placement';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
@@ -10,9 +9,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 // follow-ups, the consent card for an older setup, the notes Ori leaves alone, and
 // the recap row seven days later.
 //
-// Two sandboxes, because the cases need different machines.
-//
-// 1. Everything but the Downloads case runs against
+// Run against
 //      ./scripts/second-brain-demo.sh --create 8947
 //    whose READY line carries SANDBOX and DOCUMENTS:
 //
@@ -24,12 +21,8 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 //    empty-seed headline instead of the seeded one.) The cases share the sandbox
 //    and run in order; each makes a differently named folder.
 //
-// 2. The Downloads case ("approving files teaches Ori") runs against
-//      ./scripts/demo-inbox-folder.sh --port 8957 --recurring-names
-//    with FIRST_WEEK_DOWNLOADS_URL=http://localhost:8957 in addition.
-//
 // The native folder dialog is never driven, and the real home folder is never
-// touched: both sandboxes redirect HOME.
+// touched: the sandbox redirects HOME.
 
 const documents = process.env.SECOND_BRAIN_DOCUMENTS
   ? realpathSync(process.env.SECOND_BRAIN_DOCUMENTS)
@@ -37,7 +30,6 @@ const documents = process.env.SECOND_BRAIN_DOCUMENTS
 const sandbox = process.env.SECOND_BRAIN_SANDBOX || '';
 const followUps = Number(process.env.SECOND_BRAIN_FOLLOW_UPS || 0);
 const people = Number(process.env.SECOND_BRAIN_PEOPLE || 0);
-const downloadsURL = process.env.FIRST_WEEK_DOWNLOADS_URL || '';
 
 const ENDPOINT = '/api/personal-assistant/second-brain';
 const KNOWLEDGE = '/api/personal-assistant/knowledge';
@@ -378,109 +370,5 @@ test.describe('the first week, in a second brain Ori set up', () => {
     expect((await rows()).filter(item => item.kind === 'second_brain_week')).toHaveLength(0);
     await showDone();
     await expect(page.getByText(recap.title, { exact: true })).toHaveCount(0);
-  });
-});
-
-test.describe('the first Downloads batch teaches Ori', () => {
-  test.describe.configure({ mode: 'serial' });
-  test.skip(
-    !downloadsURL,
-    'Run against scripts/demo-inbox-folder.sh --recurring-names and set FIRST_WEEK_DOWNLOADS_URL.'
-  );
-  test.use({ baseURL: downloadsURL || undefined });
-
-  const files = [
-    'Acme_Invoice_0412.pdf',
-    'Chase_Statement_Jan.pdf',
-    'Chase_Statement_Feb.pdf',
-    'Chase_Statement_balance-4521.88_Mar.pdf',
-    'Dana_Lee_Contract.pdf',
-    'Dana_Lee_Proposal.docx'
-  ];
-
-  test('approving files for filing offers the names that recur, and an approved one becomes a People note', async ({
-    page,
-    request
-  }) => {
-    // It prepares a workspace and scans a folder, which takes longer than a click.
-    test.setTimeout(240_000);
-    // The second brain is set up in its default place, in the sandbox's own
-    // Workspace Directory.
-    const created = await request.post(`${ENDPOINT}/create`, {
-      data: { request_id: `spec-downloads-${stamp}` }
-    });
-    expect(created.ok(), await created.text()).toBeTruthy();
-    const brain = (await secondBrain(request)).source?.path as string;
-    expect(brain).toBeTruthy();
-
-    // Show Ori Downloads from Home; it prepares the review and the first batch.
-    await attachPlacementFolder(page, 'Downloads', true);
-    await page
-      .getByRole('button', { name: 'Use automatic placement', exact: true })
-      .first()
-      .click();
-    const placement = page.locator('#assistedWorkspacePlacementPanel');
-    await placement.getByRole('button', { name: 'Create workspace & scan', exact: true }).click();
-    await placement
-      .getByRole('heading', { name: 'Workspace prepared' })
-      .waitFor({ timeout: 90_000 });
-    await placement.getByRole('button', { name: 'Close', exact: true }).click();
-
-    // Review the first batch and approve the six files whose names recur.
-    await page.goto('/');
-    await page.waitForFunction(() =>
-      Boolean(
-        (window as unknown as { PersonalAssistantPanel?: { open?: unknown } })
-          .PersonalAssistantPanel?.open
-      )
-    );
-    await page.evaluate(() =>
-      (
-        window as unknown as { PersonalAssistantPanel: { open: (el: Element | null) => void } }
-      ).PersonalAssistantPanel.open(document.getElementById('personalAssistantLauncher'))
-    );
-    const strip = page.locator('#personalAssistantTodayStripToggle');
-    if ((await strip.count()) && (await strip.getAttribute('aria-expanded')) === 'false') {
-      await strip.click();
-    }
-    await page
-      .locator('#personalAssistantNeedsYouReports article[data-look-id]')
-      .first()
-      .getByRole('link', { name: 'Review batch' })
-      .click();
-    // The review opens on the picture; the per-file checkboxes are in All files.
-    await page.locator('#fileJanitorView-all').click();
-    for (const file of files) {
-      await page.getByRole('checkbox', { name: `Select ${file}`, exact: true }).check();
-    }
-    // One press files what is ticked: there is no separate confirm screen.
-    const file = page.locator('#fileJanitorApprove');
-    await expect(file).toBeEnabled();
-    await file.click();
-    await expect(page.locator('#fileJanitorResultsSummary')).toContainText('filed');
-
-    // The names that recur are offered as learnings; nothing is a fact yet.
-    const learning = async () =>
-      (await (await request.get('/api/personal-assistant/setup-learning')).json()).learning as {
-        items: { id: string; version: number; text: string }[];
-      };
-    await expect
-      .poll(async () => (await learning()).items.map(item => item.text), { timeout: 60_000 })
-      .toEqual(expect.arrayContaining([expect.stringContaining('Dana Lee')]));
-    expect(existsSync(join(brain, 'People', 'Dana Lee.md'))).toBe(false);
-    const names = (await learning()).items.map(item => item.text).join('\n');
-    expect(names).not.toContain('4521');
-    expect(names).not.toContain('Acme');
-
-    // Approving one is the Profile page's own approve, and the sync writes the note.
-    const dana = (await learning()).items.find(item => item.text.includes('Dana Lee'));
-    const approved = await request.post(`${KNOWLEDGE}/${dana?.id}/approve`, {
-      data: { version: dana?.version, request_id: `spec-approve-${stamp}` }
-    });
-    expect(approved.ok(), await approved.text()).toBeTruthy();
-    await waitFor(join(brain, 'People', 'Dana Lee.md'));
-    expect(readFileSync(join(brain, 'People', 'Dana Lee.md'), 'utf8')).toMatch(
-      /^---\nori: person\n/
-    );
   });
 });

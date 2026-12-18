@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 )
 
@@ -31,7 +30,7 @@ func TestTypedFolderPaths_CheckAndAllow(t *testing.T) {
 	if err := os.WriteFile(notes, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	paths := newTypedFolderPaths(filejanitor.RootGuards{HomeDir: home, DataDir: filepath.Join(home, "data")})
+	paths := newTypedFolderPaths(folderpath.RootGuards{HomeDir: home, DataDir: filepath.Join(home, "data")})
 
 	typed, err := paths.Check("~/Music/REAPER Projects")
 	if err != nil || typed.Path != projects || typed.Warning != "" || typed.WarningNote != "" {

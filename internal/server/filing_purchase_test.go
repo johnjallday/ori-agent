@@ -53,7 +53,9 @@ func TestRetiredFilingRefusesReplaysWithoutResourcesOrCraft(t *testing.T) {
 		{"/api/workspaces", `{"name":"Old draft","template_id":"downloads-janitor"}`},
 		{"/api/workspaces/build-sessions/old/janitor-prepare", `{"version":1,"monitoring":true}`},
 		{base + "/capabilities/file-janitor/install", `{}`},
-		{base + "/capabilities/file-janitor/companion", `{}`},
+		{base + "/capabilities/file-janitor/companion", `{"name":"Plain"}`},
+		{"/api/folders/" + id + "/file-janitor/setup", `{"name":"Plain"}`},
+		{"/api/folders/" + id + "/downloads-janitor/scan", `{"name":"Plain"}`},
 		{base + "/file-janitor/prepare-review", `{"monitoring":true}`},
 		{base + "/downloads-janitor/setup", `{"path":"` + t.TempDir() + `"}`},
 	} {
@@ -73,9 +75,5 @@ func TestRetiredFilingRefusesReplaysWithoutResourcesOrCraft(t *testing.T) {
 	}
 	if w := call("GET", base+"/capabilities", ""); w.Code != 200 || strings.Contains(w.Body.String(), "file-janitor") {
 		t.Fatalf("catalog %d: %s", w.Code, w.Body.String())
-	}
-	status, err := b.fileJanitorService.Status(id)
-	if err != nil || status.Applies || status.Settings.RootPath != "" || !status.Settings.AutomationApprovedAt.IsZero() {
-		t.Fatalf("unexpected grant: %+v %v", status, err)
 	}
 }

@@ -59,6 +59,23 @@ func TestListLibraryDiscoversPlainFolders(t *testing.T) {
 	}
 }
 
+func TestRenamedRetiredTemplatesStayOutOfCatalog(t *testing.T) {
+	dir := t.TempDir()
+	for name, manifest := range map[string]string{
+		"renamed": `{"capabilities":[{"id":"file-janitor"}]}`,
+		"legacy":  `{"setup_wizard":{"version":1,"steps":[{"adapter":"downloads_janitor"}]}}`,
+	} {
+		writeFile(t, filepath.Join(dir, name, ManifestFileName), manifest)
+		tpl, err := FindLibraryTemplate(dir, name)
+		if err != nil || !tpl.UsesFiling() {
+			t.Fatalf("lost retired declaration for %s: %v", name, err)
+		}
+	}
+	if templates, err := ListLibrary(dir); err != nil || len(templates) != 0 {
+		t.Fatalf("retired templates still listed: %+v %v", templates, err)
+	}
+}
+
 func TestListLibraryMalformedManifestFallsBack(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "broken", ManifestFileName), `{not json`)

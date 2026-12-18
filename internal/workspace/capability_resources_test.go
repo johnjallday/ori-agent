@@ -10,7 +10,7 @@ func installedWorkspace(t *testing.T) *Workspace {
 	t.Helper()
 	ws := &Workspace{ID: "ws-1", Name: "Inbox"}
 	if _, err := ws.AddInstalledCapability(InstalledCapability{
-		ID:          CapabilityFileJanitor,
+		ID:          CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Now(),
 		Source:      InstallSourceInPlace,
@@ -27,18 +27,18 @@ func installedWorkspace(t *testing.T) *Workspace {
 func TestRecordCapabilityResource_DistinguishesExclusiveFromShared(t *testing.T) {
 	ws := installedWorkspace(t)
 
-	if !ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{
+	if !ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{
 		Kind: ResourceMCPBinding, ID: "binding-1",
 	}) {
 		t.Fatal("recording an exclusive resource reported no change")
 	}
-	if !ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{
+	if !ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{
 		Kind: ResourceDirectoryReference, ID: "dir-1", Shared: true,
 	}) {
 		t.Fatal("recording a shared resource reported no change")
 	}
 
-	record, ok := ws.GetInstalledCapability(CapabilityFileJanitor)
+	record, ok := ws.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatal("capability missing")
 	}
@@ -64,20 +64,20 @@ func TestRecordCapabilityResource_DistinguishesExclusiveFromShared(t *testing.T)
 func TestRecordCapabilityResource_IsIdempotentAndUpdatesInPlace(t *testing.T) {
 	ws := installedWorkspace(t)
 
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
 
-	record, _ := ws.GetInstalledCapability(CapabilityFileJanitor)
+	record, _ := ws.GetInstalledCapability(CapabilityBackupRecovery)
 	if got := len(record.ResourcesOfKind(ResourceMCPBinding)); got != 1 {
 		t.Fatalf("expected one binding record, got %d", got)
 	}
 
 	// Re-recording with a different sharing status updates rather than adding.
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{
 		Kind: ResourceMCPBinding, ID: "binding-1", Shared: true,
 	})
-	record, _ = ws.GetInstalledCapability(CapabilityFileJanitor)
+	record, _ = ws.GetInstalledCapability(CapabilityBackupRecovery)
 	if got := len(record.OwnedResources); got != 1 {
 		t.Fatalf("expected the entry to be replaced, got %d records", got)
 	}
@@ -96,9 +96,9 @@ func TestRecordCapabilityResource_RejectsUnusableInput(t *testing.T) {
 	}{
 		{"blank capability", "", CapabilityResource{Kind: ResourceMCPBinding, ID: "b1"}},
 		{"unknown capability", "not-installed", CapabilityResource{Kind: ResourceMCPBinding, ID: "b1"}},
-		{"blank kind", CapabilityFileJanitor, CapabilityResource{Kind: "  ", ID: "b1"}},
-		{"unknown kind", CapabilityFileJanitor, CapabilityResource{Kind: "database_table", ID: "b1"}},
-		{"blank id", CapabilityFileJanitor, CapabilityResource{Kind: ResourceMCPBinding, ID: "   "}},
+		{"blank kind", CapabilityBackupRecovery, CapabilityResource{Kind: "  ", ID: "b1"}},
+		{"unknown kind", CapabilityBackupRecovery, CapabilityResource{Kind: "database_table", ID: "b1"}},
+		{"blank id", CapabilityBackupRecovery, CapabilityResource{Kind: ResourceMCPBinding, ID: "   "}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -108,7 +108,7 @@ func TestRecordCapabilityResource_RejectsUnusableInput(t *testing.T) {
 		})
 	}
 
-	record, _ := ws.GetInstalledCapability(CapabilityFileJanitor)
+	record, _ := ws.GetInstalledCapability(CapabilityBackupRecovery)
 	if len(record.OwnedResources) != 0 {
 		t.Fatalf("rejected inputs still recorded something: %+v", record.OwnedResources)
 	}
@@ -116,18 +116,18 @@ func TestRecordCapabilityResource_RejectsUnusableInput(t *testing.T) {
 
 func TestForgetCapabilityResource_DropsOnlyTheNamedResource(t *testing.T) {
 	ws := installedWorkspace(t)
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceDirectoryReference, ID: "dir-1"})
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceWatcher, ID: "watch-1"})
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceDirectoryReference, ID: "dir-1"})
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceWatcher, ID: "watch-1"})
 
-	if !ws.ForgetCapabilityResource(CapabilityFileJanitor, ResourceDirectoryReference, "dir-1") {
+	if !ws.ForgetCapabilityResource(CapabilityBackupRecovery, ResourceDirectoryReference, "dir-1") {
 		t.Fatal("forgetting a recorded resource reported no change")
 	}
-	if ws.ForgetCapabilityResource(CapabilityFileJanitor, ResourceDirectoryReference, "dir-1") {
+	if ws.ForgetCapabilityResource(CapabilityBackupRecovery, ResourceDirectoryReference, "dir-1") {
 		t.Fatal("forgetting an already-forgotten resource reported a change")
 	}
 
-	record, _ := ws.GetInstalledCapability(CapabilityFileJanitor)
+	record, _ := ws.GetInstalledCapability(CapabilityBackupRecovery)
 	if _, recorded := record.Owns(ResourceDirectoryReference, "dir-1"); recorded {
 		t.Fatal("the resource was not dropped")
 	}
@@ -143,8 +143,8 @@ func TestForgetCapabilityResource_DropsOnlyTheNamedResource(t *testing.T) {
 // read at uninstall, which may happen many restarts after setup.
 func TestCapabilityResources_SurviveAJSONRoundTrip(t *testing.T) {
 	ws := installedWorkspace(t)
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceDirectoryReference, ID: "dir-1", Shared: true})
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceDirectoryReference, ID: "dir-1", Shared: true})
 
 	data, err := ws.ToJSON()
 	if err != nil {
@@ -155,7 +155,7 @@ func TestCapabilityResources_SurviveAJSONRoundTrip(t *testing.T) {
 		t.Fatalf("FromJSON: %v", err)
 	}
 
-	record, ok := decoded.GetInstalledCapability(CapabilityFileJanitor)
+	record, ok := decoded.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatal("capability lost")
 	}
@@ -174,7 +174,7 @@ func TestCapabilityResources_NormalizationDropsUnknownKinds(t *testing.T) {
 	raw := []byte(`{
 		"id":"ws-1","name":"Inbox","status":"active",
 		"installed_capabilities":[{
-			"id":"file-janitor","version":1,
+			"id":"backup-recovery","version":1,
 			"installed_at":"2026-07-30T12:00:00Z","source":"in-place",
 			"owned_resources":[
 				{"kind":"mcp_binding","id":"binding-1"},
@@ -189,7 +189,7 @@ func TestCapabilityResources_NormalizationDropsUnknownKinds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromJSON: %v", err)
 	}
-	record, ok := ws.GetInstalledCapability(CapabilityFileJanitor)
+	record, ok := ws.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatal("capability missing")
 	}
@@ -205,13 +205,13 @@ func TestCapabilityResources_NormalizationDropsUnknownKinds(t *testing.T) {
 // to mutate workspace state behind the accessors' backs.
 func TestCapabilityResources_CloneIsDeep(t *testing.T) {
 	ws := installedWorkspace(t)
-	ws.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
+	ws.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceMCPBinding, ID: "binding-1"})
 
-	first, _ := ws.GetInstalledCapability(CapabilityFileJanitor)
+	first, _ := ws.GetInstalledCapability(CapabilityBackupRecovery)
 	first.OwnedResources[0].ID = "mutated"
 	first.OwnedResources[0].Shared = true
 
-	second, _ := ws.GetInstalledCapability(CapabilityFileJanitor)
+	second, _ := ws.GetInstalledCapability(CapabilityBackupRecovery)
 	if exclusive, recorded := second.Owns(ResourceMCPBinding, "binding-1"); !recorded || !exclusive {
 		t.Fatalf("workspace state was mutated through a returned copy: %+v", second.OwnedResources)
 	}
@@ -230,7 +230,7 @@ func TestRecordCapabilityResource_MarksTheCollectionEdited(t *testing.T) {
 		t.Fatal("precondition: a reloaded workspace carries no edit intent")
 	}
 
-	reloaded.RecordCapabilityResource(CapabilityFileJanitor, CapabilityResource{Kind: ResourceWatcher, ID: "watch-1"})
+	reloaded.RecordCapabilityResource(CapabilityBackupRecovery, CapabilityResource{Kind: ResourceWatcher, ID: "watch-1"})
 	if !reloaded.InstalledCapabilitiesExplicit() {
 		t.Fatal("recording a resource must mark the collection as deliberately edited")
 	}

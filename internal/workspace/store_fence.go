@@ -105,6 +105,7 @@ func (s *FileStore) openFence(id string) (*folderFence, error) {
 		}
 		fence.beforeRaw = raw
 		if before, parseErr := FromJSON(raw); parseErr == nil {
+			before.retireLegacyFiling(folder)
 			fence.before = before
 		} else {
 			logger.Warn("workspace record unreadable under fence", logger.Fields{

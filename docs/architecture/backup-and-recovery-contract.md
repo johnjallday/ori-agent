@@ -19,7 +19,7 @@ owns execution, scheduling, encryption, retention and restores. Ori observes
 explicitly approved metadata and stores its own observations/user reports. It
 must not install tools, create a backup schedule, execute a backup/restore,
 mount/unlock/format a drive, repair/prune a repository, or inspect file contents.
-No File Janitor grants, folder creation or filing responsibilities are inherited.
+No folder grants or file management responsibilities are inherited.
 
 Provider prerequisites are distinct from Ori readiness. Choosing a source,
 creating a workspace, granting read access or completing the wizard is not a
@@ -252,7 +252,7 @@ freeze and implementation do not substitute for the final acceptance/readiness g
 One capability install/configuration per ordinary workspace. The reviewed normal
 roster creates the advisor. There is no optional-companion provisioner, Assistant
 Home, directory requirement/tool grant, watcher or automation recipe inherited
-from File Janitor. A manifest has no command, executable path or dynamic module.
+from another capability. A manifest has no command, executable path or dynamic module.
 
 The compiled wizard uses existing `readiness` and `summary` kinds, with fixed
 steps `backup-connection` and `backup-summary`. Rich external setup, path
@@ -263,8 +263,8 @@ readiness requires a valid local receipt and an actual successful metadata read
 for the current generation. An empty repository can be connected but is labelled
 “No completed snapshot observed”; wizard completion never means “protected.”
 
-Add only neutral capability states `ready` and `monitoring`. Preserve the meaning
-and priority of existing File Janitor states; do not emit `watching` or
+Add only neutral capability states `ready` and `monitoring`. Do not overload
+other capabilities’ states; do not emit `watching` or
 `review_ready` for backups. The capability card is a projection of the domain's
 separate states, not the owning health evaluator. Unwired/unsupported is
 `unavailable`; missing local consent is `setup_needed`; actionable failures,
@@ -596,8 +596,8 @@ invented local state, not a production provider or finished-product acceptance.
 
 All routes use the existing authenticated/local user provider and exact active
 workspace ownership (foreign/archived/trash/deleted returns not found), installed
-capability and continuity admission. Do not inherit File Janitor's case-folded
-owner comparison or its raw-error logging. Stored GET projections never probe a
+capability and continuity admission. Do not use case-folded
+owner comparison or raw-error logging. Stored GET projections never probe a
 disk or decrypt a backup password. Domain endpoints are:
 
 | Method / suffix | Authority and behavior |
@@ -921,7 +921,7 @@ need Time Machine set up and Full Disk Access granted to the app running Ori.
 
 `ReadFolderCoverage` compares host-supplied adopted folders (the workspace's
 project-entry or primary linked directory, and a Home's active library roots;
-never capability-owned references, File Janitor roots or a workspace's own
+never capability-owned references or a workspace's own
 managed folder) with stored configuration sources in one read transaction,
 capped at 32 folders. A folder is covered when a configured source is the
 folder or an ancestor (exact path ancestry, no link resolution) and that

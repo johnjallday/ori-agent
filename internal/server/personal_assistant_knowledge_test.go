@@ -75,7 +75,7 @@ func TestSavedAppObservationBeforeHQIsReconciledAfterActivation(t *testing.T) {
 	handler.ServeHTTP(getReview, httptest.NewRequest(http.MethodGet, "/api/personal-assistant/knowledge", nil))
 	if getReview.Code != http.StatusOK || !strings.Contains(getReview.Body.String(), `"state_version":`) ||
 		!strings.Contains(getReview.Body.String(), `"saved_apps":{"status":"available","observed_at":`) ||
-		!strings.Contains(getReview.Body.String(), `"file_janitor":{"status":"unavailable"}`) {
+		strings.Contains(getReview.Body.String(), `"file_janitor"`) {
 		t.Fatalf("review did not return truthful source availability: %d %s", getReview.Code, getReview.Body.String())
 	}
 	beforeRead := doc.Version

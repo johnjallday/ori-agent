@@ -7,7 +7,6 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/calendarhttp"
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/hostquests"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/progression"
@@ -17,11 +16,6 @@ import (
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
-
-// fileJanitorBlueprintID is the File Janitor blueprint's template ID, the one
-// new workspaces record. The retired Downloads Janitor ID still identifies a
-// File Janitor workspace created before the rename.
-const fileJanitorBlueprintID = "file-janitor"
 
 // calendarOpsBlueprintID is the Calendar Ops blueprint's template ID.
 const calendarOpsBlueprintID = "calendar-ops"
@@ -69,10 +63,6 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 			}
 			mission.ModelConfigured = state.Availability.Model.Available
 		}
-	}
-
-	if slug, ready, ok := findJanitorWorkspace(b.starterWorkspaces()); ok {
-		mission.FileJanitor = &progression.MissionWorkspace{Slug: slug, WizardReady: ready}
 	}
 
 	// The email branch opens the one-card setup; the guided quest stays
@@ -434,12 +424,6 @@ func scanStarterWorkspaces(src starterWorkspaceSource, hqWorkspaceID string) (pr
 	return projects
 }
 
-// isFileJanitorWorkspace reports whether a workspace was created from the File
-// Janitor blueprint, under its current or its retired ID.
-func isFileJanitorWorkspace(ws *workspace.Workspace) bool {
-	return ws != nil && (ws.IsFromTemplate(fileJanitorBlueprintID) || ws.IsFromTemplate(filejanitor.LegacyTemplateID))
-}
-
 // ownedBy reports whether a workspace belongs to userID. An empty owner is the
 // local single user's, the same rule the Email Ops locator applies.
 func ownedBy(ws *workspace.Workspace, userID string) bool {
@@ -455,11 +439,6 @@ func wizardReady(ws *workspace.Workspace) bool {
 	return progress != nil && progress.CompletedAt != nil
 }
 
-// findJanitorWorkspace returns the local user's File Janitor workspace for
-// Mission 02. Progression is per install and single-user, so ownership is
-// checked against the local user. A ready one wins, because any ready workspace
-// completes the mission; among equals the most recently updated wins. ok is
-// false when none exists.
 // canRunTickets reports whether any active workspace, not a group, has an agent:
 // somewhere a ticket can be run, so Finish two tickets can apply
 // (quests-this-week FR38). The cached copies are enough; nothing is re-read.
@@ -475,49 +454,6 @@ func canRunTickets(src starterWorkspaceSource) bool {
 	return false
 }
 
-func findJanitorWorkspace(src starterWorkspaceSource) (slug string, ready bool, ok bool) {
-	if src == nil {
-		return "", false, false
-	}
-	var best *workspace.Workspace
-	bestReady := false
-	for id, lean := range src.CachedWorkspaces() {
-		// Provenance never changes after creation, so the cached copy is enough
-		// to pick candidates.
-		if lean == nil || lean.GetStatus() != workspace.StatusActive || !isFileJanitorWorkspace(lean) {
-			continue
-		}
-		ws, err := src.Get(id)
-		if err != nil || ws == nil || ws.GetStatus() != workspace.StatusActive ||
-			!ownedBy(ws, userprofile.LocalUserID) || !isFileJanitorWorkspace(ws) {
-			continue
-		}
-		candidateReady := wizardReady(ws)
-		better := best == nil ||
-			(candidateReady && !bestReady) ||
-			(candidateReady == bestReady && ws.UpdatedAt.After(best.UpdatedAt)) ||
-			// The cache is a map; break exact ties by ID so the card is stable.
-			(candidateReady == bestReady && ws.UpdatedAt.Equal(best.UpdatedAt) && ws.ID < best.ID)
-		if better {
-			best, bestReady = ws, candidateReady
-		}
-	}
-	if best == nil {
-		return "", false, false
-	}
-	return best.FolderSlug, bestReady, true
-}
-
-// janitorWorkspaceByID reports whether a workspace ID names an active File
-// Janitor workspace, for the wizard completion hook, which receives only an ID.
-func janitorWorkspaceByID(src starterWorkspaceSource, workspaceID string) bool {
-	if src == nil || strings.TrimSpace(workspaceID) == "" {
-		return false
-	}
-	ws, err := src.Get(workspaceID)
-	return err == nil && ws != nil && ws.GetStatus() == workspace.StatusActive && isFileJanitorWorkspace(ws)
-}
-
 // composeCompletionHooks runs every consumer, in order, for one completion.
 // setupwizard.Service holds a single hook slot, so every consumer is composed
 // here rather than replacing the one before it.
@@ -529,18 +465,4 @@ func composeCompletionHooks(hooks ...setupwizard.CompletionHook) setupwizard.Com
 			}
 		}
 	}
-}
-
-// completeShowFolderOnWizardReady completes Mission 03 when the setup wizard
-// that just reached ready belongs to a File Janitor workspace: a tidy is one
-// of the two things showing a folder can lead to (FR42).
-//
-// The engine is read at call time. Progression is built after the setup wizard
-// is wired, so capturing it at wiring time would bind nil forever.
-func (b *ServerBuilder) completeShowFolderOnWizardReady(_ context.Context, workspaceID string) {
-	engine := b.progressionEngine
-	if engine == nil || !janitorWorkspaceByID(b.starterWorkspaces(), workspaceID) {
-		return
-	}
-	engine.Complete(progression.ShowFolderQuestID)
 }

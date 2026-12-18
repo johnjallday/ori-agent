@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -56,62 +55,38 @@ func (h *Handler) handleWorkspaceAnchorRelink(w http.ResponseWriter, r *http.Req
 		h.getWorkspace(w, r, id)
 		return
 	}
-	owned := false
-	if installed, ok := ws.GetInstalledCapability(workspace.CapabilityFileJanitor); ok {
-		_, owned = installed.Owns(workspace.ResourceDirectoryReference, ref.ID)
-	}
-	if owned && h.filingRetired() {
-		_ = orihttp.RespondConflict(w, "Remove the folder's existing capability in Capabilities before changing its location.")
-		return
-	}
-	if owned {
-		// Use the capability's real lifecycle: stop watching, invalidate pending
-		// approvals, retain history and require a fresh monitoring decision.
-		if h.workspaceBuild == nil || h.workspaceBuild.FileJanitor == nil {
-			_ = orihttp.RespondConflict(w, "Filing is unavailable; the anchor was not changed.")
-			return
+	err = store.Update(id, func(current *workspace.Workspace) error {
+		old, getErr := current.GetDirectoryReference(req.ReferenceID)
+		if getErr != nil || current.AnchorDirectoryReferenceID() != req.ReferenceID || old.Path != req.ExpectedPath {
+			return anchorError("anchor_changed", "The anchored folder changed. Reload before relinking.", http.StatusConflict)
 		}
-		service, automation := h.workspaceBuild.FileJanitor()
-		lifecycle, ok := automation.(filejanitor.WatcherLifecycle)
-		if service == nil || (automation != nil && !ok) {
-			_ = orihttp.RespondConflict(w, "Filing could not safely stop watching; the anchor was not changed.")
-			return
+		next := *old
+		next.Path, next.Name = path, filepath.Base(path)
+		if err := current.UpdateDirectoryReference(next); err != nil {
+			return err
 		}
-		_, err = service.Relink(lifecycle, filejanitor.RelinkRequest{WorkspaceID: id, Path: path, AnchorDirectoryReferenceID: ref.ID})
-	} else {
-		err = store.Update(id, func(current *workspace.Workspace) error {
-			old, getErr := current.GetDirectoryReference(req.ReferenceID)
-			if getErr != nil || current.AnchorDirectoryReferenceID() != req.ReferenceID || old.Path != req.ExpectedPath {
-				return anchorError("anchor_changed", "The anchored folder changed. Reload before relinking.", http.StatusConflict)
+		for i := range current.MCPBindings {
+			binding := &current.MCPBindings[i]
+			if binding.ServerName != "filesystem" || binding.Alias != workspace.AnchorFolderMCPAlias {
+				continue
 			}
-			next := *old
-			next.Path, next.Name = path, filepath.Base(path)
-			if err := current.UpdateDirectoryReference(next); err != nil {
-				return err
+			// Only the creation-owned default follows the anchor. User-added
+			// bindings keep their explicit roots, tools and enabled state.
+			roots := workspaceMCPBindingRoots(*binding)
+			if len(roots) != 1 || roots[0] != old.Path {
+				continue
 			}
-			for i := range current.MCPBindings {
-				binding := &current.MCPBindings[i]
-				if binding.ServerName != "filesystem" || binding.Alias != workspace.AnchorFolderMCPAlias {
-					continue
-				}
-				// Only the creation-owned default follows the anchor. User-added
-				// bindings keep their explicit roots, tools and enabled state.
-				roots := workspaceMCPBindingRoots(*binding)
-				if len(roots) != 1 || roots[0] != old.Path {
-					continue
-				}
-				binding.Config["roots"] = []string{path}
-				binding.UpdatedAt = time.Now()
-			}
-			// The anchored folder at its new place is read-only to agents: an
-			// earlier link over it does not make it writable, and a workspace
-			// that became a linked folder's place loses the write access its
-			// link had (linked-folder-becomes-place PRD 42; the relink dialog
-			// says so).
-			current.NarrowLinkedFolders(path)
-			return nil
-		})
-	}
+			binding.Config["roots"] = []string{path}
+			binding.UpdatedAt = time.Now()
+		}
+		// The anchored folder at its new place is read-only to agents: an
+		// earlier link over it does not make it writable, and a workspace
+		// that became a linked folder's place loses the write access its
+		// link had (linked-folder-becomes-place PRD 42; the relink dialog
+		// says so).
+		current.NarrowLinkedFolders(path)
+		return nil
+	})
 	if err != nil {
 		var anchorErr *anchorPathError
 		if errors.As(err, &anchorErr) {

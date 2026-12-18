@@ -6,11 +6,8 @@ import (
 	"time"
 )
 
-// CapabilityFileJanitor is the stable built-in Workspace Capability identifier
-// for File Janitor (PRD FR-1). It lives in this package rather than the
-// capability registry so workspace-level code (persistence, migration, station
-// derivation) can reference the ID without importing the registry — and so the
-// registry may import this package instead of the other way around.
+// Known persisted IDs. CapabilityFileJanitor identifies historical ownership
+// and rejected manifests only; there is no corresponding catalog entry.
 const (
 	CapabilityFileJanitor    = "file-janitor"
 	CapabilitySampleLibrary  = "sample-library"
@@ -157,6 +154,9 @@ type InstalledCapability struct {
 	// right ones (FR-27). Empty until setup grants something: installing alone
 	// creates no resources.
 	OwnedResources []CapabilityResource `json:"owned_resources,omitempty"`
+	// RetiredGrants is negative evidence for a partial mirror, not ownership.
+	// It cannot install anything or grant access to a replacement binding.
+	RetiredGrants []CapabilityResource `json:"retired_grants,omitempty"`
 	// RemovedAt turns this record into a TOMBSTONE: the capability is not
 	// installed, and was deliberately removed by the user.
 	//
@@ -201,6 +201,7 @@ func (c InstalledCapability) Clone() InstalledCapability {
 	if c.OwnedResources != nil {
 		cp.OwnedResources = append([]CapabilityResource(nil), c.OwnedResources...)
 	}
+	cp.RetiredGrants = append([]CapabilityResource(nil), c.RetiredGrants...)
 	return cp
 }
 

@@ -250,6 +250,7 @@ func (s *FileStore) workspaceForRead(folder string, data []byte, workspaceID str
 	if ws.ID != workspaceID {
 		return nil, ErrLocalConfigInvalid
 	}
+	ws.retireLegacyFiling(folder)
 	if s.localConfig == nil {
 		if ws.WorkspaceLocalConfigID != "" {
 			return nil, ErrLocalConfigUnavailable
@@ -264,6 +265,7 @@ func (s *FileStore) workspaceForRead(folder string, data []byte, workspaceID str
 		return nil, err
 	}
 	initializeDecodedWorkspace(native)
+	native.retireLegacyFiling(folder)
 	return native, nil
 }
 

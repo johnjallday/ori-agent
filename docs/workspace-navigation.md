@@ -63,10 +63,10 @@ scripts) gives agents read access only, as before. A folder linked before this
 change keeps the access it had.
 
 A link is made read-only, and the person is told why, when the folder is,
-contains or lies inside: this workspace's anchored folder; a folder Filing
-manages; a folder another connection narrows to reading; a folder a capability
+contains or lies inside: this workspace's anchored folder; a folder another
+connection narrows to reading; a folder a capability
 keeps to itself; a folder this workspace already has linked read-only; the
-anchored or Filing folder of any other workspace; or a folder Ori protects from
+anchored folder of any other workspace; or a folder Ori protects from
 changes (a whole drive, the home folder, Ori's own data or workspaces, credential
 folders). Unlinking removes the access in the same step. Access lives on the
 workspace's file connection on this machine and is never exported with the
@@ -391,7 +391,7 @@ execution admission or add another automatic run path. Subsequent navigation,
 refresh and view changes must not duplicate that first run.
 
 All other navigation guarantees above still apply. Opening a menu or configuration
-section does not itself authorize a run, filing operation, grant or activation.
+section does not itself authorize a run, grant or activation.
 Validate this exception separately from no-goal navigation using the deterministic
 goal fixture; its model output is not live-provider evidence.
 

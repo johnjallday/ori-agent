@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -242,17 +241,6 @@ type Deps struct {
 	DocumentsScope    func(context.Context, string) (DocumentsScope, error)
 	DocumentsNotebook DocumentsNotebook
 	DocumentsSetup    func(context.Context, string, string, string, string, string, bool) (personalassistant.DocumentsSetupView, error)
-	// FilingPermission reads only the stored grant, never a health probe.
-	// A missing reader or read error is unknown, not a missing permission.
-	FilingPermission func(workspaceID string) (bool, error)
-	StationAvailable func(owner, workspaceID string) bool
-	// StationPlacements projects confirmed workspace feedback; an opted-in station
-	// replaces the legacy Documents placement inference, not its saved views.
-	StationPlacements func(owner, id string, names []string) (map[string]string, bool)
-	// StationAnchor resolves only metadata for an ordinary hired folder. It is not DocumentsAccess and cannot authorize a content read.
-	GuidedStation func(owner, id string) (filejanitor.StationLook, bool)
-	StationAnchor func(owner, id, lead string) (StationAnchor, bool)
-	InboxStation  func(owner, id string) (InboxStation, bool)
 	// ReleasedAdviceReceipt verifies display of an old guided recommendation only.
 	ReleasedAdviceReceipt func(ctx context.Context, owner, id, agent, link string) bool
 	// Songs reads the Home's song-details consent for the offer to learn the
@@ -269,23 +257,14 @@ type Deps struct {
 	EverydayListing   func(owner, id string) (EverydayLook, bool)
 	AskDocumentsNames DocumentsNamesChat
 	// KnownFolderRoot shares the chooser's trusted configured-home resolver.
-	KnownFolderRoot func(string) (string, error)
-	DocumentsAccess func(owner, workspaceID string) (DocumentsAccess, error)
-	// SavedFilingAccess proves the original review identity after explicit Filing
-	// setup narrows the grant. Never used by content reads or native open.
-	SavedFilingAccess      func(owner, workspaceID, agent, link string) (DocumentsAccess, error)
-	DocumentsProtected     func() []string
-	OrganizationMemory     ReviewMemory
-	MatchFiling            MatchDocumentsFiling
-	PreviewFiling          PreviewDocumentsFiling
-	FileFiling             FileDocumentsFiling
-	UndoFiling             UndoDocumentsFiling
-	UndoFilingFile         UndoDocumentsFile
-	FilingStanding         DocumentsFilingStanding
-	ReviewActionIdentities func(owner, id, root string, since time.Time) (map[string]bool, error)
-	ReviewOpen             func(string) error
-	ReviewRead             func(string, string, int64, string, workspace.SourceVersion) (workspace.ContainedFile, error)
-	ReviewModel            func(workspaceID, lead string) (ReviewProcessor, ReviewChat)
+	KnownFolderRoot    func(string) (string, error)
+	LookAnchor         func(owner, id, lead string) (LookAnchor, bool)
+	DocumentsAccess    func(owner, workspaceID string) (DocumentsAccess, error)
+	DocumentsProtected func() []string
+	OrganizationMemory ReviewMemory
+	ReviewOpen         func(string) error
+	ReviewRead         func(string, string, int64, string, workspace.SourceVersion) (workspace.ContainedFile, error)
+	ReviewModel        func(workspaceID, lead string) (ReviewProcessor, ReviewChat)
 	// Walk overrides the walk options (tests).
 	Walk foldermap.Options
 }
@@ -934,10 +913,10 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	} else if m == nil {
 		if strings.HasPrefix(rec.AssignedLink, GuidedDocumentsLinkPrefix) {
 			loose, opts.ObserveRootFile = s.observeLooseDocuments(root)
-		} else if !linked && rec.AssignedLink == "" && s.deps.StationAnchor != nil {
-			if anchor, ok := s.deps.StationAnchor(rec.OwnerUserID, workspaceID, rec.AgentName); ok && anchor.Root == root {
-				loose, opts.ObserveRootFile = s.observeLooseNames(root, stationFileName)
-				loose.StationBinding = scopeHash(anchor)
+		} else if !linked && rec.AssignedLink == "" && s.deps.LookAnchor != nil && s.KnownRootPolicy(root) == folderlook.RootDocuments {
+			if anchor, ok := s.deps.LookAnchor(rec.OwnerUserID, workspaceID, rec.AgentName); ok && anchor.Root == root {
+				loose, opts.ObserveRootFile = s.observeLooseNames(root, safeLookName)
+				loose.LookBinding = scopeHash(anchor)
 			}
 		}
 		m, err = foldermap.Walk(root, opts)
@@ -1442,11 +1421,6 @@ func (s *Service) View(ctx context.Context, userID, workspaceID string) (View, e
 	rec, err := s.Record(userID, workspaceID)
 	if errors.Is(err, ErrWrongState) {
 		if v, ok := s.releasedAdviceView(ctx, userID, workspaceID); ok {
-			return v, nil
-		}
-	}
-	if errors.Is(err, ErrNoRecord) {
-		if v, _, ok := s.inboxStation(userID, workspaceID); ok && s.deps.StationAvailable != nil && s.deps.StationAvailable(userID, workspaceID) {
 			return v, nil
 		}
 	}

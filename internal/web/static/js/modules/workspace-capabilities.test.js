@@ -106,13 +106,13 @@ function matches(node, selector) {
   return false;
 }
 
-function fileJanitorItem(overrides = {}) {
+function exampleItem(overrides = {}) {
   return {
     definition: {
-      id: 'file-janitor',
+      id: 'example-tools',
       version: 1,
       display: {
-        name: 'Filing',
+        name: 'Example tools',
         tagline: 'Review and file one intake folder safely.',
         summary: 'Watches one inbox-style folder.',
         highlights: [
@@ -129,7 +129,7 @@ function fileJanitorItem(overrides = {}) {
   };
 }
 
-function load({ catalog = [fileJanitorItem()], installResponse, installStatus = 200 } = {}) {
+function load({ catalog = [exampleItem()], installResponse, installStatus = 200 } = {}) {
   const host = new FakeElement('div');
   host.id = 'workspace-capabilities-list';
 
@@ -167,7 +167,7 @@ function load({ catalog = [fileJanitorItem()], installResponse, installStatus = 
         // re-reads rather than assuming.
         if (installStatus === 200) {
           catalogState = [
-            fileJanitorItem({
+            exampleItem({
               installed: true,
               status: {
                 state: 'setup_needed',
@@ -191,25 +191,6 @@ function load({ catalog = [fileJanitorItem()], installResponse, installStatus = 
   return { api: window.WorkspaceCapabilities, host, requests, window };
 }
 
-test('Manager setup shows only existing management actions, never installs or unrelated cards', async () => {
-  const existing = fileJanitorItem({ installed: true });
-  existing.definition.management_only = true;
-  const catalog = [
-    existing,
-    { definition: { id: 'backup', display: { name: 'Backup' } }, installed: true },
-    { definition: { id: 'other' }, installed: false }
-  ];
-  const { api, host } = load({ catalog });
-  host.dataset.managementOnly = 'true';
-  await api.init();
-  assert.equal(host.querySelector('[data-capability-open]').textContent, 'Manage Filing');
-  assert.doesNotMatch(host.textContent, /Backup|other/);
-  assert.equal(host.querySelector('[data-capability-install]'), null);
-  catalog.shift();
-  await api.reload();
-  assert.equal(host.querySelector('[data-capability-open]'), null);
-});
-
 test('the catalog renders each capability with the facts needed before installing', async () => {
   const { api, host } = load();
   await api.init();
@@ -218,7 +199,7 @@ test('the catalog renders each capability with the facts needed before installin
   assert.ok(card, 'expected a capability card');
   const text = card.textContent;
 
-  assert.match(text, /Filing/);
+  assert.match(text, /Example tools/);
   assert.match(text, /Review and file one intake folder safely\./);
   // FR-18: the one-folder limit, metadata-first behavior, the approval
   // requirement, and the fixed Filed/ destination must all be visible.
@@ -234,24 +215,24 @@ test('an uninstalled capability offers Install and no open action', async () => 
 
   assert.ok(host.querySelector('[data-capability-install]'), 'expected an install button');
   assert.equal(host.querySelector('[data-capability-open]'), null);
-  assert.equal(api.isInstalled('file-janitor'), false);
+  assert.equal(api.isInstalled('example-tools'), false);
 });
 
 test('installing calls the real endpoint and re-reads installed state', async () => {
   const { api, host, requests } = load();
   await api.init();
 
-  const result = await api.install('file-janitor');
+  const result = await api.install('example-tools');
   assert.equal(result.ok, true);
 
   const install = requests.find(req => req.url.endsWith('/install'));
   assert.ok(install, 'expected an install request');
   assert.equal(install.method, 'POST');
-  assert.equal(install.url, '/api/workspaces/ws-1/capabilities/file-janitor/install');
+  assert.equal(install.url, '/api/workspaces/ws-1/capabilities/example-tools/install');
 
   // State comes from a fresh catalog read, not from assuming success.
-  assert.equal(api.isInstalled('file-janitor'), true);
-  assert.equal(api.statusFor('file-janitor').state, 'setup_needed');
+  assert.equal(api.isInstalled('example-tools'), true);
+  assert.equal(api.statusFor('example-tools').state, 'setup_needed');
 
   api.renderInto(host);
   assert.ok(host.querySelector('[data-capability-open]'), 'expected an open/set-up action');
@@ -261,7 +242,7 @@ test('installing calls the real endpoint and re-reads installed state', async ()
 test('an installed but unconfigured capability offers Set up rather than Open', async () => {
   const { api, host } = load({
     catalog: [
-      fileJanitorItem({
+      exampleItem({
         installed: true,
         status: { state: 'setup_needed', detail: 'Choose a folder.', configured: false }
       })
@@ -271,13 +252,13 @@ test('an installed but unconfigured capability offers Set up rather than Open', 
 
   const open = host.querySelector('[data-capability-open]');
   assert.ok(open);
-  assert.match(open.textContent, /Set up Filing/);
+  assert.match(open.textContent, /Set up Example tools/);
 });
 
 test('a configured capability offers Open', async () => {
   const { api, host } = load({
     catalog: [
-      fileJanitorItem({
+      exampleItem({
         installed: true,
         status: { state: 'watching', detail: 'Watching', configured: true }
       })
@@ -287,7 +268,7 @@ test('a configured capability offers Open', async () => {
 
   const open = host.querySelector('[data-capability-open]');
   assert.ok(open);
-  assert.match(open.textContent, /Open Filing/);
+  assert.match(open.textContent, /Open Example tools/);
 });
 
 // FR-8/FR-9 at the UI layer: repeatedly activating Install must not produce a
@@ -298,9 +279,9 @@ test('repeated install activations produce exactly one install and one card', as
   });
   await api.init();
 
-  await api.install('file-janitor');
-  await api.install('file-janitor');
-  await api.install('file-janitor');
+  await api.install('example-tools');
+  await api.install('example-tools');
+  await api.install('example-tools');
 
   const installs = requests.filter(req => req.url.endsWith('/install'));
   assert.equal(installs.length, 3, 'each activation reaches the server');
@@ -319,10 +300,10 @@ test('a failed install reports an error and leaves the capability uninstalled', 
   });
   await api.init();
 
-  const result = await api.install('file-janitor');
+  const result = await api.install('example-tools');
   assert.equal(result.ok, false);
   assert.match(result.error, /could not be installed/);
-  assert.equal(api.isInstalled('file-janitor'), false);
+  assert.equal(api.isInstalled('example-tools'), false);
 
   api.renderInto(host);
   assert.ok(
@@ -354,7 +335,7 @@ test('an unavailable capability is listed but offers no action', async () => {
 test('the open action routes to whichever surface registered for the capability', async () => {
   const { api } = load({
     catalog: [
-      fileJanitorItem({
+      exampleItem({
         installed: true,
         status: { state: 'setup_needed', detail: 'Choose a folder.', configured: false }
       })
@@ -363,15 +344,15 @@ test('the open action routes to whichever surface registered for the capability'
   await api.init();
 
   let opened = 0;
-  api.registerOpenHandler('file-janitor', () => {
+  api.registerOpenHandler('example-tools', () => {
     opened += 1;
   });
 
-  assert.equal(api.onOpen('file-janitor'), true);
+  assert.equal(api.onOpen('example-tools'), true);
   assert.equal(opened, 1);
   // Case-insensitive, and unknown capabilities report that nothing handled them
   // rather than throwing.
-  assert.equal(api.onOpen('FILE-JANITOR'), true);
+  assert.equal(api.onOpen('EXAMPLE-TOOLS'), true);
   assert.equal(api.onOpen('nothing-registered'), false);
 });
 
@@ -379,7 +360,7 @@ test('installing dispatches a change event so dependent surfaces refresh in plac
   const host = new FakeElement('div');
   host.id = 'workspace-capabilities-list';
   const events = [];
-  let catalogState = [fileJanitorItem()];
+  let catalogState = [exampleItem()];
 
   const document = {
     readyState: 'complete',
@@ -408,7 +389,7 @@ test('installing dispatches a change event so dependent surfaces refresh in plac
     setTimeout,
     fetch: async url => {
       if (String(url).endsWith('/install')) {
-        catalogState = [fileJanitorItem({ installed: true, status: { state: 'setup_needed' } })];
+        catalogState = [exampleItem({ installed: true, status: { state: 'setup_needed' } })];
         return { ok: true, status: 200, json: async () => ({ success: true }) };
       }
       return { ok: true, status: 200, json: async () => ({ capabilities: catalogState }) };
@@ -418,7 +399,7 @@ test('installing dispatches a change event so dependent surfaces refresh in plac
 
   const api = window.WorkspaceCapabilities;
   await api.init();
-  await api.install('file-janitor');
+  await api.install('example-tools');
 
   assert.ok(
     events.includes('ori:capabilities-changed'),

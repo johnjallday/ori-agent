@@ -228,6 +228,15 @@ type SetupWizardStep struct {
 	Adapter string `json:"adapter,omitempty"`
 }
 
+// RetiredAdapter recognizes legacy wizard steps before registry resolution.
+func (s SetupWizardStep) RetiredAdapter() bool {
+	switch strings.ToLower(strings.TrimSpace(s.Adapter)) {
+	case "file_janitor", "downloads_janitor":
+		return true
+	}
+	return false
+}
+
 // SetupStepReference is a step's resolved pointer into its manifest's own
 // declarations: the namespace (fixed by the step kind) plus the key. Callers
 // resolve a reference instead of reading RequirementKey directly, so the

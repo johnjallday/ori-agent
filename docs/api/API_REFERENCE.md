@@ -1792,10 +1792,8 @@ submitted to the server.
 
 It reuses creation's path/ownership validation, rejects stale state, and returns
 the updated workspace detail. Default access retains its ID, tools and disabled
-or removed state; unrelated user grants are unchanged. Filing-owned
-anchors use the capability's lifecycle to invalidate old pending approvals and
-monitoring consent. Capability availability or lifecycle conflicts return 409
-with an error sentence. Generic directory PUT cannot change an anchor path.
+or removed state; unrelated user grants are unchanged. Generic directory PUT
+cannot change an anchor path.
 
 See [Anchored folder architecture](../architecture/anchored-folder-workspace.md)
 for the single-binding rule, sidecar-only deletion/backup and no-migration policy.
@@ -1809,7 +1807,7 @@ and return `Cache-Control: no-store`; callers cannot supply another owner.
 - **`GET /api/workspaces/{workspaceID}/updates`** accepts no query parameters.
   Returns `workspace_id`, canonical `folder_slug`, `name`, `observed_at`, and
   independent `welcome` / `review` objects. It neither delivers nor marks a message
-  seen, and never starts setup, scanning, inference, preview or filing.
+  seen, and never starts setup, scanning, inference or file moves.
 - **`GET /api/workspace-updates?after=<workspaceID>&limit=100`** returns
   `{items, has_more, next_after?}`. `limit` is 1–100 (default 100); `after` is an
   opaque workspace-ID keyset cursor, not an acknowledgement or delivery receipt.
@@ -1964,7 +1962,7 @@ Read-only; returns `{"twin": {...}}` or `{"twin": null}`. Create screens ask wit
 
 ## Workspace Build Sessions API
 
-"Build with your assistant" (`tasks/prd-build-with-your-assistant.md`, architecture in `docs/architecture/workspace-build-sessions.md`): the Personal Assistant fills the Create Workspace wizard through a conversation in a pane beside it. A build session is a server-held draft that **is** the create request. The model proposes; the host validates every field; the wizard renders it through its own setters; the user confirms with ordinary Create (`POST /api/workspaces` with `build_session_id`). An attached Filing draft may instead use the separately reviewed creation endpoints below; ordinary draft/turn/folder endpoints create nothing.
+"Build with your assistant" (`tasks/prd-build-with-your-assistant.md`, architecture in `docs/architecture/workspace-build-sessions.md`): the Personal Assistant fills the Create Workspace wizard through a conversation in a pane beside it. A build session is a server-held draft that **is** the create request. The model proposes; the host validates every field; the wizard renders it through its own setters; the user confirms with ordinary Create (`POST /api/workspaces` with `build_session_id`). Ordinary draft/turn/folder endpoints create nothing.
 
 Bodies are capped at 256 KiB and must be one JSON object with only the fields named below (`400` otherwise). Errors carry a stable `code`:
 
@@ -2150,7 +2148,7 @@ Ends an open build without creating anything (Start over, or Discard from Today)
 
 ### Create from a Build
 
-`POST /api/workspaces` accepts `build_session_id`. After the workspace is created the session is marked `created` and a short summary is stored in the workspace's `template_provenance.build_summary`: `assistant_name`, `session_id`, `created_at`, `turn_count`, `user_request` (the first thing the user asked for), and `decisions` (one `{section, text}` per section — blueprint, details, team, placement). The team line describes the team in the create request, not the model's claim, and the assistant's reason for a section the user later changed on the form is left out. The build is named in the create request only once its draft is on the form: while "Resume building …?" is unanswered, a workspace made by hand is not tied to the paused build. `GET /api/orchestration/workspace?id=…` and the sessionhttp workspace detail return it as `build_summary`, and the workspace page shows it under "How this was set up". An unknown or ordinary closed `build_session_id` does not block ordinary create. A retained accepted Filing preparation claim does: use its exact confirmation/recovery endpoint; ordinary create cannot bypass it.
+`POST /api/workspaces` accepts `build_session_id`. After the workspace is created the session is marked `created` and a short summary is stored in the workspace's `template_provenance.build_summary`: `assistant_name`, `session_id`, `created_at`, `turn_count`, `user_request` (the first thing the user asked for), and `decisions` (one `{section, text}` per section — blueprint, details, team, placement). The team line describes the team in the create request, not the model's claim, and the assistant's reason for a section the user later changed on the form is left out. The build is named in the create request only once its draft is on the form: while "Resume building …?" is unanswered, a workspace made by hand is not tied to the paused build. `GET /api/orchestration/workspace?id=…` and the sessionhttp workspace detail return it as `build_summary`, and the workspace page shows it under "How this was set up". An unknown or ordinary closed `build_session_id` does not block ordinary create. An old scan preparation cannot be resumed or reused to create a workspace.
 
 When the named build has an attached folder, Create links that folder to the new workspace in place — as a linked directory reference, and as its primary directory unless the create already set one outside the workspace folder — and the summary gains a `folder` decision. The folder is resolved through the build's canonical open review before anything is created, including private path-and-identity restoration after a restart. An unavailable or replaced source is `409` with `conflict.type: "build_folder"` and an `error` to show, and nothing is created. Unreviewed selections still have their separate 30-minute lifetime. Nothing is copied, moved, or read in the linked folder.
 
@@ -2215,63 +2213,8 @@ For a recognized folder whose `plan` waits on its Home's plugin. The request nam
 For a fresh assistant inbox hire the reviewed placement confirms **Hire and create
 workspace**: the roster, linked folder and original source are bound to the claim.
 The outcome is `hired`, not `prepared`. It grants no file access and starts no
-scan. The build-session `janitor-review` and `janitor-prepare` suffixes are
-retained for the manager-only flow. An accepted scan preparation, stale draft
-or earlier review revision does not authorize a new workspace or a grant.
-
-## Filing Folder Review API
-
-Prefix: `/api/workspaces/{id}/file-janitor`; retained `downloads-janitor` is an alias.
-Both prefixes require ownership and an existing installation. No setup,
-relink, content consent or monitoring activation route is available. Existing
-monitoring can be stopped with `POST /pause` and `{"paused":true}`. Use
-workspace Capabilities for removal, including incomplete installations.
-
-### Saved reviews and shelf picture
-
-The same owner-scoped prefix serves these additions. Receipt reads, preparation
-observation, method choice, folder checks and drawing a shelf are not move consent.
-
-| Method / suffix | Request or result |
-| --- | --- |
-| `GET` or `POST /method` | Read `{layout}` or confirm `{revision, method}` (`own_folders` or `by_kind`). Send has its own connection flow. |
-| `GET /batches/{batchID}/picture?layout=shelves` | `{picture}` with candidate IDs, existing shelf keys, suggestions and revision; optional `parent` requests one shelf's children. |
-| `POST /batches/{batchID}/picture/find-folder` or `/picture/check-folder` | Look up an existing named shelf, or check availability of a proposed child. A name is a lookup hint, not permission to use a path. Neither call creates a directory. |
-| `POST /batches/{batchID}/picture/read-review` | `{revision, files: [candidate IDs]}`; `{review}` names the exact documents, remaining count, folder choices, provider/model, off-device disclosure and, only when available, a one-use approval. Metadata only. |
-| `POST /batches/{batchID}/picture/read-lines` | `{approval}`; after a fresh identity and processor check, returns `{result: {read, remaining, placements}}`. No file move, agent tool or persistent content grant. |
-| `POST /batches/{batchID}/file?layout=shelves` | `{revision, client_key, placements}`. Each placement identifies a file and an existing shelf or checked new name. One filing identity, conditional moves, journal, receipt and Undo. |
-| `POST /filings/{filingID}/placements` | Done saves checked pattern IDs (`rows`) and their receipt offer `revision` into workspace feedback Memory. No paths or actions accepted. |
-| `GET /placements`; `POST /placements/remove` | List the current rules (including broken shelves); remove one with `{revision, row}`. These do not move files. |
-
-`GET /filings/{filingID}` may include `created_folders` and a `placement_offer`.
-Undo reports a retained folder rather than removing by name. An earlier saved
-Documents review still uses the original folder-agent review/filing/undo checks
-when opened from Filing History; it is not a station read approval.
-
-### Sending to another workspace
-
-A one-way connection lets this workspace's Filing send reviewed files to the top
-level of another workspace's folder. No request names a folder: the receiver is
-named by workspace ID, a connection or an arrival by its ID, and the server works
-out both folders. No response carries a path. Architecture:
-[group review](../architecture/file-janitor-group-review.md#sending-to-another-workspace-filing-sends-to-workspace).
-
-| Method / suffix | Body | Effect |
-| --- | --- | --- |
-| `GET /connections` | None | `{connections: {workspace_name, sends_to[], receives_from[], receivers[]}}`; each connection `{id, sender_*, receiver_*, kinds, on, ended?}`; each receiver option `{workspace_id, name, guided_documents?, refusal?}`. |
-| `POST /connections` | `{ "receiver_workspace_id": "<id>", "kinds": ["documents"] }` | Turns the connection on after every check; refusal is `409 connection_refused` with one sentence. Moves nothing. |
-| `POST /connections/{connectionID}/turn-off` | None | Removes the connection from either side; idempotent. Moves nothing. |
-| `GET /arrivals` | None | `{arrivals: [{id, sender_workspace_id, sender_name, arrived_at, count, names[]}]}`: sends still loose at this folder's top level. |
-| `POST /arrivals/{arrivalID}/dismiss` | None | Hides the strip. Moves nothing. |
-| `POST /arrivals/{arrivalID}/undo` | None | "Undo this send": puts that press's files still at the top level back in the sender's folder; `{undo: {back, not_back, outcomes[]}}`. |
-
-With a connection on: the picture gains `leaving[]`; the plan gains `send_count` and `sends[]` (with `name_used`) and
-binds both folders' identities in `plan_digest`; the receipt gains `sent` and
-`sends[]` (`receiver_link` opens the receiver's Review); History's response gains
-`receivers {id: name}`. Saved-choice edits gain `connection_id` for the actions
-`send_connection`, `unsend_connection`, `keep_connection`, `send_group`,
-`send_suggested`, `unsend_suggested`. With no connection every response is as
-before.
+scan. A retired preparation, stale draft or earlier review revision cannot
+authorize a new workspace or a grant.
 
 ## Folder Agent API
 
@@ -2460,11 +2403,11 @@ Under `/api/personal-assistant/folder-agent/{workspaceID}/links`, current user, 
 | `POST /{linkID}/place` | `{}` | `{ "card": <hire card> }` for the folder itself, when the report offers a workspace of its own; nothing is created until the card's Start. The current lead is never preselected; `card.write: { folder, line, off }` is present when the link lets agents change files ("Let its agents change files in <folder>"), and Start's `hire.write: true` then gives the new workspace the same access. After Start, the new workspace's report is carried over from this look when the folder is unchanged (`looked_in`: "This is what Ori found when <agent> looked in <workspace>."; no ticket, walk or turn), this workspace's links over the folder become read only, and this report becomes a receipt (`setup.receipt.place: { id, name, route }`, `setup.receipt.place_link: "read_only"` or `"writable"` when it could not be narrowed, `stage: "place"`) |
 | `POST /{linkID}/look` | `{}` | starts the look at a folder linked earlier that has none; local origin only; `409` when there is nothing to start |
 
-**A hire's look.** `PUT /api/workspaces/{id}/roles/{roleID}` accepts `"look": true` beside the role's fields. It is honoured only from Ori's own page (the same local-origin check as `/{linkID}/look`) and only when the fill gives an ordinary workspace a lead it did not have; the role is filled either way. The request names no folder: the server starts the look, in link order and one at a time, at every plain linked folder that is found on disk and has no report of any kind (never the anchor or a second link to it, a folder inside the workspace's own folder, or one Filing holds). The response adds `looks_started` (a count) to `roles`. Beforehand, `GET /api/workspaces/{id}` reports the same list as `hire_look: [{ "id", "name" }…]` while the workspace has no lead, and as `look_around` once it has one; neither is sent when the list is empty or the workspace is not ordinary.
+**A hire's look.** `PUT /api/workspaces/{id}/roles/{roleID}` accepts `"look": true` beside the role's fields. It is honoured only from Ori's own page (the same local-origin check as `/{linkID}/look`) and only when the fill gives an ordinary workspace a lead it did not have; the role is filled either way. The request names no folder: the server starts the look, in link order and one at a time, at every plain linked folder that is found on disk and has no report of any kind (never the anchor or a second link to it, a folder inside the workspace's own folder). The response adds `looks_started` (a count) to `roles`. Beforehand, `GET /api/workspaces/{id}` reports the same list as `hire_look: [{ "id", "name" }…]` while the workspace has no lead, and as `look_around` once it has one; neither is sent when the list is empty or the workspace is not ordinary.
 
 **Remembering what the folder is.** A linked report whose look left a "What it is" sentence that passes the memory checks lists the step `remember-folder` ("Remember what <folder> is", ticked by default, `why` = the entry). With it ticked, `/setup` saves one Memory fact "What <folder> is: …" with provenance `linked_look/<linkID>/<model>`, replacing that link's earlier entry only; its plan line is kind `remember-folder`, and a Memory write that fails marks that line `failed` without undoing the other steps. A plan of only this step and the rules step can be set up.
 
-No premise, goal, songs, first-ticket or chat route exists for a linked folder. A linked report never offers the group or Home step. `plan.handoff` says what its main button does instead of Set it up: `"become"` (step kind and handle `become`, "Make <folder> this workspace's work folder", offered first when the folder is the workspace's only one; `plan.become: { workspace, rename_to, manager_from, manager_to, lead, writable }`), `"place"` (**Create its own workspace…**: kind and handle `place`) or `"filing"` (**Review station build**: the Filing step alone, opened in Filing's own review). Becoming, a workspace of its own and the app's tools exclude one another: each step lists the first in `excludes` and the rest in `excludes_also`. `plan.place_reason` is the host's one line on why the folder becomes the work folder or gets a workspace, sent whether or not the agent's plan is kept.
+No premise, goal, songs, first-ticket or chat route exists for a linked folder. A linked report never offers the group or Home step. `plan.handoff` says what its main button does instead of Set it up: `"become"` (step kind and handle `become`, "Make <folder> this workspace's work folder", offered first when the folder is the workspace's only one; `plan.become: { workspace, rename_to, manager_from, manager_to, lead, writable }`), `"place"` (**Create its own workspace…**: kind and handle `place`). Becoming, a workspace of its own and the app's tools exclude one another: each step lists the first in `excludes` and the rest in `excludes_also`. `plan.place_reason` is the host's one line on why the folder becomes the work folder or gets a workspace, sent whether or not the agent's plan is kept.
 
 **The plan after becoming.** While `plan.handoff` is `"become"` and the report can be acted on, the plan also carries `plan.after`: a whole plan (`digest`, `steps`, `lines`, `installs`, `hires`, `shelf`, `alternatives`, …) as the workspace's own report would show it once the folder is its work folder, under the names the rename gives, built without writing anything. The card draws the become step and `plan.after` as one list under one button, labelled as `plan.after`'s own button would be, and its press is `/become` with `then`. `POST /{linkID}/plan` with `"after": true` re-plans it for the owner's ticks; a `/plan` answer for a selection that becomes carries `after` again (rename ticked), and one for another way does not. The view's `ticket_open` is then about `plan.after`. A report without `plan.after` keeps the earlier card: the button **Make it <workspace>'s work folder**, and Set it up as a second press. A folder of loose files lists `project_holders` as Downloads, Desktop and Documents do. A linked folder that is missing or no longer the folder that was linked reports `root_policy: "unresolved"` and offers only **Keep**.
 
@@ -2909,12 +2852,6 @@ keeps every milestone reached.
 `names` list is "Save none") and completes Scan recent apps. Any other `review`
 value is `400`.
 
-## Retired HQ expansion
-
-`GET /api/progression` omits `filing_expansion`. `/api/economy/filing-expansion`
-returns `410 Gone`, including replay and reconciliation requests. No purchase,
-refund, workspace creation or provisioning occurs.
-
 ## Personal Assistant Second Brain API
 
 Connect your second brain: the user's notes (an Obsidian vault found in Obsidian's own vault list, or a Markdown folder chosen through the folder picker) connected read-only to the Personal HQ. Contract: [docs/architecture/second-brain.md](../architecture/second-brain.md).
@@ -2929,8 +2866,6 @@ Every route refuses a request that did not come from Ori's own page (`connection
 | `POST …/second-brain/project/skip` | `{request_id}` | records the project question as skipped, once; it is never asked again in the drawer. A skip after an answer leaves the answer standing. Returns `second_brain`. `409` for nothing connected or a folder the user connected |
 | `POST …/second-brain/week/dismiss` | `{request_id}` | records that the first-week recap row was put away, so it does not return. Returns `second_brain`. `409` for nothing connected or a folder the user connected |
 | `POST …/second-brain/nudge/dismiss` | `{request_id}` | the stale-notes nudge's "Not now": records `nudge_dismissed_at`, so the `second_brain_stale` row stays away until a look finishes after it. Returns `second_brain`. A replay of the same `request_id` changes nothing; `409` for nothing connected or a `request_id` used for something else |
-| `GET /api/personal-assistant/setup-learning` | none | `learning: {items: [{id, version, category, text, evidence?: [string], source: files\|filing}], total}`: what the user's approved filing taught Ori, still waiting for an answer. Reads the review queue; writes nothing. Each item is answered with the Profile page's own `POST /api/personal-assistant/knowledge/{id}/approve` or `…/reject` (`{version, request_id}`); nothing becomes a fact before that |
-| `POST /api/personal-assistant/setup-learning/dismiss` | `{request_id}` | turns away every learning still waiting, for good. Returns `{dismissed: n}` |
 | `POST …/second-brain/prompted` | `{request_id}` | records that the ask was shown (once) |
 | `POST …/second-brain/ask` | `{decision: "later"\|"none", request_id}` | Not now (defers seven local days; on the re-offer, another seven) / Don't ask again (declined, mission skipped) |
 | `POST …/second-brain/connect` | `{detected_id}` or `{selection_token}`, `request_id`, optional `replace: true` | `second_brain` and `look_id`; the first look starts. `400` `no_notes` "No Markdown notes found in {name}.", `400` `repair: choose_folder` for a refused folder, `409` `needs_pick` for an expired token, `404` for a vault no longer listed, `409` `needs_confirm` when another folder is connected and `replace` was not sent |
@@ -3133,7 +3068,7 @@ Without a hired assistant and a Personal HQ, every global-memory control answers
 
 Agents in every workspace's chat and task runs have the workspace tool `memory_propose_global`, allowed under every autonomy policy, including Watch, because it writes no canonical memory. The model supplies only `text` (one line, at most 500 characters, the same rules as `memory_write`) and `category` (`how_you_work`, `people`, `projects`, `routines`, `sources`). The server fills the workspace, agent and task from the verified execution context; any other argument is ignored.
 
-A proposal becomes a review candidate (source kind `workspace_agent`) with evidence `{source_kind: "workspace_agent", source_id: <workspace ID>, summary: "<workspace> · <agent> · task <id>" | "… · chat"}`. It never writes `MEMORY.md`. Proposals are keyed by normalized text, so the same fact from two workspaces is one item. Workspace proposals have their own quota: 10 pending and 10 per rolling 24 hours, separate from the folder-scan, saved-app and Filing sources.
+A proposal becomes a review candidate (source kind `workspace_agent`) with evidence `{source_kind: "workspace_agent", source_id: <workspace ID>, summary: "<workspace> · <agent> · task <id>" | "… · chat"}`. It never writes `MEMORY.md`. Proposals are keyed by normalized text, so the same fact from two workspaces is one item. Workspace proposals have their own quota: 10 pending and 10 per rolling 24 hours, separate from the folder-scan and saved-app sources.
 
 The tool replies `{"status", "message"}`:
 
@@ -4039,8 +3974,7 @@ Scheduled tasks emit Server-Sent Events (SSE) for real-time updates:
 ## Workspace Map Activity API
 
 The maps show work while it happens and deliver each finished result as a
-**parcel** that waits until it is opened. Work is a task run, a Daily Brief
-generation, or an unattended Filing scan.
+**parcel** that waits until it is opened. Work is a task run or Daily Brief generation.
 
 The feed carries names, ids, phases, outcomes and counts only. It never carries
 tool arguments, tool results, task descriptions, brief content, file names or
@@ -4115,14 +4049,13 @@ behind may miss events; reconnecting sends a fresh snapshot.
 
 | Field | Values |
 |---|---|
-| `kind` | `task`, `daily_brief`, `file_janitor` |
+| `kind` | `task`, `daily_brief` |
 | `phase` | `started`, `step`, `blocked`, `resumed`, `finished` |
 | `step.type` | `thinking`, `tool_call`, `tool_result` (with `ok`), `delegation` — task steps only |
 | `outcome` | `succeeded`, `partial`, `failed`, `timeout`; empty when a run stopped without finishing (cancelled, deleted, or silent for 10 minutes) |
-| `count` | Filing finishes only: new files waiting for review |
 | `parcel_id` | Set when the finish produced a parcel |
 
-Daily Brief and Filing activities send only `started` and `finished`.
+Daily Brief activities send only `started` and `finished`.
 
 **`parcel` event** — a parcel row (as in the snapshot). With `"opened": true` the
 parcel is no longer waiting: it was opened, swept after 14 days, or deleted with
@@ -4134,7 +4067,6 @@ its task or workspace.
   City Economy is on (that is its Harvest) and a ticket accepted by hand.
 - A Daily Brief generated **by the schedule**. A brief the user opened or
   refreshed gets none.
-- A Filing scan that found **at least one** new file to review.
 
 ### Open a Parcel
 
@@ -4176,8 +4108,8 @@ to call more than once. 404 when the parcel does not exist.
 ```
 
 `summary` is present for a successful run and `failure_reason` for a failed one.
-Brief and janitor parcels carry a fixed sentence as their summary ("Your brief
-for Tuesday is ready.", "3 files are ready to review."). `rewards` and each of
+Brief parcels carry a fixed sentence as their summary ("Your brief for Tuesday
+is ready."). `rewards` and each of
 its fields are left out when nothing was awarded.
 
 ### Open Parcels by Reference
@@ -4191,10 +4123,8 @@ Called by any other place a result is seen, so its parcel stops waiting.
 { "kind": "task", "workspace_id": "ws-1", "ref_id": "t-1" }
 ```
 
-`kind` is `task`, `daily_brief` or `file_janitor`. `ref_id` is required for a
-task. The Daily Brief and the Filing console show everything that is
-waiting, so they leave `ref_id` out and open every parcel of their kind in the
-workspace.
+`kind` is `task` or `daily_brief`. `ref_id` is required for a task. The Daily
+Brief leaves `ref_id` out to open all brief parcels in the workspace.
 
 **Response:**
 ```json

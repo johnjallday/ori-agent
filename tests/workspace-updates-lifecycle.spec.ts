@@ -1,10 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 import { ensureLeadAgent, LEAD_AGENT } from './helpers/lead-agent';
 
-// Real tabs, BroadcastChannel, exact acknowledgements and explicit local filing.
+// Real tabs, BroadcastChannel, exact acknowledgements and deletion.
 // ./scripts/e2e-goal-suggestions.sh --lead-welcome -- tests/workspace-updates-lifecycle.spec.ts --grep 'Updates lifecycle:'
 const sandbox = process.env.ORI_GOAL_E2E_SANDBOX || '';
 test.skip(!sandbox, 'requires the isolated goal fixture wrapper');
@@ -55,7 +55,7 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
 });
 
-test('Updates lifecycle: real tabs reconcile exact exposure and partial filing without sharing authority', async ({
+test('Updates lifecycle: real tabs reconcile exact exposure without sharing authority', async ({
   page,
   context,
   request
@@ -63,39 +63,13 @@ test('Updates lifecycle: real tabs reconcile exact exposure and partial filing w
   const ws = (
     await ok(
       await request.post('/api/workspaces', {
-        data: { name: 'Two tabs · Filing', entry_agent_name: LEAD_AGENT }
+        data: { name: 'Two tabs · Studio', entry_agent_name: LEAD_AGENT }
       })
     )
   ).folder;
-  await ok(
-    await request.post(`/api/workspaces/${ws.id}/capabilities/file-janitor/install`, {
-      data: { source: 'in-place' }
-    })
-  );
-  await ok(
-    await request.post(`/api/workspaces/${ws.id}/capabilities/file-janitor/companion`, {
-      data: {
-        agent_instance_id: ws.agent_instances.find(
-          (agent: { name: string }) => agent.name === LEAD_AGENT
-        ).id
-      }
-    })
-  );
-  const root = mkdtempSync(join(sandbox, 'tabs-inbox-'));
-  for (const name of ['report.pdf', 'uncertain.qqq']) {
-    writeFileSync(join(root, name), 'synthetic two-tab fixture', { mode: 0o600 });
-    const old = new Date(Date.now() - 3_600_000);
-    utimesSync(join(root, name), old, old);
-  }
-  await ok(
-    await request.post(`/api/workspaces/${ws.id}/file-janitor/setup`, {
-      data: { path: root, paused: true }
-    })
-  );
-  await ok(await request.post(`/api/workspaces/${ws.id}/file-janitor/scan`, { data: {} }));
   await expect
     .poll(async () => (await updates(request, ws.id)).welcome.messages.length, { timeout: 45_000 })
-    .toBe(2);
+    .toBe(1);
   const calls = modelCalls();
   const observer = await context.newPage();
   await installLocalCdn(observer);
@@ -106,7 +80,6 @@ test('Updates lifecycle: real tabs reconcile exact exposure and partial filing w
     await home(observer);
     const row = observer.locator(`[data-update-row="${ws.id}"]`);
     await expect(row).toContainText('New message');
-    await expect(row).toContainText('2 files to review');
     await observer.evaluate(() => {
       window.__updateHints = [];
       window.__hintObserver = new BroadcastChannel('ori.workspace-updates');
@@ -115,7 +88,6 @@ test('Updates lifecycle: real tabs reconcile exact exposure and partial filing w
     await page.goto(`/workspaces/${ws.folder_slug}`);
     await page.bringToFront();
     await page.locator('[data-cmd-view-mode="details"]').click();
-    await expect(page.locator('#fileJanitorMount')).toContainText('2 files waiting for review');
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
     const hintsBefore = await observer.evaluate(() => window.__updateHints.length);
     await page.locator('#personalAssistantLauncher').click();
@@ -127,97 +99,12 @@ test('Updates lifecycle: real tabs reconcile exact exposure and partial filing w
       .poll(() => observer.evaluate(() => window.__updateHints.length))
       .toBeGreaterThan(hintsBefore);
     await observer.bringToFront(); // hidden tabs reconcile on return, not by trusting the hint
-    await expect(row).not.toContainText('New message');
-    await expect(row).toContainText('2 files to review');
+    await expect(row).toHaveCount(0);
+    expect(modelCalls()).toBe(calls);
     expect(writerWrites).toEqual([]);
     expect(observerWrites).toEqual([]);
     await observer.screenshot({
-      path: info.outputPath('two-tabs-seen-review-remains.png'),
-      fullPage: true
-    });
-    const savedSessionId = (await updates(request, ws.id)).welcome.session_id;
-    const saved = await ok(await request.get(`/api/sessions/${savedSessionId}`));
-
-    await page.bringToFront();
-    await page.locator('#personalAssistantClose').click();
-    await page.locator('#fileJanitorCardOpen').click();
-    // The review opens on the picture; the per-file checkboxes are in All files.
-    await page.locator('#fileJanitorView-all').click();
-    await page
-      .locator('#fileJanitorConsoleBody .fj-row-item')
-      .filter({ hasText: 'report.pdf' })
-      .locator('.fj-select')
-      .check();
-    // One press files what is ticked: there is no separate confirm screen.
-    await expect(page.locator('#fileJanitorApprove')).toBeEnabled();
-    await page.locator('#fileJanitorApprove').click();
-    await expect.poll(() => existsSync(join(root, 'Filed', 'Documents', 'report.pdf'))).toBe(true);
-    await expect.poll(async () => (await updates(request, ws.id)).review.pending_count).toBe(1);
-    await observer.bringToFront();
-    await expect(row).toContainText('1 file to review');
-    await expect(row).not.toContainText('New message');
-    expect(writerWrites).toEqual([
-      expect.stringMatching(
-        new RegExp(`^POST /api/workspaces/${ws.id}/file-janitor/batches/[^/]+/file$`)
-      )
-    ]);
-    expect(observerWrites).toEqual([]);
-    expect((await ok(await request.get(`/api/sessions/${savedSessionId}`))).messages).toEqual(
-      saved.messages
-    );
-    expect(modelCalls()).toBe(calls);
-    const hints = await observer.evaluate(() => window.__updateHints);
-    for (const hint of hints) {
-      expect(Object.keys(hint).sort()).toEqual(['kind', 'source', 'workspace_id']);
-      expect(hint.workspace_id).toBe(ws.id);
-    }
-    await observer.screenshot({
-      path: info.outputPath('two-tabs-partial-filing.png'),
-      fullPage: true
-    });
-    writeFileSync(
-      info.outputPath('two-tabs-operations.json'),
-      JSON.stringify(
-        {
-          canonical_seen: true,
-          remaining_files: 1,
-          writer_operations: writerWrites,
-          observer_operations: observerWrites,
-          provider_calls_before: calls,
-          provider_calls_after: modelCalls(),
-          hint_keys: Object.keys(hints[0]).sort(),
-          received_hints: hints.length
-        },
-        null,
-        2
-      ),
-      { mode: 0o600 }
-    );
-    const previousBatch = (await updates(request, ws.id)).review.batch_id;
-    writeFileSync(join(root, 'next-report.pdf'), 'synthetic later batch', { mode: 0o600 });
-    const old = new Date(Date.now() - 3_600_000);
-    utimesSync(join(root, 'next-report.pdf'), old, old);
-    // A separately authorized new scan, deliberately without a browser hint.
-    await ok(await request.post(`/api/workspaces/${ws.id}/file-janitor/scan`, { data: {} }));
-    const later = await updates(request, ws.id);
-    expect(later.review.batch_id).not.toBe(previousBatch);
-    expect(later.review.pending_count).toBeGreaterThan(0);
-    await observer.locator('[data-workspace-updates-refresh]').click();
-    await expect(row).toContainText(
-      `${later.review.pending_count} ${later.review.pending_count === 1 ? 'file' : 'files'} to review`
-    );
-    await expect(row).not.toContainText('New message');
-    await page.bringToFront();
-    await page.locator('[data-fj-console-close]').click();
-    await expect(page.locator('#fileJanitorMount')).toContainText(
-      `${later.review.pending_count} ${later.review.pending_count === 1 ? 'file' : 'files'} waiting for review`
-    );
-    expect((await ok(await request.get(`/api/sessions/${savedSessionId}`))).messages).toEqual(
-      saved.messages
-    );
-    expect(modelCalls()).toBe(calls);
-    await page.screenshot({
-      path: info.outputPath('later-batch-history-unchanged.png'),
+      path: info.outputPath('two-tabs-seen.png'),
       fullPage: true
     });
   } finally {

@@ -606,7 +606,7 @@ as evidence for Connect a source.
 | --- | --- | --- | --- |
 | 01 | `pa-meet-assistant` | Meet your assistant, `/?quest=meet-assistant` | the request that makes a hire durable (`HireResult.NewlyHired`), or a repair that leaves the relationship hired; never a replay |
 | — | `pa-second-brain` | Set up your notes ("Ori keeps what it learns, people, projects and your journal, in plain Markdown you own."), `/?quest=second-brain`, which opens the drawer on the ask while it is unanswered, otherwise the chooser or the connection card; names a detected vault ("Found: Second Brain"). **Locked until the HQ is built**, like 02 | a notes folder connected to the HQ (`SecondBrainService.OnConnected`); Don't ask again (decision `none`) makes it, and 06 to 08, unable to apply, so they leave the list; an existing connection grandfathers it |
-| 02 | `pa-show-folder` | Show your assistant a folder, `/?quest=show-folder`, which opens the one-card chooser; while an offer is pending, the offer itself renders on the card with its own buttons. **Locked until the HQ is built** ("After you build your HQ", action **Build My HQ**) | the folder offer's outcome — a workspace linked to the shown folder or a tidy prepared for it (`FolderDigestService.SetOnOutcome`), a `workspace.created` whose `entry_point` is `folder_digest`, or a `file-janitor` (or retired `downloads-janitor`) workspace's setup wizard first reaching ready |
+| 02 | `pa-show-folder` | Show your assistant a folder, `/?quest=show-folder`, locked until HQ is built | A server-observed workspace linked to the shown folder |
 | 03 | `pa-folder-first-look` | See what your assistant found; locked until Mission 02 is **completed**. Its card follows the latest folder workspace's first look (below) | a folder first task finishing with a non-empty result, observed from `task.completed` (`folderFirstTaskFinished`), wherever it was started |
 | 04 | `pa-connect-source` | resolved from the hire's focus areas (below) | any branch's signal, not only the one offered |
 | 05 | `pa-first-brief` | Read your first Daily Brief, **Open Daily Brief** → `/workspaces/<hq-slug>?station=daily-brief` (`/?panel=today` while no Personal HQ slug is known); while open and with no model configured, adds "Add a model in Settings to generate one." | the Daily Brief panel in My HQ first shows a brief for a hired assistant (`POST /api/personal-hq/brief/seen`, sent by the panel). Home preparing the brief in the background, or Today being read, does not complete it |
@@ -814,37 +814,20 @@ How the card works:
   `completeProgressionWiring`, after the Daily Brief phase. Wiring them with
   progression itself bound nil on a real server.
 
-Grandfathering: the one-time backfill reads each mission's evidence (a ready
-File Janitor, a connected source, a project workspace, a completed first
+Grandfathering: the one-time backfill reads each mission's evidence (a connected
+source, a project workspace, a completed first
 assignment or legacy first day, an existing brief). An install whose backfill
 predates the starter missions gets one silent pass, recorded under the
 `starter-missions-v1` key in `ProgressionState.Reconciled`. It pays no Craft
 and survives a reset, so a reset stays a blank slate. Mission 01 has its own
 pass, `meet-assistant-v1`, with the same rules: an install that hired before the
 mission existed sees it complete, with no toast and no Craft. Mission 02 has
-`show-folder-v1`: a persisted `pa-tidy-downloads` completion, a ready File
-Janitor, or an active workspace whose primary project directory is a folder
+`show-folder-v1`: a persisted `pa-tidy-downloads` completion or an active
+workspace whose primary project directory is a folder
 outside the workspace's own folder (a linked folder, not a blueprint scaffold)
 marks Show your assistant a folder complete. A Tidy that was only skipped leaves
 it open. `pa-tidy-downloads` itself stays out of the graph; its ID and action
 URL remain as constants so persisted state that names it still loads.
-
-## First Craft expansion
-
-After a valid HQ is designated, the Home Quests panel offers an optional Filing
-workspace. The offer is not a mission node or a prerequisite: **Show a folder for
-free** still opens the current folder chooser, and ordinary workspace creation
-remains free. Meeting the assistant pays 7 Craft; building HQ pays none. At the
-current tuning, the five paying starter missions award 35 Craft and the first
-Filing expansion costs 7, leaving 28 toward a 25-Craft Farm if nothing else was
-spent. Creative Mode waives the price; disabling the economy hides new offers.
-
-A workspace purchase does not satisfy any folder mission. Show Folder still
-waits for the existing accepted outcomes, including a ready Filing wizard. The
-expansion's newly prepared metadata scan (even a saved empty result) can satisfy
-First Look. Opening Filing, reviewing permissions, and replaying a receipt do
-not satisfy First Look. Folder consent is explained in the
-[Filing creation flow](file-janitor-creation-flow.md#paid-workspace-optional).
 
 ## Show me a folder
 
@@ -971,21 +954,6 @@ assistant makes one explained offer.
   blueprint, actual agent instances and seeded task as text-only receipt rows,
   then offers **Open <workspace>**. Reuse after an interrupted setup says
   "already set up"; an exact request replay returns the stored receipt.
-- **Tidy.** "Tidy it" first shows the plan ("Set up File Janitor for
-  Downloads? Ori will create a File Janitor workspace with a File Curator,
-  watch the folder while paused, scan it once and propose moves — nothing
-  moves until you approve a batch." → Set up / Adjust… / Back). **Set up**
-  has the server drive the File Janitor setup coordinator with the offer's
-  folder (accept, folder intent, grant, first review; an invalidated earlier
-  run is started over from, and a run still waiting for its folder is
-  resumed); the decide response resolves the offer with the review batch's
-  route, and the browser then shows the setup as it happened — the
-  assistant-led setup card under Needs you (shown again if the conversation
-  had folded it away) with its receipts and walkthrough, ending on the review — instead of jumping to the batch. A
-  folder another File Janitor already manages opens that workspace instead
-  (`outcome.existing`). A workspace that cannot be opened is a failed tidy
-  (503) and the offer stays pending. **Adjust…** opens the ordinary File
-  Janitor creator, whose own setup wizard asks for the folder.
 - **Tools.** `workspace_directory_list` and `workspace_directory_read` (in
   `chathttp`) list and read files under a workspace's linked directories,
   symlink-safe, read-only, parsing PDF/DOCX/text through `internal/fileparser`
@@ -1010,11 +978,7 @@ assistant makes one explained offer.
   folder is asked for.
 - **Mission.** See Mission 02 above. Every completion is server-observed.
 
-Today's Done section also gains one `janitor_result` line per File Janitor
-workspace with applied, not-undone actions in the last 24 hours ("Filed N files
-into <folder>/Filed", "M sent to Trash · Undo from History"), linking to
-`/workspaces/<slug>?panel=file-janitor&tab=history`. Resolved folder project,
-tidy and HQ setup receipts remain in Done for seven days. The completed HQ
+Resolved folder project and HQ setup receipts remain in Done for seven days. The completed HQ
 confirm card does not compete with the next action: its canonical Done item
 has a collapsed setup receipt with the workspace, schedule, and (when observed
 for the current build) directory. On reload the current workspace and schedule
@@ -1069,10 +1033,8 @@ over them.
   empty because Ori does not know the user yet, and offers a folder to show it
   first (Downloads, Music, Documents, Desktop, or any). A setup from before the
   fill-in is asked once, under Needs you, before Ori writes outside Inbox and
-  Daily. A folder the user connected is never written to. The first week is four
-  optional beats: a folder to learn from; names that recur in the files the user
-  approved for filing (file names only, never contents) offered as reviewable
-  learnings that become People notes once approved; one drawer question about the
+  Daily. A folder the user connected is never written to. The first week offers
+  a folder to learn from; one drawer question about the
   current project that writes `Projects/<name>/README.md` and can open Create
   Workspace with the name filled in; and, seven local days after setup, one Today
   row counting what the second brain gained, shown once. The sync's rules, the
@@ -1742,7 +1704,7 @@ resurrecting an exactly matching rejected/forgotten line as ordinary memory;
 separately confirmed user re-entry stays available. It cannot infer
 arbitrary paraphrases, and a concurrent external full-file write remains a
 canonical outside edit, not a reviewed approval. The three-new-proposals-per-rolling-24h and six-pending
-limits share one sidecar across saved-app and File Janitor sources. Explicitly
+limits share one sidecar across the supported sources. Explicitly
 confirmed user facts do not consume that proposal quota and can be deliberately
 re-entered after Forget; an automatic source observation cannot re-propose a
 forgotten meaning. Forget removes an exact Ori-managed canonical line when it
@@ -1796,7 +1758,7 @@ The workspace/agent links require a current hired, correctly bound and available
 HQ/entry identity; a bare portable marker or same-name foreign agent does not
 inherit them. The dossier API still validates authorization independently.
 
-Saved-app and Janitor *inferred candidates* can only approve to canonical HQ
+Saved-app *inferred candidates* can only approve to canonical HQ
 `MEMORY.md`; there is deliberately no browser/agent route to approve an
 inference into the global profile. Existing allowlisted global preferences are
 edited or cleared by the user via the profile form, or saved after the
@@ -1899,40 +1861,23 @@ never as confirmation of absent work.
 
 Saved-app suggestions read only durable onboarding evidence with its actual
 observation time, never a fresh app detection or an automatically persisted
-manual scan. File Janitor suggestions require three distinct verified,
-user-approved applied moves for one category and one approved root generation
-in a currently owned, built-in Janitor workspace inside the HQ's Daily Brief
-scope. The adapter checks approved folder/directory/MCP read permissions and
-passes fixed-label action IDs/counts/times, not names, paths or contents.
+manual scan.
 A reviewed context read checks source support twice and then rereads the
 sidecar's ledger version: Forget/suspension can exclude a fact between its
 first sidecar snapshot and the final source check while the old canonical line
 is still present. A changed ledger version omits that in-flight section rather
 than returning a fact withdrawn mid-read.
-A current, explicit failed required folder/MCP read check makes the dossier
-source card `revoked` (missing or revoked access); an unknown root, malformed
-status, failed journal read or changed ownership/scope remains `unavailable`,
-not an authorized empty source. Neither state permits a suggestion or prompt.
 Email/Calendar source cards display bounded server-owned capability CanRead,
 CanPropose-in-existing-workflows and confirmation copy as inert text. A
 connection setup nudge appears only while not configured or revoked; a ready
 Calendar connection yields an honest empty routine section rather than a
 connect prompt. Neither card claims reviewed-memory learning from #533/#534.
-A successful **`UndoDone`** removes supporting evidence; `UndoneAt` alone does
-not, because a failed undo may set that timestamp. Durable apply/undo
-notifications are best-effort; a fresh evidence read must exclude stale support
-even if the notification failed. A verified contradiction suspends the
-canonical fact into **Needs review** before reuse. Reconfirmation requires an
-exact current revision and fresh acknowledged three-action checkpoint; a
-previously reviewed undo cannot suspend that checkpoint again, while a later
-successful contradiction can. Changed scope/root or missing/pruned evidence
-never proves a reversal and cannot silently authorize an old source fact.
 
 Public review routes under `/api/personal-assistant/knowledge` use current-user
 resolution, bounded JSON, item IDs, state/item versions and retry keys. `GET`
 reads the ledger (no candidate generation); POST-only bodyless `check-saved-apps`
-and `check-janitor` read authorized existing evidence to propose. An explicit
-fact save, item approve/reject/edit/forget/reconfirm, and interview read/defer/
+reads authorized existing evidence to propose. An explicit
+fact save, item approve/reject/edit/forget, and interview read/defer/
 save are separate actions. An interrupted prepared Forget has a bodyless
 `POST .../knowledge/{item_id}/resume-forget`: the server reuses its stored retry
 key and exact canonical target, and refuses if that target changed. A separate

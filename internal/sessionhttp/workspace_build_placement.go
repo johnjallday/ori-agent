@@ -208,10 +208,6 @@ func (h *Handler) acquirePlacementBuild(w http.ResponseWriter, r *http.Request, 
 		return h.acquireCreationBuild(w, r, owner, id)
 	}
 	if build.Draft.Blank || build.ManagerCreation != nil {
-		if action == "janitor-prepare" || action == "janitor-review" || action == "janitor-defer" {
-			respondPlacementError(w, errors.New("not a Filing build"))
-			return nil, false
-		}
 		// Ordinary SQL acceptance fences edits even if the subsequent build
 		// write failed. Cancellation also races confirmation through this gate.
 		if action == "abandon" {
@@ -228,7 +224,7 @@ func (h *Handler) acquirePlacementBuild(w http.ResponseWriter, r *http.Request, 
 		return noop, true
 	}
 	switch action {
-	case "draft", "folder", "detach", "abandon", "pause", "janitor-review", "janitor-prepare", "janitor-defer":
+	case "draft", "folder", "detach", "abandon", "pause":
 	default:
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"code": "placement_only", "error": "This proposal uses the reviewed folder draft, not inference or another setup engine."})
 		return nil, false

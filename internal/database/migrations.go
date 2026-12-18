@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 110
+const schemaVersion = 111
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -347,9 +347,17 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		}
 		return err
 	case 110:
+		// Leave the historical claims and ledger untouched. Even registering
+		// a workspace must no longer advance a pending Filing purchase.
+		_, err := db.ExecContext(ctx, `DROP TRIGGER IF EXISTS economy_filing_remember_registration`)
+		return err
+	case 111:
+		// Pre-merge Away builds also used 110. Repeat the idempotent trigger
+		// removal for those profiles and keep their existing review progress.
 		// Installation-local only: no workspace export, index or agent memory.
 		return db.InTransaction(ctx, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS away_sessions (
+			_, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS economy_filing_remember_registration;
+			CREATE TABLE IF NOT EXISTS away_sessions (
 				owner TEXT PRIMARY KEY, session TEXT NOT NULL);
 			CREATE TABLE IF NOT EXISTS away_coverage (
 				owner TEXT NOT NULL, scope TEXT NOT NULL, run TEXT NOT NULL, problem TEXT NOT NULL,

@@ -28,7 +28,7 @@ func relinkAnchorTest(t *testing.T, h *Handler, ws *workspace.Workspace, path st
 func TestAnchorDetailAndRelinkPreserveExplicitAuthority(t *testing.T) {
 	for _, mode := range []string{"default", "removed", "disabled"} {
 		t.Run(mode, func(t *testing.T) {
-			h, _, store, cleanup := reviewedFileJanitorHandler(t)
+			h, store, cleanup := anchorTestHandler(t)
 			defer cleanup()
 			root := canonicalAnchorTestDir(t)
 			old := filepath.Join(root, "Original")
@@ -102,40 +102,8 @@ func TestAnchorDetailAndRelinkPreserveExplicitAuthority(t *testing.T) {
 	}
 }
 
-func TestJanitorAnchorRelinkKeepsOneReferenceAndInvalidatesOldConsent(t *testing.T) {
-	f := newBuildPreparationFixture(t)
-	res := f.call("janitor-prepare", f.review(t))
-	if res.Code != http.StatusOK {
-		t.Fatal(res.Body.String())
-	}
-	var result struct {
-		WorkspaceID string `json:"workspace_id"`
-	}
-	if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := f.workspaces.Get(result.WorkspaceID)
-	next := canonicalAnchorTestDir(t)
-	res = relinkAnchorTest(t, f.h, before, next)
-	if res.Code != http.StatusOK {
-		t.Fatalf("relink: %d %s", res.Code, res.Body.String())
-	}
-	after, _ := f.workspaces.Get(result.WorkspaceID)
-	assertAnchoredJanitorWorkspace(t, after, next)
-	if before.AnchorDirectoryReferenceID() != after.AnchorDirectoryReferenceID() || before.MCPBindings[0].ID != after.MCPBindings[0].ID {
-		t.Fatal("relink replaced stable resource IDs")
-	}
-	status, err := f.janitor.Status(result.WorkspaceID)
-	if err != nil || status.Settings.RootPath != next || status.Settings.SetupDecision != nil || !status.Settings.AutomationApprovedAt.IsZero() {
-		t.Fatalf("old authority survived: %+v %v", status.Settings, err)
-	}
-	if data, err := os.ReadFile(filepath.Join(f.root, "invoice.pdf")); err != nil || string(data) != "unchanged synthetic source" {
-		t.Fatal("old source changed")
-	}
-}
-
 func TestAnchorRelinkRefusesManagedSidecarAndOtherOwners(t *testing.T) {
-	h, _, store, cleanup := reviewedFileJanitorHandler(t)
+	h, store, cleanup := anchorTestHandler(t)
 	defer cleanup()
 	var workspaces []*workspace.Workspace
 	for _, name := range []string{"First", "Second"} {

@@ -56,41 +56,18 @@ type RemovalSummary struct {
 	// something else owns them too (FR-27).
 	Shared []workspace.CapabilityResource `json:"shared,omitempty"`
 
-	// Companion, when set, is an agent removal would offer to remove — a
-	// SEPARATE choice the user makes, never a side effect.
-	Companion *CompanionRemoval `json:"companion,omitempty"`
-
 	// MovesFiles is always false and is stated rather than implied: the single
 	// most important thing a user needs to know before uninstalling something
 	// that has been moving their files is that this does not move any (FR-28).
 	MovesFiles bool `json:"moves_files"`
 }
 
-// CompanionRemoval describes a companion agent's fate.
-type CompanionRemoval struct {
-	AgentInstanceID string `json:"agent_instance_id"`
-	// Removable is false for an agent File Janitor adopted rather than created.
-	// Deleting it would take away something that existed before the capability
-	// and will outlive it.
-	Removable bool   `json:"removable"`
-	Reason    string `json:"reason,omitempty"`
-}
-
-// RemoveOptions carries the separate decisions a removal can involve.
-type RemoveOptions struct {
-	// RemoveCompanion removes the capability-owned companion agent. It defaults
-	// to false: uninstalling a capability is not consent to delete an agent
-	// (FR-27).
-	RemoveCompanion bool
-}
-
 // RemovalResult reports what actually happened.
 type RemovalResult struct {
-	Removed          bool                           `json:"removed"`
-	AlreadyRemoved   bool                           `json:"already_removed"`
-	Released         []workspace.CapabilityResource `json:"released,omitempty"`
-	KeptShared       []workspace.CapabilityResource `json:"kept_shared,omitempty"`
-	CompanionRemoved bool                           `json:"companion_removed"`
+	Removed        bool                           `json:"removed"`
+	AlreadyRemoved bool                           `json:"already_removed"`
+	Released       []workspace.CapabilityResource `json:"released,omitempty"`
+	KeptShared     []workspace.CapabilityResource `json:"kept_shared,omitempty"`
 }
 
 // RemovalPlan computes the summary without changing anything.
@@ -125,13 +102,6 @@ func (s *Service) RemovalPlan(workspaceID, capabilityID string) (RemovalSummary,
 	// read from the record's own metadata, never inferred from a name.
 	for _, resource := range resolved.Record.OwnedResources {
 		if resource.Kind == workspace.ResourceCompanionAgent {
-			summary.Companion = &CompanionRemoval{
-				AgentInstanceID: resource.ID,
-				Removable:       !resource.Shared,
-			}
-			if resource.Shared {
-				summary.Companion.Reason = "This agent existed before Filing was installed, so removing the capability leaves it alone."
-			}
 			continue
 		}
 		if resource.Shared {
@@ -172,7 +142,7 @@ func (s *Service) RemovalPlan(workspaceID, capabilityID string) (RemovalSummary,
 // record is still there the capability reports itself installed and unhealthy,
 // which is visible and repairable. Dropping the record first would leave live
 // watchers behind with nothing recording that they exist (FR-15, FR-145).
-func (s *Service) Remove(workspaceID, capabilityID string, opts RemoveOptions) (result RemovalResult, resultErr error) {
+func (s *Service) Remove(workspaceID, capabilityID string) (result RemovalResult, resultErr error) {
 	defer func() {
 		count := 0
 		if resultErr == nil && result.Removed {
@@ -241,34 +211,6 @@ func (s *Service) Remove(workspaceID, capabilityID string, opts RemoveOptions) (
 
 	result = RemovalResult{}
 
-	// 3. Companion, only when the user made that separate choice AND the
-	// capability actually created the agent.
-	if opts.RemoveCompanion && !resolved.Definition.ManagementOnly {
-		for _, resource := range record.ResourcesOfKind(workspace.ResourceCompanionAgent) {
-			if resource.Shared {
-				// Adopted, not created. Removing it would take away an agent
-				// that existed before this capability.
-				continue
-			}
-			if s.companions == nil {
-				break
-			}
-			remover, canRemove := s.companions.(CompanionRemover)
-			if !canRemove {
-				break
-			}
-			if removeErr := remover.RemoveCompanionAgent(workspaceID, resource.ID); removeErr != nil {
-				return RemovalResult{}, &Error{
-					Code:    CodeRemovalIncomplete,
-					Message: "Ori could not remove the companion agent.",
-					Repair:  "Try again, or remove the agent from the workspace's team.",
-					Err:     removeErr,
-				}
-			}
-			result.CompanionRemoved = true
-		}
-	}
-
 	for _, resource := range record.OwnedResources {
 		if resource.Shared {
 			result.KeptShared = append(result.KeptShared, resource)
@@ -302,13 +244,6 @@ func (s *Service) Remove(workspaceID, capabilityID string, opts RemoveOptions) (
 
 	result.Removed = true
 	return result, nil
-}
-
-// CompanionRemover is the optional counterpart to CompanionProvisioner. A
-// provisioner that cannot remove agents simply leaves the companion in place,
-// which is the safe direction to fail.
-type CompanionRemover interface {
-	RemoveCompanionAgent(workspaceID, agentInstanceID string) error
 }
 
 // resolveInstalled finds a workspace's record for one capability ID.

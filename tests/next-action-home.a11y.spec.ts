@@ -45,9 +45,6 @@ for (const theme of ['light', 'dark']) {
         json: { status: { valid: true, workspace_id: 'spec-hq', folder_slug: 'personal-hq' } }
       })
     );
-    await page.route('**/api/personal-assistant/setup/file-janitor', route =>
-      route.fulfill({ json: { setup: { run: null } } })
-    );
     await page.route('**/api/personal-assistant/today', route =>
       route.fulfill({
         json: {
