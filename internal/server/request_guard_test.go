@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/observe"
 )
 
 func guardTestRequest(method, path, host, peer string, header map[string]string) *http.Request {
@@ -87,6 +88,18 @@ func TestHTTPServer_LocalAddressAnswersOnlyThisComputersOwnPages(t *testing.T) {
 				t.Fatalf("allowed request got status %d: %s", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestObserveExtensionOriginOnlyReachesExactUpgrade(t *testing.T) {
+	handler := newRoutesTestServer(t).HTTPServer("127.0.0.1:8765").Handler
+	for _, path := range []string{observe.ChromePath, observe.ChromePath + "?other", "/api/observe", "/api/vault/status"} {
+		r := guardTestRequest("GET", path, "127.0.0.1:8765", "127.0.0.1:50000", map[string]string{"Origin": observe.ChromeOrigin, "Sec-Fetch-Site": "cross-site", "Connection": "Upgrade", "Upgrade": "websocket"})
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		if (refusedBy(t, rec) == orihttp.RefusedCrossOrigin) != (path != observe.ChromePath) {
+			t.Error(path, rec.Code)
+		}
 	}
 }
 

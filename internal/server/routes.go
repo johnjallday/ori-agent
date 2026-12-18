@@ -14,6 +14,7 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/namesearchhttp"
+	"github.com/johnjallday/ori-agent/internal/observe"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/settingsreset"
 	"github.com/johnjallday/ori-agent/internal/setupjourneyhttp"
@@ -518,6 +519,17 @@ func registerSettingsRoutes(mux *http.ServeMux, s *Server) {
 	if s.Handlers.GitHub != nil {
 		s.Handlers.GitHub.Register(mux)
 		s.Handlers.GitHub.RegisterProposalRoutes(mux)
+	}
+	mux.HandleFunc("GET /api/observe/changes", s.Handlers.Observe.Changes)
+	if o := s.Handlers.Observe; o != nil {
+		mux.HandleFunc("GET "+observe.ChromePath, o.Chrome)
+		mux.HandleFunc("POST /api/observe", func(w http.ResponseWriter, r *http.Request) {
+			if !workspace.ExactLocalOrigin(r) {
+				http.Error(w, "Local requests only", http.StatusForbidden)
+				return
+			}
+			o.Control(w, r)
+		})
 	}
 	if s.Handlers.Vault != nil {
 		mux.Handle("/api/vault", s.Handlers.Vault)

@@ -89,7 +89,7 @@ func ResetRecordTables() []string {
 		"filename_sources", "filename_entries", "filename_workspace_links", "library_sources", "library_views",
 		// Reset deletes in reverse order. Count decisions before file cleanup triggers run.
 		"away_sessions", "away_coverage", "away_files", "away_inventory", "away_decisions", "away_learning", "away_preferences", "away_ai",
-		"vaults",
+		"vaults", "observe_selection", // revoke local Chrome pairing on reset
 	}
 }
 
@@ -173,8 +173,8 @@ func InspectReset(ctx context.Context, db *sql.DB) (ResetInspection, error) {
 }
 
 func resetSchema(ctx context.Context, tx *sql.Tx) (map[string]bool, string, error) {
-	// Schema 115 has 513 objects including implicit indexes. Keep the
-	// byte ceilings and fetch one extra object to detect truncation.
+	// The schema now exceeds 512 objects including implicit indexes. Keep
+	// the byte ceilings and fetch one extra object to detect truncation.
 	const maxObjects = 576
 	rows, err := tx.QueryContext(ctx, `SELECT type, substr(name, 1, 257), substr(COALESCE(sql, ''), 1, 65537) FROM sqlite_master ORDER BY type, name LIMIT ?`, maxObjects+1)
 	if err != nil {
