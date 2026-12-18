@@ -259,10 +259,14 @@ shared subtest fixtures and workers whose shutdown you cannot prove.
 binary** and defaults to GOMAXPROCS. Increasing both can raise contention.
 Keep `-p=1` for this experiment. Use the [controlled local procedure](#reproducible-baseline-and-comparison-procedure)
 below on both revisions, with a fresh events file and coverage profile for
-each command. For a bounded sweep use these four `projectlibrary` tests:
+each command. For the sweep, select every test that opted in on the candidate.
+At this revision, each call is directly below the top-level test declaration:
 
 ```bash
-cases='^Test(PortfolioBridge_Over32EditedLinkedProjectsUseManagedFields|Fields_MoreThan32ReviewedEditsAndStaleReview|StudioSessions_ReviewHistoryBeyondFormer128CapPreservesReplay|ArrangementCharacterization_SavedMultiRootCatalogIsInertAndPaged)$'
+pkg=sessionhttp  # also projectlibrary and server
+names=$(git grep -h -B1 -F 't.Parallel()' 535a54b64 -- "internal/$pkg/*_test.go" |
+  awk -F'[ (]' '/^func Test/{print $2}' | paste -sd '|' -)
+cases="^(${names:?no parallel cases})$"
 # One sample. Rotate 1, 2, 3, 4 and default for each seed (811, 812, 813).
 # Omit -parallel entirely for the default. Omit -run for a whole package.
 source scripts/ci-local.sh
@@ -272,7 +276,7 @@ ci_local_with_unit_lock env TZ=UTC ORI_SKIP_CACHE_PRUNE=1 \
   ./scripts/run-test-command.sh bash -c 'events=$1; shift; exec go test "$@" > "$events"' \
   sample "$out/events.json" -json -short -race -count=1 -covermode=atomic \
   -coverprofile="$out/coverage.txt" -timeout 30m -p=1 -shuffle=811 \
-  -parallel=2 -run "$cases" ./internal/projectlibrary
+  -parallel=2 -run "$cases" "./internal/$pkg"
 go run ./scripts/testtiming < "$out/events.json"
 ```
 
@@ -285,14 +289,21 @@ package seconds (range), **excluding** queue and build time:
 | --- | ---: | ---: |
 | `projectlibrary` | 542.80 (541.79–600.35) | 495.38 (465.53–495.95) |
 | `sessionhttp` | 417.44 (384.08–551.34) | 332.50 (329.85–357.60) |
-| `server` two tests only¹ | 11.45 (11.41–11.64) | 8.75 (8.68–8.90) |
-| Four library tests above | 24.06 (23.31–28.41) | 10.68 (10.48–11.14) |
+| `server` two opted-in tests only | 11.45 (11.41–11.64) | 8.75 (8.68–8.90) |
 
-¹ `-run '^Test(AutomaticWorkspacesSkipsInactiveImports|HomePackageUpgradeThroughTheRealManagerAndGuard)$'`.
-For the four library tests, candidate limits 1 / 2 / 3 / 4 gave 25.10
-(23.88–27.47) / 16.16 (14.81–16.30) / 15.74 (12.63–15.94) / 10.89
-(10.36–11.18) seconds. Four and the default overlap; four cases cannot
-show a benefit from more than four slots. No CI setting changed.
+Candidate sweep, **opted-in tests only**, same units and three seeds:
+
+| `-parallel` | `projectlibrary` (8) | `sessionhttp` (16) | `server` (2) |
+| --- | ---: | ---: | ---: |
+| 1 | 82.93 (82.67–83.55) | 122.35 (119.21–124.20) | 11.75 (11.57–11.85) |
+| 2 | 52.67 (46.34–54.90) | 86.04 (83.39–86.35) | 8.77 (8.75–8.90) |
+| 3 | 35.84 (35.53–40.75) | 69.26 (68.32–69.71) | 9.19 (8.79–9.27) |
+| 4 | 35.04 (33.13–35.61) | 68.27 (65.41–69.17) | 9.12 (9.10–9.15) |
+| default (10) | 35.88 (35.85–36.82) | 67.25 (66.57–69.77) | 8.75 (8.68–8.90) |
+
+Four slots were slightly faster than the default for the library; the HTTP
+ranges overlap, and only two server tests can overlap. This is not evidence
+for a new global limit. No CI setting changed.
 
 Whole-package before/after test identities, skips and covered block sets
 matched: `projectlibrary` 963 pass / 12 skip / 8,032 blocks, `sessionhttp`
