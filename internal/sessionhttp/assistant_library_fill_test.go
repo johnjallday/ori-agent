@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/homesheet"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
@@ -70,7 +70,7 @@ func fillHTTPHome(t *testing.T) (*Handler, *workspace.InMemoryStore, *workspace.
 		WithProviderEvidence(func(projectlibrary.Scope, *workspace.Workspace) bool { return true })
 	sheet := &homesheet.Declaration{SchemaVersion: 1, Columns: []homesheet.Column{{ID: "track_count", Type: homesheet.TypeInteger, ConsentGroup: homesheet.GroupDetails}}}
 	handler.fillRunner = projectlibrary.NewFillRunner(
-		projectlibrary.NewRoots(library, nil, nil, filejanitor.RootGuards{HomeDir: t.TempDir()}), projectlibrary.FillHost{
+		projectlibrary.NewRoots(library, nil, nil, folderpath.RootGuards{HomeDir: t.TempDir()}), projectlibrary.FillHost{
 			Sheet: func(projectlibrary.Scope) *homesheet.Declaration { return sheet },
 			Team: func(projectlibrary.Scope) (projectlibrary.FillTeam, bool) {
 				return projectlibrary.FillTeam{PluginID: entry.PluginID, BlueprintID: "b", Label: "App Assistant", Skills: []string{"fill-skill"}}, true

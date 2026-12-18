@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -63,7 +62,7 @@ func TestWorkspaceCapabilityRoutesRegistered(t *testing.T) {
 		path   string
 	}{
 		{"catalog", http.MethodGet, "/api/workspaces/ws-1/capabilities"},
-		{"install", http.MethodPost, "/api/workspaces/ws-1/capabilities/file-janitor/install"},
+		{"install", http.MethodPost, "/api/workspaces/ws-1/capabilities/backup-recovery/install"},
 	}
 
 	for _, tc := range tests {
@@ -86,11 +85,11 @@ func TestWorkspaceCapabilityRoutesRegistered(t *testing.T) {
 	}
 }
 
-// TestWorkspaceCapabilityRegistryWiredWithFileJanitorRuntime proves the builder
-// actually binds File Janitor's compiled runtime (FR-2, FR-3). Without the
+// TestWorkspaceCapabilityRegistryWiredWithBackupRecoveryRuntime proves the builder
+// actually binds Backup & Recovery's compiled runtime (FR-2, FR-3). Without the
 // binding the capability would still list, but every status would report
 // "unavailable" — a station that never leaves an error state.
-func TestWorkspaceCapabilityRegistryWiredWithFileJanitorRuntime(t *testing.T) {
+func TestWorkspaceCapabilityRegistryWiredWithBackupRecoveryRuntime(t *testing.T) {
 	builder := newBuiltTestBuilder(t)
 
 	if builder.workspaceCapabilityRegistry == nil {
@@ -103,15 +102,15 @@ func TestWorkspaceCapabilityRegistryWiredWithFileJanitorRuntime(t *testing.T) {
 		t.Fatal("capability handler was not wired")
 	}
 
-	def, ok := builder.workspaceCapabilityRegistry.Definition(workspace.CapabilityFileJanitor)
+	def, ok := builder.workspaceCapabilityRegistry.Definition(workspace.CapabilityBackupRecovery)
 	if !ok {
-		t.Fatal("file-janitor is not registered in the built server's registry")
+		t.Fatal("backup-recovery is not registered in the built server's registry")
 	}
-	if def.Version != workspacecapability.FileJanitorDefinitionVersion {
-		t.Fatalf("definition version = %d, want %d", def.Version, workspacecapability.FileJanitorDefinitionVersion)
+	if def.Version != workspacecapability.BackupRecoveryDefinitionVersion {
+		t.Fatalf("definition version = %d, want %d", def.Version, workspacecapability.BackupRecoveryDefinitionVersion)
 	}
-	if _, bound := builder.workspaceCapabilityRegistry.Runtime(workspace.CapabilityFileJanitor); !bound {
-		t.Fatal("File Janitor's compiled runtime was not bound to the registry")
+	if _, bound := builder.workspaceCapabilityRegistry.Runtime(workspace.CapabilityBackupRecovery); !bound {
+		t.Fatal("Backup & Recovery's compiled runtime was not bound to the registry")
 	}
 }
 
@@ -148,57 +147,5 @@ func TestWorkspaceCapabilityWiringFailureIsIsolated(t *testing.T) {
 	degradedMux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/workspaces/ws-1/capabilities", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503 from a degraded capability handler", rec.Code)
-	}
-}
-
-// TestCompanionRouteIsRegistered proves the optional-Curator offer is reachable
-// on the real server. The service was wired and tested well before anything
-// called it; without this, the endpoint could stay unrouted and every unit test
-// would still pass.
-func TestCompanionRouteIsRegistered(t *testing.T) {
-	handler := newRoutesTestHandler(t)
-
-	req := httptest.NewRequest(http.MethodPost,
-		"/api/workspaces/ws-1/capabilities/file-janitor/companion", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	// The workspace does not exist, so the ownership boundary answers 404 —
-	// with the handler's JSON body, which is what distinguishes "route present,
-	// boundary enforced" from "route missing".
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404 for an unknown workspace (body %s)", rec.Code, rec.Body.String())
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
-		t.Fatalf("expected the handler's JSON error (route registered), got %q", rec.Body.String())
-	}
-}
-
-// TestCompanionProvisionerIsWired guards the other half: a registered route in
-// front of an unwired provisioner would report the companion permanently
-// unavailable.
-func TestCompanionProvisionerIsWired(t *testing.T) {
-	builder := newBuiltTestBuilder(t)
-	if builder.workspaceCapabilityService == nil {
-		t.Fatal("capability service was not wired")
-	}
-	if builder.sessionHandler == nil {
-		t.Skip("session handler unavailable in this build; the provisioner has nothing to wire to")
-	}
-
-	// A capability that is not installed is the nearest observable proof the
-	// provisioner was attached: an unwired one reports companion_unavailable
-	// first, before the capability is even considered.
-	_, err := builder.workspaceCapabilityService.AddCompanion("nonexistent-workspace", workspace.CapabilityFileJanitor)
-	if err == nil {
-		t.Fatal("expected an error for an unknown workspace")
-	}
-	var lifecycleErr *workspacecapability.Error
-	if !errors.As(err, &lifecycleErr) {
-		t.Fatalf("expected a lifecycle error, got %v", err)
-	}
-	if lifecycleErr.Code == workspacecapability.CodeCompanionUnavailable {
-		t.Fatal("the companion provisioner was never wired")
 	}
 }

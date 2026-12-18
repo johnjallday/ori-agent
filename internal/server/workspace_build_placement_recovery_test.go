@@ -215,9 +215,8 @@ func TestInboxPlacementRecovery_AcceptedHistoryCanReopenAfterDetachWithoutContin
 	if status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/from-inbox", input); status < 400 {
 		t.Fatalf("foreign source replaced accepted binding: %d %v", status, response)
 	}
-	batches, err := f.builder.fileJanitorService.ListBatches(workspaceID)
-	if err != nil || len(batches) != 0 || len(f.builder.workspaceFileStore.CachedWorkspaces()) != workspaces || len(f.builder.st.ListAgents()) != profiles {
-		t.Fatalf("reopening continued or repeated work: %v %v", batches, err)
+	if len(f.builder.workspaceFileStore.CachedWorkspaces()) != workspaces || len(f.builder.st.ListAgents()) != profiles {
+		t.Fatal("reopening continued or repeated work")
 	}
 	_, err = f.builder.workspaceBuildStore.Mutate(context.Background(), "local", func(doc *personalassistant.WorkspaceBuildDocument) error {
 		doc.Sessions = nil

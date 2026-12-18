@@ -1,8 +1,9 @@
 package folderagent
 
 import (
-	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
 
 func TestOldSetupDoesNotPromptForNewPermission(t *testing.T) {
@@ -15,7 +16,6 @@ func TestOldSetupDoesNotPromptForNewPermission(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	h.svc.deps.FilingPermission = func(string) (bool, error) { t.Fatal("looked up retired permission"); return false, nil }
 	got, err := h.svc.View(t.Context(), "u1", v.WorkspaceID)
 	if err != nil || got.FilingPermissionRequired || got.StationOffer {
 		t.Fatal(got, err)

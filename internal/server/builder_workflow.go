@@ -557,7 +557,6 @@ func (b *ServerBuilder) initializeWorkspaceStore() error {
 	}
 
 	b.wireCalendarOpsSetup()
-	b.wireFileJanitor()
 	b.wireBackupRecovery()
 	// Build the compiled capability registry before restoring plugin surfaces:
 	// enabled plugin contributions register owner-aware definitions into this
@@ -727,8 +726,6 @@ func (b *ServerBuilder) initializeTaskExecution() {
 	migrateAgentDefaultToolboxes(b.st, b.skillsManager)
 	migrateWorkspaceToolboxes(b.workspaceStore, migrationSkillSource, newLoadoutResolverAdapter(b.st))
 
-	// The Janitor's mover needs the runtime resolver, which only exists here.
-	b.wireFileJanitorMover()
 	b.taskHandler.SetRuntimeResolver(runtimeResolver)
 	b.taskHandler.SetExecutionScopeResolver(b.runtimeCapabilityService)
 	b.chatHandler.SetRuntimeResolver(runtimeResolver)

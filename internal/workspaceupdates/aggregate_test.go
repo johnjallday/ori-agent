@@ -1,11 +1,9 @@
 package workspaceupdates
 
 import (
-	"context"
 	"errors"
 	"testing"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -32,7 +30,7 @@ func TestAggregateFinalAuthorityAndPerWorkspaceFailure(t *testing.T) {
 			if change == "unreadable" {
 				f.service.workspaces = aggregateFailingWorkspace{f.folders}
 			}
-			f.service.SetReviewReader(reviewReaderFunc(func(_ context.Context, _, id string) (filejanitor.FilingReview, error) {
+			f.service.workspaces = afterWorkspaceRead{f.service.workspaces, func(id string) {
 				if id == "zz" && change != "unreadable" {
 					if err := f.folders.Update("ws", func(ws *workspace.Workspace) error {
 						switch change {
@@ -48,8 +46,7 @@ func TestAggregateFinalAuthorityAndPerWorkspaceFailure(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				return pendingReview(), nil
-			}))
+			}}
 			page, err := f.service.Aggregate(t.Context(), "local", "", 100)
 			if err != nil || page.HasMore {
 				t.Fatal(page, err)
@@ -59,7 +56,7 @@ func TestAggregateFinalAuthorityAndPerWorkspaceFailure(t *testing.T) {
 					t.Fatal("old authority survived later read", page)
 				}
 			} else {
-				if len(page.Items) != 2 || page.Items[0].WorkspaceID != "ws" || page.Items[0].Welcome.State != StateUnavailable || page.Items[0].Welcome.WelcomeDelivery != nil || page.Items[0].Review.ReviewCounts != nil || page.Items[1].Review.Pending != 10 {
+				if len(page.Items) != 2 || page.Items[0].WorkspaceID != "ws" || page.Items[0].Welcome.State != StateUnavailable || page.Items[0].Welcome.WelcomeDelivery != nil || page.Items[1].WorkspaceID != "zz" {
 					t.Fatal("failed row omitted or became zero", page)
 				}
 				if change == "version" && page.Items[0].Name != "Renamed" {
@@ -79,14 +76,13 @@ func TestAggregateEmptyRacedPageStillHasContinuation(t *testing.T) {
 	if err := f.folders.Save(&workspace.Workspace{ID: "zz", Name: "Next", OwnerUserID: "local", Status: workspace.StatusActive}); err != nil {
 		t.Fatal(err)
 	}
-	f.service.SetReviewReader(reviewReaderFunc(func(_ context.Context, _, id string) (filejanitor.FilingReview, error) {
+	f.service.workspaces = afterWorkspaceRead{f.service.workspaces, func(id string) {
 		if id == "ws" {
 			if err := f.folders.Update("ws", func(ws *workspace.Workspace) error { ws.Status = workspace.StatusTrashed; return nil }); err != nil {
 				t.Fatal(err)
 			}
 		}
-		return pendingReview(), nil
-	}))
+	}}
 	first, err := f.service.Aggregate(t.Context(), "local", "", 1)
 	if err != nil || len(first.Items) != 0 || !first.HasMore || first.NextAfter != "ws" {
 		t.Fatal("raced empty page became all-clear", first, err)

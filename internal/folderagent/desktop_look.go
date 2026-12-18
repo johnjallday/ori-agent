@@ -14,5 +14,5 @@ func (s *Service) currentDesktopLook(r *Record) bool {
 		return false
 	}
 	a, ok := s.deps.EverydayListing(r.OwnerUserID, r.WorkspaceID)
-	return ok && a.Owner == r.OwnerUserID && a.WorkspaceID == r.WorkspaceID && a.Agent == r.AgentName && a.Identity == r.LinkWitness && a.Review() == r.DesktopLook.Binding && s.KnownRootPolicy(a.Root) == folderlook.RootDesktop && s.currentStationRoot(a.Root, a.Identity)
+	return ok && a.Owner == r.OwnerUserID && a.WorkspaceID == r.WorkspaceID && a.Agent == r.AgentName && a.Identity == r.LinkWitness && a.Review() == r.DesktopLook.Binding && s.KnownRootPolicy(a.Root) == folderlook.RootDesktop && s.currentLookRoot(a.Root, a.Identity)
 }

@@ -340,7 +340,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		// evidence of a broken binding. A partial walk is already known.
 		if rec.State != StateSettingUp {
 			v.FilingReviewHint = s.looseDocumentHint(rec)
-		} else if !completeStationMap(rec.Map) {
+		} else if !completeLookMap(rec.Map) {
 			v.FilingReviewHint = "partial"
 		}
 		v.OrganizationReview = v.FilingReviewHint == "eligible" || v.FilingReviewHint == "history"
@@ -348,8 +348,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		_, err := s.organizationAccess(rec.OwnerUserID, rec)
 		v.OrganizationReview = err == nil
 	}
-	s.stationOffer(rec, &v)
-	v.StationHire = rec.AssignedLink == "" && rec.LooseDocuments != nil && rec.LooseDocuments.StationBinding != ""
+	v.StationHire = rec.AssignedLink == "" && rec.LooseDocuments != nil && rec.LooseDocuments.LookBinding != ""
 	v.PolicyNote = folderlook.PolicyLine(rec.RootPolicy)
 	v.ExploreFolder = rec.RootPolicy.IsCatchAll() && rec.RootPolicy != folderlook.RootDownloads
 	if rec.RootPolicy == folderlook.RootDocuments {

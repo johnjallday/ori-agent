@@ -553,12 +553,6 @@ func (b *ServerBuilder) scanProgression() progression.Snapshot {
 	// Mission 01: the assistant is already hired.
 	snap.AssistantHired = b.assistantHired()
 
-	// Mission 03: a File Janitor workspace whose setup already reached ready,
-	// the retired Tidy mission's completion, or a workspace that already has
-	// an outside folder as its primary project directory.
-	if _, ready, ok := findJanitorWorkspace(b.starterWorkspaces()); ok {
-		snap.FileJanitorReady = ready
-	}
 	if b.progressionEngine != nil {
 		snap.LegacyTidyCompleted = b.progressionEngine.HasCompleted(progression.TidyDownloadsQuestID)
 	}
@@ -735,4 +729,19 @@ func (b *ServerBuilder) assistantHired() bool {
 	}
 	state, err := b.personalAssistantStore.GetState(context.Background(), userprofile.LocalUserID)
 	return err == nil && state != nil && state.Status.HasOwnedProfile()
+}
+
+// currentBriefReader is the part of dailybrief.Service the backfill reads.
+type currentBriefReader interface {
+	GetCurrent(ctx context.Context, workspaceID string) (*dailybrief.Revision, error)
+}
+
+// briefRevisionExists reports whether HQ already has a Daily Brief revision,
+// the backfill evidence for Mission 04. No HQ means no brief.
+func briefRevisionExists(briefs currentBriefReader, hqWorkspaceID string) bool {
+	if briefs == nil || strings.TrimSpace(hqWorkspaceID) == "" {
+		return false
+	}
+	revision, err := briefs.GetCurrent(context.Background(), hqWorkspaceID)
+	return err == nil && revision != nil
 }

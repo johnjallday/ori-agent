@@ -369,7 +369,7 @@ func (h *Handler) acceptWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 	if op == nil {
 		return true
 	}
-	if (resolved && tmpl.GroupRequirement != nil) || buildPreparationContextFrom(r.Context()) != nil {
+	if resolved && tmpl.GroupRequirement != nil {
 		creationOperationError(w, http.StatusConflict, "creation_owner_mismatch", "This setup must use its existing reviewed action owner.")
 		return false
 	}

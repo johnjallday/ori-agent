@@ -74,8 +74,4 @@ func TestRetiredFilingRefusesReplaysWithoutResourcesOrCraft(t *testing.T) {
 	if w := call("GET", base+"/capabilities", ""); w.Code != 200 || strings.Contains(w.Body.String(), "file-janitor") {
 		t.Fatalf("catalog %d: %s", w.Code, w.Body.String())
 	}
-	status, err := b.fileJanitorService.Status(id)
-	if err != nil || status.Applies || status.Settings.RootPath != "" || !status.Settings.AutomationApprovedAt.IsZero() {
-		t.Fatalf("unexpected grant: %+v %v", status, err)
-	}
 }

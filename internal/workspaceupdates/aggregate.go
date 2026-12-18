@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/session"
 )
 
@@ -59,7 +58,7 @@ func (s *Service) Aggregate(ctx context.Context, owner, after string, limit int)
 		summary, found := observed[target.ID]
 		if !found || summary.version != target.Version {
 			summary = Summary{WorkspaceID: target.ID, Name: safeLabel(target.Name, 120), FolderSlug: target.FolderSlug,
-				ObservedAt: time.Now().UTC(), Welcome: WelcomeSource{State: StateUnavailable}, Review: filejanitor.FilingReview{State: StateUnavailable}}
+				ObservedAt: time.Now().UTC(), Welcome: WelcomeSource{State: StateUnavailable}}
 		}
 		out.Items = append(out.Items, summary)
 	}

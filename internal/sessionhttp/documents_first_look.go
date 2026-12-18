@@ -3,7 +3,6 @@ package sessionhttp
 import (
 	"net/http"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -32,13 +31,7 @@ func (h *Handler) EverydayListing(owner, id string) (folderagent.EverydayLook, b
 	}
 	identity, _ := ws.SharedData[everydayRootKey].(string)
 	for _, b := range ws.GetMCPBindings() {
-		if kind == "documents" && b.Alias == filejanitor.LegacyBindingAlias && h.managedFilingRoot != nil {
-			// Filing narrows the same connection. An edited alias is not a grant.
-			root, err := h.managedFilingRoot(owner, id)
-			if err != nil || root.Owner != owner || root.WorkspaceID != id || root.Path != ref.Path || root.DirectoryReferenceID != ref.ID || root.BindingID != b.ID || root.Generation == "" {
-				continue
-			}
-		} else if b.Alias != workspace.AnchorFolderMCPAlias {
+		if b.Alias != workspace.AnchorFolderMCPAlias {
 			continue
 		}
 		if !guidedListingAllowed(ws, lead.ID, b.ID, ref.Path, b.Alias, folderagent.ListingPinAllowed) {

@@ -70,8 +70,7 @@ func (h *Handler) GetKnowledgeReview(w http.ResponseWriter, r *http.Request) {
 	}
 	h.attributeReviewItems(items)
 	sources := KnowledgeSources{
-		SavedApps:   KnowledgeSourceCard{Status: "unavailable"},
-		FileJanitor: KnowledgeSourceCard{Status: "unavailable"},
+		SavedApps: KnowledgeSourceCard{Status: "unavailable"},
 	}
 	if h.knowledgeSources != nil {
 		sources = h.knowledgeSources.ReadSources(r.Context(), userID)

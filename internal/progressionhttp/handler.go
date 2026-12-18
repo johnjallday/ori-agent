@@ -7,16 +7,14 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/johnjallday/ori-agent/internal/economy"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/progression"
 )
 
 // Handler serves the progression API.
 type Handler struct {
-	engine          *progression.Engine
-	afterReset      func(context.Context) error
-	filingExpansion func(context.Context) economy.ExpansionQuote
+	engine     *progression.Engine
+	afterReset func(context.Context) error
 }
 
 // NewHandler creates a progression HTTP handler backed by the given engine.
@@ -31,23 +29,9 @@ func (h *Handler) SetAfterReset(fn func(context.Context) error) {
 	}
 }
 
-// SetFilingExpansion adds the optional read-only HQ offer to the mission board.
-// It is not part of the mission graph and cannot lock or resolve a mission.
-func (h *Handler) SetFilingExpansion(read func(context.Context) economy.ExpansionQuote) {
-	h.filingExpansion = read
-}
-
 func (h *Handler) respondStatus(w http.ResponseWriter, r *http.Request) {
-	view := struct {
-		progression.Status
-		FilingExpansion *economy.ExpansionQuote `json:"filing_expansion,omitempty"`
-	}{Status: h.engine.Status()}
-	if h.filingExpansion != nil {
-		quote := h.filingExpansion(r.Context())
-		view.FilingExpansion = &quote
-	}
 	w.Header().Set("Cache-Control", "no-store")
-	_ = orihttp.RespondSuccess(w, view)
+	_ = orihttp.RespondSuccess(w, h.engine.Status())
 }
 
 // GetStatus returns the full quest graph with derived status and current tier.

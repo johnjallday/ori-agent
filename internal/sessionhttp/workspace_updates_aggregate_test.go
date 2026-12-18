@@ -10,17 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspaceupdates"
 )
-
-type updateReviewReaderFunc func(context.Context, string, string) (filejanitor.FilingReview, error)
-
-func (f updateReviewReaderFunc) ReadFilingReview(ctx context.Context, owner, id string) (filejanitor.FilingReview, error) {
-	return f(ctx, owner, id)
-}
 
 func aggregateRequest(h *Handler, method, query string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
@@ -66,20 +59,6 @@ func TestWorkspaceUpdateAggregateHTTPPagesOwnersAndIndependentSources(t *testing
 	if err := adapter.Update("page-050", func(ws *workspace.Workspace) error { ws.AgentInstances[0].ID = "replacement"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	reads := 0
-	h.workspaceUpdates.SetReviewReader(updateReviewReaderFunc(func(_ context.Context, owner, id string) (filejanitor.FilingReview, error) {
-		reads++
-		if owner != "local" {
-			t.Fatal("wrong projection owner", owner)
-		}
-		if id == "page-051" {
-			return filejanitor.FilingReview{}, errors.New("PRIVATE path/token")
-		}
-		if id == "page-000" || id == "page-050" {
-			return filejanitor.FilingReview{State: "ready", BatchID: "batch-" + id, ReviewCounts: &filejanitor.ReviewCounts{Pending: 10, NeedsReview: 2}}, nil
-		}
-		return filejanitor.FilingReview{State: "not_applicable"}, nil
-	}))
 	seen := map[string]workspaceupdates.Summary{}
 	after := ""
 	for pageIndex := range 2 {
@@ -109,10 +88,10 @@ func TestWorkspaceUpdateAggregateHTTPPagesOwnersAndIndependentSources(t *testing
 		}
 		after = page.NextAfter
 	}
-	if reads != 105 || len(seen) != 105 {
-		t.Fatal("unbounded projections or missed page", reads, len(seen))
+	if len(seen) != 105 {
+		t.Fatal("unbounded projections or missed page", len(seen))
 	}
-	if seen["ws"].Welcome.Unread != 1 || seen["page-050"].Welcome.State != "unavailable" || seen["page-050"].Review.Pending != 10 || seen["page-051"].Review.State != "unavailable" || seen["page-051"].Welcome.State != "ready" {
+	if seen["ws"].Welcome.Unread != 1 || seen["page-050"].Welcome.State != "unavailable" || seen["page-051"].Welcome.State != "ready" {
 		t.Fatal("sources were merged or failed together")
 	}
 	for _, id := range []string{"page-104", "page-105", "page-106"} {
@@ -125,7 +104,6 @@ func TestWorkspaceUpdateAggregateHTTPPagesOwnersAndIndependentSources(t *testing
 		t.Fatal("GET enrolled/acknowledged", writes, err)
 	}
 	h.currentUserID = func(context.Context) (string, error) { return "other", nil }
-	h.workspaceUpdates.SetReviewReader(nil)
 	w := aggregateRequest(h, http.MethodGet, "")
 	var other workspaceupdates.Page
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &other) != nil || len(other.Items) != 1 || other.Items[0].WorkspaceID != "page-104" {

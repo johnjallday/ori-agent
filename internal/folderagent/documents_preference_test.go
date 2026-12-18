@@ -103,14 +103,14 @@ func TestExistingHireInterviewUsesTheSavedLeadAndPhysicalDocumentsRoot(t *testin
 	ctx := t.Context()
 	root, _, _ := s.deps.AssignedRoot(ctx, "owner", "one", "Manager", GuidedDocumentsLinkPrefix+"ref")
 	s.deps.AssignedRoot = nil
-	anchor := StationAnchor{Root: root, Reference: "ref", LeadID: "lead"}
-	s.deps.StationAnchor = func(owner, id, manager string) (StationAnchor, bool) {
+	anchor := LookAnchor{Root: root, Reference: "ref", LeadID: "lead"}
+	s.deps.LookAnchor = func(owner, id, manager string) (LookAnchor, bool) {
 		return anchor, owner == "owner" && id == "one" && manager == "Manager"
 	}
 	s.deps.KnownFolderRoot = knownOnly("documents", root)
 	_, err := s.deps.Store.Update("one", func(r *Record) error {
 		r.AssignedLink = ""
-		r.LooseDocuments = &LooseDocumentObservation{StationBinding: scopeHash(anchor)}
+		r.LooseDocuments = &LooseDocumentObservation{LookBinding: scopeHash(anchor)}
 		return nil
 	})
 	if err != nil {

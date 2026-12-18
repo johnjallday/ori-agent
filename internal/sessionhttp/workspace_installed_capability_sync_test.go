@@ -12,7 +12,7 @@ import (
 func capabilityInstallJSON(t *testing.T, source string) json.RawMessage {
 	t.Helper()
 	data, err := json.Marshal([]agentworkspace.InstalledCapability{{
-		ID:          agentworkspace.CapabilityFileJanitor,
+		ID:          agentworkspace.CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Now().UTC().Truncate(time.Second),
 		Source:      source,
@@ -39,7 +39,7 @@ func TestBuildFileStoreWorkspace_DecodesInstalledCapabilities(t *testing.T) {
 		t.Fatalf("buildFileStoreWorkspace: %v", err)
 	}
 
-	installed, ok := folderWS.GetInstalledCapability(agentworkspace.CapabilityFileJanitor)
+	installed, ok := folderWS.GetInstalledCapability(agentworkspace.CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("install dropped by buildFileStoreWorkspace: %+v", folderWS.GetInstalledCapabilities())
 	}
@@ -52,12 +52,12 @@ func TestBuildFileStoreWorkspace_DecodesInstalledCapabilities(t *testing.T) {
 // FR-144 guard for the file-store sync path: `target` is the canonical
 // workspace.json record and `source` is built from the SQLite row. A source that
 // carries no capability data means "this record said nothing", not "uninstall
-// File Janitor" — clobbering it would silently uninstall the capability on an
+// Backup & Recovery" — clobbering it would silently uninstall the capability on an
 // unrelated sync (a rename, a tag edit, a group backfill).
 func TestMergePortableWorkspaceState_PreservesInstallWhenSourceCarriesNone(t *testing.T) {
 	target := &agentworkspace.Workspace{ID: "ws-merge", Name: "Inbox"}
 	if _, err := target.AddInstalledCapability(agentworkspace.InstalledCapability{
-		ID:          agentworkspace.CapabilityFileJanitor,
+		ID:          agentworkspace.CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Now(),
 		Source:      agentworkspace.InstallSourceInPlace,
@@ -69,7 +69,7 @@ func TestMergePortableWorkspaceState_PreservesInstallWhenSourceCarriesNone(t *te
 
 	mergePortableWorkspaceState(target, source)
 
-	if !target.HasInstalledCapability(agentworkspace.CapabilityFileJanitor) {
+	if !target.HasInstalledCapability(agentworkspace.CapabilityBackupRecovery) {
 		t.Fatalf("install erased by an unrelated portable-state sync: %+v", target.GetInstalledCapabilities())
 	}
 	if target.Name != "Renamed Inbox" {
@@ -85,7 +85,7 @@ func TestMergePortableWorkspaceState_WritesThroughInstallFromSource(t *testing.T
 
 	source := &agentworkspace.Workspace{ID: "ws-merge", Name: "Inbox"}
 	if _, err := source.AddInstalledCapability(agentworkspace.InstalledCapability{
-		ID:          agentworkspace.CapabilityFileJanitor,
+		ID:          agentworkspace.CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Now(),
 		Source:      agentworkspace.InstallSourceBlueprint,
@@ -95,7 +95,7 @@ func TestMergePortableWorkspaceState_WritesThroughInstallFromSource(t *testing.T
 
 	mergePortableWorkspaceState(target, source)
 
-	installed, ok := target.GetInstalledCapability(agentworkspace.CapabilityFileJanitor)
+	installed, ok := target.GetInstalledCapability(agentworkspace.CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("install never reached the canonical record: %+v", target.GetInstalledCapabilities())
 	}

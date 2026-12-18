@@ -15,7 +15,6 @@ import (
 	"github.com/johnjallday/ori-agent/internal/charactercatalog"
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/connectionshttp"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -97,43 +96,23 @@ func (b *ServerBuilder) wireFolderAgent() {
 		ReleasedAdviceReceipt: func(ctx context.Context, owner, id, agent, link string) bool {
 			return b.sessionHandler != nil && b.sessionHandler.ReleasedDocumentsAdviceReceipt(ctx, owner, id, agent, link)
 		},
-		Store:                  store,
-		Folders:                b.personalAssistantFolderDigest,
-		Workspaces:             folderAgentWorkspaces{builder: b},
-		Tickets:                folderAgentTickets{store: b.workspaceStore},
-		Pins:                   folderAgentPins{store: b.workspaceStore},
-		Turns:                  folderAgentTurns{builder: b},
-		Matches:                folderAgentMatches{builder: b},
-		Rules:                  workspace.NewMemoryStore(b.workspaceFileStore),
-		Memory:                 folderAgentMemory{store: workspace.NewMemoryStore(b.workspaceFileStore)},
-		Setups:                 folderAgentSetups{builder: b},
-		Hiring:                 folderAgentHiring{builder: b},
-		Homes:                  folderAgentHomes{builder: b},
-		Songs:                  newFolderAgentSongs(b),
-		Reports:                newFolderAgentReports(b.sessionStore),
-		OnReported:             b.completeFolderAgentMissions,
-		ReviewActionIdentities: b.documentsActionIdentities,
-		GuidedStation: func(owner, id string) (filejanitor.StationLook, bool) {
-			if b.sessionHandler == nil {
-				return filejanitor.StationLook{}, false
-			}
-			return b.sessionHandler.GuidedStation(owner, id)
-		},
-		StationAnchor:   b.hiredStationAnchor,
-		InboxStation:    b.inboxStation,
-		DocumentsAccess: b.documentsOrganizationAccess,
-		StationPlacements: func(owner, id string, names []string) (map[string]string, bool) {
-			if b.fileJanitorService == nil {
-				return nil, false
-			}
-			return b.fileJanitorService.DocumentPlacementMatches(owner, id, names)
-		},
-		SavedFilingAccess: func(owner, id, agent, link string) (folderagent.DocumentsAccess, error) {
-			if b.sessionHandler == nil {
-				return folderagent.DocumentsAccess{}, folderagent.ErrUnavailable
-			}
-			return b.sessionHandler.GuidedFilingAccess(owner, id, agent, link)
-		},
+		Store:              store,
+		Folders:            b.personalAssistantFolderDigest,
+		Workspaces:         folderAgentWorkspaces{builder: b},
+		Tickets:            folderAgentTickets{store: b.workspaceStore},
+		Pins:               folderAgentPins{store: b.workspaceStore},
+		Turns:              folderAgentTurns{builder: b},
+		Matches:            folderAgentMatches{builder: b},
+		Rules:              workspace.NewMemoryStore(b.workspaceFileStore),
+		Memory:             folderAgentMemory{store: workspace.NewMemoryStore(b.workspaceFileStore)},
+		Setups:             folderAgentSetups{builder: b},
+		Hiring:             folderAgentHiring{builder: b},
+		Homes:              folderAgentHomes{builder: b},
+		Songs:              newFolderAgentSongs(b),
+		Reports:            newFolderAgentReports(b.sessionStore),
+		OnReported:         b.completeFolderAgentMissions,
+		LookAnchor:         b.hiredLookAnchor,
+		DocumentsAccess:    b.documentsOrganizationAccess,
 		ReviewOpen:         platform.OpenReviewDocument,
 		OrganizationMemory: workspace.NewMemoryStore(b.workspaceFileStore),
 		DocumentsProtected: b.folderReviewProtectedRoots,
@@ -168,14 +147,6 @@ func (b *ServerBuilder) wireFolderAgent() {
 			return ""
 		},
 	}
-	if filing := b.fileJanitorService; filing != nil {
-		deps.MatchFiling = filing.MatchDocumentsSelection
-		deps.PreviewFiling = filing.PreviewDocumentsFiling
-		deps.FileFiling = filing.FileDocumentsSelection
-		deps.UndoFiling = filing.UndoFiling
-		deps.UndoFilingFile = filing.UndoPlacedFile
-		deps.FilingStanding = filing.DocumentsFilingStanding
-	}
 	service := folderagent.NewService(deps)
 	b.folderAgentService = service
 	if b.chatHandler != nil {
@@ -188,9 +159,6 @@ func (b *ServerBuilder) wireFolderAgent() {
 		b.sessionHandler.SetHireLookCheck(func(r *http.Request) bool {
 			return connectionshttp.NewOriginGuard().Check(r) == nil
 		})
-		if b.fileJanitorService != nil {
-			b.sessionHandler.SetGuidedFilingRoot(b.fileJanitorService.StoredManagedRoot)
-		}
 	}
 	b.folderAgentHandler = folderagenthttp.New(service, func(ctx context.Context) (string, error) {
 		if b.userProvider == nil {
@@ -207,44 +175,6 @@ func (b *ServerBuilder) wireFolderAgent() {
 	if closed := service.SweepInterrupted(); closed > 0 {
 		logger.Info("Closed interrupted folder agent looks", logger.Fields{"count": closed})
 	}
-}
-
-func (b *ServerBuilder) inboxStation(owner, id string) (folderagent.InboxStation, bool) {
-	var no folderagent.InboxStation
-	// Reviewed creation provenance lives in the folder mirror; the primary
-	// workspace row still independently verifies live owner, lead and anchor.
-	ws, err := b.workspaceFileStore.Get(id)
-	if err != nil || ws == nil || ws.OwnerUserID != owner {
-		return no, false
-	}
-	prov := ws.GetTemplateProvenance()
-	if prov == nil || prov.AssistantSetup == nil {
-		return no, false
-	}
-	m := prov.AssistantSetup
-	name := ws.EntryAgentName()
-	a, ok := b.hiredStationAnchor(owner, id, name)
-	if !ok || m.InboxHireLeadID != a.LeadID || m.FolderReferenceID != a.Reference {
-		return no, false
-	}
-	return folderagent.InboxStation{Anchor: a, Manager: name, WorkspaceName: ws.Name, Route: "/workspaces/" + ws.FolderSlug, Operation: m.OperationID, Witness: m.InboxWitness, Pile: m.InboxPile}, true
-}
-
-func (b *ServerBuilder) hiredStationAnchor(owner, id, name string) (folderagent.StationAnchor, bool) {
-	var no folderagent.StationAnchor
-	ws, err := b.workspaceStore.Get(id)
-	if err != nil || ws == nil || ws.OwnerUserID != owner || owner == "" || ws.GetStatus() != workspace.StatusActive || ws.Kind == "group" || ws.GetAssistantProgramState() != nil || !ws.IsAnchored() || ws.EntryAgentName() != name {
-		return no, false
-	}
-	lead, ok := ws.FindUniqueAgentInstance(name, "")
-	if !ok || lead.ID == "" {
-		return no, false
-	}
-	ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
-	if err != nil || ref == nil || ref.Purpose != "" || !filepath.IsAbs(ref.Path) {
-		return no, false
-	}
-	return folderagent.StationAnchor{Root: ref.Path, Reference: ref.ID, LeadID: lead.ID}, true
 }
 
 // folderAgentTodayItems turns folder records into Today items: a look under
@@ -299,9 +229,6 @@ func (b *ServerBuilder) folderAgentTodayItems(ctx context.Context, userID string
 }
 
 func folderAgentCompletedTitle(view folderagent.View) string {
-	if view.FilingPermissionRequired {
-		return view.AgentName + " is hired. One step left: allow filing."
-	}
 	return view.WorkspaceName + " is set up"
 }
 
@@ -1211,4 +1138,21 @@ func (w integrationWords) installed() string { return "Installed " + w.release()
 
 func (w integrationWords) connected() string {
 	return "Connected " + w.tools + " tools to " + w.workspace
+}
+
+func (b *ServerBuilder) hiredLookAnchor(owner, id, name string) (folderagent.LookAnchor, bool) {
+	var no folderagent.LookAnchor
+	ws, err := b.workspaceStore.Get(id)
+	if err != nil || ws == nil || ws.OwnerUserID != owner || owner == "" || ws.GetStatus() != workspace.StatusActive || ws.Kind == "group" || ws.GetAssistantProgramState() != nil || !ws.IsAnchored() || ws.EntryAgentName() != name {
+		return no, false
+	}
+	lead, ok := ws.FindUniqueAgentInstance(name, "")
+	if !ok || lead.ID == "" {
+		return no, false
+	}
+	ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID())
+	if err != nil || ref == nil || ref.Purpose != "" || !filepath.IsAbs(ref.Path) {
+		return no, false
+	}
+	return folderagent.LookAnchor{Root: ref.Path, Reference: ref.ID, LeadID: lead.ID}, true
 }

@@ -55,7 +55,7 @@ func (s *Service) hiredDocumentsInterview(rec *Record) (DocumentsInterview, bool
 	if rec == nil || rec.TicketID == "" {
 		return DocumentsInterview{}, false
 	}
-	_, root, ok := s.hiredStation(rec)
+	root, ok := s.hiredLookRoot(rec)
 	if !ok || ResolveRootIdentity(root, s.deps.KnownFolderRoot).Policy != folderlook.RootDocuments {
 		return DocumentsInterview{}, false
 	}

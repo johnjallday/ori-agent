@@ -23,12 +23,6 @@ func (h *Handler) SetSavedAppSuggestions(source SavedAppSuggestions) {
 	}
 }
 
-func (h *Handler) SetJanitorSuggestions(source SavedAppSuggestions) {
-	if h != nil {
-		h.janitorSuggestions = source
-	}
-}
-
 // CheckSavedAppSuggestions explicitly reconciles existing saved onboarding
 // evidence. A GET never invokes this method; there is no detector/rescan or
 // browser-defined proposal endpoint.
@@ -38,17 +32,6 @@ func (h *Handler) CheckSavedAppSuggestions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	h.checkKnowledgeSuggestions(w, r, h.savedAppSuggestions, "Saved app")
-}
-
-// CheckJanitorSuggestions reconciles only previously approved File Janitor
-// journal actions in the user's existing Daily Brief scope. It cannot apply,
-// undo, scan, or classify a file and accepts no caller-supplied evidence.
-func (h *Handler) CheckJanitorSuggestions(w http.ResponseWriter, r *http.Request) {
-	if h == nil {
-		orihttp.ServiceUnavailable(w, "Filing suggestions are unavailable")
-		return
-	}
-	h.checkKnowledgeSuggestions(w, r, h.janitorSuggestions, "Filing")
 }
 
 type admittedKnowledgeCandidate struct {

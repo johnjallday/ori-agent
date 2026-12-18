@@ -10,7 +10,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-func TestIncompleteFilingCanOnlyBeRemoved(t *testing.T) {
+func TestIncompleteFilingIsInertWithoutManager(t *testing.T) {
 	b := newBuiltTestBuilder(t)
 	const id = "ws-capability-slice"
 	ws := &workspace.Workspace{ID: id, Name: "Research Notes", FolderSlug: "research-notes", OwnerUserID: "local", Status: workspace.StatusActive, CreatedAt: time.Now(), UpdatedAt: time.Now(), Tasks: []workspace.Task{{ID: "task-1", Description: "Pre-existing task", Status: workspace.TaskStatusPending}}}
@@ -27,12 +27,11 @@ func TestIncompleteFilingCanOnlyBeRemoved(t *testing.T) {
 		b.server.Handler().ServeHTTP(w, req)
 		return w
 	}
-	if w := call(http.MethodGet, "/capabilities", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"management_only":true`) {
-		t.Fatalf("management card: %d %s", w.Code, w.Body.String())
+	if w := call(http.MethodGet, "/capabilities", ""); w.Code != 200 || strings.Contains(w.Body.String(), `file-janitor`) {
+		t.Fatalf("retired capability visible: %d %s", w.Code, w.Body.String())
 	}
-	// Even without a Manager, a user must be able to stop monitoring or
-	// remove an installation without staffing the workspace or entering it.
-	checkGate := func(installed bool) {
+	// Retirement must not require staffing or entering the workspace.
+	checkGate := func() {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, "/workspaces/"+ws.FolderSlug, nil)
 		w := httptest.NewRecorder()
@@ -41,11 +40,11 @@ func TestIncompleteFilingCanOnlyBeRemoved(t *testing.T) {
 		if w.Code != http.StatusOK || !strings.Contains(body, `id="managerSetupAction"`) || strings.Contains(body, `id="workspaceCommandView"`) {
 			t.Fatalf("expected Manager gate, got %d: %.200s", w.Code, body)
 		}
-		if strings.Contains(body, `data-management-only="true"`) != installed || strings.Contains(body, `src="/js/modules/file-janitor-console.js"`) != installed {
-			t.Fatalf("management mount disagrees with installation=%t", installed)
+		if strings.Contains(body, `data-management-only="true"`) || strings.Contains(body, `file-janitor-console.js`) {
+			t.Fatal("retired management mount still present")
 		}
 	}
-	checkGate(true)
+	checkGate()
 	root := t.TempDir()
 	for _, prefix := range []string{"/downloads-janitor", "/file-janitor"} {
 		for _, action := range []string{"/setup", "/prepare-review", "/relink", "/content-consent", "/connections", "/batches/saved/picture/read-review", "/batches/saved/picture/read-lines", "/pause"} {
@@ -59,13 +58,11 @@ func TestIncompleteFilingCanOnlyBeRemoved(t *testing.T) {
 			t.Fatalf("accepted %s", action)
 		}
 	}
-	if w := call(http.MethodDelete, "/capabilities/file-janitor", `{}`); w.Code != 200 {
-		t.Fatalf("remove: %d %s", w.Code, w.Body.String())
-	}
+
 	if w := call(http.MethodGet, "/capabilities", ""); w.Code != 200 || strings.Contains(w.Body.String(), "file-janitor") {
 		t.Fatal("reinstall offered")
 	}
-	checkGate(false)
+	checkGate()
 	stored, err := b.workspaceStore.Get(id)
 	if err != nil || !stored.CapabilityWasRemoved(workspace.CapabilityFileJanitor) || len(stored.DirectoryReferences) != 0 || len(stored.MCPBindings) != 0 || len(stored.AgentInstances) != 0 || len(stored.Tasks) != 1 || stored.Tasks[0].ID != "task-1" {
 		t.Fatalf("unexpected workspace after removal: %+v %v", stored, err)

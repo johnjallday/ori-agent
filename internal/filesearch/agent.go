@@ -50,8 +50,6 @@ type AgentEvidence struct {
 	Modified   *time.Time `json:"modified,omitempty"`
 	FirstSeen  *time.Time `json:"first_seen,omitempty"`
 	Downloaded *time.Time `json:"downloaded,omitempty"`
-	Filed      *time.Time `json:"filed,omitempty"`
-	Undone     *time.Time `json:"undone,omitempty"`
 }
 
 type AgentPreview struct {
@@ -110,35 +108,13 @@ const maxEvidence = 3
 
 func (s *Service) evidence(ctx context.Context, owner string, in AgentRequest, r Recipient) (AgentPreview, string, error) {
 	out := AgentPreview{Provider: r.Provider, Model: r.Model, Items: []AgentEvidence{}, Local: []string{}}
-	if in.Source == "" || len(in.Source) > 64 || strings.TrimSpace(in.Term) == "" || !goodName(in.Term) {
+	// A stale history-only request must not become a new live search.
+	if in.History || in.Source == "" || len(in.Source) > 64 || strings.TrimSpace(in.Term) == "" || !goodName(in.Term) {
 		return out, "", ErrRequest
 	}
 	q := Request{Filters: in.Filters, Term: in.Term, Location: in.Source, Limit: maxEvidence}
 	if in.Target.Kind == "manager" {
 		q.Workspaces = map[string]bool{r.Workspace: true}
-	}
-	if in.History {
-		if in.Type != "" || in.From != nil || in.Before != nil || in.Date != "" {
-			return out, "", ErrRequest
-		}
-		ss, err := s.Sources(ctx, owner)
-		if err != nil {
-			return out, "", err
-		}
-		i := slices.IndexFunc(ss, func(v Source) bool { return v.ID == in.Source && permittedSource(in.Target, r, v) })
-		if i < 0 {
-			return out, "", ErrMissing
-		}
-		events, err := s.History(ctx, owner, in.Source, in.Term)
-		if err != nil {
-			return out, "", err
-		}
-		out.More = len(events) > maxEvidence
-		for _, event := range events[:min(maxEvidence, len(events))] {
-			out.Items = append(out.Items, AgentEvidence{Name: event.Name, Folder: ss[i].Label, Status: "Filing history only", Filed: &event.When, Undone: event.Undone})
-			out.Local = append(out.Local, event.Outcome)
-		}
-		return out, jsonText(out.Local), nil
 	}
 	page, err := s.Search(ctx, owner, q)
 	if err != nil {

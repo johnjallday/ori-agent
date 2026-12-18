@@ -58,7 +58,6 @@ func registerRoutes(mux *http.ServeMux, s *Server) {
 	registerTriggerRoutes(mux, s)
 	registerWorkspaceMemoryRoutes(mux, s)
 	registerExternalMemoryRoutes(mux, s)
-	registerFileJanitorRoutes(mux, s)
 	registerBackupRecoveryRoutes(mux, s)
 	registerWorkspaceCapabilityRoutes(mux, s)
 	registerWorkspaceSurfaceRoutes(mux, s)
@@ -621,7 +620,6 @@ func registerOnboardingRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("/api/economy/harvest", s.Handlers.Economy.Harvest)
 		mux.HandleFunc("/api/economy/quote", s.Handlers.Economy.Quote)
 	}
-	mux.HandleFunc("/api/economy/filing-expansion", retiredSetup)
 
 	// Smart onboarding endpoints (AI-powered profile inference)
 	localReview := http.NewCrossOriginProtection()
@@ -1404,8 +1402,6 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/personal-assistant/hires/{hireID}/retry", s.Handlers.PersonalAssistant.RetryHireLook)
 		// An inbox hire reports its first batch, keyed by its setup: Not now,
 		// and Retry for a first scan that did not complete.
-		mux.HandleFunc("POST /api/personal-assistant/first-batch/{offerID}/dismiss", s.Handlers.PersonalAssistant.DismissFirstBatch)
-		mux.HandleFunc("POST /api/personal-assistant/first-batch/{offerID}/retry", s.Handlers.PersonalAssistant.RetryFirstBatch)
 		mux.HandleFunc("GET /api/personal-assistant/protection-options", s.Handlers.PersonalAssistant.GetProtectionOptions)
 		// A workspace's read-only Protection fact, from the same stored reader.
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/protection", s.Handlers.PersonalAssistant.GetWorkspaceProtection)
@@ -1455,10 +1451,6 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/documents-draft/open", s.Handlers.FolderAgent.OpenDocumentsDraft)
 			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/organization-convention", s.Handlers.FolderAgent.OrganizationConvention)
 			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/organization-view", s.Handlers.FolderAgent.OrganizationView)
-			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/organization-filing-selection", s.Handlers.FolderAgent.OrganizationFiling)
-			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/organization-filing-preview", s.Handlers.FolderAgent.OrganizationFilingPreview)
-			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/organization-filing", s.Handlers.FolderAgent.OrganizationFile)
-			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/organization-filing-undo", s.Handlers.FolderAgent.OrganizationFilingUndo)
 			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/organization-source", s.Handlers.FolderAgent.OrganizationSource)
 			mux.HandleFunc("GET "+folderAgent+"/{workspaceID}/organization-reviews", s.Handlers.FolderAgent.OrganizationReviews)
 			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/organization-reviews", s.Handlers.FolderAgent.OrganizationReviews)
@@ -1548,8 +1540,6 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("GET /api/personal-assistant/first-assignment", s.Handlers.PersonalAssistant.GetFirstAssignment)
 		mux.HandleFunc("POST /api/personal-assistant/first-assignment/preview", s.Handlers.PersonalAssistant.PreviewFirstAssignment)
 		mux.HandleFunc("POST /api/personal-assistant/first-assignment/apply", s.Handlers.PersonalAssistant.ApplyFirstAssignment)
-		mux.HandleFunc("/api/personal-assistant/setup/file-janitor", retiredSetup)
-		mux.HandleFunc("/api/personal-assistant/setup/file-janitor/", retiredSetup)
 	}
 }
 
@@ -1764,19 +1754,6 @@ func registerExternalMemoryRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("POST /api/external-memory/sync", s.Handlers.ExternalMemory.Sync)
 	mux.HandleFunc("GET /api/external-memory/entries", s.Handlers.ExternalMemory.GetEntries)
 	mux.HandleFunc("POST /api/external-memory/entries/{id}/promote", s.Handlers.ExternalMemory.PromoteEntry)
-}
-
-func retiredSetup(w http.ResponseWriter, _ *http.Request) {
-	http.Error(w, "This feature is retired. Nothing was changed.", http.StatusGone)
-}
-
-// registerFileJanitorRoutes registers the workspace-scoped Downloads
-// Janitor setup/readiness endpoints.
-func registerFileJanitorRoutes(mux *http.ServeMux, s *Server) {
-	// =============================================================================
-	// File Janitor Endpoints
-	// =============================================================================
-	s.Handlers.FileJanitor.Register(mux)
 }
 
 // registerWorkspaceCapabilityRoutes registers the workspace-scoped built-in
@@ -2092,8 +2069,8 @@ func (s *Server) handleWorkspaceAPI(w http.ResponseWriter, r *http.Request) {
 	// don't get misrouted to the notes handler and rejected as "Invalid path".
 	trimmed := strings.TrimPrefix(path, "/api/workspaces/")
 	parts := strings.Split(trimmed, "/")
-	// A missing optional handler must not fall through to workspace CRUD.
-	if len(parts) >= 2 && (parts[1] == "file-janitor" || parts[1] == "downloads-janitor") && s.Handlers.FileJanitor == nil {
+	// Stale feature subpaths must never fall through to workspace CRUD.
+	if len(parts) >= 2 && (parts[1] == "file-janitor" || parts[1] == "downloads-janitor") {
 		http.NotFound(w, r)
 		return
 	}
