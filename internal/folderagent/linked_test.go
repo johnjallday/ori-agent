@@ -140,6 +140,7 @@ func oneSong(t *testing.T, name string) string {
 
 func TestStartReviewedLinkRejectsMissingConsentChangedLeadAndRelink(t *testing.T) {
 	l := newLinkedHarness(t)
+	defer l.svc.Wait() // The accepted review starts a background walk that writes to the temporary store.
 	l.svc.deps.SeparateLinkConsent = func(string, string) bool { return true }
 	l.svc.deps.LinkedLinks = func(string, string) []string { return []string{"night"} }
 	l.host.links["night"] = t.TempDir()
