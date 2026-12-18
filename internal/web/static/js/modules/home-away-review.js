@@ -1,0 +1,375 @@
+const folders = {
+  documents: ['Documents', 'Categories, related documents and explicit dates from approved text'],
+  downloads: ['Downloads', 'Arrivals, possible copies and versions'],
+  desktop: ['Desktop', 'Working files, exports and screenshot groups']
+};
+
+function node(tag, text) {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  return el;
+}
+
+function button(text, action, primary = false) {
+  const b = node('button', text);
+  b.type = 'button';
+  b.className = `modern-btn modern-btn-${primary ? 'primary' : 'quiet'} modern-btn-sm`;
+  b.onclick = action;
+  return b;
+}
+
+function choice(parent, text) {
+  const label = node('label');
+  const input = node('input');
+  input.type = 'checkbox';
+  label.append(input, text);
+  parent.append(label);
+  return input;
+}
+
+function describe(f) {
+  return `${folders[f.key][0]} · ${f.manager} · ${f.contents ? 'Local text + metadata' : 'Metadata only'}`;
+}
+
+async function post(body) {
+  const res = await fetch('/api/heading-out/review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    cache: 'no-store',
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+
+const depth = {
+  readable: 'Read locally',
+  partial: 'Partial local read',
+  metadata: 'Metadata only',
+  unsupported: 'Metadata only · unsupported format',
+  unreadable: 'Metadata only · text unavailable'
+};
+const rooms = { documents: 'Library', downloads: 'Mailroom', desktop: 'Workbench' };
+
+function evidence(key, d) {
+  const item = node('li');
+  if (!d.path) {
+    item.textContent = 'Skipped · file changed or unavailable.';
+    return item;
+  }
+  item.append(
+    node('bdi', d.path),
+    node('span', `${depth[d.status]}${d.reused ? ' · reused' : ''}`)
+  );
+  const date = new Date(d.arrival || d.modified).toLocaleString();
+  item.append(node('span', `${d.arrival ? 'Downloaded' : 'Modified'} ${date}`));
+  if (d.category) item.append(node('span', `Possible category: ${d.category}`));
+  if (d.edition) item.append(node('span', d.edition));
+  for (const date of d.dates || []) item.append(node('strong', date));
+  if (d.related) {
+    const label =
+      key === 'downloads'
+        ? 'Possible copy or version'
+        : key === 'documents'
+          ? 'Related name'
+          : /^screen ?shot /i.test(d.path.split('/').pop())
+            ? 'Screenshot group'
+            : 'Working group or export';
+    item.append(node('span', `${label}: ${d.related}`));
+  }
+  return item;
+}
+
+const states = { waiting: 'Waiting', running: 'Active', paused: 'Paused', complete: 'Done' };
+const enabled = state => state === 'waiting' || state === 'running';
+
+function inputPolicy(checked) {
+  const label = node('label');
+  const input = node('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  label.append(input, 'Keep running while I use this Mac');
+  return { label, input };
+}
+
+export function awayPanel(host, control) {
+  let generation = 0;
+  let timer;
+  let today;
+  let current;
+  let message;
+  let pending = false;
+  // A status poll never requests folder details. It outlives the open panel,
+  // but must not overwrite a newer command or a different tab's revision.
+  let sequence = 0;
+  const label = control.querySelector('[data-switch-state]');
+  const detail = control.querySelector('[data-switch-reason]');
+  function setStatus(state, text, reason = '') {
+    control.dataset.state = state;
+    const wait = state === 'waiting' ? reason : '';
+    // Don't re-announce the same status on every poll.
+    if (label.textContent !== text) label.textContent = text;
+    if (detail.textContent !== wait) detail.textContent = wait;
+    detail.hidden = !wait;
+  }
+  function display({ state, revision, reason }, delay = 3000) {
+    current = { state, revision };
+    const on = enabled(state);
+    control.disabled = false;
+    control.setAttribute('aria-checked', String(on));
+    setStatus(state || 'off', states[state] || 'Off', reason);
+    control.title = on
+      ? `${reason} Switch off to pause and save progress.`
+      : state === 'complete'
+        ? 'Open your report before starting another review.'
+        : 'Switch on to keep reviewing while you use this Mac.';
+    if (today) today.hidden = !state;
+    clearTimeout(timer);
+    if (on) timer = setTimeout(summary, delay);
+  }
+  async function summary(trigger) {
+    if (trigger) today = trigger;
+    if (pending) return;
+    const seq = ++sequence;
+    try {
+      const view = await post({ action: 'summary' });
+      if (seq !== sequence) return;
+      const changed = current?.revision !== view.revision || current?.state !== view.state;
+      display(view);
+      if (message && changed) return request();
+      if (message && message.textContent !== view.reason) message.textContent = view.reason;
+    } catch {
+      if (seq !== sequence) return;
+      if (today) today.hidden = true;
+      control.disabled = true;
+      setStatus('unavailable', 'Unavailable');
+      control.title = 'Couldn’t refresh Away Mode.';
+      if (message) message.textContent = 'Couldn’t refresh. Check again.';
+      if (enabled(current?.state)) timer = setTimeout(summary, 3000);
+    }
+  }
+  function close() {
+    generation++;
+    message = null;
+    host.replaceChildren();
+  }
+  function toggle() {
+    if (enabled(current?.state)) return request('pause', current.revision);
+    if (current?.state === 'paused')
+      return request('resume', current.revision, { keepRunning: true });
+    // A switch isn't permission to read folders. A new review still needs
+    // folder choices and confirmation, and a completed report stays intact.
+    return request('view', undefined, { keepRunning: true });
+  }
+  async function request(action = 'view', revision, { selected, offsets, keepRunning } = {}) {
+    clearTimeout(timer);
+    const run = ++generation;
+    const seq = ++sequence;
+    pending = true;
+    control.disabled = true;
+    message = null;
+    host.replaceChildren(node('p', 'Checking Away Mode…'));
+    try {
+      const view = await post({
+        action,
+        revision,
+        selected,
+        offsets,
+        keep_running: action === 'activate' || action === 'resume' ? keepRunning : undefined
+      });
+      if (seq !== sequence) return;
+      pending = false;
+      // Activation acknowledges consent before the first Mac check returns.
+      display(view, action === 'activate' || action === 'resume' ? 250 : 3000);
+      if (run !== generation) return;
+      if (view.state || action === 'records') report(view, action === 'records');
+      else configure(view, keepRunning);
+      if (view.saved)
+        host.append(
+          button('Forget Away records', () => {
+            close();
+            const forget = button(
+              'Forget all records',
+              () => request('forget', view.revision),
+              true
+            );
+            host.replaceChildren(
+              node(
+                'p',
+                'End this review and remove all local Away findings and progress? Your files stay where they are.'
+              ),
+              forget,
+              button('Cancel', () => request())
+            );
+            forget.focus();
+          })
+        );
+    } catch (error) {
+      if (seq !== sequence) return;
+      pending = false;
+      summary();
+      if (run !== generation) return;
+      host.replaceChildren(
+        node('strong', 'Away Mode'),
+        node(
+          'p',
+          error.message === '409'
+            ? 'The review changed. Check your choices again.'
+            : 'Away Mode is unavailable. Check local access on this Mac.'
+        ),
+        button('Check again', () => request())
+      );
+    }
+  }
+  function configure(view, keepRunning = false) {
+    host.replaceChildren(
+      node('strong', 'Away Mode'),
+      node(
+        'p',
+        'One read-only review when this Mac has capacity. Choose folders and their subfolders. No cloud processing or file changes.'
+      )
+    );
+    const selected = new Map();
+    const activate = button(
+      'Activate Away Mode',
+      () => confirmScope(view, [...selected.values()], keepRunning),
+      true
+    );
+    activate.disabled = true;
+    for (const folder of view.folders) {
+      const { key, manager, problem, exclusions } = folder;
+      const [name, purpose] = folders[key];
+      const row = node('fieldset');
+      host.append(row);
+      if (problem) {
+        row.append(node('strong', name), node('small', problem));
+        continue;
+      }
+      const select = choice(row, `${name} · ${manager}`);
+      row.append(node('small', purpose + (exclusions ? ` · ${exclusions} excluded` : '')));
+      const read = choice(row, 'Read contents locally');
+      read.setAttribute('aria-label', `Read contents locally for ${name}`);
+      read.disabled = true;
+      select.onchange = read.onchange = () => {
+        read.disabled = !select.checked;
+        if (select.checked) selected.set(key, { ...folder, contents: read.checked });
+        else {
+          read.checked = false;
+          selected.delete(key);
+        }
+        activate.disabled = !selected.size;
+      };
+    }
+    host.append(activate);
+    if (view.saved)
+      host.append(button('Inspect saved records', () => request('records', view.revision)));
+  }
+  function confirmScope(view, selected, keepRunning) {
+    const policy = inputPolicy(keepRunning);
+    const start = button(
+      'Confirm this review',
+      () =>
+        request('activate', view.revision, {
+          selected: selected.map(({ key, proof, contents }) => ({ key, proof, contents })),
+          keepRunning: policy.input.checked
+        }),
+      true
+    );
+    host.replaceChildren(
+      node('strong', 'Just this time'),
+      ...selected.map(f => node('p', describe(f))),
+      node(
+        'p',
+        'Includes subfolders, except protected and excluded items. Ori saves local findings and progress until you forget them.'
+      ),
+      policy.label,
+      node(
+        'small',
+        'Start at low priority, even on battery. Ori waits if resources are low or other Ori work is running. Leave unchecked to wait for a quiet, plugged-in Mac and pause on input.'
+      ),
+      start,
+      button('Cancel', () => configure(view, keepRunning))
+    );
+    start.focus();
+  }
+  function report(view, records) {
+    const reason = node('p', records ? 'Current files only. No text is read again.' : view.reason);
+    reason.setAttribute('aria-live', 'polite');
+    if (!records) message = reason;
+    const actions = [];
+    if (view.state === 'paused') {
+      const policy = inputPolicy(view.keep_running);
+      actions.push(
+        policy.label,
+        button(
+          'Resume',
+          () => request('resume', view.revision, { keepRunning: policy.input.checked }),
+          true
+        )
+      );
+    } else if (enabled(view.state)) {
+      actions.push(
+        node(
+          'small',
+          view.keep_running
+            ? 'Runs at low priority while you use this Mac. Switch Away off to pause.'
+            : 'Keyboard or mouse activity pauses this review.'
+        )
+      );
+    }
+    host.replaceChildren(
+      node('strong', records ? 'Saved Away records' : 'While you were away'),
+      reason,
+      ...actions,
+      ...view.folders.map(f => {
+        const row = node('fieldset');
+        const title = `${folders[f.key][0]} · ${f.manager}`;
+        row.append(
+          node(
+            'strong',
+            f.problem ? `${folders[f.key][0]} · ${f.problem}` : records ? title : describe(f)
+          )
+        );
+        const p = f.progress;
+        if (p) {
+          row.append(
+            node(
+              'p',
+              `${p.total - p.remaining} of ${p.total} checked · ${p.reused} reused · ${p.remaining} remaining`
+            )
+          );
+          if (p.incomplete)
+            row.append(node('p', `${p.incomplete} partial, skipped or failed during review.`));
+          if (p.unavailable)
+            row.append(node('p', `${p.unavailable} offline items skipped before review.`));
+          if (p.stale) row.append(node('p', `${p.stale} no longer available on this page.`));
+          if (p.warning) row.append(node('p', p.warning));
+        } else if (!f.problem && !records) row.append(node('p', 'Not yet listed'));
+        if (f.findings?.length) {
+          const list = node('ul');
+          list.append(...f.findings.map(d => evidence(f.key, d)));
+          row.append(list);
+        } else if (records && !f.problem) row.append(node('p', 'No saved records.'));
+        const page = offset =>
+          request(records ? 'records' : 'view', view.revision, { offsets: { [f.key]: offset } });
+        if (f.offset) row.append(button('Previous files', () => page(f.offset - 8)));
+        if (f.next) row.append(button('More files', () => page(f.next)));
+        if (!f.problem && /^[a-z0-9][a-z0-9-]{0,79}$/.test(f.slug || '')) {
+          const link = node('a', `Investigate in ${rooms[f.key]} →`);
+          link.href = `/workspaces/${encodeURIComponent(f.slug)}?mode=details`;
+          row.append(link);
+        }
+        return row;
+      }),
+      button(records ? 'Back' : 'Refresh', () => request()),
+      ...(records
+        ? []
+        : [
+            button(view.state === 'complete' ? 'Dismiss' : 'End review and dismiss', () =>
+              request('dismiss', view.revision)
+            )
+          ])
+    );
+  }
+  return { open: () => request(), close, summary, toggle };
+}

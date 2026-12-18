@@ -113,6 +113,7 @@ test('next-hour rain, moved device, no work on reload, and recoverable forecast 
     '/icons/heading-out.svg'
   );
   await button(page, 'Heading out').click();
+  await button(page, 'Check the forecast').click();
   await expect(panel(page)).toContainText('weather provider');
   expect(await geoCalls(page)).toBe(0);
   expect(queries).toHaveLength(0);
@@ -136,11 +137,13 @@ test('next-hour rain, moved device, no work on reload, and recoverable forecast 
   weather = 'dry';
   await context.setGeolocation({ latitude: 35.678912, longitude: 139.691234 });
   await button(page, 'Heading out').click();
+  expect(await geoCalls(page)).toBe(1);
+  await button(page, 'Check the forecast').click();
   await expect(status(page)).toHaveText('Rain looks unlikely');
   await expect(panel(page)).toContainText('35.68°N, 139.69°E');
   await capture(page, 'desktop-moved-dry');
   weather = 'offline';
-  await button(page, 'Heading out').click();
+  await button(page, 'Check the forecast').click();
   await expect(status(page)).toHaveText('Couldn’t check the forecast');
   await capture(page, 'desktop-unavailable');
   weather = 'wet';
@@ -164,6 +167,7 @@ test('denied on a fresh phone-width setup, correct a town and check it again wit
     browserContextId: (await cdp.send('Target.getTargetInfo')).targetInfo.browserContextId
   });
   await button(page, 'Heading out').click();
+  await button(page, 'Check the forecast').click();
   await button(page, 'Use current location').click();
   await expect(status(page)).toContainText('permission wasn’t granted');
   expect(queries).toHaveLength(0);
@@ -182,6 +186,8 @@ test('denied on a fresh phone-width setup, correct a town and check it again wit
   expect(queries.map(q => q.pathname)).toEqual(['/search', '/search', '/forecast']);
   weather = 'dry';
   await button(page, 'Heading out').click();
+  expect(queries).toHaveLength(3);
+  await button(page, 'Check the forecast').click();
   await expect(status(page)).toHaveText('Rain looks unlikely');
   await expect(panel(page)).toContainText('York, England, United Kingdom');
   expect(queries.map(q => q.pathname)).toEqual(['/search', '/search', '/forecast', '/forecast']);

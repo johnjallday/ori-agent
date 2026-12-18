@@ -102,7 +102,11 @@ func (s *Server) resetAdmissionMiddleware(next http.Handler) http.Handler {
 				return
 			}
 		}
-		release, err := s.resetWork.Enter()
+		enter := s.resetWork.Enter
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.URL.Path == "/api/heading-out/review" {
+			enter = s.resetWork.EnterReadRequest
+		}
+		release, err := enter()
 		if err != nil {
 			if s.Handlers != nil && s.Handlers.Reset != nil && isResetPageNavigation(r) {
 				w.Header().Set("Cache-Control", "no-store")

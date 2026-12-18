@@ -1,3 +1,5 @@
+import { awayPanel } from './home-away-review.js';
+
 // One user gesture starts each check. Opening Home
 // only creates controls; it never looks up a place or refreshes a forecast.
 function validPoint(p) {
@@ -140,7 +142,32 @@ function bindHeadingOut(root) {
     remember({ mode: 'device' });
     check();
   };
-  el('start').onclick = check;
+  const away = awayPanel(el('away'), el('switch'));
+  function reveal() {
+    show('Next hour' + (preference?.label ? ` · ${preference.label}` : ''));
+  }
+  function open() {
+    reveal();
+    away.open();
+    el('forecast').focus();
+  }
+  el('switch').onclick = () => {
+    if (el('panel').hidden) reveal();
+    away.toggle();
+  };
+  el('start').onclick = () => (el('panel').hidden ? open() : close());
+  const today = document.getElementById('todayAwayReview');
+  if (today) {
+    document.addEventListener('personal-assistant:opened', () => away.summary(today));
+    today.onclick = () => {
+      window.PersonalAssistantPanel?.close({ restoreFocus: false });
+      open();
+      el('panel').scrollIntoView({ block: 'center' });
+    };
+  }
+  away.summary(today);
+  window.addEventListener('focus', () => away.summary());
+  el('forecast').onclick = check;
   el('retry').onclick = check;
   el('change').onclick = choose;
   el('enter').onclick = enterTown;
@@ -174,6 +201,7 @@ function bindHeadingOut(root) {
   };
   function close() {
     generation++;
+    away.close();
     el('panel').hidden = true;
     el('start').setAttribute('aria-expanded', 'false');
     el('start').focus();

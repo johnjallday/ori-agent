@@ -34,6 +34,7 @@ var (
 type WorkGate struct {
 	mu            sync.Mutex
 	active        int
+	readRequests  int
 	owners        int
 	streams       int
 	streamCancels map[*streamPermit]context.CancelFunc
@@ -46,19 +47,24 @@ type streamPermit byte
 // lifetime owners and revocable stream observers. Nested operations may hold
 // separate permits. Unknown (an unwired gate) is different from idle.
 type WorkSnapshot struct {
-	Known   bool
-	Active  int // admitted finite operations
-	Owners  int // registered long-lived services/processes awaiting Drain
-	Streams int // admitted read-only observers cancelled by a successful fence
-	Fenced  bool
+	Known        bool
+	Active       int // admitted finite operations
+	ReadRequests int // subset of Active: status and read requests, not agent executions
+	Owners       int // registered long-lived services/processes awaiting Drain
+	Streams      int // admitted read-only observers cancelled by a successful fence
+	Fenced       bool
 }
 
 // Enter admits one operation. The returned release is concurrency-safe and
 // idempotent. A nil gate preserves ordinary behavior for non-reset callers, but
 // cannot be inspected or fenced as if it supplied reset readiness.
 func (g *WorkGate) Enter() (release func(), err error) {
-	return g.enter(false)
+	return g.enter(false, false)
 }
+
+// EnterReadRequest counts a finite HTTP read exactly like Enter for reset
+// fencing. Background workers can distinguish polling from competing work.
+func (g *WorkGate) EnterReadRequest() (func(), error) { return g.enter(false, true) }
 
 // EnterLifetime registers an idle-capable long-lived service or child process.
 // Lifetime ownership blocks neither a non-cancelling fence nor finite work by
@@ -66,7 +72,7 @@ func (g *WorkGate) Enter() (release func(), err error) {
 // these owners and require every returned release. An ambiguous stop keeps the
 // owner visible and makes Drain fail rather than pretending the process exited.
 func (g *WorkGate) EnterLifetime() (release func(), err error) {
-	return g.enter(true)
+	return g.enter(true, false)
 }
 
 // EnterStream admits a revocable read-only observer. The returned context is a
@@ -104,7 +110,7 @@ func (g *WorkGate) EnterStream(parent context.Context) (ctx context.Context, rel
 	}, nil
 }
 
-func (g *WorkGate) enter(lifetime bool) (release func(), err error) {
+func (g *WorkGate) enter(lifetime, readRequest bool) (release func(), err error) {
 	if g == nil {
 		return func() {}, nil
 	}
@@ -117,6 +123,9 @@ func (g *WorkGate) enter(lifetime bool) (release func(), err error) {
 		g.owners++
 	} else {
 		g.active++
+		if readRequest {
+			g.readRequests++
+		}
 	}
 	var once sync.Once
 	return func() {
@@ -127,6 +136,9 @@ func (g *WorkGate) enter(lifetime bool) (release func(), err error) {
 				g.owners--
 			} else {
 				g.active--
+				if readRequest {
+					g.readRequests--
+				}
 			}
 		})
 	}, nil
@@ -208,10 +220,11 @@ func (g *WorkGate) Snapshot() WorkSnapshot {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return WorkSnapshot{
-		Known:   true,
-		Active:  g.active,
-		Owners:  g.owners,
-		Streams: g.streams,
-		Fenced:  g.fenced,
+		Known:        true,
+		Active:       g.active,
+		ReadRequests: g.readRequests,
+		Owners:       g.owners,
+		Streams:      g.streams,
+		Fenced:       g.fenced,
 	}
 }

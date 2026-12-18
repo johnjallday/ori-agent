@@ -442,6 +442,16 @@ func finishedMessage(act *RunningActivity, outcome Outcome, at time.Time) Activi
 	}
 }
 
+// Busy reports live work without fetching parcels or waiting behind a
+// database-backed snapshot. A contended tracker is not evidence of idle.
+func (t *Tracker) Busy() bool {
+	if t == nil || !t.mu.TryLock() {
+		return true
+	}
+	defer t.mu.Unlock()
+	return len(t.running) > 0
+}
+
 // Snapshot returns the running activities, oldest first, and the unopened
 // parcels.
 func (t *Tracker) Snapshot() Snapshot {

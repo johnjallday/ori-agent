@@ -26,7 +26,14 @@ func dispatch(context.Context, Source, entry, bool, func(context.Context, string
 func rootWitness(string) (string, error)                      { return "", ErrUnavailable }
 func walk(context.Context, Source, func([]entry) error) error { return ErrUnavailable }
 
+func walkAway(context.Context, Source, []string, *awayWalk, func([]entry) error) error {
+	return ErrUnavailable
+}
+
 func walkExcept(context.Context, Source, []string, bool, func([]entry) error) error {
 	return ErrUnavailable
 }
 func libraryRead(Source, libraryFile, bool) ([]byte, int64, error) { return nil, 0, ErrUnavailable }
+func libraryReadContext(context.Context, Source, libraryFile, bool) ([]byte, int64, error) {
+	return nil, 0, ErrUnavailable
+}

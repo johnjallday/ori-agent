@@ -88,6 +88,83 @@ body.home-command-page .home-command-main {
   flex-wrap: wrap;
   gap: 6px;
 }
+#homeHeadingOut:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.away-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--hc-ink);
+  cursor: pointer;
+}
+.away-switch:hover:not(:disabled) {
+  background: var(--atlas-center);
+}
+.away-switch:focus-visible {
+  outline: 2px solid var(--atlas-accent);
+  outline-offset: 2px;
+}
+.away-switch:disabled {
+  cursor: default;
+}
+.away-switch__copy {
+  display: grid;
+  text-align: start;
+  font-size: 0.86rem;
+  font-weight: 650;
+  line-height: 1.2;
+  min-width: 4.4em;
+}
+.away-switch__copy [data-switch-state],
+.away-switch__copy [data-switch-reason] {
+  color: var(--hc-ink-dim);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.away-switch[data-state="waiting"] .away-switch__copy {
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 0.4rem;
+  max-width: 15rem;
+}
+.away-switch__copy [data-switch-reason] {
+  grid-column: 1 / -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.away-switch__track {
+  display: flex;
+  flex-shrink: 0;
+  padding: 3px;
+  width: 32px;
+  border-radius: 99px;
+  background: var(--hc-ink-dim);
+}
+.away-switch__track::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--atlas-paper);
+}
+.away-switch[aria-checked="true"] .away-switch__track {
+  background: var(--atlas-accent);
+  justify-content: flex-end;
+}
+.away-switch[data-state="waiting"] .away-switch__track {
+  background: #a77a22;
+}
+.away-switch[data-state="paused"] .away-switch__track {
+  background: #bf662f;
+}
 /* Anchor the departure check to the toolbar, not the narrow button. The map
    keeps its height, and a phone can use the full width of the action row. */
 .heading-out-panel:not([hidden]) {
@@ -122,6 +199,54 @@ body.home-command-page .home-command-main {
 }
 .heading-out-panel [role="status"] {
   font-weight: 650;
+}
+.heading-out-panel [data-away] {
+  display: grid;
+  gap: 0.6rem;
+  border-top: 1px solid var(--atlas-edge);
+  padding-top: 0.75rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.heading-out-panel [data-away] fieldset {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0 0 0.55rem;
+  border: 0;
+  border-bottom: 1px solid var(--atlas-edge);
+}
+.heading-out-panel [data-away] label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  cursor: pointer;
+}
+.heading-out-panel [data-away] small {
+  padding-inline-start: 1.3rem;
+}
+.heading-out-panel [data-away] ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.heading-out-panel [data-away] li {
+  display: grid;
+  border-inline-start: 2px solid var(--atlas-edge);
+  margin-block: 0.45rem;
+  padding-inline-start: 0.65rem;
+  font-size: 0.82rem;
+}
+.heading-out-panel [data-away] bdi {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.heading-out-panel [data-away] a {
+  color: var(--atlas-accent);
+  font-weight: 600;
+}
+.heading-out-panel [data-away] input {
+  accent-color: var(--atlas-accent);
 }
 .heading-out-panel [hidden] {
   display: none;

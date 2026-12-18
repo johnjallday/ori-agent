@@ -1,12 +1,21 @@
 <section id="homeHeadingOut" aria-label="Heading out" hidden>
+  <button type="button" class="away-switch" data-switch role="switch" aria-label="Away Mode" aria-checked="false" aria-describedby="awaySwitchState awaySwitchReason" disabled>
+    <span class="away-switch__track" aria-hidden="true"></span>
+    <span class="away-switch__copy" aria-live="polite" aria-atomic="true">
+      <span>Away</span>
+      <span id="awaySwitchState" data-switch-state>Checking</span>
+      <span id="awaySwitchReason" data-switch-reason hidden></span>
+    </span>
+  </button>
   <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-start aria-label="Heading out" title="Heading out" aria-expanded="false" aria-controls="headingOutPanel">
     <img src="/icons/heading-out.svg" width="22" height="22" alt="">
   </button>
   <div id="headingOutPanel" class="heading-out-panel" data-panel hidden>
     <div class="heading-out-panel__header">
-      <small class="atlas-kicker">Departure check · Next hour</small>
+      <small class="atlas-kicker">Heading out</small>
       <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-close aria-label="Close departure check">Close</button>
     </div>
+    <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-forecast>Check the forecast</button>
     <p role="status" aria-atomic="true" data-status></p>
     <p data-place hidden></p>
     <div data-choices hidden>
@@ -23,5 +32,6 @@
       <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-retry hidden>Retry</button>
       <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-change hidden>Change</button>
     </div>
+    <section data-away aria-label="Away Mode"></section>
   </div>
 </section>

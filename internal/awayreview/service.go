@@ -1,0 +1,279 @@
+// Package awayreview owns one explicitly confirmed, local file review. The
+// browser can select a current offer, never a path, workspace or agent.
+package awayreview
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/filesearch"
+)
+
+var ErrChanged = errors.New("review the folders and managers again")
+var keys = []string{"documents", "downloads", "desktop"}
+
+type Scope struct {
+	Workspace, Reference, Manager, Instance, Slug string
+	Root                                          filesearch.AwayRoot
+}
+
+type Resolve func(ctx context.Context, owner, key string) (Scope, error)
+
+func (scope Scope) proof(owner, key string) string {
+	data, _ := json.Marshal(scope)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(owner+"\x00"+key+"\x00"+string(data))))
+}
+
+type Selection struct {
+	Key      string `json:"key"`
+	Proof    string `json:"proof"`
+	Contents bool   `json:"contents"`
+}
+
+type Request struct {
+	Action      string         `json:"action"`
+	KeepRunning bool           `json:"keep_running,omitempty"`
+	Revision    string         `json:"revision,omitempty"`
+	Selected    []Selection    `json:"selected,omitempty"`
+	Offsets     map[string]int `json:"offsets,omitempty"`
+}
+
+type Folder struct {
+	Selection
+	Slug       string    `json:"slug,omitempty"`
+	Findings   []Finding `json:"findings,omitempty"`
+	Offset     int       `json:"offset,omitempty"`
+	Next       int       `json:"next,omitempty"`
+	Manager    string    `json:"manager,omitempty"`
+	Problem    string    `json:"problem,omitempty"`
+	Exclusions int       `json:"exclusions,omitempty"`
+	Progress   *Progress `json:"progress,omitempty"`
+}
+
+type View struct {
+	Revision    string   `json:"revision"`
+	Folders     []Folder `json:"folders"`
+	State       string   `json:"state,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+	Saved       bool     `json:"saved,omitempty"`
+	KeepRunning bool     `json:"keep_running,omitempty"`
+}
+
+type session struct {
+	ID, State, Reason string
+	Selected          []Selection
+	KeepRunning       bool
+}
+
+type Service struct {
+	mu        sync.Mutex
+	db        *sql.DB
+	resolve   Resolve
+	revision  string // changes on each transition and restart; invalidates old confirmation forms
+	host      Host
+	worker    *worker
+	closed    bool
+	idle      func() time.Duration
+	resources func(ctx context.Context, manual bool) sample
+	review    func(context.Context, string, session) error
+}
+
+func New(db *sql.DB, resolve Resolve, host Host) *Service {
+	s := &Service{db: db, resolve: resolve, revision: uuid.NewString(), host: host, idle: idleTime, resources: resources}
+	s.review = s.reviewFiles
+	return s
+}
+
+func (s *Service) load(ctx context.Context, owner string) (session, error) {
+	var raw string
+	var run session
+	err := s.db.QueryRowContext(ctx, `SELECT session FROM away_sessions WHERE owner=?`, owner).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return run, nil
+	}
+	if err != nil {
+		return run, err
+	}
+	err = json.Unmarshal([]byte(raw), &run)
+	return run, err
+}
+
+func (s *Service) save(ctx context.Context, owner string, run session) error {
+	data, err := json.Marshal(run)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO away_sessions(owner,session) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET session=excluded.session`, owner, string(data))
+	return err
+}
+
+func (s *Service) offer(ctx context.Context, owner, key string) Folder {
+	f := Folder{Selection: Selection{Key: key}}
+	scope, err := s.resolve(ctx, owner, key)
+	if err != nil || scope.Manager == "" || scope.Workspace == "" || scope.Instance == "" || scope.Reference == "" || scope.Root.Witness == "" {
+		f.Problem = "Check the folder and its manager in Quick setup."
+		if errors.Is(err, filesearch.ErrRoot) {
+			f.Problem = "Local folder unavailable or protected."
+		}
+		return f
+	}
+	f.Proof = scope.proof(owner, key)
+	f.Manager = scope.Manager
+	f.Slug = scope.Slug
+	f.Exclusions = len(scope.Root.Exclude)
+	return f
+}
+
+func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error) {
+	// Include time spent waiting for the lock and validating the selection
+	// when looking for input after the confirmation gesture.
+	confirmed := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var v View
+	if s.closed || owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.Action != "view" && r.Action != "summary" && r.Revision != s.revision) {
+		return v, ErrChanged
+	}
+	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
+		return v, ErrChanged
+	}
+	for key, offset := range r.Offsets {
+		if (r.Action != "view" && r.Action != "records") || !slices.Contains(keys, key) || offset < 0 || offset%pageSize != 0 {
+			return v, ErrChanged
+		}
+	}
+	run, err := s.load(ctx, owner)
+	if err != nil {
+		return v, err
+	}
+	if run.ID != "" && run.State != "complete" {
+		if s.worker != nil && s.worker.id == run.ID {
+			run.State, run.Reason = s.worker.status()
+		} else {
+			run.State, run.Reason = "paused", "Ori restarted. Resume this review when you’re ready."
+		}
+	}
+	switch r.Action {
+	case "summary":
+		// Bind the toolbar switch to the displayed session without looking
+		// up folders or exposing names, managers or findings to Today.
+		return View{Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning}, nil
+	case "records":
+		if run.ID != "" {
+			return v, ErrChanged
+		}
+	case "view":
+	case "activate":
+		if s.worker != nil || run.ID != "" || len(r.Selected) == 0 || len(r.Selected) > len(keys) {
+			return v, ErrChanged
+		}
+		seen := map[string]bool{}
+		for _, sel := range r.Selected {
+			if !slices.Contains(keys, sel.Key) || seen[sel.Key] || sel.Proof == "" || sel.Proof != s.offer(ctx, owner, sel.Key).Proof {
+				return v, ErrChanged
+			}
+			seen[sel.Key] = true
+		}
+		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: r.KeepRunning}
+		if err = s.save(ctx, owner, run); err != nil {
+			return v, err
+		}
+		s.start(owner, run, confirmed)
+		s.revision = uuid.NewString()
+	case "pause":
+		// Moving the pointer to the switch can itself pause an ordinary
+		// review before the click reaches us. Off is already satisfied.
+		if run.State == "paused" || run.State == "complete" {
+			break
+		}
+		if (run.State != "waiting" && run.State != "running") || s.worker == nil || s.worker.id != run.ID {
+			return v, ErrChanged
+		}
+		// Join the reader before acknowledging Off. Completion can win
+		// this race; never turn a finished review back into resumable work.
+		s.worker.stop()
+		run.State, run.Reason = s.worker.status()
+		if run.State != "complete" {
+			run.State, run.Reason = "paused", "Paused. Your progress is saved."
+			s.worker.set(run.State, run.Reason)
+		}
+		s.revision = uuid.NewString()
+	case "resume":
+		if run.State != "paused" || (s.worker != nil && s.worker.id != run.ID) {
+			return v, ErrChanged
+		}
+		if s.worker != nil {
+			s.worker.stop()
+		}
+		// An unavailable selection at resume is terminal for this run,
+		// even if a drive reconnects during the quiet period.
+		for _, sel := range run.Selected {
+			if _, ok := s.current(ctx, owner, sel); !ok {
+				if err = s.skip(ctx, owner, run.ID, sel); err != nil {
+					return v, err
+				}
+			}
+		}
+		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", r.KeepRunning
+		if err = s.save(ctx, owner, run); err != nil {
+			return v, err
+		}
+		s.start(owner, run, confirmed)
+		s.revision = uuid.NewString()
+	case "forget":
+		if s.worker != nil && s.worker.id == run.ID {
+			s.worker.stop()
+			s.worker = nil
+		}
+		if err = s.forget(ctx, owner); err != nil {
+			return v, err
+		}
+		run = session{}
+		s.revision = uuid.NewString()
+	case "dismiss":
+		if run.ID == "" {
+			return v, ErrChanged
+		}
+		if s.worker != nil && s.worker.id == run.ID {
+			s.worker.stop()
+			s.worker = nil
+		}
+		// An interrupted inventory can have staging rows but no published
+		// coverage yet. These aren't saved findings and must not outlive it.
+		if _, err = s.db.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner=?`, owner); err != nil {
+			return v, err
+		}
+		if _, err = s.db.ExecContext(ctx, `DELETE FROM away_sessions WHERE owner=?`, owner); err != nil {
+			return v, err
+		}
+		run = session{}
+		s.revision = uuid.NewString()
+	default:
+		return v, ErrChanged
+	}
+	v.Revision, v.State, v.Reason, v.KeepRunning = s.revision, run.State, run.Reason, run.KeepRunning
+	if err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Saved); err != nil {
+		return View{}, err
+	}
+	if run.ID == "" {
+		for _, key := range keys {
+			run.Selected = append(run.Selected, Selection{Key: key})
+		}
+	}
+	for _, sel := range run.Selected {
+		f, err := s.folder(ctx, owner, run.ID, sel, r.Action == "records", r.Offsets[sel.Key])
+		if err != nil {
+			return View{}, err
+		}
+		v.Folders = append(v.Folders, f)
+	}
+	return v, nil
+}
