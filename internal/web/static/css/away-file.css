@@ -1,0 +1,77 @@
+dialog.away-file {
+  --paper: #fffcf3;
+  --ink: #283d35;
+  --accent: #22634e;
+  --rule: color-mix(in srgb, var(--ink) 20%, transparent);
+  width: min(36rem, 95vw);
+  max-height: 90dvh;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  padding: 0;
+  font-size: 0.96rem;
+  overflow-wrap: anywhere;
+}
+[data-bs-theme="dark"] .away-file {
+  --paper: #202c29;
+  --ink: #fff4db;
+  --accent: #9cdac2;
+}
+.away-file::backdrop {
+  background: #10211ebd;
+}
+.away-file[open] {
+  display: flex;
+  flex-direction: column;
+}
+.away-file header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--accent);
+}
+.away-file section {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(1rem, 4vw, 1.75rem);
+}
+.away-file h2 {
+  font:
+    600 1.65rem/1.2 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  margin: 0.4rem 0 0.85rem;
+  color: inherit;
+}
+.away-file p {
+  margin: 0.45rem 0;
+}
+.away-file button {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: normal;
+  min-height: 2.6rem;
+}
+.away-file button.away-file-entry {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  text-align: start;
+  width: 100%;
+  padding-block: 0.8rem;
+  border-radius: 0;
+  border-top: 1px solid var(--rule);
+}
+.away-file small {
+  font-weight: 400;
+  color: var(--ink);
+}
+.away-file button:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+}
+.away-file button:focus-visible {
+  outline: 2px solid var(--accent);
+}

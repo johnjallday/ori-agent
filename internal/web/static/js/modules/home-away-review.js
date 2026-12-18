@@ -1,22 +1,10 @@
+import { node, button, post, depth, openAwayFiles } from './away-file.js';
+
 const folders = {
   documents: ['Documents', 'Categories, related documents and explicit dates from approved text'],
   downloads: ['Downloads', 'Arrivals, possible copies and versions'],
   desktop: ['Desktop', 'Working files, exports and screenshot groups']
 };
-
-function node(tag, text) {
-  const el = document.createElement(tag);
-  if (text) el.textContent = text;
-  return el;
-}
-
-function button(text, action, primary = false) {
-  const b = node('button', text);
-  b.type = 'button';
-  b.className = `modern-btn modern-btn-${primary ? 'primary' : 'quiet'} modern-btn-sm`;
-  b.onclick = action;
-  return b;
-}
 
 function choice(parent, text) {
   const label = node('label');
@@ -31,27 +19,9 @@ function describe(f) {
   return `${folders[f.key][0]} · ${f.manager} · ${f.contents ? 'Local text + metadata' : 'Metadata only'}`;
 }
 
-async function post(body) {
-  const res = await fetch('/api/heading-out/review', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    cache: 'no-store',
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) throw new Error(String(res.status));
-  return res.json();
-}
-
-const depth = {
-  readable: 'Read locally',
-  partial: 'Partial local read',
-  metadata: 'Metadata only',
-  unsupported: 'Metadata only · unsupported format',
-  unreadable: 'Metadata only · text unavailable'
-};
 const rooms = { documents: 'Library', downloads: 'Mailroom', desktop: 'Workbench' };
 
-function evidence(key, d) {
+function evidence({ key, workspace }, d) {
   const item = node('li');
   if (!d.path) {
     item.textContent = 'Skipped · file changed or unavailable.';
@@ -77,6 +47,7 @@ function evidence(key, d) {
             : 'Working group or export';
     item.append(node('span', `${label}: ${d.related}`));
   }
+  if (d.ref) item.append(button('File details', () => openAwayFiles(key, workspace, d.ref)));
   return item;
 }
 
@@ -347,7 +318,7 @@ export function awayPanel(host, control) {
         } else if (!f.problem && !records) row.append(node('p', 'Not yet listed'));
         if (f.findings?.length) {
           const list = node('ul');
-          list.append(...f.findings.map(d => evidence(f.key, d)));
+          list.append(...f.findings.map(d => evidence(f, d)));
           row.append(list);
         } else if (records && !f.problem) row.append(node('p', 'No saved records.'));
         const page = offset =>

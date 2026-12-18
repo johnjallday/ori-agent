@@ -1,3 +1,4 @@
+import { openAwayFiles } from './away-file.js';
 import { itemsOf, paintBoard } from './desktop-board.js';
 
 // A modal over the current view: no navigation, no second map or saved camera.
@@ -219,6 +220,7 @@ export function openDesktopWorkbench({
     dialog.remove();
     back(view.status, leave);
   });
+  if (!screenshots) button(footer, 'Away findings', () => openAwayFiles('desktop', workspace));
   if (files) button(footer, 'Open Files', () => exit(files));
   if (report) button(footer, 'Folder report', () => exit(report));
   button(

@@ -1,0 +1,135 @@
+import { expect, test } from '@playwright/test';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+const sandbox = process.env.ORI_AWAY_DEMO;
+const evidence = 'tasks/evidence-file-understanding';
+const step = process.env.ORI_FILE_STEP || 'inspect';
+const managers = ['Robin', 'Arthur', 'Drew'];
+const rooms = {
+  documents: ['Documents', 'Oak estimate.pdf'],
+  downloads: ['Downloads', 'Handbook (1).pdf'],
+  desktop: ['Desktop', 'Poster export.png']
+};
+
+test.skip(!sandbox, 'requires an isolated split-profile wt demo');
+test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
+  test.setTimeout(120000);
+  expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  expect(await realpath(sandbox!)).toBe(sandbox);
+  expect((await readFile(join(sandbox!, '.ori-demo-owner'), 'utf8')).trim()).toBe(
+    `worktree=${await realpath('.')}`
+  );
+  const home = join(sandbox!, 'home');
+  expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(home);
+  expect(await realpath(home)).toBe(home);
+  const headers = { Origin: baseURL! };
+  const endpoint = '/api/heading-out/review';
+  const view = async () =>
+    (await request.post(endpoint, { headers, data: { action: 'view' } })).json();
+  await installLocalCdn(page);
+  const panel = page.locator('#homeHeadingOut');
+  const dialog = page.locator('dialog.away-file');
+  const shot = async (name: string) => {
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: `${evidence}/${name}.png` });
+  };
+  const close = async () => dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const report = async () => {
+    await page.goto('/?view=map');
+    await panel.getByRole('button', { name: 'Heading out' }).click();
+  };
+  const fromReport = async (name: string) => {
+    await panel
+      .locator('li')
+      .filter({ has: page.locator('bdi', { hasText: name }) })
+      .getByRole('button', { name: 'File details' })
+      .click();
+    await expect(dialog.getByRole('heading', { name })).toBeVisible();
+  };
+  const fromRoom = async (key: string, name: string) => {
+    const folder = (await view()).folders.find(f => f.key === key);
+    await page.goto(`/workspaces/${folder.slug}?mode=details`);
+    const open = page.locator(`[data-interior="${key}"] [data-interior-action="open"]`);
+    if (key === 'downloads') {
+      await expect(open).toHaveText('Show incoming files');
+      await open.click();
+      await expect(open).toHaveText('Review inbox');
+    }
+    await open.click();
+    await page.getByRole('button', { name: 'Away findings', exact: true }).click();
+    await dialog.getByRole('button', { name, exact: false }).click();
+    await expect(dialog.getByRole('heading', { name })).toBeVisible();
+  };
+  await freshGuidedHQ(request);
+  for (const [name] of Object.values(rooms)) await mkdir(join(home, name));
+  await page.setContent(
+    '<p>Oak estimate for a garden bench.</p><p style="break-before: page">Offer terms. Expires on 2031-03-12. Delivery included.</p>'
+  );
+  const pdf = await page.pdf();
+  for (const [path, bytes] of Object.entries({
+    'Documents/Oak estimate.pdf': pdf,
+    'Documents/Oak estimate draft.txt': 'Oak estimate. Working notes.',
+    'Downloads/Handbook.pdf': 'synthetic download',
+    'Downloads/Handbook (1).pdf': 'a different download',
+    'Desktop/Poster export.png': 'synthetic design',
+    'Desktop/Poster export 2.png': 'synthetic export'
+  }))
+    await writeFile(join(home, path), bytes, { flag: 'wx' });
+  const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
+  const quick = async (action: string, fields = {}) => {
+    const res = await request.post('/api/personal-assistant/everyday-folders', {
+      headers,
+      data: { hq, action, ...fields }
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    return (await res.json()).folders;
+  };
+  const setup = await quick('setup', {
+    selected: Object.fromEntries((await quick('review')).map(f => [f.key, f.review]))
+  });
+  await quick('hire', {
+    hires: Object.fromEntries(
+      setup.map((f, i) => [
+        f.key,
+        {
+          name: managers[i],
+          character: f.character,
+          workspace_id: f.workspace_id,
+          review: f.hire_review
+        }
+      ])
+    )
+  });
+  await page.goto('/?view=map');
+  const toggle = panel.getByRole('switch', { name: 'Away Mode' });
+  await toggle.click();
+  for (const name of managers)
+    await panel.getByRole('checkbox', { name: new RegExp(name) }).check();
+  await panel.getByLabel('Read contents locally for Documents').check();
+  await panel.getByRole('button', { name: 'Activate Away Mode' }).click();
+  await panel.getByRole('button', { name: 'Confirm this review' }).click();
+  await expect(toggle).toHaveText(/Done/, { timeout: 45000 });
+  const before = await view();
+  expect(before.folders.map(f => f.contents)).toEqual([true, false, false]);
+  for (const phone of [false, true]) {
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 960 });
+    const layout = phone ? 'phone' : 'desktop';
+    await report();
+    await fromReport(rooms.documents[1]);
+    await expect(dialog).toContainText('2031-03-12 · page 2');
+    await shot(`${layout}-report`);
+    await close();
+    for (const [key, [, name]] of Object.entries(rooms)) {
+      await fromRoom(key, name);
+      await expect(dialog).toContainText(
+        key === 'documents' ? '2031-03-12 · page 2' : 'Metadata only'
+      );
+      await shot(`${layout}-${key}`);
+      await close();
+    }
+  }
+  expect(await view()).toEqual(before);
+});

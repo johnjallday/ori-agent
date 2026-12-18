@@ -12,12 +12,13 @@ const pageSize = 8
 
 type Finding struct {
 	filesearch.Observation
-	Path     string `json:"path,omitempty"`
-	Modified string `json:"modified,omitempty"`
-	Arrival  string `json:"arrival,omitempty"`
-	Related  string `json:"related,omitempty"`
-	Contents bool   `json:"contents,omitempty"`
-	Reused   bool   `json:"reused,omitempty"`
+	Ref      *FileRef `json:"ref,omitempty"`
+	Path     string   `json:"path,omitempty"`
+	Modified string   `json:"modified,omitempty"`
+	Arrival  string   `json:"arrival,omitempty"`
+	Related  string   `json:"related,omitempty"`
+	Contents bool     `json:"contents,omitempty"`
+	Reused   bool     `json:"reused,omitempty"`
 }
 
 // A relationship needs a second, still current file in the same folder and
@@ -49,15 +50,29 @@ func (s *Service) related(ctx context.Context, owner, proof, id string, root fil
 }
 
 type record struct {
+	row     int64
 	file    filesearch.AwayFile
 	run     string
 	finding Finding
 }
 
+const recordColumns = `rowid,version,run,result,contents,reused`
+
+func (r *record) scan(row interface{ Scan(...any) error }) error {
+	var version, raw string
+	if err := row.Scan(&r.row, &version, &r.run, &raw, &r.finding.Contents, &r.finding.Reused); err != nil {
+		return err
+	}
+	if err := json.Unmarshal([]byte(version), &r.file); err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(raw), &r.finding.Observation)
+}
+
 // With no run ID this is a deliberate visit to saved local records after
 // dismissal, not permission to enrich a shallower session from history.
 func (s *Service) records(ctx context.Context, owner, id, proof string, offset int) ([]record, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT version,run,result,contents,reused FROM away_files
+	rows, err := s.db.QueryContext(ctx, `SELECT `+recordColumns+` FROM away_files
 	 WHERE owner=? AND scope=? AND ((run=? AND priority>=?) OR (?='' AND result<>''))
 	 ORDER BY modified DESC,path,contents DESC LIMIT ? OFFSET ?`, owner, proof, id, finished, id, pageSize+1, offset)
 	if err != nil {
@@ -66,15 +81,8 @@ func (s *Service) records(ctx context.Context, owner, id, proof string, offset i
 	defer func() { _ = rows.Close() }()
 	var list []record
 	for rows.Next() {
-		var version, raw string
 		var r record
-		if err = rows.Scan(&version, &r.run, &raw, &r.finding.Contents, &r.finding.Reused); err != nil {
-			return nil, err
-		}
-		if err = json.Unmarshal([]byte(version), &r.file); err != nil {
-			return nil, err
-		}
-		if err = json.Unmarshal([]byte(raw), &r.finding.Observation); err != nil {
+		if err = r.scan(rows); err != nil {
 			return nil, err
 		}
 		list = append(list, r)
@@ -98,22 +106,16 @@ func (s *Service) project(ctx context.Context, owner, id string, f *Folder, offs
 		list = list[:pageSize]
 	}
 	for _, r := range list {
-		d := r.finding
-		if d.Status == "skipped" || !root.Current(ctx, r.file) {
-			if d.Status != "skipped" && f.Progress != nil {
+		d, err := s.describe(ctx, owner, f.Selection, root, r)
+		if err != nil {
+			return err
+		}
+		if d.Ref == nil {
+			if r.finding.Status != "skipped" && f.Progress != nil {
 				f.Progress.Stale++
 			}
 			f.Findings = append(f.Findings, Finding{Observation: filesearch.Observation{Status: "skipped"}})
 			continue
-		}
-		d.Path = r.file.Path
-		d.Modified = time.Unix(0, r.file.Modified).Format(time.RFC3339)
-		if f.Key == "downloads" && r.file.Downloaded > 0 {
-			d.Arrival = time.Unix(0, r.file.Downloaded).Format(time.RFC3339)
-		}
-		d.Related, err = s.related(ctx, owner, f.Proof, r.run, root, f.Key, d.Path)
-		if err != nil {
-			return err
 		}
 		f.Findings = append(f.Findings, d)
 	}
@@ -121,6 +123,23 @@ func (s *Service) project(ctx context.Context, owner, id string, f *Folder, offs
 		f.Problem = revoked
 	}
 	return nil
+}
+
+func (s *Service) describe(ctx context.Context, owner string, sel Selection, root filesearch.AwayRoot, r record) (Finding, error) {
+	d := r.finding
+	if d.Status == "skipped" || !root.Current(ctx, r.file) {
+		return Finding{}, nil
+	}
+	ref := r.ref(sel.Proof)
+	d.Ref = &ref
+	d.Path = r.file.Path
+	d.Modified = time.Unix(0, r.file.Modified).Format(time.RFC3339)
+	if sel.Key == "downloads" && r.file.Downloaded > 0 {
+		d.Arrival = time.Unix(0, r.file.Downloaded).Format(time.RFC3339)
+	}
+	var err error
+	d.Related, err = s.related(ctx, owner, sel.Proof, r.run, root, sel.Key, d.Path)
+	return d, err
 }
 
 func (s *Service) folder(ctx context.Context, owner, id string, sel Selection, records bool, offset int) (Folder, error) {
