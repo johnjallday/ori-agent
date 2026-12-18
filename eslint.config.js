@@ -58,14 +58,16 @@ const appGlobals = {
   DOMPurify: 'readonly'
 };
 
-// Every file in internal/web/static/js/modules/ is linted as an ES module,
-// with no line in this file, except the older plain scripts named here: they
-// keep the script setting of the first block, so lint still refuses an `import`
-// or `export` in them.
+// Every `.js` file directly in internal/web/static/js/modules/ is linted as an
+// ES module, with no line in this file, except the older plain scripts named
+// here: they keep the script setting of the first block, so lint still refuses
+// an `import` or `export` in them. A subfolder or a `.mjs` file there is not
+// covered by the pattern.
 //
 // This list takes no new names and only gets shorter. When one of these files
-// becomes a module or is deleted, remove its line. A new file in the folder is
-// read as a module, a plain script included, so write new code as a module.
+// becomes a module or is deleted, remove its line. A new `.js` file in the
+// folder is read as a module, a plain script included, so write new code as a
+// module.
 const legacyPlainScripts = [
   'internal/web/static/js/modules/action-center.js',
   'internal/web/static/js/modules/activity-bubble-lines.js',
