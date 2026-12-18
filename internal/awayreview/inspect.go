@@ -69,8 +69,8 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 	} else {
 		var r record
 		err := r.scan(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM away_files
-			WHERE owner=? AND scope=? AND rowid=? AND priority>=? AND (?='' OR (run=? AND contents=?))`,
-			owner, f.Proof, q.Ref.Row, finished, run.ID, run.ID, f.Contents))
+			WHERE owner=? AND scope=? AND rowid=? AND ((?='' AND result<>'') OR (run=? AND contents=? AND priority>=?))`,
+			owner, f.Proof, q.Ref.Row, run.ID, run.ID, f.Contents, finished))
 		if errors.Is(err, sql.ErrNoRows) {
 			return View{}, ErrChanged
 		}

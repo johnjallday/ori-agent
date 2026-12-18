@@ -6,7 +6,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 
 const sandbox = process.env.ORI_AWAY_DEMO;
 const evidence = 'tasks/evidence-file-understanding';
-const step = process.env.ORI_FILE_STEP || 'inspect';
+const step = process.env.ORI_AWAY_STEP || 'edit';
 const managers = ['Robin', 'Arthur', 'Drew'];
 const rooms = {
   documents: ['Documents', 'Oak estimate.pdf'],
@@ -133,6 +133,9 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
   for (const [path, bytes] of Object.entries({
     'Documents/Oak estimate.pdf': pdf,
     'Documents/Bench notes.txt': 'Working notes. Ref: OAK-413.',
+    'Documents/Long.md': 'Issued 2032-03-01. ' + 'Long document. '.repeat(10000),
+    'Documents/Broken.pdf': 'not actually a PDF',
+    'Documents/Due 2031-12-31.bin': 'Due 2028-10-11',
     'Downloads/Handbook.pdf': 'synthetic download',
     'Downloads/Handbook (1).pdf': 'a different download',
     'Desktop/Poster export.png': 'synthetic design',
@@ -173,12 +176,16 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
   await panel.getByRole('button', { name: 'Activate Away Mode' }).click();
   await panel.getByRole('button', { name: 'Confirm this review' }).click();
   await expect(toggle).toHaveText(/Done/, { timeout: 45000 });
+  // The test-only reader overlay records any content read after this point.
+  await writeFile(join(home, 'inspection-only'), 'yes', { flag: 'wx' });
   const before = await view();
   expect(before.folders.map(f => f.contents)).toEqual([true, false, false]);
   for (const phone of [false, true]) {
     await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 960 });
     const layout = phone ? 'phone' : 'desktop';
     await report();
+    if (phone)
+      await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
     await fromReport(rooms.documents[1]);
     await expiry();
     await shot(`${layout}-report`);
@@ -206,6 +213,18 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
   }
   expect(await view()).toEqual(before);
   await report();
+  for (const [name, label, state] of [
+    ['Long.md', 'Partial local read', 'partial'],
+    ['Broken.pdf', 'text unavailable', 'unreadable'],
+    ['Due 2031-12-31.bin', 'unsupported format', 'unsupported']
+  ]) {
+    await fromReport(name);
+    await expect(dialog).toContainText(label);
+    if (state === 'partial') await expect(dialog).toContainText('Some text may be missing');
+    else await expect(dialog).not.toContainText('Stated date');
+    await shot(state);
+    await close();
+  }
   await fromReport(rooms.documents[1]);
   const category = dialog.locator('article').filter({ hasText: 'Possible category' });
   await category.getByRole('button', { name: 'Correct', exact: true }).click();

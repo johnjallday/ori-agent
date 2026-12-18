@@ -79,7 +79,8 @@ func TestAwayVersionDepthAndExclusions(t *testing.T) {
 	review("three", 1)
 	sel.Contents = false
 	review("metadata", 0)
-	if err := s.db.QueryRow(`SELECT result FROM away_files WHERE path=? AND contents=0`, path).Scan(&raw); err != nil || strings.Contains(raw, "2032") || !strings.Contains(raw, "metadata") {
+	var metadata filesearch.Observation
+	if err := s.db.QueryRow(`SELECT result FROM away_files WHERE path=? AND contents=0`, path).Scan(&raw); err != nil || json.Unmarshal([]byte(raw), &metadata) != nil || metadata.Status != "metadata" || len(metadata.Dates) != 0 || metadata.Understanding != nil {
 		t.Fatal(raw, err)
 	}
 	if err := s.forget(t.Context(), "me"); err != nil {
@@ -161,5 +162,9 @@ func TestAwayCanceledBeforeReadAndPartial(t *testing.T) {
 	v, err := s.Do(t.Context(), "me", Request{Action: "records", Revision: s.revision})
 	if err != nil || len(v.Folders[0].Findings) != 1 || len(v.Folders[0].Findings[0].Dates) != 1 || v.Folders[0].Findings[0].Checked != got.Checked {
 		t.Fatal(v, err)
+	}
+	q := FileRequest{Key: sel.Key, Workspace: scope.Workspace, Ref: v.Folders[0].Findings[0].Ref, Source: "date:0"}
+	if d := inspectFile(t, s, q)[0]; d.Status != "partial" || d.Checked != got.Checked || d.Understanding.Sources[q.Source].Number != 1 {
+		t.Fatal(d)
 	}
 }
