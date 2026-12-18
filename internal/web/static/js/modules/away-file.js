@@ -49,16 +49,16 @@ export function openAwayFiles(key, workspace, initial) {
   dialog.onclose = () => dialog.remove();
   dialog.showModal();
   let offset = 0;
-  async function load(ref) {
+  async function load(ref, source) {
     body.replaceChildren(node('p', 'Checking the saved review…'));
     try {
-      const result = await post({ action: 'file', file: { key, workspace, ref, offset } });
+      const result = await post({ action: 'file', file: { key, workspace, ref, offset, source } });
       if (!dialog.open) return;
       const folder = result.folders[0];
       body.replaceChildren();
       if (ref) {
         if (!initial) body.append(button('← Reviewed files', () => load()));
-        details(body, folder, folder.findings[0]);
+        details(body, folder, folder.findings[0], load);
       } else {
         body.append(node('h2', `${folder.manager} · Reviewed files`));
         if (!folder.findings?.length) body.append(node('p', 'No saved findings in this review.'));
@@ -89,13 +89,15 @@ export function openAwayFiles(key, workspace, initial) {
         )
       );
     }
+    const quote = body.querySelector('blockquote');
     body.scrollTop = 0;
-    body.focus();
+    (quote || body).focus();
+    quote?.scrollIntoView({ block: 'nearest' });
   }
   void load(initial);
 }
 
-function details(body, folder, d) {
+function details(body, folder, d, load) {
   const title = node('h2');
   title.append(node('bdi', d.path));
   body.append(
@@ -109,8 +111,54 @@ function details(body, folder, d) {
     node('p', `Modified ${new Date(d.modified).toLocaleString()}`)
   );
   if (d.arrival) body.append(node('p', `Downloaded ${new Date(d.arrival).toLocaleString()}`));
-  if (d.category) body.append(node('p', `Possible category: ${d.category}`));
-  if (d.edition) body.append(node('p', d.edition));
-  for (const date of d.dates || []) body.append(node('p', date));
+  const u = d.understanding;
+  if (u) {
+    const coverage = [`${u.passages} passage${u.passages === 1 ? '' : 's'} read`];
+    if (u.pages) coverage.push(`${u.pages} PDF pages total`);
+    if (u.missing?.length) coverage.push(`No text on pages ${u.missing.join(', ')}`);
+    if (u.unprocessed) coverage.push(`${u.unprocessed} pages not processed`);
+    if (d.status === 'partial') coverage.push('Some text may be missing');
+    body.append(node('small', coverage.join(' · ')));
+  } else if (['readable', 'partial'].includes(d.status)) {
+    body.append(node('p', 'This earlier review didn’t save supporting passages.'));
+  }
+  function finding(label, value, source) {
+    const line = node('article');
+    line.append(node('strong', label), node('p', value));
+    if (source && u) {
+      const quote = u.sources?.[source];
+      const toggle = button(quote ? 'Hide evidence' : 'View evidence', () =>
+        load(d.ref, quote ? undefined : source)
+      );
+      toggle.setAttribute('aria-expanded', String(!!quote));
+      line.append(toggle);
+      if (quote) {
+        const block = node('blockquote');
+        block.tabIndex = -1;
+        const page = quote.page ? `PDF page ${quote.page} · ` : '';
+        block.append(
+          node('strong', `${page}Passage ${quote.passage}${quote.ocr ? ' · OCR' : ''}`),
+          node('p', quote.text)
+        );
+        line.append(block);
+      }
+    }
+    body.append(line);
+  }
+  if (u) finding('Summary · opening text', u.summary, 'summary');
+  if (d.category) {
+    const text = d.category_source === 'text';
+    finding(
+      text
+        ? 'Possible category · text'
+        : d.category_source
+          ? 'Possible category · filename clue'
+          : 'Possible category · earlier review',
+      d.category,
+      text && 'category'
+    );
+  }
+  if (d.edition) finding('Filename clue', d.edition);
+  for (const [i, date] of (d.dates || []).entries()) finding('Stated date', date, `date:${i}`);
   if (d.related) body.append(node('p', `Similar filename: ${d.related}`));
 }

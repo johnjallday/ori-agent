@@ -69,6 +69,27 @@ dialog.away-file {
   font-weight: 400;
   color: var(--ink);
 }
+.away-file article {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--rule);
+}
+.away-file article > strong {
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+.away-file blockquote {
+  margin: 0.3rem 0;
+  padding: 0.85rem 1rem;
+  border-inline-start: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--paper));
+  white-space: pre-wrap;
+}
+.away-file blockquote p {
+  font:
+    1.1rem/1.55 Georgia,
+    serif;
+}
 .away-file button:hover {
   background: color-mix(in srgb, var(--accent) 10%, var(--paper));
 }

@@ -86,6 +86,28 @@ func TestInspectOnlyCurrentReviewedFile(t *testing.T) {
 	refused(t, s, "me", q)
 }
 
+func TestInspectEvidenceIsOptInAndCurrent(t *testing.T) {
+	s, scope, q := reviewFixture(t, map[string]string{"Paper.txt": "An estimate. Due 2030-05-13. More terms."})
+	list := inspectFile(t, s, q)
+	if list[0].Understanding != nil {
+		t.Fatal("list included evidence")
+	}
+	q.Ref = list[0].Ref
+	d := inspectFile(t, s, q)[0]
+	if d.Understanding.Summary != "An estimate." || len(d.Understanding.Sources) != 0 {
+		t.Fatal(d)
+	}
+	q.Source = "date:1"
+	refused(t, s, "me", q)
+	q.Source = "date:0"
+	u := inspectFile(t, s, q)[0].Understanding
+	if len(u.Sources) != 1 || u.Sources[q.Source].Text != "An estimate. Due 2030-05-13. More terms." {
+		t.Fatal(u)
+	}
+	scope.Root.Exclude = append(scope.Root.Exclude, "Paper.txt")
+	refused(t, s, "me", q)
+}
+
 func TestInspectCannotDeepenShallowerRun(t *testing.T) {
 	s, scope, q := reviewFixture(t, map[string]string{"Paper.txt": "Due 2030-05-13"})
 	old := q

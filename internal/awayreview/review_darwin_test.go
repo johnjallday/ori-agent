@@ -68,7 +68,10 @@ func TestAwayVersionDepthAndExclusions(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT result FROM away_files WHERE path=?`, path).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(raw, "Expires on 2031-03-12") || strings.Contains(raw, "2031-02-31") || strings.Contains(raw, "secret") || strings.Contains(raw, "2030-02-02") {
+	// Approved text can now supply a bounded summary and quotes. Only the
+	// valid, explicitly stated date qualifies as a date finding.
+	var result filesearch.Observation
+	if json.Unmarshal([]byte(raw), &result) != nil || len(result.Dates) != 1 || !strings.HasPrefix(result.Dates[0], "Expires on 2031-03-12") || result.Understanding == nil || result.Understanding.Summary != "Keep this secret." || strings.Contains(raw, "2030-02-02") {
 		t.Fatal(raw)
 	}
 	review("two", 2)

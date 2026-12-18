@@ -117,6 +117,8 @@ func (s *Service) project(ctx context.Context, owner, id string, f *Folder, offs
 			f.Findings = append(f.Findings, Finding{Observation: filesearch.Observation{Status: "skipped"}})
 			continue
 		}
+		// A list or report isn't a request for text excerpts.
+		d.Understanding = nil
 		f.Findings = append(f.Findings, d)
 	}
 	if _, ok = s.current(ctx, owner, f.Selection); !ok {

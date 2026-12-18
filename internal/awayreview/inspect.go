@@ -27,6 +27,7 @@ type FileRequest struct {
 	Workspace string   `json:"workspace"`
 	Offset    int      `json:"offset,omitempty"`
 	Ref       *FileRef `json:"ref,omitempty"`
+	Source    string   `json:"source,omitempty"`
 }
 
 // A workspace can only narrow the local owner's review. In particular a new
@@ -53,6 +54,9 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		}
 	}
 	if q.Ref == nil {
+		if q.Source != "" {
+			return View{}, ErrChanged
+		}
 		if err := s.project(ctx, owner, run.ID, &f, q.Offset); err != nil {
 			return View{}, err
 		}
@@ -79,6 +83,16 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 			return View{}, err
 		}
 		if _, ok := s.current(ctx, owner, f.Selection); !ok || d.Ref == nil || !root.Current(ctx, r.file) {
+			return View{}, ErrChanged
+		}
+		if d.Understanding != nil {
+			for key := range d.Understanding.Sources {
+				if key != q.Source {
+					delete(d.Understanding.Sources, key)
+				}
+			}
+		}
+		if q.Source != "" && (d.Understanding == nil || d.Understanding.Sources[q.Source].Number == 0) {
 			return View{}, ErrChanged
 		}
 		f.Findings = []Finding{d}

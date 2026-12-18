@@ -37,6 +37,13 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
     await page.screenshot({ path: `${evidence}/${name}.png` });
   };
   const close = async () => dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const expiry = async () => {
+    const date = dialog.locator('article').filter({ hasText: '2031-03-12 · page 2' });
+    await date.getByRole('button', { name: 'View evidence' }).click();
+    const quote = date.locator('blockquote');
+    await expect(quote).toContainText('PDF page 2');
+    await expect(quote).toContainText('Offer terms. Expires on 2031-03-12. Delivery included.');
+  };
   const report = async () => {
     await page.goto('/?view=map');
     await panel.getByRole('button', { name: 'Heading out' }).click();
@@ -119,7 +126,7 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
     const layout = phone ? 'phone' : 'desktop';
     await report();
     await fromReport(rooms.documents[1]);
-    await expect(dialog).toContainText('2031-03-12 · page 2');
+    await expiry();
     await shot(`${layout}-report`);
     await close();
     for (const [key, [, name]] of Object.entries(rooms)) {
@@ -127,6 +134,8 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
       await expect(dialog).toContainText(
         key === 'documents' ? '2031-03-12 · page 2' : 'Metadata only'
       );
+      if (key === 'documents') await expiry();
+      else await expect(dialog).not.toContainText('View evidence');
       await shot(`${layout}-${key}`);
       await close();
     }

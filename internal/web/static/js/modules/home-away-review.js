@@ -33,7 +33,13 @@ function evidence({ key, workspace }, d) {
   );
   const date = new Date(d.arrival || d.modified).toLocaleString();
   item.append(node('span', `${d.arrival ? 'Downloaded' : 'Modified'} ${date}`));
-  if (d.category) item.append(node('span', `Possible category: ${d.category}`));
+  if (d.category)
+    item.append(
+      node(
+        'span',
+        `Possible category: ${d.category}${d.category_source === 'filename' ? ' · filename clue' : ''}`
+      )
+    );
   if (d.edition) item.append(node('span', d.edition));
   for (const date of d.dates || []) item.append(node('strong', date));
   if (d.related) {
@@ -251,7 +257,7 @@ export function awayPanel(host, control) {
       ...selected.map(f => node('p', describe(f))),
       node(
         'p',
-        'Includes subfolders, except protected and excluded items. Ori saves local findings and progress until you forget them.'
+        'Includes subfolders, except protected and excluded items. Ori saves local findings, short excerpts from approved text and progress until you forget them.'
       ),
       policy.label,
       node(
