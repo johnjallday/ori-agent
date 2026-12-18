@@ -52,7 +52,6 @@ This directory contains detailed documentation for Ori Agent.
   Production Base, project roles and Sample Library
 - [Backup & Recovery](./backup-and-recovery.md) - Observing an external backup application's
   metadata and guiding recovery
-- [Manage a legacy installation](./file-curator-guidance.md) - Saved reviews, stopping monitoring and removal
 - [Premium Features](./premium_features.md) - Premium feature overview
 
 ### Testing & Quality
@@ -244,7 +243,6 @@ docs/
 ├── user-setup-quests.md                # Setup quests for user-owned templates
 ├── reaper-integration.md               # Ori's REAPER integration
 ├── backup-and-recovery.md              # Backup & Recovery guide
-├── file-curator-guidance.md            # Legacy installation management
 ├── workspace-next-action.md            # Map/Overview Next action
 ├── workspace-team-readiness.md         # Create Workspace staffing contract
 │
@@ -253,7 +251,6 @@ docs/
 │
 ├── architecture/                       # Architecture decisions and contracts (see
 │   │                                   #   "Architecture & Contracts" above)
-│   └── file-janitor-creation-flow/     # Screenshots for file-janitor-creation-flow.md
 │
 ├── design/                             # Fixture-backed design prototypes
 │

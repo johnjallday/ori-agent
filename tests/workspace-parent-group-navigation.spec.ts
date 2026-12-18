@@ -55,7 +55,7 @@ async function createGroup(request: APIRequestContext, name: string): Promise<Wo
 
 // A blank workspace with its default Workspace Manager, as Create makes one.
 // Without an agent the page opens a blocking "Create a Commander" dialog,
-// which is unrelated to this feature (see tests/file-janitor.spec.ts).
+// which is unrelated to this feature.
 async function createWorkspace(
   request: APIRequestContext,
   name: string,

@@ -50,7 +50,7 @@ type readyAdapter struct {
 	confirms int
 }
 
-func (a *readyAdapter) ID() string { return "downloads_janitor" }
+func (a *readyAdapter) ID() string { return "example_inbox" }
 
 func (a *readyAdapter) Evaluate(context.Context, setupwizard.StepRequest) (setupwizard.StepReadiness, error) {
 	return setupwizard.StepReadiness{Ready: a.ready}, nil
@@ -65,9 +65,9 @@ func (a *readyAdapter) Confirm(context.Context, setupwizard.StepRequest, setupwi
 func testWizard() *workspace.SetupWizard {
 	return &workspace.SetupWizard{
 		Version: workspace.SetupWizardSchemaVersion,
-		Title:   "Set up Downloads Janitor",
+		Title:   "Set up Example Inbox",
 		Steps: []workspace.SetupWizardStep{
-			{ID: "folder", Kind: workspace.SetupStepKindDirectory, RequirementKey: "downloads-root", Required: true, Adapter: "downloads_janitor"},
+			{ID: "folder", Kind: workspace.SetupStepKindDirectory, RequirementKey: "downloads-root", Required: true, Adapter: "example_inbox"},
 			{ID: "summary", Kind: workspace.SetupStepKindSummary, Required: false},
 		},
 	}
@@ -83,8 +83,8 @@ func newTestHandler(t *testing.T) (*Handler, *readyAdapter, *fakeStore) {
 		ws.ID = id
 		ws.OwnerUserID = owner
 		ws.SetTemplateProvenance(&workspace.TemplateProvenance{
-			TemplateID:            "downloads-janitor",
-			TemplateName:          "Downloads Janitor",
+			TemplateID:            "example-inbox",
+			TemplateName:          "Example Inbox",
 			Builtin:               true,
 			DirectoryRequirements: []workspace.DirectoryRequirement{{Key: "downloads-root", Label: "Downloads folder"}},
 			SetupWizard:           testWizard(),

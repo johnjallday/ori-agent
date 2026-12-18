@@ -74,19 +74,13 @@ func outcomeOnWorkspace(outcome FolderOutcome, from, to string) *FolderOutcome {
 	}
 	if outcome.FirstLook != nil {
 		look := *outcome.FirstLook
-		if look.Batch != nil {
-			batch := *look.Batch
-			batch.Route = rerouteWorkspace(batch.Route, from, to)
-			look.Batch = &batch
-		}
 		outcome.FirstLook = &look
 	}
 	return &outcome
 }
 
 // splitWorkspaceRoute splits a workspace page route into the slug it opens and
-// what follows it: "/workspaces/downloads?panel=file-janitor" is "downloads"
-// and "?panel=file-janitor".
+// what follows it: "/workspaces/desk?view=details" is "desk" and "?view=details".
 func splitWorkspaceRoute(route string) (slug, rest string, ok bool) {
 	tail, found := strings.CutPrefix(route, "/workspaces/")
 	if !found {

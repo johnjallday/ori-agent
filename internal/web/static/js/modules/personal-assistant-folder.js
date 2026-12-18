@@ -362,9 +362,6 @@ const SOFTWARE_STOP_COPY = {
     'A step did not finish. What finished is kept and nothing in the project folder was changed; Try again carries on from there.'
 };
 
-// An inbox folder's File Janitor setup is the host's own as well. A changed
-// review or a folder File Janitor will not take is reviewed afresh from a new
-// pick; anything else carries on from what is saved.
 const INBOX_STOP_COPY = {
   plan_changed:
     'The saved setup no longer matches this folder, so I stopped. Anything that finished is kept and no file was moved. Pick the folder again to review it afresh.',
@@ -3689,7 +3686,6 @@ export function conversationFolderOfferView(offer, options = {}) {
   // read, has said why no setup is offered; that is not "unavailable here".
   // A software project's card always says what it offers and why: a review, a
   // workspace to open, or the reason neither is possible.
-  // An inbox folder's card says the same of its own File Janitor setup.
   const softwareExplained = Boolean(offer.software) || isInboxFolderOffer(offer);
   if (!offer.needs_pick && !offer.capability && !offer.create_available && !softwareExplained)
     view.question =

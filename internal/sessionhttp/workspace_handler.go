@@ -219,7 +219,18 @@ func (h *Handler) HandleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if path != "" && !strings.Contains(path, "/") {
+	if path != "" {
+		// Only the collection root may create a workspace. Unknown or retired
+		// subpaths (including legacy /folders aliases) are never collection POSTs.
+		if strings.Contains(path, "/") {
+			// Preserve the existing method refusal for unsupported verbs.
+			if r.Method != http.MethodGet && r.Method != http.MethodPost {
+				_ = orihttp.RespondMethodNotAllowed(w)
+				return
+			}
+			orihttp.NotFound(w, "Not found")
+			return
+		}
 		// This is a request for a specific workspace
 		h.handleWorkspace(w, r, path)
 		return
@@ -403,7 +414,7 @@ type createWorkspaceRequest struct {
 	// recorded on the workspace.
 	BuildSessionID string `json:"build_session_id,omitempty"`
 	// BuildReviewVersion binds an ordinary assisted draft and any source to the current
-	// canonical draft. Recognized setup and File Janitor use their own claims.
+	// canonical draft. Recognized setup has its own claim.
 	BuildReviewVersion int64 `json:"build_review_version,omitempty"`
 	// Mission is the workspace goal typed in the create modal. When present,
 	// even empty, it wins over the template's default goal; when absent the
@@ -717,7 +728,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.BuildSessionID != "" && buildPreparationContextFrom(r.Context()) == nil {
+	if req.BuildSessionID != "" {
 		h.buildPreparationMu.Lock()
 		defer h.buildPreparationMu.Unlock()
 		if err := h.refuseClaimedBuildCreate(r.Context(), req.BuildSessionID); err != nil {
@@ -851,18 +862,6 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if templateResolved && resolvedTemplate.Builtin && isReviewedJanitorBlueprint(resolvedTemplate.ID) {
-		ctx, release := h.LockFilingCreation(r.Context())
-		defer release()
-		r = r.WithContext(ctx)
-	}
-
-	if buildPreparationContextFrom(r.Context()) != nil && (!templateResolved || !resolvedTemplate.Builtin ||
-		!isReviewedJanitorBlueprint(resolvedTemplate.ID) || resolvedTemplate.GroupRequirement != nil) {
-		respondBuildPreparationError(w, "blueprint_changed", "This blueprint no longer supports reviewed Filing creation.", http.StatusConflict, nil)
-		return
-	}
-
 	// An attached project is validated here, before any Home claim, agent,
 	// workspace, or folder exists, so a refusal leaves nothing behind.
 	attachPlan, attachErr := h.planCreateWorkspaceAttach(req, kind, resolvedTemplate, templateResolved)
@@ -885,7 +884,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		respondCreateWorkspaceAttachError(w, errBuildFolderLost)
 		return
 	}
-	if buildFolderPlan != nil && (managerHire || (templateResolved && resolvedTemplate.Builtin && isReviewedJanitorBlueprint(resolvedTemplate.ID))) {
+	if buildFolderPlan != nil && managerHire {
 		req.AnchorPath = buildFolderPlan.root
 	}
 	if strings.TrimSpace(req.AnchorPath) != "" {
@@ -1064,40 +1063,16 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if preparation := buildPreparationContextFrom(r.Context()); preparation != nil {
-		descriptor, proceed := h.preflightBuildPreparation(w, r, req, resolvedTemplate, buildFolderPlan, preparation)
-		if !proceed {
-			return
-		}
-		r = r.WithContext(withAssistantSetupCreation(r.Context(), descriptor))
-	}
 	selectedStaffing, staffingErr := h.reviewedCreationStaffing(r.Context(), req, resolvedTemplate)
 	if staffingErr != nil {
 		respondStaffingReviewChanged(w)
 		return
 	}
-	// For a newly reviewed inbox hire the blueprint supplies exactly its
-	// reviewed team. It is NOT the workspace's blueprint: no capabilities,
-	// template tasks, dashboard, wizard or directory grants come with it.
-	prep := buildPreparationContextFrom(r.Context())
-	inboxHire := prep != nil && prep.claim != nil && prep.claim.InboxHireOnly
 	teamTemplate, teamResolved := resolvedTemplate, templateResolved
-	if inboxHire {
-		resolvedTemplate = projecttemplates.Template{}
-		templateResolved = false
-		wantsProject = false
-		req.TemplateID = ""
-	}
 	ws := buildCreateWorkspace(req, kind, requestedTags, resolvedTemplate, templateResolved)
 	if course, ok := r.Context().Value(courseCreateKey{}).(courseCreate); ok {
 		// Reserve one managed workspace for the witnessed folder, without attaching it.
 		ws.ID, ws.OwnerUserID = course.id, course.owner
-	}
-	if assistantSetup, ok := assistantSetupCreationFromContext(r.Context()); ok {
-		// This server-only descriptor preallocates identity before any profile or
-		// workspace write. No browser JSON field can select these values.
-		ws.ID = assistantSetup.WorkspaceID
-		ws.OwnerUserID = assistantSetup.OwnerUserID
 	}
 	if groupPlan != nil {
 		ws.ID = groupPlan.claim.Operation.ChildWorkspaceID
@@ -1145,11 +1120,6 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 
 	seed, ok := h.selectCreateWorkspaceEntryAgent(r.Context(), w, ws, req, kind, teamTemplate, teamResolved, strictTemplate, strictFreshTemplate)
 	if !ok {
-		return
-	}
-	if err := h.validateBuildPreparationSavedProfiles(r.Context()); err != nil {
-		h.rollbackSeededAgents(seed)
-		respondBuildPreparationError(w, "team_changed", "A reviewed saved teammate changed before creation. No workspace was created; keep this accepted build for reconciliation.", http.StatusConflict, nil)
 		return
 	}
 	if options, pafCreation := personalAssistantCreationOptions(r.Context()); pafCreation {
@@ -1270,18 +1240,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		groupSnapshot = groupPlan.claim.Snapshot
 	}
 	var assistantSetupCreation *agentworkspace.AssistantSetupCreation
-	if descriptor, ok := assistantSetupCreationFromContext(r.Context()); ok {
-		assistantSetupCreation = &agentworkspace.AssistantSetupCreation{
-			RunID: descriptor.RunID, OperationID: descriptor.OperationID, ReviewDigest: descriptor.ReviewDigest,
-		}
-		if buildPreparationContextFrom(r.Context()) != nil && buildFolderPlan != nil {
-			assistantSetupCreation.FolderReferenceID = buildFolderPlan.referenceID
-		}
-	}
 	if managerHire {
 		assistantSetupCreation = &agentworkspace.AssistantSetupCreation{RunID: req.BuildSessionID, OperationID: operation.ID, ReviewDigest: operation.Digest, FolderReferenceID: workspaceAnchorDirectoryID(ws)}
 	}
-	if inboxHire || managerHire {
+	if managerHire {
 		assistantSetupCreation.InboxWitness = buildFolderPlan.stationWitness
 		assistantSetupCreation.InboxPile = buildFolderPlan.pile
 		if err := h.recordInboxHire(ws.ID, assistantSetupCreation, operation); err != nil {
@@ -2064,9 +2026,8 @@ func (h *Handler) persistCreateWorkspaceTemplateProvenance(wsID string, tmpl pro
 		prov.AssistantSetup = &creation
 	}
 	// Provenance and the blueprint's declared capability installs are written in
-	// ONE update, so a workspace can never end up recorded as coming from the
-	// File Janitor blueprint while lacking the capability that blueprint exists
-	// to install (FR-32, FR-34).
+	// ONE update, so a workspace cannot claim the blueprint's provenance
+	// while lacking the capability it declares (FR-32, FR-34).
 	//
 	// This runs after the folder-provisioning writes rather than on the struct
 	// they share: creation threads one workspace value through several
@@ -2107,34 +2068,6 @@ func (h *Handler) persistCreateWorkspaceTemplateProvenance(wsID string, tmpl pro
 			if _, err := w.AddInstalledCapability(record); err != nil {
 				return err
 			}
-		}
-		for _, resource := range seed.CuratorResources {
-			// Seeding supplied an actual attachment, not a name inferred here.
-			// Protect an entry role even if it became primary after seeding.
-			for _, instance := range w.AgentInstances {
-				if instance.ID == resource.ID {
-					resource.Shared = resource.Shared || instance.EntryPoint
-					w.RecordCapabilityResource(agentworkspace.CapabilityFileJanitor, resource)
-				}
-			}
-		}
-		if prov.AssistantSetup != nil && prov.AssistantSetup.FolderReferenceID != "" {
-			install, found := w.GetInstalledCapability(agentworkspace.CapabilityFileJanitor)
-			if !found {
-				return errors.New("reviewed creation capability is unavailable")
-			}
-			install.OwnedResources = nil
-			digest, err := digestJSON(install)
-			if err != nil {
-				return err
-			}
-			prov.AssistantSetup.CapabilityRevision = digest
-			teamRevision, err := h.preparedWorkspaceTeamDigest(w)
-			if err != nil {
-				return err
-			}
-			prov.AssistantSetup.TeamRevision = teamRevision
-			w.SetTemplateProvenance(prov)
 		}
 		return nil
 	}); err != nil {
@@ -2829,7 +2762,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 	// it. Hydration still matters for a row written before the column existed
 	// and for a workspace folder imported from another machine: workspace.json
 	// remains canonical, and a SQLite row that says nothing must not be
-	// reported to the UI as "File Janitor is not installed".
+	// reported to the UI as an empty capability list.
 	mergeWorkspaceJSONField(&workspace.InstalledCapabilitiesJSON, fallback.InstalledCapabilitiesJSON)
 
 	// Map-view summary fields (agent roster, task/tool/skill counts, ops mode,
@@ -3302,6 +3235,7 @@ func buildFileStoreWorkspace(workspace *session.Workspace) (*agentworkspace.Work
 	}
 	folderWS.AssistantProgramState = assistantState.State
 	folderWS.AssistantProjectLink = assistantState.Link
+	folderWS.RetireFiling()
 
 	return folderWS, nil
 }

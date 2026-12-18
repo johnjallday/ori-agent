@@ -73,15 +73,13 @@ test('four synthetic fed folders run their defaults with four agents and unchang
       );
     await expect.poll(async () => (await get())?.state, { timeout: 20_000 }).toBe('reported');
     const view = await get();
-    if (folder === 'Documents') {
+    if (folder !== 'Music') {
       expect(view.plan.selected || []).toEqual([]);
       const kept = await request.post(`${endpoint}/${view.workspace_id}/keep`, { data: {} });
       expect(kept.ok()).toBe(true);
     } else {
-      if (folder === 'Music') {
-        expect(view.root_policy).toBeUndefined();
-        expect(view.plan.selected).toEqual(['group']);
-      } else expect(view.plan.selected).toEqual(['file-curator']);
+      expect(view.root_policy).toBeUndefined();
+      expect(view.plan.selected).toEqual(['group']);
       const setup = await request.post(`${endpoint}/${view.workspace_id}/setup`, {
         data: { plan_digest: view.plan.digest, selected: view.plan.selected }
       });

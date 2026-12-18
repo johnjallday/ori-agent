@@ -155,10 +155,18 @@ func (s *Store) readWorkspaceFile(wsID string) ([]*Trigger, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", TriggersFileName, err)
 	}
+	// Filter before indexing, registering watches or restoring pending fires.
+	// This also covers dormant workspaces when they are later re-admitted;
+	// no startup rewrite (or successful cleanup of a sidecar) is required.
+	live := f.Triggers[:0]
 	for _, t := range f.Triggers {
+		if t == nil || t.Action.retiredScan() {
+			continue
+		}
 		t.WorkspaceID = wsID // folder location is authoritative
+		live = append(live, t)
 	}
-	return f.Triggers, nil
+	return live, nil
 }
 
 // indexLocked adds webhook tokens to the token index. Caller holds s.mu.
@@ -178,45 +186,6 @@ func (s *Store) indexLocked(triggers []*Trigger) {
 // rename). Caller holds s.mu.
 func (s *Store) persistLocked(wsID string) error {
 	return s.persistRecordsLocked(wsID, s.byWorkspace[wsID])
-}
-
-// stopWatches changes only existing managed file watches. A dormant workspace
-// stays dormant: never populate its cache or index a webhook while revoking.
-func (s *Store) stopWatches(wsID string, managed func(Trigger) bool, remove bool) ([]string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	records, loaded := s.byWorkspace[wsID]
-	if !loaded {
-		var err error
-		records, err = s.readWorkspaceFile(wsID)
-		if err != nil {
-			return nil, err
-		}
-	}
-	var ids []string
-	kept := make([]*Trigger, 0, len(records))
-	for _, t := range records {
-		if t.Type != TypeFileWatch || !managed(*t) {
-			kept = append(kept, t)
-			continue
-		}
-		ids = append(ids, t.ID)
-		if !remove {
-			stopped := *t
-			stopped.Enabled = false
-			kept = append(kept, &stopped)
-		}
-	}
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	if err := s.persistRecordsLocked(wsID, kept); err != nil {
-		return nil, err
-	}
-	if loaded {
-		s.byWorkspace[wsID] = kept
-	}
-	return ids, nil
 }
 
 func (s *Store) persistRecordsLocked(wsID string, records []*Trigger) error {

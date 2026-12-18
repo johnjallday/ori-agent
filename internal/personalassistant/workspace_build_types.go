@@ -503,7 +503,9 @@ func (s *WorkspaceBuildSession) RetiredFilingDraft() bool {
 		return false
 	}
 	if s.Preparation != nil {
-		return !s.Preparation.InboxHireOnly
+		// Even hire-only claims used the retired preparation runner. Current
+		// Manager placements carry ManagerCreation, never Preparation.
+		return true
 	}
 	switch strings.ToLower(strings.TrimSpace(s.Draft.TemplateID)) {
 	case "file-janitor", "downloads-janitor":

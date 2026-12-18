@@ -11,10 +11,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/agent"
-	"github.com/johnjallday/ori-agent/internal/filecuratorguidance"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/store"
-	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -40,60 +38,7 @@ type MissionBridge struct {
 	backlog          *workspace.BacklogService
 	maxOpenInContext int           // cap on how many opportunities we feed into the prompt
 	executionTimeout time.Duration // upper bound on a single mission run
-	// curatorProtection reads a File Janitor folder's stored protection fact
-	// for its backup precondition. Optional; set once at startup.
-	curatorProtection filecuratorguidance.ProtectionReader
-	beginRulesReview  func(string) (*workspace.RuleReview, error)
-}
-
-// SetCuratorProtectionReader lets a File Janitor workspace's goal runs carry
-// its folder's backup precondition (backup-first FR9). The reader needs the
-// Today scope, which exists only after the bridge, so it is set here rather
-// than in MissionBridgeConfig. Unset, goal runs are what they were without it.
-// Startup wiring only.
-func (b *MissionBridge) SetCuratorProtectionReader(reader filecuratorguidance.ProtectionReader) {
-	if b != nil {
-		b.curatorProtection = reader
-	}
-}
-
-// missionPreconditions are the host facts a goal run must answer first. A
-// File Janitor workspace whose folder has no observed backup has one, unless
-// its task is already open or the user dismissed it. A failed or foreign read
-// is none: the run goes on as it would without the reader.
-func (b *MissionBridge) missionPreconditions(ctx context.Context, ws *workspace.Workspace) []workspace.MissionPrecondition {
-	if b.curatorProtection == nil {
-		return nil
-	}
-	if _, ok := ws.FileCurator(); !ok {
-		return nil
-	}
-	userID := ws.OwnerUserID
-	if userID == "" {
-		userID = userprofile.LocalUserID
-	}
-	fact, err := b.curatorProtection.ReadProtection(ctx, userID, ws.ID)
-	if err != nil {
-		logger.Warn("mission bridge: protection fact could not be read; no precondition", logger.Fields{
-			"workspace_id": ws.ID, "error": err,
-		})
-		return nil
-	}
-	if fact.WorkspaceID != ws.ID {
-		return nil
-	}
-	precondition, ok := workspace.BackupPrecondition(ws.Name, fact)
-	if !ok {
-		return nil
-	}
-	key := workspace.NormalizeSuggestionTitle(precondition.SuggestedTitle)
-	if _, open := workspace.OpenWorkTitles(ws)[key]; open {
-		return nil
-	}
-	if _, dismissed := ws.DismissedSuggestionKeys()[key]; dismissed {
-		return nil
-	}
-	return []workspace.MissionPrecondition{precondition}
+	beginRulesReview func(string) (*workspace.RuleReview, error)
 }
 
 // agentStoreReader is a small interface so MissionBridge depends only on what
@@ -239,9 +184,6 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 	}
 	// The ordering rule applies to ordinary goal runs only (backup-first FR14).
 	var preconditions []workspace.MissionPrecondition
-	if origin != workspace.MissionOriginHireFirstLook {
-		preconditions = b.missionPreconditions(ctx, ws)
-	}
 
 	systemPrompt := workspace.BuildMissionSystemPrompt(workspace.MissionPromptInputs{
 		WorkspaceManagerPrompt: basePrompt,

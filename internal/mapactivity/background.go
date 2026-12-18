@@ -2,7 +2,6 @@ package mapactivity
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/featureflags"
@@ -10,14 +9,12 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// Background activities are work that is not a task: a Daily Brief generation
-// and an unattended File Janitor scan (tasks/prd-task-run-show.md FR8–FR10).
+// Background activities represent work outside a task, such as a Daily Brief.
 // They report a start and a finish and nothing in between, so on the map they
 // light a building with one line and then deliver — or quietly go dark.
 
 const (
-	dailyBriefParcelTitle  = "Daily Brief"
-	fileJanitorParcelTitle = "Filing"
+	dailyBriefParcelTitle = "Daily Brief"
 	// A failed brief's reason stays on the server; the card says only this.
 	dailyBriefFailedText = "Your Daily Brief could not be prepared."
 	// briefDateLayout is the brief's local date, as the brief service keeps it.
@@ -31,7 +28,7 @@ func BackgroundActivityID(kind Kind, activityID string) string {
 
 func backgroundKind(ev workspace.Event) (Kind, bool) {
 	switch kind := Kind(stringField(ev.Data, "kind")); kind {
-	case KindDailyBrief, KindFileJanitor:
+	case KindDailyBrief:
 		return kind, true
 	}
 	return "", false
@@ -77,7 +74,6 @@ func (t *Tracker) handleBackgroundActivity(ev workspace.Event) {
 	}
 
 	outcome := backgroundOutcome(stringField(ev.Data, "outcome"))
-	count := int(int64Field(ev.Data, "count"))
 
 	var startedAt *time.Time
 	t.mu.Lock()
@@ -88,7 +84,7 @@ func (t *Tracker) handleBackgroundActivity(ev workspace.Event) {
 	t.mu.Unlock()
 
 	// As for tasks, the parcel is written before the lock is taken.
-	parcelID, newParcel := t.createBackgroundParcel(ev, kind, id, outcome, count, startedAt, at)
+	parcelID, newParcel := t.createBackgroundParcel(ev, kind, id, outcome, startedAt, at)
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -109,10 +105,6 @@ func (t *Tracker) handleBackgroundActivity(ev workspace.Event) {
 		ParcelID:    parcelID,
 		At:          at,
 	}
-	if kind == KindFileJanitor && outcome != OutcomeFailed {
-		// "Nothing to tidy." is a finish too, so the count travels even at zero.
-		message.Count = &count
-	}
 	t.broadcastLocked(StreamMessage{Name: "activity", Payload: message})
 	if newParcel != nil {
 		t.broadcastLocked(StreamMessage{Name: "parcel", Payload: ParcelEvent{ParcelSummary: *newParcel}})
@@ -120,9 +112,8 @@ func (t *Tracker) handleBackgroundActivity(ev workspace.Event) {
 }
 
 // createBackgroundParcel writes the parcel for a finished background run, when
-// it earns one (FR35): a brief the schedule prepared — not one the user is
-// watching generate — and a janitor scan that found something to review.
-func (t *Tracker) createBackgroundParcel(ev workspace.Event, kind Kind, id string, outcome Outcome, count int, startedAt *time.Time, at time.Time) (string, *ParcelSummary) {
+// it earns one (FR35): a scheduled brief, not one the user watched generate.
+func (t *Tracker) createBackgroundParcel(ev workspace.Event, kind Kind, id string, outcome Outcome, startedAt *time.Time, at time.Time) (string, *ParcelSummary) {
 	store := t.parcels.Store
 	if store == nil || !featureflags.MapShowEnabled() || outcome == OutcomeNone {
 		return "", nil
@@ -152,12 +143,6 @@ func (t *Tracker) createBackgroundParcel(ev workspace.Event, kind Kind, id strin
 		} else {
 			parcel.Summary = briefReadySentence(stringField(ev.Data, "local_date"))
 		}
-	case KindFileJanitor:
-		if outcome != OutcomeSucceeded || count < 1 || refID == "" {
-			return "", nil
-		}
-		parcel.Title = fileJanitorParcelTitle
-		parcel.Summary = filesReadySentence(count)
 	default:
 		return "", nil
 	}
@@ -182,12 +167,4 @@ func briefReadySentence(localDate string) string {
 		return "Your brief is ready."
 	}
 	return "Your brief for " + day.Weekday().String() + " is ready."
-}
-
-// filesReadySentence is the card's fixed line for a janitor scan (FR36).
-func filesReadySentence(count int) string {
-	if count == 1 {
-		return "1 file is ready to review."
-	}
-	return fmt.Sprintf("%d files are ready to review.", count)
 }

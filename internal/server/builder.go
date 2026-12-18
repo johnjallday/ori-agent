@@ -14,7 +14,6 @@ import (
 	agenthttp "github.com/johnjallday/ori-agent/internal/agenthttp"
 	"github.com/johnjallday/ori-agent/internal/agentmap"
 	"github.com/johnjallday/ori-agent/internal/agentmaphttp"
-	"github.com/johnjallday/ori-agent/internal/assistantsetup"
 	"github.com/johnjallday/ori-agent/internal/backuprecovery"
 	"github.com/johnjallday/ori-agent/internal/backuprecoveryhttp"
 	"github.com/johnjallday/ori-agent/internal/blueprintintake"
@@ -43,8 +42,6 @@ import (
 	"github.com/johnjallday/ori-agent/internal/externalagentshttp"
 	"github.com/johnjallday/ori-agent/internal/externalmemory"
 	"github.com/johnjallday/ori-agent/internal/externalmemoryhttp"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
-	"github.com/johnjallday/ori-agent/internal/filejanitorhttp"
 	"github.com/johnjallday/ori-agent/internal/fileshttp"
 	"github.com/johnjallday/ori-agent/internal/filewatcher"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
@@ -415,9 +412,6 @@ type ServerBuilder struct {
 	linkObserver             *linkcontext.Observer
 	personalAssignment       *personalassistant.AssignmentService
 	personalAssistantHandler *personalassistanthttp.Handler
-	assistantSetupStore      *assistantsetup.SQLiteStore
-	assistantSetupService    *assistantsetup.Service
-	assistantSetupRetries    *assistantsetup.RetryRunner
 	setupJourneyStore        *setupjourney.SQLiteStore
 	// integrationReleases resolves the latest reviewed integration release for
 	// both the guided setup and the Plugins page update check.
@@ -479,17 +473,10 @@ type ServerBuilder struct {
 	// Daily Brief configuration, generation, and scheduling
 	dailyBriefService     *dailybrief.Service
 	dailyBriefHandler     *dailybriefhttp.Handler
-	newFileJanitor        func(*filejanitor.Store, filejanitor.WorkspaceStore) *filejanitor.Service
-	fileJanitorHandler    *filejanitorhttp.Handler
-	fileJanitorService    *filejanitor.Service
-	fileJanitorAutomation *filejanitor.Automation
 	workspaceUpdates      *workspaceupdates.Service
 	backupRecoveryService *backuprecovery.Service
 	backupRecoveryHandler *backuprecoveryhttp.Handler
-	// fileJanitorCapabilityRuntime is held so a later wiring phase can give it
-	// the automation it needs for removal (see wireFileJanitorAutomation).
-	fileJanitorCapabilityRuntime *filejanitor.CapabilityRuntime
-	dailyBriefScheduler          *dailybrief.Scheduler
+	dailyBriefScheduler   *dailybrief.Scheduler
 
 	// Shared blueprint Setup Wizard: one lifecycle service over a compiled
 	// adapter registry, plus its workspace-scoped HTTP handler. The registry is
@@ -511,9 +498,6 @@ type ServerBuilder struct {
 	runtimeCapabilityService  *runtimecapability.Service
 	runtimeCapabilityHandler  *runtimecapabilityhttp.Handler
 	taskCapabilityGate        *workspace.CompositeTaskCapabilityGate
-	// fileJanitorSetupAdapter is held so the watcher lifecycle can be
-	// attached to it once the automation service exists (a later phase).
-	fileJanitorSetupAdapter *filejanitor.SetupAdapter
 
 	// Built-in Workspace Capabilities: the compiled allowlist, the install
 	// lifecycle service over it, and its workspace-scoped HTTP handler. The
@@ -582,11 +566,10 @@ func NewServerBuilderWithResetLease(lease *resetstate.Lease) (*ServerBuilder, er
 		return nil, err
 	}
 	return &ServerBuilder{
-		newFileJanitor: filejanitor.NewService,
-		desktopOpener:  desktopOpener,
-		resetWork:      resetWork,
-		resetLease:     lease,
-		resetPolicy:    resetPolicy,
+		desktopOpener: desktopOpener,
+		resetWork:     resetWork,
+		resetLease:    lease,
+		resetPolicy:   resetPolicy,
 		server: &Server{
 			Core:          &CoreSystemFacade{},
 			Storage:       &StorageSystemFacade{},
@@ -787,11 +770,9 @@ func (b *ServerBuilder) createDomainFacades() {
 	b.server.Workflow.TriggerService = b.triggerService
 	b.server.Workflow.DailyBriefScheduler = b.dailyBriefScheduler
 	b.server.Workflow.MapActivityTracker = b.mapActivityTracker
-	b.server.fileJanitorAutomation = b.fileJanitorAutomation
 	b.server.workspaceUpdates = b.workspaceUpdates
 	b.server.backupRecoveryService = b.backupRecoveryService
 	b.server.blueprintReintake = b.blueprintReintake
-	b.server.assistantSetupRetries = b.assistantSetupRetries
 
 	// Integration System Facade
 	b.server.Integration = NewIntegrationSystemFacade(
@@ -857,7 +838,6 @@ func (b *ServerBuilder) createDomainFacades() {
 		Economy:               b.economyHandler,
 		MapActivity:           b.mapActivityHandler,
 		OriGuide:              b.oriGuideHandler,
-		FileJanitor:           b.fileJanitorHandler,
 		BackupRecovery:        b.backupRecoveryHandler,
 		WorkspaceCapabilities: b.workspaceCapabilityHandler,
 		WorkspaceSurfaces:     b.workspaceSurfaceHandler,

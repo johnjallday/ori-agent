@@ -40,7 +40,6 @@ var (
 	ErrFolderWorkspaceRefused   = errors.New("personal assistant: that workspace was not created for this offer")
 	ErrFolderOutcomeUnavailable = errors.New("personal assistant: the folder outcome is unavailable")
 	ErrFolderCreateFailed       = errors.New("personal assistant: the workspace could not be created")
-	ErrFolderTidyFailed         = errors.New("personal assistant: File Janitor could not be set up for the folder")
 	ErrFolderChipUnknown        = errors.New("personal assistant: unknown folder")
 	ErrFolderChipMissing        = errors.New("personal assistant: that folder is not on this computer")
 	ErrFolderScanBusy           = errors.New("personal assistant: a folder scan is already running")
@@ -54,7 +53,7 @@ var (
 )
 
 // FolderRootError carries the message shown when a folder fails the root
-// rules (FR7). The message is the same repair copy File Janitor uses.
+// rules (FR7).
 type FolderRootError struct {
 	Message string
 }
@@ -207,9 +206,6 @@ type FolderCreateResult struct {
 	// OpenedBy names the Home's manager who opened a single song (its primary
 	// Home role); empty for every other setup.
 	OpenedBy string
-	// FirstBatch is an inbox setup's first metadata-only batch, as File Janitor
-	// recorded it. Nil for every other setup.
-	FirstBatch *FolderFirstBatch
 }
 
 // FolderWorkspaceCreator is the host seam that creates the workspace for a
@@ -217,41 +213,6 @@ type FolderCreateResult struct {
 // created for the same offer rather than make a second one.
 type FolderWorkspaceCreator interface {
 	CreateProjectWorkspace(ctx context.Context, req FolderCreateRequest) (FolderCreateResult, error)
-}
-
-// FolderTidyRequest asks the host to tidy a shown folder through the File
-// Janitor engine (FR31).
-type FolderTidyRequest struct {
-	UserID  string
-	OfferID string
-	// Name is the folder's base name; Path its canonical absolute path from
-	// the offer the server holds.
-	Name string
-	Path string
-	// RequestID is the click's idempotency key, carried into the setup run.
-	RequestID string
-}
-
-// FolderTidyResult is where the tidy landed.
-type FolderTidyResult struct {
-	WorkspaceID string
-	// Route is the page to open: the first review batch, or the workspace
-	// that already manages the folder.
-	Route string
-	// Existing reports that another File Janitor workspace already owned the
-	// folder (or an ancestor), so nothing new was created (FR32).
-	Existing bool
-	// BatchID is the first review batch when a scan ran.
-	BatchID string
-	// Note is a one-line explanation shown on the offer when the outcome was
-	// not a fresh first review.
-	Note string
-}
-
-// FolderTidier runs the tidy outcome: the assistant-led File Janitor setup
-// with the folder already chosen, ending at the first review batch.
-type FolderTidier interface {
-	TidyFolder(ctx context.Context, req FolderTidyRequest) (FolderTidyResult, error)
 }
 
 // FolderJourneyVerifier checks a canonical plugin-quest receipt against the
@@ -295,7 +256,7 @@ type FolderFirstTaskSeeder interface {
 
 // FolderDigestDeps are the seams the service is built over. Zero values
 // take production defaults except ValidateRoot, which the server supplies
-// from File Janitor's root rules.
+// from the shared folder rules.
 type FolderDigestDeps struct {
 	// ValidateRoot canonicalises a selection and refuses one that is too
 	// broad (FR7). It returns *FolderRootError for a user-facing refusal.
@@ -349,15 +310,6 @@ type FolderDigestDeps struct {
 	// how a run's "done" is checked before the offer says so. Nil leaves a
 	// finished run unverified, and an unverified run never resolves an offer.
 	SoftwareProject func(ctx context.Context, userID string, offer FolderOffer, folderPath, identity string) (FolderCreateResult, error)
-	// InboxProject re-reads, from canonical state, the File Janitor workspace a
-	// finished inbox setup made for this exact directory: its folder grant and
-	// its first batch. Nil leaves a finished run unverified, and an unverified
-	// run never resolves an offer.
-	InboxProject func(ctx context.Context, userID string, offer FolderOffer, folderPath, identity string) (FolderCreateResult, error)
-	// InboxRetry runs a resolved inbox hire's first scan again, alone, as the
-	// attempt'th retry, on the workspace and folder its setup made, and reads
-	// the attempt's batch back. Nil leaves the report without Retry.
-	InboxRetry func(ctx context.Context, userID string, offer FolderOffer, attempt int) (FolderFirstBatch, error)
 	// StructureGroup re-reads, from canonical state, the group a finished
 	// structure setup made (or joined) and the workspaces it created for the
 	// offer's members, each still linked to its own folder under root. It is how
@@ -379,8 +331,6 @@ type FolderDigestDeps struct {
 	// Creator sets a project workspace up on the assistant's behalf when the
 	// user confirms the card's plan; the modal (Linker) stays the adjust path.
 	Creator FolderWorkspaceCreator
-	// Tidier runs the tidy outcome through the File Janitor engine (FR31).
-	Tidier FolderTidier
 	// Journey verifies the plugin's created project before resolving a card.
 	Journey     FolderJourneyVerifier
 	HomeJourney FolderHomeVerifier
@@ -767,9 +717,9 @@ type FolderOfferView struct {
 	HomeStaffing           *FolderHomeStaffingView `json:"home_staffing,omitempty"`
 	SetupUnavailableReason string                  `json:"setup_unavailable_reason,omitempty"`
 	// SetupUnavailableMessage is the host's own words for a refusal it can
-	// explain (File Janitor's message for a root it will not take).
+	// explain (for example a reserved root).
 	SetupUnavailableMessage string `json:"setup_unavailable_message,omitempty"`
-	// Tidied is the File Janitor workspace that already tidies an inbox folder
+	// Tidied identifies an existing workspace that manages an inbox folder
 	// (exact, ancestor or descendant): the card opens it instead.
 	Tidied *FolderTidiedView `json:"tidied,omitempty"`
 	// HomeUpgrade is the Home whose package upgrade must come first: the Home
@@ -1498,7 +1448,6 @@ func (s *FolderDigestService) Decide(ctx context.Context, userID, offerID string
 	// A tidy, or a workspace the assistant sets up itself, runs its outcome
 	// before anything is recorded, so a failed setup leaves the offer pending
 	// and a retried click can try again (FR33).
-	var tidy *FolderTidyResult
 	var created *FolderCreateResult
 	var confirmedRoot string
 	doc, err := s.store.Read(ctx, userID)
@@ -1573,20 +1522,12 @@ func (s *FolderDigestService) Decide(ctx context.Context, userID, offerID string
 				// A software project is set up through its reviewed plan (Review
 				// setup, then Set up), never by a bare yes or the generic creator:
 				// the plan is what ties the workspace to this exact folder. An
-				// inbox folder likewise: its File Janitor grant is consented to on
-				// the plan's own lines.
+				// inbox folder likewise requires a reviewed Manager placement.
 				if isSoftwareOffer(*offer) || isInboxOffer(*offer) {
 					return FolderOfferView{}, ErrFolderReviewRequired
 				}
 			}
-			switch {
-			case choice == FolderChoiceTidy:
-				result, err := s.runTidy(ctx, userID, *offer, input.RequestID)
-				if err != nil {
-					return FolderOfferView{}, err
-				}
-				tidy = &result
-			case choice == FolderChoiceProject && input.Create:
+			if choice == FolderChoiceProject && input.Create {
 				result, err := s.runCreate(ctx, userID, *offer, input.RequestID, input.WorkspaceName)
 				if err != nil {
 					return FolderOfferView{}, err
@@ -1656,17 +1597,6 @@ func (s *FolderDigestService) Decide(ctx context.Context, userID, offerID string
 			}
 			if offer.ConversationReview == nil {
 				s.witnessSoftwareSubject(offer, homePathEntry(*offer, confirmedRoot).CandidatePath)
-			}
-			if tidy != nil {
-				// The tidy already ran: the offer is resolved in the same
-				// request, with the File Janitor route to open.
-				offer.Status = FolderOfferResolved
-				offer.ResolvedAt = &decided
-				offer.Outcome.WorkspaceID = tidy.WorkspaceID
-				offer.Outcome.Route = tidy.Route
-				offer.Outcome.Note = tidy.Note
-				offer.Outcome.Existing = tidy.Existing
-				resolvedNow = true
 			}
 			if created != nil {
 				// The assistant set the workspace up: resolved here, as a
@@ -1874,38 +1804,15 @@ func (s *FolderDigestService) runCreate(ctx context.Context, userID string, offe
 	return result, nil
 }
 
-// runTidy hands the offer's folder to the File Janitor engine (FR31, FR32).
-// The tidy's own subject is the root even for a mixed offer, whose named
-// project is the queue's business.
-func (s *FolderDigestService) runTidy(ctx context.Context, userID string, offer FolderOffer, requestID string) (FolderTidyResult, error) {
-	if s.deps.Tidier == nil {
-		return FolderTidyResult{}, ErrFolderOutcomeUnavailable
-	}
-	root, ok := s.rootPath(userID, offer)
-	if !ok {
-		return FolderTidyResult{}, ErrFolderPathLost
-	}
-	result, err := s.deps.Tidier.TidyFolder(ctx, FolderTidyRequest{
-		UserID: userID, OfferID: offer.ID, Name: offer.FolderName, Path: root, RequestID: requestID,
-	})
-	if err != nil {
-		return FolderTidyResult{}, err
-	}
-	if strings.TrimSpace(result.WorkspaceID) == "" {
-		return FolderTidyResult{}, ErrFolderOutcomeUnavailable
-	}
-	return result, nil
-}
-
 // folderOfferChoice resolves what a yes means for the offer's verdict.
 func folderOfferChoice(offer FolderOffer, choice string) (string, error) {
 	switch folderdigest.Kind(offer.Verdict) {
 	case folderdigest.KindProject:
 		return FolderChoiceProject, nil
 	case folderdigest.KindDump:
-		return FolderChoiceTidy, nil
+		return "", ErrFolderOutcomeUnavailable
 	case folderdigest.KindMixed, folderdigest.KindAmbiguous:
-		if choice == FolderChoiceProject || choice == FolderChoiceTidy {
+		if choice == FolderChoiceProject {
 			return choice, nil
 		}
 		return "", ErrFolderOfferChoice
@@ -1918,25 +1825,6 @@ func folderOfferChoice(offer FolderOffer, choice string) (string, error) {
 // named project back to the queue for a later offer (FR25).
 func applyFolderChoice(offer *FolderOffer, choice string) error {
 	switch folderdigest.Kind(offer.Verdict) {
-	case folderdigest.KindMixed:
-		if choice != FolderChoiceTidy {
-			return nil
-		}
-		var tidy *FolderCandidateRecord
-		rest := make([]FolderCandidateRecord, 0, len(offer.Queue))
-		for _, q := range offer.Queue {
-			if q.Kind == FolderChoiceTidy && tidy == nil {
-				entry := q
-				tidy = &entry
-				continue
-			}
-			rest = append(rest, q)
-		}
-		if tidy == nil {
-			return ErrFolderOfferChoice
-		}
-		offer.Queue = append([]FolderCandidateRecord{offer.Subject}, rest...)
-		offer.Subject = *tidy
 	case folderdigest.KindAmbiguous:
 		offer.Subject.Kind = choice
 	}
@@ -2046,7 +1934,7 @@ func (s *FolderDigestService) Resolve(ctx context.Context, userID, offerID strin
 	// a canonical receipt before the digest can resolve this offer.
 	// A software project is set up only through its reviewed plan, which is
 	// what binds the workspace to this exact folder.
-	if isProjectCapabilityOffer(*offer) || isSoftwareOffer(*offer) {
+	if isProjectCapabilityOffer(*offer) || isSoftwareOffer(*offer) || isInboxOffer(*offer) || (offer.Setup != nil && offer.Setup.Intent.Inbox != nil) {
 		return FolderOfferView{}, ErrFolderWorkspaceRefused
 	}
 	if s.deps.Linker == nil {
@@ -2788,6 +2676,11 @@ func (s *FolderDigestService) describeOffer(ctx context.Context, offer FolderOff
 		Decision: offer.Decision, Choice: offer.Choice, Outcome: offer.Outcome, Structure: offer.Structure.view(),
 		Declined: offer.Declined.clone(),
 	}
+	if v.Outcome != nil && v.Outcome.FirstLook != nil && len(v.Outcome.FirstLook.Batch) != 0 {
+		outcome := *v.Outcome
+		outcome.FirstLook = nil
+		v.Outcome = &outcome
+	}
 	if offer.ConversationReview != nil {
 		v.ConversationID = offer.ConversationReview.Target.ConversationID
 		v.Operation = offer.ConversationReview.Operation
@@ -2810,8 +2703,7 @@ func (s *FolderDigestService) describeOffer(ctx context.Context, offer FolderOff
 		v.Blueprint, v.BlueprintLabel, v.BlueprintNote = s.blueprintForOffer(offer)
 		v.CreateAvailable = s.deps.Creator != nil
 	}
-	// An inbox folder is set up only through its reviewed File Janitor plan: a
-	// plain create would link the folder without the grant's own consent.
+	// A plain create must not bypass the Manager's placement review.
 	if isInboxOffer(offer) {
 		v.CreateAvailable = false
 	}

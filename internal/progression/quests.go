@@ -34,9 +34,7 @@ const (
 	// grandfather the new mission.
 	TidyDownloadsQuestID = "pa-tidy-downloads"
 	// ShowFolderQuestID is Mission 02: the user showed the assistant a folder
-	// and accepted what it offered — a workspace linked to the folder, or a
-	// tidy through File Janitor. It completes from the server-observed
-	// outcome, never from a browser claim.
+	// and linked it to a workspace. Only server-observed outcomes count.
 	ShowFolderQuestID = "pa-show-folder"
 	// FolderFirstLookQuestID is Mission 03: the assistant took its one
 	// read-only first look at a folder the user showed it and reported back.
@@ -120,8 +118,6 @@ const PlanFirstDayActionURL = "/?quest=plan-first-day"
 type MissionContext struct {
 	// FocusAreas are the focus-area values the user chose at hire.
 	FocusAreas []string
-	// FileJanitor is the user's File Janitor workspace, or nil when none exists.
-	FileJanitor *MissionWorkspace
 	// EmailQuestStarted is true when the guided email setup exists but is not
 	// ready yet.
 	EmailQuestStarted bool
@@ -204,12 +200,6 @@ func notesApply(ctx MissionContext) bool { return !ctx.NotesDeclined }
 // notesWritableApply reports whether the first-week quests apply: notes apply,
 // and they are in a folder Ori writes to.
 func notesWritableApply(ctx MissionContext) bool { return notesApply(ctx) && !ctx.NotesNotOris }
-
-// MissionWorkspace identifies a workspace a mission points at.
-type MissionWorkspace struct {
-	Slug        string
-	WizardReady bool
-}
 
 // MissionFirstTaskState is where a folder's first look stands.
 type MissionFirstTaskState string
@@ -525,15 +515,14 @@ func PersonalAssistantGraph() Graph {
 			ActionURL:    ShowFolderActionURL,
 			ActionLabel:  "Start",
 			// Live, a workspace created from the assistant's offer is observed
-			// here (FR42); the folder attaching and a tidy complete it from
-			// server hooks, as does the File Janitor wizard reaching ready.
+			// here (FR42); the server observes the folder attachment.
 			Match: IsFolderDigestWorkspaceCreated,
-			// Grandfathered by the retired Tidy mission's completion, a ready
-			// File Janitor, or a workspace that already has an outside folder
+			// Grandfathered by the retired Tidy mission's completion
+			// or a workspace that already has an outside folder
 			// as its primary project directory (FR43). A merely skipped Tidy
 			// leaves it open.
 			Satisfied: func(s Snapshot) bool {
-				return s.LegacyTidyCompleted || s.FileJanitorReady || s.LinkedProjectWorkspaces > 0
+				return s.LegacyTidyCompleted || s.LinkedProjectWorkspaces > 0
 			},
 		},
 		{

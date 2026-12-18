@@ -19,8 +19,7 @@ type FolderLead struct {
 	// Reason is the evidence for the suggestion, on the leading review only.
 	Reason string `json:"reason,omitempty"`
 	// AlternativeID is the other hire's candidate id in the same observation, and
-	// AlternativeLabel how the link names it ("hire File Curator to tidy the
-	// loose files").
+	// AlternativeLabel how the link names it ("hire a manager for the whole folder").
 	AlternativeID    string `json:"alternative_id"`
 	AlternativeLabel string `json:"alternative_label"`
 }

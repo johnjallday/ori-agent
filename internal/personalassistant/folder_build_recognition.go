@@ -127,7 +127,7 @@ func (s *FolderObservationService) Recognize(ctx context.Context, target folderc
 }
 
 // inboxRecognition is an inbox folder as both entries say it: the root as the
-// one candidate, set up from the host's File Janitor row. ok is false when the
+// one candidate, using the host's Manager hire. ok is false when the
 // observation did not disclose the root, or the host has no such row.
 func inboxRecognition(held heldFolderObservation) (*BuildFolderRecognition, bool) {
 	row, ok := folderdigest.InboxCapability()
@@ -149,7 +149,7 @@ func isInboxSubject(subject FolderCandidateRecord) bool {
 }
 
 // isInboxOffer is true for an offer about an inbox folder that the host's own
-// File Janitor setup can answer. A suppressed capability, a supporting-folder
+// Manager hire can answer. A suppressed capability, a supporting-folder
 // link and a collection are not one.
 func isInboxOffer(offer FolderOffer) bool {
 	return !offer.CapabilitySuppressed && offer.Portfolio == nil && offer.Structure == nil && isInboxSubject(offer.Subject)

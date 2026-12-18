@@ -9,7 +9,7 @@ import "time"
 // folder's main problem; otherwise the project hire leads. The other hire stays
 // one click away.
 type HireLead struct {
-	// TidyLeads is true when the root is a dump and File Curator leads.
+	// TidyLeads puts the whole-folder Manager before the single project.
 	TidyLeads bool
 	// Project is the project the other hire is for (the top-ranked one).
 	Project Candidate

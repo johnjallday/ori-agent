@@ -57,15 +57,7 @@ func capabilityTemplateEnv(t *testing.T) (*Handler, string, func()) {
 	handler.SetWorkspaceStore(fileStore)
 	syncStore := agentworkspace.NewSyncStore(session.NewWorkspaceStoreAdapter(handler.store), fileStore)
 	handler.SetWorkspaceTaskStore(syncStore)
-	// Exercise generic blueprint attachment with the historical fixture.
-	// Exercise old creation snapshots without removing the other built-ins.
-	defs := workspacecapability.BuiltinDefinitions()
-	for i := range defs {
-		if defs[i].ID == agentworkspace.CapabilityFileJanitor {
-			defs[i].ManagementOnly = false
-		}
-	}
-	registry, err := workspacecapability.NewRegistry(defs...)
+	registry, err := workspacecapability.NewBuiltinRegistry()
 	if err != nil {
 		cleanup()
 		t.Fatalf("NewBuiltinRegistry: %v", err)
@@ -78,23 +70,23 @@ func capabilityTemplateEnv(t *testing.T) (*Handler, string, func()) {
 }
 
 // TestCreateWorkspace_PersistsABlueprintDeclaredCapability is FR-32: a
-// workspace created from a blueprint that declares File Janitor has the
+// workspace created from a blueprint that declares Backup & Recovery has the
 // capability recorded, not merely implied by its template ID.
 func TestCreateWorkspace_PersistsABlueprintDeclaredCapability(t *testing.T) {
 	handler, libDir, cleanup := capabilityTemplateEnv(t)
 	defer cleanup()
 
-	writeCapabilityTemplate(t, libDir, "file-janitor", `{
-		"name": "File Janitor",
+	writeCapabilityTemplate(t, libDir, "backup-and-recovery", `{
+		"name": "Backup & Recovery",
 		"builtin": true,
-		"capabilities": [{"id": "file-janitor", "source": "downloads-janitor-preset"}]
+		"capabilities": [{"id": "backup-recovery", "source": "backup-preset"}]
 	}`)
 
 	bus := agentworkspace.NewEventBus(4, 16)
 	defer bus.Shutdown()
 	handler.SetEventBus(bus)
 
-	w, resp := postCreateWorkspace(t, handler, `{"name":"Tidy","template_id":"file-janitor"}`)
+	w, resp := postCreateWorkspace(t, handler, `{"name":"Tidy","template_id":"backup-and-recovery"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
@@ -103,21 +95,21 @@ func TestCreateWorkspace_PersistsABlueprintDeclaredCapability(t *testing.T) {
 
 	// The created event names the blueprint, which the starter missions read to
 	// tell a starter workspace from a project one.
-	assertCreatedEventTemplate(t, bus, workspaceID, "file-janitor")
+	assertCreatedEventTemplate(t, bus, workspaceID, "backup-and-recovery")
 
 	ws, err := handler.workspaceStore.Get(workspaceID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 
-	record, ok := ws.GetInstalledCapability(agentworkspace.CapabilityFileJanitor)
+	record, ok := ws.GetInstalledCapability(agentworkspace.CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("the blueprint's capability was not installed: %+v", ws.GetInstalledCapabilities())
 	}
-	if record.Source != "downloads-janitor-preset" {
+	if record.Source != "backup-preset" {
 		t.Fatalf("install source = %q, want the preset's", record.Source)
 	}
-	if record.Version != workspacecapability.FileJanitorDefinitionVersion {
+	if record.Version != workspacecapability.BackupRecoveryDefinitionVersion {
 		t.Fatalf("version = %d, want this build's definition version", record.Version)
 	}
 	if record.InstalledAt.IsZero() {
@@ -127,27 +119,27 @@ func TestCreateWorkspace_PersistsABlueprintDeclaredCapability(t *testing.T) {
 	// Provenance survived the same update that wrote the install: a workspace
 	// must never be recorded as coming from this blueprint while lacking the
 	// capability the blueprint exists to install.
-	if !ws.IsFromTemplate("file-janitor") {
+	if !ws.IsFromTemplate("backup-and-recovery") {
 		t.Fatalf("template provenance was lost: %+v", ws.GetTemplateProvenance())
 	}
 }
 
 // TestCreateWorkspace_WithoutADeclarationInstallsNothing is the negative
 // control for FR-136: creating from an ordinary blueprint must not produce a
-// capability record, however Janitor-ish its name.
+// capability record, however backup-related its name.
 func TestCreateWorkspace_WithoutADeclarationInstallsNothing(t *testing.T) {
 	handler, libDir, cleanup := capabilityTemplateEnv(t)
 	defer cleanup()
 
 	writeCapabilityTemplate(t, libDir, "plain-blueprint", `{
-		"name": "Downloads Janitor Helper"
+		"name": "Backup Manager Helper"
 	}`)
 
 	bus := agentworkspace.NewEventBus(4, 16)
 	defer bus.Shutdown()
 	handler.SetEventBus(bus)
 
-	w, resp := postCreateWorkspace(t, handler, `{"name":"Downloads Janitor","template_id":"plain-blueprint"}`)
+	w, resp := postCreateWorkspace(t, handler, `{"name":"Backup Manager","template_id":"plain-blueprint"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
@@ -207,16 +199,16 @@ func TestCreateWorkspace_DeclaredCapabilityGrantsNothing(t *testing.T) {
 	handler, libDir, cleanup := capabilityTemplateEnv(t)
 	defer cleanup()
 
-	writeCapabilityTemplate(t, libDir, "file-janitor", `{
-		"name": "File Janitor",
+	writeCapabilityTemplate(t, libDir, "backup-and-recovery", `{
+		"name": "Backup & Recovery",
 		"builtin": true,
-		"capabilities": [{"id": "file-janitor"}],
+		"capabilities": [{"id": "backup-recovery"}],
 		"directory_requirements": [
-			{"key": "file-janitor-root", "label": "Folder to tidy", "suggested_path": "~/Downloads"}
+			{"key": "backup-recovery-root", "label": "Folder to protect", "suggested_path": "~/Downloads"}
 		]
 	}`)
 
-	w, resp := postCreateWorkspace(t, handler, `{"name":"Tidy","template_id":"file-janitor"}`)
+	w, resp := postCreateWorkspace(t, handler, `{"name":"Tidy","template_id":"backup-and-recovery"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
@@ -226,7 +218,7 @@ func TestCreateWorkspace_DeclaredCapabilityGrantsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !ws.HasInstalledCapability(agentworkspace.CapabilityFileJanitor) {
+	if !ws.HasInstalledCapability(agentworkspace.CapabilityBackupRecovery) {
 		t.Fatal("the capability should be installed")
 	}
 
@@ -240,7 +232,7 @@ func TestCreateWorkspace_DeclaredCapabilityGrantsNothing(t *testing.T) {
 	}
 
 	// And the capability owns nothing yet, because setup has not run.
-	record, _ := ws.GetInstalledCapability(agentworkspace.CapabilityFileJanitor)
+	record, _ := ws.GetInstalledCapability(agentworkspace.CapabilityBackupRecovery)
 	if len(record.OwnedResources) != 0 {
 		t.Fatalf("creation recorded owned resources before any grant: %+v", record.OwnedResources)
 	}

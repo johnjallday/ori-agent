@@ -283,6 +283,10 @@ func (s *FolderDigestService) StartSetup(ctx context.Context, userID, offerID st
 	if offer.Status == FolderOfferPending && doc.Tombstoned(offer.Subject.Key) {
 		return s.viewFor(ctx, userID, *offer, binding.Paused), ErrFolderReviewRequired
 	}
+	// A persisted inbox run is not consent to start a new background job.
+	if isInboxOffer(*offer) || (offer.Setup != nil && offer.Setup.Intent.Inbox != nil) {
+		return FolderOfferView{}, ErrFolderReviewRequired
+	}
 	if !eligibleForOneCard(*offer) {
 		return FolderOfferView{}, ErrFolderOutcomeUnavailable
 	}
@@ -345,9 +349,9 @@ func (s *FolderDigestService) StartSetup(ctx context.Context, userID, offerID st
 			return FolderOfferView{}, planErr
 		}
 		plan = fresh.Stamped()
-		// New inbox hires belong to the reviewed placement creator. Only an
-		// already accepted legacy one-click plan may resume its original run.
-		if plan.Intent.Inbox != nil && plan.Intent.Inbox.HireOnly {
+		// Inbox hires belong to the reviewed placement creator. A saved
+		// one-click plan is not authority to start or resume a hire.
+		if plan.Intent.Inbox != nil {
 			return s.viewFor(ctx, userID, *offer, binding.Paused), ErrFolderReviewRequired
 		}
 		if input.EntryName != "" && !setupEntryOffered(plan, input.EntryName) {
@@ -620,13 +624,8 @@ func (s *FolderDigestService) settleSetup(ctx context.Context, userID, offerID s
 		return
 	}
 	if offer.Setup.Intent.Recipe == folderdigest.BuiltinInboxFolder {
-		// Its proof is the File Janitor workspace, its grant and its first
-		// batch, re-read from canonical state. The batch is the first look:
-		// nothing else is started.
-		if err := s.resolveInbox(ctx, userID, offerID); err != nil {
-			logger.Warn("Inbox folder setup finished but could not be verified", logger.Fields{"offer_id": offerID, "error": err.Error()})
-			_ = s.recordSetup(ctx, userID, offerID, FolderSetupUpdate{Status: FolderSetupStopped, StopReason: FolderStopFailed, keepLines: true})
-		}
+		// A legacy setup receipt is never a Manager hire or permission to
+		// launch a first look. New hires settle through placement only.
 		return
 	}
 	if isSoftwareOffer(*offer) {

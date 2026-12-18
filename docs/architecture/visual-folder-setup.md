@@ -92,8 +92,8 @@ with a valid destination. A finished runner awaiting its outcome, stopped/partia
 setup, unreadable record or deleted workspace is not ready. The compact headline
 is **✓ <name> is ready**, followed by known facts and the canonical open action.
 Assigned-agent facts require `assigned: true` receipt membership, never a planned
-hire, model configuration or prose. File Janitor's **Review batch** remains a
-separate action; Home/library and group/member destinations retain their nouns.
+hire, model configuration or prose.
+Home/library and group/member destinations retain their nouns.
 
 Recognition, diagram, milestones, complete receipt, configuration and map remain
 inside a closed **Setup details** disclosure. Collapse occurs once on completion

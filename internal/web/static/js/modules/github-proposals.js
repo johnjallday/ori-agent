@@ -283,8 +283,7 @@
     const mount = document.getElementById('githubProposalsMount');
     if (!mount) return;
     const panel = new GitHubProposalsPanel(mount);
-    // Exposed so module tests can drive the renderer directly, the same way
-    // file-janitor-console.js exposes its panel.
+    // Exposed so module tests can drive the renderer directly.
     window.GitHubProposalsPanel = panel;
     panel.init();
   }

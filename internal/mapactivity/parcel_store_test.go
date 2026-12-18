@@ -130,7 +130,7 @@ func TestParcelStore_SeeingTheBriefOrConsoleOpensEverythingOfThatKind(t *testing
 	store := newTestParcelStore(t)
 	ctx := context.Background()
 	scan := func(workspaceID, batch string) Parcel {
-		return Parcel{WorkspaceID: workspaceID, Kind: KindFileJanitor, RefID: batch, RunKey: batch,
+		return Parcel{WorkspaceID: workspaceID, Kind: KindDailyBrief, RefID: batch, RunKey: batch,
 			Title: "File Janitor", Summary: "2 files are ready to review.", Outcome: OutcomeSucceeded, ProducedAt: parcelClock}
 	}
 	_, _, _ = store.Create(ctx, scan("ws-1", "batch-1"))
@@ -138,7 +138,7 @@ func TestParcelStore_SeeingTheBriefOrConsoleOpensEverythingOfThatKind(t *testing
 	_, _, _ = store.Create(ctx, scan("ws-2", "batch-3"))
 	_, _, _ = store.Create(ctx, taskParcel("ws-1", "task-1", "run-1"))
 
-	opened, err := store.OpenByRef(ctx, KindFileJanitor, "ws-1", "", parcelClock)
+	opened, err := store.OpenByRef(ctx, KindDailyBrief, "ws-1", "", parcelClock)
 	if err != nil || len(opened) != 2 {
 		t.Fatalf("OpenByRef(no ref) = %d, %v; want both of ws-1's scans", len(opened), err)
 	}

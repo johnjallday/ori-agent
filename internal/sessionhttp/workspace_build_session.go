@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/foldercontext"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -80,10 +79,6 @@ type WorkspaceBuildDeps struct {
 	// comes from, when its plan waits on it. Nil leaves the pane saying only
 	// which plugin to install.
 	HomeProvider WorkspaceBuildHomeProvider
-	// FileJanitor resolves the canonical compiled services at call time. The
-	// optional reviewed create path is unavailable without it; ordinary builds
-	// retain their existing no-grant creation behavior.
-	FileJanitor func() (*filejanitor.Service, filejanitor.PreparationAutomation)
 }
 
 // SetWorkspaceBuild wires build sessions. Without it every build endpoint
@@ -220,16 +215,6 @@ func (h *Handler) handleWorkspaceBuildSessions(w http.ResponseWriter, r *http.Re
 			if orihttp.RequireMethod(w, r, http.MethodPost) {
 				h.postFolderManager(w, r, id, action == "manager-confirm")
 			}
-		case (action == "janitor-defer" || action == "janitor-review" || action == "janitor-prepare") && h.filingRetired():
-			respondBuildPreparationError(w, "blueprint_retired", errFilingRetired.Error(), http.StatusGone, nil)
-		case action == "janitor-defer" && r.Method == http.MethodPost:
-			h.deferWorkspaceBuildPreparation(w, r, id)
-		case action == "janitor-defer":
-			_ = orihttp.RespondMethodNotAllowed(w)
-		case (action == "janitor-review" || action == "janitor-prepare") && r.Method == http.MethodPost:
-			h.postWorkspaceBuildPreparation(w, r, id, action == "janitor-prepare")
-		case action == "janitor-review" || action == "janitor-prepare":
-			_ = orihttp.RespondMethodNotAllowed(w)
 		case action == "pause" && r.Method == http.MethodPost:
 			mutate(h.pauseWorkspaceBuild)
 		case action == "pause":
@@ -545,9 +530,7 @@ func (h *Handler) createWorkspaceBuildSession(w http.ResponseWriter, r *http.Req
 	var resume bool
 	_, err := deps.Store.Mutate(ctx, userID, func(doc *personalassistant.WorkspaceBuildDocument) error {
 		existing = nil
-		if h.filingRetired() {
-			doc.RetireFilingDraft(now)
-		}
+		doc.RetireFilingDraft(now)
 		if open := doc.Open(); open != nil {
 			resume = buildNeedsResume(open)
 			if !resume && (open.EntryPoint != entryPoint || open.Draft.ParentID != fresh.Draft.ParentID) {

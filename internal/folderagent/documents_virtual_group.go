@@ -102,7 +102,7 @@ func (r *Record) decideGroup(a EverydayLook, view DocumentsSummary, q DocumentsC
 		}
 	case "keep":
 		name := strings.TrimSpace(q.Name)
-		if !stationFileName(name) || utf8.RuneCountInString(name) > 64 || len(q.Folders) < 2 || len(q.Folders) > len(view.Members) {
+		if !safeLookName(name) || utf8.RuneCountInString(name) > 64 || len(q.Folders) < 2 || len(q.Folders) > len(view.Members) {
 			return ErrWrongState
 		}
 		decision.Name = name

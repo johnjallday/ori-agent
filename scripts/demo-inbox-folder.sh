@@ -5,11 +5,7 @@
 # sandboxed folder chips reach them.
 #
 # Usage:
-#   ./scripts/demo-inbox-folder.sh [--port PORT] [--sandbox DIR] [--desktop-project-leads] [--recurring-names] [--native-picker]
-#
-# --recurring-names adds six files to Downloads whose names recur (Chase_Statement_*,
-# Dana_Lee_*) beside one that does not (Acme_Invoice_*), for the second brain's
-# first-week "what Ori learned from the files you filed" card.
+#   ./scripts/demo-inbox-folder.sh [--port PORT] [--sandbox DIR] [--desktop-project-leads] [--native-picker]
 #
 # --desktop-project-leads seeds Desktop with a Go module beside five loose files
 # instead of leaving it empty, so the project hire leads there (the mixed-folder
@@ -37,7 +33,6 @@ set -euo pipefail
 port=8952
 sandbox=""
 desktop=empty
-recurring_names=0
 native_picker=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -49,10 +44,6 @@ while [[ $# -gt 0 ]]; do
 		desktop=project-leads
 		shift
 		;;
-	--recurring-names)
-		recurring_names=1
-		shift
-		;;
 	--port)
 		port="${2:-}"
 		shift 2
@@ -62,7 +53,7 @@ while [[ $# -gt 0 ]]; do
 		shift 2
 		;;
 	-h | --help)
-		echo "usage: $0 [--port PORT] [--sandbox DIR] [--desktop-project-leads] [--recurring-names] [--native-picker]"
+		echo "usage: $0 [--port PORT] [--sandbox DIR] [--desktop-project-leads] [--native-picker]"
 		echo "Serves this worktree on an isolated sandbox with no model and seeded inbox folders."
 		exit 0
 		;;
@@ -131,19 +122,6 @@ if [[ "${ORI_DEMO_SPLIT_PROFILE:-0}" == 1 ]]; then
 	fixture_home="$sandbox/home"
 fi
 seed_loose "$fixture_home/Downloads" 25 download pdf png zip dmg csv mov
-if [[ "$recurring_names" == 1 ]]; then
-	# Files whose names recur, for what the approved files teach Ori (first-week
-	# FR17): Chase and Dana Lee each appear in more than one file name, Acme in
-	# only one, and a statement carries an amount that must never be kept.
-	for name in Chase_Statement_Jan.pdf Chase_Statement_Feb.pdf Chase_Statement_balance-4521.88_Mar.pdf \
-		Dana_Lee_Contract.pdf Dana_Lee_Proposal.docx Acme_Invoice_0412.pdf; do
-		printf 'fixture\n' >"$fixture_home/Downloads/$name"
-		# Dated like the loose files: a file written a moment ago is not settled, so
-		# the first review would leave it out and nothing would recur.
-		touch -t "$(date -v-4d +%Y%m%d%H%M)" "$fixture_home/Downloads/$name" 2>/dev/null || true
-	done
-	echo "RECURRING_NAMES=Chase,Dana Lee (Acme appears once and must not be learned)"
-fi
 echo "DOWNLOADS=$fixture_home/Downloads"
 
 seed_loose "$fixture_home/Documents" 22 note docx pdf txt xlsx png
@@ -163,7 +141,7 @@ if [[ "$desktop" == project-leads ]]; then
 	printf 'module example.com/tool\n\ngo 1.22\n' >"$fixture_home/Desktop/tool/go.mod"
 	for name in main util store; do printf 'package main\n' >"$fixture_home/Desktop/tool/$name.go"; done
 fi
-# By default Desktop is empty: its first scan finds nothing to file.
+# By default Desktop is empty: its first look has no entries.
 echo "DESKTOP=$fixture_home/Desktop"
 
 stop_server() {
@@ -202,8 +180,7 @@ if [[ "$state" != "active" && "$state" != "paused" && "$state" != "needs_hq" ]];
 fi
 if [[ "$state" != "active" && "$state" != "paused" ]]; then
 	# include_future_workspaces is what the HQ card sends: the assistant's reading
-	# scope then takes in the File Curator workspace hired later, and what it
-	# learns from the files the user approves reaches the review queue.
+	# scope then includes the folder workspace created later.
 	api POST /api/personal-assistant/hq "{\"request_id\":\"inbox-demo-hq\",\"if_version\":$version,\"name\":\"My HQ\",\"timezone\":\"UTC\",\"scope\":\"all\",\"include_future_workspaces\":true}" >/dev/null
 fi
 echo "URL=$base"

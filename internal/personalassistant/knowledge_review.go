@@ -23,8 +23,6 @@ type KnowledgeReviewItem struct {
 	Scope              string                `json:"scope"`
 	RevisionID         string                `json:"revision_id,omitempty"`
 	Evidence           []KnowledgeEvidence   `json:"evidence,omitempty"`
-	FreshEvidence      []KnowledgeEvidence   `json:"fresh_evidence,omitempty"`
-	EvidenceCheckpoint string                `json:"evidence_checkpoint,omitempty"`
 	UpdatedAt          time.Time             `json:"updated_at"`
 	ReviewUnavailable  string                `json:"review_unavailable,omitempty"`
 	CanResumeForget    bool                  `json:"can_resume_forget,omitempty"`
@@ -161,19 +159,9 @@ func (s *KnowledgeLearningService) ReviewItems(ctx context.Context, userID strin
 				break
 			}
 		}
-		if item.State == KnowledgeNeedsReview && item.SourceKind == "file_janitor" && item.Prepared == nil && item.Target == nil {
-			if authority, ok := s.authority.(KnowledgeReconfirmationAuthority); ok {
-				if fresh, err := authority.FreshEvidence(ctx, binding, item); err == nil && len(fresh) == 3 {
-					view.FreshEvidence = fresh
-					view.EvidenceCheckpoint = KnowledgeEvidenceCheckpoint(fresh)
-				} else {
-					view.ReviewUnavailable = "source_unavailable"
-				}
-			}
-		}
 		if item.Prepared != nil {
 			view.CanResumeForget = item.Prepared.Kind == "forget" || item.Prepared.Kind == "forget_profile"
-			view.CanResumeOperation = item.Prepared.Kind == "approve" || item.Prepared.Kind == "edit" || item.Prepared.Kind == "suspend"
+			view.CanResumeOperation = !retiredKnowledgeSource(item.SourceKind) && (item.Prepared.Kind == "approve" || item.Prepared.Kind == "edit")
 			view.ReviewUnavailable = "operation_pending"
 			view.Text = "" // no intermediate canonical value is a confirmed fact
 		} else if item.State == KnowledgeApproved {
@@ -194,7 +182,7 @@ func (s *KnowledgeLearningService) canonicalReviewText(ctx context.Context, bind
 	if item.Target == nil {
 		return "", "canonical_target_unavailable"
 	}
-	if item.SourceKind != "explicit" && (s.authority == nil || s.authority.Revalidate(ctx, binding, item) != nil) {
+	if item.SourceKind != "explicit" && !retiredKnowledgeSource(item.SourceKind) && (s.authority == nil || s.authority.Revalidate(ctx, binding, item) != nil) {
 		return "", "source_unavailable"
 	}
 	var value string

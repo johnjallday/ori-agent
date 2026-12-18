@@ -29,24 +29,17 @@ function fixture() {
           { message_id: 'intro', revision: 1 },
           { message_id: 'assessment', revision: 2 }
         ]
-      },
-      review: {
-        state: 'ready',
-        root_id: 'root',
-        batch_id: 'batch',
-        pending_count: 10,
-        needs_review_count: 2
       }
     }
   };
 }
 
-test('header labels keep a verified review usable when chat is unavailable, and distinguish unknown from last known', () => {
+test('header labels distinguish unavailable, unknown and last-known chat state', () => {
   const input = fixture();
   input.data.welcome = { state: 'unavailable' };
   assert.equal(
     workspaceUpdateBadgeText({ state: 'ready' }, [workspaceUpdateSignals(input)]),
-    'Files to review'
+    'Updates unavailable'
   );
   assert.equal(workspaceUpdateBadgeText({ state: 'unavailable' }), 'Updates unavailable');
   assert.equal(workspaceUpdateBadgeText({ state: 'ready', hasMore: true }), 'More to check');
@@ -59,7 +52,7 @@ test('header labels keep a verified review usable when chat is unavailable, and 
   );
   assert.equal(
     workspaceUpdateBadgeText({ state: 'ready' }, [workspaceUpdateSignals(fixture())]),
-    'New message · Files to review'
+    'New message'
   );
 });
 
@@ -76,7 +69,7 @@ test('Home groups by workspace, offers explicit continuation and never calls an 
   assert.equal((html.match(/class="cockpit-workspace-update"/g) || []).length, 2);
   assert.match(html, /data-update-row="ws"/);
   assert.match(html, /data-update-row="other"/);
-  assert.match(html, /Nothing moves without your approval/);
+  assert.match(html, /Open the saved conversation/);
   assert.match(html, /More workspaces have not been checked yet/);
   assert.match(html, /Check next workspaces/);
   assert.match(html, /\/workspaces\/current-desk/);
@@ -107,39 +100,31 @@ test('Home loading and unavailable windows stay distinct from a known empty page
   assert.doesNotMatch(map, /<(?:a|button)\b/);
   assert.match(map, /data-map-update-route/);
   assert.match(map, /Read new message/);
-  assert.match(map, /10 files to review/);
 });
 
-test('one grouped file signal and one message signal remain distinct from ticket/library counts', () => {
+test('messages ignore historical reviews, ticket and library counts', () => {
   const input = fixture();
+  input.data.review = { state: 'ready', root_id: 'root', batch_id: 'batch', pending_count: 10 };
+  assert.equal(workspaceUpdateRoute(input.data, 'review'), '');
   input.data.needs_attention_count = 99;
   input.data.ready_proposals = 37;
   const view = workspaceUpdateSignals(input);
   assert.deepEqual(
     view.signals.map(item => item.text),
-    ['New message', '10 files to review']
+    ['New message']
   );
   assert.match(view.signals[0].label, /2 unread messages from Mira/);
-  assert.match(view.signals[1].label, /Nothing moves without your approval/);
-  assert.equal(view.signals.length, 2);
   assert.equal(input.data.needs_attention_count, 99);
   input.data.welcome.unread_count = 0;
-  assert.deepEqual(
-    workspaceUpdateSignals(input).signals.map(item => item.text),
-    ['10 files to review']
-  );
-  input.data.review.pending_count = 1;
-  assert.equal(workspaceUpdateSignals(input).signals[0].text, '1 file to review');
+  assert.deepEqual(workspaceUpdateSignals(input).signals, []);
 });
 
-test('missing chat leaves valid review; unavailable observations are qualified and never actionable', () => {
+test('unavailable observations are qualified and never actionable', () => {
   const input = fixture();
-  input.data.welcome = { state: 'unavailable' };
-  assert.equal(workspaceUpdateSignals(input).signals[0].route.includes('update=review'), true);
-  assert.equal(workspaceUpdateSignals(input).state, 'unavailable');
-  input.data.review = { ...input.data.review, state: 'unavailable', stale: true };
+  input.data.welcome = { ...input.data.welcome, state: 'unavailable', stale: true };
   const view = workspaceUpdateSignals(input);
-  assert.equal(view.signals[0].text, '10 files to review · last known');
+  assert.equal(view.state, 'unavailable');
+  assert.equal(view.signals[0].text, 'New message · last known');
   assert.equal(view.signals[0].route, '');
   assert.equal(renderWorkspaceUpdateSignals(view).includes('<a'), false);
   assert.equal(
@@ -155,7 +140,6 @@ test('unknown and unavailable do not claim known zero, and removed authority car
   assert.equal(workspaceUpdateSignals({ state: 'unavailable' }).state, 'unavailable');
   const input = fixture();
   input.data.welcome.unread_count = 0;
-  input.data.review.pending_count = 0;
   assert.deepEqual(workspaceUpdateSignals(input).signals, []);
   assert.equal(workspaceUpdateSignals(input).state, 'ready');
   input.state = 'not_found';
@@ -204,7 +188,7 @@ test('canonical slug is required; URLs select navigation only and carry the exac
   for (const slug of ['', '..', '/other', ' nested ', 'nested/path', 'nested\\path'])
     assert.equal(workspaceUpdateRoute({ ...data, folder_slug: slug }, 'welcome'), '');
   assert.equal(
-    workspaceUpdateRoute({ ...data, folder_slug: '' }, 'review'),
+    workspaceUpdateRoute({ ...data, folder_slug: '' }, 'welcome'),
     '',
     'do not guess a slug from name or ID'
   );
@@ -223,26 +207,14 @@ test('stale identity cannot select a namesake, another workspace, or a deleted m
     { ...data, welcome: { ...data.welcome, stale: true } }
   ])
     assert.equal(matchesWorkspaceUpdateIntent(intent, changed), false);
-  const review = parseWorkspaceUpdateIntent(
-    new URL(workspaceUpdateRoute(data, 'review'), 'https://ori.invalid').search
-  );
-  assert.equal(
-    matchesWorkspaceUpdateIntent(review, {
-      ...data,
-      review: { ...data.review, batch_id: 'new-current-batch' }
-    }),
-    true
-  );
-  assert.equal(
-    matchesWorkspaceUpdateIntent(review, { ...data, review: { state: 'not_applicable' } }),
-    false
-  );
+  assert.equal(matchesWorkspaceUpdateIntent({ ...intent, kind: 'review' }, data), false);
 });
 
 test('malformed/repeated arrival parameters never create a second action; consuming preserves unrelated view state', () => {
   for (const query of [
     'update=apply&update_workspace=ws',
     'update=review',
+    'update=review&update_workspace=ws',
     'update=review&update_workspace=ws&update_workspace=other',
     'update=welcome&update_workspace=ws',
     'update=review&update_workspace=ws&update_session=s',
@@ -265,17 +237,18 @@ test('labels are escaped and unsafe executable/foreign routes cannot become cont
   assert.equal(html.includes('<img'), false);
   assert.match(html, /&lt;img/);
   assert.match(html, /tabindex="-1"/);
+  const valid = view.signals[0].route;
   for (const route of [
     'javascript:alert(1)',
     '//outside.invalid',
-    '/workspaces/desk?update=review&update_workspace=other',
-    '/workspaces/%2e%2e?update=review&update_workspace=ws',
-    '/workspaces/desk?update=review&update_workspace=ws&panel=assistant'
+    valid.replace('update_workspace=ws', 'update_workspace=other'),
+    valid.replace('current-desk', '%2e%2e'),
+    `${valid}&panel=assistant`
   ]) {
     assert.equal(
       renderWorkspaceUpdateSignals({
         workspaceId: 'ws',
-        signals: [{ kind: 'review', route, text: 'Review', label: 'Review' }]
+        signals: [{ ...view.signals[0], route }]
       }).includes('<a'),
       false
     );

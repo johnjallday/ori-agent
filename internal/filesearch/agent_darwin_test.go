@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestApprovedAgentMetadataIsSingleUseAndScoped(t *testing.T) {
@@ -73,45 +72,5 @@ func TestApprovedAgentMetadataIsSingleUseAndScoped(t *testing.T) {
 	must(t, f.Remove(ctx, "local", v.ID))
 	if _, err = f.ShareAgentSearch(ctx, "local", p.Token); err != ErrChoice || calls != 1 {
 		t.Fatal("revoked permission survived")
-	}
-}
-
-func TestAgentFilingHistoryNeverSendsDestinationOrFollowsAnUnlink(t *testing.T) {
-	f := setup(t)
-	ctx := t.Context()
-	linked := true
-	f.ValidLink = func(string, string, WorkspaceMatch) bool { return linked }
-	legacyLink(t, f, "local", "music", f.docs)
-	c := reviewPick(t, f, f.docs)
-	link, err := f.Connect(ctx, "local", c.ID, "music", "ref-music", true)
-	must(t, err)
-	f.wg.Wait()
-	when := time.Now().UTC()
-	f.Filing = func(context.Context, string, WorkspaceMatch, string, string) ([]HistoryEvent, error) {
-		return []HistoryEvent{{Name: "Screenshot.png", When: when, Outcome: "Filed to Private/Screenshot.png"}}, nil
-	}
-	calls := 0
-	f.ResolveAgent = func(context.Context, string, AgentTarget) (Recipient, SelectEvidence, error) {
-		return Recipient{Workspace: "music", Instance: "1", Name: "Manager", Provider: "provider", Model: "m"}, func(_ context.Context, text string) (int, error) {
-			if strings.Contains(text, "Private") {
-				t.Fatal("raw path sent")
-			}
-			calls++
-			return 1, nil
-		}, nil
-	}
-	q := AgentRequest{Source: link.Source, Term: "Screenshot", Target: AgentTarget{Kind: "manager", Workspace: "music"}, History: true}
-	p, err := f.ReviewAgentSearch(ctx, "local", q)
-	must(t, err)
-	if len(p.Local) != 1 || !strings.Contains(p.Local[0], "Private") || p.Items[0].Filed == nil {
-		t.Fatal(p)
-	}
-	_, err = f.ShareAgentSearch(ctx, "local", p.Token)
-	must(t, err)
-	p, err = f.ReviewAgentSearch(ctx, "local", q)
-	must(t, err)
-	linked = false
-	if _, err = f.ShareAgentSearch(ctx, "local", p.Token); err != ErrChoice || calls != 1 {
-		t.Fatal("manager retained detached source")
 	}
 }

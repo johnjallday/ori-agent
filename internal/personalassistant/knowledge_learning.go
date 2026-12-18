@@ -155,9 +155,8 @@ func (s *KnowledgeLearningService) Propose(ctx context.Context, userID string, p
 			var pending int
 			for _, existing := range latest.Items {
 				// Retired, invisible suggestions cannot be dismissed. Do not let
-				// them occupy the shared inbox indefinitely. An interrupted review
-				// remains visible and resumable until its write is settled.
-				if existing.SourceKind == "file_janitor" && existing.Prepared == nil {
+				// them occupy the shared inbox indefinitely.
+				if retiredKnowledgeSource(existing.SourceKind) {
 					continue
 				}
 				if existing.State == KnowledgeCandidate && knowledgeQuotaFor(existing.SourceKind) == quota {
@@ -267,7 +266,7 @@ func (s *KnowledgeLearningService) editCandidate(ctx context.Context, userID, it
 			if item.ID != itemID {
 				continue
 			}
-			if item.Version != expectedVersion || item.State != KnowledgeCandidate || item.Target != nil || item.Prepared != nil {
+			if item.Version != expectedVersion || item.State != KnowledgeCandidate || item.Target != nil || item.Prepared != nil || retiredKnowledgeSource(item.SourceKind) {
 				return ErrConflict
 			}
 			if len(item.Revisions) >= knowledgeMaxRevisions || (requestID != "" && len(latest.Receipts) >= knowledgeMaxReceipts) {
@@ -340,7 +339,7 @@ func (s *KnowledgeLearningService) suppressCandidate(ctx context.Context, userID
 			if item.ID != itemID {
 				continue
 			}
-			if item.Version != expectedVersion || item.State != KnowledgeCandidate || item.Target != nil || item.Prepared != nil {
+			if item.Version != expectedVersion || item.State != KnowledgeCandidate || item.Target != nil || item.Prepared != nil || retiredKnowledgeSource(item.SourceKind) {
 				return ErrConflict
 			}
 			keys := knowledgeSuppressionKeys(*item)
@@ -393,7 +392,7 @@ const FolderScanSourceKind = "folder_scan"
 
 func validateKnowledgeProposal(input KnowledgeProposal) (KnowledgeProposal, error) {
 	switch input.SourceKind {
-	case "saved_app", "file_janitor":
+	case "saved_app":
 	case FolderScanSourceKind:
 		// A shown folder says what the user works on and what tools they
 		// use; it never names people, routines, or sources.
@@ -403,12 +402,6 @@ func validateKnowledgeProposal(input KnowledgeProposal) (KnowledgeProposal, erro
 	case SecondBrainSourceKind:
 		// A connected notes folder says how the user works, nothing else.
 		if input.Category != "how_you_work" {
-			return KnowledgeProposal{}, fmt.Errorf("%w: unsupported category for source", ErrValidation)
-		}
-	case SetupBatchSourceKind:
-		// The files the user approved for filing name people and companies they
-		// deal with, and nothing else.
-		if input.Category != "people" {
 			return KnowledgeProposal{}, fmt.Errorf("%w: unsupported category for source", ErrValidation)
 		}
 	case WorkspaceAgentSourceKind:
@@ -492,11 +485,6 @@ func knowledgeQuotaFor(sourceKind string) knowledgeQuota {
 	switch sourceKind {
 	case WorkspaceAgentSourceKind:
 		return knowledgeQuota{sourceKind: WorkspaceAgentSourceKind, pending: workspaceProposalPendingLimit, daily: workspaceProposalDailyLimit}
-	case SetupBatchSourceKind:
-		// A setup beat raises its learnings in one sitting and the user answers
-		// them on one card, so it has a pending cap and no rolling daily limit
-		// (daily 0). The shared pool's 6 and 3, and every other pool, are untouched.
-		return knowledgeQuota{sourceKind: SetupBatchSourceKind, pending: setupBatchPendingLimit}
 	}
 	return knowledgeQuota{pending: knowledgePendingLimit, daily: knowledgeDailyLimit}
 }

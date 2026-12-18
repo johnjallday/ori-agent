@@ -14,7 +14,7 @@
 #   Label 2026/               six songs six folders deep (Home stage at depth 6)
 #   Three Drafts/             three manuscripts under Drafts/ (Group stage)
 #   Messy/                    many boxes, nothing recognized near the top
-#   Loose Files/              36 loose files of six kinds (a dump: File Janitor)
+#   Loose Files/              36 loose files of six kinds (a loose pile)
 #   Desktop/, Downloads/, Documents/, Music/  four one-agent-per-folder shapes
 #
 # Files are tiny placeholders; nothing is read by the walk.
@@ -77,8 +77,7 @@ for box in Clients Archive Photos Downloads; do
 done
 put "Messy/Clients/Folder 40/Deep/repo/go.mod" "module example.com/repo"
 
-# 36 loose files of six kinds sitting directly in the folder: a dump (Tools
-# stage, File Janitor in place with the hired agent as Curator).
+# A loose pile for the folder manager, without any project markers.
 for i in $(seq -w 1 6); do
   for kind in pdf jpg zip docx dmg csv; do put "Loose Files/file-$i.$kind"; done
 done

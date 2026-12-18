@@ -11,5 +11,3 @@ Opening the report reads names and available places; it does not ask the lead or
 ## Files and messages
 
 Use the Mailroom in Downloads, Library in Documents, Workbench on Desktop, or Files for linked folders. Asking the assistant to organize files gives directions; it doesn’t start work. Home’s **New message** opens a conversation. A saved lead welcome stays unread until the message is actually shown.
-
-For a pre-existing Filing installation only, see [managing a saved installation](file-curator-guidance.md).

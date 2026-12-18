@@ -4,7 +4,6 @@ import {
   currentLinkedLook,
   fetchLinkedLooks,
   fetchPlaceCard,
-  linkedLooksRecommendFiling,
   linkedLookCue,
   linkedLookSign,
   linkedLookStatus,
@@ -202,7 +201,7 @@ test('the main button names the result of a linked plan, never the hire card', (
     folderAgentSetUpLabel({ handoff: 'become', installs: [], after: { installs: [] } }),
     'Set it up'
   );
-  assert.equal(folderAgentSetUpLabel({ handoff: 'filing', installs: [] }), 'Review station build');
+  assert.equal(folderAgentSetUpLabel({ handoff: 'filing', installs: [] }), 'Set it up');
   // A plan that runs here keeps the fed path's words.
   assert.equal(folderAgentSetUpLabel({ handoff: '', installs: [{}] }), 'Install plugins & set up');
   assert.equal(folderAgentSetUpLabel({ installs: [] }), 'Set it up');
@@ -416,20 +415,6 @@ test('the hand-off card offers the write line, ticked, and sends it with the hir
   // The current lead is listed, never preselected.
   assert.equal(card.hire.existing, '');
   assert.equal(folderAgentCardView({ choice_token: 't', folder_name: 'X' }).write, null);
-});
-
-test('the Filing plot follows a report that recommends Filing, not a bare link', () => {
-  assert.equal(linkedLooksRecommendFiling([]), false);
-  assert.equal(
-    linkedLooksRecommendFiling([{ link: 'a', candidates: [{ kind: 'integration' }] }]),
-    false
-  );
-  assert.equal(
-    linkedLooksRecommendFiling([{ link: 'a', candidates: [{ kind: 'file_curator' }] }]),
-    true
-  );
-  // The workspace's own report never counts here.
-  assert.equal(linkedLooksRecommendFiling([{ candidates: [{ kind: 'file_curator' }] }]), false);
 });
 
 test('the hire card is asked for by the report, never by a path', async () => {

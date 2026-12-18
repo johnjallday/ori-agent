@@ -9,6 +9,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/calendarhttp"
 	"github.com/johnjallday/ori-agent/internal/connections"
+	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	"github.com/johnjallday/ori-agent/internal/hostquests"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
 	"github.com/johnjallday/ori-agent/internal/progression"
@@ -16,7 +17,6 @@ import (
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/setupjourney"
 	"github.com/johnjallday/ori-agent/internal/types"
-	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -72,73 +72,6 @@ func TestComposeCompletionHooks_CallsEveryConsumerOnceInOrder(t *testing.T) {
 	}
 }
 
-func TestFindJanitorWorkspace_MatchesOnlyFileJanitorProvenance(t *testing.T) {
-	now := time.Now()
-	cases := []struct {
-		name       string
-		templateID string
-		owner      string
-		want       bool
-	}{
-		{"file janitor", "file-janitor", "", true},
-		{"retired downloads janitor", "downloads-janitor", "", true},
-		{"owned by the local user", "file-janitor", userprofile.LocalUserID, true},
-		{"email ops", "email-ops", "", false},
-		{"blank workspace", "", "", false},
-		{"someone else's janitor", "file-janitor", "another-user", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newStarterStore(t)
-			s.add("ws-1", "Tidy Downloads", tc.templateID, tc.owner, &now)
-			slug, ready, ok := findJanitorWorkspace(s.store)
-			if ok != tc.want {
-				t.Fatalf("found = %t, want %t", ok, tc.want)
-			}
-			if ok && (slug == "" || !ready) {
-				t.Fatalf("slug %q ready %t", slug, ready)
-			}
-		})
-	}
-}
-
-func TestFindJanitorWorkspace_RenamedBlueprintKeepsOldWorkspaceName(t *testing.T) {
-	s := newStarterStore(t)
-	ws := s.add("old-filing", "File Janitor — Downloads", "file-janitor", "", nil)
-	before := ws.Name
-	if slug, _, ok := findJanitorWorkspace(s.store); !ok || slug != ws.FolderSlug {
-		t.Fatalf("old blueprint workspace not found: %q %t", slug, ok)
-	}
-	saved, err := s.store.Get(ws.ID)
-	if err != nil || saved.Name != before {
-		t.Fatalf("workspace name changed: %+v %v", saved, err)
-	}
-}
-
-func TestFindJanitorWorkspace_PrefersAReadyWorkspace(t *testing.T) {
-	s := newStarterStore(t)
-	now := time.Now()
-	ready := s.add("ws-ready", "Tidy Downloads", "file-janitor", "", &now)
-	s.add("ws-unfinished", "Tidy Desktop", "file-janitor", "", nil)
-
-	slug, isReady, ok := findJanitorWorkspace(s.store)
-	if !ok || !isReady || slug != ready.FolderSlug {
-		t.Fatalf("got %q ready=%t ok=%t, want the ready workspace %q", slug, isReady, ok, ready.FolderSlug)
-	}
-}
-
-func TestFindJanitorWorkspace_IgnoresATrashedWorkspace(t *testing.T) {
-	s := newStarterStore(t)
-	ws := s.add("ws-1", "Tidy Downloads", "file-janitor", "", nil)
-	ws.Status = workspace.StatusTrashed
-	if err := s.store.Save(ws); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, ok := findJanitorWorkspace(s.store); ok {
-		t.Fatal("a trashed File Janitor workspace still counts")
-	}
-}
-
 // Show your assistant a folder always starts at the chooser: a File Janitor
 // workspace mid-setup no longer turns the card into "Finish setup".
 func TestStarterMissionContext_ShowFolderKeepsItsCardWhateverTheJanitorState(t *testing.T) {
@@ -171,39 +104,6 @@ func TestStarterMissionContext_ShowFolderKeepsItsCardWhateverTheJanitorState(t *
 	}
 	if m := folder(); m.ActionURL != progression.ShowFolderActionURL || m.InProgress {
 		t.Fatalf("ready janitor workspace: %+v", m)
-	}
-}
-
-func TestCompleteShowFolderOnWizardReady(t *testing.T) {
-	s := newStarterStore(t)
-	janitor := s.add("ws-janitor", "Tidy Downloads", "file-janitor", "", nil)
-	email := s.add("ws-email", "Email Ops", "email-ops", "", nil)
-
-	var fires int
-	engine := progression.New(nil,
-		progression.WithGraph(progression.PersonalAssistantGraph()),
-		progression.WithOnComplete(func(q progression.Quest) {
-			if q.ID == progression.ShowFolderQuestID {
-				fires++
-			}
-		}),
-	)
-	b := &ServerBuilder{workspaceFileStore: s.store}
-
-	// Before progression is built the hook is a no-op, never a panic.
-	b.completeShowFolderOnWizardReady(context.Background(), janitor.ID)
-
-	b.progressionEngine = engine
-	b.completeShowFolderOnWizardReady(context.Background(), email.ID)
-	b.completeShowFolderOnWizardReady(context.Background(), "missing")
-	if engine.HasCompleted(progression.ShowFolderQuestID) {
-		t.Fatal("a non-janitor wizard completed Mission 03")
-	}
-
-	b.completeShowFolderOnWizardReady(context.Background(), janitor.ID)
-	b.completeShowFolderOnWizardReady(context.Background(), janitor.ID)
-	if !engine.HasCompleted(progression.ShowFolderQuestID) || fires != 1 {
-		t.Fatalf("completed=%t fires=%d, want completed once", engine.HasCompleted(progression.ShowFolderQuestID), fires)
 	}
 }
 
@@ -344,30 +244,6 @@ func TestCompleteProgressionWiring_ShowFolderReconcile(t *testing.T) {
 			}
 			if _, recorded := mgr.GetProgression().Reconciled[showFolderReconcileKey]; !recorded {
 				t.Fatal("the pass was not persisted")
-			}
-		})
-	}
-}
-
-func TestScanProgression_FileJanitorReady(t *testing.T) {
-	now := time.Now()
-	for _, tc := range []struct {
-		name        string
-		completedAt *time.Time
-		want        bool
-	}{
-		{"unfinished setup", nil, false},
-		{"ready setup", &now, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newStarterStore(t)
-			s.add("ws-1", "Tidy Downloads", "file-janitor", "", tc.completedAt)
-			b := &ServerBuilder{
-				workspaceFileStore: s.store,
-				onboardingMgr:      onboarding.NewManager(filepath.Join(t.TempDir(), "app_state.json")),
-			}
-			if got := b.scanProgression().FileJanitorReady; got != tc.want {
-				t.Fatalf("FileJanitorReady = %t, want %t", got, tc.want)
 			}
 		})
 	}
@@ -553,7 +429,7 @@ func TestScanStarterWorkspaces_CountsProjectsAndCalendarReadiness(t *testing.T) 
 }
 
 // An install that backfilled before the starter missions existed, with a
-// ready File Janitor, sees Mission 03 done after the upgrade: once, silently,
+// linked project folder, sees Mission 03 done after the upgrade: once, silently,
 // and never again.
 func TestCompleteProgressionWiring_GrandfathersAnUpgradedInstallOnce(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "app_state.json")
@@ -566,7 +442,7 @@ func TestCompleteProgressionWiring_GrandfathersAnUpgradedInstallOnce(t *testing.
 	}
 	s := newStarterStore(t)
 	now := time.Now()
-	s.add("ws-janitor", "Tidy Downloads", "file-janitor", "", &now)
+	s.linkWorkspaceFolder(s.add("ws-thesis", "Thesis", "writing-project", "", &now), t.TempDir())
 
 	start := func() (*progression.Engine, *int) {
 		fires := 0
@@ -581,7 +457,7 @@ func TestCompleteProgressionWiring_GrandfathersAnUpgradedInstallOnce(t *testing.
 
 	engine, fires := start()
 	if !engine.HasCompleted(progression.ShowFolderQuestID) {
-		t.Fatal("a ready File Janitor on an upgraded install was not grandfathered")
+		t.Fatal("a linked project folder on an upgraded install was not grandfathered")
 	}
 	if *fires != 0 {
 		t.Fatalf("grandfathering fired %d completions; it must be silent", *fires)
@@ -622,5 +498,33 @@ func TestScanProgression_LegacyFirstDayCompletion(t *testing.T) {
 	}
 	if !engine.HasCompleted(progression.ConnectSourceQuestID) {
 		t.Fatal("the legacy first-day completion did not grandfather Mission 03")
+	}
+}
+
+type fakeCurrentBrief struct {
+	revision *dailybrief.Revision
+	err      error
+	asked    []string
+}
+
+func (f *fakeCurrentBrief) GetCurrent(_ context.Context, workspaceID string) (*dailybrief.Revision, error) {
+	f.asked = append(f.asked, workspaceID)
+	return f.revision, f.err
+}
+
+func TestBriefRevisionExists(t *testing.T) {
+	withBrief := &fakeCurrentBrief{revision: &dailybrief.Revision{ID: "brief-1"}}
+	if !briefRevisionExists(withBrief, "hq-1") || len(withBrief.asked) != 1 || withBrief.asked[0] != "hq-1" {
+		t.Fatalf("an existing brief was not found: asked %v", withBrief.asked)
+	}
+	if briefRevisionExists(&fakeCurrentBrief{err: dailybrief.ErrRevisionNotFound}, "hq-1") {
+		t.Fatal("no revision counted as a brief")
+	}
+	noHQ := &fakeCurrentBrief{revision: &dailybrief.Revision{ID: "brief-1"}}
+	if briefRevisionExists(noHQ, "") || len(noHQ.asked) != 0 {
+		t.Fatal("a missing HQ still read a brief")
+	}
+	if briefRevisionExists(nil, "hq-1") {
+		t.Fatal("a nil reader reported a brief")
 	}
 }

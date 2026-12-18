@@ -516,8 +516,7 @@ type FolderSetupPlan struct {
 	Intent FolderSetupIntent `json:"-"`
 }
 
-// FolderMonitoringOffer names the daily time of an inbox folder's optional
-// watching: the blueprint recipe's, else File Janitor's default ("09:00").
+// FolderMonitoringOffer preserves the shape of saved plans, not a grant.
 type FolderMonitoringOffer struct {
 	Time string `json:"time"`
 }

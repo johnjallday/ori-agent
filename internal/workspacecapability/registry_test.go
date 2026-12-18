@@ -21,10 +21,10 @@ func (s *stubRuntime) CapabilityStatus(string) (Status, error) {
 	return s.status, s.err
 }
 
-func fileJanitorRecord() workspace.InstalledCapability {
+func backupRecord() workspace.InstalledCapability {
 	return workspace.InstalledCapability{
-		ID:          workspace.CapabilityFileJanitor,
-		Version:     FileJanitorDefinitionVersion,
+		ID:          workspace.CapabilityBackupRecovery,
+		Version:     BackupRecoveryDefinitionVersion,
 		InstalledAt: time.Now(),
 		Source:      workspace.InstallSourceInPlace,
 	}
@@ -39,70 +39,8 @@ func mustBuiltinRegistry(t *testing.T) *Registry {
 	return r
 }
 
-func TestBuiltinRegistry_RegistersFileJanitorVersion1(t *testing.T) {
-	r := mustBuiltinRegistry(t)
-
-	def, ok := r.Definition(workspace.CapabilityFileJanitor)
-	if !ok {
-		t.Fatal("file-janitor is not in the compiled allowlist")
-	}
-	if def.Version != 1 {
-		t.Fatalf("definition version = %d, want 1", def.Version)
-	}
-	if def.Display.Name != "Filing" || def.Station.Title != "Filing" {
-		t.Fatalf("display name = %q", def.Display.Name)
-	}
-	if def.Requirements.MaxInstallsPerWorkspace != 1 {
-		t.Fatalf("v1 allows at most one install per workspace, got %d", def.Requirements.MaxInstallsPerWorkspace)
-	}
-	if !def.Requirements.LocalFolderAccess {
-		t.Fatal("File Janitor requires local folder access")
-	}
-	if def.Companion == nil || !def.Companion.ReadOnly {
-		t.Fatalf("companion must be declared read-only: %+v", def.Companion)
-	}
-
-	// The catalog item must be able to state the safety model before install
-	// (FR-18): one folder, metadata-first, approval required, fixed Filed/.
-	highlights := strings.ToLower(strings.Join(def.Display.Highlights, " | "))
-	for _, want := range []string{"one folder", "not file contents", "approval", "filed/"} {
-		if !strings.Contains(highlights, want) {
-			t.Errorf("catalog highlights missing %q: %v", want, def.Display.Highlights)
-		}
-	}
-}
-
-func TestBuiltinRegistry_RetainsLegacyDownloadsAliases(t *testing.T) {
-	def, ok := mustBuiltinRegistry(t).Definition(workspace.CapabilityFileJanitor)
-	if !ok {
-		t.Fatal("file-janitor missing")
-	}
-
-	if !def.API.MatchesPrefix(FileJanitorAPIPrefix) {
-		t.Error("canonical API prefix does not match itself")
-	}
-	if !def.API.MatchesPrefix(LegacyAPIPrefixDownloadsJanitor) {
-		t.Error("legacy downloads-janitor route prefix must keep resolving (FR-133)")
-	}
-	if !def.Setup.MatchesAdapterID(FileJanitorSetupAdapterID) {
-		t.Error("canonical setup adapter does not match itself")
-	}
-	if !def.Setup.MatchesAdapterID(LegacySetupAdapterDownloadsJanitor) {
-		t.Error("legacy downloads_janitor setup adapter must keep resolving (FR-134)")
-	}
-	if !def.Setup.MatchesDirectoryRequirementKey(LegacyDirectoryRequirementKeyDownloadsRoot) {
-		t.Error("legacy downloads-root requirement key must keep resolving (FR-134)")
-	}
-	if def.Setup.MatchesAdapterID("some_other_adapter") {
-		t.Error("an unrelated adapter id must not resolve to File Janitor")
-	}
-	if def.API.MatchesPrefix("") {
-		t.Error("an empty prefix must not match")
-	}
-}
-
 func TestRegistry_RejectsMalformedAndDuplicateDefinitions(t *testing.T) {
-	valid := FileJanitorDefinition()
+	valid := BackupRecoveryDefinition()
 
 	tests := []struct {
 		name string
@@ -171,9 +109,6 @@ func TestRegistry_ResolveFailsClosedForUnknownID(t *testing.T) {
 	if resolved.Definition.Setup.AdapterID != "" {
 		t.Errorf("placeholder definition exposes a setup adapter: %+v", resolved.Definition.Setup)
 	}
-	if resolved.Definition.Companion != nil {
-		t.Errorf("placeholder definition exposes a companion: %+v", resolved.Definition.Companion)
-	}
 	if resolved.Definition.Automation != (AutomationDescriptor{}) {
 		t.Errorf("placeholder definition exposes automation: %+v", resolved.Definition.Automation)
 	}
@@ -191,7 +126,7 @@ func TestRegistry_BindRuntimeRejectsUnknownID(t *testing.T) {
 	if err := r.BindRuntime("totally-made-up", &stubRuntime{}); err == nil {
 		t.Fatal("expected binding a runtime to an unknown id to fail")
 	}
-	if err := r.BindRuntime(workspace.CapabilityFileJanitor, nil); err == nil {
+	if err := r.BindRuntime(workspace.CapabilityBackupRecovery, nil); err == nil {
 		t.Fatal("expected binding a nil runtime to fail")
 	}
 	if r.Has("totally-made-up") {
@@ -240,39 +175,39 @@ func TestDefinition_CarriesNoExecutableReference(t *testing.T) {
 func TestRegistry_ResolveReportsVersionDrift(t *testing.T) {
 	r := mustBuiltinRegistry(t)
 
-	current := r.Resolve(fileJanitorRecord())
+	current := r.Resolve(backupRecord())
 	if !current.Available || current.NeedsMigration {
 		t.Fatalf("a record at the current version must not need migration: %+v", current)
 	}
 
-	older := fileJanitorRecord()
-	older.Version = FileJanitorDefinitionVersion - 1
+	older := backupRecord()
+	older.Version = BackupRecoveryDefinitionVersion - 1
 	if older.Version < 1 {
 		older.Version = 1
 		// At definition version 1 there is no older version to drift from;
 		// simulate the forward case instead.
-		older.Version = FileJanitorDefinitionVersion + 1
+		older.Version = BackupRecoveryDefinitionVersion + 1
 	}
 	drifted := r.Resolve(older)
 	if !drifted.Available {
 		t.Fatal("a version-drifted record must still resolve to its definition")
 	}
 	if !drifted.NeedsMigration {
-		t.Fatalf("expected version drift to be reported: record=%d definition=%d", older.Version, FileJanitorDefinitionVersion)
+		t.Fatalf("expected version drift to be reported: record=%d definition=%d", older.Version, BackupRecoveryDefinitionVersion)
 	}
 }
 
 func TestRegistry_ResolveNormalizesID(t *testing.T) {
 	r := mustBuiltinRegistry(t)
 
-	record := fileJanitorRecord()
-	record.ID = "  FILE-JANITOR  "
+	record := backupRecord()
+	record.ID = "  BACKUP-RECOVERY  "
 
 	resolved := r.Resolve(record)
 	if !resolved.Available {
 		t.Fatalf("a differently-cased id must resolve: %+v", resolved)
 	}
-	if resolved.Record.ID != workspace.CapabilityFileJanitor {
+	if resolved.Record.ID != workspace.CapabilityBackupRecovery {
 		t.Fatalf("record id not normalized: %q", resolved.Record.ID)
 	}
 }
@@ -290,11 +225,11 @@ func TestRegistry_ResolveEmptyIDIsUnavailable(t *testing.T) {
 func TestRegistry_StatusUsesBoundRuntime(t *testing.T) {
 	r := mustBuiltinRegistry(t)
 	runtime := &stubRuntime{status: Status{State: StatusWatching, Detail: "Watching", Configured: true}}
-	if err := r.BindRuntime(workspace.CapabilityFileJanitor, runtime); err != nil {
+	if err := r.BindRuntime(workspace.CapabilityBackupRecovery, runtime); err != nil {
 		t.Fatalf("BindRuntime: %v", err)
 	}
 
-	status, resolved, err := r.Status(fileJanitorRecord(), "ws-1")
+	status, resolved, err := r.Status(backupRecord(), "ws-1")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -315,7 +250,7 @@ func TestRegistry_StatusUsesBoundRuntime(t *testing.T) {
 func TestRegistry_StatusIsUnavailableWithoutRuntime(t *testing.T) {
 	r := mustBuiltinRegistry(t)
 
-	status, resolved, err := r.Status(fileJanitorRecord(), "ws-1")
+	status, resolved, err := r.Status(backupRecord(), "ws-1")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -337,11 +272,11 @@ func TestRegistry_StatusIsUnavailableWithoutRuntime(t *testing.T) {
 func TestRegistry_StatusSurvivesRuntimeFailure(t *testing.T) {
 	r := mustBuiltinRegistry(t)
 	failure := errors.New("managed folder unavailable")
-	if err := r.BindRuntime(workspace.CapabilityFileJanitor, &stubRuntime{err: failure}); err != nil {
+	if err := r.BindRuntime(workspace.CapabilityBackupRecovery, &stubRuntime{err: failure}); err != nil {
 		t.Fatalf("BindRuntime: %v", err)
 	}
 
-	status, _, err := r.Status(fileJanitorRecord(), "ws-1")
+	status, _, err := r.Status(backupRecord(), "ws-1")
 	if !errors.Is(err, failure) {
 		t.Fatalf("expected the underlying error to surface, got %v", err)
 	}
@@ -357,7 +292,7 @@ func TestRegistry_ResolveAllKeepsUnknownRecordsVisible(t *testing.T) {
 	r := mustBuiltinRegistry(t)
 
 	resolved := r.ResolveAll([]workspace.InstalledCapability{
-		fileJanitorRecord(),
+		backupRecord(),
 		{ID: "future-capability", Version: 1, InstalledAt: time.Now(), Source: "blueprint"},
 	})
 
@@ -375,28 +310,24 @@ func TestRegistry_ResolveAllKeepsUnknownRecordsVisible(t *testing.T) {
 func TestDefinitionClone_IsIndependent(t *testing.T) {
 	r := mustBuiltinRegistry(t)
 
-	first, _ := r.Definition(workspace.CapabilityFileJanitor)
+	first, _ := r.Definition(workspace.CapabilityBackupRecovery)
 	first.Display.Name = "mutated"
 	first.Display.Highlights[0] = "mutated"
 	first.Console.Tabs[0] = "mutated"
-	first.Companion.DefaultDisplayName = "mutated"
 
-	second, _ := r.Definition(workspace.CapabilityFileJanitor)
-	if second.Display.Name != "Filing" {
+	second, _ := r.Definition(workspace.CapabilityBackupRecovery)
+	if second.Display.Name != "Backup & Recovery" {
 		t.Fatalf("registry definition was mutated through a returned copy: %q", second.Display.Name)
 	}
 	if second.Display.Highlights[0] == "mutated" || second.Console.Tabs[0] == "mutated" {
 		t.Fatal("returned slices share backing storage with the registry")
 	}
-	if second.Companion.DefaultDisplayName == "mutated" {
-		t.Fatal("returned companion pointer is shared with the registry")
-	}
 }
 
 func TestConsoleDescriptor_HasTabValidatesDeepLinkValues(t *testing.T) {
-	def, _ := mustBuiltinRegistry(t).Definition(workspace.CapabilityFileJanitor)
+	def, _ := mustBuiltinRegistry(t).Definition(workspace.CapabilityBackupRecovery)
 
-	for _, tab := range []string{"review", "History", "  settings  "} {
+	for _, tab := range []string{"overview", "History", "  settings  "} {
 		if !def.Console.HasTab(tab) {
 			t.Errorf("expected %q to be an allowed tab", tab)
 		}

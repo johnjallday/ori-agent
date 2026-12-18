@@ -16,8 +16,7 @@ const source = () => ({
       session_id: 'session',
       agent_instance_id: 'lead',
       messages: [{ message_id: 'message', revision: 1 }]
-    },
-    review: { state: 'ready', root_id: 'root', batch_id: 'current' }
+    }
   }
 });
 function setup(t, search) {
@@ -50,10 +49,6 @@ function setup(t, search) {
   command.page = { workspaceId: 'ws', workspaceSlug: 'desk', tasks: [] };
   command.active = true;
   command.render = () => {};
-  command.openUpdateReview = async () => {
-    opened.push('review');
-    return true;
-  };
   command.openUpdateMessage = async (_trigger, expected) => {
     opened.push(expected);
     return true;
@@ -108,11 +103,11 @@ test('arrival consumes once, preserves mode/hash/history and passes exact identi
   assert.equal(f.opened.length, 1);
 });
 
-test('Review arrival opens only current Review, never the message drawer', async t => {
+test('Retired review arrival opens nothing', async t => {
   const f = setup(t, reviewQuery);
   await f.command.consumeUpdateArrival();
-  assert.deepEqual(f.opened, ['review']);
-  assert.equal(f.reads(), 1);
+  assert.deepEqual(f.opened, []);
+  assert.equal(f.reads(), 0);
 });
 
 test('foreign or malformed arrival never queries its supplied workspace', async t => {
@@ -136,7 +131,7 @@ test('changed saved destination is honest unavailability, not another conversati
 });
 
 test('leaving during a canonical read cannot open the old arrival in a different workspace', async t => {
-  const f = setup(t, reviewQuery);
+  const f = setup(t, welcomeQuery);
   let resolve;
   workspaceUpdates.refresh = () =>
     new Promise(done => {

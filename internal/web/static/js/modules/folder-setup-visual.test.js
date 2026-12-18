@@ -582,20 +582,20 @@ test('requirement identity, purpose and source are literal inert text with stabl
   assert.equal(container.hidden, true);
 });
 
-// An inbox folder's plan: File Janitor is built in and its first batch calls
+// A generic built-in recipe calls
 // no model, so nothing is downloaded and nothing waits on a model.
 const inboxPlan = {
   visual: {
     entity: { kind: 'workspace', name: 'Downloads', operation: 'create' },
     placement: 'standalone',
     requirements_checked: true,
-    builtin: 'File Janitor',
+    builtin: 'Example Inbox',
     model: { state: 'not_needed' }
   },
-  hire: { mode: 'create', agent_name: 'File Curator', role_label: 'specialist', model: '' },
+  hire: { mode: 'create', agent_name: 'Folder Manager', role_label: 'specialist', model: '' },
   lines: [
-    { kind: 'agents', name: 'Hire File Curator' },
-    { kind: 'workspace', name: 'A File Janitor workspace named Downloads' },
+    { kind: 'agents', name: 'Hire Folder Manager' },
+    { kind: 'workspace', name: 'An Example Inbox workspace named Downloads' },
     {
       kind: 'folder',
       name: 'Linked where it is',
@@ -603,14 +603,14 @@ const inboxPlan = {
     },
     {
       kind: 'task',
-      name: 'A first look: a metadata-only scan that proposes the first filing batch'
+      name: 'No first ticket'
     }
   ]
 };
 
 test('a built-in recipe says why nothing is downloaded and that no model is needed', () => {
   const view = requirementsView({ plan: inboxPlan });
-  assert.equal(view.summary, 'Nothing to download: File Janitor is built into Ori');
+  assert.equal(view.summary, 'Nothing to download: Example Inbox is built into Ori');
   assert.equal(view.rows.length, 0);
   assert.equal(view.model.state, 'not_needed');
   assert.equal(view.model.status, 'Not needed for setup');
@@ -619,7 +619,7 @@ test('a built-in recipe says why nothing is downloaded and that no model is need
   renderRequirements(container, { plan: inboxPlan });
   assert.equal(container.hidden, false);
   const texts = nodes(container).map(node => node.textContent);
-  assert.ok(texts.includes('Nothing to download: File Janitor is built into Ori'));
+  assert.ok(texts.includes('Nothing to download: Example Inbox is built into Ori'));
   assert.ok(texts.includes('Model'));
   assert.ok(!texts.some(text => /Ori plugins are separate/.test(text)));
   // A built-in name never stands beside a plugin to download or unchecked rows.
@@ -631,13 +631,13 @@ test('a built-in recipe says why nothing is downloaded and that no model is need
   );
 });
 
-test('an inbox hire is a File Janitor workspace with no parent and no model to wait on', () => {
+test('a built-in recipe is an Example Inbox workspace with no parent and no model to wait on', () => {
   const view = visualView({ offer: { subject: { name: 'Downloads' }, plan: inboxPlan } });
-  assert.equal(view.entity.label, 'File Janitor workspace');
+  assert.equal(view.entity.label, 'Example Inbox workspace');
   assert.equal(view.entity.status, 'Proposed · new');
   assert.equal(view.parent, 'Separate workspace · no parent Base');
   assert.equal(view.agent.status, 'Needs hiring');
-  assert.equal(view.agent.name, 'File Curator');
+  assert.equal(view.agent.name, 'Folder Manager');
   const container = documentFixture().createElement('div');
   renderDiagram(
     container,
@@ -645,7 +645,7 @@ test('an inbox hire is a File Janitor workspace with no parent and no model to w
     { artwork: null }
   );
   const texts = nodes(container).map(node => node.textContent);
-  assert.ok(texts.includes('File Janitor workspace'));
+  assert.ok(texts.includes('Example Inbox workspace'));
   assert.ok(texts.includes('specialist · No model needed for setup'));
   // Before you start never claims model tokens for a scan that calls no model.
   const effects = globalThis.OriFolderSetupVisual.reviewConsequences(inboxPlan);

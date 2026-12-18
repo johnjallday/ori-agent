@@ -32,8 +32,7 @@ const (
 
 	// HandoffPlace and HandoffFiling are what a linked plan's main button does
 	// instead of Set it up.
-	HandoffPlace  = "place"
-	HandoffFiling = "filing"
+	HandoffPlace = "place"
 )
 
 // manyProjects says the fed path would offer a group or a Home here, and the
@@ -51,7 +50,7 @@ func manyProjects(facts foldermap.Facts) bool {
 func linkedCandidates(candidates []folderlook.Candidate, facts foldermap.Facts, ready folderlook.Readiness, policy folderlook.RootPolicy) []folderlook.Candidate {
 	out := withoutHomeProviders(candidates)
 	if policy == folderlook.RootOrdinary && facts.Dump {
-		return slices.DeleteFunc(out, func(c folderlook.Candidate) bool { return c.Kind != folderlook.KindFileCurator })
+		return nil
 	}
 	if policy != folderlook.RootOrdinary || !manyProjects(facts) {
 		return out
@@ -242,23 +241,16 @@ func becomePlanLine(rec Record) personalassistant.FolderPlanLine {
 // chose: the become press, the hire card for a place of its own, Filing's
 // review for Filing alone, else Set it up ("").
 func linkedHandoff(steps []folderlook.Step) string {
-	chosen, filing := 0, 0
 	for _, step := range steps {
 		if !step.Chosen {
 			continue
 		}
-		chosen++
 		switch step.Kind {
 		case StepBecome:
 			return HandoffBecome
 		case StepPlace:
 			return HandoffPlace
-		case folderlook.StepFileCurator:
-			filing++
 		}
-	}
-	if chosen > 0 && filing == chosen {
-		return HandoffFiling
 	}
 	return ""
 }

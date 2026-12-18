@@ -42,7 +42,7 @@ func (s *TodayService) unfinishedBuildItem(ctx context.Context, userID string, o
 // bounded, canonical reads used by the legacy fields. Offer cards keep their
 // independent controllers; their items here are placement signals, not a
 // second copy of their buttons or a permission to perform their operations.
-func (s *TodayService) buildTodaySections(ctx context.Context, userID string, relationship *Projection, hq *workspace.Workspace, hqRoute string, recent []FolderOffer, janitorRows []JanitorResult, now time.Time, out *TodayProjection) {
+func (s *TodayService) buildTodaySections(ctx context.Context, userID string, relationship *Projection, hq *workspace.Workspace, hqRoute string, recent []FolderOffer, now time.Time, out *TodayProjection) {
 	working := []TodayItem{{ID: hq.ID, Kind: "hq_status", Title: hq.Name,
 		Detail: hqBriefSchedule(relationship), Route: hqRoute}}
 	needs := make([]TodayItem, 0)
@@ -143,12 +143,6 @@ func (s *TodayService) buildTodaySections(ctx context.Context, userID string, re
 		needs = append(needs, agentNeeds...)
 		working = append(working, agentWorking...)
 		folderResults = append(folderResults, agentDone...)
-	}
-	for _, row := range janitorRows {
-		if item, ok := janitorTodayItem(row, now); ok {
-			working = append(working, TodayItem{ID: item.ID, Kind: "janitor_work", Title: item.Attribution,
-				Detail: item.Title, Route: item.Route})
-		}
 	}
 	if out.Studio != nil {
 		if strings.HasPrefix(out.Studio.Route, "/workspaces/") && !strings.HasPrefix(out.Studio.Route, "//") {

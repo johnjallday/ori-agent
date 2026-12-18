@@ -24,7 +24,7 @@ func (s *FolderDigestService) RecordInboxPlacementOutcome(ctx context.Context, o
 		if outcome.Blueprint != "" || outcome.FirstLook != nil {
 			return ErrFolderWorkspaceRefused
 		}
-	} else if outcome.Blueprint != "file-janitor" || outcome.FirstLook == nil || outcome.FirstLook.Started || outcome.FirstLook.TaskID != "" || outcome.FirstLook.At.IsZero() || outcome.FirstLook.Batch == nil || outcome.FirstLook.Batch.validate() != nil || outcome.FirstLook.Batch.Outcome == FolderFirstBatchFailed {
+	} else {
 		return ErrFolderWorkspaceRefused
 	}
 	matches := func(offer *FolderOffer) bool {

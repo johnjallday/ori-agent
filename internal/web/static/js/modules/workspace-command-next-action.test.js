@@ -8,98 +8,8 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 function view(tasks, extra = {}) {
   const result = new WorkspaceCommandView(null);
   result.page = { workspaceId: 'w', workspaceSlug: 'desk', tasks, ...extra };
-  result.janitorActionState = () =>
-    extra.janitorState || {
-      workspaceId: 'w',
-      applies: false,
-      status: { state: 'not_applicable' }
-    };
   return result;
 }
-const reviewState = () => ({
-  workspaceId: 'w',
-  generation: 1,
-  applies: true,
-  configured: true,
-  readiness: 'ready',
-  status: { state: 'ready' },
-  batch: { state: 'ready' },
-  history: { state: 'ready' },
-  pendingCount: 4,
-  rootId: 'root',
-  batchId: 'batch',
-  mode: 'manual'
-});
-
-test('the map handoff waits for the overlay to close and marks each prepared batch once', t => {
-  let reducedMotion = false;
-  globalThis.window = { location: { search: '' }, matchMedia: () => ({ matches: reducedMotion }) };
-  t.after(() => delete globalThis.window);
-  const command = view([]);
-  command.viewMode = 'map';
-  const classes = [];
-  const node = { classList: { add: name => classes.push(name) } };
-  command.container = { querySelector: () => node };
-  const preview = { id: 'new', rootId: 'root', batchId: 'batch', consoleOpen: true };
-  let action = {};
-  command.janitorActionState = () => ({ workspaceId: 'w', firstPreview: action.filingPreview });
-  command.markFilingPreviewHandoff();
-  action = { filingPreview: preview };
-  command.markFilingPreviewHandoff();
-  assert.deepEqual(classes, [], 'no hydration or animation behind the console');
-  preview.consoleOpen = false;
-  command.markFilingPreviewHandoff();
-  command.markFilingPreviewHandoff();
-  preview.consoleOpen = true;
-  command.markFilingPreviewHandoff();
-  preview.consoleOpen = false;
-  command.markFilingPreviewHandoff();
-  assert.deepEqual(classes, ['is-preview-handoff']);
-  reducedMotion = true;
-  preview.batchId = 'second';
-  command.markFilingPreviewHandoff();
-  reducedMotion = false;
-  command.markFilingPreviewHandoff();
-  assert.equal(classes.length, 1, 'reduced motion suppresses rather than postpones the effect');
-});
-
-test('console subscription is identity scoped, deduplicated and disposable', () => {
-  const snapshot = reviewState();
-  const command = view([]);
-  command.janitorActionState = () => snapshot;
-  command.active = true;
-  command.viewMode = 'details';
-  let listener;
-  let subscriptions = 0;
-  let removals = 0;
-  let renders = 0;
-  const controller = {
-    stationState: () => snapshot,
-    subscribe: fn => {
-      listener = fn;
-      subscriptions++;
-      return () => removals++;
-    }
-  };
-  globalThis.window = { location: { search: '' }, FileJanitorConsole: controller };
-  command.render = () => renders++;
-  command.ensureFilingSubscription();
-  command.ensureFilingSubscription();
-  assert.equal(subscriptions, 1);
-  snapshot.pendingCount++;
-  listener({ workspaceId: 'other' });
-  assert.equal(renders, 0);
-  listener({ workspaceId: 'w' });
-  listener({ workspaceId: 'w' });
-  assert.equal(renders, 1);
-  command.disposeCommandSubscriptions();
-  snapshot.pendingCount++;
-  listener({ workspaceId: 'w' });
-  assert.equal(renders, 1);
-  assert.equal(removals, 1);
-  delete globalThis.window;
-});
-
 test('idle readiness is separate from queued work and missing roles', () => {
   const command = view([]);
   assert.equal(
@@ -132,34 +42,23 @@ for (const kind of ['station', 'detachment']) {
         }
       })
     };
-    let listener;
-    const snapshot = reviewState();
-    globalThis.window = {
-      location: { search: '' },
-      FileJanitorConsole: {
-        stationState: () => snapshot,
-        subscribe: fn => {
-          listener = fn;
-          return () => {};
-        }
-      }
-    };
     try {
-      const command = view([], { janitorState: snapshot });
+      globalThis.window = { location: { search: '' } };
+      const snapshot = { pendingCount: 0 };
+      const command = view([]);
       command.active = true;
       command.viewMode = 'map';
       command.publishWorkspaceViewMode = () => {};
       command.container = {
         querySelector: () => assert.fail('dragged DOM cannot be read or replaced')
       };
-      command.ensureFilingSubscription();
       if (kind === 'station') command._stationDragActive = true;
       else {
         command.ensureDetachmentHost();
         handlers.pointerdown();
       }
       snapshot.pendingCount = 5;
-      listener({ workspaceId: 'w' });
+      command.render();
       assert.equal(command._renderDeferredByDrag, true);
       let painted = '';
       command.render = () => {

@@ -11,14 +11,14 @@ import (
 // (metadataCacheCopy detaches Messages/Tasks before cloning). A capability
 // install therefore survives a rename only because it stays in that lean copy.
 // If someone later trims more fields out of the metadata cache, this test fails
-// rather than silently uninstalling File Janitor on rename (PRD FR-144).
+// rather than silently uninstalling Backup & Recovery on rename (PRD FR-144).
 //
 // Both branches are covered: the display-name-only rename (which writes the
 // cache copy directly and has no follow-up portable resync) and the
 // slug-changing rename (which moves the folder first).
 func TestRenameWithSlug_PreservesInstalledCapabilities(t *testing.T) {
 	install := InstalledCapability{
-		ID:          CapabilityFileJanitor,
+		ID:          CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Now(),
 		Source:      InstallSourceInPlace,
@@ -60,7 +60,7 @@ func TestRenameWithSlug_PreservesInstalledCapabilities(t *testing.T) {
 			if got.FolderSlug != tc.wantSlug {
 				t.Fatalf("slug = %q, want %q", got.FolderSlug, tc.wantSlug)
 			}
-			if !got.HasInstalledCapability(CapabilityFileJanitor) {
+			if !got.HasInstalledCapability(CapabilityBackupRecovery) {
 				t.Fatalf("capability install lost by rename: %+v", got.GetInstalledCapabilities())
 			}
 		})
@@ -81,7 +81,7 @@ func TestRebindExistingFolder_PreservesInstalledCapabilitiesFromDisk(t *testing.
 
 	ws := newTestWorkspace("ws-rebind-capability", "Inbox")
 	if _, err := ws.AddInstalledCapability(InstalledCapability{
-		ID:          CapabilityFileJanitor,
+		ID:          CapabilityBackupRecovery,
 		Version:     1,
 		InstalledAt: time.Now(),
 		Source:      InstallSourceLegacyMigration,
@@ -103,7 +103,7 @@ func TestRebindExistingFolder_PreservesInstalledCapabilitiesFromDisk(t *testing.
 	if err != nil {
 		t.Fatalf("Get after rebind: %v", err)
 	}
-	installed, ok := got.GetInstalledCapability(CapabilityFileJanitor)
+	installed, ok := got.GetInstalledCapability(CapabilityBackupRecovery)
 	if !ok {
 		t.Fatalf("capability install erased by rebind: %+v", got.GetInstalledCapabilities())
 	}

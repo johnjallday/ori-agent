@@ -27,7 +27,12 @@ func TestOptionalRetiredStepDoesNotBlockReadyGoal(t *testing.T) {
 	if blocked := checkGoalSetup(t.Context(), ws, reader); blocked != nil || reader.calls != 1 {
 		t.Fatalf("optional step blocked ready goal: %v", blocked)
 	}
-	wizard.Steps[1].Required = true
+	wizard.Steps = wizard.Steps[1:]
+	wizard.Steps[0].Adapter = " Downloads_Janitor "
+	if blocked := checkGoalSetup(t.Context(), ws, nil); blocked != nil {
+		t.Fatalf("optional-only wizard stranded goal: %v", blocked)
+	}
+	wizard.Steps[0].Required = true
 	if blocked := checkGoalSetup(t.Context(), ws, reader); blocked == nil {
 		t.Fatal("required step bypassed")
 	}

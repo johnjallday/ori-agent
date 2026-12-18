@@ -52,7 +52,7 @@ import {
 } from './folder-proposal-store.js';
 import { briefModeView, briefSend } from './personal-assistant-brief-mode.js';
 import { decorateEntryReplies } from './personal-assistant-entry-replies.js';
-import { organizationDirections } from './personal-assistant-filing.js';
+import { organizationDirections } from './organization-directions.js';
 
 // Capture before Command consumes its one-shot update intent. Drawer restoration
 // must not race that consumption and open chat on a Review-only arrival.

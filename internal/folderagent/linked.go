@@ -347,9 +347,6 @@ func (rec *Record) steps(facts foldermap.Facts, candidates []folderlook.Candidat
 		}
 		return steps
 	}
-	if rec.AsksWhere {
-		steps = slices.DeleteFunc(steps, func(step folderlook.Step) bool { return step.Kind == folderlook.StepFileCurator })
-	}
 	return linkedSteps(rec, facts, steps)
 }
 

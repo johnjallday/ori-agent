@@ -318,7 +318,7 @@ func TestResetAdmissionStreamAfterFenceGetsResetPending(t *testing.T) {
 	}
 }
 
-func TestResetAdmissionReviewedJanitorEndpointsStopBeforeAuthorityReadsOrWrites(t *testing.T) {
+func TestResetAdmissionManagerReviewStopsBeforeAuthorityReadsOrWrites(t *testing.T) {
 	g := &resetstate.WorkGate{}
 	requireResetNoError(t, g.TryFence(t.Context()))
 	s := &Server{resetWork: g}
@@ -326,23 +326,8 @@ func TestResetAdmissionReviewedJanitorEndpointsStopBeforeAuthorityReadsOrWrites(
 		t.Fatal("fenced preparation reached authority/service callbacks")
 	}))
 	for _, route := range []struct{ method, path string }{
-		{http.MethodGet, "/api/workspaces/ws-1/file-janitor/setup-review"},
-		{http.MethodGet, "/api/workspaces/ws-1/file-janitor/batches/batch-1/draft"},
-		{http.MethodPost, "/api/workspaces/ws-1/file-janitor/batches/batch-1/draft"},
-		{http.MethodGet, "/api/workspaces/ws-1/downloads-janitor/batches/batch-1/draft"},
-		{http.MethodPost, "/api/workspaces/ws-1/downloads-janitor/batches/batch-1/draft"},
-		{http.MethodGet, "/api/workspaces/ws-1/file-janitor/batches/latest/groups"},
-		{http.MethodGet, "/api/workspaces/ws-1/downloads-janitor/batches/latest/groups"},
-		{http.MethodGet, "/api/workspaces/ws-1/file-janitor/batches/batch-1/groups/group-1/members"},
-		{http.MethodGet, "/api/workspaces/ws-1/downloads-janitor/batches/batch-1/groups/group-1/members"},
-		{http.MethodPost, "/api/workspaces/ws-1/file-janitor/prepare-review"},
-		{http.MethodPost, "/api/workspaces/ws-1/downloads-janitor/prepare-review"},
-		{http.MethodPost, "/api/workspaces/ws-1/file-janitor/stop-preparation"},
 		{http.MethodPost, "/api/workspaces/build-sessions/build-1/manager-review"},
 		{http.MethodPost, "/api/workspaces/build-sessions/build-1/manager-confirm"},
-		{http.MethodPost, "/api/workspaces/build-sessions/build-1/janitor-review"},
-		{http.MethodPost, "/api/workspaces/build-sessions/build-1/janitor-prepare"},
-		{http.MethodPost, "/api/workspaces/build-sessions/build-1/janitor-defer"},
 	} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(route.method, route.path, nil))

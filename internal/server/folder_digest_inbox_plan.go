@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 
-	"github.com/johnjallday/ori-agent/internal/assistantsetup"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/foldersetup"
@@ -35,61 +32,8 @@ type folderManagerPlanner interface {
 	SavedAgentModel(name string) (provider, model string, found bool)
 }
 
-// Only previously accepted setups use the grant and scan collaborators.
-type inboxTeam interface {
-	CreateReviewedFileJanitor(ctx context.Context, request sessionhttp.ReviewedTemplateCreationRequest) (sessionhttp.ReviewedTemplateCreationResult, error)
-	SavedAgentModel(name string) (provider, model string, found bool)
-}
-
-// inboxJanitor is the slice of File Janitor an inbox setup needs: the root and
-// ownership checks, the grant, the manual-scan decision and the first batch.
-type inboxJanitor interface {
-	FolderOwner(root string) (*filejanitor.RootOwner, bool)
-	ReviewSelectedSetup(workspaceID, path string, recipes []workspace.AutomationRecipe) (filejanitor.SelectedSetupReview, error)
-	ConfirmSetup(req filejanitor.SetupRequest) (filejanitor.Status, error)
-	Status(workspaceID string) (filejanitor.Status, error)
-	RecordManualSetupDecision(workspaceID, rootID string, reviewedAt time.Time) (filejanitor.Status, error)
-	ScanOperationReceipt(workspaceID, operationID string) (filejanitor.ScanOperationReceipt, bool, error)
-	ListBatches(workspaceID string) ([]filejanitor.JanitorBatch, error)
-}
-
-// inboxReviewer reads the monitoring terms and prepares the first review: the
-// assisted-setup adapter's own preparation step, with the monitoring choice
-// made by the card.
-type inboxReviewer interface {
-	ReviewMonitoring(ctx context.Context, ownerUserID, workspaceID string) (assistantsetup.MonitoringFacts, error)
-	prepareFirstReview(ctx context.Context, request assistantsetup.PrepareReviewRequest, monitoring bool) (assistantsetup.PrepareReviewResult, error)
-}
-
-// inboxCollaborators are resolved at call time: the session handler, File
-// Janitor and the workspace store are wired in later phases than the folder
-// digest. Tests supply fakes through folderSetupHost.inbox.
-type inboxCollaborators struct {
-	team      inboxTeam
-	janitor   inboxJanitor
-	review    inboxReviewer
-	workspace func(id string) (*workspace.Workspace, error)
-}
-
-func (h *folderSetupHost) inboxDeps() (inboxCollaborators, bool) {
-	if h == nil {
-		return inboxCollaborators{}, false
-	}
-	if h.inbox != nil {
-		return *h.inbox, true
-	}
-	b := h.builder
-	if b == nil || b.sessionHandler == nil || b.fileJanitorService == nil || b.workspaceFileStore == nil {
-		return inboxCollaborators{}, false
-	}
-	return inboxCollaborators{
-		team: b.sessionHandler, janitor: b.fileJanitorService, review: b.assistantSetupAdapter(),
-		workspace: b.workspaceFileStore.Get,
-	}, true
-}
-
 // inboxRefused is a plan that cannot be offered because of the folder itself:
-// another workspace already tidies it, or File Janitor refuses the root. The
+// another workspace already owns it, or the root is protected. The
 // card shows the message, and for an owner the page that opens it.
 type inboxRefused struct {
 	reason, message, ownerName, ownerRoute string
@@ -194,7 +138,7 @@ func (h *folderSetupHost) inboxPlan(ctx context.Context, req personalassistant.F
 		return personalassistant.FolderSetupPlan{}, errSetupUnavailable
 	}
 	plan := foldersetup.BuildInboxPlan(foldersetup.InboxFacts{
-		Recipe: row.Builtin.Recipe, RecipeVersion: row.Builtin.Version, BlueprintLabel: row.Blueprint.Label, Intent: intent,
+		Recipe: row.Builtin.Recipe, RecipeVersion: row.Builtin.Version, Intent: intent,
 	})
 	plan.Hire = &personalassistant.FolderHire{
 		Mode: personalassistant.FolderHireCreate, AgentName: role.Name,

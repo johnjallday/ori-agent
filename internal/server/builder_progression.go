@@ -42,7 +42,7 @@ func (b *ServerBuilder) initializeProgression() {
 		// zone: this computer's (quests-this-week FR30).
 		progression.WithClock(b.progressionNow),
 		// The starter missions resolve their card from per-user state read at
-		// status time (focus areas, File Janitor setup, email setup, model).
+		// status time (focus areas, email setup, model).
 		progression.WithMissionContext(b.starterMissionContext),
 		// What each quest pays, for the quest log to display: a first once, a
 		// weekly quest once a week. The amounts live in the economy's own
@@ -336,10 +336,7 @@ func (b *ServerBuilder) completeProgressionWiring() {
 			}
 		})
 	}
-	// Show your assistant a folder (Mission 03): any accepted outcome — a
-	// workspace linked to the folder or a tidy — completes it (FR42). The
-	// File Janitor wizard reaching ready completes it too, via the setup
-	// wizard hook.
+	// Show your assistant a folder: credit the accepted outcome.
 	if b.personalAssistantFolderDigest != nil {
 		if b.personalAssistantToday != nil {
 			b.personalAssistantToday.SetFolderDigestReader(b.personalAssistantFolderDigest)
@@ -553,12 +550,6 @@ func (b *ServerBuilder) scanProgression() progression.Snapshot {
 	// Mission 01: the assistant is already hired.
 	snap.AssistantHired = b.assistantHired()
 
-	// Mission 03: a File Janitor workspace whose setup already reached ready,
-	// the retired Tidy mission's completion, or a workspace that already has
-	// an outside folder as its primary project directory.
-	if _, ready, ok := findJanitorWorkspace(b.starterWorkspaces()); ok {
-		snap.FileJanitorReady = ready
-	}
 	if b.progressionEngine != nil {
 		snap.LegacyTidyCompleted = b.progressionEngine.HasCompleted(progression.TidyDownloadsQuestID)
 	}
@@ -735,4 +726,19 @@ func (b *ServerBuilder) assistantHired() bool {
 	}
 	state, err := b.personalAssistantStore.GetState(context.Background(), userprofile.LocalUserID)
 	return err == nil && state != nil && state.Status.HasOwnedProfile()
+}
+
+// currentBriefReader is the part of dailybrief.Service the backfill reads.
+type currentBriefReader interface {
+	GetCurrent(ctx context.Context, workspaceID string) (*dailybrief.Revision, error)
+}
+
+// briefRevisionExists reports whether HQ already has a Daily Brief revision,
+// the backfill evidence for Mission 04. No HQ means no brief.
+func briefRevisionExists(briefs currentBriefReader, hqWorkspaceID string) bool {
+	if briefs == nil || strings.TrimSpace(hqWorkspaceID) == "" {
+		return false
+	}
+	revision, err := briefs.GetCurrent(context.Background(), hqWorkspaceID)
+	return err == nil && revision != nil
 }

@@ -26,19 +26,18 @@ type ReviewedDocument struct {
 	Truncated     bool                 `json:"truncated,omitempty"`
 }
 type ReviewResult struct {
-	FilingOnly bool                 `json:"filing_only,omitempty"` // display-only: the original content grant was narrowed
-	Revision   int                  `json:"revision"`
-	Decisions  []OrganizingDecision `json:"decisions,omitempty"`
-	ID         string               `json:"id"`
-	Status     string               `json:"status"`
-	Processor  ReviewProcessor      `json:"processor"`
-	Created    time.Time            `json:"created"`
-	Files      []ReviewedDocument   `json:"files"`
-	Read       int                  `json:"read"`
-	Skipped    int                  `json:"skipped"`
-	Remaining  int                  `json:"remaining"`
-	Partial    bool                 `json:"partial"`
-	Groups     []DocumentGroup      `json:"groups,omitempty"`
+	Revision  int                  `json:"revision"`
+	Decisions []OrganizingDecision `json:"decisions,omitempty"`
+	ID        string               `json:"id"`
+	Status    string               `json:"status"`
+	Processor ReviewProcessor      `json:"processor"`
+	Created   time.Time            `json:"created"`
+	Files     []ReviewedDocument   `json:"files"`
+	Read      int                  `json:"read"`
+	Skipped   int                  `json:"skipped"`
+	Remaining int                  `json:"remaining"`
+	Partial   bool                 `json:"partial"`
+	Groups    []DocumentGroup      `json:"groups,omitempty"`
 }
 
 func hasRunningReview(r *Record) bool {
@@ -61,10 +60,6 @@ func (s *Service) latestReview(owner, id string) (*Record, string, error) {
 	return s.currentReview(owner, id, s.organizationAccess)
 }
 
-func (s *Service) latestFilingReview(owner, id string) (*Record, string, error) {
-	return s.currentReview(owner, id, s.savedReviewAccess)
-}
-
 func reviewAuthority(rec *Record, a DocumentsAccess) string {
 	root, _ := rec.Map.Folder("")
 	return documentsRef(rec.OwnerUserID, rec.WorkspaceID, a.Root, root.BranchWitness, a.Lead, a.Binding)
@@ -83,47 +78,21 @@ func (s *Service) currentReview(owner, id string, access func(string, *Record) (
 }
 func (s *Service) OrganizationResults(owner, id string) ([]ReviewResult, error) {
 	rec, auth, err := s.latestReview(owner, id)
-	filingOnly := err != nil
-	if filingOnly {
-		rec, auth, err = s.latestFilingReview(owner, id)
-		if err != nil {
-			return nil, err
-		}
+	if err != nil {
+		return nil, err
 	}
 	root, _ := rec.Map.Folder("")
 	convention, _, err := s.convention(id, conventionMarker(owner, id, root.BranchWitness))
 	if err != nil {
 		return nil, err
 	}
-	var matches map[string]string
-	var station bool
-	if s.deps.StationPlacements != nil {
-		var names []string
-		for _, run := range rec.OrganizationRuns {
-			if run.Authority == auth {
-				for _, f := range run.Result.Files {
-					if !f.Source.Example {
-						names = append(names, f.Source.Path)
-					}
-				}
-			}
-		}
-		matches, station = s.deps.StationPlacements(owner, id, names)
-	}
 	out := []ReviewResult{}
 	for _, run := range rec.OrganizationRuns {
 		if run.Authority == auth {
-			v := s.withFilingStanding(owner, id, run.Result)
-			v.FilingOnly = filingOnly
+			v := run.Result
+			v.Files = append([]ReviewedDocument(nil), v.Files...)
 			for i := range v.Files {
-				if station {
-					v.Files[i].Placement = nil
-					if folder := matches[v.Files[i].Source.Path]; folder != "" && !v.Files[i].Source.Example {
-						v.Files[i].Placement = &PlacementSuggestion{Remembered: true, Destination: folder}
-					}
-				} else {
-					v.Files[i].Placement = placementFor(rec, auth, v.Files[i], convention)
-				}
+				v.Files[i].Placement = placementFor(rec, auth, v.Files[i], convention)
 			}
 			out = append(out, v)
 		}
@@ -302,13 +271,7 @@ func (s *Service) ApproveOrganization(ctx context.Context, owner, id, digest str
 				}
 			}
 			before := r.ReviewBaseline
-			var known map[string]bool
-			if before != nil && s.deps.ReviewActionIdentities != nil {
-				if identities, err := s.deps.ReviewActionIdentities(owner, id, scope.root, before.At); err == nil {
-					known = identities
-				}
-			}
-			result.Decisions = observationChoices(before, &scope.coverage, digest, known)
+			result.Decisions = observationChoices(before, &scope.coverage, digest, map[string]bool{})
 			if before != nil && before.Authority == auth {
 				for _, f := range scope.coverage.Files {
 					if before.Reviewed[f.Ref] {

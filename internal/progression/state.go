@@ -54,9 +54,6 @@ type Snapshot struct {
 	// directory is a folder outside the workspace's own folder: a folder the
 	// user linked, not one a blueprint scaffolded.
 	LinkedProjectWorkspaces int
-	// FileJanitorReady is true when a File Janitor workspace's setup wizard has
-	// reached ready (Tidy your Downloads).
-	FileJanitorReady bool
 	// FolderFirstTaskFinished is true when the first look of any folder the
 	// user showed the assistant has already finished with a result, which
 	// grandfathers See what your assistant found.

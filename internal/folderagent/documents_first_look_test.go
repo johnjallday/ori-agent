@@ -122,13 +122,7 @@ func TestDocumentsFirstLookPreferenceIsSeparateFromStation(t *testing.T) {
 	if err := s.ForgetInterviewPreference(t.Context(), a.Owner, a.WorkspaceID, a.Agent, p.Revision); err != nil || get().Text != "" {
 		t.Fatal("forget", err)
 	}
-	if _, err := s.StationLook(a.Owner, a.WorkspaceID); err != nil {
-		t.Fatal(err)
-	}
 	a.Binding = "replacement"
-	if _, err := s.StationLook(a.Owner, a.WorkspaceID); err == nil {
-		t.Fatal("stale station")
-	}
 	if _, err := s.InterviewPreference(t.Context(), a.Owner, a.WorkspaceID, a.Agent); err == nil {
 		t.Fatal("stale preference")
 	}

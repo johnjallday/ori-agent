@@ -123,18 +123,6 @@ export function linkedLookWords(view) {
   }
 }
 
-/**
- * Whether a linked folder's report recommends Filing: the unbuilt Filing plot
- * follows the reports, not the bare links (PRD 31).
- */
-export function linkedLooksRecommendFiling(views) {
-  return (Array.isArray(views) ? views : []).some(
-    view =>
-      Boolean(view?.link) &&
-      (view.candidates || []).some(candidate => candidate?.kind === 'file_curator')
-  );
-}
-
 /** A count on Downloads is a door into those files, even after the report was read. */
 export function stationOpensLinkedReport(view, answers) {
   return waits(view) || (asksAboutDownloads(view) && answers?.get(view.link)?.count > 0);
@@ -374,8 +362,7 @@ export async function postBecomePlace(
  * is followed in place. A plan that does something other than a setup run
  * does that instead: becoming the folder's place turns this card into the
  * workspace's own report (linked-folder-becomes-place PRD 15), a place of its
- * own opens the existing hire card here (PRD 26), Filing opens Filing's own
- * review through onFiling(link, trigger) (PRD 24). onChange runs after each
+ * own opens the existing hire card here (PRD 26). onChange runs after each
  * action and when a followed run ends. Returns the dialog.
  */
 export function openLinkedReport(

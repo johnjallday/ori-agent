@@ -1,6 +1,6 @@
 # Workspace messages
 
-Home shows unread lead messages. It does not surface capability reviews, ordinary chat notifications, library proposals or ticket attention. The API retains the `review` field for compatibility, with state `not_applicable`. Historical reviews are managed [inside the workspace](../file-curator-guidance.md).
+Home shows unread lead messages. It does not surface capability reviews, ordinary chat notifications, library proposals or ticket attention. The API retains the `review` field for compatibility, with state `not_applicable`.
 
 ## Delivery and authority
 

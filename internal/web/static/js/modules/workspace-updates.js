@@ -1,4 +1,4 @@
-// Shared, bounded read state. Server records own unread/review truth; this
+// Shared, bounded read state. Server records own unread state; this
 // cache is a projection, never a counter or acknowledgement authority.
 export function createWorkspaceUpdates({
   fetchImpl = (...args) => fetch(...args),
@@ -67,13 +67,12 @@ export function createWorkspaceUpdates({
   }
   function accept(id, item, data) {
     if (!data || data.workspace_id !== id || !data.welcome?.state) return false;
-    // Failure of one source does not erase a previously verified observation.
-    // Its qualification is explicit; it can never authorize navigation/seen.
-    data = { ...data, review: data.review || { state: 'unavailable' } };
-    for (const source of ['welcome', 'review']) {
-      if (data[source].state === 'unavailable' && item.view.data?.[source]) {
-        data[source] = { ...item.view.data[source], state: 'unavailable', stale: true };
-      }
+    // A failed read can display a last-known count, never authorize navigation/seen.
+    if (data.welcome.state === 'unavailable' && item.view.data?.welcome) {
+      data = {
+        ...data,
+        welcome: { ...item.view.data.welcome, state: 'unavailable', stale: true }
+      };
     }
     publish(id, item, { state: 'ready', data, stale: false });
     return true;
@@ -175,10 +174,7 @@ export function createWorkspaceUpdates({
             : !data.next_after) &&
           data.items.every(
             item =>
-              typeof item?.workspace_id === 'string' &&
-              item.workspace_id &&
-              item.welcome?.state &&
-              item.review?.state
+              typeof item?.workspace_id === 'string' && item.workspace_id && item.welcome?.state
           ) &&
           new Set(data.items.map(item => item.workspace_id)).size === data.items.length;
         if (!response.ok || !valid) {
@@ -354,9 +350,8 @@ export function createWorkspaceUpdates({
 export const workspaceUpdates = createWorkspaceUpdates();
 
 // A mounted workspace shares one canonical summary watcher with its presenters.
-// Existing console notifications cover preparation/manual scans/decisions/apply/
-// undo. They are hints only. The slow active-workspace read also catches automatic
-// scans or lost hints; it is not whole-tree polling or an execution callback.
+// A slow active-workspace read also recovers lost hints; it is not whole-tree
+// polling or an execution callback.
 export function watchWorkspaceUpdates(
   id,
   {
@@ -368,7 +363,6 @@ export function watchWorkspaceUpdates(
   } = {}
 ) {
   let disposed = false;
-  let signature = '';
   const transport = workspaceUpdateHintTransport({
     updates,
     document: doc,
@@ -380,34 +374,6 @@ export function watchWorkspaceUpdates(
   const refresh = () => {
     if (!disposed && doc?.visibilityState !== 'hidden') updates.invalidate(id);
   };
-  const changed = event => {
-    const snapshot = event.detail?.state;
-    const state = snapshot?.actionState;
-    if (
-      snapshot?.workspaceId !== id ||
-      !state ||
-      [state.status?.state, state.batch?.state].includes('loading')
-    )
-      return;
-    const next = JSON.stringify([
-      snapshot.generation,
-      state.status,
-      state.batch,
-      state.applies,
-      state.rootId,
-      state.batchId,
-      state.pendingCount,
-      state.needsReviewCount,
-      state.readiness,
-      state.scanning,
-      state.latestReceipt
-    ]);
-    if (next === signature) return;
-    signature = next;
-    transport.publish(id);
-    refresh();
-  };
-  doc?.addEventListener('ori:file-janitor-changed', changed);
   doc?.addEventListener('visibilitychange', refresh);
   for (const event of ['focus', 'pageshow', 'popstate']) win?.addEventListener(event, refresh);
   const timer = setTimer(refresh, 30000);
@@ -416,7 +382,6 @@ export function watchWorkspaceUpdates(
     disposed = true;
     transport.dispose();
     clearTimer(timer);
-    doc?.removeEventListener('ori:file-janitor-changed', changed);
     doc?.removeEventListener('visibilitychange', refresh);
     for (const event of ['focus', 'pageshow', 'popstate']) win?.removeEventListener(event, refresh);
   };
@@ -506,7 +471,6 @@ export function watchWorkspaceUpdatePage({
   clearTimer = clearInterval
 } = {}) {
   let disposed = false;
-  const signatures = new Map();
   const refresh = changedID => {
     if (!disposed && isActive() && doc?.visibilityState !== 'hidden')
       updates.invalidatePage(changedID);
@@ -517,32 +481,6 @@ export function watchWorkspaceUpdatePage({
     window: win,
     changed: refresh
   });
-  const filingChanged = event => {
-    const snapshot = event.detail?.state;
-    const state = snapshot?.actionState;
-    if (
-      !snapshot?.workspaceId ||
-      !state ||
-      [state.status?.state, state.batch?.state].includes('loading')
-    )
-      return;
-    const signature = JSON.stringify([
-      snapshot.generation,
-      state.status,
-      state.batch,
-      state.rootId,
-      state.batchId,
-      state.pendingCount,
-      state.needsReviewCount,
-      state.latestReceipt
-    ]);
-    if (signatures.get(snapshot.workspaceId) === signature) return;
-    signatures.set(snapshot.workspaceId, signature);
-    if (signatures.size > 100) signatures.delete(signatures.keys().next().value);
-    transport.publish(snapshot.workspaceId);
-    refresh(snapshot.workspaceId);
-  };
-  doc?.addEventListener('ori:file-janitor-changed', filingChanged);
   doc?.addEventListener('visibilitychange', refresh);
   for (const event of ['focus', 'pageshow', 'popstate', 'ori:workspaces-changed'])
     win?.addEventListener(event, refresh);
@@ -552,7 +490,6 @@ export function watchWorkspaceUpdatePage({
     disposed = true;
     clearTimer(timer);
     transport.dispose();
-    doc?.removeEventListener('ori:file-janitor-changed', filingChanged);
     doc?.removeEventListener('visibilitychange', refresh);
     for (const event of ['focus', 'pageshow', 'popstate', 'ori:workspaces-changed'])
       win?.removeEventListener(event, refresh);

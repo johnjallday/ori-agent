@@ -25,16 +25,9 @@
     <button id="managerSetupAction" class="btn btn-primary" type="button" disabled>Set up Manager</button>
     <a class="btn btn-link" href="/">Back to Home</a>
     {{end}}
-    {{if .Extra.HasFilingManagement}}
-    <section class="mt-4" aria-labelledby="managerCapabilitiesTitle">
-      <h2 id="managerCapabilitiesTitle">Capabilities</h2>
-      <div id="workspace-capabilities-list" data-management-only="true" class="ws-capability-list"></div>
-    </section>
-    {{end}}
   </main>
   {{template "modals.tmpl" .}}
   <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-  {{if .Extra.HasFilingManagement}}{{template "workspace-capability-management" .}}{{end}}
   <script type="module" src="/js/modules/workspace-manager-setup.js"></script>
   {{else}}
   <script>
@@ -9697,7 +9690,6 @@
        window.workspaceOverlayCoordinator lazily, when the user opens something,
        never at load time. -->
   {{template "workspace-capability-management" .}}
-  <script defer src="/js/modules/filing-station-build.js"></script>
   <script defer src="/js/modules/backup-recovery-console.js"></script>
   <script defer src="/js/modules/github-proposals.js"></script>
   <!-- The Workshop: named, versioned toolboxes for one agent instance. It
@@ -9828,15 +9820,6 @@
 
 {{define "workspace-capability-management"}}
   <script type="module" src="/js/modules/workspace-overlay-coordinator.js"></script>
-  <script defer src="/js/modules/filing-return-review.js"></script>
-  <script defer src="/js/modules/filing-station-method.js"></script>
-  <script defer src="/js/modules/filing-station-shelves.js"></script>
   <script defer src="/js/modules/workspace-capabilities.js"></script>
-  <script defer src="/js/modules/file-janitor-console.js"></script>
-  <script type="module" src="/js/modules/file-janitor-picture.js"></script>
-  <script type="module" src="/js/modules/filing-folder-choice.js"></script>
-  <script type="module" src="/js/modules/downloads-destination-review.js"></script>
-  <script type="module" src="/js/modules/file-janitor-receipt.js"></script>
-  <script type="module" src="/js/modules/file-janitor-connections.js"></script>
   <script type="module" src="/js/modules/protect-folders-chooser.js"></script>
 {{end}}

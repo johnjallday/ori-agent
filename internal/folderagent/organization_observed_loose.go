@@ -12,11 +12,11 @@ import (
 // This is a hint about the saved look, not a selection or permission to read.
 // Only the owner-facing report gets samples, never the model or a file action.
 type LooseDocumentObservation struct {
-	Pile           *LooseFilePile `json:"pile,omitempty"`
-	Eligible       bool           `json:"eligible,omitempty"`
-	RootModified   time.Time      `json:"root_modified"`
-	Policy         string         `json:"policy"`
-	StationBinding string         `json:"station_binding,omitempty"` // hashed hired anchor/manager at the walk; never a read grant
+	Pile         *LooseFilePile `json:"pile,omitempty"`
+	Eligible     bool           `json:"eligible,omitempty"`
+	RootModified time.Time      `json:"root_modified"`
+	Policy       string         `json:"policy"`
+	LookBinding  string         `json:"station_binding,omitempty"` // hashed hired anchor/manager at the walk; never a read grant
 }
 
 // LooseFilePile is bounded display evidence. Older boolean-only observations
@@ -58,7 +58,7 @@ func (s *Service) observeLooseNames(root string, allowed func(string) bool) (*Lo
 }
 
 func (s *Service) looseDocumentHint(rec *Record) string {
-	access, err := s.savedReviewAccess(rec.OwnerUserID, rec)
+	access, err := s.organizationAccess(rec.OwnerUserID, rec)
 	if err != nil {
 		return "unavailable"
 	}
@@ -71,7 +71,7 @@ func (s *Service) looseDocumentHint(rec *Record) string {
 		return "history"
 	}
 	seen := rec.LooseDocuments
-	if seen == nil || seen.Pile == nil || seen.RootModified.IsZero() || !completeStationMap(rec.Map) {
+	if seen == nil || seen.Pile == nil || seen.RootModified.IsZero() || !completeLookMap(rec.Map) {
 		return "partial"
 	}
 	if !s.currentLooseObservation(rec, access.Root) {

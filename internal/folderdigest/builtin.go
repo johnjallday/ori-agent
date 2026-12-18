@@ -3,8 +3,7 @@ package folderdigest
 // BuiltinSoftwareProject is the recipe identity of the software-project setup.
 const BuiltinSoftwareProject = "software_project"
 
-// BuiltinInboxFolder is the recipe identity of the inbox-folder setup: a File
-// Janitor workspace for a folder that is no project of a kind Ori knows.
+// BuiltinInboxFolder identifies an ordinary Manager hire for a loose-file folder.
 const BuiltinInboxFolder = "inbox_folder"
 
 // BuiltinCapability is a host-owned setup with nothing to install: no

@@ -263,7 +263,7 @@ function assistantProgramPlan() {
   };
 }
 
-function readyDraft(agents, blueprintKey = 'template:downloads-janitor', extra = {}) {
+function readyDraft(agents, blueprintKey = 'template:example-inbox', extra = {}) {
   const draft = Draft.createDraft();
   Draft.setPlanReady(draft, blueprintKey, planResponse(agents, extra));
   return draft;
@@ -756,25 +756,25 @@ test('an ordinary blueprint declares roles from its roster, entry agent first', 
 
 test('a matching name is not advice but can still be explicitly assigned', () => {
   const draft = readyDraft([
-    planAgent('Downloads Curator', {
+    planAgent('Inbox Lead', {
       entry_point: true,
       action: 'reuse',
       role: 'specialist'
     })
   ]);
   Draft.setSavedRosterReady(draft, [
-    { name: 'Downloads Curator', role: 'specialist', model: 'saved-model' }
+    { name: 'Inbox Lead', role: 'specialist', model: 'saved-model' }
   ]);
 
   let view = Draft.derive(draft);
   assert.equal(view.roleRoster.roles[0].state, 'empty');
-  assert.equal(Draft.isActuallyIncluded(draft, 'Downloads Curator'), false);
+  assert.equal(Draft.isActuallyIncluded(draft, 'Inbox Lead'), false);
   assert.deepEqual(view.recommendations, [], 'a name is not evidence of fit');
 
   assert.equal(
-    Draft.setRoleFill(draft, 'downloads-curator', {
+    Draft.setRoleFill(draft, 'inbox-lead', {
       mode: 'assign',
-      name: 'Downloads Curator'
+      name: 'Inbox Lead'
     }),
     true,
     'the role-specific action does not need ambient picker state'
@@ -782,10 +782,10 @@ test('a matching name is not advice but can still be explicitly assigned', () =>
   view = Draft.derive(draft);
   assert.equal(view.roleRoster.roles[0].state, 'filled');
   assert.equal(view.roleRoster.roles[0].source, 'assigned');
-  assert.equal(Draft.isActuallyIncluded(draft, 'Downloads Curator'), true);
+  assert.equal(Draft.isActuallyIncluded(draft, 'Inbox Lead'), true);
   assert.deepEqual(view.recommendations, []);
   assert.deepEqual(view.payload.role_staffing, [
-    { role_id: 'downloads-curator', mode: 'assign', name: 'Downloads Curator' }
+    { role_id: 'inbox-lead', mode: 'assign', name: 'Inbox Lead' }
   ]);
 });
 
@@ -1245,27 +1245,27 @@ test('assistant hire choices are staged, validated, and reset with the blueprint
 
 test('blueprint summary reports count, names, and declared primary (FR15-FR17)', () => {
   const draft = readyDraft([
-    planAgent('Downloads Curator', { entry_point: true, action: 'reuse' }),
+    planAgent('Inbox Lead', { entry_point: true, action: 'reuse' }),
     planAgent('Filing Scout')
   ]);
   const view = Draft.derive(draft);
 
   assert.equal(view.blueprintSummary.count, 2);
-  assert.deepEqual(view.blueprintSummary.names, ['Downloads Curator', 'Filing Scout']);
-  assert.equal(view.blueprintSummary.declaredPrimary, 'Downloads Curator');
+  assert.deepEqual(view.blueprintSummary.names, ['Inbox Lead', 'Filing Scout']);
+  assert.equal(view.blueprintSummary.declaredPrimary, 'Inbox Lead');
 });
 
 test('the declared primary sorts first and every other member is a specialist (FR34, FR35)', () => {
   const draft = readyDraft([
     planAgent('Filing Scout'),
-    planAgent('Downloads Curator', { entry_point: true }),
+    planAgent('Inbox Lead', { entry_point: true }),
     planAgent('Report Writer')
   ]);
   const view = Draft.derive(draft);
 
   assert.deepEqual(
     view.roster.map(entry => entry.name),
-    ['Downloads Curator', 'Filing Scout', 'Report Writer']
+    ['Inbox Lead', 'Filing Scout', 'Report Writer']
   );
   assert.deepEqual(
     view.roster.map(entry => entry.designation),
@@ -1498,10 +1498,10 @@ test('same-blueprint refresh preserves only byte-equivalent setup state', () => 
   Draft.saveSetup(draft, 1, { name: 'Changing Custom' });
   Draft.acceptRecommended(draft, 2);
 
-  Draft.setPlanLoading(draft, 'template:downloads-janitor');
+  Draft.setPlanLoading(draft, 'template:example-inbox');
   Draft.setPlanReady(
     draft,
-    'template:downloads-janitor',
+    'template:example-inbox',
     planResponse([
       planAgent('Stable', { entry_point: true, system_prompt: 'same' }),
       planAgent('Changing', { system_prompt: 'after' })
@@ -1519,7 +1519,7 @@ test('same-blueprint refresh preserves only byte-equivalent setup state', () => 
 test('stale-plan recovery blocks payloads until changed entries are reviewed and confirmed', () => {
   const draft = readyDraft(
     [planAgent('Lead', { entry_point: true, model: 'before' })],
-    'template:downloads-janitor',
+    'template:example-inbox',
     { revision: 'revision-before' }
   );
   Draft.acceptRecommended(draft, 0);
@@ -1527,7 +1527,7 @@ test('stale-plan recovery blocks payloads until changed entries are reviewed and
 
   Draft.setPlanReady(
     draft,
-    'template:downloads-janitor',
+    'template:example-inbox',
     planResponse([planAgent('Lead', { entry_point: true, model: 'after' })], {
       revision: 'revision-after'
     })
@@ -1550,13 +1550,13 @@ test('stale-plan recovery blocks payloads until changed entries are reviewed and
 
 test('a byte-equivalent stale plan keeps setup acknowledgement but still requires confirmation', () => {
   const agent = planAgent('Stable', { entry_point: true, model: 'same' });
-  const draft = readyDraft([agent], 'template:downloads-janitor', {
+  const draft = readyDraft([agent], 'template:example-inbox', {
     revision: 'revision-before'
   });
   Draft.acceptRecommended(draft, 0);
   Draft.setPlanReady(
     draft,
-    'template:downloads-janitor',
+    'template:example-inbox',
     planResponse([agent], {
       revision: 'revision-after'
     })
@@ -1912,7 +1912,7 @@ test('retrying the same blueprint preserves staged customizations', () => {
   const draft = readyDraft([planAgent('Lead', { entry_point: true, action: 'create' })]);
   Draft.stageOverride(draft, 0, { name: 'Renamed Lead' });
 
-  Draft.setPlanLoading(draft, 'template:downloads-janitor');
+  Draft.setPlanLoading(draft, 'template:example-inbox');
   assert.equal(draft.overrides.size, 1, 'a retry of the same blueprint is not a blueprint change');
 });
 

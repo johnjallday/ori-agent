@@ -3546,7 +3546,7 @@ import {
   // Make searchable, Refresh index and Remove from search. The page names the
   // row's workspace and link and nothing else: the host resolves the folder
   // from the workspace's own record and observes it (filesearch ReviewLink).
-  // None of it gives an agent access, hires anyone, starts Filing or sends
+  // None of it gives an agent access, hires anyone or sends
   // anything to a model: it is the local filename index and nothing more.
 
   const FOLDER_POLL_MS = 750;

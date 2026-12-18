@@ -73,8 +73,7 @@ def source_readers(path):
     """Tests that read source directly. These edges do not propagate to importers."""
     # The retired-type audit includes tests under internal/ and cmd/.
     readers = {'internal/agent'}
-    if path in ('internal/web/static/js/modules/personal-hq-knowledge.js',
-                'internal/web/static/js/modules/file-janitor-protection.js'):
+    if path == 'internal/web/static/js/modules/personal-hq-knowledge.js':
         readers.add('internal/personalassistant')
     if (path.startswith(('internal/web/static/js/modules/assistant-program',
                          'internal/workspace/assistant_')) or path in {

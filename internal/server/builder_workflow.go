@@ -16,7 +16,6 @@ import (
 	"github.com/johnjallday/ori-agent/internal/chathttp"
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
@@ -558,7 +557,6 @@ func (b *ServerBuilder) initializeWorkspaceStore() error {
 	}
 
 	b.wireCalendarOpsSetup()
-	b.wireFileJanitor()
 	b.wireBackupRecovery()
 	// Build the compiled capability registry before restoring plugin surfaces:
 	// enabled plugin contributions register owner-aware definitions into this
@@ -728,8 +726,6 @@ func (b *ServerBuilder) initializeTaskExecution() {
 	migrateAgentDefaultToolboxes(b.st, b.skillsManager)
 	migrateWorkspaceToolboxes(b.workspaceStore, migrationSkillSource, newLoadoutResolverAdapter(b.st))
 
-	// The Janitor's mover needs the runtime resolver, which only exists here.
-	b.wireFileJanitorMover()
 	b.taskHandler.SetRuntimeResolver(runtimeResolver)
 	b.taskHandler.SetExecutionScopeResolver(b.runtimeCapabilityService)
 	b.chatHandler.SetRuntimeResolver(runtimeResolver)
@@ -1183,10 +1179,6 @@ func (b *ServerBuilder) initializeTriggerService(opportunityStore workspace.Oppo
 		return
 	}
 	cfg := trigger.ServiceConfig{
-		ManagedScanDomain: filejanitor.LegacyDomainKey,
-		AllowManagedWatch: func(id, path string) bool {
-			return b.fileJanitorService != nil && b.fileJanitorService.CanWatch(id, path)
-		},
 		WorkspaceStore: b.workspaceStore,
 		Source:         source,
 		Opportunities:  opportunityStore,
@@ -1207,9 +1199,6 @@ func (b *ServerBuilder) initializeTriggerService(opportunityStore workspace.Oppo
 	}
 	b.triggerService = svc
 	b.triggerHandler = triggerhttp.NewHandler(svc)
-	// The Janitor's watcher and daily catch-up need the trigger service, so
-	// they are wired here rather than at handler-construction time.
-	b.wireFileJanitorAutomation()
 	b.wireBlueprintReintake()
 	b.wireContinuityTriggers()
 	// Note: b.server.Handlers is rebuilt after this phase, so the handler is

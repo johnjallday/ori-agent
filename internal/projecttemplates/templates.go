@@ -306,10 +306,12 @@ func validateStarterTasks(tasks []StarterTask) error {
 // false, a metadata-only template that contributes name/behavior/tasks/tools
 // but creates no project folder).
 type Template struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
+	// Capture retired declarations before the active catalogs discard them.
+	retiredFiling bool
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Description   string   `json:"description,omitempty"`
+	Tags          []string `json:"tags,omitempty"`
 	// Revision is the SHA-256 of the exact manifest bytes read under the
 	// template-library lock. Policy/variant saves bind to it so an unrelated
 	// concurrent edit cannot be overwritten.
@@ -694,6 +696,12 @@ func newTemplateWithManifest(path string, m manifest, catalog RuntimeCatalog) Te
 		Path:     filepath.Clean(path),
 		Revision: m.revision,
 	}
+	declared := Template{Capabilities: m.Capabilities}
+	var wizard SetupWizard
+	if len(m.SetupWizard) != 0 && json.Unmarshal(m.SetupWizard, &wizard) == nil {
+		declared.SetupWizard = &wizard
+	}
+	t.retiredFiling = declared.UsesFiling()
 	t.Name = strings.TrimSpace(m.Name)
 	if t.Name == "" {
 		t.Name = t.ID
@@ -1019,19 +1027,22 @@ func ListLibraryWithCatalog(dir string, catalog RuntimeCatalog) ([]Template, err
 // UsesFiling also recognizes saved copies under other names, including older
 // starter manifests that predate installed capability records.
 func (t Template) UsesFiling() bool {
+	if t.retiredFiling {
+		return true
+	}
 	switch workspace.NormalizeCapabilityID(t.ID) {
 	case workspace.CapabilityFileJanitor, "downloads-janitor":
 		return true
 	}
 	for _, c := range t.Capabilities {
-		if workspace.NormalizeCapabilityID(c.ID) == workspace.CapabilityFileJanitor {
+		switch workspace.NormalizeCapabilityID(c.ID) {
+		case workspace.CapabilityFileJanitor, "downloads-janitor":
 			return true
 		}
 	}
 	if t.SetupWizard != nil {
 		for _, step := range t.SetupWizard.Steps {
-			switch strings.ToLower(strings.TrimSpace(step.Adapter)) {
-			case "file_janitor", "downloads_janitor":
+			if step.RetiredAdapter() {
 				return true
 			}
 		}

@@ -3,7 +3,7 @@
  *
  * A finished run waits on the map as a parcel until the user looks at it. The
  * map's own result card opens it directly; every OTHER place a result can be
- * seen — a task's result modal, the Daily Brief, the File Janitor console —
+ * seen — a task's result modal, the Daily Brief —
  * calls this, so the parcel does not keep waiting for something already read.
  *
  * It is the sibling of economy-harvest.js and deliberately fire-and-forget: the
@@ -15,10 +15,10 @@
  */
 
 /**
- * Open every waiting parcel for one task, brief, or janitor scan.
+ * Open every waiting parcel for one task or brief.
  *
- * The Daily Brief and the File Janitor console show everything that is
- * waiting, so they leave `refId` out and open every parcel of their kind in the
+ * The Daily Brief shows everything that is
+ * waiting, so it leaves `refId` out and opens every parcel of their kind in the
  * workspace. A task result always names its task.
  *
  * @param {{kind: string, workspaceId: string, refId?: string}} target

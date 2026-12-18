@@ -149,7 +149,7 @@ func TestOutcomes_TheGroupStepSaysItTurnsTheFolderIntoAGroupAndHowManyItCreates(
 
 func TestOutcomes_OnlySurvivingAddOnsSayWhatTheyAdd(t *testing.T) {
 	rec := Record{FolderName: "Loose Files", WorkspaceName: "Loose Files", AgentName: "Loose Files Manager", Candidates: []folderlook.Candidate{
-		{ID: "curator:file", Kind: folderlook.KindFileCurator, Name: "File Curator", Action: folderlook.ActionAdd, Required: true},
+		{ID: "curator:file", Kind: "file_curator", Name: "File Curator", Action: folderlook.ActionAdd, Required: true},
 		{ID: "skill:mix", Kind: folderlook.KindSkill, Name: "Mix Notes", Action: folderlook.ActionAdd},
 		{ID: "plugin:kit", Kind: folderlook.KindPlugin, Name: "Mix Kit", Action: folderlook.ActionAdd},
 	}}
@@ -219,7 +219,7 @@ func TestOutcomes_NoLineThatCreatesInstallsOrHiresHidesBehindTheDetails(t *testi
 	home := func(facts *folderlook.HomeFacts) Record { return homeStageRecord(facts) }
 	curator := Record{FolderName: "Loose Files", WorkspaceName: "Loose Files", AgentName: "Loose Files Manager",
 		Candidates: []folderlook.Candidate{
-			{ID: "curator:file", Kind: folderlook.KindFileCurator, Name: "File Curator", Action: folderlook.ActionAdd, Required: true},
+			{ID: "curator:file", Kind: "file_curator", Name: "File Curator", Action: folderlook.ActionAdd, Required: true},
 			{ID: "plugin:kit", Kind: folderlook.KindPlugin, Name: "Mix Kit", Action: folderlook.ActionAdd, Ranked: true},
 			{ID: "mcp:notes", Kind: folderlook.KindMCP, Name: "Notes Server", Action: folderlook.ActionAdd, Ranked: true},
 		}}

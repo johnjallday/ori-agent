@@ -245,8 +245,7 @@ func (t *Tracker) OpenParcel(ctx context.Context, id string) (Parcel, error) {
 }
 
 // OpenParcelsByRef opens every waiting parcel for one thing the user just saw
-// somewhere else — a task result, the Daily Brief, the File Janitor console
-// (FR40).
+// somewhere else — a task result or the Daily Brief (FR40).
 func (t *Tracker) OpenParcelsByRef(ctx context.Context, kind Kind, workspaceID, refID string) ([]Parcel, error) {
 	if t == nil || t.parcels.Store == nil {
 		return nil, ErrParcelStoreUnavailable

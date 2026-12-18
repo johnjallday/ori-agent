@@ -77,7 +77,7 @@ unreviewed" below for the ordinary store; the opt-in private store keeps its
 stricter rule). Imported workspaces are `imported_inactive`: readable and
 usable by hand, no background routines until the explicit
 `POST /api/workspaces/{id}/continuity/activate {"enable":true,"version":n}`.
-Loops that list workspaces themselves (File Janitor daily catch-up, blueprint
+Loops that list workspaces themselves (blueprint
 reintake) receive only automatically admitted IDs. The trigger service loads
 an imported workspace's definitions when the import completes and starts or
 stops its file watches and webhook tokens when routines are turned on or off
@@ -944,8 +944,8 @@ external dependency, claim, side effect or enqueue:
   well as lister/HTTP boundaries; manual generation is a separate request.
 - Template-setup first-open (`sessionhttp/workspace_template_tasks.go`), before
   stamping the consumed marker, not merely at its downstream manual starter.
-- Trigger startup/watch registration/webhook ingestion/dispatch, File Janitor
-  watcher/daily catch-up and blueprint reintake automation. File watchers must
+- Trigger startup/watch registration/webhook ingestion/dispatch
+  and blueprint reintake automation. File watchers must
   not even open an imported external root before destination approval.
 - Setup retry workers, directory sync and plugin/runtime discovery of workspace
   declarations; workspace capability/runtime native MCP resolution and grant

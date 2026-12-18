@@ -71,21 +71,12 @@ func TestReleasedGuidedAdviceShowsOnlyItsReceipt(t *testing.T) {
 	}
 	// The independent Build projection comes from workspace creation, not the
 	// advice receipt. Removing that projection below leaves the receipt inert.
-	if look, ok := h.GuidedStation("local", id); !ok || look.ReferenceID != ws.AnchorDirectoryReferenceID() || look.Manager != agent || look.Witness == "" {
-		t.Fatal("missing independently verified Build", look)
-	}
-	if _, ok := h.GuidedStation("someone else", id); ok {
-		t.Fatal("foreign owner offered Build")
-	}
 	v, err := s.View(t.Context(), "local", id)
-	if err != nil || v.State != folderagent.StateSetUp || !v.FilingRecommendationDone || v.FilingReviewHint != "partial" || v.Plan != nil || len(v.Actions) != 0 || v.FilingPile != nil || v.ProjectHolders != nil || v.OrganizationReview {
+	if err != nil || v.State != folderagent.StateSetUp || !v.FilingRecommendationDone || v.FilingReviewHint != "partial" || v.Plan != nil || len(v.Actions) != 0 || v.ProjectHolders != nil || v.OrganizationReview {
 		t.Fatalf("expected a finished, read-only partial receipt: %+v %v", v, err)
 	}
 	if _, err := s.Record("local", id); err == nil {
 		t.Fatal("historical pin reopened the live report")
-	}
-	if _, err := s.StationLook("local", id); err == nil {
-		t.Fatal("receipt authorized Build")
 	}
 	if _, err := s.OrganizationPreview("local", id); err == nil {
 		t.Fatal("receipt authorized Documents review")
@@ -98,9 +89,6 @@ func TestReleasedGuidedAdviceShowsOnlyItsReceipt(t *testing.T) {
 	}
 	if err := os.Mkdir(root, 0750); err != nil {
 		t.Fatal(err)
-	}
-	if _, ok := h.GuidedStation("local", id); ok {
-		t.Fatal("Build survived replacing the anchor")
 	}
 	if _, err := s.View(t.Context(), "local", id); err == nil {
 		t.Fatal("receipt survived replacing the anchor")

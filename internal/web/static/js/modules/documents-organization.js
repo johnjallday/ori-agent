@@ -1,7 +1,4 @@
-import { undoSummary } from './documents-filing-check.js';
-
-// Review is deliberately separate from chat submission and from Filing. A
-// redraw/revisit may load receipts, but only the approval button can send a POST.
+// A redraw or revisit may load receipts, but only a user action sends a POST.
 export function documentsOrganizationOffer(
   doc,
   base,
@@ -53,17 +50,7 @@ export function documentsOrganizationOffer(
   };
   const read = async (path, options = {}) => {
     const r = await fetchImpl(`${base}/${path}`, { cache: 'no-store', ...options });
-    if (!r.ok) {
-      // The status and answer travel with the error: a refused filing carries a
-      // code and a fresh preview the page acts on. Callers that ignore them are
-      // unaffected.
-      const error = new Error('request failed');
-      error.status = r.status;
-      error.body = await Promise.resolve()
-        .then(() => r.json())
-        .catch(() => null);
-      throw error;
-    }
+    if (!r.ok) throw new Error('request failed');
     return r.json();
   };
   const post = (path, body) =>
@@ -92,14 +79,8 @@ export function documentsOrganizationOffer(
   };
   const history = reviews => {
     const ticket = start('Organizing reviews');
-    const filingOnly = historyOnly || reviews.some(r => r.filing_only);
-    if (filingOnly)
-      panel.append(
-        node(
-          'p',
-          'Opening this saved view does not read any document. You can still put previously moved files back from Organizing history.'
-        )
-      );
+    const readOnly = historyOnly || reviews.some(r => r.filing_only);
+    if (readOnly) panel.append(node('p', 'Opening this saved view does not read any document.'));
     const sources = new Map();
     for (const review of reviews)
       for (const file of review.files) sources.set(file.source.ref, { review, file });
@@ -127,7 +108,7 @@ export function documentsOrganizationOffer(
             `Suggested for ${f.source.path}: ${f.placement.destination} (${f.placement.remembered ? 'from last time' : f.placement.convention ? 'from your Documents convention' : 'based on your confirmed placements'}).`
           )
         );
-        if (f.placement.remembered || f.placement.convention || filingOnly) continue;
+        if (f.placement.remembered || f.placement.convention || readOnly) continue;
         details.append(button('Remember for Documents', () => preview([], [], null, true)));
         const proof = node('details');
         proof.append(node('summary', 'Show those decisions'));
@@ -161,13 +142,13 @@ export function documentsOrganizationOffer(
             failed(n);
           }
         };
-        if (!group.kept && !filingOnly)
+        if (!group.kept && !readOnly)
           details.append(
             button('Keep as a view', () => change('keep')),
             button('Not now — dismiss group', () => change('not_now'))
           );
         if (group.kept) details.append(node('p', 'Saved view · no files moved'));
-        if (group.kept && !filingOnly) {
+        if (group.kept && !readOnly) {
           const name = node('input');
           name.value = group.title;
           name.maxLength = 50;
@@ -183,7 +164,7 @@ export function documentsOrganizationOffer(
           if (!origin) continue;
           const f = origin.file;
           const row = node('li', `${f.source.path} — ${group.reasons[ref]}`);
-          if (!filingOnly)
+          if (!readOnly)
             row.append(
               button('Open original', async () => {
                 try {
@@ -196,7 +177,7 @@ export function documentsOrganizationOffer(
                 }
               })
             );
-          if (group.kept && !filingOnly) {
+          if (group.kept && !readOnly) {
             row.append(button('Leave loose', () => change('loose', { source: ref })));
             for (const target of reviews)
               for (const dest of (target.groups || []).filter(
@@ -224,43 +205,16 @@ export function documentsOrganizationOffer(
         log.append(node('summary', 'Organizing history'));
         for (const d of r.decisions) {
           const observed = d.kind === 'observed';
-          const filed = d.kind === 'file';
           const row = node('div');
           const what = observed
             ? `${d.proposed} → ${d.choice}`
-            : filed
-              ? `You filed these into ${d.choice}`
-              : `You chose ${d.choice} (was ${d.proposed})`;
+            : `You chose ${d.choice} (was ${d.proposed})`;
           row.append(
             node(
               'p',
               `${new Date(d.time).toLocaleString()} · ${what}. ${d.outcome}${d.exception ? ' · Excluded from suggestions' : ''}`
             )
           );
-          if (filed && d.filing_state) {
-            // Where the files are now comes from the journal at read time; the
-            // decision itself is never edited when a file is put back.
-            row.append(
-              node(
-                'p',
-                `Now: ${d.filing_state.filed} still filed · ${d.filing_state.back} put back`
-              )
-            );
-            if (d.filing_state.undo_available)
-              row.append(
-                button('Put back', async () => {
-                  const n = start('Putting files back…');
-                  try {
-                    const { undo } = await post('organization-filing-undo', { filing: d.filing });
-                    if (n !== generation) return;
-                    await showHistory();
-                    status.textContent = undoSummary(undo);
-                  } catch {
-                    failed(n);
-                  }
-                })
-              );
-          }
           if (!observed) {
             const names = d.sources.map(ref => sources.get(ref)?.file.source.path).filter(Boolean);
             if (names.length) row.append(node('p', `Documents: ${names.join(', ')}`));
@@ -279,9 +233,9 @@ export function documentsOrganizationOffer(
               failed(n);
             }
           };
-          if (!filingOnly && observed && !d.intentional && !d.exception)
+          if (!readOnly && observed && !d.intentional && !d.exception)
             row.append(button('I placed this intentionally', () => mark('confirm_observation')));
-          if (!filingOnly && !d.exception)
+          if (!readOnly && !d.exception)
             row.append(button('This was an exception', () => mark('exception')));
           log.append(row);
         }
@@ -289,7 +243,7 @@ export function documentsOrganizationOffer(
       }
       panel.append(details);
     }
-    if (!filingOnly)
+    if (!readOnly)
       panel.append(
         button(
           reviews.at(-1)?.status === 'reading' ? 'Check status' : 'Preview another batch',

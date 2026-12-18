@@ -192,20 +192,6 @@ contract, its adapter quotes an assistant-only opening as historical context
 inside the first actual user turn; it never inserts a dummy user request or
 promotes that prose to system instructions.
 
-A capability-associated File Curator lead instead uses File Janitor's saved
-filing state, not the presence of a goal assessment. Its welcome offers two or
-three numbered discussion choices: review the pending batch, discuss uncertain
-items only when some are still pending, and understand the filing rules. It
-recommends starting with the proposed filing. With no batch it offers the
-existing **Scan now** control; missing setup or unavailable evidence gets an
-honest setup/status choice, never invented findings or a Goal settings detour.
-The reader checks the current owner, Curator association and saved read grant,
-returns counts/dates only, and never probes the managed folder, scans, or changes
-filing state. Batch completion and record-read times stay distinct. Choosing a
-topic is not consent for a scan or file action. These choices complete the
-one-time welcome rather than waiting for a separate goal review. An unanswered
-older generic welcome may receive them once; user-led chats remain untouched.
-
 `POST /api/workspaces/{workspaceID}/lead-conversation/open` is authenticated to
 the workspace owner and exact local lead, fenced against workspace version
 changes. It has no model/run/task dependency. Migration 87 adds a local delivery
@@ -231,49 +217,6 @@ added. HQ/groups and assistant-home programs retain their own entry flows.
 creation, first-open review, persisted conversation and follow-up using only the
 isolated fixture model. Node tests cover UI deferral and stale-response guards;
 Go tests cover identity, version/owner fences and transactional delivery.
-
-## Preconditions
-
-A precondition is a host-observed fact that an unmet step must come before
-any other work (`MissionPromptInputs.Preconditions`, `MissionPrecondition`).
-Each has a `Kind`, the host's own `Statement` of the fact, a `SuggestedTitle`
-and `SuggestedFirstStep`, a `Why`, and an `Action` id for the ticket's button.
-Everything is keyed by string ids, so a new kind adds one filler in the mission
-bridge and one entry in the shelf's action map.
-
-- When the list is non-empty, `BuildMissionSystemPrompt` adds a
-  `## Preconditions` section just before the output contract. It states each
-  fact and its task, and asks for those tasks before any other work, with the
-  suggested title exactly, listed first (and named as `next` when the answer
-  has one). Without preconditions the prompt is unchanged.
-- The one kind today is `backup_protection`, for a File Janitor workspace (one
-  with a File Curator companion). The bridge reads the managed folder's stored
-  protection fact through the same reader as the review console and the
-  curator's chat (`fileCuratorProtection`). The owner is the workspace's, or the
-  local user's, and the fact counts only when its `WorkspaceID` matches. A fact
-  that is `not_covered`, `unknown` or `configured` (a configuration is not a
-  completed backup) yields "Back up <workspace> before the first filing batch"
-  with the first step "Press Back up and approve one metadata read."
-  `covered`, `unavailable`, a failed read, no reader or another workspace kind
-  yields none. So does a task that is already open or was dismissed as Not
-  useful. A hired agent's first look never carries preconditions. The read is
-  stored metadata only; no provider is probed and no file is read.
-- When the answer is stored, a kept ticket whose normalized title matches a
-  precondition is tagged under `goal_suggestion` with `precondition`, `action`
-  and `source: "model"`. A precondition the answer left out, whose title is not
-  open or dismissed, is stored by the host as one ticket with the same keys and
-  `source: "host"`, high priority, counted in the run record and logged at info.
-  So is one whose run failed or answered unreadably: the fact is the host's own
-  and needs no model. This is compiled code storing a suggestion, which every
-  autonomy level allows.
-- The run's precondition tickets are moved to the top of the Backlog order
-  (`BacklogService.Reorder`; order is a rank, not priority). On the Backlog
-  shelf, a ticket whose action is `check_protection` leads its action row with
-  **Back up**. That button reads `GET
-/api/workspaces/{id}/file-janitor/protection` and opens the chooser or the
-  Backup & Recovery console with no review-return trip. A `covered` fact
-  replaces the button with "Covered · evidence observed <local time>". Nothing
-  closes the ticket automatically.
 
 ## When a run starts
 

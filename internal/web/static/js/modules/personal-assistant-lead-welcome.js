@@ -1,4 +1,4 @@
-import { workspaceUpdates } from './workspace-updates.js';
+import { workspaceUpdates, workspaceUpdateHintTransport } from './workspace-updates.js';
 
 // Quiet discovery plus the existing explicit/on-entry legacy fallback. Host
 // delivery never selects a session, hydrates chat, opens the drawer or marks
@@ -20,6 +20,7 @@ export function createLeadWelcome({
   let timer = null;
   let done = false;
   let stopped = false;
+  let hints = null;
   const unsubscribe = updates.subscribe((id, view) => {
     if (!stopped && id === target()?.workspaceId) changed(view);
   });
@@ -39,6 +40,17 @@ export function createLeadWelcome({
     const nextKey = current ? `${current.workspaceId}\n${current.name}` : '';
     if (key !== nextKey) {
       key = nextKey;
+      // Home owns its page transport. On workspace detail, forward committed
+      // seen receipts to other tabs without starting a second polling loop.
+      hints?.dispose();
+      hints = current
+        ? workspaceUpdateHintTransport({
+            updates,
+            changed: id => {
+              if (id === target()?.workspaceId) updates.invalidate(id);
+            }
+          })
+        : null;
       generation++;
       inFlight = false;
       attempts = 0;
@@ -90,6 +102,7 @@ export function createLeadWelcome({
       stopped = true;
       generation++;
       if (timer !== null) clearTimer(timer);
+      hints?.dispose();
       unsubscribe();
     }
   };

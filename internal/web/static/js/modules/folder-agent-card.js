@@ -4854,8 +4854,7 @@ const HANDOFF_LABELS = {
     plan?.after
       ? folderAgentSetUpLabel(plan.after)
       : `Make it ${plan?.become?.workspace || 'this workspace'}'s work folder`,
-  place: () => 'Create its own workspace…',
-  filing: () => 'Review station build'
+  place: () => 'Create its own workspace…'
 };
 
 // folderAgentSetUpLabel is the primary button's words for a plan (PRD FR20):

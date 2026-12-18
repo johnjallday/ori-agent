@@ -2334,7 +2334,7 @@
   }
 }
 
-/* Reviewed File Janitor creation uses the existing creator's restrained,
+/* Reviewed workspace creation uses the existing creator's restrained,
    ledger-like typography. The conversation yields to one permission surface. */
 .workspace-build-review[hidden] {
   display: none;

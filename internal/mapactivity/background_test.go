@@ -105,62 +105,11 @@ func TestBackground_AFailedScheduledBriefSaysSoWithoutItsError(t *testing.T) {
 	}
 }
 
-func TestBackground_AJanitorScanDeliversOnlyWhenThereIsSomethingToReview(t *testing.T) {
+func TestBackground_RetiredScanCreatesNoParcel(t *testing.T) {
 	h := newParcelHarness(t)
 	ch, unsubscribe := h.tracker.Subscribe()
 	defer unsubscribe()
-
-	// Nothing new: the building goes dark with "Nothing to tidy." and no parcel.
-	h.tracker.HandleEvent(backgroundEvent(h.clock, workspace.EventActivityStarted, KindFileJanitor, "ws-1:1", nil))
-	h.tracker.HandleEvent(backgroundEvent(h.clock, workspace.EventActivityFinished, KindFileJanitor, "ws-1:1", map[string]any{
-		"outcome": "succeeded", "count": 0,
-	}))
-	// A failed scan: no parcel either.
-	h.tracker.HandleEvent(backgroundEvent(h.clock, workspace.EventActivityFinished, KindFileJanitor, "ws-1:2", map[string]any{
-		"outcome": "failed", "count": 0,
-	}))
-	if got := unopenedParcels(t, h.store); len(got) != 0 {
-		t.Fatalf("parcels = %+v", got)
-	}
-
-	h.tracker.HandleEvent(backgroundEvent(h.clock, workspace.EventActivityStarted, KindFileJanitor, "ws-1:3", nil))
-	h.tracker.HandleEvent(backgroundEvent(h.clock, workspace.EventActivityFinished, KindFileJanitor, "ws-1:3", map[string]any{
-		"outcome": "succeeded", "count": 4, "ref_id": "batch-3",
-	}))
-	parcels := unopenedParcels(t, h.store)
-	if got := h.tracker.Snapshot().Parcels; len(got) != 0 {
-		t.Fatalf("retired review reached map snapshot: %+v", got)
-	}
-	if len(parcels) != 1 || parcels[0].Summary != "4 files are ready to review." || parcels[0].RefID != "batch-3" || parcels[0].Title != "Filing" {
-		t.Fatalf("parcels = %+v", parcels)
-	}
-
-	var counts []int
-	for _, msg := range messagesByName(t, ch)["activity"] {
-		ev := msg.Payload.(ActivityEvent)
-		if ev.Phase != PhaseFinished {
-			continue
-		}
-		if ev.Outcome == OutcomeFailed {
-			if ev.Count != nil {
-				t.Fatalf("a failed scan claims no count: %+v", ev)
-			}
-			continue
-		}
-		counts = append(counts, *ev.Count)
-	}
-	if len(counts) != 2 || counts[0] != 0 || counts[1] != 4 {
-		t.Fatalf("finish counts = %v", counts)
-	}
-}
-
-func TestBackground_StreamCarriesNoBriefOrFileDetails(t *testing.T) {
-	h := newParcelHarness(t)
-	ch, unsubscribe := h.tracker.Subscribe()
-	defer unsubscribe()
-	h.tracker.HandleEvent(backgroundEvent(h.clock, workspace.EventActivityFinished, KindFileJanitor, "ws-1:5", map[string]any{
-		"outcome": "succeeded", "count": 1, "ref_id": "batch-5", "path": "/Users/me/SECRET.pdf",
-	}))
+	h.tracker.HandleEvent(backgroundEvent(h.clock, workspace.EventActivityFinished, KindFileJanitor, "ws-1:1", map[string]any{"outcome": "succeeded", "count": 1, "ref_id": "batch-5", "path": "SECRET"}))
 	for _, messages := range messagesByName(t, ch) {
 		for _, msg := range messages {
 			raw, _ := json.Marshal(msg.Payload)
@@ -169,7 +118,7 @@ func TestBackground_StreamCarriesNoBriefOrFileDetails(t *testing.T) {
 			}
 		}
 	}
-	if got := unopenedParcels(t, h.store); len(got) != 1 || got[0].Summary != "1 file is ready to review." {
+	if got := unopenedParcels(t, h.store); len(got) != 0 {
 		t.Fatalf("parcels = %+v", got)
 	}
 }

@@ -2,7 +2,7 @@ import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect } from '@playwright/test';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { startJanitorBuildModel } from './helpers/janitor-build-model';
+import { startWorkspaceBuildModel } from './helpers/workspace-build-model';
 import { installLocalCdn } from './helpers/offline-cdn';
 import {
   prepareFolderCreationRuntime,
@@ -29,7 +29,7 @@ test('server restart retains the draft but loses selection authority without rep
   page,
   request
 }, testInfo) => {
-  const model = await startJanitorBuildModel();
+  const model = await startWorkspaceBuildModel();
   try {
     await prepareFolderCreationRuntime(request);
     await installLocalCdn(page);

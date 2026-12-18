@@ -6735,14 +6735,16 @@ test('new HQ membership filters both grounds and Overview, not dispatch or works
     shared_data: { hq_built_stations: [] },
     layout: { station_positions: { email: { x: 0.2, y: 0.1 } } }
   });
-  hq.workspaceStationRegistry = () => [{ key: 'file-janitor', label: 'Filing', state: () => ({}) }];
+  hq.workspaceStationRegistry = () => [
+    { key: 'backup-recovery', label: 'Backup', state: () => ({}) }
+  ];
   assert.deepEqual(
     hq.visibleStationRegistry().map(s => s.key),
-    ['file-janitor', 'second-brain']
+    ['backup-recovery', 'second-brain']
   );
   assert.deepEqual(
     hq.hqCards().map(s => s.key),
-    ['file-janitor']
+    ['backup-recovery']
   );
   let opened = false;
   hq.openDailyBriefPanel = () => {
@@ -7963,7 +7965,7 @@ test('Notes and Stored in Ori stand after Memory and open their homes', () => {
 test('a linked folder never offers a plot, even with a cached Curator recommendation', () => {
   const originalWindow = globalThis.window;
   const calls = [];
-  let item = { definition: { id: 'file-janitor' }, installed: false };
+  let item = { definition: { id: 'backup-recovery' }, installed: false };
   let installResult = { ok: true };
   const consoleView = {
     managed: '',
@@ -8092,14 +8094,12 @@ test('every workspace ends its station registry with Memory; the HQ four keep th
     assert.deepEqual(hq.hqStationPosition('second-brain'), { x: 0.76, y: 0.39 });
     assert.equal(hq.hqStationRegistry().length, 4, 'Memory is not an HQ-only station');
 
-    // A capability station keeps its slot; Memory follows it.
-    installJanitorStationAdapter(globalThis.window);
-    globalThis.window.WorkspaceCapabilities = {
-      find: () => installedFileJanitor({ state: 'idle', detail: 'Tidy' })
-    };
+    plain.workspaceStationRegistry = () => [
+      { key: 'backup-recovery', label: 'Backup', state: () => ({}) }
+    ];
     assert.deepEqual(
       plain.mapStationRegistry().map(station => station.key),
-      ['file-janitor', 'memory', 'workspace-notes', 'workspace-stored']
+      ['backup-recovery', 'memory', 'workspace-notes', 'workspace-stored']
     );
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(1));
   } finally {
@@ -8834,287 +8834,6 @@ test('a dragged Memory building keeps its saved, clamped position on an ordinary
       layout: { station_positions: { memory: { x: 'left', y: 0.2 } } }
     });
     assert.deepEqual(corrupt.hqStationPosition('memory'), corrupt.hqStationDefaultPosition(0));
-  } finally {
-    globalThis.window = originalWindow;
-  }
-});
-
-// A Downloads Janitor workspace awaiting setup used to look identical to a
-// finished one on the map: the setup card lives in the page body, so a user
-// working on the map surface had no way to know a folder was still needed.
-// The File Janitor station is derived from the persisted install record in the
-// capability catalog — never from the workspace's name, template, folder, or
-// agents (FR-93, FR-94). `catalogItem` is the catalog entry this workspace
-// would get back from GET /api/workspaces/{id}/capabilities.
-function installJanitorStationAdapter(target) {
-  target.WorkspaceBuiltinStationAdapters = [
-    {
-      key: 'file-janitor',
-      station() {
-        const item = target.WorkspaceCapabilities?.find?.('file-janitor');
-        if (!item?.installed || item.available === false) return null;
-        const status = item.status || {};
-        const folder = status.folder_display_name || '';
-        return {
-          key: 'file-janitor',
-          label: 'Filing',
-          location: folder || 'No folder approved',
-          icon: 'bi-folder-symlink',
-          visualVariant: 'depot',
-          defaultX: 0.87,
-          state: () =>
-            target.FileJanitorConsole?.stationState?.() || {
-              applies: true,
-              value: status.detail || '',
-              description: status.detail || '',
-              tone: status.state === 'needs_attention' ? 'degraded' : ''
-            },
-          action: trigger => {
-            if (target.FileJanitorConsole?.open) {
-              target.FileJanitorConsole.open({ source: 'map-station', trigger });
-            } else {
-              target.WorkspaceCapabilities?.onOpen?.('file-janitor', trigger);
-            }
-          }
-        };
-      }
-    }
-  ];
-}
-
-function janitorCommandView(catalogItem) {
-  const commandView = Object.create(WorkspaceCommandView.prototype);
-  Object.assign(commandView, {
-    selectedAgentKey: '',
-    activeMapWindow: '',
-    mapInventorySection: '',
-    activeSystemTab: 'memory',
-    page: {
-      workspace: { id: 'ws-1', mcp_bindings: [], skill_bindings: [] },
-      tasks: [],
-      buildAgentGroups: () => []
-    }
-  });
-  globalThis.window = {
-    WorkspaceCapabilities: {
-      find: id => (id === 'file-janitor' ? catalogItem : null)
-    },
-    OriWorkspaceBuildingArt: {
-      svgForVariant: (variant, options) =>
-        `<svg class="ws-cmd-map-station-art" data-building-variant="${variant}" data-context="${options?.context}"></svg>`
-    }
-  };
-  installJanitorStationAdapter(globalThis.window);
-  return commandView;
-}
-
-function installedFileJanitor(status) {
-  return {
-    definition: { id: 'file-janitor', display: { name: 'Filing' } },
-    installed: true,
-    available: true,
-    status
-  };
-}
-
-test('an installed File Janitor awaiting setup says so on the map', () => {
-  const originalWindow = globalThis.window;
-  try {
-    const commandView = janitorCommandView(
-      installedFileJanitor({ state: 'setup_needed', detail: 'Choose a folder to manage.' })
-    );
-    const html = commandView.renderOperationsMap();
-    assert.match(html, /data-cmd-hq-station="file-janitor"/);
-    assert.match(html, /Filing/);
-    // The state is carried as text, not only as a colour tone (FR-96).
-    assert.match(html, /Choose a folder to manage\./);
-    // It is not the HQ, and must not be styled as one.
-    assert.doesNotMatch(html, /ws-cmd-map-shell is-hq/);
-  } finally {
-    globalThis.window = originalWindow;
-  }
-});
-
-test('a configured File Janitor station shows its folder and derived status', () => {
-  const originalWindow = globalThis.window;
-  try {
-    const commandView = janitorCommandView(
-      installedFileJanitor({
-        state: 'review_ready',
-        detail: '12 ready for review',
-        folder_display_name: 'Downloads',
-        configured: true
-      })
-    );
-    const html = commandView.renderOperationsMap();
-    assert.match(html, /data-cmd-hq-station="file-janitor"/);
-    assert.match(html, /data-station-visual="depot"/);
-    assert.match(html, /--station-x:87\.00%/);
-    assert.match(html, /data-building-variant="depot"/);
-    assert.match(html, /data-context="station"/);
-    assert.match(html, /ws-cmd-map-hq-station-label">Filing/);
-    assert.match(html, /title="Downloads"/);
-    assert.match(html, /managed folder Downloads, 12 ready for review/);
-    assert.match(html, /12 ready for review/);
-  } finally {
-    globalThis.window = originalWindow;
-  }
-});
-
-test('a workspace without the capability installed gets no station', () => {
-  const originalWindow = globalThis.window;
-  try {
-    // Not installed: the catalog lists the capability, but there is no install
-    // record. A station here would be inferred rather than derived (FR-94).
-    const commandView = janitorCommandView({
-      definition: { id: 'file-janitor', display: { name: 'Filing' } },
-      installed: false,
-      available: true
-    });
-    const html = commandView.renderOperationsMap();
-    assert.doesNotMatch(html, /file-janitor/);
-    // The only building is the Memory station every workspace has.
-    assert.match(html, /data-cmd-hq-station="memory"/);
-  } finally {
-    globalThis.window = originalWindow;
-  }
-});
-
-test('an install this build cannot resolve renders no station', () => {
-  const originalWindow = globalThis.window;
-  try {
-    // Installed but unavailable: visible in the catalog as metadata, but there
-    // is nothing to activate, so it must not offer a Map entry point (FR-14).
-    const commandView = janitorCommandView({
-      definition: { id: 'file-janitor', display: { name: 'Filing' } },
-      installed: true,
-      available: false,
-      unavailable: 'not available in this version'
-    });
-    const html = commandView.renderOperationsMap();
-    assert.doesNotMatch(html, /data-cmd-hq-station="file-janitor"/);
-  } finally {
-    globalThis.window = originalWindow;
-  }
-});
-
-test('pressing the File Janitor station opens the console in place', () => {
-  const originalWindow = globalThis.window;
-  try {
-    const opens = [];
-    const commandView = Object.create(WorkspaceCommandView.prototype);
-    Object.assign(commandView, {
-      page: { workspace: { id: 'ws-1', mcp_bindings: [], skill_bindings: [] }, tasks: [] }
-    });
-    const trigger = { id: 'the-station-button' };
-    globalThis.window = {
-      WorkspaceCapabilities: {
-        find: () => installedFileJanitor({ state: 'setup_needed', detail: 'Choose a folder.' }),
-        onOpen: () => false
-      },
-      FileJanitorConsole: {
-        open: options => opens.push(options)
-      }
-    };
-    installJanitorStationAdapter(globalThis.window);
-    commandView.runHQStationAction('file-janitor', trigger);
-    assert.equal(opens.length, 1, 'the station must lead somewhere, not just report state');
-    assert.equal(
-      opens[0].trigger,
-      trigger,
-      'the console must know which control opened it so focus can return there'
-    );
-  } finally {
-    globalThis.window = originalWindow;
-  }
-});
-
-// The station used to fall back to DownloadsJanitorPanel.focusSetup(), which
-// scrolled the page to an inline mount. From the Map that mount is not on
-// screen, so the press scrolled a surface the user could not see and appeared
-// to do nothing. The behavior is gone, not merely superseded.
-test('the File Janitor station never scrolls to an inline mount', () => {
-  const originalWindow = globalThis.window;
-  try {
-    let focusedInline = 0;
-    let openedViaCatalog = 0;
-    const commandView = Object.create(WorkspaceCommandView.prototype);
-    Object.assign(commandView, {
-      page: { workspace: { id: 'ws-1', mcp_bindings: [], skill_bindings: [] }, tasks: [] }
-    });
-    globalThis.window = {
-      WorkspaceCapabilities: {
-        find: () => installedFileJanitor({ state: 'setup_needed', detail: 'Choose a folder.' }),
-        onOpen: id => {
-          if (id === 'file-janitor') openedViaCatalog += 1;
-          return true;
-        }
-      },
-      // The old inline panel, still present. It must not be reached.
-      DownloadsJanitorPanel: {
-        focusSetup: () => {
-          focusedInline += 1;
-        }
-      }
-    };
-    installJanitorStationAdapter(globalThis.window);
-    commandView.runHQStationAction('file-janitor', null);
-    assert.equal(focusedInline, 0, 'the scroll-to-inline behavior must be gone');
-    assert.equal(openedViaCatalog, 1, 'the station must never be a dead end');
-  } finally {
-    globalThis.window = originalWindow;
-  }
-});
-
-// The catalog is fetched once per page load. The console re-reads on every
-// scan, approval, and pause, so it — not the snapshot — is what can say "3
-// files ready for review" while the user is looking at the map.
-test('the File Janitor station shows live console state over the catalog snapshot', () => {
-  const originalWindow = globalThis.window;
-  try {
-    const commandView = Object.create(WorkspaceCommandView.prototype);
-    Object.assign(commandView, {
-      page: { workspace: { id: 'ws-1', mcp_bindings: [], skill_bindings: [] }, tasks: [] }
-    });
-    globalThis.window = {
-      WorkspaceCapabilities: {
-        find: () => installedFileJanitor({ state: 'ready', detail: 'Watching' })
-      },
-      FileJanitorConsole: {
-        stationState: () => ({
-          applies: true,
-          value: '3 files ready for review',
-          description: 'files are waiting for your decision',
-          tone: 'attention'
-        })
-      }
-    };
-    installJanitorStationAdapter(globalThis.window);
-    const station = commandView.workspaceStationRegistry()[0];
-    assert.equal(station.state().value, '3 files ready for review');
-  } finally {
-    globalThis.window = originalWindow;
-  }
-});
-
-// With the console module absent the snapshot is all there is; the station
-// still reports something rather than rendering blank.
-test('the File Janitor station falls back to the catalog snapshot', () => {
-  const originalWindow = globalThis.window;
-  try {
-    const commandView = Object.create(WorkspaceCommandView.prototype);
-    Object.assign(commandView, {
-      page: { workspace: { id: 'ws-1', mcp_bindings: [], skill_bindings: [] }, tasks: [] }
-    });
-    globalThis.window = {
-      WorkspaceCapabilities: {
-        find: () => installedFileJanitor({ state: 'needs_attention', detail: 'Folder missing.' })
-      }
-    };
-    installJanitorStationAdapter(globalThis.window);
-    const station = commandView.workspaceStationRegistry()[0];
-    assert.equal(station.state().value, 'Folder missing.');
-    assert.equal(station.state().tone, 'degraded');
   } finally {
     globalThis.window = originalWindow;
   }

@@ -28,14 +28,14 @@ func TestRemovalFinalFencePreservesReinstallationAfterDrainedCallback(t *testing
 			return nil
 		})
 	}
-	if err := service.registry.BindRuntime(workspace.CapabilityFileJanitor, runtime); err != nil {
+	if err := service.registry.BindRuntime(workspace.CapabilityBackupRecovery, runtime); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Remove("ws-1", workspace.CapabilityFileJanitor, RemoveOptions{}); err == nil {
+	if _, err := service.Remove("ws-1", workspace.CapabilityBackupRecovery); err == nil {
 		t.Fatal("old callback removed a new installation")
 	}
 	current, err := store.Get("ws-1")
-	if err != nil || !runtime.checked || !current.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+	if err != nil || !runtime.checked || !current.HasInstalledCapability(workspace.CapabilityBackupRecovery) {
 		t.Fatal("final fence was not applied", err)
 	}
 }

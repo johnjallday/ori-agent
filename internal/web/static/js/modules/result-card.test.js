@@ -95,21 +95,10 @@ test('a failed run shows its reason, says Needs a look, and offers the ticket', 
   assert.doesNotMatch(html, /data-result-rewards/);
 });
 
-test('a brief and a janitor scan name where their primary action goes', () => {
+test('a brief names where its primary action goes', () => {
   const { card } = load();
   assert.equal(card.primaryLabel({ kind: 'daily_brief', outcome: 'succeeded' }), 'Open brief');
   assert.equal(card.primaryLabel({ kind: 'daily_brief', outcome: 'failed' }), 'Open brief');
-  assert.equal(card.primaryLabel({ kind: 'file_janitor', outcome: 'succeeded' }), 'Review files');
-  const html = card.cardHTML(
-    payload({
-      parcel: { ...payload().parcel, kind: 'file_janitor', title: 'File Janitor', agent_name: '' },
-      duration_seconds: 4,
-      summary: '4 files are ready to review.',
-      rewards: undefined
-    })
-  );
-  assert.match(html, /4 files are ready to review\./);
-  assert.match(html, /data-result-primary>Review files</);
 });
 
 test('rewards that were zero or unknown are left out, and so is an empty block', () => {

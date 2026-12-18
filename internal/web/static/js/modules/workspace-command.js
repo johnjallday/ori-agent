@@ -358,9 +358,7 @@ export function goalSuggestionOf(task) {
 
 // The buttons a suggestion's action id offers, keyed by id so the next host
 // precondition adds one entry here and nothing in the card.
-const BACKLOG_SUGGESTION_ACTIONS = {
-  check_protection: { label: 'Back up', attribute: 'data-cmd-backlog-check-protection' }
-};
+const BACKLOG_SUGGESTION_ACTIONS = {};
 
 // coveredSentence is what a covered folder's ticket says in place of Check
 // protection: the stored evidence's time, in the viewer's local time.
@@ -424,8 +422,7 @@ const CALENDAR_GUIDE_YIELDS_TO = new Set([
 const CALENDAR_FOLLOW_LOOKS = 12;
 
 // Only the grounds use a short sign; panels, Flow and Overview keep the full state.
-function stationGroundsSign(state, review) {
-  if (review) return `${state.reviewCount} to review`;
+function stationGroundsSign(state) {
   // A linked folder always says what it is: "Linked folder", "… · read only".
   if (state.sign) return state.sign;
   const value = String(state.value || '');
@@ -2933,42 +2930,6 @@ export class WorkspaceCommandView {
       this.chromeOutsideClick = null;
     }
     this._renderDeferredByDrag = false;
-    this._filingUnsubscribe?.();
-    this._filingUnsubscribe = null;
-    this._filingController = null;
-    this._filingWorkspace = '';
-  }
-
-  ensureFilingSubscription() {
-    if (!this.active || typeof window === 'undefined') return;
-    const controller = window.FileJanitorConsole;
-    const id = this.workspaceId();
-    if (this._filingController === controller && this._filingWorkspace === id) return;
-    this.disposeCommandSubscriptions();
-    if (!id) return;
-    this._filingController = controller;
-    this._filingWorkspace = id;
-    if (!controller?.subscribe) return;
-    const signatureOf = () =>
-      JSON.stringify([controller.stationState?.(), controller.getActionState?.()?.firstPreview]);
-    let signature = signatureOf();
-    this._filingUnsubscribe = controller.subscribe(snapshot => {
-      if (
-        !this.active ||
-        this._filingController !== controller ||
-        this.workspaceId() !== id ||
-        snapshot.workspaceId !== id
-      )
-        return;
-      const next = signatureOf();
-      if (next === signature) return;
-      signature = next;
-      if (['map', 'details'].includes(this.viewMode)) this.render();
-    });
-  }
-
-  janitorActionState() {
-    return typeof window === 'undefined' ? null : window.FileJanitorConsole?.getActionState?.();
   }
 
   secondaryActionClass() {
@@ -2977,52 +2938,6 @@ export class WorkspaceCommandView {
       ['details', 'map'].includes(this.viewMode)
       ? ''
       : ' is-primary';
-  }
-
-  markFilingPreviewHandoff() {
-    const state = this.janitorActionState();
-    const preview = state?.firstPreview;
-    if (state?.workspaceId !== this.workspaceId() || !preview?.batchId || preview.consoleOpen)
-      return;
-    const station = this.container?.querySelector(
-      '.ws-cmd-opmap [data-cmd-hq-station="file-janitor"]'
-    );
-    if (!station) return;
-    const key = `${this.workspaceId()}:${preview.rootId}:${preview.batchId}:${preview.id}`;
-    this._shownFilingPreviews ??= new Set();
-    if (this._shownFilingPreviews.has(key)) return;
-    this._shownFilingPreviews.add(key);
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    station.classList.add('is-preview-handoff');
-  }
-
-  async openUpdateReview(trigger) {
-    const id = this.workspaceId();
-    const view = await workspaceUpdates.refresh(id);
-    if (!this.active || this.workspaceId() !== id) return false;
-    const review = view.data?.review;
-    if (
-      view.state !== 'ready' ||
-      view.stale ||
-      review?.state !== 'ready' ||
-      review.stale ||
-      !review.root_id
-    ) {
-      this.workNotice = 'This filing review is unavailable. Refresh workspace status to try again.';
-      this.render();
-      return false;
-    }
-    const opened = window.FileJanitorConsole?.openLatestReview?.({
-      source: 'workspace-updates',
-      trigger,
-      batchId: review.batch_id || ''
-    });
-    if (!opened) {
-      this.workNotice =
-        'The review could not be opened. Finish the current review or refresh workspace status. Your selections have been kept.';
-      this.render();
-    }
-    return Boolean(opened);
   }
 
   async openUpdateMessage(trigger, expected = null) {
@@ -3080,9 +2995,7 @@ export class WorkspaceCommandView {
     if (view.state !== 'ready' || view.stale || !matchesWorkspaceUpdateIntent(intent, view.data))
       return unavailable();
     const opened =
-      intent.kind === 'welcome'
-        ? await this.openUpdateMessage(undefined, intent)
-        : await this.openUpdateReview();
+      intent.kind === 'welcome' ? await this.openUpdateMessage(undefined, intent) : unavailable();
     if (!opened && this.active && this.workspaceId() === id) window.Toast?.info?.(this.workNotice);
   }
 
@@ -8231,11 +8144,6 @@ export class WorkspaceCommandView {
         this.runBacklogDelete(deleteBtn.getAttribute('data-cmd-backlog-item'));
         return;
       }
-      const checkProtectionBtn = event.target.closest('[data-cmd-backlog-check-protection]');
-      if (checkProtectionBtn) {
-        this.runBacklogCheckProtection(checkProtectionBtn.getAttribute('data-cmd-backlog-item'));
-        return;
-      }
       const notUsefulBtn = event.target.closest('[data-cmd-backlog-not-useful]');
       if (notUsefulBtn) {
         this.openBacklogNotUseful(notUsefulBtn.getAttribute('data-cmd-backlog-item'));
@@ -8587,33 +8495,6 @@ export class WorkspaceCommandView {
         ? '<p class="ws-cmd-backlog-action-error" role="alert">' + escapeHtml(state.error) + '</p>'
         : '')
     );
-  }
-
-  // Check protection reads the ticket's workspace protection fact and opens
-  // its destination with no review trip (backup-first FR16). It changes
-  // nothing; a destination it cannot open is said on the card, and a folder
-  // already covered is said instead of opening anything.
-  async runBacklogCheckProtection(itemId) {
-    const id = String(itemId || '').trim();
-    if (!id || this.backlogSuggestionAction?.busy) return;
-    const protection =
-      this.protection || (typeof window !== 'undefined' ? window.FileJanitorProtection : null);
-    this.backlogSuggestionAction = { id, busy: true, error: '' };
-    this.renderBacklogDrawerBody();
-    const next = { id, busy: false, error: '' };
-    try {
-      if (!protection?.readProtection || !protection?.openDestination)
-        throw new Error('Protection is unavailable for this folder.');
-      const fact = await protection.readProtection(this.backlogItemOwner(id));
-      if (fact.state === 'covered') {
-        next.covered = true;
-        next.observedAt = fact.observed_at || '';
-      } else await protection.openDestination(fact.destination);
-    } catch (failure) {
-      next.error = failure?.message || 'Protection is unavailable for this folder.';
-    }
-    this.backlogSuggestionAction = next;
-    this.renderBacklogDrawerBody();
   }
 
   // Not useful asks for an optional one-line reason, then removes the
@@ -10834,9 +10715,8 @@ export class WorkspaceCommandView {
         const location = String(station.location || '').trim();
         const accessibleParts = [String(station.label || '') + ' station'];
         if (location) accessibleParts.push('managed folder ' + location);
-        const review = station.key === 'file-janitor' && state.reviewCount > 0;
         const value = String(state.value || '');
-        const sign = stationGroundsSign(state, review);
+        const sign = stationGroundsSign(state);
         const description = String(state.description || '');
         // The value is read unless it says nothing ("—"), only repeats the
         // station's name, or the description already says it ("14 entries,
@@ -10851,7 +10731,6 @@ export class WorkspaceCommandView {
           '<button type="button" class="ws-cmd-map-hq-station' +
           (visualMarkup ? ' has-visual' : '') +
           (location ? ' has-location' : '') +
-          (review ? ' is-review-ready' : '') +
           (state.tone ? ' is-' + escapeHtml(state.tone) : '') +
           '" data-cmd-hq-station="' +
           escapeHtml(station.key) +
@@ -10864,14 +10743,8 @@ export class WorkspaceCommandView {
           '%" aria-label="' +
           // A state whose press does something other than open the station
           // names that action itself (a folder's Look around).
-          escapeHtml(
-            state.accessibleName ||
-              (review ? station.label + ' · ' + sign : accessibleParts.join(', '))
-          ) +
+          escapeHtml(state.accessibleName || accessibleParts.join(', ')) +
           '"' +
-          (review
-            ? ' aria-description="' + escapeHtml(accessibleParts.slice(1).join(', ')) + '"'
-            : '') +
           (location ? ' title="' + escapeHtml(location) + '"' : '') +
           '>' +
           (visualMarkup
@@ -10879,11 +10752,6 @@ export class WorkspaceCommandView {
               visualMarkup +
               '</span>'
             : '<span class="ws-cmd-map-hq-station-icon">' + icon + '</span>') +
-          (review && state.pile
-            ? '<span class="fj-station-stack" aria-hidden="true">' +
-              escapeHtml(String(state.reviewCount)) +
-              '</span>'
-            : '') +
           '<span class="ws-cmd-map-hq-station-label">' +
           escapeHtml(station.label) +
           '</span>' +
@@ -10896,12 +10764,6 @@ export class WorkspaceCommandView {
       .join('');
   }
 
-  // Stations a workspace earns from what it *is*, rather than from being the
-  // Personal HQ. A File Janitor workspace awaiting setup is otherwise
-  // indistinguishable from a finished one on the map: its setup card lives in
-  // the page body, so someone working on the map surface has no way to know a
-  // folder is still needed.
-  //
   // Presence comes from the persisted install record via the capability
   // catalog — never from the workspace's name, template, folder, or agents
   // (FR-93, FR-94). Status text comes from the catalog's derived health, so the

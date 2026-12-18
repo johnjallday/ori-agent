@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -20,8 +19,6 @@ func (h *Handler) ReviewFolderManager(name string) (ReviewedTemplateCreationPlan
 	return h.reviewSingleRole(h.blankWorkspaceTemplate(name))
 }
 
-// ReviewInboxRoot is read-only. The service may be offline; its durable
-// grants still own their roots. An unreadable store is not proof of vacancy.
 func (h *Handler) ReviewInboxRoot(path string) (*workspace.Workspace, error) {
 	if h.workspaceStore == nil || !filepath.IsAbs(path) {
 		return nil, projectconnection.ErrUnavailable
@@ -37,22 +34,6 @@ func (h *Handler) ReviewInboxRoot(path string) (*workspace.Workspace, error) {
 	}
 	if err := folderpath.CheckReadable(root); err != nil {
 		return nil, err
-	}
-	ids, err := h.workspaceStore.List()
-	if err != nil {
-		return nil, err
-	}
-	grants := filejanitor.NewStore(h.workspaceStore)
-	for _, id := range ids {
-		reserved, err := grants.ReservedRoots(id)
-		if err != nil {
-			return nil, err
-		}
-		for _, managed := range reserved {
-			if folderpath.RootsOverlap(root, managed) {
-				return h.workspaceStore.Get(id)
-			}
-		}
 	}
 	primary, ok := h.anchorStore().(projectconnection.FolderOwnerStore)
 	if !ok {

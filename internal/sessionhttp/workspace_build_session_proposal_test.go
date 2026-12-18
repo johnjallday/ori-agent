@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"sort"
 	"strings"
@@ -192,62 +191,6 @@ func TestWorkspaceBuildProposalPauseReportsNewerExplicitEdits(t *testing.T) {
 	code, body := f.do(t, http.MethodPost, "/api/workspaces/build-sessions/"+s.ID+"/pause", map[string]any{"version": s.Version, "proposal_id": s.Proposal.ID, "context_version": s.ContextVersion, "attempt": 0})
 	if code != http.StatusOK || body["paused"] != true || body["draft_changed"] != true {
 		t.Fatalf("close hid a newer edit: %d %v", code, body)
-	}
-}
-
-func TestWorkspaceBuildProposalAcceptedPreparationFencesLateReply(t *testing.T) {
-	f := newBuildPreparationFixture(t)
-	p := &barrierBuildProvider{scriptedProvider: &scriptedProvider{replies: []string{describeReply}}, started: make(chan struct{}), release: make(chan struct{})}
-	defer close(p.release)
-	f.h.workspaceBuild.Assistant = func(context.Context, string) (*personalassistant.Projection, error) {
-		return &personalassistant.Projection{State: personalassistant.APIStateActive, GlobalAgentProfile: "Assistant", HQWorkspaceID: "synthetic-hq"}, nil
-	}
-	f.h.workspaceBuild.ResolveModel = func(context.Context, string) (WorkspaceBuildModel, error) {
-		return WorkspaceBuildModel{Provider: p, Model: "test"}, nil
-	}
-	f.h.workspaceBuild.Catalog = func(context.Context, string) ([]WorkspaceBuildCatalogEntry, error) { return buildTestCatalog(), nil }
-	doc, err := f.builds.Mutate(context.Background(), "local", func(doc *personalassistant.WorkspaceBuildDocument) error {
-		b := doc.Session(f.build.ID)
-		b.Proposal = &personalassistant.BuildProposal{ID: uuid.NewString(), FolderID: b.Folder.Observation.ID, Status: "pending"}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.build = *doc.Session(f.build.ID)
-	done := make(chan *httptest.ResponseRecorder, 1)
-	go func() { done <- f.call("turns", proposalRequest(f.build, 1)) }()
-	select {
-	case <-p.started:
-	case result := <-done:
-		t.Fatalf("proposal not started: %d %s", result.Code, result.Body.String())
-	}
-	doc, err = f.builds.Read(context.Background(), "local")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.build = *doc.Session(f.build.ID)
-	review := f.review(t)
-	prepared := f.call("janitor-prepare", review)
-	if prepared.Code != http.StatusOK {
-		t.Fatalf("prepare: %d %s", prepared.Code, prepared.Body.String())
-	}
-	// The accepted operation is real: creation, grant and initial metadata scan.
-	before, _ := f.builds.Read(context.Background(), "local")
-	accepted := *before.Session(f.build.ID)
-	if accepted.Preparation == nil || accepted.Preparation.WorkspaceID == "" {
-		t.Fatal("preparation not accepted")
-	}
-	p.release <- struct{}{}
-	<-done
-	after, _ := f.builds.Read(context.Background(), "local")
-	got := after.Session(f.build.ID)
-	if !reflect.DeepEqual(got.Draft, accepted.Draft) || !reflect.DeepEqual(got.Preparation, accepted.Preparation) || got.CreateNow || got.InferenceID != "" {
-		t.Fatalf("late inference changed accepted preparation: %+v", got)
-	}
-	ids, _ := f.workspaces.List()
-	if len(ids) != 1 || p.calls != 1 {
-		t.Fatalf("workspaces=%v provider calls=%d", ids, p.calls)
 	}
 }
 

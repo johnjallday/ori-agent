@@ -53,8 +53,6 @@ type View struct {
 
 	ProjectHolders     *ProjectHoldersView    `json:"project_holders,omitempty"`
 	StationHire        bool                   `json:"station_hire,omitempty"` // this look uses the separate Build press, not the old Downloads install route
-	StationOffer       bool                   `json:"station_offer,omitempty"`
-	FilingPile         *LooseFilePile         `json:"filing_pile,omitempty"`
 	FilingReviewHint   string                 `json:"filing_review_hint,omitempty"`
 	OrganizationReview bool                   `json:"organization_review,omitempty"`
 	RootPolicy         folderlook.RootPolicy  `json:"root_policy,omitempty"`
@@ -82,9 +80,7 @@ type View struct {
 	Plan          *PlanView `json:"plan,omitempty"`
 	Setup         *Setup    `json:"setup,omitempty"`
 	// FilingRecommendationDone describes a completed recommendation, not an install.
-	FilingRecommendationDone bool `json:"filing_recommendation_done,omitempty"`
-	// FilingPermissionRequired is live display state, never persisted or hashed.
-	FilingPermissionRequired bool          `json:"filing_permission_required,omitempty"`
+	FilingRecommendationDone bool          `json:"filing_recommendation_done,omitempty"`
 	Failure                  string        `json:"failure,omitempty"`
 	Nested                   *WorkspaceRef `json:"nested,omitempty"`
 	UpdatedAt                time.Time     `json:"updated_at"`
@@ -340,7 +336,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		// evidence of a broken binding. A partial walk is already known.
 		if rec.State != StateSettingUp {
 			v.FilingReviewHint = s.looseDocumentHint(rec)
-		} else if !completeStationMap(rec.Map) {
+		} else if !completeLookMap(rec.Map) {
 			v.FilingReviewHint = "partial"
 		}
 		v.OrganizationReview = v.FilingReviewHint == "eligible" || v.FilingReviewHint == "history"
@@ -348,8 +344,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		_, err := s.organizationAccess(rec.OwnerUserID, rec)
 		v.OrganizationReview = err == nil
 	}
-	s.stationOffer(rec, &v)
-	v.StationHire = rec.AssignedLink == "" && rec.LooseDocuments != nil && rec.LooseDocuments.StationBinding != ""
+	v.StationHire = rec.AssignedLink == "" && rec.LooseDocuments != nil && rec.LooseDocuments.LookBinding != ""
 	v.PolicyNote = folderlook.PolicyLine(rec.RootPolicy)
 	v.ExploreFolder = rec.RootPolicy.IsCatchAll() && rec.RootPolicy != folderlook.RootDownloads
 	if rec.RootPolicy == folderlook.RootDocuments {
@@ -651,7 +646,6 @@ type Plan struct {
 	Alternatives []Alternative
 	// Handoff names what a linked folder's main button does instead of Set
 	// it up: HandoffBecome (the become press), HandoffPlace (the hire card) or
-	// HandoffFiling (Filing's review).
 	Handoff string
 	// PlaceReason, Picture and Become: see PlanView. None is part of the
 	// digest; a become press checks the workspace again itself.

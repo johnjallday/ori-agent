@@ -40,9 +40,7 @@ func TestActiveStarterTemplatesShipBoundedGoals(t *testing.T) {
 			t.Fatal(err)
 		}
 		if raw.Retired {
-			if id != "downloads-janitor" {
-				t.Errorf("unexpected retired starter %s; review its exclusion", id)
-			}
+			t.Errorf("unexpected retired starter %s; review its exclusion", id)
 			continue
 		}
 		t.Run(id, func(t *testing.T) {
@@ -60,12 +58,8 @@ func TestActiveStarterTemplatesShipBoundedGoals(t *testing.T) {
 		})
 		covered[id] = true
 	}
-	if len(covered) != 12 || !covered["code-project"] || !covered["writing-project"] || !covered["backup-and-recovery"] {
+	if len(covered) != 11 || !covered["code-project"] || !covered["writing-project"] || !covered["backup-and-recovery"] {
 		t.Fatalf("active starter coverage changed: %v; review the shipped catalog", covered)
-	}
-	retired, err := FindLibraryTemplate(dir, "downloads-janitor")
-	if err != nil || !retired.Retired {
-		t.Fatalf("retired ID must remain resolvable without revival: %+v, %v", retired, err)
 	}
 }
 
