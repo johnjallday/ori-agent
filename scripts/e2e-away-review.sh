@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
 mode="${2:-}"
-[[ -z $mode || $mode == --files ]] || exit 2
+[[ -z $mode || $mode == --files || $mode == --managers ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -84,9 +84,12 @@ home="${homes[0]%/*}"
 phase() {
   local spec=tests/away-file-review.spec.ts
   if [[ $mode == --files ]]; then spec=tests/file-understanding.spec.ts; fi
+  if [[ $mode == --managers ]]; then spec=tests/file-manager-intelligence.spec.ts; fi
   ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
-if [[ $mode == --files ]]; then
+if [[ $mode == --managers ]]; then
+  phase learn
+elif [[ $mode == --files ]]; then
   phase edit
 else
   phase activate
@@ -97,7 +100,7 @@ stop
 unset ORI_AWAY_INTERRUPT
 ./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 server=$!
-if [[ $mode == --files ]]; then
+if [[ $mode == --files || $mode == --managers ]]; then
   phase restart
   [[ -f $home/home/inspection-only && ! -e $home/home/unexpected-read ]] || { echo 'Unexpected content read during inspection.' >&2; exit 1; }
 else

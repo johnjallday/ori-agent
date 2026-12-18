@@ -12,8 +12,9 @@ type Choices struct {
 }
 
 type Advice struct {
-	Title   string   `json:"title"`
-	Reasons []string `json:"reasons"`
+	Learning Learning `json:"learning"`
+	Title    string   `json:"title"`
+	Reasons  []string `json:"reasons"`
 }
 
 // Build only on deliberate inspection. A cached explanation could outlive
@@ -80,5 +81,5 @@ func (s *Service) explain(ctx context.Context, owner string, sel Selection, d *F
 	default:
 		add("Metadata only. The contents could not be verified.")
 	}
-	return nil
+	return s.preferences(ctx, owner, scope, sel, d, c)
 }

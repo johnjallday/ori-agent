@@ -3,6 +3,8 @@ package awayreview
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/filesearch"
@@ -114,6 +116,11 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 	ref := r.ref(sel.Proof)
 	d.Ref = &ref
 	d.Path = r.file.Path
+	if d.Category == "" {
+		if ext := strings.TrimPrefix(filepath.Ext(d.Path), "."); ext != "" {
+			d.Category, d.CategorySource = strings.ToUpper(ext)+" file", "filename"
+		}
+	}
 	d.Modified = time.Unix(0, r.file.Modified).Format(time.RFC3339)
 	if sel.Key == "downloads" && r.file.Downloaded > 0 {
 		d.Arrival = time.Unix(0, r.file.Downloaded).Format(time.RFC3339)

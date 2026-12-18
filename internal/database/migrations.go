@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 113
+const schemaVersion = 114
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -402,6 +402,22 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 			 DELETE FROM away_decisions WHERE owner=OLD.owner AND scope=OLD.scope AND contents=OLD.contents
 			 AND (path=OLD.path OR peer=OLD.path);
 			END;`)
+		return err
+	case 114:
+		// Preferences are opt-in. No backfill from existing corrections.
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS away_learning (
+		 owner TEXT NOT NULL, workspace TEXT NOT NULL, PRIMARY KEY(owner,workspace));
+		 CREATE TABLE IF NOT EXISTS away_preferences (
+		 id TEXT PRIMARY KEY, owner TEXT NOT NULL, scope TEXT NOT NULL, contents INTEGER NOT NULL,
+		 path TEXT NOT NULL, pattern TEXT NOT NULL, suggestion TEXT NOT NULL,
+		 UNIQUE(owner,scope,contents,pattern));
+		 CREATE TRIGGER IF NOT EXISTS away_preference_delete AFTER DELETE ON away_files BEGIN
+		 DELETE FROM away_preferences WHERE owner=OLD.owner AND scope=OLD.scope AND contents=OLD.contents AND path=OLD.path;
+		 END;
+		 CREATE TRIGGER IF NOT EXISTS away_preference_replace AFTER UPDATE OF version ON away_files
+		 WHEN OLD.version<>NEW.version BEGIN
+		 DELETE FROM away_preferences WHERE owner=OLD.owner AND scope=OLD.scope AND contents=OLD.contents AND path=OLD.path;
+		 END;`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
