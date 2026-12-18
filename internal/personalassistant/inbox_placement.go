@@ -243,6 +243,7 @@ func (s *FolderObservationService) HandoffInbox(ctx context.Context, userID stri
 				return placementError("selection_expired")
 			}
 		}
+		doc.RetireFilingDraft(builds.Now())
 		if open := doc.Open(); open != nil {
 			return &InboxPlacementError{Code: "build_conflict", BuildID: open.ID, Conflict: buildConflictSummary(*open)}
 		}

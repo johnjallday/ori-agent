@@ -46,7 +46,11 @@ func reviewedFileJanitorHandler(t *testing.T) (*Handler, *agentstore.CompositeSt
 	handler.SetWorkspaceStore(folders)
 	workspaces := agentworkspace.NewSyncStore(session.NewWorkspaceStoreAdapter(handler.store), folders)
 	handler.SetWorkspaceTaskStore(workspaces)
-	registry, err := workspacecapability.NewBuiltinRegistry()
+	// Historical creation is needed to exercise legacy observations, recovery
+	// and ownership. Never change the shipping registry to seed this fixture.
+	def := workspacecapability.FileJanitorDefinition()
+	def.ManagementOnly = false
+	registry, err := workspacecapability.NewRegistry(def)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +202,7 @@ func TestReviewedFileJanitorCreationFailsClosedWithoutRootAgentStorage(t *testin
 	}
 	handler.SetAgentStore(agents)
 	handler.SetTemplatesRootResolver(func() string { return filepath.Join("..", "projecttemplates", "starter") })
-	if _, err := handler.ReviewFileJanitorCreation(context.Background()); !errors.Is(err, agentstore.ErrAgentRootUnavailable) {
+	if _, err := handler.ReviewFileJanitorCreation(context.Background()); !errors.Is(err, errFilingRetired) {
 		t.Fatalf("missing root agent storage err = %v, want the typed pre-write refusal", err)
 	}
 }

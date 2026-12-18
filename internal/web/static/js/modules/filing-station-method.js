@@ -1,7 +1,7 @@
 // One visit to the layout chooser. The host supplies availability, the
-// recommendation and the current revision; a send opens the existing card.
+// recommendation and the current revision. No new connections can be made.
 (() => {
-  function create({ doc, base, current, saved, cancel, send, hasPicture }) {
+  function create({ doc, base, current, saved, cancel, hasPicture }) {
     const host = doc.createElement('section');
     host.className = 'fj-method';
     host.setAttribute('aria-label', 'Filing method');
@@ -59,14 +59,6 @@
             'By kind',
             'Filed → Documents',
             'Sort files into Filed by type when you file.'
-          ],
-          [
-            'send',
-            'Send to another workspace',
-            'This folder → Another workspace',
-            data.send
-              ? 'Connect a receiving workspace. Your local filing choice stays the same.'
-              : 'No other workspace is available to receive these files.'
           ]
         ]) {
           const card = el('section', 'fj-shelf', '');
@@ -86,11 +78,7 @@
             );
           card.appendChild(el('p', 'fj-sub', help));
           card.appendChild(
-            control(
-              title,
-              () => (id === 'send' ? send() : void request(id)),
-              busy || (id === 'send' && !data.send) || (id === 'own_folders' && !data.shelves)
-            )
+            control(title, () => void request(id), busy || (id === 'own_folders' && !data.shelves))
           );
           grid.appendChild(card);
         }

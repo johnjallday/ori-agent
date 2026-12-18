@@ -88,11 +88,10 @@ configured source contains the folder and a completed backup was observed; it
 is computed from stored evidence only and never checks a drive.
 
 A fed **Documents** folder shows this same stored sentence and protection link
-on its folder report, next to the optional, unticked Filing step. Showing
-the report makes no new backup check. Documents remains in the general adopted-
-folder count unless the owner explicitly allows Filing to manage it.
+on its folder report. Showing the report makes no new backup check. Existing
+managed folders remain outside the general adopted-folder count.
 
-## Optional protection advice while filing
+## Optional protection advice for existing installations
 
 Filing review has its own **Check protection** note for the exact folder
 approved in that workspace. It uses saved settings and backup evidence, not the
@@ -102,11 +101,8 @@ time is when metadata was read; completion time is when a backup finished. None
 of these claims that today's files are recoverable. The fact reader performs no
 live folder, drive, provider or credential check.
 
-The genuine File Curator companion receives the same stored facts, even as a
-specialist under another lead. Its filing/backup guidance is bundled with Ori,
-not an imported skill or a new tool grant. Settings shows whether its association
-is verified and offers explicit recovery when it is not. See
-[File Curator guidance](file-curator-guidance.md).
+This note is confined to [saved review management](file-curator-guidance.md).
+It is not a chat instruction, a Home recommendation or a goal prerequisite.
 
 **Not now** keeps manual filing usable. It remembers dismissal in this browser
 for the owner/workspace/folder generation, not per batch; a passive link remains.
@@ -129,31 +125,6 @@ tokens. Starting another trip supersedes it. Blocked/oversized storage keeps rev
 in place rather than silently losing choices; open backup separately if needed.
 Changed folder, batch, ownership or access can make restoration unavailable.
 Neither a return record nor its correlation nonce grants filing authority.
-
-### Back up first: Home and the Backlog
-
-When File Curator's first batch for a newly hired folder is ready, the same
-stored fact decides whether Home's **Needs you** card leads with **Back up
-<folder> before the first filing batch**. It does so when the folder is not
-covered, protection is unknown, or a source is configured without an observed
-completion. The card shows the review's sentence for that state, then **Back
-up**, **Review batch** and **Not now**. A covered or unavailable folder gets the
-card as before. No model is called to build it. **Not now** takes the card away;
-the review's own Check protection note is unaffected. The card lives for the
-folder receipt's seven days.
-
-In the Filing workspace, a goal run (on first open or **Run now**) is told
-the same fact and suggests the backup task first. If its answer leaves the task
-out, or the run fails or answers unreadably, Ori adds it itself, first in the
-Backlog. The ticket's **Back up** opens the chooser or the Backup & Recovery
-console. If the folder is already covered by then, the ticket shows **Covered**
-with the evidence time instead of the button; it is not closed for you. **Not
-useful** on the ticket stops later goal runs from suggesting it again.
-
-**Back up** opens the same place as the review's Check protection; it does not
-run a backup or approve anything by itself. From Home and the Backlog it opens
-protection directly, with no review to return to, so it creates no return
-record.
 
 ## Set up Time Machine in Ori
 

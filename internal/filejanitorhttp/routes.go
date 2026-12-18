@@ -25,7 +25,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 		return
 	}
 	for _, prefix := range routePrefixes() {
-		h.registerUnder(mux, prefix)
+		h.registerUnder(managementMux{mux, h}, prefix)
 	}
 }
 
@@ -42,24 +42,36 @@ func routePrefixes() []string {
 	return prefixes
 }
 
-// registerUnder mounts the full endpoint set beneath one workspace-scoped
-// prefix.
-func (h *Handler) registerUnder(mux *http.ServeMux, prefix string) {
+// Only the installed capability can serve a saved review. A template, pending
+// requirement, old setup token or removed record confers no authority.
+type managementMux struct {
+	mux *http.ServeMux
+	h   *Handler
+}
+
+func (m managementMux) HandleFunc(pattern string, next func(http.ResponseWriter, *http.Request)) {
+	m.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		id, ok := m.h.resolveWorkspace(w, r)
+		if !ok {
+			return
+		}
+		if !m.h.service.AppliesTo(id) {
+			http.NotFound(w, r)
+			return
+		}
+		next(w, r)
+	})
+}
+
+func (h *Handler) registerUnder(mux interface {
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+}, prefix string) {
 	base := "/api/workspaces/{workspaceID}/" + prefix
 
 	mux.HandleFunc("GET "+base, h.GetStatus)
 	mux.HandleFunc("GET "+base+"/readiness", h.GetReadiness)
 	mux.HandleFunc("GET "+base+"/protection", h.GetProtection)
-	mux.HandleFunc("POST "+base+"/setup", h.ConfirmSetup)
-	mux.HandleFunc("GET "+base+"/workspace-offer", h.WorkspaceOffer)
-	mux.HandleFunc("GET "+base+"/setup-review", h.SetupReview)
-	mux.HandleFunc("POST "+base+"/setup-review", h.SetupReview)
-	mux.HandleFunc("POST "+base+"/prepare-review", h.PrepareReview)
-	mux.HandleFunc("POST "+base+"/stop-preparation", h.StopPreparation)
 	mux.HandleFunc("POST "+base+"/pause", h.SetPaused)
-	mux.HandleFunc("PATCH "+base+"/settings", h.UpdateSettings)
-	mux.HandleFunc("POST "+base+"/content-consent", h.GrantConsent)
-	mux.HandleFunc("POST "+base+"/relink", h.Relink)
 	mux.HandleFunc("POST "+base+"/revoke", h.RevokeAccess)
 	mux.HandleFunc("GET "+base+"/return-review", h.ReturnReview)
 	mux.HandleFunc("POST "+base+"/return-review", h.ReturnReview)
@@ -67,7 +79,6 @@ func (h *Handler) registerUnder(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("GET "+base+"/method", h.StationMethod)
 	mux.HandleFunc("POST "+base+"/method", h.StationMethod)
 	mux.HandleFunc("GET "+base+"/connections", h.ListConnections)
-	mux.HandleFunc("POST "+base+"/connections", h.CreateConnection)
 	mux.HandleFunc("POST "+base+"/connections/{connectionID}/turn-off", h.TurnOffConnection)
 	mux.HandleFunc("GET "+base+"/arrivals", h.ListArrivals)
 	mux.HandleFunc("POST "+base+"/arrivals/{arrivalID}/dismiss", h.DismissArrival)
@@ -84,8 +95,6 @@ func (h *Handler) registerUnder(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("GET "+base+"/placements", h.StationPlacements)
 	mux.HandleFunc("POST "+base+"/placements/remove", h.RemovePlacement)
 	mux.HandleFunc("POST "+base+"/filings/{filingID}/placements", h.SavePlacements)
-	mux.HandleFunc("POST "+base+"/batches/{batchID}/picture/read-review", h.StationReadReview)
-	mux.HandleFunc("POST "+base+"/batches/{batchID}/picture/read-lines", h.StationReadLines)
 	mux.HandleFunc("POST "+base+"/batches/{batchID}/picture/check-folder", h.CheckShelfName)
 	mux.HandleFunc("POST "+base+"/batches/{batchID}/picture/find-folder", h.FindPictureShelf)
 	mux.HandleFunc("GET "+base+"/batches/{batchID}/picture/files", h.GetReviewPictureFiles)
@@ -97,7 +106,6 @@ func (h *Handler) registerUnder(mux *http.ServeMux, prefix string) {
 	handoff := base + "/batches/{batchID}/send/{connectionID}/{candidateID}"
 	mux.HandleFunc("GET "+handoff, h.GetReviewPlan)
 	mux.HandleFunc("POST "+handoff, h.FileReviewPlan)
-	mux.HandleFunc("POST "+base+"/batches/{batchID}/suggestion", h.AskForSuggestion)
 	mux.HandleFunc("GET "+base+"/filings", h.ListFilings)
 	mux.HandleFunc("GET "+base+"/filings/{filingID}", h.GetFiling)
 	mux.HandleFunc("POST "+base+"/filings/{filingID}/undo", h.UndoFiling)

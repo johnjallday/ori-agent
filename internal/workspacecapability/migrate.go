@@ -29,7 +29,7 @@ type MigrationWorkspaceStore interface {
 }
 
 // LegacyDownloadsTemplateID is the built-in template a Downloads Janitor
-// workspace was created from. It is one of the three authoritative signals.
+// workspace was created from. It is not evidence of a grant.
 const LegacyDownloadsTemplateID = "downloads-janitor"
 
 // MigrationResult summarizes one backfill pass.
@@ -61,8 +61,7 @@ type Migrator struct {
 	probe    LegacyStateProbe
 }
 
-// NewMigrator builds the backfill. A nil probe simply removes the
-// configured-state signal; the other two still apply.
+// NewMigrator builds the backfill. Without consent records no install is inferred.
 func NewMigrator(registry *Registry, store MigrationWorkspaceStore, probe LegacyStateProbe) *Migrator {
 	return &Migrator{registry: registry, store: store, probe: probe}
 }
@@ -169,7 +168,7 @@ func (m *Migrator) migrateOne(workspaceID string) migrationOutcome {
 	// Whatever automation the workspace was already running keeps running,
 	// under its existing registration; whatever was paused stays paused.
 	if err := m.store.Update(workspaceID, func(w *workspace.Workspace) error {
-		if w.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+		if w.HasInstalledCapability(workspace.CapabilityFileJanitor) || w.CapabilityWasRemoved(workspace.CapabilityFileJanitor) {
 			return nil
 		}
 		_, addErr := w.AddInstalledCapability(record)
@@ -188,7 +187,7 @@ func (m *Migrator) migrateOne(workspaceID string) migrationOutcome {
 // hasAuthoritativeLegacySignal reports whether this workspace was actually
 // running Downloads Janitor (FR-126).
 //
-// Exactly three signals count, and the list is closed on purpose. Everything
+// Only completed setup counts. Everything
 // tempting and adjacent is explicitly NOT evidence (FR-136):
 //
 //   - the workspace's name, however much it looks like "Downloads" or "Janitor"
@@ -211,27 +210,8 @@ func (m *Migrator) hasAuthoritativeLegacySignal(ws *workspace.Workspace) bool {
 		return false
 	}
 
-	// 1. Built-in Downloads Janitor template provenance.
-	if ws.IsFromTemplate(LegacyDownloadsTemplateID) {
-		return true
-	}
-
-	// 2. Configured Janitor state: an approved root the user actually granted.
-	if m.probe != nil && m.probe.HasConfiguredJanitorState(ws.ID) {
-		return true
-	}
-
-	// 3. A pending Downloads Janitor setup requirement — the workspace was
-	//    created for the Janitor and is mid-setup. Matched under both the legacy
-	//    key and the canonical one.
-	setup := FileJanitorDefinition().Setup
-	for _, req := range ws.PendingDirectoryRequirements() {
-		if setup.MatchesDirectoryRequirementKey(req.Key) {
-			return true
-		}
-	}
-
-	return false
+	// Pending requirements and old blueprint provenance are not installs.
+	return m.probe != nil && m.probe.HasConfiguredJanitorState(ws.ID)
 }
 
 // LooksLikeJanitorByName reports whether a workspace's name merely resembles the

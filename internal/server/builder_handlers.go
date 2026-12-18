@@ -1008,10 +1008,6 @@ func (b *ServerBuilder) wireFileJanitor() {
 	b.fileJanitorHandler.SetDownloadsRoot(func(owner, workspaceID string) (string, error) {
 		return b.folderAgentService.DownloadsReviewRoot(owner, workspaceID)
 	})
-	if b.chatHandler != nil {
-		b.chatHandler.SetFileCuratorWelcomeReader(service)
-		b.chatHandler.SetFilingHistoryReader(service)
-	}
 	// "Ask <agent> what to send" reaches the Filing agent's own tool-capable
 	// model, resolved when the person asks (send_suggestion.go). The turn offers
 	// that model one recording tool and nothing else.
@@ -1108,9 +1104,6 @@ func (b *ServerBuilder) wireWorkspaceCapabilities() {
 			p, chat := b.documentsReviewModel(id, lead)
 			return filejanitor.StationProcessor{Provider: p.Name, Model: p.Model, Pin: p.Pin, OffDevice: chat != nil}, chat
 		}, func() []string { return []string{config.DefaultDataDir(), resolveWorkspaceRoot(b.configManager)} })
-		b.fileJanitorService.SetStationHost(func(owner, id string) (filejanitor.StationLook, error) {
-			return b.folderAgentService.StationLook(owner, id)
-		}, service)
 	}
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetTemplateCapabilityService(service)
@@ -1382,13 +1375,6 @@ func (b *ServerBuilder) wireSetupWizard() {
 			}
 		}
 	}
-	if b.fileJanitorService != nil {
-		adapter := filejanitor.NewSetupAdapter(b.fileJanitorService)
-		b.fileJanitorSetupAdapter = adapter
-		if err := registry.Register(adapter); err != nil {
-			logger.Warn("File Janitor setup adapter not registered", logger.Fields{"error": err})
-		}
-	}
 	// This bridge resolves the canonical actor itself and reads stored facts
 	// only. Neither Evaluate nor Confirm can grant access or run a check.
 	if err := registry.Register(backuprecovery.NewSetupAdapter(backuprecovery.NewSetupReader(b.backupRecoveryService, b.userProvider))); err != nil {
@@ -1458,7 +1444,7 @@ func (b *ServerBuilder) blueprintWizardLookup() setupwizard.BlueprintLookup {
 			capabilities: b.workspaceCapabilityRegistry,
 			runtimes:     b.runtimeCapabilityRegistry,
 		})
-		if err != nil || !tpl.HasSetupWizard() || tpl.HasInvalidSetupWizard() {
+		if err != nil || tpl.UsesFiling() || !tpl.HasSetupWizard() || tpl.HasInvalidSetupWizard() {
 			return setupwizard.Blueprint{}, false
 		}
 		blueprint := setupwizard.Blueprint{

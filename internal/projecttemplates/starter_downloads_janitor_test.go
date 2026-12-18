@@ -56,7 +56,7 @@ func TestDownloadsJanitorStarterTemplate_Identity(t *testing.T) {
 
 // TestDownloadsJanitorStarterTemplate_OmittedFromListing pins the single
 // filter point: a retired built-in never appears in ListLibrary, while other
-// built-ins (file-janitor) still do (PRD FR-1 to FR-6).
+// built-ins still do.
 func TestDownloadsJanitorStarterTemplate_OmittedFromListing(t *testing.T) {
 	libDir := filepath.Join(t.TempDir(), "templates")
 	if err := projecttemplates.EnsureLibrary(libDir); err != nil {
@@ -66,17 +66,16 @@ func TestDownloadsJanitorStarterTemplate_OmittedFromListing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListLibrary: %v", err)
 	}
-	var sawFileJanitor bool
+	if len(templates) == 0 {
+		t.Fatal("missing unrelated templates")
+	}
 	for _, tpl := range templates {
 		if tpl.ID == "downloads-janitor" {
 			t.Fatalf("ListLibrary must omit the retired downloads-janitor built-in, got %+v", tpl)
 		}
-		if tpl.ID == "file-janitor" {
-			sawFileJanitor = true
+		if tpl.UsesFiling() {
+			t.Fatalf("retired blueprint listed: %s", tpl.ID)
 		}
-	}
-	if !sawFileJanitor {
-		t.Fatal("ListLibrary must still include the file-janitor built-in")
 	}
 }
 

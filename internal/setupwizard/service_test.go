@@ -155,6 +155,17 @@ func statusStep(t *testing.T, status Status, id string) StepStatus {
 	return StepStatus{}
 }
 
+func TestOptionalRetiredAdapterLeavesOtherStepsIntact(t *testing.T) {
+	wizard := downloadsWizard()
+	wizard.Steps[0].Required = false
+	wizard.Steps[1].Adapter = "backup_recovery"
+	svc, store := newTestService(t, wizard, &fakeAdapter{id: "backup_recovery"})
+	resolved, err := svc.resolve(store.ws)
+	if err != nil || len(resolved.wizard.Steps) != 2 || resolved.wizard.Steps[0].Adapter != "backup_recovery" || len(store.ws.GetTemplateProvenance().SetupWizard.Steps) != 3 {
+		t.Fatalf("wrong filtered wizard: %+v %v", resolved, err)
+	}
+}
+
 func TestService_WorkspaceWithoutWizardIsNotApplicable(t *testing.T) {
 	service, store := newTestService(t, nil)
 
@@ -461,7 +472,11 @@ func TestService_ReadinessRegressionMovesToNeedsAttention(t *testing.T) {
 
 func TestService_UnregisteredAdapterBlocksWithoutRunningAnything(t *testing.T) {
 	// The blueprint is valid; this build simply has not wired that adapter.
-	service, _ := newTestService(t, downloadsWizard())
+	wizard := downloadsWizard()
+	for i := range wizard.Steps {
+		wizard.Steps[i].Adapter = "example"
+	}
+	service, _ := newTestService(t, wizard)
 	ctx := context.Background()
 
 	status, err := service.Status(ctx, "ws-1")

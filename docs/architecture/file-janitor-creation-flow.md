@@ -1,4 +1,8 @@
-# Reviewed File Janitor creation and preparation
+# Historical File Janitor creation and preparation
+
+> Retired. These screenshots and request examples describe previous releases only.
+> A stored claim is not authority to start or continue setup. See
+> [existing installation management](../file-curator-guidance.md).
 
 The feature is shown to users as **Filing**; internal File Janitor identifiers remain unchanged.
 

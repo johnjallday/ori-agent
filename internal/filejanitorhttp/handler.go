@@ -329,14 +329,23 @@ func (h *Handler) SetPaused(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
-	status, err := h.service.SetPaused(workspaceID, req.Paused)
+	if !req.Paused {
+		_ = orihttp.RespondConflict(w, "Monitoring cannot be started again.")
+		return
+	}
+	// Persist the watcher stop first. A failed stop must leave the retry
+	// control available, rather than claiming monitoring is off.
+	if lifecycle := h.lifecycle(); lifecycle != nil {
+		if err := lifecycle.PauseWatcher(workspaceID); err != nil {
+			orihttp.ServiceUnavailable(w, "Could not stop folder watching. Try again.")
+			return
+		}
+	}
+	status, err := h.service.SetPaused(workspaceID, true)
 	if err != nil {
 		h.respondError(w, err, "Failed to update File Janitor")
 		return
 	}
-	// The flag and the watcher move together: a paused workspace whose watcher
-	// kept running would be lying to the user.
-	status = h.syncAutomationAndRefresh(workspaceID, status)
 	_ = orihttp.RespondSuccess(w, map[string]any{"success": true, "status": status})
 }
 

@@ -36,13 +36,7 @@ import {
   questSections,
   questsSummary
 } from './quest-list.js';
-import {
-  confirmFilingExpansion,
-  filingExpansionView,
-  filingPurchaseNotice,
-  renderFilingExpansion
-} from './filing-expansion.js';
-import { ECONOMY_CHANGED_EVENT, notifyEconomyChanged } from './economy-harvest.js';
+import { ECONOMY_CHANGED_EVENT } from './economy-harvest.js';
 import {
   FOLDER_QUEST_ACTION_URL,
   folderOfferView,
@@ -731,85 +725,10 @@ export function renderQuestSections(
   // The status last rendered, so the folder offer can re-render the card on
   // its own announcements without another fetch.
   let lastStatus = null;
-  let filingBusy = false;
-  let filingUncertain = false;
-  let filingNotice = '';
-
-  function currentExpansionView() {
-    const view = filingExpansionView(lastStatus);
-    if (view.destinations || lastStatus?.filing_expansion?.state === 'destination_unavailable') {
-      filingUncertain = false;
-    }
-    if (view.visible && filingUncertain) {
-      view.action = { label: 'Check purchase status', checkOnly: true };
-    }
-    return view;
-  }
-
-  function renderExpansion() {
-    renderFilingExpansion(
-      el('filing-expansion'),
-      currentExpansionView(),
-      startFirstLook,
-      FIRST_LOOK_ACTION_URL,
-      {
-        onAction: runExpansionAction,
-        busy: filingBusy,
-        notice: filingNotice
-      }
-    );
-  }
-
-  async function runExpansionAction() {
-    if (filingBusy) return;
-    const action = currentExpansionView().action;
-    if (!action) return;
-    filingBusy = true;
-    filingNotice = '';
-    renderExpansion();
-    let result;
-    try {
-      result = await confirmFilingExpansion(action, {
-        ask: message => window.confirm(message),
-        newID: () => window.crypto.randomUUID(),
-        request: async body => {
-          const res = await fetch('/api/economy/filing-expansion', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-            signal: AbortSignal.timeout(35000)
-          });
-          const response = await res.json();
-          if (!response.filing_expansion || !response.outcome)
-            throw new Error('Filing result unavailable');
-          return response;
-        }
-      });
-      if (!result) return;
-      statusRevision++;
-      lastStatus = { ...lastStatus, filing_expansion: result.filing_expansion };
-      filingNotice = filingPurchaseNotice(result.outcome);
-      filingUncertain = result.outcome === 'unavailable';
-      if (result.outcome === 'delivered') window.dispatchEvent(new Event('ori:workspaces-changed'));
-      notifyEconomyChanged(result.filing_expansion);
-    } catch (_) {
-      filingUncertain = true;
-      filingNotice = filingPurchaseNotice('unavailable');
-    } finally {
-      filingBusy = false;
-      renderExpansion();
-      if (!el('filing-expansion')?.hidden && !el('expansion-action')?.hidden) {
-        el('expansion-action')?.focus();
-      } else if (result?.outcome === 'delivered') {
-        el('expansion-destinations')?.querySelector('a')?.focus();
-      }
-    }
-  }
 
   function render(status) {
     if (!widget) return;
     lastStatus = status;
-    renderExpansion();
 
     // The compact trigger's visibility/summary is driven by the SAME status
     // the flyout renders from — Issue #334 retired `dismissed` as a gate on
@@ -845,15 +764,7 @@ export function renderQuestSections(
       announceChanges(status);
       render(status);
     } catch (_) {
-      // The mission board can keep its last view, but a failed refresh must
-      // not leave a stale balance or an actionable price on the optional offer.
-      if (
-        revision === statusRevision &&
-        ['affordable', 'insufficient'].includes(lastStatus?.filing_expansion?.state)
-      ) {
-        lastStatus = { ...lastStatus, filing_expansion: { state: 'unavailable' } };
-        renderExpansion();
-      }
+      // Keep the last successful mission board on a failed refresh.
     }
   }
 

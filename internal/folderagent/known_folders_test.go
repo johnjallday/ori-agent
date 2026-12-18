@@ -87,10 +87,10 @@ func TestKnownFolders_ChooseDefaultsAndReportPlans(t *testing.T) {
 			}
 			h.svc.Wait()
 			view, _ := h.svc.View(t.Context(), "u1", v.WorkspaceID)
-			if view.Brief != "Custom brief" || view.Premise != nil || view.ExploreFolder != (id != "downloads") || len(view.Plan.Steps) != 1 {
+			if view.Brief != "Custom brief" || view.Premise != nil || view.ExploreFolder != (id != "downloads") || len(view.Plan.Steps) != 0 {
 				t.Fatal("catch-all report lost role or got a premise", view)
 			}
-			if view.Plan.Runnable != (id != "documents") || view.Plan.Steps[0].Chosen != (id != "documents") {
+			if view.Plan.Runnable {
 				t.Fatal("incorrect default plan", view.Plan)
 			}
 			if id == "documents" {
@@ -98,7 +98,7 @@ func TestKnownFolders_ChooseDefaultsAndReportPlans(t *testing.T) {
 					t.Fatal(view.StageLine)
 				}
 				plan, err := h.svc.Plan("u1", v.WorkspaceID, []string{"file-curator"})
-				if err != nil || !plan.Runnable {
+				if err != nil || plan.Runnable {
 					t.Fatal("optional Janitor cannot be selected", plan, err)
 				}
 			}
@@ -118,7 +118,7 @@ func TestKnownFolders_WaitingProjectionAndCompletedReceipts(t *testing.T) {
 			restarted := NewService(h.svc.deps)
 			view, _ := restarted.View(t.Context(), "u1", v.WorkspaceID)
 			after, _ := h.svc.deps.Store.Read(v.WorkspaceID)
-			if !reflect.DeepEqual(before, after) || view.RootPolicy == folderlook.RootOrdinary || len(view.Plan.Steps) != 1 {
+			if !reflect.DeepEqual(before, after) || view.RootPolicy == folderlook.RootOrdinary || len(view.Plan.Steps) != 0 {
 				t.Fatal("waiting projection wrote or kept old plan")
 			}
 			if _, err := restarted.SetUp(t.Context(), "u1", v.WorkspaceID, SetUpRequest{PlanDigest: old.Plan.Digest, Selected: old.Plan.Selected}); !errors.Is(err, personalassistant.ErrFolderPlanChanged) {
@@ -165,7 +165,7 @@ func TestKnownFolders_RejectProjectSetupBeforeDispatch(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if candidates := folderlook.CandidatesForPolicy(rec.RootPolicy, rec.Facts, ready); len(candidates) != 1 || candidates[0].Kind != folderlook.KindFileCurator {
+				if candidates := folderlook.CandidatesForPolicy(rec.RootPolicy, rec.Facts, ready); len(candidates) != 0 {
 					t.Fatal("project candidates escaped policy", candidates)
 				}
 				for _, forbidden := range []string{"group", "music-production-home", "home:ori_music", "integration:ori_reaper", "reaper-tools"} {

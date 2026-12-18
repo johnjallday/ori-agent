@@ -85,7 +85,6 @@ func (h *Handler) everydayDocumentsDraft(w http.ResponseWriter, ws *workspace.Wo
 		if summary, err := h.folderManager.DocumentsFirstLook(owner, id); err == nil {
 			draft["first_look"] = summary
 			draft["organizing_interview"] = folderagent.DocumentsInterview{}
-			draft["station_offer"] = h.folderManager.CanOfferEverydayStation(owner, id)
 		}
 	}
 	orihttp.WriteJSON(w, draft)

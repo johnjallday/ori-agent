@@ -55,7 +55,10 @@ func TestDownloadsHTTP_LegacyReportAndStaleConfirmation(t *testing.T) {
 	req.SetPathValue("workspaceID", "ws")
 	response = httptest.NewRecorder()
 	h.SetUp(response, req)
-	if response.Code != 409 || !strings.Contains(response.Body.String(), `"plan_changed":true`) || !strings.Contains(response.Body.String(), "file-curator") {
+	body := response.Body.String()
+	if response.Code != http.StatusConflict || !strings.Contains(body, `"plan_changed":true`) ||
+		!strings.Contains(body, "Mailroom") || !strings.Contains(body, `"runnable":false`) ||
+		strings.Contains(body, "file-curator") || strings.Contains(body, "home:old") {
 		t.Fatalf("setup=%d %s", response.Code, response.Body.String())
 	}
 	other := New(service, func(context.Context) (string, error) { return "other", nil })

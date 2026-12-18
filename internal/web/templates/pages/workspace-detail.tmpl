@@ -25,9 +25,16 @@
     <button id="managerSetupAction" class="btn btn-primary" type="button" disabled>Set up Manager</button>
     <a class="btn btn-link" href="/">Back to Home</a>
     {{end}}
+    {{if .Extra.HasFilingManagement}}
+    <section class="mt-4" aria-labelledby="managerCapabilitiesTitle">
+      <h2 id="managerCapabilitiesTitle">Capabilities</h2>
+      <div id="workspace-capabilities-list" data-management-only="true" class="ws-capability-list"></div>
+    </section>
+    {{end}}
   </main>
   {{template "modals.tmpl" .}}
   <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+  {{if .Extra.HasFilingManagement}}{{template "workspace-capability-management" .}}{{end}}
   <script type="module" src="/js/modules/workspace-manager-setup.js"></script>
   {{else}}
   <script>
@@ -166,17 +173,6 @@
           .github-setup-filter { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.6rem; font-size: 0.8rem; color: var(--text-secondary, #9aa0a6); }
           .github-setup-filter .modern-input { width: 100%; }
         </style>
-        <!-- File Janitor compact card. Populated by file-janitor-console.js,
-             which mounts it only when the server reports the capability is
-             installed here. Placed beside the follow-up mount so a workspace
-             still awaiting setup says so above the fold.
-
-             This is a SUMMARY only: status, managed folder, what is waiting,
-             and a way in. The review table, the settings form, and history live
-             in the console this card opens and exist nowhere else on the page,
-             so there is no second copy to fall out of date or to act on
-             unnoticed (FR-100, FR-114). The console mounts itself on <body>. -->
-        <div id="fileJanitorMount" class="file-janitor-mount" hidden></div>
         <!-- Stored backup evidence only. All controls live in one owning console. -->
         <div id="backupRecoveryMount" hidden></div>
         <!-- GitHub changes awaiting approval. Populated by
@@ -207,7 +203,7 @@
           .documents-look[open] [data-documents-close] { background: transparent !important; color: var(--bs-body-color) !important; border-color: var(--bs-secondary-color); }
           .documents-look :is([data-documents-project-panel], [data-documents-interview]) { min-width: 0; overflow-wrap: anywhere; }
           .documents-look:has(:is([data-documents-project-panel], [data-documents-interview]):not([hidden])) > .documents-look__actions,
-          .documents-look:has([data-documents-look-copy]:not([hidden])) :is([data-documents-projects], [data-documents-build]) { display: none; }
+          .documents-look:has([data-documents-look-copy]:not([hidden])) [data-documents-projects] { display: none; }
           .documents-look [data-documents-project-panel] .btn-outline-primary { color: var(--bs-body-color); background: var(--bs-tertiary-bg); border-color: var(--bs-secondary-color); }
           .documents-look [data-documents-project-panel] .btn-outline-primary:hover { background: var(--bs-secondary-bg); }
           .documents-look__byline, .documents-look__actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
@@ -249,7 +245,6 @@
             <button class="btn btn-primary" type="button" data-documents-action>Documents first look…</button>
             <button class="btn btn-outline-primary" type="button" data-documents-organize hidden>Tell me how you organize</button>
             <button class="btn btn-outline-primary" type="button" data-documents-projects hidden>Find projects…</button>
-            <button class="btn btn-outline-primary" type="button" data-documents-build hidden>Build a Filing station</button>
             <button class="btn btn-outline-secondary" type="button" data-documents-dismiss>Not now</button>
           </div>
           <section data-documents-interview class="border-top pt-3" aria-label="How I use Documents" hidden>
@@ -9701,28 +9696,10 @@
        after the deferred classic scripts below; that is fine because they read
        window.workspaceOverlayCoordinator lazily, when the user opens something,
        never at load time. -->
-  <script type="module" src="/js/modules/workspace-overlay-coordinator.js"></script>
+  {{template "workspace-capability-management" .}}
   <script defer src="/js/modules/filing-station-build.js"></script>
-  <script defer src="/js/modules/filing-return-review.js"></script>
-  <script defer src="/js/modules/filing-station-method.js"></script>
-  <script defer src="/js/modules/filing-station-shelves.js"></script>
-  <script defer src="/js/modules/file-janitor-console.js"></script>
-  <!-- The review drawn as a picture of the folder after filing. A module, like
-       the protection helper: the console reads window.FileJanitorPicture when it
-       draws, not at load time. -->
-  <script type="module" src="/js/modules/file-janitor-picture.js"></script>
-  <script type="module" src="/js/modules/filing-folder-choice.js"></script>
-  <script type="module" src="/js/modules/downloads-destination-review.js"></script>
-  <!-- What one press of File did and what Undo all did about it: drawn from the
-       server's receipt, read by the console when it needs it. -->
-  <script type="module" src="/js/modules/file-janitor-receipt.js"></script>
-  <!-- "Sends to" and "Receives from" in Filing Settings, and the card that turns
-       a connection on: drawn here, requested by the console. -->
-  <script type="module" src="/js/modules/file-janitor-connections.js"></script>
-  <script type="module" src="/js/modules/protect-folders-chooser.js"></script>
   <script defer src="/js/modules/backup-recovery-console.js"></script>
   <script defer src="/js/modules/github-proposals.js"></script>
-  <script defer src="/js/modules/workspace-capabilities.js"></script>
   <!-- The Workshop: named, versioned toolboxes for one agent instance. It
        mounts into #workspace-toolbox-panel, which workspace-command.js renders
        inside the agent Toolbox tab and the map Unit Sheet. -->
@@ -9847,4 +9824,19 @@
   {{end}}
 </body>
 </html>
+{{end}}
+
+{{define "workspace-capability-management"}}
+  <script type="module" src="/js/modules/workspace-overlay-coordinator.js"></script>
+  <script defer src="/js/modules/filing-return-review.js"></script>
+  <script defer src="/js/modules/filing-station-method.js"></script>
+  <script defer src="/js/modules/filing-station-shelves.js"></script>
+  <script defer src="/js/modules/workspace-capabilities.js"></script>
+  <script defer src="/js/modules/file-janitor-console.js"></script>
+  <script type="module" src="/js/modules/file-janitor-picture.js"></script>
+  <script type="module" src="/js/modules/filing-folder-choice.js"></script>
+  <script type="module" src="/js/modules/downloads-destination-review.js"></script>
+  <script type="module" src="/js/modules/file-janitor-receipt.js"></script>
+  <script type="module" src="/js/modules/file-janitor-connections.js"></script>
+  <script type="module" src="/js/modules/protect-folders-chooser.js"></script>
 {{end}}

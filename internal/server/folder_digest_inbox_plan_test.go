@@ -32,7 +32,7 @@ func TestInboxPlan_LinesInTheCardsOrderWithNoModelAndNoDownload(t *testing.T) {
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("lines =\n%s", strings.Join(lines, "\n"))
 	}
-	if got := plan.Lines[2].Detail; !plan.Intent.Inbox.HireOnly || plan.Monitoring != nil || got != "The workspace links to this folder. Hiring does not grant Filing access." {
+	if got := plan.Lines[2].Detail; !plan.Intent.Inbox.HireOnly || plan.Monitoring != nil || got != "The workspace links to this folder where it is." {
 		t.Errorf("folder disclosure = %q", got)
 	}
 	intent := plan.Intent
@@ -109,7 +109,7 @@ func TestInboxPlan_AFolderAlreadyTidiedOrRefusedIsSaidBeforeAnyWrite(t *testing.
 	if !errors.As(err, &refusal) || refusal.SetupPreviewReason() != "folder_tidied" {
 		t.Fatalf("tidied folder => %v", err)
 	}
-	if _, name, route := refusal.SetupRefusal(); name != "Old Downloads" || route != "/workspaces/old-downloads?panel=file-janitor" {
+	if _, name, route := refusal.SetupRefusal(); name != "Old Downloads" || route != "/workspaces/old-downloads" {
 		t.Fatalf("owner = %q %q", name, route)
 	}
 	f.janitor.owner = nil

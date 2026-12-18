@@ -8,10 +8,7 @@ test('a file question proposes editable local calendar dates', () => {
     from: '2025-12-22',
     through: '2025-12-28'
   });
-  assert.deepEqual(fileQuestion('Where did Ori move my screenshots?'), {
-    term: 'screenshot',
-    history: true
-  });
+  assert.equal(fileQuestion('Where did Ori move my screenshots?'), null);
   assert.equal(fileQuestion('Find a restaurant'), null);
   assert.equal(fileQuestion('Summarize my file contents'), null);
   assert.deepEqual(fileQuestion('/find mix'), { term: 'mix' });

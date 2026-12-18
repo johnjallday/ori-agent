@@ -47,7 +47,7 @@ func (p inboxBuildPlacement) RecordPreparedOutcome(ctx context.Context, owner st
 		outcome := personalassistant.FolderOutcome{Kind: personalassistant.FolderChoiceProject, WorkspaceID: observed.WorkspaceID, Route: route, Receipt: []personalassistant.FolderReceiptRow{
 			{Kind: "workspace", Name: observed.Name, Route: route, Operation: "create"},
 			{Kind: "agent", Name: observed.Members[0], Assigned: true},
-			{Kind: "folder", Name: observed.FolderName, Detail: "Linked where it is. No Filing access was granted."},
+			{Kind: "folder", Name: observed.FolderName, Detail: "Linked where it is."},
 		}}
 		return p.builder.personalAssistantFolderDigest.RecordInboxPlacementOutcome(ctx, owner, build, outcome)
 	}

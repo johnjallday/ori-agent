@@ -187,7 +187,7 @@ export function libraryDesk(ui) {
       files,
       node(
         'p',
-        'Local indexing reads PDF, DOCX, text, CSV, Markdown, PNG and JPEG files on this Mac. PDF pages without usable text use local Korean and English OCR when available. Images and older Macs may use English OCR. Search text stays here. AI and Filing require separate approval.'
+        'Local indexing reads PDF, DOCX, text, CSV, Markdown, PNG and JPEG files on this Mac. PDF pages without usable text use local Korean and English OCR when available. Images and older Macs may use English OCR. Search text stays here. AI requires separate approval.'
       )
     );
     body.append(

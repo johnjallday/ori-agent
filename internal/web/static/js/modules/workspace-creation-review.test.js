@@ -487,14 +487,15 @@ test('folder final review names exact Home reuse, creation and existing holders'
   assert.ok(html.includes('&lt;Aster&gt;') && !html.includes('<Aster>'));
 });
 
-test('the navigation shared with File Janitor preserves its distinct disclosure without baking it into Blank', () => {
+test('the navigation shared with a manager hire does not introduce a scan', () => {
   const html = creationReviewNavigationHTML({
     ...blank,
     mapHint: 'Click creates the workspace and scans.'
   });
   assert.match(html, /Click creates the workspace and scans/);
   assert.doesNotMatch(creationReviewNavigationHTML(blank), /scan/);
-  const janitor = placementPanelHTML({
+  const manager = placementPanelHTML({
+    hireOnly: true,
     draft: { name: 'Inbox' },
     team: [],
     folder: {},
@@ -506,8 +507,9 @@ test('the navigation shared with File Janitor preserves its distinct disclosure 
     'assisted-placement__slots',
     'assisted-placement__navigation'
   ]) {
-    assert.ok(janitor.includes(css) && workspaceCreationReviewHTML(blank).includes(css));
+    assert.ok(manager.includes(css) && workspaceCreationReviewHTML(blank).includes(css));
   }
-  assert.match(janitor, /aria-label="File Curator role"/);
-  assert.match(janitor, /Prepare a filing review/);
+  assert.match(manager, /aria-label="Manager role"/);
+  assert.match(manager, /Link only/);
+  assert.doesNotMatch(manager, /Filing|Curator|Filed\//);
 });

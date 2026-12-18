@@ -7,9 +7,9 @@ import {
 } from './assisted-workspace-placement.js';
 
 const draft = { name: 'Music', mission: 'Prepare a review for my incoming files.' };
-const team = [{ name: 'File Curator', action: 'create' }];
+const team = [{ name: 'Music Manager', action: 'create' }];
 const folder = { name: 'Music', path: '/synthetic/Music' };
-const review = { workspace: draft, team, folder, monitoring: false, terms: {} };
+const review = { workspace: draft, team, folder, inbox_hire_only: true };
 
 test('the primary surface describes all five comprehension facts without a map', () => {
   const html = placementPanelHTML({
@@ -22,16 +22,13 @@ test('the primary surface describes all five comprehension facts without a map',
   });
   for (const text of [
     'Music',
-    'File Curator · new agent',
+    'Music Manager · new agent',
     '/synthetic/Music',
-    'Prepare a filing review',
-    'Off · manual scans only.',
+    'Link only',
     'used where it is, not moved',
     'Anchored folder',
     'Ori’s notes and settings',
-    'Filed/',
-    'No file contents.',
-    'Create workspace &amp; scan',
+    'Hire and create workspace',
     'Use automatic placement',
     'Position does not join a district'
   ])
@@ -63,7 +60,7 @@ test('only the existing preparation owner can expose explicit defer after accept
 test('manual placement begins with full review and no creation action', () => {
   const html = placementPanelHTML({ draft, team, folder, review, canPlace: true });
   assert.match(html, /Place &amp; create on map/);
-  assert.match(html, /click a valid position or press Enter to create/);
+  assert.match(html, /Click a valid position or press Enter to hire the manager/);
   assert.match(html, /Before you confirm/);
   assert.match(html, /data-placement-field="name"/);
   assert.doesNotMatch(html, /data-placement-action="confirm"/);
@@ -88,10 +85,7 @@ test('map placement has no second confirmation panel; progress and outcomes stil
     placementPanelHTML({ ...view, accepted: true, busy: true }),
     /Check confirmed setup/
   );
-  assert.match(
-    placementPanelHTML({ ...view, result: { outcome: 'no_eligible' } }),
-    /Workspace prepared/
-  );
+  assert.match(placementPanelHTML({ ...view, result: { outcome: 'hired' } }), /Manager hired/);
 });
 
 test('a visual draft is never sufficient for confirmation', () => {
@@ -127,7 +121,7 @@ test('accepted or uncertain setup offers observational recovery, never cancellat
   assert.doesNotMatch(html, /Nothing is created|Cancel draft|data-placement-field=/);
 });
 
-test('incomplete accepted setup shows observed choices and separates its existing route from continuation', () => {
+test('incomplete legacy setup is observational only, never a continuation', () => {
   const html = placementPanelHTML({
     accepted: true,
     recoveryRoute: '/workspaces/saved?panel=file-janitor',
@@ -142,16 +136,8 @@ test('incomplete accepted setup shows observed choices and separates its existin
       }
     }
   });
-  for (const text of [
-    'Saved &lt;inbox&gt;',
-    'Keep this goal',
-    'Actual Curator',
-    '/synthetic/exact-inbox',
-    '09:00',
-    'Open existing filing review'
-  ])
-    assert.ok(html.includes(text), text);
-  assert.doesNotMatch(html, /data-placement-field=/);
+  assert.match(html, /Read saved status/);
+  assert.doesNotMatch(html, /data-placement-field=|Continue accepted setup|filing|Curator/i);
   const pending = placementPanelHTML({
     result: { outcome: 'no_eligible' },
     sourceReceiptPending: true
@@ -183,7 +169,8 @@ test('a fresh inbox hire discloses no install or scan and opens the Map, not a b
     canConfirm: true
   });
   assert.match(html, /Hire and create workspace/);
-  assert.match(html, /No Filing access, scan, monitoring or Filed/);
+  assert.match(html, /links to your folder where it is/);
+  assert.doesNotMatch(html, /Filing|Filed\//);
   assert.doesNotMatch(
     html,
     /data-placement-field="monitoring"|Create workspace &amp; scan|Create or reuse Filed/
@@ -194,15 +181,14 @@ test('a fresh inbox hire discloses no install or scan and opens the Map, not a b
   assert.doesNotMatch(result, /Open filing review|first scan found no eligible/);
 });
 
-test('monitoring selection and reviewed schedule are distinct disclosures', () => {
+test('a stale monitoring selection cannot be confirmed', () => {
   const html = placementPanelHTML({
     draft,
     monitoring: true,
-    review: { ...review, monitoring: true, terms: { daily_scan_local_time: '09:00' } }
+    review: { monitoring: true, terms: { daily_scan_local_time: '09:00' } }
   });
-  assert.match(html, /data-placement-field="monitoring" checked/);
-  assert.match(html, /daily catch-up at 09:00/);
-  assert.match(html, /Review the exact schedule/);
+  assert.match(html, /can no longer continue/);
+  assert.doesNotMatch(html, /daily catch-up|monitoring|data-placement-action="confirm"/);
 });
 
 test('card references are ephemeral, versioned, typed and never accept arbitrary payloads', () => {

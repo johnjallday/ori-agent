@@ -57,7 +57,6 @@ import {
 } from './workspace-overview.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
 import {
-  linkedLooksRecommendFiling,
   linkedLookSign,
   stationOpensLinkedReport,
   linkedLookStatus,
@@ -70,7 +69,7 @@ import {
   lookAroundPending,
   showHireLookSentence
 } from './hire-look.js';
-import { commanderWaitingForFiling, folderAgentWaiting } from './commander-speech.js';
+import { folderAgentWaiting } from './commander-speech.js';
 import { chatRefOf } from './folder-agent-chat.js';
 import { groundsLayout } from './hq-grounds-layout.js';
 import { workspaceUpdates } from './workspace-updates.js';
@@ -189,17 +188,6 @@ import {
   readMemoryStationBaseline,
   writeMemoryStationBaseline
 } from './memory-station.js';
-import {
-  FILING_ACTION_LABELS,
-  FILING_PLOT_STATION,
-  deferPlot,
-  filingActionFor,
-  filingFolders,
-  filingPlotPanelHTML,
-  filingPlotState,
-  filingPlotVisible,
-  plotDeferred
-} from './workspace-filing-plot.js';
 import {
   WORKSPACE_NOTES_STATION,
   WorkspaceNotesPanel,
@@ -853,7 +841,6 @@ export class WorkspaceCommandView {
           this.boundExperienceRefresh();
       });
       document.addEventListener('ori:workspace-surfaces-changed', this.boundExperienceRefresh);
-      document.addEventListener('ori:filing-offer-changed', this.boundGoalState);
     }
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('popstate', this.boundPopState);
@@ -1352,7 +1339,7 @@ export class WorkspaceCommandView {
   }
 
   // Where a result card's primary action goes from this page: the task's
-  // result, this workspace's File Janitor review, or the Daily Brief station,
+  // result or the Daily Brief station,
   // which is where a brief is read.
   followMapParcel(parcel) {
     if (!parcel) return;
@@ -1362,11 +1349,6 @@ export class WorkspaceCommandView {
       return;
     }
     if (typeof window === 'undefined') return;
-    if (parcel.kind === 'file_janitor') {
-      const janitor = window.FileJanitorConsole;
-      if (janitor && typeof janitor.open === 'function') janitor.open({ tab: 'review' });
-      return;
-    }
     if (parcel.kind === 'daily_brief') {
       // On My HQ the station is right here; anywhere else, go to it.
       if (this.isPersonalHQ()) this.openDailyBriefPanel(null);
@@ -2746,10 +2728,9 @@ export class WorkspaceCommandView {
   setLinkedLooks(workspaceId, views) {
     if (String(workspaceId || '') !== this.workspaceId()) return;
     const list = Array.isArray(views) ? views : [];
-    const key = JSON.stringify([
-      list.map(view => [view.link, view.state, view.asks_where, linkedLookWords(view)]),
-      linkedLooksRecommendFiling(list)
-    ]);
+    const key = JSON.stringify(
+      list.map(view => [view.link, view.state, view.asks_where, linkedLookWords(view)])
+    );
     if (key === this._linkedLooksKey) return;
     this._linkedLooksKey = key;
     this.filesView?.repaintLooks?.();
@@ -2889,13 +2870,11 @@ export class WorkspaceCommandView {
   // folderAgentWordsKey changes only when the words of a waiting moment do.
   folderAgentWordsKey() {
     const view = this.folderAgentView();
-    if (this.viewMode === 'map' && commanderWaitingForFiling(view))
-      return `filing-permission:${view.agent}`;
     const waiting = folderAgentWaiting(view, this.workspaceId());
     const words = waiting
       ? [waiting.phase, waiting.text, waiting.action, waiting.status].join('|')
       : '';
-    return view?.stationOffer ? `${words}|station:${view.filingPile?.count ?? 'unscanned'}` : words;
+    return words;
   }
 
   // folderAgentWaitingFor is the waiting words when the named agent is the
@@ -3229,7 +3208,6 @@ export class WorkspaceCommandView {
   }
 
   render() {
-    this.ensureFilingSubscription();
     const surfaceHost = typeof window === 'undefined' ? null : window.WorkspaceSurfaceHost;
     if (surfaceHost && typeof surfaceHost.setMapVisible === 'function') {
       surfaceHost.setMapVisible(this.active && this.viewMode === 'map');
@@ -3404,7 +3382,6 @@ export class WorkspaceCommandView {
       this.bindOperationsMap();
       this.paintMapActivity();
       this.announceMapRendered();
-      this.markFilingPreviewHandoff();
     } else {
       // Leaving Map mode takes the map's listeners and timers with it (FR-6).
       this.unmountDetachmentMap();
@@ -3890,8 +3867,6 @@ export class WorkspaceCommandView {
         return { title: NOTE_INVENTORY_TITLE, addLabel: '' };
       case WORKSPACE_NOTES_STATION:
         return { title: 'Notes', addLabel: '' };
-      case FILING_PLOT_STATION:
-        return { title: 'Build a Filing station', addLabel: '' };
       case 'agents':
         return { title: 'Agents', addLabel: '＋ Add Agent' };
       case 'tasks':
@@ -4340,8 +4315,6 @@ export class WorkspaceCommandView {
       },
       projectEntry: () => this.projectEntry(),
       runProjectAction: (kind, key, trigger) => this.runProjectEntryAction(kind, key, trigger),
-      filingAction: dirId => this.filingActionLabel(dirId),
-      buildFiling: (dirId, trigger) => this.buildFilingFor(dirId, trigger),
       moveChanged: (owner, link) => {
         if (page?.workspaceId === owner) void page.linkedLooks?.downloads?.refresh(link);
       },
@@ -4882,11 +4855,6 @@ export class WorkspaceCommandView {
     if (!meta) return '';
     if (section === 'watchtower') return this.watchtowerPanelHTML();
     if (section === 'calendar-ops') return this.calendarOpsPanelHTML();
-    if (section === FILING_PLOT_STATION)
-      return filingPlotPanelHTML({
-        folders: filingFolders(this.page?.directories),
-        ...(this._filingPlot || {})
-      });
     // The Tools modal groups every capability provider (MCP, Skills, Plugins) plus the
     // Find Tools discovery flow behind one tabbed surface.
     if (section === 'tools') {
@@ -5300,10 +5268,6 @@ export class WorkspaceCommandView {
     const a = String(action || '');
     if (a === 'close') {
       this.closeStatModal();
-      return;
-    }
-    if (section === FILING_PLOT_STATION && a.startsWith('filing-plot-')) {
-      this.filingPlotAction(a, id);
       return;
     }
     if (a === 'refresh-watchtower' && section === 'watchtower') {
@@ -7389,14 +7353,6 @@ export class WorkspaceCommandView {
       return { key: 'unknown', label: 'Checking work', detail: 'Ticket status is not confirmed' };
     }
     if (agent?.status && agent.status.key !== 'idle') return agent.status;
-    const folder = this.folderAgentView();
-    if (
-      this.viewMode === 'map' &&
-      agent?.name &&
-      folder?.agent?.trim().toLowerCase() === agent.name.trim().toLowerCase() &&
-      commanderWaitingForFiling(folder)
-    )
-      return { key: 'waiting', label: 'Waiting for permission', detail: 'Filing folder access' };
     return { key: 'idle', label: 'Ready to help', detail: 'No queued or active tickets' };
   }
 
@@ -10987,8 +10943,8 @@ export class WorkspaceCommandView {
       // its own default position.
       ...(this.isPersonalHQ() ? [this.notesStation()] : []),
       // The workspace's own notes and files, after Memory, so Memory keeps
-      // its spot; then Filing's plot while Filing is not built.
-      ...(notes ? [notes, this.storedFilesStation(), ...this.filingPlotStations()] : []),
+      // its spot.
+      ...(notes ? [notes, this.storedFilesStation()] : []),
       // Linked folders come last, so none of the buildings above moves.
       ...this.folderStations()
     ];
@@ -11277,141 +11233,6 @@ export class WorkspaceCommandView {
         this.filesView?.revealStoredFiles();
       }
     };
-  }
-
-  // --- Filing from a linked folder -----------------------------------------
-  // A workspace with no anchored folder has no Manager's Filing offer, so
-  // Filing gets a plot on its Map once a folder is linked, and each linked
-  // folder's row in Files offers it too. Both open Filing's own review for the
-  // folder; neither grants, scans or moves anything.
-  filingCatalogItem() {
-    const catalog = typeof window === 'undefined' ? null : window.WorkspaceCapabilities;
-    return typeof catalog?.find === 'function' ? catalog.find('file-janitor') : null;
-  }
-
-  filingPlotStations() {
-    const page = this.page || {};
-    const id = this.workspaceId();
-    if (!id || anchorFolder(page.workspace)) return [];
-    // The plot follows a linked folder's report that recommends Filing, not a
-    // bare link: a folder of projects draws none (link-folder-look PRD 31).
-    if (!linkedLooksRecommendFiling(this.linkedLookViews())) return [];
-    const loaded = page.directoriesLoaded === true && !page.directoriesLoadFailed;
-    const folders = loaded ? filingFolders(page.directories) : [];
-    if (
-      !filingPlotVisible({
-        workspace: page.workspace,
-        catalogItem: this.filingCatalogItem(),
-        folders,
-        deferred: plotDeferred(id, this.railStorage())
-      })
-    )
-      return [];
-    return [
-      {
-        key: FILING_PLOT_STATION,
-        // Named as the built depot is ("Filing"); the sign says "Not built".
-        label: 'Filing',
-        icon: 'bi-folder-symlink',
-        visualVariant: 'depot',
-        state: filingPlotState,
-        action: trigger => {
-          this._filingPlot = { choice: '', busy: false, error: '' };
-          this.openStatModal(FILING_PLOT_STATION, this.stationOpener(FILING_PLOT_STATION, trigger));
-        }
-      }
-    ];
-  }
-
-  filingPlotAction(action, id) {
-    const state = (this._filingPlot ||= { choice: '', busy: false, error: '' });
-    if (state.busy) return;
-    if (action === 'filing-plot-choose') {
-      state.choice = String(id || '');
-      return;
-    }
-    if (action === 'filing-plot-later') {
-      deferPlot(this.workspaceId(), this.railStorage());
-      this.closeStatModal();
-      if (this.active) this.render();
-      // The plot is gone: focus the building that stood before it.
-      const stored = () =>
-        Array.from(this.container?.querySelectorAll?.('[data-cmd-hq-station]') || [])
-          .find(node => node.getAttribute('data-cmd-hq-station') === STORED_FILES_STATION)
-          ?.focus?.({ preventScroll: true });
-      stored();
-      void Promise.resolve().then(stored);
-      return;
-    }
-    if (action !== 'filing-plot-build') return;
-    const folders = filingFolders(this.page?.directories);
-    // One folder is the choice; with several the person picks one.
-    const dirId = folders.some(dir => dir.id === state.choice)
-      ? state.choice
-      : folders.length === 1
-        ? folders[0].id
-        : '';
-    if (!dirId) {
-      state.error = 'Choose which folder Filing should sort.';
-      this.renderStatModalBody();
-      this.statModalEl?.querySelector?.('input[name="filing-plot-folder"]')?.focus?.();
-      return;
-    }
-    state.choice = dirId;
-    state.busy = true;
-    state.error = '';
-    this.renderStatModalBody();
-    void this.buildFilingFor(dirId, null).then(result => {
-      state.busy = false;
-      if (result.ok) return;
-      state.error = result.error;
-      if (this.statModalSection === FILING_PLOT_STATION) this.renderStatModalBody();
-    });
-  }
-
-  // What a linked folder's row in Files offers about Filing, or ''.
-  filingActionLabel(dirId) {
-    if (this.isPersonalHQ() || this.isGroupWorkspace()) return '';
-    const anchorId = anchorFolder(this.page?.workspace)?.id || '';
-    if (anchorId && anchorId === dirId) return '';
-    const consoleView = typeof window === 'undefined' ? null : window.FileJanitorConsole;
-    if (!consoleView) return '';
-    const action = filingActionFor({
-      catalogItem: this.filingCatalogItem(),
-      managedReferenceId: consoleView.managedReferenceId?.() || '',
-      dirId
-    });
-    return FILING_ACTION_LABELS[action] || '';
-  }
-
-  // Adds Filing to this workspace when it is not there yet (the same
-  // idempotent install the capability catalog uses), then opens Filing's
-  // review with this folder chosen. The review is where the person allows it.
-  async buildFilingFor(dirId, trigger) {
-    const win = typeof window === 'undefined' ? null : window;
-    const catalog = win?.WorkspaceCapabilities;
-    const consoleView = win?.FileJanitorConsole;
-    if (!catalog || !consoleView?.openLinkedSetup)
-      return { ok: false, error: 'Filing is unavailable on this page.' };
-    if (consoleView.managedReferenceId?.() === dirId) {
-      if (this.statModalSection) this.closeStatModal({ coordinated: false });
-      consoleView.open({ source: 'map-station', tab: 'review', trigger });
-      return { ok: true };
-    }
-    if (!catalog.find('file-janitor')?.installed) {
-      let result;
-      try {
-        result = await catalog.install('file-janitor');
-      } catch {
-        result = { ok: false };
-      }
-      if (!result?.ok) return { ok: false, error: result?.error || 'Filing could not be added.' };
-    }
-    if (this.statModalSection) this.closeStatModal({ coordinated: false });
-    const opened = await consoleView.openLinkedSetup(this.workspaceId(), dirId, trigger);
-    return opened
-      ? { ok: true }
-      : { ok: false, error: 'Filing was added, but its review could not open. Open Filing.' };
   }
 
   workspaceNotesSnapshot() {

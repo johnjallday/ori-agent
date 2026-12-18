@@ -341,7 +341,8 @@ func (f *inboxFixture) run(t *testing.T, plan personalassistant.FolderSetupPlan)
 		f.offer.Setup = &personalassistant.FolderSetupRun{PlanDigest: plan.Digest, Intent: plan.Intent, Monitoring: f.monitoring}
 	}
 	var last personalassistant.FolderSetupUpdate
-	err := f.host.Run(context.Background(), personalassistant.FolderSetupRequest{
+	// Exercise the historical engine directly; the production dispatcher refuses it.
+	err := f.host.inboxRun(context.Background(), personalassistant.FolderSetupRequest{
 		UserID: "local", Offer: f.offer, Path: f.path, Plan: plan, Brief: "Keep my downloads tidy.", Monitoring: f.monitoring,
 		Update: func(_ context.Context, update personalassistant.FolderSetupUpdate) error {
 			if update.RunID != "" {
@@ -361,6 +362,18 @@ func lineState(update personalassistant.FolderSetupUpdate, kind string) personal
 		}
 	}
 	return personalassistant.FolderPlanLine{}
+}
+
+func TestRetiredInboxRunRefusesConfirmedSetup(t *testing.T) {
+	f := newInboxFixture(t, "create")
+	plan := f.legacyPlan(t)
+	f.offer.Setup = &personalassistant.FolderSetupRun{PlanDigest: plan.Digest, Intent: plan.Intent, Monitoring: true}
+	err := f.host.Run(t.Context(), personalassistant.FolderSetupRequest{
+		UserID: "local", Offer: f.offer, Path: f.path, Plan: plan, Monitoring: true,
+	})
+	if err == nil || len(f.world.writes) != 0 {
+		t.Fatalf("confirmed retired setup: %v, writes: %v", err, f.world.writes)
+	}
 }
 
 func TestInboxRun_CreatesTheWorkspaceGrantsTheFolderAndPreparesTheFirstBatch(t *testing.T) {

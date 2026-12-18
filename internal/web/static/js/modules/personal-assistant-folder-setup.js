@@ -277,7 +277,7 @@ export function existingProjectView(existing) {
   const tidied = existing?.tidied === true;
   return {
     message: tidied
-      ? `File Curator already tidies ${subject}. Nothing new has been prepared.`
+      ? `${subject} is already managed. Nothing new has been prepared.`
       : `${subject} is already set up as the project “${workspace}”. Nothing new has been prepared.`,
     route: /^\/workspaces\/[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(route) ? route : '',
     openLabel: tidied ? 'Open it' : `Open ${workspace}`

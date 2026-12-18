@@ -207,6 +207,10 @@ func (t *Tracker) unopenedParcelRows() []ParcelSummary {
 		return rows
 	}
 	for _, parcel := range parcels {
+		// Keep historical receipts on disk, not in the actionable Map feed.
+		if parcel.Kind == KindFileJanitor {
+			continue
+		}
 		rows = append(rows, parcel.Row())
 	}
 	return rows

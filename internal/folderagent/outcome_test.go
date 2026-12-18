@@ -147,15 +147,14 @@ func TestOutcomes_TheGroupStepSaysItTurnsTheFolderIntoAGroupAndHowManyItCreates(
 	}
 }
 
-func TestOutcomes_FileCuratorAndAddOnsSayWhatTheyAdd(t *testing.T) {
+func TestOutcomes_OnlySurvivingAddOnsSayWhatTheyAdd(t *testing.T) {
 	rec := Record{FolderName: "Loose Files", WorkspaceName: "Loose Files", AgentName: "Loose Files Manager", Candidates: []folderlook.Candidate{
 		{ID: "curator:file", Kind: folderlook.KindFileCurator, Name: "File Curator", Action: folderlook.ActionAdd, Required: true},
 		{ID: "skill:mix", Kind: folderlook.KindSkill, Name: "Mix Notes", Action: folderlook.ActionAdd},
 		{ID: "plugin:kit", Kind: folderlook.KindPlugin, Name: "Mix Kit", Action: folderlook.ActionAdd},
 	}}
-	curator := stepHandleOfKind(t, rec, folderlook.StepFileCurator)
 	plan := BuildPlan(rec, nil)
-	if got := outcomesOf(plan, curator); !reflect.DeepEqual(got, []string{"Loose Files Manager recommends a Filing station"}) {
+	if got := outcomesOf(plan, "file-curator"); len(got) != 0 {
 		t.Fatalf("file curator outcomes = %q", got)
 	}
 	var skill, kit string

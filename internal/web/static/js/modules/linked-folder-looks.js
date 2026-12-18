@@ -384,7 +384,6 @@ export function openLinkedReport(
     doc = document,
     trigger,
     onChange,
-    onFiling,
     onDownloads,
     readDownloadsAnswer,
     fetchImpl,
@@ -499,11 +498,7 @@ export function openLinkedReport(
   const handOff = async (view, current, button, extra) => {
     if (view.plan?.handoff === 'become') return become(view, current, button, extra);
     if (view.plan?.handoff === 'place') return showPlace(view, current, button);
-    // Filing's review is where the person allows Filing; this report stays.
-    dialog.close();
-    const result = await onFiling?.(view.link, trigger);
-    if (!result?.ok)
-      globalThis.window?.Toast?.error?.(result?.error || 'Filing could not be opened here.');
+    draw(current, 'This suggestion is no longer available. Reopen the report.');
   };
   const draw = (current, error = '') => {
     const view = folderAgentReportView(current);

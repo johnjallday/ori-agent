@@ -333,15 +333,14 @@ test('details leave out receipt fields the host did not report and never invent 
   assert.equal(rowWords(stack, 'listed'), null);
 });
 
-test('an outstanding permission stays visible outside the collapsed details', () => {
+test('a stale permission does not appear in a completed receipt', () => {
   const doc = stubDocument();
   const stack = renderFolderAgentChatThread(view({ filing_permission_required: true }), doc, {
     fetchImpl: async () => okJSON([])
   });
   const receipt = stack.children[0];
   const note = receipt.querySelector('.folder-agent-card__degraded');
-  assert.equal(note.textContent, 'One step left: allow filing.');
-  assert.equal(receipt.querySelector('.folder-agent-card__chat-details').contains(note), false);
+  assert.equal(note, null);
 });
 
 test('anything that is not a completed Home setup keeps the single card', () => {

@@ -12,8 +12,6 @@
     'content-production': 'studio',
     'writing-project': 'studio',
     'daily-briefings': 'briefing',
-    'downloads-janitor': 'depot',
-    'file-janitor': 'depot',
     'github-ops': 'github',
     travels: 'travel'
   });

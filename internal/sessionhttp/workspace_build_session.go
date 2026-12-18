@@ -220,6 +220,8 @@ func (h *Handler) handleWorkspaceBuildSessions(w http.ResponseWriter, r *http.Re
 			if orihttp.RequireMethod(w, r, http.MethodPost) {
 				h.postFolderManager(w, r, id, action == "manager-confirm")
 			}
+		case (action == "janitor-defer" || action == "janitor-review" || action == "janitor-prepare") && h.filingRetired():
+			respondBuildPreparationError(w, "blueprint_retired", errFilingRetired.Error(), http.StatusGone, nil)
 		case action == "janitor-defer" && r.Method == http.MethodPost:
 			h.deferWorkspaceBuildPreparation(w, r, id)
 		case action == "janitor-defer":
@@ -543,6 +545,9 @@ func (h *Handler) createWorkspaceBuildSession(w http.ResponseWriter, r *http.Req
 	var resume bool
 	_, err := deps.Store.Mutate(ctx, userID, func(doc *personalassistant.WorkspaceBuildDocument) error {
 		existing = nil
+		if h.filingRetired() {
+			doc.RetireFilingDraft(now)
+		}
 		if open := doc.Open(); open != nil {
 			resume = buildNeedsResume(open)
 			if !resume && (open.EntryPoint != entryPoint || open.Draft.ParentID != fresh.Draft.ParentID) {

@@ -82,6 +82,9 @@ func (h *Handler) refuseClaimedBuildCreate(ctx context.Context, id string) error
 		return err
 	}
 	if build := doc.Session(id); build != nil {
+		if isReviewedJanitorBlueprint(build.Draft.TemplateID) && h.filingRetired() {
+			return errFilingRetired
+		}
 		op := creationOperationFrom(ctx)
 		if build.Preparation != nil || (build.PlacementSource != nil && (op == nil || op.manager == nil)) {
 			return errors.New("creation belongs to the reviewed folder draft")

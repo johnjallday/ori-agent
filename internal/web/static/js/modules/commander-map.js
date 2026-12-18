@@ -8,7 +8,6 @@
 // 'ori:map-mounted' after each mount and 'ori:map-camera' on each camera move.
 
 import {
-  drawFilingPlot,
   filingStationOffer,
   filingReviewButton,
   hasStationContext,
@@ -80,10 +79,6 @@ export function workspaceCommanderMap(
   const adapter = {
     balloon,
     narrow,
-    filingStation: true,
-    plot(view) {
-      drawFilingPlot(workspaceCommanderAnchor(root()), view);
-    },
     // The owner is on the Map tab (FR10's "on this map").
     showing: () => doc?.body?.dataset?.workspaceViewMode === 'map',
     // The Map tab is showing and its map is on the page (FR13, FR14).

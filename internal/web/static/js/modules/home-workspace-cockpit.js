@@ -5456,8 +5456,7 @@ import {
       state.workspaceUpdateBadges = badges;
       window.OriWorkspaceMap?.workspaceUpdates?.update?.(els.map, badges);
       updateTreeWorkspaceBadges(els.treeNav, badges);
-      if (previous && page.state !== 'loading')
-        announce('Workspace messages and filing review information updated.');
+      if (previous && page.state !== 'loading') announce('Workspace messages updated.');
     }
     const html = renderWorkspaceUpdateSection(page, id => workspaceUpdates.read(id));
     if (html !== updateSectionHTML) {

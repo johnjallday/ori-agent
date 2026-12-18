@@ -162,7 +162,6 @@ func TestJanitorKnowledgeScopeSourceAndUndoExcludePromptsWithoutNotifications(t 
 	// durable journal without rescanning files or inventing a new candidate.
 	recovery := &janitorKnowledgeRecovery{reader: reader, store: knowledge, learning: learning}
 	producer.recovery = recovery
-	recovery.producer = producer
 	if next, err := producer.Check(ctx, "local"); err != nil || len(next) != 0 {
 		t.Fatalf("missed undo not reconciled: %+v %v", next, err)
 	}

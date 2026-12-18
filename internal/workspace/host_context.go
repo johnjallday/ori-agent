@@ -26,6 +26,10 @@ func AppendHostContext(base string, context HostContext) string {
 }
 
 func (r *AgentRuntimeResolver) fileCuratorHostContext(ws *Workspace, agentName, nodeID string) HostContext {
+	// A saved association alone must not inject retired product guidance.
+	if r.curatorProtection == nil {
+		return nil
+	}
 	instance, ok := ws.FindUniqueAgentInstance(agentName, nodeID)
 	curator, associated := ws.FileCurator()
 	if !ok || !associated || instance.ID != curator.ID {

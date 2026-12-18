@@ -1149,15 +1149,8 @@ func TestHomeCockpitStylesheetLoadsOnHomeOnly(t *testing.T) {
 	}
 }
 
-// TestWorkspaceDetailFileJanitorContract pins the split between the compact
-// card and the console (FR-100, FR-114, FR-115).
-//
-// Workspace Details carries ONE mount, which JavaScript fills with a summary.
-// The review table, the settings form, and history belong to the console and
-// exist nowhere else on the page. A second copy in the template would be a
-// surface acting on the user's files while sitting stale and unseen behind the
-// modal — which is precisely what a template can reintroduce silently, because
-// no JavaScript test would notice markup it never rendered.
+// Only Capabilities can open the management console for existing installations.
+// Workspace Details must not expose a separate summary or a second set of controls.
 func TestWorkspaceDetailFileJanitorContract(t *testing.T) {
 	r := NewTemplateRenderer()
 	if err := r.LoadTemplates(); err != nil {
@@ -1172,8 +1165,11 @@ func TestWorkspaceDetailFileJanitorContract(t *testing.T) {
 		t.Fatalf("RenderTemplate(workspace-detail) failed: %v", err)
 	}
 
-	if got := strings.Count(html, `id="fileJanitorMount"`); got != 1 {
-		t.Errorf("File Janitor mount count = %d, want exactly 1", got)
+	if strings.Contains(html, `id="fileJanitorMount"`) {
+		t.Error("workspace-detail still mounts the retired Filing summary")
+	}
+	if got := strings.Count(html, `id="workspace-capabilities-list"`); got != 1 {
+		t.Errorf("Capabilities mount count = %d, want exactly 1", got)
 	}
 
 	// The console builds itself on <body> at open time, so the template must
@@ -1198,6 +1194,7 @@ func TestWorkspaceDetailFileJanitorContract(t *testing.T) {
 	// the coordinator the console would open with no single-modal rule and no
 	// inert background.
 	for _, want := range []string{
+		`/js/modules/workspace-capabilities.js`,
 		`/js/modules/file-janitor-console.js`,
 		`/js/modules/file-janitor-picture.js`,
 		`/js/modules/file-janitor-receipt.js`,

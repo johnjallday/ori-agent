@@ -91,7 +91,13 @@ func ownedWorkspace(id, owner string) *workspace.Workspace {
 
 func newTestHandler(t *testing.T, store *memStore, provider stubUserProvider) (*Handler, *workspacecapability.Service) {
 	t.Helper()
-	registry, err := workspacecapability.NewBuiltinRegistry()
+	// Exercise the generic installer with the pre-retirement fixture. The
+	// shipped management-only policy is tested against the real registry.
+	defs := workspacecapability.BuiltinDefinitions()
+	for i := range defs {
+		defs[i].ManagementOnly = false
+	}
+	registry, err := workspacecapability.NewRegistry(defs...)
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
 	}

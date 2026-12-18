@@ -33,8 +33,6 @@ test('maps each curated built-in blueprint to its stable building variant', () =
     'content-production': 'studio',
     'writing-project': 'studio',
     'daily-briefings': 'briefing',
-    'downloads-janitor': 'depot',
-    'file-janitor': 'depot',
     'github-ops': 'github',
     travels: 'travel'
   };
@@ -52,6 +50,9 @@ test('does not infer a curated silhouette for custom, unknown, or name-only work
 
   assert.equal(art.variantForBlueprint('email-ops', false), '');
   assert.equal(art.variantForBlueprint('future-blueprint', true), '');
+  for (const blueprint_id of ['file-janitor', 'downloads-janitor']) {
+    assert.equal(art.variantForWorkspace({ blueprint_id, blueprint_builtin: true }), '');
+  }
   assert.equal(art.variantForBlueprint('constructor', true), '');
   assert.equal(art.svgForVariant('__proto__', { context: 'map' }), '');
   assert.equal(art.variantForWorkspace({ name: 'Email Ops' }), '');

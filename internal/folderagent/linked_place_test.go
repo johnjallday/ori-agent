@@ -218,7 +218,7 @@ func looseFiles(t *testing.T) string {
 	return build(t, paths...)
 }
 
-func TestLinkedFiling_LooseFilesOfferFilingAndTheProjectsInside(t *testing.T) {
+func TestLinkedLooseFiles_OfferOnlyTheProjectsInside(t *testing.T) {
 	l := newLinkedHarness(t)
 	l.svc.deps.Folders = fakeFolders{}
 	root := looseFiles(t)
@@ -227,7 +227,7 @@ func TestLinkedFiling_LooseFilesOfferFilingAndTheProjectsInside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(view.Plan.Steps) != 1 || view.Plan.Steps[0].Kind != folderlook.StepFileCurator || !view.Plan.Steps[0].Chosen || view.Plan.Handoff != HandoffFiling {
+	if len(view.Plan.Steps) != 0 || view.Plan.Handoff != "" {
 		t.Fatalf("loose files plan = %+v handoff %q", view.Plan.Steps, view.Plan.Handoff)
 	}
 	if _, ok := stepOfKind(view.Plan, StepPlace); ok {

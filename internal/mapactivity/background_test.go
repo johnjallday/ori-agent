@@ -128,6 +128,9 @@ func TestBackground_AJanitorScanDeliversOnlyWhenThereIsSomethingToReview(t *test
 		"outcome": "succeeded", "count": 4, "ref_id": "batch-3",
 	}))
 	parcels := unopenedParcels(t, h.store)
+	if got := h.tracker.Snapshot().Parcels; len(got) != 0 {
+		t.Fatalf("retired review reached map snapshot: %+v", got)
+	}
 	if len(parcels) != 1 || parcels[0].Summary != "4 files are ready to review." || parcels[0].RefID != "batch-3" || parcels[0].Title != "Filing" {
 		t.Fatalf("parcels = %+v", parcels)
 	}

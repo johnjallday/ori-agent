@@ -1,7 +1,7 @@
 // The station picture lives in the existing Filing dialog. Moving a chip
 // changes only this visit's picture. File is the only mutation request.
 (() => {
-  function create({ doc, batch, base, current, key, receipt, back }) {
+  function create({ doc, batch, base, current, key, receipt, back, managementOnly }) {
     const node = (tag, cls, text) => {
       const n = doc.createElement(tag);
       if (cls) n.className = cls;
@@ -280,7 +280,7 @@
         );
       const count = picture.files.filter(f => places.get(f.id)).length;
       const loose = picture.files.filter(f => !places.get(f.id));
-      if (loose.length && !naming && !waiting) {
+      if (!managementOnly && loose.length && !naming && !waiting) {
         const box = node('section', 'fj-shelf-read');
         box.setAttribute('aria-label', 'Optional first-lines read');
         host.appendChild(box);

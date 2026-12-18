@@ -123,20 +123,6 @@ export function renderDocumentsLook(host, page, draft, current) {
     id,
     Boolean(draft.project_discovery)
   );
-  const build = el('build');
-  const canBuild = () =>
-    Boolean(
-      draft.station_offer ||
-      (saved && globalThis.workspaceCommand?.folderAgentView?.()?.stationOffer)
-    );
-  if (build) {
-    build.hidden = !canBuild();
-    build.onclick = () => {
-      if (!current() || !canBuild()) return;
-      close(false);
-      window.FileJanitorConsole?.openStationBuild(id, returnControl());
-    };
-  }
   const invite = 'Want me to look around Documents?';
   const savedAction = !saved
     ? ''
@@ -184,7 +170,6 @@ export function renderDocumentsLook(host, page, draft, current) {
         )
           ? '1'
           : '';
-      if (build) build.hidden = !canBuild();
       if (draft.first_look) showReport();
       host.showModal();
     }
@@ -323,7 +308,7 @@ export function renderDocumentsLook(host, page, draft, current) {
           ? () => review()
           : () => open(true);
       return {
-        // A follow-up invitation must not displace Filing's actionable report.
+        // A follow-up invitation must not displace an actionable report.
         kind: organizing ? 'invitation' : saved === 'looking' ? 'live' : 'report',
         line,
         agent: draft.manager.name,

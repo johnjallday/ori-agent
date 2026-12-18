@@ -209,6 +209,9 @@ type CompanionDescriptor struct {
 type Definition struct {
 	// ID is the stable capability identifier, normalized to lower case.
 	ID string `json:"id"`
+	// ManagementOnly keeps existing installs resolvable for status and removal,
+	// but closes catalog offers, installs and companion provisioning together.
+	ManagementOnly bool `json:"management_only,omitempty"`
 	// Owner is nil for compiled built-ins. Plugin definitions carry inert owner
 	// provenance; executable bindings remain in trusted plugin registries.
 	Owner *workspace.CapabilityOwner `json:"owner,omitempty"`

@@ -384,18 +384,18 @@ func TestStart_EveryStagePlanIsWorded(t *testing.T) {
 			dump = append(dump, fmt.Sprintf("file%02d.%s", i, kind))
 		}
 	}
-	// A folder of loose files: File Janitor in place with File Curator.
+	// Loose files alone do not imply setup.
 	h := newHarness(t, build(t, dump...))
 	view := h.start(t, "")
 	report, _ := h.svc.View(context.Background(), "u1", view.WorkspaceID)
-	if !report.Plan.Runnable || report.Stage != foldermap.StageTools || report.Plan.Unavailable != "" {
+	if report.Plan.Runnable || report.Stage != foldermap.StageTools {
 		t.Fatalf("File Curator plan: %+v", report.Plan)
 	}
-	if _, err := h.svc.SetUp(context.Background(), "u1", view.WorkspaceID, SetUpRequest{PlanDigest: report.Plan.Digest}); err != nil {
-		t.Fatalf("set up = %v", err)
+	if _, err := h.svc.SetUp(context.Background(), "u1", view.WorkspaceID, SetUpRequest{PlanDigest: report.Plan.Digest}); err == nil {
+		t.Fatal("accepted empty setup")
 	}
 	h.svc.Wait()
-	if len(h.setups.runs) != 1 || h.setups.runs[0].Candidates[0].Kind != folderlook.KindFileCurator {
+	if len(h.setups.runs) != 0 {
 		t.Fatalf("runs = %+v", h.setups.runs)
 	}
 	// A portfolio without a Home yet gets one by default: its songs on the

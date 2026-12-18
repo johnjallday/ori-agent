@@ -125,13 +125,6 @@ export function renderDossierSources(container, sources, capabilities, { onNotes
       action: 'Tell Ori directly',
       route: '#personalHQInterview'
     },
-    {
-      key: 'file_janitor',
-      label: 'Filing',
-      data: sources?.file_janitor,
-      action: 'Review workspaces and brief scope',
-      route: '/'
-    },
     { key: 'email', label: 'Email', data: byKey.get('email') },
     { key: 'calendar', label: 'Calendar', data: byKey.get('calendar') }
   ];

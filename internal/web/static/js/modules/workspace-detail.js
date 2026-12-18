@@ -834,8 +834,6 @@ export class WorkspaceDetailPage {
     if (!raw) return false;
     openLinkedReport(raw, {
       trigger: trigger || document.activeElement,
-      // The Filing step opens Filing's own review for this folder (PRD 24).
-      onFiling: (dirId, opener) => window.workspaceCommand?.buildFilingFor?.(dirId, opener),
       readDownloadsAnswer: this.linkedLooks.downloads?.report,
       onDownloads: (dirId, place) => window.workspaceCommand?.openFilesAtFolder(dirId, place),
       onChange: next => {
@@ -17406,7 +17404,7 @@ export class WorkspaceDetailPage {
       workspaceId,
       title: 'Relink anchored folder',
       copy:
-        'Choose the folder at its new location. Ori’s notes and settings stay in their separate folder. Access is not widened. If Filing manages this folder, old pending approvals are cleared and monitoring needs a fresh decision.' +
+        'Choose the folder at its new location. Ori’s notes and settings stay in their separate folder. Access is not widened.' +
         // A workspace that became a linked folder's place may still let agents
         // change files in it; relinking ends that (linked-folder-becomes-place
         // PRD 42).

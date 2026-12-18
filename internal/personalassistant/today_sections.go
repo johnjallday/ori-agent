@@ -24,7 +24,7 @@ func (s *TodayService) unfinishedBuildItem(ctx context.Context, userID string, o
 		return TodayItem{}, false
 	}
 	open := doc.Open()
-	if open == nil {
+	if open == nil || open.RetiredFilingDraft() {
 		return TodayItem{}, false
 	}
 	name := strings.TrimSpace(open.Draft.Name)
@@ -115,12 +115,8 @@ func (s *TodayService) buildTodaySections(ctx context.Context, userID string, re
 			detail += " · Last result " + last.UTC().Format("Jan 2")
 		}
 		route := "/workspaces/" + url.PathEscape(ws.FolderSlug)
-		// An inbox hire's first look is its first batch, reported under Needs
-		// you. A hired agent reports its finished first look back under Needs
-		// you, then follows the task the user started from it.
-		if reports, handled := firstBatchReportItems(ctx, offer, ws, now, s.curatorProtection); handled {
-			needs = append(needs, withLearnedSentence(reports, s.setupLearned(ctx, userID))...)
-		} else if reports, started, finished, handled := firstLookReportItems(offer, ws, route, now); handled {
+		// Keep the workspace and ordinary first looks, not retired batch actions.
+		if reports, started, finished, handled := firstLookReportItems(offer, ws, route, now); handled {
 			needs = append(needs, reports...)
 			working = append(working, started...)
 			folderResults = append(folderResults, finished...)

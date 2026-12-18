@@ -496,6 +496,32 @@ type WorkspaceBuildDocument struct {
 	Present       bool                    `json:"-"`
 }
 
+// RetiredFilingDraft identifies only the retired blueprint or its accepted
+// preparation, never an ordinary manager placement or unrelated setup run.
+func (s *WorkspaceBuildSession) RetiredFilingDraft() bool {
+	if s == nil || s.ManagerCreation != nil || s.Setup != nil {
+		return false
+	}
+	if s.Preparation != nil {
+		return !s.Preparation.InboxHireOnly
+	}
+	switch strings.ToLower(strings.TrimSpace(s.Draft.TemplateID)) {
+	case "file-janitor", "downloads-janitor":
+		return true
+	}
+	return false
+}
+
+// RetireFilingDraft frees the single build slot without retrying or deleting
+// the old creation. Preserve the draft, transcript and exact reserved identity.
+func (d *WorkspaceBuildDocument) RetireFilingDraft(now time.Time) {
+	if old := d.Open(); old.RetiredFilingDraft() {
+		old.Status = WorkspaceBuildAbandoned
+		old.CreateNow, old.Ready = false, false
+		old.Touch(now)
+	}
+}
+
 // Open returns the one open build, if any.
 func (d *WorkspaceBuildDocument) Open() *WorkspaceBuildSession {
 	for i := range d.Sessions {

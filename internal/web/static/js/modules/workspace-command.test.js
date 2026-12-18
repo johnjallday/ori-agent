@@ -7960,7 +7960,7 @@ test('Notes and Stored in Ori stand after Memory and open their homes', () => {
   }
 });
 
-test('a workspace with a linked folder and no Filing gets its plot; building it opens Filing’s review', async () => {
+test('a linked folder never offers a plot, even with a cached Curator recommendation', () => {
   const originalWindow = globalThis.window;
   const calls = [];
   let item = { definition: { id: 'file-janitor' }, installed: false };
@@ -7995,68 +7995,23 @@ test('a workspace with a linked folder and no Filing gets its plot; building it 
     ];
     assert.ok(!keys().includes('filing-plot'));
     view.page.directoriesLoaded = true;
-    // A bare link draws no plot: the plot follows a linked folder's report
-    // that recommends Filing (link-folder-look PRD 31).
+    // Neither an ordinary link nor a stale report enables installation.
     let reports = [{ link: 'docs', candidates: [{ kind: 'integration' }] }];
     view.page.workspaceId = view.workspaceId();
     view.page.linkedLooks = { views: () => reports };
     assert.ok(!keys().includes('filing-plot'));
     reports = [{ link: 'docs', candidates: [{ kind: 'file_curator' }] }];
-    assert.deepEqual(keys().slice(0, 4), [
-      'memory',
-      'workspace-notes',
-      'workspace-stored',
-      'filing-plot'
-    ]);
-    const plot = view.mapStationRegistry().find(entry => entry.key === 'filing-plot');
-    assert.equal(plot.state().sign, 'Not built');
-    assert.equal(plot.state().buildPart, 'foundation');
-    // Its building draws only the depot's foundation.
-    assert.match(
-      view.renderMapHQStations(),
-      /data-cmd-hq-station="filing-plot" data-station-part="foundation"/
-    );
-
-    // An anchored workspace has its Manager's offer instead.
+    assert.deepEqual(keys().slice(0, 3), ['memory', 'workspace-notes', 'workspace-stored']);
+    assert.doesNotMatch(view.renderMapHQStations(), /filing-plot|file-janitor/);
     const anchored = makeMemoryCommandView({ anchor: { directory_reference_id: 'docs' } });
     anchored.railStorage = () => null;
     anchored.page.directories = view.page.directories;
     anchored.page.directoriesLoaded = true;
     assert.ok(!anchored.mapStationRegistry().some(entry => entry.key === 'filing-plot'));
 
-    // The row offers the same, and the anchored folder's row does not.
-    assert.equal(view.filingActionLabel('docs'), 'Build a Filing station');
-    assert.equal(anchored.filingActionLabel('docs'), '');
-
-    // A failed install keeps the review closed and says why.
-    installResult = { ok: false, error: 'Install refused.' };
-    assert.deepEqual(await view.buildFilingFor('docs', null), {
-      ok: false,
-      error: 'Install refused.'
-    });
-    assert.deepEqual(calls, [['install', 'file-janitor']]);
-
-    // Adding Filing, then its review for exactly that folder.
-    installResult = { ok: true };
-    calls.length = 0;
-    assert.deepEqual(await view.buildFilingFor('docs', null), { ok: true });
-    assert.deepEqual(calls, [
-      ['install', 'file-janitor'],
-      ['review', 'ws-1', 'docs']
-    ]);
-    assert.ok(!keys().includes('filing-plot'), 'the plot goes once Filing is added');
-    assert.equal(view.filingActionLabel('docs'), 'Set up Filing here');
-
-    // Already added: no second install. Filing's own folder just opens.
-    calls.length = 0;
-    await view.buildFilingFor('docs', null);
-    assert.deepEqual(calls, [['review', 'ws-1', 'docs']]);
-    consoleView.managed = 'docs';
-    assert.equal(view.filingActionLabel('docs'), 'Open Filing station');
-    assert.equal(view.filingActionLabel('other'), '');
-    calls.length = 0;
-    await view.buildFilingFor('docs', null);
-    assert.deepEqual(calls, [['open', 'review']]);
+    item.installed = true;
+    assert.doesNotMatch(view.renderMapHQStations(), /filing-plot|file-janitor/);
+    assert.deepEqual(calls, []);
   } finally {
     globalThis.window = originalWindow;
   }
@@ -10524,7 +10479,7 @@ test('the page forwards its realtime events to the Operations map, not to a grou
   assert.deepEqual(group.layerCalls, [], "a group's scoped map follows the shared feed instead");
 });
 
-test('a card from this map opens a task result or the janitor review', () => {
+test('map cards open ticket results but ignore stale review parcels', () => {
   const { commandView } = showCommandView();
   const shown = [];
   commandView.page.showTaskResult = id => shown.push(id);
@@ -10538,7 +10493,7 @@ test('a card from this map opens a task result or the janitor review', () => {
     commandView.followMapParcel({ kind: 'task', ref_id: 't1' });
     commandView.followMapParcel({ kind: 'file_janitor', ref_id: 'batch-1' });
     assert.deepEqual(shown, ['t1']);
-    assert.deepEqual(opened, [{ tab: 'review' }]);
+    assert.deepEqual(opened, []);
     assert.equal(globalThis.window.location.href, '/workspaces/lab');
   } finally {
     globalThis.window = originalWindow;

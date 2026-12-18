@@ -167,12 +167,6 @@ func (b *ServerBuilder) wireFolderAgent() {
 			}
 			return ""
 		},
-		FilingPermission: func(workspaceID string) (bool, error) {
-			if b.fileJanitorService == nil {
-				return false, folderagent.ErrUnavailable
-			}
-			return b.fileJanitorService.HasSetupPermission(workspaceID)
-		},
 	}
 	if filing := b.fileJanitorService; filing != nil {
 		deps.MatchFiling = filing.MatchDocumentsSelection
@@ -181,7 +175,6 @@ func (b *ServerBuilder) wireFolderAgent() {
 		deps.UndoFiling = filing.UndoFiling
 		deps.UndoFilingFile = filing.UndoPlacedFile
 		deps.FilingStanding = filing.DocumentsFilingStanding
-		deps.StationAvailable = filing.StationAvailable
 	}
 	service := folderagent.NewService(deps)
 	b.folderAgentService = service

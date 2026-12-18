@@ -286,11 +286,27 @@ func (s *Service) scanNow(workspaceID string, source ScanSource, operation *Scan
 			settings = fresh
 		}
 
+		// Unattended work may have queued behind a pause or removal. Check
+		// again under the same workspace lock that protects revocation, before
+		// enumerating even a shared root that is still linked to the workspace.
+		if source == ScanSourceWatcher || source == ScanSourceDaily {
+			fresh, err := s.requireConfigured(workspaceID)
+			if err != nil {
+				return err
+			}
+			if fresh.RootID != settings.RootID || fresh.Paused || fresh.ManualScansOnly() {
+				return ErrReviewUnavailable
+			}
+			settings = fresh
+		}
 		// Capture inert batch provenance before scanning. A later install/root
 		// must not inherit this result in a saved-state update projection.
 		ws, scopeErr := s.readWorkspace(workspaceID)
 		if scopeErr != nil {
 			return scopeErr
+		}
+		if ws.CapabilityWasRemoved(workspace.CapabilityFileJanitor) {
+			return ErrReviewUnavailable
 		}
 		var installedAt *time.Time
 		if capability, ok := ws.GetInstalledCapability(workspace.CapabilityFileJanitor); ok {

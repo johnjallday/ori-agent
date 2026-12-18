@@ -141,12 +141,12 @@ func TestLeadConversationOpen_CuratorUsesFilingStateWithoutGoalAssessment(t *tes
 				t.Fatalf("messages: %+v", conversation.Messages)
 			}
 			text := conversation.Messages[len(conversation.Messages)-1].Content
-			if strings.Contains(text, "saved assessment") || strings.Contains(text, "Goal settings") || strings.Contains(text, "PRIVATE PROVIDER PATH") {
+			if strings.Contains(text, "PRIVATE PROVIDER PATH") || (mode != "unavailable reader" && (strings.Contains(text, "saved assessment") || strings.Contains(text, "Goal settings"))) {
 				t.Fatalf("wrong fallback: %s", text)
 			}
 			if mode == "unavailable reader" {
-				if !strings.Contains(text, "when it is available") {
-					t.Fatal("unavailable evidence consumed assessment", text)
+				if !strings.Contains(text, "Publish on Friday") || strings.Contains(text, "Filing") {
+					t.Fatal("expected normal workspace welcome", text)
 				}
 			} else if !strings.Contains(text, "Use Review files") || !strings.Contains(text, "marked Needs review") {
 				t.Fatal(text)
@@ -165,7 +165,7 @@ func TestLeadConversationOpen_CuratorUsesFilingStateWithoutGoalAssessment(t *tes
 	}
 }
 
-func TestWorkspaceAssessmentPrompt_KeepsCuratorChoicesSeparateFromGoalReviews(t *testing.T) {
+func TestWorkspaceAssessmentPrompt_NoFilingPitchForExistingInstall(t *testing.T) {
 	p, store, ws := assessmentFixture(t)
 	ag := &resolvedChatAgent{WorkspaceTools: p}
 	if strings.Contains(workspaceAssessmentPrompt(ag), "For File Curator:") {
@@ -176,10 +176,8 @@ func TestWorkspaceAssessmentPrompt_KeepsCuratorChoicesSeparateFromGoalReviews(t 
 		t.Fatal(err)
 	}
 	guidance := workspaceAssessmentPrompt(ag)
-	for _, want := range []string{"Filing reviews are separate from goal assessments", "numbered choice selects a discussion topic", "not scan or file-action approval", "rather than inventing filenames"} {
-		if !strings.Contains(guidance, want) {
-			t.Fatalf("missing %q: %s", want, guidance)
-		}
+	if strings.Contains(guidance, "Filing") || !strings.Contains(guidance, "workspace_goal_assessment") {
+		t.Fatalf("unexpected guidance: %s", guidance)
 	}
 }
 

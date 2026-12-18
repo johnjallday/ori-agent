@@ -62,9 +62,9 @@ func TestRequiredCandidates_PortfolioNeedsTheHomeAndItsTools(t *testing.T) {
 	}
 }
 
-func TestRequiredCandidates_DumpNeedsFileCurator(t *testing.T) {
+func TestRequiredCandidates_NoInstallForLooseFiles(t *testing.T) {
 	got := RequiredCandidates(foldermap.Facts{Dump: true, RootLooseFiles: 30, RootLooseKinds: 6}, Readiness{})
-	if len(got) != 1 || got[0].ID != "file-curator" || !got[0].Required {
+	if len(got) != 0 {
 		t.Fatalf("candidates = %+v", got)
 	}
 }

@@ -4,7 +4,6 @@
 // sends a path. Words come from the server's view (facts line, stage line,
 // tools); this module only lays them out.
 
-import { filingStationOffer, hasStationContext, stationPile } from './filing-station-offer.js';
 import {
   planWithoutAssistant,
   renderBaseSetupPlan,
@@ -278,7 +277,6 @@ export function folderAgentReportView(view) {
   if (!view || !view.workspace_id) return null;
   const agent = String(view.agent_name || 'The agent');
   const folder = String(view.folder_name || 'this folder');
-  const filingPile = stationPile(view.filing_pile);
   const out = {
     workspaceID: String(view.workspace_id),
     homeFirst: view.home_first === true,
@@ -310,14 +308,8 @@ export function folderAgentReportView(view) {
     asksWhere: view.asks_where === true,
     insideProjects: String(view.inside_projects || ''),
     organizationReview: view.organization_review === true,
-    filingReviewHint: String(view.filing_review_hint || ''),
-    stationOffer: view.station_offer === true,
-    filingPile,
     stationHire: view.station_hire === true,
     policyNote: String(view.policy_note || ''),
-    // The setup is done but filing was not allowed yet: one step left.
-    filingPermissionRequired: Boolean(view.filing_permission_required),
-    filingRecommendationDone: view.filing_recommendation_done === true,
     exploreFolder: Boolean(view.explore_folder),
     tools: [],
     toolsSentence: String(view.tools_sentence || ''),
@@ -430,9 +422,7 @@ export function folderAgentReportView(view) {
     out.progress = String(view.progress_line || '');
     return out;
   }
-  if (out.filingRecommendationDone) {
-    out.title = 'Filing recommendation saved';
-  } else if (out.state === 'failed') {
+  if (out.state === 'failed') {
     out.title = `${agent} could not finish looking around ${folder}`;
   } else if (out.state === 'setting_up') {
     out.title = `Setting up ${out.workspace}`;
@@ -441,11 +431,7 @@ export function folderAgentReportView(view) {
     // the folder, not the workspace it is linked to (PRD 24).
     out.title = `${folder} has a workspace of its own`;
   } else if (out.state === 'set_up') {
-    out.title = out.asksWhere
-      ? `${agent} looked around ${folder}`
-      : view.filing_permission_required
-        ? `${agent} is hired. One step left: allow filing.`
-        : `${out.workspace} is set up`;
+    out.title = out.asksWhere ? `${agent} looked around ${folder}` : `${out.workspace} is set up`;
   } else if (view.looked_in) {
     // A hand-off's report, carried over from the first workspace's look: it
     // never says this lead looked (linked-folder-becomes-place PRD 28).
@@ -4190,48 +4176,7 @@ export function renderFolderAgentReport(
     (!view.whatItIs || view.policyNote || view.documentsFirstLook)
   )
     card.append(el(doc, 'p', 'folder-agent-card__facts', view.facts));
-  // Keep the original setup and consent controls reachable without asking
-  // for Filing, content access and setup alongside a names-only observation.
   const setupStart = card.childElementCount;
-  if (view.filingRecommendationDone) {
-    card.append(
-      el(
-        doc,
-        'p',
-        'folder-agent-card__note',
-        'Your manager recommended Filing. That step did not build a station or scan the folder.'
-      )
-    );
-  }
-  if (hasStationContext(view)) card.append(filingStationOffer(doc, view));
-  if (!view.stationOffer && view.organizationReview && fetchImpl)
-    card.append(
-      documentsOrganizationOffer(
-        doc,
-        `${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(view.workspaceID)}`,
-        fetchImpl,
-        workspaceRoute(view.route),
-        view.filingReviewHint === 'eligible'
-          ? 'Review filing suggestions'
-          : view.filingReviewHint === 'history'
-            ? 'Open saved filing reviews'
-            : undefined
-      )
-    );
-  else if (!view.stationOffer) {
-    const note = {
-      empty: 'This look found no loose documents supported for filing review.',
-      partial:
-        'This look covered only part of Documents. It does not give a verified count of loose files.',
-      // No look reads the folder's top level again, so none is promised
-      // (look-further-with-a-job).
-      stale:
-        'The folder has changed since this look, so filing suggestions are not offered from it.',
-      unavailable:
-        'Filing review needs the current manager and a scoped Documents read binding. Check the workspace’s access settings.'
-    }[view.filingReviewHint];
-    if (note) card.append(el(doc, 'p', 'folder-agent-card__note', note));
-  }
   let inside = card;
   if (view.asksWhere && (view.insideProjects || view.projectHolders?.rows?.length)) {
     inside = el(doc, 'details', 'folder-agent-card__inside');
@@ -4264,16 +4209,6 @@ export function renderFolderAgentReport(
     view.rootPolicy === 'downloads_inbox' &&
     view.route.startsWith('/workspaces/') &&
     ['reported', 'set_up'].includes(view.state);
-  if (downloadsReview) {
-    const actions = el(doc, 'div', 'folder-agent-card__actions');
-    const review = el(doc, 'a', 'btn btn-primary btn-sm', 'Review where downloads belong');
-    const route = new URL(view.route, 'http://ori.local');
-    route.searchParams.set('panel', 'file-janitor');
-    route.searchParams.set('review', 'downloads');
-    review.href = route.pathname + route.search;
-    actions.append(review);
-    card.append(actions);
-  }
   if (view.exploreFolder && view.rootPolicy !== 'downloads_inbox') {
     // The normal chooser performs a new explicit selection; opening it neither
     // reanchors this workspace nor consents to a look or structural setup.
@@ -4324,7 +4259,7 @@ export function renderFolderAgentReport(
       );
     }
   } else if ((memoryReceipt && view.state === 'set_up') || (downloadsReview && !view.stationHire)) {
-    // The Filing console owns the explicit install and folder-access steps.
+    // No setup action for a receipt or a native inbox.
   } else if (view.plan && (view.plan.steps.length || view.plan.runnable)) {
     planHost = el(doc, 'div', 'folder-agent-card__plan-host');
     planHost.append(
@@ -4514,7 +4449,7 @@ export function renderFolderAgentReport(
     const options = el(doc, 'details', 'folder-agent-card__inside');
     options.open = Boolean(error);
     options.append(
-      el(doc, 'summary', '', 'Optional setup and Filing'),
+      el(doc, 'summary', '', 'Optional setup'),
       ...Array.from(card.children).slice(setupStart)
     );
     card.append(options);
@@ -4555,9 +4490,6 @@ function chatReceiptCard(doc, view, setup, { state, fetchImpl }) {
   // The report's card in the drawer says when the look was, too.
   const looked = lookedLineElement(doc, view, Date.now());
   if (looked) card.append(looked);
-  if (view.filingPermissionRequired) {
-    card.append(el(doc, 'p', 'folder-agent-card__degraded', 'One step left: allow filing.'));
-  }
   const destination = chatDestination(view);
   if (destination) {
     const open = el(doc, 'a', 'folder-agent-card__open', `Open ${destination.name || 'it'}`);
@@ -5636,32 +5568,7 @@ export async function mountWorkspaceFolderAgent(
   };
   draw(raw);
   follow(raw);
-  // The install finishes before consent. Follow only an actual saved-grant
-  // transition, not every scan/count notification, to refresh the banner.
   let stopped = false;
-  let checking = false;
-  const permissionChanged = async event => {
-    const state = event.detail?.state?.actionState;
-    if (
-      stopped ||
-      checking ||
-      !isActive() ||
-      host.isConnected === false ||
-      state?.workspaceId !== workspaceID ||
-      state.status?.state !== 'ready' ||
-      latestRaw?.setup?.status !== 'done' ||
-      !latestRaw?.plan?.steps?.some(step => step.kind === 'file_curator' && step.chosen) ||
-      state.configured === !latestRaw.filing_permission_required
-    )
-      return;
-    checking = true;
-    try {
-      const next = await fetchFolderAgent(workspaceID, fetchImpl).catch(() => null);
-      if (next && !stopped && isActive()) draw(next);
-    } finally {
-      checking = false;
-    }
-  };
   const documentsChanged = async event => {
     if (event.detail?.workspaceID !== workspaceID || !latestRaw?.documents_first_look) return;
     const before = latestRaw;
@@ -5669,12 +5576,10 @@ export async function mountWorkspaceFolderAgent(
     if (next && !stopped && isActive() && latestRaw === before) draw(next);
   };
   doc.addEventListener?.('ori:documents-look-changed', documentsChanged);
-  doc.addEventListener?.('ori:file-janitor-changed', permissionChanged);
   workspacePermissionWatches.set(host, () => {
     stop();
     stopped = true;
     doc.removeEventListener?.('ori:documents-look-changed', documentsChanged);
-    doc.removeEventListener?.('ori:file-janitor-changed', permissionChanged);
   });
   return raw;
 }
@@ -5795,7 +5700,6 @@ if (typeof window !== 'undefined') {
         doc,
         `${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(id)}`,
         window.fetch.bind(window),
-        window.location.pathname,
         'Earlier Documents reviews',
         true
       ),

@@ -161,6 +161,7 @@ export function renderSendsTo(doc, connections, ctx = {}) {
   views.forEach(view => list.appendChild(connectionRow(h, view, 'sender', ctx)));
   if (views.length) section.appendChild(list);
 
+  if (ctx.managementOnly) return section;
   if (ctx.card) {
     section.appendChild(renderConnectCard(doc, connections, ctx.card, ctx));
   } else {
