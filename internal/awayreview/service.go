@@ -1,5 +1,5 @@
 // Package awayreview owns one explicitly confirmed, local file review. The
-// browser can select a current offer, never a path, workspace or agent.
+// browser can select a current offer, never grant access by path or agent.
 package awayreview
 
 import (
@@ -44,11 +44,13 @@ type Request struct {
 	Revision    string         `json:"revision,omitempty"`
 	Selected    []Selection    `json:"selected,omitempty"`
 	Offsets     map[string]int `json:"offsets,omitempty"`
+	File        *FileRequest   `json:"file,omitempty"`
 }
 
 type Folder struct {
 	Selection
 	Slug       string    `json:"slug,omitempty"`
+	Workspace  string    `json:"workspace,omitempty"`
 	Findings   []Finding `json:"findings,omitempty"`
 	Offset     int       `json:"offset,omitempty"`
 	Next       int       `json:"next,omitempty"`
@@ -128,6 +130,7 @@ func (s *Service) offer(ctx context.Context, owner, key string) Folder {
 	f.Proof = scope.proof(owner, key)
 	f.Manager = scope.Manager
 	f.Slug = scope.Slug
+	f.Workspace = scope.Workspace
 	f.Exclusions = len(scope.Root.Exclude)
 	return f
 }
@@ -139,7 +142,10 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v View
-	if s.closed || owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.Action != "view" && r.Action != "summary" && r.Revision != s.revision) {
+	if s.closed || owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.File != nil) != (r.Action == "file") {
+		return v, ErrChanged
+	}
+	if r.Action != "view" && r.Action != "summary" && r.Action != "file" && r.Revision != s.revision {
 		return v, ErrChanged
 	}
 	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
@@ -162,6 +168,17 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 	}
 	switch r.Action {
+	case "file":
+		if r.File.Edit != nil {
+			if r.Revision != s.revision || r.File.Ref == nil || r.File.Source != "" || run.State == "running" || run.State == "waiting" {
+				return View{}, ErrChanged
+			}
+			// A pause may still be joining its canceled reader.
+			if run.State == "paused" && s.worker != nil && s.worker.id == run.ID {
+				s.worker.stop()
+			}
+		}
+		return s.inspect(ctx, owner, run, *r.File)
 	case "summary":
 		// Bind the toolbar switch to the displayed session without looking
 		// up folders or exposing names, managers or findings to Today.

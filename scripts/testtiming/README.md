@@ -218,6 +218,165 @@ All 18 commands passed without timeouts. Overlapping ranges and different
 winners give insufficient evidence to adjust the default based on load.
 These samples cannot predict full-suite duration.
 
+### Adaptive local unit queue
+
+**Keep serialization for ordinary runs.** When expecting contention, set
+`ORI_CI_LOCAL_ADAPTIVE=1` in **each** participating shell before `make ci-local`,
+`make ci-local-quick` or `wt pr`. Unset it (or use `0`) to run alone. This only
+changes local package scheduling, not which tests run, cache eligibility, race
+or coverage flags, or the checks required to push.
+
+- On Macs with at least ten CPUs, the opt-in budget is six package workers.
+  `ORI_CI_LOCAL_BUDGET=5` is the smaller trial setting; the lowest participating
+  budget wins. Each full gate gets up to three workers, affected up to two,
+  possibly fewer if slots are occupied. At most two gates run when any is full,
+  or three when all are affected. `ORI_UNIT_TEST_PARALLEL=N` requests exactly
+  N: wait for room, run alone if oversized. A grant is fixed through exit.
+  `go test -p` counts package/build workers, **not** reserved cores. Each binary
+  still has its own `-parallel` (normally GOMAXPROCS) and can start children.
+- Adding a gate requires three consecutive CPU intervals of at least a second
+  each with **at least 30% idle in each**, normal VM pressure and nominal
+  thermal state. A changed set of running gates or gap over five seconds
+  restarts sampling. A memory warning pauses even the first admission. Raised
+  thermal state or missing/unreliable readings allow only serialized execution.
+  Pressure never kills or resizes a running command.
+- The queue alternates classes in arrival order within each. Smaller requests
+  cannot jump a selected head waiting for capacity. Look for `queued behind`,
+  the worker allocation and remaining budget (or serialization reason), then
+  `unit queue` and `execution` seconds. Separate checkouts never share a result.
+  The same checkout cannot overlap itself. Duplicate or superseded requests,
+  cancellation and lock errors fail the caller.
+- Keep the same `$TMPDIR` and system time zone across gates. Older exclusive
+  locks and ad hoc `ci_local_with_unit_lock` commands exclude overlap. A
+  short-lived process waits on the suite lock to keep the old symlink PID
+  valid across exits. Each runner inherits its own locked ticket and the suite
+  lock, so killing a launcher does not free its workers early. There is no
+  installed service. Adaptive runs remove only their own temporary sandbox.
+  A dead CI sandbox owner alone does not prove its children exited. Automatic
+  sweeps skip numbered unit slots; a leftover slot can shift the cache path
+  until explicit cleanup. Check that no gate or child still uses a slot
+  before removing it. Loss of the symlink or its guard invalidates the run.
+  Do not disable locking to enable overlap.
+
+#### Bounded local trial, 2026-12-18
+
+Apple M5, 10 CPUs, 32 GiB, Darwin arm64, Go 1.27.5, merged #1116 and #1118
+(`dbe98d82b`), independent source exports. Each command ran 18 tests across
+`server`, `sessionhttp` and `projectlibrary`, including parallel tests and real
+server builders, with UTC, private HOME/data, `-short -race -count=1 -timeout
+30m -covermode=atomic`. These are **queue classes on identical bounded work**,
+not timings for all packages or for delivery. Three runs per row, seconds
+median (range), numbered by admission, not by checkout. Elapsed includes queue,
+remaining build/link work and both exits; desktop is the per-run p95 in ms of
+100 ms timer wakeup lag plus a WindowServer round trip (on-screen window IDs,
+no content collected). This measures latency, not subjective responsiveness.
+
+| Mode | Wait 1 | Run 1 | Wait 2 | Run 2 | Elapsed | Desktop p95 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| Serial pair | .01 (.01–.01) | 28.14 (24.52–30.45) | 30.05 (26.05–32.06) | 23.20 (21.52–28.54) | 54.75 (51.66–55.34) | 11.32 (10.19–12.13) |
+| Adaptive 5 | .01 (.01–.02) | 28.40 (22.71–33.04) | 3.04 (3.02–4.02) | 39.01 (34.42–45.59) | 42.12 (37.51–49.71) | 11.56 (11.03–11.70) |
+| Adaptive 6 | .01 (.01–.01) | 29.67 (26.74–30.54) | 3.02 (3.02–3.03) | 26.73 (24.41–27.71) | 30.59 (27.51–30.84) | 10.90 (9.32–14.52) |
+| Serial single | .01 (0–.01) | 19.89 (19.70–20.30) | — | — | 19.97 (19.84–20.39) | 12.56 (10.50–15.15) |
+| Adaptive single | .01 (.01–.01) | 31.45 (20.89–37.06) | — | — | 31.54 (21.02–37.18) | 11.10 (10.95–12.35) |
+
+Six won on combined time, not just wait. But the single-run target was
+**missed** and the desktop ranges overlap. The first controls ran before the
+adaptive trials on a shared machine. This does not isolate compilation from
+execution or establish that lowering `-p` always helps. Keep overlap opt-in.
+Pair median idle was 48–53% per serial trial but only 18–25% with six workers;
+30% is an admission threshold, not a floor. A three-affected probe granted
+2+2+2 at .01/3.02/6.05 s; one mixed probe granted 3+2 at .01/4.02 s and saw
+a VM warning during the run. One earlier observer aborted on a stale counter;
+invalid intervals are now counted separately, never treated as idle. All 29
+completed trial commands matched the 18 passing test identities and 3,781
+nonzero coverage ranges; no test-cache replays, races or timeouts. The
+five-minute wait target is unproven for unfiltered suites.
+
+**Interleaved confirmation.** With the current queue on both sides, repeat
+three rounds of single then pair, reversing mode order in round two. Same
+exports, units and method; shared-host load varied, including other focused
+checks. `ORI_CI_LOCAL_ADAPTIVE=1` uses six here. Compare by admission order:
+
+| Mode | Wait 1 | Run 1 | Wait 2 | Run 2 | Elapsed | Desktop p95 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| Serial pair | .01 (0–.01) | 21.37 (19.94–22.62) | 22.08 (20.08–23.09) | 24.46 (20.25–30.19) | 47.67 (40.44–52.35) | 14.28 (10.89–14.40) |
+| Adaptive pair | .01 (.01–.01) | 29.72 (26.67–36.82) | 3.02 (3.02–3.03) | 27.93 (24.92–36.08) | 31.00 (28.04–39.25) | 10.50 (10.31–17.03) |
+| Serial single | .01 (0–.01) | 21.35 (18.72–23.32) | — | — | 21.46 (18.82–23.47) | 10.75 (10.03–18.59) |
+| Adaptive single | .01 (.01–.01) | 22.48 (19.94–28.52) | — | — | 22.61 (20.03–28.67) | 11.32 (9.25–16.57) |
+
+Individual commands often took longer, but paired median elapsed fell 35%.
+Build and other time **outside** the union of package start/pass intervals
+was 5.32/8.37 s per serial pair member vs 10.55/6.37 s adaptive (medians);
+this cannot separate compilation overlapping execution. All 18 confirmation
+commands passed the same tests. One adaptive command covered 3,780 instead
+of 3,781 ranges: `internal/server/builder_handlers.go:533` selects a default
+model only when the first usable provider has one. `ListProviders` iterates a
+Go map. Observed hits varied from zero to four; the union matched, not every
+individual profile. No selection, verification or assertion was relaxed.
+
+**Execution without compilation.** Also tested five prebuilt race/atomic
+binaries, so a single run could occupy all five workers. Build separately in
+both exports with `go test -c -race -covermode=atomic -p 5 -o "$bin/"` for
+`./internal/{server,sessionhttp,projectlibrary,workspaceplan,workspacerun}`
+(12.48/12.31 s, excluded). From each export, use the current queue with
+`full '' --workers 5` and current sandbox runner. In that sandbox dispatch
+those packages in that order with `xargs -P "$ORI_UNIT_TEST_PARALLEL" -n1`.
+From each package directory run its binary with `-test.v -test.short
+-test.count=1 -test.timeout=30m`, distinct absolute `-test.coverprofile` paths
+and `-test.run` set to the probe's `CASES` for the first three, `^TestDraft`
+and `^TestHandler` respectively for the last two. Same three interleaved
+rounds and desktop measurement. Includes startup (first launch was slow),
+sandbox work and cleanup; no Go compiler, linker or result cache in the timed
+commands. This is a diagnostic, never a replacement for `go test` at delivery.
+
+| Mode | Wait 1 | Run 1 | Wait 2 | Run 2 | Elapsed | Desktop p95 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| Serial pair | .01 (.01–.01) | 16.11 (15.35–27.44) | 17.08 (16.06–28.10) | 16.54 (16.23–16.83) | 33.77 (33.00–44.47) | 11.93 (9.35–14.90) |
+| Adaptive pair | .02 (.01–.02) | 17.34 (16.51–29.99) | 7.04 (3.03–8.05) | 19.36 (17.40–37.81) | 26.54 (25.57–41.00) | 11.73 (8.22–13.21) |
+| Serial single | .01 (.01–.02) | 19.00 (17.04–45.35) | — | — | 19.21 (17.13–45.48) | 11.03 (9.51–13.06) |
+| Adaptive single | .02 (.01–.02) | 15.56 (15.50–16.01) | — | — | 15.73 (15.63–16.15) | 9.58 (9.31–10.07) |
+
+All 18 commands had the same 33 passes and 4,579 nonzero ranges. Paired
+medians favored overlap, but ranges overlapped and the last two selections
+were light. This is not evidence that reducing five heavy workers to three
+is free. The earlier three-package trials used the exported sandbox launcher
+with fresh slots; the prebuilt trial and current probe use the branch's runner.
+
+Reproduce from the repository root on a quiet Mac. Use fresh output paths,
+not a shared Git worktree. Warm compilation separately under the same queue
+(`-exec true` warmups here: 33.87/33.15/37.14 s, not cold builds). Then alternate
+modes for at least three rounds, comparing the JSON test outcomes and sets of
+covered `file:range` entries, not profile byte counts.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+runner="$PWD/scripts/run-test-command.sh"
+export GOTOOLCHAIN=go1.27.5 GOWORK=off
+for tree in a b c; do
+  mkdir "$out/$tree"
+  git archive dbe98d82b | tar -xf - -C "$out/$tree"
+  (cd "$out/$tree"; ORI_SKIP_CACHE_PRUNE=1 ORI_CI_LOCAL_UNIT_SANDBOX=1 \
+    python3 scripts/ci-unit-queue.py full '' env TZ=UTC "$runner" \
+    go test -short -race -count=1 -covermode=atomic -timeout 30m -p=5 \
+    -run '^$' -exec true ./internal/{server,sessionhttp,projectlibrary})
+done
+probe=scripts/testtiming/local-load.py
+python3 -B "$probe" --baseline "$out/serial" "$out/a" "$out/b"
+export ORI_CI_LOCAL_ADAPTIVE=1
+for n in 5 6; do
+  ORI_CI_LOCAL_BUDGET=$n python3 -B "$probe" "$out/pair$n" "$out/a" "$out/b"
+done
+python3 -B "$probe" --kinds full "$out/single" "$out/a"  # also with --baseline
+python3 -B "$probe" --kinds full,short "$out/mixed" "$out/a" "$out/b"
+python3 -B "$probe" --kinds short,short,short "$out/three" "$out/a" "$out/b" "$out/c"
+```
+
+`--baseline` uses the exported queue. Omit it and set `ORI_CI_LOCAL_ADAPTIVE=0`
+for a serialized control using the current queue. `python3 -B scripts/ci-unit-queue.test.py`
+exercises refusals, pressure transitions, allocation and recovery with private
+locks, real child processes and controlled readings.
+
 ### Finding candidates for `t.Parallel()`
 
 Rank top-level tests in a fresh timing artifact, then follow their helpers through

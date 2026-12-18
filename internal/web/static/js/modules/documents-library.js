@@ -1,4 +1,5 @@
 import { request } from './file-search-api.js';
+import { openAwayFiles } from './away-file.js';
 import { libraryCollection } from './documents-library-folders.js';
 import { libraryBoard } from './documents-library-board.js';
 import { libraryShelves } from './documents-library-shelves.js';
@@ -105,6 +106,7 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
         el?.focus({ preventScroll: true });
         page.documentsManager.open();
       });
+  $('[data-overview]').after(button('Away findings', () => openAwayFiles('documents', id)));
   const channel =
     typeof BroadcastChannel === 'function' ? new BroadcastChannel('ori-file-search-v1') : null;
   const notify = () => channel?.postMessage('changed');

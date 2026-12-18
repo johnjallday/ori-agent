@@ -120,6 +120,13 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 	// Only a successful observation at this exact depth, including ctime,
 	// can be reused. A previous content grant cannot enrich a metadata run.
 	// Preserve partial evidence for inspection until a retry replaces it.
+	// Upgrade pre-citation readable results only during an approved review.
+	if sel.Contents {
+		if _, err = tx.ExecContext(ctx, `UPDATE away_files SET priority=? WHERE owner=? AND scope=? AND contents=1 AND priority=?
+			AND json_extract(result,'$.status')='readable' AND json_type(result,'$.understanding') IS NULL`, unfinished, owner, sel.Proof, finished); err != nil {
+			return false, err
+		}
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO away_files(owner,scope,path,contents,version,modified,run,family,priority,result,reused)
 	 SELECT owner,?,path,?,version,modified,?,family,?,'',0 FROM away_inventory WHERE owner=?
 	 ON CONFLICT(owner,scope,path,contents) DO UPDATE SET
@@ -192,7 +199,7 @@ func (s *Service) reviewFolder(ctx context.Context, owner, id string, sel Select
 			if !ok {
 				return s.skip(ctx, owner, id, sel)
 			}
-			result := root.Observe(ctx, f, sel.Key, sel.Contents)
+			result := root.Observe(ctx, f, sel.Contents)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}

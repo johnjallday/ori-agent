@@ -67,7 +67,9 @@ func TestAwayUpgradeCreatesNoGrantAndResetClearsEveryRecord(t *testing.T) {
 	 INSERT INTO away_coverage(owner,scope,run,problem) VALUES('local','scope','run','');
 	 INSERT INTO away_inventory(owner,path,version,modified,family) VALUES('local','example.txt','{}',0,'example');
 	 INSERT INTO away_files(owner,scope,path,contents,version,modified,run,family,priority,result,reused)
-	 VALUES('local','scope','example.txt',0,'{}',0,'run','example',2,'{}',0)`)
+	 VALUES('local','scope','example.txt',0,'{}',0,'run','example',2,'{}',0);
+	 INSERT INTO away_decisions(owner,scope,path,contents,peer,field,value)
+	 VALUES('local','scope','example.txt',0,'example.txt','category','budget')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +77,7 @@ func TestAwayUpgradeCreatesNoGrantAndResetClearsEveryRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	counts, err := ResetAppRecords(ctx, path)
-	if err != nil || counts["away_inventory"] != 1 || counts["away_sessions"] != 1 || counts["away_files"] != 1 || counts["away_coverage"] != 1 || counts["library_sources"] != 1 {
+	if err != nil || counts["away_inventory"] != 1 || counts["away_sessions"] != 1 || counts["away_files"] != 1 || counts["away_decisions"] != 1 || counts["away_coverage"] != 1 || counts["library_sources"] != 1 {
 		t.Fatal(counts, err)
 	}
 }

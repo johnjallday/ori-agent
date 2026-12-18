@@ -1,0 +1,116 @@
+dialog.away-file {
+  --paper: #fffcf3;
+  --ink: #283d35;
+  --accent: #22634e;
+  --rule: color-mix(in srgb, var(--ink) 20%, transparent);
+  width: min(36rem, 95vw);
+  max-height: 90dvh;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 1rem;
+  padding: 0;
+  font-size: 0.96rem;
+  overflow-wrap: anywhere;
+}
+[data-bs-theme="dark"] .away-file {
+  --paper: #202c29;
+  --ink: #fff4db;
+  --accent: #9cdac2;
+}
+.away-file::backdrop {
+  background: #10211ebd;
+}
+.away-file[open] {
+  display: flex;
+  flex-direction: column;
+}
+.away-file header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--rule);
+  color: var(--accent);
+}
+.away-file section {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(1rem, 4vw, 1.75rem);
+}
+.away-file h2 {
+  font:
+    600 1.65rem/1.2 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+  margin: 0.4rem 0 0.85rem;
+  color: inherit;
+}
+.away-file p {
+  margin: 0.45rem 0;
+}
+.away-file button {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: normal;
+  min-height: 2.6rem;
+}
+.away-file button.away-file-entry {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  text-align: start;
+  width: 100%;
+  padding-block: 0.8rem;
+  border-radius: 0;
+  border-top: 1px solid var(--rule);
+}
+.away-file small {
+  font-weight: 400;
+  color: var(--ink);
+}
+.away-file article {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--rule);
+}
+.away-file article > strong {
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+.away-file blockquote {
+  margin: 0.3rem 0;
+  padding: 0.85rem 1rem;
+  border-inline-start: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--paper));
+  white-space: pre-wrap;
+}
+.away-file blockquote p {
+  font:
+    1.1rem/1.55 Georgia,
+    serif;
+}
+.away-file label,
+.away-file input {
+  display: block;
+  width: 100%;
+  margin-block: 0.5rem;
+}
+.away-file input {
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0.5rem;
+  border-radius: 0.45rem;
+  font-size: 1rem;
+}
+.away-file button[type="submit"] {
+  background: var(--accent);
+  color: var(--paper);
+}
+.away-file button:not([type="submit"]):hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+}
+.away-file button:focus-visible {
+  outline: 2px solid var(--accent);
+}

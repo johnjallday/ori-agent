@@ -2,9 +2,6 @@ package filesearch
 
 import (
 	"context"
-	"fmt"
-	"regexp"
-	"time"
 
 	"github.com/johnjallday/ori-agent/internal/fileparser"
 )
@@ -58,30 +55,28 @@ func (a AwayRoot) Current(ctx context.Context, f AwayFile) bool {
 }
 
 type Observation struct {
-	Checked  string   `json:"checked,omitempty"`
-	Status   string   `json:"status"`
-	Category string   `json:"category,omitempty"`
-	Edition  string   `json:"edition,omitempty"`
-	Dates    []string `json:"dates,omitempty"`
+	Checked        string         `json:"checked,omitempty"`
+	Status         string         `json:"status"`
+	Category       string         `json:"category,omitempty"`
+	CategorySource string         `json:"category_source,omitempty"`
+	Understanding  *Understanding `json:"understanding,omitempty"`
+	Edition        string         `json:"edition,omitempty"`
+	Dates          []string       `json:"dates,omitempty"`
 }
 
-// No dates inferred from a name, mtime, an unlabelled number or another
-// document. Retain the explicit label and date, not the surrounding text.
-var awayDate = regexp.MustCompile(`(?i)\b(?:due|deadline|expiry|expiration|renewal|renews|expires)(?:\s+date)?(?:\s+on)?\s*:?\s*(\d{4}-\d{2}-\d{2})\b`)
-
-func (a AwayRoot) Observe(ctx context.Context, f AwayFile, key string, contents bool) Observation {
+func (a AwayRoot) Observe(ctx context.Context, f AwayFile, contents bool) Observation {
 	skipped := Observation{Status: "skipped"}
 	if !a.Current(ctx, f) {
 		return skipped
 	}
 	d := f.document()
 	o := Observation{Status: "metadata"}
+	var read fileparser.Reading
 	if contents && fileparser.SupportsLibraryFile(f.Path) {
 		o.Status = "unreadable"
 		if data, _, err := libraryReadContext(ctx, a.source(), d, true); err == nil {
-			read := fileparser.ReadLibraryFile(ctx, f.Path, data)
+			read = fileparser.ReadLibraryFile(ctx, f.Path, data)
 			o.Status = read.Status
-			d.Text = read.Passages
 		}
 		if !a.Current(ctx, f) {
 			return skipped
@@ -89,30 +84,7 @@ func (a AwayRoot) Observe(ctx context.Context, f AwayFile, key string, contents 
 	} else if contents {
 		o.Status = "unsupported"
 	}
-	o.Category, o.Edition, _ = describeLibraryFile(d, "")
-	if key != "documents" {
-		o.Category = ""
-		return o
-	}
-	seen := map[string]bool{}
-	for _, p := range d.Text {
-		for _, m := range awayDate.FindAllStringSubmatch(p.Text, 8) {
-			if _, err := time.Parse("2006-01-02", m[1]); err != nil || seen[m[0]] {
-				continue
-			}
-			seen[m[0]] = true
-			where := fmt.Sprintf("passage %d", p.Number)
-			if p.Page != 0 {
-				where = fmt.Sprintf("page %d", p.Page)
-			}
-			if p.OCR {
-				where += " · OCR"
-			}
-			o.Dates = append(o.Dates, m[0]+" · "+where)
-			if len(o.Dates) == 8 {
-				return o
-			}
-		}
-	}
+	_, o.Edition, _ = describeLibraryFile(d, "")
+	o.understand(f.Path, read)
 	return o
 }

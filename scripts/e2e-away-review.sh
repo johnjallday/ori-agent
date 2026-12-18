@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Real demo, APFS, owner, parser, ticket events, timer and restart. Simulate
-# Mac sensors and hold one synthetic read open until cancellation.
+# Mac sensors and hold one synthetic read open until cancellation. Pass
+# --files as the second argument for the file understanding/restart journey.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
+mode="${2:-}"
+[[ -z $mode || $mode == --files ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -28,6 +31,11 @@ barrier.write_text(original.replace(line, '''
     n, err := r.file.Read(p[:min(len(p), 64<<10)])
     home, _ := os.UserHomeDir()
     root := os.Getenv("ORI_AWAY_TEST_ROOT")
+    if filepath.IsAbs(root) && filepath.Dir(filepath.Dir(home)) == root {
+        if _, err := os.Stat(filepath.Join(home, "inspection-only")); err == nil {
+            if err := os.WriteFile(filepath.Join(home, "unexpected-read"), []byte("read"), 0600); err != nil { return 0, err }
+        }
+    }
     if n > 0 && r.ctx.Done() != nil && os.Getenv("ORI_AWAY_INTERRUPT") == "1" && filepath.IsAbs(root) && filepath.Dir(filepath.Dir(home)) == root && r.file.Name() == filepath.Join(home, "Documents", "sample-299.md") {
         if err := os.WriteFile(filepath.Join(home, "reading"), []byte("in flight"), 0600); err != nil { return 0, err }
         <-r.ctx.Done()
@@ -74,13 +82,24 @@ homes=("$run"/ori-demo.*/.ori-demo-owner)
 grep -Fxq "worktree=$(pwd -P)" "${homes[0]}"
 home="${homes[0]%/*}"
 phase() {
-  ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" tests/away-file-review.spec.ts -- --retries=0 --reporter=line
+  local spec=tests/away-file-review.spec.ts
+  if [[ $mode == --files ]]; then spec=tests/file-understanding.spec.ts; fi
+  ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
-phase activate
-phase report
-phase interrupt
+if [[ $mode == --files ]]; then
+  phase edit
+else
+  phase activate
+  phase report
+  phase interrupt
+fi
 stop
 unset ORI_AWAY_INTERRUPT
 ./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 server=$!
-phase resume
+if [[ $mode == --files ]]; then
+  phase restart
+  [[ -f $home/home/inspection-only && ! -e $home/home/unexpected-read ]] || { echo 'Unexpected content read during inspection.' >&2; exit 1; }
+else
+  phase resume
+fi

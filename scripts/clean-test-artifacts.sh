@@ -125,6 +125,12 @@ for candidate in "${candidates[@]-}"; do
 	[[ -e "$candidate" || -L "$candidate" ]] || continue
 
 	candidate_name="${candidate##*/}"
+	# Other gates can still be in their Go phase when this gate reaches
+	# Node. Even a dead shell PID cannot prove all its children exited.
+	# Only an explicit operator cleanup can remove numbered CI slots.
+	if [[ "${ORI_AUTOMATIC_TEST_CLEANUP:-0}" == 1 && "$candidate_name" == ori-test-ci.* ]]; then
+		continue
+	fi
 	case "$candidate_name" in
 	ori-test-* | ori-vault-files-* | ori-agent-test-* | ori-db-test-* | ori-db-migration-* | \
 		ori-wt-herd.* | ori-wt-backlog.* | ori-e2e.* | ori-e2e-demo.* | \

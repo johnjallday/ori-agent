@@ -1,22 +1,10 @@
+import { node, button, post, depth, openAwayFiles } from './away-file.js';
+
 const folders = {
   documents: ['Documents', 'Categories, related documents and explicit dates from approved text'],
   downloads: ['Downloads', 'Arrivals, possible copies and versions'],
   desktop: ['Desktop', 'Working files, exports and screenshot groups']
 };
-
-function node(tag, text) {
-  const el = document.createElement(tag);
-  if (text) el.textContent = text;
-  return el;
-}
-
-function button(text, action, primary = false) {
-  const b = node('button', text);
-  b.type = 'button';
-  b.className = `modern-btn modern-btn-${primary ? 'primary' : 'quiet'} modern-btn-sm`;
-  b.onclick = action;
-  return b;
-}
 
 function choice(parent, text) {
   const label = node('label');
@@ -31,27 +19,9 @@ function describe(f) {
   return `${folders[f.key][0]} · ${f.manager} · ${f.contents ? 'Local text + metadata' : 'Metadata only'}`;
 }
 
-async function post(body) {
-  const res = await fetch('/api/heading-out/review', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    cache: 'no-store',
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) throw new Error(String(res.status));
-  return res.json();
-}
-
-const depth = {
-  readable: 'Read locally',
-  partial: 'Partial local read',
-  metadata: 'Metadata only',
-  unsupported: 'Metadata only · unsupported format',
-  unreadable: 'Metadata only · text unavailable'
-};
 const rooms = { documents: 'Library', downloads: 'Mailroom', desktop: 'Workbench' };
 
-function evidence(key, d) {
+function evidence({ key, workspace }, d, refresh) {
   const item = node('li');
   if (!d.path) {
     item.textContent = 'Skipped · file changed or unavailable.';
@@ -63,20 +33,25 @@ function evidence(key, d) {
   );
   const date = new Date(d.arrival || d.modified).toLocaleString();
   item.append(node('span', `${d.arrival ? 'Downloaded' : 'Modified'} ${date}`));
-  if (d.category) item.append(node('span', `Possible category: ${d.category}`));
-  if (d.edition) item.append(node('span', d.edition));
-  for (const date of d.dates || []) item.append(node('strong', date));
-  if (d.related) {
-    const label =
-      key === 'downloads'
-        ? 'Possible copy or version'
-        : key === 'documents'
-          ? 'Related name'
-          : /^screen ?shot /i.test(d.path.split('/').pop())
-            ? 'Screenshot group'
-            : 'Working group or export';
-    item.append(node('span', `${label}: ${d.related}`));
+  const edits = d.corrections || {};
+  if (d.category)
+    item.append(
+      node(
+        'span',
+        edits.category
+          ? `Your category: ${edits.category}`
+          : `Possible category: ${d.category}${d.category_source === 'filename' ? ' · filename clue' : ''}`
+      )
+    );
+  if (d.edition)
+    item.append(node('span', edits.edition ? `Your correction: ${edits.edition}` : d.edition));
+  for (const [i, date] of (d.dates || []).entries()) {
+    const corrected = edits[`date:${i}`];
+    item.append(node('strong', corrected ? `Your correction: ${corrected}` : date));
   }
+  if (d.related) item.append(node('span', `${d.related_kind}: ${d.related}`));
+  if (d.ref)
+    item.append(button('File details', () => openAwayFiles(key, workspace, d.ref, refresh)));
   return item;
 }
 
@@ -98,6 +73,7 @@ export function awayPanel(host, control) {
   let today;
   let current;
   let message;
+  let savedRecords = false;
   let pending = false;
   // A status poll never requests folder details. It outlives the open panel,
   // but must not overwrite a newer command or a different tab's revision.
@@ -136,6 +112,7 @@ export function awayPanel(host, control) {
       if (seq !== sequence) return;
       const changed = current?.revision !== view.revision || current?.state !== view.state;
       display(view);
+      if (savedRecords && changed) return request(view.state ? 'view' : 'records', view.revision);
       if (message && changed) return request();
       if (message && message.textContent !== view.reason) message.textContent = view.reason;
     } catch {
@@ -144,12 +121,19 @@ export function awayPanel(host, control) {
       control.disabled = true;
       setStatus('unavailable', 'Unavailable');
       control.title = 'Couldn’t refresh Away Mode.';
-      if (message) message.textContent = 'Couldn’t refresh. Check again.';
+      if (savedRecords || message) {
+        close();
+        host.append(
+          node('p', 'Couldn’t refresh.'),
+          button('Check again', () => request())
+        );
+      }
       if (enabled(current?.state)) timer = setTimeout(summary, 3000);
     }
   }
   function close() {
     generation++;
+    savedRecords = false;
     message = null;
     host.replaceChildren();
   }
@@ -167,6 +151,7 @@ export function awayPanel(host, control) {
     const seq = ++sequence;
     pending = true;
     control.disabled = true;
+    savedRecords = false;
     message = null;
     host.replaceChildren(node('p', 'Checking Away Mode…'));
     try {
@@ -280,7 +265,7 @@ export function awayPanel(host, control) {
       ...selected.map(f => node('p', describe(f))),
       node(
         'p',
-        'Includes subfolders, except protected and excluded items. Ori saves local findings and progress until you forget them.'
+        'Includes subfolders, except protected and excluded items. Ori saves local findings, short excerpts from approved text and progress until you forget them.'
       ),
       policy.label,
       node(
@@ -295,6 +280,7 @@ export function awayPanel(host, control) {
   function report(view, records) {
     const reason = node('p', records ? 'Current files only. No text is read again.' : view.reason);
     reason.setAttribute('aria-live', 'polite');
+    savedRecords = records;
     if (!records) message = reason;
     const actions = [];
     if (view.state === 'paused') {
@@ -347,7 +333,13 @@ export function awayPanel(host, control) {
         } else if (!f.problem && !records) row.append(node('p', 'Not yet listed'));
         if (f.findings?.length) {
           const list = node('ul');
-          list.append(...f.findings.map(d => evidence(f.key, d)));
+          const refresh = revision => {
+            if (host.isConnected && host.childElementCount)
+              return request(records && revision ? 'records' : 'view', revision, {
+                offsets: { [f.key]: f.offset || 0 }
+              });
+          };
+          list.append(...f.findings.map(d => evidence(f, d, refresh)));
           row.append(list);
         } else if (records && !f.problem) row.append(node('p', 'No saved records.'));
         const page = offset =>

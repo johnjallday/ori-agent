@@ -1,3 +1,4 @@
+import { openAwayFiles } from './away-file.js';
 import { downloadActions } from './downloads-handoff.js';
 import { inboxBatches } from './downloads-batch.js';
 import { askDownloads } from './downloads-chat.js';
@@ -272,6 +273,8 @@ export function openInbox({
       button('Refresh', () => load()),
       ...footer.children
     );
+    if (anchored)
+      tools.append(button('Away findings', () => openAwayFiles('downloads', workspaceId)));
     if (report) tools.append(button('View report', report));
     panel.append(tools, ...tallyLines(node, learned?.tally));
     const batch = page.readOnly ? null : batches();

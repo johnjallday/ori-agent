@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 112
+const schemaVersion = 114
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -375,6 +375,36 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 			return err
 		})
 	case 112:
+		return db.migration112AwayReference(ctx)
+	case 113:
+		// Corrections refer to one observation (peer=path); rejections refer
+		// to two. A replacement in inventory invalidates either endpoint in
+		// the same transaction, even under the same name and depth.
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS away_decisions (
+			owner TEXT NOT NULL, scope TEXT NOT NULL, contents INTEGER NOT NULL,
+			path TEXT NOT NULL, peer TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
+			PRIMARY KEY(owner,scope,contents,path,peer,field),
+			FOREIGN KEY(owner,scope,path,contents) REFERENCES away_files(owner,scope,path,contents) ON DELETE CASCADE,
+			FOREIGN KEY(owner,scope,peer,contents) REFERENCES away_files(owner,scope,path,contents) ON DELETE CASCADE);
+			CREATE INDEX IF NOT EXISTS away_peer ON away_decisions(owner,scope,contents,peer);
+			-- FK enforcement is connection-local. Also clean up on connections
+			-- opened after the initial PRAGMA, including global forget.
+			CREATE TRIGGER IF NOT EXISTS away_delete AFTER DELETE ON away_files BEGIN
+			 DELETE FROM away_decisions WHERE owner=OLD.owner AND scope=OLD.scope AND contents=OLD.contents
+			 AND (path=OLD.path OR peer=OLD.path);
+			END;
+			CREATE TRIGGER IF NOT EXISTS away_replace AFTER UPDATE OF version ON away_files
+			WHEN OLD.version<>NEW.version BEGIN
+			 DELETE FROM away_decisions WHERE owner=OLD.owner AND scope=OLD.scope AND contents=OLD.contents
+			 AND (path=OLD.path OR peer=OLD.path);
+			END;`)
+		return err
+	case 114:
+		// Observe preview profiles used 112 for the selection table and
+		// skipped Away's index. Ensure both exist without replacing a pairing.
+		if err := db.migration112AwayReference(ctx); err != nil {
+			return err
+		}
 		// Device-local destination and revocation handle only. The pairing
 		// secret and observations live in the encrypted Personal Vault.
 		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS observe_selection (
@@ -384,6 +414,14 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}
+}
+
+func (db *DB) migration112AwayReference(ctx context.Context) error {
+	// Empty results are unprocessed rows. An exact reference lookup must
+	// not deserialize every document to display a single reviewed file.
+	_, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS away_reference ON away_files(owner, scope, run,
+		CASE WHEN json_valid(result) THEN json_extract(result,'$.understanding.reference') END) WHERE contents=1`)
+	return err
 }
 
 // migration100ChatReplyMarks adds what the host remembers about a workspace

@@ -136,8 +136,10 @@ run_owned() {
   return "$status"
 }
 
+# Keep the reporter's cold build inside the same local package allocation.
+# No override leaves hosted builds at Go's default width.
 start=$SECONDS
-if run_owned go build -o "$reporter" ./scripts/testtiming > "$artifacts/reporter-build.log" 2>&1; then
+if run_owned go build -o "$reporter" ${ORI_UNIT_TEST_PARALLEL:+-p="$ORI_UNIT_TEST_PARALLEL"} ./scripts/testtiming > "$artifacts/reporter-build.log" 2>&1; then
   reporter_build_seconds="$((SECONDS-start))"
   printf 'reporter_build_seconds=%s\n' "$reporter_build_seconds" > "$artifacts/metadata.txt"
 else
