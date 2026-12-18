@@ -2614,6 +2614,8 @@ func (s *FileStore) loadWorkspacesFromDir(dir string, depth int, parentID string
 			return err
 		}
 
+		ws.retireLegacyFiling(folderPath)
+
 		// Compute relative path from basePath
 		relPath, err := filepath.Rel(s.basePath, folderPath)
 		if err != nil {

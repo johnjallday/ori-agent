@@ -266,7 +266,7 @@ func (s *KnowledgeLearningService) editCandidate(ctx context.Context, userID, it
 			if item.ID != itemID {
 				continue
 			}
-			if item.Version != expectedVersion || item.State != KnowledgeCandidate || item.Target != nil || item.Prepared != nil {
+			if item.Version != expectedVersion || item.State != KnowledgeCandidate || item.Target != nil || item.Prepared != nil || retiredKnowledgeSource(item.SourceKind) {
 				return ErrConflict
 			}
 			if len(item.Revisions) >= knowledgeMaxRevisions || (requestID != "" && len(latest.Receipts) >= knowledgeMaxReceipts) {
@@ -339,7 +339,7 @@ func (s *KnowledgeLearningService) suppressCandidate(ctx context.Context, userID
 			if item.ID != itemID {
 				continue
 			}
-			if item.Version != expectedVersion || item.State != KnowledgeCandidate || item.Target != nil || item.Prepared != nil {
+			if item.Version != expectedVersion || item.State != KnowledgeCandidate || item.Target != nil || item.Prepared != nil || retiredKnowledgeSource(item.SourceKind) {
 				return ErrConflict
 			}
 			keys := knowledgeSuppressionKeys(*item)

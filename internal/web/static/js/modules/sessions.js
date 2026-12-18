@@ -19711,7 +19711,7 @@ const sessionManager = {
 
   retiredFolderDraft(session) {
     if (session?.manager_creation || session?.setup) return false;
-    if (session?.preparation) return !session.preparation.inbox_hire_only;
+    if (session?.preparation) return true;
     return ['file-janitor', 'downloads-janitor'].includes(
       session?.draft?.template_id?.trim().toLowerCase()
     );

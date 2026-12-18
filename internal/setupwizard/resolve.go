@@ -49,8 +49,7 @@ func (s *Service) resolve(ws *workspace.Workspace) (resolvedWizard, error) {
 	for _, step := range wizard.Steps {
 		// Do not present an unfinished, retired permission flow as a blocked
 		// setup step. Its persisted snapshot and progress stay intact.
-		switch strings.ToLower(strings.TrimSpace(step.Adapter)) {
-		case "file_janitor", "downloads_janitor":
+		if step.RetiredAdapter() {
 			if !step.Required {
 				continue
 			}

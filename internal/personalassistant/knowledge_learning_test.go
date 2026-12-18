@@ -106,6 +106,17 @@ func TestKnowledgeProposalQuotaIsSharedAndRolling(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	old := prior.Items[2]
+	if _, err := service.EditCandidateWithReceipt(ctx, "local", old.ID, old.Version, "old-edit", "Another suggestion"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("edited retired suggestion: %v", err)
+	}
+	if _, err := service.SuppressCandidateWithReceipt(ctx, "local", old.ID, old.Version, "old-reject", KnowledgeRejected); !errors.Is(err, ErrConflict) {
+		t.Fatalf("rejected retired suggestion: %v", err)
+	}
+	after, err := service.store.Read(ctx, "local")
+	if err != nil || after.Version != prior.Version+1 || len(after.Receipts) != len(prior.Receipts) || len(after.Tombstones) != len(prior.Tombstones) {
+		t.Fatalf("retired actions mutated history: %v", err)
+	}
 	// Advance another full day: the pending cap still applies independently.
 	service.now = func() time.Time { return now.Add(48 * time.Hour) }
 	if _, created, err := service.Propose(ctx, "local", testProposal("app-g", "Seventh hypothesis")); err != nil || !created {

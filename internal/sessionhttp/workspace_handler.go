@@ -219,7 +219,13 @@ func (h *Handler) HandleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if path != "" && !strings.Contains(path, "/") {
+	if path != "" {
+		// Only the collection root may create a workspace. Unknown or retired
+		// subpaths (including legacy /folders aliases) are never collection POSTs.
+		if strings.Contains(path, "/") {
+			orihttp.NotFound(w, "Not found")
+			return
+		}
 		// This is a request for a specific workspace
 		h.handleWorkspace(w, r, path)
 		return

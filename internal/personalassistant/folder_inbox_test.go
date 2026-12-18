@@ -162,8 +162,57 @@ func TestFolderInbox_OneClickCannotResumeAnInboxHire(t *testing.T) {
 	if _, err := f.service.StartSetup(ctx, "local", view.ID, FolderSetupInput{RequestID: "hire-1", PlanDigest: read.Plan.Digest}); !errors.Is(err, ErrFolderReviewRequired) {
 		t.Fatalf("one-click setup = %v", err)
 	}
+	before, err := f.store.Mutate(ctx, "local", func(d *FolderDigestDocument) error {
+		item := d.Offer(view.ID)
+		item.Status, item.Choice = FolderOfferAwaitingOutcome, FolderChoiceProject
+		item.Setup = &FolderSetupRun{Status: FolderSetupStopped, StopReason: FolderStopFailed, Intent: setup.intent, PlanDigest: read.Plan.Digest}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.StartSetup(ctx, "local", view.ID, FolderSetupInput{RequestID: "resume", PlanDigest: read.Plan.Digest}); !errors.Is(err, ErrFolderReviewRequired) {
+		t.Fatalf("resumed saved setup: %v", err)
+	}
+	if _, err := f.service.Resolve(ctx, "local", view.ID, FolderResolveInput{RequestID: "link", WorkspaceID: "other"}); !errors.Is(err, ErrFolderWorkspaceRefused) {
+		t.Fatalf("attached from stale offer: %v", err)
+	}
+	after, err := f.store.Read(ctx, "local")
+	if err != nil || before.Version != after.Version {
+		t.Fatalf("retry changed digest: %v", err)
+	}
 	if look.callCount() != 0 || len(setup.ran) != 0 {
 		t.Fatal("one-click request reached a retired setup effect")
+	}
+}
+
+func TestFolderInbox_HistoricalBatchDoesNotBreakDigest(t *testing.T) {
+	f, service, source, _, _ := inboxServiceFixture(t)
+	ctx := t.Context()
+	observed, err := service.Observe(ctx, source, "chip", "desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := service.Review(ctx, source, "conversation", observed.ID, folderRootCandidateID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.store.Mutate(ctx, "local", func(d *FolderDigestDocument) error {
+		item := d.Offer(view.ID)
+		item.Status = FolderOfferResolved
+		item.Outcome = &FolderOutcome{Kind: FolderChoiceProject, WorkspaceID: "old", FirstLook: &FolderFirstLookRecord{Batch: []byte(`{"outcome":"ready","batch_id":"old","eligible":1,"needs_review":1,"ineligible":0}`)}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := f.store.Read(ctx, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := doc.Offer(view.ID)
+	if len(item.Outcome.FirstLook.Batch) == 0 || f.service.describeOffer(ctx, *item, false).Outcome.FirstLook != nil {
+		t.Fatal("batch lost or offered as a new look")
 	}
 }
 

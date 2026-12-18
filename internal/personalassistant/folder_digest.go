@@ -1934,7 +1934,7 @@ func (s *FolderDigestService) Resolve(ctx context.Context, userID, offerID strin
 	// a canonical receipt before the digest can resolve this offer.
 	// A software project is set up only through its reviewed plan, which is
 	// what binds the workspace to this exact folder.
-	if isProjectCapabilityOffer(*offer) || isSoftwareOffer(*offer) {
+	if isProjectCapabilityOffer(*offer) || isSoftwareOffer(*offer) || isInboxOffer(*offer) || (offer.Setup != nil && offer.Setup.Intent.Inbox != nil) {
 		return FolderOfferView{}, ErrFolderWorkspaceRefused
 	}
 	if s.deps.Linker == nil {
@@ -2675,6 +2675,11 @@ func (s *FolderDigestService) describeOffer(ctx context.Context, offer FolderOff
 		ProjectsCount: offer.ProjectsCount, Portfolio: offer.Portfolio, LooseFiles: offer.LooseFiles, LooseKinds: offer.LooseKinds,
 		Decision: offer.Decision, Choice: offer.Choice, Outcome: offer.Outcome, Structure: offer.Structure.view(),
 		Declined: offer.Declined.clone(),
+	}
+	if v.Outcome != nil && v.Outcome.FirstLook != nil && len(v.Outcome.FirstLook.Batch) != 0 {
+		outcome := *v.Outcome
+		outcome.FirstLook = nil
+		v.Outcome = &outcome
 	}
 	if offer.ConversationReview != nil {
 		v.ConversationID = offer.ConversationReview.Target.ConversationID

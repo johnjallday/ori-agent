@@ -53,7 +53,9 @@ func TestRetiredFilingRefusesReplaysWithoutResourcesOrCraft(t *testing.T) {
 		{"/api/workspaces", `{"name":"Old draft","template_id":"downloads-janitor"}`},
 		{"/api/workspaces/build-sessions/old/janitor-prepare", `{"version":1,"monitoring":true}`},
 		{base + "/capabilities/file-janitor/install", `{}`},
-		{base + "/capabilities/file-janitor/companion", `{}`},
+		{base + "/capabilities/file-janitor/companion", `{"name":"Plain"}`},
+		{"/api/folders/" + id + "/file-janitor/setup", `{"name":"Plain"}`},
+		{"/api/folders/" + id + "/downloads-janitor/scan", `{"name":"Plain"}`},
 		{base + "/file-janitor/prepare-review", `{"monitoring":true}`},
 		{base + "/downloads-janitor/setup", `{"path":"` + t.TempDir() + `"}`},
 	} {

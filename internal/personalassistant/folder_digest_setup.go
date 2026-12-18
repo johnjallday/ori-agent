@@ -283,6 +283,10 @@ func (s *FolderDigestService) StartSetup(ctx context.Context, userID, offerID st
 	if offer.Status == FolderOfferPending && doc.Tombstoned(offer.Subject.Key) {
 		return s.viewFor(ctx, userID, *offer, binding.Paused), ErrFolderReviewRequired
 	}
+	// A persisted inbox run is not consent to start a new background job.
+	if isInboxOffer(*offer) || (offer.Setup != nil && offer.Setup.Intent.Inbox != nil) {
+		return FolderOfferView{}, ErrFolderReviewRequired
+	}
 	if !eligibleForOneCard(*offer) {
 		return FolderOfferView{}, ErrFolderOutcomeUnavailable
 	}

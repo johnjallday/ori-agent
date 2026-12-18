@@ -17,9 +17,17 @@ func buildPreparationFixture(now time.Time) *BuildPreparationClaim {
 }
 
 func TestWorkspaceBuildPreparation_RetiresWithoutLosingAcceptedIdentity(t *testing.T) {
+	for _, hireOnly := range []bool{false, true} {
+		testRetiredPreparation(t, hireOnly)
+	}
+}
+
+func testRetiredPreparation(t *testing.T, hireOnly bool) {
+	t.Helper()
 	store, _, now := newWorkspaceBuildStoreFixture(t)
 	build := openBuild("accepted-build", *now)
 	build.Status, build.Preparation = WorkspaceBuildPreparing, buildPreparationFixture(*now)
+	build.Preparation.InboxHireOnly = hireOnly
 	build.Draft = BuildDraft{Name: "Reviewed name", TemplateID: "file-janitor"}
 	_, err := store.Mutate(context.Background(), "local", func(doc *WorkspaceBuildDocument) error { doc.Add(build); return nil })
 	if err != nil {

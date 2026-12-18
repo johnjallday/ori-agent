@@ -15,6 +15,107 @@ import (
 	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
 )
 
+func TestRetiredFilingPartialAndCompleteMirrorsStayRevoked(t *testing.T) {
+	for _, shape := range []string{"partial", "save before reconcile", "complete", "database only"} {
+		t.Run(shape, func(t *testing.T) {
+			ctx := t.Context()
+			h, cleanup := createTestHandler(t)
+			defer cleanup()
+			disk, err := agentworkspace.NewFileStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = disk.Close() }()
+			h.SetWorkspaceStore(disk)
+			old := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: "Old"})
+			removed, shared := t.TempDir(), t.TempDir()
+			old.DirectoryReferences = []agentworkspace.DirectoryReference{{ID: "old", Path: removed}, {ID: "shared", Path: shared}}
+			old.MCPBindings = []agentworkspace.MCPBinding{{ID: "grant", ServerName: "filesystem", Enabled: true}, {ID: "other", ServerName: "other", Enabled: true}}
+			old.InstalledCapabilities = []agentworkspace.InstalledCapability{{ID: "file-janitor", Version: 1, OwnedResources: []agentworkspace.CapabilityResource{{Kind: agentworkspace.ResourceMCPBinding, ID: "grant"}, {Kind: agentworkspace.ResourceDirectoryReference, ID: "old"}}}, {ID: agentworkspace.CapabilitySampleLibrary, Version: 1}}
+			old.Toolboxes = []agentworkspace.ToolboxDefinition{{ID: "box", Name: "Test", Version: 1, MCPBindings: []agentworkspace.ToolboxMCPRef{{BindingID: "grant", Required: true}, {BindingID: "other"}}}}
+			row := session.ConvertAgentWorkspace(old)
+			if shape == "partial" || shape == "save before reconcile" {
+				row.InstalledCapabilitiesJSON = nil
+			}
+			if err := h.store.CreateWorkspace(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+			if shape != "database only" {
+				if err := disk.Save(old); err != nil {
+					t.Fatal(err)
+				}
+				if err := disk.Reload(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			store := agentworkspace.NewSyncStore(session.NewWorkspaceStoreAdapter(h.store), disk)
+			check := func(ws *agentworkspace.Workspace, err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(ws.MCPBindings) != 1 || ws.MCPBindings[0].ID != "other" || len(ws.DirectoryReferences) != 1 || ws.DirectoryReferences[0].ID != "shared" || !ws.HasInstalledCapability(agentworkspace.CapabilitySampleLibrary) || len(ws.Toolboxes) != 1 || len(ws.Toolboxes[0].MCPBindings) != 1 || ws.Toolboxes[0].MCPBindings[0].BindingID != "other" {
+					t.Fatalf("incorrect retirement: %+v %+v %+v %+v", ws.MCPBindings, ws.DirectoryReferences, ws.Toolboxes, ws.InstalledCapabilities)
+				}
+			}
+			check(store.Get(old.ID)) // before any save
+			scheduled, err := store.ListActiveForScheduling()
+			if err != nil || len(scheduled) != 1 {
+				t.Fatalf("scheduler: %d, %v", len(scheduled), err)
+			}
+			check(scheduled[0], nil)
+			if shape == "save before reconcile" {
+				partial, err := session.NewWorkspaceStoreAdapter(h.store).Get(old.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				partial.Description = "ordinary edit on a partial row"
+				if err := store.Save(partial); err != nil {
+					t.Fatal(err)
+				}
+				check(disk.Get(old.ID))
+				check(session.NewWorkspaceStoreAdapter(h.store).Get(old.ID))
+			}
+			for range 2 {
+				if shape != "database only" {
+					if err := h.ReconcileWorkspacesFromDisk(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				got, err := h.store.GetWorkspace(ctx, old.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				h.hydrateWorkspaceMetadataInto(got)
+				if !bytes.Contains(got.DirectoryReferencesJSON, []byte(shared)) || bytes.Contains(got.DirectoryReferencesJSON, []byte(removed)) {
+					t.Fatalf("detail: %s", got.DirectoryReferencesJSON)
+				}
+				for path, want := range map[string]bool{removed: false, shared: true} {
+					normalized, err := normalizeImportPath(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					dup, err := h.findDuplicateImportedWorkspace(ctx, normalized)
+					if err != nil || dup.Found != want {
+						t.Fatalf("wrong duplicate refusal %v %v", dup, err)
+					}
+				}
+				if shape == "database only" {
+					continue
+				}
+				if err := store.Update(old.ID, func(ws *agentworkspace.Workspace) error { ws.Description = "unrelated"; return nil }); err != nil {
+					t.Fatal(err)
+				}
+				if err := disk.Reload(); err != nil {
+					t.Fatal(err)
+				}
+				check(disk.Get(old.ID))
+				check(store.Get(old.ID))
+			}
+		})
+	}
+}
+
 func TestReconcileWorkspacesFromDiskBackfillsOneGlobalSlugNamespace(t *testing.T) {
 	handler, cleanup := createTestHandler(t)
 	defer cleanup()

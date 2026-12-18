@@ -2,6 +2,7 @@ package personalassistant
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -25,13 +26,15 @@ type FolderFirstLookStarter interface {
 // FolderFirstLookRecord is what a hire did about the first look once the
 // workspace was verified: started it, or why it did not. It is kept on the
 // outcome so the card can tell the look the hire started from one the user
-// starts later, and so a replayed settle never starts it twice. An inbox
-// hire's first look is its first batch instead: no task is started.
+// starts later. Historical inbox batches are private, inert receipts.
 type FolderFirstLookRecord struct {
-	Started bool      `json:"started"`
-	Reason  string    `json:"reason,omitempty"`
-	TaskID  string    `json:"task_id,omitempty"`
-	At      time.Time `json:"at"`
+	Started bool   `json:"started"`
+	Reason  string `json:"reason,omitempty"`
+	TaskID  string `json:"task_id,omitempty"`
+	// Earlier receipts must round-trip through the strict digest codec, but
+	// are not a first task or authorization to inspect the old batch.
+	Batch json.RawMessage `json:"batch,omitempty"`
+	At    time.Time       `json:"at"`
 }
 
 func (r *FolderFirstLookRecord) validate() error {

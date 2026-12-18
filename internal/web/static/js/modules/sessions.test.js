@@ -18,6 +18,12 @@ const continuitySource = readFileSync(
   'utf8'
 );
 
+test('interrupted hire-only preparation cannot occupy a new Manager slot', () => {
+  const manager = loadSessionManager();
+  assert.equal(manager.retiredFolderDraft({ preparation: { inbox_hire_only: true } }), true);
+  assert.equal(manager.retiredFolderDraft({ manager_creation: { operation_id: 'new' } }), false);
+});
+
 function loadSessionManager(
   fetchImpl = async () => ({ ok: true, json: async () => ({}) }),
   windowOverrides = {},
