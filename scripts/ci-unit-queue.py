@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serialize local unit suites across worktrees, including older symlink owners."""
+"""Allocate package workers across local unit gates, respecting older lock owners."""
 import calendar
 from contextlib import contextmanager
 import fcntl
@@ -120,17 +120,17 @@ def admission(directory):
         yield
 
 
-def try_lock(file):
+def try_lock(file, mode=fcntl.LOCK_EX):
     try:
-        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(file, mode | fcntl.LOCK_NB)
         return True
     except BlockingIOError:
         return False
 
 
-def waiting(directory):
+def tickets(directory, pattern):
     entries = []
-    for path in directory.glob('job-*'):
+    for path in directory.glob(pattern):
         with path.open() as ticket:
             if try_lock(ticket):
                 path.unlink()  # Kernel released this ticket when its owner died.
@@ -144,10 +144,68 @@ def next_job(entries, last):
     return next((job for job in entries if job['kind'] != last), entries[0])
 
 
-def execute(command, suite, parent):
-    # A surviving runner retains the execution lock even after SIGKILL of
-    # this wrapper. The runner manages its own nested Go process group.
-    child = subprocess.Popen(command, start_new_session=True, pass_fds=(suite.fileno(),))
+def allocation(job, running):
+    """Never backfill around a head that needs more than the free budget."""
+    budget = min([job['budget']] + [r['budget'] for r in running])
+    if not budget:
+        if running:
+            return None, 'serialized unit gate'
+        return job['limit'], 'serialized'
+    if any(r['tree'] == job['tree'] for r in running):
+        return None, 'active validation in this checkout'
+    full = job['kind'] == 'full'
+    cap = 2 if full or any(r['kind'] == 'full' for r in running) else 3
+    if len(running) >= cap:
+        return None, f'{cap}-suite limit'
+    free = budget - sum(r['workers'] for r in running)
+    workers = job['limit']
+    if not job['fixed']:
+        workers = min(workers, 3 if full else 2, max(1, free))
+    if running and workers > free:
+        return None, f'worker budget ({free} free, {workers} requested)'
+    return workers, f'{max(0, free-workers)}/{budget} workers free'
+
+
+def legacy_guard(suite):
+    # Symlink-only gates need one live PID even when the first launcher dies
+    # or finishes before the others. This tiny waiter exits in the kernel's
+    # last-shared-lock handoff. A separate open description is essential.
+    with open(suite.name, 'a+') as independent:
+        return subprocess.Popen([sys.executable, '-IS', '-c', 'import fcntl; fcntl.flock(0, fcntl.LOCK_EX)'],
+                                stdin=independent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True, cwd='/')
+
+
+def grant(job, running, suite, link, branch):
+    # The older queue takes LOCK_EX on this same inode. Never infer that
+    # the absence of a symlink (or of our own tickets) implies exclusivity.
+    if not try_lock(suite, fcntl.LOCK_SH):
+        return 'exclusive unit lock'
+    if running:
+        record = running[0]['record']
+        if os.readlink(link) != record or any(r['record'] != record for r in running):
+            raise ValueError('inconsistent unit lock owners')
+    else:
+        guard = legacy_guard(suite)
+        stamp = time.strftime('%H:%M', time.localtime())
+        record = f'{guard.pid}|{process_start(guard.pid)}|{int(time.time())}|{stamp}|{branch}|{Path.cwd()}'
+        owner = claim(link, record)
+        if owner:
+            fcntl.flock(suite, fcntl.LOCK_UN)
+            guard.wait()
+            return owner
+    job['record'] = record
+    return None
+
+
+def execute(command, suite, ticket, parent, workers):
+    # A surviving runner retains BOTH its allocation and the shared lock.
+    # The runner manages its own nested Go process group.
+    env = os.environ.copy()
+    if workers:
+        env['ORI_UNIT_TEST_PARALLEL'] = str(workers)
+    child = subprocess.Popen(command, env=env, start_new_session=True,
+                             pass_fds=(suite.fileno(), ticket.fileno()))
     while child.poll() is None:
         if cancelled or os.getppid() != parent:
             try:
@@ -172,21 +230,35 @@ def run(kind, expected, command):
     poll = float(os.environ.get('ORI_CI_LOCAL_LOCK_POLL', '2'))
     if not math.isfinite(poll) or poll <= 0 or kind not in ('short', 'full') or not command:
         raise ValueError('invalid unit queue arguments or polling interval')
+    # Only ci-local's managed commands promise to consume the assigned -p.
+    # Ad hoc commands using ci_local_with_unit_lock must stay exclusive.
+    limit = 0
+    if command[0] == '--workers':
+        if len(command) < 3 or not command[1].isdigit() or int(command[1]) <= 0:
+            raise ValueError('invalid package worker limit')
+        limit, command = int(command[1]), command[2:]
+    adaptive = os.environ.get('ORI_CI_LOCAL_ADAPTIVE', '0')
+    if adaptive not in ('0', '1'):
+        raise ValueError('ORI_CI_LOCAL_ADAPTIVE must be 0 or 1')
+    budget = 0
+    if limit and adaptive == '1':
+        budget = int(os.environ.get('ORI_CI_LOCAL_BUDGET', '6'))
+        if budget not in (5, 6):
+            raise ValueError('ORI_CI_LOCAL_BUDGET must be 5 or 6')
     link = root / (LOCK + '.lock')
     last = directory / 'last'
     pid = os.getpid()
-    started = process_start(pid)
     branch = git('rev-parse', '--abbrev-ref', 'HEAD').decode().strip() if expected else 'unknown'
     key = hashlib.sha256(os.fsencode(repr((os.getcwd(), expected, command)))).hexdigest()
-    job = dict(pid=pid, kind=kind, key=key, arrival=time.monotonic_ns())
+    job = dict(pid=pid, kind=kind, key=key, arrival=time.monotonic_ns(), tree=os.getcwd(),
+               limit=limit, budget=budget, fixed=bool(os.environ.get('ORI_UNIT_TEST_PARALLEL')))
     ticket = None
-    mine = None
     began = None
     previous = None
     with (directory / 'suite').open('a') as suite:
         try:
             with admission(directory):
-                for other in waiting(directory):
+                for other in tickets(directory, 'job-*') + tickets(directory, 'run-*'):
                     if other['key'] == key:
                         raise ValueError(f'duplicate request for this checkout (pid {other["pid"]}), no result reused')
                 ticket = tempfile.NamedTemporaryFile(mode='w', dir=directory, prefix='job-', delete=False)
@@ -199,22 +271,21 @@ def run(kind, expected, command):
                 if expected and tip() != expected.split(':')[0]:
                     raise ValueError('superseded unit request: branch or files changed before execution')
                 with admission(directory):
-                    entries = waiting(directory)
+                    entries = tickets(directory, 'job-*')
                     first = next_job(entries, last.read_text() if last.exists() else 'full')
-                    if first['pid'] != pid or not try_lock(suite):
-                        try:
-                            owner = describe(os.readlink(link))
-                        except FileNotFoundError:
-                            owner = f'earlier {first["kind"]} request (pid {first["pid"]})'
-                    else:
-                        stamp = time.strftime('%H:%M', time.localtime())
-                        record = f'{pid}|{started}|{int(time.time())}|{stamp}|{branch}|{Path.cwd()}'
-                        owner = claim(link, record)
+                    owner = f'earlier {first["kind"]} request (pid {first["pid"]})'
+                    if first['pid'] == pid:
+                        running = tickets(directory, 'run-*')
+                        workers, reason = allocation(job, running)
+                        owner = reason if workers is None else grant(job, running, suite, link, branch)
                         if owner is None:
-                            mine = record
+                            job['workers'] = workers
+                            ticket.seek(0)
+                            json.dump(job, ticket)
+                            ticket.flush()
+                            Path(ticket.name).rename(directory / f'run-{pid}')
                             last.write_text(kind)
                             break
-                        fcntl.flock(suite, fcntl.LOCK_UN)
                 if owner != previous:
                     print(f'ci-local: unit tests queued behind {owner}')
                     previous = owner
@@ -227,17 +298,20 @@ def run(kind, expected, command):
                 return cancelled or 143
             began = time.monotonic()
             print(f'ci-local: waited {began-start:.2f}s for the unit-test lock ({kind})')
-            status = execute(command, suite, parent)
+            if workers:
+                print(f'ci-local: allocated {workers} package workers · {reason}')
+            status = execute(command, suite, ticket, parent, workers)
             if expected and not status and snapshot() != expected:
                 raise ValueError('stale unit result: branch or files changed during execution')
             return cancelled or status
         finally:
             with admission(directory):
-                if mine and link.is_symlink() and os.readlink(link) == mine:
-                    link.unlink()
                 if ticket:
-                    Path(ticket.name).unlink(missing_ok=True)
                     ticket.close()
+                    Path(ticket.name).unlink(missing_ok=True)
+                if ('record' in job and not tickets(directory, 'run-*')
+                        and link.is_symlink() and os.readlink(link) == job['record']):
+                    link.unlink()
             end = time.monotonic()
             print(f'ci-local: unit queue {(began or end)-start:.2f}s · execution {end-(began or end):.2f}s · total {end-start:.2f}s')
 

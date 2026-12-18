@@ -1,4 +1,5 @@
 """Concurrency tests with real processes, private locks and no application suite."""
+import fcntl
 import os
 from pathlib import Path
 import signal
@@ -25,6 +26,22 @@ os.unlink("active")
 '''
 
 
+SHARED = '''
+import os, pathlib, sys, time
+root = pathlib.Path(os.environ['ORI_CI_LOCAL_LOCK_DIR'])
+name = sys.argv[1]
+with (root / ('allocated-' + name)).open('w') as out:
+    print(os.environ['ORI_UNIT_TEST_PARALLEL'], os.environ['ORI_TEST_RUN_DIR'], os.getpid(), file=out)
+with (root / 'order').open('a') as out:
+    print(name, file=out)
+until = time.monotonic() + 20
+while not (root / ('release-' + name)).exists():
+    if time.monotonic() > until:
+        sys.exit(2)
+    time.sleep(0.02)
+'''
+
+
 class Host(unittest.TestCase):
     def test_idle_is_interval_not_lifetime_and_bad_counters_are_rejected(self):
         before = Sample((100, 50, 850, 0), 1, 0)
@@ -41,6 +58,8 @@ class Queue(unittest.TestCase):
         self.root = Path(temp.name)
         self.link = self.root / 'ori-ci-local-unit-tests.lock'
         self.env = dict(os.environ, ORI_CI_LOCAL_LOCK_DIR=str(self.root), ORI_CI_LOCAL_LOCK_POLL='0.05')
+        self.env.pop('ORI_UNIT_TEST_PARALLEL', None)
+        self.env['ORI_CI_LOCAL_ADAPTIVE'] = '0'
         self.jobs = []
         self.addCleanup(self.stop)
 
@@ -67,6 +86,25 @@ class Queue(unittest.TestCase):
         self.jobs.append((name, job, log))
         return job
 
+    def shared(self, name, kind='full', budget=6, override=None, tree=None):
+        work = self.root / (tree or name)
+        work.mkdir(exist_ok=True)
+        env = dict(self.env, ORI_CI_LOCAL_ADAPTIVE='1', ORI_CI_LOCAL_BUDGET=str(budget),
+                   TMPDIR=str(self.root), ORI_SKIP_CACHE_PRUNE='1', ORI_CI_LOCAL_UNIT_SANDBOX='1')
+        if override:
+            env['ORI_UNIT_TEST_PARALLEL'] = str(override)
+        log = (self.root / f'{len(self.jobs)}.log').open('w')
+        job = subprocess.Popen([sys.executable, '-Bu', QUEUE, kind, '', '--workers', str(override or 5),
+                                QUEUE.with_name('run-test-command.sh'), sys.executable, '-c', SHARED, name],
+                               cwd=work, env=env, stdout=log, stderr=subprocess.STDOUT)
+        self.jobs.append((name, job, log))
+        return job
+
+    def allocation(self, name):
+        self.until(lambda: name in self.order())
+        workers, sandbox, pid = (self.root / ('allocated-' + name)).read_text().split()
+        return int(workers), Path(sandbox), int(pid)
+
     def queued(self):
         path = Path(self.jobs[-1][2].name)
         self.until(lambda: 'queued behind' in path.read_text())
@@ -77,6 +115,59 @@ class Queue(unittest.TestCase):
 
     def release(self, name):
         (self.root / ('release-' + name)).touch()
+
+    def test_mixed_shared_budget_and_private_sandboxes(self):
+        first = self.shared('large')
+        a, one, _ = self.allocation('large')
+        second = self.shared('small', 'short', budget=5)
+        b, two, _ = self.allocation('small')
+        self.assertEqual((a, b), (3, 2))
+        self.assertNotEqual(one, two)
+        self.assertTrue(one.exists() and two.exists())
+        third = self.shared('another', 'short')
+        self.queued()
+        self.assertEqual(self.order(), ['large', 'small'])
+        record = os.readlink(self.link)
+        self.release('large')
+        self.assertEqual(first.wait(timeout=10), 0)
+        self.assertEqual(self.allocation('another')[0], 2)
+        self.assertEqual(os.readlink(self.link), record)
+        os.kill(int(record.split('|')[0]), 0)
+        self.assertTrue(two.exists())
+        self.release('small')
+        self.release('another')
+        for job in (second, third):
+            self.assertEqual(job.wait(timeout=10), 0)
+        self.assertFalse(self.link.is_symlink())
+        self.assertFalse(list(self.root.glob('ori-test-ci.*')))
+
+    def test_limits_and_explicit_override(self):
+        for i in range(3):
+            name = str(i)
+            self.shared(name, 'short')
+            self.assertEqual(self.allocation(name)[0], 2)
+        large = self.shared('large', override=7)
+        self.queued()
+        for name in ('0', '1'):
+            self.release(name)
+        for _, job, _ in self.jobs[:2]:
+            self.assertEqual(job.wait(timeout=10), 0)
+        self.assertEqual(self.order(), ['0', '1', '2'])
+        self.release('2')
+        self.assertEqual(self.allocation('large')[0], 7)
+        self.release('large')
+        self.assertEqual(large.wait(timeout=10), 0)
+
+    def test_old_exclusive_flock_blocks_even_without_symlink(self):
+        directory = self.root / 'ori-ci-local-unit-tests.queue'
+        directory.mkdir(mode=0o700)
+        with (directory / 'suite').open('a') as older:
+            fcntl.flock(older, fcntl.LOCK_EX)
+            job = self.shared('new')
+            self.queued()
+            self.assertEqual(self.order(), [])
+        self.release('new')
+        self.assertEqual(job.wait(timeout=10), 0)
 
     def test_short_turns_and_bounded_full_wait(self):
         first = self.start('active')
