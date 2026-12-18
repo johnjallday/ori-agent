@@ -33,7 +33,7 @@ func folderWorkspace(t *testing.T, handler *Handler, wsID string) *agentworkspac
 // Downloads Janitor's shape, without depending on that template existing yet.
 func writeSetupRequirementTemplate(t *testing.T, libDir string) {
 	t.Helper()
-	dir := filepath.Join(libDir, "downloads-janitor")
+	dir := filepath.Join(libDir, "research-project")
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestCreateWorkspace_CarriesSetupRequirementsUnresolved(t *testing.T) {
 
 	writeSetupRequirementTemplate(t, handler.templatesRootResolver())
 
-	w, resp := postCreateWorkspace(t, handler, `{"name":"Inbox WS","template_id":"downloads-janitor"}`)
+	w, resp := postCreateWorkspace(t, handler, `{"name":"Inbox WS","template_id":"research-project"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
 	}
@@ -138,7 +138,7 @@ func writeWizardTemplate(t *testing.T, libDir, title string) {
 			"steps": [
 				{"id": "folder", "kind": "directory", "requirement_key": "inbox-root", "required": true},
 				{"id": "automation", "kind": "automation_review", "requirement_key": "inbox-root", "required": true},
-				{"id": "readiness", "kind": "readiness", "adapter": "downloads_janitor", "required": true},
+				{"id": "readiness", "kind": "readiness", "adapter": "calendar_ops", "required": true},
 				{"id": "summary", "kind": "summary", "required": false}
 			]
 		}

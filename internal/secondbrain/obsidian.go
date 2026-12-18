@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 )
 
@@ -149,7 +148,7 @@ func SourceID(path string) string {
 
 // checkVault applies FR2 to one listed path: it must itself be a directory,
 // not a symbolic link, pass the typed-path rules, and hold .obsidian.
-func checkVault(path string, guards filejanitor.RootGuards) (folderpath.Checked, bool) {
+func checkVault(path string, guards folderpath.RootGuards) (folderpath.Checked, bool) {
 	path = strings.TrimSpace(path)
 	if !filepath.IsAbs(path) {
 		return folderpath.Checked{}, false
@@ -176,7 +175,7 @@ type Detector struct {
 	// GOOS picks the vault-list location; "" means the running system.
 	GOOS string
 	// Guards are the typed-path rules every vault must pass (FR2).
-	Guards filejanitor.RootGuards
+	Guards folderpath.RootGuards
 	// TTL defaults to DetectionTTL; Now defaults to time.Now.
 	TTL time.Duration
 	Now func() time.Time
@@ -188,7 +187,7 @@ type Detector struct {
 }
 
 // NewDetector returns a detector for the server's own home and guards.
-func NewDetector(home string, guards filejanitor.RootGuards) *Detector {
+func NewDetector(home string, guards folderpath.RootGuards) *Detector {
 	return &Detector{Home: home, AppData: os.Getenv("APPDATA"), Guards: guards}
 }
 

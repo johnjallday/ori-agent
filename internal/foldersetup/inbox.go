@@ -59,12 +59,12 @@ func BuildInboxPlan(facts InboxFacts) personalassistant.FolderSetupPlan {
 	}
 	if intent.HireOnly {
 		if intent.Agent.Action != personalassistant.FolderSoftwareReuse {
-			lines[0].Detail = "A new manager for your folder. Hiring does not install Filing."
+			lines[0].Detail = "A new manager for your folder."
 		}
 		lines[1].Name = "A workspace named " + intent.WorkspaceName
-		lines[2].Detail = "The workspace links to this folder. Hiring does not grant Filing access."
-		lines[3].Name = "Review Filing on the workspace Map"
-		lines[3].Detail = "If the look found loose files, your manager can suggest a station. Only Build installs Filing and scans. Nothing moves until you press File."
+		lines[2].Detail = "The workspace links to this folder where it is."
+		lines[3].Name = "No first ticket"
+		lines[3].Detail = "No file access, scan or monitoring starts when you hire."
 	}
 	plan := personalassistant.NewFolderSetupPlan(lines)
 	promise := intent

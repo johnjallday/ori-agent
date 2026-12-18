@@ -88,6 +88,7 @@ func folderHTTP(handler http.HandlerFunc, body string) *httptest.ResponseRecorde
 // for its mode: mixed with a chip, sent under another mode, or accompanied by a
 // path, the request never reaches the scanner.
 func TestAssistantFolderSelection_SelectionTokenIsTheOnlyChoiceForItsMode(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	observations := newFolderObservationStub()
 	f.handler.FolderObservations = observations
@@ -128,6 +129,7 @@ func TestAssistantFolderSelection_SelectionTokenIsTheOnlyChoiceForItsMode(t *tes
 }
 
 func TestAssistantFolderSelection_StrictLocalBoundary(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	observations := newFolderObservationStub()
 	f.handler.FolderObservations = observations
@@ -165,6 +167,7 @@ func TestAssistantFolderSelection_StrictLocalBoundary(t *testing.T) {
 }
 
 func TestAssistantFolderSelection_RejectsForeignStaleAndDeletedDuringScan(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	observations := newFolderObservationStub()
 	f.handler.FolderObservations = observations
@@ -201,6 +204,7 @@ func TestAssistantFolderSelection_RejectsForeignStaleAndDeletedDuringScan(t *tes
 }
 
 func TestAssistantFolderSelection_ValidReplacementRetiresSavedBindingOnly(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	observations := newFolderObservationStub()
 	f.handler.FolderObservations = observations
@@ -239,6 +243,7 @@ func TestAssistantFolderSelection_ValidReplacementRetiresSavedBindingOnly(t *tes
 }
 
 func TestAssistantFolderDetach_CanonicalRevisionAndHistory(t *testing.T) {
+	t.Parallel()
 	f := newConversationServerFixture(t)
 	observations := newFolderObservationStub()
 	f.handler.FolderObservations = observations

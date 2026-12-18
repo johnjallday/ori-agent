@@ -90,7 +90,8 @@ type folderSetupHost struct {
 	availabilities map[string]cachedAvailability
 	// inbox replaces the inbox setup's collaborators in tests; nil reads them
 	// from the builder at call time.
-	inbox *inboxCollaborators
+	inbox          *inboxCollaborators
+	managerPlanner folderManagerPlanner
 }
 
 type planWarning struct {
@@ -494,12 +495,11 @@ func (h *folderSetupHost) Run(ctx context.Context, req personalassistant.FolderS
 	_, builtin := softwareRow(req.Offer)
 	_, inbox := inboxRow(req.Offer)
 	if builtin || inbox || req.Plan.Intent.Recipe != "" {
-		switch {
-		case builtin && req.Plan.Intent.Recipe == folderdigest.BuiltinSoftwareProject:
+		if builtin && req.Plan.Intent.Recipe == folderdigest.BuiltinSoftwareProject {
 			return h.softwareRun(ctx, req)
-		case inbox && req.Plan.Intent.Recipe == folderdigest.BuiltinInboxFolder:
-			return h.inboxRun(ctx, req)
 		}
+		// Manager hires use ordinary placement. The historical inbox recipe
+		// must not resume an interrupted grant or scan.
 		return errSetupUnavailable
 	}
 	if h.builder.setupJourneyService == nil {

@@ -219,12 +219,11 @@ var capabilityRows = []CapabilityRow{
 		// The fallback below every recognized project and collection (IsInbox).
 		// It has no markers and no tools on purpose: no file name makes a folder
 		// an inbox, and nothing is installed for it.
-		Shape:     ShapeInbox,
-		Blueprint: ShapeBlueprint{Shape: ShapeInbox, BlueprintID: "file-janitor", Label: "Filing"},
+		Shape: ShapeInbox,
 		Builtin: &BuiltinCapability{
 			Recipe: BuiltinInboxFolder, Version: 1,
-			DisplayName: "inbox folder", Workspace: "Filing workspace",
-			Question:    "Want File Curator to keep this folder tidy?",
+			DisplayName: "inbox folder", Workspace: "Folder workspace",
+			Question:    "Want a workspace manager for this folder?",
 			AcceptLabel: "Review setup", DeclineLabel: "No thanks",
 		},
 	},

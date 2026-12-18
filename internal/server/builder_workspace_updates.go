@@ -15,9 +15,6 @@ func (b *ServerBuilder) wireWorkspaceUpdates() {
 		return
 	}
 	service := workspaceupdates.New(store, b.workspaceStore, b.chatHandler, b.resetWork)
-	if b.fileJanitorService != nil {
-		service.SetReviewReader(b.fileJanitorService)
-	}
 	b.workspaceUpdates = service
 	// A workspace made by feeding a folder is first asked about by its own
 	// Commander: the lead's welcome waits until the folder is set up or kept.

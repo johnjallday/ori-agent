@@ -25,7 +25,7 @@ func (realKnowledgeJanitorMover) Move(_ context.Context, _, source, destination 
 	return os.Rename(source, destination)
 }
 
-func TestRealJanitorApprovedMovesUndoAndHQLearningFromJournal(t *testing.T) {
+func TestRetiredJanitorNoNewSuggestionsAndLegacyMemoryFollowsUndo(t *testing.T) {
 	ctx := context.Background()
 	builder, handler := newDailyBriefTestServer(t)
 	post := func(path, body string) *httptest.ResponseRecorder {
@@ -115,8 +115,8 @@ func TestRealJanitorApprovedMovesUndoAndHQLearningFromJournal(t *testing.T) {
 	}
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/personal-assistant/knowledge/check-janitor", nil))
-	if response.Code != http.StatusOK {
-		t.Fatalf("real journal check: %d %s", response.Code, response.Body.String())
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("retired journal check: %d %s", response.Code, response.Body.String())
 	}
 	read := func() []personalassistant.KnowledgeReviewItem {
 		t.Helper()
@@ -130,21 +130,37 @@ func TestRealJanitorApprovedMovesUndoAndHQLearningFromJournal(t *testing.T) {
 		}
 		return body.Items
 	}
-	var candidate personalassistant.KnowledgeReviewItem
-	for _, item := range read() {
-		if item.SourceKind == "file_janitor" {
-			candidate = item
+	learning := builder.personalAssistantLearning
+	itemsBefore, err := learning.ReviewItems(ctx, "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range itemsBefore {
+		if item.SourceKind == "file_janitor" || item.SourceKind == personalassistant.SetupBatchSourceKind {
+			t.Fatal("review generated new suggestions")
 		}
 	}
-	if candidate.ID == "" || candidate.State != personalassistant.KnowledgeCandidate || len(candidate.Evidence) != 3 {
-		t.Fatalf("real moves did not create one bounded candidate: %+v", candidate)
+	// Seed the same evidence an older installation could already have saved.
+	legacy := janitorKnowledgeProducer{learning: learning, reader: &janitorKnowledgeReader{
+		bindings: personalassistant.NewKnowledgeResolver(builder.personalAssistantStore, builder.personalHQService,
+			personalassistant.NewAgentStoreProfileReader(builder.st)),
+		briefs: builder.dailyBriefService, workspaces: builder.workspaceFileStore, janitor: service, now: time.Now}}
+	prior, err := legacy.Check(ctx, "local")
+	if err != nil || len(prior) != 1 {
+		t.Fatalf("seed legacy evidence: %v, count %d", err, len(prior))
+	}
+	candidate := prior[0]
+	for _, item := range read() {
+		if item.ID == candidate.ID {
+			t.Fatal("legacy candidate surfaced in suggestions")
+		}
 	}
 	sources := httptest.NewRecorder()
 	handler.ServeHTTP(sources, httptest.NewRequest(http.MethodGet, "/api/personal-assistant/knowledge", nil))
-	if sources.Code != http.StatusOK || !strings.Contains(sources.Body.String(), `"file_janitor":{"status":"available"}`) ||
+	if sources.Code != http.StatusOK || !strings.Contains(sources.Body.String(), `"file_janitor":{"status":"unavailable"}`) ||
 		!strings.Contains(sources.Body.String(), `"saved_apps":{"status":"not_configured"}`) ||
 		strings.Contains(sources.Body.String(), "one.pdf") || strings.Contains(sources.Body.String(), root) {
-		t.Fatalf("source cards missed real ready Janitor: %d %s", sources.Code, sources.Body.String())
+		t.Fatalf("unexpected source projection after retirement: %d %s", sources.Code, sources.Body.String())
 	}
 	approved := post("/api/personal-assistant/knowledge/"+candidate.ID+"/approve", `{"version":`+strconv.FormatInt(candidate.Version, 10)+`,"request_id":"real-approve"}`)
 	if approved.Code != http.StatusOK {
@@ -174,7 +190,7 @@ func TestRealJanitorApprovedMovesUndoAndHQLearningFromJournal(t *testing.T) {
 	}
 	sources = httptest.NewRecorder()
 	handler.ServeHTTP(sources, httptest.NewRequest(http.MethodGet, "/api/personal-assistant/knowledge", nil))
-	if sources.Code != http.StatusOK || !strings.Contains(sources.Body.String(), `"file_janitor":{"status":"healthy_empty"}`) {
+	if sources.Code != http.StatusOK || !strings.Contains(sources.Body.String(), `"file_janitor":{"status":"unavailable"}`) {
 		t.Fatalf("source cards claimed support after undo: %d %s", sources.Code, sources.Body.String())
 	}
 	for _, item := range read() {
@@ -274,7 +290,7 @@ func TestRealJanitorApprovedMovesUndoAndHQLearningFromJournal(t *testing.T) {
 	if forgotten.Code != http.StatusOK {
 		t.Fatalf("real Janitor forget: %d %s", forgotten.Code, forgotten.Body.String())
 	}
-	if check := post("/api/personal-assistant/knowledge/check-janitor", ""); check.Code != http.StatusOK {
+	if check := post("/api/personal-assistant/knowledge/check-janitor", ""); check.Code != http.StatusNotFound {
 		t.Fatalf("repeat Janitor check after Forget: %d %s", check.Code, check.Body.String())
 	}
 	brief = httptest.NewRecorder()

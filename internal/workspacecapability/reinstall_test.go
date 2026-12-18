@@ -134,9 +134,8 @@ func TestBackfill_DoesNotReinstallARemovedTemplateWorkspace(t *testing.T) {
 	}
 }
 
-// The same workspace that was never uninstalled must still migrate on
-// provenance alone, so the guard above cannot be hiding a broken migration.
-func TestBackfill_MigratesATemplateWorkspaceThatWasNeverRemoved(t *testing.T) {
+// Provenance alone is not a grant, even without an explicit tombstone.
+func TestBackfill_SkipsAnUnconfiguredTemplateWorkspace(t *testing.T) {
 	registry, err := NewBuiltinRegistry()
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
@@ -152,8 +151,8 @@ func TestBackfill_MigratesATemplateWorkspaceThatWasNeverRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !current.HasInstalledCapability(workspace.CapabilityFileJanitor) {
-		t.Fatal("a Downloads Janitor template workspace must still migrate")
+	if current.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+		t.Fatal("template provenance became an install")
 	}
 }
 

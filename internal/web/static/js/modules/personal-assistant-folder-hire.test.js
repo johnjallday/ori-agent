@@ -661,7 +661,7 @@ function inboxHire(batch) {
   };
 }
 
-test('an inbox hire ends on its first batch: Review batch, never Start first look', () => {
+test('historical batches do not resurface review actions in an assistant receipt', () => {
   const receipt = folderReceiptView(
     inboxHire({
       outcome: 'batch',
@@ -671,39 +671,28 @@ test('an inbox hire ends on its first batch: Review batch, never Start first loo
       route: '/workspaces/downloads?panel=file-janitor&batch_id=batch-1'
     })
   );
-  assert.equal(receipt.visible, true);
-  assert.equal(receipt.openLabel, 'Review batch');
-  assert.equal(receipt.route, '/workspaces/downloads?panel=file-janitor&batch_id=batch-1');
-  assert.equal('firstLook' in receipt, false);
-  assert.equal('hireLook' in receipt, false);
-  assert.deepEqual(
-    receipt.rows.map(row => [row.kind, row.detail]),
-    [
-      ['agent', 'file curator, added'],
-      ['workspace', 'created'],
-      ['folder', 'linked where it is'],
-      ['batch', '23 proposed · 4 need review']
-    ]
-  );
-  // Nothing to file opens File Janitor itself.
+  assert.equal(receipt.route, '/workspaces/downloads');
+  assert.equal(receipt.openLabel, 'Open Downloads');
+  assert.ok(!receipt.rows.some(row => row.kind === 'batch'));
   const empty = folderReceiptView(
     inboxHire({ outcome: 'no_eligible', route: '/workspaces/downloads?panel=file-janitor' })
   );
-  assert.equal(empty.openLabel, 'Open Filing');
-  assert.equal(empty.route, '/workspaces/downloads?panel=file-janitor');
+  assert.equal(empty.route, '/workspaces/downloads');
   // A route that is not a File Janitor review is never followed.
   const elsewhere = folderReceiptView(
     inboxHire({ outcome: 'batch', route: 'https://example.com/?panel=file-janitor' })
   );
-  assert.equal(elsewhere.openLabel, 'Open Downloads');
   assert.equal(elsewhere.route, '/workspaces/downloads');
 });
 
-test('inbox filing links retain preparation identity without widening allowed routes', () => {
+test('even a valid preparation identity cannot restore an assistant batch link', () => {
   const base = '/workspaces/downloads?panel=file-janitor';
   for (const suffix of ['&preparation=accepted-1', '&preparation=accepted-1&batch_id=batch-1']) {
     const route = base + suffix;
-    assert.equal(folderReceiptView(inboxHire({ outcome: 'no_eligible', route })).route, route);
+    assert.equal(
+      folderReceiptView(inboxHire({ outcome: 'no_eligible', route })).route,
+      '/workspaces/downloads'
+    );
   }
   for (const suffix of [
     '&preparation=',
@@ -785,7 +774,7 @@ test('only a resolved offer the server marked deleted is treated as gone', () =>
 });
 
 // An inbox folder's review, as the server sends it: no capability, no software
-// block, the host's File Janitor plan with its hire.
+// block, the host's manager-only plan.
 const inboxOffer = (hire = {}, overrides = {}) => ({
   id: 'offer-inbox',
   verdict: 'project',
@@ -798,26 +787,34 @@ const inboxOffer = (hire = {}, overrides = {}) => ({
   plan: {
     digest: 'e'.repeat(64),
     lines: [
-      { kind: 'agents', name: 'Hire File Curator' },
-      { kind: 'workspace', name: 'A File Janitor workspace named Downloads' },
+      { kind: 'agents', name: 'Hire Downloads Manager' },
+      { kind: 'workspace', name: 'A workspace named Downloads' },
       { kind: 'folder', name: 'Linked where it is' },
       {
         kind: 'task',
-        name: 'A first look: a metadata-only scan that proposes the first filing batch'
+        name: 'Review the folder with its manager'
       }
     ],
-    hire: { mode: 'create', agent_name: 'File Curator', role_label: 'specialist', ...hire },
-    brief_default:
-      'Prepare reviewable filing batches for the approved folder, explain uncertain classifications, and require approval before moving anything.',
-    visual: { requirements_checked: true, builtin: 'File Janitor', model: { state: 'not_needed' } }
+    hire: { mode: 'create', agent_name: 'Downloads Manager', role_label: 'manager', ...hire },
+    brief_default: 'Review Downloads together.',
+    visual: { requirements_checked: true, model: { state: 'not_needed' } }
   },
   ...overrides
 });
 
-test('an inbox folder is a hire card for File Curator: Hire & build or Not now, no Adjust', () => {
+test('a legacy plan cannot be confirmed even from a stale offer', () => {
+  const old = inboxOffer();
+  old.plan.visual.builtin = 'File Janitor';
+  assert.deepEqual(
+    folderOfferView(old).actions.map(a => a.id),
+    ['another']
+  );
+});
+
+test('an inbox folder is a manager hire card: Hire & build or Not now, no Adjust', () => {
   assert.equal(isInboxFolderOffer(inboxOffer()), true);
   const view = folderOfferView(inboxOffer());
-  assert.equal(text(view.headline), 'Hire File Curator for Downloads');
+  assert.equal(text(view.headline), 'Hire Downloads Manager for Downloads');
   assert.deepEqual(
     view.actions.map(action => [action.id, action.label]),
     [
@@ -828,12 +825,12 @@ test('an inbox folder is a hire card for File Curator: Hire & build or Not now, 
   assert.equal(view.actions[0].oneCard, true);
   assert.equal(view.hire.adjust, null, 'no step-by-step journey to adjust');
   assert.equal(view.hire.brief.hint, 'This becomes the workspace goal. You can change it later.');
-  assert.match(view.hire.brief.value, /^Prepare reviewable filing batches/);
+  assert.match(view.hire.brief.value, /^Review Downloads/);
   assert.equal(view.plan.lines.length, 4);
   assert.ok(!view.actions.some(action => action.recheck), 'no model to check again');
-  // A saved File Curator is assigned, never hired twice.
+  // A saved manager is assigned, never hired twice.
   const assigned = folderOfferView(inboxOffer({ mode: 'bind', model: 'gpt-5-mini' }));
-  assert.equal(text(assigned.headline), 'Assign File Curator to Downloads');
+  assert.equal(text(assigned.headline), 'Assign Downloads Manager to Downloads');
   assert.equal(assigned.actions[0].label, 'Assign & build');
   // Another kind of folder is never mistaken for one.
   assert.equal(isInboxFolderOffer(hireOffer()), false);
@@ -847,13 +844,10 @@ test('a folder another workspace already tidies, or a refused root, is said and 
     setup_unavailable_reason: 'folder_tidied',
     tidied: { name: 'Old Downloads', route: '/workspaces/old-downloads?panel=file-janitor' }
   });
-  assert.equal(text(tidied.headline), 'File Curator already tidies Downloads');
-  assert.deepEqual(
-    tidied.actions.map(action => [action.label, action.href]),
-    [['Open it', '/workspaces/old-downloads?panel=file-janitor']]
-  );
+  assert.equal(text(tidied.headline), 'Downloads is already managed');
+  assert.deepEqual(tidied.actions, []);
   assert.equal(tidied.plan, null);
-  assert.match(tidied.question, /Old Downloads already keeps this folder tidy/);
+  assert.match(tidied.question, /Nothing new was created/);
   // A route that is not a workspace page is never offered.
   const odd = folderOfferView({
     ...inboxOffer(),
@@ -868,7 +862,7 @@ test('a folder another workspace already tidies, or a refused root, is said and 
     setup_unavailable_reason: 'root_refused',
     setup_unavailable_message: "Ori's own workspaces folder cannot be tidied."
   });
-  assert.equal(text(refused.headline), 'Hire File Curator for Downloads (unavailable)');
+  assert.equal(text(refused.headline), 'Hire a manager for Downloads (unavailable)');
   assert.equal(refused.question, "Ori's own workspaces folder cannot be tidied.");
   assert.deepEqual(refused.actions, []);
 });
@@ -1012,7 +1006,7 @@ test('a stopped inbox run says what finished and offers its own recovery', () =>
     ]
   );
   const changed = stopped('plan_changed');
-  assert.match(changed.question, /Filing will not take this folder/);
+  assert.match(changed.question, /no longer matches this folder/);
   assert.deepEqual(
     changed.actions.map(action => [action.id, action.label]),
     [

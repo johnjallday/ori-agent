@@ -102,6 +102,7 @@ func reviewContinuityFolder(t *testing.T, dest *continuityInstallation, path str
 // installation's assistant with its agreement, paused, and its HQ designated,
 // with brief history readable and brief scheduling off.
 func TestContinuityImportAndContinueAdoptsAssistant(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 8, 30, 7, 0, 0, 0, time.UTC)
 	source := newContinuityInstallation(t, "source")
@@ -177,6 +178,7 @@ func TestContinuityImportAndContinueAdoptsAssistant(t *testing.T) {
 // destination agent that happens to be called "Ada" — in another workspace or
 // as an unowned chat — is neither a conflict nor a target of the import.
 func TestContinuityImportLeavesSameNameAgentsAlone(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 8, 30, 7, 0, 0, 0, time.UTC)
 	source := newContinuityInstallation(t, "source")
@@ -243,6 +245,7 @@ func TestContinuityImportLeavesSameNameAgentsAlone(t *testing.T) {
 // the retained HQ folder explicitly restores it where it is, with Ada and her
 // agreement, routines off; the folder the user did not import stays detached.
 func TestContinuityExplicitRestoreAfterAppRecordReset(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 8, 30, 7, 0, 0, 0, time.UTC)
 	before := newContinuityInstallation(t, "before-reset")
@@ -320,6 +323,7 @@ func TestContinuityExplicitRestoreAfterAppRecordReset(t *testing.T) {
 // A destination that already has an assistant keeps it: the incoming HQ is
 // imported as a workspace only, with no change to the incumbent.
 func TestContinuityImportPreservesIncumbentAssistant(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 8, 30, 7, 0, 0, 0, time.UTC)
 	source := newContinuityInstallation(t, "source")

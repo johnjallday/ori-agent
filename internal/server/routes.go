@@ -621,9 +621,7 @@ func registerOnboardingRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("/api/economy/harvest", s.Handlers.Economy.Harvest)
 		mux.HandleFunc("/api/economy/quote", s.Handlers.Economy.Quote)
 	}
-	if s.Handlers.FilingPurchase != nil {
-		mux.HandleFunc("/api/economy/filing-expansion", s.Handlers.FilingPurchase)
-	}
+	mux.HandleFunc("/api/economy/filing-expansion", retiredSetup)
 
 	// Smart onboarding endpoints (AI-powered profile inference)
 	localReview := http.NewCrossOriginProtection()
@@ -1079,6 +1077,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		// The Home profile card: owner-only on that exact Home.
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/profile", s.Handlers.Session.GetAssistantProfile)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/detect", s.Handlers.Session.DetectAssistantProfile)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/studio", s.Handlers.Session.SaveStudioSetup)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/fields", s.Handlers.Session.SetAssistantProfileFields)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/templates/review", s.Handlers.Session.ReviewAssistantProfileTemplates)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/profile/templates/commit", s.Handlers.Session.CommitAssistantProfileTemplates)
@@ -1138,6 +1137,12 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		// Workspace role roster. Explicit for the same reason as the
 		// assistant-program routes above: the legacy /api/workspaces/ subtree
 		// router would otherwise swallow it.
+		mux.HandleFunc("GET /api/workspace-team-options", s.Handlers.Session.WorkspaceTeamOptions)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/manager", s.Handlers.Session.WelcomeManager)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/plan", s.Handlers.Session.WelcomePlan)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/welcome/tickets", s.Handlers.Session.WelcomeTickets)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/tickets", s.Handlers.Session.CreateWelcomeTicket)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/welcome/specialist", s.Handlers.Session.WelcomeSpecialist)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/roles", s.Handlers.Session.GetWorkspaceRoles)
 		mux.HandleFunc("PUT /api/workspaces/{workspaceID}/roles/{roleID}", s.Handlers.Session.PutWorkspaceRole)
 		mux.HandleFunc("DELETE /api/workspaces/{workspaceID}/roles/{roleID}", s.Handlers.Session.DeleteWorkspaceRole)
@@ -1412,7 +1417,6 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/interview/suggest", s.Handlers.PersonalAssistant.SuggestKnowledgeInterview)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/explicit", s.Handlers.PersonalAssistant.SaveExplicitKnowledge)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/check-saved-apps", s.Handlers.PersonalAssistant.CheckSavedAppSuggestions)
-		mux.HandleFunc("POST /api/personal-assistant/knowledge/check-janitor", s.Handlers.PersonalAssistant.CheckJanitorSuggestions)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/{item_id}/resume-forget", s.Handlers.PersonalAssistant.ResumeKnowledgeForget)
 		mux.HandleFunc("POST /api/personal-assistant/knowledge/{item_id}/resume-operation", s.Handlers.PersonalAssistant.ResumeKnowledgeOperation)
 		// Global memory: copy a fact into a workspace and track the copies.
@@ -1508,11 +1512,6 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST "+secondBrain+"/project/skip", s.Handlers.PersonalAssistant.SkipProjectSecondBrain)
 		mux.HandleFunc("POST "+secondBrain+"/week/dismiss", s.Handlers.PersonalAssistant.DismissWeekSecondBrain)
 		mux.HandleFunc("POST "+secondBrain+"/nudge/dismiss", s.Handlers.PersonalAssistant.DismissNudgeSecondBrain)
-		// What the user's approved filing taught Ori, answered on one card: the
-		// list, and turning away what is left. Approve and reject are the Profile
-		// page's own actions under /knowledge/{item_id}/{action}.
-		mux.HandleFunc("GET /api/personal-assistant/setup-learning", s.Handlers.PersonalAssistant.GetSetupLearning)
-		mux.HandleFunc("POST /api/personal-assistant/setup-learning/dismiss", s.Handlers.PersonalAssistant.DismissSetupLearning)
 		mux.HandleFunc("POST "+secondBrain+"/connect", s.Handlers.PersonalAssistant.ConnectSecondBrain)
 		mux.HandleFunc("POST "+secondBrain+"/create", s.Handlers.PersonalAssistant.CreateSecondBrain)
 		mux.HandleFunc("POST "+secondBrain+"/setup/retry", s.Handlers.PersonalAssistant.RetrySecondBrainSetup)
@@ -1549,14 +1548,8 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("GET /api/personal-assistant/first-assignment", s.Handlers.PersonalAssistant.GetFirstAssignment)
 		mux.HandleFunc("POST /api/personal-assistant/first-assignment/preview", s.Handlers.PersonalAssistant.PreviewFirstAssignment)
 		mux.HandleFunc("POST /api/personal-assistant/first-assignment/apply", s.Handlers.PersonalAssistant.ApplyFirstAssignment)
-		const fileJanitorSetup = "/api/personal-assistant/setup/file-janitor"
-		mux.HandleFunc("GET "+fileJanitorSetup, s.Handlers.PersonalAssistant.GetAssistantSetup)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/accept", s.Handlers.PersonalAssistant.AcceptAssistantSetup)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/defer", s.Handlers.PersonalAssistant.DeferAssistantSetupRecommendation)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/runs/{runID}/folder-intent", s.Handlers.PersonalAssistant.BeginAssistantSetupFolderIntent)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/runs/{runID}/prepare-review", s.Handlers.PersonalAssistant.PrepareAssistantSetupReview)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/runs/{runID}/defer", s.Handlers.PersonalAssistant.DeferAssistantSetupRun)
-		mux.HandleFunc("POST "+fileJanitorSetup+"/runs/{runID}/resume", s.Handlers.PersonalAssistant.ResumeAssistantSetupRun)
+		mux.HandleFunc("/api/personal-assistant/setup/file-janitor", retiredSetup)
+		mux.HandleFunc("/api/personal-assistant/setup/file-janitor/", retiredSetup)
 	}
 }
 
@@ -1771,6 +1764,10 @@ func registerExternalMemoryRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("POST /api/external-memory/sync", s.Handlers.ExternalMemory.Sync)
 	mux.HandleFunc("GET /api/external-memory/entries", s.Handlers.ExternalMemory.GetEntries)
 	mux.HandleFunc("POST /api/external-memory/entries/{id}/promote", s.Handlers.ExternalMemory.PromoteEntry)
+}
+
+func retiredSetup(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, "This feature is retired. Nothing was changed.", http.StatusGone)
 }
 
 // registerFileJanitorRoutes registers the workspace-scoped Downloads
@@ -2095,6 +2092,11 @@ func (s *Server) handleWorkspaceAPI(w http.ResponseWriter, r *http.Request) {
 	// don't get misrouted to the notes handler and rejected as "Invalid path".
 	trimmed := strings.TrimPrefix(path, "/api/workspaces/")
 	parts := strings.Split(trimmed, "/")
+	// A missing optional handler must not fall through to workspace CRUD.
+	if len(parts) >= 2 && (parts[1] == "file-janitor" || parts[1] == "downloads-janitor") && s.Handlers.FileJanitor == nil {
+		http.NotFound(w, r)
+		return
+	}
 	if len(parts) >= 2 && parts[1] == "notes" {
 		s.Handlers.Session.HandleWorkspaceNotes(w, r)
 		return

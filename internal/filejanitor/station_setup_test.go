@@ -27,7 +27,10 @@ func stationFixture(t *testing.T) (*Service, *workspace.Workspace, string, *Stat
 		t.Fatal(err)
 	}
 	look := StationLook{ref, "Manager", diridentity.Of(info), strings.Repeat("a", 64)}
-	reg, err := workspacecapability.NewBuiltinRegistry()
+	// Reconstruct a pre-retirement station for engine coverage.
+	def := workspacecapability.FileJanitorDefinition()
+	def.ManagementOnly = false
+	reg, err := workspacecapability.NewRegistry(def)
 	if err != nil {
 		t.Fatal(err)
 	}

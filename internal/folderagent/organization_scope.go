@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
@@ -90,7 +90,7 @@ func (s *Service) reviewScope(ctx context.Context, owner string, rec *Record, se
 	}
 	allowed := func(rel string) bool {
 		for _, p := range protected {
-			if filejanitor.RootsOverlap(filepath.Join(a.Root, rel), p) {
+			if folderpath.RootsOverlap(filepath.Join(a.Root, rel), p) {
 				return false
 			}
 		}

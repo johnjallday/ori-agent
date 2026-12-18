@@ -37,7 +37,7 @@ func TestInboxPlacementRecovery_LostHoldsKeepEditsButRequireTrustedRepick(t *tes
 	if string(beforeDraft) != string(afterDraft) || latest["session"].(map[string]any)["placement_monitoring"] == true {
 		t.Fatal("losing selection authority discarded material choices")
 	}
-	status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-prepare", map[string]any{
+	status, response := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-confirm", map[string]any{
 		"version": build["version"], "monitoring": false, "review_revision": review["review_revision"],
 	})
 	if status < 400 {
@@ -70,7 +70,7 @@ func TestInboxPlacementRecovery_DeletedWorkspaceCannotReceivePositionRepairOrBeR
 	review := reviewEditedInbox(t, f, build, false)
 	request := map[string]any{"version": build["version"], "monitoring": false, "review_revision": review["review_revision"]}
 	endpoint := "/api/workspaces/build-sessions/" + build["id"].(string)
-	status, prepared := f.call(t, http.MethodPost, endpoint+"/janitor-prepare", request)
+	status, prepared := f.call(t, http.MethodPost, endpoint+"/manager-confirm", request)
 	if status != http.StatusOK {
 		t.Fatalf("prepare: %d %v", status, prepared)
 	}
@@ -100,7 +100,7 @@ func TestInboxPlacementRecovery_DeletedWorkspaceCannotReceivePositionRepairOrBeR
 	if read["outcome"].(map[string]any)["state"] != "reconciliation_required" {
 		t.Fatalf("deleted workspace looked prepared: %v", read)
 	}
-	if status, response := f.call(t, http.MethodPost, endpoint+"/janitor-prepare", request); status < 400 {
+	if status, response := f.call(t, http.MethodPost, endpoint+"/manager-confirm", request); status < 400 {
 		t.Fatalf("deleted workspace was recreated: %d %v", status, response)
 	}
 	if _, err := f.builder.workspaceStore.Get(id); err == nil {
@@ -124,7 +124,7 @@ func TestInboxPlacementRecovery_AcceptedHistoryCanReopenAfterDetachWithoutContin
 	build := response["session"].(map[string]any)
 	id := build["id"].(string)
 	review := reviewEditedInbox(t, f, build, false)
-	status, prepared := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-prepare", map[string]any{
+	status, prepared := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-confirm", map[string]any{
 		"version": build["version"], "monitoring": false, "review_revision": review["review_revision"],
 	})
 	if status != http.StatusOK {
@@ -142,7 +142,7 @@ func TestInboxPlacementRecovery_AcceptedHistoryCanReopenAfterDetachWithoutContin
 	}
 	assigned := false
 	for _, row := range source.Outcome.Receipt {
-		if row.Kind == "agent" && row.Name == "File Curator" && row.Assigned {
+		if row.Kind == "agent" && row.Name == "Desktop Manager" && row.Assigned {
 			assigned = true
 		}
 	}
@@ -151,7 +151,7 @@ func TestInboxPlacementRecovery_AcceptedHistoryCanReopenAfterDetachWithoutContin
 	}
 	originalSource, _ := json.Marshal(source)
 	_, saved := f.call(t, http.MethodGet, "/api/workspaces/build-sessions/"+id, nil)
-	claim, _ := json.Marshal(saved["session"].(map[string]any)["preparation"])
+	claim, _ := json.Marshal(saved["session"].(map[string]any)["manager_creation"])
 	workspaces, profiles := len(f.builder.workspaceFileStore.CachedWorkspaces()), len(f.builder.st.ListAgents())
 	status, response = f.call(t, http.MethodPost, "/api/home-assistant/folder-context/detach", map[string]any{
 		"conversation_id": input["conversation_id"], "revision": input["source_revision"],
@@ -165,7 +165,7 @@ func TestInboxPlacementRecovery_AcceptedHistoryCanReopenAfterDetachWithoutContin
 		t.Fatalf("reopen accepted source: %d %v", status, response)
 	}
 	reopened := response["session"].(map[string]any)
-	afterClaim, _ := json.Marshal(reopened["preparation"])
+	afterClaim, _ := json.Marshal(reopened["manager_creation"])
 	if reopened["id"] != id || string(afterClaim) != string(claim) {
 		t.Fatal("recovery changed the accepted envelope")
 	}
@@ -205,7 +205,7 @@ func TestInboxPlacementRecovery_AcceptedHistoryCanReopenAfterDetachWithoutContin
 		case "task":
 			outcome.FirstTaskID = foreign
 		case "claim":
-			bad.Preparation = nil
+			bad.ManagerCreation = nil
 		}
 		if err := f.builder.personalAssistantFolderDigest.RecordInboxPlacementOutcome(context.Background(), owner, bad, outcome); err == nil {
 			t.Fatalf("completion accepted changed %s", field)

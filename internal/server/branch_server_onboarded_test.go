@@ -84,25 +84,14 @@ func TestBranchServerOnBoarded_ReplayHiresAndBuildsThroughThisBranchsRoutes(t *t
 	// The server works from its data dir (cmd/server enters it), which is
 	// where it reads the onboarding state seed wrote.
 	t.Chdir(dataDir)
-	t.Setenv("HOME", home)
-	t.Setenv("ORI_DATA_DIR", dataDir)
-	t.Setenv("ORI_DISABLE_NATIVE_SECRET_STORE", "1")
-	for _, key := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
-		"WORKSPACE_DIR", "AGENT_STORE_PATH", "ORI_TEMPLATES_DIR", "ORI_VAULT_DIR",
-		"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "CODEX_HOME"} {
-		t.Setenv(key, "")
-	}
+	isolateBuilderPaths(t, home, dataDir)
 	builder, err := NewServerBuilder()
 	if err != nil {
 		t.Fatalf("NewServerBuilder: %v", err)
 	}
 	builder.WithDesktopOpener(discardDesktopOpener{})
 	builder.integrationReleases = noReviewedTestReleases{}
-	srv, err := builder.Build()
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	closeInjectionTestServer(t, srv)
+	srv := buildFixtureServer(t, builder)
 
 	listener := httptest.NewUnstartedServer(nil)
 	listener.Config.Handler = srv.listenerHandler(listener.Listener.Addr().String())

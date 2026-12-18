@@ -113,6 +113,12 @@ func TestWorkspaceCreationReview_BuiltinTeamDeclarationsRemainInertWithoutModel(
 			r.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 			h.HandleWorkspaces(w, r)
+			if isReviewedJanitorBlueprint(entry.Name()) {
+				if w.Code != http.StatusBadRequest {
+					t.Fatalf("retired blueprint plan: %d", w.Code)
+				}
+				return
+			}
 			if w.Code != http.StatusOK {
 				t.Fatalf("actual blueprint plan: %d %s", w.Code, w.Body)
 			}

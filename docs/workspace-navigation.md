@@ -92,17 +92,9 @@ Every ordinary workspace's Map also has, after **Agent memory**:
   Its sign counts them; pressing it opens Files → Stored in Ori. On a Base whose
   Files lists its songs first the building is named **Base files and notes** and
   opens that section.
-- **Filing**, an unbuilt station signed **Not built**, in a workspace with no
-  anchored folder once a linked folder's report recommends Filing (a folder of
-  loose files, or the person's own Downloads, Desktop or Documents) and Filing
-  is not added. A folder of projects draws no plot. Its
-  panel asks which linked folder (one folder is chosen for you); **Review
-  station build** adds Filing and opens Filing's review for that folder, and
-  **Not now** takes the plot off the Map. A linked
-  folder's row in Files offers the same (**Build a Filing station**, **Set up
-  Filing here** or **Open Filing station**). Nothing is scanned or moved until
-  the person allows it in the review. A Documents or Downloads workspace keeps
-  its Manager's Filing offer instead.
+- Use the **Mailroom** for Downloads, **Library** for Documents, **Workbench**
+  for Desktop and **Files** for other linked folders. Loose files do not trigger
+  a station build or a request for access.
 
 Below 768px wide, every building stands in rows of three under the Manager's
 card and cannot be dragged; spots set by dragging apply on wider screens.
@@ -171,10 +163,7 @@ a linked folder):
 
 - **One project:** **Install <app> tools and connect them to <folder>**, run
   with **Set it up** as on the fed path.
-- **Loose files, or your own Downloads, Desktop or Documents:** the Filing step,
-  whose button is **Review station build**. It adds Filing if needed and opens
-  Filing's own review for that folder; nothing is scanned or moved until you
-  allow it there. **Projects inside** lists the project folders found, each with
+- **Projects inside** lists the project folders found, each with
   **Set up <name>**, which opens its own hire card.
 - **Many projects, the workspace's only folder:** one plan under one button,
   headed **Set up the <count> <projects> in <folder>** with the reason in sight
@@ -391,7 +380,7 @@ and on Home, the drawer keeps its own face.
   Navigation does not move buildings or persist a new layout. Actual moves,
   placement, membership changes and creation still require their existing actions.
 - Opening a menu does not create a workspace, install tools, approve operations or
-  grant capabilities. File review remains in Filing.
+  grant capabilities. Review files in the relevant folder or in Files.
 
 ### Configured first-goal boundary
 

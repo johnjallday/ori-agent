@@ -20,7 +20,7 @@ func (h *Handler) SetFileCuratorWelcomeReader(reader fileCuratorWelcomeReader) {
 
 func (h *Handler) leadWelcomeContext(ctx context.Context, ws *workspace.Workspace, owner, instanceID string) string {
 	curator, ok := ws.FileCurator()
-	if !ok || curator.ID != instanceID {
+	if h.fileCuratorWelcome == nil || !ok || curator.ID != instanceID {
 		return leadWelcomeAssessment(ws)
 	}
 	var saved filejanitor.CuratorWelcome

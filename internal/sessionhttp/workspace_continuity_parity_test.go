@@ -18,6 +18,7 @@ import (
 // changes nothing by itself: no nudge becomes due until the user turns this
 // workspace's routines on here.
 func TestContinuityImportKeepsEveryFollowUpStateAndBriefRevision(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	at := time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
 	past := at.Add(-72 * time.Hour)

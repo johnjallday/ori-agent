@@ -15,6 +15,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/knownfolder"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -112,6 +113,10 @@ func insideSecondBrainProjects(path, root string) bool {
 }
 
 func (h *Handler) validateAnchorPath(input, ignoreID string) (string, *anchorPathError) {
+	return h.checkAnchorPath(input, ignoreID, true)
+}
+
+func (h *Handler) checkAnchorPath(input, ignoreID string, readIdentity bool) (string, *anchorPathError) {
 	input = strings.TrimSpace(input)
 	if input == "~" || strings.HasPrefix(input, "~/") {
 		home, err := os.UserHomeDir()
@@ -156,7 +161,11 @@ func (h *Handler) validateAnchorPath(input, ignoreID string) (string, *anchorPat
 		}
 	}
 	configPath := filepath.Join(path, agentworkspace.WorkspaceConfigFile)
-	if _, statErr := os.Lstat(configPath); statErr == nil { // #nosec G703 -- normalized user-selected directory plus a fixed filename; inspect identity only, no writes.
+	if info, statErr := os.Lstat(configPath); statErr == nil { // #nosec G703 -- normalized user-selected directory plus a fixed filename; inspect identity only, no writes.
+		// A link-only hire has no permission to open even a regular file.
+		if !readIdentity || !info.Mode().IsRegular() {
+			return "", anchorError("anchor_contains_workspace", "This folder already contains workspace.json. Use Import Folder instead.", http.StatusConflict)
+		}
 		var existing struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
@@ -215,6 +224,9 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 	unlock := projectconnection.LockAttachCommit()
 	defer unlock()
 	path := req.AnchorPath
+	if op := creationOperationFrom(ctx); op != nil && op.manager != nil && managerRootDigest(path) != op.manager.rootDigest {
+		return anchorError("folder_review_changed", "The selected folder changed. Choose it again.", http.StatusConflict)
+	}
 	if check, ok := ctx.Value(desktopAnchorCheck{}).(func() bool); ok && !check() {
 		return anchorError("folder_review_changed", "Desktop changed. Review the folder again.", http.StatusConflict)
 	}
@@ -239,8 +251,40 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 	return nil
 }
 
-func (h *Handler) downloadsReference(owner string, ref *agentworkspace.DirectoryReference) bool {
-	return ref != nil && ref.ID != "" && ref.WorkspaceID == owner && ref.Purpose == "" && h.folderManager.IsDownloads(ref.Path)
+// Home already resolves each anchor for artwork or the Downloads mailroom.
+// Reuse that check rather than opening a Quick setup review on every visit.
+func (h *Handler) projectHomeAnchor(out *session.Workspace, ws *agentworkspace.Workspace) {
+	id := ws.AnchorDirectoryReferenceID()
+	if id == "" || ws.Kind == "group" {
+		return
+	}
+	ref, err := ws.GetDirectoryReference(id)
+	if err != nil || ref == nil || ref.WorkspaceID != ws.ID || ref.Purpose != "" {
+		return
+	}
+	var ready string
+	if ws.SharedData[everydayRootKey] != nil {
+		// Neither Quick setup nor a first look opts into mailroom polling.
+		out.EverydayFolder = h.knownAnchorKind(ws, ref)
+		if ws.SharedData[agentworkspace.EverydayVacancyKey] == nil && ws.EntryAgentName() != "" {
+			ready = out.EverydayFolder
+		}
+	} else {
+		// Already-connected folders have no role to fill in Quick setup.
+		switch h.folderManager.KnownRootPolicy(ref.Path) {
+		case folderlook.RootDownloads:
+			out.DownloadsDirectoryID = id
+			ready = "downloads"
+		case folderlook.RootDocuments:
+			ready = "documents"
+		case folderlook.RootDesktop:
+			ready = "desktop"
+		}
+	}
+	if ready != "" && ws.ParentID == "" && (ws.Status == "" || ws.Status == agentworkspace.StatusActive) &&
+		LinkedLookOwner(ws) == userprofile.LocalUserID && h.OrdinaryWorkspace(ws) {
+		out.QuickSetupReadyFolder = ready
+	}
 }
 
 // Folder presentation is a local read-only projection, never portable state.

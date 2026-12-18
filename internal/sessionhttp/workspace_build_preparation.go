@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -81,11 +82,14 @@ func (h *Handler) refuseClaimedBuildCreate(ctx context.Context, id string) error
 		return err
 	}
 	if build := doc.Session(id); build != nil {
-		if build.Preparation != nil || build.PlacementSource != nil {
-			return errors.New("creation belongs to reviewed preparation")
+		if isReviewedJanitorBlueprint(build.Draft.TemplateID) && h.filingRetired() {
+			return errFilingRetired
+		}
+		op := creationOperationFrom(ctx)
+		if build.Preparation != nil || (build.PlacementSource != nil && (op == nil || op.manager == nil)) {
+			return errors.New("creation belongs to the reviewed folder draft")
 		}
 		if build.Folder != nil || build.Link != nil || build.SelectedStaffing != nil {
-			op := creationOperationFrom(ctx)
 			var request createWorkspaceRequest
 			if op == nil || json.Unmarshal([]byte(op.Request), &request) != nil || request.BuildReviewVersion < 1 {
 				return errCreationBuildReviewRequired

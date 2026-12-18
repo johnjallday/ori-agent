@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 )
@@ -140,7 +140,7 @@ func (s *Service) DocumentsOffer(ctx context.Context, owner, hq, attempt, id str
 		return a.Path < b.Path
 	})
 	report := documentsRef(rec.MapWitness, holderReportKey(rec))
-	out := &DocumentsOffer{Report: report, Setup: scope.Setup, Writable: scope.Writable && !filejanitor.RootsOverlap(root, scope.Notebook)}
+	out := &DocumentsOffer{Report: report, Setup: scope.Setup, Writable: scope.Writable && !folderpath.RootsOverlap(root, scope.Notebook)}
 	var taken []DocumentsCandidate
 	// Cap live metadata probes even on an unusually large or badly stale map.
 	for i, f := range folders {
@@ -150,7 +150,7 @@ func (s *Service) DocumentsOffer(ctx context.Context, owner, hq, attempt, id str
 		path := filepath.Join(root, filepath.FromSlash(f.Path))
 		blocked := false
 		for _, p := range guards {
-			if filejanitor.RootsOverlap(path, p) {
+			if folderpath.RootsOverlap(path, p) {
 				blocked = true
 				break
 			}

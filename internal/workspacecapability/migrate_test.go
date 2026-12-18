@@ -86,9 +86,12 @@ func newTestMigrator(t *testing.T, store *migrationStore, probe LegacyStateProbe
 
 // --- Authoritative signals (FR-126) -----------------------------------------
 
-func TestMigration_BackfillsOnDownloadsTemplateProvenance(t *testing.T) {
+func TestMigration_RequiresGrantEvenForDownloadsTemplate(t *testing.T) {
 	store := newMigrationStore(fromDownloadsTemplate("ws-1", "Tidy"))
-	result := newTestMigrator(t, store, nil).Run()
+	if got := newTestMigrator(t, store, nil).Run(); got.Skipped != 1 {
+		t.Fatalf("unconfigured template: %+v", got)
+	}
+	result := newTestMigrator(t, store, configuredProbe{"ws-1": true}).Run()
 
 	if result.Migrated != 1 {
 		t.Fatalf("migrated = %d, want 1 (%+v)", result.Migrated, result)
@@ -124,14 +127,14 @@ func TestMigration_BackfillsOnConfiguredJanitorState(t *testing.T) {
 	}
 }
 
-func TestMigration_BackfillsOnPendingSetupRequirement(t *testing.T) {
+func TestMigration_IgnoresPendingSetupRequirement(t *testing.T) {
 	for _, key := range []string{"downloads-root", "file-janitor-root"} {
 		t.Run(key, func(t *testing.T) {
 			store := newMigrationStore(pendingDownloadsSetup("ws-1", "Inbox", key))
 			result := newTestMigrator(t, store, nil).Run()
 
-			if result.Migrated != 1 {
-				t.Fatalf("migrated = %d, want 1 (%+v)", result.Migrated, result)
+			if result.Skipped != 1 {
+				t.Fatalf("pending requirement became an installation: %+v", result)
 			}
 		})
 	}
@@ -210,7 +213,7 @@ func TestMigration_NameAloneIsNeverEvidence(t *testing.T) {
 
 func TestMigration_IsIdempotentAcrossRepeatedStartups(t *testing.T) {
 	store := newMigrationStore(fromDownloadsTemplate("ws-1", "Tidy"))
-	migrator := newTestMigrator(t, store, nil)
+	migrator := newTestMigrator(t, store, configuredProbe{"ws-1": true})
 
 	first := migrator.Run()
 	if first.Migrated != 1 {
@@ -255,7 +258,7 @@ func TestMigration_PreservesEverythingElse(t *testing.T) {
 	store := newMigrationStore(ws)
 	before := maskedWorkspaceJSON(t, mustWorkspace(t, store, "ws-1"))
 
-	if migrated := newTestMigrator(t, store, nil).Run().Migrated; migrated != 1 {
+	if migrated := newTestMigrator(t, store, configuredProbe{"ws-1": true}).Run().Migrated; migrated != 1 {
 		t.Fatalf("migrated = %d", migrated)
 	}
 
@@ -291,7 +294,7 @@ func TestMigration_IsolatesOneWorkspaceFailure(t *testing.T) {
 	)
 	store.updateErrs["ws-broken"] = errors.New("state store unavailable")
 
-	result := newTestMigrator(t, store, nil).Run()
+	result := newTestMigrator(t, store, configuredProbe{"ws-broken": true, "ws-ok-1": true, "ws-ok-2": true}).Run()
 
 	if result.Failed != 1 {
 		t.Fatalf("failed = %d, want 1 (%+v)", result.Failed, result)
@@ -315,7 +318,7 @@ func TestMigration_IsolatesOneWorkspaceFailure(t *testing.T) {
 
 	// A later pass retries it once the store recovers.
 	delete(store.updateErrs, "ws-broken")
-	retry := newTestMigrator(t, store, nil).Run()
+	retry := newTestMigrator(t, store, configuredProbe{"ws-broken": true}).Run()
 	if retry.Migrated != 1 || retry.Failed != 0 {
 		t.Fatalf("retry did not recover: %+v", retry)
 	}

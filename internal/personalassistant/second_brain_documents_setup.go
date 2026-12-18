@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
 )
 
@@ -54,7 +54,7 @@ func (s *SecondBrainService) DocumentsSetup(ctx context.Context, owner, hq, docu
 		return out, ErrSecondBrainDestinationChanged
 	}
 	target := filepath.Join(parent, secondbrain.DefaultFolderName)
-	if filejanitor.RootsOverlap(target, documents) {
+	if folderpath.RootsOverlap(target, documents) {
 		return out, ErrSecondBrainDestinationChanged
 	}
 	info, err := os.Lstat(parent)

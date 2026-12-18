@@ -6,7 +6,6 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/externalmemory"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -44,7 +43,7 @@ func (b *ServerBuilder) initializeMemoryContextFiles() {
 		Settings:   workspace.NewMemoryContextSettings(filepath.Join(config.DefaultDataDir(), memoryContextSettingsFile)),
 		RootFolder: b.memoryContextRootFolder,
 		Allowed: func(folder string) error {
-			_, err := folderpath.Check(folder, filejanitor.DefaultRootGuards())
+			_, err := folderpath.Check(folder, folderpath.DefaultRootGuards())
 			return err
 		},
 	}

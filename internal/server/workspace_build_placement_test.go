@@ -103,7 +103,7 @@ func TestInboxPlacementHandoff_NoModelNoEffectsReplayAndExactPreparation(t *test
 		t.Fatalf("replay overwrote current edits: %d %v", status, replay)
 	}
 	build = replay["session"].(map[string]any)
-	status, reviewed := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-review", map[string]any{"version": build["version"], "monitoring": false})
+	status, reviewed := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-review", map[string]any{"version": build["version"], "monitoring": false})
 	if status != http.StatusOK {
 		t.Fatalf("review: %d %v", status, reviewed)
 	}
@@ -119,7 +119,7 @@ func TestInboxPlacementHandoff_NoModelNoEffectsReplayAndExactPreparation(t *test
 		confirmations.Add(1)
 		go func() {
 			defer confirmations.Done()
-			statuses[i], responses[i] = f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-prepare", confirmation)
+			statuses[i], responses[i] = f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-confirm", confirmation)
 		}()
 	}
 	var oldStatus int
@@ -138,7 +138,7 @@ func TestInboxPlacementHandoff_NoModelNoEffectsReplayAndExactPreparation(t *test
 		}
 	}
 	workspaceID := responses[0]["workspace_id"].(string)
-	status, repeated := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-prepare", confirmation)
+	status, repeated := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-confirm", confirmation)
 	if status != http.StatusOK || repeated["workspace_id"] != workspaceID {
 		t.Fatalf("replay created another identity: %d %v", status, repeated)
 	}
@@ -156,22 +156,16 @@ func TestInboxPlacementHandoff_NoModelNoEffectsReplayAndExactPreparation(t *test
 	if _, err := os.Stat(filepath.Join(root, "Filed")); !os.IsNotExist(err) {
 		t.Fatal("hire created Filed")
 	}
-	view, err := f.builder.folderAgentService.View(context.Background(), "local", workspaceID)
-	if err != nil || view.FilingPile == nil || view.FilingPile.Count != 1 || view.FilingPile.Names[0] != "invoice.pdf" {
-		t.Fatalf("missing pile on the workspace Map: %+v %v", view.FilingPile, err)
-	}
-	if _, err := f.builder.folderAgentService.StationLook("local", workspaceID); err != nil {
-		t.Fatalf("no station on Map: %v", err)
-	}
-	if _, err := f.builder.folderAgentService.StationLook("another-owner", workspaceID); err == nil {
-		t.Fatal("foreign owner could use pile")
+	view, _ := f.builder.folderAgentService.View(t.Context(), "local", workspaceID)
+	if view.StationOffer || view.FilingPile != nil {
+		t.Fatal("manager hire offered a retired station")
 	}
 	if err := os.WriteFile(filepath.Join(root, "new.pdf"), []byte("new"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	view, err = f.builder.folderAgentService.View(t.Context(), "local", workspaceID)
-	if err != nil || !view.StationOffer || view.FilingPile != nil {
-		t.Fatal("the inventory changed, not the approved folder", view.FilingPile, err)
+	view, _ = f.builder.folderAgentService.View(t.Context(), "local", workspaceID)
+	if view.StationOffer || view.FilingPile != nil {
+		t.Fatal("inventory change offered a retired station")
 	}
 
 	if bytes, err := os.ReadFile(filepath.Join(root, "invoice.pdf")); err != nil || string(bytes) != "unchanged synthetic source" {
@@ -179,7 +173,7 @@ func TestInboxPlacementHandoff_NoModelNoEffectsReplayAndExactPreparation(t *test
 	}
 }
 
-func TestInboxPlacementHandoff_ReusesDefaultCuratorWithoutEditingItsProfile(t *testing.T) {
+func TestInboxPlacementHandoff_DoesNotSelectCuratorButCanAssignItExplicitly(t *testing.T) {
 	f := newDraftServerFixture(t)
 	if err := f.builder.st.CreateAgent("File Curator", &store.CreateAgentConfig{Model: "saved-model", LLMProvider: "openai", Temperature: 0.3, SystemPrompt: "Keep this saved profile exactly."}); err != nil {
 		t.Fatal(err)
@@ -200,10 +194,13 @@ func TestInboxPlacementHandoff_ReusesDefaultCuratorWithoutEditingItsProfile(t *t
 	}
 	build := seeded["session"].(map[string]any)
 	id := build["id"].(string)
-	if roles := build["draft"].(map[string]any)["role_staffing"].([]any); len(roles) != 1 || roles[0].(map[string]any)["mode"] != "assign" {
-		t.Fatalf("default was not assigned: %v", roles)
+	roles := build["draft"].(map[string]any)["role_staffing"].([]any)
+	if len(roles) != 1 || roles[0].(map[string]any)["mode"] != "create" || roles[0].(map[string]any)["name"] != "Desktop Manager" {
+		t.Fatalf("ordinary manager not offered: %v", roles)
 	}
-	status, reviewed := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-review", map[string]any{"version": build["version"], "monitoring": false})
+	roles[0] = map[string]any{"role_id": "manager", "mode": "assign", "name": "File Curator"}
+	build = saveEditedInbox(t, f, build, false)
+	status, reviewed := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-review", map[string]any{"version": build["version"], "monitoring": false})
 	if status != http.StatusOK {
 		t.Fatalf("review: %d %v", status, reviewed)
 	}
@@ -211,7 +208,7 @@ func TestInboxPlacementHandoff_ReusesDefaultCuratorWithoutEditingItsProfile(t *t
 	if member := review["team"].([]any)[0].(map[string]any); member["action"] != "attach" || member["name"] != "File Curator" {
 		t.Fatalf("wrong effective team: %v", member)
 	}
-	status, prepared := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-prepare", map[string]any{"version": build["version"], "monitoring": false, "review_revision": review["review_revision"]})
+	status, prepared := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-confirm", map[string]any{"version": build["version"], "monitoring": false, "review_revision": review["review_revision"]})
 	if status != http.StatusOK {
 		t.Fatalf("preparation: %d %v", status, prepared)
 	}
@@ -284,7 +281,7 @@ func TestInboxPlacementHandoff_DetachBlocksMaterialWritesButOwnerCanCancel(t *te
 	if status, body := f.call(t, http.MethodPatch, "/api/workspaces/build-sessions/"+id+"/draft", map[string]any{"version": build["version"], "draft": build["draft"]}); status != http.StatusConflict {
 		t.Fatalf("detached source edited draft: %d %v", status, body)
 	}
-	if status, body := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/janitor-review", map[string]any{"version": build["version"], "monitoring": false}); status != http.StatusConflict {
+	if status, body := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/manager-review", map[string]any{"version": build["version"], "monitoring": false}); status != http.StatusConflict {
 		t.Fatalf("detached source obtained review: %d %v", status, body)
 	}
 	if status, body := f.call(t, http.MethodPost, "/api/workspaces/build-sessions/"+id+"/abandon", map[string]any{"version": build["version"]}); status != http.StatusOK {

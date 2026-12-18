@@ -21,6 +21,7 @@ export class WorkspaceFileModalManager {
   constructor(host) {
     this.host = host;
     this.fileModalElements = {};
+    this.vaultRead = 0;
     this.fileModalState = {
       source: 'device',
       selectedItems: [],
@@ -214,9 +215,30 @@ export class WorkspaceFileModalManager {
     modal.addEventListener('hidden.bs.modal', () => {
       this.resetFileModalState();
     });
+    window.addEventListener('ori:vault-locked', event => this.clearVaultAttachments(event.detail));
+    window.addEventListener('pagehide', () => this.clearVaultAttachments());
+  }
+
+  clearVaultAttachments(id) {
+    const state = this.fileModalState;
+    if (!state.selectedVaultId || (id && state.selectedVaultId !== id)) return;
+    this.vaultRead++;
+    state.vaultAttachments = [];
+    state.loadingAttachments = false;
+    state.vaultStatus = { available: true, locked: true };
+    state.searchQuery = '';
+    const { vaultSearchInput, vaultUnlockPassword } = this.fileModalElements;
+    if (vaultSearchInput) vaultSearchInput.value = '';
+    if (vaultUnlockPassword) vaultUnlockPassword.value = '';
+    if (state.source === 'vault') {
+      state.selectedItems = [];
+      this.renderFileModalSelectionPreview();
+    }
+    this.renderFileModalVaultAttachments();
   }
 
   resetFileModalState() {
+    this.vaultRead++;
     this.fileModalState = {
       source: 'device',
       selectedItems: [],
@@ -454,6 +476,7 @@ export class WorkspaceFileModalManager {
 
     if (!items.length) {
       selectedFilesPreview.style.display = 'none';
+      selectedFilesList.replaceChildren();
       submitBtn.disabled = true;
       return;
     }
@@ -585,6 +608,7 @@ export class WorkspaceFileModalManager {
   }
 
   async loadFileModalVaultAttachments() {
+    const read = ++this.vaultRead;
     const selectedVaultId = String(this.fileModalState.selectedVaultId || '').trim();
     const { vaultUnlockPassword } = this.fileModalElements;
 
@@ -612,9 +636,13 @@ export class WorkspaceFileModalManager {
       }
 
       const status = await statusResponse.json();
+      if (read !== this.vaultRead) return;
+      if (status?.vault_id !== selectedVaultId || typeof status.locked !== 'boolean')
+        throw new Error('Unverified vault');
       this.fileModalState.vaultStatus = status;
 
-      if (!status?.available || status?.locked) {
+      if (!status.available || status.locked) {
+        this.fileModalState.loadingAttachments = false;
         this.renderFileModalVaultAttachments();
         return;
       }
@@ -627,6 +655,7 @@ export class WorkspaceFileModalManager {
       }
 
       const listData = await listResponse.json();
+      if (read !== this.vaultRead) return;
       const records = Array.isArray(listData?.records) ? listData.records : [];
       const selectedVault = this.getFileModalSelectedVault();
       const recordDetails = await Promise.all(
@@ -646,19 +675,21 @@ export class WorkspaceFileModalManager {
         })
       );
 
+      if (read !== this.vaultRead) return;
       this.fileModalState.vaultAttachments = recordDetails
-        .filter(Boolean)
+        .filter(record => record?.vault_id === selectedVaultId)
         .flatMap(record =>
           this.extractVaultAttachmentsForWorkspaceModal(record, selectedVault?.name || 'Vault')
         )
         .sort((left, right) => new Date(right.updatedAt || 0) - new Date(left.updatedAt || 0));
     } catch (error) {
+      if (read !== this.vaultRead) return;
       console.error('Failed to load vault attachments for workspace modal:', error);
       this.fileModalState.vaultAttachments = [];
       this.renderFileModalVaultAttachments('Failed to load files from the selected vault.');
       return;
     } finally {
-      this.fileModalState.loadingAttachments = false;
+      if (read === this.vaultRead) this.fileModalState.loadingAttachments = false;
     }
 
     this.renderFileModalVaultAttachments();
@@ -677,7 +708,12 @@ export class WorkspaceFileModalManager {
 
     const attachments = Array.isArray(payload.attachments) ? payload.attachments : [];
     return attachments
-      .filter(attachment => attachment && String(attachment.content_base64 || '').trim())
+      .filter(
+        attachment =>
+          attachment &&
+          (String(attachment.content_base64 || '').trim() ||
+            (attachment.id && attachment.download_url))
+      )
       .map((attachment, index) => ({
         source: 'vault',
         id: `${record.id}:${attachment.id || index}:${attachment.name || 'attachment'}`,
@@ -835,7 +871,8 @@ export class WorkspaceFileModalManager {
   async unlockSelectedVaultForFileModal() {
     const selectedVaultId = String(this.fileModalState.selectedVaultId || '').trim();
     const { vaultUnlockPassword, vaultUnlockBtn } = this.fileModalElements;
-    const password = String(vaultUnlockPassword?.value || '').trim();
+    const password = String(vaultUnlockPassword?.value || '');
+    const read = this.vaultRead;
 
     if (!selectedVaultId) {
       if (window.Toast) window.Toast.error('Select a vault first');
@@ -868,26 +905,38 @@ export class WorkspaceFileModalManager {
 
       const contentType = response.headers.get('content-type') || '';
       const data = contentType.includes('application/json') ? await response.json() : null;
+      if (read !== this.vaultRead) return;
       if (!response.ok) {
         throw new Error(data?.error || 'Failed to unlock vault');
-      }
-
-      if (vaultUnlockPassword) {
-        vaultUnlockPassword.value = '';
       }
 
       if (window.Toast) window.Toast.success('Vault unlocked');
       await this.loadFileModalVaultAttachments();
     } catch (error) {
+      if (read !== this.vaultRead) return;
       console.error('Failed to unlock vault for workspace file modal:', error);
       if (window.Toast) window.Toast.error(error.message || 'Failed to unlock vault');
     } finally {
+      if (read === this.vaultRead && vaultUnlockPassword) vaultUnlockPassword.value = '';
       if (vaultUnlockBtn) {
         vaultUnlockBtn.disabled = false;
         vaultUnlockBtn.textContent = 'Unlock';
       }
     }
   }
+  async selectedVaultFile(item) {
+    if (item.contentBase64) return this.host.buildWorkspaceFileFromVaultAttachment(item);
+    // Only fetch selected files, and reconstruct the local route rather than
+    // following a URL supplied by record content.
+    const path = `/api/vault/records/${encodeURIComponent(item.recordId)}/attachments/${encodeURIComponent(item.attachmentId)}`;
+    const response = await fetch(`${path}?vault_id=${encodeURIComponent(item.vaultId)}`, {
+      cache: 'no-store',
+      redirect: 'error'
+    });
+    if (!response.ok) throw new Error('Could not read the selected vault attachment.');
+    return new File([await response.blob()], item.name, { type: item.mimeType });
+  }
+
   async uploadSelectedFileModalItems() {
     const { submitBtn, titleInput, notesInput } = this.fileModalElements;
     const items = Array.isArray(this.fileModalState.selectedItems)
@@ -908,12 +957,16 @@ export class WorkspaceFileModalManager {
 
     let added = 0;
     const paths = [];
+    const read = this.vaultRead;
     try {
       for (const item of items) {
-        const file =
-          item.source === 'vault'
-            ? this.host.buildWorkspaceFileFromVaultAttachment(item)
-            : item.file;
+        let file = item.file;
+        if (item.source === 'vault') {
+          if (read !== this.vaultRead || item.vaultId !== this.fileModalState.selectedVaultId)
+            return;
+          file = await this.selectedVaultFile(item);
+          if (read !== this.vaultRead) return;
+        }
 
         if (!file) {
           throw new Error(`Missing file data for ${item.name || 'selected item'}`);

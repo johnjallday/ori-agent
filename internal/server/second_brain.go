@@ -7,7 +7,6 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/connectionshttp"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/followup"
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -26,7 +25,7 @@ func (b *ServerBuilder) wireSecondBrain(knowledge *personalassistant.KnowledgeSt
 	if b == nil || knowledge == nil || b.personalAssistantHandler == nil {
 		return
 	}
-	guards := filejanitor.DefaultRootGuards()
+	guards := folderpath.DefaultRootGuards()
 	service := personalassistant.NewSecondBrainService(personalassistant.NewSecondBrainStore(knowledge), personalassistant.SecondBrainDeps{
 		Vaults:         secondbrain.NewDetector(guards.HomeDir, guards),
 		ProjectTickets: secondBrainProjectTickets{b: b},
@@ -46,7 +45,7 @@ func (b *ServerBuilder) wireSecondBrain(knowledge *personalassistant.KnowledgeSt
 			return b.pathSelectionStore.Resolve(token)
 		},
 		CheckFolder: func(path string) (folderpath.Checked, error) {
-			return folderpath.Check(path, filejanitor.DefaultRootGuards())
+			return folderpath.Check(path, folderpath.DefaultRootGuards())
 		},
 		// Read on every call: the Workspace Directory can be chosen or changed
 		// while the server runs. The staging folder used before it is chosen

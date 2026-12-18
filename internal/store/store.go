@@ -66,6 +66,8 @@ type CreateAgentConfig struct {
 	// that one workspace's create operation made as its manager. Callers must
 	// leave it nil for an existing/reused profile.
 	WorkspaceManager *agent.WorkspaceManagerProvenance
+	// WelcomeHire is a digest of one reviewed workspace hire, not a name.
+	WelcomeHire string
 }
 
 type Store interface {

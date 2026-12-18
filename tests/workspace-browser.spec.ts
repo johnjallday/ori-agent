@@ -58,6 +58,7 @@ test('teach and review private WebKit readings', async ({ page, request, baseURL
     await button('New Workspace').click();
     const modal = page.locator('#nameWorkspaceModal');
     await modal.locator('#newWorkspaceName').fill(name);
+    await modal.locator('[data-design-switch]').click();
     await modal.getByRole('button', { name: 'Create with manager' }).click();
     await expect(page).toHaveURL(/\/workspaces\//, { timeout: 18000 });
     if (process.env.ORI_CAPABILITIES_MOBILE === '1') {

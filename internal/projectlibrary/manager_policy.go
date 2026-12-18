@@ -54,6 +54,13 @@ func (s *Store) authorizeManager(authority ManagerAuthority) (Scope, error) {
 	return scope, nil
 }
 
+// BoundManagerName identifies the primary bound instance for display, not
+// a role label or fallback agent. It grants no authority to act as that agent.
+func BoundManagerName(home *workspace.Workspace) string {
+	authority, _ := boundHomeManager(home.GetAssistantProgramState(), home)
+	return authority.AgentName
+}
+
 // boundManager checks the identity on the *current Home snapshot*, and can
 // safely be used inside a Home update callback without recursive store reads.
 func boundManager(state *workspace.AssistantProgramState, home *workspace.Workspace, authority ManagerAuthority) bool {

@@ -96,7 +96,7 @@ func (h *Handler) patchWorkspaceBuildDraft(w http.ResponseWriter, r *http.Reques
 			return errBuildTurn{http.StatusConflict, "version"}
 		}
 		if session.PlacementSource != nil {
-			if draft.TemplateID != "file-janitor" || draft.Blank || draft.ParentID != "" || len(draft.ProjectConnection) > 0 {
+			if draft.TemplateID != session.Draft.TemplateID || draft.Blank != session.Draft.Blank || draft.ParentID != "" || len(draft.ProjectConnection) > 0 {
 				return errBuildTurn{http.StatusConflict, "placement_only"}
 			}
 			if req.Monitoring != nil && *req.Monitoring {

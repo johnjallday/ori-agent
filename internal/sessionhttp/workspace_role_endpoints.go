@@ -206,6 +206,12 @@ func (h *Handler) DeleteWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 // The agent definition is created (or, for an assign, left exactly as it is)
 // and the attachment records which role it fills.
 func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, requested roleStaffingInput) error {
+	return h.fillReviewedRole(current, requested, nil)
+}
+
+// The welcome review pins a saved definition to what the person saw, not
+// whatever profile happens to hold that name when the request arrives.
+func (h *Handler) fillReviewedRole(current *agentworkspace.Workspace, requested roleStaffingInput, review *welcomeReview) error {
 	managerSlot, legacy := h.managerSlot(current)
 	var tpl projecttemplates.Template
 	var err error
@@ -252,6 +258,9 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 		if !exists {
 			return fmt.Errorf("the agent %q no longer exists", requested.Name)
 		}
+		if review != nil && !h.welcomeSelection(snapshot, requested.Name, review.Revision) {
+			return fmt.Errorf("that saved agent changed; review your team again")
+		}
 		if groupManager && profile.WorkspaceManager != nil && !profile.WorkspaceManager.ManagesWorkspace(current.ID) {
 			return fmt.Errorf("that manager belongs to another workspace")
 		}
@@ -262,7 +271,7 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 			}
 		}
 	} else {
-		if exists {
+		if exists && review == nil {
 			return fmt.Errorf("you already have an agent named %q; rename this one or assign the agent you have", requested.Name)
 		}
 		config, _ := h.templateAgentCreateConfig(roleStaffedSpec(spec, requested))
@@ -270,11 +279,18 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 			// A new manager belongs to the one workspace that hired it.
 			config.WorkspaceManager = &agent.WorkspaceManagerProvenance{WorkspaceID: current.ID}
 		}
-		if err := h.createSeededProfile(context.Background(), &seed, requested.Name, config); err != nil {
-			h.rollbackSeededAgents(seed)
-			return fmt.Errorf("agent %q could not be created", requested.Name)
+		if review != nil {
+			sources, err = h.prepareWelcomeProfile(context.Background(), current, requested.Name, "", config)
+			if err != nil {
+				return fmt.Errorf("check whether %q is already in Agents before retrying", requested.Name)
+			}
+		} else {
+			if err := h.createSeededProfile(context.Background(), &seed, requested.Name, config); err != nil {
+				h.rollbackSeededAgents(seed)
+				return fmt.Errorf("agent %q could not be created", requested.Name)
+			}
+			sources = seed.OwnedSources
 		}
-		sources = seed.OwnedSources
 	}
 
 	source := agentworkspace.RoleSourceCreated
@@ -284,6 +300,12 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 	err = h.updateOrdinaryRoleWithSources(context.Background(), current.ID, sources, func(ws *agentworkspace.Workspace) error {
 		if ws.OwnerUserID != current.OwnerUserID || currentRoleHolder(ws, requested.RoleID) != "" || ws.Status == agentworkspace.StatusTrashed || ws.Status == agentworkspace.StatusMissing {
 			return fmt.Errorf("this role changed; reload its current team")
+		}
+		if review != nil {
+			if !manualWorkspace(ws) || !review.matches(ws) {
+				return fmt.Errorf("this workspace changed; check its team")
+			}
+			ws.SetSharedData(managerReceipt, review.RequestID)
 		}
 		if groupManager && !hasDeferredGroupManager(ws) {
 			return fmt.Errorf("the group manager changed; reload its current team")
@@ -322,6 +344,9 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 		return nil
 	})
 	if err != nil {
+		if review != nil {
+			return fmt.Errorf("check Agents and the current team; retry with the same details to finish an interrupted hire")
+		}
 		// Undo exactly what this request made. An assigned agent is the user's
 		// own and is never rolled back.
 		h.rollbackSeededAgents(seed)

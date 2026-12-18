@@ -47,6 +47,8 @@ type Handler struct {
 	everydayAllowed         func(*http.Request, string) bool
 	desktopReturn           func(context.Context, string, string) string
 	folderManager           *folderagent.Service
+	journeyModels           func(context.Context) []folderagent.HireModel
+	welcomePlanner          func(string, string) WelcomePlanner
 	folderSearch            *filesearch.Service
 	folderSearchAllowed     func(*http.Request, string) bool
 	guidedLookAllowed       func(*http.Request, string) bool
@@ -228,6 +230,7 @@ type Handler struct {
 	// Serializes reviewed creation with ordinary creates naming the same build.
 	// Durable claims remain the cross-restart identity; this is only admission.
 	buildPreparationMu sync.Mutex
+	managerCreationMu  sync.Mutex
 	filingCreationMu   sync.Mutex
 	projectDiscoveryMu sync.Mutex // serialize explicit ignore/open decisions across tabs
 

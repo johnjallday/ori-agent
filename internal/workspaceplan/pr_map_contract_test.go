@@ -63,8 +63,17 @@ func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
 		"saving it is this skill's step",
 		"`tasks/map-<name>.md` in the `ori-agent-dev` worktree",
 		"not copied into feature worktrees",
-		"Saving a map starts nothing and approves no PR in it",
+		"Saving a map starts nothing",
+		"which a person runs to plan and start the PRs that are free. At most three PRs of a map are under way at once; the person runs it again for the rest",
+		// The one approval covers every task list, so the person is told, also
+		// about a map they agreed before anyone could say so.
+		"The agreed map, and the yes to that command's one question, are then the `Go` for each task list. " +
+			"Tell the person so when you present a map, and also when you save one they agreed before, such as in a workshop",
+		"The answer to a planner that stopped is not progress: it belongs in the PR's entry",
+		"A PR that itself needs work in another repository is planned by hand",
 		"never save over another map of that name",
+		// `wt map go` would otherwise be read as showing a map of that name.
+		"A map cannot be named `go` or `next`",
 		"never write progress into the map",
 		// `wt map` asks one repository about PRs into one branch.
 		"Every PR in a map is an Ori PR into `dev`",
@@ -90,6 +99,11 @@ func TestPRMapRulesStateTheLinesDevtoolsRead(t *testing.T) {
 		"A PR planned from an Issue takes the Issue's name, `<number>-<slug>`: put that name in the map when you plan it",
 		// The order of the checks decides which reason a person is shown.
 		"A PR waits while one it needs has not merged. Otherwise it is held while a PR that touches the same file has a lower number and has not merged, or has any number and is already open or being built. Otherwise it is free to start.",
+		// Two saved lists over one file would otherwise hold each other for good.
+		"Between two PRs that have not started, only the lower number holds the other, even when the higher one already has a task list",
+		"`wt map go` never starts the same feature twice, even after its branch is gone, and never takes up a feature again whose planning file and branch are both gone. " +
+			"To have such a PR done again, give it a new `Feature: ` name in the map. " +
+			"A stopped PR keeps its name: remove the `Stopped: ` line, not the file",
 	} {
 		if !strings.Contains(rules, required) {
 			t.Errorf("the PR map rules are missing %q", required)
@@ -168,6 +182,249 @@ func TestPRMapFixtureCoversEveryFormOfALineDevtoolsRead(t *testing.T) {
 	// A section that is not a PR proves the reader skips it.
 	if !strings.Contains(fixture, "\n## Order\n") {
 		t.Error("the fixture lost its section that is not a PR")
+	}
+}
+
+// mapPlanningMode returns the mode a `wt map go` planner is sent to by its
+// heading, with the example of a stopped starter cut out of the rules.
+func mapPlanningMode(t *testing.T) (rules, example string) {
+	t.Helper()
+	_, mode, ok := strings.Cut(taskPlanningProtocol(t), "\n### Map planning mode\n")
+	if !ok {
+		t.Fatal("the planning skill lost the heading `wt map go` names in a planner's prompt")
+	}
+	mode, _, _ = strings.Cut(mode, "\n### ")
+	before, rest, ok := strings.Cut(mode, "```text\n")
+	if !ok {
+		t.Fatal("map planning mode has no example of a stopped starter")
+	}
+	example, after, ok := strings.Cut(rest, "```\n")
+	if !ok {
+		t.Fatal("the stopped starter example is not closed")
+	}
+	return strings.Join(strings.Fields(before+after), " "), example
+}
+
+// A planner that stops writes one line that `wt map` and `wt map go` read. The
+// skill shows it in the first lines of a starter, and the companion reads the
+// same bytes.
+func TestMapPlannerStoppedExampleIsTheDevtoolsFixture(t *testing.T) {
+	_, example := mapPlanningMode(t)
+	data, err := os.ReadFile(filepath.Join("testdata", "devtools-map-planner-stopped.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := string(data); example != want {
+		t.Fatalf("the skill's stopped starter and testdata/devtools-map-planner-stopped.md drifted apart; change both, then tell the companion owner which line changed\nskill:\n%s\nfixture:\n%s", example, want)
+	}
+
+	lines := strings.Split(example, "\n")
+	marker := -1
+	for i, line := range lines {
+		if strings.Contains(line, "ori-devflow: planning-starter") {
+			marker = i
+		}
+	}
+	// The marker is what keeps `wt start` from building a stopped PR.
+	if marker < 0 || marker+1 >= len(lines) {
+		t.Fatal("the stopped starter lost its planning-starter marker")
+	}
+	if reason, ok := strings.CutPrefix(lines[marker+1], "Stopped: "); !ok || strings.TrimSpace(reason) == "" {
+		t.Errorf("want `Stopped: ` and a reason directly under the marker, got %q", lines[marker+1])
+	}
+}
+
+// Nobody is there while a map planner works, and its saved file starts a
+// builder by itself. Both make the wording stricter than for `wt plan`. Rules
+// that are only right as a whole are pinned as a whole: a phrase out of one of
+// them would still be there after the rule was turned around.
+func TestMapPlanningModePlansOnePRWithoutAPersonAndStartsNothing(t *testing.T) {
+	rules, _ := mapPlanningMode(t)
+	for _, required := range []string{
+		"`wt map go <name>` launches this mode for one PR of a saved PR map",
+		"names the map file, the PR number and the feature",
+		"that is the `Go` for this task list: do not present it or wait for approval. Nobody is there to answer, so ask nothing",
+		"Find the PR's entry by its feature, not by its number",
+		"`tasks/tasks-<feature>.md`, under the entry's feature name",
+		"There is no PRD and no Issue",
+		"never `worktree-only`",
+		"Do not edit the map",
+		// `tasks/` is not in Git, and the save without the marker is what
+		// `wt map go` waits for.
+		"Keep the marker and the `PR map:` line in every draft you save. " +
+			"4. Read the file again right before every save. When it is gone, has no marker, or differs from what you last read or saved, " +
+			"somebody else has taken it over: save nothing and end.",
+		"Make the save that removes the marker complete, and the last thing you do: " +
+			"the builder starts from the file as soon as the marker is gone, and later edits never reach it. " +
+			"No line of the final list begins with `Stopped: `, which would keep it from starting.",
+		// When a person is needed, no list is written.
+		"Do not write a task list when a person would have to decide something first. Stop when: " +
+			"- the map has no entry with your feature any more; " +
+			"- the entry no longer fits the code: the work is already there, what it builds on is missing or changed, or it does not fit one PR; " +
+			"- the entry leaves open what a person would get, and the code does not settle it; " +
+			"- the note after **Needs** names something that is not in place, or that you cannot check and the entry does not call done; " +
+			"- the PR needs work in another repository, a paired plugin included, or you cannot tell whether it does. " +
+			"`wt map go` confirms `wt start` by itself, so no person would see which other repository the builder may write to; " +
+			"- the PR needs real work in a file where another PR of the map will do real work too, as that PR's whole entry reads. " +
+			"It is no reason to stop when one of the two needs the other, when the other has merged, or when both list the file in **Touches**: " +
+			"then `wt map` keeps them apart. To stop, keep the whole starter, add one line directly under the marker with the reason in one sentence, and end.",
+		// A stopped PR has to have a way on.
+		"The PR stays stopped until they remove the line. The next planner knows only the map and the code, " +
+			"so they first write the answer into the PR's entry; then the next `wt map go` plans it again.",
+		"Never implement, create a branch or worktree, or run `wt start` or `wt map go`",
+	} {
+		if !strings.Contains(rules, required) {
+			t.Errorf("map planning mode is missing %q", required)
+		}
+	}
+
+	flat := strings.Join(strings.Fields(taskPlanningProtocol(t)), " ")
+	for _, required := range []string{
+		// The shared rules a map planner reads next must not send it back to waiting.
+		"In _Map planning mode_ the `Go` came with the map, so skip this step",
+		"A PR planned in _Map planning mode_ has only the second",
+		"In planning-only mode, saving the approved task list ends the session's assigned work. " +
+			"In map planning mode, the save that removes the marker ends it, or the `Stopped: ` line; a draft does not.",
+		// `wt plan` keeps its own mode and its wait for a person.
+		"`wt plan --issue <N>` launches this mode",
+		"Stop after the approved task list is saved; a person or a separate handoff action starts implementation",
+	} {
+		if !strings.Contains(flat, required) {
+			t.Errorf("the planning protocol is missing %q", required)
+		}
+	}
+}
+
+// skillHeadings returns the headings of the planning skill as the companion
+// finds them: ATX headings outside code blocks, by their text.
+func skillHeadings(t *testing.T) []string {
+	t.Helper()
+	heading := regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
+	fenceMark := regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
+	var headings []string
+	fence := ""
+	for _, line := range strings.Split(taskPlanningProtocol(t), "\n") {
+		if mark := fenceMark.FindStringSubmatch(line); mark != nil {
+			if fence == "" {
+				fence = mark[1]
+			} else if strings.HasPrefix(mark[1], fence) && strings.TrimSpace(mark[2]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if match := heading.FindStringSubmatch(line); fence == "" && match != nil {
+			headings = append(headings, match[1])
+		}
+	}
+	return headings
+}
+
+// mapCatchUp returns the section a builder that is behind a merge is sent to
+// by its heading, with line wrapping flattened.
+func mapCatchUp(t *testing.T) string {
+	t.Helper()
+	_, section, ok := strings.Cut(taskPlanningProtocol(t), "\n### Map catch-up\n")
+	if !ok {
+		t.Fatal("the planning skill lost the heading the catch-up prompt names")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	section, _, _ = strings.Cut(section, "\n### ")
+	return strings.Join(strings.Fields(section), " ")
+}
+
+// The companion names `Map catch-up` in its prompt and, before it sends one,
+// looks for that heading in the builder's own worktree. It finds headings the
+// way this does, so the words must be a heading of their own, once, outside
+// every example.
+func TestMapCatchUpIsAHeadingTheCompanionFinds(t *testing.T) {
+	found := 0
+	for _, heading := range skillHeadings(t) {
+		if heading == "Map catch-up" {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("want the heading `Map catch-up` once outside code blocks, found it %d times", found)
+	}
+}
+
+// A builder gets the prompt once for each merge, with nobody watching. It
+// merges `dev` in and never rewrites its branch, and it stops for a person
+// rather than change what a PR does. Rules that only hold as a whole are pinned
+// as a whole.
+func TestMapCatchUpMergesDevInAndStopsForAPerson(t *testing.T) {
+	section := mapCatchUp(t)
+	for _, required := range []string{
+		"`wt map go <name>`, or the step after `wt done`, sends a builder here with one prompt.",
+		"when another PR of the builder's map has merged into `dev` over a file both PRs list in **Touches**, and this PR's branch does not hold that merge",
+		// What the prompt carries: names and paths, never text from the map.
+		"The prompt names this heading, your worktree, the map file, your feature, and each merged PR with the files you share. It comes once for each merge.",
+		"The tool never merges, pushes or otherwise changes your branch.",
+		// Behind is a fact from Git, and `wt map` looks at these two tips.
+		"Git decides when you have caught up: `wt map` shows the PR as behind until the merge is in your pushed branch once a PR is open, or in your local branch before that.",
+		"Catch up, then go back to what you were doing before the prompt",
+		// One commit per parent group stays the rule; a merge over work in
+		// progress would mix the two.
+		"Start from a clean worktree. If uncommitted work completes a parent group, commit it as that group's commit, as usual. " +
+			"Any other uncommitted work is a reason to stop.",
+		// --no-commit alone cannot stop a fast-forward, after which there is
+		// nothing to abort.
+		"Run `git fetch origin dev`, then `git merge --no-ff --no-commit origin/dev`. " +
+			"That way nothing is committed, and the branch does not move until you commit. " +
+			"Never rebase, reset or force-push: every commit already on the branch stays as it is.",
+		"Resolve each conflict so that both the merged PR's change and your feature hold.",
+		"Rerun the checks for the files your branch changes and for every file a conflict touched (_Validation cadence_). " +
+			"Fix what the merge broke inside the merge itself.",
+		// `wt start` leaves origin/dev as a new branch's upstream, so a push
+		// that follows it could reach dev.
+		"Commit the merge. When a PR is open for the branch, push it with `git push origin HEAD`, which pushes this branch to its own name only. " +
+			"A branch with no PR yet stays local: `wt pr` pushes it later and runs the full gate.",
+		"Add a findings entry: the merged PRs, each conflict and how you resolved it, and the checks you ran with their counts.",
+		"Do not edit the open PR on GitHub: a person may have changed it there.",
+		"Stop in any of these cases: " +
+			"- the worktree holds uncommitted work that does not complete a group; " +
+			"- resolving a conflict would change what your feature or the merged PR does; " +
+			"- you cannot make the checks pass; " +
+			"- the push is refused. " +
+			"To stop before the merge is committed, run `git merge --abort`, so the branch is as it was. " +
+			"A merge that was committed before a refused push stays as it is, unpushed. " +
+			"Then say in one sentence, in your reply and in the findings log, what a person has to settle.",
+		"The PR stays behind, so `wt map` keeps showing it, and nothing asks you again.",
+		"Do not edit the map, and do not run `wt map go`, `wt start` or `wt done`.",
+	} {
+		if !strings.Contains(section, required) {
+			t.Errorf("map catch-up is missing %q", required)
+		}
+	}
+	// A stop must leave the branch as it was. Outside the one sentence that
+	// forbids them, no word may send a builder to rewrite the branch or touch
+	// the stash every worktree shares, so an added "or rebase instead" fails.
+	rest := strings.Replace(section, "Never rebase, reset or force-push", "", 1)
+	for _, forbidden := range []string{"rebase", "reset", "force", "+HEAD", "push -f", "git pull", "stash"} {
+		if strings.Contains(rest, forbidden) {
+			t.Errorf("map catch-up tells a builder about %q outside the sentence that forbids it", forbidden)
+		}
+	}
+}
+
+// A person's merge moves a map, and only a person's command moves it on: the
+// step after `wt done` asks once, and its no leaves the command to run later.
+func TestPRMapMovesOnlyWhenAPersonFinishesAMerge(t *testing.T) {
+	rules, _ := prMapPart(t)
+	for _, required := range []string{
+		"A person's merge moves the map. When they finish a merged PR of a map with `wt done`, " +
+			"it says which PR of which map merged, what that freed, and which open or building PRs of the map are now behind it over a file both list in **Touches**. " +
+			"Then it asks once. Yes brings the dev checkout up to date when it safely can, and asks the builder of each PR that is behind to catch up (_Map catch-up_). " +
+			"Then it plans and starts what was freed, as `wt map go <name>` does. " +
+			"No, or no terminal, changes nothing and prints `wt map go <name>`. " +
+			"After a merge finished any other way, `wt map go <name>` does the same by hand. " +
+			"Nothing moves a map without one of those commands, and the merge itself stays a person's.",
+		// `next` stays a name no map can have.
+		"`next` stays reserved, though there is no `wt map next`",
+	} {
+		if !strings.Contains(rules, required) {
+			t.Errorf("the PR map rules are missing %q", required)
+		}
 	}
 }
 

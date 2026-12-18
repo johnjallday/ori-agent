@@ -141,6 +141,7 @@ const (
 // PlanProgram is one Home declaration the package contributes.
 type PlanProgram struct {
 	AddsExperience       bool                                     `json:"adds_experience,omitempty"`
+	AddsStudioQuestions  bool                                     `json:"adds_studio_questions,omitempty"`
 	ReviewedDeclarations *workspace.ReviewedHomeDeclarations      `json:"reviewed_declarations,omitempty"`
 	DisplayWords         []projecttemplates.HomeDisplayWordChange `json:"display_words,omitempty"`
 	// AddedDefaultHomeName is disclosed in the review but is not a rebind operation.

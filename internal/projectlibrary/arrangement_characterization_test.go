@@ -14,6 +14,7 @@ import (
 )
 
 func TestArrangementCharacterization_SavedMultiRootCatalogIsInertAndPaged(t *testing.T) {
+	t.Parallel()
 	file, scope := libraryHome(t)
 	store := NewStore(file)
 	initializeLibrary(t, store, scope)
@@ -54,6 +55,11 @@ func TestArrangementCharacterization_SavedMultiRootCatalogIsInertAndPaged(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := restarted.Close(); err != nil {
+			t.Errorf("close restarted library: %v", err)
+		}
+	})
 	store = NewStore(restarted)
 	before, err := restarted.Get(scope.HomeID)
 	if err != nil {

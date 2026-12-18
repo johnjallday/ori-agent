@@ -1,21 +1,55 @@
 <section id="private-vault" class="vault-page-shell">
   <div id="vaultAlerts" class="vault-page-alerts" aria-live="polite"></div>
 
+  <div class="vault-switcher">
+    <div id="vaultPageFolderVaultTabs" class="vault-modal-folder-vault-tabs" role="group" aria-label="View vault"></div>
+    <a href="/settings#privacy-controls" class="pv-quiet pv-return"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#back"/></svg>Privacy &amp; Controls</a>
+    <details class="vault-page-tools-disclosure" id="vaultMoreActions">
+      <summary class="ui-disclosure-title">More actions</summary>
+      <div id="vaultManageActions">
+        <button id="vaultOpenCreateDialogBtn" class="pv-row" type="button"><span class="pv-badge"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#plus"/></svg></span><strong>Create a vault</strong></button>
+        <button id="vaultAttachExistingBtn" class="pv-row" type="button"><span class="pv-badge"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#folder"/></svg></span><strong>Attach an existing vault</strong></button>
+        <button id="vaultRelinkVaultBtn" class="pv-row" type="button"><span class="pv-badge"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#link"/></svg></span><strong>Relink vault</strong></button>
+        <button id="vaultRestoreWithoutUnlock" class="pv-row" type="button"><span class="pv-badge"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#backUp"/></svg></span><strong>Restore a backup</strong></button>
+      </div>
+    </details>
+  </div>
+  <div id="vaultPageEmptySetup" class="pv-panel pv-gate" hidden>
+    <div class="pv-land"><img src="/icons/personal-vault.svg" alt=""></div>
+    <div class="vault-password-panel">
+      <div class="pv-eyebrow">Private storage</div>
+      <h2>Set up your vault</h2>
+      <p>Use Privacy &amp; Controls to set up personal storage for your HQ, or keep a separate vault on this computer.</p>
+      <a class="pv-quiet" href="/settings#privacy-controls">Privacy &amp; Controls →</a>
+      <div id="vaultFirstActions"></div>
+    </div>
+  </div>
+  <div id="vaultUnavailable" class="vault-welcome" hidden>
+    <h2>Storage unavailable</h2>
+    <p>Check your drive or use More actions to relink missing storage. No other vault was opened.</p>
+    <button type="button" class="modern-btn modern-btn-secondary" id="vaultRetry">Try again</button>
+  </div>
+
   <!-- Tab Navigation -->
   <ul class="nav nav-tabs vault-page-tabs" id="vaultTab" role="tablist">
     <li class="nav-item" role="presentation">
       <button class="nav-link active" id="explorer-tab" data-bs-toggle="tab" data-bs-target="#explorer-pane" type="button" role="tab" aria-controls="explorer-pane" aria-selected="true">
-        Explorer
+        <svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#box"/></svg>Contents
       </button>
     </li>
     <li class="nav-item" role="presentation">
       <button class="nav-link" id="grants-tab" data-bs-toggle="tab" data-bs-target="#grants-pane" type="button" role="tab" aria-controls="grants-pane" aria-selected="false">
-        Grants
+        <svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#team"/></svg>Access
       </button>
     </li>
     <li class="nav-item" role="presentation">
-      <button class="nav-link" id="email-accounts-tab" data-bs-toggle="tab" data-bs-target="#email-accounts-pane" type="button" role="tab" aria-controls="email-accounts-pane" aria-selected="false">
-        Email Accounts
+      <button class="nav-link" id="backup-tab" data-bs-toggle="tab" data-bs-target="#backup-pane" type="button" role="tab" aria-controls="backup-pane" aria-selected="false">
+        <svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#backUp"/></svg>Backup &amp; recovery
+      </button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="settings-tab" data-bs-toggle="tab" data-bs-target="#settings-pane" type="button" role="tab" aria-controls="settings-pane" aria-selected="false">
+        <svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#settings"/></svg>Settings
       </button>
     </li>
   </ul>
@@ -23,50 +57,121 @@
   <div class="tab-content" id="vaultTabContent">
     <!-- Explorer Pane -->
     <div class="tab-pane fade show active" id="explorer-pane" role="tabpanel" aria-labelledby="explorer-tab">
-      <div class="vault-page-main">
-        <section class="vault-page-card vault-page-card-primary">
-          <div class="vault-page-explorer">
-            <div class="vault-modal-records-toolbar vault-page-explorer-toolbar">
-              <input id="vaultPageSearchInput" type="search" class="form-control settings-input vault-page-input vault-modal-search" placeholder="Search label, folder, type, workspace, or tag" aria-label="Search vault items">
-              <div class="vault-page-explorer-tools">
-                <span id="vaultPagePrivate" class="vault-modal-help" hidden></span>
-                <span id="vaultPageRecordsSummary" class="vault-modal-records-summary">Waiting for vault status...</span>
-                <div class="vault-page-explorer-actions">
-                  <button id="vaultExplorerAddBtn" class="modern-btn modern-btn-primary" type="button">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"/></svg>
-                    Add Item
-                  </button>
-                  <button id="vaultOpenCreateDialogBtn" class="modern-btn modern-btn-secondary" type="button">Create vault</button>
-                  <details class="vault-page-tools-disclosure">
-                    <summary class="ui-disclosure-title">More actions</summary>
-                    <div class="ui-actions">
-                      <button id="vaultAttachExistingBtn" class="modern-btn modern-btn-secondary" type="button" title="Attach an existing .orivault package without moving or deleting it">Attach Existing</button>
-                      <button id="vaultOpenExportDialogBtn" class="modern-btn modern-btn-secondary" type="button">Export</button>
-                      <button id="vaultOpenImportDialogBtn" class="modern-btn modern-btn-secondary" type="button">Import</button>
-                      <button id="vaultExplorerNewFolderBtn" class="modern-btn modern-btn-secondary" type="button">New Folder</button>
-                    </div>
-                  </details>
-                </div>
-              </div>
+      <div class="pv-search-bar">
+        <label class="pv-search"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#search"/></svg>
+          <input id="vaultPageSearchInput" type="search" placeholder="Search this vault" aria-label="Search vault items" aria-keyshortcuts="/">
+          <kbd>/</kbd>
+        </label>
+        <button id="vaultExplorerAddBtn" class="modern-btn modern-btn-primary" type="button"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#plus"/></svg>Add Item</button>
+      </div>
+      <section class="vault-private-section">
+        <h2>Private workspaces &amp; drafts <span class="pv-count" id="vaultPlaceCount" hidden></span></h2>
+        <div id="vaultPagePrivate" aria-live="polite"></div>
+        <p id="vaultPlaceEmpty" hidden>No matching private workspaces or drafts.</p>
+      </section>
+      <section>
+        <div class="pv-bar">
+          <h2>Saved items <span id="vaultPageRecordsSummary" class="pv-count" aria-live="polite"></span></h2>
+          <div class="pv-inline pv-folders">
+            <select id="vaultFolderFilter" aria-label="Filter saved items by folder"></select>
+            <button type="button" class="pv-quiet" aria-expanded="false" aria-controls="vaultFolderManagement" id="vaultManageFolders">Manage folders</button>
+          </div>
+        </div>
+        <div id="vaultFolderManagement" class="pv-panel" hidden>
+          <button id="vaultExplorerNewFolderBtn" class="modern-btn modern-btn-secondary" type="button">New Folder</button>
+          <div id="vaultPageFolderBreadcrumb" class="vault-modal-folder-breadcrumb" aria-label="Vault folder path" hidden></div>
+          <div id="vaultPageFolderTree" class="vault-modal-folder-tree"></div>
+        </div>
+        <div id="vaultPageExplorerPreview"></div>
+      </section>
+    </div>
+
+    <div class="tab-pane fade" id="backup-pane" role="tabpanel" aria-labelledby="backup-tab">
+      <div class="pv-columns">
+        <section class="pv-panel">
+          <h2>Backup &amp; recovery</h2>
+          <p>Keep an encrypted copy somewhere separate from this vault. It needs its own password.</p>
+          <p>Includes saved items with attachments, folders, private workspace collections and drafts. The vault name, IDs, date and entry count are visible in the file.</p>
+          <button id="vaultOpenExportDialogBtn" class="modern-btn modern-btn-primary" type="button"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#download"/></svg>Export encrypted backup</button>
+          <hr>
+          <h3>Restore from a backup</h3>
+          <p>Preview the file before confirming. Ordinary items are added as copies. Private collections and drafts require the same owner, original workspaces and a new vault with an unused name.</p>
+          <button id="vaultOpenImportDialogBtn" class="modern-btn modern-btn-secondary" type="button"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#upload"/></svg>Restore from backup</button>
+        </section>
+        <aside class="pv-panel">
+          <span class="pv-badge amber"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#key"/></svg></span>
+          <h3>Keep your passwords safe</h3>
+          <p>Ori can’t reset a vault or backup password. Store the export password separately from the file.</p>
+          <hr>
+          <p>Permissions, source connections, routines and workspaces themselves are excluded. Notes and files outside this vault are not backed up here.</p>
+          <p class="pv-inset">Restore accepts files up to 100 MiB. Preview each download to check it before relying on it.</p>
+        </aside>
+      </div>
+    </div>
+
+    <div class="tab-pane fade" id="grants-pane" role="tabpanel" aria-labelledby="grants-tab">
+      <div class="pv-columns">
+        <section class="pv-panel">
+          <div class="pv-bar">
+            <h2>Who has access</h2>
+            <button type="button" class="pv-btn pv-solid" id="vaultGiveAccess" aria-expanded="false" aria-controls="vaultGrantForm"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#plus"/></svg>Give access</button>
+          </div>
+          <p>Permissions for saved items in <span id="vaultAccessName"></span> stay in place until you revoke them.</p>
+          <div id="vaultGrantsList" class="vault-page-grants-list" aria-live="polite">Checking access…</div>
+          <div id="vaultGrantForm" class="vault-access-form" hidden>
+            <div class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantWorkspaceId">Workspace</label>
+              <select id="vaultGrantWorkspaceId" class="form-select vault-page-input"></select>
             </div>
-
-            <div id="vaultPageEmptySetup" class="ui-section ui-section--quiet" hidden>
-              <h2 class="vault-page-card-title">Create your first vault</h2>
-              <p>Create a password-protected vault, or use More actions to attach an existing one.</p>
+            <div class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantActorType">Give access to</label>
+              <select id="vaultGrantActorType" class="form-select vault-page-input">
+                <option value="agent">Agent</option>
+                <option value="plugin">Plugin</option>
+              </select>
             </div>
+            <div id="vaultGrantAgentField" class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantActorId">Workspace agent</label>
+              <select id="vaultGrantActorId" class="form-select vault-page-input"></select>
+            </div>
+            <div id="vaultGrantPluginField" class="vault-page-field" hidden>
+              <label class="vault-page-label" for="vaultGrantPlugin">Plugin ID</label>
+              <input id="vaultGrantPlugin" class="form-control vault-page-input" autocomplete="off" placeholder="Exact plugin identifier">
+            </div>
+            <div class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantCapability">Permission</label>
+              <select id="vaultGrantCapability" class="form-select vault-page-input">
+                <option value="vault.personal.read">Read personal items</option>
+                <option value="vault.personal.write">Write personal items</option>
+                <option value="vault.email.read_saved">Read saved email</option>
+                <option value="vault.email.write_saved">Write saved email</option>
+                <option value="vault.secrets.read">Read secrets</option>
+                <option value="vault.secrets.write">Write secrets</option>
+              </select>
+              <small>Read and write are separate. Write allows deletion and can return the updated item's contents.</small>
+            </div>
+            <div class="vault-page-field">
+              <label class="vault-page-label" for="vaultGrantRecordType">Record type</label>
+              <input id="vaultGrantRecordType" class="form-control vault-page-input" value="personal_note" autocomplete="off">
+              <small>Use * only for every record type covered by this permission.</small>
+            </div>
+            <button id="vaultCreateGrantBtn" class="modern-btn modern-btn-primary" type="button">Review permission</button>
+          </div>
+        </section>
+        <aside class="pv-panel pv-private-note">
+          <svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#shield"/></svg>
+          <h3>What stays private?</h3>
+          <p>Permissions only apply to matching saved items in one workspace. Private workspace records and drafts stay separate.</p>
+          <p>Permissions don’t unlock the vault. Locking pauses access. Revoke a permission to remove it permanently.</p>
+        </aside>
+      </div>
+    </div>
 
-            <div id="vaultPageFolderVaultTabs" class="vault-modal-folder-vault-tabs" role="tablist" aria-label="Vaults"></div>
-            <div id="vaultPageFolderBreadcrumb" class="vault-modal-folder-breadcrumb" aria-label="Vault folder path" hidden></div>
-
-            <div class="vault-modal-explorer-grid vault-page-explorer-grid">
-              <div id="vaultPageFolderTree" class="vault-modal-folder-tree">
-                <div class="vault-modal-empty">Unlock the vault to browse saved items.</div>
-              </div>
-
-              <div class="vault-page-explorer-side">
-                <details class="vault-page-advanced-details vault-page-explorer-details">
-                  <summary class="ui-disclosure-title">Edit vault details</summary>
-                  <div class="mt-2">
+    <div class="tab-pane fade" id="settings-pane" role="tabpanel" aria-labelledby="settings-tab">
+      <div class="pv-columns">
+        <section class="pv-panel">
+          <h2>Vault settings</h2>
+          <details class="pv-setting"><summary><span class="pv-badge"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#vault"/></svg></span>Current vault <span id="vaultNameSummary"></span></summary>
                     <div class="vault-page-field">
                       <label class="vault-page-label" for="vaultEditVaultName">Vault name</label>
                       <input id="vaultEditVaultName" type="text" class="form-control settings-input vault-page-input" placeholder="Vault name">
@@ -75,108 +180,31 @@
                       <label class="vault-page-label" for="vaultEditVaultDescription">Description</label>
                       <input id="vaultEditVaultDescription" type="text" class="form-control settings-input vault-page-input" placeholder="Description">
                     </div>
-                    <div class="vault-page-field">
-                      <label class="vault-page-label" for="vaultStorageStatusSummary">Storage status</label>
-                      <div id="vaultStorageStatusSummary" class="vault-page-help">Select a vault to review its storage location.</div>
-                      <div id="vaultStorageLocationSummary" class="vault-page-meta mt-2">Ori-managed storage details will appear here.</div>
-                      <a href="/settings#vault-directory" class="vault-page-inline-link">Manage Vault Directory in Settings</a>
-                    </div>
+
                     <div class="vault-page-button-row">
                       <button id="vaultRenameVaultBtn" class="modern-btn modern-btn-secondary modern-btn-sm" type="button">Save Details</button>
-                      <button id="vaultRelinkVaultBtn" class="modern-btn modern-btn-secondary modern-btn-sm" type="button">Relink Vault</button>
                       <button id="vaultDeleteVaultBtn" class="btn btn-outline-danger btn-sm vault-page-danger-btn" type="button">Delete Vault</button>
                     </div>
-                  </div>
-                </details>
-
-                <div id="vaultPageExplorerPreview" class="vault-modal-explorer-preview">
-                  <div class="vault-modal-empty">Select a folder to inspect its encrypted contents.</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="vault-page-divider"></div>
-
-          <div class="vault-page-entry-grid" id="vaultEntryGrid">
-            <div class="vault-page-list-panel" id="vaultListPanel">
-              <div class="vault-page-panel-copy">
-                <h4 class="vault-page-subtitle">Saved items</h4>
-                <p class="vault-page-help">Flat list of unlocked items.</p>
-              </div>
-              <div id="vaultRecordsList" class="vault-page-records-list">
-                <div class="vault-page-empty">Vault items will appear here once the vault is unlocked.</div>
-              </div>
-            </div>
-          </div>
+          </details>
+          <details class="pv-setting"><summary><span class="pv-badge"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#locked"/></svg></span>Password protection <span id="vaultProtectionSummary"></span></summary>
+            <p>Ori cannot reset lost passwords. Keep a separate encrypted backup.</p>
+          </details>
+          <details class="pv-setting"><summary><span class="pv-badge"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#folder"/></svg></span>Storage location</summary>
+            <div id="vaultStorageStatusSummary" class="vault-page-help"></div>
+            <div id="vaultStorageLocationSummary" class="vault-page-meta mt-2"></div>
+            <a href="/settings#vault-directory" class="vault-page-inline-link">Manage Vault Directory in Settings</a>
+          </details>
+          <p class="pv-inset">Vault names and storage locations are visible even when locked. Private contents stay encrypted.</p>
         </section>
+        <aside class="pv-panel">
+          <h3>Manage vaults</h3>
+          <p>Opening or unlocking a vault does not change your personal storage. <a href="/settings#privacy-controls">Choose personal storage</a></p>
+          <div id="vaultSettingsActions"></div>
+        </aside>
       </div>
-    </div>
-
-    <!-- Grants Pane -->
-    <div class="tab-pane fade" id="grants-pane" role="tabpanel" aria-labelledby="grants-tab">
-      <section class="vault-page-card">
-        <div class="vault-page-card-head">
-          <div>
-            <div class="vault-page-eyebrow">Workspace Grants</div>
-            <h3 class="vault-page-card-title">Grant or revoke persistent access</h3>
-          </div>
-        </div>
-
-        <div class="vault-page-split-grid">
-          <div>
-            <div class="vault-page-field">
-              <label class="vault-page-label" for="vaultGrantWorkspaceId">Workspace ID</label>
-              <input id="vaultGrantWorkspaceId" type="text" class="form-control settings-input vault-page-input" placeholder="workspace-123">
-            </div>
-            <div class="vault-page-field-grid">
-              <div class="vault-page-field">
-                <label class="vault-page-label" for="vaultGrantActorType">Actor type</label>
-                <select id="vaultGrantActorType" class="form-select settings-input vault-page-input">
-                  <option value="agent">Agent</option>
-                  <option value="plugin">Plugin</option>
-                </select>
-              </div>
-              <div class="vault-page-field">
-                <label class="vault-page-label" for="vaultGrantActorId">Actor ID</label>
-                <input id="vaultGrantActorId" type="text" class="form-control settings-input vault-page-input" placeholder="actor-id">
-              </div>
-            </div>
-            <div class="vault-page-field">
-              <label class="vault-page-label" for="vaultGrantCapability">Capability</label>
-              <select id="vaultGrantCapability" class="form-select settings-input vault-page-input">
-                <option value="vault.personal.read">vault.personal.read</option>
-                <option value="vault.personal.write">vault.personal.write</option>
-                <option value="vault.email.read_saved">vault.email.read_saved</option>
-                <option value="vault.email.write_saved">vault.email.write_saved</option>
-                <option value="vault.secrets.read">vault.secrets.read</option>
-                <option value="vault.secrets.write">vault.secrets.write</option>
-              </select>
-            </div>
-            <div class="vault-page-field">
-              <label class="vault-page-label" for="vaultGrantRecordType">Record type</label>
-              <input id="vaultGrantRecordType" type="text" class="form-control settings-input vault-page-input" placeholder="email_snippet or *">
-            </div>
-            <div class="vault-page-button-row">
-              <button id="vaultCreateGrantBtn" class="modern-btn modern-btn-primary" type="button">Add Persistent Grant</button>
-            </div>
-          </div>
-
-          <div>
-            <div class="vault-page-panel-copy">
-              <h4 class="vault-page-subtitle">Grant review</h4>
-              <p class="vault-page-help">Audit the actors that can access the currently selected vault.</p>
-            </div>
-            <div id="vaultGrantsList" class="vault-page-grants-list">
-              <div class="vault-page-empty">No persistent grants loaded yet.</div>
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <!-- Email Accounts Pane -->
-    <div class="tab-pane fade" id="email-accounts-pane" role="tabpanel" aria-labelledby="email-accounts-tab">
+      <details class="vault-page-advanced-details mt-3" id="vaultMailboxSettings">
+        <summary>Email accounts in this vault</summary>
+        <!-- Existing email configuration stays under the selected vault. -->
       <section class="vault-page-card vault-page-card-highlight">
         <div class="vault-page-card-head">
           <div>
@@ -377,34 +405,42 @@
           </div>
         </div>
       </section>
+      </details>
     </div>
-
   </div>
 
+  <dialog id="vaultReview" class="pv-sheet" aria-labelledby="vaultReviewTitle">
+    <h2 id="vaultReviewTitle"></h2>
+    <p id="vaultReviewDetail"></p>
+    <form method="dialog" class="pv-actions">
+      <button value="cancel" autofocus>Cancel</button>
+      <button id="vaultReviewConfirm" class="pv-primary" value="accept">Confirm</button>
+    </form>
+  </dialog>
+
   <!-- Existing Modals/Overlays -->
-  <div id="vaultUnlockOverlay" class="vault-modal-unlock-overlay vault-page-unlock-overlay" hidden>
-    <button type="button" class="vault-modal-unlock-backdrop" data-action="dismiss-page-unlock-dialog" aria-label="Close vault unlock dialog"></button>
-    <div class="vault-modal-unlock-dialog vault-page-unlock-dialog" role="dialog" aria-modal="true" aria-labelledby="vaultUnlockDialogTitle">
-      <div class="vault-modal-section-head">
-        <span class="vault-modal-section-kicker">Unlock Vault</span>
-        <h6 id="vaultUnlockDialogTitle" class="vault-modal-section-title">Unlock <span id="vaultUnlockDialogVaultName">Selected Vault</span></h6>
+  <div id="vaultUnlockOverlay" class="pv-panel pv-gate" hidden>
+    <div class="pv-land"><img src="/icons/personal-vault.svg" alt=""></div>
+    <div class="vault-password-panel" aria-labelledby="vaultUnlockDialogTitle">
+      <div>
+        <span class="pv-tag amber"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#locked"/></svg>Locked</span>
+        <h2 id="vaultUnlockDialogTitle"><span id="vaultUnlockDialogVaultName">Selected Vault</span></h2>
         <p id="vaultUnlockDialogDescription" class="vault-modal-section-description">Enter the password for the selected vault.</p>
       </div>
 
       <div class="vault-modal-field">
         <label class="vault-modal-label" for="vaultUnlockPassword">Vault password</label>
         <div class="input-group vault-modal-input-group">
-          <input id="vaultUnlockPassword" type="password" class="form-control vault-modal-input" placeholder="Password">
+          <input id="vaultUnlockPassword" type="password" class="form-control vault-modal-input" autocomplete="current-password" placeholder="Password">
           <button class="btn btn-outline-secondary" type="button" id="toggleVaultUnlockPassword" aria-label="Toggle password visibility">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z"/></svg>
           </button>
         </div>
       </div>
 
-      <div class="vault-modal-actions">
-        <button id="vaultUnlockBtn" class="modern-btn modern-btn-primary" type="button">Unlock Vault</button>
-        <button id="vaultUnlockCancelBtn" class="modern-btn modern-btn-secondary" type="button">Cancel</button>
-      </div>
+      <div class="vault-page-alerts" id="vaultUnlockFeedback" role="alert"></div>
+      <button id="vaultUnlockBtn" class="modern-btn modern-btn-primary" type="button"><svg class="pv-icon" aria-hidden="true"><use href="/icons/vault-ui.svg#open"/></svg>Unlock Vault</button>
+      <details class="pv-forgot"><summary>Forgot your password?</summary><p>Ori cannot reset it. If you have an encrypted export and its password, use More actions to restore a backup.</p></details>
     </div>
   </div>
 
@@ -450,8 +486,8 @@
 
       <div class="vault-modal-field">
         <label class="vault-modal-label" for="vaultExportWorkspaceId">Workspace filter</label>
-        <small>Leave blank for all entries, private collections and drafts. Keep the original workspaces and export password for recovery.</small>
-        <input id="vaultExportWorkspaceId" type="text" class="form-control vault-modal-input" placeholder="Optional scope">
+        <small>A workspace filter limits entries and private data, but all folder names are included. A filtered export is not a full backup.</small>
+        <select id="vaultExportWorkspaceId" class="form-select vault-modal-select"><option value="">All workspaces and unscoped items</option></select>
       </div>
 
       <div class="vault-modal-field">
@@ -475,8 +511,8 @@
     <button type="button" class="vault-modal-unlock-backdrop" data-action="dismiss-page-import-dialog" aria-label="Close vault import dialog"></button>
     <div class="vault-modal-unlock-dialog vault-modal-import-dialog vault-page-unlock-dialog" role="dialog" aria-modal="true" aria-labelledby="vaultImportDialogTitle">
       <div class="vault-modal-section-head">
-        <span class="vault-modal-section-kicker">Portable Import</span>
-        <h6 id="vaultImportDialogTitle" class="vault-modal-section-title">Import Vault Bundle</h6>
+        <span class="vault-modal-section-kicker">Encrypted backup</span>
+        <h6 id="vaultImportDialogTitle" class="vault-modal-section-title">Restore from backup</h6>
       </div>
 
       <div class="vault-modal-field">
@@ -489,7 +525,7 @@
       </div>
 
       <div class="vault-modal-field">
-        <label class="vault-modal-label" for="vaultImportPassword">Import password</label>
+        <label class="vault-modal-label" for="vaultImportPassword">Password used for the export</label>
         <input id="vaultImportPassword" type="password" class="form-control vault-modal-input" placeholder="Import password">
       </div>
 
@@ -518,7 +554,7 @@
 
       <div class="vault-modal-actions">
         <small>Private collections and drafts require a new Vault. No permissions or routines are restored.</small>
-        <button id="vaultImportBtn" class="modern-btn modern-btn-primary" type="button">Import Vault</button>
+        <button id="vaultImportBtn" class="modern-btn modern-btn-primary" type="button">Preview restore</button>
         <button id="vaultImportCancelBtn" class="modern-btn modern-btn-secondary" type="button">Cancel</button>
       </div>
     </div>

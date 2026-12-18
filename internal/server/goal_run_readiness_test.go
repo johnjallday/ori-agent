@@ -20,6 +20,19 @@ func (s *goalSetupReaderStub) Status(context.Context, string) (setupwizard.Statu
 	return s.status, s.err
 }
 
+func TestOptionalRetiredStepDoesNotBlockReadyGoal(t *testing.T) {
+	wizard := &workspace.SetupWizard{Version: 1, Steps: []workspace.SetupWizardStep{{ID: "backup", Adapter: "backup_recovery", Required: true}, {ID: "old", Adapter: "file_janitor"}}}
+	ws := &workspace.Workspace{ID: "goal", TemplateProvenance: &workspace.TemplateProvenance{SetupWizard: wizard}}
+	reader := &goalSetupReaderStub{status: setupwizard.Status{Applicable: true, State: workspace.SetupWizardStateReady}}
+	if blocked := checkGoalSetup(t.Context(), ws, reader); blocked != nil || reader.calls != 1 {
+		t.Fatalf("optional step blocked ready goal: %v", blocked)
+	}
+	wizard.Steps[1].Required = true
+	if blocked := checkGoalSetup(t.Context(), ws, reader); blocked == nil {
+		t.Fatal("required step bypassed")
+	}
+}
+
 func TestGoalSetupAdmissionUsesReadinessNotVisibility(t *testing.T) {
 	ws := &workspace.Workspace{ID: "goal", TemplateProvenance: &workspace.TemplateProvenance{SetupWizard: &workspace.SetupWizard{Version: 1}}}
 	for _, tc := range []struct {

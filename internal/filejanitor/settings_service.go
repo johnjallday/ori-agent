@@ -278,29 +278,6 @@ type WatcherLifecycle interface {
 	RemoveWatcher(workspaceID string) error
 }
 
-// exclusivelyOwns reports whether File Janitor is the sole recorded owner of a
-// resource, and may therefore delete it.
-//
-// A resource with no ownership record at all is treated as exclusively owned:
-// that is the pre-capability world, where File Janitor created its own
-// reference and binding and nothing else ever touched them. Refusing to clean
-// those up would leave every workspace that predates install records unable to
-// revoke access properly.
-func exclusivelyOwns(ws *workspace.Workspace, kind, id string) bool {
-	if ws == nil {
-		return false
-	}
-	record, ok := ws.GetInstalledCapability(workspace.CapabilityFileJanitor)
-	if !ok {
-		return true
-	}
-	exclusive, recorded := record.Owns(kind, id)
-	if !recorded {
-		return true
-	}
-	return exclusive
-}
-
 // RevokeAccess disconnects the workspace from its folder.
 //
 // The order matters: watching and scheduling stop before the access they run
@@ -350,32 +327,43 @@ func (s *Service) RevokeAccess(automation WatcherLifecycle, workspaceID string) 
 	//    unrelated feature breaking for no visible reason. For those, File
 	//    Janitor drops only its own association and leaves the resource
 	//    standing (FR-27).
-	if s.workspaces != nil && settings.DirectoryReferenceID != "" {
+	if s.workspaces != nil {
 		if err := s.workspaces.Update(workspaceID, func(ws *workspace.Workspace) error {
-			if exclusivelyOwns(ws, workspace.ResourceDirectoryReference, settings.DirectoryReferenceID) {
-				references := ws.DirectoryReferences[:0:0]
-				for _, ref := range ws.DirectoryReferences {
-					if ref.ID != settings.DirectoryReferenceID {
-						references = append(references, ref)
-					}
+			// Ownership may have committed before the grant's settings, or the
+			// settings may already be revoked after an interrupted removal.
+			record, _ := ws.GetInstalledCapability(workspace.CapabilityFileJanitor)
+			refs := ws.DirectoryReferences[:0:0]
+			for _, ref := range ws.DirectoryReferences {
+				exclusive, recorded := record.Owns(workspace.ResourceDirectoryReference, ref.ID)
+				if !recorded && settings.DirectoryReferenceID != "" && ref.ID == settings.DirectoryReferenceID {
+					exclusive = true // pre-capability grant
 				}
-				ws.DirectoryReferences = references
+				if !exclusive {
+					refs = append(refs, ref)
+				}
 			}
-			ws.ForgetCapabilityResource(workspace.CapabilityFileJanitor,
-				workspace.ResourceDirectoryReference, settings.DirectoryReferenceID)
-
-			for _, binding := range ws.MCPBindings {
-				if !strings.EqualFold(strings.TrimSpace(binding.Alias), LegacyBindingAlias) {
-					continue
+			ws.DirectoryReferences = refs
+			for _, binding := range append([]workspace.MCPBinding(nil), ws.MCPBindings...) {
+				exclusive, recorded := record.Owns(workspace.ResourceMCPBinding, binding.ID)
+				if !recorded && settings.DirectoryReferenceID != "" && strings.EqualFold(strings.TrimSpace(binding.Alias), LegacyBindingAlias) {
+					exclusive = true
 				}
-				if exclusivelyOwns(ws, workspace.ResourceMCPBinding, binding.ID) {
+				if exclusive {
 					if err := ws.DeleteMCPBinding(binding.ID); err != nil {
 						return err
 					}
 				}
-				ws.ForgetCapabilityResource(workspace.CapabilityFileJanitor,
-					workspace.ResourceMCPBinding, binding.ID)
-				break
+			}
+			for _, resource := range record.OwnedResources {
+				// Keep the shared marker until the installation is removed. If
+				// clearing settings fails, a retry must not treat this as a
+				// pre-capability grant and delete another owner's reference.
+				if resource.Shared {
+					continue
+				}
+				if resource.Kind == workspace.ResourceDirectoryReference || resource.Kind == workspace.ResourceMCPBinding {
+					ws.ForgetCapabilityResource(workspace.CapabilityFileJanitor, resource.Kind, resource.ID)
+				}
 			}
 			return nil
 		}); err != nil {

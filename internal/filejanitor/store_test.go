@@ -69,6 +69,20 @@ func configuredSettings(t *testing.T, workspaceID string) JanitorSettings {
 	return s
 }
 
+func TestReservedRoots_IncludesUnfinishedPermissionEvenBeforeSetup(t *testing.T) {
+	store, resolver := newTestStore(t)
+	pending := &PendingFolderGrant{RunID: "run", OperationID: "grant", RootPath: t.TempDir(), RootID: "pending-root", StartedAt: time.Now()}
+	s := NewSettings("ws-1")
+	s.PendingFolderGrant = pending
+	if err := store.SaveSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := NewStore(resolver).ReservedRoots("ws-1")
+	if err != nil || len(roots) != 1 || roots[0] != pending.RootPath {
+		t.Fatalf("lost pending grant: %v %v", roots, err)
+	}
+}
+
 func TestSaveAndLoadSettings_RoundTripsAndSurvivesRestart(t *testing.T) {
 	store, resolver := newTestStore(t)
 

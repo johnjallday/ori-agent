@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/johnjallday/ori-agent/internal/agentappearance"
 	"github.com/johnjallday/ori-agent/internal/grouprequirements"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -477,7 +478,7 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 		}
 		for key := range fields {
 			switch key {
-			case "name", "entry_point", "blank", "team_intent", "role_staffing", "create_template_agents", "read_only_folder_token", "trash_twin":
+			case "name", "entry_point", "blank", "team_intent", "role_staffing", "create_template_agents", "read_only_folder_token", "trash_twin", "mission":
 			default:
 				return fmt.Errorf("read-only folder creation cannot include %q", key)
 			}
@@ -807,6 +808,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	var templateResolveErr error
 	if wantsProject {
 		resolvedTemplate, templateResolveErr = h.resolveProjectTemplate(req.TemplateID, req.TemplatePath)
+		if errors.Is(templateResolveErr, errFilingRetired) {
+			_ = orihttp.RespondBadRequest(w, errFilingRetired.Error())
+			return
+		}
 		templateResolved = templateResolveErr == nil
 	}
 	if req.GroupRequirementReview && !templateResolved {
@@ -874,7 +879,13 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	// A reviewed inbox build uses the server-held folder, never a browser path
 	// or an inferred binding. Other folder-setup profiles keep their shape.
-	if buildFolderPlan != nil && templateResolved && resolvedTemplate.Builtin && isReviewedJanitorBlueprint(resolvedTemplate.ID) {
+	operation := creationOperationFrom(r.Context())
+	managerHire := operation != nil && operation.manager != nil
+	if managerHire && (buildFolderPlan == nil || buildFolderPlan.root != operation.manager.root) {
+		respondCreateWorkspaceAttachError(w, errBuildFolderLost)
+		return
+	}
+	if buildFolderPlan != nil && (managerHire || (templateResolved && resolvedTemplate.Builtin && isReviewedJanitorBlueprint(resolvedTemplate.ID))) {
 		req.AnchorPath = buildFolderPlan.root
 	}
 	if strings.TrimSpace(req.AnchorPath) != "" {
@@ -1111,7 +1122,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			ws.ID, ws.OwnerUserID = quick.id, quick.owner
 			ws.SharedData[everydayRootKey] = quick.folder.identity
 		}
-		if err := provisionAnchoredScaffolding(ws, req.AnchorPath); err != nil {
+		if err := provisionAnchoredScaffolding(ws, req.AnchorPath, managerHire); err != nil {
 			_ = orihttp.RespondInternalError(w, "Failed to prepare the anchored workspace")
 			return
 		}
@@ -1126,7 +1137,9 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.EntryPoint == "new_workspace" && creationOperationFrom(r.Context()) != nil && teamIntent != nil && teamIntent.Mode == workspaceTeamModeAgentless {
+	if op := creationOperationFrom(r.Context()); req.EntryPoint == "new_workspace" && op != nil && teamIntent != nil && teamIntent.Mode == workspaceTeamModeAgentless {
+		// A goal on the manual path is context, not consent to run work.
+		op.deferFirstGoal = true
 		ws.SharedData[manualWorkspaceKey] = true
 	}
 
@@ -1244,7 +1257,9 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		seededStarterTasks = h.seedTemplateStarterTasksLogged(ws.ID, starterTemplate)
 	}
 	op := creationOperationFrom(r.Context())
-	h.applyCreateWorkspaceGoal(ws.ID, createWorkspaceGoal(req, kind, resolvedTemplate, templateResolved), op == nil || !op.deferFirstGoal)
+	if !managerHire {
+		h.applyCreateWorkspaceGoal(ws.ID, createWorkspaceGoal(req, kind, resolvedTemplate, templateResolved), op == nil || !op.deferFirstGoal)
+	}
 
 	// Must run after starter-task seeding above — see
 	// persistCreateWorkspaceTemplateProvenance's doc comment for why.
@@ -1263,15 +1278,18 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			assistantSetupCreation.FolderReferenceID = buildFolderPlan.referenceID
 		}
 	}
-	if inboxHire {
+	if managerHire {
+		assistantSetupCreation = &agentworkspace.AssistantSetupCreation{RunID: req.BuildSessionID, OperationID: operation.ID, ReviewDigest: operation.Digest, FolderReferenceID: workspaceAnchorDirectoryID(ws)}
+	}
+	if inboxHire || managerHire {
 		assistantSetupCreation.InboxWitness = buildFolderPlan.stationWitness
 		assistantSetupCreation.InboxPile = buildFolderPlan.pile
-		if err := h.recordInboxHire(ws.ID, assistantSetupCreation); err != nil {
+		if err := h.recordInboxHire(ws.ID, assistantSetupCreation, operation); err != nil {
 			respondBuildPreparationError(w, "hire_unconfirmed", "The workspace was created, but its hire receipt could not be verified. Reopen this same workspace.", http.StatusConflict, nil)
 			return
 		}
 	}
-	if capabilityWarning := h.persistCreateWorkspaceTemplateProvenance(ws.ID, resolvedTemplate, templateResolved, seed, assistantSetupCreation, groupSnapshot); capabilityWarning != "" {
+	if capabilityWarning := h.persistCreateWorkspaceTemplateProvenance(ws.ID, resolvedTemplate, templateResolved && !managerHire, seed, assistantSetupCreation, groupSnapshot); capabilityWarning != "" {
 		if prov.projectWarning == "" {
 			prov.projectWarning = capabilityWarning
 		} else {
@@ -1907,7 +1925,7 @@ func (h *Handler) provisionCreateWorkspaceFolder(ctx context.Context, w http.Res
 	switch {
 	case tc.wantsProject:
 		out.projectWarning, out.attachErr = h.applyCreateWorkspaceTemplate(ctx, req, ws, folderWS, folderPath, tc)
-	case tc.buildFolder != nil:
+	case tc.buildFolder != nil && tc.buildFolder.root != req.AnchorPath:
 		// Blank: no scaffold and no tool step, so the folder attached in the
 		// build conversation is linked here.
 		out.attachErr = h.recordCreateWorkspaceBuildFolder(ctx, ws, folderWS, folderPath, tc.buildFolder)
@@ -2764,6 +2782,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 	workspace.TaskSummaryAvailable = false
 	workspace.DownloadsDirectoryID = ""
 	workspace.EverydayFolder = ""
+	workspace.QuickSetupReadyFolder = ""
 	if h.workspaceStore == nil {
 		return
 	}
@@ -2773,17 +2792,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 		return
 	}
 
-	// The Downloads mailroom lists files on mount and every 30 seconds.
-	// Neither Quick setup nor a single first look opts into that polling.
-	if id := diskWorkspace.AnchorDirectoryReferenceID(); id != "" && diskWorkspace.Kind != "group" {
-		if ref, err := diskWorkspace.GetDirectoryReference(id); err == nil {
-			if diskWorkspace.SharedData[everydayRootKey] != nil {
-				workspace.EverydayFolder = h.knownAnchorKind(diskWorkspace, ref)
-			} else if h.downloadsReference(diskWorkspace.ID, ref) {
-				workspace.DownloadsDirectoryID = id
-			}
-		}
-	}
+	h.projectHomeAnchor(workspace, diskWorkspace)
 	fallback := session.ConvertAgentWorkspace(diskWorkspace)
 	if fallback == nil {
 		return

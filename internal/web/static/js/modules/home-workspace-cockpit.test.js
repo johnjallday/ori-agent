@@ -28,6 +28,7 @@ import {
   folderSuggestion,
   cockpitPrimaryActionView,
   cockpitPrimaryPresentation,
+  cockpitQuickSetupVisible,
   parseViewFromQuery,
   moveDeepLinkTarget,
   showMapDeepLinkTarget,
@@ -182,6 +183,24 @@ test('post-HQ folder hiring stays available in Files, not the Map header', () =>
     assert.equal(cockpitPrimaryPresentation({ state }, null, 'map').visible, false);
     assert.equal(cockpitPrimaryPresentation({ state }, null, 'tree').visible, true);
   }
+});
+
+test('Quick setup follows saved everyday folders and open roles, not workspace names', () => {
+  const personalAssistant = { state: 'active', hq_workspace_id: 'hq' };
+  const visible = (flattened, extra = {}) =>
+    cockpitQuickSetupVisible({ personalAssistant, flattened, ...extra });
+  const ready = ['documents', 'downloads', 'desktop'].map(key => ({
+    quick_setup_ready_folder: key
+  }));
+  assert.equal(visible([], { loading: true }), false);
+  assert.equal(visible([], { personalAssistant: null }), false);
+  assert.equal(visible([], { personalAssistant: { state: 'active' } }), false);
+  assert.equal(visible([]), true);
+  assert.equal(visible(ready), false);
+  const partial = ready.slice(0, 2);
+  assert.equal(visible(partial), true);
+  assert.equal(visible([...partial, { ...ready[0], name: 'Desktop' }]), true);
+  assert.equal(visible([...partial, { everyday_folder: 'desktop' }]), true);
 });
 
 test('Home folder action appears after hire and opens the right existing card', () => {

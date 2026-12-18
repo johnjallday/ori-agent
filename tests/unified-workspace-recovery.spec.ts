@@ -171,7 +171,7 @@ test('a retained group request goes directly to its status without opening a fre
   );
   await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
   const name = page.locator('#nameWorkspaceModal');
-  await expect(name.getByRole('button', { name: 'Create', exact: true })).toBeDisabled();
+  await expect(name.getByRole('button', { name: 'Create solo', exact: true })).toBeDisabled();
   await name.getByRole('button', { name: 'Review previous request' }).click();
   const review = page.locator('#workspaceCreationReviewPanel');
   await expect(review).toContainText('Original group request is pending.');

@@ -102,8 +102,6 @@ func (s *Service) summary(ctx context.Context, owner, id string, retried bool) (
 		} else {
 			out.Review = review
 		}
-	} else if ws.HasInstalledCapability(workspace.CapabilityFileJanitor) {
-		out.Review.State = StateUnavailable
 	}
 	// A transfer/deletion while another source is read cannot lend the first
 	// snapshot's labels or messages to the now-foreign workspace.

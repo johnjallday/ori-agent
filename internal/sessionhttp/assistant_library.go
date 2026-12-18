@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/actioncenterhttp"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/homesheet"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/pathselection"
@@ -262,7 +262,7 @@ func libraryCard(home *workspace.Workspace, summary projectlibrary.LibrarySummar
 // token issuer, never an HTTP-supplied directory. The strict installed-provider
 // check lives inside the Store used by both reviews and filesystem operations.
 func (h *Handler) ConfigureAssistantLibraryRoots(picker projectlibrary.FolderPicker,
-	selections *pathselection.Store, guards filejanitor.RootGuards) {
+	selections *pathselection.Store, guards folderpath.RootGuards) {
 	if h == nil || h.workspaceTaskStore == nil || picker == nil || selections == nil {
 		return
 	}
@@ -824,5 +824,10 @@ func (h *Handler) GetAssistantLibraryProject(w http.ResponseWriter, r *http.Requ
 		projectlibrary.MarkSongApps(scope, rows)
 		detail.Row = rows[0]
 	}
-	_ = orihttp.RespondSuccess(w, detail)
+	// Only the owner's session form gets this optional suggestion. It isn't
+	// song metadata, a proposal or a saved session.
+	_ = orihttp.RespondSuccess(w, struct {
+		projectlibrary.Detail
+		StudioGoal string `json:"studio_goal,omitempty"`
+	}{detail, studioGoal(station.GetAssistantProgramState(), "")})
 }

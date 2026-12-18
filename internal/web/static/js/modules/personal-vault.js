@@ -40,10 +40,23 @@ export async function api(path, data) {
 }
 export async function home() {
   const { status } = await api('/api/personal-hq/status');
-  return status?.valid ? status.workspace_id || status.workspace?.id : '';
+  const id = status?.workspace_id || status?.workspace?.id;
+  if (typeof status?.valid !== 'boolean' || (status.valid && !id))
+    throw new Error('Could not verify your personal HQ. Refresh to try again.');
+  return status.valid ? id : '';
 }
 export function personalChoices(items) {
   return items.filter(v => v.password_protected && !v.auto_unlock);
+}
+// A route or remembered destination is an identity, not a hint. Never show a
+// different vault's contents when the requested one has disappeared.
+export function viewedVault(items, requested, personal) {
+  if (requested) return requested;
+  if (personal) return personal;
+  return personalChoices(items)[0]?.id || items.find(v => !v.auto_unlock)?.id || items[0]?.id || '';
+}
+export function vaultLink(id, tab = 'contents') {
+  return '/vaults#' + new URLSearchParams({ vault: id || '', tab });
 }
 export async function catalog() {
   const { vaults } = await api('/api/vault/vaults');
@@ -56,6 +69,16 @@ export function node(tag, text, css) {
   el.textContent = text || '';
   if (css) el.className = css;
   return el;
+}
+export function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const use = document.createElementNS(ns, 'use');
+  svg.classList.add('pv-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '/icons/vault-ui.svg#' + name);
+  svg.append(use);
+  return svg;
 }
 export function button(text, fn, primary = false) {
   const b = node('button', text, primary ? 'pv-primary' : '');
@@ -126,7 +149,13 @@ function field(label, type = 'text', value = '') {
 export function buildingState(items, id, status) {
   if (!id) return 'proposed';
   const target = personalChoices(items).find(v => v.id === id);
-  if (!target || target.file_missing || !status?.available || status.vault_id !== id)
+  if (
+    !target ||
+    target.file_missing ||
+    !status?.available ||
+    status.vault_id !== id ||
+    typeof status.locked !== 'boolean'
+  )
     return 'missing';
   return status.locked ? 'locked' : 'open';
 }
@@ -137,8 +166,13 @@ export async function refreshBuilding(assemble = false) {
   const serial = ++check;
   const id = progress(building.dataset.privateSite).id;
   let state = 'missing';
+  let name;
   try {
-    state = id ? buildingState(await catalog(), id, await statusOf(id)) : 'proposed';
+    if (id) {
+      const items = await catalog();
+      name = personalChoices(items).find(v => v.id === id)?.name;
+      state = buildingState(items, id, await statusOf(id));
+    } else state = 'proposed';
   } catch {
     /* fail closed */
   }
@@ -150,25 +184,32 @@ export async function refreshBuilding(assemble = false) {
     locked: 'Locked',
     missing: 'Check storage'
   }[state];
+  building.querySelector('strong').textContent = name || 'Personal Vault';
   building.querySelector('small').textContent = label;
+  building.title = `${name || 'Personal Vault'} · ${label}`;
   if (assemble && !matchMedia('(prefers-reduced-motion: reduce)').matches)
     building.classList.add('pv-assemble');
 }
 export function selectVault(hq, id) {
   const first = !progress(hq).id;
-  remember(hq, { id, deferred: false });
+  remember(hq, { id, deferred: false, pendingVault: '' });
   try {
     localStorage.setItem('ori-selected-vault-id', id);
   } catch {
     /* optional */
   }
+  window.dispatchEvent(new Event('ori:vault-default'));
   void refreshBuilding(first);
 }
 // One explicit confirmation, including when reusing an already unlocked Vault.
 // A dismissed form has no effect. The caller retains its original private intent.
 export function setup(hq, onReady, preferred = '') {
   if (document.querySelector('.pv-sheet[open]')) return;
-  const { dialog, body, actions, run } = sheet('Set up my Vault', 'Private storage');
+  const { dialog, body, actions, run } = sheet(
+    progress(hq).id ? 'Change personal storage' : 'Set up my Vault',
+    'Personal Vault'
+  );
+  dialog.classList.add('pv-setup');
   const form = node('form');
   form.id = 'pv-form';
   // Do not present the create fields until existing destinations are known.
@@ -204,12 +245,12 @@ export function setup(hq, onReady, preferred = '') {
   actions.append(
     confirm,
     button('Cancel', () => dialog.close()),
-    link('Manage Vaults', '/vault')
+    link('Manage Vaults', '/vaults')
   );
   body.append(
     node(
       'p',
-      'Private records stay encrypted on this computer. Choose a non-empty password and keep it safe. Ori cannot reset it. An encrypted export needs its own password and the original workspaces.'
+      'Confirming sets the default for new private work in this HQ. Nothing is moved. Keep the password safe: Ori cannot reset it. Back up with a separate export password and keep the original workspaces.'
     ),
     form
   );
@@ -259,9 +300,10 @@ export function setup(hq, onReady, preferred = '') {
     select.replaceChildren(new Option('Create a new Vault', ''));
     for (const item of items)
       select.add(new Option(item.name + (item.file_missing ? ' · missing' : ''), item.id));
-    const choice = preferred || progress(hq).id;
+    const choice = progress(hq).pendingVault || preferred || progress(hq).id;
     select.value = items.some(v => v.id === choice) ? choice : '';
-    if (!select.value && items.some(v => v.name.toLowerCase() === 'personal'))
+    if (!choice && items.length === 1) select.value = items[0].id;
+    else if (!choice && items.some(v => v.name.toLowerCase() === 'personal'))
       select.value = items.find(v => v.name.toLowerCase() === 'personal').id;
     form.hidden = false;
     await update();
@@ -286,6 +328,12 @@ export function setup(hq, onReady, preferred = '') {
           storage
         });
         id = vault.id;
+        items.push(vault);
+        // If verification is interrupted, resume the existing vault rather than creating twice.
+        remember(hq, { pendingVault: id });
+        select.add(new Option(vault.name, id));
+        select.value = id;
+        await update();
       } else {
         const targets = personalChoices(await catalog());
         if (!targets.some(v => v.id === id && !v.file_missing))
@@ -294,7 +342,7 @@ export function setup(hq, onReady, preferred = '') {
           await api('/api/vault/unlock', { vault_id: id, vault_password: pass });
       }
       const verified = await statusOf(id);
-      if (!verified.available || verified.locked || verified.vault_id !== id)
+      if (!verified.available || verified.locked !== false || verified.vault_id !== id)
         throw new Error('Vault is not unlocked. Refresh and try again.');
       selectVault(hq, id);
       dialog.close();

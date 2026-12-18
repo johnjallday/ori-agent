@@ -675,7 +675,7 @@ test('unsaved defaults outlive every redraw except a Save that went through', as
     homeProfileSampleRate: '',
     homeProfileBitDepth: '24'
   };
-  const draft = { tempo: '96', timeSignature: '3 4', sampleRate: '', bitDepth: '24' };
+  const draft = { tempo: '96', timeSignature: '3 4', bitDepth: '24' };
   const { panel } = panelWith([
     { status: 200, body: card(profile({ revision: 4 })) },
     { status: 400, body: { message: 'Invalid profile request' } },
@@ -706,6 +706,17 @@ test('unsaved defaults outlive every redraw except a Save that went through', as
     bare.panel.run('Saving…', 'detect', () => bare.panel.post('/detect'))
   );
   assert.equal(bare.panel.defaultsDraft, null);
+});
+
+test('a refresh keeps only edited defaults, never an untouched stale tempo', async () => {
+  const { panel } = panelWith([]);
+  panel.view = card(profile({ defaults: { tempo_bpm: 100 } }));
+  await withDefaultsFields({ homeProfileTempo: '100', homeProfileBitDepth: '24' }, () =>
+    panel.keepDefaultsDraft()
+  );
+  const next = card(profile({ defaults: { tempo_bpm: 120 } }));
+  assert.deepEqual(panel.defaultsDraft, { bitDepth: '24' });
+  assert.equal(defaultsView(next, { draft: panel.defaultsDraft }).tempo.value, '120');
 });
 
 // A row that was read is always under a consent; any other state says so
@@ -1009,8 +1020,13 @@ test('Review reads nothing until the dialog’s own button is pressed', async ()
   assert.equal(agreed.requests[1].body.review_id, 'r1');
   assert.equal(agreed.panel.lastStatus, 'Listed 1 template.');
   // Read again, under a consent already given, shows no second dialog.
+  const stale = panelWith([{ status: 200, body: { ...review, consented: false } }]);
+  stale.panel.view = listed;
+  stale.panel.confirmTemplatesRead = async () => false;
+  await stale.panel.readTemplates({ confirm: false });
+  assert.equal(stale.requests.length, 1);
   const again = panelWith([
-    { status: 200, body: review },
+    { status: 200, body: { ...review, consented: true } },
     { status: 200, body: listed }
   ]);
   again.panel.view = listed;

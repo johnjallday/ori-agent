@@ -70,7 +70,23 @@ func newTestHandler(t *testing.T, owners map[string]string) (*Handler, *fakeStor
 func serve(t *testing.T, h *Handler, method, target string, body string) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
 	mux := http.NewServeMux()
-	h.Register(mux)
+	// Exercise the retained engine, including the historical setup handlers
+	// used to build pre-retirement state. These are not production routes.
+	for _, prefix := range routePrefixes() {
+		h.registerUnder(mux, prefix)
+		base := "/api/workspaces/{workspaceID}/" + prefix
+		mux.HandleFunc("POST "+base+"/setup", h.ConfirmSetup)
+		mux.HandleFunc("GET "+base+"/workspace-offer", h.WorkspaceOffer)
+		mux.HandleFunc("GET "+base+"/setup-review", h.SetupReview)
+		mux.HandleFunc("POST "+base+"/setup-review", h.SetupReview)
+		mux.HandleFunc("POST "+base+"/prepare-review", h.PrepareReview)
+		mux.HandleFunc("POST "+base+"/stop-preparation", h.StopPreparation)
+		mux.HandleFunc("PATCH "+base+"/settings", h.UpdateSettings)
+		mux.HandleFunc("POST "+base+"/content-consent", h.GrantConsent)
+		mux.HandleFunc("POST "+base+"/connections", h.CreateConnection)
+		mux.HandleFunc("POST "+base+"/relink", h.Relink)
+		mux.HandleFunc("POST "+base+"/batches/{batchID}/suggestion", h.AskForSuggestion)
+	}
 	var reader *bytes.Reader
 	if body == "" {
 		reader = bytes.NewReader(nil)

@@ -10,12 +10,24 @@
   change handler exists; a choice made before that would be lost.
 -->
 {{define "name-workspace-modal"}}<div class="modal" id="nameWorkspaceModal" tabindex="-1" aria-labelledby="nameWorkspaceTitle" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><form class="modal-content">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><form class="modal-content">
     <div class="modal-header"><h2 class="modal-title h5" id="nameWorkspaceTitle">New Workspace</h2></div>
-    <div class="modal-body">
+    <div class="modal-body journey-spread">
+      <figure class="journey-lot">
+        <small>Home Map · Preview</small>
+        <div data-lot-art></div>
+        <figcaption data-lot-name></figcaption>
+        <span data-lot-detail></span>
+      </figure>
+      <div class="journey-fields">
       <label class="form-label" for="newWorkspaceName">Name</label>
       <input class="form-control" id="newWorkspaceName" maxlength="120" autocomplete="off" required>
-      <div id="newWorkspaceGoalField" class="mt-3">
+      <div class="mt-3" data-mission-field>
+        <label class="form-label" for="newWorkspaceMission">Goal <span class="form-text">· Optional</span></label>
+        <textarea class="form-control" id="newWorkspaceMission" rows="2" maxlength="300" autocomplete="off" placeholder="Release my first album this summer" aria-describedby="newMissionHelp"></textarea>
+        <p class="form-text mb-0" id="newMissionHelp">Saved in this workspace for you and its team. Nothing runs automatically.</p>
+      </div>
+      <div id="newWorkspaceGoalField" class="mt-3" hidden>
         <label class="form-label" for="newWorkspaceGoal">What would you like this workspace to help you do?</label>
         <textarea class="form-control" id="newWorkspaceGoal" rows="3" autocomplete="off" aria-describedby="newWorkspaceGoalHelp" placeholder="For example, help me track books I borrow and when they’re due."></textarea>
         <p class="form-text mb-0" id="newWorkspaceGoalHelp">Optional. Leave blank to choose an example later. Don’t include private records or sign-in details.</p>
@@ -35,15 +47,19 @@
         </details>
         <ul class="list-unstyled mb-0" data-pending-material aria-label="Selected items"></ul>
       </fieldset>
-      <p class="form-text mt-3 mb-0" id="newWorkspaceManagerHelp">Choose <strong>Create with manager</strong> to use your goal or pick an example. This adds one new manager using your default model. Nothing is built or scheduled without your review.</p>
+      <button class="journey-switch" data-design-switch type="button">Design a private app instead</button>
+      <p class="form-text mt-3 mb-0" id="newWorkspaceManagerHelp" hidden>Private app design adds one new manager using your default model. Nothing is built or scheduled without your review.</p>
       <p class="form-text mb-0" data-create-status role="status"></p>
+      <button type="button" class="modern-btn modern-btn-primary" data-retry-manager hidden>Retry hire</button>
       <a data-previous-workspace hidden>Open previous workspace</a>
       <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-review-request hidden>Review previous request</button>
+      </div>
     </div>
     <div class="modal-footer">
       <button class="modern-btn modern-btn-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
-      <button class="modern-btn modern-btn-primary" type="submit" data-create-plain disabled>Create</button>
-      <button class="modern-btn modern-btn-secondary" type="submit" data-create-manager aria-describedby="newWorkspaceManagerHelp" disabled>Create with manager</button>
+      <button class="modern-btn modern-btn-primary" type="submit" data-create-plain disabled>Create solo</button>
+      <button class="modern-btn modern-btn-secondary" type="submit" data-meet-manager disabled>Meet a manager</button>
+      <button class="modern-btn modern-btn-primary" type="submit" data-create-manager aria-describedby="newWorkspaceManagerHelp" hidden disabled>Create with manager</button>
     </div>
   </form></div>
 </div>
@@ -293,7 +309,7 @@
                home-workspace-cockpit.js from the SAME shared state Map, Tree,
                and Summary read — no extra fetch (FR111). -->
           <section id="cockpitTodayAttention" class="cockpit-today-section" aria-label="Needs attention"></section>
-          <section id="cockpitWorkspaceUpdates" class="cockpit-today-section" aria-label="Workspace messages and filing reviews" tabindex="-1" hidden></section>
+          <section id="cockpitWorkspaceUpdates" class="cockpit-today-section" aria-label="Workspace messages" tabindex="-1" hidden></section>
           <section id="cockpitTodayScheduled" class="cockpit-today-section" aria-label="Scheduled today"></section>
 
           <!-- Global plugin updates share this existing Updates destination.
@@ -441,17 +457,6 @@
                     <button type="button" class="quest-log-first-mission-skip" data-role="first-mission-skip" hidden>Do this later</button>
                   </div>
                 </div>
-              </section>
-              <section class="quest-log-expansion" data-role="filing-expansion" aria-labelledby="filingExpansionTitle" hidden>
-                <span class="quest-log-first-mission-kicker"><span class="quest-log-first-mission-signal" aria-hidden="true"></span> Optional expansion</span>
-                <h3 id="filingExpansionTitle" class="quest-log-first-mission-title" data-role="expansion-title"></h3>
-                <p class="quest-log-first-mission-why" data-role="expansion-detail"></p>
-                <p class="quest-log-expansion-price" data-role="expansion-price" role="status"></p>
-                <p class="quest-log-expansion-notice" data-role="expansion-notice" role="status" hidden></p>
-                <button type="button" class="quest-log-first-mission-action" data-role="expansion-action" hidden></button>
-                <ul class="quest-log-expansion-links" data-role="expansion-destinations" hidden></ul>
-                <a data-role="expansion-earn" hidden></a>
-                <a data-role="expansion-free" href="/?quest=show-folder">Show a folder for free</a>
               </section>
               <!-- One <section> per kind of quest that has one ("Things to try";
                    "This week" and "Milestones" once they hold a quest, FR17). -->

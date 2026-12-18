@@ -238,7 +238,10 @@ function choose() {
     root.append(recap);
   }
   const a = el('a', 'Create or unlock a Vault');
-  a.href = '/vault';
+  a.href = '/vaults#vault=' + encodeURIComponent(list.value);
+  list.addEventListener('change', () => {
+    a.href = '/vaults#vault=' + encodeURIComponent(list.value);
+  });
   a.target = '_blank';
   a.rel = 'noopener';
   const tools = row(a, button('Refresh Vaults', start));
@@ -1252,6 +1255,10 @@ if (!proof && window.BroadcastChannel) {
   locks.onmessage = event => {
     if (vault && event.data === vault) choose();
   };
+} else if (!proof) {
+  window.addEventListener('storage', event => {
+    if (vault && event.key === 'ori.vault.lock' && event.newValue === vault) choose();
+  });
 }
 window.setInterval(checkAccess, 3000);
 window.addEventListener('focus', checkAccess);

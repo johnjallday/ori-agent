@@ -13135,11 +13135,11 @@ test('parcels: the popover says Deliveries, marks what needs a look, and opens t
   h.cardsOpened[0].onPrimary({ parcel: { kind: 'task', workspace_id: 'ws-1', ref_id: 't9' } });
   assert.equal(h.window.location.href, '/workspaces/alpha?task=t9&result=1');
 
-  // A janitor scan opens its review; a brief opens the Daily Brief station in
+  // A retired scan does not navigate; a brief opens the Daily Brief station in
   // its HQ, which is where a brief is read. It never opens the assistant
   // drawer, even when one is on the page.
   h.cardsOpened[0].onPrimary({ parcel: { kind: 'file_janitor', workspace_id: 'ws-1' } });
-  assert.equal(h.window.location.href, '/workspaces/alpha?panel=file-janitor');
+  assert.equal(h.window.location.href, '/workspaces/alpha?task=t9&result=1');
   const opened = [];
   h.window.PersonalAssistantPanel = {
     open: (trigger, options) => opened.push(options) > 0

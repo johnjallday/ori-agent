@@ -56,10 +56,7 @@ func (c *recordingCompanions) RemoveCompanionAgent(_, agentInstanceID string) er
 
 func removalFixture(t *testing.T, resources ...workspace.CapabilityResource) (*Service, *recordingRuntime, *memStore) {
 	t.Helper()
-	registry, err := NewBuiltinRegistry()
-	if err != nil {
-		t.Fatalf("NewBuiltinRegistry: %v", err)
-	}
+	registry := installableFixture(t)
 	runtime := &recordingRuntime{
 		facts: RemovalFacts{
 			ManagedFolder: "Inbox",

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/agenthttp"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/pathselection"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
@@ -18,7 +17,7 @@ import (
 // folder", and is held as the same server-side selection that field issues, so
 // what the browser confirms with is a token and never the path.
 type assistantFolderPaths struct {
-	guards     filejanitor.RootGuards
+	guards     folderpath.RootGuards
 	selections *pathselection.Store
 	workspaces workspace.Store
 }
@@ -109,7 +108,7 @@ func (b *ServerBuilder) assistantFolderPaths() agenthttp.FolderPaths {
 	if b == nil || b.pathSelectionStore == nil {
 		return nil
 	}
-	guards := filejanitor.DefaultRootGuards()
+	guards := folderpath.DefaultRootGuards()
 	guards.WorkspaceRoot = resolveWorkspaceRoot(b.configManager)
 	return assistantFolderPaths{guards: guards, selections: b.pathSelectionStore, workspaces: b.workspaceStore}
 }

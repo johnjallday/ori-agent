@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accessLabel, backupLabel, checkIn } from './private-controls.js';
+import { accessLabel, backupLabel, checkIn, overview } from './private-controls.js';
+test('automatic email storage never fills an empty or unavailable personal slot', () => {
+  const mail = { id: 'email', auto_unlock: true, password_protected: true };
+  const personal = { id: 'work', password_protected: true };
+  assert.deepEqual(overview([mail]), { choices: [], item: undefined, email: [mail] });
+  assert.equal(overview([mail, personal]).item, personal);
+  assert.equal(overview([mail, personal], 'missing').item, undefined);
+  assert.equal(overview([mail, personal], 'email').item, undefined);
+});
 test('privacy never borrows the open status of another Vault', () => {
   const v = { id: 'A', password_protected: true };
   const status = { vault_id: 'B', available: true, locked: false };

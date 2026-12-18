@@ -8,6 +8,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -23,15 +24,15 @@ func TestInboxPlan_LinesInTheCardsOrderWithNoModelAndNoDownload(t *testing.T) {
 		}
 	}
 	want := []string{
-		"agents: Hire File Curator",
+		"agents: Hire Downloads Manager",
 		"workspace: A workspace named Downloads",
 		"folder: Linked where it is",
-		"task: Review Filing on the workspace Map",
+		"task: No first ticket",
 	}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("lines =\n%s", strings.Join(lines, "\n"))
 	}
-	if got := plan.Lines[2].Detail; !plan.Intent.Inbox.HireOnly || plan.Monitoring != nil || got != "The workspace links to this folder. Hiring does not grant Filing access." {
+	if got := plan.Lines[2].Detail; !plan.Intent.Inbox.HireOnly || plan.Monitoring != nil || got != "The workspace links to this folder where it is." {
 		t.Errorf("folder disclosure = %q", got)
 	}
 	intent := plan.Intent
@@ -48,11 +49,11 @@ func TestInboxPlan_LinesInTheCardsOrderWithNoModelAndNoDownload(t *testing.T) {
 		visual.Entity == nil || visual.Entity.Name != "Downloads" || visual.Entity.Operation != "create" {
 		t.Fatalf("visual = %+v model=%+v", visual, visual.Model)
 	}
-	if plan.Hire == nil || plan.Hire.Mode != personalassistant.FolderHireCreate || plan.Hire.AgentName != "File Curator" ||
-		plan.Hire.RoleLabel != "specialist" || plan.Hire.Model != "gpt-5" {
+	if plan.Hire == nil || plan.Hire.Mode != personalassistant.FolderHireCreate || plan.Hire.AgentName != "Downloads Manager" ||
+		plan.Hire.RoleLabel != "workspace manager" || plan.Hire.Model != "gpt-5" {
 		t.Fatalf("hire = %+v", plan.Hire)
 	}
-	if !strings.HasPrefix(plan.BriefDefault, "Prepare reviewable filing batches") {
+	if !strings.HasPrefix(plan.BriefDefault, "Help me keep track") {
 		t.Fatalf("brief default = %q", plan.BriefDefault)
 	}
 	if again := f.plan(t); again.Digest != plan.Digest || len(plan.Digest) != 64 {
@@ -66,19 +67,19 @@ func TestInboxPlan_LinesInTheCardsOrderWithNoModelAndNoDownload(t *testing.T) {
 	}
 }
 
-func TestInboxPlan_ASavedFileCuratorIsAssignedNeverMadeTwice(t *testing.T) {
+func TestInboxPlan_ASavedManagerIsAssignedNeverMadeTwice(t *testing.T) {
 	f := newInboxFixture(t, "reuse")
 	plan := f.plan(t)
-	if plan.Lines[0].Name != "Assign File Curator" || plan.Hire.Mode != personalassistant.FolderHireBind || plan.Hire.Model != "gpt-5-mini" {
+	if plan.Lines[0].Name != "Assign Downloads Manager" || plan.Hire.Mode != personalassistant.FolderHireBind || plan.Hire.Model != "gpt-5-mini" {
 		t.Fatalf("line %q, hire %+v", plan.Lines[0].Name, plan.Hire)
 	}
 	if plan.Intent.Inbox.Agent.Action != "reuse" {
 		t.Fatalf("agent action = %q", plan.Intent.Inbox.Agent.Action)
 	}
-	// The roster and the strict plan must agree, or there is no plan.
-	f.team.roster.Action = "create"
+	// A failed plan is not a reason to fall back to a different agent.
+	f.team.planErr = errors.New("roster unavailable")
 	if _, err := f.host.Plan(t.Context(), personalassistant.FolderSetupRequest{UserID: "local", Offer: f.offer}); err == nil {
-		t.Fatal("a roster that disagrees with the reviewed team must not be planned")
+		t.Fatal("a failed manager review must not be planned")
 	}
 }
 
@@ -97,7 +98,7 @@ func TestInboxPlan_ATakenNameGetsTheNextFreeOne(t *testing.T) {
 func TestInboxPlan_AFolderAlreadyTidiedOrRefusedIsSaidBeforeAnyWrite(t *testing.T) {
 	f := newInboxFixture(t, "create")
 	request := personalassistant.FolderSetupRequest{UserID: "local", Offer: f.offer, Path: f.path}
-	other := &workspace.Workspace{ID: "ws-old", Name: "Old Downloads", FolderSlug: "old-downloads"}
+	other := &workspace.Workspace{ID: "ws-old", OwnerUserID: "local", Name: "Old Downloads", FolderSlug: "old-downloads"}
 	f.world.workspaces[other.ID] = other
 	f.janitor.owner = &filejanitor.RootOwner{WorkspaceID: other.ID, WorkspaceName: other.Name}
 	_, err := f.host.Plan(context.Background(), request)
@@ -108,11 +109,11 @@ func TestInboxPlan_AFolderAlreadyTidiedOrRefusedIsSaidBeforeAnyWrite(t *testing.
 	if !errors.As(err, &refusal) || refusal.SetupPreviewReason() != "folder_tidied" {
 		t.Fatalf("tidied folder => %v", err)
 	}
-	if _, name, route := refusal.SetupRefusal(); name != "Old Downloads" || route != "/workspaces/old-downloads?panel=file-janitor" {
+	if _, name, route := refusal.SetupRefusal(); name != "Old Downloads" || route != "/workspaces/old-downloads" {
 		t.Fatalf("owner = %q %q", name, route)
 	}
 	f.janitor.owner = nil
-	f.janitor.reviewErr = &filejanitor.SetupError{Code: filejanitor.CodeInvalidPath, Message: "Ori's own workspaces folder cannot be tidied."}
+	f.janitor.reviewErr = &folderpath.RootError{Code: folderpath.CodeInvalidPath, Message: "Ori's own workspaces folder cannot be tidied."}
 	_, err = f.host.Plan(context.Background(), request)
 	if !errors.As(err, &refusal) || refusal.SetupPreviewReason() != "root_refused" {
 		t.Fatalf("refused root => %v", err)

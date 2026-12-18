@@ -153,8 +153,18 @@ func (h *Handler) LookAround(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var body struct {
+		Review string `json:"review"`
+	}
+	if r.ContentLength != 0 && !decode(w, r, &body) {
+		return
+	}
 	k := key(r)
-	started, err := h.service.StartLinked(r.Context(), userID, k.WorkspaceID, k.Link)
+	started, err := h.service.StartReviewedLink(userID, k.WorkspaceID, k.Link, body.Review)
+	if errors.Is(err, folderagent.ErrLinkUnverified) {
+		fail(w, http.StatusConflict, "The folder or manager changed. Reload and review the first look again.")
+		return
+	}
 	if err != nil {
 		writeError(w, err)
 		return

@@ -32,8 +32,9 @@ type HomeDisplayWordChange struct {
 // HomeUpgradeChange is what an accepted newer release of one Home declaration
 // changes for a Home that already exists.
 type HomeUpgradeChange struct {
-	AddsExperience bool
-	DisplayWords   []HomeDisplayWordChange
+	AddsExperience      bool
+	AddsStudioQuestions bool
+	DisplayWords        []HomeDisplayWordChange
 	// AddedDefaultHomeName is shown in the review, never written to a workspace.
 	AddedDefaultHomeName string
 	// RolePrompts are the roles whose system prompt changed, in declaration order.
@@ -132,7 +133,8 @@ func tagKindsExtension(current, next ProjectCardField) (*HomeTagKindsChange, boo
 //   - additive creation default: a suggestion for future groups, not a change
 //     to the station name or the name of any workspace;
 //   - additive profile: the newer release adds a `home_profile` section and
-//     the installed one has none;
+//     the installed one has none, or supplies the first studio questions
+//     without changing any of the profile rows;
 //   - additive project-card words: the newer release adds a `project_card`
 //     section and the installed one has none (PRD #792 FR10);
 //   - additive sheet: the newer release adds a `project_sheet` section and the
@@ -228,6 +230,14 @@ func AcceptedHomeChange(current, next AssistantProgramHome, allowDisplayWords bo
 	if current.DefaultHomeName == "" && next.DefaultHomeName != "" {
 		change.AddedDefaultHomeName = next.DefaultHomeName
 		next.DefaultHomeName = ""
+	}
+	if p := next.HomeProfile; p != nil && p.StudioQuestions != nil && (current.HomeProfile == nil || current.HomeProfile.StudioQuestions == nil) {
+		if !p.StudioQuestions.valid() || len(p.Fields) != HomeProfileMaxFields {
+			return HomeUpgradeChange{}, ErrHomeUpgradeNotGuidanceOnly
+		}
+		change.AddsStudioQuestions = true
+		next.HomeProfile = p.Clone()
+		next.HomeProfile.StudioQuestions = nil
 	}
 	if current.HomeProfile == nil && next.HomeProfile != nil {
 		change.AddsHomeProfile, change.HomeProfileTitle = true, next.HomeProfile.Title

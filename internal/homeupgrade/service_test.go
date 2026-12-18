@@ -187,6 +187,11 @@ func newRecoveryHarness(t *testing.T) *harness {
 
 func harnessWithDB(t *testing.T, db *database.DB) *harness {
 	t.Helper()
+	return harnessWithProfile(t, db, nil)
+}
+
+func harnessWithProfile(t *testing.T, db *database.DB, profile *projecttemplates.HomeProfileDeclaration) *harness {
+	t.Helper()
 	folders, err := workspace.NewFileStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -197,6 +202,12 @@ func harnessWithDB(t *testing.T, db *database.DB) *harness {
 
 	oldSurfaces := homeSurfaces(t, "0.1.0", oldPortfolio, oldSample, "Music Portfolio Manager")
 	nextSurfaces := homeSurfaces(t, "0.1.1", newPortfolio, newSample, "Music Portfolio Manager")
+	if profile != nil {
+		for _, surface := range []*plugin.SurfaceContribution{oldSurfaces, nextSurfaces} {
+			surface.AssistantProgramHomes[0].HomeProfile = profile.Clone()
+			surface.RequiresHostFeatures = append(surface.RequiresHostFeatures, plugin.HostFeatureHomeProfileV1)
+		}
+	}
 	installed := plugin.InstalledPlugin{Name: testPlugin, Version: "0.1.0", Enabled: true, ContentGeneration: 1,
 		ComponentFingerprint: strings.Repeat("a", 64), WorkspaceSurfaces: oldSurfaces, Skills: []string{"music-project-management"}}
 	next := installed

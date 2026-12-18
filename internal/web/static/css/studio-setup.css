@@ -1,0 +1,180 @@
+[data-studio-setup] {
+  color: var(--accent-text);
+  font-weight: 650;
+}
+.ws-cmd [data-studio-overview]:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem 1.5rem;
+  padding: 1rem 1.25rem;
+  background: var(--ws-panel);
+  border: 1px solid var(--ws-line);
+  border-inline-start: 4px solid var(--ws-faction);
+  border-radius: 0.75rem;
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+}
+.ws-cmd [data-studio-overview] div {
+  flex: 1 1 20rem;
+}
+.ws-cmd [data-studio-overview] p {
+  margin: 0.25rem 0 0;
+  color: var(--ws-ink-dim);
+  line-height: 1.45;
+}
+.ws-cmd [data-studio-overview] button {
+  background: var(--ws-faction);
+  color: var(--ws-bg);
+  min-height: 2.75rem;
+}
+.ws-cmd [data-studio-overview] [data-studio-edit] {
+  background: transparent;
+  color: var(--ws-faction);
+  border-color: var(--ws-line-bright);
+}
+.studio-interview {
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  width: min(36rem, calc(100vw - 1.5rem));
+  max-height: 92dvh;
+  margin: auto;
+  padding: clamp(1rem, 4vw, 2rem);
+  border: 1px solid var(--border-color);
+  border-radius: 1rem;
+  box-shadow: 0 24px 90px #0003;
+  overflow-wrap: anywhere;
+}
+.studio-interview::backdrop {
+  background: rgb(12 20 28 / 55%);
+}
+.studio-interview small {
+  font: 600 0.75rem/1.5 var(--font-mono, monospace);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.studio-interview progress {
+  display: block;
+  margin: 0.75rem 0 1.5rem;
+  width: 100%;
+  height: 0.4rem;
+  accent-color: var(--primary-color);
+}
+.studio-interview h2 {
+  font-size: clamp(1.25rem, 4vw, 1.6rem);
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  outline: none;
+}
+.studio-interview p,
+.studio-summary {
+  color: var(--text-secondary);
+  line-height: 1.5;
+  font-size: 0.94rem;
+}
+.studio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+.studio-field {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.studio-field :is(input, select) {
+  margin-top: 0.3rem;
+  width: 100%;
+  color: var(--text-primary);
+  background-color: var(--bg-secondary);
+}
+.studio-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  cursor: pointer;
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  background: var(--bg-secondary);
+}
+.studio-choice:has([name="studio-main-daw"]) span {
+  flex-shrink: 0;
+}
+.studio-choice:has(:checked) {
+  border-color: var(--accent-text);
+  background: var(--primary-color-light);
+}
+.studio-choice em {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+  color: var(--accent-text);
+  font-size: 0.76rem;
+  font-style: normal;
+}
+.studio-picks,
+.studio-answer {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.studio-answer > button {
+  justify-self: start;
+}
+.studio-folder-links,
+.studio-interview .assistant-program-dialog-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.studio-folder-links {
+  align-items: center;
+  font-size: 0.88rem;
+}
+.studio-answer > p,
+.studio-answer > .studio-note {
+  margin: 0;
+}
+.studio-choice input {
+  accent-color: var(--primary-color);
+}
+.studio-interview .studio-message:not(:empty) {
+  margin-top: 0.75rem;
+  color: var(--danger-text, var(--text-primary));
+  font-weight: 600;
+}
+.studio-interview .studio-note {
+  margin-top: 1.25rem;
+  font-size: 0.82rem;
+}
+.studio-summary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border-color);
+  overflow-wrap: anywhere;
+}
+.studio-summary button {
+  flex: none;
+  white-space: nowrap;
+}
+.studio-summary strong {
+  color: var(--text-primary);
+}
+.studio-summary .studio-note {
+  margin: 0.75rem 0;
+}
+.studio-interview footer {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+}

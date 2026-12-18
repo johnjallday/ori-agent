@@ -227,10 +227,10 @@ export function renderWorkspaceUpdateSection(page, read) {
     current.state === 'unavailable'
       ? 'Workspace updates are unavailable. Previous results may be out of date.'
       : busy
-        ? 'Checking workspace messages and filing reviews…'
+        ? 'Checking workspace messages…'
         : shown.length
-          ? 'Messages and filing decisions are separate. Nothing moves without your approval.'
-          : 'No pending workspace messages or filing reviews in this page.';
+          ? 'Open a workspace to read its messages.'
+          : 'No pending workspace messages on this page.';
   const list = shown
     .map(
       row =>
@@ -238,7 +238,7 @@ export function renderWorkspaceUpdateSection(page, read) {
     )
     .join('');
   return (
-    `<h3>Workspace messages &amp; filing</h3><p class="cockpit-workspace-update-status">${escape(status)}</p>` +
+    `<h3>Workspace messages</h3><p class="cockpit-workspace-update-status">${escape(status)}</p>` +
     (list ? `<ul class="cockpit-workspace-update-list">${list}</ul>` : '') +
     `<p class="cockpit-workspace-update-coverage">${current.ids?.length || 0} ${current.ids?.length === 1 ? 'workspace' : 'workspaces'} in this page.${current.hasMore ? ' More workspaces have not been checked yet.' : current.after ? ' End of the workspace list. Earlier pages may still have updates.' : ''}</p>` +
     '<div class="cockpit-workspace-update-controls">' +

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/fileparser"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -100,7 +101,7 @@ func (s *Service) stationReadScope(ctx context.Context, owner, id, batch string,
 	out.scope = scope
 	if s.stationRead.protected != nil {
 		for _, p := range s.stationRead.protected() {
-			if RootsOverlap(scope.root.Path, cleanGuard(p)) {
+			if RootsOverlap(scope.root.Path, folderpath.CleanGuard(p)) {
 				return out, ErrReviewUnavailable
 			}
 		}

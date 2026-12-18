@@ -94,7 +94,22 @@ func testWorkspace() *workspace.Workspace {
 
 func newTestService(t *testing.T, store WorkspaceStore) *Service {
 	t.Helper()
-	return NewService(mustBuiltinRegistry(t), store)
+	return NewService(installableFixture(t), store)
+}
+
+// Use the legacy definition to exercise generic lifecycle behavior without
+// changing the production allowlist. See TestManagementOnlyFiling for that policy.
+func installableFixture(t *testing.T) *Registry {
+	t.Helper()
+	defs := BuiltinDefinitions()
+	for i := range defs {
+		defs[i].ManagementOnly = false
+	}
+	r, err := NewRegistry(defs...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 type noOpPluginComponents struct{}
@@ -128,7 +143,7 @@ func TestService_PluginInstallPersistsOnlyInertOwnerProvenance(t *testing.T) {
 	}
 }
 
-func TestService_CatalogListsFileJanitorAsAvailableAndNotInstalled(t *testing.T) {
+func TestService_CatalogListsInstallableFixtureBeforeInstall(t *testing.T) {
 	svc := newTestService(t, newMemStore(testWorkspace()))
 
 	items, err := svc.Catalog("ws-1")

@@ -597,6 +597,31 @@ func TestWorkspaceBuildPreparation_LaterRevocationOrLifecycleChangeStopsReplay(t
 	}
 }
 
+func TestRetiredAcceptedBuildReleasesSlotWithoutReplayingCreation(t *testing.T) {
+	legacy := newBuildPreparationFixture(t)
+	request := legacy.review(t)
+	store := &failBuildCreationStore{HybridStore: legacy.h.store}
+	legacy.h.store = store
+	if response := legacy.call("janitor-prepare", request); response.Code < 400 {
+		t.Fatal("expected interrupted creation")
+	}
+	old, _ := legacy.builds.Read(t.Context(), "local")
+	claim := old.Open().Preparation
+	if claim == nil {
+		t.Fatal("no accepted identity")
+	}
+	current := newBuildFixture(t, true)
+	current.store.doc = old
+	fresh := current.start(t)
+	archived := current.store.doc.Session(legacy.build.ID)
+	if fresh.ID == legacy.build.ID || archived.Status != personalassistant.WorkspaceBuildAbandoned || archived.Preparation == nil || archived.Preparation.WorkspaceID != claim.WorkspaceID || archived.Draft.Mission != legacy.build.Draft.Mission {
+		t.Fatal("lost the interrupted receipt, draft or build slot")
+	}
+	if code, _ := current.do(t, http.MethodPost, "/api/workspaces/build-sessions/"+legacy.build.ID+"/janitor-prepare", request); code != http.StatusGone || store.calls != 1 {
+		t.Fatalf("replay: %d, calls %d", code, store.calls)
+	}
+}
+
 func TestWorkspaceBuildPreparation_DeferRetainsUncertainIdentityWithoutRetryingCreation(t *testing.T) {
 	f := newBuildPreparationFixture(t)
 	request := f.review(t)
@@ -696,13 +721,13 @@ func TestWorkspaceBuildPreparation_SeedBoundaryRefusesLateEffectiveConfiguration
 
 func TestWorkspaceBuildPreparation_ModelPromptNamesTheHostReviewNotPermission(t *testing.T) {
 	prompt := buildSystemPrompt(buildPromptInput{Session: &personalassistant.WorkspaceBuildSession{}})
-	for _, required := range []string{"Ready to create", "automatically prepares the current permission review", "Create & scan folder", "never supplies consent"} {
+	for _, required := range []string{"Ready to create", "Linking a folder", "never supplies consent"} {
 		if !strings.Contains(prompt, required) {
 			t.Fatalf("missing reviewed-create copy %q", required)
 		}
 	}
-	if strings.Contains(prompt, "on the left") {
-		t.Fatal("layout-dependent direction survived")
+	if strings.Contains(prompt, "on the left") || strings.Contains(prompt, "Create & scan folder") || strings.Contains(prompt, "Filing") {
+		t.Fatal("obsolete creation direction survived")
 	}
 }
 

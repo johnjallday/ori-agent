@@ -76,6 +76,7 @@ func TestFields_SparseReviewedPatchKeepsUnmentionedMetadataAcrossRestart(t *test
 }
 
 func TestFields_MoreThan32ReviewedEditsAndStaleReview(t *testing.T) {
+	t.Parallel()
 	r, scope, _, _, root := connectedMusicRoot(t)
 	baseScan := reviewedRootScan(t, r, scope, root, "base-for-forty-fields")
 	if baseScan.Status != "complete" {

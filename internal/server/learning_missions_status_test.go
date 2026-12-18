@@ -28,6 +28,7 @@ func (s *statusOnlyRuns) OutcomeMetadata(ctx context.Context, workspace, run str
 }
 
 func TestLearningMissionsStatusUsesOnlyMetadataAndRedactsDeletedPinnedSources(t *testing.T) {
+	t.Parallel()
 	source, i, db := learningSourceFixture(t)
 	proof, err := source.Result(t.Context(), "local", i)
 	if err != nil {
@@ -66,6 +67,7 @@ func TestLearningMissionsStatusUsesOnlyMetadataAndRedactsDeletedPinnedSources(t 
 }
 
 func TestLearningMissionsLineageStatusReadsNoNotesOriginalInputOrResultBodies(t *testing.T) {
+	t.Parallel()
 	source, i, db := learningSourceFixture(t)
 	proof, err := source.Result(t.Context(), "local", i)
 	if err != nil {
@@ -112,6 +114,7 @@ func TestLearningMissionsLineageStatusReadsNoNotesOriginalInputOrResultBodies(t 
 }
 
 func TestLearningMissionsPinnedSourceLifecycleMetadataFailsClosed(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"ticket_deleted", "owner_changed", "registration_deleted", "run_deleted", "artifact_replaced", "ambiguous_artifacts", "empty_artifact", "run_failed", "wrong_ticket", "executor_changed"} {
 		t.Run(change, func(t *testing.T) {
 			source, i, db := learningSourceFixture(t)
@@ -155,6 +158,7 @@ func TestLearningMissionsPinnedSourceLifecycleMetadataFailsClosed(t *testing.T) 
 }
 
 func TestLearningMissionsMetadataIgnoresLatestPointersMovedSlugAndUnavailableAssignment(t *testing.T) {
+	t.Parallel()
 	source, i, _ := learningSourceFixture(t)
 	if err := source.workspaces.Update(i.Definition.WorkspaceID, func(ws *workspace.Workspace) error {
 		ws.FolderSlug = "moved-practice"
@@ -180,6 +184,7 @@ func TestLearningMissionsMetadataIgnoresLatestPointersMovedSlugAndUnavailableAss
 }
 
 func TestLearningMissionsUnavailableExecutorDoesNotRevokeOwnedPastEvidence(t *testing.T) {
+	t.Parallel()
 	source, i, _ := learningSourceFixture(t)
 	source.recipeAvailable = func() bool { return false }
 	if _, err := source.Candidate(t.Context(), "local", i.Definition.WorkspaceID); !errors.Is(err, learningmissions.ErrUnavailable) {

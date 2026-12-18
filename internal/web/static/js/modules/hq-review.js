@@ -48,10 +48,11 @@ export async function readReview(hq, mode = '') {
   if (!response.ok) throw new Error('Review unavailable');
   const data = await response.json();
   if (data.hq !== hq || !Array.isArray(data.rows)) throw new Error('Review changed');
+  data.rows = data.rows.filter(row => row.kind !== 'filing');
   if (mode === 'waiting') data.rows = data.rows.filter(row => row.waiting);
   if (mode === 'cleanup') {
     const desktop = data.rows.find(row => row.kind === 'desktop');
-    data.rows = data.rows.filter(row => row.kind === 'filing');
+    data.rows = [];
     if (desktop) {
       const view = await readDesktop(desktop.workspace, desktop.id);
       if (['Unavailable', 'Check incomplete'].includes(view.status)) data.partial = true;
@@ -262,7 +263,6 @@ export function startReview({ hq, mode = '', selected, current, trigger, refresh
       const labels = {
         ticket: row.waiting ? 'Answer' : 'Open ticket',
         follow_up: 'Open follow-up',
-        filing: 'Open filing review',
         desktop: 'Preview screenshots',
         schedule: 'Open schedule'
       };
@@ -355,7 +355,7 @@ export function startReview({ hq, mode = '', selected, current, trigger, refresh
     button('Stop', stop);
     actions.firstChild.focus();
   }
-  async function next(target, feedback, returning) {
+  async function next(target, feedback) {
     status.textContent = 'Checking decisions…';
     heading.textContent = notice.textContent = '';
     actions.replaceChildren();
@@ -370,12 +370,6 @@ export function startReview({ hq, mode = '', selected, current, trigger, refresh
         : rows[0];
       if (target && !row)
         return message('This decision changed or its source is unavailable.', true);
-      if (
-        returning?.kind === 'filing' &&
-        !data.rows.some(item => item.key === returning.key) &&
-        data.partial
-      )
-        return message('Filing source unavailable.', true);
       if (!row) {
         if (data.partial)
           return message('Some sources unavailable. No more verified decisions.', true);

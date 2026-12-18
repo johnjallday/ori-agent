@@ -162,6 +162,7 @@
   <link href="/css/cozy-character.css" rel="stylesheet">
   <link href="/css/ori-guide.css" rel="stylesheet">
   <link href="/css/workspace-design.css" rel="stylesheet">
+  <link href="/css/workspace-journey.css" rel="stylesheet">
   <link href="/css/folder-setup-visual.css" rel="stylesheet">
   <link href="/css/plugin-setup-wizard.css" rel="stylesheet">
   <link href="/css/assisted-workspace-placement.css" rel="stylesheet">
@@ -175,7 +176,6 @@
   <link href="/css/daily-brief.css" rel="stylesheet">
   <!-- The Notes station's inventory over the Personal HQ map. -->
   <link href="/css/hq-note-inventory.css" rel="stylesheet">
-  <link href="/css/assistant-led-setup.css" rel="stylesheet">
   <!--
     Ori Guide scripts load from the shared head so every page that renders the
     navbar also gets the controller. Coachmarks load first: the controller
@@ -220,7 +220,6 @@
   <!-- Operate Ori: the Watch control and tab-scoped delivery. It requests
        nothing until this tab is following an operation. -->
   <script type="module" src="/js/modules/personal-assistant-operations.js"></script>
-  <script type="module" src="/js/modules/assistant-led-setup.js"></script>
   <!-- Every link to /profile#personalHQInterview opens the interview wizard in
        place. The launcher fetches nothing until one is clicked. -->
   <script type="module" src="/js/modules/personal-assistant-interview-launcher.js"></script>
@@ -231,6 +230,7 @@
   <link href="/css/email-needs-you.css" rel="stylesheet">
   {{if eq .CurrentPage "templates"}}<link href="/css/templates.css" rel="stylesheet">{{end}}
   {{if eq .CurrentPage "vault"}}<link href="/css/vault-page.css" rel="stylesheet">{{end}}
+  <link href="/css/vault-design.css" rel="stylesheet">
   {{if eq .CurrentPage "plugins"}}<link href="/css/plugins.css" rel="stylesheet">{{end}}
   {{if eq .CurrentPage "action-center"}}<link href="/css/action-center.css" rel="stylesheet">{{end}}
   <link href="/css/notes-setup-wizard.css" rel="stylesheet">

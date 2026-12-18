@@ -10,11 +10,17 @@ import "context"
 func (s *FolderDigestService) RecordInboxPlacementOutcome(ctx context.Context, owner string, build WorkspaceBuildSession, outcome FolderOutcome) error {
 	source, claim := build.PlacementSource, build.Preparation
 	if s == nil || s.store == nil || source == nil || source.validate() != nil || source.Target.UserID != owner ||
-		claim == nil || claim.Validate() != nil || outcome.WorkspaceID != claim.WorkspaceID || outcome.Kind != FolderChoiceProject ||
+		outcome.WorkspaceID == "" || outcome.Kind != FolderChoiceProject ||
 		outcome.Parent != nil || outcome.HomeRoute != "" || outcome.Remembered || outcome.Existing || outcome.FirstTaskID != "" {
 		return ErrFolderWorkspaceRefused
 	}
-	if claim.InboxHireOnly {
+	if ref := build.ManagerCreation; ref != nil {
+		if claim != nil || build.Status != WorkspaceBuildCreated || ref.WorkspaceID != build.CreatedWorkspaceID || ref.WorkspaceID != outcome.WorkspaceID || outcome.Blueprint != "" || outcome.FirstLook != nil {
+			return ErrFolderWorkspaceRefused
+		}
+	} else if claim == nil || claim.Validate() != nil || outcome.WorkspaceID != claim.WorkspaceID {
+		return ErrFolderWorkspaceRefused
+	} else if claim.InboxHireOnly {
 		if outcome.Blueprint != "" || outcome.FirstLook != nil {
 			return ErrFolderWorkspaceRefused
 		}
@@ -40,7 +46,7 @@ func (s *FolderDigestService) RecordInboxPlacementOutcome(ctx context.Context, o
 	// A receipt is historical; do not rewrite it or produce another message on
 	// repeated reads, including after a rename or a later filing decision.
 	if prior.Status == FolderOfferResolved && prior.Outcome != nil {
-		if prior.Outcome.WorkspaceID != claim.WorkspaceID {
+		if prior.Outcome.WorkspaceID != outcome.WorkspaceID {
 			return ErrFolderWorkspaceRefused
 		}
 		return nil
@@ -52,7 +58,7 @@ func (s *FolderDigestService) RecordInboxPlacementOutcome(ctx context.Context, o
 			return ErrFolderWorkspaceRefused
 		}
 		if current.Outcome != nil {
-			if current.Status != FolderOfferResolved || current.Outcome.WorkspaceID != claim.WorkspaceID {
+			if current.Status != FolderOfferResolved || current.Outcome.WorkspaceID != outcome.WorkspaceID {
 				return ErrFolderWorkspaceRefused
 			}
 			return nil

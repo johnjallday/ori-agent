@@ -53,10 +53,12 @@ test('a Manager hired after linking Documents opens the Library and the original
     await input.fill(documents);
     await input.press('Enter');
     await expect(d.getByLabel('Name', { exact: true })).toHaveValue('Documents');
-    await d.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(page).toHaveURL(/\/workspaces\/documents$/);
+    await d.getByRole('button', { name: 'Create solo', exact: true }).click();
+    await expect(page).toHaveURL(/\/workspaces\/documents(?:\?|$)/);
+    await expect(page.locator('.journey-welcome')).toBeVisible();
+    await page.locator('[data-cmd-view-mode="map"]').click();
     const roster = page.locator('.ws-cmd-map-empty.is-agent-empty');
-    await expect(roster).toContainText('Documents is linked.');
+    await expect(roster).not.toContainText('look around');
     await expect(library).toHaveCount(0);
     await roster.getByRole('button', { name: 'Hire a manager' }).click();
     const modal = page.locator('#addAgentModal');
@@ -65,8 +67,14 @@ test('a Manager hired after linking Documents opens the Library and the original
       r => r.url().endsWith('/roles/manager') && r.request().method() === 'PUT'
     );
     await modal.locator('#createAgentBtn').click();
-    expect((await (await hired).json()).looks_started).toBe(1);
+    expect((await (await hired).json()).looks_started).toBe(0);
     await expect(modal).toBeHidden();
+    await page.locator('[data-cmd-view-mode="details"]').click();
+    const welcome = page.locator('.journey-welcome');
+    await expect(welcome).toContainText('model provider');
+    await welcome.getByText('Allow first look').click();
+    await expect(welcome.getByText('Allow first look')).toBeHidden();
+    await page.locator('[data-cmd-view-mode="map"]').click();
   }
   const id = await page.locator('body').getAttribute('data-workspace-id');
   const reports = async () =>

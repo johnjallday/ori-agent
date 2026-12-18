@@ -275,6 +275,7 @@ func (h *emailOpsQuestHarness) link(projection *setupjourney.JourneyProjection, 
 // makes the quest ready, replays without re-linking, and leaves no secret in
 // any journey table.
 func TestEmailOpsQuestReviewedLinkReachesReadyWithoutPersistingSecrets(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newEmailOpsQuestHarness(t, connectedWithGmail(connections.HealthHealthy))
 
@@ -353,6 +354,7 @@ func TestEmailOpsQuestReviewedLinkReachesReadyWithoutPersistingSecrets(t *testin
 // described. A connection change or a link made through the workspace's own
 // CTA in between makes the review stale, and a CTA link completes the step.
 func TestEmailOpsQuestStaleReviewsAndConcurrentWorkspaceLinks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newEmailOpsQuestHarness(t, connectedWithGmail(connections.HealthHealthy))
 	start, err := h.service.Read(ctx, "local", "")
@@ -402,6 +404,7 @@ func TestEmailOpsQuestStaleReviewsAndConcurrentWorkspaceLinks(t *testing.T) {
 // FR 33: an interrupted commit reconciles to already_current from the owner
 // read instead of re-linking.
 func TestEmailOpsQuestInterruptedLinkReconcilesWithoutRelinking(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newEmailOpsQuestHarness(t, connectedWithGmail(connections.HealthHealthy))
 	start, err := h.service.Read(ctx, "local", "")
@@ -452,6 +455,7 @@ func (l linkThenFail) LinkWorkspaceMailbox(ctx context.Context, userID, workspac
 // FR 38, success metric 2: the quest is ready exactly when the workspace email
 // status says setup is ready, for every readiness verdict.
 func TestEmailOpsQuestReadyMatchesWorkspaceEmailStatus(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	notEnabled := connectedWithGmail(connections.HealthHealthy)
 	notEnabled.Grants = nil

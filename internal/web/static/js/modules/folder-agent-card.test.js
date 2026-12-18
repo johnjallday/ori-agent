@@ -141,6 +141,7 @@ test('moving between saved Documents views uses both revisions and still opens t
       .find(x => x.textContent === label)
       .listeners.click();
   await click('Read documents and suggest groups');
+  assert.ok(!section.all().some(node => node.textContent === 'Check selected files'));
   await click('Move to view: Contracts');
   await click('Open original');
   assert.deepEqual(calls, [
@@ -3818,11 +3819,7 @@ test('a stale Documents look promises no look that would not refresh it', () => 
   );
   const card = renderFolderAgentReport(view, stubDocument());
   const notes = card.querySelectorAll('.folder-agent-card__note').map(n => n.textContent);
-  assert.ok(
-    notes.includes(
-      'The folder has changed since this look, so filing suggestions are not offered from it.'
-    )
-  );
+  assert.doesNotMatch(notes.join(' '), /filing/i);
   assert.ok(!notes.some(note => /Look again/.test(note)));
 });
 
@@ -6942,19 +6939,16 @@ test('a finished run keeps the group as what was built: its tiles light up in tu
   );
 });
 
-test('completed filing setup names the remaining permission, then returns to set up', () => {
+test('old setup no longer solicits a grant', () => {
   const raw = reported({ state: 'set_up', filing_permission_required: true });
-  assert.equal(
-    folderAgentReportView(raw).title,
-    'Ori Music Demo Manager is hired. One step left: allow filing.'
-  );
+  assert.equal(folderAgentReportView(raw).title, 'Ori Music Demo is set up');
   assert.equal(
     folderAgentReportView({ ...raw, filing_permission_required: false }).title,
     'Ori Music Demo is set up'
   );
 });
 
-test('a saved-grant transition refreshes the completed banner without polling', async () => {
+test('manager reports no longer subscribe to old grant transitions', async () => {
   const doc = stubDocument();
   const listeners = new Map();
   doc.addEventListener = (type, handler) => listeners.set(type, handler);
@@ -6974,21 +6968,9 @@ test('a saved-grant transition refreshes the completed banner without polling', 
       return { ok: true, json: async () => ({ folder_agent: raw }) };
     }
   });
-  assert.match(text(host, '.folder-agent-card__title'), /One step left/);
-  const notify = configured =>
-    listeners.get('ori:file-janitor-changed')({
-      detail: {
-        state: { actionState: { workspaceId: 'ws-1', status: { state: 'ready' }, configured } }
-      }
-    });
-  await notify(false);
+  assert.equal(listeners.has('ori:file-janitor-changed'), false);
   assert.equal(reads, 1);
-  raw = { ...raw, filing_permission_required: false };
-  await notify(true);
-  assert.equal(reads, 2);
   assert.equal(text(host, '.folder-agent-card__title'), 'Ori Music Demo is set up');
-  await notify(true);
-  assert.equal(reads, 2, 'queue notifications do not reread the banner');
 });
 
 test('a plan that changed after it was shown is redrawn on the owner’s own choice, not Ori’s default', async () => {

@@ -879,17 +879,6 @@ func (s *TodayService) folderReceiptTodayItem(offer FolderOffer, now time.Time) 
 			}
 		}
 		detail = strings.Join(parts, " · ")
-	case FolderChoiceTidy:
-		folder := strings.TrimSpace(offer.Subject.Name)
-		if folder == "" {
-			return TodayItem{}, false
-		}
-		title = "Set up Filing for " + folder
-		if offer.Outcome.Existing {
-			title = "Opened Filing for " + folder
-		}
-		detail = "Folder ready for review"
-		route += "?panel=file-janitor"
 	default:
 		return TodayItem{}, false
 	}

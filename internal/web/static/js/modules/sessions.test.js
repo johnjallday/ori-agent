@@ -7846,7 +7846,7 @@ test('bare plugin deep links require one exact source; qualified links select on
   assert.equal(f.clicks(), 1);
 });
 
-test('File Janitor conversational create opens a host review and cannot manufacture consent', async () => {
+test('a retired conversational draft opens no review and cannot fall back to ordinary creation', async () => {
   const { manager } = loadBuildWizard();
   manager.workspaceBuild.session = {
     id: 'b-1',
@@ -7865,7 +7865,7 @@ test('File Janitor conversational create opens a host review and cannot manufact
     creates++;
   };
   await manager.createFromWorkspaceBuild();
-  assert.equal(reviews, 1);
+  assert.equal(reviews, 0);
   assert.equal(creates, 0);
 });
 
@@ -7921,10 +7921,11 @@ function permissionReviewFixture() {
     clearTimeout: id => timers.delete(id)
   });
   const { manager } = fixture;
-  const payload = { template_id: 'file-janitor', name: 'Reviewed inbox', role_staffing: [] };
+  const payload = { blank: true, name: 'Reviewed inbox', role_staffing: [] };
   const build = manager.workspaceBuild;
   build.session = {
     id: 'build-review',
+    placement_source: { offer_id: 'reviewed' },
     version: 7,
     status: 'open',
     draft: { ...payload },
@@ -7952,6 +7953,9 @@ function permissionReviewFixture() {
     terms: {}
   });
   manager.workspaceBuildTransport = {
+    // Exercise the shared review/confirmation race guards through manager placement.
+    managerReview: (...args) => manager.workspaceBuildTransport.janitorReview(...args),
+    managerConfirm: (...args) => manager.workspaceBuildTransport.janitorPrepare(...args),
     janitorReview: async (_id, body) => {
       requests.push(body);
       return { ok: true, body: { review: review(body.monitoring) } };
@@ -8152,7 +8156,7 @@ test('failed permission keys require deliberate retry, and stale local fields ca
   assert.equal(f.timers.size, 0, 'a conflict cannot start another preview/save loop');
 });
 
-test('a recognized plan outranks an earlier File Janitor draft, including missing prerequisites', async () => {
+test('a recognized plan outranks an earlier manager draft, including missing prerequisites', async () => {
   const f = permissionReviewFixture();
   f.build.session.folder.recognition = { verdict: 'project' };
   f.build.session.plan = { ready: true };
@@ -8180,6 +8184,8 @@ test('a recognized plan outranks an earlier File Janitor draft, including missin
 
 test('folder create chips and required groups lead to the current review, not an implicit create', async () => {
   const f = permissionReviewFixture();
+  delete f.build.session.placement_source;
+  f.build.session.draft.blank = f.payload.blank = false;
   f.build.session.draft.template_id = f.payload.template_id = 'content-production';
   f.build.session.group_prerequisite = {
     state: 'home_creation_review_required',
@@ -8392,6 +8398,59 @@ function observedPreparation() {
     }
   };
 }
+
+test('a manager placement recovers a lost reply from its ordinary journal, not Filing', async () => {
+  const { manager } = loadBuildWizard();
+  const build = manager.workspaceBuild;
+  const position = { x: 420, y: 192 };
+  const revision = 'a'.repeat(64);
+  build.session = { id: 'bound-build', placement_source: {}, draft: { blank: true } };
+  build.placement = { candidate: position };
+  build.janitorReview = { version: 4, review_revision: revision, inbox_hire_only: true };
+  manager.workspaceBuildPreparationCurrent = () => true;
+  manager.syncWorkspaceBuildPresentation = () => {};
+  manager.workspaceBuildPane = () => ({ setBusy() {} });
+  manager.notifyWorkspacesChanged = () => {};
+  const calls = [];
+  manager.workspaceBuildTransport = {
+    managerConfirm: async (id, request) => {
+      calls.push([id, request.position]);
+      throw new Error('Lost reply');
+    },
+    managerReview: async id => {
+      calls.push([id]);
+      return {
+        ok: true,
+        body: {
+          review: {
+            state: 'accepted',
+            version: 4,
+            review_revision: revision,
+            inbox_hire_only: true,
+            workspace_id: 'original',
+            position,
+            position_saved: true,
+            outcome: {
+              state: 'hired',
+              workspace_id: 'original',
+              folder_slug: 'papers',
+              members: ['Paper Manager']
+            }
+          }
+        }
+      };
+    }
+  };
+  await manager.confirmWorkspaceBuildPreparation();
+  assert.deepEqual(calls, [['bound-build', position], ['bound-build']]);
+  assert.equal(build.placement.workspaceID, 'original');
+  assert.equal(build.placement.positionFailed, false);
+  assert.equal(build.placement.route, '/workspaces/papers?mode=map');
+  assert.equal(build.placement.recoveryRoute, '');
+  build.session = { ...build.session, draft: { name: 'papers' }, manager_creation: {} };
+  await manager.readInboxWorkspacePreparation(build);
+  assert.deepEqual(calls[2], ['bound-build']);
+});
 
 test('a lost placement confirmation reads its real result without replaying setup or saving layout', async () => {
   const { manager } = loadBuildWizard();

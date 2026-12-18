@@ -266,16 +266,14 @@ folder** action. Verification saves identity only; it does not enable search.
 - **Your first look is ready · Review** opens the report. After it has been shown,
   the ready cue stays quiet in this browser; **Documents Manager → First-look report**
   reopens it. Viewing is not plan approval. A failed look offers its saved ticket instead.
-- A current, counted loose pile offers **Build a Filing station**. Opening the
-  card installs nothing. Only **Build the station** accepts the disclosed install,
-  manager association, metadata grant and first scan. Optional monitoring starts
-  unchecked. The first look itself performs none of these steps.
+- Loose files are a folder observation, not an installation, permission or
+  monitoring recommendation. Open the native folder view or Files.
 - Reading first lines, arranging shelves, confirming movement and putting files
   back remain separate. Only **Approve this read** shares the listed excerpts
   with the named processor. Older eligible reports keep their scope preview;
-  earlier saved reviews are reachable from Filing History. If setup narrows the original
-  anchor grant to Filing’s metadata-only grant, the saved review remains usable
-  for filing and undo. That grant cannot approve another read or open an original.
+  earlier saved reviews remain available in an existing installation’s History
+  through Capabilities. An existing metadata-only grant cannot approve another
+  read or open an original.
   Replacing the grant, reference, lead or physical folder does not recover the view.
 
 ## Assistant Program completion and recovery
@@ -368,9 +366,6 @@ must not omit the object to bypass readiness.
 
 ## Acceptance summary
 
-- A saved `File Curator` is a suggestion until its role-specific action is
-  clicked. The Filing blueprint's first and only ordinary role is required and
-  primary; assignment reuses the saved definition unchanged.
 - Suggestions use deterministic name/role-label matching, explain only that
   match, exclude unattachable/occupied definitions, and never call a model.
 - Optional vacancies and extra teammates do not block; extras do not satisfy

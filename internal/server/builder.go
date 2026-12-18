@@ -404,8 +404,6 @@ type ServerBuilder struct {
 	folderAgentService           *folderagent.Service
 	folderAgentHandler           *folderagenthttp.Handler
 	personalAssistantSecondBrain *personalassistant.SecondBrainService
-	// personalAssistantSetupLearning lists and dismisses what a folder taught Ori.
-	personalAssistantSetupLearning *personalassistant.SetupLearningService
 	// folderSetupHost plans and runs the digest's one-card setups; its short
 	// plan cache is dropped when a build installs a plugin a plan depends on.
 	folderSetupHost *folderSetupHost
@@ -481,6 +479,7 @@ type ServerBuilder struct {
 	// Daily Brief configuration, generation, and scheduling
 	dailyBriefService     *dailybrief.Service
 	dailyBriefHandler     *dailybriefhttp.Handler
+	newFileJanitor        func(*filejanitor.Store, filejanitor.WorkspaceStore) *filejanitor.Service
 	fileJanitorHandler    *filejanitorhttp.Handler
 	fileJanitorService    *filejanitor.Service
 	fileJanitorAutomation *filejanitor.Automation
@@ -583,10 +582,11 @@ func NewServerBuilderWithResetLease(lease *resetstate.Lease) (*ServerBuilder, er
 		return nil, err
 	}
 	return &ServerBuilder{
-		desktopOpener: desktopOpener,
-		resetWork:     resetWork,
-		resetLease:    lease,
-		resetPolicy:   resetPolicy,
+		newFileJanitor: filejanitor.NewService,
+		desktopOpener:  desktopOpener,
+		resetWork:      resetWork,
+		resetLease:     lease,
+		resetPolicy:    resetPolicy,
 		server: &Server{
 			Core:          &CoreSystemFacade{},
 			Storage:       &StorageSystemFacade{},
@@ -707,10 +707,8 @@ func (b *ServerBuilder) Build() (*Server, error) {
 
 	b.createDomainFacades() // Phase 25
 	b.initializeResetCoordinator()
-	b.recoverFilingPurchase()
-	if b.assistantSetupRetries != nil {
-		b.assistantSetupRetries.Start(context.Background())
-	}
+	// Retired setup operations and Craft reservations are historical records,
+	// never authorization to resume work or change the balance at startup.
 
 	// Log success
 	if !verbose {
@@ -857,7 +855,6 @@ func (b *ServerBuilder) createDomainFacades() {
 		DailyBrief:            b.dailyBriefHandler,
 		Characters:            b.characterHandler,
 		Economy:               b.economyHandler,
-		FilingPurchase:        b.purchaseFiling,
 		MapActivity:           b.mapActivityHandler,
 		OriGuide:              b.oriGuideHandler,
 		FileJanitor:           b.fileJanitorHandler,

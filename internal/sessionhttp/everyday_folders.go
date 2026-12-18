@@ -12,7 +12,6 @@ import (
 	"slices"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderpath"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -119,7 +118,7 @@ func (h *Handler) HandleEverydayFolders(w http.ResponseWriter, r *http.Request, 
 // now be the very same directory as Downloads. A review is a comparison
 // witness, never a path, a grant, or authority to choose another folder.
 func (h *Handler) everydayFolders(owner, hq, ignoreID string) []everydayFolder {
-	guards := filejanitor.DefaultRootGuards()
+	guards := folderpath.DefaultRootGuards()
 	guards.WorkspaceRoot = h.workspaceStore.BasePath()
 	if h.workspaceRootResolver != nil {
 		guards.ExtraForbidden = []string{h.workspaceRootResolver()}
@@ -205,7 +204,7 @@ func (h *Handler) checkEverydayOwner(row *everydayFolder, owner, hq, ignoreID st
 	for _, root := range []string{h.workspaceStore.BasePath(), h.createWorkspaceLocation("")} {
 		if root != "" {
 			normalized, err := normalizeImportPath(root)
-			if err != nil || filejanitor.RootsOverlap(row.Path, normalized) {
+			if err != nil || folderpath.RootsOverlap(row.Path, normalized) {
 				return "This location overlaps the Workspace Directory."
 			}
 		}

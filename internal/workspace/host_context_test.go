@@ -12,7 +12,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/types"
 )
 
-func TestCuratorHostContextSurvivesToolboxAndMCPUnavailable(t *testing.T) {
+func TestRetiredCuratorDoesNotInjectGuidanceOrChangeUserInstructions(t *testing.T) {
 	for _, toolbox := range []bool{false, true} {
 		t.Run(map[bool]string{false: "MCP unavailable", true: "empty toolbox"}[toolbox], func(t *testing.T) {
 			ws := curatorWorkspace()
@@ -35,8 +35,8 @@ func TestCuratorHostContextSurvivesToolboxAndMCPUnavailable(t *testing.T) {
 				t.Fatal("guidance became a selectable skill or granted a tool")
 			}
 			prompt := AppendHostContext("User instructions", resolved.HostContext)
-			if strings.Count(prompt, filecuratorguidance.Heading) != 1 || strings.Contains(prompt, "Imported advice") {
-				t.Fatal("host context missing, duplicated or replaced")
+			if prompt != "User instructions" {
+				t.Fatal("retired context changed the prompt")
 			}
 			if agents.agents["Renamed helper"].Settings.SystemPrompt != "User instructions" {
 				t.Fatal("base prompt changed")
@@ -55,6 +55,7 @@ func TestCuratorHostContextRejectsAmbiguousAndWrongBindings(t *testing.T) {
 	ws := curatorWorkspace()
 	ws.AgentInstances = append(ws.AgentInstances, AgentInstance{ID: "other", Name: "Renamed helper", NodeID: "other-node"})
 	r := NewAgentRuntimeResolver(&resolverAgentStoreStub{agents: map[string]*agent.Agent{"Renamed helper": {}, "Lead": {}}}, newTestWorkspaceStore(t, ws), nil, nil)
+	r.SetCuratorProtectionReader(&curatorFactsStub{})
 	for _, tc := range []struct {
 		name, node string
 		want       bool

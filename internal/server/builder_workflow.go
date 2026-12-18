@@ -19,6 +19,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderlook"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/gateway"
 	"github.com/johnjallday/ori-agent/internal/githubhttp"
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -999,7 +1000,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	}
 	b.workspaceHandler.SetTrustedPathSelectionIssuer(b.pathSelectionStore)
 	b.workspaceHandler.SetCreatorCopySource(b.creatorCopySource)
-	guards := filejanitor.DefaultRootGuards()
+	guards := folderpath.DefaultRootGuards()
 	guards.WorkspaceRoot = resolveWorkspaceRoot(b.configManager)
 	// A path typed beside "Choose folder" gets the picker's selection only
 	// after the same-origin and typed-path checks.
@@ -1182,6 +1183,10 @@ func (b *ServerBuilder) initializeTriggerService(opportunityStore workspace.Oppo
 		return
 	}
 	cfg := trigger.ServiceConfig{
+		ManagedScanDomain: filejanitor.LegacyDomainKey,
+		AllowManagedWatch: func(id, path string) bool {
+			return b.fileJanitorService != nil && b.fileJanitorService.CanWatch(id, path)
+		},
 		WorkspaceStore: b.workspaceStore,
 		Source:         source,
 		Opportunities:  opportunityStore,

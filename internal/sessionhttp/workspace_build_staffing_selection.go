@@ -346,10 +346,22 @@ func (h *Handler) createWorkspaceWithStaffing(ctx context.Context, ws *session.W
 				}
 			}
 		}
-		if len(sources) == 0 {
+		op := creationOperationFrom(ctx)
+		verifyManager := op != nil && op.manager != nil && op.manager.savedDigest != ""
+		if len(sources) == 0 && !verifyManager {
 			return h.store.CreateWorkspace(ctx, ws)
 		}
-		err := store.WithStaffingProfiles(ctx, h.agentStore, sources, func(map[string]*agent.Agent) error { return h.store.CreateWorkspace(ctx, ws) })
+		err := store.WithStaffingProfiles(ctx, h.agentStore, sources, func(profiles map[string]*agent.Agent) error {
+			// Compare under the profile guard, not just before taking a fresh
+			// snapshot: the saved definition can change after SQL acceptance.
+			if verifyManager {
+				digest, err := reviewedBuildProfileDigest(profiles[op.manager.member.Name])
+				if err != nil || digest != op.manager.savedDigest {
+					return errStaffingReviewChanged
+				}
+			}
+			return h.store.CreateWorkspace(ctx, ws)
+		})
 		if errors.Is(err, store.ErrStaffingSourceChanged) {
 			return errStaffingReviewChanged
 		}

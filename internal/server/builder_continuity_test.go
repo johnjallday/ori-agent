@@ -13,6 +13,7 @@ import (
 // blueprint reintake) must skip an imported workspace until the user enables
 // its routines on this installation.
 func TestAutomaticWorkspacesSkipsInactiveImports(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	db, err := database.Open(ctx, &database.Config{Path: filepath.Join(t.TempDir(), "sessions.db"), WALMode: true})
 	if err != nil {

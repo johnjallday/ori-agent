@@ -1,5 +1,5 @@
-// Package folderpath checks a folder path a person typed or pasted, as opposed
-// to one chosen in the native folder dialog.
+// Package folderpath checks folder selections, distinguishing typed paths
+// from choices made in a trusted native folder dialog.
 //
 // The dialog is a gesture the page cannot make: whatever comes back was chosen
 // by a person. A typed path arrives from the page, so the server alone decides
@@ -9,12 +9,9 @@ package folderpath
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 )
 
 // WarningOutsideHome marks a folder that is real and allowed, but not under the
@@ -83,13 +80,13 @@ var credentialFolders = []string{
 // Check validates a typed or pasted folder path against guards.
 //
 // It expands a leading "~", requires an absolute path to an existing directory,
-// and applies File Janitor's root rules (not a whole drive, not the home folder
+// and applies the shared root rules (not a whole drive, not the home folder
 // itself, not a folder that holds Ori's data or workspaces). On top of those it
 // refuses anything inside Ori's data directory, where the database and vaults
 // live (unless the data directory is the home folder itself, as in a sandbox),
 // and anything that overlaps a credential folder. A folder outside the home
 // folder is allowed and carries WarningOutsideHome.
-func Check(raw string, guards filejanitor.RootGuards) (Checked, error) {
+func Check(raw string, guards RootGuards) (Checked, error) {
 	path := strings.TrimSpace(raw)
 	if path == "" {
 		return Checked{}, refuse("Type or paste a folder path first.")
@@ -108,10 +105,10 @@ func Check(raw string, guards filejanitor.RootGuards) (Checked, error) {
 		return Checked{}, refuse("Use the full path to the folder, starting with / or ~/.")
 	}
 
-	root, err := filejanitor.ValidateRoot(path, guards)
+	root, err := ValidateRoot(path, guards)
 	if err != nil {
-		var setupErr *filejanitor.SetupError
-		if errors.As(err, &setupErr) && setupErr.Code == filejanitor.CodeRootMissing {
+		var setupErr *RootError
+		if errors.As(err, &setupErr) && setupErr.Code == CodeRootMissing {
 			// File Janitor's "no longer exists" is about a folder that was there;
 			// this one was just typed. Name the path Ori looked at, after any `~`
 			// was expanded with this server's home, so a wrong home shows.
@@ -123,20 +120,20 @@ func Check(raw string, guards filejanitor.RootGuards) (Checked, error) {
 		return Checked{}, refuse("Ori could not open that folder. Check the path and try again.")
 	}
 
-	resolvedHome := canonical(home)
+	resolvedHome := CleanGuard(home)
 	// ValidateRoot refuses the data directory and any folder that contains it.
 	// A folder inside it is the database and the vaults themselves. That holds
 	// for a data directory of its own. A sandboxed server keeps its data in the
 	// home folder itself, where the same rule would refuse every folder the
 	// user has, so there ValidateRoot's rule is the whole of it.
-	if data := canonical(guards.DataDir); data != "" && filejanitor.RootsOverlap(root, data) {
+	if data := CleanGuard(guards.DataDir); data != "" && RootsOverlap(root, data) {
 		if resolvedHome == "" || !within(data, resolvedHome) {
 			return Checked{}, refuse("That folder holds Ori's own data. Choose a different folder.")
 		}
 	}
 	if resolvedHome != "" {
 		for _, name := range credentialFolders {
-			if filejanitor.RootsOverlap(root, canonical(filepath.Join(resolvedHome, name))) {
+			if RootsOverlap(root, CleanGuard(filepath.Join(resolvedHome, name))) {
 				return Checked{}, refuse("That folder holds passwords or keys. Choose a different folder.")
 			}
 		}
@@ -149,10 +146,10 @@ func Check(raw string, guards filejanitor.RootGuards) (Checked, error) {
 	return checked, nil
 }
 
-// canonical resolves a guard the way ValidateRoot resolves a selection, so the
+// CleanGuard resolves a guard the way ValidateRoot resolves a selection, so the
 // two compare as the same real directory. A guard that does not exist yet is
 // compared by its cleaned absolute spelling.
-func canonical(path string) string {
+func CleanGuard(path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return ""
@@ -168,9 +165,7 @@ func canonical(path string) string {
 	// temp and home volumes are): resolve the nearest existing ancestor.
 	parent, base := filepath.Dir(abs), filepath.Base(abs)
 	if parent != abs {
-		if _, err := os.Lstat(parent); err == nil {
-			return filepath.Join(canonical(parent), base)
-		}
+		return filepath.Join(CleanGuard(parent), base)
 	}
 	return filepath.Clean(abs)
 }

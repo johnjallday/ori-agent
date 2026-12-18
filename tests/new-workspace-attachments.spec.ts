@@ -73,7 +73,10 @@ test('review, cancel, then link one read-only folder or copy files into an agent
   await expect(d.getByLabel('Name', { exact: true })).toHaveValue('Winter EP');
   expect(writes).toEqual([]);
   await d.screenshot({ path: join(evidence, '01-link-review.png') });
-  await d.getByRole('button', { name: 'Create', exact: true }).click();
+  await d.getByLabel('Goal').fill('Prepare my release');
+  await expect(d.locator('[data-lot-name]')).toHaveText('Winter EP');
+  await expect(d.locator('[data-building-variant="recording"]')).toBeVisible();
+  await d.getByRole('button', { name: 'Create solo', exact: true }).click();
   await expect(page).toHaveURL(/\/workspaces\/winter-ep$/);
   const id = await page.locator('body').getAttribute('data-workspace-id');
   const base = `/api/workspaces/${id}`;
@@ -91,7 +94,7 @@ test('review, cancel, then link one read-only folder or copy files into an agent
   await d.locator('[data-create-files]').setInputFiles(files);
   await expect(d.getByRole('button', { name: 'Remove mix.txt' })).toBeVisible();
   await d.screenshot({ path: join(evidence, '02-copy-review-narrow.png') });
-  await d.getByRole('button', { name: 'Create', exact: true }).press('Enter');
+  await d.getByRole('button', { name: 'Create solo', exact: true }).press('Enter');
   await expect(page).toHaveURL(/\/workspaces\/copied-pair$/);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('[data-cmd-view-mode="files"]').click();
@@ -136,7 +139,7 @@ test('lost replies and a refused attachment keep the original workspace and neve
     if (uploads === 3) return route.fulfill({ status: 400, json: { error: 'File refused' } });
     await route.continue();
   });
-  await dialog.getByRole('button', { name: 'Create', exact: true }).dblclick();
+  await dialog.getByRole('button', { name: 'Create solo', exact: true }).dblclick();
   const status = dialog.locator('[data-create-status]');
   for (const text of [
     'Workspace created.',
@@ -224,7 +227,7 @@ test('a previous receipt cannot receive files selected for another workspace', a
   const confirmed = page.waitForResponse(
     r => r.url().endsWith('/confirm') && r.request().method() === 'POST'
   );
-  await previous.getByRole('button', { name: 'Create', exact: true }).click();
+  await previous.getByRole('button', { name: 'Create solo', exact: true }).click();
   const info = (await (await confirmed).json()).creation_operation;
   await expect(page).toHaveURL(/\/first-room$/);
   const d = await open(page);
@@ -246,7 +249,7 @@ test('a previous receipt cannot receive files selected for another workspace', a
       ),
     info
   );
-  await d.getByRole('button', { name: 'Create', exact: true }).click();
+  await d.getByRole('button', { name: 'Create solo', exact: true }).click();
   await expect(d.getByRole('link', { name: 'Open First room' })).toBeVisible();
   expect(writes).toEqual([]);
   expect((await listWorkspaces(request)).some(w => w.name === 'Different room')).toBe(false);
@@ -277,7 +280,7 @@ test('a folder path typed but never confirmed is linked by Create, not dropped',
   let { d, input } = await typePath('One press', album);
   await expect(d.getByRole('button', { name: 'Remove Typed album' })).toHaveCount(0);
   await d.screenshot({ path: join(evidence, '06-typed-path-before-create.png') });
-  await d.getByRole('button', { name: 'Create', exact: true }).click();
+  await d.getByRole('button', { name: 'Create solo', exact: true }).click();
   await expect(page).toHaveURL(/\/workspaces\/one-press$/);
   const onePress = await page.locator('body').getAttribute('data-workspace-id');
   expect(await linkedTo(onePress, album)).toMatchObject([{ access: 'read' }]);
@@ -288,8 +291,7 @@ test('a folder path typed but never confirmed is linked by Create, not dropped',
   await mkdir(second, { recursive: true });
   ({ d, input } = await typePath('Typed link', join(home, 'No such folder')));
   const pathStatus = d.locator('.folder-path-entry__status');
-  const created = d.locator('[data-create-status]');
-  await d.getByRole('button', { name: 'Create', exact: true }).click();
+  await d.getByRole('button', { name: 'Create solo', exact: true }).click();
   await expect(pathStatus).toContainText('There is no folder at');
   await expect(pathStatus).toBeInViewport({ ratio: 1 });
   await expect(input).toBeFocused();
@@ -301,19 +303,16 @@ test('a folder path typed but never confirmed is linked by Create, not dropped',
   await input.fill(second);
   await expect(pathStatus).toBeHidden();
 
-  // Create with manager links the folder, then stops: a linked folder starts
-  // a workspace without a manager, and that is not swapped in silently.
-  await d.getByRole('button', { name: 'Create with manager' }).click();
+  // A private design request cannot silently drop an unconfirmed folder.
+  await expect(d.locator('[data-design-switch]')).toBeDisabled();
+  await input.press('Enter');
   await expect(d.getByRole('button', { name: 'Remove Second album' })).toBeVisible();
-  await expect(created).toContainText('Second album is linked and nothing was created yet.');
-  await expect(created).toContainText('starts without a manager');
-  await expect(d.getByRole('button', { name: 'Create with manager' })).toBeHidden();
-  await expect(d.getByRole('button', { name: 'Create', exact: true })).toBeFocused();
+  await expect(d.locator('[data-design-switch]')).toBeHidden();
   await expect(d.getByLabel('Name', { exact: true })).toHaveValue('Typed link');
   expect(await listWorkspaces(request)).toEqual(before);
   await d.screenshot({ path: join(evidence, '08-typed-path-manager-stop.png') });
 
-  await page.keyboard.press('Enter');
+  await d.getByRole('button', { name: 'Create solo' }).press('Enter');
   await expect(page).toHaveURL(/\/workspaces\/typed-link$/);
   const typedLink = await page.locator('body').getAttribute('data-workspace-id');
   expect((await (await request.get(`/api/workspaces/${typedLink}`)).json()).agent_count).toBe(0);

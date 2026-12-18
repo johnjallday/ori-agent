@@ -39,8 +39,7 @@ func NewCapabilityRuntime(service *Service) *CapabilityRuntime {
 
 // HasConfiguredJanitorState implements workspacecapability.LegacyStateProbe: it
 // reports whether this workspace completed File Janitor setup before
-// capabilities existed, which is one of the three authoritative migration
-// signals (FR-126).
+// capabilities existed. A pending requirement is not sufficient.
 //
 // It is deliberately strict. IsSetUp requires an approved root AND a directory
 // reference AND a completed-setup timestamp, so a state file that exists but
@@ -82,7 +81,7 @@ func (r *CapabilityRuntime) CapabilityStatus(workspaceID string) (workspacecapab
 	if !settings.IsSetUp() {
 		return workspacecapability.Status{
 			State:      workspacecapability.StatusSetupNeeded,
-			Detail:     "Choose a folder to manage.",
+			Detail:     "Setup was not completed. You can remove this installation.",
 			Configured: false,
 		}, nil
 	}
@@ -209,16 +208,9 @@ func (r *CapabilityRuntime) OnCapabilityRemove(workspaceID string) error {
 	if r == nil || r.service == nil {
 		return nil
 	}
-	settings, err := r.service.store.LoadSettings(workspaceID)
-	if err != nil {
-		return err
-	}
-	if !settings.IsSetUp() {
-		// Nothing was ever granted, so there is nothing to release. Removal of
-		// an unconfigured install is a record deletion and no more.
-		return nil
-	}
-	_, err = r.service.RevokeAccess(nil, workspaceID)
+	// Workspace access is written before setup completes. A pending grant or
+	// interrupted revoke must release its recorded resources on retry too.
+	_, err := r.service.RevokeAccess(nil, workspaceID)
 	return err
 }
 

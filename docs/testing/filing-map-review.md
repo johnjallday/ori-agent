@@ -1,4 +1,7 @@
-# Review files from the map
+# Historical: review files from the map
+
+> Only for pre-retirement builds. For current checks, see
+> [legacy management](filing-in-current-workspace.md).
 
 Run the Chromium journeys against a freshly built server with disposable HOME and data:
 

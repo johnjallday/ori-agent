@@ -4,6 +4,10 @@
 // them), `look_around` once someone does (the Map offers Look around). These
 // words come only from that answer, never from the page's own folder list.
 
+export function firstLookDisclosure(folder) {
+  return `Allow ${folder.lead} to take a first look at ${folder.name}? Ori creates a first-look ticket and reads file and folder names only. Names may be shared with the manager’s model provider to suggest next steps. No files are opened or changed.`;
+}
+
 const NAMES_ONLY = 'It reads names only. Nothing is opened, moved or installed.';
 
 function foldersFrom(list) {

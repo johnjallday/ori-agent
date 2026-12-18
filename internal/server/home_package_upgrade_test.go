@@ -80,6 +80,7 @@ func (p *upgradeTestProfiles) UpdateAgent(name string, update func(*agent.Agent)
 // reviewed upgrade performs exactly that replacement through the real manager
 // and guard, and the moved Home matches the newly installed evidence.
 func TestHomePackageUpgradeThroughTheRealManagerAndGuard(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	writeHomePackage(t, root, "0.1.0", "Coordinate only reviewed Base work.")

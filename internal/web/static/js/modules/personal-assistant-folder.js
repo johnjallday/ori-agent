@@ -54,12 +54,7 @@ import {
   setupFinished,
   startFolderAgent
 } from './folder-agent-card.js';
-import {
-  isFileJanitorReviewRoute,
-  mapPlacementView,
-  renderMapPlacement,
-  reportedLine
-} from './first-look-report.js';
+import { mapPlacementView, renderMapPlacement, reportedLine } from './first-look-report.js';
 import {
   claimNeedsItem,
   linkNeedsYouWords,
@@ -372,7 +367,7 @@ const SOFTWARE_STOP_COPY = {
 // pick; anything else carries on from what is saved.
 const INBOX_STOP_COPY = {
   plan_changed:
-    'What is saved no longer matches what you reviewed, or Filing will not take this folder, so I stopped before going further. Anything that finished is kept and no file was moved. Pick the folder again to review it afresh.',
+    'The saved setup no longer matches this folder, so I stopped. Anything that finished is kept and no file was moved. Pick the folder again to review it afresh.',
   needs_pick: (subject, setup) => folderPickCopy(subject, setup?.needs_pick_reason),
   interrupted:
     'Setup was interrupted before it finished. What it finished is kept; Try again carries on from there.',
@@ -691,7 +686,7 @@ export function confirmationSummary(plan) {
 }
 
 // isInboxFolderOffer is an offer about an inbox folder (Downloads, Desktop,
-// Documents and the like), which the host's own File Janitor setup answers.
+// Documents and the like), eligible for a manager hire.
 export function isInboxFolderOffer(offer) {
   return (
     offer?.subject?.shape === 'inbox' &&
@@ -734,27 +729,18 @@ export function inboxPlacementRequest(offer, context, edits = {}) {
   return request;
 }
 
-const WORKSPACE_PAGE = /^\/workspaces\/[a-z0-9][a-z0-9-]*(?:\?panel=file-janitor)?$/;
-
-// inboxRefusalView is the card of an inbox folder that cannot be hired for (FR16):
-// "File Curator already tidies <folder>" with Open it, or the hire's headline with
-// File Janitor's own reason and no primary. Null while the folder can be hired for.
+// Explain a refused folder hire without linking to another setup.
 function inboxRefusalView(offer, base, subject) {
   if (base.decided || offer.plan) return null;
   const reason = String(offer.setup_unavailable_reason || '');
   const message = String(offer.setup_unavailable_message || '').trim();
   if (reason === 'folder_tidied') {
-    const route = String(offer.tidied?.route || '').trim();
     return {
       ...base,
-      headline: segments(['File Curator already tidies ', { text: subject }]),
-      question: offer.tidied?.name
-        ? `${offer.tidied.name} already keeps this folder tidy, so nothing new is created.`
-        : 'Another workspace already keeps this folder tidy, so nothing new is created.',
+      headline: segments([{ text: subject }, ' is already managed']),
+      question: 'Nothing new was created.',
       reason: '',
-      actions: WORKSPACE_PAGE.test(route)
-        ? [{ id: 'open-tidied', label: 'Open it', style: 'primary', href: route }]
-        : [],
+      actions: [],
       plan: null,
       hire: null,
       setup: null
@@ -763,8 +749,8 @@ function inboxRefusalView(offer, base, subject) {
   if (reason === 'root_refused') {
     return {
       ...base,
-      headline: segments(['Hire File Curator for ', { text: subject }, ' (unavailable)']),
-      question: message || 'Filing cannot use this folder. Nothing is created.',
+      headline: segments(['Hire a manager for ', { text: subject }, ' (unavailable)']),
+      question: message || 'This folder cannot be linked. Nothing is created.',
       reason: '',
       actions: [],
       plan: null,
@@ -794,11 +780,20 @@ function homeUpgradeFirstView(offer, view) {
   };
 }
 
-// inboxConfirmView is an inbox folder's hire card: Hire File Curator (or
-// Assign it, when a saved File Curator exists), the one question, the plan's
-// lines and Hire & build or Not now. It installs nothing and has no
-// step-by-step journey, so there is no Adjust.
+// A new hire hands off to one editable workspace draft. Already accepted
 function inboxConfirmView(offer, base, subject) {
+  if (offer.plan?.visual?.builtin) {
+    return {
+      ...base,
+      headline: segments(['This saved setup is no longer available.']),
+      question: 'Show the folder again to review a manager hire.',
+      reason: '',
+      plan: null,
+      hire: null,
+      setup: null,
+      actions: [{ id: 'another', label: 'Show another folder', style: 'primary', open: true }]
+    };
+  }
   if (offer.placement_handoff && offer.status !== 'resolved')
     return {
       ...base,
@@ -847,20 +842,16 @@ function inboxConfirmView(offer, base, subject) {
       { id: 'no', label: 'Not now', style: 'outline', decision: 'no' }
     ];
   }
-  // Another workspace already tidies this folder, or File Janitor will not take
-  // it: the card says so, creates nothing, and offers the owner when there is one.
   const refusal = inboxRefusalView(offer, base, subject);
   if (refusal) return refusal;
   const lines = globalThis.OriFolderRecognitionLines;
   return {
     ...base,
-    headline: hire
-      ? hire.headline
-      : segments([{ text: subject }, ' is a folder File Curator can tidy.']),
+    headline: hire ? hire.headline : segments([{ text: subject }, ' can have its own workspace.']),
     question: run
       ? run.question
       : hasPlan
-        ? `${subject} holds loose files rather than one project, so File Curator can keep it tidy.`
+        ? `Review a manager for ${subject}. Linking the folder won’t grant access to its files.`
         : `Setting up ${subject} is unavailable right now.`,
     recognitionLine: run || !lines ? '' : lines.recognitionLine(offer.recognition),
     needsLine: '',
@@ -2175,36 +2166,7 @@ function lostFolderSetupView(view, subject) {
   };
 }
 
-// tidyConfirmView is the plan for a tidy: what Ori will set up and how it
-// keeps its hands off the files. Set up runs it and then shows the setup as
-// it happened (the assistant-led setup card's walkthrough); Adjust… opens the
-// ordinary File Janitor creator, whose own wizard asks for the folder.
-function tidyConfirmView(offer, base, folder) {
-  return {
-    ...base,
-    confirming: true,
-    headline: segments(['Set up filing for ', { text: folder }, '?']),
-    question:
-      'Ori will create a Filing workspace with a File Curator, watch the folder while paused, scan it once and propose moves — nothing moves until you approve a batch.',
-    actions: [
-      {
-        id: 'setup',
-        label: 'Set up',
-        style: 'primary',
-        decision: 'yes',
-        choice: 'tidy',
-        walkthrough: true
-      },
-      { id: 'adjust', label: 'Adjust…', style: 'outline', manual: 'file-janitor' },
-      { id: 'back', label: 'Back', style: 'link', back: true }
-    ]
-  };
-}
-
 function verdictView(offer, base, { verdict, folder, subject, remember, confirm }) {
-  if (confirm === 'tidy' && ['dump', 'mixed', 'ambiguous'].includes(verdict)) {
-    return tidyConfirmView(offer, base, folder);
-  }
   switch (verdict) {
     case 'project':
       return projectConfirmView(offer, base, subject, remember);
@@ -2215,10 +2177,9 @@ function verdictView(offer, base, { verdict, folder, subject, remember, confirm 
           { text: folder },
           ` has ${plural(offer.loose_files, 'loose file')} of ${plural(offer.loose_kinds, 'kind')}.`
         ]),
-        question: 'Want me to tidy it? I will propose moves and you approve each batch.',
+        question: 'Use Files to review a linked folder, or choose a different folder.',
         actions: [
-          // The tidy's plan is confirmed on its own card first.
-          { id: 'yes', label: 'Tidy it', style: 'primary', confirm: 'tidy' },
+          { id: 'another', label: 'Show another folder', style: 'primary', open: true },
           { id: 'no', label: 'Not this one', style: 'outline', decision: 'no' },
           { id: 'later', label: 'Later', style: 'link', decision: 'later' }
         ]
@@ -2235,11 +2196,10 @@ function verdictView(offer, base, { verdict, folder, subject, remember, confirm 
           { text: plural(offer.loose_files, 'loose file') },
           ` in ${folder}.`
         ]),
-        question: 'Start with a project, or a tidy?',
+        question: 'Start with a project?',
         actions: [
           // Each plan is confirmed on its own card first.
           { id: 'project', label: `Start with ${subject}`, style: 'primary', confirm: 'project' },
-          { id: 'tidy', label: 'Tidy the loose files', style: 'outline', confirm: 'tidy' },
           { id: 'later', label: 'Later', style: 'link', decision: 'later' }
         ]
       };
@@ -2249,11 +2209,10 @@ function verdictView(offer, base, { verdict, folder, subject, remember, confirm 
       return {
         ...base,
         headline: segments(['I am not sure what ', { text: subject }, ' is.']),
-        question: 'Is this a project you work in, or a folder to file?',
+        question: 'Is this a project you work in?',
         actions: [
           { id: 'project', label: "It's a project", style: 'primary', confirm: 'project' },
-          { id: 'tidy', label: 'Tidy it', style: 'outline', confirm: 'tidy' },
-          { id: 'no', label: 'Neither', style: 'link', decision: 'no' }
+          { id: 'no', label: 'No', style: 'link', decision: 'no' }
         ]
       };
     case 'empty':
@@ -2387,24 +2346,20 @@ export function folderReceiptView(offer, options = {}) {
       openLabel: '',
       gone
     };
-  // An inbox hire's first look is its first batch: the card leads to the review
-  // of that batch (or File Janitor, when there was nothing to file). No model
-  // task exists for it, so Start first look never appears.
-  const batch = firstBatchView(offer);
-  if (batch)
+  const openLabel = `Open ${String(workspace?.name || offer?.subject?.name || 'workspace').trim()}`;
+  // Preserve the placement receipt and its verified workspace, not a batch action.
+  if (offer.outcome.first_look?.batch) {
+    if (!WORKSPACE_ROUTE.test(route)) return { visible: false };
     return {
       visible: true,
-      rows: rows.map(row => ({
-        kind: String(row.kind || ''),
-        name: String(row.name || ''),
-        detail: String(row.detail || '')
-      })),
-      route: batch.route,
+      rows: rows
+        .filter(row => row.kind !== 'batch')
+        .map(({ kind, name, detail }) => ({ kind, name, detail })),
+      route,
       homeRoute: '',
-      openLabel: batch.label,
-      batch
+      openLabel
     };
-  const openLabel = `Open ${String(workspace?.name || offer?.subject?.name || 'workspace').trim()}`;
+  }
   // The stored receipt is from the moment of setup. Where the first look stands
   // now is read live, so its row and the card's buttons follow it.
   const firstLook = folderFirstLookView(offer?.first_task, {
@@ -2471,26 +2426,6 @@ export function workspaceGoneView(offer) {
     message: workspaceId
       ? `${name} was deleted, so there is nothing to open. Restore it from the Trash to pick up where you left off, or show me the folder again to set it up afresh.`
       : `${name} was deleted, so there is nothing to open. Show me the folder again to set it up afresh.`
-  };
-}
-
-// firstBatchView is an inbox hire's first batch, as its outcome recorded it:
-// where Review batch (or Open File Janitor) leads, and the counts. Null for
-// any other outcome, or a route that is not a File Janitor review.
-export function firstBatchView(offer) {
-  const batch = offer?.outcome?.first_look?.batch;
-  if (!batch || typeof batch !== 'object') return null;
-  const route = String(batch.route || '').trim();
-  if (!isFileJanitorReviewRoute(route)) return null;
-  const count = value => (Number.isInteger(value) && value >= 0 ? value : 0);
-  const outcome = ['batch', 'no_eligible', 'failed'].includes(batch.outcome) ? batch.outcome : '';
-  if (!outcome) return null;
-  return {
-    outcome,
-    route,
-    label: outcome === 'batch' ? 'Review batch' : 'Open Filing',
-    eligible: count(batch.eligible),
-    needsReview: count(batch.needs_review)
   };
 }
 
@@ -2927,9 +2862,7 @@ export function folderOutcomeNote(offer) {
       if (offer?.setup) return setupRunView(offer.setup, subject)?.statusLine || '';
       if (offer?.capability)
         return `Continue reviewed setup for ${subject}; no folder was changed.`;
-      return offer?.choice === 'tidy'
-        ? `Setting up a tidy of ${subject}…`
-        : `Setting up a workspace for ${subject}…`;
+      return offer?.choice === 'tidy' ? '' : `Setting up a workspace for ${subject}…`;
     case 'later':
       return 'I will ask again in a week.';
     case 'declined':
@@ -2942,12 +2875,7 @@ export function folderOutcomeNote(offer) {
           ? 'Your Music Production Base has this collection waiting in its library. Nothing was moved, linked, or scanned.'
           : 'Music Production Base is ready. Your project folders were not moved or linked.';
       }
-      if (offer?.outcome?.kind === 'tidy') {
-        return (
-          String(offer?.outcome?.note || '').trim() ||
-          `Filing is set up for ${subject}; its first proposals are ready to review.`
-        );
-      }
+      if (offer?.outcome?.kind === 'tidy' || offer?.outcome?.first_look?.batch) return '';
       if (offer?.outcome?.blueprint && String(offer?.blueprint_label || '').trim()) {
         return `${subject} is set up as a ${String(offer.blueprint_label).trim()} workspace.`;
       }
@@ -4413,13 +4341,6 @@ function renderOffer(place) {
       open.dataset.folderAction = 'open';
       open.textContent = completion.ready ? completion.openLabel : receipt.openLabel;
       els.actions.append(open);
-      if (completion.ready && receipt.batch) {
-        const batch = document.createElement('a');
-        batch.className = 'btn btn-sm btn-outline-secondary';
-        batch.href = receipt.route;
-        batch.textContent = receipt.openLabel;
-        els.actions.append(batch);
-      }
     } else if (rebuild && restore) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -4862,10 +4783,6 @@ function runAction(action) {
   }
   if (action.modal) {
     startProjectOutcome(action);
-    return;
-  }
-  if (action.manual === 'file-janitor') {
-    startManualTidy();
     return;
   }
   decide(action);
@@ -6753,26 +6670,6 @@ function continuePortfolioToLibrary(offer) {
   if (url) window.location.assign(url);
 }
 
-// startManualTidy is the tidy's Adjust…: the ordinary File Janitor creator,
-// named after the folder, whose own setup wizard asks for the folder through
-// its picker. The offer stays where it is; nothing is decided by looking.
-function startManualTidy() {
-  const offer = state.offer;
-  const manager = typeof window !== 'undefined' ? window.sessionManager : null;
-  if (!manager?.showAddWorkspaceModal) {
-    if (typeof window !== 'undefined')
-      window.location.assign('/workspaces/new?template=file-janitor');
-    return;
-  }
-  showError('');
-  manager.showAddWorkspaceModal({
-    entryPoint: 'folder_digest',
-    name: `Filing — ${String(offer?.folder || '').trim() || 'folder'}`,
-    blueprint: 'file-janitor',
-    blueprintNote: 'Choose the folder to file in the setup wizard after creating.'
-  });
-}
-
 // act runs the current offer's action with this id, for the mission card that
 // renders the same offer inline. Returns false when there is no such action
 // to run: no offer, an offer already decided, or an unknown id.
@@ -7610,7 +7507,7 @@ async function chooseCandidate(action) {
 
 export function folderDecisionProgress(offer, action) {
   const subject = String(offer?.subject?.name || offer?.folder || '').trim() || 'the folder';
-  if (action.walkthrough) return `Setting up Filing for ${subject}…`;
+  if (action.walkthrough) return '';
   if (action.create && offer?.operation === 'link_supporting_folder')
     return `Linking ${subject} as a supporting folder in ${offer.destination?.name || 'the reviewed project'}…`;
   if (action.create) return `Setting up the workspace for ${subject}…`;
@@ -7642,16 +7539,10 @@ async function decide(action) {
       showOfferFailure(payload);
       return;
     }
-    // A tidy, or a workspace the assistant set up, resolves in the same
-    // request. A tidy from the confirmed plan is shown as it happened (the
-    // setup card's walkthrough, ending on its review); anything else opens
-    // its route: the first review batch, the workspace that already manages
-    // the folder, or the new workspace.
     const route = resolvedRouteFor(state.offer);
     // The server-authored receipt is the confirmation of what Set up actually
     // made. Stay on it until the user presses Open <workspace>.
     if (action.create === true && folderReceiptView(state.offer).visible) return;
-    if (action.walkthrough && (await revealSetupWalkthrough(state.offer))) return;
     if (route && typeof window !== 'undefined') window.location.assign(route);
   } catch (_) {
     if (generation === state.reviewGeneration) showError('That could not be saved. Try again.');
@@ -7662,55 +7553,15 @@ async function decide(action) {
   }
 }
 
-// revealSetupWalkthrough shows a fresh tidy as the setup it was: the
-// assistant-led setup card (under Needs you) with its receipts — the
-// workspace, the File Curator, the folder, the paused watch, the first scan —
-// and its walkthrough open, ending on the review. Returns false when there is
-// no fresh run to show (the folder was already managed, or the card is not on
-// this page), so the caller opens the route instead.
-async function revealSetupWalkthrough(offer) {
-  if (typeof window === 'undefined') return false;
-  if (String(offer?.status || '') !== 'resolved' || offer?.outcome?.kind !== 'tidy') return false;
-  if (offer?.outcome?.existing === true) return false;
-  const setup = window.AssistantLedSetup;
-  if (!setup || typeof setup.load !== 'function') return false;
-  let projection = null;
-  try {
-    projection = await setup.load('');
-  } catch (_) {
-    return false;
-  }
-  if (!projection?.run) return false;
-  const panel = window.PersonalAssistantPanel;
-  if (panel && typeof panel.open === 'function') {
-    // The setup card is what this opens the drawer for, so focus is left to it.
-    panel.open(document.getElementById('personalAssistantLauncher'), { focus: false });
-  }
-  // The card is under Needs you, which the conversation folded away.
-  window.PersonalAssistantToday?.expand?.();
-  const card = document.getElementById('assistantLedSetup');
-  card?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
-  const milestones = projection.milestones || [];
-  if (milestones.length && setup.presentation && typeof setup.presentation.open === 'function') {
-    setup.presentation.open(milestones, { invoker: setup.els?.replay || null });
-  }
-  return true;
-}
-
-// resolvedRouteFor returns the page a resolved outcome should open — a tidy's
-// first review batch or a set-up workspace — or '' when the offer is not
-// resolved or the route is not a local path.
+// Never restore an obsolete review link from a saved outcome.
 export function resolvedRouteFor(offer) {
   if (String(offer?.status || '') !== 'resolved') return '';
   const kind = offer?.outcome?.kind;
-  if (kind !== 'tidy' && kind !== 'project' && kind !== 'home' && kind !== 'group') return '';
+  if (!['project', 'home', 'group'].includes(kind)) return '';
   const route = String(offer?.outcome?.route || '').trim();
-  return route.startsWith('/') && !route.startsWith('//') ? route : '';
-}
-
-// tidyRouteFor is resolvedRouteFor for a tidy only.
-export function tidyRouteFor(offer) {
-  return offer?.outcome?.kind === 'tidy' ? resolvedRouteFor(offer) : '';
+  return route.startsWith('/') && !route.startsWith('//') && !route.includes('file-janitor')
+    ? route
+    : '';
 }
 
 // startProjectOutcome runs a project yes (FR28, FR29): the Create Workspace

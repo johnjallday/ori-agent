@@ -44,7 +44,20 @@ func (s *Service) resolve(ws *workspace.Workspace) (resolvedWizard, error) {
 	}
 
 	seen := make(map[string]bool, len(wizard.Steps))
+	active := *wizard
+	active.Steps = make([]workspace.SetupWizardStep, 0, len(wizard.Steps))
 	for _, step := range wizard.Steps {
+		// Do not present an unfinished, retired permission flow as a blocked
+		// setup step. Its persisted snapshot and progress stay intact.
+		if step.Adapter == "file_janitor" || step.Adapter == "downloads_janitor" {
+			if _, registered := s.registry.Lookup(step.Adapter); !registered {
+				if !step.Required {
+					continue
+				}
+				return resolvedWizard{}, ErrNoWizard
+			}
+		}
+		active.Steps = append(active.Steps, step)
 		if strings.TrimSpace(step.ID) == "" {
 			return resolvedWizard{}, fmt.Errorf("%w: a recorded step has no id", ErrUnsupportedSnapshot)
 		}
@@ -68,7 +81,7 @@ func (s *Service) resolve(ws *workspace.Workspace) (resolvedWizard, error) {
 				ErrUnsupportedSnapshot, step.ID, ref.Key)
 		}
 	}
-	return resolvedWizard{wizard: wizard, provenance: provenance}, nil
+	return resolvedWizard{wizard: &active, provenance: provenance}, nil
 }
 
 // referenceResolves reports whether the workspace's own snapshot declares what

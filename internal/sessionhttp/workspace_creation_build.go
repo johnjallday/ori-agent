@@ -67,6 +67,14 @@ func (h *Handler) creationSourceDigest(ctx context.Context, req createWorkspaceR
 		return "", errCreationBuildChanged
 	}
 	build := doc.Session(req.BuildSessionID)
+	if op := creationOperationFrom(ctx); op != nil && op.manager != nil {
+		// Only the server's placement adapter can supply this field. The live
+		// review is rebuilt under the store lock just before SQL acceptance.
+		if build == nil || build.PlacementSource == nil || build.Version != req.BuildReviewVersion || req.AnchorPath != op.manager.root {
+			return "", errCreationBuildChanged
+		}
+		return op.manager.source, nil
+	}
 	if !ordinaryCreationBuildMatches(build, req) || h.checkCreationBuildFolder(ctx, owner, build) != nil ||
 		!selectedStaffingMatchesRequest(owner, build, req, template) || h.checkSelectedStaffingSources(ctx, build.SelectedStaffing) != nil {
 		return "", errCreationBuildChanged
@@ -147,7 +155,12 @@ func (h *Handler) acceptCreationBuild(ctx context.Context, op *workspaceCreation
 	}
 	_, err := h.workspaceBuild.Store.Mutate(ctx, op.Owner, func(doc *personalassistant.WorkspaceBuildDocument) error {
 		build := doc.Session(req.BuildSessionID)
-		if !ordinaryCreationBuildMatches(build, req) || h.checkCreationBuildFolder(ctx, op.Owner, build) != nil {
+		if op.manager != nil {
+			fresh, err := h.reviewFolderHire(ctx, op.Owner, build)
+			if err != nil || fresh.source != op.SourceDigest || string(fresh.body) != op.Request || fresh.root != op.manager.root {
+				return errCreationBuildChanged
+			}
+		} else if !ordinaryCreationBuildMatches(build, req) || h.checkCreationBuildFolder(ctx, op.Owner, build) != nil {
 			return errCreationBuildChanged
 		}
 		if build.SelectedStaffing != nil || requestHasStaffingRecommendation(req) {
@@ -156,12 +169,21 @@ func (h *Handler) acceptCreationBuild(ctx context.Context, op *workspaceCreation
 				return errStaffingReviewChanged
 			}
 		}
+		if op.manager != nil {
+			op.manager.receipt = &personalassistant.ManagerCreation{OperationID: op.ID, WorkspaceID: op.WorkspaceID, ReviewDigest: op.Digest,
+				BuildVersion: build.Version, RootDigest: op.manager.rootDigest, Position: op.manager.position}
+		}
 		if err := claim(); err != nil {
 			return err
 		}
 		// Confirmation creates the workspace, not its first goal run. The
 		// separate attachment/setup owners keep their first-work policies.
 		op.deferFirstGoal = ordinaryUnattachedBuild(build) && !strings.HasPrefix(req.TemplateID, "plugin:")
+		if op.manager != nil {
+			op.deferFirstGoal = true
+			build.ManagerCreation = op.manager.receipt
+			build.Status = personalassistant.WorkspaceBuildPreparing
+		}
 		build.InvalidateBuildInference(true)
 		build.Touch(h.workspaceBuild.Store.Now())
 		return nil

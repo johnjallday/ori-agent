@@ -49,7 +49,7 @@ func (l *FolderLead) clone() *FolderLead {
 }
 
 // folderTidyLabel and the project label are the two alternatives' link text.
-const folderTidyLabel = "hire File Curator to tidy the loose files"
+const folderTidyLabel = "hire a manager for the whole folder"
 
 // leadAgentLabel names the assistant a project of this shape is hired with.
 func leadAgentLabel(shape folderdigest.Shape) string {

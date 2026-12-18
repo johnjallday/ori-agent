@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/folderpath"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/pathselection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -48,7 +48,7 @@ type Roots struct {
 	library    *Store
 	picker     FolderPicker
 	selections *pathselection.Store
-	guards     filejanitor.RootGuards
+	guards     folderpath.RootGuards
 	mu         sync.Mutex
 	pending    map[string]string // review token -> native picker reference (never a path)
 	// scanBudget caps a scan's wall time; zero is folderdigest.DefaultBudget.
@@ -65,9 +65,9 @@ func (r *Roots) budget() time.Duration {
 	return folderdigest.DefaultBudget
 }
 
-func NewRoots(library *Store, picker FolderPicker, selections *pathselection.Store, guards filejanitor.RootGuards) *Roots {
+func NewRoots(library *Store, picker FolderPicker, selections *pathselection.Store, guards folderpath.RootGuards) *Roots {
 	if guards.HomeDir == "" && guards.DataDir == "" && guards.WorkspaceRoot == "" && len(guards.ExtraForbidden) == 0 {
-		guards = filejanitor.DefaultRootGuards()
+		guards = folderpath.DefaultRootGuards()
 	}
 	return &Roots{library: library, picker: picker, selections: selections, guards: guards,
 		pending: make(map[string]string)}
@@ -97,7 +97,7 @@ func (r *Roots) pickedRoot(path string) (string, string, error) {
 	if err != nil || canonical != path {
 		return "", "", ErrUnavailable
 	}
-	checked, err := filejanitor.ValidateRoot(path, r.guards)
+	checked, err := folderpath.ValidateRoot(path, r.guards)
 	if err != nil || checked != path {
 		return "", "", ErrUnavailable
 	}

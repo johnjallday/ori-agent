@@ -12,7 +12,6 @@ export function reviewFileQuestion(target, question) {
       <p data-who>Checking which folders are available…</p>
       <label>One folder for this request<select name="folder" required><option value="">Choose a folder…</option></select></label>
       <label>Filename words<input name="term" required maxlength="128" spellcheck="false"></label>
-      <label><input type="checkbox" name="history"> Look in confirmed Filing history instead</label>
       <div data-filters></div>
       <p class="file-review-note">Names and dates only. No file contents, desktop actions or Documents access. Nothing goes to a provider until you choose Share once.</p>
       <button type="submit" class="modern-btn modern-btn-secondary" disabled>Review matches locally</button>
@@ -23,7 +22,6 @@ export function reviewFileQuestion(target, question) {
   const $ = selector => dialog.querySelector(selector);
   const form = $('form'),
     folder = form.elements.folder,
-    history = form.elements.history,
     term = form.elements.term;
   const status = $('[role=status]'),
     list = $('ol'),
@@ -31,8 +29,6 @@ export function reviewFileQuestion(target, question) {
   const filters = fileFilters(question);
   $('[data-filters]').append(filters.el);
   term.value = question.term;
-  history.checked = !!question.history;
-  filters.el.hidden = history.checked;
   let token = '',
     epoch = 0,
     recipient = '';
@@ -46,7 +42,6 @@ export function reviewFileQuestion(target, question) {
     discard();
     list.replaceChildren();
     status.textContent = '';
-    filters.el.hidden = history.checked;
   }
   form.addEventListener('input', changed);
   $('[data-close]').onclick = () => dialog.close();
@@ -79,7 +74,7 @@ export function reviewFileQuestion(target, question) {
       if (epoch !== current) return;
       const row = list.children[choice - 1];
       row.setAttribute('aria-current', 'true');
-      status.textContent = `${recipient} suggests match ${choice}. ${history.checked ? 'This is a Filing record, not proof of a current location.' : 'See the location and its verification status below.'} Access has ended.`;
+      status.textContent = `${recipient} suggests match ${choice}. See the location and its verification status below. Access has ended.`;
       row.scrollIntoView({ block: 'nearest' });
     } catch {
       if (epoch === current)
@@ -97,8 +92,7 @@ export function reviewFileQuestion(target, question) {
         target,
         source: folder.value,
         term: term.value.trim(),
-        history: history.checked,
-        ...(history.checked ? {} : filters.read())
+        ...filters.read()
       });
       if (current !== epoch) {
         if (preview.token) void request('agent-decline', { token: preview.token }).catch(() => {});
@@ -106,7 +100,7 @@ export function reviewFileQuestion(target, question) {
       }
       const coverage = preview.partial ? ' Coverage is incomplete.' : '';
       if (!preview.items.length) {
-        status.textContent = `No matching ${history.checked ? 'Filing records' : 'filenames'}. Try different words or dates.${coverage}`;
+        status.textContent = `No matching filenames. Try different words or dates.${coverage}`;
         return;
       }
       for (const [i, item] of preview.items.entries()) {

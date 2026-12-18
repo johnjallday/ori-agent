@@ -712,6 +712,7 @@ type workspacePageIdentity struct {
 	ProjectListEntry     bool
 	ManagerSetupRequired bool
 	GroupManagerSetup    bool
+	HasFilingManagement  bool
 }
 
 // resolveWorkspacePageIdentity resolves only the canonical browser slug. It
@@ -736,6 +737,8 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 	if s.Handlers != nil && s.Handlers.Session != nil {
 		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetupForVisit(ws)
 		identity.GroupManagerSetup = identity.ManagerSetupRequired && ws.Kind == "group"
+		// A missing Manager must never prevent stopping existing monitoring.
+		identity.HasFilingManagement = ws.HasInstalledCapability(workspace.CapabilityFileJanitor) && !ws.CapabilityWasRemoved(workspace.CapabilityFileJanitor)
 		identity.FileTree = s.Handlers.Session.HomeDeclaresFileTree(ws)
 	}
 	if s.Handlers != nil {
@@ -817,6 +820,7 @@ func (s *Server) handleWorkspacesRoutes(w http.ResponseWriter, r *http.Request) 
 		data.Extra["WorkspaceSlug"] = workspaceSlug
 		data.Extra["ManagerSetupRequired"] = true
 		data.Extra["GroupManagerSetup"] = identity.GroupManagerSetup
+		data.Extra["HasFilingManagement"] = identity.HasFilingManagement
 		s.renderAndWritePage(w, "workspace-detail", data)
 		return
 	}

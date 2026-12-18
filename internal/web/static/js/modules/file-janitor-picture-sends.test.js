@@ -260,15 +260,16 @@ test('the footer names both totals and the button counts both (FR 26)', () => {
   );
 });
 
-test('a question row menu gains Send to <receiver> and, last, Send to another workspace… (FR 27)', () => {
+test('a saved review can use an existing receiver but cannot add a new connection', () => {
   const leaving = [leavingCard()];
   const options = rowMenuOptions(ctx().destinations, 'leave', leaving).map(option => option.label);
-  assert.deepEqual(options.slice(-2), ['Send to Documents', 'Send to another workspace…']);
+  assert.equal(options.at(-1), 'Send to Documents');
+  assert.ok(!options.includes('Send to another workspace…'));
   assert.deepEqual(parseChoice('send:connection-1'), {
     kind: 'send',
     connectionId: 'connection-1'
   });
-  assert.deepEqual(parseChoice('connect'), { kind: 'connect' });
+  assert.equal(parseChoice('connect'), null);
   assert.equal(
     rowMenuValue({ count: 3, placed_count: 0, sent_count: 3 }, leaving),
     'send:connection-1'

@@ -289,6 +289,16 @@ func (s *fileStore) createAgentUnlocked(name string, config *CreateAgentConfig, 
 			provenance := *config.WorkspaceManager
 			newAgent.WorkspaceManager = &provenance
 		}
+		if strict && config != nil && config.WelcomeHire != "" {
+			// A welcome profile uses the configured provider, never an
+			// inherited per-agent credential in its portable snapshot.
+			newAgent.Settings.APIKey = ""
+			data, err := encodeDefinition(newAgent)
+			if err != nil {
+				return err
+			}
+			newAgent.WelcomeHire = welcomeHireSeal(config.WelcomeHire, data)
+		}
 		// Initialize statistics for the new agent
 		newAgent.InitializeStatistics()
 		// Initialize evolution defaults for the new agent
@@ -659,6 +669,7 @@ type persistedDefinition struct {
 	AssistantSetup *agent.AssistantSetupProvenance `json:"assistant_setup,omitempty"`
 	// WorkspaceManager binds a workspace's own manager to that workspace by ID.
 	WorkspaceManager *agent.WorkspaceManagerProvenance `json:"workspace_manager,omitempty"`
+	WelcomeHire      string                            `json:"welcome_hire,omitempty"`
 	// Paused travels with the agent. In memory it is Status == disabled, which
 	// every runtime check already refuses.
 	Paused bool `json:"paused,omitempty"`
@@ -681,6 +692,7 @@ func encodeDefinition(ag *agent.Agent) ([]byte, error) {
 		Appearance:       ag.Appearance,
 		AssistantSetup:   ag.AssistantSetup,
 		WorkspaceManager: ag.WorkspaceManager,
+		WelcomeHire:      ag.WelcomeHire,
 		Paused:           ag.Status == types.AgentStatusDisabled,
 	}, "", "  ")
 	if err != nil {

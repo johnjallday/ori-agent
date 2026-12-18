@@ -154,6 +154,12 @@ func (s *KnowledgeLearningService) Propose(ctx context.Context, userID string, p
 			}
 			var pending int
 			for _, existing := range latest.Items {
+				// Retired, invisible suggestions cannot be dismissed. Do not let
+				// them occupy the shared inbox indefinitely. An interrupted review
+				// remains visible and resumable until its write is settled.
+				if existing.SourceKind == "file_janitor" && existing.Prepared == nil {
+					continue
+				}
 				if existing.State == KnowledgeCandidate && knowledgeQuotaFor(existing.SourceKind) == quota {
 					pending++
 				}

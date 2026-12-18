@@ -128,11 +128,19 @@ func TestEverydayNoAutomaticMailroomReadsOnHomeOrInWorkspace(t *testing.T) {
 	if projection.DownloadsDirectoryID != "" || projection.EverydayFolder != "downloads" {
 		t.Fatal("Home would poll Downloads")
 	}
+	if projection.QuickSetupReadyFolder != "" {
+		t.Fatal("an open role must keep Quick setup available")
+	}
 	payload := map[string]any{}
 	h.addWorkspaceFolderPresentation(payload, projection)
 	refs, ok := payload["directory_references"].([]map[string]any)
 	if !ok || len(refs) != 1 || refs[0]["downloads"] != nil {
 		t.Fatalf("expected a plain reference without mailroom polling: %+v", refs)
+	}
+	everydayHires(t, h, map[string]everydayHire{"downloads": hireRequest(row, "Finn")})
+	h.hydrateWorkspaceMetadataInto(projection)
+	if projection.QuickSetupReadyFolder != "downloads" || projection.DownloadsDirectoryID != "" {
+		t.Fatal("a staffed folder should count as ready without opting into a first look")
 	}
 }
 
@@ -184,11 +192,20 @@ func TestEverydayReusesOrdinaryOwnerWithoutChangingAccess(t *testing.T) {
 	if err != nil || !after.MCPBindings[0].Enabled || after.MCPBindings[0].ID != before.MCPBindings[0].ID || !after.UpdatedAt.Equal(before.UpdatedAt) {
 		t.Fatal("existing workspace changed")
 	}
+	projection := session.ConvertAgentWorkspace(after)
+	h.hydrateWorkspaceMetadataInto(projection)
+	if projection.QuickSetupReadyFolder != "documents" || projection.EverydayFolder != "" {
+		t.Fatal("an existing workspace should count as ready without changing its artwork")
+	}
 	if err := h.workspaceStore.Update(created.ID, func(ws *workspace.Workspace) error { ws.OwnerUserID = "other"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if row := everydayReview(t, h)[0]; row.WorkspaceID != "" || row.Review != "" || row.Problem == "" {
 		t.Fatal("foreign owner disclosed or ignored")
+	}
+	h.hydrateWorkspaceMetadataInto(projection)
+	if projection.QuickSetupReadyFolder != "" {
+		t.Fatal("a previous owner's setup should not still count as ready")
 	}
 }
 

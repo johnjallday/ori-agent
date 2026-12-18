@@ -46,7 +46,25 @@ func (h *Handler) BlueprintInstalled(templateID string) bool {
 	return err == nil
 }
 
+var errFilingRetired = errors.New("this blueprint is retired; choose another blueprint or a blank workspace")
+
+func (h *Handler) filingRetired() bool {
+	if h.templateCapabilityService == nil {
+		return true
+	}
+	def, ok := h.templateCapabilityService.Registry().Definition("file-janitor")
+	return !ok || def.ManagementOnly
+}
+
 func (h *Handler) resolveProjectTemplate(templateID, templatePath string) (projecttemplates.Template, error) {
+	tpl, err := h.lookupProjectTemplate(templateID, templatePath)
+	if (isReviewedJanitorBlueprint(strings.ToLower(strings.TrimSpace(templateID))) || tpl.UsesFiling()) && h.filingRetired() {
+		return projecttemplates.Template{}, errFilingRetired
+	}
+	return tpl, err
+}
+
+func (h *Handler) lookupProjectTemplate(templateID, templatePath string) (projecttemplates.Template, error) {
 	if h.projectTemplateResolver != nil {
 		return h.projectTemplateResolver(templateID, templatePath)
 	}
@@ -600,6 +618,8 @@ func (h *Handler) respondWorkspaceProjectError(w http.ResponseWriter, err error)
 	case errors.Is(err, projecttemplates.ErrGroupWorkspace):
 		_ = orihttp.RespondBadRequest(w, err.Error())
 	case errors.Is(err, projecttemplates.ErrReservedName):
+		_ = orihttp.RespondBadRequest(w, err.Error())
+	case errors.Is(err, errFilingRetired):
 		_ = orihttp.RespondBadRequest(w, err.Error())
 	case errors.Is(err, projecttemplates.ErrTemplateNotFound):
 		_ = orihttp.RespondBadRequest(w, err.Error())

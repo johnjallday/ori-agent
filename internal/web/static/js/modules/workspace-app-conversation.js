@@ -518,6 +518,10 @@ export function recordScope() {
 }
 
 let active, conversation;
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('ori:vault-locked', event => active?.conceal?.(event.detail));
+  window.addEventListener?.('pagehide', () => active?.conceal?.());
+}
 export function routeRecordTurn(text, context, entry, choose, unavailable) {
   const host = document.querySelector('.workspace-design-slot');
   const ws = window.workspaceCommand?.page?.workspace;
@@ -680,6 +684,11 @@ function beginDesign(ws, goal, who, chosen = '', resume = false) {
     body.replaceChildren();
     controls.replaceChildren();
     status.textContent = message;
+  };
+  visit.conceal = lockedID => {
+    if (!vault || (lockedID && lockedID !== vault)) return;
+    finish('Design closed. Check Vault access and resume from Overview.');
+    card.remove();
   };
   const call = (mode, extra = {}, signal) =>
     request(
@@ -1335,6 +1344,15 @@ function mountSurface(host, ws, choice, receipt) {
     },
     { signal: watcher.signal }
   );
+  window.addEventListener(
+    'pagehide',
+    () => {
+      host.stop?.();
+      frame.remove();
+      unavailable();
+    },
+    { signal: watcher.signal }
+  );
   function checkScope(event) {
     const next = recordScope();
     if (
@@ -1497,7 +1515,7 @@ async function offerWorkspaceDesign(host, ws, version, receipt) {
     clear(keep);
     if (!status) {
       const unlock = node('a', 'Unlock your Vault');
-      unlock.href = '/vault';
+      unlock.href = '/vaults#vault=' + encodeURIComponent(selected);
       unlock.target = '_blank';
       unlock.rel = 'noopener';
       host.append(

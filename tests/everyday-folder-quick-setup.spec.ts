@@ -84,6 +84,10 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
   await page.goto('/');
   await page.locator('#cockpitWelcome [data-home-welcome-action="primary"]').click();
   await page.locator('#personalAssistantHQBuild').click();
+  // The Vault welcome now owns the HQ receipt. Quick setup is opt-in.
+  await page.getByRole('button', { name: 'Dismiss HQ welcome' }).click();
+  await page.reload();
+  await quick.click();
   await expect(button('Set up 3 workspaces')).toBeVisible({ timeout: 15000 });
   await expect(card.locator('input:checked')).toHaveCount(3);
   await shot('welcome');
@@ -166,6 +170,7 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
     expect(writes).toEqual([['documents'], ['documents'], ['downloads', 'desktop'], ['desktop']]);
   }
   // Setup, hiring and first-look permission are three independent choices.
+  await expect(quick).toBeVisible();
   for (const name of names) expect(workspace(name).agent_instances || []).toEqual([]);
   const managers = await card
     .locator('.everyday-role input[type=text]')
@@ -198,10 +203,22 @@ test(`everyday folders: ${journey} owner can decline all exploration`, async ({
     expect(box!.y + box!.height).toBeLessThan(dock!.y);
   }
   await shot('map');
-  await quick.click();
+  await expect(quick).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#homeCockpit')).toHaveAttribute('data-state', 'ready');
+  const firstSteps = page.getByRole('button', { name: 'First steps', exact: true });
+  await expect(firstSteps).toBeVisible();
+  await expect(quick).toBeHidden();
+  await firstSteps.click();
+  await page.getByRole('button', { name: 'Skip interview' }).click();
+  await page.getByRole('button', { name: 'Organize my files' }).click();
   await expect(card).toContainText('All three workspaces are ready');
   await expect(card.locator('input:disabled')).toHaveCount(3);
   await shot('ready');
+  await button('Done').click();
+  await page.locator('#personalAssistantClose').click();
+  await expect(page.locator('#personalAssistantLauncher')).toBeFocused();
+  await expect(quick).toBeHidden();
   expect(await positions()).toEqual(saved);
   expect(names.map(workspace)).toEqual(places);
   expect(reads).toEqual([]);

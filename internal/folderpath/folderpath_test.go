@@ -6,13 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/johnjallday/ori-agent/internal/filejanitor"
 )
 
 type fixture struct {
 	home, data, workspaces, elsewhere string
-	guards                            filejanitor.RootGuards
+	guards                            RootGuards
 }
 
 // newFixture lays out a home with a music folder, Ori's data directory and
@@ -46,8 +44,30 @@ func newFixture(t *testing.T) fixture {
 	if err := os.WriteFile(filepath.Join(f.home, "Music", "notes.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.guards = filejanitor.RootGuards{HomeDir: f.home, DataDir: f.data, WorkspaceRoot: f.workspaces}
+	f.guards = RootGuards{HomeDir: f.home, DataDir: f.data, WorkspaceRoot: f.workspaces}
 	return f
+}
+
+func TestRootSelectionResolvesMissingGuardAncestorsAndKeepsTypedChecksStricter(t *testing.T) {
+	f := newFixture(t)
+	alias := filepath.Join(f.home, "alias")
+	if err := os.Symlink(f.elsewhere, alias); err != nil {
+		t.Skip(err)
+	}
+	f.guards.ExtraForbidden = []string{filepath.Join(alias, "not-yet", "state")}
+	if _, err := ValidateRoot(f.elsewhere, f.guards); err == nil {
+		t.Fatal("allowed a parent of a protected location through a symlink")
+	}
+	keys := filepath.Join(f.home, ".ssh", "keys")
+	if _, err := ValidateRoot(keys, f.guards); err != nil {
+		t.Fatal("typed-only restrictions leaked into native picker policy", err)
+	}
+	if _, err := Check(keys, f.guards); err == nil {
+		t.Fatal("typed credential path allowed")
+	}
+	if CheckReadable(keys) != nil || CheckReadable(filepath.Join(f.home, "missing")) == nil {
+		t.Fatal("could not distinguish an empty directory from a missing one")
+	}
 }
 
 func TestCheck_AcceptsAFolderUnderHome(t *testing.T) {
@@ -153,10 +173,10 @@ func TestCheck_ATypedPathThatIsNotThereNamesTheExpandedPath(t *testing.T) {
 		t.Fatalf("a path typed just now is not one that went missing: %q", Message(err))
 	}
 
-	_, err = filejanitor.ValidateRoot(filepath.Join(f.home, "Desktop", "Ori Music Demo"), f.guards)
-	var setupErr *filejanitor.SetupError
-	if !errors.As(err, &setupErr) || setupErr.Code != filejanitor.CodeRootMissing ||
-		setupErr.Repair != filejanitor.RepairChooseFolder || !strings.Contains(setupErr.Message, "no longer exists") {
+	_, err = ValidateRoot(filepath.Join(f.home, "Desktop", "Ori Music Demo"), f.guards)
+	var setupErr *RootError
+	if !errors.As(err, &setupErr) || setupErr.Code != CodeRootMissing ||
+		setupErr.Repair != RepairChooseFolder || !strings.Contains(setupErr.Message, "no longer exists") {
 		t.Fatalf("File Janitor's own refusal changed: %+v", err)
 	}
 }

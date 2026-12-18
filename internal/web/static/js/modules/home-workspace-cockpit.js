@@ -1,6 +1,7 @@
 // Importing this also registers window.OriEconomy, which is how dashboard.js —
 // a plain script, not a module — reaches the same harvest client.
 import { HomeNoteForm } from './home-note-form.js';
+import { roles as everydayRoles } from './everyday-team.js';
 import { destinationPlace } from './destination-place.js';
 import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-result.js';
 import { contentsGroups, takeFindArrival } from './find-contents.js';
@@ -246,6 +247,16 @@ export function cockpitPrimaryPresentation(personalAssistant, welcome, view) {
     visible: action.visible && !cardOwnsAction && (!filesOnly || view === VIEW_TREE),
     cardOwnsAction
   };
+}
+
+// Use the saved tree, not folder names or a new folder review on every visit.
+// An open role still needs a way back in; the Downloads first look is optional.
+export function cockpitQuickSetupVisible({ personalAssistant, loading, flattened }) {
+  if (loading || personalAssistant?.state !== 'active' || !personalAssistant.hq_workspace_id)
+    return false;
+  return Object.keys(everydayRoles).some(
+    key => !flattened.some(ws => ws.quick_setup_ready_folder === key)
+  );
 }
 
 // Only this explicit known-folder hint can prepare a pre-hire card. The URL
@@ -2098,6 +2109,7 @@ import {
     summaryBtn: document.getElementById('cockpitSummaryBtn'),
     updatesSummaryBtn: document.getElementById('cockpitUpdatesSummaryBtn'),
     primaryActionBtn: document.getElementById('cockpitPrimaryActionBtn'),
+    quickSetup: document.getElementById('cockpitQuickSetup'),
     // The empty map's first-run welcome (home-welcome.js). Host-owned, over
     // the map, so the Map's geometry, camera and selection stay its own.
     welcomeHost: document.getElementById('cockpitWelcome'),
@@ -2489,6 +2501,7 @@ import {
       const primary = cockpitPrimaryPresentation(state.personalAssistant, welcome, state.view);
       els.primaryActionBtn.hidden = !primary.visible;
     }
+    if (els.quickSetup) els.quickSetup.hidden = !cockpitQuickSetupVisible(state);
     if (!els.welcomeHost) return welcome;
     const html = welcomeCardHTML(welcome, {
       assistantName: state.personalAssistant?.display_name || ''
@@ -5443,8 +5456,7 @@ import {
       state.workspaceUpdateBadges = badges;
       window.OriWorkspaceMap?.workspaceUpdates?.update?.(els.map, badges);
       updateTreeWorkspaceBadges(els.treeNav, badges);
-      if (previous && page.state !== 'loading')
-        announce('Workspace messages and filing review information updated.');
+      if (previous && page.state !== 'loading') announce('Workspace messages updated.');
     }
     const html = renderWorkspaceUpdateSection(page, id => workspaceUpdates.read(id));
     if (html !== updateSectionHTML) {

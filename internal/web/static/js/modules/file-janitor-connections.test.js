@@ -108,6 +108,22 @@ test('with no connection, Sends to says what it does and offers Connect a worksp
   assertNoBannedWords(section);
 });
 
+test('management can revoke a saved connection from either side without offering new ones', () => {
+  const saved = connections({ sends_to: [onView()], receives_from: [onView()] });
+  for (const render of [renderSendsTo, renderReceivesFrom]) {
+    let id;
+    const section = render(doc, saved, {
+      managementOnly: true,
+      onTurnOff: view => {
+        id = view.id;
+      }
+    });
+    assert.doesNotMatch(section.textContent, /Connect (a|another) workspace/);
+    buttonNamed(section, 'Turn off').fire('click');
+    assert.equal(id, 'connection-1');
+  }
+});
+
 test('a connection that is on says where its kinds go and has Turn off (FR 5, FR 11)', () => {
   const turnedOff = [];
   const section = renderSendsTo(

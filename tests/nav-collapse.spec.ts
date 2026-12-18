@@ -22,6 +22,11 @@ async function answerVaultList(page: Page, recordCount: number) {
   const vaults = recordCount
     ? [{ id: 'vault-e2e', name: 'E2E', password_protected: true, record_count: recordCount }]
     : [];
+  await page.route('**/api/vault/status?*', route =>
+    route.fulfill({
+      json: { vault_id: 'vault-e2e', available: true, locked: false, record_count: recordCount }
+    })
+  );
   await page.route('**/api/vault/vaults', route =>
     route.fulfill({
       status: 200,

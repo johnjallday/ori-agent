@@ -21,7 +21,7 @@
 //
 // Pure parts are exported for home-files-search.test.js and run without a DOM.
 
-import { fileFacts, filingSummary, openFileWorkspace } from './file-result.js';
+import { fileFacts, openFileWorkspace } from './file-result.js';
 import { iconHTML } from './home-tree-icons.js';
 
 /** The Results tab is virtual: it is never in the list of open tabs or stored. */
@@ -973,11 +973,7 @@ export function createFilesSearch({
       const gen = generation;
       let notice;
       try {
-        if (op === 'history' && item.link) {
-          notice = filingSummary(
-            await indexAct('history', { source: item.source, term: item.historyName })
-          );
-        } else if (op === 'workspace' && item.link && !item.lastKnown) {
+        if (op === 'workspace' && item.link && !item.lastKnown) {
           await openFileWorkspace(
             indexAct,
             item,
@@ -1141,9 +1137,6 @@ function resultRowHTML(item, tabbable, snapshot = null) {
         : '') +
       (item.link && !item.lastKnown
         ? `<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-result-act="workspace" data-result-key="${esc(item.rowKey)}">Open workspace</button>`
-        : '') +
-      (item.link
-        ? `<button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-result-act="history" data-result-key="${esc(item.rowKey)}">Filing history</button>`
         : '') +
       (item.treeKey ? revealButton('Show in tree') : '') +
       (noticeHere
