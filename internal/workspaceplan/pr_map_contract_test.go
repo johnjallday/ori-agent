@@ -466,9 +466,12 @@ func TestMapChecksFailedFixesInsideThePRAndNeverWeakensACheck(t *testing.T) {
 	section := promptedSection(t, "Map checks failed")
 	for _, required := range []string{
 		"`wt map go <name>` sends a builder here with one prompt, only in a map that lands on its own branch.",
-		"It does so when a required check failed on the builder's open PR into `epic/<name>`, the command reran the failed jobs once, and they failed again on the same commit.",
+		// A rerun GitHub refused is still the commit's one rerun, so the ask
+		// follows it, and the prompt must not claim a second failure.
+		"It does so when a required check failed on the builder's open PR into `epic/<name>`, " +
+			"and either the command reran the failed jobs once and they failed again on the same commit, or GitHub would not rerun them.",
 		// What the prompt carries: names and paths, and the checks by name.
-		"The prompt names this heading, your worktree, the map file, your feature, the pull request and the failed checks. " +
+		"The prompt says which, and names this heading, your worktree, the map file, your feature, the pull request and the failed checks. " +
 			"It comes at most once for each commit at the head of your branch.",
 		"Auto-merge stays armed: when the checks pass on a commit you push, GitHub merges the PR, and the map goes on.",
 		"Fix it, then go back to what you were doing before the prompt",
