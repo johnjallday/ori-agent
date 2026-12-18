@@ -70,6 +70,11 @@ func TestAIWithdrawalCannotBeOverwrittenByStaleWorker(t *testing.T) {
 	if err := s.transition(t.Context(), "me", &run); err != nil {
 		t.Fatal(err)
 	}
+	// Another owner can have a live session in the same store. Withdrawing
+	// consent must change only the requesting owner's snapshot.
+	if err := s.save(t.Context(), "another-owner", session{ID: "second", State: "waiting", AI: run.AI}); err != nil {
+		t.Fatal(err)
+	}
 	other := New(s.db, s.resolve, s.host)
 	defer other.Close()
 	if _, err := other.Do(t.Context(), "me", Request{Action: "disable-ai", Revision: other.revision}); err != nil {
@@ -81,6 +86,9 @@ func TestAIWithdrawalCannotBeOverwrittenByStaleWorker(t *testing.T) {
 	}
 	if current, err := s.load(t.Context(), "me"); err != nil || current.AI != nil {
 		t.Fatal("consent restored", err)
+	}
+	if current, err := s.load(t.Context(), "another-owner"); err != nil || current.ID != "second" || current.AI == nil || *current.AI != *run.AI {
+		t.Fatal("another owner's consent changed", err)
 	}
 }
 
