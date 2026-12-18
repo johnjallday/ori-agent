@@ -97,6 +97,10 @@ test.describe.serial('Memory station', () => {
     const album = await albumWorkspace(page);
     await openMap(page, album.folder_slug);
     const station = page.locator(building);
+    // The loading map is replaced after memory arrives. Wait for the final,
+    // actionable building before sampling its drag coordinates.
+    await expect(station).toHaveAccessibleName(/3 entries/);
+    await station.hover({ trial: true });
     const before = await station.evaluate(el =>
       (el as HTMLElement).style.getPropertyValue('--station-x')
     );
@@ -119,10 +123,10 @@ test.describe.serial('Memory station', () => {
       .not.toBeNull();
 
     await page.reload();
-    const after = await page
-      .locator(building)
-      .evaluate(el => (el as HTMLElement).style.getPropertyValue('--station-x'));
-    expect(after).not.toBe(before);
+    await expect(station).toHaveAccessibleName(/3 entries/);
+    await expect
+      .poll(() => station.evaluate(el => (el as HTMLElement).style.getPropertyValue('--station-x')))
+      .not.toBe(before);
   });
 
   test('past the budget the building says so and the panel marks what agents are not shown', async ({

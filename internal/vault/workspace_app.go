@@ -45,7 +45,28 @@ func draftScope(id, owner, workspace string) [32]byte {
 }
 
 func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string, index [32]byte, revision int64, data []byte) ([]byte, int64, error) {
-	if id == "" || id != normalizeVaultID(id) || owner == "" || workspace == "" || revision < 0 {
+	if owner == "" || workspace == "" {
+		return nil, 0, ErrPermissionDenied
+	}
+	return s.sealedValue(ctx, id, index, revision, data, workspaceTable)
+}
+
+// Keep local-only private data separate from portable workspace recovery
+// snapshots, sharing the authenticated revision and lock checks, not the rows.
+type sealedTable struct {
+	name, create, read, insert, update string
+	personalOnly                       bool
+}
+
+var workspaceTable = sealedTable{
+	name: "workspace_apps", create: createWorkspaceApps,
+	read:   `SELECT revision,sealed FROM workspace_apps WHERE scope=?`,
+	insert: `INSERT OR IGNORE INTO workspace_apps(scope,revision,sealed) VALUES(?,1,?)`,
+	update: `UPDATE workspace_apps SET revision=revision+1,sealed=? WHERE scope=? AND revision=?`,
+}
+
+func (s *Store) sealedValue(ctx context.Context, id string, index [32]byte, revision int64, data []byte, table sealedTable) ([]byte, int64, error) {
+	if id == "" || id != normalizeVaultID(id) || revision < 0 {
 		return nil, 0, ErrPermissionDenied
 	}
 	if !s.hasCachedDEK(id) {
@@ -58,7 +79,7 @@ func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string,
 	defer func() { _ = db.Close() }()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if owner == "observe" && id == s.autoUnlockID {
+	if table.personalOnly && id == s.autoUnlockID {
 		return nil, 0, ErrPermissionDenied
 	}
 	key := s.cachedDEKs[id]
@@ -71,12 +92,13 @@ func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string,
 		return nil, 0, err
 	}
 	if data == nil {
-		if exists, err := hasApps(ctx, db); err != nil || !exists {
+		var exists bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)`, table.name).Scan(&exists); err != nil || !exists {
 			return nil, 0, err
 		}
 		var sealed []byte
 		var n int64
-		err = db.QueryRowContext(ctx, `SELECT revision,sealed FROM workspace_apps WHERE scope=?`, index[:]).Scan(&n, &sealed)
+		err = db.QueryRowContext(ctx, table.read, index[:]).Scan(&n, &sealed)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, 0, nil
 		}
@@ -86,15 +108,15 @@ func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string,
 		plain, err := box.Open(nil, nil, sealed, workspaceAAD(index, n))
 		return plain, n, err
 	}
-	if _, err = db.ExecContext(ctx, createWorkspaceApps); err != nil {
+	if _, err = db.ExecContext(ctx, table.create); err != nil {
 		return nil, 0, err
 	}
 	sealed := box.Seal(nil, nil, data, workspaceAAD(index, revision+1))
 	var result sql.Result
 	if revision == 0 {
-		result, err = db.ExecContext(ctx, `INSERT OR IGNORE INTO workspace_apps(scope,revision,sealed) VALUES(?,1,?)`, index[:], sealed)
+		result, err = db.ExecContext(ctx, table.insert, index[:], sealed)
 	} else {
-		result, err = db.ExecContext(ctx, `UPDATE workspace_apps SET revision=revision+1,sealed=? WHERE scope=? AND revision=?`, sealed, index[:], revision)
+		result, err = db.ExecContext(ctx, table.update, sealed, index[:], revision)
 	}
 	if err != nil {
 		return nil, 0, err

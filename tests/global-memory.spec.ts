@@ -39,16 +39,11 @@ test.describe.serial('Global memory across workspaces', () => {
     }
   }
 
-  // Memory is a station in every workspace: its row in the Details-mode
-  // Stations rail opens the memory panel. The HQ may already have Stations
-  // open, so the toggle is only clicked when the section is closed.
+  // Open the same station address that Global memory links to. The old
+  // collapsible Stations rail no longer exists on Overview.
   async function openMemoryStation(page: Page, slug: string) {
-    await page.goto(`/workspaces/${slug}`);
+    await page.goto(`/workspaces/${slug}?station=memory`);
     await clearBlockingModals(page);
-    await page.locator('[data-cmd-view-mode="details"]').click();
-    const stations = page.locator('[data-cmd-manage-section="stations"]');
-    if ((await stations.getAttribute('aria-expanded')) !== 'true') await stations.click();
-    await page.locator('.ws-cmd-rail [data-cmd-hq-station="memory"]').click();
     const pane = page.locator('.ws-cmd-modal-panel.is-memory #workspace-detail-config-memory-pane');
     await expect(pane).toBeVisible();
     return pane;

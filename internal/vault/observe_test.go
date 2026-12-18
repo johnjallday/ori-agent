@@ -18,11 +18,14 @@ func TestObserveSealedOutsideWorkspaceAndEmail(t *testing.T) {
 	content := openTestVaultFileDB(t, ctx, s, v.ID)
 	defer func() { _ = content.Close() }()
 	var sealed []byte
-	if err := content.QueryRow(`SELECT sealed FROM workspace_apps`).Scan(&sealed); err != nil || bytes.Contains(sealed, []byte("javascript")) || bytes.Contains(sealed, []byte("2026-01-05")) {
+	if err := content.QueryRow(`SELECT sealed FROM observe_state`).Scan(&sealed); err != nil || bytes.Contains(sealed, []byte("javascript")) || bytes.Contains(sealed, []byte("2026-01-05")) {
 		t.Fatal("unsealed", err)
 	}
 	if data, _, err := s.WorkspaceApp(ctx, v.ID, "observe", "home", 0, nil); err != nil || data != nil {
 		t.Fatal("shared app namespace")
+	}
+	if snapshots, err := s.snapshots(ctx, ExportRequest{VaultID: v.ID}); err != nil || len(snapshots) != 0 {
+		t.Fatal("Observe must neither enter nor block an export", err)
 	}
 	if err := s.Lock(ctx, v.ID); err != nil {
 		t.Fatal(err)
