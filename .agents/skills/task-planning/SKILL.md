@@ -135,36 +135,47 @@ prompt. It does so when another PR of the builder's map has merged into `dev`
 over a file both PRs list in **Touches**, and this PR's branch does not hold
 that merge. The prompt names this heading, your worktree, the map file, your
 feature, and each merged PR with the files you share. It comes once for each
-merge. The tool never merges, rebases or pushes your branch for you. Git decides
+merge. The tool never merges, pushes or otherwise changes your branch. Git decides
 when you have caught up: `wt map` shows the PR as behind until the merge is in
 your pushed branch once a PR is open, or in your local branch before that.
 
 Catch up, then go back to what you were doing before the prompt:
 
-1. Start from a clean worktree: commit uncommitted work that is a finished
-   step.
-2. Run `git fetch origin dev`, then `git merge --no-commit origin/dev`. Never
-   rebase, reset or force-push: every commit already on the branch stays as it
-   is.
+1. Start from a clean worktree. If uncommitted work completes a parent group,
+   commit it as that group's commit, as usual. Any other uncommitted work is a
+   reason to stop.
+2. Run `git fetch origin dev`, then `git merge --no-ff --no-commit origin/dev`.
+   That way nothing is committed, and the branch does not move until you commit.
+   Never rebase, reset or force-push: every commit already on the branch stays
+   as it is.
 3. Resolve each conflict so that both the merged PR's change and your feature
    hold. For what the merged PR meant, read its entry in the map and its diff.
 4. Rerun the checks for the files your branch changes and for every file a
    conflict touched (_Validation cadence_). Fix what the merge broke inside the
    merge itself.
-5. Commit the merge. Push it with a plain `git push` only when the branch is
-   already on `origin`. A branch with no PR yet stays local: `wt pr` pushes it
-   later and runs the full gate.
+5. Commit the merge. When a PR is open for the branch, push it with
+   `git push origin HEAD`, which pushes this branch to its own name only. A
+   branch with no PR yet stays local: `wt pr` pushes it later and runs the full
+   gate.
 6. Add a findings entry: the merged PRs, each conflict and how you resolved
-   it, and the checks you ran with their counts. When the PR body or the manual
-   test guide no longer describes the branch, update them.
+   it, and the checks you ran with their counts. If the PR body draft or the
+   manual test guide in `tasks/` no longer describes the branch, update the
+   draft and say so in your reply. Do not edit the open PR on GitHub: a person
+   may have changed it there.
 
-Stop when the worktree holds half-done work, when resolving a conflict would
-change what your feature or the merged PR does, or when you cannot make the
-checks pass. To stop, abort an unfinished merge with `git merge --abort`, so
-the branch is as it was, and push nothing. Then say in one sentence, in your
-reply and in the findings log, what a person has to settle. The PR stays
-behind, so `wt map` keeps showing it, and nothing asks you again. Do not edit
-the map, and do not run `wt map go`, `wt start` or `wt done`.
+Stop in any of these cases:
+
+- the worktree holds uncommitted work that does not complete a group;
+- resolving a conflict would change what your feature or the merged PR does;
+- you cannot make the checks pass;
+- the push is refused.
+
+To stop before the merge is committed, run `git merge --abort`, so the branch
+is as it was. A merge that was committed before a refused push stays as it is,
+unpushed. Then say in one sentence, in your reply and in the findings log, what
+a person has to settle. The PR stays behind, so `wt map` keeps showing it, and
+nothing asks you again. Do not edit the map, and do not run `wt map go`,
+`wt start` or `wt done`.
 
 ## Part 1: PRD
 

@@ -359,21 +359,35 @@ func TestMapCatchUpMergesDevInAndStopsForAPerson(t *testing.T) {
 		"when another PR of the builder's map has merged into `dev` over a file both PRs list in **Touches**, and this PR's branch does not hold that merge",
 		// What the prompt carries: names and paths, never text from the map.
 		"The prompt names this heading, your worktree, the map file, your feature, and each merged PR with the files you share. It comes once for each merge.",
-		"The tool never merges, rebases or pushes your branch for you.",
+		"The tool never merges, pushes or otherwise changes your branch.",
 		// Behind is a fact from Git, and `wt map` looks at these two tips.
 		"Git decides when you have caught up: `wt map` shows the PR as behind until the merge is in your pushed branch once a PR is open, or in your local branch before that.",
 		"Catch up, then go back to what you were doing before the prompt",
-		"Start from a clean worktree: commit uncommitted work that is a finished step.",
-		"Run `git fetch origin dev`, then `git merge --no-commit origin/dev`. " +
+		// One commit per parent group stays the rule; a merge over work in
+		// progress would mix the two.
+		"Start from a clean worktree. If uncommitted work completes a parent group, commit it as that group's commit, as usual. " +
+			"Any other uncommitted work is a reason to stop.",
+		// --no-commit alone cannot stop a fast-forward, after which there is
+		// nothing to abort.
+		"Run `git fetch origin dev`, then `git merge --no-ff --no-commit origin/dev`. " +
+			"That way nothing is committed, and the branch does not move until you commit. " +
 			"Never rebase, reset or force-push: every commit already on the branch stays as it is.",
 		"Resolve each conflict so that both the merged PR's change and your feature hold.",
 		"Rerun the checks for the files your branch changes and for every file a conflict touched (_Validation cadence_). " +
 			"Fix what the merge broke inside the merge itself.",
-		"Commit the merge. Push it with a plain `git push` only when the branch is already on `origin`. " +
+		// `wt start` leaves origin/dev as a new branch's upstream, so a push
+		// that follows it could reach dev.
+		"Commit the merge. When a PR is open for the branch, push it with `git push origin HEAD`, which pushes this branch to its own name only. " +
 			"A branch with no PR yet stays local: `wt pr` pushes it later and runs the full gate.",
 		"Add a findings entry: the merged PRs, each conflict and how you resolved it, and the checks you ran with their counts.",
-		"Stop when the worktree holds half-done work, when resolving a conflict would change what your feature or the merged PR does, or when you cannot make the checks pass. " +
-			"To stop, abort an unfinished merge with `git merge --abort`, so the branch is as it was, and push nothing. " +
+		"Do not edit the open PR on GitHub: a person may have changed it there.",
+		"Stop in any of these cases: " +
+			"- the worktree holds uncommitted work that does not complete a group; " +
+			"- resolving a conflict would change what your feature or the merged PR does; " +
+			"- you cannot make the checks pass; " +
+			"- the push is refused. " +
+			"To stop before the merge is committed, run `git merge --abort`, so the branch is as it was. " +
+			"A merge that was committed before a refused push stays as it is, unpushed. " +
 			"Then say in one sentence, in your reply and in the findings log, what a person has to settle.",
 		"The PR stays behind, so `wt map` keeps showing it, and nothing asks you again.",
 		"Do not edit the map, and do not run `wt map go`, `wt start` or `wt done`.",
@@ -382,11 +396,13 @@ func TestMapCatchUpMergesDevInAndStopsForAPerson(t *testing.T) {
 			t.Errorf("map catch-up is missing %q", required)
 		}
 	}
-	// A stop must leave the branch as it was, so nothing in the section may
-	// tell a builder to rewrite it.
-	for _, forbidden := range []string{"git rebase", "--force", "reset --hard", "push -f"} {
-		if strings.Contains(section, forbidden) {
-			t.Errorf("map catch-up tells a builder to run %q", forbidden)
+	// A stop must leave the branch as it was. Outside the one sentence that
+	// forbids them, no word may send a builder to rewrite the branch or touch
+	// the stash every worktree shares, so an added "or rebase instead" fails.
+	rest := strings.Replace(section, "Never rebase, reset or force-push", "", 1)
+	for _, forbidden := range []string{"rebase", "reset", "force", "+HEAD", "push -f", "git pull", "stash"} {
+		if strings.Contains(rest, forbidden) {
+			t.Errorf("map catch-up tells a builder about %q outside the sentence that forbids it", forbidden)
 		}
 	}
 }

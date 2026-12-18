@@ -481,8 +481,11 @@ branch does not contain that PR's merge commit. `wt map` fetches nothing, so a
 merge this clone has not seen is `not confirmed`. `wt map go <name>` first
 fetches `origin dev`, which moves no branch or checkout, then asks each such
 PR's builder once, before it plans or starts anything. It types one prompt
-into the builder's own Herdr.app terminal, and only while that builder waits for
-input. It never starts an agent, and never merges, rebases or pushes a branch.
+into the builder's own Herdr.app terminal, and only when that builder was last
+seen waiting for input. For an `idle` builder Herdr itself checks this at the
+moment of the send; for one that has ended its turn (`done`) no such check
+exists, so a person who resumes it in that instant gets the prompt queued. It
+never starts an agent, and never merges, rebases or pushes a branch.
 `wt done` on a PR of a saved map, when its merge is confirmed and a person is at
 the terminal, says what the merge freed and what is now behind, and asks once.
 Yes fast-forwards the dev checkout when that is safe (on `dev`, no changes to
