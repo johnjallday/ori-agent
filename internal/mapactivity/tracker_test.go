@@ -66,6 +66,18 @@ func drain(t *testing.T, ch <-chan StreamMessage) []ActivityEvent {
 	}
 }
 
+func TestTrackerBusyDoesNotWaitForSnapshot(t *testing.T) {
+	tracker := new(Tracker)
+	if tracker.Busy() {
+		t.Fatal("empty tracker reported busy")
+	}
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
+	if !tracker.Busy() {
+		t.Fatal("claimed quiet during a contended snapshot")
+	}
+}
+
 func TestTracker_MapsEveryBusEventToItsPhase(t *testing.T) {
 	cases := []struct {
 		name      string

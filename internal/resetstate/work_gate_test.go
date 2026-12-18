@@ -7,6 +7,25 @@ import (
 	"testing"
 )
 
+func TestWorkGatePollingStillPreventsReset(t *testing.T) {
+	var gate WorkGate
+	release, err := gate.EnterReadRequest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap := gate.Snapshot(); snap.Active != 1 || snap.ReadRequests != 1 || gate.TryFence(t.Context()) != ErrWorkActive {
+		t.Fatal(snap)
+	}
+	release()
+	release()
+	if snap := gate.Snapshot(); snap.Active != 0 || snap.ReadRequests != 0 || gate.TryFence(t.Context()) != nil {
+		t.Fatal(snap)
+	}
+	if _, err = gate.EnterReadRequest(); err != ErrWorkFenced {
+		t.Fatal(err)
+	}
+}
+
 func TestWorkGateRefusesBusyWithoutCancellingOrClosingAdmission(t *testing.T) {
 	g := &WorkGate{}
 	release, err := g.Enter()
