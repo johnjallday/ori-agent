@@ -337,6 +337,26 @@ A clone alone cannot make it parallel-safe. Keep these builds and reset,
 startup and recovery checks serial; look for independent store-backed handlers
 and services instead.
 
+### Why server builders still run in one process
+
+After the fixture changes (`4de5024b0`), a local probe used the same
+race/atomic server test binary for eight expensive builder tests, once in
+one process and once as two concurrent groups of four with separate sandbox
+roots. Seeds 951–953, alternating order, same machine as above. Wall seconds
+through the **last** exit, including sandbox setup and cleanup but not linking:
+60.50 (55.71–87.05) vs 32.63 (30.91–32.92), median (range). This is a subset,
+not a package or hosted speedup. All three pairs reproduced the 35 test and
+subtest outcomes and the union of 2,593 covered ranges.
+
+The existing gate verifies **packages**, not groups. Feeding just one successful
+half to `unit-shards.py record` satisfied the package list; concatenating both
+was rejected as a duplicate. The profiles also overlapped on 2,054 covered
+ranges. Joining them safely would require enforcing a complete, disjoint test
+assignment, checking every child exit and cancellation and combining atomic
+counts before reporting one result. Don't weaken the gate or hand-maintain
+filters for that tradeoff. Keep one `go test` package result, with Go scheduling
+only the independently owned fixtures concurrently.
+
 ## Dedicated unit caches
 
 Only unit execution jobs disable setup-go caching. Other Go jobs retain their
