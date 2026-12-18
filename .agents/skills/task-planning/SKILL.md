@@ -594,7 +594,9 @@ into `dev`. Mark the map with the line ``Lands on: `epic/<name>` `` on a line of
 its own, before the first PR section, where `<name>` is the map's own name, as
 in `tasks/map-<name>.md`. `wt map` reads that line too: a near miss, or another
 name, refuses the map. A map without the line lands on `dev`, and nothing
-above changes for it. This example is the map `reading-list` and the fixture
+above changes for it. Mark a map before any of its PRs starts: `wt map` refuses a
+marked map with a PR that is open into `dev` or has merged there, and names that
+PR. This example is the map `reading-list` and the fixture
 both repositories test against
 (`internal/workspaceplan/testdata/devtools-pr-map-epic.md`), so change the two
 together:
