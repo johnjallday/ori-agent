@@ -2,7 +2,7 @@
   "schema_version": 1,
   "acceptance_state": "accepted",
   "last_accepted_capture_commit": "9d3cffdd3d3d94e5e03fad856e3d0e47cdd8c2fb",
-  "accepted_readme_sha256": "1616b0a572d7b9c52abf13a70a48caee9048dd6eb63b09b594b49e65c497ead5",
+  "accepted_readme_sha256": "1e10e4e3d4fb780ae1386fa0e29502b25c789a0bc649300ccd0d02c9d00eb080",
   "accepted_environment": {
     "platform": "darwin",
     "architecture": "arm64",

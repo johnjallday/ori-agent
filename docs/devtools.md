@@ -125,7 +125,7 @@ Avoid cached target/source globals surviving a switch between worktrees.
 ## Historical extraction manifest and retained ownership
 
 Extraction source revision: `8c076a15bb32895c114705a1e3a2cdf72395572c` from
-`https://github.com/johnjallday/ori-agent.git`. Preserve relative paths, Apache-2.0
+`https://github.com/johnjallday/ori-agent.git`. Preserve relative paths, the original
 `LICENSE`, attribution, and exact source revision in companion provenance.
 Copy tracked source only; no tasks/history, secrets, state, caches, binaries, or
 installed copies. Do not rewrite Ori history. Unlisted application files stay.

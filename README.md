@@ -5,7 +5,7 @@
 A **local-first** base of autonomous AI workspaces, guardrailed by the autonomy policy you set.
 
 ![Version](https://img.shields.io/github/v/release/johnjallday/ori-agent?label=Version&color=blue)
-![License](https://img.shields.io/badge/License-MIT-green)
+[![View license terms](https://img.shields.io/badge/License-View%20terms-blue)](LICENSE)
 ![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)
 ![Go](https://img.shields.io/github/go-mod/go-version/johnjallday/ori-agent?label=Go&color=00add8)
 
@@ -136,7 +136,7 @@ Additional terms:
 
 ## 📄 License
 
-MIT — see [LICENSE](LICENSE).
+See [LICENSE](LICENSE) for the terms that apply to Ori Agent. Sections 6 and 9 differ from the [standard Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
 ## 💬 Support
 
