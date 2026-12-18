@@ -8,6 +8,8 @@ import tempfile
 import time
 import unittest
 
+from ci_host import Sample
+
 QUEUE = Path(__file__).resolve().with_name('ci-unit-queue.py')
 RUNNER = '''
 import os, pathlib, sys, time
@@ -21,6 +23,15 @@ while not pathlib.Path("release-" + name).exists() and time.monotonic() < until:
     time.sleep(0.02)
 os.unlink("active")
 '''
+
+
+class Host(unittest.TestCase):
+    def test_idle_is_interval_not_lifetime_and_bad_counters_are_rejected(self):
+        before = Sample((100, 50, 850, 0), 1, 0)
+        self.assertEqual(Sample((150, 60, 880, 10), 1, 0).idle_since(before), 0.3)
+        for after in (before, Sample((99, 60, 900, 0), 1, 0)):
+            with self.assertRaises(ValueError):
+                after.idle_since(before)
 
 
 class Queue(unittest.TestCase):
