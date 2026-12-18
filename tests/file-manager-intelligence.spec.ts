@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -46,14 +46,41 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
     expect(await el.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     await page.screenshot({ path: `${evidence}/${name}.png` });
   };
-  const start = async () => {
+  const requests = async () => {
+    const data = await readFile(join(home, 'requests.jsonl'), 'utf8').catch(err => {
+      if (err.code === 'ENOENT') return '';
+      throw err;
+    });
+    return data
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map(line => JSON.parse(line));
+  };
+  const start = async (ai = false, interrupt = false) => {
     await page.goto('/?view=map');
     await panel.getByRole('switch', { name: 'Away Mode' }).click();
     for (const name of managers)
       await panel.getByRole('checkbox', { name: new RegExp(name) }).check();
     await button('Activate Away Mode').click();
+    const enable = panel.getByLabel('AI category suggestions for this review');
+    await expect(enable).not.toBeChecked();
+    if (ai) {
+      await enable.check();
+      await expect(button('Confirm this review')).toBeDisabled();
+      await panel.getByLabel('Share from Downloads').selectOption('metadata');
+      await expect(panel.getByLabel('Share from Documents')).toHaveValue('');
+      await expect(panel.getByLabel('Share from Desktop')).toHaveValue('');
+      await expect(panel).toContainText('Recording test provider · category-test');
+      const limit = panel.getByLabel(/Session limit/);
+      await limit.fill('20');
+      await expect(button('Confirm this review')).toBeDisabled();
+      await limit.fill('21');
+      await limit.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await shot(interrupt ? 'ai-phone' : 'ai-desktop');
+    }
     await button('Confirm this review').click();
-    await expect(button('Dismiss')).toBeVisible({ timeout: 30000 });
+    if (!interrupt) await expect(button('Dismiss')).toBeVisible({ timeout: 30000 });
   };
   const report = async () => {
     await page.goto('/?view=map');
@@ -166,6 +193,7 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
     for (const name of ['Shop receipt.txt', 'Hotel receipt 4.txt']) {
       await open(name);
       await click('Why this?');
+      await expect(dialog.locator('.away-reasons')).toBeVisible();
       await expect(dialog).not.toContainText('Travel');
       await click('Close');
     }
@@ -208,13 +236,64 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
       expect(await readFile(join(home, path), 'utf8')).toBe(text);
     return;
   }
-  await report();
+  if (step === 'interrupt-ai') {
+    expect(await requests()).toEqual([]);
+    await report();
+    await button('Dismiss').click();
+    await writeFile(join(home, 'interrupt-ai'), 'hold', { flag: 'wx' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await start(true, true);
+    await expect.poll(async () => (await requests()).length).toBe(1);
+    await panel.getByRole('switch', { name: 'Away Mode' }).click();
+    await expect(button('Resume')).toBeVisible();
+    await expect(panel).toContainText('21¢ reserved of 21¢');
+    await expect(panel).toContainText(first);
+    await shot('ai-paused');
+    await unlink(join(home, 'interrupt-ai'));
+    return;
+  }
+  await page.goto('/?view=map');
+  await button('Heading out').click();
+  await expect(panel).toContainText('Ori restarted');
+  await button('Resume').click();
+  await expect(button('Dismiss')).toBeVisible({ timeout: 30000 });
+  await expect(panel).toContainText('Not enough budget');
+  expect(await requests()).toHaveLength(1);
+  await button('Dismiss').click();
+  await start(true);
+  await expect(panel).toContainText('Not enough budget');
+  const analyzed = panel.locator('li').filter({ hasText: 'AI suggestion available' });
+  await expect(analyzed).toHaveCount(1);
+  await analyzed.getByRole('button', { name: 'File details' }).click();
+  await expect(dialog).toContainText('AI suggestion: Research');
+  await expect(dialog).toContainText('Modified (UTC)');
+  await click('Why this?');
+  await expect(dialog.locator('.away-reasons')).toBeVisible();
+  await expect(dialog).toContainText('AI suggestion: Research');
+  await shot('ai-result');
+  await click('Close');
+  await button('Turn off AI').click();
+  await expect(analyzed).toHaveCount(0);
+  await expect(button('Dismiss')).toBeVisible();
+  const calls = await requests();
+  expect(calls).toHaveLength(2);
+  for (const call of calls)
+    expect(call).toEqual({
+      type: expect.stringMatching(/^\.(pdf|txt)$/),
+      modified_utc: expect.stringMatching(/^\d{4}-\d\d-\d\d$/)
+    });
   await open(match);
   await click('Why this?');
   await expect(dialog).toContainText(`Saved from ${second}`);
   await shot('restart');
+  await click('Change preference');
+  await dialog.getByLabel('Suggest category').fill('Trips');
+  await click('Save preference');
+  await expect(dialog.locator('.away-advice')).toContainText('Your preference suggests “Trips”');
+  await shot('changed');
   await click('Forget preference');
-  await expect(dialog.locator('.away-advice')).not.toContainText('Travel');
+  await expect(dialog.locator('.away-reasons')).toBeVisible();
+  await expect(dialog.locator('.away-advice')).not.toContainText('Trips');
   await click('Close');
   await button('Dismiss').click();
   await start();
@@ -239,4 +318,5 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
   await expect(panel).toContainText('folder or manager access changed');
   await expect(panel).not.toContainText('Poster');
   await shot('revoked');
+  expect(await requests()).toEqual(calls);
 });

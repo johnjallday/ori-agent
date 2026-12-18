@@ -184,6 +184,13 @@ body.home-command-page .home-command-main {
   color: var(--hc-ink);
   box-shadow: var(--hc-shadow);
 }
+@media (max-width: 600px) {
+  /* Leave the account launcher clear of the last consent control on phones. */
+  .heading-out-panel:not([hidden]) {
+    max-height: 37dvh;
+    overscroll-behavior: contain;
+  }
+}
 .heading-out-panel .heading-out-panel__header,
 .heading-out-panel form:not([hidden]) {
   display: flex;
@@ -247,6 +254,28 @@ body.home-command-page .home-command-main {
 }
 .heading-out-panel [data-away] input {
   accent-color: var(--atlas-accent);
+}
+.heading-out-panel [data-away] .away-analysis {
+  display: grid;
+  gap: 0.5rem;
+  border-inline-start: 2px solid var(--atlas-accent);
+  padding-inline-start: 0.65rem;
+  min-width: 0;
+}
+.heading-out-panel [data-away] .away-analysis label {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.away-analysis input,
+.away-analysis select {
+  min-width: 0;
+  width: 100%;
+  padding: 0.4rem;
+  background: var(--hc-panel-raised);
+  color: var(--hc-ink);
+  border: 1px solid var(--atlas-edge);
+  border-radius: 0.35rem;
 }
 .heading-out-panel [hidden] {
   display: none;

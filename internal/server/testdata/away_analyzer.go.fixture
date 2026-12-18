@@ -1,0 +1,35 @@
+package server
+
+// Replaces the real processor at build time only in the isolated Away demo.
+import (
+	"context"
+	"github.com/johnjallday/ori-agent/internal/awayreview"
+	"github.com/johnjallday/ori-agent/internal/llm"
+	"os"
+	"path/filepath"
+)
+
+func (b *ServerBuilder) awayAnalyzer() awayreview.Processor {
+	home, err := os.UserHomeDir()
+	root := os.Getenv("ORI_AWAY_TEST_ROOT")
+	if err != nil || !filepath.IsAbs(root) || filepath.Dir(filepath.Dir(home)) != root {
+		return awayreview.Processor{}
+	}
+	return awayreview.Processor{Provider: "Recording test provider", Model: "category-test", Pin: "test-only", MaxCents: 21,
+		Chat: func(ctx context.Context, r llm.ChatRequest) (*llm.ChatResponse, error) {
+			f, err := os.OpenFile(filepath.Join(home, "requests.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				return nil, err
+			}
+			_, err = f.WriteString(r.Messages[0].Content + "\n")
+			_ = f.Close()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := os.Stat(filepath.Join(home, "interrupt-ai")); err == nil {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return &llm.ChatResponse{FinishReason: "end_turn", Content: "Research"}, nil
+		}}
+}

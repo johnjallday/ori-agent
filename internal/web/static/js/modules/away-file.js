@@ -95,6 +95,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
           const open = button('', () => load(d.ref));
           open.classList.add('away-file-entry');
           open.append(node('bdi', d.path), node('small', depth[d.status]));
+          if (d.analyzed) open.append(node('strong', 'AI suggestion available'));
           body.append(open);
         }
         const page = next => {
@@ -259,6 +260,12 @@ function details(body, folder, d, load, save, explain) {
     );
     why.setAttribute('aria-expanded', String(explain));
     note.append(node('strong', d.advice.title), why);
+    const ai = d.advice.ai;
+    if (ai)
+      note.append(
+        node('p', `AI suggestion: ${ai.category}`),
+        node('small', `${ai.provider} · ${ai.model} · ${ai.source}`)
+      );
     if (explain) {
       const reasons = node('div');
       reasons.className = 'away-reasons';

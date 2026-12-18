@@ -181,6 +181,9 @@ func (s *Service) reviewFiles(ctx context.Context, owner string, run session) er
 			return err
 		}
 	}
+	if run.AI != nil {
+		return s.analyze(ctx, owner, run)
+	}
 	return ctx.Err()
 }
 

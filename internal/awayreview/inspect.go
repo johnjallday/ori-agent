@@ -60,7 +60,7 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		if q.Source != "" {
 			return View{}, ErrChanged
 		}
-		if err := s.project(ctx, owner, run.ID, &f, q.Offset); err != nil {
+		if err := s.project(ctx, owner, run, &f, q.Offset); err != nil {
 			return View{}, err
 		}
 		if f.Problem != "" {
@@ -89,6 +89,7 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 			if err := s.explain(ctx, owner, f.Selection, &d); err != nil {
 				return View{}, err
 			}
+			d.Advice.AI = s.suggestion(ctx, owner, run, f.Selection, r, d)
 		}
 		if _, ok := s.current(ctx, owner, f.Selection); !ok || d.Ref == nil || !root.Current(ctx, r.file) {
 			return View{}, ErrChanged

@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 114
+const schemaVersion = 115
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -417,6 +417,20 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		 CREATE TRIGGER IF NOT EXISTS away_preference_replace AFTER UPDATE OF version ON away_files
 		 WHEN OLD.version<>NEW.version BEGIN
 		 DELETE FROM away_preferences WHERE owner=OLD.owner AND scope=OLD.scope AND contents=OLD.contents AND path=OLD.path;
+		 END;`)
+		return err
+	case 115:
+		// Reservations outlive an interrupted request and the individual
+		// file. Forgetting evidence cannot replenish the session budget.
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS away_ai (
+		 owner TEXT NOT NULL, run TEXT NOT NULL, stamp TEXT NOT NULL, file_row INTEGER NOT NULL,
+		 cents INTEGER NOT NULL CHECK(cents>0), category TEXT NOT NULL DEFAULT '',
+		 PRIMARY KEY(owner,run,stamp));
+		 CREATE TRIGGER IF NOT EXISTS away_ai_forget AFTER DELETE ON away_files BEGIN
+		 UPDATE away_ai SET category='' WHERE owner=OLD.owner AND run=OLD.run AND file_row=OLD.rowid;
+		 END;
+		 CREATE TRIGGER IF NOT EXISTS away_ai_end AFTER DELETE ON away_sessions BEGIN
+		 DELETE FROM away_ai WHERE owner=OLD.owner;
 		 END;`)
 		return err
 	default:

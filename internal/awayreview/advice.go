@@ -12,9 +12,10 @@ type Choices struct {
 }
 
 type Advice struct {
-	Learning Learning `json:"learning"`
-	Title    string   `json:"title"`
-	Reasons  []string `json:"reasons"`
+	AI       *AISuggestion `json:"ai,omitempty"`
+	Learning Learning      `json:"learning"`
+	Title    string        `json:"title"`
+	Reasons  []string      `json:"reasons"`
 }
 
 // Build only on deliberate inspection. A cached explanation could outlive

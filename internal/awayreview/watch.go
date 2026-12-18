@@ -94,9 +94,10 @@ func (w *window) check(now time.Time, s sample) string {
 // Host work and native probes are independent. Only the worker holds a
 // finite reset permit, and only while it can read or persist a checkpoint.
 type Host struct {
-	Gate    *resetstate.WorkGate
-	Busy    func() bool
-	Choices func(ctx context.Context, owner, key string, scope Scope, path string) Choices
+	Gate     *resetstate.WorkGate
+	Busy     func() bool
+	Analyzer func() Processor
+	Choices  func(ctx context.Context, owner, key string, scope Scope, path string) Choices
 }
 
 type worker struct {
@@ -245,7 +246,11 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 				w.set("paused", "Ori activity check unavailable.")
 				return
 			}
-			w.set("running", "Reviewing files locally.")
+			if run.AI != nil {
+				w.set("running", "Reviewing files with your AI choices.")
+			} else {
+				w.set("running", "Reviewing files locally.")
+			}
 			done, cancel = s.beginRead(ctx, owner, run)
 		}
 	}

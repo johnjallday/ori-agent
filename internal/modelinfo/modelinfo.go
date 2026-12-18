@@ -158,6 +158,15 @@ func loadPricing() *pricingData {
 	return loadedPricing
 }
 
+// ExactClaudePricing never infers a tariff from a similar model name.
+func ExactClaudePricing(modelID string) *ModelPricing {
+	p, ok := loadPricing().Claude[modelID]
+	if !ok {
+		return nil
+	}
+	return &ModelPricing{InputPer1M: p.Input, OutputPer1M: p.Output, DeprecationDate: p.DeprecationDate}
+}
+
 // GetPricing returns pricing information for known models
 func GetPricing(modelID string) *ModelPricing {
 	pricing := loadPricing()

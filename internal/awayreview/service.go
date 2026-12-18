@@ -33,12 +33,14 @@ func (scope Scope) proof(owner, key string) string {
 }
 
 type Selection struct {
+	Share    string `json:"share,omitempty"`
 	Key      string `json:"key"`
 	Proof    string `json:"proof"`
 	Contents bool   `json:"contents"`
 }
 
 type Request struct {
+	AI          *AIConsent     `json:"ai,omitempty"`
 	Action      string         `json:"action"`
 	KeepRunning bool           `json:"keep_running,omitempty"`
 	Revision    string         `json:"revision,omitempty"`
@@ -61,6 +63,7 @@ type Folder struct {
 }
 
 type View struct {
+	AI          *AIView  `json:"ai,omitempty"`
 	Revision    string   `json:"revision"`
 	Folders     []Folder `json:"folders"`
 	State       string   `json:"state,omitempty"`
@@ -70,6 +73,7 @@ type View struct {
 }
 
 type session struct {
+	AI                *AIView `json:",omitempty"`
 	ID, State, Reason string
 	Selected          []Selection
 	KeepRunning       bool
@@ -142,7 +146,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v View
-	if s.closed || owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.File != nil) != (r.Action == "file") {
+	if s.closed || owner == "" || (r.Action != "activate" && (r.Selected != nil || r.AI != nil)) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
 	if r.Action != "view" && r.Action != "summary" && r.Action != "file" && r.Revision != s.revision {
@@ -199,11 +203,35 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			}
 			seen[sel.Key] = true
 		}
-		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: r.KeepRunning}
+		ai, err := s.consent(r.Selected, r.AI)
+		if err != nil {
+			return v, err
+		}
+		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: r.KeepRunning, AI: ai}
 		if err = s.save(ctx, owner, run); err != nil {
 			return v, err
 		}
 		s.start(owner, run, confirmed)
+		s.revision = uuid.NewString()
+	case "disable-ai":
+		if run.AI == nil {
+			return v, ErrChanged
+		}
+		if s.worker != nil && s.worker.id == run.ID {
+			s.worker.stop()
+			run.State, run.Reason = s.worker.status()
+			s.worker = nil
+		}
+		if run.State != "complete" {
+			run.State, run.Reason = "paused", "AI off. Resume for local review only."
+		}
+		run.AI = nil
+		for i := range run.Selected {
+			run.Selected[i].Share = ""
+		}
+		if err = s.save(ctx, owner, run); err != nil {
+			return v, err
+		}
 		s.revision = uuid.NewString()
 	case "pause":
 		// Moving the pointer to the switch can itself pause an ordinary
@@ -276,6 +304,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	default:
 		return v, ErrChanged
 	}
+	if v.AI, err = s.aiView(ctx, owner, run); err != nil {
+		return View{}, err
+	}
 	v.Revision, v.State, v.Reason, v.KeepRunning = s.revision, run.State, run.Reason, run.KeepRunning
 	if err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Saved); err != nil {
 		return View{}, err
@@ -286,7 +317,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 	}
 	for _, sel := range run.Selected {
-		f, err := s.folder(ctx, owner, run.ID, sel, r.Action == "records", r.Offsets[sel.Key])
+		f, err := s.folder(ctx, owner, run, sel, r.Action == "records", r.Offsets[sel.Key])
 		if err != nil {
 			return View{}, err
 		}
