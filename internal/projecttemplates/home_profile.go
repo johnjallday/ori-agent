@@ -31,13 +31,48 @@ const (
 
 // HomeProfileDeclaration is the optional closed `home_profile` section of a
 // Home declaration: the title, introduction and row labels of the Home's
-// profile card. It is inert display data, like the rest of the declaration: no
+// profile card and optional studio interview words. Only inert display data: no
 // path, URL, operation, route or command.
 type HomeProfileDeclaration struct {
-	SchemaVersion int                `json:"schema_version"`
-	Title         string             `json:"title"`
-	Intro         string             `json:"intro"`
-	Fields        []HomeProfileField `json:"fields"`
+	SchemaVersion   int                `json:"schema_version"`
+	Title           string             `json:"title"`
+	Intro           string             `json:"intro"`
+	Fields          []HomeProfileField `json:"fields"`
+	StudioQuestions *StudioQuestions   `json:"studio_questions,omitempty"`
+}
+
+// StudioQuestions supplies wording only. The host fixes the steps, answer IDs,
+// access disclosures and actions. A package cannot add a control or a grant.
+type StudioQuestions struct {
+	MainDAW         string                `json:"main_daw"`
+	OtherDAWs       string                `json:"other_daws"`
+	Templates       string                `json:"templates"`
+	TemplatePicks   string                `json:"template_picks"`
+	TemplateAnswers StudioTemplateAnswers `json:"template_answers"`
+	Resources       string                `json:"resources"`
+	Workflow        string                `json:"workflow"`
+	Goal            string                `json:"goal"`
+	Review          string                `json:"review"`
+}
+
+type StudioTemplateAnswers struct {
+	Uses       string `json:"uses_templates"`
+	Interested string `json:"wants_to_try_templates"`
+	Scratch    string `json:"scratch"`
+}
+
+func (q StudioQuestions) valid() bool {
+	a := q.TemplateAnswers
+	return distinctHomeLines(120, []string{q.MainDAW, q.OtherDAWs, q.Templates, q.TemplatePicks, q.Resources, q.Workflow, q.Goal, q.Review}) &&
+		distinctHomeLines(60, []string{a.Uses, a.Interested, a.Scratch})
+}
+
+// SupportsStudio identifies the Music Base by its package and program, not by
+// any of the display words. Older compatible profiles need no question block.
+func (d *HomeProfileDeclaration) SupportsStudio(pluginID, programID string) bool {
+	return pluginID == "music-project-management" && programID == "music-producer-assistant" &&
+		d.Declares(HomeProfileKindApps) && d.Declares(HomeProfileKindMainApp) &&
+		d.Declares(HomeProfileKindTemplates) && d.Declares(HomeProfileKindDefaults)
 }
 
 // HomeProfileField is one declared row.
@@ -54,6 +89,10 @@ func (d *HomeProfileDeclaration) Clone() *HomeProfileDeclaration {
 	}
 	clone := *d
 	clone.Fields = append([]HomeProfileField(nil), d.Fields...)
+	if d.StudioQuestions != nil {
+		questions := *d.StudioQuestions
+		clone.StudioQuestions = &questions
+	}
 	return &clone
 }
 
@@ -112,6 +151,9 @@ func normalizeHomeProfileDeclaration(profile *HomeProfileDeclaration) error {
 	}
 	if len(profile.Fields) == 0 || len(profile.Fields) > HomeProfileMaxFields {
 		return invalid("needs one to four fields")
+	}
+	if q := profile.StudioQuestions; q != nil && (len(profile.Fields) != HomeProfileMaxFields || !q.valid()) {
+		return invalid("studio_questions requires all four rows and complete, distinct plain-text questions and answers")
 	}
 	ids := make(map[string]struct{}, len(profile.Fields))
 	kinds := make(map[string]struct{}, len(profile.Fields))

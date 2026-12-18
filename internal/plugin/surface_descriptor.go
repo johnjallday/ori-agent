@@ -171,6 +171,9 @@ const (
 	HostFeatureHomeSetupIntroV1     = "home_setup_intro_v1"
 	HostFeatureHomeOverviewV1       = "home_overview_v1"
 	HostFeatureHomeManagerActionsV1 = "home_manager_actions_v1"
+	// HostFeatureHomeStudioQuestionsV1 allows pinned studio interview copy,
+	// not executable steps or access to any of the owner's answers.
+	HostFeatureHomeStudioQuestionsV1 = "home_studio_questions_v1"
 )
 
 // MaxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
@@ -216,6 +219,7 @@ var hostFeatures = []string{
 	HostFeatureHomeSetupIntroV1,
 	HostFeatureHomeOverviewV1,
 	HostFeatureHomeManagerActionsV1,
+	HostFeatureHomeStudioQuestionsV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -640,12 +644,21 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "default_home_name on a Base requires home_creation_name_v1", nil)
 		}
 	}
-	for index := range c.AssistantProgramHomes {
-		if c.AssistantProgramHomes[index].HomeProfile == nil {
+	for _, home := range c.AssistantProgramHomes {
+		profile := home.HomeProfile
+		if profile == nil {
 			continue
 		}
 		if _, declared := seenHostFeatures[HostFeatureHomeProfileV1]; !declared {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "home_profile requires home_profile_v1", nil)
+		}
+		if profile.StudioQuestions != nil {
+			if _, declared := seenHostFeatures[HostFeatureHomeStudioQuestionsV1]; !declared {
+				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "studio_questions requires home_studio_questions_v1", nil)
+			}
+			if !profile.SupportsStudio(c.Name, home.ID) {
+				return contributionError(CodeContributionInvalid, "manifest", "studio_questions", "studio_questions requires a Music Base with all four profile rows", nil)
+			}
 		}
 	}
 	for index := range c.AssistantProgramHomes {

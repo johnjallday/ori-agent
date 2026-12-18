@@ -1,0 +1,15 @@
+{
+  "main_daw": "Which DAW do you use most?",
+  "other_daws": "What other DAWs do you use?",
+  "templates": "Do you start from project templates?",
+  "template_picks": "Which templates do you reach for?",
+  "template_answers": {
+    "uses_templates": "Yes, I use project templates",
+    "wants_to_try_templates": "Not yet, but I’m interested",
+    "scratch": "No, I start with a blank project"
+  },
+  "resources": "What materials do you work with?",
+  "workflow": "How do you start a song?",
+  "goal": "What are you working toward?",
+  "review": "Is this how you work?"
+}

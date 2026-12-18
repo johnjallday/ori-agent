@@ -604,10 +604,15 @@ func mergeSource(observations *Observations, op Operation, source Source, result
 			EntryID: id, InstallationID: op.InstallationID, SourceID: source.ID, Category: source.Category,
 			Kind: observed.Kind, NativeID: observed.NativeID, Name: observed.Name, Facts: slices.Clone(observed.Facts),
 			Description: observed.Description, ModifiedAt: parseModified(observed.ModifiedAt),
-			FirstObservedAt: finished, LastObservedAt: finished, ObservedRevision: revision, State: EntryPresent,
+			FirstObservedAt: finished, LastObservedAt: finished, ObservedRevision: revision, PresentSince: revision, State: EntryPresent,
 		}
 		if position, found := index[id]; found {
-			entry.FirstObservedAt = observations.Entries[position].FirstObservedAt
+			old := observations.Entries[position]
+			entry.FirstObservedAt = old.FirstObservedAt
+			if old.State == EntryPresent && old.Name == entry.Name && old.Kind == entry.Kind &&
+				((old.ModifiedAt == nil && entry.ModifiedAt == nil) || (old.ModifiedAt != nil && entry.ModifiedAt != nil && old.ModifiedAt.Equal(*entry.ModifiedAt))) {
+				entry.PresentSince = old.PresentSince
+			}
 			observations.Entries[position] = entry
 			continue
 		}

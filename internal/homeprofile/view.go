@@ -1,6 +1,8 @@
 package homeprofile
 
 import (
+	"slices"
+
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -22,7 +24,15 @@ type View struct {
 	Revision int64 `json:"revision"`
 	// Profile is the stored record without its request receipts; nil before
 	// anything was detected or saved.
-	Profile *workspace.HomeProfile `json:"profile"`
+	Profile             *workspace.HomeProfile            `json:"profile"`
+	StudioAnswers       *workspace.StudioDraft            `json:"studio_answers,omitempty"`
+	StudioApps          []Option                          `json:"studio_apps,omitempty"`
+	StudioManager       string                            `json:"studio_manager,omitempty"`
+	StudioFolder        *StudioFolder                     `json:"studio_folder,omitempty"`
+	StudioTemplateStart bool                              `json:"studio_template_start,omitempty"`
+	StudioQuestions     *projecttemplates.StudioQuestions `json:"studio_questions,omitempty"`
+	StudioListing       *workspace.StudioListing          `json:"studio_listing,omitempty"`
+	StudioRead          *TemplatesState                   `json:"studio_read,omitempty"`
 	// Choices are the values the defaults row may take.
 	Choices *Choices `json:"choices,omitempty"`
 	// Templates is the templates row's state: which application it is for and
@@ -33,6 +43,16 @@ type View struct {
 	FactsOperation bool `json:"facts_operation"`
 	// Replayed is true when this response repeats an earlier request_id.
 	Replayed bool `json:"replayed,omitempty"`
+}
+
+// StudioFolder is a destination, not permission. Only the Studio catalog
+// receives a chosen path; neither a draft nor the confirmed profile stores it.
+type StudioFolder struct {
+	Label      string `json:"label"`
+	Category   string `json:"category"`
+	StudioID   string `json:"studio_id,omitempty"`
+	URL        string `json:"url,omitempty"`
+	TemplateID string `json:"template_id,omitempty"`
 }
 
 // Choices lists what each part of the new-project defaults may be set to.
@@ -55,6 +75,26 @@ func (s *Service) view(home *workspace.Workspace, state *workspace.AssistantProg
 		Fields: append([]projecttemplates.HomeProfileField(nil), declared.Profile.Fields...),
 	}
 	profile := state.GetHomeProfile()
+	if SupportsStudio(state, declared) {
+		view.StudioQuestions = declared.Profile.StudioQuestions
+		view.StudioApps = studioApps(profile)
+		view.StudioAnswers = profile.StudioAnswers()
+		view.StudioListing = s.studioListing(home, profile)
+		read := s.templatesState(home, studioReadProfile(profile))
+		view.StudioRead = &read
+		if !view.ReadOnly && s.deps.StudioManager != nil {
+			view.StudioManager = s.deps.StudioManager(home)
+		}
+		answers := view.StudioAnswers
+		if profile != nil && profile.StudioDraft != nil {
+			answers = profile.StudioDraft
+		}
+		if !view.ReadOnly && s.deps.StudioFolder != nil && answers != nil && answers.DAWs.Complete() && slices.Contains(answers.DAWs.Apps, read.AppID) {
+			view.StudioFolder = s.deps.StudioFolder(home)
+		}
+		view.StudioTemplateStart = answers != nil && answers.Templates.DescribesStart() &&
+			validatePicks(answers, read.AppID, view.StudioListing) == nil
+	}
 	if app, ok := s.templatesApp(home); ok {
 		view.FactsOperation = app.OperationAvailable
 	}

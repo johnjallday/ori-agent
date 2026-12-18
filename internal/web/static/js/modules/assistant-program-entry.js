@@ -112,6 +112,7 @@ export class AssistantProgramEntry {
       );
     else this.addLink(host, 'assistantProgramEntry', 'assistant', homeName, `Open ${homeName}`);
     this.songs?.render();
+    if (this.program?.is_station && this.program.studio_setup) this.renderStudio(host);
     if (this.program?.resource_workspace) {
       this.addLink(
         host,
@@ -121,6 +122,75 @@ export class AssistantProgramEntry {
         'Open this workspace’s catalog'
       );
     }
+  }
+
+  // Overview gets the invitation in the page itself, not a second navigation
+  // button. Other views keep their shortcut only while setup is unfinished.
+  renderStudio(nav) {
+    const overview = document.querySelector('[data-studio-overview]');
+    const { studio_setup: state, studio_manager: manager } = this.program;
+    const editing = state === 'edit';
+    if (!overview && (editing || document.querySelector('.ws-cmd-overview'))) return;
+    const host = overview || nav;
+    if (host.querySelector('[data-studio-setup], [data-studio-edit]')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = overview ? 'modern-btn modern-btn-primary' : 'ws-cmd-view-btn';
+    button.dataset[editing ? 'studioEdit' : 'studioSetup'] = '';
+    button.textContent = editing
+      ? 'Edit studio setup'
+      : state === 'resume'
+        ? 'Resume studio setup'
+        : 'Set up your studio';
+    button.disabled = Boolean(this.studioBusy);
+    button.addEventListener('click', () => this.openStudio(button));
+    if (overview) {
+      const copy = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = 'Your studio';
+      copy.append(title);
+      if (!editing) {
+        const intro = document.createElement('p');
+        intro.textContent = manager
+          ? `Help ${manager} plan sessions around your DAWs, templates and goals.`
+          : 'Choose your DAWs, templates and goals at your own pace. No agent required.';
+        copy.append(intro);
+      }
+      overview.replaceChildren(copy, button);
+      overview.hidden = false;
+    } else nav.appendChild(button);
+  }
+
+  async openStudio(button) {
+    if (this.studioBusy) return;
+    this.studioBusy = true;
+    button.disabled = true;
+    try {
+      const { HomeProfilePanel } = await import('./home-profile.js');
+      const profile = new HomeProfilePanel(this);
+      this.program.studio_setup = await profile.openStudio();
+      this.program.studio_manager = profile.view.studio_manager;
+    } catch (_) {
+      const current = document.querySelector('[data-studio-setup], [data-studio-edit]');
+      if (current) {
+        current.disabled = false;
+        current.textContent = 'Retry studio setup';
+      }
+      return;
+    } finally {
+      this.studioBusy = false;
+    }
+    // The command view can repaint behind the modal. Refresh the current
+    // surface rather than the button that happened to launch it.
+    const overview = document.querySelector('[data-studio-overview]');
+    if (overview) {
+      overview.hidden = true;
+      overview.replaceChildren();
+    } else document.querySelector('[data-studio-setup]')?.remove();
+    this.render();
+    document
+      .querySelector('[data-studio-setup], [data-studio-edit]')
+      ?.focus({ preventScroll: true });
   }
 
   addLink(host, key, route, label, accessibleName) {

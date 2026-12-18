@@ -73,6 +73,13 @@ func (h *Handler) homeExperience(scope projectlibrary.Scope, home *workspace.Wor
 	return plugin.InstalledHomeExperience(installed, owner)
 }
 
+func studioGoal(state *workspace.AssistantProgramState, fallback string) string {
+	if profile := state.GetHomeProfile(); profile != nil && profile.Studio != nil && profile.Studio.Goal.Text != "" {
+		return profile.Studio.Goal.Text
+	}
+	return fallback
+}
+
 // GetHomeExperience is the only route for a Base's private presentation.
 // A missing or unverified contribution selects the usual workspace UI.
 func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +101,7 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	view := homeExperienceView{
 		Words: h.projectCardWords(home), WorkspaceID: home.ID, Artwork: e.Artwork.VerifiedPNG, Alt: e.Artwork.Alt,
 		Overview: e.Overview, Lead: h.libraryLead(home), ReadOnly: !state.PluginAvailable,
-		DefaultGoal: e.ManagerActions.DefaultGoal, Steps: e.ManagerActions.Steps,
+		DefaultGoal: studioGoal(state, e.ManagerActions.DefaultGoal), Steps: e.ManagerActions.Steps,
 	}
 	for _, team := range h.sharingTeams(scope, home) {
 		if assistant := h.librarySharingFor(home, team); assistant.Hired && assistant.AgentName != "" {

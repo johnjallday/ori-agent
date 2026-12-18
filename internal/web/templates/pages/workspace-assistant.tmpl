@@ -3,6 +3,7 @@
 <html data-bs-theme="light">
 {{template "head.tmpl" .}}
 <link rel="stylesheet" href="/css/assistant-program.css">
+<link rel="stylesheet" href="/css/studio-setup.css">
 <link rel="stylesheet" href="/css/project-library-browser.css">
 <link rel="stylesheet" href="/css/home-package-upgrade.css">
 <body class="assistant-program-body ui-page-body" data-workspace-id="{{.Extra.WorkspaceID}}" data-workspace-slug="{{.Extra.WorkspaceSlug}}">
@@ -137,6 +138,7 @@
               <p id="homeProfileIntro" class="assistant-program-learning-copy"></p>
               <p id="homeProfileReadOnly" class="home-profile-readonly" hidden></p>
               <p id="homeProfileStatus" class="home-profile-status" role="status" aria-live="polite"></p>
+              <div id="studioSetup" hidden></div>
               <div id="homeProfileRows" class="home-profile-rows"></div>
             </section>
 

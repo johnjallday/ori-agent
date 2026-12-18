@@ -35,6 +35,11 @@ function withEntryDocument(callback) {
         href: '',
         textContent: '',
         attributes: {},
+        children: [],
+        append(...nodes) {
+          this.children.push(...nodes);
+        },
+        addEventListener() {},
         setAttribute(name, value) {
           this.attributes[name] = value;
         }
@@ -149,6 +154,46 @@ test('a declared profile shares its Home destination instead of duplicating top-
   await withEntryDocument(async inserted => {
     await entryFor(program({ is_station: false, home_profile_title: 'Your studio' })).init();
     assert.equal(inserted.length, 1);
+  });
+});
+
+test('Overview presents studio setup once, without assuming the proposed primary is hired', async () => {
+  await withEntryDocument(async inserted => {
+    const entry = new AssistantProgramEntry({ workspaceId: 'home', workspaceSlug: 'music' });
+    entry.visible = true;
+    entry.program = { is_station: true, primary_name: 'Proposed', studio_setup: 'start' };
+    const navQuery = document.querySelector;
+    let card;
+    const overview = {
+      querySelector: () => card?.button,
+      replaceChildren(copy, button) {
+        assert.equal(card, undefined);
+        card = { button, intro: copy.children[1]?.textContent };
+      }
+    };
+    document.querySelector = selector =>
+      selector === '[data-studio-overview]' ? overview : navQuery(selector);
+    entry.render();
+    entry.render();
+    assert.equal(inserted.length, 1, 'navigation has only Team and settings');
+    assert.equal(card.button.textContent, 'Set up your studio');
+    assert.match(card.intro, /No agent required/);
+    assert.doesNotMatch(card.intro, /Proposed/);
+    card = undefined;
+    entry.program.studio_manager = 'June <&>';
+    entry.program.studio_setup = 'resume';
+    entry.render();
+    assert.equal(card.button.textContent, 'Resume studio setup');
+    assert.match(card.intro, /June <&>/);
+    card = undefined;
+    entry.program.studio_setup = 'edit';
+    entry.render();
+    assert.equal(card.button.textContent, 'Edit studio setup');
+    assert.equal(card.intro, undefined);
+    card = undefined;
+    entry.program.is_station = false;
+    entry.render();
+    assert.equal(card, undefined);
   });
 });
 

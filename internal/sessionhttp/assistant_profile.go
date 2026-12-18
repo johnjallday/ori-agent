@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -15,7 +16,9 @@ import (
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/resourcecatalog"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
+	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -32,15 +35,141 @@ func (h *Handler) HomeProfiles() *homeprofile.Service {
 		return nil
 	}
 	return homeprofile.New(homeprofile.Dependencies{
-		Workspaces:     h.workspaceTaskStore,
-		Declared:       h.homeProfileDeclared,
-		Writable:       h.assistantHomeProviderAvailable,
-		InstalledApps:  h.homeProfileInstalledApps,
-		LibraryFormats: h.homeProfileLibraryFormats,
-		TimeSignatures: h.homeProfileTimeSignatures,
-		TemplatesApp:   h.homeProfileTemplatesApp,
-		ReadFacts:      h.homeProfileReadFacts,
+		Workspaces:       h.workspaceTaskStore,
+		Declared:         h.homeProfileDeclared,
+		Writable:         h.assistantHomeProviderAvailable,
+		InstalledApps:    h.homeProfileInstalledApps,
+		LibraryFormats:   h.homeProfileLibraryFormats,
+		TimeSignatures:   h.homeProfileTimeSignatures,
+		TemplatesApp:     h.homeProfileTemplatesApp,
+		ReadFacts:        h.homeProfileReadFacts,
+		StudioManager:    h.studioManagerName,
+		StudioFolder:     h.homeStudioFolder,
+		CatalogTemplates: h.homeStudioCatalog,
+		WithCatalogLock:  h.withStudioCatalogLock,
 	})
+}
+
+// Studio setup works before hiring. A proposed primary name or another
+// workspace's agent with the same name is not this Base's Manager.
+func (h *Handler) studioManagerName(home *workspace.Workspace) string {
+	name := projectlibrary.BoundManagerName(home)
+	if name == "" {
+		return ""
+	}
+	local, found, err := h.workspaceTaskStore.GetWorkspaceAgent(home.ID, name)
+	if err != nil || !found || local == nil || local.Status == types.AgentStatusDisabled {
+		return ""
+	}
+	return name
+}
+
+// Resolve the Studio from the owner's Base, never from a submitted ID.
+func (h *Handler) homeStudioRows(home *workspace.Workspace) ([]resourceWorkspaceSummary, error) {
+	installed, err := h.installedPluginLister.List()
+	if err != nil {
+		return nil, err
+	}
+	return resourceWorkspaceSummaries(workspace.NewAssistantProgramStore(h.workspaceTaskStore), installed, home, home.GetAssistantProgramState())
+}
+
+// Match the selected DAW's provider and resource blueprint, not a display
+// label. A folder-capable scripts category is not a template destination.
+func (h *Handler) homeStudioFolder(home *workspace.Workspace) *homeprofile.StudioFolder {
+	_, provider, ok := h.homeProfileFactsPlugin(home)
+	if !ok || !provider.Enabled || h.catalogFolderCheck() == nil || h.ResourceCatalogs() == nil {
+		return nil
+	}
+	catalog, err := provider.WorkspaceSurfaces.ResourceCatalogDeclaration()
+	if err != nil || catalog == nil || !serviceArtifactAvailable(provider, catalog.ServiceID) {
+		return nil
+	}
+	rows, err := h.homeStudioRows(home)
+	if err != nil {
+		return nil
+	}
+	for _, row := range rows {
+		if !strings.EqualFold(row.Attachment.ProviderPluginID, provider.Name) || row.Attachment.BlueprintID != catalog.BlueprintID {
+			continue
+		}
+		for _, category := range catalog.FolderCategories() {
+			if category.ProfileRow != resourcecatalog.ProfileRowTemplates {
+				continue
+			}
+			target := &homeprofile.StudioFolder{Label: row.Attachment.Label, Category: category.ID}
+			switch {
+			case row.State == resourceWorkspaceAvailable && row.Workspace != nil:
+				target.StudioID, target.URL = row.Workspace.ID, row.Workspace.URL
+			case row.State == resourceWorkspaceNotCreated && row.TemplateID != "":
+				target.TemplateID = row.TemplateID
+			default:
+				return nil
+			}
+			return target
+		}
+	}
+	return nil
+}
+
+func (h *Handler) homeStudioIDs(home *workspace.Workspace) ([]string, error) {
+	rows, err := h.homeStudioRows(home)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, row := range rows {
+		if row.Workspace != nil {
+			ids = append(ids, row.Workspace.ID)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), nil
+}
+
+func (h *Handler) withStudioCatalogLock(home *workspace.Workspace, save func() error) error {
+	ids, err := h.homeStudioIDs(home)
+	if err != nil {
+		return homeprofile.ErrChanged
+	}
+	if len(ids) == 0 {
+		return save()
+	}
+	catalogs := h.ResourceCatalogs()
+	if catalogs == nil {
+		return homeprofile.ErrChanged
+	}
+	return catalogs.WithProfileLock(home.OwnerUserID, home.ID, ids, save)
+}
+
+func (h *Handler) homeStudioCatalog(home *workspace.Workspace) *workspace.StudioListing {
+	unavailable := &workspace.StudioListing{Source: "catalog", Unavailable: true}
+	ids, err := h.homeStudioIDs(home)
+	if err != nil {
+		return unavailable
+	}
+	var keep []workspace.StudioPick
+	if profile := home.GetAssistantProgramState().GetHomeProfile(); profile != nil {
+		if profile.Studio != nil {
+			keep = append(keep, profile.Studio.Templates.Picks...)
+		}
+		if draft := profile.StudioDraft; draft != nil && draft.Templates != nil {
+			keep = append(keep, draft.Templates.Picks...)
+		}
+	}
+	for _, id := range ids {
+		catalogs := h.ResourceCatalogs()
+		if catalogs == nil {
+			return unavailable
+		}
+		listing, err := catalogs.ProfileTemplates(home.OwnerUserID, home.ID, id, keep...)
+		if err != nil {
+			return unavailable
+		}
+		if listing != nil {
+			return listing
+		}
+	}
+	return nil
 }
 
 // SetHomeProfileFacts supplies the call to an installed project plugin's
@@ -301,11 +430,30 @@ func (h *Handler) DetectAssistantProfile(w http.ResponseWriter, r *http.Request)
 	}
 	var request struct {
 		RequestID string `json:"request_id"`
+		Revision  *int64 `json:"studio_revision"`
 	}
 	if !decodeStrictAction(w, r, &request, "Invalid profile request") {
 		return
 	}
-	view, err := h.HomeProfiles().Detect(r.Context(), owner, homeID, request.RequestID)
+	view, err := h.HomeProfiles().AtStudioRevision(request.Revision).Detect(r.Context(), owner, homeID, request.RequestID)
+	if err != nil {
+		respondHomeProfileError(w, err)
+		return
+	}
+	_ = orihttp.RespondSuccess(w, view)
+}
+
+// SaveStudioSetup saves one explicit answer on the signed-in owner's Base.
+func (h *Handler) SaveStudioSetup(w http.ResponseWriter, r *http.Request) {
+	owner, homeID, ok := h.homeProfileOwner(w, r)
+	if !ok {
+		return
+	}
+	var request homeprofile.StudioInput
+	if !decodeStrictAction(w, r, &request, "Invalid studio setup request") {
+		return
+	}
+	view, err := h.HomeProfiles().SaveStudio(owner, homeID, request)
 	if err != nil {
 		respondHomeProfileError(w, err)
 		return
