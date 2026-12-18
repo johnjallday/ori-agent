@@ -50,7 +50,7 @@ func citation(p fileparser.Passage) string {
 	return fmt.Sprintf("“%s” (%s)", p.Text, where)
 }
 
-func (s *Service) matches(ctx context.Context, owner string, sel Selection, root filesearch.AwayRoot, r record) ([]Match, error) {
+func (s *Service) matches(ctx context.Context, owner string, sel Selection, root filesearch.AwayRoot, r record, rejected map[string]bool) ([]Match, error) {
 	var matches []Match
 	seen := map[string]bool{}
 	stem := family(sel.Key, r.file.Path)
@@ -69,7 +69,7 @@ func (s *Service) matches(ctx context.Context, owner string, sel Selection, root
 			return nil, err
 		}
 		for _, peer := range peers {
-			if seen[peer.file.Path] || peer.finding.Status == "skipped" || !root.Current(ctx, peer.file) {
+			if seen[peer.file.Path] || rejected[peer.file.Path] || peer.finding.Status == "skipped" || !root.Current(ctx, peer.file) {
 				continue
 			}
 			m := Match{Ref: peer.ref(sel.Proof), Path: peer.file.Path, Kind: "Possible version"}

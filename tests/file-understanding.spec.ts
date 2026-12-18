@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -70,6 +70,60 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
     await dialog.getByRole('button', { name, exact: false }).click();
     await expect(dialog.getByRole('heading', { name })).toBeVisible();
   };
+  const estimate = join(home, 'Documents', rooms.documents[1]);
+  if (step === 'restart') {
+    await fromRoom('documents', rooms.documents[1]);
+    await expect(dialog).toContainText('Your correction: Garden budget');
+    await expect(dialog).toContainText('Observed: estimate');
+    await expiry();
+    await shot('restarted');
+    await close();
+    await fromRoom('downloads', 'Handbook.pdf');
+    await expect(dialog).not.toContainText('Handbook (1).pdf');
+    await close();
+    await report();
+    await expect(panel).toContainText('Your category: Garden budget');
+    await expect(panel).not.toContainText('Possible copy or version');
+    await fromReport(rooms.documents[1]);
+    const old = await readFile(estimate);
+    await rename(estimate, join(home, 'old.pdf'));
+    await writeFile(estimate, old, { flag: 'wx' });
+    await dialog.getByRole('button', { name: 'View evidence' }).first().click();
+    await expect(dialog).toContainText('No current finding');
+    await expect(dialog).not.toContainText('Garden budget');
+    await expect(dialog).not.toContainText('2031-03-12');
+    await shot('replaced');
+    await close();
+    await rename(join(home, 'Desktop'), join(home, 'revoked'));
+    await report();
+    await expect(panel).toContainText('Skipped · folder or manager access changed');
+    await expect(panel).not.toContainText('Garden budget');
+    await expect(panel).not.toContainText('Poster');
+    await expect(panel).not.toContainText('2031-03-12');
+    await expect(panel).not.toContainText('Oak estimate.pdf');
+    await panel.getByText(/Skipped · folder or manager/).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${evidence}/revoked.png` });
+    await fromReport('Bench notes.txt');
+    await dialog.getByRole('button', { name: 'Forget this file' }).click();
+    await dialog.getByRole('button', { name: 'Forget findings' }).click();
+    await expect(dialog).toContainText('Findings forgotten');
+    await shot('forgotten');
+    await close();
+    await expect(panel).toContainText('While you were away');
+    await expect(panel).not.toContainText('Bench notes.txt');
+    const docs = (await view()).folders[0];
+    await page.goto(`/workspaces/${docs.slug}?mode=details`);
+    await page.locator('[data-interior="documents"] [data-interior-action="open"]').click();
+    await page.getByRole('button', { name: 'Away findings', exact: true }).click();
+    await expect(dialog).toContainText('Skipped · file changed');
+    await expect(dialog).not.toContainText('Garden budget');
+    await expect(dialog).not.toContainText('Bench notes.txt');
+    expect(await readFile(join(home, 'Documents/Bench notes.txt'), 'utf8')).toBe(
+      'Working notes. Ref: OAK-413.'
+    );
+    expect(await readFile(estimate)).toEqual(old);
+    return;
+  }
   await freshGuidedHQ(request);
   for (const [name] of Object.values(rooms)) await mkdir(join(home, name));
   await page.setContent(
@@ -151,4 +205,23 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
     }
   }
   expect(await view()).toEqual(before);
+  await report();
+  await fromReport(rooms.documents[1]);
+  const category = dialog.locator('article').filter({ hasText: 'Possible category' });
+  await category.getByRole('button', { name: 'Correct', exact: true }).click();
+  await category.getByRole('textbox').fill('Garden budget');
+  await category.getByRole('button', { name: 'Save correction' }).click();
+  await expect(category).toContainText('Your correction: Garden budget');
+  await shot('corrected');
+  await close();
+  await expect(panel).toContainText('Your category: Garden budget');
+  await fromReport(rooms.downloads[1]);
+  await dialog.getByRole('button', { name: 'Reject match' }).click();
+  await expect(dialog).toContainText('Metadata only');
+  await expect(dialog).not.toContainText('Handbook.pdf');
+  await shot('rejected');
+  await close();
+  await expect(panel).toContainText('While you were away');
+  await expect(panel).not.toContainText('Possible copy or version');
+  expect(await readFile(estimate)).toEqual(pdf);
 });

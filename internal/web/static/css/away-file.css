@@ -90,7 +90,25 @@ dialog.away-file {
     1.1rem/1.55 Georgia,
     serif;
 }
-.away-file button:hover {
+.away-file label,
+.away-file input {
+  display: block;
+  width: 100%;
+  margin-block: 0.5rem;
+}
+.away-file input {
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0.5rem;
+  border-radius: 0.45rem;
+  font-size: 1rem;
+}
+.away-file button[type="submit"] {
+  background: var(--accent);
+  color: var(--paper);
+}
+.away-file button:not([type="submit"]):hover {
   background: color-mix(in srgb, var(--accent) 10%, var(--paper));
 }
 .away-file button:focus-visible {

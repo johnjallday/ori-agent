@@ -12,14 +12,15 @@ const pageSize = 8
 
 type Finding struct {
 	filesearch.Observation
-	Ref      *FileRef `json:"ref,omitempty"`
-	Path     string   `json:"path,omitempty"`
-	Modified string   `json:"modified,omitempty"`
-	Arrival  string   `json:"arrival,omitempty"`
-	Related  string   `json:"related,omitempty"`
-	Matches  []Match  `json:"matches,omitempty"`
-	Contents bool     `json:"contents,omitempty"`
-	Reused   bool     `json:"reused,omitempty"`
+	Ref         *FileRef          `json:"ref,omitempty"`
+	Path        string            `json:"path,omitempty"`
+	Modified    string            `json:"modified,omitempty"`
+	Arrival     string            `json:"arrival,omitempty"`
+	Related     string            `json:"related,omitempty"`
+	Matches     []Match           `json:"matches,omitempty"`
+	Corrections map[string]string `json:"corrections,omitempty"`
+	Contents    bool              `json:"contents,omitempty"`
+	Reused      bool              `json:"reused,omitempty"`
 }
 
 type record struct {
@@ -93,6 +94,7 @@ func (s *Service) project(ctx context.Context, owner, id string, f *Folder, offs
 		// A list or report isn't a request for text excerpts.
 		d.Understanding = nil
 		d.Matches = nil
+		delete(d.Corrections, "summary")
 		f.Findings = append(f.Findings, d)
 	}
 	if _, ok = s.current(ctx, owner, f.Selection); !ok {
@@ -113,8 +115,12 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 	if sel.Key == "downloads" && r.file.Downloaded > 0 {
 		d.Arrival = time.Unix(0, r.file.Downloaded).Format(time.RFC3339)
 	}
-	var err error
-	d.Matches, err = s.matches(ctx, owner, sel, root, r)
+	corrections, rejected, err := s.decisions(ctx, owner, sel.Proof, d)
+	if err != nil {
+		return Finding{}, err
+	}
+	d.Corrections = corrections
+	d.Matches, err = s.matches(ctx, owner, sel, root, r, rejected)
 	if len(d.Matches) != 0 {
 		d.Related = d.Matches[0].Path
 	}

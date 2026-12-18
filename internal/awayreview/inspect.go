@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/google/uuid"
 )
 
 // Row is a lookup hint, not authority. SQLite can reuse it after a deletion.
@@ -23,11 +25,12 @@ func (r record) ref(proof string) FileRef {
 }
 
 type FileRequest struct {
-	Key       string   `json:"key"`
-	Workspace string   `json:"workspace"`
-	Offset    int      `json:"offset,omitempty"`
-	Ref       *FileRef `json:"ref,omitempty"`
-	Source    string   `json:"source,omitempty"`
+	Key       string    `json:"key"`
+	Workspace string    `json:"workspace"`
+	Offset    int       `json:"offset,omitempty"`
+	Ref       *FileRef  `json:"ref,omitempty"`
+	Source    string    `json:"source,omitempty"`
+	Edit      *FileEdit `json:"edit,omitempty"`
 }
 
 // A workspace can only narrow the local owner's review. In particular a new
@@ -85,6 +88,13 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		if _, ok := s.current(ctx, owner, f.Selection); !ok || d.Ref == nil || !root.Current(ctx, r.file) {
 			return View{}, ErrChanged
 		}
+		if q.Edit != nil {
+			if err := s.edit(ctx, owner, f, r, d, *q.Edit); err != nil {
+				return View{}, err
+			}
+			s.revision = uuid.NewString()
+			return View{Revision: s.revision}, nil
+		}
 		if d.Understanding != nil {
 			for key := range d.Understanding.Sources {
 				if key != q.Source {
@@ -97,5 +107,5 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		}
 		f.Findings = []Finding{d}
 	}
-	return View{Folders: []Folder{f}}, nil
+	return View{Revision: s.revision, State: run.State, Folders: []Folder{f}}, nil
 }

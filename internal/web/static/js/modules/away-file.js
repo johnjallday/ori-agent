@@ -33,7 +33,7 @@ export const depth = {
 
 // No ambient lookups or client-side finding cache. Even a click from a freshly
 // rendered report must go back through current scope and version checks.
-export function openAwayFiles(key, workspace, initial) {
+export function openAwayFiles(key, workspace, initial, refreshReport) {
   const dialog = node('dialog');
   dialog.className = 'away-file';
   dialog.setAttribute('aria-label', 'Away findings');
@@ -46,19 +46,43 @@ export function openAwayFiles(key, workspace, initial) {
   );
   dialog.append(head, body);
   document.body.append(dialog);
-  dialog.onclose = () => dialog.remove();
+  const hide = () => {
+    if (document.hidden) dialog.close();
+  };
+  document.addEventListener('visibilitychange', hide);
+  dialog.onclose = () => {
+    document.removeEventListener('visibilitychange', hide);
+    dialog.remove();
+  };
   dialog.showModal();
   let offset = 0;
-  async function load(ref, source) {
-    body.replaceChildren(node('p', 'Checking the saved review…'));
+  async function load(ref, source, edit, revision) {
+    body.replaceChildren(
+      node('p', edit ? 'Updating saved findings…' : 'Checking the saved review…')
+    );
     try {
-      const result = await post({ action: 'file', file: { key, workspace, ref, offset, source } });
+      const result = await post({
+        action: 'file',
+        revision,
+        file: { key, workspace, ref, offset, source, edit }
+      });
+      if (edit) {
+        refreshReport?.(result.revision);
+        if (!dialog.open) return;
+        if (edit.action !== 'forget') return load(ref);
+        body.replaceChildren(node('p', 'Findings forgotten. The original file hasn’t changed.'));
+        if (!initial) body.append(button('Reviewed files', () => load()));
+        body.focus();
+        return;
+      }
       if (!dialog.open) return;
       const folder = result.folders[0];
       body.replaceChildren();
       if (ref) {
         if (!initial) body.append(button('← Reviewed files', () => load()));
-        details(body, folder, folder.findings[0], load);
+        const active = result.state === 'waiting' || result.state === 'running';
+        const save = active ? null : change => load(ref, undefined, change, result.revision);
+        details(body, folder, folder.findings[0], load, save);
       } else {
         body.append(node('h2', `${folder.manager} · Reviewed files`));
         if (!folder.findings?.length) body.append(node('p', 'No saved findings in this review.'));
@@ -80,6 +104,7 @@ export function openAwayFiles(key, workspace, initial) {
         if (folder.next) body.append(button('More files', () => page(folder.next)));
       }
     } catch (error) {
+      if (error.message === '409' || edit) refreshReport?.();
       body.replaceChildren(
         node(
           'p',
@@ -97,7 +122,43 @@ export function openAwayFiles(key, workspace, initial) {
   void load(initial);
 }
 
-function details(body, folder, d, load) {
+function correction(line, field, value, save) {
+  const correct = button(value ? 'Edit correction' : 'Correct', () => {
+    correct.hidden = true;
+    const form = node('form');
+    const label = node('label', 'Your correction · this version only');
+    const input = node('input');
+    input.required = true;
+    input.maxLength = 240;
+    input.value = value || '';
+    label.append(input);
+    const submit = button('Save correction', null, true);
+    submit.type = 'submit';
+    submit.disabled = !input.value.trim();
+    input.oninput = () => {
+      submit.disabled = !input.value.trim();
+    };
+    form.onsubmit = event => {
+      event.preventDefault();
+      save({ action: 'correct', field, value: input.value.trim() });
+    };
+    form.append(
+      label,
+      submit,
+      button('Cancel', () => {
+        form.remove();
+        correct.hidden = false;
+        correct.focus();
+      })
+    );
+    line.append(form);
+    input.focus();
+  });
+  line.append(correct);
+  if (value) line.append(button('Remove correction', () => save({ action: 'clear', field })));
+}
+
+function details(body, folder, d, load, save) {
   const title = node('h2');
   title.append(node('bdi', d.path));
   body.append(
@@ -122,10 +183,13 @@ function details(body, folder, d, load) {
   } else if (['readable', 'partial'].includes(d.status)) {
     body.append(node('p', 'This earlier review didn’t save supporting passages.'));
   }
-  function finding(label, value, source) {
+  function finding(label, value, source, cited = true) {
     const line = node('article');
-    line.append(node('strong', label), node('p', value));
-    if (source && u) {
+    const corrected = d.corrections?.[source];
+    line.append(node('strong', label));
+    if (corrected) line.append(node('p', `Your correction: ${corrected}`));
+    line.append(node('p', corrected ? `Observed: ${value}` : value));
+    if (cited && u) {
       const quote = u.sources?.[source];
       const toggle = button(quote ? 'Hide evidence' : 'View evidence', () =>
         load(d.ref, quote ? undefined : source)
@@ -143,6 +207,7 @@ function details(body, folder, d, load) {
         line.append(block);
       }
     }
+    if (save) correction(line, source, corrected, save);
     body.append(line);
   }
   if (u) finding('Summary · opening text', u.summary, 'summary');
@@ -155,16 +220,40 @@ function details(body, folder, d, load) {
           ? 'Possible category · filename clue'
           : 'Possible category · earlier review',
       d.category,
-      text && 'category'
+      'category',
+      text
     );
   }
-  if (d.edition) finding('Filename clue', d.edition);
+  if (d.edition) finding('Filename clue', d.edition, 'edition', false);
   for (const [i, date] of (d.dates || []).entries()) finding('Stated date', date, `date:${i}`);
   for (const match of d.matches || []) {
     const row = node('article');
     const other = node('p');
     other.append(node('bdi', match.path));
     row.append(node('strong', match.kind), other, node('p', match.reason));
+    if (save) row.append(button('Reject match', () => save({ action: 'reject', peer: match.ref })));
     body.append(row);
   }
+  if (!save) {
+    body.append(node('p', 'Pause or finish the review to make changes.'));
+    return;
+  }
+  const actions = node('article');
+  const forget = button('Forget this file', () => {
+    const confirm = button('Forget findings', () => save({ action: 'forget' }));
+    actions.replaceChildren(
+      node(
+        'p',
+        'Remove Away findings, corrections and matches for this version at both review depths? The file stays where it is.'
+      ),
+      confirm,
+      button('Cancel', () => {
+        actions.replaceChildren(forget);
+        forget.focus();
+      })
+    );
+    confirm.focus();
+  });
+  actions.append(forget);
+  body.append(actions);
 }

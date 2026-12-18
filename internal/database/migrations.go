@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 112
+const schemaVersion = 113
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -379,6 +379,23 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		// not deserialize every document to display a single reviewed file.
 		_, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS away_reference ON away_files(owner, scope, run,
 			CASE WHEN json_valid(result) THEN json_extract(result,'$.understanding.reference') END) WHERE contents=1`)
+		return err
+	case 113:
+		// Corrections refer to one observation (peer=path); rejections refer
+		// to two. A replacement in inventory invalidates either endpoint in
+		// the same transaction, even under the same name and depth.
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS away_decisions (
+			owner TEXT NOT NULL, scope TEXT NOT NULL, contents INTEGER NOT NULL,
+			path TEXT NOT NULL, peer TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL,
+			PRIMARY KEY(owner,scope,contents,path,peer,field),
+			FOREIGN KEY(owner,scope,path,contents) REFERENCES away_files(owner,scope,path,contents) ON DELETE CASCADE,
+			FOREIGN KEY(owner,scope,peer,contents) REFERENCES away_files(owner,scope,path,contents) ON DELETE CASCADE);
+			CREATE INDEX IF NOT EXISTS away_peer ON away_decisions(owner,scope,contents,peer);
+			CREATE TRIGGER IF NOT EXISTS away_replace AFTER UPDATE OF version ON away_files
+			WHEN OLD.version<>NEW.version BEGIN
+			 DELETE FROM away_decisions WHERE owner=OLD.owner AND scope=OLD.scope AND contents=OLD.contents
+			 AND (path=OLD.path OR peer=OLD.path);
+			END;`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

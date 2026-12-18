@@ -1,0 +1,124 @@
+package awayreview
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+type FileEdit struct {
+	Action string   `json:"action"`
+	Field  string   `json:"field,omitempty"`
+	Value  string   `json:"value,omitempty"`
+	Peer   *FileRef `json:"peer,omitempty"`
+}
+
+// A partial read can later recover more dates. Never attach a correction
+// to a different date just because it occupies the same position.
+func (d Finding) fields() map[string]string {
+	fields := map[string]string{}
+	if d.Category != "" {
+		fields["category"] = "category"
+	}
+	if d.Edition != "" {
+		fields["edition"] = "edition"
+	}
+	if d.Understanding != nil {
+		fields["summary"] = "summary"
+	}
+	for i, date := range d.Dates {
+		fields[fmt.Sprintf("date:%d", i)] = "date:" + date
+	}
+	return fields
+}
+
+func (s *Service) decisions(ctx context.Context, owner, proof string, d Finding) (map[string]string, map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT path,peer,field,value FROM away_decisions
+		WHERE owner=? AND scope=? AND contents=? AND (path=? OR peer=?)`, owner, proof, d.Contents, d.Path, d.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	corrections := map[string]string{}
+	rejected := map[string]bool{}
+	fields := d.fields()
+	for rows.Next() {
+		var path, peer, field, value string
+		if err := rows.Scan(&path, &peer, &field, &value); err != nil {
+			return nil, nil, err
+		}
+		if field == "reject" {
+			if peer == d.Path {
+				peer = path
+			}
+			rejected[peer] = true
+			continue
+		}
+		for id, key := range fields {
+			if field == key {
+				corrections[id] = value
+			}
+		}
+	}
+	return corrections, rejected, rows.Err()
+}
+
+// Called under Service.mu with no active reader and only after re-projecting
+// both the source and its candidates. No browser-supplied paths or evidence.
+func (s *Service) edit(ctx context.Context, owner string, f Folder, r record, d Finding, edit FileEdit) error {
+	path, peer := d.Path, d.Path
+	field := d.fields()[edit.Field]
+	value := strings.TrimSpace(edit.Value)
+	switch edit.Action {
+	case "forget":
+		if edit.Peer != nil || edit.Field != "" || edit.Value != "" {
+			return ErrChanged
+		}
+		// Forget both depths for this exact version. Both incoming and
+		// outgoing decisions cascade; relationships themselves are projections.
+		version, err := json.Marshal(r.file)
+		if err != nil {
+			return err
+		}
+		res, err := s.db.ExecContext(ctx, `DELETE FROM away_files WHERE owner=? AND scope=? AND path=? AND version=?`, owner, f.Proof, path, string(version))
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return ErrChanged
+		}
+		return nil
+	case "reject":
+		if edit.Peer == nil || edit.Field != "" || edit.Value != "" {
+			return ErrChanged
+		}
+		for _, m := range d.Matches {
+			if m.Ref == *edit.Peer {
+				peer = m.Path
+				break
+			}
+		}
+		if peer == path {
+			return ErrChanged
+		}
+		field = "reject"
+	case "clear":
+		if field == "" || edit.Peer != nil || edit.Value != "" || d.Corrections[edit.Field] == "" {
+			return ErrChanged
+		}
+		_, err := s.db.ExecContext(ctx, `DELETE FROM away_decisions WHERE owner=? AND scope=? AND contents=? AND path=? AND peer=? AND field=?`, owner, f.Proof, d.Contents, path, path, field)
+		return err
+	case "correct":
+		if field == "" || edit.Peer != nil || value == "" || utf8.RuneCountInString(value) > 240 || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+			return ErrChanged
+		}
+	default:
+		return ErrChanged
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO away_decisions(owner,scope,contents,path,peer,field,value) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(owner,scope,contents,path,peer,field) DO UPDATE SET value=excluded.value`, owner, f.Proof, d.Contents, path, peer, field, value)
+	return err
+}

@@ -21,7 +21,7 @@ function describe(f) {
 
 const rooms = { documents: 'Library', downloads: 'Mailroom', desktop: 'Workbench' };
 
-function evidence({ key, workspace }, d) {
+function evidence({ key, workspace }, d, refresh) {
   const item = node('li');
   if (!d.path) {
     item.textContent = 'Skipped · file changed or unavailable.';
@@ -33,15 +33,22 @@ function evidence({ key, workspace }, d) {
   );
   const date = new Date(d.arrival || d.modified).toLocaleString();
   item.append(node('span', `${d.arrival ? 'Downloaded' : 'Modified'} ${date}`));
+  const edits = d.corrections || {};
   if (d.category)
     item.append(
       node(
         'span',
-        `Possible category: ${d.category}${d.category_source === 'filename' ? ' · filename clue' : ''}`
+        edits.category
+          ? `Your category: ${edits.category}`
+          : `Possible category: ${d.category}${d.category_source === 'filename' ? ' · filename clue' : ''}`
       )
     );
-  if (d.edition) item.append(node('span', d.edition));
-  for (const date of d.dates || []) item.append(node('strong', date));
+  if (d.edition)
+    item.append(node('span', edits.edition ? `Your correction: ${edits.edition}` : d.edition));
+  for (const [i, date] of (d.dates || []).entries()) {
+    const corrected = edits[`date:${i}`];
+    item.append(node('strong', corrected ? `Your correction: ${corrected}` : date));
+  }
   if (d.related) {
     const label =
       key === 'downloads'
@@ -53,7 +60,8 @@ function evidence({ key, workspace }, d) {
             : 'Working group or export';
     item.append(node('span', `${label}: ${d.related}`));
   }
-  if (d.ref) item.append(button('File details', () => openAwayFiles(key, workspace, d.ref)));
+  if (d.ref)
+    item.append(button('File details', () => openAwayFiles(key, workspace, d.ref, refresh)));
   return item;
 }
 
@@ -324,7 +332,13 @@ export function awayPanel(host, control) {
         } else if (!f.problem && !records) row.append(node('p', 'Not yet listed'));
         if (f.findings?.length) {
           const list = node('ul');
-          list.append(...f.findings.map(d => evidence(f, d)));
+          const refresh = revision => {
+            if (host.isConnected && host.childElementCount)
+              return request(records && revision ? 'records' : 'view', revision, {
+                offsets: { [f.key]: f.offset || 0 }
+              });
+          };
+          list.append(...f.findings.map(d => evidence(f, d, refresh)));
           row.append(list);
         } else if (records && !f.problem) row.append(node('p', 'No saved records.'));
         const page = offset =>

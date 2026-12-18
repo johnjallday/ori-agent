@@ -169,6 +169,15 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	}
 	switch r.Action {
 	case "file":
+		if r.File.Edit != nil {
+			if r.Revision != s.revision || r.File.Ref == nil || r.File.Source != "" || run.State == "running" || run.State == "waiting" {
+				return View{}, ErrChanged
+			}
+			// A pause may still be joining its canceled reader.
+			if run.State == "paused" && s.worker != nil && s.worker.id == run.ID {
+				s.worker.stop()
+			}
+		}
 		return s.inspect(ctx, owner, run, *r.File)
 	case "summary":
 		// Bind the toolbar switch to the displayed session without looking
