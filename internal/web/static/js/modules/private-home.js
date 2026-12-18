@@ -1,4 +1,4 @@
-import { home, progress, remember, setup, refreshBuilding } from './personal-vault.js';
+import { home, progress, remember, setup, refreshBuilding, viewedVault } from './personal-vault.js';
 
 function finish(hq, deferred = false) {
   remember(hq, { deferred });
@@ -12,13 +12,15 @@ async function launch(hq) {
   return firstActivity(hq);
 }
 async function open(control) {
+  const settings = control.matches('[data-private-controls]');
+  if (settings && location.hash !== '#privacy-controls') {
+    history.pushState({ privacyControls: true }, '', '#privacy-controls');
+  }
   const hq = control.dataset.privateSite || (await home().catch(() => ''));
-  if (
-    control.matches('[data-private-controls]') ||
-    (control.matches('[data-private-site]') && progress(hq).id)
-  ) {
+  if (settings || control.matches('[data-private-site]')) {
     const { controls } = await import('./private-controls.js');
-    controls(hq);
+    if (settings && location.hash !== '#privacy-controls') return;
+    controls(hq, settings ? document.getElementById('privacyOverview') : null);
     return;
   }
   if (!hq) return;
@@ -29,6 +31,10 @@ async function open(control) {
 }
 window.OriPrivateHome = {
   refreshBuilding,
+  async viewed(vaults, requested) {
+    const hq = requested ? '' : await home();
+    return viewedVault(vaults, requested, hq && progress(hq).id);
+  },
   selection: async () => {
     const hq = await home().catch(() => '');
     return hq ? progress(hq) : null;
@@ -54,8 +60,17 @@ if (location.hash === '#private-recap' && resume) {
     }
   });
 }
-if (location.hash === '#privacy-controls' && document.querySelector('[data-private-controls]'))
-  void open(document.querySelector('[data-private-controls]'));
+const settingsControl = document.querySelector('[data-private-controls]');
+if (settingsControl) {
+  const route = () => {
+    if (location.hash === '#privacy-controls') void open(settingsControl);
+    else {
+      document.getElementById('privacyOverview')?.dispatchEvent(new Event('close'));
+    }
+  };
+  window.addEventListener('hashchange', route);
+  route();
+}
 document.addEventListener('click', event => {
   const control = event.target.closest(
     '[data-private-site],[data-private-start],[data-private-defer],[data-private-controls],[data-first-activity]'
@@ -64,7 +79,10 @@ document.addEventListener('click', event => {
 });
 window.addEventListener('focus', () => void refreshBuilding());
 window.addEventListener('storage', event => {
-  if (event.key?.startsWith('ori.private-home.')) void refreshBuilding();
+  if (event.key?.startsWith('ori.private-home.')) {
+    void refreshBuilding();
+    window.dispatchEvent(new Event('ori:vault-default'));
+  }
 });
 window.addEventListener('ori:vault-locked', () => void refreshBuilding());
 void refreshBuilding();

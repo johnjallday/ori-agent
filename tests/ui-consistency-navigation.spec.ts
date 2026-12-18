@@ -13,6 +13,23 @@ async function navbarReads(page: Page, count = 0) {
   // These are GET-only presentation reads. Never open Help (its greeting may
   // use a provider), the updater, or a fictional vault for photography.
   await readFixture(page, '**/api/updates/check', { updateAvailable: false });
+  // The assistant panel polls for activity even on Settings. As in README
+  // capture, match only this read; leave every other POST to guardReadTour.
+  await page.route('**/api/chat/delegation', route => {
+    const request = route.request();
+    if (
+      request.method() === 'POST' &&
+      request.postData() === JSON.stringify({ action: 'activity' })
+    )
+      return route.fulfill({ json: { work: [] } });
+    return route.fallback();
+  });
+  await readFixture(page, '**/api/vault/status?*', {
+    vault_id: 'navbar-read-only',
+    available: true,
+    locked: false,
+    record_count: count
+  });
   await readFixture(page, '**/api/vault/vaults', {
     count: count ? 1 : 0,
     vaults: count

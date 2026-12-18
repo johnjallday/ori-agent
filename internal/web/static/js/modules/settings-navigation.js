@@ -92,7 +92,8 @@ const SettingsNavigation = (function () {
 
     // Check each nav item
     navItems.forEach(item => {
-      const text = item.querySelector('.settings-nav-item-text').textContent.toLowerCase();
+      const label = item.querySelector('.settings-nav-item-text')?.textContent || item.textContent;
+      const text = `${label} ${item.dataset.search || ''}`.toLowerCase();
       const sectionId = item.getAttribute('data-section');
       const section = sectionId ? document.getElementById(sectionId) : null;
 

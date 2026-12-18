@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { installLocalCdn } from './helpers/offline-cdn';
 
 test.describe('Vault Modal', () => {
   test('hydrates available vaults when opened', async ({ page }) => {
+    await installLocalCdn(page);
     let vaultListCalls = 0;
 
     await page.route('**/api/onboarding/status', async route => {
@@ -91,6 +93,17 @@ test.describe('Vault Modal', () => {
       });
     });
 
+    await page.route('**/api/vault/records/record-passport?*', route =>
+      route.fulfill({
+        json: {
+          id: 'record-passport',
+          vault_id: 'vault-personal',
+          type: 'personal_note',
+          label: 'Passport details',
+          payload: { note: 'Private test content' }
+        }
+      })
+    );
     await page.goto('/');
     // The launcher is on demand: the page-load read of the vault list finds a
     // record and reveals it (nav-collapse FR6). Opening the modal then reads
@@ -107,5 +120,21 @@ test.describe('Vault Modal', () => {
       page.locator('#vaultModalFolderVaultTabs [data-action="select-folder-vault-tab"]')
     ).toHaveCount(2);
     await expect(page.locator('#vaultModalRecordsSummary')).toHaveText('1 of 1 item in Personal');
+    await page.locator('#vaultModalExplorerPreview [data-action="select-record"]').first().click();
+    const reveal = page.locator('#vaultModalExplorerPreview [data-action="toggle-payload"]');
+    await expect(reveal).toBeVisible();
+    await expect(page.locator('#vaultModal')).not.toContainText('Private test content');
+    await reveal.click();
+    await expect(page.locator('#vaultModal')).toContainText('Private test content');
+    await page.locator('#vaultModalOpenCreateVaultBtn').click();
+    await page.locator('#vaultModalNewVaultPassword').fill('fictional');
+    await page.locator('#vaultModalConfirmVaultPassword').fill('fictional');
+    await page.locator('#vaultModalCreateCancelBtn').click();
+    await expect(page.locator('#vaultModalNewVaultPassword')).toHaveValue('');
+    await expect(page.locator('#vaultModalConfirmVaultPassword')).toHaveValue('');
+    await page.evaluate(() => Reflect.set(window, '__oriVaultDragRecord', { payload: 'private' }));
+    await page.locator('#vaultModal .vault-modal-close').click();
+    await expect(page.locator('#vaultModal')).not.toContainText('Passport details');
+    expect(await page.evaluate(() => Reflect.get(window, '__oriVaultDragRecord'))).toBeNull();
   });
 });

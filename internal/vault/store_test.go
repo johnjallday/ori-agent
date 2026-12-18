@@ -229,6 +229,33 @@ func TestStoreGrantEnforcement(t *testing.T) {
 	}
 }
 
+func TestPluginWriteGrantAllowsUpdateAndDeleteButNotStandaloneRead(t *testing.T) {
+	ctx := t.Context()
+	store, db := newTestVaultStore(t)
+	defer func() { _ = db.Close() }()
+	v := createTestVault(t, ctx, store, "Primary Vault")
+	actor := AccessContext{WorkspaceID: "finance", ActorType: ActorTypePlugin, ActorID: "example"}
+	grant := &Grant{VaultID: v.ID, WorkspaceID: actor.WorkspaceID, ActorType: actor.ActorType, ActorID: actor.ActorID, Capability: CapabilityEmailWrite, RecordType: "email_snippet"}
+	if err := store.CreateGrant(ctx, grant); err != nil {
+		t.Fatal(err)
+	}
+	record := &Record{VaultID: v.ID, Type: grant.RecordType, WorkspaceID: actor.WorkspaceID, Label: "Original", Payload: json.RawMessage(`{"body":"example"}`)}
+	if err := store.CreateRecord(ctx, record, AccessContext{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.GetRecord(ctx, record.ID, actor); !errors.Is(err, ErrPermissionDenied) {
+		t.Fatalf("read without a read grant: %v", err)
+	}
+	label := "Changed"
+	updated, err := store.UpdateRecord(ctx, record.ID, RecordUpdate{Label: &label}, actor)
+	if err != nil || updated.Label != label || len(updated.Payload) == 0 {
+		t.Fatalf("expected updated record including payload: %v", err)
+	}
+	if err := store.DeleteRecord(ctx, record.ID, actor); err != nil {
+		t.Fatalf("delete with write grant: %v", err)
+	}
+}
+
 func TestStoreCreateFolderPersistsEmptyFolders(t *testing.T) {
 	ctx := context.Background()
 	store, db := newTestVaultStore(t)
