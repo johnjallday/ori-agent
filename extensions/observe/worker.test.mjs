@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
+import { createHmac, webcrypto } from 'node:crypto';
 
 // Drive the shipped listener graph, not a second implementation of its eligibility rules.
 function event() {
@@ -24,11 +25,18 @@ test('only focused, active, permitted documentation starts a visit; interruption
     connected = false;
   const calls = [];
   const original = globalThis.WebSocket;
+  if (!globalThis.crypto) globalThis.crypto = webcrypto;
   t.after(() => {
     delete globalThis.chrome;
     globalThis.WebSocket = original;
   });
   globalThis.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    sent = [];
+    send(data) {
+      this.sent.push(data);
+    }
     constructor(endpoint) {
       this.endpoint = endpoint;
       calls.push(this);
@@ -92,4 +100,35 @@ test('only focused, active, permitted documentation starts a visit; interruption
     assert.equal(socket.closed, true);
   }
   assert.equal(calls.length, 5);
+  const mac = text => createHmac('sha256', 'a'.repeat(64)).update(text).digest('hex');
+  let dwell;
+  const timer = globalThis.setTimeout;
+  t.after(() => {
+    globalThis.setTimeout = timer;
+  });
+  globalThis.setTimeout = (fn, ms) => {
+    if (ms === 12000) dwell = fn;
+  };
+  for (const mode of ['python', 'revoked', 'web']) {
+    allowed = true;
+    dwell = null;
+    await activate();
+    const socket = calls.at(-1);
+    const nonce = 'b'.repeat(64);
+    await socket.onmessage({ data: nonce });
+    const transcript = `ori-v1-visit:${nonce}:${socket.sent[0].split(':')[0]}`;
+    const mask = mode === 'python' ? 'python' : 'web';
+    await socket.onmessage({ data: `${mask}:${mac('server:' + transcript + ':' + mask)}` });
+    if (mode === 'python') {
+      assert.equal(dwell, null);
+      assert.ok(socket.closed);
+      continue;
+    }
+    api.tabs.onRemoved.emit(99);
+    assert.ok(!socket.closed);
+    allowed = mode !== 'revoked';
+    await dwell();
+    if (allowed) assert.equal(socket.sent[1], mac(`topic:${transcript}:css`));
+    else assert.equal(socket.sent.length, 1);
+  }
 });

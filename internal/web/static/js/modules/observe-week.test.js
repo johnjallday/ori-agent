@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { headline, weekDates } from './observe-week.js';
+import { headline, weekDates, wordingError } from './observe-week.js';
+
+test('review rejects normalized or oversized wording before sending', () => {
+  for (const invalid of ['', ' extra', 'two  spaces', 'tab\there', 'end ', '😀'.repeat(126)])
+    assert.ok(wordingError(invalid));
+  assert.equal(wordingError('😀'.repeat(125)), '');
+  assert.equal(wordingError('Keep my wording.'), '');
+});
 
 test('Observe week labels cross leap days without moving local dates', () => {
   assert.deepEqual(weekDates('2024-03-02'), [

@@ -112,6 +112,20 @@ export function weeklyView(state, section, act) {
   return content;
 }
 
+// Match Global memory's single-space, 500-byte exact-write contract without
+// silently rewriting any of the sentence the person is approving.
+export function wordingError(text) {
+  if (new TextEncoder().encode(text).length > 500)
+    return 'Shorten the sentence to 500 UTF-8 bytes or fewer.';
+  if (
+    !text ||
+    text !== text.trim().replace(/\s+/gu, ' ') ||
+    /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(text)
+  )
+    return 'Use one line, single spaces and no leading or trailing spaces.';
+  return '';
+}
+
 export function editor(state, index, act) {
   const box = node('section', '', 'observe-review');
   const label = node('label', 'Review the exact sentence');
@@ -119,7 +133,8 @@ export function editor(state, index, act) {
   input.type = 'text';
   input.autocomplete = 'off';
   input.spellcheck = false;
-  input.maxLength = 500;
+  const error = node('p');
+  error.setAttribute('role', 'alert');
   input.value = `I’ve been exploring ${labels[state.reflections[index].topic]}.`;
   label.append(input);
   const save = button(
@@ -128,11 +143,13 @@ export function editor(state, index, act) {
     true
   );
   input.oninput = () => {
-    save.disabled = !input.value.trim() || input.value !== input.value.trim();
+    error.textContent = wordingError(input.value);
+    save.disabled = Boolean(error.textContent);
   };
   const cancel = button('Cancel', () => act('cancel-review', { review: state.review }));
   box.append(
     label,
+    error,
     node(
       'p',
       'Only this sentence will leave the Vault. Global memory is available to your assistant even while locked. Supporting days stay private.'

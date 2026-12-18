@@ -448,6 +448,17 @@ export class WorkspaceMemoryManager {
       <ul class="workspace-detail-memory-learnings-list" aria-labelledby="workspace-detail-memory-learnings-title">${rows}</ul>`;
   }
 
+  // The shared config node is parked (still connected) between visits. Never
+  // leave the private view or its lock subscription in that hidden host.
+  showObserve(open) {
+    const observe = this.elements.observe;
+    if (!observe) return;
+    observe.hidden = !open;
+    if (!open) observe.replaceChildren();
+    else if (observe.firstElementChild?.hq !== this.workspaceId)
+      observe.replaceChildren(observePanel(this.workspaceId, 'memory'));
+  }
+
   // renderGlobal is the workspace's line to global memory (FR21): how many
   // entries were copied from it and where to browse it, or why it is not
   // there yet. The Personal HQ's memory is global memory, so it has no copies;
@@ -457,13 +468,6 @@ export class WorkspaceMemoryManager {
     const row = this.elements.global;
     if (!row) return;
     const global = this.globalMemory || {};
-    const observe = this.elements.observe;
-    if (observe) {
-      observe.hidden = !global.is_personal_hq;
-      if (!global.is_personal_hq) observe.replaceChildren();
-      else if (observe.firstElementChild?.hq !== this.workspaceId)
-        observe.replaceChildren(observePanel(this.workspaceId, 'memory'));
-    }
     if (global.is_personal_hq) {
       const review = safeLocalHref(global.review_href, PROFILE_GLOBAL_MEMORY);
       row.hidden = false;

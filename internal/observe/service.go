@@ -33,10 +33,10 @@ func (s summary) allows(topic string) bool {
 // Use local calendar dates, not blocks of 24 hours across DST. Prune before
 // any read or write, including the first access after a long lock.
 func (s *summary) prune(now time.Time) bool {
-	first, last := now.AddDate(0, 0, -89).Format(time.DateOnly), now.Format(time.DateOnly)
+	first := now.AddDate(0, 0, -89).Format(time.DateOnly)
 	changed := false
 	for day := range s.Days {
-		if day < first || day > last {
+		if day < first {
 			delete(s.Days, day)
 			changed = true
 		}
@@ -158,6 +158,10 @@ func (s *Service) write(v *snapshot) error {
 	return err
 }
 
+func (s *Service) consent(v *snapshot) string {
+	return mac(s.viewKey, fmt.Sprintf("controls:%q:%q:%d", v.HQ, v.ID, v.epoch))
+}
+
 func (s *Service) version(v *snapshot) string {
 	return mac(s.viewKey, fmt.Sprintf("%q:%q:%d:%d:%s", v.HQ, v.ID, v.epoch, v.revision, s.now().Format(time.DateOnly)))
 }
@@ -182,8 +186,21 @@ func (s *Service) open(ctx context.Context, pair bool) grant {
 	} else if v.Paused || key == "" {
 		return grant{}
 	}
+	categories := "pair"
+	if !pair {
+		switch {
+		case v.Web && v.Python:
+			categories = "both"
+		case v.Web:
+			categories = "web"
+		case v.Python:
+			categories = "python"
+		default:
+			return grant{}
+		}
+	}
 	generation := s.generation
-	return grant{key: key, valid: generation, finish: func(value string) bool {
+	return grant{key: key, categories: categories, valid: generation, finish: func(value string) bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if generation.Err() != nil {

@@ -216,6 +216,8 @@ export function controls(hq, page) {
     const grid = node('div', '', 'pv-overview-grid');
     vault.classList.add('pv-panel');
     grid.append(vault, other);
+    // Manage the server's pairing even if this browser lost its local default.
+    if (hq) grid.append(observePanel(hq, 'settings'));
     page.replaceChildren(top, error, grid, footer);
     page.hidden = false;
     window.scrollTo(0, 0);
@@ -383,7 +385,6 @@ export function controls(hq, page) {
       );
       if (!hq) rows.prepend(row('plus', 'Create a vault', '/vaults#action=create'));
     }
-    if (page && hq && item && id === progress(hq).id) rows.append(observePanel(hq, 'settings'));
     vault.replaceChildren(intro, rows);
     if (!page) return;
     const mail = button('Email Vault', () =>

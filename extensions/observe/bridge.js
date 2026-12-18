@@ -4,7 +4,7 @@ const hex = buffer =>
 
 // One connection, one challenge, at most one visit. Neither the code nor the
 // derived pairing key is sent. Never retry or queue a visit across disconnects.
-export async function connect({ port, key }, signal, recheck) {
+export async function connect({ port, key }, signal, recheck, persist) {
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-f0-9]{64}$/.test(key)) {
     throw new Error('Invalid pairing');
   }
@@ -41,16 +41,29 @@ export async function connect({ port, key }, signal, recheck) {
         const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
         transcript = `ori-v1-${mode}:${data}:${nonce}`;
         send(nonce + ':' + (await mac('client:' + transcript)));
-      } else if (stage === 'proof' && data === (await mac('server:' + transcript))) {
-        stage = 'done';
+      } else if (stage === 'stored' && data === (await mac('paired:' + transcript))) {
+        clearTimeout(deadline);
+        resolve();
+        socket.close();
+      } else if (stage === 'proof') {
+        stage = 'verifying';
+        const [categories, proof] = data.split(':');
+        if (proof !== (await mac(`server:${transcript}:${categories}`)) || signal.aborted)
+          return stop();
         if (!recheck) {
-          resolve({ port, key: await mac('key:' + transcript) });
-          socket.close();
+          if (categories !== 'pair') return stop();
+          const pairing = { port, key: await mac('key:' + transcript) };
+          signal.throwIfAborted();
+          await persist(pairing);
+          stage = 'stored';
+          send(await mac('stored:' + transcript));
           return;
         }
+        if (categories !== 'both' && categories !== recheck.category) return stop();
+        stage = 'done';
         timer = setTimeout(async () => {
           try {
-            const topic = await recheck();
+            const topic = await recheck.topic();
             if (!topic) return stop();
             send(await mac(`topic:${transcript}:${topic}`));
             resolve();
@@ -61,10 +74,9 @@ export async function connect({ port, key }, signal, recheck) {
       } else stop();
     }
     socket.onmessage = event => {
-      // Ori closes after its pairing proof. Finish verifying that frame even
-      // if the close event arrives before Web Crypto resolves.
-      if (!recheck && stage === 'proof') socket.onclose = socket.onerror = null;
-      receive(event).catch(stop);
+      // The final acknowledgement can race socket close during Web Crypto.
+      if (!recheck && stage === 'stored') socket.onclose = socket.onerror = null;
+      return receive(event).catch(stop);
     };
   });
 }

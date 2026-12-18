@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"time"
 
@@ -19,11 +20,14 @@ type request struct {
 	HQ      string `json:"hq"`
 	Vault   string `json:"vault"`
 	Version string `json:"version"`
+	Consent string `json:"consent"`
 	Web     bool   `json:"web"`
 	Python  bool   `json:"python"`
 }
 
 type response struct {
+	Vault       string                     `json:"vault,omitempty"`
+	Consent     string                     `json:"consent,omitempty"`
 	Reflections []reflection               `json:"reflections,omitempty"`
 	Review      string                     `json:"review,omitempty"`
 	Today       string                     `json:"today"`
@@ -43,6 +47,12 @@ func (s *Service) control(ctx context.Context, q request) (response, error) {
 	if err != nil {
 		return response{}, err
 	}
+	if q.Action == "selection" {
+		if d.HQ == q.HQ {
+			return response{Vault: d.ID}, nil
+		}
+		return response{}, nil
+	}
 	if q.Action == "select" {
 		// Changing Personal storage invalidates an earlier pairing. Do not
 		// silently move activity or consent into the newly selected Vault.
@@ -56,18 +66,24 @@ func (s *Service) control(ctx context.Context, q request) (response, error) {
 		s.invalidate()
 		return response{}, s.route(ctx, next)
 	}
-	if d.ID == "" {
-		d = destination{HQ: q.HQ, ID: q.Vault}
-	}
-	if q.HQ != d.HQ || q.Vault != d.ID {
+	if d.ID == "" || q.HQ != d.HQ || q.Vault != d.ID {
 		return response{}, vault.ErrPermissionDenied
 	}
 	v, err := s.read(ctx, d)
 	if err != nil {
 		return response{}, err
 	}
+	// Daily evidence may advance concurrently with a user's stop request.
+	// Controls bind to consent and unlock, reviews also bind to exact evidence.
 	if q.Action != "view" && q.Version != s.version(v) {
-		return response{}, vault.ErrAppChanged
+		switch q.Action {
+		case "pause", "disconnect", "cancel", "categories", "clear":
+			if q.Consent != s.consent(v) {
+				return response{}, vault.ErrAppChanged
+			}
+		default:
+			return response{}, vault.ErrAppChanged
+		}
 	}
 	var out response
 	switch q.Action {
@@ -82,15 +98,10 @@ func (s *Service) control(ctx context.Context, q request) (response, error) {
 			s.review = review{}
 		}
 	case "confirm":
-		if err := s.confirm(v, q); err != nil {
-			return response{}, err
-		}
+		return response{}, s.confirm(v, q)
 	case "pair":
 		if !q.Web && !q.Python {
 			return response{}, vault.ErrPermissionDenied
-		}
-		if err := s.route(ctx, d); err != nil {
-			return response{}, err
 		}
 		s.invite = invitation{randomKey(), s.version(v), q.Web, q.Python, s.now().Add(5 * time.Minute)}
 		out.Code = s.invite.key
@@ -119,6 +130,7 @@ func (s *Service) control(ctx context.Context, q request) (response, error) {
 		return response{}, vault.ErrPermissionDenied
 	}
 	out.Version = s.version(v)
+	out.Consent = s.consent(v)
 	out.Paired = v.Key != ""
 	out.Web, out.Python, out.Paused = v.Web, v.Python, v.Paused
 	out.Today = s.now().Format(time.DateOnly)
@@ -157,7 +169,8 @@ func (s *Service) Chrome(w http.ResponseWriter, r *http.Request) {
 // Changes carries invalidations only. Send one on every (re)connection so a
 // lock between opening the page and subscribing cannot be missed.
 func (s *Service) Changes(w http.ResponseWriter, r *http.Request) {
-	if s == nil || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if s == nil || err != nil || !net.ParseIP(peer).IsLoopback() || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != "" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 		http.NotFound(w, r)
 		return
 	}

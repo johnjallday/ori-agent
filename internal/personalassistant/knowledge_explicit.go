@@ -21,6 +21,19 @@ func (s *KnowledgeLearningService) SaveExplicit(ctx context.Context, userID stri
 // statement from (a promoted workspace entry). Evidence never grants anything:
 // explicit facts are not revalidated against it.
 func (s *KnowledgeLearningService) saveExplicit(ctx context.Context, userID string, stateVersion int64, requestID, category, text string, evidence []KnowledgeEvidence) (KnowledgeItem, error) {
+	return s.saveConfirmed(ctx, userID, stateVersion, requestID, category, text, evidence, nil)
+}
+
+// SaveExplicitFromVault uses the same exact-text, duplicate, owner and lifecycle
+// checks as SaveExplicit, but must not journal a plaintext draft before approval.
+func (s *KnowledgeLearningService) SaveExplicitFromVault(ctx context.Context, userID string, stateVersion int64, requestID, text string, authorize func() error) (KnowledgeItem, error) {
+	if authorize == nil {
+		return KnowledgeItem{}, ErrConflict
+	}
+	return s.saveConfirmed(ctx, userID, stateVersion, requestID, "how_you_work", text, nil, authorize)
+}
+
+func (s *KnowledgeLearningService) saveConfirmed(ctx context.Context, userID string, stateVersion int64, requestID, category, text string, evidence []KnowledgeEvidence, authorize func() error) (KnowledgeItem, error) {
 	if s == nil || s.store == nil || s.memory == nil || s.now == nil ||
 		!validInterviewID(requestID) || stateVersion < 1 {
 		return KnowledgeItem{}, ErrConflict
@@ -50,7 +63,7 @@ func (s *KnowledgeLearningService) saveExplicit(ctx context.Context, userID stri
 			return KnowledgeItem{}, err
 		}
 		if receipt, found := knowledgeReceiptByID(doc, requestID); found {
-			if receipt.Result != "explicit_started" {
+			if authorize != nil || receipt.Result != "explicit_started" {
 				return KnowledgeItem{}, ErrConflict
 			}
 			item, ok := knowledgeItemByID(doc, receipt.ItemID)
@@ -103,6 +116,9 @@ func (s *KnowledgeLearningService) saveExplicit(ctx context.Context, userID stri
 		}
 		item.Revisions = []KnowledgeRevision{{ID: uuid.NewString(), Text: text, CreatedAt: at, Evidence: append([]KnowledgeEvidence(nil), evidence...)}}
 		item.CurrentRevisionID = item.Revisions[0].ID
+		if authorize != nil {
+			return s.publishConfirmed(ctx, binding, doc.Version, item, snapshot.FileHash, requestID, authorize)
+		}
 		_, err = s.store.Update(ctx, userID, doc.Version, func(latest *KnowledgeDocument) error {
 			if _, reused := knowledgeReceiptByID(*latest, requestID); reused {
 				return ErrConflict

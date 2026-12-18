@@ -30,6 +30,12 @@ func setup(t *testing.T) *fixture {
 	}
 	f := &fixture{New(db.DB, v, func(context.Context) (string, bool) { return "home", true }), item.ID, time.Date(2026, 1, 10, 23, 58, 0, 0, time.FixedZone("west", -8*3600))}
 	f.now = func() time.Time { return f.day }
+	if _, err := f.control(t.Context(), request{Action: "view", HQ: "home", Vault: f.id}); !errors.Is(err, vault.ErrPermissionDenied) {
+		t.Fatal("accepted a Vault without selection")
+	}
+	if _, err := f.control(t.Context(), request{Action: "select", HQ: "home", Vault: f.id}); err != nil {
+		t.Fatal(err)
+	}
 	return f
 }
 

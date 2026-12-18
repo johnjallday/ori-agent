@@ -143,12 +143,16 @@ export function choices(hq) {
     button('Optional: Observe in Chrome', () => {
       dialog.close();
       const offer = sheet('Private weekly reflections', 'Optional · Observe');
-      offer.body.append(observePanel(hq, 'onboarding'));
+      const observe = observePanel(hq, 'onboarding');
+      offer.body.append(observe);
       offer.actions.append(
-        button('Maybe later', () => {
-          offer.dialog.close();
-          choices(hq);
-        })
+        button('Maybe later', () =>
+          offer.run(async () => {
+            await observe.defer();
+            offer.dialog.close();
+            choices(hq);
+          })
+        )
       );
     }),
     button('Review my setup', () => {

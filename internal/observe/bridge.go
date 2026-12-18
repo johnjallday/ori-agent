@@ -49,9 +49,10 @@ func ChromeRequest(r *http.Request) bool {
 // An authorization is pinned before sending the challenge. finish rechecks
 // the same authorization at commit, even after a quick lock/unlock.
 type grant struct {
-	key    string
-	valid  context.Context
-	finish func(string) bool
+	key        string
+	categories string
+	valid      context.Context
+	finish     func(string) bool
 }
 
 type bridge struct {
@@ -92,14 +93,19 @@ func (b bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil || kind != websocket.TextMessage || !ok || len(client) != 64 || !hmac.Equal([]byte(proof), []byte(mac(g.key, "client:"+transcript))) {
 		return
 	}
-	if pair && !g.finish(mac(g.key, "key:"+transcript)) {
-		return
-	}
 	start := time.Now()
-	if c.WriteMessage(websocket.TextMessage, []byte(mac(g.key, "server:"+transcript))) != nil || pair {
+	proof = g.categories + ":" + mac(g.key, "server:"+transcript+":"+g.categories)
+	if c.WriteMessage(websocket.TextMessage, []byte(proof)) != nil {
 		return
 	}
 	kind, data, err = c.ReadMessage()
+	if pair {
+		// Don't revoke a working pairing until Chrome has durably saved the replacement.
+		if err == nil && kind == websocket.TextMessage && hmac.Equal(data, []byte(mac(g.key, "stored:"+transcript))) && g.finish(mac(g.key, "key:"+transcript)) {
+			_ = c.WriteMessage(websocket.TextMessage, []byte(mac(g.key, "paired:"+transcript)))
+		}
+		return
+	}
 	if err != nil || kind != websocket.TextMessage || time.Since(start) < b.dwell {
 		return
 	}

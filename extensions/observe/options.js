@@ -37,9 +37,10 @@ form.onsubmit = async event => {
     return;
   }
   try {
-    const pairing = await connect({ port: Number(port), key }, controller.signal);
+    await connect({ port: Number(port), key }, controller.signal, null, pairing =>
+      chrome.storage.local.set({ pairing })
+    );
     if (controller.signal.aborted) return;
-    await chrome.storage.local.set({ pairing });
     status.textContent = 'Paired. Open a new documentation page to begin.';
   } catch {
     if (!controller.signal.aborted)

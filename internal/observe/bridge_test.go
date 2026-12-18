@@ -18,6 +18,7 @@ func TestChromeHandshake(t *testing.T) {
 		accept                        bool
 	}{
 		{"pair", pairProtocol, ChromeOrigin, "", 0, true},
+		{"storage-failed", pairProtocol, ChromeOrigin, "", 0, false},
 		{"visit", visitProtocol, ChromeOrigin, "css", 0, true},
 		{"brief", visitProtocol, ChromeOrigin, "css", time.Minute, false},
 		{"unsupported", visitProtocol, ChromeOrigin, "private", 0, false},
@@ -29,7 +30,7 @@ func TestChromeHandshake(t *testing.T) {
 			key := randomKey()
 			result := make(chan string, 1)
 			s := httptest.NewServer(bridge{dwell: tc.dwell, open: func(context.Context, bool) grant {
-				return grant{key, context.Background(), func(value string) bool { result <- value; return true }}
+				return grant{key, "web", context.Background(), func(value string) bool { result <- value; return true }}
 			}})
 			defer s.Close()
 			d := websocket.Dialer{Subprotocols: []string{tc.protocol}}
@@ -69,12 +70,24 @@ func TestChromeHandshake(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || string(proof) != mac(key, "server:"+msg) {
+			if err != nil || string(proof) != "web:"+mac(key, "server:"+msg+":web") {
 				t.Fatal("bad server proof")
 			}
 			want := tc.topic
 			if tc.protocol == pairProtocol {
 				want = mac(key, "key:"+msg)
+				ack := mac(key, "stored:"+msg)
+				if !tc.accept {
+					ack = "aborted"
+				}
+				if err := c.WriteMessage(1, []byte(ack)); err != nil {
+					t.Fatal(err)
+				}
+				if tc.accept {
+					if _, data, err := c.ReadMessage(); err != nil || string(data) != mac(key, "paired:"+msg) {
+						t.Fatal("missing confirmation")
+					}
+				}
 			} else if err := c.WriteMessage(1, []byte(mac(key, "topic:"+msg+":"+tc.topic))); err != nil {
 				t.Fatal(err)
 			}

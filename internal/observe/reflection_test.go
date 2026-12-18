@@ -20,8 +20,9 @@ func TestReflectionRequiresDistinctDaysInOneWeek(t *testing.T) {
 }
 
 type memoryStub struct {
-	version int64
-	saved   []string
+	beforePublish func()
+	version       int64
+	saved         []string
 }
 
 func (m *memoryStub) Version(context.Context, string) (int64, error) {
@@ -30,7 +31,13 @@ func (m *memoryStub) Version(context.Context, string) (int64, error) {
 	}
 	return m.version, nil
 }
-func (m *memoryStub) Save(_ context.Context, version int64, _ string, text string) error {
+func (m *memoryStub) Save(_ context.Context, version int64, _ string, text string, authorize func() error) error {
+	if m.beforePublish != nil {
+		m.beforePublish()
+	}
+	if err := authorize(); err != nil {
+		return err
+	}
 	if version != m.version {
 		return errors.New("changed")
 	}
@@ -56,7 +63,7 @@ func TestReviewRequiresCurrentExplicitConfirmation(t *testing.T) {
 			}
 		}
 	}
-	for _, step := range []string{"cancel", "unavailable", "new relationship", "timeout", "relock", "confirmed"} {
+	for _, step := range []string{"cancel", "unavailable", "new relationship", "timeout", "relock", "lock during save", "confirmed"} {
 		q.Version = f.act(t, "view").Version
 		out, err := f.control(t.Context(), q)
 		if err != nil || out.Review == "" {
@@ -76,8 +83,13 @@ func TestReviewRequiresCurrentExplicitConfirmation(t *testing.T) {
 			f.day = f.day.Add(6 * time.Minute)
 		case "relock":
 			f.relock(t)
+		case "lock during save":
+			// A knowledge writer may be waiting for a filesystem lock. Vault
+			// lock must finish in the meantime and invalidate this transfer.
+			m.beforePublish = func() { f.relock(t) }
 		}
 		_, err = f.control(t.Context(), save)
+		m.beforePublish = nil
 		if step == "confirmed" {
 			if err != nil || len(m.saved) != 1 || m.saved[0] != save.Text {
 				t.Fatal("incorrect explicit transfer", err)

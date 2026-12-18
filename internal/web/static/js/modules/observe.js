@@ -1,4 +1,4 @@
-import { button, link, node, progress, vaultLink } from './personal-vault.js';
+import { api, button, link, node, progress, vaultLink } from './personal-vault.js';
 import { sections, weeklyView, editor } from './observe-week.js';
 
 const privacy = '/settings#privacy-controls';
@@ -100,6 +100,14 @@ export function mountObserve(host) {
   const controller = new AbortController();
   const { signal } = controller;
   let section = 'Overview';
+  let id, invitation, pairing, saved;
+  host.defer = async () => {
+    await pairing;
+    if (invitation) {
+      await api('/api/observe', invitation);
+      invitation = null;
+    }
+  };
   const memory = surface === 'memory';
   let serial = 0,
     stream,
@@ -133,21 +141,31 @@ export function mountObserve(host) {
       node('strong', 'Observe · Chrome'),
       node('p', message),
       link('Privacy & Controls', href),
-      button('Refresh', refresh)
+      button('Refresh', start)
     );
   }
   async function load(action = 'view', extra = {}, version = '') {
-    const id = progress(hq).id;
-    if (!id) {
-      unavailable(
-        'Optional weekly reflections. Choose an unlocked Personal Vault to begin. ' + disclosure
-      );
-      return;
-    }
+    if (stream?.readyState !== EventSource.OPEN) return start();
     const moveFocus = host.contains(document.activeElement);
     if (['confirm', 'cancel-review'].includes(action)) clear();
     const token = ++serial;
     try {
+      if (action === 'view') {
+        const selected = await api('/api/observe', { action: 'selection', hq });
+        if (signal.aborted || token !== serial) return;
+        id = selected.vault;
+        if (!id) {
+          unavailable(
+            'Optional weekly reflections. Choose an unlocked Personal Vault to begin. ' + disclosure
+          );
+          const local = progress(hq).id;
+          if (local)
+            host.append(
+              button('Use selected Personal Vault', () => void load('select', { vault: local }))
+            );
+          return;
+        }
+      }
       const response = await fetch('/api/observe', {
         method: 'POST',
         cache: 'no-store',
@@ -155,7 +173,22 @@ export function mountObserve(host) {
         body: JSON.stringify({ action, hq, vault: id, version, ...extra })
       });
       const state = await response.json();
-      if (signal.aborted || token !== serial || id !== progress(hq).id) return;
+      if (action === 'pair' && state.code)
+        invitation = {
+          action: 'cancel',
+          hq,
+          vault: id,
+          version: state.version,
+          consent: state.consent
+        };
+      if (signal.aborted || token !== serial) return;
+      if (response.ok && action === 'select') return refresh();
+      if (response.ok && action === 'confirm') {
+        section = 'Saved';
+        saved = true;
+        host.dispatchEvent(new Event('observe-saved', { bubbles: true }));
+        return refresh();
+      }
       if (response.status === 423) {
         unavailable(
           'Unlock your Personal Vault to see private activity. Global memory is still available.'
@@ -166,11 +199,11 @@ export function mountObserve(host) {
       if (!response.ok || !state.version) throw new Error();
       const open = host.querySelector('details')?.open;
       clear();
-      const act = (name, data) => void load(name, data, state.version);
-      if (action === 'confirm') {
-        section = 'Saved';
-        host.dispatchEvent(new Event('observe-saved', { bubbles: true }));
-      }
+      if (action === 'cancel' || (state.paired && !state.code)) invitation = null;
+      const act = (name, data) => {
+        const request = load(name, { consent: state.consent, ...data }, state.version);
+        if (name === 'pair') pairing = request;
+      };
       navigation();
       if (state.review) {
         host.append(editor(state, extra.index, act));
@@ -182,7 +215,8 @@ export function mountObserve(host) {
         return;
       }
       if (memory) host.append(weeklyView(state, section, act));
-      if (action === 'confirm') {
+      if (saved) {
+        saved = false;
         const notice = node('p', 'Saved to Global memory.');
         notice.setAttribute('role', 'status');
         host.prepend(notice);
@@ -218,7 +252,10 @@ export function mountObserve(host) {
   }
   function start() {
     stop();
-    if (!progress(hq).id) return refresh();
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)) {
+      unavailable('Open Ori on this computer’s local address to manage Observe.');
+      return;
+    }
     stream = new EventSource('/api/observe/changes');
     stream.onmessage = () => {
       clear();
@@ -231,7 +268,7 @@ export function mountObserve(host) {
   window.addEventListener(
     'storage',
     e => {
-      if (e.key === 'ori.private-home.' + hq) start();
+      if (!e.key || e.key === 'ori.private-home.' + hq) start();
     },
     { signal }
   );
@@ -246,7 +283,8 @@ export function mountObserve(host) {
   window.addEventListener(
     'focus',
     () => {
-      if (!host.querySelector('details')) start();
+      if (stream?.readyState === EventSource.CLOSED || host.querySelector('a[href^="/vaults"]'))
+        start();
     },
     { signal }
   );

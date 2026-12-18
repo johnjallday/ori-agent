@@ -51,7 +51,7 @@ func reflections(now time.Time, days map[string]map[string]bool) []reflection {
 // original wording, or draft is passed to the Global memory journal.
 type Memory interface {
 	Version(ctx context.Context, hq string) (int64, error)
-	Save(ctx context.Context, version int64, requestID, text string) error
+	Save(ctx context.Context, version int64, requestID, text string, authorize func() error) error
 }
 
 type review struct {
@@ -78,11 +78,21 @@ func (s *Service) confirm(v *snapshot, q request) error {
 		return vault.ErrAppChanged
 	}
 	s.review = review{}
+	// Never hold the service or Vault lock over a potentially blocking
+	// knowledge file lock. Re-authorize at the actual transfer instead.
+	s.mu.Unlock()
+	defer s.mu.Lock()
 	version, err := s.Memory.Version(v.ctx, v.HQ)
 	if err != nil || version != r.memoryVersion {
 		return vault.ErrAppChanged
 	}
-	return s.vault.WithObserveAccess(v.ctx, v.ID, func() error {
-		return s.Memory.Save(v.ctx, version, r.id, q.Text)
+	return s.Memory.Save(v.ctx, version, r.id, q.Text, func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		fresh, err := s.read(v.ctx, v.destination)
+		if err != nil || r.view != s.version(fresh) || !s.now().Before(r.until) {
+			return vault.ErrAppChanged
+		}
+		return nil
 	})
 }
