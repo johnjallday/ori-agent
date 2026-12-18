@@ -48,6 +48,7 @@ func TestLibraryFolderOwners_ForwardsPortableProvenanceWithoutReplacingPrimary(t
 }
 
 func TestAssistantLibraryHTTP_ThousandSavedProjectsStayPageBounded(t *testing.T) {
+	t.Parallel()
 	handler, store, station, _ := assistantPortfolioHTTPFixture(t)
 	handler.currentUserID = func(context.Context) (string, error) { return station.OwnerUserID, nil }
 	state := station.GetAssistantProgramState()

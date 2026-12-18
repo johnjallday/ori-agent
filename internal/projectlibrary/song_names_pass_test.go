@@ -391,6 +391,7 @@ func fillerAlternate(index int) string {
 // not what is under test: this is the save, which has no such budget, so it is
 // called with what the pass would have read.
 func TestSongFactsFill_ALibraryTooFullKeepsTheNumbersAndCountsTheNames(t *testing.T) {
+	t.Parallel()
 	r, scope, file, tree, root := connectedMusicRoot(t)
 	namedMusicTree(t, tree)
 	scan := scanRoot(t, r, scope, root.ID, "listing") // no consent yet: the listing only

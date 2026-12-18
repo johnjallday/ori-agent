@@ -23,6 +23,11 @@ func libraryHome(t testing.TB) (*workspace.FileStore, Scope) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close library home: %v", err)
+		}
+	})
 	scope := Scope{OwnerUserID: "local", HomeID: "music-home", ProviderID: "music-project-management", ProgramID: "music-producer-assistant"}
 	ws := &workspace.Workspace{ID: scope.HomeID, Name: "Music Home", OwnerUserID: scope.OwnerUserID,
 		Status: workspace.StatusActive, CreatedAt: time.Now(), UpdatedAt: time.Now()}

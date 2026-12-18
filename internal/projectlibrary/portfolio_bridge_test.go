@@ -167,6 +167,7 @@ func TestPortfolioBridge_ExistingHomeEditorAndNewFieldEditorShareOneOwner(t *tes
 }
 
 func TestPortfolioBridge_Over32EditedLinkedProjectsUseManagedFields(t *testing.T) {
+	t.Parallel()
 	file, scope, _ := legacyMusicHome(t)
 	key := workspace.AssistantProgramKey{OwnerUserID: scope.OwnerUserID,
 		PluginID: scope.ProviderID, ProgramID: scope.ProgramID}

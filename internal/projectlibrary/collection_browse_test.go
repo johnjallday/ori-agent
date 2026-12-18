@@ -12,6 +12,7 @@ import (
 )
 
 func TestCollectionCatalog_BoundedExactReadOnlyPagingAndProviderLoss(t *testing.T) {
+	t.Parallel()
 	f := newRunFixture(t)
 	before := f.doc(t)
 	_, _, err := f.library.mutate(f.scope, before.Revision, operation{key: "browse-fixture", action: "fixture", digest: "fixture"}, func(doc *Document) (string, error) {

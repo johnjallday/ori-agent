@@ -759,6 +759,7 @@ func TestStudioSessions_WorstCasePageOmitsPrivateListsAndStaysUnderWireBudget(t 
 }
 
 func TestStudioSessions_ReviewHistoryBeyondFormer128CapPreservesReplay(t *testing.T) {
+	t.Parallel()
 	a, scope, _, _, _, _ := activationFixture(t)
 	s := a.library
 	var first SessionReview

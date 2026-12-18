@@ -218,6 +218,100 @@ All 18 commands passed without timeouts. Overlapping ranges and different
 winners give insufficient evidence to adjust the default based on load.
 These samples cannot predict full-suite duration.
 
+### Finding candidates for `t.Parallel()`
+
+Rank top-level tests in a fresh timing artifact, then follow their helpers through
+shutdown. For example, in the four successful Linux shards of [dev run
+50059964699](https://github.com/johnjallday/ori-agent/actions/runs/50059964699)
+(`05e22efa9`, Go 1.27.5 linux/amd64, `-short -race -count=1 -covermode=atomic`,
+30-minute timeout), each of these packages had a different bottleneck:
+
+| `internal/` package | Package seconds | Pass / skip incl. subtests | Covered / total blocks | What to inspect |
+| --- | ---: | ---: | ---: | --- |
+| `projectlibrary` | 1061.31 | 963 / 12 | 8033 / 9792 | Large catalogs, persisted queries and scans |
+| `sessionhttp` | 1027.90 | 1573 / 3 | 11075 / 16119 | Directory imports with independent installations |
+| `settingsreset` | 1278.60 | 310 / 1 | 1413 / 1784 | Reset and recovery change process state |
+| `server` | 734.46 | 1519 / 9 | 8474 / 13623 | Full builders change HOME and the working directory |
+
+This is one diagnostic sample, not a speed comparison. The macOS execution
+was cancelled. `events.json` gives the package and test times; count nonzero
+`coverage.txt` ranges for the exact package, not the entire shard.
+
+**Check ownership before opting in.** Call `t.Parallel()` at the start of an
+independent top-level test, before setup. Go pauses it until sequential tests
+finish. Follow the helpers: allocate a private root, stores and connections per
+test, not just a new handler pointing at shared state. Register cleanup in
+reverse shutdown order so writers stop, the owning store joins its workers and
+closes its database, and `t.TempDir` removes files last. Close reopened indexes
+too. For example, `newContinuityInstallationAt` uses real migrations and drives
+preparation synchronously; its hybrid store owns database shutdown.
+
+Leave environment, cwd and global mutations sequential, including helpers
+such as `resetfixture.New` and `newDailyBriefTestServerWithHome`. In the library,
+`TestSongFactsFill_NamesAreCutToTheLibraryBudget` replaces `maxLibraryNamesBytes`;
+`TestQuery_BoundedRevisionCursorAtThousandRecords` measures process-wide
+allocations. Neither should overlap other tests. Also exclude latency probes,
+shared subtest fixtures and workers whose shutdown you cannot prove.
+
+### Measuring within-package parallelism (2026-12-17)
+
+`-p` limits package concurrency. `-parallel` limits opted-in tests **per test
+binary** and defaults to GOMAXPROCS. Increasing both can raise contention.
+Keep `-p=1` for this experiment. Use the [controlled local procedure](#reproducible-baseline-and-comparison-procedure)
+below on both revisions, with a fresh events file and coverage profile for
+each command. For the sweep, select every test that opted in on the candidate.
+At this revision, each call is directly below the top-level test declaration:
+
+```bash
+pkg=sessionhttp  # also projectlibrary and server
+names=$(git grep -h -B1 -F 't.Parallel()' 535a54b64 -- "internal/$pkg/*_test.go" |
+  awk -F'[ (]' '/^func Test/{print $2}' | paste -sd '|' -)
+cases="^(${names:?no parallel cases})$"
+# One sample. Rotate 1, 2, 3, 4 and default for each seed (811, 812, 813).
+# Omit -parallel entirely for the default. Omit -run for a whole package.
+source scripts/ci-local.sh
+out=$(mktemp -d)
+export GOTOOLCHAIN=go$(awk '/^go /{print $2}' go.mod)
+ci_local_with_unit_lock env TZ=UTC ORI_SKIP_CACHE_PRUNE=1 \
+  ./scripts/run-test-command.sh bash -c 'events=$1; shift; exec go test "$@" > "$events"' \
+  sample "$out/events.json" -json -short -race -count=1 -covermode=atomic \
+  -coverprofile="$out/coverage.txt" -timeout 30m -p=1 -shuffle=811 \
+  -parallel=2 -run "$cases" "./internal/$pkg"
+go run ./scripts/testtiming < "$out/events.json"
+```
+
+Local Darwin arm64, 10 CPUs, Go 1.27.5, UTC, `-short -race -count=1
+-covermode=atomic -timeout 30m`. Baseline `05e22efa9` (original test files via
+Go overlay) vs `535a54b64`, three fresh executions per condition. Median
+package seconds (range), **excluding** queue and build time:
+
+| Selection | Baseline | Candidate, Go default (10) |
+| --- | ---: | ---: |
+| `projectlibrary` | 542.80 (541.79–600.35) | 495.38 (465.53–495.95) |
+| `sessionhttp` | 417.44 (384.08–551.34) | 332.50 (329.85–357.60) |
+| `server` two opted-in tests only | 11.45 (11.41–11.64) | 8.75 (8.68–8.90) |
+
+Candidate sweep, **opted-in tests only**, same units and three seeds:
+
+| `-parallel` | `projectlibrary` (8) | `sessionhttp` (16) | `server` (2) |
+| --- | ---: | ---: | ---: |
+| 1 | 82.93 (82.67–83.55) | 122.35 (119.21–124.20) | 11.75 (11.57–11.85) |
+| 2 | 52.67 (46.34–54.90) | 86.04 (83.39–86.35) | 8.77 (8.75–8.90) |
+| 3 | 35.84 (35.53–40.75) | 69.26 (68.32–69.71) | 9.19 (8.79–9.27) |
+| 4 | 35.04 (33.13–35.61) | 68.27 (65.41–69.17) | 9.12 (9.10–9.15) |
+| default (10) | 35.88 (35.85–36.82) | 67.25 (66.57–69.77) | 8.75 (8.68–8.90) |
+
+Four slots were slightly faster than the default for the library; the HTTP
+ranges overlap, and only two server tests can overlap. This is not evidence
+for a new global limit. No CI setting changed.
+
+Whole-package before/after test identities, skips and covered block sets
+matched: `projectlibrary` 963 pass / 12 skip / 8,032 blocks, `sessionhttp`
+1,578 / 3 / 11,249, `server` 1,525 / 7 / 8,517 (one full pair for parity
+only). Compile-only warm-ups took 37.77 → 30.42, 48.33 → 23.18 and 41.66 →
+20.85 seconds respectively. Shared-host load varied; individual samples waited
+up to 8,250 seconds in the queue. These are not end-to-end or hosted CI gains.
+
 ## Dedicated unit caches
 
 Only unit execution jobs disable setup-go caching. Other Go jobs retain their

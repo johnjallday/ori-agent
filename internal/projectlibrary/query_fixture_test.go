@@ -88,6 +88,7 @@ func newThousandRecordFixture(tb testing.TB) thousandRecordFixture {
 // what it assumes, so that is checked here, in the ordinary run, not left to a
 // benchmark nobody runs by default.
 func TestThousandRecordFixtureAndCursorsAreWhatTheBenchmarkAssumes(t *testing.T) {
+	t.Parallel()
 	fixture := newThousandRecordFixture(t)
 	s, closeStore := fixture.open(t)
 	t.Cleanup(closeStore)
