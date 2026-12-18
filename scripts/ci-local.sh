@@ -20,11 +20,11 @@
 #   unit-tests  CI's canonical scripts/run-unit-tests.sh, with the full package
 #               scope, race detector and atomic coverage (not make test, which
 #               also runs suites CI does not gate on). --quick uses affected
-#               or full short units on branch and working changes. One full
-#               run at a time per machine: a lock in $TMPDIR queues other
-#               worktrees' gates (ORI_CI_LOCAL_LOCK=0 turns the queue off), and
-#               half the CPUs' worth of packages run at once
-#               (ORI_UNIT_TEST_PARALLEL=N overrides). The heaviest packages
+#               or full short units on branch and working changes. Worktrees
+#               sharing $TMPDIR serialize by default, using half the CPUs for
+#               package workers. ORI_CI_LOCAL_ADAPTIVE=1 opts into bounded
+#               overlap on sustained Mac headroom; ORI_UNIT_TEST_PARALLEL=N
+#               fixes the per-run worker count. The heaviest packages
 #               start first, and packages whose inputs did not change come
 #               back from Go's test cache (ORI_UNIT_TEST_CACHE=0 reruns every
 #               package, as CI does; use it when chasing a flake)
@@ -117,11 +117,12 @@ ci_local_gosec_bin() {
 # command would defer Bash's traps until the entire wait or suite finished.
 ci_local_with_unit_lock() {
   if [[ "${ORI_CI_LOCAL_LOCK:-1}" == 0 ]]; then
-    "$@"
+    if [[ -n "${queue_workers:-}" ]]; then ORI_UNIT_TEST_PARALLEL="$queue_workers" "$@"; else "$@"; fi
     return
   fi
   local queue_pid status=0
-  python3 -u "$CI_LOCAL_SCRIPT_DIR/ci-unit-queue.py" "${queue_kind:-full}" "${unit_snapshot:-}" "$@" &
+  if [[ -n "${queue_workers:-}" ]]; then set -- --workers "$queue_workers" "$@"; fi
+  python3 -Bu "$CI_LOCAL_SCRIPT_DIR/ci-unit-queue.py" "${queue_kind:-full}" "${unit_snapshot:-}" "$@" &
   queue_pid=$!
   trap 'kill -TERM "$queue_pid" 2>/dev/null || :; wait "$queue_pid" || :; exit 130' INT
   trap 'kill -TERM "$queue_pid" 2>/dev/null || :; wait "$queue_pid" || :; exit 143' TERM HUP
@@ -421,8 +422,8 @@ ci_local_run_gate() {
     pr-unit-tests | unit-tests)
       # Full runs keep CI's canonical coverage flags and reporting.
       # A caller's hosted-runner scope or shard must not narrow the local gate.
-      local parallel
-      parallel="$(ci_local_unit_parallel)" || return 2
+      local queue_workers
+      queue_workers="$(ci_local_unit_parallel)" || return 2
       local cache="${ORI_UNIT_TEST_CACHE:-1}"
       if [[ "$gate" == pr-unit-tests ]]; then
         # Use the fetched base's policy, not a classifier edited by this PR.
@@ -437,14 +438,16 @@ ci_local_run_gate() {
                 echo 'ci-local: invalid unit cache setting' >&2
                 return 2
               fi
-              local -a args=(-short -race -timeout 30m -p "$parallel")
+              local -a args=()
               [[ "$cache" == 1 ]] || args+=(-count=1)
               while IFS= read -r package; do
                 args+=("$package")
                 echo "  $package"
               done <<< "${selection#*$'\n'}"
               local queue_kind=short
-              ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 ./scripts/run-test-command.sh go test "${args[@]}"
+              ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 bash -c '
+                exec ./scripts/run-test-command.sh go test -short -race -timeout 30m -p "$ORI_UNIT_TEST_PARALLEL" "$@"
+              ' affected "${args[@]}"
               return $? ;;
             *) echo 'ci-local: unit scope full — unrecognized classifier output' ;;
           esac
@@ -452,14 +455,14 @@ ci_local_run_gate() {
           echo 'ci-local: unit scope full — could not determine PR scope'
         fi
       fi
-      echo "ci-local: unit tests run $parallel packages at a time (ORI_UNIT_TEST_PARALLEL overrides)"
+      echo "ci-local: unit tests request up to $queue_workers packages at a time (ORI_UNIT_TEST_PARALLEL overrides)"
       if [[ "$cache" == 1 ]]; then
         echo "ci-local: unchanged packages come back from Go's test cache (ORI_UNIT_TEST_CACHE=0 reruns every package, as CI does)"
       else
         echo "ci-local: every package reruns (ORI_UNIT_TEST_CACHE=$cache)"
       fi
       ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 RUNNER_OS= ORI_UNIT_SHARD= ORI_UNIT_SHARD_COUNT= \
-        ORI_UNIT_TEST_PARALLEL="$parallel" ORI_UNIT_TEST_CACHE="$cache" ./scripts/run-unit-tests.sh
+        ORI_UNIT_TEST_CACHE="$cache" ./scripts/run-unit-tests.sh
       ;;
     test-unit)
       case "$quick_scope" in
@@ -469,11 +472,13 @@ ci_local_run_gate() {
       esac
       local queue_kind=full
       if [[ "$quick_scope" == affected ]]; then queue_kind=short; fi
-      local parallel
-      parallel="$(ci_local_unit_parallel)" || return 2
-      local -a flags=(-short -p "$parallel")
+      local queue_workers
+      queue_workers="$(ci_local_unit_parallel)" || return 2
+      local -a flags=(-short)
       [[ "${ORI_UNIT_TEST_CACHE:-1}" != 0 ]] || flags+=(-count=1)
-      ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 ./scripts/run-test-command.sh go test "${flags[@]}" "${quick_packages[@]}"
+      ci_local_with_unit_lock env ORI_CI_LOCAL_UNIT_SANDBOX=1 bash -c '
+        exec ./scripts/run-test-command.sh go test -p "$ORI_UNIT_TEST_PARALLEL" "$@"
+      ' quick "${flags[@]}" "${quick_packages[@]}"
       ;;
     devtools)
       make test-devtools

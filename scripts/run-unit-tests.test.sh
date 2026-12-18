@@ -23,6 +23,11 @@ cat > "$root/bin/go" <<'STUB'
 set -euo pipefail
 case "$1" in
   build)
+    if [[ -n "${ORI_UNIT_TEST_PARALLEL:-}" ]]; then
+      [[ "$4" == "-p=$ORI_UNIT_TEST_PARALLEL" && "$5" == ./scripts/testtiming ]]
+    else
+      [[ $# == 4 && "$4" == ./scripts/testtiming ]]
+    fi
     [[ "${BUILD_STATUS:-0}" -eq 0 ]] || exit "$BUILD_STATUS"
     cp "$TEST_REPORTER" "$3"
     chmod +x "$3"
