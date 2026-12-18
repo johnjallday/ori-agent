@@ -17,6 +17,7 @@
  */
 
 import { workspacePageURL } from './workspace-routes.js';
+import { observePanel } from './observe.js';
 import {
   droppedEntryCount,
   memoryDiffCounts,
@@ -253,6 +254,7 @@ export class WorkspaceMemoryManager {
 
   bindEvents() {
     this.elements = {
+      observe: document.getElementById('workspace-detail-observe'),
       tab: document.getElementById('workspace-detail-config-memory-tab'),
       meta: document.getElementById('workspace-detail-memory-meta'),
       learnings: document.getElementById('workspace-detail-memory-learnings'),
@@ -454,6 +456,13 @@ export class WorkspaceMemoryManager {
     const row = this.elements.global;
     if (!row) return;
     const global = this.globalMemory || {};
+    const observe = this.elements.observe;
+    if (observe) {
+      observe.hidden = !global.is_personal_hq;
+      if (!global.is_personal_hq) observe.replaceChildren();
+      else if (observe.firstElementChild?.hq !== this.workspaceId)
+        observe.replaceChildren(observePanel(this.workspaceId, 'memory'));
+    }
     if (global.is_personal_hq) {
       const review = safeLocalHref(global.review_href, PROFILE_GLOBAL_MEMORY);
       row.hidden = false;

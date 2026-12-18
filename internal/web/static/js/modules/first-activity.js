@@ -13,6 +13,7 @@ import {
 } from './personal-vault.js';
 import { iconHTML } from './home-tree-icons.js';
 import { checkIn } from './private-controls.js';
+import { observePanel } from './observe.js';
 import { stationLink } from './workspace-station-link.js';
 
 export const activities = [
@@ -139,6 +140,17 @@ export function choices(hq) {
     body.append(option);
   }
   actions.append(
+    button('Optional: Observe in Chrome', () => {
+      dialog.close();
+      const offer = sheet('Private weekly reflections', 'Optional · Observe');
+      offer.body.append(observePanel(hq, 'onboarding'));
+      offer.actions.append(
+        button('Maybe later', () => {
+          offer.dialog.close();
+          choices(hq);
+        })
+      );
+    }),
     button('Review my setup', () => {
       dialog.close();
       void recap(hq);

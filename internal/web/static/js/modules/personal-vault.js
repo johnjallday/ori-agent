@@ -344,6 +344,8 @@ export function setup(hq, onReady, preferred = '') {
       const verified = await statusOf(id);
       if (!verified.available || verified.locked !== false || verified.vault_id !== id)
         throw new Error('Vault is not unlocked. Refresh and try again.');
+      // Revoke Observe's old destination before the UI switches Vaults.
+      await api('/api/observe', { action: 'select', hq, vault: id });
       selectVault(hq, id);
       dialog.close();
       onReady?.(id);

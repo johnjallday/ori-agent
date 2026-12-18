@@ -29,7 +29,7 @@ func TestChromeHandshake(t *testing.T) {
 			key := randomKey()
 			result := make(chan string, 1)
 			s := httptest.NewServer(bridge{dwell: tc.dwell, open: func(context.Context, bool) grant {
-				return grant{key, func(value string) bool { result <- value; return true }}
+				return grant{key, context.Background(), func(value string) bool { result <- value; return true }}
 			}})
 			defer s.Close()
 			d := websocket.Dialer{Subprotocols: []string{tc.protocol}}

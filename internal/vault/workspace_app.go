@@ -58,6 +58,9 @@ func (s *Store) workspaceValue(ctx context.Context, id, owner, workspace string,
 	defer func() { _ = db.Close() }()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if owner == "observe" && id == s.autoUnlockID {
+		return nil, 0, ErrPermissionDenied
+	}
 	key := s.cachedDEKs[id]
 	epoch, pinned := ctx.Value(workspaceViewKey{}).(uint64)
 	if len(key) == 0 || pinned && epoch != s.workspaceEpoch[id] {

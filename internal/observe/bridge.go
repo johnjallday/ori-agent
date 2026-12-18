@@ -50,6 +50,7 @@ func ChromeRequest(r *http.Request) bool {
 // the same authorization at commit, even after a quick lock/unlock.
 type grant struct {
 	key    string
+	valid  context.Context
 	finish func(string) bool
 }
 
@@ -80,6 +81,10 @@ func (b bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	nonce := randomKey()
 	if g.key == "" || c.WriteMessage(websocket.TextMessage, []byte(nonce)) != nil {
 		return
+	}
+	if !pair {
+		stop := context.AfterFunc(g.valid, func() { _ = c.Close() })
+		defer stop()
 	}
 	kind, data, err := c.ReadMessage()
 	client, proof, ok := strings.Cut(string(data), ":")

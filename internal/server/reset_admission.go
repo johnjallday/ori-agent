@@ -26,6 +26,7 @@ func enterResetRuntime(lease *resetstate.Lease, gate *resetstate.WorkGate) (func
 // mapactivityhttp/handlers.go; method-less production registrations are still
 // deliberately classified as GET-only here.
 var resetStreamPatterns = []string{
+	"GET /api/observe/changes",                    // registerSettingsRoutes
 	"GET /api/orchestration/workflow/stream",      // registerOrchestrationRoutes
 	"GET /api/orchestration/progress/stream",      // registerOrchestrationRoutes
 	"GET /api/orchestration/notifications/stream", // registerOrchestrationRoutes

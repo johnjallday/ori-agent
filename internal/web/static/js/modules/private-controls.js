@@ -12,6 +12,8 @@ import {
   icon
 } from './personal-vault.js';
 
+import { observePanel } from './observe.js';
+
 const unavailable = 'Unavailable';
 const safe = promise => promise.catch(() => null);
 export function checkIn(brief) {
@@ -381,6 +383,7 @@ export function controls(hq, page) {
       );
       if (!hq) rows.prepend(row('plus', 'Create a vault', '/vaults#action=create'));
     }
+    if (page && hq && item && id === progress(hq).id) rows.append(observePanel(hq, 'settings'));
     vault.replaceChildren(intro, rows);
     if (!page) return;
     const mail = button('Email Vault', () =>
