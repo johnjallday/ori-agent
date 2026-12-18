@@ -21,9 +21,6 @@ func prepareBuilderInjectionRoot(t *testing.T) string {
 	t.Helper()
 	root := prepareBuilderDataRoot(t)
 	t.Setenv("AGENT_STORE_PATH", filepath.Join(root, "default-agents", "agents.json"))
-	for _, key := range []string{"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "ORI_TEMPLATES_DIR", "ORI_VAULT_DIR", "ORI_DEV_SCRIPTED_TASK_RUNS"} {
-		t.Setenv(key, "")
-	}
 	return root
 }
 
@@ -39,6 +36,10 @@ func TestServerBuilder_BuildPreservesInjectedDependencies(t *testing.T) {
 			if err != nil {
 				t.Fatalf("create injected agent store: %v", err)
 			}
+			builder, err := NewServerBuilder()
+			if err != nil {
+				t.Fatalf("create builder: %v", err)
+			}
 			var workspaces workspace.Store = workspace.NewInMemoryStore()
 			var folders *workspace.FileStore
 			if name != "in_memory_workspace" {
@@ -46,6 +47,14 @@ func TestServerBuilder_BuildPreservesInjectedDependencies(t *testing.T) {
 				if err != nil {
 					t.Fatalf("create injected folder store: %v", err)
 				}
+				// A seed or early build failure leaves this index unadopted.
+				t.Cleanup(func() {
+					if builder.workspaceFileStore != folders {
+						if err := folders.Close(); err != nil {
+							t.Errorf("close injected index: %v", err)
+						}
+					}
+				})
 				workspaces = folders
 				if name == "composed_workspace" {
 					workspaces = workspace.NewSyncStore(workspace.NewInMemoryStore(), folders)
@@ -54,10 +63,6 @@ func TestServerBuilder_BuildPreservesInjectedDependencies(t *testing.T) {
 			seed := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Injected Workspace"})
 			if err := workspaces.Save(seed); err != nil {
 				t.Fatalf("seed injected workspace: %v", err)
-			}
-			builder, err := NewServerBuilder()
-			if err != nil {
-				t.Fatalf("create builder: %v", err)
 			}
 			builder.WithConfigManager(cfg).WithLLMFactory(factory).WithStore(agents).WithWorkspaceStore(workspaces)
 			builder.WithDesktopOpener(discardDesktopOpener{})

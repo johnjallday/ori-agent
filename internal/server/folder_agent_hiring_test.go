@@ -27,7 +27,8 @@ func (p hireProvider) Capabilities() llm.ProviderCapabilities {
 
 func TestFolderAgentHiring_OffersRunnableToolModelsOnly(t *testing.T) {
 	factory := llm.NewFactory()
-	factory.Register("claude", hireProvider{modelListProvider{"claude", []string{"claude-sonnet-5-5", "claude-sonnet-4-5-20250929"}}, llm.ProviderTypeCloud, true})
+	// Duplicate names (including case variants) must not get a second offer.
+	factory.Register("claude", hireProvider{modelListProvider{"claude", []string{"claude-sonnet-5-5", "Claude-Sonnet-5-5", "claude-sonnet-4-5-20250929"}}, llm.ProviderTypeCloud, true})
 	factory.Register("ollama", hireProvider{modelListProvider{"ollama", []string{"llama"}}, llm.ProviderTypeLocal, true})
 	factory.Register("plain", hireProvider{modelListProvider{"plain", []string{"no-tools"}}, llm.ProviderTypeCloud, false})
 	models := folderAgentHiring{builder: &ServerBuilder{llmFactory: factory}}.Models(context.Background())

@@ -49,8 +49,6 @@ func TestBackupRecoveryUnavailableCompositionRegistersHonestEndpoint(t *testing.
 func TestBackupRecoveryServerCompositionWithoutToolAndRetryableClose(t *testing.T) {
 	isolateServerBuildEnv(t)
 	t.Setenv("WORKSPACE_DIR", filepath.Join(t.TempDir(), "workspaces"))
-	t.Setenv("ORI_BACKUP_RESTIC_EXECUTABLE", "")
-	t.Setenv("GROK_API_KEY", "")
 	manager := config.NewManagerWithSecretStore(filepath.Join(config.DefaultDataDir(), "settings.json"), vault.NewMemorySecretStore())
 	if err := manager.Load(); err != nil {
 		t.Fatal(err)

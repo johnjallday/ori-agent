@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,8 +22,10 @@ func isolateBuilderPaths(t *testing.T, home, dataDir string) {
 	for _, key := range []string{
 		"WORKSPACE_DIR", "AGENT_STORE_PATH", "WORKFLOW_TEMPLATES_DIR", "ORI_TEMPLATES_DIR", "ORI_VAULT_DIR",
 		"CODEX_HOME", "CLAUDE_CONFIG_DIR", "ORI_CLAUDE_CREDENTIALS_DIR", "ORI_VAULT_PASSPHRASE",
-		"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "BRAVE_API_KEY",
-		"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN",
+		"ORI_BACKUP_RESTIC_EXECUTABLE", "ORI_REVIEWED_HOME_PROVIDER_DEV_SOURCE", "ORI_REVIEWED_INTEGRATION_DEV_SOURCE",
+		"ORI_DEV_SCRIPTED_TASK_RUNS", "ORI_DEV_BLUEPRINT_INTAKE_STUB",
+		"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "BRAVE_API_KEY", "GROK_API_KEY",
+		"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ORI_GOOGLE_CONNECTION_CLIENT_ID", "ORI_GOOGLE_CONNECTION_CLIENT_SECRET",
 	} {
 		t.Setenv(key, "")
 	}
@@ -67,6 +70,15 @@ func newBuiltTestBuilder(t *testing.T, home string, configure ...func(*ServerBui
 
 func buildFixtureServer(t *testing.T, b *ServerBuilder) *Server {
 	t.Helper()
+	srv, err := tryBuildFixtureServer(t, b)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	return srv
+}
+
+func tryBuildFixtureServer(t *testing.T, b *ServerBuilder) (*Server, error) {
+	t.Helper()
 	// Register before Build: later phases can fail after starting the location
 	// manager, session workers or watcher, before publishing the facades.
 	built := false
@@ -77,11 +89,8 @@ func buildFixtureServer(t *testing.T, b *ServerBuilder) *Server {
 		drainFixtureServer(t, b.server)
 	})
 	srv, err := b.Build()
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	built = true
-	return srv
+	built = err == nil
+	return srv, err
 }
 
 func drainFixtureServer(t *testing.T, srv *Server) {
@@ -107,12 +116,40 @@ func drainFixtureServer(t *testing.T, srv *Server) {
 	}
 }
 
+func TestFailedBuildDrainsUnpublishedFixtureStore(t *testing.T) {
+	isolateServerBuildEnv(t)
+	b, err := NewServerBuilder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fail with a live cache and database before Build publishes its facades.
+	failure := errors.New("stop after store creation")
+	b.configurationPhase = func() error {
+		store, err := session.NewHybridStore(t.Context(), session.DefaultHybridStoreConfig())
+		if err != nil {
+			return err
+		}
+		b.sessionStore = store
+		return failure
+	}
+	t.Cleanup(func() {
+		if b.sessionStore != nil && b.sessionStore.DB().PingContext(context.Background()) == nil {
+			t.Error("failed build left its database open")
+		}
+	})
+	if _, err := tryBuildFixtureServer(t, b); !errors.Is(err, failure) {
+		t.Fatalf("expected injected build failure, got %v", err)
+	}
+}
+
 func TestBuiltServerFixtureIgnoresOperatorPathsAndDrainsBeforeRemoval(t *testing.T) {
 	outside := t.TempDir()
-	for _, key := range []string{"HOME", "ORI_DATA_DIR", "WORKSPACE_DIR", "ORI_TEMPLATES_DIR", "ORI_VAULT_DIR", "CODEX_HOME"} {
+	for _, key := range []string{"HOME", "ORI_DATA_DIR", "WORKSPACE_DIR", "ORI_TEMPLATES_DIR", "ORI_VAULT_DIR", "CODEX_HOME",
+		"ORI_BACKUP_RESTIC_EXECUTABLE", "ORI_REVIEWED_HOME_PROVIDER_DEV_SOURCE", "ORI_REVIEWED_INTEGRATION_DEV_SOURCE"} {
 		t.Setenv(key, outside)
 	}
 	t.Setenv("AGENT_STORE_PATH", filepath.Join(outside, "agents.json"))
+	t.Setenv("ORI_DEV_SCRIPTED_TASK_RUNS", "1")
 	var b *ServerBuilder
 	t.Cleanup(func() {
 		if b == nil {
@@ -127,8 +164,13 @@ func TestBuiltServerFixtureIgnoresOperatorPathsAndDrainsBeforeRemoval(t *testing
 	})
 	b = newBuiltTestBuilder(t, "")
 	root := os.Getenv("ORI_DATA_DIR")
-	if root == outside || os.Getenv("HOME") != root || os.Getenv("CODEX_HOME") != "" {
-		t.Fatal("fixture retained operator paths")
+	if root == outside || os.Getenv("HOME") != root || b.scriptedTaskHandler != nil {
+		t.Fatal("fixture retained operator settings")
+	}
+	for _, key := range []string{"CODEX_HOME", "ORI_BACKUP_RESTIC_EXECUTABLE", "ORI_REVIEWED_HOME_PROVIDER_DEV_SOURCE", "ORI_REVIEWED_INTEGRATION_DEV_SOURCE"} {
+		if os.Getenv(key) != "" {
+			t.Errorf("fixture retained %s", key)
+		}
 	}
 	for _, path := range []string{b.sessionStore.DB().Path(), b.agentStorePath, b.workspaceFileStore.BasePath(), b.vaultStore.ManagedRoot(), resolveTemplatesRoot(b.configManager)} {
 		if rel, err := filepath.Rel(root, path); err != nil || !filepath.IsLocal(rel) {
