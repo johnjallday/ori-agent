@@ -74,7 +74,17 @@ func TestSessionDirsContainOnlyIndependentSealedCopies(t *testing.T) {
 			if err != nil || len(entries) != 1 || entries[0].Name() != "sessions.db" {
 				t.Fatalf("expected just the sealed main file, got %v, %v", entries, err)
 			}
-			db, err := database.Open(t.Context(), &database.Config{Path: filepath.Join(root, "sessions.db"), WALMode: true})
+			// Check before Open can migrate an empty database and mask a bad copy.
+			image, err := pristineImage()
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, "sessions.db")
+			data, err := os.ReadFile(path) // #nosec G304 G703 -- fixed filename in this test's private directory.
+			if err != nil || len(data) == 0 || sha256.Sum256(data) != sha256.Sum256(image) {
+				t.Fatalf("session file does not match the pristine image: %v", err)
+			}
+			db, err := database.Open(t.Context(), &database.Config{Path: path, WALMode: true})
 			if err != nil {
 				t.Fatal(err)
 			}

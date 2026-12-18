@@ -3,12 +3,14 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/knownfolder"
 	"github.com/johnjallday/ori-agent/internal/session"
 )
 
@@ -20,6 +22,8 @@ func isolateBuilderPaths(t *testing.T, home, dataDir string) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("ORI_DATA_DIR", dataDir)
 	for _, key := range []string{
+		// Known folders and Claude Desktop imports can bypass HOME.
+		"XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA",
 		"WORKSPACE_DIR", "AGENT_STORE_PATH", "WORKFLOW_TEMPLATES_DIR", "ORI_TEMPLATES_DIR", "ORI_VAULT_DIR",
 		"CODEX_HOME", "CLAUDE_CONFIG_DIR", "ORI_CLAUDE_CREDENTIALS_DIR", "ORI_VAULT_PASSPHRASE",
 		"ORI_BACKUP_RESTIC_EXECUTABLE", "ORI_REVIEWED_HOME_PROVIDER_DEV_SOURCE", "ORI_REVIEWED_INTEGRATION_DEV_SOURCE",
@@ -99,21 +103,30 @@ func drainFixtureServer(t *testing.T, srv *Server) {
 	// admitted work before fencing the disposable instance. Reuse the real
 	// lifecycle's checked stream, registry, store and lifetime-owner drain.
 	ctx := context.Background()
-	if srv.Storage.PersonalAssistantSecondBrain != nil {
-		srv.Storage.PersonalAssistantSecondBrain.Wait()
-	}
 	if err := srv.shutdownBackground(ctx); err != nil {
-		t.Errorf("stop fixture workers: %v", err)
-		return
+		abortUnsafeFixture(t, "stop workers", err)
 	}
 	lifecycle := newServerResetLifecycle(srv)
 	if err := lifecycle.TryFence(ctx); err != nil {
-		t.Errorf("fence fixture: %v", err)
-		return
+		abortUnsafeFixture(t, "fence", err)
+	}
+	// A workspace subscriber can enqueue a sync right before releasing its
+	// permit. Wait after its producer has stopped, but before closing SQLite.
+	if srv.Storage.PersonalAssistantSecondBrain != nil {
+		srv.Storage.PersonalAssistantSecondBrain.Wait()
 	}
 	if err := lifecycle.Drain(ctx); err != nil {
-		t.Errorf("drain fixture: %v", err)
+		abortUnsafeFixture(t, "drain", err)
 	}
+}
+
+// A failed ownership check makes it unsafe to run ANY more cleanups or tests
+// in this process. Even Fatal runs remaining cleanups (including restoring
+// HOME and removing the database directory). Fail the package instead; the
+// outer test runner owns sandbox removal after the process has exited.
+func abortUnsafeFixture(t *testing.T, phase string, err error) {
+	_, _ = fmt.Fprintf(os.Stderr, "%s: unsafe server fixture during %s: %v\n", t.Name(), phase, err)
+	os.Exit(1)
 }
 
 func TestFailedBuildDrainsUnpublishedFixtureStore(t *testing.T) {
@@ -144,6 +157,20 @@ func TestFailedBuildDrainsUnpublishedFixtureStore(t *testing.T) {
 
 func TestBuiltServerFixtureIgnoresOperatorPathsAndDrainsBeforeRemoval(t *testing.T) {
 	outside := t.TempDir()
+	operator := t.TempDir()
+	if err := os.Mkdir(filepath.Join(operator, "Claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const desktop = `{"mcpServers":{"operator-only":{"command":"not-installed"}}}`
+	if err := os.WriteFile(filepath.Join(operator, "Claude", "claude_desktop_config.json"), []byte(desktop), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(operator, "user-dirs.dirs"), []byte(`XDG_DOCUMENTS_DIR="`+outside+`"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", operator)
+	t.Setenv("APPDATA", operator)
+	t.Setenv(disableExternalMCPImportEnv, "")
 	for _, key := range []string{"HOME", "ORI_DATA_DIR", "WORKSPACE_DIR", "ORI_TEMPLATES_DIR", "ORI_VAULT_DIR", "CODEX_HOME",
 		"ORI_BACKUP_RESTIC_EXECUTABLE", "ORI_REVIEWED_HOME_PROVIDER_DEV_SOURCE", "ORI_REVIEWED_INTEGRATION_DEV_SOURCE"} {
 		t.Setenv(key, outside)
@@ -167,7 +194,19 @@ func TestBuiltServerFixtureIgnoresOperatorPathsAndDrainsBeforeRemoval(t *testing
 	if root == outside || os.Getenv("HOME") != root || b.scriptedTaskHandler != nil {
 		t.Fatal("fixture retained operator settings")
 	}
-	for _, key := range []string{"CODEX_HOME", "ORI_BACKUP_RESTIC_EXECUTABLE", "ORI_REVIEWED_HOME_PROVIDER_DEV_SOURCE", "ORI_REVIEWED_INTEGRATION_DEV_SOURCE"} {
+	if docs, err := knownfolder.Resolve(root, "documents", nil); err == nil && docs == outside {
+		t.Fatal("resolved the operator's Documents directory")
+	}
+	registry, err := b.mcpConfigManager.LoadGlobalConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, server := range registry.Servers {
+		if server.Name == "operator-only" {
+			t.Fatal("imported the operator's Claude Desktop configuration")
+		}
+	}
+	for _, key := range []string{"XDG_CONFIG_HOME", "APPDATA", "CODEX_HOME", "ORI_BACKUP_RESTIC_EXECUTABLE", "ORI_REVIEWED_HOME_PROVIDER_DEV_SOURCE", "ORI_REVIEWED_INTEGRATION_DEV_SOURCE"} {
 		if os.Getenv(key) != "" {
 			t.Errorf("fixture retained %s", key)
 		}

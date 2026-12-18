@@ -258,7 +258,9 @@ func TestNew_UsesBuilder(t *testing.T) {
 
 	server, err := New()
 	if err != nil {
-		t.Fatalf("New() failed: %v", err)
+		// New does not return the partial builder, so we cannot join its
+		// workers before restoring the process-wide paths on failure.
+		abortUnsafeFixture(t, "New", err)
 	}
 
 	if server == nil {

@@ -360,7 +360,7 @@ only the independently owned fixtures concurrently.
 ### Whole server package after fixture isolation (2026-12-18)
 
 Local `go version go1.27.5 darwin/arm64`, 10 CPUs, UTC, merged #1116
-(`2717d6855`) vs the `internal` Git tree `0f17a6b666` (check with
+(`2717d6855`) vs the `internal` Git tree `b6d96b12ad` (check with
 `git rev-parse HEAD:internal`). Use the controlled procedure below with a fresh
 HOME and data directory inside each sandbox, `-p=1`, default `-parallel`,
 `-short -race -count=1 -covermode=atomic -timeout 30m -json`, a new coverage
@@ -371,18 +371,18 @@ sources. Other load varied on this shared host.
 
 Seconds, median (range). Package = Go's `Elapsed`; build/other = Go command
 wall minus package execution, not just compiler time. Queue is the separate
-unit lock wait. Build warm-ups (`-run '^$'`) took 76.15 and 5.94 s on a shared
+unit lock wait. Build warm-ups (`-run '^$'`) took 76.15 and 5.54 s on a shared
 build cache, not a cold-build comparison. No cached test results.
 
 | Load | Revision | Package | Build/other | Queue |
 | --- | --- | ---: | ---: | ---: |
 | Normal | Before | 847.59 (827.06–867.72) | 10.25 (10.09–11.86) | 90.30 (0–1176.62) |
-| Normal | After | 611.78 (591.53–629.44) | 6.74 (4.13–13.15) | 627.92 (56.14–631.58) |
+| Normal | After | 633.18 (629.58–634.58) | 7.37 (3.49–30.99) | 0 (0–0) |
 | Busy | Before | 818.18 (776.59–837.48) | 8.54 (6.98–12.70) | 0 (0–94.22) |
-| Busy | After | 640.09 (619.74–669.99) | 10.06 (6.57–23.20) | 898.02 (599.47–1713.78) |
+| Busy | After | 635.64 (634.38–646.94) | 15.82 (13.21–30.71) | 0.01 (0–0.01) |
 
-Median execution fell 27.8% normally and 21.8% under load. Only one run
-beat 10 minutes; the normal median missed by 11.78 s. These are package
+Median execution fell 25.3% normally and 22.3% under load. No final run
+beat 10 minutes; the normal median missed by 33.18 s. These are package
 results, **not** queue or delivery improvements. End-to-end local and
 hosted speed comparisons: **NOT RUN**.
 
@@ -392,7 +392,9 @@ covered production ranges, adding three passing tests and six ranges. Compare
 sets: an early trial had equal totals but lost two secret-store error branches
 and a model-list guard. A corrupt private fallback file and duplicate model
 now exercise those paths independent of installed providers or native secrets.
-Top-level parallel cases rose from 2 to 82. Writing the sealed image straight
+Top-level parallel cases rose from 2 to 79. Keep checkout walks sequential:
+with a repository-local TMPDIR, concurrent fixture cleanup can remove a
+directory during traversal. Writing the sealed image straight
 to each ordinary fixture's private `sessions.db` reduced database initializations
 from 878 to 541 even with the extra tests. Real migrations stayed at 27 and
 full builds rose from 348 to 350. The reporter accepted a complete stream but
