@@ -9,9 +9,8 @@ import (
 // FolderInboxIntent is everything a reviewed inbox-folder setup promised, in a
 // form the run checks before each effect: which folder, which workspace name,
 // and the exact reviewed team plan the creation is held to. It is part of
-// what the plan digest covers and never leaves the server. It holds no path
-// and no model witness: the first batch is a metadata-only scan, so nothing
-// about it waits on a model.
+// what the plan digest covers and never leaves the server. A Manager hire
+// requires neither a scan nor a model.
 type FolderInboxIntent struct {
 	HireOnly      bool   `json:"hire_only,omitempty"` // fresh hire via placement; never the legacy grant/scan runner
 	WorkspaceName string `json:"workspace_name"`

@@ -192,29 +192,6 @@ test('long messages require their beginning and 80px; scroll-away never counts',
   assert.equal(exposedWelcomeMessages(input).length, 0);
 });
 
-test('independent source failure retains only qualified observations', async () => {
-  let data = { ...summary(), review: { state: 'ready', pending_count: 10, batch_id: 'batch' } };
-  const updates = createWorkspaceUpdates({ fetchImpl: async () => response(data) });
-  await updates.refresh('ws');
-  data = {
-    ...summary(),
-    welcome: { state: 'unavailable' },
-    review: { state: 'ready', pending_count: 2, batch_id: 'batch' }
-  };
-  await updates.refresh('ws');
-  assert.equal(updates.read('ws').data.welcome.stale, true);
-  assert.equal(updates.read('ws').data.review.pending_count, 2);
-  data = { ...summary('ws', true), review: { state: 'unavailable' } };
-  await updates.refresh('ws');
-  assert.equal(updates.read('ws').data.welcome.unread_count, 0);
-  assert.deepEqual(updates.read('ws').data.review, {
-    state: 'unavailable',
-    stale: true,
-    pending_count: 2,
-    batch_id: 'batch'
-  });
-});
-
 test('a committed change during a read gets one trailing canonical read', async () => {
   const wait = deferred();
   let reads = 0;

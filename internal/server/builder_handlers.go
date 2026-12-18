@@ -990,7 +990,7 @@ func (b *ServerBuilder) wireCalendarOpsSetup() {
 // registry, the install lifecycle service over it, and its HTTP handler, then
 // binds each capability's compiled runtime.
 //
-// Like wireFileJanitor it runs in the workspace-store phase (18): the
+// It runs in the workspace-store phase (18): the
 // lifecycle service reads and updates the composed workspace store, which does
 // not exist during initializeHandlers (17).
 //

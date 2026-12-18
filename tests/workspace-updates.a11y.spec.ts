@@ -13,7 +13,7 @@ test.setTimeout(120_000);
 let ws: { id: string; folder_slug: string; name: string };
 let axe = '';
 let calls = 0;
-const lead = 'Alexandra Curator with a deliberately long display name';
+const lead = 'Alexandra Morgan with a deliberately long display name';
 async function ok(response: Awaited<ReturnType<APIRequestContext['get']>>) {
   expect(response.ok(), `${response.status()}: ${await response.text()}`).toBe(true);
   return response.json();
@@ -106,6 +106,13 @@ test.beforeAll(async ({ request }) => {
     )
   ).folder;
   ws = created;
+  await expect
+    .poll(
+      async () =>
+        (await ok(await request.get(`/api/workspaces/${ws.id}/updates`))).welcome.unread_count,
+      { timeout: 45_000 }
+    )
+    .toBeGreaterThan(0);
   const asset = await request.get('https://cdn.jsdelivr.net/npm/axe-core@4.10.3/axe.min.js');
   expect(asset.ok()).toBe(true);
   axe = await asset.text();
@@ -213,9 +220,15 @@ for (const theme of ['light', 'dark']) {
         await scan(page, '#cockpitMap .ws-map-update-markers', true);
         await goToFiles(page);
         const row = page.locator(`#cockpitTreeNav [data-tree-row="${ws.id}"]`);
+        // Let Files finish selecting the first workspace before exercising its
+        // roving tab stop. The initial tree can be replaced during selection.
+        await expect(row).toHaveAttribute('aria-selected', 'true');
+        const message = row.locator('[data-workspace-update="welcome"]');
+        await expect(message).toBeVisible();
         await row.focus();
+        await expect(row).toBeFocused();
         await page.keyboard.press('Tab');
-        await expect(row.locator('[data-workspace-update="welcome"]')).toBeFocused();
+        await expect(message).toBeFocused();
         await fits(row, variant.width);
         if (variant.width <= 390) {
           expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);

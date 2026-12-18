@@ -266,7 +266,7 @@ test('Home updates: library, saved messages and ticket counts stay separate', as
   );
   await home(page);
   const library = page.locator(`[data-library-badge="${libraryID}"]`);
-  await expect(library).toContainText('4 to set up · 3 to review');
+  await expect(library).toContainText('4 to put on the map · 3 to review');
   await page.getByRole('button', { name: 'Fit all', exact: true }).click();
   await expect(library).toHaveAttribute(
     'data-library-route',
@@ -286,6 +286,7 @@ test('Home updates: a qualified outage and retry do not acknowledge a message', 
   page,
   request
 }, testInfo) => {
+  const unread = (await updates(request, other.id)).welcome.unread_count;
   let failed = false;
   await page.route('**/api/workspace-updates?*', async route => {
     if (failed) await route.fulfill({ status: 503, json: { error: 'fixture unavailable' } });
@@ -314,6 +315,7 @@ test('Home updates: a qualified outage and retry do not acknowledge a message', 
     )
   ).toHaveCount(1);
   await page.getByRole('button', { name: 'Hide Updates', exact: true }).click();
+  expect((await updates(request, other.id)).welcome.unread_count).toBe(unread);
   writeFileSync(
     testInfo.outputPath('navigation-operations.json'),
     JSON.stringify(

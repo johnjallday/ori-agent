@@ -182,8 +182,7 @@ func (h *HomeAssistantAskHandler) existingProjectHandoff(userID string, target f
 	if ref.Slug != "" {
 		existing["route"] = workspaceHref(ref.Slug)
 	}
-	// An inbox folder's workspace is File Curator's: the card says it tidies the
-	// folder rather than calling it a project.
+	// The inbox handoff describes a managed folder rather than a project.
 	if done.Subject.Shape == "inbox" {
 		existing["tidied"] = true
 	}

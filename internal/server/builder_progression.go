@@ -42,7 +42,7 @@ func (b *ServerBuilder) initializeProgression() {
 		// zone: this computer's (quests-this-week FR30).
 		progression.WithClock(b.progressionNow),
 		// The starter missions resolve their card from per-user state read at
-		// status time (focus areas, File Janitor setup, email setup, model).
+		// status time (focus areas, email setup, model).
 		progression.WithMissionContext(b.starterMissionContext),
 		// What each quest pays, for the quest log to display: a first once, a
 		// weekly quest once a week. The amounts live in the economy's own
@@ -336,10 +336,7 @@ func (b *ServerBuilder) completeProgressionWiring() {
 			}
 		})
 	}
-	// Show your assistant a folder (Mission 03): any accepted outcome — a
-	// workspace linked to the folder or a tidy — completes it (FR42). The
-	// File Janitor wizard reaching ready completes it too, via the setup
-	// wizard hook.
+	// Show your assistant a folder: credit the accepted outcome.
 	if b.personalAssistantFolderDigest != nil {
 		if b.personalAssistantToday != nil {
 			b.personalAssistantToday.SetFolderDigestReader(b.personalAssistantFolderDigest)

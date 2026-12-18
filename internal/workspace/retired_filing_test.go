@@ -48,6 +48,35 @@ func TestRetireFilingOnEveryDecode(t *testing.T) {
 	}
 }
 
+func TestRetireFilingChecksAllOwnershipBeforeNormalizingDuplicates(t *testing.T) {
+	original := &Workspace{
+		DirectoryReferences: []DirectoryReference{{ID: "retained", Path: t.TempDir()}},
+		MCPBindings: []MCPBinding{
+			{ID: "shared", ServerName: "other", Enabled: true},
+			{ID: "Narrow", ServerName: "filesystem", Enabled: true},
+		},
+		InstalledCapabilities: []InstalledCapability{
+			{ID: "file-janitor", Version: 1, OwnedResources: []CapabilityResource{{Kind: ResourceMCPBinding, ID: "shared", Shared: true}}},
+			{ID: "FILE-JANITOR", Version: 1, OwnedResources: []CapabilityResource{
+				{Kind: ResourceMCPBinding, ID: "shared"}, {Kind: ResourceMCPBinding, ID: "narrow"},
+			}},
+		},
+	}
+	for range 2 {
+		data, err := original.ToJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		original, err = FromJSON(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(original.MCPBindings) != 1 || original.MCPBindings[0].ID != "shared" || original.allowsImplicitFilesystem() {
+			t.Fatalf("shared grant or no-write guard lost: %+v, %+v", original.MCPBindings, original.InstalledCapabilities)
+		}
+	}
+}
+
 func TestRetireFilingPreservesOtherOwnersAndAmbiguousGrants(t *testing.T) {
 	ws := &Workspace{SharedData: map[string]any{AnchorDirectoryReferenceIDKey: "anchor"}, DirectoryReferences: []DirectoryReference{{ID: "anchor"}},
 		MCPBindings: []MCPBinding{{ID: "also-owned", Enabled: true}, {ID: "shared", Enabled: true}, {ID: "alias-only", Alias: "downloads_janitor_root", Enabled: true}},

@@ -9,8 +9,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// Background activities are work that is not a task: a Daily Brief generation
-// and an unattended File Janitor scan (tasks/prd-task-run-show.md FR8–FR10).
+// Background activities represent work outside a task, such as a Daily Brief.
 // They report a start and a finish and nothing in between, so on the map they
 // light a building with one line and then deliver — or quietly go dark.
 
@@ -113,8 +112,7 @@ func (t *Tracker) handleBackgroundActivity(ev workspace.Event) {
 }
 
 // createBackgroundParcel writes the parcel for a finished background run, when
-// it earns one (FR35): a brief the schedule prepared — not one the user is
-// watching generate — and a janitor scan that found something to review.
+// it earns one (FR35): a scheduled brief, not one the user watched generate.
 func (t *Tracker) createBackgroundParcel(ev workspace.Event, kind Kind, id string, outcome Outcome, startedAt *time.Time, at time.Time) (string, *ParcelSummary) {
 	store := t.parcels.Store
 	if store == nil || !featureflags.MapShowEnabled() || outcome == OutcomeNone {

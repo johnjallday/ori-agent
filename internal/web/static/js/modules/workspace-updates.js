@@ -1,4 +1,4 @@
-// Shared, bounded read state. Server records own unread/review truth; this
+// Shared, bounded read state. Server records own unread state; this
 // cache is a projection, never a counter or acknowledgement authority.
 export function createWorkspaceUpdates({
   fetchImpl = (...args) => fetch(...args),
@@ -67,13 +67,12 @@ export function createWorkspaceUpdates({
   }
   function accept(id, item, data) {
     if (!data || data.workspace_id !== id || !data.welcome?.state) return false;
-    // Failure of one source does not erase a previously verified observation.
-    // Its qualification is explicit; it can never authorize navigation/seen.
-    data = { ...data, review: data.review || { state: 'unavailable' } };
-    for (const source of ['welcome', 'review']) {
-      if (data[source].state === 'unavailable' && item.view.data?.[source]) {
-        data[source] = { ...item.view.data[source], state: 'unavailable', stale: true };
-      }
+    // A failed read can display a last-known count, never authorize navigation/seen.
+    if (data.welcome.state === 'unavailable' && item.view.data?.welcome) {
+      data = {
+        ...data,
+        welcome: { ...item.view.data.welcome, state: 'unavailable', stale: true }
+      };
     }
     publish(id, item, { state: 'ready', data, stale: false });
     return true;
@@ -175,10 +174,7 @@ export function createWorkspaceUpdates({
             : !data.next_after) &&
           data.items.every(
             item =>
-              typeof item?.workspace_id === 'string' &&
-              item.workspace_id &&
-              item.welcome?.state &&
-              item.review?.state
+              typeof item?.workspace_id === 'string' && item.workspace_id && item.welcome?.state
           ) &&
           new Set(data.items.map(item => item.workspace_id)).size === data.items.length;
         if (!response.ok || !valid) {
@@ -354,9 +350,8 @@ export function createWorkspaceUpdates({
 export const workspaceUpdates = createWorkspaceUpdates();
 
 // A mounted workspace shares one canonical summary watcher with its presenters.
-// Existing console notifications cover preparation/manual scans/decisions/apply/
-// undo. They are hints only. The slow active-workspace read also catches automatic
-// scans or lost hints; it is not whole-tree polling or an execution callback.
+// A slow active-workspace read also recovers lost hints; it is not whole-tree
+// polling or an execution callback.
 export function watchWorkspaceUpdates(
   id,
   {

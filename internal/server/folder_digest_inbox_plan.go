@@ -33,7 +33,7 @@ type folderManagerPlanner interface {
 }
 
 // inboxRefused is a plan that cannot be offered because of the folder itself:
-// another workspace already tidies it, or File Janitor refuses the root. The
+// another workspace already owns it, or the root is protected. The
 // card shows the message, and for an owner the page that opens it.
 type inboxRefused struct {
 	reason, message, ownerName, ownerRoute string

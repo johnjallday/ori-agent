@@ -403,7 +403,7 @@ type createWorkspaceRequest struct {
 	// recorded on the workspace.
 	BuildSessionID string `json:"build_session_id,omitempty"`
 	// BuildReviewVersion binds an ordinary assisted draft and any source to the current
-	// canonical draft. Recognized setup and File Janitor use their own claims.
+	// canonical draft. Recognized setup has its own claim.
 	BuildReviewVersion int64 `json:"build_review_version,omitempty"`
 	// Mission is the workspace goal typed in the create modal. When present,
 	// even empty, it wins over the template's default goal; when absent the
@@ -2015,9 +2015,8 @@ func (h *Handler) persistCreateWorkspaceTemplateProvenance(wsID string, tmpl pro
 		prov.AssistantSetup = &creation
 	}
 	// Provenance and the blueprint's declared capability installs are written in
-	// ONE update, so a workspace can never end up recorded as coming from the
-	// File Janitor blueprint while lacking the capability that blueprint exists
-	// to install (FR-32, FR-34).
+	// ONE update, so a workspace cannot claim the blueprint's provenance
+	// while lacking the capability it declares (FR-32, FR-34).
 	//
 	// This runs after the folder-provisioning writes rather than on the struct
 	// they share: creation threads one workspace value through several
@@ -2752,7 +2751,7 @@ func (h *Handler) hydrateWorkspaceMetadataInto(workspace *session.Workspace) {
 	// it. Hydration still matters for a row written before the column existed
 	// and for a workspace folder imported from another machine: workspace.json
 	// remains canonical, and a SQLite row that says nothing must not be
-	// reported to the UI as "File Janitor is not installed".
+	// reported to the UI as an empty capability list.
 	mergeWorkspaceJSONField(&workspace.InstalledCapabilitiesJSON, fallback.InstalledCapabilitiesJSON)
 
 	// Map-view summary fields (agent roster, task/tool/skill counts, ops mode,

@@ -43,7 +43,6 @@ existing automatic layout; never invent a coordinate or district membership.
 
 After canonical proof of a created workspace, the owner passes its returned ID
 and exact chosen coordinate to `commitPlacement` before normal navigation.
-Introduce a narrow preparation outcome callback rather than a second creator.
 A layout failure does not undo setup or recreate anything. Show setup result
 and position result independently. Position repair only updates layout for that
 verified existing workspace, with fresh collision checks; it cannot move it into
@@ -56,7 +55,7 @@ select over, or change the Move mode of a replacement placement session.
 | Event | Required behavior |
 | --- | --- |
 | Back / switch map ↔ compact | Keep the current draft, valid candidate and deliberate mode; no effects. |
-| Cancel before acceptance | Abandon the destination draft; source remains retired, no grant/profile/workspace/Filed/scan/watch. New setup requires an explicit new review. |
+| Cancel before acceptance | Abandon the destination draft; no grant, profile or workspace is created. A new hire requires an explicit new review. |
 | Close / refresh before acceptance | Keep recoverable canonical draft; coordinate may be lost. No automatic confirmation or inference. |
 | Unrelated open/preparing build | Explain conflict, preserve both source and existing build; user resolves it explicitly. |
 | Expired folder / restart before acceptance | Keep edits; require trusted re-pick and fresh review. No snapshot/path restoration. |
@@ -81,10 +80,8 @@ identity changes, late responses, replay and ordinary-create bypass at the
 server boundary. Real-server acceptance must count resources/grants/
 watches and check source bytes, not just stub receipts. Prototype fixtures are
 inert test-only pages and cannot be enabled by a production URL parameter.
-The accessibility suite checks actual Chrome tab zoom in a disposable profile
-and captures its complete renderer surface, not a CSS-zoom substitute. The
-separate expiry spec waits for the real server-issued 30-minute hold deadline;
-its seed/review passes neither change the clock nor fabricate a selection.
+Use a disposable profile for browser checks. An expired review requires a new
+selection; do not fabricate one from a saved path.
 
 Use isolated HOME/data, synthetic directories and explicit no-provider launch.
 The assistant conversation stays open behind this review and is only suspended
@@ -93,6 +90,5 @@ once the user chooses the Map; see the map-first handoff in
 
 Desktop native picker and actual 200% zoom checks remain required observations,
 not claims inferred from scripted picker responses. Before confirming, a
-reviewer must identify the workspace, agent, folder, first action and monitoring
-state from the primary surface (A12); this is a walkthrough, not a statistical
-UX improvement claim.
+reviewer must identify the workspace, Manager and folder from the primary
+surface and verify that placement grants no monitoring or file access.

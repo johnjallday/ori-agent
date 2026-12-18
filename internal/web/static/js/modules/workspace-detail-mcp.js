@@ -114,7 +114,16 @@ export class WorkspaceMCPManager {
     const anchored =
       this.host.workspace.shape === 'anchored' ||
       Boolean(String(this.host.workspace.shared_data?.anchor_directory_reference_id || '').trim());
-    if (anchored || explicitFilesystemExists || directoryRoots.length === 0) {
+    // Mirror Workspace.allowsImplicitFilesystem: removing the last scoped
+    // connection does not make every surviving link writable.
+    const retiredGrant = this.host.workspace.installed_capabilities?.some(
+      record =>
+        record.removed_at &&
+        record.source === 'retired-folder-grant' &&
+        !record.owner &&
+        ['file-janitor', 'downloads-janitor'].includes(record.id)
+    );
+    if (anchored || retiredGrant || explicitFilesystemExists || directoryRoots.length === 0) {
       return visibleExplicitBindings;
     }
 

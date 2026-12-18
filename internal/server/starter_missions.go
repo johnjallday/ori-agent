@@ -439,11 +439,6 @@ func wizardReady(ws *workspace.Workspace) bool {
 	return progress != nil && progress.CompletedAt != nil
 }
 
-// findJanitorWorkspace returns the local user's File Janitor workspace for
-// Mission 02. Progression is per install and single-user, so ownership is
-// checked against the local user. A ready one wins, because any ready workspace
-// completes the mission; among equals the most recently updated wins. ok is
-// false when none exists.
 // canRunTickets reports whether any active workspace, not a group, has an agent:
 // somewhere a ticket can be run, so Finish two tickets can apply
 // (quests-this-week FR38). The cached copies are enough; nothing is re-read.

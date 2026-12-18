@@ -7,7 +7,7 @@ import {
 } from './home-workspace-tree.js';
 import { workspaceUpdateSignals } from './workspace-update-signals.js';
 
-function badge({ seen = false, pending = 2 } = {}) {
+function badge({ seen = false } = {}) {
   return workspaceUpdateSignals({
     state: 'ready',
     data: {
@@ -21,8 +21,7 @@ function badge({ seen = false, pending = 2 } = {}) {
         agent_instance_id: 'lead',
         session_id: 'chat',
         messages: [{ message_id: 'hello', revision: 1 }]
-      },
-      review: { state: 'ready', root_id: 'root', batch_id: 'batch', pending_count: pending }
+      }
     }
   });
 }
@@ -48,9 +47,7 @@ test('Tree update links follow the roving row and do not change its ticket marke
   assert.match(html, /cockpit-tree-badge">7<\/span>/);
   assert.match(html, /Needs attention/);
   assert.match(html, /New message/);
-  assert.match(html, /2 files to review/);
   assert.match(html, /data-workspace-update="welcome"[^>]*tabindex="0"/);
-  assert.match(html, /data-workspace-update="review"[^>]*tabindex="0"/);
   const otherRow = renderTreeHTML(rows, {
     activeId: 'group',
     tabbableId: 'group',
@@ -89,7 +86,7 @@ test('Tree refresh patches only markers, retains focused controls, and leaves an
       document.activeElement = links[kind];
     }
   });
-  const links = { welcome: link('welcome'), review: link('review') };
+  const links = { welcome: link('welcome') };
   let html = '';
   let writes = 0;
   const host = {
@@ -132,7 +129,7 @@ test('Tree refresh patches only markers, retains focused controls, and leaves an
   );
   const draft = { value: 'unsent note' };
   document.activeElement = draft;
-  updateTreeWorkspaceBadges(container, { ws: badge({ seen: true, pending: 1 }) });
+  updateTreeWorkspaceBadges(container, { ws: badge() });
   assert.equal(document.activeElement, draft);
   assert.equal(draft.value, 'unsent note');
   assert.equal(container.scrollTop, 73);

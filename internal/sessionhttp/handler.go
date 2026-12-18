@@ -217,11 +217,10 @@ type Handler struct {
 	// workspaceBuild wires "Build with your assistant" sessions; nil leaves
 	// the Create Workspace wizard manual everywhere.
 	workspaceBuild *WorkspaceBuildDeps
-	// Host bookkeeping at successful creation / explicitly requested preparation.
+	// Host bookkeeping at successful creation.
 	// These are never invoked from import, status GETs or recovery replays.
-	workspaceUpdates              *workspaceupdates.Service
-	workspaceWelcomeCreated       func(context.Context, string) error
-	workspacePreparationCompleted func(context.Context, string) error
+	workspaceUpdates        *workspaceupdates.Service
+	workspaceWelcomeCreated func(context.Context, string) error
 	// buildReviews is the lease on the folder setups builds run: one setup
 	// request at a time per build.
 	buildReviews buildReviewGate

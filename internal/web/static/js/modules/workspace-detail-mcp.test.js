@@ -2,9 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkspaceMCPManager } from './workspace-detail-mcp.js';
 
-test('anchored workspace never displays synthesized filesystem access after binding removal', () => {
+test('protected links never display synthesized filesystem access after binding removal', () => {
   for (const metadata of [
     { shape: 'anchored' },
+    {
+      installed_capabilities: [
+        { id: 'file-janitor', removed_at: '2026-01-01T00:00:00Z', source: 'retired-folder-grant' }
+      ]
+    },
     { shared_data: { anchor_directory_reference_id: 'anchor' } }
   ]) {
     const host = {

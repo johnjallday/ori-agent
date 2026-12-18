@@ -15,8 +15,7 @@ const summary = seen => ({
     session_id: 'chat',
     unread_count: seen ? 0 : 1,
     messages: [{ message_id: 'hello', revision: 1, ...(seen ? { seen_at: 'saved' } : {}) }]
-  },
-  review: { state: 'ready', pending_count: 3 }
+  }
 });
 
 function broadcastBus() {
@@ -79,7 +78,6 @@ test('two tabs converge through canonical reads after exact seen commits; hints 
     );
     await settled();
     assert.equal(b.read('ws').data.welcome.unread_count, 0);
-    assert.equal(b.read('ws').data.review.pending_count, 3);
     assert.equal(
       calls.filter(call => call.method === 'POST').length,
       1,

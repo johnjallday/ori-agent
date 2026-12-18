@@ -6513,9 +6513,7 @@
         else openWorkspace(id);
         break;
       case 'workspace-update-welcome':
-      case 'workspace-update-review':
-        var updateRoute =
-          context.updateRoutes && context.updateRoutes[action.replace('workspace-update-', '')];
+        var updateRoute = context.updateRoutes && context.updateRoutes.welcome;
         if (updateRoute) window.location.assign(updateRoute);
         break;
       case 'open-unit':

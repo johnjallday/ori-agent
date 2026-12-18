@@ -12,9 +12,11 @@ import (
 // This projection requires no writes, folder probes, or running Manager. A
 // later ordinary save persists the tombstone and revoked grants together.
 func (w *Workspace) RetireFiling() {
-	for i := range w.InstalledCapabilities {
-		c := &w.InstalledCapabilities[i]
-		if !retiredInstall(*c) || !c.Active() {
+	// Visit all grants before clearing any ownership records. A second
+	// interrupted install may share a resource recorded by the first.
+	var revokedFilesystem bool
+	for _, c := range w.InstalledCapabilities {
+		if !retiredInstall(c) || !c.Active() {
 			continue
 		}
 		for _, r := range c.OwnedResources {
@@ -24,14 +26,22 @@ func (w *Workspace) RetireFiling() {
 			id := strings.TrimSpace(r.ID)
 			switch normalizeResourceKind(r.Kind) {
 			case ResourceMCPBinding:
-				binding, found := w.GetMCPBinding(id)
-				if found && (binding.ManagedFiles || len(linkedFolderGrants(*binding)) != 0) {
+				// Match the runtime's normalized binding IDs, but never use
+				// one ownership record to remove two colliding bindings.
+				index, ambiguous := w.filingBindingIndex(id)
+				if ambiguous {
 					continue
+				}
+				if index >= 0 {
+					binding := w.MCPBindings[index]
+					if binding.ManagedFiles || len(linkedFolderGrants(binding)) != 0 {
+						continue
+					}
+					w.MCPBindings = slices.Delete(w.MCPBindings, index, index+1)
 				}
 				// Even an already missing binding must not switch the workspace
 				// back to implicit write access on a retained link.
-				c.Source = retiredFolderGrant
-				w.MCPBindings = slices.DeleteFunc(w.MCPBindings, func(b MCPBinding) bool { return b.ID == id })
+				revokedFilesystem = true
 				for j := range w.AgentMCPAccess {
 					a := &w.AgentMCPAccess[j]
 					a.EnabledBindingIDs = removeNormalizedValue(a.EnabledBindingIDs, id)
@@ -50,12 +60,39 @@ func (w *Workspace) RetireFiling() {
 				}
 			}
 		}
+	}
+	for i := range w.InstalledCapabilities {
+		c := &w.InstalledCapabilities[i]
+		if !retiredInstall(*c) {
+			continue
+		}
+		// Normalization keeps the first record, even if it was a previous
+		// tombstone. The no-implicit-write guard must survive that choice.
+		if revokedFilesystem {
+			c.Source = retiredFolderGrant
+		}
+		if !c.Active() {
+			continue
+		}
 		// This is a deterministic projection, not a user uninstall. Do not
 		// advance workspace timestamps or create new history on every read.
 		at := w.UpdatedAt
 		c.RemovedAt = &at
 		c.OwnedResources = nil
 	}
+}
+
+func (w *Workspace) filingBindingIndex(id string) (index int, ambiguous bool) {
+	index = -1
+	for i, binding := range w.MCPBindings {
+		if strings.EqualFold(strings.TrimSpace(binding.ID), id) {
+			if index >= 0 {
+				return -1, true
+			}
+			index = i
+		}
+	}
+	return index, false
 }
 
 func retiredInstall(c InstalledCapability) bool {

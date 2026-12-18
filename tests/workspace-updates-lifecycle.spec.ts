@@ -63,7 +63,7 @@ test('Updates lifecycle: real tabs reconcile exact exposure without sharing auth
   const ws = (
     await ok(
       await request.post('/api/workspaces', {
-        data: { name: 'Two tabs · Filing', entry_agent_name: LEAD_AGENT }
+        data: { name: 'Two tabs · Studio', entry_agent_name: LEAD_AGENT }
       })
     )
   ).folder;

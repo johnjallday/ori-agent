@@ -6,8 +6,7 @@ const summary = (id, unread = 1) => ({
   workspace_id: id,
   folder_slug: `route-${id}`,
   name: 'Desk',
-  welcome: { state: 'ready', unread_count: unread },
-  review: { state: 'ready', pending_count: 10, batch_id: `batch-${id}` }
+  welcome: { state: 'ready', unread_count: unread }
 });
 const page = (items, hasMore = false, nextAfter = '') => ({
   items,
@@ -44,7 +43,7 @@ test('one coalesced bounded page feeds the same per-workspace cache; continuatio
   assert.deepEqual(updates.readPage().ids, ['a', 'b']);
   assert.equal(updates.readPage().hasMore, true);
   assert.equal(updates.readPage().nextAfter, 'b');
-  assert.equal(updates.read('a').data.review.pending_count, 10);
+  assert.deepEqual(updates.read('a').data, summary('a'));
   assert.equal(updates.read('not-checked').state, 'loading');
 });
 
@@ -81,7 +80,7 @@ test('off-page hints qualify cached observations without walking other pages; re
   await updates.refreshPage({ after: 'a' });
   updates.invalidatePage('a');
   assert.equal(updates.read('a').stale, true);
-  assert.equal(updates.read('a').data.review.pending_count, 10);
+  assert.equal(updates.read('a').data.welcome.unread_count, 1);
   await settle();
   assert.equal(calls.length, 3);
   assert.ok(calls[2].includes('after=a'), 'only the selected page is read');
@@ -133,7 +132,6 @@ test('an aggregate requested before an exact acknowledgement cannot restore its 
   await request;
   await settle();
   assert.equal(updates.read('a').data.welcome.unread_count, 0);
-  assert.equal(updates.read('a').data.review.pending_count, 10);
   assert.equal(reads, 2, 'one trailing canonical read, not an unbounded traversal');
 });
 
@@ -173,7 +171,7 @@ test('page failures retain qualified observations and malformed pagination is no
     assert.equal(updates.readPage().state, 'unavailable');
     assert.equal(updates.readPage().stale, true);
     assert.deepEqual(updates.readPage().ids, ['a']);
-    assert.equal(updates.read('a').data.review.pending_count, 10);
+    assert.equal(updates.read('a').data.welcome.unread_count, 1);
   }
   next = response(null, 403);
   await updates.refreshPage();
@@ -240,7 +238,7 @@ test('settled cache is bounded; eviction means unknown, not zero, and the visibl
   await updates.refreshPage({ after: 'cursor-2' });
   assert.equal(updates.read('w-0').state, 'loading');
   assert.equal(updates.read('w-0').data, null);
-  assert.equal(updates.read('w-200').data.review.pending_count, 10);
+  assert.equal(updates.read('w-200').data.welcome.unread_count, 1);
   assert.equal(updates.read('w-299').state, 'ready');
   assert.equal(updates.readPage().ids.length, 100);
   assert.equal(chunk, 3);
