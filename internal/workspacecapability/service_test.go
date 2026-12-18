@@ -97,14 +97,9 @@ func newTestService(t *testing.T, store WorkspaceStore) *Service {
 	return NewService(installableFixture(t), store)
 }
 
-// Use the legacy definition to exercise generic lifecycle behavior without
-// changing the production allowlist. See TestManagementOnlyFiling for that policy.
 func installableFixture(t *testing.T) *Registry {
 	t.Helper()
 	defs := BuiltinDefinitions()
-	for i := range defs {
-		defs[i].ManagementOnly = false
-	}
 	r, err := NewRegistry(defs...)
 	if err != nil {
 		t.Fatal(err)
@@ -154,11 +149,11 @@ func TestService_CatalogListsInstallableFixtureBeforeInstall(t *testing.T) {
 		t.Fatalf("expected every compiled catalog item, got %d", len(items))
 	}
 	item := items[0]
-	if item.Definition.ID != workspace.CapabilityFileJanitor {
+	if item.Definition.ID != workspace.CapabilityBackupRecovery {
 		t.Fatalf("unexpected capability: %q", item.Definition.ID)
 	}
 	if item.Installed {
-		t.Fatal("File Janitor reported installed before any install")
+		t.Fatal("Backup & Recovery reported installed before any install")
 	}
 	if !item.Available {
 		t.Fatal("a compiled definition must be available")
@@ -171,13 +166,13 @@ func TestService_CatalogListsInstallableFixtureBeforeInstall(t *testing.T) {
 func TestService_CatalogReportsInstalledStateAndDerivedStatus(t *testing.T) {
 	store := newMemStore(testWorkspace())
 	svc := newTestService(t, store)
-	if err := svc.Registry().BindRuntime(workspace.CapabilityFileJanitor, &stubRuntime{
+	if err := svc.Registry().BindRuntime(workspace.CapabilityBackupRecovery, &stubRuntime{
 		status: Status{State: StatusSetupNeeded, Detail: "Choose a folder"},
 	}); err != nil {
 		t.Fatalf("BindRuntime: %v", err)
 	}
 
-	if _, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityFileJanitor}); err != nil {
+	if _, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityBackupRecovery}); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 
@@ -239,14 +234,14 @@ func TestService_InstallPersistsRecord(t *testing.T) {
 	store := newMemStore(testWorkspace())
 	svc := newTestService(t, store)
 
-	result, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityFileJanitor})
+	result, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityBackupRecovery})
 	if err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	if result.AlreadyInstalled {
 		t.Fatal("a first install must not report already-installed")
 	}
-	if result.Record.ID != workspace.CapabilityFileJanitor || result.Record.Version != FileJanitorDefinitionVersion {
+	if result.Record.ID != workspace.CapabilityBackupRecovery || result.Record.Version != BackupRecoveryDefinitionVersion {
 		t.Fatalf("unexpected record: %+v", result.Record)
 	}
 	if result.Record.InstalledAt.IsZero() || result.Record.Source == "" {
@@ -257,7 +252,7 @@ func TestService_InstallPersistsRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !stored.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+	if !stored.HasInstalledCapability(workspace.CapabilityBackupRecovery) {
 		t.Fatal("install was not persisted")
 	}
 }
@@ -278,7 +273,7 @@ func TestService_InstallChangesNothingButTheCapabilityCollection(t *testing.T) {
 	}
 	beforeJSON := maskedWorkspaceJSON(t, before)
 
-	if _, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityFileJanitor}); err != nil {
+	if _, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityBackupRecovery}); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 
@@ -293,7 +288,7 @@ func TestService_InstallChangesNothingButTheCapabilityCollection(t *testing.T) {
 	}
 
 	// And the one thing it was allowed to change, did change.
-	if !after.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+	if !after.HasInstalledCapability(workspace.CapabilityBackupRecovery) {
 		t.Fatal("install did not record the capability")
 	}
 }
@@ -326,13 +321,13 @@ func TestService_InstallIsIdempotent(t *testing.T) {
 	store := newMemStore(testWorkspace())
 	svc := newTestService(t, store)
 
-	first, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityFileJanitor, Source: workspace.InstallSourceBlueprint})
+	first, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityBackupRecovery, Source: workspace.InstallSourceBlueprint})
 	if err != nil {
 		t.Fatalf("first install: %v", err)
 	}
 
 	for i := 0; i < 3; i++ {
-		repeat, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityFileJanitor, Source: workspace.InstallSourceLegacyMigration})
+		repeat, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityBackupRecovery, Source: workspace.InstallSourceLegacyMigration})
 		if err != nil {
 			t.Fatalf("repeat install %d: %v", i, err)
 		}
@@ -370,7 +365,7 @@ func TestService_ConcurrentInstallsProduceOneRecord(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityFileJanitor})
+			_, errs[i] = svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityBackupRecovery})
 		}(i)
 	}
 	wg.Wait()
@@ -412,7 +407,7 @@ func TestService_InstallRejectsUnknownCapability(t *testing.T) {
 func TestService_InstallRejectsUnknownWorkspace(t *testing.T) {
 	svc := newTestService(t, newMemStore(testWorkspace()))
 
-	_, err := svc.Install(InstallRequest{WorkspaceID: "does-not-exist", CapabilityID: workspace.CapabilityFileJanitor})
+	_, err := svc.Install(InstallRequest{WorkspaceID: "does-not-exist", CapabilityID: workspace.CapabilityBackupRecovery})
 	var lifecycleErr *Error
 	if !errors.As(err, &lifecycleErr) || lifecycleErr.Code != CodeWorkspaceMissing {
 		t.Fatalf("expected workspace_missing, got %v", err)
@@ -428,7 +423,7 @@ func TestService_InstallReportsPersistenceFailureWithoutWriting(t *testing.T) {
 	store.saveErr = errors.New("disk full")
 	svc := newTestService(t, store)
 
-	_, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityFileJanitor})
+	_, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityBackupRecovery})
 	var lifecycleErr *Error
 	if !errors.As(err, &lifecycleErr) || lifecycleErr.Code != CodeInstallFailed {
 		t.Fatalf("expected install_failed, got %v", err)
@@ -467,11 +462,11 @@ func TestService_InstallRollsBackAfterFailedInstallHook(t *testing.T) {
 	store := newMemStore(testWorkspace())
 	svc := newTestService(t, store)
 	runtime := &failingInstaller{installErr: errors.New("could not reach the folder")}
-	if err := svc.Registry().BindRuntime(workspace.CapabilityFileJanitor, runtime); err != nil {
+	if err := svc.Registry().BindRuntime(workspace.CapabilityBackupRecovery, runtime); err != nil {
 		t.Fatalf("BindRuntime: %v", err)
 	}
 
-	_, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityFileJanitor})
+	_, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityBackupRecovery})
 	var lifecycleErr *Error
 	if !errors.As(err, &lifecycleErr) {
 		t.Fatalf("expected a lifecycle error, got %v", err)
@@ -508,11 +503,11 @@ func TestService_InstallReportsIncompleteWhenRollbackAlsoFails(t *testing.T) {
 	// rollback write then fails too — the only path that may leave a record.
 	store := &breakAfterFirstSaveStore{memStore: newMemStore(testWorkspace())}
 	svc := newTestService(t, store)
-	if err := svc.Registry().BindRuntime(workspace.CapabilityFileJanitor, &failingInstaller{installErr: installErr}); err != nil {
+	if err := svc.Registry().BindRuntime(workspace.CapabilityBackupRecovery, &failingInstaller{installErr: installErr}); err != nil {
 		t.Fatalf("BindRuntime: %v", err)
 	}
 
-	_, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityFileJanitor})
+	_, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: workspace.CapabilityBackupRecovery})
 	var lifecycleErr *Error
 	if !errors.As(err, &lifecycleErr) {
 		t.Fatalf("expected a lifecycle error, got %v", err)
@@ -546,14 +541,14 @@ func TestService_InstallDefaultsSourceToInPlace(t *testing.T) {
 	store := newMemStore(testWorkspace())
 	svc := newTestService(t, store)
 
-	result, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: "  FILE-JANITOR  ", Source: "   "})
+	result, err := svc.Install(InstallRequest{WorkspaceID: "ws-1", CapabilityID: "  BACKUP-RECOVERY  ", Source: "   "})
 	if err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 	if result.Record.Source != workspace.InstallSourceInPlace {
 		t.Fatalf("source = %q, want %q", result.Record.Source, workspace.InstallSourceInPlace)
 	}
-	if result.Record.ID != workspace.CapabilityFileJanitor {
+	if result.Record.ID != workspace.CapabilityBackupRecovery {
 		t.Fatalf("capability id was not normalized: %q", result.Record.ID)
 	}
 }

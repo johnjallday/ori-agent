@@ -138,7 +138,7 @@ func (h *folderSetupHost) inboxPlan(ctx context.Context, req personalassistant.F
 		return personalassistant.FolderSetupPlan{}, errSetupUnavailable
 	}
 	plan := foldersetup.BuildInboxPlan(foldersetup.InboxFacts{
-		Recipe: row.Builtin.Recipe, RecipeVersion: row.Builtin.Version, BlueprintLabel: row.Blueprint.Label, Intent: intent,
+		Recipe: row.Builtin.Recipe, RecipeVersion: row.Builtin.Version, Intent: intent,
 	})
 	plan.Hire = &personalassistant.FolderHire{
 		Mode: personalassistant.FolderHireCreate, AgentName: role.Name,

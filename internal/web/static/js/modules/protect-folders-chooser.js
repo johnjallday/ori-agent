@@ -3,8 +3,6 @@
 // reads only this server's fixed provider options: no drive, folder or OS
 // query, no backup read, and nothing is created until an option is confirmed.
 
-import './file-janitor-protection.js';
-
 export const PROTECT_ROUTE_PARAM = 'protect';
 export const PRESELECT_KEY = 'ori.backupRecovery.preselect';
 const BLUEPRINT = 'backup-and-recovery';
@@ -58,12 +56,7 @@ export async function fetchProtectionOptions(fetchImpl = fetch) {
 
 // Confirming hands the choice to the console as a one-time preselect, then
 // opens the existing Backup & Recovery create flow unchanged.
-export function confirmChoice(id, win = window, options = {}) {
-  const trips = win.FileJanitorProtection;
-  const returning = options.returnNonce && trips?.read()?.nonce === options.returnNonce;
-  // Verify storage before closing the chooser or opening a creator that will
-  // eventually destroy the review page. Failure leaves this dialog usable.
-  const returnOptions = returning ? trips.creatorOptions() : {};
+export function confirmChoice(id, win = window) {
   try {
     if (id === 'time_machine') win.sessionStorage?.setItem(PRESELECT_KEY, 'time_machine');
     else win.sessionStorage?.removeItem(PRESELECT_KEY);
@@ -74,12 +67,11 @@ export function confirmChoice(id, win = window, options = {}) {
   if (manager?.showAddWorkspaceModal && win.document?.getElementById?.('addFolderModal')) {
     manager.showAddWorkspaceModal({
       entryPoint: 'backup_and_recovery_cta',
-      blueprint: BLUEPRINT,
-      ...returnOptions
+      blueprint: BLUEPRINT
     });
     return 'opened';
   }
-  win.location.href = returning ? trips.createRoute() : `/?create=1&blueprint=${BLUEPRINT}`;
+  win.location.href = `/?create=1&blueprint=${BLUEPRINT}`;
   return 'navigated';
 }
 
@@ -115,13 +107,6 @@ export async function openChooser(win = window, options = {}) {
   dialog.setAttribute('aria-modal', 'true');
   const cancelAndReturn = async () => {
     closeChooser(doc);
-    if (options.returnNonce && win.FileJanitorProtection?.read()?.nonce === options.returnNonce) {
-      try {
-        await win.FileJanitorProtection.returnToReview();
-      } catch (error) {
-        win.FileJanitorConsole?.protectionFailure?.(error.message);
-      }
-    }
   };
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
@@ -182,8 +167,6 @@ export async function openChooser(win = window, options = {}) {
   cancel.id = 'protectFoldersCancel';
   cancel.addEventListener('click', () => void cancelAndReturn());
   body.appendChild(cancel);
-  const returnControl = options.returnNonce && win.FileJanitorProtection?.returnButton(doc);
-  if (returnControl) body.appendChild(returnControl);
   dialog.appendChild(shell);
   doc.body.appendChild(dialog);
   if (typeof dialog.showModal === 'function') dialog.showModal();

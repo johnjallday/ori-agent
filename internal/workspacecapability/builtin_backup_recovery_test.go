@@ -1,7 +1,6 @@
 package workspacecapability
 
 import (
-	"errors"
 	"reflect"
 	"testing"
 
@@ -16,8 +15,8 @@ func TestBackupRecoveryDefinitionIsInertAndSeparate(t *testing.T) {
 	if def.ID != "backup-recovery" || def.Version != 1 || !def.Requirements.OrdinaryWorkspaceOnly || def.Requirements.AssistantProgramHomeOnly || def.Requirements.MaxInstallsPerWorkspace != 1 {
 		t.Fatal("wrong capability identity/scope")
 	}
-	if def.Companion != nil || def.Automation != (AutomationDescriptor{}) || def.Setup.DirectoryRequirementKey != "" || len(def.Setup.LegacyAdapterIDs) != 0 || len(def.API.LegacyPrefixes) != 0 {
-		t.Fatal("backup inherited Janitor/automation authority")
+	if def.Automation != (AutomationDescriptor{}) || def.Setup.DirectoryRequirementKey != "" || len(def.Setup.LegacyAdapterIDs) != 0 || len(def.API.LegacyPrefixes) != 0 {
+		t.Fatal("backup inherited folder/automation authority")
 	}
 	if def.Setup.AdapterID != "backup_recovery" || def.API.Prefix != "backup-recovery" || def.Console.PanelID != "backup-recovery" || def.Console.DefaultTab != "overview" || !reflect.DeepEqual(def.Console.Tabs, []string{"overview", "history", "recovery", "settings"}) {
 		t.Fatal("stable contract identifiers drifted")
@@ -28,13 +27,6 @@ func TestBackupRecoveryDefinitionIsInertAndSeparate(t *testing.T) {
 	}
 }
 
-type refusedBackupCompanion struct{ calls int }
-
-func (p *refusedBackupCompanion) EnsureCompanionAgent(string, string) (string, bool, error) {
-	p.calls++
-	return "unexpected", true, nil
-}
-
 func TestBackupRecoveryInstallAndRetryGrantNothing(t *testing.T) {
 	registry := mustBuiltinRegistry(t)
 	store := workspace.NewInMemoryStore()
@@ -43,8 +35,6 @@ func TestBackupRecoveryInstallAndRetryGrantNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := NewService(registry, store)
-	provisioner := &refusedBackupCompanion{}
-	service.SetCompanionProvisioner(provisioner)
 	first, err := service.Install(InstallRequest{WorkspaceID: ws.ID, CapabilityID: workspace.CapabilityBackupRecovery})
 	if err != nil {
 		t.Fatal(err)
@@ -57,11 +47,6 @@ func TestBackupRecoveryInstallAndRetryGrantNothing(t *testing.T) {
 	}
 	if _, ok := registry.Runtime(workspace.CapabilityBackupRecovery); ok {
 		t.Fatal("catalog created a runtime")
-	}
-	_, err = service.AddCompanion(ws.ID, workspace.CapabilityBackupRecovery)
-	var failure *Error
-	if !errors.As(err, &failure) || failure.Code != CodeCompanionUnavailable || provisioner.calls != 0 {
-		t.Fatal("backup reached the File Curator provisioner", err)
 	}
 	current, err := store.Get(ws.ID)
 	if err != nil {

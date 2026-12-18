@@ -12,7 +12,7 @@ import (
 )
 
 func retiredKnowledgeSuggestion(item personalassistant.KnowledgeReviewItem) bool {
-	return !item.CanResumeOperation && item.State == personalassistant.KnowledgeCandidate && (item.SourceKind == "file_janitor" || item.SourceKind == personalassistant.SetupBatchSourceKind)
+	return item.State == personalassistant.KnowledgeCandidate && (item.SourceKind == "file_janitor" || item.SourceKind == personalassistant.SetupBatchSourceKind)
 }
 
 func (h *Handler) SetKnowledgeReview(service *personalassistant.KnowledgeLearningService) {
@@ -141,14 +141,6 @@ type knowledgeEditRequest struct {
 	Text      string `json:"text"`
 }
 
-type knowledgeReconfirmRequest struct {
-	Version    int64  `json:"version"`
-	RequestID  string `json:"request_id"`
-	Text       string `json:"text"`
-	RevisionID string `json:"revision_id"`
-	Checkpoint string `json:"evidence_checkpoint"`
-}
-
 // MutateKnowledgeReview accepts only a server-identified item, an expected
 // version, an idempotency key and (for an edit) exact user-reviewed text. There
 // is deliberately no candidate-create, source/evidence, owner/HQ, destination
@@ -168,7 +160,6 @@ func (h *Handler) MutateKnowledgeReview(w http.ResponseWriter, r *http.Request) 
 	}
 	action := r.PathValue("action")
 	var body knowledgeEditRequest
-	var reconfirm knowledgeReconfirmRequest
 	switch action {
 	case "approve", "reject", "forget":
 		var mutation knowledgeMutationRequest
@@ -177,16 +168,6 @@ func (h *Handler) MutateKnowledgeReview(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		body.Version, body.RequestID = mutation.Version, mutation.RequestID
-	case "reconfirm":
-		if err := decodeBoundedRequest(w, r, &reconfirm); err != nil {
-			orihttp.BadRequest(w, "Check the evidence review and try again")
-			return
-		}
-		body = knowledgeEditRequest{Version: reconfirm.Version, RequestID: reconfirm.RequestID, Text: reconfirm.Text}
-		if len(reconfirm.Checkpoint) != 64 || len(reconfirm.RevisionID) > 100 || reconfirm.RevisionID == "" {
-			orihttp.BadRequest(w, "Review the current evidence before reconfirming")
-			return
-		}
 	case "edit-candidate", "edit-approved":
 		if err := decodeBoundedRequest(w, r, &body); err != nil {
 			orihttp.BadRequest(w, "Check the review edit and try again")
@@ -196,7 +177,7 @@ func (h *Handler) MutateKnowledgeReview(w http.ResponseWriter, r *http.Request) 
 		orihttp.BadRequest(w, "Unsupported review action")
 		return
 	}
-	if action == "reconfirm" || action == "edit-candidate" || action == "edit-approved" {
+	if action == "edit-candidate" || action == "edit-approved" {
 		clean, err := workspace.ValidateMemoryText(body.Text)
 		if err != nil || clean != body.Text {
 			orihttp.BadRequest(w, "Use one safe, exact line of reviewed text")
@@ -223,9 +204,6 @@ func (h *Handler) MutateKnowledgeReview(w http.ResponseWriter, r *http.Request) 
 		_, err = h.knowledgeReview.EditCandidateWithReceipt(r.Context(), userID, itemID, body.Version, body.RequestID, body.Text)
 	case "edit-approved":
 		_, err = h.knowledgeReview.EditApproved(r.Context(), userID, itemID, body.Version, body.RequestID, body.Text)
-	case "reconfirm":
-		_, err = h.knowledgeReview.Reconfirm(r.Context(), userID, itemID, body.Version, body.RequestID,
-			reconfirm.RevisionID, reconfirm.Checkpoint, body.Text)
 	}
 	if err != nil {
 		writeKnowledgeReviewError(w, err)

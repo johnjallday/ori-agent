@@ -33,7 +33,7 @@ func TestDownloads_PreFilingReportRequiresFreshConfirmation(t *testing.T) {
 	v := h.start(t, "")
 	// Persist the old candidate exactly as an upgraded workspace would have it.
 	if _, err := h.svc.deps.Store.Update(v.WorkspaceID, func(r *Record) error {
-		r.Candidates = []folderlook.Candidate{{ID: "file-curator", Kind: folderlook.KindFileCurator, Name: "File Janitor", Required: true}}
+		r.Candidates = []folderlook.Candidate{{ID: "file-curator", Kind: "file_curator", Name: "File Janitor", Required: true}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

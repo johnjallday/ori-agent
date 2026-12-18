@@ -21,7 +21,7 @@ func (s *KnowledgeLearningService) ResumePreparedOperation(ctx context.Context, 
 	if !found {
 		return KnowledgeItem{}, ErrNotFound
 	}
-	if item.Prepared == nil || !validInterviewID(item.Prepared.RequestID) {
+	if retiredKnowledgeSource(item.SourceKind) || item.Prepared == nil || !validInterviewID(item.Prepared.RequestID) {
 		return KnowledgeItem{}, ErrConflict
 	}
 	switch item.Prepared.Kind {
@@ -40,12 +40,6 @@ func (s *KnowledgeLearningService) ResumePreparedOperation(ctx context.Context, 
 			}
 		}
 		return KnowledgeItem{}, ErrKnowledgeCorrupt
-	case "suspend":
-		if item.State != KnowledgeNeedsReview || item.Target == nil || item.Target.Kind != "memory" ||
-			item.SourceKind != "file_janitor" || item.Prepared.OldHash != item.Target.CanonicalHash {
-			return KnowledgeItem{}, ErrConflict
-		}
-		return s.SuspendApproved(ctx, userID, itemID, item.Version, item.Prepared.RequestID)
 	default:
 		return KnowledgeItem{}, ErrConflict
 	}

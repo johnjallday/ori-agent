@@ -7,21 +7,12 @@
 // 'ori:workspace-map-rendered' after each Map render, OriWorkspaceMap
 // 'ori:map-mounted' after each mount and 'ori:map-camera' on each camera move.
 
-import {
-  filingStationOffer,
-  filingReviewButton,
-  hasStationContext,
-  stationDeferred,
-  stationPileLine
-} from './filing-station-offer.js';
-import { watchStationAction } from './folder-station-action.js';
 import { BALLOON_NARROW_PX, commanderBalloon } from './commander-balloon.js';
 import {
   commanderAutoOpen,
   commanderBuildingLine,
   commanderQueue,
   commanderSpeech,
-  commanderWaitingForFiling,
   renderCommanderOneLine
 } from './commander-speech.js';
 import { COMMANDER_ACTIVITY_EVENT } from './commander-tickets.js';
@@ -131,8 +122,6 @@ export function workspaceCommanderMap(
     onChange(fn) {
       const handler = () => fn();
       const events = [
-        'ori:filing-build-progress',
-        'ori:filing-offer-changed',
         'ori:capabilities-changed',
         WORKSPACE_MAP_RENDERED_EVENT,
         MAP_MOUNTED_EVENT,
@@ -700,23 +689,16 @@ export function commanderPresenter(
   let lastHeld = false;
   // Where the report sits in the conversation, when this host can open it there.
   const chatRef = () => (chatLine?.open ? chatRefOf(last?.raw) : null);
-  const filingWait = () =>
-    map.filingStation && map.showing?.() && commanderWaitingForFiling(last?.view);
 
-  let stationID = '';
-  let stationAction = '';
-  let stopStation;
   const publishView = () =>
     onView?.(
       last
         ? {
-            view: stationID ? { ...last.view, stationOffer: stationAction === 'build' } : last.view,
+            view: last.view,
             raw: last.raw
           }
         : null
     );
-  const pileView = () =>
-    map.showing?.() && stationID && stationAction === 'build' ? last?.view : null;
   const managerOwnsReport = () => map.showing?.() && documentsManager()?.ownsReport(last?.view);
   const queue = () => {
     // The report goes first among equals: a look or a setup run in progress
@@ -733,96 +715,7 @@ export function commanderPresenter(
     // The Base's lead asking to learn the songs, on the map only.
     const learning = map.showing?.() ? baseLearning?.() : null;
     if (learning) items.push(learning);
-    const speech =
-      last && !filingWait() && !managerOwnsReport() ? commanderSpeech(last.view) : null;
-    const build =
-      map.filingStation &&
-      map.showing?.() &&
-      globalThis.window?.FileJanitorConsole?.buildProgress?.();
-    const buildVisible =
-      build?.id === last?.view?.workspaceID &&
-      build?.operation_id &&
-      (build.running || build.revealing || build.repair);
-    if (buildVisible)
-      items.push({
-        kind: 'live',
-        agent: last?.view?.agent || 'Manager',
-        line: build.line,
-        headline: build.line,
-        signature: `station|${build.operation_id}|${build.line}`,
-        body: doc => {
-          const p = doc.createElement('p');
-          if (build.repair || build.running) {
-            const action = doc.createElement('button');
-            action.type = 'button';
-            action.className = 'btn btn-sm btn-outline-secondary';
-            action.textContent = build.repair ? 'Review setup' : 'View preparation';
-            action.addEventListener('click', () =>
-              globalThis.window?.FileJanitorConsole?.openStationBuild?.(build.id, action)
-            );
-            p.appendChild(action);
-          } else p.textContent = 'Nothing moves.';
-          return p;
-        }
-      });
-    const station =
-      map.filingStation &&
-      map.showing?.() &&
-      globalThis.window?.FileJanitorConsole?.stationState?.();
-    const folder = last?.view;
-    const currentStation =
-      station &&
-      folder?.workspaceID &&
-      folder.workspaceID === globalThis.window?.FileJanitorConsole?.getActionState?.().workspaceId
-        ? station
-        : null;
-    const remembered = currentStation?.rememberedPile;
-    const guidedReview = manager?.ownsReport(folder) && stationAction === 'open';
-    if (!buildVisible && remembered?.waiting > 0) {
-      const line = `${remembered.waiting} ${remembered.waiting === 1 ? 'file is' : 'files are'} waiting in ${remembered.folder}. ${remembered.placed} ${remembered.placed === 1 ? 'already has' : 'already have'} a place from last time.`;
-      items.push({
-        kind: 'report',
-        agent: last.view.agent,
-        line,
-        headline: line,
-        signature: `remembered|${remembered.batch}|${line}|${Boolean(guidedReview)}`,
-        body: doc => {
-          if (guidedReview) return filingReviewButton(doc, folder);
-          const p = doc.createElement('p');
-          p.textContent = 'Open Filing to arrange the picture. Nothing moves until you press File.';
-          return p;
-        }
-      });
-    }
-    if (
-      !buildVisible &&
-      map.showing?.() &&
-      stationID &&
-      (stationAction === 'building' ||
-        (stationAction === 'open' && !(guidedReview && remembered?.waiting > 0)) ||
-        (pileView() && !managerOwnsReport() && !stationDeferred(stationID)))
-    ) {
-      const action = stationAction;
-      // Count only the current station's review, never the first-look sample.
-      const pending = guidedReview ? currentStation?.reviewCount : 0;
-      const line =
-        pending > 0
-          ? `${pending} ${pending === 1 ? 'file' : 'files'} to review`
-          : action === 'build'
-            ? stationPileLine(folder)
-            : action === 'open'
-              ? 'Filing station is ready'
-              : 'Building Filing station…';
-      items.push({
-        kind: action === 'building' ? 'live' : 'report',
-        agent: folder.agent,
-        line,
-        headline: line,
-        signature: `station|${stationID}|${line}|${JSON.stringify(folder.filingPile)}`,
-        body: doc =>
-          pending > 0 ? filingReviewButton(doc, folder) : filingStationOffer(doc, folder, action)
-      });
-    }
+    const speech = last && !managerOwnsReport() ? commanderSpeech(last.view) : null;
     if (speech) items.push({ kind: REPORT_KIND[speech.phase] || 'working', report: true, speech });
     // The folder agent's own look ticket is the report's work, narrated by
     // the report itself; its ticket line (often stuck at "On it.") stays out.
@@ -956,7 +849,6 @@ export function commanderPresenter(
     const attached = map.attach({
       onNarrow: () => (map.balloon.content?.onNarrow || revealHost)()
     });
-    map.plot?.(pileView());
     const held = chatHeld();
     // The plan moving between the chat box and the balloon redraws the balloon.
     if (report || refresh || held !== lastHeld || !map.balloon.content)
@@ -968,7 +860,7 @@ export function commanderPresenter(
     }
     // The command node supplies the quiet permission status even on a narrow
     // map; don't fall back to a second setup prompt in the report host.
-    if (filingWait() || managerOwnsReport()) {
+    if (managerOwnsReport()) {
       pendingOpen = '';
       return quiet();
     }
@@ -1046,7 +938,6 @@ export function commanderPresenter(
   const stop = () => {
     stopMap?.();
     stopActivity?.();
-    stopStation?.();
   };
   return {
     present(args) {
@@ -1056,27 +947,7 @@ export function commanderPresenter(
       const phase = args ? commanderSpeech(args.view)?.phase || '' : '';
       if (phase !== lastPhase) shift = 0;
       lastPhase = phase;
-      const prior = last?.view;
       last = args;
-      const id = map.filingStation && hasStationContext(args?.view) ? args.view.workspaceID : '';
-      if (
-        stationID !== id ||
-        (id && (prior?.state !== args.view.state || prior.stationOffer !== args.view.stationOffer))
-      ) {
-        stopStation?.();
-        stationID = id;
-        stationAction = '';
-        if (id)
-          stopStation = watchStationAction(
-            id,
-            action => {
-              stationAction = action;
-              publishView();
-              draw({ refresh: true });
-            },
-            args.doc
-          );
-      }
       // The page's Next action strip speaks for the same folder agent: it is
       // handed the view the page already fetched, here, not a second request.
       publishView();

@@ -14056,10 +14056,7 @@ const sessionManager = {
       softwareReview: (id, body) => call('POST', sessionURL(id, 'software-review'), body),
       homeProvider: (id, body) => call('POST', sessionURL(id, 'home-provider'), body),
       managerReview: (id, body) => call('POST', sessionURL(id, 'manager-review'), body),
-      managerConfirm: (id, body) => call('POST', sessionURL(id, 'manager-confirm'), body),
-      janitorReview: (id, body) => call('POST', sessionURL(id, 'janitor-review'), body),
-      janitorPrepare: (id, body) => call('POST', sessionURL(id, 'janitor-prepare'), body),
-      janitorDefer: (id, body) => call('POST', sessionURL(id, 'janitor-defer'), body)
+      managerConfirm: (id, body) => call('POST', sessionURL(id, 'manager-confirm'), body)
     };
   },
 
@@ -14100,9 +14097,6 @@ const sessionManager = {
         focused === document.body ||
         placement.host?.contains?.(focused) ||
         document.getElementById('addFolderModal')?.contains?.(focused));
-    void window.FileJanitorProtection?.creatorClosed?.().catch(error =>
-      this.showToast(error.message, 'warning')
-    );
     this.abandonWorkspaceMapPlacement();
     // Closing keeps an unaccepted server draft; explicit abandonment is a
     // separate, versioned operation. Neither repeats accepted work.
@@ -14406,9 +14400,6 @@ const sessionManager = {
     modal.addEventListener('workspace-build-prepare', () => {
       void this.confirmWorkspaceBuildPreparation();
     });
-    modal.addEventListener('workspace-build-defer', () => {
-      void this.deferWorkspaceBuildPreparation();
-    });
     modal.addEventListener('workspace-build-entry-choice', event => {
       void this.chooseWorkspaceBuildEntry(event?.detail?.entry_name);
     });
@@ -14583,7 +14574,7 @@ const sessionManager = {
       folderGeneration: 0,
       links: availability.links === true,
       linkPending: false,
-      janitorMonitoring: false
+      managerMonitoring: false
     };
   },
 
@@ -14841,9 +14832,7 @@ const sessionManager = {
     const session = context.inboxPlacement.session;
     const build = this.newWorkspaceBuildState(context, null, { folders: true });
     this.workspaceBuild = build;
-    build.janitorMonitoring = session.preparation?.monitoring === true;
-    // The source handoff has already happened. Only this placement presentation
-    // is shared with other editable File Janitor build drafts.
+    build.managerMonitoring = session.preparation?.monitoring === true;
     if (
       !(await this.mountWorkspacePreparationPlacement(build, {
         mode: context.inboxPlacement.mode,
@@ -14971,10 +14960,11 @@ const sessionManager = {
       const api = window.CreateWorkspaceTeamDraft;
       const held = api?.roleFilledBy?.(draft, card.id);
       const ordinary = build.session.draft?.blank;
-      const role = ordinary ? 'manager' : 'file-curator';
+      if (!ordinary) return refuse();
+      const role = 'manager';
       if (
         !this.isExistingAgentAttachable(agent) ||
-        draft?.plan?.data?.templateId !== (ordinary ? 'blank' : 'file-janitor') ||
+        draft?.plan?.data?.templateId !== 'blank' ||
         this.workspaceRoleLockReason(role) ||
         (held && held !== role)
       ) {
@@ -15047,7 +15037,7 @@ const sessionManager = {
       this.workspaceBuildPreparationCurrent() ||
       build.acceptedPreparation ||
       build.preparationUncertain
-        ? build.janitorReview
+        ? build.managerReview
         : null;
     const accepted = Boolean(build.acceptedPreparation || build.preparationUncertain);
     const cards = this.inboxWorkspacePlacementCards(build);
@@ -15072,14 +15062,14 @@ const sessionManager = {
         path: build.session?.folder_path
       },
       review,
-      monitoring: build.janitorMonitoring,
+      monitoring: build.managerMonitoring,
       hireOnly: Boolean(
         build.session?.placement_source &&
         (!accepted || review?.inbox_hire_only || build.session?.preparation?.inbox_hire_only)
       ),
       canDefer: Boolean(
         build.acceptedPreparation &&
-        build.janitorReview?.review_revision &&
+        build.managerReview?.review_revision &&
         !review?.inbox_hire_only
       ),
       accepted,
@@ -15113,7 +15103,7 @@ const sessionManager = {
         !closed &&
         !build.draftConflict &&
         !review &&
-        !build.janitorReviewRequest &&
+        !build.managerReviewRequest &&
         !build.draftInFlight &&
         !placement.dirty,
       message: build.draftConflict
@@ -15181,7 +15171,7 @@ const sessionManager = {
       placement.dirty = false;
       placement.message = '';
       this.noteWorkspaceBuildIntent();
-      if (field === 'monitoring') build.janitorMonitoring = value === true;
+      if (field === 'monitoring') build.managerMonitoring = value === true;
       else {
         const input = document.getElementById(
           field === 'name' ? 'folderNameInput' : 'folderGoalInput'
@@ -15203,14 +15193,9 @@ const sessionManager = {
         return;
       placement.message = '';
       await this.confirmWorkspaceBuildPreparation();
-    } else if (action === 'defer') {
-      if (!build.acceptedPreparation || !build.janitorReview?.review_revision) return;
-      await this.deferWorkspaceBuildPreparation();
-      if (this.workspaceBuild === build && build.session?.status === 'abandoned')
-        this.closeInboxWorkspacePlacement();
     } else if (action === 'review') {
       placement.message = '';
-      build.janitorReviewFailureKey = '';
+      build.managerReviewFailureKey = '';
       await this.reviewWorkspaceBuildPreparation();
     } else if (action === 'place') {
       await this.flushWorkspaceBuildDraft({ force: true });
@@ -15256,8 +15241,6 @@ const sessionManager = {
       this.closeInboxWorkspacePlacement();
     } else if (action === 'open' && placement.route) {
       window.location.href = placement.route;
-    } else if (action === 'open-settings' && placement.recoveryRoute) {
-      window.location.href = placement.recoveryRoute;
     } else if (action === 'retry-position' && placement.workspaceID && placement.positionFailed) {
       placement.saving = true;
       this.syncWorkspaceBuildPresentation();
@@ -15299,7 +15282,7 @@ const sessionManager = {
       build.draftError = false;
       build.draftUser = undefined;
       build.lastDraftKey = '';
-      build.janitorMonitoring = session.preparation?.monitoring === true;
+      build.managerMonitoring = session.preparation?.monitoring === true;
       placement.dirty = false;
       placement.message = 'Loaded the saved draft. Review its current choices before confirming.';
       await this.applyWorkspaceBuildSession(session, { resume: true });
@@ -15389,7 +15372,7 @@ const sessionManager = {
         !build.acceptedPreparation &&
         !build.preparationUncertain &&
         !build.closeReady;
-      const hireOnly = build.janitorReview?.inbox_hire_only === true;
+      const hireOnly = build.managerReview?.inbox_hire_only === true;
       const started = window.OriWorkspaceMap?.beginPlacement?.({
         token: placement.token,
         mode: 'reviewed-setup',
@@ -15403,7 +15386,7 @@ const sessionManager = {
             : 'Click open ground or press Enter to create this reviewed workspace and scan. Drag to pan; Escape to edit setup. No district membership is added.',
           pendingInstruction: hireOnly
             ? 'Creating the workspace and assigning its manager. This position is locked.'
-            : 'Creating the reviewed workspace and preparing its filing scan. This position is locked.',
+            : 'Creating the workspace. This position is locked.',
           announcement: hireOnly
             ? 'Hire reviewed. Click open ground or press Enter to create the workspace. Escape returns to editing.'
             : 'Setup reviewed. Click open ground or press Enter to create the workspace and scan. Escape returns to editing.'
@@ -15412,7 +15395,7 @@ const sessionManager = {
         initialCandidate: placement.candidate,
         preview: {
           name: build.session.draft.name,
-          blueprintID: hireOnly ? 'blank' : 'file-janitor',
+          blueprintID: 'blank',
           blueprintBuiltin: true
         },
         onCandidate: (token, point) => {
@@ -15711,7 +15694,7 @@ const sessionManager = {
     build.session = null;
     this.rememberWorkspaceBuildSession(null);
     if (!this.workspaceBuildCanApply(build, revision)) return;
-    clearTimeout(build.janitorReviewTimer);
+    clearTimeout(build.managerReviewTimer);
     build.context.buildEditedFields = new Set();
     // New object identity fences outstanding draft/observation/preview replies.
     // A new setup also starts with no monitoring consent or field ownership.
@@ -15919,14 +15902,14 @@ const sessionManager = {
     const current = () => this.workspaceBuildCanApply(build, revision);
     const accepted = session.manager_creation || session.preparation;
     if ((build.acceptedPreparation || build.preparationUncertain) && !accepted) return;
-    if (build.janitorReview && !accepted) {
-      build.janitorReview = null;
-      build.janitorReviewSequence = (build.janitorReviewSequence || 0) + 1;
+    if (build.managerReview && !accepted) {
+      build.managerReview = null;
+      build.managerReviewSequence = (build.managerReviewSequence || 0) + 1;
     }
     build.session = session;
     if (accepted) {
       build.acceptedPreparation = true;
-      build.janitorReview = {
+      build.managerReview = {
         state: 'accepted',
         version: accepted.build_version,
         review_revision: accepted.review_digest || accepted.review_revision,
@@ -16194,10 +16177,10 @@ const sessionManager = {
       !this.workspaceBuild.acceptedPreparation &&
       !this.workspaceBuild.preparationUncertain
     ) {
-      this.workspaceBuild.janitorReview = null;
+      this.workspaceBuild.managerReview = null;
       this.workspaceBuild.preparationReviewActive = false;
-      this.workspaceBuild.janitorReviewSequence =
-        (this.workspaceBuild.janitorReviewSequence || 0) + 1;
+      this.workspaceBuild.managerReviewSequence =
+        (this.workspaceBuild.managerReviewSequence || 0) + 1;
     }
   },
 
@@ -17100,19 +17083,19 @@ const sessionManager = {
       session.folder.recognition.shape === 'code' &&
       !session.setup &&
       !session.folder.recognition.offer_id;
-    const janitor = this.workspaceBuildPreparationEligible();
+    const managerPlacement = this.workspaceBuildPreparationEligible();
     const groupNeeded = !recognized && this.workspaceBuildGroupNeeded();
     const frozen = Boolean(build.acceptedPreparation || build.preparationUncertain);
-    const reviewed = janitor && this.workspaceBuildPreparationCurrent();
-    const checkingPermissions = Boolean(build.janitorReviewRequest || build.janitorReviewTimer);
+    const reviewed = managerPlacement && this.workspaceBuildPreparationCurrent();
+    const checkingPermissions = Boolean(build.managerReviewRequest || build.managerReviewTimer);
     const saving = Boolean(build.draftInFlight || build.draftUser !== undefined);
     setText('workspaceBuildFolderReviewPath', session.folder_path);
     hide(
       'workspaceBuildFolderPathDetails',
-      Boolean(reviewed && build.janitorReview?.folder) || !session.folder_path
+      Boolean(reviewed && build.managerReview?.folder) || !session.folder_path
     );
     const previewFailed =
-      janitor && build.janitorReviewFailureKey === this.workspaceBuildPreparationKey();
+      managerPlacement && build.managerReviewFailureKey === this.workspaceBuildPreparationKey();
     for (const [id] of WORKSPACE_BUILD_PLAN_FIELDS) {
       const field = document.getElementById(id);
       if (field) field.disabled = frozen || Boolean(build.preparationBusy);
@@ -17130,7 +17113,7 @@ const sessionManager = {
     const refine = document.getElementById('workspaceBuildPlanReviewBack');
     if (refine) refine.disabled = Boolean(build.preparationBusy);
     if (reviewed) {
-      const actual = build.janitorReview.team || [];
+      const actual = build.managerReview.team || [];
       setText(
         'workspaceBuildFolderTeam',
         actual.length
@@ -17149,7 +17132,7 @@ const sessionManager = {
         ? 'Review software setup reads bounded README, instructions and build-file evidence through the existing software owner. It calls no model and creates nothing. Final setup remains a separate confirmation.'
         : recognized
           ? `Only ${hire?.confirmLabel || 'Set it up'} runs these host-owned steps. To use another purpose, change the attached folder.`
-          : janitor
+          : managerPlacement
             ? 'Creating makes Filed/ and scans top-level metadata once. Review the folder permissions below. Moves and Trash always need separate approval.'
             : 'Creating links this folder in place. No files are moved or changed by attaching it.'
     );
@@ -17220,7 +17203,7 @@ const sessionManager = {
     if (action) {
       action.hidden =
         missingModel ||
-        build.janitorReview?.state === 'deferred' ||
+        build.managerReview?.state === 'deferred' ||
         (Boolean(build.draftError) && !frozen);
       action.textContent = this.isCreatingFolder
         ? 'Creating workspace…'
@@ -17233,7 +17216,7 @@ const sessionManager = {
             : softwareReview
               ? 'Review software setup'
               : 'Review prerequisites'
-          : janitor
+          : managerPlacement
             ? build.preparationBusy
               ? 'Preparing workspace…'
               : frozen
@@ -17261,7 +17244,7 @@ const sessionManager = {
           (Boolean(build.draftError) ||
             expired ||
             (!recognized && !groupNeeded && Boolean(problem)) ||
-            (janitor && !reviewed && !previewFailed))) ||
+            (managerPlacement && !reviewed && !previewFailed))) ||
         (planReady && !this.workspaceBuildSetupPressable());
     }
   },
@@ -17407,7 +17390,7 @@ const sessionManager = {
       Boolean(
         assisted &&
         (!folderAvailable || folderReview) &&
-        (this.workspaceBuild?.janitorReview ||
+        (this.workspaceBuild?.managerReview ||
           this.workspaceBuild?.preparationBusy ||
           this.workspaceBuild?.preparationReviewActive)
       )
@@ -17457,7 +17440,7 @@ const sessionManager = {
         this.workspaceBuildPreparationEligible() &&
         (!folderAvailable ||
           (folderReview &&
-            (this.workspaceBuild.janitorReview ||
+            (this.workspaceBuild.managerReview ||
               this.workspaceBuild.preparationReviewActive ||
               this.workspaceBuild.acceptedPreparation)));
       preparationHost.hidden = !offered;
@@ -17468,14 +17451,14 @@ const sessionManager = {
             this.workspaceBuild.preparationUncertain ||
             this.workspaceBuild.preparationBusy ||
             this.workspaceBuildPreparationCurrent()
-              ? this.workspaceBuild.janitorReview
+              ? this.workspaceBuild.managerReview
               : null,
           busy: Boolean(this.workspaceBuild.preparationBusy || this.workspaceBuild.busy),
           accepted: Boolean(this.workspaceBuild.acceptedPreparation),
           uncertain: Boolean(
             this.workspaceBuild.preparationUncertain && !this.workspaceBuild.acceptedPreparation
           ),
-          monitoring: Boolean(this.workspaceBuild.janitorMonitoring),
+          monitoring: Boolean(this.workspaceBuild.managerMonitoring),
           compact: folderReview,
           actionsHost: folderReview
             ? document.getElementById('workspaceBuildPreparationActions')
@@ -17551,8 +17534,8 @@ const sessionManager = {
     const pane = this.workspaceBuildPane();
     const active = Boolean(this.workspaceBuild) || Boolean(pane?.isMounted?.());
     void this.pauseWorkspaceBuildSuggestion();
-    if (this.workspaceBuild?.janitorReviewTimer)
-      clearTimeout(this.workspaceBuild.janitorReviewTimer);
+    if (this.workspaceBuild?.managerReviewTimer)
+      clearTimeout(this.workspaceBuild.managerReviewTimer);
     this.workspaceBuild?.setupReviewUI?.panel?.destroy();
     const setupHost = document.getElementById('workspaceBuildSetupReview');
     if (setupHost) setupHost.hidden = true;
@@ -18159,7 +18142,7 @@ const sessionManager = {
     const teamState = window.CreateWorkspaceTeamDraft?.serialize?.(this.teamDraft) || null;
     const body = { draft, version: Number(this.workspaceBuild?.session?.version) || 0 };
     if (this.workspaceBuild?.session?.placement_source)
-      body.monitoring = this.workspaceBuild.janitorMonitoring === true;
+      body.monitoring = this.workspaceBuild.managerMonitoring === true;
     if (teamState) body.team_state = teamState;
     if (this.wizardStep >= 1 && this.wizardStep <= 4) body.step = this.wizardStep;
     if (sync) body.sync = true;
@@ -18466,7 +18449,7 @@ const sessionManager = {
     const pane = this.workspaceBuildPane();
     if (!build?.session || !pane || this.workspaceBuildFolderLocked(build)) return;
     if (!this.workspaceBuildAssisted()) return;
-    if (build.janitorReview || build.preparationReviewActive) {
+    if (build.managerReview || build.preparationReviewActive) {
       this.noteWorkspaceBuildIntent();
       this.syncWorkspaceBuildPresentation();
     }
@@ -19056,7 +19039,7 @@ const sessionManager = {
     if (!build || !session || build.acceptedPreparation) return;
     if (build.session?.id === session.id && Number(build.session.version) > Number(session.version))
       return;
-    if (build.janitorReview) this.noteWorkspaceBuildIntent();
+    if (build.managerReview) this.noteWorkspaceBuildIntent();
     build.session = session;
     // A canonical folder response supplies its own current plan. A failed
     // check of the old folder must not gate its model-free replacement.
@@ -19727,7 +19710,11 @@ const sessionManager = {
   },
 
   retiredFolderDraft(session) {
-    return ['file-janitor', 'downloads-janitor'].includes(session?.draft?.template_id);
+    if (session?.manager_creation || session?.setup) return false;
+    if (session?.preparation) return !session.preparation.inbox_hire_only;
+    return ['file-janitor', 'downloads-janitor'].includes(
+      session?.draft?.template_id?.trim().toLowerCase()
+    );
   },
 
   // Only manager placement can request a new folder review.
@@ -19737,9 +19724,8 @@ const sessionManager = {
 
   readPlacementReview(session, body) {
     const api = this.workspaceBuildApi();
-    return this.isFolderManagerBuild(session)
-      ? api.managerReview(session.id, body)
-      : api.janitorReview(session.id, body);
+    if (!this.isFolderManagerBuild(session)) throw new Error('Manager placement required.');
+    return api.managerReview(session.id, body);
   },
 
   workspaceBuildPreparationEligible() {
@@ -19761,7 +19747,7 @@ const sessionManager = {
       version: build.session.version,
       folder: build.session.folder?.observation?.id,
       draft: this.workspaceBuildDraftBody(true).draft,
-      monitoring: Boolean(build.janitorMonitoring)
+      monitoring: Boolean(build.managerMonitoring)
     });
   },
 
@@ -19798,16 +19784,16 @@ const sessionManager = {
 
   workspaceBuildPreparationCurrent() {
     const build = this.workspaceBuild;
-    const review = build?.janitorReview;
+    const review = build?.managerReview;
     return Boolean(
       review?.state === 'review' &&
       review.review_revision?.length === 64 &&
       review.version === build.session?.version &&
-      review.monitoring === Boolean(build.janitorMonitoring) &&
+      review.monitoring === Boolean(build.managerMonitoring) &&
       !build.draftInFlight &&
       build.draftUser === undefined &&
       this.workspaceBuildPreparationCanReview() &&
-      build.janitorReviewKey === this.workspaceBuildPreparationKey()
+      build.managerReviewKey === this.workspaceBuildPreparationKey()
     );
   },
 
@@ -19817,24 +19803,24 @@ const sessionManager = {
     const build = this.workspaceBuild;
     if (!build) return;
     if (!this.workspaceBuildPreparationCanReview()) {
-      clearTimeout(build.janitorReviewTimer);
-      build.janitorReviewTimer = null;
+      clearTimeout(build.managerReviewTimer);
+      build.managerReviewTimer = null;
       return;
     }
     const key = this.workspaceBuildPreparationKey();
     if (
       this.workspaceBuildPreparationCurrent() ||
-      build.janitorReviewFailureKey === key ||
-      build.janitorReviewRequest ||
-      (build.janitorReviewTimer && build.janitorReviewScheduledKey === key)
+      build.managerReviewFailureKey === key ||
+      build.managerReviewRequest ||
+      (build.managerReviewTimer && build.managerReviewScheduledKey === key)
     )
       return;
-    clearTimeout(build.janitorReviewTimer);
+    clearTimeout(build.managerReviewTimer);
     build.preparationReviewActive = true;
     build.preparationMessage = 'Checking the current draft, team and held folder…';
-    build.janitorReviewScheduledKey = key;
-    build.janitorReviewTimer = setTimeout(() => {
-      build.janitorReviewTimer = null;
+    build.managerReviewScheduledKey = key;
+    build.managerReviewTimer = setTimeout(() => {
+      build.managerReviewTimer = null;
       if (this.workspaceBuild === build && key === this.workspaceBuildPreparationKey())
         void this.reviewWorkspaceBuildPreparation();
     }, 600);
@@ -19844,14 +19830,14 @@ const sessionManager = {
     const build = this.workspaceBuild;
     if (!build || build.acceptedPreparation || build.preparationUncertain || build.preparationBusy)
       return;
-    if (typeof monitoring === 'boolean') build.janitorMonitoring = monitoring;
-    clearTimeout(build.janitorReviewTimer);
-    build.janitorReviewTimer = null;
-    if (!this.workspaceBuildPreparationCanReview() || build.janitorReviewRequest) return;
+    if (typeof monitoring === 'boolean') build.managerMonitoring = monitoring;
+    clearTimeout(build.managerReviewTimer);
+    build.managerReviewTimer = null;
+    if (!this.workspaceBuildPreparationCanReview() || build.managerReviewRequest) return;
     if (this.workspaceBuildPreparationCurrent()) return;
     const request = { key: this.workspaceBuildPreparationKey() };
-    build.janitorReviewRequest = request; // before the first await
-    build.janitorReviewFailureKey = '';
+    build.managerReviewRequest = request; // before the first await
+    build.managerReviewFailureKey = '';
     build.preparationReviewActive = true;
     build.preparationMessage = 'Checking the current draft, team and held folder…';
     this.syncWorkspaceBuildPresentation();
@@ -19869,7 +19855,7 @@ const sessionManager = {
       request.key = this.workspaceBuildPreparationKey();
       const result = await this.readPlacementReview(build.session, {
         version: build.session.version,
-        monitoring: Boolean(build.janitorMonitoring)
+        monitoring: Boolean(build.managerMonitoring)
       });
       if (
         this.workspaceBuild !== build ||
@@ -19903,14 +19889,14 @@ const sessionManager = {
         review.review_revision?.length !== 64 ||
         (review.state === 'review' &&
           (review.version !== build.session.version ||
-            review.monitoring !== Boolean(build.janitorMonitoring)))
+            review.monitoring !== Boolean(build.managerMonitoring)))
       )
         throw new Error(
           'The permission review was incomplete. Refresh permissions before creating.'
         );
-      build.janitorReview = review;
-      build.janitorReviewKey = request.key;
-      build.janitorReviewFailureKey = '';
+      build.managerReview = review;
+      build.managerReviewKey = request.key;
+      build.managerReviewFailureKey = '';
       build.acceptedPreparation = review.state === 'accepted';
       if (!build.placement && !build.session.placement_source) {
         await this.mountWorkspacePreparationPlacement(build);
@@ -19925,12 +19911,12 @@ const sessionManager = {
             : 'Review these permissions. Only the Create & scan folder button starts this work.';
     } catch (error) {
       if (this.workspaceBuild === build && request.key === this.workspaceBuildPreparationKey()) {
-        build.janitorReviewFailureKey = request.key;
+        build.managerReviewFailureKey = request.key;
         build.preparationMessage = error.message;
       }
     } finally {
-      if (this.workspaceBuild === build && build.janitorReviewRequest === request) {
-        build.janitorReviewRequest = null;
+      if (this.workspaceBuild === build && build.managerReviewRequest === request) {
+        build.managerReviewRequest = null;
         this.syncWorkspaceBuildPresentation();
       }
     }
@@ -19953,54 +19939,15 @@ const sessionManager = {
         return null;
       return { id, receipt: { outcome: 'hired' }, route: `/workspaces/${slug}?mode=map` };
     }
-    const preparation = body?.preparation;
-    const receipt = preparation?.result;
-    if (
-      typeof id !== 'string' ||
-      !id ||
-      typeof slug !== 'string' ||
-      !/^[a-z0-9][a-z0-9-]*$/.test(slug) ||
-      preparation?.workspace_id !== id ||
-      !preparation.operation_id ||
-      receipt?.operation_id !== `${preparation.operation_id}:scan` ||
-      !receipt.root_id ||
-      receipt.privacy_mode !== 'metadata_only' ||
-      typeof receipt.completed_at !== 'string' ||
-      receipt.completed_at.startsWith('0001-') ||
-      !Number.isFinite(Date.parse(receipt.completed_at)) ||
-      !Number.isSafeInteger(receipt.eligible_count) ||
-      receipt.eligible_count < 0 ||
-      !Number.isSafeInteger(receipt.ineligible_count) ||
-      receipt.ineligible_count < 0 ||
-      !(
-        (receipt.outcome === 'batch' && receipt.batch_id) ||
-        (receipt.outcome === 'no_eligible' && receipt.eligible_count === 0 && !receipt.batch_id)
-      )
-    )
-      return null;
-    const params = new URLSearchParams({
-      panel: 'file-janitor',
-      tab: 'review',
-      preparation: preparation.operation_id
-    });
-    if (receipt.batch_id) params.set('batch_id', receipt.batch_id);
-    return { id, receipt, route: `/workspaces/${slug}?${params}` };
   },
 
   adoptInboxWorkspaceObservedResult(build, review) {
     if (this.workspaceBuild !== build || !build.placement) return false;
     const placement = build.placement;
     const outcome = review?.outcome;
-    placement.recoveryRoute =
-      !review?.inbox_hire_only &&
-      outcome?.workspace_id === review?.workspace_id &&
-      typeof outcome?.folder_slug === 'string' &&
-      /^[a-z0-9][a-z0-9-]*$/.test(outcome.folder_slug)
-        ? `/workspaces/${outcome.folder_slug}?panel=file-janitor&tab=review`
-        : '';
     placement.sourceReceiptPending = outcome?.source_receipt_pending === true;
     placement.reconciliationRequired = outcome?.state === 'reconciliation_required';
-    if (outcome?.state !== (review?.inbox_hire_only ? 'hired' : 'prepared')) {
+    if (outcome?.state !== 'hired') {
       placement.message =
         outcome?.message || 'The saved outcome is not yet available. No work was continued.';
       return false;
@@ -20026,15 +19973,13 @@ const sessionManager = {
     this.notifyWorkspacesChanged({ workspaceId: proven.id });
     placement.message = placement.positionFailed
       ? 'Setup is complete. The requested position has not been verified; retry position only. No setup work was continued.'
-      : review?.inbox_hire_only
-        ? 'Your hire is saved. Reading this receipt did not build or scan.'
-        : 'The original filing review is saved. No setup or map position was changed by this status read.';
+      : 'Your hire is saved. Reading this receipt did not build or scan.';
     return true;
   },
 
   async readInboxWorkspacePreparation(build = this.workspaceBuild) {
     if (!build?.placement || build.preparationReading || this.workspaceBuild !== build) return;
-    const review = build.janitorReview;
+    const review = build.managerReview;
     if (!review?.review_revision) return;
     build.preparationReading = true;
     this.syncWorkspaceBuildPresentation();
@@ -20049,7 +19994,7 @@ const sessionManager = {
           'The saved confirmation could not be read. Its outcome is still uncertain; nothing was continued.'
         );
       build.acceptedPreparation = true;
-      build.janitorReview = result.body.review;
+      build.managerReview = result.body.review;
       this.adoptInboxWorkspaceObservedResult(build, result.body.review);
     } catch (error) {
       if (this.workspaceBuild === build) build.placement.message = error.message;
@@ -20063,7 +20008,7 @@ const sessionManager = {
 
   async confirmWorkspaceBuildPreparation() {
     const build = this.workspaceBuild;
-    const review = build?.janitorReview;
+    const review = build?.managerReview;
     if (
       !build ||
       !review?.review_revision ||
@@ -20132,9 +20077,9 @@ const sessionManager = {
         request.position = build.placement.candidate;
         request.layout_revision = build.placement.layoutRevision;
       }
-      const result = manager
-        ? await this.workspaceBuildApi().managerConfirm(build.session.id, request)
-        : await this.workspaceBuildApi().janitorPrepare(build.session.id, request);
+      if (!manager) return;
+      const result = await this.workspaceBuildApi().managerConfirm(build.session.id, request);
+
       if (this.workspaceBuild !== build) return;
       if (!result?.ok) {
         const details = result?.body?.details || result?.body?.error?.details || {};
@@ -20146,7 +20091,7 @@ const sessionManager = {
         }
         if (details.workspace_id) {
           build.acceptedPreparation = true;
-          build.janitorReview = { ...review, workspace_id: details.workspace_id };
+          build.managerReview = { ...review, workspace_id: details.workspace_id };
         }
         throw new Error(
           result?.body?.error?.message ||
@@ -20180,32 +20125,6 @@ const sessionManager = {
           window.OriWorkspaceMap?.endPlacement?.(placement.token);
           if (placement.candidate && !placement.positionFailed)
             void window.OriWorkspaceMap?.refreshLayout?.();
-        } else if (placement.candidate) {
-          placement.saving = true;
-          let position;
-          try {
-            if (!placement.onMap)
-              window.OriWorkspaceMap?.beginPlacement?.({
-                token: placement.token,
-                mode: 'draft',
-                origin: {},
-                initialCandidate: placement.candidate,
-                preview: {
-                  name: build.session.draft?.name,
-                  blueprintID: 'file-janitor',
-                  blueprintBuiltin: true
-                }
-              });
-            position = await window.OriWorkspaceMap?.commitPlacement?.(id, {
-              token: placement.token,
-              candidate: placement.candidate
-            });
-          } catch (_) {
-            /* Setup already succeeded. Only position can be retried. */
-          }
-          if (this.workspaceBuild !== build) return;
-          placement.saving = false;
-          placement.positionFailed = position?.saved !== true;
         }
         placement.message = placement.positionFailed
           ? 'Setup is complete, but the requested position was not saved. Retry position only; do not create another workspace.'
@@ -20233,7 +20152,7 @@ const sessionManager = {
           recovered.body.review?.state === 'accepted'
         ) {
           build.acceptedPreparation = true;
-          build.janitorReview =
+          build.managerReview =
             recovered.body.review.review_revision === request.review_revision
               ? { ...review, ...recovered.body.review }
               : recovered.body.review;
@@ -20253,9 +20172,9 @@ const sessionManager = {
           // A definite pre-admission refusal plus a current read permits a
           // new review, never automatic confirmation of its changed terms.
           build.preparationUncertain = false;
-          build.janitorReview = recovered.body.review;
-          build.janitorReviewKey = this.workspaceBuildPreparationKey();
-          build.janitorReviewFailureKey = '';
+          build.managerReview = recovered.body.review;
+          build.managerReviewKey = this.workspaceBuildPreparationKey();
+          build.managerReviewFailureKey = '';
           build.preparationMessage =
             'Nothing was created. The review changed; check the refreshed permissions before confirming again.';
         } else if (
@@ -20264,8 +20183,8 @@ const sessionManager = {
           refusedBeforeAdmission(recovered)
         ) {
           build.preparationUncertain = false;
-          build.janitorReview = null;
-          build.janitorReviewFailureKey = this.workspaceBuildPreparationKey();
+          build.managerReview = null;
+          build.managerReviewFailureKey = this.workspaceBuildPreparationKey();
           if (recovered.body?.code === 'review_changed') {
             const latest = await this.readCurrentWorkspaceBuild(build);
             if (this.workspaceBuild === build && latest?.body?.session?.id === build.session.id)
@@ -20294,43 +20213,6 @@ const sessionManager = {
     }
   },
 
-  async deferWorkspaceBuildPreparation() {
-    const build = this.workspaceBuild;
-    const review = build?.janitorReview;
-    if (!build?.acceptedPreparation || !review?.review_revision || build.preparationBusy) return;
-    build.preparationBusy = true;
-    build.preparationMessage =
-      'Deferring this accepted preparation without deleting saved resources…';
-    this.syncWorkspaceBuildPresentation();
-    try {
-      const result = await this.workspaceBuildApi().janitorDefer(build.session.id, {
-        version: review.version,
-        monitoring: Boolean(review.monitoring),
-        review_revision: review.review_revision
-      });
-      if (this.workspaceBuild !== build) return;
-      if (!result?.ok)
-        throw new Error(
-          result?.body?.message ||
-            'Preparation could not be deferred. Retry this same action or open its current workspace.'
-        );
-      build.janitorReview = { ...review, state: 'deferred' };
-      build.session.status = 'abandoned';
-      build.preparationMessage =
-        'Preparation deferred. Saved resources are kept and the old confirmation cannot run again.';
-      bootstrap.Modal.getInstance(document.getElementById('addFolderModal'))?.hide();
-    } catch (error) {
-      build.preparationMessage = error.message;
-    } finally {
-      if (this.workspaceBuild === build) {
-        build.preparationBusy = false;
-        this.syncWorkspaceBuildPresentation();
-      }
-    }
-  },
-
-  // A refused create is also said in the conversation, with the same words the
-  // wizard shows, so the user can answer it there (FR24).
   mirrorWorkspaceBuildError(message) {
     const build = this.workspaceBuild;
     const pane = this.workspaceBuildPane();
@@ -21560,9 +21442,6 @@ const sessionManager = {
         }
       }
 
-      // A successful create is not cancellation of a filing protection trip.
-      if (createdWorkspaceId && creatorContext?.entryPoint === 'backup_and_recovery_cta')
-        window.FileJanitorProtection?.creatorFinished?.();
       // Close only after all of the confirmed workspace/team changes finish.
       window.SetupWorkspaceCreator?.setSubmitting(false);
       const modal = bootstrap.Modal.getInstance(modalElement);
@@ -26907,9 +26786,6 @@ document.addEventListener('DOMContentLoaded', () => {
               : 'home_first_run',
           blueprint: blueprint && !openImport ? blueprint : undefined,
           importMode: openImport,
-          ...(blueprint === 'backup-and-recovery' && !openImport
-            ? window.FileJanitorProtection?.creatorOptions?.() || {}
-            : {}),
           ...(lockedParent ? { parentId: lockedParent, parentLocked: true } : {})
         })
       );

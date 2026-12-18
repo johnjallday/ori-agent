@@ -11,44 +11,16 @@ export const FIRST_LOOK_REPORT_KIND = 'folder_first_look';
 // An agent hired from the Agents page reports through the same card, keyed by
 // its hire (agents-hire-with-a-brief); a look that did not finish offers Retry.
 export const HIRE_LOOK_REPORT_KIND = 'hire_first_look_report';
-// An inbox folder's File Curator reports its first batch through the same card
-// (folder-inbox-hire), keyed by its setup: Review batch (or Open File Janitor
-// when there was nothing to file), Not now, and Retry for a scan that did not
-// complete. When the folder has no backup it leads with the host's backup
-// suggestion and Check protection, which opens protection and posts nothing.
-export const FIRST_BATCH_REPORT_KIND = 'folder_first_batch';
-const REPORT_ACTIONS = [
-  'start_this',
-  'not_now',
-  'retry',
-  'review_batch',
-  'open_janitor',
-  'check_protection',
-  // Opens the card where what the approved files taught Ori is answered; it is
-  // navigation inside the drawer and posts nothing.
-  'review_learned'
-];
+const REPORT_ACTIONS = ['start_this', 'not_now', 'retry'];
 // A task's own page in a workspace, and nothing else.
 const REPORT_ROUTE = /^\/workspaces\/[a-z0-9][a-z0-9-]*\/task\/[A-Za-z0-9_-]+$/;
 // A workspace's own page, and nothing else.
 const WORKSPACE_ROUTE = /^\/workspaces\/[a-z0-9][a-z0-9-]*$/;
-// Shared by source completion and Needs you. A preparation identity observes
-// the original empty result; this local link never authorizes another scan.
-const FILE_JANITOR_ROUTE =
-  /^\/workspaces\/[a-z0-9][a-z0-9-]*\?panel=file-janitor(?:&preparation=[A-Za-z0-9_-]+)?(?:&batch_id=[A-Za-z0-9_-]+)?$/;
-
-export function isFileJanitorReviewRoute(route) {
-  return FILE_JANITOR_ROUTE.test(route);
-}
 
 // isFirstLookReportKind says whether a Today item is drawn as a report card
 // rather than a row.
 export function isFirstLookReportKind(kind) {
-  return (
-    kind === FIRST_LOOK_REPORT_KIND ||
-    kind === HIRE_LOOK_REPORT_KIND ||
-    kind === FIRST_BATCH_REPORT_KIND
-  );
+  return kind === FIRST_LOOK_REPORT_KIND || kind === HIRE_LOOK_REPORT_KIND;
 }
 const LOOK_ID = /^[A-Za-z0-9_-]{1,200}$/;
 const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,200}$/;
@@ -111,7 +83,6 @@ export function finishedAgo(sourceAt, now = new Date()) {
 // an item that is not a finished first look's report.
 export function firstLookReportView(item, now = new Date()) {
   if (!item || !isFirstLookReportKind(item.kind)) return null;
-  if (item.kind === FIRST_BATCH_REPORT_KIND) return firstBatchReportView(item, now);
   const hire = item.kind === HIRE_LOOK_REPORT_KIND;
   const failed = hire && item.state === 'failed';
   if (item.state !== 'finished' && !failed) return null;
@@ -159,62 +130,6 @@ export function firstLookReportView(item, now = new Date()) {
   };
 }
 
-// firstBatchReportView is an inbox hire's report: the host's sentence with the
-// batch's counts, and one primary that opens the review (a link, never a post),
-// or Retry for a first scan that did not complete. A backup suggestion, when
-// the host made one, comes first with Check protection as the primary.
-function firstBatchReportView(item, now) {
-  const failed = item.state === 'failed';
-  if (item.state !== 'finished' && !failed) return null;
-  const lookId = String(item.ref?.entity_id || '').trim();
-  if (!LOOK_ID.test(lookId)) return null;
-  const agent = String(item.attribution || '').trim() || 'File Curator';
-  const workspace = String(item.workspace || '').trim();
-  const workspaceId = String(item.ref?.workspace_id || '').trim();
-  const offered = (Array.isArray(item.actions) ? item.actions : []).filter(action =>
-    REPORT_ACTIONS.includes(action)
-  );
-  const text = String(item.suggestion?.text || '').trim();
-  const suggestion =
-    !failed && text && offered.includes('check_protection') && WORKSPACE_ID.test(workspaceId)
-      ? { text, evidence: String(item.suggestion?.evidence || '').trim() }
-      : null;
-  const route = String(item.report_route || '').trim();
-  const actions = [];
-  if (suggestion) actions.push({ id: 'check_protection', label: 'Back up', primary: true });
-  if (!failed && isFileJanitorReviewRoute(route)) {
-    if (offered.includes('review_batch'))
-      actions.push({
-        id: 'review_batch',
-        label: 'Review batch',
-        primary: !suggestion,
-        href: route
-      });
-    else if (offered.includes('open_janitor'))
-      actions.push({ id: 'open_janitor', label: 'Open Filing', primary: true, href: route });
-  }
-  if (!failed && offered.includes('review_learned'))
-    actions.push({ id: 'review_learned', label: 'Review what Ori learned', primary: false });
-  if (failed && offered.includes('retry'))
-    actions.push({ id: 'retry', label: 'Retry', primary: true });
-  if (!failed && offered.includes('not_now'))
-    actions.push({ id: 'not_now', label: 'Not now', primary: false });
-  return {
-    kind: 'batch',
-    lookId,
-    workspaceId,
-    agent,
-    initials: initialsOf(agent) || 'FC',
-    meta: [workspace, failed ? '' : finishedAgo(item.source_at, now)].filter(Boolean).join(' · '),
-    title: String(item.title || '').trim(),
-    summary: String(item.detail || '').trim(),
-    suggestion,
-    actions,
-    report: null,
-    map: mapPlacementView({ agent, home: item.home, workspaceId: item.ref?.workspace_id })
-  };
-}
-
 const ACTION_VERBS = { start_this: 'start-suggestion', not_now: 'dismiss', retry: 'retry' };
 
 // reportActionPath is where one report's action posts: a folder look by its
@@ -225,10 +140,6 @@ function reportActionPath(view, action) {
   if (!verb) return '';
   if (view.kind === 'hire')
     return `/api/personal-assistant/hires/${encodeURIComponent(view.lookId)}/${verb}`;
-  if (view.kind === 'batch')
-    return action === 'start_this'
-      ? ''
-      : `/api/personal-assistant/first-batch/${encodeURIComponent(view.lookId)}/${verb}`;
   if (action === 'retry') return '';
   return `/api/personal-assistant/first-look/${encodeURIComponent(view.lookId)}/${verb}`;
 }
@@ -369,44 +280,12 @@ export function reportedLine(agent, folder) {
   return `${who} finished its first look${where ? ` at ${where}` : ''}. It's under Needs you, with what it suggests first.`;
 }
 
-// checkReportProtection is Check protection: it reads the workspace's stored
-// protection fact and opens its destination, with no review trip. It posts
-// nothing and returns the sentence to show when protection cannot be opened.
-export async function checkReportProtection(view, protection) {
-  try {
-    if (!protection?.readProtection || !protection?.openDestination)
-      throw new Error('Protection is unavailable for this folder.');
-    const fact = await protection.readProtection(view.workspaceId);
-    await protection.openDestination(fact.destination);
-    return '';
-  } catch (error) {
-    return error?.message || 'Protection is unavailable for this folder.';
-  }
-}
-
-function showReportError(card, doc, message) {
-  card?.querySelector('.first-look-report__error')?.remove();
-  if (!card || !message) return;
-  const notice = doc.createElement('p');
-  notice.className = 'first-look-report__error';
-  notice.setAttribute('role', 'alert');
-  notice.textContent = message;
-  card.append(notice);
-}
-
 // mountFirstLookReports draws every report among a section's raw Today items
 // into host and returns how many it drew. onDone runs after an action posted;
-// Check protection posts nothing, so it does not call it.
 export function mountFirstLookReports(
   host,
   items,
-  {
-    doc = document,
-    now = new Date(),
-    onDone,
-    fetchImpl,
-    protection = globalThis.window?.FileJanitorProtection
-  } = {}
+  { doc = document, now = new Date(), onDone, fetchImpl } = {}
 ) {
   if (!host) return 0;
   const views = (Array.isArray(items) ? items : [])
@@ -420,30 +299,6 @@ export function mountFirstLookReports(
           buttons.forEach(control => {
             control.disabled = true;
           });
-          if (action === 'check_protection') {
-            const card = button?.closest?.('.first-look-report');
-            showReportError(card, doc, await checkReportProtection(view, protection));
-            buttons.forEach(control => {
-              control.disabled = false;
-            });
-            return;
-          }
-          if (action === 'review_learned') {
-            // The card of what Ori learned lives in the drawer; opening it posts
-            // nothing, so the report stays as it is.
-            const card = button?.closest?.('.first-look-report');
-            const opener = globalThis.window?.PersonalAssistantSecondBrain?.openLearned;
-            showReportError(
-              card,
-              doc,
-              typeof opener === 'function' ? '' : 'What Ori learned is not available here.'
-            );
-            if (typeof opener === 'function') await opener();
-            buttons.forEach(control => {
-              control.disabled = false;
-            });
-            return;
-          }
           const result = await firstLookReportAction(view, action, fetchImpl);
           if (!result.ok)
             buttons.forEach(control => {

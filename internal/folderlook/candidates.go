@@ -11,7 +11,6 @@ import (
 const (
 	KindIntegration  = "integration"
 	KindHomeProvider = "home_provider"
-	KindFileCurator  = "file_curator"
 	KindSkill        = "skill"
 	KindMCP          = "mcp"
 	KindPlugin       = "plugin"

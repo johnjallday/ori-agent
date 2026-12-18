@@ -7,10 +7,10 @@
   const list = value => (Array.isArray(value) ? value : []);
   const operations = { create: 'Proposed · new', reuse: 'Proposed · reuse' };
   const kinds = { workspace: 'Workspace', group: 'Workspace group', home: 'Base' };
-  // A model a plan never calls (an inbox folder's metadata-only first batch).
+  // A model a plan never calls.
   const MODEL_NOT_NEEDED = 'not_needed';
 
-  // kindLabel names what the proposal is: "File Janitor workspace" when a
+  // kindLabel names what the proposal is: "Backup workspace" when a
   // built-in capability shipped with Ori sets it up, else its plain kind.
   function kindLabel(kind, visual) {
     const builtin = text(visual?.builtin).trim();

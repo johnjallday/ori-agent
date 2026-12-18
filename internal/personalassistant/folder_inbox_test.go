@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/foldercontext"
@@ -31,13 +30,13 @@ func inboxServiceFixture(t *testing.T) (*folderDigestFixture, *FolderObservation
 	service.ConfigureConversationReviews(func(context.Context, FolderOffer) error { return nil }, func(foldercontext.Target) (func(), bool) { return func() {}, true })
 	setup := &fakeFolderSetup{
 		lines: []FolderPlanLine{
-			{Kind: FolderPlanAgents, Name: "Hire File Curator"},
-			{Kind: FolderPlanWorkspace, Name: "A File Janitor workspace named Desktop"},
+			{Kind: FolderPlanAgents, Name: "Hire Folder Manager"},
+			{Kind: FolderPlanWorkspace, Name: "A Folder Manager workspace named Desktop"},
 			{Kind: FolderPlanFolder, Name: "Linked where it is"},
-			{Kind: FolderPlanTask, Name: "A first look: a metadata-only scan that proposes the first filing batch"},
+			{Kind: FolderPlanTask, Name: "No first ticket"},
 		},
-		hire:         &FolderHire{Mode: FolderHireCreate, AgentName: "File Curator", RoleLabel: "specialist"},
-		briefDefault: "Prepare reviewable filing batches for the approved folder, explain uncertain classifications, and require approval before moving anything.",
+		hire:         &FolderHire{Mode: FolderHireCreate, AgentName: "Folder Manager", RoleLabel: "specialist"},
+		briefDefault: "Help me understand this folder.",
 	}
 	f.service.deps.Setup = setup
 	return f, service, source, setup, look
@@ -107,7 +106,7 @@ func TestFolderInbox_IsSetUpOnlyThroughItsReviewedPlan(t *testing.T) {
 	}
 }
 
-func TestFolderInbox_ABuildKeepsItsOwnJanitorReview(t *testing.T) {
+func TestFolderInbox_ABuildKeepsItsOwnManagerReview(t *testing.T) {
 	_, service, source, _, _ := inboxServiceFixture(t)
 	ctx := context.Background()
 	observed, err := service.Observe(ctx, source, "chip", "desktop")
@@ -132,7 +131,7 @@ func TestFolderInbox_ABuildKeepsItsOwnJanitorReview(t *testing.T) {
 	}
 }
 
-func TestFolderInbox_HireAndStartResolvesWithTheFirstBatchAndStartsNoTask(t *testing.T) {
+func TestFolderInbox_OneClickCannotResumeAnInboxHire(t *testing.T) {
 	f, service, source, setup, look := inboxServiceFixture(t)
 	ctx := context.Background()
 	observed, err := service.Observe(ctx, source, "chip", "desktop")
@@ -150,17 +149,9 @@ func TestFolderInbox_HireAndStartResolvesWithTheFirstBatchAndStartsNoTask(t *tes
 	stored := doc.Offer(view.ID)
 	setup.intent = FolderSetupIntent{Placement: "standalone", Recipe: folderdigest.BuiltinInboxFolder, RecipeVersion: 1, Inbox: &FolderInboxIntent{
 		WorkspaceName: "Desktop", SubjectKey: stored.Subject.Key, SubjectIdentity: stored.ConversationReview.CandidateIdentity,
-		BlueprintID: "file-janitor", BlueprintVersion: 5, BlueprintDigest: "blueprint-1", PlanRevision: "plan-1",
-		Agent: FolderInboxAgent{RoleID: "file-curator", Name: "File Curator", Action: FolderSoftwareCreate, ConfigDigest: "config-1"},
+		BlueprintID: "blank", HireOnly: true, BlueprintVersion: 5, BlueprintDigest: "blueprint-1", PlanRevision: "plan-1",
+		Agent: FolderInboxAgent{RoleID: "manager", Name: "Folder Manager", Action: FolderSoftwareCreate, ConfigDigest: "config-1"},
 	}}
-	batch := &FolderFirstBatch{Outcome: FolderFirstBatchReady, BatchID: "batch-1", Eligible: 23, NeedsReview: 4, Ineligible: 2,
-		Route: "/workspaces/desktop?panel=file-janitor&batch_id=batch-1"}
-	var verified []string
-	f.service.deps.InboxProject = func(_ context.Context, _ string, offer FolderOffer, _, identity string) (FolderCreateResult, error) {
-		verified = append(verified, identity)
-		return FolderCreateResult{WorkspaceID: "ws-desktop", Route: "/workspaces/desktop", Created: true, FirstBatch: batch,
-			Receipt: []FolderReceiptRow{{Kind: "batch", Name: "First batch", Detail: "23 proposed · 4 need review", Route: batch.Route}}}, nil
-	}
 	service.BindSaved(source, observed.ID, "conversation")
 	target := source
 	target.ConversationID, target.DraftID = "conversation", ""
@@ -168,45 +159,16 @@ func TestFolderInbox_HireAndStartResolvesWithTheFirstBatchAndStartsNoTask(t *tes
 	if err != nil || read.Plan == nil {
 		t.Fatalf("review plan = %+v %v", read, err)
 	}
-	if _, err := f.service.StartSetup(ctx, "local", view.ID, FolderSetupInput{RequestID: "hire-1", PlanDigest: read.Plan.Digest}); err != nil {
-		t.Fatal(err)
+	if _, err := f.service.StartSetup(ctx, "local", view.ID, FolderSetupInput{RequestID: "hire-1", PlanDigest: read.Plan.Digest}); !errors.Is(err, ErrFolderReviewRequired) {
+		t.Fatalf("one-click setup = %v", err)
 	}
-	waitFor(t, "the inbox hire to resolve", func() bool {
-		doc, err := f.store.Read(ctx, "local")
-		offer := doc.Offer(view.ID)
-		if offer != nil && offer.Setup != nil && offer.Setup.Status == FolderSetupStopped {
-			t.Fatalf("the run stopped: %s (verified %v)", offer.Setup.StopReason, verified)
-		}
-		return err == nil && offer != nil && offer.Status == FolderOfferResolved
-	})
-	doc, err = f.store.Read(ctx, "local")
-	if err != nil {
-		t.Fatal(err)
-	}
-	outcome := doc.Offer(view.ID).Outcome
-	if outcome == nil || outcome.WorkspaceID != "ws-desktop" || outcome.FirstLook == nil || outcome.FirstLook.Batch == nil ||
-		*outcome.FirstLook.Batch != *batch || outcome.FirstLook.Started || outcome.FirstLook.TaskID != "" {
-		t.Fatalf("outcome = %+v first look %+v", outcome, outcome.FirstLook)
-	}
-	if look.callCount() != 0 {
-		t.Fatalf("a model task was started for an inbox hire: %v", look.calls)
-	}
-	if len(verified) != 1 || verified[0] != stored.ConversationReview.CandidateIdentity {
-		t.Fatalf("verified against %v", verified)
-	}
-	// The run was given the plan's brief as the workspace goal.
-	if ran := setup.ran[0]; !strings.HasPrefix(ran.Brief, "Prepare reviewable filing batches") || ran.Plan.Intent.Inbox == nil {
-		t.Fatalf("run = brief %q intent %+v", ran.Brief, ran.Plan.Intent)
-	}
-	// A replayed settle starts nothing either.
-	f.service.startHiredLook(ctx, "local", view.ID)
-	if look.callCount() != 0 {
-		t.Fatal("a replayed settle started a look")
+	if look.callCount() != 0 || len(setup.ran) != 0 {
+		t.Fatal("one-click request reached a retired setup effect")
 	}
 }
 
 func TestFolderInbox_DefaultBriefIsTheBlueprintGoalWithAFallback(t *testing.T) {
-	goal := "Prepare reviewable filing batches for the approved folder, explain uncertain classifications, and require approval before moving anything."
+	goal := "Help me understand this folder."
 	if got := FolderDefaultBrief(folderdigest.ShapeInbox, goal); got != goal {
 		t.Fatalf("brief = %q", got)
 	}
@@ -220,11 +182,11 @@ func TestFolderInbox_DefaultBriefIsTheBlueprintGoalWithAFallback(t *testing.T) {
 	}
 }
 
-func TestFolderInbox_IntentAndFirstBatchAreBoundedAndPathFree(t *testing.T) {
+func TestFolderInbox_IntentIsBoundedAndPathFree(t *testing.T) {
 	valid := FolderInboxIntent{
 		WorkspaceName: "Downloads", SubjectKey: FolderKey("/Users/me/Downloads"), SubjectIdentity: "dev:1/ino:2",
-		BlueprintID: "file-janitor", BlueprintVersion: 5, BlueprintDigest: "d", PlanRevision: "p",
-		Agent: FolderInboxAgent{RoleID: "file-curator", Name: "File Curator", Action: FolderSoftwareCreate, ConfigDigest: "c"},
+		BlueprintID: "blank", HireOnly: true, BlueprintVersion: 5, BlueprintDigest: "d", PlanRevision: "p",
+		Agent: FolderInboxAgent{RoleID: "manager", Name: "Folder Manager", Action: FolderSoftwareCreate, ConfigDigest: "c"},
 	}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid intent refused: %v", err)
@@ -242,35 +204,21 @@ func TestFolderInbox_IntentAndFirstBatchAreBoundedAndPathFree(t *testing.T) {
 			t.Errorf("%s accepted", name)
 		}
 	}
-	for name, bad := range map[string]FolderFirstBatch{
-		"an unknown outcome":        {Outcome: "maybe"},
-		"more to review than found": {Outcome: FolderFirstBatchReady, Eligible: 1, NeedsReview: 2},
-		"a route elsewhere":         {Outcome: FolderFirstBatchReady, Route: "/settings"},
-		"a path as batch id":        {Outcome: FolderFirstBatchReady, BatchID: "../x"},
-	} {
-		batch := bad
-		if (&FolderFirstLookRecord{Batch: &batch}).validate() == nil {
-			t.Errorf("%s accepted", name)
-		}
-	}
-	if (&FolderFirstLookRecord{Started: true, Batch: &FolderFirstBatch{Outcome: FolderFirstBatchEmpty}}).validate() == nil {
-		t.Error("a first batch recorded as a started task")
-	}
 }
 
 func TestFolderSetupVisual_NotNeededModelAndBuiltinAreBounded(t *testing.T) {
 	cloned := CloneFolderSetupVisual(&FolderSetupVisual{
-		RequirementsChecked: true, Builtin: "File Janitor",
+		RequirementsChecked: true, Builtin: "Folder Manager",
 		Model: &FolderSetupModel{State: FolderSetupModelNotNeeded, Provider: "openai", Name: "gpt-5", Settings: "system"},
 	})
-	if cloned == nil || cloned.Builtin != "File Janitor" || *cloned.Model != (FolderSetupModel{State: FolderSetupModelNotNeeded}) {
+	if cloned == nil || cloned.Builtin != "Folder Manager" || *cloned.Model != (FolderSetupModel{State: FolderSetupModelNotNeeded}) {
 		t.Fatalf("clone = %+v model %+v", cloned, cloned.Model)
 	}
 	// A built-in is never claimed beside a plugin to download, nor unchecked.
 	for name, visual := range map[string]*FolderSetupVisual{
-		"with a plugin": {RequirementsChecked: true, Builtin: "File Janitor", Plugins: []FolderSetupPlugin{{Kind: FolderPlanIntegration, Name: "REAPER", Operation: FolderInstallInstall}}},
-		"unchecked":     {Builtin: "File Janitor", Placement: "standalone"},
-		"a path":        {RequirementsChecked: true, Builtin: "/Applications/File Janitor"},
+		"with a plugin": {RequirementsChecked: true, Builtin: "Folder Manager", Plugins: []FolderSetupPlugin{{Kind: FolderPlanIntegration, Name: "REAPER", Operation: FolderInstallInstall}}},
+		"unchecked":     {Builtin: "Folder Manager", Placement: "standalone"},
+		"a path":        {RequirementsChecked: true, Builtin: "/Applications/Folder Manager"},
 	} {
 		if got := CloneFolderSetupVisual(visual); got != nil && got.Builtin != "" {
 			t.Errorf("%s: builtin kept: %+v", name, got)

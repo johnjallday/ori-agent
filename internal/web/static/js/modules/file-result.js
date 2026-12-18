@@ -31,15 +31,6 @@ export function fileFacts(hit, source, capabilities) {
   return { lastKnown, desktop: !lastKnown && capabilities?.desktop_actions === true, details };
 }
 
-export function filingSummary(events) {
-  if (!events?.length) return 'No matching Filing records for this folder.';
-  const lines = events.map(event => {
-    const undo = event.undone ? ` Undo: ${new Date(event.undone).toLocaleString()}.` : '';
-    return `${new Date(event.when).toLocaleString()} — ${event.name}: ${event.outcome}${undo}`;
-  });
-  return `Filing history by name, not a current location: ${lines.join(' · ')}`;
-}
-
 export async function openFileWorkspace(request, hit, workspace, link, current) {
   const match = await request('open-workspace', {
     id: hit.id,

@@ -249,7 +249,6 @@
   function openActionLabel(item) {
     const status = (item && item.status) || {};
     const name = ((item && item.definition && item.definition.display) || {}).name || 'capability';
-    if (item?.definition?.management_only) return 'Manage ' + name;
     if (status.state === 'setup_needed' || status.configured === false) {
       return 'Set up ' + name;
     }
@@ -267,12 +266,6 @@
       host.appendChild(
         el('p', { className: 'ws-capability-empty', text: 'Loading capabilities…' })
       );
-      return;
-    }
-    if (host.dataset?.managementOnly === 'true') {
-      const managed = items.filter(item => item.installed && item.definition?.management_only);
-      for (const item of managed) host.appendChild(capabilityCard(item));
-      if (host.parentElement) host.parentElement.hidden = managed.length === 0;
       return;
     }
     if (!items.length) {
@@ -311,8 +304,7 @@
   }
 
   // Open handlers are registered by whichever surface owns a capability's
-  // primary experience. File Janitor registers its console, so the
-  // post-install action and the catalog's Open button are never dead buttons.
+  // primary experience, for both post-install and catalog Open buttons.
   const openHandlers = Object.create(null);
 
   function registerOpenHandler(capabilityId, handler) {

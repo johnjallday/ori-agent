@@ -72,7 +72,7 @@ func TestReleasedGuidedAdviceShowsOnlyItsReceipt(t *testing.T) {
 	// The independent Build projection comes from workspace creation, not the
 	// advice receipt. Removing that projection below leaves the receipt inert.
 	v, err := s.View(t.Context(), "local", id)
-	if err != nil || v.State != folderagent.StateSetUp || !v.FilingRecommendationDone || v.FilingReviewHint != "partial" || v.Plan != nil || len(v.Actions) != 0 || v.FilingPile != nil || v.ProjectHolders != nil || v.OrganizationReview {
+	if err != nil || v.State != folderagent.StateSetUp || !v.FilingRecommendationDone || v.FilingReviewHint != "partial" || v.Plan != nil || len(v.Actions) != 0 || v.ProjectHolders != nil || v.OrganizationReview {
 		t.Fatalf("expected a finished, read-only partial receipt: %+v %v", v, err)
 	}
 	if _, err := s.Record("local", id); err == nil {

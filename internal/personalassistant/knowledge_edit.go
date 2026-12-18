@@ -40,6 +40,9 @@ func (s *KnowledgeLearningService) editApproved(ctx context.Context, userID, ite
 			return KnowledgeItem{}, err
 		}
 		item, ok := knowledgeItemByID(doc, itemID)
+		if ok && retiredKnowledgeSource(item.SourceKind) {
+			return KnowledgeItem{}, ErrConflict
+		}
 		if !ok {
 			return KnowledgeItem{}, ErrNotFound
 		}

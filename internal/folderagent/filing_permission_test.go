@@ -17,7 +17,7 @@ func TestOldSetupDoesNotPromptForNewPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := h.svc.View(t.Context(), "u1", v.WorkspaceID)
-	if err != nil || got.FilingPermissionRequired || got.StationOffer {
+	if err != nil || got.State != StateSetUp || got.AsksWhere {
 		t.Fatal(got, err)
 	}
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { organizationDirections } from './personal-assistant-filing.js';
+import { organizationDirections } from './organization-directions.js';
 
 test('organization requests point to native experiences without starting work', () => {
   for (const [request, target] of [

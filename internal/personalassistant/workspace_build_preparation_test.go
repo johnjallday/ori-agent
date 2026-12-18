@@ -16,7 +16,7 @@ func buildPreparationFixture(now time.Time) *BuildPreparationClaim {
 		ReviewRevision: strings.Repeat("a", 64), RootRevision: strings.Repeat("b", 64), TermsRevision: strings.Repeat("c", 64), AcceptedAt: now}
 }
 
-func TestWorkspaceBuildPreparation_SurvivesExpiryAndRefusesAnotherOpenBuild(t *testing.T) {
+func TestWorkspaceBuildPreparation_RetiresWithoutLosingAcceptedIdentity(t *testing.T) {
 	store, _, now := newWorkspaceBuildStoreFixture(t)
 	build := openBuild("accepted-build", *now)
 	build.Status, build.Preparation = WorkspaceBuildPreparing, buildPreparationFixture(*now)
@@ -35,9 +35,7 @@ func TestWorkspaceBuildPreparation_SurvivesExpiryAndRefusesAnotherOpenBuild(t *t
 		t.Fatalf("second open build: %v", err)
 	}
 	_, err = store.Mutate(context.Background(), "local", func(doc *WorkspaceBuildDocument) error {
-		accepted := doc.Session(build.ID)
-		accepted.Status = WorkspaceBuildAbandoned
-		accepted.Settle()
+		doc.RetireFilingDraft(*now)
 		doc.Add(openBuild("separate-build", *now))
 		return nil
 	})
@@ -45,7 +43,7 @@ func TestWorkspaceBuildPreparation_SurvivesExpiryAndRefusesAnotherOpenBuild(t *t
 		t.Fatal(err)
 	}
 	doc, err = store.Read(context.Background(), "local")
-	if err != nil || doc.Open().ID != "separate-build" || doc.Session(build.ID).Preparation.ID != build.Preparation.ID {
+	if err != nil || doc.Open().ID != "separate-build" || doc.Session(build.ID).Status != WorkspaceBuildAbandoned || doc.Session(build.ID).Preparation.ID != build.Preparation.ID {
 		t.Fatalf("defer lost identity or blocked an independent build: %+v, %v", doc, err)
 	}
 }

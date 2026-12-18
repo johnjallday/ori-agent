@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
-	"github.com/johnjallday/ori-agent/internal/filecuratorguidance"
 	"github.com/johnjallday/ori-agent/internal/followup"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
@@ -257,29 +256,6 @@ type todaySpecialistSetupReader interface {
 	GetSpecialistSetup(ctx context.Context, userID string) (*TodaySpecialistSetupProjection, error)
 }
 
-// JanitorResult summarizes one File Janitor workspace's recent applied actions
-// for Today's Results line.
-type JanitorResult struct {
-	WorkspaceID   string
-	WorkspaceName string
-	Slug          string
-	// FolderName is the base name of the folder the janitor tidies.
-	FolderName string
-	// Moved and Trashed count applied, not-undone actions in the window.
-	Moved   int
-	Trashed int
-	// NewestActionID and NewestAt identify the most recent of those actions.
-	NewestActionID string
-	NewestAt       time.Time
-}
-
-// JanitorResultReader returns, for a user, the recent applied File Janitor
-// actions of each workspace they own. Implemented in the server over
-// filejanitor, so this package gains no dependency on it.
-type JanitorResultReader interface {
-	JanitorResults(ctx context.Context, userID string) ([]JanitorResult, error)
-}
-
 // FolderReceiptReader supplies already-resolved folder setup outcomes. Today
 // reads them only to show recent, durable receipts; it cannot replay setup.
 type FolderReceiptReader interface {
@@ -304,8 +280,6 @@ type TodayService struct {
 	followUpWorkspaces dailybrief.WorkspaceSource
 	followUps          todayFollowUpReader
 	setup              todaySpecialistSetupReader
-	janitorResults     JanitorResultReader
-	curatorProtection  filecuratorguidance.ProtectionReader
 	setupLearning      SetupLearnedCounter
 	folderReceipts     FolderReceiptReader
 	folderDigest       FolderDigestReader
@@ -351,24 +325,6 @@ func (s *TodayService) SetFollowUpWorkspaceSource(source dailybrief.WorkspaceSou
 func (s *TodayService) SetSpecialistSetupReader(reader todaySpecialistSetupReader) {
 	if s != nil {
 		s.setup = reader
-	}
-}
-
-// SetJanitorResultReader adds File Janitor's recent results to Today's Results
-// section. Unset, Today is exactly what it was without it. Startup wiring only.
-func (s *TodayService) SetJanitorResultReader(reader JanitorResultReader) {
-	if s != nil {
-		s.janitorResults = reader
-	}
-}
-
-// SetFileCuratorProtectionReader lets an inbox hire's first-batch report lead
-// with a backup suggestion from the folder's stored protection fact, the same
-// read the review console and the curator's chat use. Unset, the report is
-// exactly what it was without it. Startup wiring only.
-func (s *TodayService) SetFileCuratorProtectionReader(reader filecuratorguidance.ProtectionReader) {
-	if s != nil {
-		s.curatorProtection = reader
 	}
 }
 
@@ -531,7 +487,6 @@ func (s *TodayService) Get(ctx context.Context, userID string) (*TodayProjection
 	}
 	s.loadTicketsAndResults(ws, route, now, out)
 	folderOffers := s.loadFolderReceipts(ctx, userID, now, out)
-	janitorRows := s.loadJanitorResults(ctx, userID, now, out)
 	followUpsByRef := s.loadFollowUps(ctx, userID, relationship, now, out)
 	meetingsByRef := s.loadMeetings(ctx, userID, relationship, now, out)
 	backupsByRef := s.loadBackups(ctx, userID, relationship, now, out)
@@ -541,7 +496,7 @@ func (s *TodayService) Get(ctx context.Context, userID string) (*TodayProjection
 	out.Studio = s.loadStudio(userID, relationship.SpecialistSlug, relationship.HQWorkspaceID)
 	out.SpecialistSetup = s.loadSpecialistSetup(ctx, userID, relationship.SpecialistSlug)
 	out.NextCheckIn = nextTodayCheckIn(relationship, now)
-	s.buildTodaySections(ctx, userID, relationship, ws, route, folderOffers, janitorRows, now, out)
+	s.buildTodaySections(ctx, userID, relationship, ws, route, folderOffers, now, out)
 	out.State = todayOverallState(relationship, out)
 	return out, nil
 }
@@ -887,71 +842,6 @@ func (s *TodayService) folderReceiptTodayItem(offer FolderOffer, now time.Time) 
 		Detail: truncateRunes(detail, 500), Attribution: truncateRunes(ws.Name, 120),
 		Route: route, SourceAt: *offer.ResolvedAt,
 		Ref: dailybrief.SourceRef{WorkspaceID: ws.ID, EntityType: "folder_setup", EntityID: offer.ID, Timestamp: *offer.ResolvedAt},
-	}, true
-}
-
-// todayJanitorWindow is how recent a File Janitor action must be to appear.
-const todayJanitorWindow = 24 * time.Hour
-
-// loadJanitorResults appends one "janitor_result" line per File Janitor
-// workspace that applied actions in the last day, after the HQ results and
-// within the same cap. It is one decorative line, not a source the brief
-// depends on: a read failure logs and adds nothing, and the section's health is
-// never changed by it.
-func (s *TodayService) loadJanitorResults(ctx context.Context, userID string, now time.Time, out *TodayProjection) []JanitorResult {
-	if s.janitorResults == nil || out.Results.Health.Status == TodaySectionUnavailable {
-		return nil
-	}
-	results, err := s.janitorResults.JanitorResults(ctx, strings.TrimSpace(userID))
-	if err != nil {
-		logger.Warn("personal assistant today: File Janitor results unavailable", logger.Fields{"error": err.Error()})
-		out.UnavailableSources = appendSource(out.UnavailableSources, "Filing")
-		return nil
-	}
-	sort.SliceStable(results, func(i, j int) bool { return results[i].NewestAt.After(results[j].NewestAt) })
-	for _, result := range results {
-		if len(out.Results.Items) >= todayResultCap {
-			break
-		}
-		item, ok := janitorTodayItem(result, now)
-		if ok {
-			out.Results.Items = append(out.Results.Items, item)
-		}
-	}
-	return results
-}
-
-// janitorTodayItem renders one File Janitor result, or false when it has
-// nothing recent to report or no safe route.
-func janitorTodayItem(result JanitorResult, now time.Time) (TodayItem, bool) {
-	slug := strings.TrimSpace(result.Slug)
-	folder := strings.TrimSpace(result.FolderName)
-	if (result.Moved <= 0 && result.Trashed <= 0) || !todaySafeSlug.MatchString(slug) || folder == "" ||
-		result.NewestAt.IsZero() || now.Sub(result.NewestAt) > todayJanitorWindow {
-		return TodayItem{}, false
-	}
-	var title string
-	switch {
-	case result.Moved > 0:
-		title = fmt.Sprintf("Filed %s into %s/Filed", countFiles(result.Moved), folder)
-	default:
-		title = fmt.Sprintf("Sent %s to Trash from %s", countFiles(result.Trashed), folder)
-	}
-	detail := "Undo from History"
-	if result.Moved > 0 && result.Trashed > 0 {
-		detail = fmt.Sprintf("%d sent to Trash · %s", result.Trashed, detail)
-	}
-	return TodayItem{
-		ID: result.NewestActionID, Kind: "janitor_result",
-		Title: truncateRunes(title, 200), Detail: detail,
-		Attribution: truncateRunes(strings.TrimSpace(result.WorkspaceName), 120),
-		// The workspace page's File Janitor console, opened on its History tab.
-		Route: "/workspaces/" + url.PathEscape(slug) + "?panel=file-janitor&tab=history",
-		Ref: dailybrief.SourceRef{
-			WorkspaceID: result.WorkspaceID, EntityType: "file_janitor_batch",
-			EntityID: result.NewestActionID, Timestamp: result.NewestAt,
-		},
-		SourceAt: result.NewestAt,
 	}, true
 }
 

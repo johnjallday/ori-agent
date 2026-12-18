@@ -585,7 +585,7 @@ func TestRuntimeRequirements_NoContractBuiltinsAndCustomFixturesRemainCompatible
 	// These shipped blueprints intentionally do not adopt the new contract in
 	// Delivery PR 1. Materialization stays byte-for-byte identical and their API
 	// values gain neither a declaration nor an error field.
-	for _, id := range []string{"calendar-ops", "email-ops", "github-ops", "file-janitor"} {
+	for _, id := range []string{"calendar-ops", "email-ops", "github-ops"} {
 		t.Run(id, func(t *testing.T) {
 			sourceBytes, err := os.ReadFile(filepath.Join("starter", id, ManifestFileName))
 			if err != nil {

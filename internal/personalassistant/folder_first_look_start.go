@@ -28,22 +28,15 @@ type FolderFirstLookStarter interface {
 // starts later, and so a replayed settle never starts it twice. An inbox
 // hire's first look is its first batch instead: no task is started.
 type FolderFirstLookRecord struct {
-	Started bool              `json:"started"`
-	Reason  string            `json:"reason,omitempty"`
-	TaskID  string            `json:"task_id,omitempty"`
-	Batch   *FolderFirstBatch `json:"batch,omitempty"`
-	At      time.Time         `json:"at"`
+	Started bool      `json:"started"`
+	Reason  string    `json:"reason,omitempty"`
+	TaskID  string    `json:"task_id,omitempty"`
+	At      time.Time `json:"at"`
 }
 
 func (r *FolderFirstLookRecord) validate() error {
 	if r == nil {
 		return nil
-	}
-	if err := r.Batch.validate(); err != nil {
-		return err
-	}
-	if r.Batch != nil && (r.Started || r.TaskID != "") {
-		return fmt.Errorf("%w: first look record", errFolderDigestInvalid)
 	}
 	for _, text := range []string{r.Reason, r.TaskID} {
 		if len(text) > 200 || strings.ContainsAny(text, "/\\\x00\r\n") {

@@ -6,7 +6,7 @@ const LOTS = [
   'second-brain',
   'daily-brief',
   null,
-  'file-janitor',
+  null, // Vacant lot; keep the other stations in their saved positions.
   'email',
   null,
   'calendar-ops'

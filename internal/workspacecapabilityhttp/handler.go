@@ -2,8 +2,7 @@
 // API: listing the built-in capabilities available to a workspace and
 // installing one.
 //
-// Two invariants hold at this boundary and are enforced here, not deeper
-// (matching filejanitorhttp, whose convention this follows):
+// Two invariants are enforced at this boundary:
 //
 //   - Every request is scoped to a workspace the current user owns (FR-140).
 //   - A client-supplied capability ID may only select a definition compiled
@@ -128,52 +127,6 @@ func (h *Handler) InstallCapability(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// AddCompanion handles
-// POST /api/workspaces/{workspaceID}/capabilities/{capabilityID}/companion.
-//
-// The companion is a separate, optional choice from installing the capability
-// (FR-36): installing never adds an agent, and declining leaves File Janitor
-// fully functional (FR-37). Repeating the request returns the existing
-// companion rather than creating a second one (FR-39).
-func (h *Handler) AddCompanion(w http.ResponseWriter, r *http.Request) {
-	workspaceID, ok := h.resolveWorkspace(w, r)
-	if !ok {
-		return
-	}
-	capabilityID := strings.TrimSpace(r.PathValue("capabilityID"))
-	if capabilityID == "" {
-		_ = orihttp.RespondBadRequest(w, "capability id is required")
-		return
-	}
-
-	var req struct {
-		AgentInstanceID string `json:"agent_instance_id"`
-	}
-	if r.Body != nil && r.ContentLength != 0 {
-		if !orihttp.ParseJSONBody(w, r, &req) {
-			return
-		}
-	}
-	var result workspacecapability.CompanionResult
-	var err error
-	if req.AgentInstanceID != "" {
-		result, err = h.service.AssociateCompanion(workspaceID, capabilityID, req.AgentInstanceID)
-	} else {
-		result, err = h.service.AddCompanion(workspaceID, capabilityID)
-	}
-	if err != nil {
-		h.respondError(w, err, "Failed to add the companion agent")
-		return
-	}
-
-	_ = orihttp.RespondSuccess(w, map[string]any{
-		"success":         true,
-		"agent_instance":  result.AgentInstanceID,
-		"display_name":    result.DisplayName,
-		"already_present": result.AlreadyPresent,
-	})
-}
-
 // RemovalSummary handles
 // GET /api/workspaces/{workspaceID}/capabilities/{capabilityID}/removal.
 //
@@ -216,14 +169,10 @@ func (h *Handler) RemoveCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The companion is a separate decision, so it is a separate field the
-	// caller must set. Defaulting it to false means an uninstall never deletes
-	// an agent the user did not ask it to (FR-27).
 	var req struct {
-		RemoveCompanion bool   `json:"remove_companion,omitempty"`
-		Generation      string `json:"generation,omitempty"`
-		Revision        uint64 `json:"revision,omitempty"`
-		OperationID     string `json:"operation_id,omitempty"`
+		Generation  string `json:"generation,omitempty"`
+		Revision    uint64 `json:"revision,omitempty"`
+		OperationID string `json:"operation_id,omitempty"`
 	}
 	if workspace.NormalizeCapabilityID(capabilityID) == workspace.CapabilityBackupRecovery {
 		if !backuprecoveryhttp.ParseUserControlBody(w, r, &req) {
@@ -234,10 +183,6 @@ func (h *Handler) RemoveCapability(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if workspace.NormalizeCapabilityID(capabilityID) == workspace.CapabilityBackupRecovery {
-		if req.RemoveCompanion {
-			backuprecoveryhttp.RespondUserControlError(w, backuprecovery.ErrInvalidRequest)
-			return
-		}
 		runtime, _ := h.service.Registry().Runtime(workspace.CapabilityBackupRecovery)
 		controlled, ok := runtime.(interface {
 			PrepareCapabilityRemoval(context.Context, string, string, backuprecovery.ControlRequest) error
@@ -256,19 +201,17 @@ func (h *Handler) RemoveCapability(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	result, err := h.service.Remove(workspaceID, capabilityID,
-		workspacecapability.RemoveOptions{RemoveCompanion: req.RemoveCompanion})
+	result, err := h.service.Remove(workspaceID, capabilityID)
 	if err != nil {
 		h.respondError(w, err, "Failed to remove this capability")
 		return
 	}
 	_ = orihttp.RespondSuccess(w, map[string]any{
-		"success":           true,
-		"removed":           result.Removed,
-		"already_removed":   result.AlreadyRemoved,
-		"released":          result.Released,
-		"kept_shared":       result.KeptShared,
-		"companion_removed": result.CompanionRemoved,
+		"success":         true,
+		"removed":         result.Removed,
+		"already_removed": result.AlreadyRemoved,
+		"released":        result.Released,
+		"kept_shared":     result.KeptShared,
 	})
 }
 
@@ -351,12 +294,6 @@ func (h *Handler) respondError(w http.ResponseWriter, err error, fallback string
 			status = http.StatusNotFound
 		case workspacecapability.CodeInstallLimit:
 			status = http.StatusConflict
-		case workspacecapability.CodeCapabilityNotInstalled:
-			status = http.StatusConflict
-		case workspacecapability.CodeCompanionUnavailable:
-			status = http.StatusServiceUnavailable
-		case workspacecapability.CodeCompanionFailed:
-			status = http.StatusInternalServerError
 		case workspacecapability.CodeRemovalIncomplete, workspacecapability.CodeRemovalFailed:
 			// A partial teardown is a server-side condition the user retries,
 			// not a bad request. The capability stays installed and unhealthy

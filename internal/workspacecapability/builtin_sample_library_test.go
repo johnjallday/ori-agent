@@ -8,9 +8,9 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-func TestSampleLibraryDefinitionIsInertAndHasNoGenericCompanion(t *testing.T) {
+func TestSampleLibraryDefinitionIsInert(t *testing.T) {
 	definition := SampleLibraryDefinition()
-	if definition.ID != workspace.CapabilitySampleLibrary || !definition.Requirements.AssistantProgramHomeOnly || definition.Companion != nil {
+	if definition.ID != workspace.CapabilitySampleLibrary || !definition.Requirements.AssistantProgramHomeOnly {
 		t.Fatalf("definition = %+v", definition)
 	}
 	if definition.Automation.WatcherID != "" || definition.Automation.ScheduleID != "" {
@@ -69,7 +69,7 @@ func TestSampleLibraryInstallIsLimitedToDeclaringAssistantProgramHome(t *testing
 	if len(home.GetAgentInstances()) != 0 {
 		t.Fatal("capability install created a companion or role")
 	}
-	removed, err := service.Remove(home.ID, workspace.CapabilitySampleLibrary, RemoveOptions{})
+	removed, err := service.Remove(home.ID, workspace.CapabilitySampleLibrary)
 	if err != nil || !removed.Removed {
 		t.Fatalf("Home removal = %+v, %v", removed, err)
 	}

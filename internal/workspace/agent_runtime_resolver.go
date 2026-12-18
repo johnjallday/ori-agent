@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
-	"github.com/johnjallday/ori-agent/internal/filecuratorguidance"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/mcp"
 	"github.com/johnjallday/ori-agent/internal/store"
@@ -75,8 +74,7 @@ type ResolvedAgentRuntime struct {
 	// definition brings, in this Home only (EquippedHomeRole). They are kept
 	// apart from EffectiveSkills so a caller appends them to whatever the seat's
 	// own resolution gave, never in place of it (MergeRoleSkills).
-	RoleSkills  []ResolvedSkill
-	HostContext HostContext
+	RoleSkills []ResolvedSkill
 	// MCPToolAllowlist maps a materialized runtime server name (see
 	// RuntimeMCPServerName) to the tool names its binding permits. A missing
 	// key means the server carries no restriction (legacy all-tools
@@ -102,12 +100,11 @@ type ResolvedAgentRuntime struct {
 
 // AgentRuntimeResolver composes base agent configuration with workspace-owned MCP bindings and skills.
 type AgentRuntimeResolver struct {
-	agentStore        store.Store
-	workspaceStore    Store
-	mcpRegistry       runtimeMCPRegistry
-	mcpConfigManager  mcpTemplateLookup
-	skillResolver     SkillResolver
-	curatorProtection filecuratorguidance.ProtectionReader
+	agentStore       store.Store
+	workspaceStore   Store
+	mcpRegistry      runtimeMCPRegistry
+	mcpConfigManager mcpTemplateLookup
+	skillResolver    SkillResolver
 	// defaultModel is Ori's default model, for an agent with no model of its
 	// own (SetDefaultModel).
 	defaultModel func() (provider, model string)
@@ -238,7 +235,6 @@ func (r *AgentRuntimeResolver) resolveAgentRuntime(agentName, workspaceID, nodeI
 		return nil, fmt.Errorf("load workspace %s for runtime resolution: %w", workspaceID, err)
 	}
 
-	resolved.HostContext = r.fileCuratorHostContext(ws, agentName, nodeID)
 	instance, _ := ws.FindAgentInstance(agentName, nodeID)
 	resolved.AgentInstance = instance
 	resolved.RoleSkills = r.resolveEquippedRoleSkills(ws, agentName)

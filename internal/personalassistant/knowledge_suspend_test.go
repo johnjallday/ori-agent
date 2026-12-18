@@ -29,7 +29,7 @@ func TestKnowledgeSuspendRemovesCanonicalButRetainsInertRevision(t *testing.T) {
 	}
 }
 
-func TestKnowledgeSuspensionRestartFinishesOnlyPreparedVerifiedSourceContradiction(t *testing.T) {
+func TestRetiredKnowledgeSuspensionCannotResumeAfterRestart(t *testing.T) {
 	f := newKnowledgeFixture(t)
 	s, item := approvedKnowledgeItem(t, f)
 	ctx := context.Background()
@@ -56,16 +56,16 @@ func TestKnowledgeSuspensionRestartFinishesOnlyPreparedVerifiedSourceContradicti
 		t.Fatal("interrupted suspension reported success")
 	}
 	views, err := s.ReviewItems(ctx, "local")
-	if err != nil || len(views) != 1 || !views[0].CanResumeOperation || views[0].Text != "" {
+	if err != nil || len(views) != 1 || views[0].CanResumeOperation || views[0].Text != "" {
 		t.Fatalf("interrupted suspension exposed an old value: %+v %v", views, err)
 	}
 	restarted := approvedTestService(f)
 	if _, err := restarted.ResumePreparedForget(ctx, "local", item.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("suspension was cast into Forget: %v", err)
 	}
-	got, err := restarted.ResumePreparedOperation(ctx, "local", item.ID)
-	if err != nil || got.State != KnowledgeNeedsReview || got.Target != nil || got.Prepared != nil {
-		t.Fatalf("resumed suspension: %+v %v", got, err)
+	_, err = restarted.ResumePreparedOperation(ctx, "local", item.ID)
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("retired suspension: %v", err)
 	}
 	raw, err := f.memory.ReadRaw("hq-local")
 	if err != nil || strings.Contains(raw, "Reviewed source fact") {

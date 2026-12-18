@@ -368,7 +368,6 @@ export function watchWorkspaceUpdates(
   } = {}
 ) {
   let disposed = false;
-  let signature = '';
   const transport = workspaceUpdateHintTransport({
     updates,
     document: doc,
@@ -380,34 +379,6 @@ export function watchWorkspaceUpdates(
   const refresh = () => {
     if (!disposed && doc?.visibilityState !== 'hidden') updates.invalidate(id);
   };
-  const changed = event => {
-    const snapshot = event.detail?.state;
-    const state = snapshot?.actionState;
-    if (
-      snapshot?.workspaceId !== id ||
-      !state ||
-      [state.status?.state, state.batch?.state].includes('loading')
-    )
-      return;
-    const next = JSON.stringify([
-      snapshot.generation,
-      state.status,
-      state.batch,
-      state.applies,
-      state.rootId,
-      state.batchId,
-      state.pendingCount,
-      state.needsReviewCount,
-      state.readiness,
-      state.scanning,
-      state.latestReceipt
-    ]);
-    if (next === signature) return;
-    signature = next;
-    transport.publish(id);
-    refresh();
-  };
-  doc?.addEventListener('ori:file-janitor-changed', changed);
   doc?.addEventListener('visibilitychange', refresh);
   for (const event of ['focus', 'pageshow', 'popstate']) win?.addEventListener(event, refresh);
   const timer = setTimer(refresh, 30000);
@@ -416,7 +387,6 @@ export function watchWorkspaceUpdates(
     disposed = true;
     transport.dispose();
     clearTimer(timer);
-    doc?.removeEventListener('ori:file-janitor-changed', changed);
     doc?.removeEventListener('visibilitychange', refresh);
     for (const event of ['focus', 'pageshow', 'popstate']) win?.removeEventListener(event, refresh);
   };
@@ -506,7 +476,6 @@ export function watchWorkspaceUpdatePage({
   clearTimer = clearInterval
 } = {}) {
   let disposed = false;
-  const signatures = new Map();
   const refresh = changedID => {
     if (!disposed && isActive() && doc?.visibilityState !== 'hidden')
       updates.invalidatePage(changedID);
@@ -517,32 +486,6 @@ export function watchWorkspaceUpdatePage({
     window: win,
     changed: refresh
   });
-  const filingChanged = event => {
-    const snapshot = event.detail?.state;
-    const state = snapshot?.actionState;
-    if (
-      !snapshot?.workspaceId ||
-      !state ||
-      [state.status?.state, state.batch?.state].includes('loading')
-    )
-      return;
-    const signature = JSON.stringify([
-      snapshot.generation,
-      state.status,
-      state.batch,
-      state.rootId,
-      state.batchId,
-      state.pendingCount,
-      state.needsReviewCount,
-      state.latestReceipt
-    ]);
-    if (signatures.get(snapshot.workspaceId) === signature) return;
-    signatures.set(snapshot.workspaceId, signature);
-    if (signatures.size > 100) signatures.delete(signatures.keys().next().value);
-    transport.publish(snapshot.workspaceId);
-    refresh(snapshot.workspaceId);
-  };
-  doc?.addEventListener('ori:file-janitor-changed', filingChanged);
   doc?.addEventListener('visibilitychange', refresh);
   for (const event of ['focus', 'pageshow', 'popstate', 'ori:workspaces-changed'])
     win?.addEventListener(event, refresh);
@@ -552,7 +495,6 @@ export function watchWorkspaceUpdatePage({
     disposed = true;
     clearTimer(timer);
     transport.dispose();
-    doc?.removeEventListener('ori:file-janitor-changed', filingChanged);
     doc?.removeEventListener('visibilitychange', refresh);
     for (const event of ['focus', 'pageshow', 'popstate', 'ori:workspaces-changed'])
       win?.removeEventListener(event, refresh);

@@ -56,7 +56,6 @@ func (h *LLMTaskHandler) resolveTaskAgent(agentName string, task Task) (*resolve
 				// A Base role held on top of the seat's own definition brings
 				// its skills here, as a hired holder's granted skills reach it.
 				EffectiveSkills:  MergeRoleSkills(append([]ResolvedSkill{}, resolved.EffectiveSkills...), resolved.RoleSkills),
-				HostContext:      resolved.HostContext,
 				MCPToolAllowlist: resolved.MCPToolAllowlist,
 				MCPRepoScope:     resolved.MCPRepoScope,
 			}, nil

@@ -138,13 +138,13 @@ test('sanitizeWorkspaceURLState accepts panel=settings (the Plans page deep link
   assert.deepEqual(dropped, []);
 });
 
-// Today's File Janitor line links to ?panel=file-janitor&tab=history. That
+// Today's File Janitor line links to ?panel=backup-recovery&tab=history. That
 // panel belongs to the capability console, which reads it itself; the page must
 // neither open a drawer for it nor toast that the link was out of date.
 test('sanitizeWorkspaceURLState leaves capability console panels alone without a stale notice', () => {
   // `assistant` is the assistant drawer's open request (a Home's hand-off link),
   // `songs` a Home's Songs dialog (home-songs-list B14).
-  for (const panel of ['file-janitor', 'calendar', 'backup-recovery', 'assistant', 'songs']) {
+  for (const panel of ['calendar', 'backup-recovery', 'assistant', 'songs']) {
     const { state, dropped } = sanitizeWorkspaceURLState({ panel }, {});
     assert.equal(state.panel, '', `${panel} opened a workspace drawer`);
     assert.deepEqual(dropped, [], `${panel} was reported as out of date`);
@@ -291,11 +291,11 @@ test('view changes preserve console ownership, unrelated parameters and fragment
   const url = buildWorkspaceURL(
     '/workspaces/ws-1',
     { mode: MODE.MAP },
-    '?panel=file-janitor&tab=history&item=receipt&demo=next-action&mode=details&role=consumed',
+    '?panel=backup-recovery&tab=history&item=receipt&demo=next-action&mode=details&role=consumed',
     '#kept'
   );
   const parsed = new URL(url, 'https://ori.invalid');
-  assert.equal(parsed.searchParams.get('panel'), 'file-janitor');
+  assert.equal(parsed.searchParams.get('panel'), 'backup-recovery');
   assert.equal(parsed.searchParams.get('tab'), 'history');
   assert.equal(parsed.searchParams.get('item'), 'receipt');
   assert.equal(parsed.searchParams.get('demo'), 'next-action');
@@ -304,7 +304,7 @@ test('view changes preserve console ownership, unrelated parameters and fragment
   assert.equal(parsed.hash, '#kept');
   assert.equal(
     new URL(
-      buildWorkspaceURL('/workspaces/ws-1', { panel: 'tasks' }, '?panel=file-janitor&demo=kept'),
+      buildWorkspaceURL('/workspaces/ws-1', { panel: 'tasks' }, '?panel=backup-recovery&demo=kept'),
       'https://ori.invalid'
     ).searchParams.get('panel'),
     'tasks'

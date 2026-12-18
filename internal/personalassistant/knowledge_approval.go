@@ -42,6 +42,9 @@ func (s *KnowledgeLearningService) approveCandidate(ctx context.Context, userID,
 			return KnowledgeItem{}, err
 		}
 		item, ok := knowledgeItemByID(doc, itemID)
+		if ok && retiredKnowledgeSource(item.SourceKind) {
+			return KnowledgeItem{}, ErrConflict
+		}
 		if !ok {
 			return KnowledgeItem{}, ErrNotFound
 		}

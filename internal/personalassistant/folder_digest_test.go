@@ -113,7 +113,6 @@ func (f *folderDigestFixture) buildService() *FolderDigestService {
 			f.ids++
 			return fmt.Sprintf("offer-%d", f.ids)
 		},
-		Tidier: &fakeFolderTidier{},
 	})
 }
 
@@ -837,25 +836,19 @@ func TestFolderDigest_YesChoicesAndReplay(t *testing.T) {
 	if _, err := f.service.Decide(ctx, "local", offer.ID, FolderDecisionInput{Decision: FolderDecisionYes, RequestID: "req-yes"}); !errors.Is(err, ErrFolderOfferChoice) {
 		t.Fatalf("mixed yes without a choice err=%v", err)
 	}
-	yes, err := f.service.Decide(ctx, "local", offer.ID, FolderDecisionInput{Decision: FolderDecisionYes, Choice: FolderChoiceTidy, RequestID: "req-yes"})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := f.service.Decide(ctx, "local", offer.ID, FolderDecisionInput{Decision: FolderDecisionYes, Choice: FolderChoiceTidy, RequestID: "req-yes"}); !errors.Is(err, ErrFolderOfferChoice) {
+		t.Fatalf("accepted stale choice: %v", err)
 	}
-	// A tidy runs in the same request, so the offer comes back resolved.
-	if yes.Status != FolderOfferResolved || yes.Choice != FolderChoiceTidy || !yes.Subject.IsRoot || yes.Subject.Name != "Documents" || yes.Outcome == nil || yes.Outcome.Kind != FolderChoiceTidy || yes.Outcome.WorkspaceID == "" {
-		t.Fatalf("yes=%+v", yes)
-	}
-	doc, _ := f.store.Read(ctx, "local")
-	stored := doc.Offer(offer.ID)
-	if len(stored.Queue) != 3 || stored.Queue[0].Name != "Thesis" || stored.Queue[0].Kind != FolderChoiceProject {
-		t.Fatalf("queue after tidy choice=%+v", stored.Queue)
+	yes, err := f.service.Decide(ctx, "local", offer.ID, FolderDecisionInput{Decision: FolderDecisionYes, Choice: FolderChoiceProject, RequestID: "req-yes"})
+	if err != nil || yes.Status != FolderOfferAwaitingOutcome {
+		t.Fatalf("yes = %+v, err=%v", yes, err)
 	}
 
 	replay, err := f.service.Decide(ctx, "local", offer.ID, FolderDecisionInput{Decision: FolderDecisionNo, RequestID: "req-yes"})
-	if err != nil || replay.Status != FolderOfferResolved || replay.Decision != FolderDecisionYes {
+	if err != nil || replay.Status != yes.Status || replay.Decision != FolderDecisionYes {
 		t.Fatalf("replay=%+v err=%v", replay, err)
 	}
-	doc, _ = f.store.Read(ctx, "local")
+	doc, _ := f.store.Read(ctx, "local")
 	if len(doc.Decisions) != 1 || len(doc.Receipts) != 1 {
 		t.Fatalf("replay wrote again: %d decisions %d receipts", len(doc.Decisions), len(doc.Receipts))
 	}
@@ -869,7 +862,7 @@ func TestFolderDigest_YesChoicesAndReplay(t *testing.T) {
 		t.Fatalf("missing offer err=%v", err)
 	}
 	path, err := f.service.SubjectPath(ctx, "local", offer.ID)
-	if err != nil || path != filepath.Join(f.home, "Documents") {
+	if err != nil || path != filepath.Join(f.home, "Documents", "Thesis") {
 		t.Fatalf("subject path=%q err=%v", path, err)
 	}
 }
@@ -947,7 +940,7 @@ func TestFolderDigest_RestartKeepsChipAndPickedOffersButRefusesMovedFolders(t *t
 	if err != nil || view.Offer == nil || view.Offer.NeedsPick {
 		t.Fatalf("chip offer after restart=%+v err=%v", view.Offer, err)
 	}
-	if _, err := restarted.Decide(ctx, "local", chipOffer.ID, FolderDecisionInput{Decision: FolderDecisionYes, RequestID: "r"}); err != nil {
+	if _, err := restarted.Decide(ctx, "local", chipOffer.ID, FolderDecisionInput{Decision: FolderDecisionYes, RequestID: "r"}); !errors.Is(err, ErrFolderOutcomeUnavailable) {
 		t.Fatalf("chip yes after restart: %v", err)
 	}
 
@@ -1509,7 +1502,7 @@ func TestFolderDigest_DecideCreatesTheWorkspaceWhenAsked(t *testing.T) {
 	}
 }
 
-func TestFolderDigest_RecentReceiptsIncludeProjectsAndTidyWithinSevenDays(t *testing.T) {
+func TestFolderDigest_RecentReceiptsIncludeProjectsWithinSevenDays(t *testing.T) {
 	f := newFolderDigestFixture(t)
 	ctx := context.Background()
 	f.service.deps.Creator = &fakeFolderCreator{}
@@ -1522,19 +1515,8 @@ func TestFolderDigest_RecentReceiptsIncludeProjectsAndTidyWithinSevenDays(t *tes
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// A second real tidy outcome is resolved through the same service.
-	f.now = f.now.Add(time.Minute)
-	tidy, err := f.service.ScanChip(ctx, "local", "downloads")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.service.Decide(ctx, "local", tidy.ID, FolderDecisionInput{
-		Decision: FolderDecisionYes, Choice: FolderChoiceTidy, RequestID: "tidy-1",
-	}); err != nil {
-		t.Fatal(err)
-	}
 	rows, err := f.service.RecentReceipts(ctx, "local", f.now.Add(-7*24*time.Hour))
-	if err != nil || len(rows) != 2 || rows[0].Outcome.Kind != FolderChoiceTidy || len(rows[1].Outcome.Receipt) != 2 {
+	if err != nil || len(rows) != 1 || len(rows[0].Outcome.Receipt) != 2 {
 		t.Fatalf("recent receipts = %+v, err=%v", rows, err)
 	}
 	rows, err = f.service.RecentReceipts(ctx, "local", f.now.Add(time.Second))
@@ -1574,112 +1556,6 @@ func TestFolderDigest_DecideCreateFailureLeavesTheOfferPending(t *testing.T) {
 	decided, err := f.service.Decide(ctx, "local", offer.ID, FolderDecisionInput{Decision: FolderDecisionYes, Choice: FolderChoiceProject, RequestID: "r3"})
 	if err != nil || decided.Status != FolderOfferAwaitingOutcome || len(creator.requests) != 1 {
 		t.Fatalf("plain yes=%+v err=%v creator calls=%d", decided, err, len(creator.requests))
-	}
-}
-
-// fakeFolderTidier records tidy requests and answers like the host runner:
-// a folder already owned opens the existing workspace, anything else gets a
-// fresh one.
-type fakeFolderTidier struct {
-	owned  map[string]string // path → workspace id already tidying it
-	calls  []FolderTidyRequest
-	fail   error
-	nextID int
-}
-
-func (f *fakeFolderTidier) TidyFolder(_ context.Context, req FolderTidyRequest) (FolderTidyResult, error) {
-	f.calls = append(f.calls, req)
-	if f.fail != nil {
-		return FolderTidyResult{}, f.fail
-	}
-	if id, ok := f.owned[req.Path]; ok {
-		return FolderTidyResult{WorkspaceID: id, Route: "/workspaces/" + id + "?panel=file-janitor", Existing: true, Note: "Another File Janitor already tidies this folder, so I opened it."}, nil
-	}
-	f.nextID++
-	id := fmt.Sprintf("janitor-%d", f.nextID)
-	if f.owned == nil {
-		f.owned = map[string]string{}
-	}
-	f.owned[req.Path] = id
-	return FolderTidyResult{WorkspaceID: id, Route: "/workspaces/" + id + "?panel=file-janitor&batch_id=batch-1", BatchID: "batch-1"}, nil
-}
-
-func TestFolderDigest_TidyRunsTheEngineAndResolvesInOneRequest(t *testing.T) {
-	f := newFolderDigestFixture(t)
-	ctx := context.Background()
-	tidier := &fakeFolderTidier{}
-	f.service.deps.Tidier = tidier
-
-	offer, err := f.service.ScanChip(ctx, "local", "downloads")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := f.service.Decide(ctx, "local", offer.ID, FolderDecisionInput{Decision: FolderDecisionYes, RequestID: "req-tidy"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolved.Status != FolderOfferResolved || resolved.Outcome == nil || resolved.Outcome.Kind != FolderChoiceTidy ||
-		resolved.Outcome.WorkspaceID != "janitor-1" || !strings.Contains(resolved.Outcome.Route, "batch_id=batch-1") {
-		t.Fatalf("resolved=%+v outcome=%+v", resolved, resolved.Outcome)
-	}
-	if len(tidier.calls) != 1 || tidier.calls[0].Path != filepath.Join(f.home, "Downloads") || tidier.calls[0].Name != "Downloads" || tidier.calls[0].RequestID != "req-tidy" {
-		t.Fatalf("tidy calls=%+v", tidier.calls)
-	}
-	// A retried click returns the same workspace without a second setup.
-	replay, err := f.service.Decide(ctx, "local", offer.ID, FolderDecisionInput{Decision: FolderDecisionYes, RequestID: "req-tidy"})
-	if err != nil || replay.Outcome == nil || replay.Outcome.WorkspaceID != "janitor-1" || len(tidier.calls) != 1 {
-		t.Fatalf("replay=%+v err=%v calls=%d", replay, err, len(tidier.calls))
-	}
-
-	// A second tidy on the same folder (a new offer after a rescan of the
-	// same root) opens the existing workspace.
-	f.now = f.now.Add(FolderNextOfferDelay)
-	again, err := f.service.ScanChip(ctx, "local", "downloads")
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := f.service.Decide(ctx, "local", again.ID, FolderDecisionInput{Decision: FolderDecisionYes, RequestID: "req-tidy-2"})
-	if err != nil || second.Outcome == nil || second.Outcome.WorkspaceID != "janitor-1" || second.Outcome.Note == "" {
-		t.Fatalf("second tidy=%+v err=%v", second, err)
-	}
-	if len(tidier.calls) != 2 {
-		t.Fatalf("calls=%d", len(tidier.calls))
-	}
-}
-
-func TestFolderDigest_TidyFailureLeavesTheOfferPending(t *testing.T) {
-	f := newFolderDigestFixture(t)
-	ctx := context.Background()
-	tidier := &fakeFolderTidier{fail: ErrFolderOutcomeUnavailable}
-	f.service.deps.Tidier = tidier
-	offer, err := f.service.ScanChip(ctx, "local", "downloads")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.service.Decide(ctx, "local", offer.ID, FolderDecisionInput{Decision: FolderDecisionYes, RequestID: "req"}); !errors.Is(err, ErrFolderOutcomeUnavailable) {
-		t.Fatalf("err=%v", err)
-	}
-	view, _ := f.service.Current(ctx, "local")
-	if view.Offer == nil || view.Offer.ID != offer.ID || view.Offer.Status != FolderOfferPending {
-		t.Fatalf("offer after failed tidy=%+v", view.Offer)
-	}
-	// The mixed offer's tidy branch sends the named project back to the queue.
-	tidier.fail = nil
-	mixed, err := f.service.ScanChip(ctx, "local", "documents")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := f.service.Decide(ctx, "local", mixed.ID, FolderDecisionInput{Decision: FolderDecisionYes, Choice: FolderChoiceTidy, RequestID: "req-mixed"})
-	if err != nil || resolved.Status != FolderOfferResolved || !resolved.Subject.IsRoot || resolved.Outcome.Kind != FolderChoiceTidy {
-		t.Fatalf("mixed tidy=%+v err=%v", resolved, err)
-	}
-	if tidier.calls[len(tidier.calls)-1].Path != filepath.Join(f.home, "Documents") {
-		t.Fatalf("mixed tidy path=%s", tidier.calls[len(tidier.calls)-1].Path)
-	}
-	f.now = f.now.Add(FolderNextOfferDelay)
-	next, _ := f.service.Current(ctx, "local")
-	if next.Offer == nil || next.Offer.Subject.Name != "Thesis" || next.Offer.Verdict != "project" {
-		t.Fatalf("next offer after tidy=%+v", next.Offer)
 	}
 }
 

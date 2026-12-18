@@ -91,12 +91,7 @@ func ownedWorkspace(id, owner string) *workspace.Workspace {
 
 func newTestHandler(t *testing.T, store *memStore, provider stubUserProvider) (*Handler, *workspacecapability.Service) {
 	t.Helper()
-	// Exercise the generic installer with the pre-retirement fixture. The
-	// shipped management-only policy is tested against the real registry.
 	defs := workspacecapability.BuiltinDefinitions()
-	for i := range defs {
-		defs[i].ManagementOnly = false
-	}
 	registry, err := workspacecapability.NewRegistry(defs...)
 	if err != nil {
 		t.Fatalf("NewBuiltinRegistry: %v", err)
@@ -120,7 +115,10 @@ func do(t *testing.T, mux *http.ServeMux, method, path, body string) *httptest.R
 	} else {
 		reader = strings.NewReader(body)
 	}
-	req := httptest.NewRequest(method, path, reader)
+	req := httptest.NewRequest(method, "http://localhost:8765"+path, reader)
+	req.RemoteAddr = "127.0.0.1:8765"
+	req.Header.Set("Origin", "http://localhost:8765")
+	req.Header.Set("X-Ori-Backup-Action", "user-control")
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -184,7 +182,7 @@ func TestListCapabilities_ReturnsCatalogForOwnedWorkspace(t *testing.T) {
 		for _, itemRaw := range capabilities {
 			item := itemRaw.(map[string]any)
 			definition := item["definition"].(map[string]any)
-			if definition["id"] == workspace.CapabilityFileJanitor {
+			if definition["id"] == workspace.CapabilityBackupRecovery {
 				return item
 			}
 		}
@@ -194,13 +192,13 @@ func TestListCapabilities_ReturnsCatalogForOwnedWorkspace(t *testing.T) {
 		t.Fatalf("file janitor missing from catalog; got %v", seen)
 	}
 	definition := item["definition"].(map[string]any)
-	if definition["id"] != workspace.CapabilityFileJanitor {
+	if definition["id"] != workspace.CapabilityBackupRecovery {
 		t.Fatalf("unexpected capability id: %v", definition["id"])
 	}
 	// The catalog item must carry the safety copy the user needs before
 	// installing (FR-18).
 	display := definition["display"].(map[string]any)
-	if display["name"] != "Filing" {
+	if display["name"] != "Backup & Recovery" {
 		t.Fatalf("unexpected display name: %v", display["name"])
 	}
 	if highlights, ok := display["highlights"].([]any); !ok || len(highlights) == 0 {
@@ -211,14 +209,14 @@ func TestListCapabilities_ReturnsCatalogForOwnedWorkspace(t *testing.T) {
 func TestInstallCapability_PersistsAndReturnsDerivedStatus(t *testing.T) {
 	store := newMemStore(ownedWorkspace("ws-1", "local"))
 	h, svc := newTestHandler(t, store, stubUserProvider{id: "local"})
-	if err := svc.Registry().BindRuntime(workspace.CapabilityFileJanitor, stubRuntime{
+	if err := svc.Registry().BindRuntime(workspace.CapabilityBackupRecovery, stubRuntime{
 		status: workspacecapability.Status{State: workspacecapability.StatusSetupNeeded, Detail: "Choose a folder"},
 	}); err != nil {
 		t.Fatalf("BindRuntime: %v", err)
 	}
 	mux := newTestMux(t, h)
 
-	rec := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities/file-janitor/install", "")
+	rec := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities/backup-recovery/install", "{}")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -230,10 +228,10 @@ func TestInstallCapability_PersistsAndReturnsDerivedStatus(t *testing.T) {
 
 	// Persisted install metadata (FR-5).
 	record := payload["record"].(map[string]any)
-	if record["id"] != workspace.CapabilityFileJanitor {
+	if record["id"] != workspace.CapabilityBackupRecovery {
 		t.Fatalf("unexpected record id: %v", record["id"])
 	}
-	if record["version"].(float64) != float64(workspacecapability.FileJanitorDefinitionVersion) {
+	if record["version"].(float64) != float64(workspacecapability.BackupRecoveryDefinitionVersion) {
 		t.Fatalf("unexpected record version: %v", record["version"])
 	}
 	if record["source"] != workspace.InstallSourceInPlace {
@@ -253,7 +251,7 @@ func TestInstallCapability_PersistsAndReturnsDerivedStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !stored.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+	if !stored.HasInstalledCapability(workspace.CapabilityBackupRecovery) {
 		t.Fatal("install was not persisted")
 	}
 }
@@ -266,13 +264,13 @@ func TestInstallCapability_IsIdempotentOverHTTP(t *testing.T) {
 	h, _ := newTestHandler(t, store, stubUserProvider{id: "local"})
 	mux := newTestMux(t, h)
 
-	first := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities/file-janitor/install", "")
+	first := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities/backup-recovery/install", "{}")
 	if first.Code != http.StatusOK {
 		t.Fatalf("first install status = %d", first.Code)
 	}
 	firstRecord := decode(t, first)["record"].(map[string]any)
 
-	second := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities/file-janitor/install", `{"source":"blueprint"}`)
+	second := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities/backup-recovery/install", `{"source":"blueprint"}`)
 	if second.Code != http.StatusOK {
 		t.Fatalf("repeat install status = %d, body = %s", second.Code, second.Body.String())
 	}
@@ -305,7 +303,7 @@ func TestEndpoints_RejectWorkspaceOwnedBySomeoneElse(t *testing.T) {
 		path   string
 	}{
 		{"list", http.MethodGet, "/api/workspaces/ws-other/capabilities"},
-		{"install", http.MethodPost, "/api/workspaces/ws-other/capabilities/file-janitor/install"},
+		{"install", http.MethodPost, "/api/workspaces/ws-other/capabilities/backup-recovery/install"},
 	}
 
 	for _, tc := range tests {
@@ -333,7 +331,7 @@ func TestEndpoints_RejectUnknownWorkspace(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/workspaces/ws-missing/capabilities",
-		"/api/workspaces/ws-missing/capabilities/file-janitor/install",
+		"/api/workspaces/ws-missing/capabilities/backup-recovery/install",
 	} {
 		method := http.MethodGet
 		if strings.HasSuffix(path, "/install") {
@@ -365,7 +363,7 @@ func TestInstallCapability_RejectsUnknownCapabilityID(t *testing.T) {
 	h, _ := newTestHandler(t, store, stubUserProvider{id: "local"})
 	mux := newTestMux(t, h)
 
-	for _, id := range []string{"made-up", "..%2Fetc%2Fpasswd", "file-janitor-evil"} {
+	for _, id := range []string{"made-up", "..%2Fetc%2Fpasswd", "backup-recovery-evil"} {
 		rec := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities/"+id+"/install", "")
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("capability %q: status = %d, want 404 (body %s)", id, rec.Code, rec.Body.String())
@@ -388,7 +386,7 @@ func TestEndpoints_RejectWrongMethod(t *testing.T) {
 	if rec := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities", ""); rec.Code == http.StatusOK {
 		t.Fatal("POST to the catalog endpoint should not succeed")
 	}
-	if rec := do(t, mux, http.MethodGet, "/api/workspaces/ws-1/capabilities/file-janitor/install", ""); rec.Code == http.StatusOK {
+	if rec := do(t, mux, http.MethodGet, "/api/workspaces/ws-1/capabilities/backup-recovery/install", "{}"); rec.Code == http.StatusOK {
 		t.Fatal("GET to the install endpoint should not succeed")
 	}
 
@@ -410,7 +408,7 @@ func TestHandler_UnavailableServiceDoesNotPanic(t *testing.T) {
 		path   string
 	}{
 		{http.MethodGet, "/api/workspaces/ws-1/capabilities"},
-		{http.MethodPost, "/api/workspaces/ws-1/capabilities/file-janitor/install"},
+		{http.MethodPost, "/api/workspaces/ws-1/capabilities/backup-recovery/install"},
 	} {
 		rec := do(t, mux, tc.method, tc.path, "")
 		if rec.Code != http.StatusServiceUnavailable {
@@ -422,7 +420,7 @@ func TestHandler_UnavailableServiceDoesNotPanic(t *testing.T) {
 func TestListCapabilities_ReportsInstalledRecordAndStatus(t *testing.T) {
 	store := newMemStore(ownedWorkspace("ws-1", "local"))
 	h, svc := newTestHandler(t, store, stubUserProvider{id: "local"})
-	if err := svc.Registry().BindRuntime(workspace.CapabilityFileJanitor, stubRuntime{
+	if err := svc.Registry().BindRuntime(workspace.CapabilityBackupRecovery, stubRuntime{
 		status: workspacecapability.Status{
 			State:             workspacecapability.StatusReviewReady,
 			Detail:            "12 ready for review",
@@ -435,7 +433,7 @@ func TestListCapabilities_ReportsInstalledRecordAndStatus(t *testing.T) {
 	}
 	mux := newTestMux(t, h)
 
-	if rec := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities/file-janitor/install", ""); rec.Code != http.StatusOK {
+	if rec := do(t, mux, http.MethodPost, "/api/workspaces/ws-1/capabilities/backup-recovery/install", "{}"); rec.Code != http.StatusOK {
 		t.Fatalf("install status = %d", rec.Code)
 	}
 

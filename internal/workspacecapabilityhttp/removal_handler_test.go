@@ -10,12 +10,12 @@ import (
 )
 
 // installedHandler returns a handler over a workspace that already has File
-// Janitor installed, plus a second workspace owned by somebody else.
+// Library installed, plus a second workspace owned by somebody else.
 func installedHandler(t *testing.T) (*Handler, *memStore) {
 	t.Helper()
 	mine := ownedWorkspace("ws-1", userprofile.LocalUserID)
 	if _, err := mine.AddInstalledCapability(workspace.InstalledCapability{
-		ID:      workspace.CapabilityFileJanitor,
+		ID:      workspace.CapabilitySampleLibrary,
 		Version: 1,
 		Source:  workspace.InstallSourceInPlace,
 	}); err != nil {
@@ -43,7 +43,7 @@ func TestRemovalSummary_ChangesNothing(t *testing.T) {
 	h, store := installedHandler(t)
 
 	rec, body := serve(t, h, http.MethodGet,
-		"/api/workspaces/ws-1/capabilities/file-janitor/removal", "")
+		"/api/workspaces/ws-1/capabilities/sample-library/removal", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -59,7 +59,7 @@ func TestRemovalSummary_ChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !ws.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+	if !ws.HasInstalledCapability(workspace.CapabilitySampleLibrary) {
 		t.Fatal("asking what removal would do must not remove anything")
 	}
 }
@@ -68,7 +68,7 @@ func TestRemoveCapability_RemovesAndReportsIt(t *testing.T) {
 	h, store := installedHandler(t)
 
 	rec, body := serve(t, h, http.MethodDelete,
-		"/api/workspaces/ws-1/capabilities/file-janitor", "")
+		"/api/workspaces/ws-1/capabilities/sample-library", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -80,7 +80,7 @@ func TestRemoveCapability_RemovesAndReportsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if ws.HasInstalledCapability(workspace.CapabilityFileJanitor) {
+	if ws.HasInstalledCapability(workspace.CapabilitySampleLibrary) {
 		t.Fatal("the capability is still installed")
 	}
 }
@@ -91,31 +91,16 @@ func TestRemoveCapability_IsIdempotentOverHTTP(t *testing.T) {
 	h, _ := installedHandler(t)
 
 	if rec, _ := serve(t, h, http.MethodDelete,
-		"/api/workspaces/ws-1/capabilities/file-janitor", ""); rec.Code != http.StatusOK {
+		"/api/workspaces/ws-1/capabilities/sample-library", ""); rec.Code != http.StatusOK {
 		t.Fatalf("first removal: %s", rec.Body.String())
 	}
 	rec, body := serve(t, h, http.MethodDelete,
-		"/api/workspaces/ws-1/capabilities/file-janitor", "")
+		"/api/workspaces/ws-1/capabilities/sample-library", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 for a repeated removal", rec.Code)
 	}
 	if body["already_removed"] != true {
 		t.Errorf("already_removed = %v, want true", body["already_removed"])
-	}
-}
-
-// The companion decision is explicit and defaults to off: uninstalling a
-// capability is not consent to delete an agent (FR-27).
-func TestRemoveCapability_DefaultsToKeepingTheCompanion(t *testing.T) {
-	h, _ := installedHandler(t)
-
-	rec, body := serve(t, h, http.MethodDelete,
-		"/api/workspaces/ws-1/capabilities/file-janitor", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
-	}
-	if body["companion_removed"] != false {
-		t.Errorf("companion_removed = %v, want false when nothing asked for it", body["companion_removed"])
 	}
 }
 
@@ -129,8 +114,8 @@ func TestRemoveCapability_RefusesAnotherUsersWorkspace(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodDelete, "/api/workspaces/ws-other/capabilities/file-janitor"},
-		{http.MethodGet, "/api/workspaces/ws-other/capabilities/file-janitor/removal"},
+		{http.MethodDelete, "/api/workspaces/ws-other/capabilities/sample-library"},
+		{http.MethodGet, "/api/workspaces/ws-other/capabilities/sample-library/removal"},
 	} {
 		rec, _ := serve(t, h, target.method, target.path, "")
 		if rec.Code != http.StatusNotFound {

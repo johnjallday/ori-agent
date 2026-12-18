@@ -6,11 +6,8 @@ import (
 	"time"
 )
 
-// CapabilityFileJanitor is the stable built-in Workspace Capability identifier
-// for File Janitor (PRD FR-1). It lives in this package rather than the
-// capability registry so workspace-level code (persistence, migration, station
-// derivation) can reference the ID without importing the registry — and so the
-// registry may import this package instead of the other way around.
+// Known persisted IDs. CapabilityFileJanitor identifies historical ownership
+// and rejected manifests only; there is no corresponding catalog entry.
 const (
 	CapabilityFileJanitor    = "file-janitor"
 	CapabilitySampleLibrary  = "sample-library"

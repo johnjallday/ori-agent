@@ -108,10 +108,10 @@ test('arrival consumes once, preserves mode/hash/history and passes exact identi
   assert.equal(f.opened.length, 1);
 });
 
-test('Review arrival opens only current Review, never the message drawer', async t => {
+test('Retired review arrival opens nothing', async t => {
   const f = setup(t, reviewQuery);
   await f.command.consumeUpdateArrival();
-  assert.deepEqual(f.opened, ['review']);
+  assert.deepEqual(f.opened, []);
   assert.equal(f.reads(), 1);
 });
 

@@ -989,10 +989,6 @@ func (s folderAgentSetups) run(ctx context.Context, rec folderagent.Record, plan
 			}
 			update(append([]personalassistant.FolderPlanLine(nil), lines...))
 			continue
-		case folderlook.KindFileCurator:
-			// A recommendation on a hire plan cannot build. Only the separate reviewed station press installs, associates the lead, grants the folder or scans.
-			set(folderagent.FolderPlanFilingAdvice, personalassistant.FolderLineDone, "")
-			continue
 		case folderlook.KindIntegration:
 		default:
 			return stop(personalassistant.FolderPlanWorkspace, personalassistant.FolderStopPlanChanged, errors.New("candidate kind not runnable: "+candidate.Kind))

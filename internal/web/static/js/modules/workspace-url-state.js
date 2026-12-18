@@ -63,9 +63,6 @@ function validMode(mode) {
 // with a confusing "some link details were out of date" toast and no settings
 // in sight.
 const VALID_PANELS = new Set(['tasks', 'backlog', 'settings']);
-// Panels a capability console owns on the same page: File Janitor's console
-// (`?panel=file-janitor`, its History deep link from Today) and Calendar Ops'
-// (`?panel=calendar`), and Backup & Recovery (`?panel=backup-recovery`).
 // Those consoles capture their own query before async initialization. They are
 // not this page's drawers, so they are neither applied nor reported as stale.
 // The same holds for Calendar Ops' meeting deep link from Today and the Daily
@@ -76,13 +73,7 @@ const VALID_PANELS = new Set(['tasks', 'backlog', 'settings']);
 // entry agent and removes the param itself once it has opened. `?panel=songs`
 // (with optional `song` and `tab`) is a Home's Songs dialog (home-songs.js),
 // which also removes its params once it has opened.
-const CONSOLE_PANELS = new Set([
-  'file-janitor',
-  'calendar',
-  'backup-recovery',
-  'assistant',
-  'songs'
-]);
+const CONSOLE_PANELS = new Set(['calendar', 'backup-recovery', 'assistant', 'songs']);
 
 /** Parse a query string (with or without a leading `?`) into raw URL state. */
 export function parseWorkspaceURLState(search) {

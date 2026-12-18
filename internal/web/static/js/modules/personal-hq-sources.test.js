@@ -65,19 +65,6 @@ test('saved observation displays only its actual saved date and never claims a s
 });
 
 test('healthy-empty and revoked are not conflated with supported source patterns', () => {
-  assert.match(
-    sourceCardSummary('file_janitor', { status: 'healthy_empty' }),
-    /no currently supported/
-  );
-  assert.match(
-    sourceCardSummary('file_janitor', { status: 'not_configured' }),
-    /No eligible built-in/
-  );
-  assert.match(sourceCardSummary('file_janitor', { status: 'revoked' }), /missing or revoked/);
-  assert.match(
-    sourceCardSummary('file_janitor', { status: 'unavailable' }),
-    /could not be verified/
-  );
   assert.match(sourceCardSummary('email', { status: 'available' }), /not enabled here/);
   assert.match(sourceCardSummary('calendar', { status: 'not_configured' }), /not enabled here/);
 });
