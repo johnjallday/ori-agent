@@ -3,6 +3,7 @@ import { lstatSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { basename, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openSongsList } from './helpers/music-home-songs';
+import { music016StudioQuestions } from './helpers/reviewed-folder-packages';
 import { confirmCreatorFinalAction } from './helpers/confirm-reviewed-creation';
 
 // Opt-in, disposable local servers only. Stage Music and its project plugin,
@@ -150,7 +151,11 @@ test('Music Manager: studio setup, review and session suggestion', async ({
       : 'Self-guided studio setup'
   );
   // The pinned package supplies all prompts together. Older Bases keep Ori's wording.
-  const questions = (await get(api)).studio_questions ?? {
+  const pinned = (await get(api)).studio_questions;
+  if (program.provider_upgrade.installed_version === '0.16.0') {
+    expect(pinned).toEqual(music016StudioQuestions);
+  }
+  const questions = pinned ?? {
     main_daw: 'What’s your main DAW?',
     other_daws: 'Do you use any other DAWs?',
     templates: 'Do you use project templates?',

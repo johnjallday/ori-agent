@@ -11,6 +11,23 @@ export const reviewedFolderSources = {
     'https://github.com/johnjallday/reaper-plugin#sha=827c472ffa1c12df9c6389247cd39dab888350f7'
 };
 
+// Independent expectation from the published v0.16.0 manifest, not Ori's profile response.
+export const music016StudioQuestions = {
+  main_daw: 'What’s your main DAW for making music?',
+  other_daws: 'Which other DAWs do you use, if any?',
+  templates: 'Do you start songs from project templates?',
+  template_picks: 'Which templates do you use, and what do you use each one for?',
+  template_answers: {
+    uses_templates: 'Yes, I start from templates',
+    wants_to_try_templates: 'Not yet, but I’d like to try them',
+    scratch: 'No, I start songs from scratch'
+  },
+  resources: 'What do you reach for when you’re making music?',
+  workflow: 'How do you usually start a song?',
+  goal: 'What would you like to achieve in the studio?',
+  review: 'Does this match how you make music?'
+};
+
 export async function stageReviewedFolderPackages(request: APIRequestContext) {
   for (const source of Object.values(reviewedFolderSources)) {
     const preview = await request.post('/api/plugins/install', { data: { source } });

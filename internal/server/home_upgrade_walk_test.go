@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/integrationrelease"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 )
@@ -45,6 +46,41 @@ func steppingReleases(t *testing.T) (*homeReleases, *reviewedIntegrationUpdates,
 	installed := plugin.InstalledPlugin{Name: provider.PluginID, Version: "0.11.0", Format: provider.SourceFormat,
 		Source: provider.ReleaseEntry().PinnedSource(strings.Repeat("f", 40))}
 	return releases, updates, installed, renameSource
+}
+
+// Use the actual Music registry and fallback sources. Only the release reads
+// and the Base's acceptance decision are simulated. The Songs dashboard change
+// and the Base rename cannot share a review, even after the floor moves again.
+func TestHomeUpgradeKeepsMusicDashboardAndRenameReachable(t *testing.T) {
+	releases := newHomeReleases(t, musicFloor)
+	provider := releases.provider
+	entry := provider.ReleaseEntry()
+	releases.candidates[0] = integrationrelease.Floor(entry)
+	releases.versions = map[string]string{entry.FallbackSource(): musicFloor}
+	releases.features = make(map[string][]string)
+	for _, floor := range provider.EarlierFloors {
+		source := entry.PinnedSource(floor.FallbackCommit)
+		releases.versions[source] = floor.Version
+		releases.features[source] = floor.RequiredHostFeatures
+	}
+	updates := releases.updates()
+	installed := plugin.InstalledPlugin{Name: provider.PluginID, Version: "0.10.0", Format: provider.SourceFormat,
+		Source: entry.PinnedSource("bd3d4362bcf356397c1df6aea601c5366a930863")}
+	for _, want := range []string{"0.11.0", "0.12.0", musicFloor} {
+		var accepted string
+		reviewed, taken, err := updates.homeUpgradeRelease(t.Context(), installed,
+			func(source string, _ plugin.SourceFormat) (bool, error) {
+				if releases.versions[source] != want {
+					return false, nil
+				}
+				accepted = source
+				return true, nil
+			})
+		if err != nil || !reviewed || !taken {
+			t.Fatalf("%s cannot reach %s: reviewed=%v taken=%v err=%v", installed.Version, want, reviewed, taken, err)
+		}
+		installed.Version, installed.Source = want, accepted
+	}
 }
 
 func TestHomeUpgradeStepsThroughAnEarlierFloor(t *testing.T) {

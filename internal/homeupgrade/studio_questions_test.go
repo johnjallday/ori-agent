@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
@@ -15,9 +16,17 @@ func TestStudioQuestionsUpgradePreservesProfileAndRequiresReview(t *testing.T) {
 	for _, scenario := range []string{"add", "missing flag", "flag only", "changed row", "invalid copy", "replacement", "removal"} {
 		t.Run(scenario, func(t *testing.T) {
 			h := harnessWithProfile(t, testdb.OpenWithCleanup(t), studioProfile())
+			at := time.Unix(1700000000, 0).UTC()
 			stored := &workspace.HomeProfile{
 				SchemaVersion: 1, Revision: 3,
-				DeclaredBy:  workspace.HomeProfileDeclaredBy{PluginID: testPlugin, Version: "0.1.0", Title: "Your studio"},
+				DeclaredBy: workspace.HomeProfileDeclaredBy{PluginID: testPlugin, Version: "0.1.0", Title: "Your studio"},
+				DetectedAt: &at,
+				Apps:       []workspace.HomeProfileApp{{ID: "reaper", Name: "REAPER", Detected: true, DetectedAt: &at}},
+				Templates: &workspace.HomeProfileTemplates{
+					Consent: &workspace.HomeProfileTemplatesConsent{GrantedAt: at, Source: workspace.HomeProfileTemplatesHomeReview},
+					AppID:   "reaper", ReadAt: &at,
+					Items: []workspace.HomeProfileTemplate{{Name: "Band", Kind: workspace.HomeProfileTemplateProject, File: "Band.RPP"}},
+				},
 				StudioDraft: &workspace.StudioDraft{DAWs: &workspace.StudioDAWs{Primary: "reaper", Apps: []string{"reaper"}, PendingOthers: true}},
 			}
 			if err := stored.Validate(); err != nil {
@@ -63,7 +72,7 @@ func TestStudioQuestionsUpgradePreservesProfileAndRequiresReview(t *testing.T) {
 			}
 			review, err := h.service.Review(t.Context(), "local", testPlugin)
 			if *h.homeState(t).HomeProvider != h.from || !reflect.DeepEqual(h.homeState(t).GetHomeProfile(), stored) {
-				t.Fatal("review changed pin or draft")
+				t.Fatal("review changed pin, template consent, listing or draft")
 			}
 			if scenario != "add" {
 				if !errors.Is(err, ErrNotGuidanceOnly) {

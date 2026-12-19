@@ -1,10 +1,11 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
-  readdirSync,
-  rmSync,
+  renameSync,
   writeFileSync,
   realpathSync
 } from 'node:fs';
@@ -63,13 +64,22 @@ function managerPrompt(root: string): string {
   return homeDeclaration(root).roles[0].system_prompt;
 }
 
-// A developer replaces the local package with a newer export in place: the
-// installed plugin's recorded source now holds the newer release.
+function checkedSandbox() {
+  const root = realpathSync(process.env.ORI_MUSIC_HOME_SANDBOX!);
+  expect(dirname(root)).toBe(realpathSync(tmpdir()));
+  expect(realpathSync(PLUGIN_PATH)).toBe(join(root, 'plugin-source', PLUGIN));
+  expect(realpathSync(UPGRADE_PATH)).toBe(join(root, 'evidence', 'upgrade-candidate'));
+  expect(existsSync(join(PLUGIN_PATH, '.git'))).toBe(false);
+  return root;
+}
+
+// Replace only the disposable export, retaining its original contents for inspection.
 function swapInstalledExport() {
-  for (const entry of readdirSync(PLUGIN_PATH)) {
-    rmSync(join(PLUGIN_PATH, entry), { recursive: true, force: true });
-  }
-  cpSync(UPGRADE_PATH, PLUGIN_PATH, { recursive: true });
+  const root = checkedSandbox();
+  const installed = join(root, 'plugin-source', PLUGIN);
+  const backup = mkdtempSync(join(root, 'before-upgrade-'));
+  renameSync(installed, join(backup, PLUGIN));
+  cpSync(UPGRADE_PATH, installed, { recursive: true, force: false, errorOnExist: true });
 }
 
 async function installedVersion(request: APIRequestContext): Promise<string> {
@@ -82,6 +92,7 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   page,
   request
 }) => {
+  checkedSandbox();
   expect(VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   expect(UPGRADE_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   expect(UPGRADE_VERSION).not.toBe(VERSION);
@@ -706,9 +717,7 @@ async function populateStudio(request: APIRequestContext, url: string) {
 // Put real saved records behind the old pin through the same owner, folder,
 // library and field reviews as a person adding a folder to an existing Base.
 async function populateForExperience(request: APIRequestContext, id: string) {
-  const root = realpathSync(process.env.ORI_MUSIC_HOME_SANDBOX!);
-  expect(dirname(root)).toBe(realpathSync(tmpdir()));
-  expect(realpathSync(PLUGIN_PATH)).toBe(join(root, 'plugin-source', PLUGIN));
+  const root = checkedSandbox();
   for (let i = 1; i <= 5; i++) {
     const dir = join(root, 'Documents', 'Mix-' + i);
     mkdirSync(dir, { recursive: true, mode: 0o750 });
