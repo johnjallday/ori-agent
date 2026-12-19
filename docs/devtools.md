@@ -500,6 +500,46 @@ more word:
 
 A companion without this step finishes `wt done` as before and asks no builder.
 
+A map can land on its own branch. The line ``Lands on: `epic/<name>` ``, on a
+line of its own before the first PR section and naming the map's own name, marks
+it. Its PRs are then cut from `epic/<name>` and opened into it. `wt pr` arms
+GitHub's auto-merge on each one as a squash, and `wt map go` arms it on the PR
+that takes `dev` into the epic as a merge commit. Each is armed only when
+GitHub's rules for the epic require checks: `rules/branches/epic/<name>` lists
+a `required_status_checks` rule from an `active` ruleset. The ruleset is a
+person's to import, from `docs/epic-ruleset.json` (GitHub: Settings → Rules →
+Rulesets → Import a ruleset). It covers `refs/heads/epic/**`, has no bypass,
+and requires the five checks `dev` requires: `Lint`, `Frontend Lint`,
+`Build (macos-latest, go.mod)`, `Unit Tests (macos-latest, go.mod)` and
+`Unit Tests (ubuntu-latest, go.mod)`. The tool arms on any one required check,
+so a ruleset made by hand must require all five. The tool arms auto-merge
+through the GraphQL mutation and never through `gh pr merge`, which merges at
+once when GitHub could merge the PR now.
+
+For a marked map, `wt map go <name>` stays in the foreground until one PR from
+the epic into `dev` is open. Nothing arms that PR, and a person merges it. A
+map without the line reads and runs as before. Ori owns three more things here:
+
+- the mark, and the marked map in the skill, byte for byte the same as
+  `internal/workspaceplan/testdata/devtools-pr-map-epic.md`, the map
+  `reading-list`;
+- the heading `Map checks failed`, which the prompt names when a PR's required
+  checks fail again after the one rerun. It is read from the builder's own
+  worktree, as `Map catch-up` is;
+- the rule that auto-merge is armed only on PRs into a marked map's epic, by
+  `wt pr` and by `wt map go` on the PR that takes in `dev`.
+  `TestAutoMergeIsArmedOnlyOnPRsIntoAMarkedEpic` counts every mention of
+  auto-merge in any spelling and every word that arms something, and allows
+  `--auto` nowhere and `gh pr merge` only where it is forbidden;
+- the ruleset in `docs/epic-ruleset.json`, which the companion's line names
+  when the rule is missing.
+
+A companion that predates the mark reads a marked map as a map into `dev`.
+A `dev` that predates these rules sends a builder behind a merge to merge
+`origin/dev`, not the epic, and the epic is cut from that `dev`. So mark a real
+map only once `dev` holds these rules and the companion that reads the mark is
+selected: after this change merges and its companion is promoted.
+
 Optional paired validation compares fixture bytes/hashes between exact candidate
 paths, and requires each named producer and consumer test to have run. It fails
 against a companion that carries no copy of the PR map or of the stopped

@@ -1,0 +1,28 @@
+{
+  "name": "epic branches wait for green checks",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/heads/epic/**"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "do_not_enforce_on_create": true,
+        "required_status_checks": [
+          { "context": "Lint", "integration_id": 15368 },
+          { "context": "Frontend Lint", "integration_id": 15368 },
+          { "context": "Build (macos-latest, go.mod)", "integration_id": 15368 },
+          { "context": "Unit Tests (macos-latest, go.mod)", "integration_id": 15368 },
+          { "context": "Unit Tests (ubuntu-latest, go.mod)", "integration_id": 15368 }
+        ]
+      }
+    }
+  ]
+}

@@ -52,6 +52,63 @@ paired_test "$ori" ./internal/workspaceplan TestMapCatchUpIsAHeadingTheCompanion
 paired_test "$ori" ./internal/workspaceplan TestMapCatchUpMergesDevInAndStopsForAPerson
 paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestMapCatchUpPromptNamesOriMapCatchUp
 printf 'PASS: paired map catch-up heading, its rules, and the catch-up prompt\n'
+# A map marked to land on its own branch: the same bytes on both sides, the
+# mark read only when it is exactly the mark, its planner reading the epic's
+# checkout, auto-merge armed only when GitHub makes the PR wait for its checks,
+# and a whole run by hand to one final PR into dev.
+cmp "$ori/internal/workspaceplan/testdata/devtools-pr-map-epic.md" \
+    "$devtools/tools/herdr-devflow/internal/prmap/testdata/devtools-pr-map-epic.md"
+paired_test "$ori" ./internal/workspaceplan TestEpicPRMapExampleInTheSkillIsTheDevtoolsFixture
+paired_test "$ori" ./internal/workspaceplan TestEpicPRMapFixtureMarksItsOwnBranch
+paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriEpicPRMapFixtureLandsOnItsOwnBranch
+paired_test "$ori" ./internal/workspaceplan TestPRMapRulesSayHowAMapLandsOnItsOwnBranch
+paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestTheMarkIsReadOnlyWhenItIsExactlyTheMark
+paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestEpicMapPlannerReadsTheEpicsCheckout
+paired_test "$ori" ./internal/workspaceplan TestAutoMergeIsArmedOnlyOnPRsIntoAMarkedEpic
+paired_test "$ori" ./internal/workspaceplan TestEpicRulesetRequiresTheChecksDevRequires
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestEpicPRIsArmedOnlyWhenGitHubMakesItWaitForItsChecks
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestEpicMapLandsByHandAndOpensOneFinalPR
+paired_test "$devtools" ./tools/herdr-devflow/internal/worktree TestRecordedBaseGoesWithItsBranch
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestEpicDeletedWhileAPlannerWorksIsToldApartAtTheStart
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeLeftoversAreFinishedAndAPersonsIntakeIsLeftAlone
+printf 'PASS: paired marked map bytes, the mark, the epic planner, arming, and the run by hand\n'
+# A marked map keeps going to its final PR while the command runs. A builder
+# whose PR failed its checks twice is sent to a section of Ori's skill by its
+# heading, looked for in the builder's own worktree as Map catch-up is.
+paired_test "$ori" ./internal/workspaceplan TestMapChecksFailedIsAHeadingTheCompanionFinds
+paired_test "$ori" ./internal/workspaceplan TestMapChecksFailedFixesInsideThePRAndNeverWeakensACheck
+paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestMapChecksFailedPromptNamesOriMapChecksFailed
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestMarkedMapKeepsGoingToOneFinalPR
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingWaitsForAPersonWhereOnlyAPersonCanMoveIt
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingNamesAConflictWithTheEpicForAPerson
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingNamesAnIntakeThatConflicts
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestKeepGoingFinishesAPRThatMergedWhileItWasNotRunning
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestWtDoneFromMapRunsInItsOwnShell
+# One rerun and one ask for each head commit, written down first and never
+# repeated; the yes covers only what it showed; intakes follow merges.
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRerunWaitsUntilEveryRunHoldingAFailedCheckHasFinished
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestUnconfirmedRerunIsJudgedFromItsRecord
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestAskWhoseSendIsNotConfirmedIsNeverSentAgain
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestHeadThatMovedBackIsNeitherRerunNorAskedAgain
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheYesCoversOnlyThePRsItsPreviewShowed
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestIntakeFollowsMergesIntoTheEpicNotDevsMoves
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestPlannerIsLaunchedOnceForEachPRInEachRun
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheStepAfterWtDoneMakesOnePassForAMarkedMap
+# A merge owes an intake until one opens, so the final PR never waits forever;
+# the one pass shows only what it does; maps without the mark keep their order.
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestOwedIntakeOpensOnceTheOpenOneMerges
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheStepAfterWtDonePreviewsOnlyWhatItsOnePassDoes
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestTheStepAfterWtDoneKeepsTheOrderOfMapsWithoutTheMark
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRerunOfSeveralRunsIsJudgedRunByRun
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestLaunchThatFailedSaysItCouldNotBeLaunched
+# A rerun that may have run is never undone; an intake pays its debt however
+# its PR was found; previews list only what their run does.
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestOwedIntakeIsCarriedAcrossLooksUntilTheOpenOneMerges
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestOwedIntakeIsPaidByTheIntakeAdoptedAfterALostAnswer
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestLaunchThatFailedOnALaterRunSaysItCouldNotBeLaunched
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestRunThatDoesNotKeepGoingPreviewsNoFinish
+paired_test "$devtools" ./tools/herdr-devflow/internal/app TestFailedLineMatchesTheChecksByName
+printf 'PASS: paired map checks failed heading, its rules and prompt, and the map that keeps going\n'
 if [[ "$fixtures_only" == 0 ]]; then
   (cd "$devtools" && python3 scripts/lifecycle.test.py --ori "$ori")
   printf 'PASS: exact Ori wrappers/adapters + selected companion lifecycle (fake outward effects)\n'

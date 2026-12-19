@@ -50,13 +50,23 @@ write it as `Settle first` or leave it to the builder.
 
 1. Find the PR's entry by its feature, not by its number: the map may have been
    renumbered since the launch. Read it, the rest of the map for what its other
-   PRs own, and the code in `ori-agent-dev` as it is now. The entry says what was
-   agreed; the code says whether it still fits.
+   PRs own, and the code as it is now. The entry says what was agreed; the code
+   says whether it still fits. The code is in `ori-agent-dev`. A map that lands
+   on its own branch is the exception: read the code in the checkout of its
+   epic that your prompt names, which holds the PRs of the map that have
+   merged. Write nothing there.
 2. Write `tasks/tasks-<feature>.md`, under the entry's feature name, by the
    rules of _Part 2: Task list_. **You get** and **In** give the outcomes,
    **Out** the non-goals, and **Check** the acceptance demo. There is no PRD and
    no Issue. Name the configured primary as the `Implementation agent` unless
    the entry names another, and never `worktree-only`. Do not edit the map.
+   In a map that lands on its own branch, the opening paragraph says the PR goes
+   into `epic/<name>`, not `dev`. The merge's checkbox line reads
+   `Merge: GitHub squash-merges the open PR into epic/<name> once its required checks pass`,
+   and the line under it says that `wt map go` finishes it, or a person runs
+   `wt done <feature>`, and that it is not an agent step. Keep "squash-merges"
+   and "open PR" on the checkbox line: those words keep an unattended agent from
+   taking the merge as its own.
 3. A starter with the `ori-devflow: planning-starter` marker is already in that
    file. Keep the marker and the `PR map:` line in every draft you save.
 4. Read the file again right before every save. When it is gone, has no marker,
@@ -131,23 +141,27 @@ All worktree, dependency, permission, and scope restrictions still apply.
 ### Map catch-up
 
 `wt map go <name>`, or the step after `wt done`, sends a builder here with one
-prompt. It does so when another PR of the builder's map has merged into `dev`
-over a file both PRs list in **Touches**, and this PR's branch does not hold
-that merge. The prompt names this heading, your worktree, the map file, your
-feature, and each merged PR with the files you share. It comes once for each
-merge. The tool never merges, pushes or otherwise changes your branch. Git decides
-when you have caught up: `wt map` shows the PR as behind until the merge is in
-your pushed branch once a PR is open, or in your local branch before that.
+prompt. It does so when another PR of the builder's map has merged into the
+map's base over a file both PRs list in **Touches**, and this PR's branch does
+not hold that merge. The base is `dev`, or `epic/<name>` when the map has the
+line ``Lands on: `epic/<name>` `` (_Part 3: PR map_). The prompt names this
+heading, your worktree, the map file, your feature, and each merged PR with the
+files you share. It comes once for each merge. The tool never merges, pushes or
+otherwise changes your branch. Git decides when you have caught up: `wt map`
+shows the PR as behind until the merge is in your pushed branch once a PR is
+open, or in your local branch before that.
 
 Catch up, then go back to what you were doing before the prompt:
 
 1. Start from a clean worktree. If uncommitted work completes a parent group,
    commit it as that group's commit, as usual. Any other uncommitted work is a
    reason to stop.
-2. Run `git fetch origin dev`, then `git merge --no-ff --no-commit origin/dev`.
-   That way nothing is committed, and the branch does not move until you commit.
-   Never rebase, reset or force-push: every commit already on the branch stays
-   as it is.
+2. Run `git fetch origin <base>`, then
+   `git merge --no-ff --no-commit origin/<base>`, with the map's base: `dev`,
+   or `epic/<name>`. That way nothing is committed, and the branch does not move
+   until you commit. Never rebase, reset or force-push: every commit already on
+   the branch stays as it is. Never merge `origin/dev` into a branch of a map
+   that lands on its own branch: the epic takes in `dev` itself.
 3. Resolve each conflict so that both the merged PR's change and your feature
    hold. For what the merged PR meant, read its entry in the map and its diff.
 4. Rerun the checks for the files your branch changes and for every file a
@@ -176,6 +190,49 @@ unpushed. Then say in one sentence, in your reply and in the findings log, what
 a person has to settle. The PR stays behind, so `wt map` keeps showing it, and
 nothing asks you again. Do not edit the map, and do not run `wt map go`,
 `wt start` or `wt done`.
+
+### Map checks failed
+
+`wt map go <name>` sends a builder here with one prompt, only in a map that
+lands on its own branch. It does so when a required check failed on the
+builder's open PR into `epic/<name>`, and either the command reran the failed
+jobs once and they failed again on the same commit, or GitHub would not rerun
+them. The prompt says which, and names this heading, your
+worktree, the map file, your feature, the pull request and the failed checks.
+It comes at most once for each commit at the head of your branch. Auto-merge
+stays armed: when the checks pass on a commit you push, GitHub merges the PR,
+and the map goes on.
+
+Fix it, then go back to what you were doing before the prompt:
+
+1. Start from a clean worktree, as in _Map catch-up_.
+2. Read the failed jobs, for example with `gh run view <run> --log-failed`,
+   and find what failed and why.
+3. Fix it inside the PR's scope, and rerun the checks for the files you
+   changed (_Validation cadence_).
+4. Commit the fix and push it with `git push origin HEAD`, which pushes this
+   branch to its own name only.
+5. Add a findings entry: the failed checks, the cause, the fix, and the checks
+   you ran with their counts.
+
+Never weaken or skip a check to get past it: do not change a workflow, skip or
+delete a test, or loosen an assertion or a time limit. Never rebase, reset or
+force-push. Do not rerun jobs, turn auto-merge on or off, merge, or edit the
+open PR on GitHub: those belong to the command and to a person.
+
+Stop in any of these cases:
+
+- the worktree holds uncommitted work that does not complete a group;
+- the failure lies outside your change, such as a flaky test, a runner that
+  never started, or a failure the epic already had;
+- the fix would change what your feature does, or reach outside the PR's scope;
+- you cannot make the checks pass;
+- the push is refused.
+
+To stop, push nothing, and say in one sentence, in your reply and in the
+findings log, what a person has to settle. The map waits at your PR for a
+person, and nothing asks you again about the same commit. Do not edit the map,
+and do not run `wt map go`, `wt start`, `wt pr` or `wt done`.
 
 ## Part 1: PRD
 
@@ -420,14 +477,17 @@ safely can, and asks the builder of each PR that is behind to catch up
 does. No, or no terminal, changes nothing and prints `wt map go <name>`. After a
 merge finished any other way, `wt map go <name>` does the same by hand. Nothing
 moves a map without one of those commands, and the merge itself stays a
-person's.
+person's. A map that lands on its own branch is the one exception: there GitHub
+merges each PR into the epic, and the command moves the map while it runs
+(below).
 
 `wt map <name>` works out where each PR stands, so never write progress into the
 map. The answer to a planner that stopped is not progress: it belongs in the
 PR's entry.
 
-Every PR in a map is an Ori PR into `dev`. Work that merges in another
-repository gets no section, because its merge would never show. Name it in the
+Every PR in a map is an Ori PR, into `dev` or, in a map that lands on its own
+branch, into that map's epic. Work that merges in another repository gets no
+section, because its merge would never show. Name it in the
 note after **Needs** of the PR that waits for it, and say there when it is done.
 A PR that itself needs work in another repository is planned by hand: a planner
 of `wt map go` stops on it.
@@ -494,7 +554,8 @@ their wording is part of the shape. Keep each on one line, however long:
 - The heading, `## PR <n>. <title>`, with each number used once. Number the PRs
   in the order they should land. A near miss such as `## PR 2: <title>` is
   refused. Sections with any other heading, and prose outside the PR sections,
-  are for people and are not read.
+  are for people and are not read, except a line that starts like the mark of a
+  map that lands on its own branch (below).
 - `Feature: ` and the slug in backticks, directly under the heading with nothing
   after it, and unique in the map. It is the name the PR is later planned,
   started and opened under, and the only thing that ties the PR to its progress,
@@ -528,6 +589,77 @@ even when the higher one already has a task list.
 and never takes up a feature again whose planning file and branch are both gone.
 To have such a PR done again, give it a new `Feature: ` name in the map. A
 stopped PR keeps its name: remove the `Stopped: ` line, not the file.
+
+A map can land on its own branch. Use it for work a person wants to review as
+one. GitHub merges the map's PRs into the epic, and a person merges the epic
+into `dev`. Mark the map with the line ``Lands on: `epic/<name>` `` on a line of
+its own, before the first PR section, where `<name>` is the map's own name, as
+in `tasks/map-<name>.md`. `wt map` reads that line too: a near miss, or another
+name, refuses the map. It reads every line of the map that starts with
+`Lands on`, in any case, even after list, quote, heading, emphasis or code
+marks, so begin no other line with those words. A map without such a line lands on `dev`, and
+nothing above changes for it. Mark a map before any of its PRs starts: `wt map` refuses a
+marked map with a PR that is open into `dev` or has merged there, and names that
+PR. This example is the map `reading-list` and the fixture
+both repositories test against
+(`internal/workspaceplan/testdata/devtools-pr-map-epic.md`), so change the two
+together:
+
+```markdown
+# PR map: a reading list people can share
+
+Agreed on 2026-01-15. The PRs merge into `epic/reading-list`, and a person merges that into `dev` once all of them are in.
+
+Lands on: `epic/reading-list`
+
+## PR 1. Save a page to a reading list
+Feature: `reading-list-save`
+
+- **You get:** a Save button on every page, and one list of what you saved.
+- **In:** saving, removing, and the empty list.
+- **Out:** sharing.
+- **Check:** save two pages, remove one and restart. One page is still listed.
+- **Needs:** nothing.
+- **Touches:** `internal/readinglist/store.go`
+
+## PR 2. Share a list by link
+Feature: `reading-list-share`
+
+- **You get:** a link that shows your list to someone else.
+- **In:** making the link and turning it off.
+- **Out:** editing someone else's list.
+- **Check:** open the link in a second browser, turn it off and reload. The list is gone.
+- **Needs:** PR 1.
+- **Touches:** `internal/readinglist/store.go`, `internal/readinglist/routes.go`
+```
+
+For a marked map, the one yes to `wt map go <name>` covers every PR its preview
+shows, and the command stays in the foreground until the final PR is open. A PR
+added to the map after the yes waits for a new run, with its own yes:
+
+- It creates `epic/<name>` from `dev` the first time, and keeps a checkout of
+  the epic that nobody works in, where planners read the code. An epic deleted
+  under an open map is never created again: the map waits until a person
+  recreates it.
+- Each PR is planned against the epic, cut from it and opened into it. `wt pr`
+  arms GitHub's auto-merge on it as a squash, and only when GitHub's rules for
+  the epic make it wait for the required checks. A PR of a marked map is never
+  cut from `dev` or opened into it.
+- When a PR merges into the epic, the command finishes it as `wt done` would,
+  asks the PRs now behind it to catch up (_Map catch-up_), takes in `dev`, and
+  plans and starts what was freed. It takes in `dev` through a PR of its own
+  into the epic, and arms auto-merge on that PR as a merge commit, never a
+  squash, under the same rule. Nobody merges or pushes into the epic directly.
+- When a required check fails, it reruns the failed jobs once. If they fail
+  again on the same commit, it asks the builder once (_Map checks failed_). Then
+  the map waits at that PR for a person.
+- Once every PR has merged into the epic, it opens one PR from the epic into
+  `dev`, which names each PR of the map. Nothing arms it: a person reviews the
+  whole map there and merges it with a merge commit, never a squash, so each PR
+  of the map stays one commit on `dev`.
+
+Ctrl-C ends the wait, and the same command goes on from there. The map moves
+only while the command runs.
 
 ## Companion dependency assessment
 
@@ -964,11 +1096,18 @@ The default is one feature, one branch, and one PR targeting `dev`.
   head, refuses anything that is not fully green, and runs `wt done` for the
   PR's worktree afterwards. The action refuses to run in an agent shell.
   Changes requested on the PR are further commits on the same branch.
+- The one exception is a map marked to land on its own epic (_Part 3: PR map_):
+  `wt pr` itself arms auto-merge on a PR into that epic, `wt map go` arms it on
+  the PR that takes `dev` into the epic, and GitHub merges each once its required
+  checks pass. Nothing arms auto-merge on a PR into `dev`, and a builder never
+  arms, merges or reruns anything itself.
 
 For work too large for one reviewable PR, and that must land together, default to
 one long-lived `epic/<name>` branch with one final `epic → dev` PR. Merge
 `origin/dev` into the epic at group boundaries; never rebase a shared epic.
-Optional sub-PRs may target the epic for isolated review.
+Optional sub-PRs may target the epic for isolated review. A PR map can land on
+its own epic too (_Part 3: PR map_). There `wt map go` takes `dev` in through a
+PR, and nobody merges or pushes into that epic directly.
 
 Split directly into serialized PRs to `dev` only when every slice is:
 
@@ -1107,7 +1246,8 @@ says so.
 The merge and post-merge cleanup items stay unchecked: a
 person reviews the PR on GitHub and squash-merges it (`devops.sh merge` does so
 for a feature head), and `wt done` runs only after that. Opening the PR
-authorizes nothing else: no auto-merge, companion publication, installation,
+authorizes nothing else: no auto-merge beyond what `wt pr` and `wt map go` arm
+themselves on PRs into a marked map's epic, no companion publication, installation,
 release/pin changes, or cleanup. Follow the separate approval and lifecycle
 rules for those actions.
 
@@ -1126,7 +1266,8 @@ because a checklist contains unchecked merge, release, or cleanup items.
 - Planned worktree: `wt start <feature>`
 - Ad-hoc worktree: `wt new <name>`
 - Isolated demo: `wt demo [port]`
-- PR: `wt pr [feature]`, always targeting `dev`
+- PR: `wt pr [feature]`, targeting `dev`, or the epic of a map that lands on its
+  own branch
 - Cleanup after merge: `wt done <feature>`
 - Epic CI: `.github/workflows/ci.yml` accepts `epic/**` as a PR base
 - Findings log: `tasks/findings-<feature>.md`; evidence: `tasks/evidence-<feature>/`
