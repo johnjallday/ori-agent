@@ -19,6 +19,31 @@ function scope(key, fields) {
   return `${names[key]} · ${labels.join(', ')}`;
 }
 
+export function connectionCards(discovery) {
+  return (discovery.connections || []).map(card => {
+    const section = node('section');
+    section.className = 'away-section away-connection';
+    section.setAttribute('aria-label', `Connection ${card.reference}`);
+    const why = node('details');
+    why.append(
+      node('summary', 'Why are these connected?'),
+      node(
+        'p',
+        `Each source labels ${card.reference} as a project or reference number. A shared number alone doesn’t prove these belong together.`
+      )
+    );
+    for (const source of card.sources) {
+      const line = node('article');
+      line.append(node('strong', names[source.key]));
+      if (source.category) line.append(node('span', source.category));
+      if (source.filename) line.append(node('bdi', source.filename));
+      why.append(line);
+    }
+    section.append(node('h3', `Possible connection · ${card.reference}`), why);
+    return section;
+  });
+}
+
 export function sharingOptions(view, submit) {
   const d = view.discovery;
   const panel = node('details');

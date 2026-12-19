@@ -43,11 +43,12 @@ type Sharing struct {
 }
 
 type Discovery struct {
-	Assistant string                  `json:"assistant,omitempty"`
-	Proof     string                  `json:"proof,omitempty"`
-	Eligible  []string                `json:"eligible,omitempty"`
-	Shared    map[string]SharedFields `json:"shared,omitempty"`
-	Withdraw  []string                `json:"withdraw,omitempty"`
+	Connections []Connection            `json:"connections,omitempty"`
+	Assistant   string                  `json:"assistant,omitempty"`
+	Proof       string                  `json:"proof,omitempty"`
+	Eligible    []string                `json:"eligible,omitempty"`
+	Shared      map[string]SharedFields `json:"shared,omitempty"`
+	Withdraw    []string                `json:"withdraw,omitempty"`
 }
 
 type participant struct {
@@ -124,7 +125,11 @@ func (s *Service) sharingOptions(ctx context.Context, owner string, live session
 }
 
 func (s *Service) discovery(ctx context.Context, owner string, live session, review string) (*Discovery, error) {
-	d, _, _, err := s.sharingOptions(ctx, owner, live, review)
+	d, participants, recipient, err := s.sharingOptions(ctx, owner, live, review)
+	if err != nil || len(d.Shared) < 2 {
+		return d, err
+	}
+	d.Connections, err = s.connect(ctx, owner, review, recipient, participants, d.Shared)
 	return d, err
 }
 

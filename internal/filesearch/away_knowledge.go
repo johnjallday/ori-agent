@@ -26,6 +26,19 @@ type Understanding struct {
 // A labelled code, not a common word, date or an arbitrary number.
 var projectCode = regexp.MustCompile(`(?i)\b(?:project|reference|ref)\s*(?:id|no\.)?\s*[:#]\s*([a-z]{2,12}-[0-9]{2,12})\b`)
 
+// CitedReference accepts only a complete labeled clue from a saved passage.
+// Do not infer a connection from an uncited or older bare code.
+func (u *Understanding) CitedReference() string {
+	if u == nil || u.Reference == "" {
+		return ""
+	}
+	p := u.Sources["reference"]
+	if m := projectCode.FindStringSubmatch(p.Text); p.Number > 0 && m != nil && strings.ToUpper(m[1]) == u.Reference {
+		return u.Reference
+	}
+	return ""
+}
+
 var awayCategory = regexp.MustCompile(`(?i)\b(estimate|quote|proposal|invoice|receipt|agreement|contract|statement|letter|report|manual|handbook|plan|note|budget|itinerary)s?\b`)
 
 // Preserve what was said. An unlabelled date remains just a date; filenames,

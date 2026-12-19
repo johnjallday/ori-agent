@@ -49,6 +49,7 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const picker = panel.getByRole('combobox', { name: /Review history/ });
   const options = panel.locator('.away-sharing');
+  const card = panel.locator('.away-connection');
   const shot = async (name: string) => {
     expect(
       await panel.locator('[data-panel]').evaluate(el => el.scrollWidth <= el.clientWidth + 1)
@@ -119,8 +120,15 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await writeFile(join(home, 'inspection-only'), 'guard', { flag: 'wx' });
     await open(true);
     expect((await history()).discovery.shared).toBeUndefined();
+    await expect(card).toHaveCount(0);
     await shot('sharing-off');
     await share(['Documents', 'Downloads']);
+    await expect(card).toHaveCount(1);
+    await card.locator('summary').click();
+    await expect(card).toContainText('OAK-413');
+    await expect(card.locator('article')).toHaveCount(2);
+    await expect(card).not.toContainText(/Desktop|\.txt|OAK-914/);
+    await shot('pair');
     expect(Object.keys((await history()).discovery.shared)).toEqual(['documents', 'downloads']);
   } else {
     await open(false, true);
@@ -129,6 +137,7 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await button('Withdraw Downloads').click();
     await expect(options).not.toContainText('Shared: Downloads');
     expect(Object.keys((await history()).discovery.shared)).toEqual(['documents']);
+    await expect(card).toHaveCount(0);
     await shot('withdraw-phone');
   }
   expect(forbidden).toEqual([]);
