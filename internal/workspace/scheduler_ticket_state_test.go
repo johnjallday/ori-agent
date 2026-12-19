@@ -288,7 +288,9 @@ func TestScheduledTaskEntity_IsMigratedOntoItsTicketOnLoad(t *testing.T) {
 }
 
 // fireAndRun fires the ticket's schedule, then lets the real executor run what
-// the firing queued, and waits for that run to finish.
+// the firing queued, and waits for that run to finish. The executor stores
+// Completed before it releases the run, and skips a ticket it still holds, so a
+// second firing is only picked up once the first run is released too.
 func fireAndRun(t *testing.T, store Store, ts *TaskScheduler, te *TaskExecutor, wsID string, wantCalls int64, handler *fakeTaskHandler) *Task {
 	t.Helper()
 	ws, err := store.Get(wsID)
@@ -312,11 +314,11 @@ func fireAndRun(t *testing.T, store Store, ts *TaskScheduler, te *TaskExecutor, 
 		if err != nil {
 			t.Fatalf("get task: %v", err)
 		}
-		if atomic.LoadInt64(&handler.calls) == wantCalls && got.Status == TaskStatusCompleted {
+		if atomic.LoadInt64(&handler.calls) == wantCalls && got.Status == TaskStatusCompleted && te.GetRunningTaskCount() == 0 {
 			return got
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("run did not finish: calls=%d status=%q", atomic.LoadInt64(&handler.calls), got.Status)
+			t.Fatalf("run did not finish: calls=%d status=%q running=%d", atomic.LoadInt64(&handler.calls), got.Status, te.GetRunningTaskCount())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
