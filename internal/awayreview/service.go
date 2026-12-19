@@ -40,6 +40,8 @@ type Selection struct {
 }
 
 type Request struct {
+	Sharing     *Sharing       `json:"sharing,omitempty"`
+	Withdraw    string         `json:"withdraw,omitempty"`
 	AI          *AIConsent     `json:"ai,omitempty"`
 	Action      string         `json:"action"`
 	KeepRunning bool           `json:"keep_running,omitempty"`
@@ -67,17 +69,18 @@ type Folder struct {
 }
 
 type View struct {
-	History     []Review `json:"history,omitempty"`
-	Pending     int      `json:"pending,omitempty"`
-	Review      string   `json:"review,omitempty"`
-	AI          *AIView  `json:"ai,omitempty"`
-	Revision    string   `json:"revision"`
-	Folders     []Folder `json:"folders"`
-	State       string   `json:"state,omitempty"`
-	Reason      string   `json:"reason,omitempty"`
-	Saved       bool     `json:"saved,omitempty"`
-	Records     bool     `json:"records,omitempty"`
-	KeepRunning bool     `json:"keep_running,omitempty"`
+	Discovery   *Discovery `json:"discovery,omitempty"`
+	History     []Review   `json:"history,omitempty"`
+	Pending     int        `json:"pending,omitempty"`
+	Review      string     `json:"review,omitempty"`
+	AI          *AIView    `json:"ai,omitempty"`
+	Revision    string     `json:"revision"`
+	Folders     []Folder   `json:"folders"`
+	State       string     `json:"state,omitempty"`
+	Reason      string     `json:"reason,omitempty"`
+	Saved       bool       `json:"saved,omitempty"`
+	Records     bool       `json:"records,omitempty"`
+	KeepRunning bool       `json:"keep_running,omitempty"`
 }
 
 type session struct {
@@ -186,7 +189,10 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if s.closed || owner == "" || (r.Action != "activate" && (r.Selected != nil || r.AI != nil)) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
-	if r.Review != "" && r.Action != "history" {
+	if (r.Sharing != nil) != (r.Action == "share") || (r.Withdraw != "") != (r.Action == "withdraw") {
+		return v, ErrChanged
+	}
+	if r.Review != "" && r.Action != "history" && r.Action != "share" {
 		return v, ErrChanged
 	}
 	if r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && r.Action != "file" && r.Revision != s.revision {
@@ -212,6 +218,12 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 	}
 	switch r.Action {
+	case "share", "withdraw":
+		if err := s.changeSharing(ctx, owner, run, r); err != nil {
+			return View{}, err
+		}
+		s.revision = uuid.NewString()
+		return View{Revision: s.revision}, nil
 	case "file":
 		if r.File.Edit != nil {
 			if r.Revision != s.revision || r.File.Ref == nil || r.File.Source != "" || run.State == "running" || run.State == "waiting" {

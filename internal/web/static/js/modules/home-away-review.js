@@ -1,6 +1,7 @@
 import { node, button, post, depth, openAwayFiles } from './away-file.js';
 import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
+import { sharingOptions } from './away-discoveries.js';
 
 const folders = {
   documents: ['Documents', 'Categories, related documents and explicit dates from approved text'],
@@ -240,7 +241,7 @@ export function awayPanel(host, control) {
   async function request(
     action = 'report',
     revision,
-    { selected, offsets, keepRunning, ai, review: target } = {}
+    { selected, offsets, keepRunning, ai, review: target, update } = {}
   ) {
     clearTimeout(timer);
     const run = ++generation;
@@ -254,6 +255,10 @@ export function awayPanel(host, control) {
     message = null;
     host.replaceChildren(node('p', 'Checking Away Mode…'));
     try {
+      if (update) {
+        await post({ ...update, revision });
+        if (seq !== sequence) return;
+      }
       let view = await post({
         action,
         review,
@@ -350,7 +355,10 @@ export function awayPanel(host, control) {
         activate.disabled = !selected.size;
       };
     }
-    host.append(activate);
+    host.append(
+      node('p', 'Connected discoveries starts off. Choose what to share in the finished report.'),
+      activate
+    );
     if (view.saved)
       host.append(
         button('While you were away', () => request()),
@@ -507,6 +515,7 @@ export function awayPanel(host, control) {
       reason,
       ...actions,
       historyPicker(view, review, select),
+      sharingOptions(view, update => request('history', view.revision, { review, update })),
       coverage(view.folders),
       decisionSection(view.folders, true, refresh),
       observations,

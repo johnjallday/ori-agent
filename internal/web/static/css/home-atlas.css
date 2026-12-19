@@ -313,6 +313,18 @@ body.home-command-page .home-command-main {
   cursor: pointer;
   padding-block: 0.4rem;
 }
+.heading-out-panel .away-sharing {
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--atlas-edge);
+  border-radius: 6px;
+}
+.heading-out-panel .away-sharing summary {
+  font-weight: 650;
+  color: var(--atlas-accent);
+}
+.heading-out-panel .away-sharing fieldset {
+  margin-block: 0.5rem;
+}
 .heading-out-panel [data-away] .away-analysis {
   display: grid;
   gap: 0.5rem;

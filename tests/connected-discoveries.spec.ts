@@ -1,0 +1,139 @@
+import { expect, test } from '@playwright/test';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+const sandbox = process.env.ORI_AWAY_DEMO;
+const step = process.env.ORI_AWAY_STEP;
+const evidence = 'tasks/evidence-connected-discoveries';
+const originals = {
+  'Documents/Oak estimate.txt': 'Estimate. Project: OAK-413.',
+  'Downloads/Oak invoice.txt': 'Invoice. Reference: OAK-413.',
+  'Desktop/Oak floor plan.txt': 'Floor plan. Ref: OAK-413.',
+  'Desktop/Oak estimate.txt': 'Estimate. Project: OAK-914.'
+};
+const names = ['Documents', 'Downloads', 'Desktop'];
+const managers = ['Robin', 'Arthur', 'Drew'];
+
+test.skip(!sandbox, 'requires scripts/e2e-away-review.sh PORT --connections');
+test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
+  test.setTimeout(130000);
+  expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  expect(await realpath(sandbox!)).toBe(sandbox);
+  expect((await readFile(join(sandbox!, '.ori-demo-owner'), 'utf8')).trim()).toBe(
+    `worktree=${await realpath('.')}`
+  );
+  const home = join(sandbox!, 'home');
+  expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(home);
+  expect(await realpath(home)).toBe(home);
+  const headers = { Origin: baseURL! };
+  const post = async (url: string, data: object) => {
+    const res = await request.post(url, { headers, data });
+    expect(res.status(), await res.text()).toBe(200);
+    return res.json();
+  };
+  const history = (review?: string) =>
+    post('/api/heading-out/review', { action: 'history', review });
+  const forbidden: string[] = [];
+  page.context().on('request', r => {
+    const path = new URL(r.url()).pathname;
+    if (
+      r.method() === 'POST' &&
+      /\/(projects|memory|knowledge|move|move-items|chat|heading-out)$/.test(path)
+    )
+      forbidden.push(path);
+  });
+  await installLocalCdn(page);
+  const panel = page.locator('#homeHeadingOut');
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
+  const picker = panel.getByRole('combobox', { name: /Review history/ });
+  const options = panel.locator('.away-sharing');
+  const shot = async (name: string) => {
+    expect(
+      await panel.locator('[data-panel]').evaluate(el => el.scrollWidth <= el.clientWidth + 1)
+    ).toBe(true);
+    await page.screenshot({ path: `${evidence}/${name}.png` });
+  };
+  const open = async (today: boolean, phone = false) => {
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 960 });
+    await page.goto(phone ? '/?view=tree' : '/?view=map');
+    if (today) {
+      await page.locator('#personalAssistantLauncher').click();
+      await page.locator('#todayAwayReview').click();
+    } else await button('Heading out').click();
+    await expect(picker).toBeVisible();
+  };
+  const start = async () => {
+    await page.goto('/?view=map');
+    await panel.getByRole('switch', { name: 'Away Mode' }).click();
+    for (const [i, name] of names.entries()) {
+      await panel.getByRole('checkbox', { name: new RegExp(managers[i]) }).check();
+      await panel.getByLabel(`Read contents locally for ${name}`).check();
+    }
+    await button('Activate Away Mode').click();
+    await expect(panel.getByLabel('AI category suggestions for this review')).not.toBeChecked();
+    await button('Confirm this review').click();
+    await expect(panel).toContainText('Review complete', { timeout: 30000 });
+  };
+  const share = async (folders: string[]) => {
+    await options.locator('summary').click();
+    for (const name of folders) {
+      const field = options.getByLabel(`Project or reference numbers from ${name}`);
+      await expect(field).not.toBeChecked();
+      await field.check();
+      await options.getByLabel(`Document categories from ${name}`).check();
+      await expect(options.getByLabel(`Filenames from ${name}`)).not.toBeChecked();
+    }
+    await button('Preview sharing').click();
+    await expect(options).toContainText('What Atlas');
+    await shot(`preview-${folders[0]}`);
+    await button('Confirm sharing').click();
+    await expect(options).toContainText(`Shared: ${folders[0]}`);
+  };
+  if (step === 'report') {
+    await freshGuidedHQ(request);
+    for (const name of names) await mkdir(join(home, name));
+    for (const [path, data] of Object.entries(originals))
+      await writeFile(join(home, path), data, { flag: 'wx' });
+    const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
+    const quick = async (action: string, fields = {}) =>
+      (await post('/api/personal-assistant/everyday-folders', { action, hq, ...fields })).folders;
+    const setup = await quick('setup', {
+      selected: Object.fromEntries((await quick('review')).map(f => [f.key, f.review]))
+    });
+    await quick('hire', {
+      hires: Object.fromEntries(
+        setup.map((f, i) => [
+          f.key,
+          {
+            name: managers[i],
+            character: f.character,
+            workspace_id: f.workspace_id,
+            review: f.hire_review
+          }
+        ])
+      )
+    });
+    await start();
+    await writeFile(join(home, 'inspection-only'), 'guard', { flag: 'wx' });
+    await open(true);
+    expect((await history()).discovery.shared).toBeUndefined();
+    await shot('sharing-off');
+    await share(['Documents', 'Downloads']);
+    expect(Object.keys((await history()).discovery.shared)).toEqual(['documents', 'downloads']);
+  } else {
+    await open(false, true);
+    await options.locator('summary').click();
+    await expect(options).toContainText('Shared: Downloads');
+    await button('Withdraw Downloads').click();
+    await expect(options).not.toContainText('Shared: Downloads');
+    expect(Object.keys((await history()).discovery.shared)).toEqual(['documents']);
+    await shot('withdraw-phone');
+  }
+  expect(forbidden).toEqual([]);
+  for (const [path, data] of Object.entries(originals))
+    expect(await readFile(join(home, path), 'utf8')).toBe(data);
+  for (const path of ['requests.jsonl', 'unexpected-read'])
+    await expect(readFile(join(home, path))).rejects.toMatchObject({ code: 'ENOENT' });
+});

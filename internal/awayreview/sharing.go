@@ -1,0 +1,165 @@
+package awayreview
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/google/uuid"
+)
+
+// Assistant is the verified relationship, not a model or a chat recipient.
+type Assistant struct{ ID, HQ, Instance, Name string }
+
+func digest(parts ...any) string {
+	data, _ := json.Marshal(parts)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func (s *Service) recipient(ctx context.Context, owner string) (string, string) {
+	if s.host.Assistant != nil {
+		a := s.host.Assistant(ctx, owner)
+		if a.ID != "" && a.HQ != "" && a.Instance != "" && a.Name != "" {
+			return a.Name, digest(owner, a.ID, a.HQ, a.Instance)
+		}
+	}
+	return "", ""
+}
+
+// A grant always includes the labeled reference. Neither optional field is
+// an alternative matching key. A missing grant is off, even on a reused file.
+type SharedFields struct {
+	Category bool `json:"category"`
+	Filename bool `json:"filename"`
+}
+
+type Sharing struct {
+	Proof string                  `json:"proof"`
+	Add   map[string]SharedFields `json:"add"`
+}
+
+type Discovery struct {
+	Assistant string                  `json:"assistant,omitempty"`
+	Proof     string                  `json:"proof,omitempty"`
+	Eligible  []string                `json:"eligible,omitempty"`
+	Shared    map[string]SharedFields `json:"shared,omitempty"`
+	Withdraw  []string                `json:"withdraw,omitempty"`
+}
+
+type participant struct {
+	folder Folder
+	latest string
+	grant  string
+}
+
+// Reconstruct the offer even for a stale form. An archived proof alone is
+// insufficient: a later shallow selection or a changed seat closes access.
+func (s *Service) sharingOptions(ctx context.Context, owner string, live session, review string) (*Discovery, []participant, string, error) {
+	d := &Discovery{Shared: map[string]SharedFields{}}
+	for _, key := range keys {
+		var anyGrant bool
+		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_sharing WHERE owner=? AND key=?)`, owner, key).Scan(&anyGrant)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		if anyGrant {
+			d.Withdraw = append(d.Withdraw, key)
+		}
+	}
+	name, recipient := s.recipient(ctx, owner)
+	d.Assistant = name
+	if recipient == "" || review == "" {
+		return d, nil, "", nil
+	}
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT folders FROM away_history WHERE owner=? AND run=?`, owner, review).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, nil, "", nil // still running; no published report yet
+	}
+	if err != nil {
+		return nil, nil, "", err
+	}
+	var saved []Folder
+	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
+		return nil, nil, "", err
+	}
+	var participants []participant
+	var bindings []string
+	for _, visit := range saved {
+		if !visit.Contents || visit.Problem != "" || visit.Progress == nil || !slices.Contains(keys, visit.Key) {
+			continue
+		}
+		f := s.offer(ctx, owner, visit.Key)
+		if f.Problem != "" || f.Proof != visit.Proof {
+			continue
+		}
+		last, err := s.latest(ctx, owner, live, &f)
+		if errors.Is(err, ErrChanged) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, "", err
+		}
+		if last.ID == "" || !f.Contents || f.Problem != "" {
+			continue
+		}
+		p := participant{folder: f, latest: last.ID}
+		var fields SharedFields
+		err = s.db.QueryRowContext(ctx, `SELECT grant_id,category,filename FROM away_sharing WHERE owner=? AND run=? AND key=? AND scope=? AND recipient=?`, owner, review, f.Key, f.Proof, recipient).Scan(&p.grant, &fields.Category, &fields.Filename)
+		if err == nil {
+			d.Shared[f.Key] = fields
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, "", err
+		}
+		d.Eligible = append(d.Eligible, f.Key)
+		participants = append(participants, p)
+		bindings = append(bindings, f.Proof, p.latest, p.grant)
+	}
+	d.Proof = digest(recipient, name, review, bindings)
+	return d, participants, recipient, nil
+}
+
+func (s *Service) discovery(ctx context.Context, owner string, live session, review string) (*Discovery, error) {
+	d, _, _, err := s.sharingOptions(ctx, owner, live, review)
+	return d, err
+}
+
+func (s *Service) changeSharing(ctx context.Context, owner string, live session, r Request) error {
+	// Withdrawal must still work when the recipient or a manager is missing.
+	if r.Action == "withdraw" {
+		if !slices.Contains(keys, r.Withdraw) {
+			return ErrChanged
+		}
+		_, err := s.db.ExecContext(ctx, `DELETE FROM away_sharing WHERE owner=? AND key=?`, owner, r.Withdraw)
+		return err
+	}
+	d, participants, recipient, err := s.sharingOptions(ctx, owner, live, r.Review)
+	if err != nil {
+		return err
+	}
+	if recipient == "" || d.Proof != r.Sharing.Proof || len(r.Sharing.Add) == 0 || len(r.Sharing.Add) > len(keys) {
+		return ErrChanged
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for key, fields := range r.Sharing.Add {
+		i := slices.Index(d.Eligible, key)
+		if i < 0 || participants[i].grant != "" {
+			return ErrChanged
+		}
+		// Replacing a different recipient requires explicit withdrawal first.
+		err = changedOne(tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_sharing(owner,run,key,scope,recipient,category,filename,grant_id) VALUES(?,?,?,?,?,?,?,?)`,
+			owner, r.Review, key, participants[i].folder.Proof, recipient, fields.Category, fields.Filename, uuid.NewString()))
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
