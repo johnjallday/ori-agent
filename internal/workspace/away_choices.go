@@ -13,49 +13,49 @@ import (
 
 // AwayDesktop reads only the saved decision for one already reviewed item.
 // Do not take a Workbench snapshot: that lists children and issues action tokens.
-func (h *HTTPHandler) AwayDesktop(ctx context.Context, owner, id, link, path, name string) (string, string) {
+func (h *HTTPHandler) AwayDesktop(ctx context.Context, owner, id, link, path, name string) (title, reason string, pinned bool) {
 	if h == nil || h.linkedMoves == nil || filepath.Base(name) != name || h.desktopOwner(ctx, id) != owner {
-		return "", ""
+		return "", "", false
 	}
 	ref, witness, err := h.desktopSource(id, link)
 	if err != nil || ref.Path != path {
-		return "", ""
+		return "", "", false
 	}
 	root, current, err := openLinkedRoot(path)
 	if err != nil {
-		return "", ""
+		return "", "", false
 	}
 	defer func() { _ = root.Close() }()
 	info, err := root.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || current != witness {
-		return "", ""
+		return "", "", false
 	}
 	key := desktopKeepKey(root, info)
 	doc, err := h.linkedMoves.desktopJournal()
 	if err != nil || key == "" {
-		return "", ""
+		return "", "", false
 	}
 	if doc.DesktopKeeps[key] || doc.DesktopKeeps[deskHash(owner, key)] {
-		return "Keep visible", "You pinned this item in Workbench."
+		return "Keep visible", "You pinned this item in Workbench.", true
 	}
 	view := desktopView{owner: owner}
 	if group, ok := h.loadBoard(ctx, &view, doc, ref, witness)[key]; ok {
 		if !group.Finished {
-			return "Keep visible", "Part of active work in Workbench."
+			return "Keep visible", "Part of active work in Workbench.", false
 		}
-		return "Finished work", "You marked this group finished in Workbench."
+		return "Finished work", "You marked this group finished in Workbench.", false
 	}
 	if desktopCapture.MatchString(name) {
 		pref := h.deskPreference(id, view.scope)
 		if pref.Unavailable || !info.ModTime().Before(time.Now().Add(-time.Duration(pref.Days)*24*time.Hour)) {
-			return "", ""
+			return "", "", false
 		}
-		return "Review temporary clutter", fmt.Sprintf("Timestamped screenshot unchanged for more than %d days (Workbench threshold).", pref.Days)
+		return "Review temporary clutter", fmt.Sprintf("Timestamped screenshot unchanged for more than %d days (Workbench threshold).", pref.Days), false
 	}
 	if desktopFileGroup(DirectoryEntry{Name: name}, time.Time{}) == "Temporary exports" || strings.HasSuffix(strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name))), " export") {
-		return "Review temporary clutter", "The filename looks like an export. Check whether it is still in use."
+		return "Review temporary clutter", "The filename looks like an export. Check whether it is still in use.", false
 	}
-	return "", ""
+	return "", "", false
 }
 
 // AwayDownload only suggests an existing folder on this exact link, based on

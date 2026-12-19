@@ -17,7 +17,7 @@ func TestAwayDesktopRespectsRealPins(t *testing.T) {
 		t.Fatal(err)
 	}
 	advice := func() string {
-		title, _ := f.h.AwayDesktop(t.Context(), "local", f.id, "project", f.root, name)
+		title, _, _ := f.h.AwayDesktop(t.Context(), "local", f.id, "project", f.root, name)
 		return title
 	}
 	if advice() != "Review temporary clutter" {

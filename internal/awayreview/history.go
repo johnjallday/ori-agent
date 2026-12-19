@@ -156,6 +156,29 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	if err != nil {
 		return View{}, err
 	}
+	if v.Review == live.ID {
+		v.AI, err = s.aiView(ctx, owner, live)
+		if err != nil {
+			return View{}, err
+		}
+	}
+	// The consolidated view carries forward decisions from managers not
+	// selected this time, without re-announcing their observations.
+	if req.Review == "" {
+		for _, key := range keys {
+			if slices.ContainsFunc(v.Folders, func(f Folder) bool { return f.Key == key }) {
+				continue
+			}
+			f := s.offer(ctx, owner, key)
+			last, err := s.latest(ctx, owner, live, &f)
+			if err != nil {
+				return View{}, err
+			}
+			if last.ID != "" && f.Problem == "" {
+				v.Folders = append(v.Folders, Folder{Selection: f.Selection, Earlier: true, visit: last.ID})
+			}
+		}
+	}
 	for i, saved := range v.Folders {
 		f := s.offer(ctx, owner, saved.Key)
 		last, err := s.latest(ctx, owner, live, &f)
@@ -170,15 +193,30 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Progress: saved.Progress, Problem: "Review depth changed. Details hidden."}
 			continue
 		}
-		f.Progress = saved.Progress
+		f.Progress, f.Earlier, f.visit = saved.Progress, saved.Earlier, v.Review
+		if saved.Earlier {
+			f.visit = saved.visit
+		}
+		if live.ID != v.Review {
+			last.AI, f.Share = nil, ""
+		}
 		if f.Progress != nil {
-			f.visit = v.Review
 			if err := s.project(ctx, owner, last, &f, req.Offsets[f.Key]); err != nil {
+				return View{}, err
+			}
+		}
+		if f.Problem == "" && (f.Progress != nil || f.Earlier) {
+			if err := s.collectDecisions(ctx, owner, last.ID, &f); err != nil {
 				return View{}, err
 			}
 		}
 		if f.Problem != "" {
 			f = Folder{Selection: Selection{Key: saved.Key}, Problem: revoked}
+		}
+		for _, d := range f.Decisions {
+			if d.State == "pending" {
+				v.Pending++
+			}
 		}
 		v.Folders[i] = f
 	}

@@ -124,7 +124,7 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
     expect(await readFile(estimate)).toEqual(old);
     await close();
     await report();
-    await panel.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await panel.getByRole('button', { name: 'End review', exact: true }).click();
     await panel.getByRole('button', { name: 'Inspect saved records' }).click();
     await expect(panel).toContainText('Long.md');
     // An independent client changes the saved records while the report is open.

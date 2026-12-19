@@ -166,7 +166,7 @@ function bindHeadingOut(root) {
     };
   }
   away.summary(today);
-  window.addEventListener('focus', () => away.summary());
+  window.addEventListener('focus', () => away.summary(null, true));
   el('forecast').onclick = check;
   el('retry').onclick = check;
   el('change').onclick = choose;

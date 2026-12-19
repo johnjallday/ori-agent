@@ -10,7 +10,7 @@ import (
 // Choices are local context, not part of the access proof and never model input.
 type Choices struct {
 	Convention, Destination, Desktop, Reason, Example string
-	DownloadLearning                                  bool
+	DownloadLearning, Pinned                          bool
 }
 
 type Advice struct {

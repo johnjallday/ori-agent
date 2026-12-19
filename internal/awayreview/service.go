@@ -53,19 +53,22 @@ type Request struct {
 type Folder struct {
 	Selection
 	visit      string
-	Slug       string    `json:"slug,omitempty"`
-	Workspace  string    `json:"workspace,omitempty"`
-	Findings   []Finding `json:"findings,omitempty"`
-	Offset     int       `json:"offset,omitempty"`
-	Next       int       `json:"next,omitempty"`
-	Manager    string    `json:"manager,omitempty"`
-	Problem    string    `json:"problem,omitempty"`
-	Exclusions int       `json:"exclusions,omitempty"`
-	Progress   *Progress `json:"progress,omitempty"`
+	Slug       string     `json:"slug,omitempty"`
+	Workspace  string     `json:"workspace,omitempty"`
+	Findings   []Finding  `json:"findings,omitempty"`
+	Decisions  []Decision `json:"decisions,omitempty"`
+	Earlier    bool       `json:"earlier,omitempty"`
+	Offset     int        `json:"offset,omitempty"`
+	Next       int        `json:"next,omitempty"`
+	Manager    string     `json:"manager,omitempty"`
+	Problem    string     `json:"problem,omitempty"`
+	Exclusions int        `json:"exclusions,omitempty"`
+	Progress   *Progress  `json:"progress,omitempty"`
 }
 
 type View struct {
 	History     []Review `json:"history,omitempty"`
+	Pending     int      `json:"pending,omitempty"`
 	Review      string   `json:"review,omitempty"`
 	AI          *AIView  `json:"ai,omitempty"`
 	Revision    string   `json:"revision"`
@@ -185,7 +188,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if r.Review != "" && r.Action != "history" {
 		return v, ErrChanged
 	}
-	if r.Action != "view" && r.Action != "summary" && r.Action != "history" && r.Action != "file" && r.Revision != s.revision {
+	if r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && r.Action != "file" && r.Revision != s.revision {
 		return v, ErrChanged
 	}
 	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
@@ -219,6 +222,14 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			}
 		}
 		return s.inspect(ctx, owner, run, *r.File)
+	case "report":
+		var archived bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_history WHERE owner=?)`, owner).Scan(&archived); err != nil {
+			return v, err
+		}
+		if run.ID != "" || archived {
+			return s.history(ctx, owner, run, r)
+		}
 	case "history":
 		return s.history(ctx, owner, run, r)
 	case "summary":

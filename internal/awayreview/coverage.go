@@ -10,6 +10,8 @@ type Progress struct {
 	Total       int    `json:"total"`
 	Remaining   int    `json:"remaining"`
 	Reused      int    `json:"reused"`
+	New         int    `json:"new"`
+	Changed     int    `json:"changed"`
 	Incomplete  int    `json:"incomplete"`
 	Warning     string `json:"warning,omitempty"`
 	Unavailable int    `json:"unavailable,omitempty"`
@@ -33,7 +35,9 @@ func coverage(ctx context.Context, db queryRower, owner, id string, f *Folder) e
 		f.Problem = revoked
 		return nil
 	}
-	err = db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE priority<?),count(*) FILTER(WHERE reused),count(*) FILTER(WHERE priority=?) FROM away_seen WHERE owner=? AND scope=? AND run=?`, finished, retryNextTime, owner, f.Proof, id).Scan(&p.Total, &p.Remaining, &p.Reused, &p.Incomplete)
+	err = db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE priority<?),count(*) FILTER(WHERE reused),count(*) FILTER(WHERE priority=?),
+		count(*) FILTER(WHERE change='new' AND priority>=?),count(*) FILTER(WHERE change='changed' AND priority>=?)
+		FROM away_seen WHERE owner=? AND scope=? AND run=?`, finished, retryNextTime, finished, finished, owner, f.Proof, id).Scan(&p.Total, &p.Remaining, &p.Reused, &p.Incomplete, &p.New, &p.Changed)
 	if err != nil {
 		return err
 	}

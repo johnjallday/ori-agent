@@ -129,7 +129,7 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
         expect(await readFile(join(home, path), 'utf8')).toBe(
           path.startsWith('Documents/') ? changed : bytes
         );
-      await button('Dismiss').click();
+      await button('End review').click();
       await button('Inspect saved records').click();
       await expect(panel).toContainText('Saved Away records');
       await button('Forget Away records').click();
@@ -139,7 +139,7 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
       return;
     }
     expect((await view()).state).toBe('complete');
-    await button('Dismiss').click();
+    await button('End review').click();
     expect(await readFile(contract, 'utf8')).toBe(originals['Documents/Contract.txt']);
     await rename(contract, join(home, 'original-contract.txt'));
     for (let i = 0; i < 300; i++)
@@ -208,6 +208,9 @@ test(`Heading out · ${step}`, async ({ page, request, baseURL }) => {
         await today.click();
       } else await button('Heading out').click();
       await expect(panel).toContainText('Review complete');
+      await expect(panel.locator('.away-lead')).toContainText('3 decisions waiting · 5 checked');
+      await expect(panel.getByRole('region', { name: 'Needs you' }).locator('article')).toHaveCount(3);
+      await expect(panel.getByLabel('Review history')).toBeVisible();
       for (const [key, text] of Object.entries({
         documents: 'expires on 2031-03-12',
         downloads: 'Possible copy or version',

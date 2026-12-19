@@ -29,6 +29,7 @@ type Finding struct {
 	Contents    bool              `json:"contents,omitempty"`
 	Reused      bool              `json:"reused,omitempty"`
 	Change      string            `json:"change,omitempty"`
+	Decisions   []Decision        `json:"decisions,omitempty"`
 }
 
 type record struct {

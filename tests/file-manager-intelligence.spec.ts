@@ -81,14 +81,16 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
       await shot(interrupt ? 'ai-phone' : 'ai-desktop');
     }
     await button('Confirm this review').click();
-    if (!interrupt) await expect(button('Dismiss')).toBeVisible({ timeout: 30000 });
+    if (!interrupt) await expect(panel).toContainText('Review complete', { timeout: 30000 });
   };
   const report = async () => {
     await page.goto('/?view=map');
     await button('Heading out').click();
-    await expect(button('Dismiss')).toBeVisible();
+    await expect(button('End review')).toBeVisible();
   };
   const open = async (name: string) => {
+    const collapsed = panel.locator('details:not([open])').filter({ has: page.getByText(name, { exact: true }) });
+    if (await collapsed.count()) await collapsed.locator('summary').click();
     await panel
       .locator('li')
       .filter({ has: page.getByText(name, { exact: true }) })
@@ -192,7 +194,7 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
     await click('Save preference');
     await expect(dialog).toContainText(`Saved from ${second}`);
     await click('Close');
-    await button('Dismiss').click();
+    await button('End review').click();
     await writeFile(join(home, 'Documents', match), 'private 3', { flag: 'wx' });
     await start();
     await writeFile(join(home, 'inspection-only'), 'yes', { flag: 'wx' });
@@ -245,7 +247,7 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
   if (step === 'interrupt-ai') {
     expect(await requests()).toEqual([]);
     await report();
-    await button('Dismiss').click();
+    await button('End review').click();
     await writeFile(join(home, 'interrupt-ai'), 'hold', { flag: 'wx' });
     await page.setViewportSize({ width: 390, height: 844 });
     await start(true, true);
@@ -262,10 +264,10 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
   await button('Heading out').click();
   await expect(panel).toContainText('Ori restarted');
   await button('Resume').click();
-  await expect(button('Dismiss')).toBeVisible({ timeout: 30000 });
+  await expect(panel).toContainText('Review complete', { timeout: 30000 });
   await expect(panel).toContainText('Not enough budget');
   expect(await requests()).toHaveLength(1);
-  await button('Dismiss').click();
+  await button('End review').click();
   await start(true);
   await expect(panel).toContainText('Not enough budget');
   const analyzed = panel.locator('li').filter({ hasText: 'AI suggestion available' });
@@ -281,7 +283,7 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
   await click('Close');
   await button('Turn off AI').click();
   await expect(analyzed).toHaveCount(0);
-  await expect(button('Dismiss')).toBeVisible();
+  await expect(button('End review')).toBeVisible();
   const calls = await requests();
   expect(calls).toHaveLength(2);
   expect(calls[0]).toEqual(calls[1]);
@@ -310,7 +312,7 @@ test(`Manager intelligence · ${step}`, async ({ page, request, baseURL }) => {
   await expect(dialog.locator('.away-reasons')).toBeVisible();
   await expect(dialog.locator('.away-advice')).not.toContainText('Trips');
   await click('Close');
-  await button('Dismiss').click();
+  await button('End review').click();
   await start();
   await open(match);
   await expect(dialog).not.toContainText('Travel');

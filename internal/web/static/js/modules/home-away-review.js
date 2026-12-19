@@ -1,4 +1,5 @@
 import { node, button, post, depth, openAwayFiles } from './away-file.js';
+import { rooms, historyPicker, reportLead, coverage, decisionSection } from './away-report.js';
 
 const folders = {
   documents: ['Documents', 'Categories, related documents and explicit dates from approved text'],
@@ -47,7 +48,7 @@ function analysisOptions(offer, selected, start) {
     node('strong', `${offer.provider} · ${offer.model}`),
     node(
       'p',
-      'Send just the evidence selected below, one file per request. Never whole files or preferences. AI results expire when dismissed.'
+      'Send just the evidence selected below, one file per request. Never whole files or preferences. AI results expire when you end this review.'
     )
   );
   const limit = node('input');
@@ -96,14 +97,14 @@ function analysisOptions(offer, selected, start) {
   };
 }
 
-const rooms = { documents: 'Library', downloads: 'Mailroom', desktop: 'Workbench' };
-
 function evidence({ key, workspace }, d, refresh) {
   const item = node('li');
   if (!d.path) {
     item.textContent = 'Skipped · file changed or unavailable.';
     return item;
   }
+  const change = { new: 'New', changed: 'Changed', unchanged: 'Unchanged' }[d.change];
+  if (change) item.append(node('span', change));
   item.append(
     node('bdi', d.path),
     node('span', `${depth[d.status]}${d.reused ? ' · reused' : ''}`)
@@ -152,6 +153,9 @@ export function awayPanel(host, control) {
   let current;
   let message;
   let savedRecords = false;
+  let reportOpen = false;
+  let review;
+  let pages;
   let pending = false;
   // A status poll never requests folder details. It outlives the open panel,
   // but must not overwrite a newer command or a different tab's revision.
@@ -166,7 +170,7 @@ export function awayPanel(host, control) {
     if (detail.textContent !== wait) detail.textContent = wait;
     detail.hidden = !wait;
   }
-  function display({ state, revision, reason }, delay = 3000) {
+  function display({ state, revision, reason, saved }, delay = 3000) {
     current = { state, revision };
     const on = enabled(state);
     control.disabled = false;
@@ -177,11 +181,11 @@ export function awayPanel(host, control) {
       : state === 'complete'
         ? 'Open your report before starting another review.'
         : 'Switch on to keep reviewing while you use this Mac.';
-    if (today) today.hidden = !state;
+    if (today) today.hidden = !state && !saved;
     clearTimeout(timer);
     if (on) timer = setTimeout(summary, delay);
   }
-  async function summary(trigger) {
+  async function summary(trigger, recheck = false) {
     if (trigger) today = trigger;
     if (pending) return;
     const seq = ++sequence;
@@ -191,7 +195,7 @@ export function awayPanel(host, control) {
       const changed = current?.revision !== view.revision || current?.state !== view.state;
       display(view);
       if (savedRecords && changed) return request(view.state ? 'view' : 'records', view.revision);
-      if (message && changed) return request();
+      if (reportOpen && (changed || recheck)) return refresh();
       if (message && message.textContent !== view.reason) message.textContent = view.reason;
     } catch {
       if (seq !== sequence) return;
@@ -199,7 +203,7 @@ export function awayPanel(host, control) {
       control.disabled = true;
       setStatus('unavailable', 'Unavailable');
       control.title = 'Couldn’t refresh Away Mode.';
-      if (savedRecords || message) {
+      if (savedRecords || reportOpen) {
         close();
         host.append(
           node('p', 'Couldn’t refresh.'),
@@ -211,6 +215,7 @@ export function awayPanel(host, control) {
   }
   function close() {
     generation++;
+    reportOpen = false;
     savedRecords = false;
     message = null;
     host.replaceChildren();
@@ -223,18 +228,30 @@ export function awayPanel(host, control) {
     // folder choices and confirmation, and a completed report stays intact.
     return request('view', undefined, { keepRunning: true });
   }
-  async function request(action = 'view', revision, { selected, offsets, keepRunning, ai } = {}) {
+  function refresh() {
+    if (!host.isConnected || !host.childElementCount) return;
+    return request('history', undefined, { review, offsets: pages });
+  }
+  async function request(
+    action = 'report',
+    revision,
+    { selected, offsets, keepRunning, ai, review: target } = {}
+  ) {
     clearTimeout(timer);
     const run = ++generation;
     const seq = ++sequence;
     pending = true;
     control.disabled = true;
     savedRecords = false;
+    reportOpen = false;
+    review = target;
+    pages = offsets;
     message = null;
     host.replaceChildren(node('p', 'Checking Away Mode…'));
     try {
-      const view = await post({
+      let view = await post({
         action,
+        review,
         revision,
         selected,
         ai,
@@ -242,11 +259,14 @@ export function awayPanel(host, control) {
         keep_running: action === 'activate' || action === 'resume' ? keepRunning : undefined
       });
       if (seq !== sequence) return;
+      if (view.state && !view.history && run === generation)
+        view = await post({ action: 'history' });
+      if (seq !== sequence) return;
       pending = false;
       // Activation acknowledges consent before the first Mac check returns.
       display(view, action === 'activate' || action === 'resume' ? 250 : 3000);
       if (run !== generation) return;
-      if (view.state || action === 'records') report(view, action === 'records');
+      if (view.history || action === 'records') report(view, action === 'records');
       else configure(view, keepRunning);
       if (view.saved)
         host.append(
@@ -326,7 +346,10 @@ export function awayPanel(host, control) {
     }
     host.append(activate);
     if (view.saved)
-      host.append(button('Inspect saved records', () => request('records', view.revision)));
+      host.append(
+        button('While you were away', () => request()),
+        button('Inspect saved records', () => request('records', view.revision))
+      );
   }
   function confirmScope(view, selected, keepRunning) {
     const policy = inputPolicy(keepRunning);
@@ -365,12 +388,20 @@ export function awayPanel(host, control) {
     start.focus();
   }
   function report(view, records) {
-    const reason = node('p', records ? 'Current files only. No text is read again.' : view.reason);
+    const reason = node(
+      'p',
+      records
+        ? 'Current files only. No text is read again.'
+        : review
+          ? 'Coverage as reviewed. Only current evidence is shown.'
+          : view.reason
+    );
     reason.setAttribute('aria-live', 'polite');
     savedRecords = records;
-    if (!records) message = reason;
+    reportOpen = !records;
+    if (!records && !review) message = reason;
     const actions = [];
-    if (view.state && view.ai) {
+    if (!review && view.state && view.ai) {
       const ai = view.ai;
       actions.push(
         node('strong', `AI · ${ai.provider} · ${ai.model}`),
@@ -385,7 +416,7 @@ export function awayPanel(host, control) {
         actions.push(node('p', 'Not enough budget for another request.'));
       actions.push(button('Turn off AI', () => request('disable-ai', view.revision)));
     }
-    if (view.state === 'paused') {
+    if (!review && view.state === 'paused') {
       const policy = inputPolicy(view.keep_running);
       actions.push(
         policy.label,
@@ -395,7 +426,7 @@ export function awayPanel(host, control) {
           true
         )
       );
-    } else if (enabled(view.state)) {
+    } else if (!review && enabled(view.state)) {
       actions.push(
         node(
           'small',
@@ -405,65 +436,80 @@ export function awayPanel(host, control) {
         )
       );
     }
+    const observations = node('section');
+    observations.className = 'away-section';
+    if (!records) {
+      observations.setAttribute('aria-label', 'Discovered');
+      observations.append(node('h3', 'Discovered'));
+    }
+    for (const f of view.folders) {
+      if (f.earlier || (!records && f.problem)) continue;
+      const row = node('fieldset');
+      const title = `${folders[f.key][0]} · ${f.manager}`;
+      row.append(
+        node(
+          'strong',
+          f.problem ? `${folders[f.key][0]} · ${f.problem}` : records ? title : describe(f)
+        )
+      );
+      if (f.findings?.length) {
+        const list = node('ul');
+        const unchanged = node('ul');
+        const reload = records
+          ? revision => request(revision ? 'records' : 'report', revision, { offsets: pages })
+          : refresh;
+        for (const d of f.findings) {
+          const target = d.change === 'unchanged' && !d.analyzed ? unchanged : list;
+          target.append(evidence(f, d, reload));
+        }
+        row.append(list);
+        if (unchanged.childElementCount) {
+          const more = node('details');
+          more.append(
+            node('summary', `Unchanged files · ${unchanged.childElementCount}`),
+            unchanged
+          );
+          row.append(more);
+        }
+      } else if (!f.problem) row.append(node('p', 'No current findings on this page.'));
+      const page = offset =>
+        request(records ? 'records' : 'history', view.revision, {
+          review,
+          offsets: { ...pages, [f.key]: offset }
+        });
+      if (f.offset) row.append(button('Previous files', () => page(f.offset - 8)));
+      if (f.next) row.append(button('More files', () => page(f.next)));
+      if (!f.problem && /^[a-z0-9][a-z0-9-]{0,79}$/.test(f.slug || '')) {
+        const link = node('a', `Investigate in ${rooms[f.key]} →`);
+        link.href = `/workspaces/${encodeURIComponent(f.slug)}?mode=details`;
+        row.append(link);
+      }
+      observations.append(row);
+    }
+    if (records) {
+      host.replaceChildren(
+        node('strong', 'Saved Away records'),
+        reason,
+        observations,
+        button('Back', () => request('view'))
+      );
+      return;
+    }
+    const select = value => request('history', undefined, { review: value || undefined });
     host.replaceChildren(
-      node('strong', records ? 'Saved Away records' : 'While you were away'),
+      reportLead(view),
       reason,
       ...actions,
-      ...view.folders.map(f => {
-        const row = node('fieldset');
-        const title = `${folders[f.key][0]} · ${f.manager}`;
-        row.append(
-          node(
-            'strong',
-            f.problem ? `${folders[f.key][0]} · ${f.problem}` : records ? title : describe(f)
-          )
-        );
-        const p = f.progress;
-        if (p) {
-          row.append(
-            node(
-              'p',
-              `${p.total - p.remaining} of ${p.total} checked · ${p.reused} reused · ${p.remaining} remaining`
-            )
-          );
-          if (p.incomplete)
-            row.append(node('p', `${p.incomplete} partial, skipped or failed during review.`));
-          if (p.unavailable)
-            row.append(node('p', `${p.unavailable} offline items skipped before review.`));
-          if (p.stale) row.append(node('p', `${p.stale} no longer available on this page.`));
-          if (p.warning) row.append(node('p', p.warning));
-        } else if (!f.problem && !records) row.append(node('p', 'Not yet listed'));
-        if (f.findings?.length) {
-          const list = node('ul');
-          const refresh = revision => {
-            if (host.isConnected && host.childElementCount)
-              return request(records && revision ? 'records' : 'view', revision, {
-                offsets: { [f.key]: f.offset || 0 }
-              });
-          };
-          list.append(...f.findings.map(d => evidence(f, d, refresh)));
-          row.append(list);
-        } else if (records && !f.problem) row.append(node('p', 'No saved records.'));
-        const page = offset =>
-          request(records ? 'records' : 'view', view.revision, { offsets: { [f.key]: offset } });
-        if (f.offset) row.append(button('Previous files', () => page(f.offset - 8)));
-        if (f.next) row.append(button('More files', () => page(f.next)));
-        if (!f.problem && /^[a-z0-9][a-z0-9-]{0,79}$/.test(f.slug || '')) {
-          const link = node('a', `Investigate in ${rooms[f.key]} →`);
-          link.href = `/workspaces/${encodeURIComponent(f.slug)}?mode=details`;
-          row.append(link);
-        }
-        return row;
-      }),
-      button(records ? 'Back' : 'Refresh', () => request()),
-      ...(records
-        ? []
-        : [
-            button(view.state === 'complete' ? 'Dismiss' : 'End review and dismiss', () =>
-              request('dismiss', view.revision)
-            )
-          ])
+      historyPicker(view, review, select),
+      coverage(view.folders),
+      decisionSection(view.folders, true, refresh),
+      observations,
+      decisionSection(view.folders, false, refresh),
+      button('Refresh', refresh)
     );
+    if (review) host.append(button('Latest report', () => request()));
+    else if (view.state) host.append(button('End review', () => request('dismiss', view.revision)));
+    else host.append(button('New review', () => request('view')));
   }
   return { open: () => request(), close, summary, toggle };
 }

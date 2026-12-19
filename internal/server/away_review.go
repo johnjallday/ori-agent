@@ -18,7 +18,7 @@ func (b *ServerBuilder) awayChoices(ctx context.Context, owner, key string, scop
 	case "downloads":
 		c.Destination, c.Reason, c.Example, c.DownloadLearning = b.workspaceHandler.AwayDownload(scope.Workspace, scope.Reference, scope.Root.Path, path, scope.Root.AllowsFolder)
 	case "desktop":
-		c.Desktop, c.Reason = b.workspaceHandler.AwayDesktop(ctx, owner, scope.Workspace, scope.Reference, scope.Root.Path, path)
+		c.Desktop, c.Reason, c.Pinned = b.workspaceHandler.AwayDesktop(ctx, owner, scope.Workspace, scope.Reference, scope.Root.Path, path)
 	}
 	return c
 }
