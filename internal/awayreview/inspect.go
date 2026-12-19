@@ -43,13 +43,14 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 	if f.Problem != "" || f.Workspace != q.Workspace {
 		return View{}, ErrChanged
 	}
+	state := run.State
+	liveID := run.ID
+	run, err := s.latest(ctx, owner, run, &f)
+	if err != nil {
+		return View{}, err
+	}
 	if run.ID != "" {
-		i := slices.IndexFunc(run.Selected, func(sel Selection) bool { return sel.Key == q.Key })
-		if i < 0 || run.Selected[i].Proof != f.Proof {
-			return View{}, ErrChanged
-		}
-		f.Selection = run.Selected[i]
-		if err := s.coverage(ctx, owner, run.ID, &f); err != nil {
+		if err := coverage(ctx, s.db, owner, run.ID, &f); err != nil {
 			return View{}, err
 		}
 		if f.Problem != "" {
@@ -69,8 +70,8 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 	} else {
 		var r record
 		err := r.scan(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM away_files
-			WHERE owner=? AND scope=? AND rowid=? AND ((?='' AND result<>'') OR (run=? AND contents=? AND priority>=?))`,
-			owner, f.Proof, q.Ref.Row, run.ID, run.ID, f.Contents, finished))
+			WHERE owner=? AND scope=? AND rowid=? AND run=? AND result<>'' AND (run<>? OR (contents=? AND priority>=?))`,
+			owner, f.Proof, q.Ref.Row, run.ID, liveID, f.Contents, finished))
 		if errors.Is(err, sql.ErrNoRows) {
 			return View{}, ErrChanged
 		}
@@ -113,5 +114,5 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		}
 		f.Findings = []Finding{d}
 	}
-	return View{Revision: s.revision, State: run.State, Folders: []Folder{f}}, nil
+	return View{Revision: s.revision, State: state, Folders: []Folder{f}}, nil
 }

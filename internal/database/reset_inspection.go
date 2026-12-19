@@ -88,7 +88,7 @@ func ResetRecordTables() []string {
 		// Search consent and derived names are local app records, not workspace data.
 		"filename_sources", "filename_entries", "filename_workspace_links", "library_sources", "library_views",
 		// Reset deletes in reverse order. Count decisions before file cleanup triggers run.
-		"away_sessions", "away_coverage", "away_files", "away_inventory", "away_decisions", "away_learning", "away_preferences", "away_ai",
+		"away_sessions", "away_coverage", "away_files", "away_inventory", "away_decisions", "away_learning", "away_preferences", "away_ai", "away_history", "away_seen",
 		"vaults", "observe_selection", // revoke local Chrome pairing on reset
 	}
 }

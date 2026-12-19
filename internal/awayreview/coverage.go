@@ -16,9 +16,13 @@ type Progress struct {
 	Stale       int    `json:"stale,omitempty"`
 }
 
-func (s *Service) coverage(ctx context.Context, owner, id string, f *Folder) error {
+type queryRower interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func coverage(ctx context.Context, db queryRower, owner, id string, f *Folder) error {
 	var p Progress
-	err := s.db.QueryRowContext(ctx, `SELECT problem,unavailable FROM away_coverage WHERE owner=? AND scope=? AND run=?`, owner, f.Proof, id).Scan(&p.Warning, &p.Unavailable)
+	err := db.QueryRowContext(ctx, `SELECT problem,unavailable FROM away_coverage WHERE owner=? AND scope=? AND run=?`, owner, f.Proof, id).Scan(&p.Warning, &p.Unavailable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -29,7 +33,7 @@ func (s *Service) coverage(ctx context.Context, owner, id string, f *Folder) err
 		f.Problem = revoked
 		return nil
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE priority<?),count(*) FILTER(WHERE reused),count(*) FILTER(WHERE priority=?) FROM away_files WHERE owner=? AND scope=? AND run=?`, finished, retryNextTime, owner, f.Proof, id).Scan(&p.Total, &p.Remaining, &p.Reused, &p.Incomplete)
+	err = db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE priority<?),count(*) FILTER(WHERE reused),count(*) FILTER(WHERE priority=?) FROM away_seen WHERE owner=? AND scope=? AND run=?`, finished, retryNextTime, owner, f.Proof, id).Scan(&p.Total, &p.Remaining, &p.Reused, &p.Incomplete)
 	if err != nil {
 		return err
 	}

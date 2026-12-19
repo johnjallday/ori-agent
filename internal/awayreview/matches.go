@@ -20,12 +20,13 @@ const candidateBatch = 16
 // Close the cursor before checking files. Continue after unavailable and
 // rejected peers without holding the single DB connection or a whole family.
 func (s *Service) candidates(ctx context.Context, owner, proof string, r record, stem string, reference bool, after int64) ([]record, error) {
-	const base = `SELECT ` + recordColumns + ` FROM away_files WHERE owner=? AND scope=? AND run=? AND contents=? AND path<>? AND priority>=? AND rowid>? AND `
+	const base = `SELECT ` + recordColumns + ` FROM away_files WHERE owner=? AND scope=? AND run=? AND contents=? AND path<>? AND priority>=? AND rowid>?
+	 AND (?='' OR EXISTS(SELECT 1 FROM away_seen v WHERE v.owner=away_files.owner AND v.scope=away_files.scope AND v.run=? AND v.path=away_files.path AND v.contents=away_files.contents AND v.priority>=?)) AND `
 	query := base + `family=? ORDER BY rowid LIMIT ?`
 	if reference {
 		query = base + `contents=1 AND CASE WHEN json_valid(result) THEN json_extract(result,'$.understanding.reference') END=? ORDER BY rowid LIMIT ?`
 	}
-	rows, err := s.db.QueryContext(ctx, query, owner, proof, r.run, r.finding.Contents, r.file.Path, finished, after, stem, candidateBatch)
+	rows, err := s.db.QueryContext(ctx, query, owner, proof, r.run, r.finding.Contents, r.file.Path, finished, after, r.visit, r.visit, finished, stem, candidateBatch)
 	if err != nil {
 		return nil, err
 	}

@@ -28,9 +28,11 @@ type Finding struct {
 	Corrections map[string]string `json:"corrections,omitempty"`
 	Contents    bool              `json:"contents,omitempty"`
 	Reused      bool              `json:"reused,omitempty"`
+	Change      string            `json:"change,omitempty"`
 }
 
 type record struct {
+	visit   string
 	row     int64
 	version string
 	file    filesearch.AwayFile
@@ -51,12 +53,11 @@ func (r *record) scan(row interface{ Scan(...any) error }) error {
 	return json.Unmarshal([]byte(raw), &r.finding.Observation)
 }
 
-// With no run ID this is a deliberate visit to saved local records after
-// dismissal, not permission to enrich a shallower session from history.
-func (s *Service) records(ctx context.Context, owner, id, proof string, offset int) ([]record, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+recordColumns+` FROM away_files
-	 WHERE owner=? AND scope=? AND ((run=? AND priority>=?) OR (?='' AND result<>''))
-	 ORDER BY modified DESC,path,contents DESC LIMIT ? OFFSET ?`, owner, proof, id, finished, id, pageSize+1, offset)
+func (s *Service) records(ctx context.Context, owner, id, proof, visit string, offset int) ([]record, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+recordColumns+` FROM away_files f
+	 WHERE owner=? AND scope=? AND run=? AND (priority>=? OR (?='' AND result<>''))
+	 AND (?='' OR EXISTS(SELECT 1 FROM away_seen v WHERE v.owner=f.owner AND v.scope=f.scope AND v.run=? AND v.path=f.path AND v.contents=f.contents AND v.priority>=?))
+	 ORDER BY modified DESC,path,contents DESC LIMIT ? OFFSET ?`, owner, proof, id, finished, visit, visit, visit, finished, pageSize+1, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +79,7 @@ func (s *Service) project(ctx context.Context, owner string, run session, f *Fol
 		f.Problem = revoked
 		return nil
 	}
-	list, err := s.records(ctx, owner, run.ID, f.Proof, offset)
+	list, err := s.records(ctx, owner, run.ID, f.Proof, f.visit, offset)
 	if err != nil {
 		return err
 	}
@@ -88,6 +89,7 @@ func (s *Service) project(ctx context.Context, owner string, run session, f *Fol
 		list = list[:pageSize]
 	}
 	for _, r := range list {
+		r.visit = f.visit
 		d, err := s.describe(ctx, owner, f.Selection, root, r)
 		if err != nil {
 			return err
@@ -100,7 +102,15 @@ func (s *Service) project(ctx context.Context, owner string, run session, f *Fol
 			continue
 		}
 		// Show where to inspect the result, never the AI output or a passage.
-		d.Analyzed = s.suggestion(ctx, owner, run, f.Selection, r, d) != nil
+		if f.visit == "" || f.visit == run.ID {
+			d.Analyzed = s.suggestion(ctx, owner, run, f.Selection, r, d) != nil
+		}
+		if f.visit != "" {
+			err := s.db.QueryRowContext(ctx, `SELECT reused,change FROM away_seen WHERE owner=? AND scope=? AND run=? AND path=? AND contents=?`, owner, f.Proof, f.visit, d.Path, d.Contents).Scan(&d.Reused, &d.Change)
+			if err != nil {
+				return err
+			}
+		}
 		// A list or report isn't a request for text excerpts.
 		d.Understanding = nil
 		d.Matches = nil
@@ -150,10 +160,16 @@ func (s *Service) folder(ctx context.Context, owner string, run session, sel Sel
 	if id != "" {
 		if f.Proof != sel.Proof {
 			f.Problem = revoked
-		} else if err := s.coverage(ctx, owner, id, &f); err != nil {
+		} else if err := coverage(ctx, s.db, owner, id, &f); err != nil {
 			return Folder{}, err
 		}
 		f.Contents, f.Share = sel.Contents, sel.Share
+	} else if records && f.Problem == "" {
+		var err error
+		run, err = s.latest(ctx, owner, run, &f)
+		if err != nil {
+			return Folder{}, err
+		}
 	}
 	if f.Problem == "" && (records || f.Progress != nil) {
 		if err := s.project(ctx, owner, run, &f, offset); err != nil {
