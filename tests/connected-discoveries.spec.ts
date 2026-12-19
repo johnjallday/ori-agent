@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -90,18 +90,20 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await button('Confirm this review').click();
     await expect(panel).toContainText('Review complete', { timeout: 30000 });
   };
-  const share = async (folders: string[]) => {
+  const share = async (folders: string[], filenames = false) => {
     await options.locator('summary').click();
     for (const name of folders) {
       const field = options.getByLabel(`Project or reference numbers from ${name}`);
       await expect(field).not.toBeChecked();
       await field.check();
       await options.getByLabel(`Document categories from ${name}`).check();
-      await expect(options.getByLabel(`Filenames from ${name}`)).not.toBeChecked();
+      const filename = options.getByLabel(`Filenames from ${name}`);
+      await expect(filename).not.toBeChecked();
+      if (filenames) await filename.check();
     }
     await button('Preview sharing').click();
     await expect(options).toContainText('What Atlas');
-    await shot(`preview-${folders[0]}`);
+    await shot(`preview-${folders[0]}${filenames ? '-names' : ''}`);
     await button('Confirm sharing').click();
     await expect(options).toContainText(`Shared: ${folders[0]}`);
   };
@@ -234,6 +236,67 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
       expect((await history(review)).discovery.connections).toBeUndefined();
     await denied(oldDesk!);
     await denied(doc.url!);
+    expect(await ownership()).toEqual(baseline);
+
+    // A separate awkward-case review: don't disturb the originals. Replace
+    // just a disposable fourth candidate under the same name and reference.
+    const copy = join(home, 'Desktop', 'Working copy.txt');
+    const guard = join(home, 'inspection-only');
+    await writeFile(copy, 'Reference: OAK-413', { flag: 'wx' });
+    await unlink(guard);
+    await start();
+    await writeFile(guard, 'guard', { flag: 'wx' });
+    await open(false);
+    await share(names, true);
+    await card.locator('summary').click();
+    await expect(card.locator('article')).toHaveCount(4);
+    const copyLink = await card
+      .locator('article', { hasText: 'Working copy.txt' })
+      .locator('a')
+      .getAttribute('href');
+    await rename(copy, join(home, 'saved-copy'));
+    await writeFile(copy, 'Replacement. Reference: OAK-413', { flag: 'wx' });
+    await button('Confirm connection').click();
+    await expect(panel).toContainText('The review changed');
+    await denied(copyLink!);
+    await button('Check again').click();
+    await expect(card.locator('article')).toHaveCount(3);
+    await expect(card).not.toContainText('Working copy');
+    await shot('replacement');
+
+    const hq = (await assistant()).hq_workspace_id;
+    const temporary = (await history()).folders.find(f => f.key === 'desktop').workspace;
+    await post('/api/personal-hq/replace', { workspace_id: temporary });
+    await button('Refresh').click();
+    await expect(options).toContainText('Sharing unavailable');
+    await expect(card).toHaveCount(0);
+    await shot('changed-hq');
+    await post('/api/personal-hq/replace', { workspace_id: hq });
+    await open(true, true);
+    await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+    await expect(card).toContainText('Possible connection');
+    await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    await shot('edit-phone-dark');
+    await button('Remove Desktop').click();
+    await expect(card.locator('article')).toHaveCount(2);
+    await expect(card).not.toContainText('Desktop');
+    await button('Not related').click();
+    await expect(options).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await shot('rejected-phone-dark');
+    await button('End review').click();
+    await expect(button('Activate Away Mode')).toBeVisible();
+    await unlink(copy);
+    await unlink(guard);
+    await start();
+    await writeFile(guard, 'guard', { flag: 'wx' });
+    await open(false);
+    await share(names);
+    await expect(card).toHaveCount(0);
+    await expect(panel.getByRole('region', { name: 'Coverage' })).toContainText(
+      '2 of 2 checked · 2 reused'
+    );
+    await shot('quiet-repeat');
   }
   expect(await ownership()).toEqual(baseline);
   await expect(readFile(join(home, 'Ori Workspaces', 'my-hq', 'MEMORY.md'))).rejects.toMatchObject({
