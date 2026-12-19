@@ -162,7 +162,9 @@ export function awayPanel(host, control) {
   let review;
   let pages;
   let pending = false;
+  let invalidations = 0;
   onAwayChange(() => {
+    invalidations++;
     if (reportOpen) refresh();
     else if (savedRecords) summary(null, true);
   });
@@ -250,6 +252,7 @@ export function awayPanel(host, control) {
     clearTimeout(timer);
     const run = ++generation;
     const seq = ++sequence;
+    const started = invalidations;
     pending = true;
     control.disabled = true;
     savedRecords = false;
@@ -277,6 +280,9 @@ export function awayPanel(host, control) {
         view = await post({ action: 'history' });
       if (seq !== sequence) return;
       pending = false;
+      // Another tab may have withdrawn while this response was in flight.
+      // Retry just the read, never replay the command that preceded it.
+      if (run === generation && view.history && started !== invalidations) return refresh();
       // Activation acknowledges consent before the first Mac check returns.
       display(view, action === 'activate' || action === 'resume' ? 250 : 3000);
       if (run !== generation) return;

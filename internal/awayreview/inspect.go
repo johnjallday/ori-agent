@@ -45,6 +45,7 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 	if f.Problem != "" || f.Workspace != q.Workspace {
 		return View{}, ErrChanged
 	}
+	live, original := run, q
 	var hint *FileRef
 	if q.Ref != nil && q.Ref.Review != "" {
 		if q.Peer != nil {
@@ -117,6 +118,14 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		}
 		if _, ok := s.current(ctx, owner, f.Selection); !ok || d.Ref == nil || !scope.Root.Current(ctx, r.file) {
 			return View{}, ErrChanged
+		}
+		if hint != nil {
+			// Explanation may have waited on other workspace services. Check
+			// the entire connection, not just this file, before returning text.
+			ref, err := s.connectionRef(ctx, owner, live, original)
+			if err != nil || ref != *q.Ref {
+				return View{}, ErrChanged
+			}
 		}
 		if q.Edit != nil {
 			if err := s.edit(ctx, owner, f, r, d, *q.Edit); err != nil {

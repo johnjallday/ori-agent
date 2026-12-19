@@ -93,6 +93,15 @@ export function openAwayFiles(key, workspace, initial, refreshReport, options = 
       if (edit) {
         refreshReport?.(result.revision);
         if (!dialog.open) return;
+        // Correcting a displayed field changes the connection hint. Never
+        // retry the old link or convert it to a less restricted file link.
+        if (ref.review && edit.field === 'category') {
+          body.replaceChildren(
+            node('p', 'Category updated. Reopen the source from your refreshed report.')
+          );
+          body.focus();
+          return;
+        }
         if (edit.action !== 'forget')
           return load(ref, undefined, undefined, undefined, !!edit.preference);
         body.replaceChildren(node('p', 'Findings forgotten. The original file hasn’t changed.'));

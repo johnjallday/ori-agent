@@ -43,6 +43,7 @@ type Sharing struct {
 }
 
 type Discovery struct {
+	epoch       string
 	Connections []Connection            `json:"connections,omitempty"`
 	Assistant   string                  `json:"assistant,omitempty"`
 	Proof       string                  `json:"proof,omitempty"`
@@ -57,10 +58,22 @@ type participant struct {
 	grant  string
 }
 
+// Serialize changes to sharing across processes, including a withdrawal
+// or depth cut when there weren't any grants to delete. The first write in
+// the transaction must still see the epoch that the owner reviewed.
+func advanceEpoch(ctx context.Context, tx *sql.Tx, owner string, expected *string) error {
+	return changedOne(tx.ExecContext(ctx, `INSERT INTO away_epochs(owner,stamp)
+	 SELECT ?,? WHERE ? IS NULL OR coalesce((SELECT stamp FROM away_epochs WHERE owner=?),'')=?
+	 ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp`, owner, uuid.NewString(), expected, owner, expected))
+}
+
 // Reconstruct the offer even for a stale form. An archived proof alone is
 // insufficient: a later shallow selection or a changed seat closes access.
 func (s *Service) sharingOptions(ctx context.Context, owner string, live session, review string) (*Discovery, []participant, string, error) {
 	d := &Discovery{Shared: map[string]SharedFields{}}
+	if err := s.db.QueryRowContext(ctx, `SELECT coalesce((SELECT stamp FROM away_epochs WHERE owner=?),'')`, owner).Scan(&d.epoch); err != nil {
+		return nil, nil, "", err
+	}
 	for _, key := range keys {
 		var anyGrant bool
 		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_sharing WHERE owner=? AND key=?)`, owner, key).Scan(&anyGrant)
@@ -120,7 +133,7 @@ func (s *Service) sharingOptions(ctx context.Context, owner string, live session
 		participants = append(participants, p)
 		bindings = append(bindings, f.Proof, p.latest, p.grant)
 	}
-	d.Proof = digest(recipient, name, review, bindings)
+	d.Proof = digest(recipient, name, review, bindings, d.epoch)
 	return d, participants, recipient, nil
 }
 
@@ -146,6 +159,15 @@ func (s *Service) discovery(ctx context.Context, owner string, live session, rev
 	if latest.Proof != d.Proof {
 		return nil, ErrChanged
 	}
+	for i := range d.Connections {
+		card := &d.Connections[i]
+		card.Proof = digest(card.Proof, d.epoch)
+		for _, item := range card.Sources {
+			if !item.root.Current(ctx, item.version) {
+				return nil, ErrChanged
+			}
+		}
+	}
 	return d, nil
 }
 
@@ -155,8 +177,18 @@ func (s *Service) changeSharing(ctx context.Context, owner string, live session,
 		if !slices.Contains(keys, r.Withdraw) {
 			return ErrChanged
 		}
-		_, err := s.db.ExecContext(ctx, `DELETE FROM away_sharing WHERE owner=? AND key=?`, owner, r.Withdraw)
-		return err
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := advanceEpoch(ctx, tx, owner, nil); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM away_sharing WHERE owner=? AND key=?`, owner, r.Withdraw); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	d, participants, recipient, err := s.sharingOptions(ctx, owner, live, r.Review)
 	if err != nil {
@@ -170,6 +202,9 @@ func (s *Service) changeSharing(ctx context.Context, owner string, live session,
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := advanceEpoch(ctx, tx, owner, &d.epoch); err != nil {
+		return err
+	}
 	for key, fields := range r.Sharing.Add {
 		i := slices.Index(d.Eligible, key)
 		if i < 0 || participants[i].grant != "" {

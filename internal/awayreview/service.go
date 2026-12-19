@@ -147,6 +147,9 @@ func (s *Service) transition(ctx context.Context, owner string, run *session) er
 	}
 	if run.persisted == "" {
 		err = changedOne(tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_sessions(owner,session) VALUES(?,?)`, owner, string(data)))
+		if err == nil {
+			err = advanceEpoch(ctx, tx, owner, nil)
+		}
 		// A shallower review or a new manager/root retires prior sharing at
 		// activation, even if the new walk is interrupted before inventory.
 		for _, sel := range run.Selected {

@@ -120,10 +120,12 @@ func (s *Service) inventory(ctx context.Context, owner, id string, sel Selection
 	// Only a successful observation at this exact depth, including ctime,
 	// can be reused. A previous content grant cannot enrich a metadata run.
 	// Preserve partial evidence for inspection until a retry replaces it.
-	// Upgrade pre-citation readable results only during an approved review.
+	// Upgrade pre-citation results and ambiguous legacy reference prefixes
+	// only during a newly approved content review.
 	if sel.Contents {
 		if _, err = tx.ExecContext(ctx, `UPDATE away_files SET priority=? WHERE owner=? AND scope=? AND contents=1 AND priority=?
-			AND json_extract(result,'$.status')='readable' AND json_type(result,'$.understanding') IS NULL`, unfinished, owner, sel.Proof, finished); err != nil {
+			AND json_extract(result,'$.status')='readable' AND (json_type(result,'$.understanding') IS NULL
+			 OR (json_extract(result,'$.understanding.reference') IS NOT NULL AND json_extract(result,'$.understanding.reference_checked') IS NOT 1))`, unfinished, owner, sel.Proof, finished); err != nil {
 			return false, err
 		}
 	}
@@ -232,7 +234,7 @@ func (s *Service) forget(ctx context.Context, owner string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, q := range []string{`DELETE FROM away_connections WHERE owner=?`, `DELETE FROM away_sharing WHERE owner=?`, `DELETE FROM away_inventory WHERE owner=?`, `DELETE FROM away_learning WHERE owner=?`, `DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_seen WHERE owner=?`, `DELETE FROM away_history WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`} {
+	for _, q := range []string{`DELETE FROM away_connections WHERE owner=?`, `DELETE FROM away_sharing WHERE owner=?`, `DELETE FROM away_inventory WHERE owner=?`, `DELETE FROM away_learning WHERE owner=?`, `DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_seen WHERE owner=?`, `DELETE FROM away_history WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`, `DELETE FROM away_epochs WHERE owner=?`} {
 		if _, err = tx.ExecContext(ctx, q, owner); err != nil {
 			return err
 		}

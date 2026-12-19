@@ -46,8 +46,22 @@ func (s *Service) connectionChoices(ctx context.Context, owner string) (map[stri
 	return choices, rows.Err()
 }
 
+// Like history, never hold the command lock over a cross-folder scan.
+// Reject its result if a pause, edit or withdrawal won while it was away.
+func (s *Service) commandDiscovery(ctx context.Context, owner string, run session, review string) (d *Discovery, err error) {
+	revision := s.revision
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.closed || revision != s.revision {
+			d, err = nil, ErrChanged
+		}
+	}()
+	return s.discovery(ctx, owner, run, review)
+}
+
 func (s *Service) decideConnection(ctx context.Context, owner string, run session, review string, edit ConnectionEdit) error {
-	d, err := s.discovery(ctx, owner, run, review)
+	d, err := s.commandDiscovery(ctx, owner, run, review)
 	if err != nil {
 		return err
 	}
@@ -86,28 +100,15 @@ func (s *Service) decideConnection(ctx context.Context, owner string, run sessio
 	if err != nil {
 		return err
 	}
-	// A second process can withdraw between projection and write. Check
-	// every supporting grant (not just the member being removed) in the
-	// write transaction, without holding it across folder or HQ lookups.
+	// A concurrent withdrawal, competing decision or forgotten file must
+	// win over this projection, including in another Ori process.
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	checked := map[string]bool{}
-	for _, item := range card.Sources {
-		if checked[item.grant] {
-			continue
-		}
-		var valid bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_sharing WHERE owner=? AND run=? AND key=? AND grant_id=?)`, owner, review, item.Key, item.grant).Scan(&valid)
-		if err != nil {
-			return err
-		}
-		if !valid {
-			return ErrChanged
-		}
-		checked[item.grant] = true
+	if err := advanceEpoch(ctx, tx, owner, &d.epoch); err != nil {
+		return err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO away_connections(owner,stamp,choice,members) VALUES(?,?,?,?)
 	 ON CONFLICT(owner,stamp) DO UPDATE SET choice=excluded.choice, members=excluded.members`, owner, stamp, edit.Action, string(data))
@@ -120,7 +121,7 @@ func (s *Service) decideConnection(ctx context.Context, owner string, run sessio
 // A connection fragment cannot be stripped down into an ordinary finding
 // link. Only after the whole card survives can inspect check the local file.
 func (s *Service) connectionRef(ctx context.Context, owner string, run session, q FileRequest) (FileRef, error) {
-	d, err := s.discovery(ctx, owner, run, q.Ref.Review)
+	d, err := s.commandDiscovery(ctx, owner, run, q.Ref.Review)
 	if err != nil {
 		return FileRef{}, err
 	}

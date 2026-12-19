@@ -116,8 +116,17 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await tab.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 960 });
     await tab.goto(url!);
     const dialog = tab.locator('dialog.away-file');
-    await expect(dialog.locator('blockquote')).toContainText('Passage 1', { timeout: 15000 });
-    await expect(dialog.locator('blockquote')).toContainText('OAK-413');
+    const [filename, quote] = {
+      Library: ['Oak estimate.txt', 'Project: OAK-413'],
+      Mailroom: ['Oak invoice.txt', 'Reference: OAK-413'],
+      Workbench: ['Oak floor plan.txt', 'Ref: OAK-413']
+    }[room]!;
+    await expect(dialog.locator('header')).toContainText(`${room} · Away findings`, {
+      timeout: 15000
+    });
+    await expect(dialog.getByRole('heading')).toHaveText(filename);
+    await expect(dialog.locator('blockquote')).toContainText('Passage 1');
+    await expect(dialog.locator('blockquote p')).toHaveText(quote);
     await expect(dialog).not.toContainText('OAK-914');
     await tab.screenshot({ path: `${evidence}/${room}${phone ? '-phone' : ''}.png` });
     return { tab, dialog, url };
@@ -205,9 +214,36 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await post('/api/personal-assistant/resume', { if_version: (await assistant()).state_version });
     await open(false, true);
     await expect(card).toContainText('Confirmed connection');
-    await options.locator('summary').click();
-    await expect(options).toContainText('Shared: Downloads');
-    await button('Withdraw Downloads').click();
+    // Hold a real, pre-withdrawal response while a second tab withdraws.
+    // It must not repaint the old card when delivered out of order.
+    const second = await page.context().newPage();
+    await installLocalCdn(second);
+    await second.goto('/?view=map');
+    await second.getByRole('button', { name: 'Heading out', exact: true }).click();
+    await second.locator('.away-sharing summary').click();
+    let release!: () => void;
+    const unblock = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let received!: () => void;
+    const held = new Promise<void>(resolve => {
+      received = resolve;
+    });
+    await page.route('**/api/heading-out/review', async route => {
+      if (route.request().postDataJSON().action !== 'history') return route.continue();
+      const response = await route.fetch();
+      received();
+      await unblock;
+      await route.fulfill({ response });
+    });
+    await button('Refresh').click();
+    await held;
+    await second.getByRole('button', { name: 'Withdraw Downloads' }).click();
+    await expect(second.locator('.away-connection')).toContainText('Possible connection');
+    release();
+    await expect(card).toContainText('Possible connection');
+    await page.unroute('**/api/heading-out/review');
+    await second.close();
     await expect(options).not.toContainText('Shared: Downloads');
     expect(Object.keys((await history()).discovery.shared)).toEqual(['desktop', 'documents']);
     await expect(card).toContainText('Possible connection');
@@ -263,6 +299,15 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await expect(card.locator('article')).toHaveCount(3);
     await expect(card).not.toContainText('Working copy');
     await shot('replacement');
+    await card.locator('summary').click();
+    const correction = await citation('Mailroom');
+    const category = correction.dialog.locator('article', { hasText: 'Possible category' });
+    await category.getByRole('button', { name: 'Correct', exact: true }).click();
+    await category.getByRole('textbox').fill('Survey');
+    await category.getByRole('button', { name: 'Save correction' }).click();
+    await expect(correction.dialog).toContainText('Category updated');
+    await correction.tab.close();
+    await expect(card).toContainText('Survey');
 
     const hq = (await assistant()).hq_workspace_id;
     const temporary = (await history()).folders.find(f => f.key === 'desktop').workspace;

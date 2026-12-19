@@ -8,21 +8,19 @@ import (
 	"net/http"
 
 	"github.com/johnjallday/ori-agent/internal/awayreview"
-	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
 
-// Get validates the owner's designated HQ and its entry instance. Neither
-// provider availability nor the chat evidence selector conveys this authority.
+// Use only the local profile and HQ binding, never the model-aware projection.
 func (b *ServerBuilder) awayAssistant(ctx context.Context, owner string) awayreview.Assistant {
 	current, err := b.userProvider.CurrentUserID(ctx)
 	if err != nil || current != owner || !b.server.folderSearchReady() || b.personalAssistantService == nil {
 		return awayreview.Assistant{}
 	}
-	a, err := b.personalAssistantService.Get(ctx, owner)
-	if err != nil || a == nil || a.State != personalassistant.APIStateActive || !a.Availability.PersonalHQ.Available || !a.Availability.AgentInstance.Available {
+	a, name, err := b.personalAssistantService.ActiveLocalIdentity(ctx, owner)
+	if err != nil {
 		return awayreview.Assistant{}
 	}
-	return awayreview.Assistant{ID: a.AssistantID, HQ: a.HQWorkspaceID, Instance: a.HQAgentInstanceID, Name: a.DisplayName}
+	return awayreview.Assistant{ID: a.AssistantID, HQ: a.HQWorkspaceID, Instance: a.EntryAgentInstanceID, Name: name}
 }
 
 func (b *ServerBuilder) awayDesktop(ctx context.Context, owner string, scope awayreview.Scope) func(string) awayreview.Choices {

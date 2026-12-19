@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/johnjallday/ori-agent/internal/filesearch"
 )
 
 // The report receives a projection, never a Finding, a relative path or a
@@ -20,6 +22,8 @@ type ConnectionSource struct {
 	member    string
 	grant     string
 	file      FileRef
+	root      filesearch.AwayRoot
+	version   filesearch.AwayFile
 }
 
 type Connection struct {
@@ -75,6 +79,7 @@ func (s *Service) connectedSources(ctx context.Context, owner, review, recipient
 				continue
 			}
 			item := ConnectionSource{Key: f.Key, Slug: f.Slug, workspace: f.Workspace, grant: p.grant, file: r.ref(f.Proof),
+				root: root, version: r.file,
 				member: digest(recipient, f.Proof, r.version, code, d.Understanding.Sources["reference"])}
 			if fields.Filename {
 				item.Filename = filepath.Base(r.file.Path)
