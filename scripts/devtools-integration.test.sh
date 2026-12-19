@@ -64,7 +64,8 @@ paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestOriEpicPRMapFix
 paired_test "$ori" ./internal/workspaceplan TestPRMapRulesSayHowAMapLandsOnItsOwnBranch
 paired_test "$devtools" ./tools/herdr-devflow/internal/prmap TestTheMarkIsReadOnlyWhenItIsExactlyTheMark
 paired_test "$devtools" ./tools/herdr-devflow/internal/agents TestEpicMapPlannerReadsTheEpicsCheckout
-paired_test "$ori" ./internal/workspaceplan TestOnlyWtPrArmsAutoMergeAndOnlyIntoAMarkedEpic
+paired_test "$ori" ./internal/workspaceplan TestAutoMergeIsArmedOnlyOnPRsIntoAMarkedEpic
+paired_test "$ori" ./internal/workspaceplan TestEpicRulesetRequiresTheChecksDevRequires
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestEpicPRIsArmedOnlyWhenGitHubMakesItWaitForItsChecks
 paired_test "$devtools" ./tools/herdr-devflow/internal/app TestEpicMapLandsByHandAndOpensOneFinalPR
 paired_test "$devtools" ./tools/herdr-devflow/internal/worktree TestRecordedBaseGoesWithItsBranch

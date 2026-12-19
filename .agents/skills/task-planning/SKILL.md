@@ -554,7 +554,8 @@ their wording is part of the shape. Keep each on one line, however long:
 - The heading, `## PR <n>. <title>`, with each number used once. Number the PRs
   in the order they should land. A near miss such as `## PR 2: <title>` is
   refused. Sections with any other heading, and prose outside the PR sections,
-  are for people and are not read.
+  are for people and are not read, except a line that starts like the mark of a
+  map that lands on its own branch (below).
 - `Feature: ` and the slug in backticks, directly under the heading with nothing
   after it, and unique in the map. It is the name the PR is later planned,
   started and opened under, and the only thing that ties the PR to its progress,
@@ -594,8 +595,10 @@ one. GitHub merges the map's PRs into the epic, and a person merges the epic
 into `dev`. Mark the map with the line ``Lands on: `epic/<name>` `` on a line of
 its own, before the first PR section, where `<name>` is the map's own name, as
 in `tasks/map-<name>.md`. `wt map` reads that line too: a near miss, or another
-name, refuses the map. A map without the line lands on `dev`, and nothing
-above changes for it. Mark a map before any of its PRs starts: `wt map` refuses a
+name, refuses the map. It reads every line of the map that starts with
+`Lands on`, in any case, even after list, quote, heading, emphasis or code
+marks, so begin no other line with those words. A map without such a line lands on `dev`, and
+nothing above changes for it. Mark a map before any of its PRs starts: `wt map` refuses a
 marked map with a PR that is open into `dev` or has merged there, and names that
 PR. This example is the map `reading-list` and the fixture
 both repositories test against
@@ -630,24 +633,30 @@ Feature: `reading-list-share`
 - **Touches:** `internal/readinglist/store.go`, `internal/readinglist/routes.go`
 ```
 
-For a marked map, the one yes to `wt map go <name>` covers the whole map, and
-the command stays in the foreground until the final PR is open:
+For a marked map, the one yes to `wt map go <name>` covers every PR its preview
+shows, and the command stays in the foreground until the final PR is open. A PR
+added to the map after the yes waits for a new run, with its own yes:
 
-- It creates `epic/<name>` from `dev` when it is missing, and keeps a checkout
-  of the epic that nobody works in, where planners read the code.
+- It creates `epic/<name>` from `dev` the first time, and keeps a checkout of
+  the epic that nobody works in, where planners read the code. An epic deleted
+  under an open map is never created again: the map waits until a person
+  recreates it.
 - Each PR is planned against the epic, cut from it and opened into it. `wt pr`
   arms GitHub's auto-merge on it as a squash, and only when GitHub's rules for
   the epic make it wait for the required checks. A PR of a marked map is never
   cut from `dev` or opened into it.
 - When a PR merges into the epic, the command finishes it as `wt done` would,
-  asks the PRs now behind it to catch up (_Map catch-up_), takes in `dev`
-  through a PR of its own, and plans and starts what was freed.
+  asks the PRs now behind it to catch up (_Map catch-up_), takes in `dev`, and
+  plans and starts what was freed. It takes in `dev` through a PR of its own
+  into the epic, and arms auto-merge on that PR as a merge commit, never a
+  squash, under the same rule. Nobody merges or pushes into the epic directly.
 - When a required check fails, it reruns the failed jobs once. If they fail
   again on the same commit, it asks the builder once (_Map checks failed_). Then
   the map waits at that PR for a person.
 - Once every PR has merged into the epic, it opens one PR from the epic into
   `dev`, which names each PR of the map. Nothing arms it: a person reviews the
-  whole map there and merges it.
+  whole map there and merges it with a merge commit, never a squash, so each PR
+  of the map stays one commit on `dev`.
 
 Ctrl-C ends the wait, and the same command goes on from there. The map moves
 only while the command runs.
@@ -1087,16 +1096,18 @@ The default is one feature, one branch, and one PR targeting `dev`.
   head, refuses anything that is not fully green, and runs `wt done` for the
   PR's worktree afterwards. The action refuses to run in an agent shell.
   Changes requested on the PR are further commits on the same branch.
-- The one exception: on a PR into the epic of a map marked to land there
-  (_Part 3: PR map_), `wt pr` itself arms auto-merge, and GitHub merges the PR
-  once its required checks pass. Nothing arms auto-merge on a PR into `dev`, and
-  a builder never arms, merges or reruns anything itself.
+- The one exception is a map marked to land on its own epic (_Part 3: PR map_):
+  `wt pr` itself arms auto-merge on a PR into that epic, `wt map go` arms it on
+  the PR that takes `dev` into the epic, and GitHub merges each once its required
+  checks pass. Nothing arms auto-merge on a PR into `dev`, and a builder never
+  arms, merges or reruns anything itself.
 
 For work too large for one reviewable PR, and that must land together, default to
 one long-lived `epic/<name>` branch with one final `epic → dev` PR. Merge
 `origin/dev` into the epic at group boundaries; never rebase a shared epic.
 Optional sub-PRs may target the epic for isolated review. A PR map can land on
-its own epic this way (_Part 3: PR map_).
+its own epic too (_Part 3: PR map_). There `wt map go` takes `dev` in through a
+PR, and nobody merges or pushes into that epic directly.
 
 Split directly into serialized PRs to `dev` only when every slice is:
 
@@ -1235,8 +1246,8 @@ says so.
 The merge and post-merge cleanup items stay unchecked: a
 person reviews the PR on GitHub and squash-merges it (`devops.sh merge` does so
 for a feature head), and `wt done` runs only after that. Opening the PR
-authorizes nothing else: no auto-merge beyond what `wt pr` arms itself on a PR
-into a marked map's epic, no companion publication, installation,
+authorizes nothing else: no auto-merge beyond what `wt pr` and `wt map go` arm
+themselves on PRs into a marked map's epic, no companion publication, installation,
 release/pin changes, or cleanup. Follow the separate approval and lifecycle
 rules for those actions.
 

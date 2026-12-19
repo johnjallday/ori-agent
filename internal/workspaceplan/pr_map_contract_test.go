@@ -1,9 +1,11 @@
 package workspaceplan
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -498,8 +500,10 @@ func TestMapChecksFailedFixesInsideThePRAndNeverWeakensACheck(t *testing.T) {
 			t.Errorf("map checks failed is missing %q", required)
 		}
 	}
-	rest := strings.Replace(section, "Never rebase, reset or force-push", "", 1)
-	for _, forbidden := range append([]string{"--no-verify", "--skip-checks", "gh run rerun", "gh pr merge", "--admin", "t.Skip"}, branchRewrites...) {
+	rest := strings.ToLower(strings.Replace(section, "Never rebase, reset or force-push", "", 1))
+	// Any way to rerun, arm or merge from the command line, in any spelling.
+	ways := []string{"--no-verify", "--skip-checks", "gh run rerun", "rerun-failed-jobs", "/rerun", "gh pr merge", "--auto", "automerge", "auto merge", "--admin", "t.skip"}
+	for _, forbidden := range append(ways, branchRewrites...) {
 		if strings.Contains(rest, forbidden) {
 			t.Errorf("map checks failed tells a builder about %q outside the sentence that forbids it", forbidden)
 		}
@@ -518,25 +522,41 @@ func TestPRMapRulesSayHowAMapLandsOnItsOwnBranch(t *testing.T) {
 		// The mark is a line `wt map` reads, so its wording is part of the shape.
 		"Mark the map with the line ``Lands on: `epic/<name>` `` on a line of its own, before the first PR section, " +
 			"where `<name>` is the map's own name, as in `tasks/map-<name>.md`.",
-		"`wt map` reads that line too: a near miss, or another name, refuses the map. " +
-			"A map without the line lands on `dev`, and nothing above changes for it.",
+		"`wt map` reads that line too: a near miss, or another name, refuses the map.",
+		// The companion refuses any line that starts like the mark, anywhere in
+		// the map, so the rule a planner reads is the one wt map applies.
+		"It reads every line of the map that starts with `Lands on`, in any case, even after list, quote, heading, emphasis or code marks, " +
+			"so begin no other line with those words. " +
+			"A map without such a line lands on `dev`, and nothing above changes for it.",
+		"Sections with any other heading, and prose outside the PR sections, are for people and are not read, " +
+			"except a line that starts like the mark of a map that lands on its own branch (below).",
 		// A PR already into `dev` would be counted unmerged by the epic and
 		// never started again, so a map under way cannot be marked.
 		"Mark a map before any of its PRs starts: `wt map` refuses a marked map with a PR that is open into `dev` or has merged there, and names that PR.",
 		"(`internal/workspaceplan/testdata/devtools-pr-map-epic.md`), so change the two together",
-		"For a marked map, the one yes to `wt map go <name>` covers the whole map, and the command stays in the foreground until the final PR is open",
-		"It creates `epic/<name>` from `dev` when it is missing, and keeps a checkout of the epic that nobody works in, where planners read the code.",
+		// The yes covers what its preview showed, and a deleted epic is a
+		// person's to recreate, as the companion does.
+		"For a marked map, the one yes to `wt map go <name>` covers every PR its preview shows, " +
+			"and the command stays in the foreground until the final PR is open. " +
+			"A PR added to the map after the yes waits for a new run, with its own yes:",
+		"It creates `epic/<name>` from `dev` the first time, and keeps a checkout of the epic that nobody works in, where planners read the code. " +
+			"An epic deleted under an open map is never created again: the map waits until a person recreates it.",
 		// Without a rule that makes the epic wait, arming would merge at once.
 		"Each PR is planned against the epic, cut from it and opened into it. " +
 			"`wt pr` arms GitHub's auto-merge on it as a squash, and only when GitHub's rules for the epic make it wait for the required checks. " +
 			"A PR of a marked map is never cut from `dev` or opened into it.",
 		"When a PR merges into the epic, the command finishes it as `wt done` would, asks the PRs now behind it to catch up (_Map catch-up_), " +
-			"takes in `dev` through a PR of its own, and plans and starts what was freed.",
+			"takes in `dev`, and plans and starts what was freed.",
+		// The intake is the one PR the command itself arms, and `dev` reaches
+		// the epic only through it.
+		"It takes in `dev` through a PR of its own into the epic, and arms auto-merge on that PR as a merge commit, never a squash, under the same rule. " +
+			"Nobody merges or pushes into the epic directly.",
 		"When a required check fails, it reruns the failed jobs once. If they fail again on the same commit, it asks the builder once (_Map checks failed_). " +
 			"Then the map waits at that PR for a person.",
 		// The one PR into `dev` stays a person's merge.
 		"Once every PR has merged into the epic, it opens one PR from the epic into `dev`, which names each PR of the map. " +
-			"Nothing arms it: a person reviews the whole map there and merges it.",
+			"Nothing arms it: a person reviews the whole map there and merges it with a merge commit, never a squash, " +
+			"so each PR of the map stays one commit on `dev`.",
 		// No timer and no background job: the map moves only in a person's terminal.
 		"Ctrl-C ends the wait, and the same command goes on from there. The map moves only while the command runs.",
 	} {
@@ -546,25 +566,29 @@ func TestPRMapRulesSayHowAMapLandsOnItsOwnBranch(t *testing.T) {
 	}
 }
 
-// Nothing but `wt pr` arms auto-merge, and only on a PR into a marked map's
-// epic. Every mention of auto-merge in the protocol is pinned, so a new one, such
-// as an instruction to arm a PR into `dev`, fails here and has to be read
-// against that one exception.
-func TestOnlyWtPrArmsAutoMergeAndOnlyIntoAMarkedEpic(t *testing.T) {
+// Auto-merge is armed only on PRs into a marked map's epic: by `wt pr` on a PR
+// of the map, and by `wt map go` on the PR that takes `dev` into the epic.
+// Every mention of auto-merge in the protocol, in any spelling, and every word
+// that arms something, is pinned, so a new one, such as an instruction to arm a
+// PR into `dev`, fails here and has to be read against that one exception.
+func TestAutoMergeIsArmedOnlyOnPRsIntoAMarkedEpic(t *testing.T) {
 	commits := protocolSection(t, "Commits, PRs, and epics")
 	for _, required := range []string{
 		"Never enable auto-merge, run `gh pr merge`, run `devops.sh merge`, or push to `dev`.",
-		"The one exception: on a PR into the epic of a map marked to land there (_Part 3: PR map_), `wt pr` itself arms auto-merge, " +
-			"and GitHub merges the PR once its required checks pass. " +
+		"The one exception is a map marked to land on its own epic (_Part 3: PR map_): " +
+			"`wt pr` itself arms auto-merge on a PR into that epic, `wt map go` arms it on the PR that takes `dev` into the epic, " +
+			"and GitHub merges each once its required checks pass. " +
 			"Nothing arms auto-merge on a PR into `dev`, and a builder never arms, merges or reruns anything itself.",
-		"A PR map can land on its own epic this way (_Part 3: PR map_).",
+		// The epic of a marked map takes in `dev` only through a PR.
+		"A PR map can land on its own epic too (_Part 3: PR map_). " +
+			"There `wt map go` takes `dev` in through a PR, and nobody merges or pushes into that epic directly.",
 	} {
 		if !strings.Contains(commits, required) {
 			t.Errorf("commits, PRs, and epics is missing %q", required)
 		}
 	}
 	execution := protocolSection(t, "Continuous execution")
-	if want := "Opening the PR authorizes nothing else: no auto-merge beyond what `wt pr` arms itself on a PR into a marked map's epic"; !strings.Contains(execution, want) {
+	if want := "Opening the PR authorizes nothing else: no auto-merge beyond what `wt pr` and `wt map go` arm themselves on PRs into a marked map's epic"; !strings.Contains(execution, want) {
 		t.Errorf("the PR readiness gate is missing %q", want)
 	}
 	bindings := protocolSection(t, "Ori bindings")
@@ -573,23 +597,53 @@ func TestOnlyWtPrArmsAutoMergeAndOnlyIntoAMarkedEpic(t *testing.T) {
 	}
 
 	flat := strings.Join(strings.Fields(taskPlanningProtocol(t)), " ")
+	lower := strings.ToLower(flat)
 	// Each line is one mention: where it is, and why it may be there.
 	mentions := []string{
-		"Never enable auto-merge",                       // the rule
-		"`wt pr` itself arms auto-merge",                // its one exception
-		"Nothing arms auto-merge on a PR into `dev`",    // the exception's limit
-		"no auto-merge beyond what `wt pr` arms itself", // the readiness gate
-		"`wt pr` arms GitHub's auto-merge on it",        // the marked map in Part 3
-		"Auto-merge stays armed",                        // map checks failed
-		"turn auto-merge on or off",                     // map checks failed
+		"Never enable auto-merge",                               // the rule
+		"`wt pr` itself arms auto-merge",                        // its one exception
+		"Nothing arms auto-merge on a PR into `dev`",            // the exception's limit
+		"no auto-merge beyond what `wt pr` and `wt map go` arm", // the readiness gate
+		"`wt pr` arms GitHub's auto-merge on it",                // the marked map in Part 3
+		"arms auto-merge on that PR as a merge commit",          // the intake in Part 3
+		"Auto-merge stays armed",                                // map checks failed
+		"turn auto-merge on or off",                             // map checks failed
 	}
 	for _, mention := range mentions {
 		if !strings.Contains(flat, mention) {
 			t.Errorf("the protocol lost the mention %q", mention)
 		}
 	}
-	if got := strings.Count(strings.ToLower(flat), "auto-merge"); got != len(mentions) {
-		t.Errorf("the protocol mentions auto-merge %d times, want %d; read the new one against the one exception, then pin it here", got, len(mentions))
+	if got := len(regexp.MustCompile(`auto[- ]?merg`).FindAllString(lower, -1)); got != len(mentions) {
+		t.Errorf("the protocol mentions auto-merge %d times in any spelling, want %d; read the new one against the one exception, then pin it here", got, len(mentions))
+	}
+	// The flag that merges at once when GitHub could merge now, and the
+	// command that merges, appear only where they are forbidden.
+	if got := strings.Count(lower, "--auto"); got != 0 {
+		t.Errorf("the protocol names --auto %d times, want 0", got)
+	}
+	if got := strings.Count(lower, "gh pr merge"); got != 1 {
+		t.Errorf("the protocol names gh pr merge %d times, want only the rule that forbids it", got)
+	}
+	// Every word that arms something: the ones above, a PR that stays
+	// armed, and the unrelated harness guard.
+	arming := []string{
+		"`wt map go` arms it on the PR that takes `dev` into the epic", // the exception's intake
+		"a builder never arms, merges or reruns anything itself",       // the exception's limit
+		"Nothing arms it: a person reviews the whole map there",        // the final PR in Part 3
+		"must be explicitly armed for the authorized session",          // the harness guard
+	}
+	for _, mention := range arming {
+		if !strings.Contains(flat, mention) {
+			t.Errorf("the protocol lost the mention %q", mention)
+		}
+	}
+	// "Nothing arms auto-merge", "`wt pr` itself arms", "`wt pr` arms", "and
+	// arms auto-merge", "arm themselves" and "stays armed" are counted with
+	// the mentions above.
+	const armingWithAutoMerge = 6
+	if got := len(regexp.MustCompile(`\b(arm|arms|armed|arming)\b`).FindAllString(lower, -1)); got != len(arming)+armingWithAutoMerge {
+		t.Errorf("the protocol arms something %d times, want %d; read the new one against the one exception, then pin it here", got, len(arming)+armingWithAutoMerge)
 	}
 }
 
@@ -717,6 +771,100 @@ func TestWorkshopProposesAMapWithoutSavingIt(t *testing.T) {
 	} {
 		if !strings.Contains(workshop, required) {
 			t.Errorf("the workshop skill is missing %q", required)
+		}
+	}
+}
+
+// The companion arms auto-merge on a PR into an epic once any active ruleset
+// requires one check there, so the ruleset a person imports is what keeps a
+// map's PRs from merging into the epic before every check `dev` requires has
+// passed. It is tracked, it requires the five checks, it has no bypass, and each
+// check is still a job CI runs: a renamed job would leave the epic waiting for
+// a check that never reports.
+func TestEpicRulesetRequiresTheChecksDevRequires(t *testing.T) {
+	root, err := repositoryRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "docs", "epic-ruleset.json")) // #nosec G304 -- fixed repository test path
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ruleset struct {
+		Target       string            `json:"target"`
+		Enforcement  string            `json:"enforcement"`
+		BypassActors []json.RawMessage `json:"bypass_actors"`
+		Conditions   struct {
+			RefName struct {
+				Include []string `json:"include"`
+				Exclude []string `json:"exclude"`
+			} `json:"ref_name"`
+		} `json:"conditions"`
+		Rules []struct {
+			Type       string `json:"type"`
+			Parameters struct {
+				Strict   bool `json:"strict_required_status_checks_policy"`
+				OnCreate bool `json:"do_not_enforce_on_create"`
+				Checks   []struct {
+					Context       string `json:"context"`
+					IntegrationID int    `json:"integration_id"`
+				} `json:"required_status_checks"`
+			} `json:"parameters"`
+		} `json:"rules"`
+	}
+	if err := json.Unmarshal(data, &ruleset); err != nil {
+		t.Fatal(err)
+	}
+	if ruleset.Target != "branch" || ruleset.Enforcement != "active" || len(ruleset.BypassActors) != 0 {
+		t.Errorf("the ruleset is %s, %s, with %d bypass actors; want an active branch ruleset nobody bypasses", ruleset.Target, ruleset.Enforcement, len(ruleset.BypassActors))
+	}
+	if include := ruleset.Conditions.RefName.Include; !slices.Equal(include, []string{"refs/heads/epic/**"}) || len(ruleset.Conditions.RefName.Exclude) != 0 {
+		t.Errorf("the ruleset covers %v, excluding %v; want refs/heads/epic/** only", include, ruleset.Conditions.RefName.Exclude)
+	}
+	if len(ruleset.Rules) != 1 || ruleset.Rules[0].Type != "required_status_checks" {
+		t.Fatalf("want exactly one rule, required_status_checks, got %+v", ruleset.Rules)
+	}
+	rule := ruleset.Rules[0].Parameters
+	// Not strict: a PR need not be up to date with the epic. Not enforced on
+	// create: `wt map go` creates the epic from `dev`.
+	if rule.Strict || !rule.OnCreate {
+		t.Errorf("strict = %v, enforced on create = %v; want neither", rule.Strict, !rule.OnCreate)
+	}
+	want := []string{"Lint", "Frontend Lint", "Build (macos-latest, go.mod)", "Unit Tests (macos-latest, go.mod)", "Unit Tests (ubuntu-latest, go.mod)"}
+	var got []string
+	for _, check := range rule.Checks {
+		got = append(got, check.Context)
+		// GitHub Actions' app, so only CI can report the check.
+		if check.IntegrationID != 15368 {
+			t.Errorf("check %q comes from integration %d, want GitHub Actions (15368)", check.Context, check.IntegrationID)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the ruleset requires %v, want %v", got, want)
+	}
+
+	ci, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml")) // #nosec G304 -- fixed repository test path
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range []string{"name: Lint\n", "name: Frontend Lint\n", "name: Build (macos-latest, go.mod)\n", "name: Unit Tests\n"} {
+		if !strings.Contains(string(ci), "    "+job) {
+			t.Errorf("CI has no job %q, so the ruleset would wait for a check that never reports", strings.TrimSpace(job))
+		}
+	}
+
+	docs, err := os.ReadFile(filepath.Join(root, "docs", "devtools.md")) // #nosec G304 -- fixed repository test path
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := strings.Join(strings.Fields(string(docs)), " ")
+	for _, required := range []string{
+		"The ruleset is a person's to import, from `docs/epic-ruleset.json`",
+		"requires the five checks `dev` requires: `Lint`, `Frontend Lint`, `Build (macos-latest, go.mod)`, `Unit Tests (macos-latest, go.mod)` and `Unit Tests (ubuntu-latest, go.mod)`.",
+		"The tool arms on any one required check, so a ruleset made by hand must require all five.",
+	} {
+		if !strings.Contains(flat, required) {
+			t.Errorf("docs/devtools.md is missing %q", required)
 		}
 	}
 }
