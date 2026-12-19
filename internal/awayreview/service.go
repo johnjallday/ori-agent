@@ -33,12 +33,14 @@ func (scope Scope) proof(owner, key string) string {
 }
 
 type Selection struct {
+	Share    string `json:"share,omitempty"`
 	Key      string `json:"key"`
 	Proof    string `json:"proof"`
 	Contents bool   `json:"contents"`
 }
 
 type Request struct {
+	AI          *AIConsent     `json:"ai,omitempty"`
 	Action      string         `json:"action"`
 	KeepRunning bool           `json:"keep_running,omitempty"`
 	Revision    string         `json:"revision,omitempty"`
@@ -61,6 +63,7 @@ type Folder struct {
 }
 
 type View struct {
+	AI          *AIView  `json:"ai,omitempty"`
 	Revision    string   `json:"revision"`
 	Folders     []Folder `json:"folders"`
 	State       string   `json:"state,omitempty"`
@@ -70,6 +73,8 @@ type View struct {
 }
 
 type session struct {
+	persisted         string  // last durable snapshot for compare-and-swap across workers
+	AI                *AIView `json:",omitempty"`
 	ID, State, Reason string
 	Selected          []Selection
 	KeepRunning       bool
@@ -105,15 +110,25 @@ func (s *Service) load(ctx context.Context, owner string) (session, error) {
 		return run, err
 	}
 	err = json.Unmarshal([]byte(raw), &run)
+	run.persisted = raw
 	return run, err
 }
 
-func (s *Service) save(ctx context.Context, owner string, run session) error {
+// An old worker must never recreate a dismissed session or overwrite a
+// withdrawal, even if another Ori process owns the newer transition.
+func (s *Service) transition(ctx context.Context, owner string, run *session) error {
 	data, err := json.Marshal(run)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO away_sessions(owner,session) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET session=excluded.session`, owner, string(data))
+	if run.persisted == "" {
+		err = changedOne(s.db.ExecContext(ctx, `INSERT OR IGNORE INTO away_sessions(owner,session) VALUES(?,?)`, owner, string(data)))
+	} else {
+		err = changedOne(s.db.ExecContext(ctx, `UPDATE away_sessions SET session=? WHERE owner=? AND session=?`, string(data), owner, run.persisted))
+	}
+	if err == nil {
+		run.persisted = string(data)
+	}
 	return err
 }
 
@@ -142,7 +157,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var v View
-	if s.closed || owner == "" || (r.Action != "activate" && r.Selected != nil) || (r.File != nil) != (r.Action == "file") {
+	if s.closed || owner == "" || (r.Action != "activate" && (r.Selected != nil || r.AI != nil)) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
 	if r.Action != "view" && r.Action != "summary" && r.Action != "file" && r.Revision != s.revision {
@@ -199,11 +214,40 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			}
 			seen[sel.Key] = true
 		}
-		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: r.KeepRunning}
-		if err = s.save(ctx, owner, run); err != nil {
+		ai, err := s.consent(r.Selected, r.AI)
+		if err != nil {
+			return v, err
+		}
+		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: r.KeepRunning, AI: ai}
+		if err = s.transition(ctx, owner, &run); err != nil {
 			return v, err
 		}
 		s.start(owner, run, confirmed)
+		s.revision = uuid.NewString()
+	case "disable-ai":
+		if run.AI == nil {
+			return v, ErrChanged
+		}
+		if s.worker != nil && s.worker.id == run.ID {
+			s.worker.stop()
+			s.worker = nil
+		}
+		// Completion may have won the race with cancellation.
+		latest, err := s.load(ctx, owner)
+		if err != nil || latest.ID != run.ID || latest.AI == nil {
+			return v, ErrChanged
+		}
+		run = latest
+		if run.State != "complete" {
+			run.State, run.Reason = "paused", "AI off. Resume for local review only."
+		}
+		run.AI = nil
+		for i := range run.Selected {
+			run.Selected[i].Share = ""
+		}
+		if err = s.transition(ctx, owner, &run); err != nil {
+			return v, err
+		}
 		s.revision = uuid.NewString()
 	case "pause":
 		// Moving the pointer to the switch can itself pause an ordinary
@@ -240,7 +284,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			}
 		}
 		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", r.KeepRunning
-		if err = s.save(ctx, owner, run); err != nil {
+		if err = s.transition(ctx, owner, &run); err != nil {
 			return v, err
 		}
 		s.start(owner, run, confirmed)
@@ -276,6 +320,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	default:
 		return v, ErrChanged
 	}
+	if v.AI, err = s.aiView(ctx, owner, run); err != nil {
+		return View{}, err
+	}
 	v.Revision, v.State, v.Reason, v.KeepRunning = s.revision, run.State, run.Reason, run.KeepRunning
 	if err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Saved); err != nil {
 		return View{}, err
@@ -286,7 +333,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 	}
 	for _, sel := range run.Selected {
-		f, err := s.folder(ctx, owner, run.ID, sel, r.Action == "records", r.Offsets[sel.Key])
+		f, err := s.folder(ctx, owner, run, sel, r.Action == "records", r.Offsets[sel.Key])
 		if err != nil {
 			return View{}, err
 		}

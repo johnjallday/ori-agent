@@ -106,7 +106,7 @@ func NewClaudeProvider(config ProviderConfig) *ClaudeProvider {
 		apiKey:            config.APIKey,
 		workspaceID:       workspaceID,
 		httpClient:        httpClient,
-		textConfiguration: textConfiguration("claude", endpoint, workspaceID),
+		textConfiguration: textConfiguration("claude", endpoint, workspaceID, config.APIKey),
 		directAnthropic:   directAnthropicEndpoint(endpoint),
 	}
 }
@@ -589,7 +589,9 @@ func (p *ClaudeProvider) UpdateClient(apiKey string) {
 	p.apiKey = apiKey
 	p.httpClient = httpClient
 	p.client = client
-	p.textConfiguration = textConfiguration("claude", endpoint, p.workspaceID)
+	// A credential rotation can change the recipient even when the API
+	// endpoint and workspace are unchanged. Invalidate pinned consent.
+	p.textConfiguration = textConfiguration("claude", endpoint, p.workspaceID, apiKey)
 	p.directAnthropic = directAnthropicEndpoint(endpoint)
 	p.mu.Unlock()
 

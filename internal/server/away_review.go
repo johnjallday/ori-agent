@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +9,19 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/awayreview"
 )
+
+func (b *ServerBuilder) awayChoices(ctx context.Context, owner, key string, scope awayreview.Scope, path string) awayreview.Choices {
+	var c awayreview.Choices
+	switch key {
+	case "documents":
+		c.Convention = b.libraryPreference(ctx, owner, scope.Workspace, scope.Manager)
+	case "downloads":
+		c.Destination, c.Reason, c.Example, c.DownloadLearning = b.workspaceHandler.AwayDownload(scope.Workspace, scope.Reference, scope.Root.Path, path, scope.Root.AllowsFolder)
+	case "desktop":
+		c.Desktop, c.Reason = b.workspaceHandler.AwayDesktop(ctx, owner, scope.Workspace, scope.Reference, scope.Root.Path, path)
+	}
+	return c
+}
 
 func (s *Server) awayReview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")

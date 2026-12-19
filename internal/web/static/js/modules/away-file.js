@@ -56,7 +56,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
   };
   dialog.showModal();
   let offset = 0;
-  async function load(ref, source, edit, revision) {
+  async function load(ref, source, edit, revision, explain = false) {
     body.replaceChildren(
       node('p', edit ? 'Updating saved findings…' : 'Checking the saved review…')
     );
@@ -69,7 +69,8 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
       if (edit) {
         refreshReport?.(result.revision);
         if (!dialog.open) return;
-        if (edit.action !== 'forget') return load(ref);
+        if (edit.action !== 'forget')
+          return load(ref, undefined, undefined, undefined, !!edit.preference);
         body.replaceChildren(node('p', 'Findings forgotten. The original file hasn’t changed.'));
         if (!initial) body.append(button('Reviewed files', () => load()));
         body.focus();
@@ -82,7 +83,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
         if (!initial) body.append(button('← Reviewed files', () => load()));
         const active = result.state === 'waiting' || result.state === 'running';
         const save = active ? null : change => load(ref, undefined, change, result.revision);
-        details(body, folder, folder.findings[0], load, save);
+        details(body, folder, folder.findings[0], load, save, explain);
       } else {
         body.append(node('h2', `${folder.manager} · Reviewed files`));
         if (!folder.findings?.length) body.append(node('p', 'No saved findings in this review.'));
@@ -94,6 +95,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
           const open = button('', () => load(d.ref));
           open.classList.add('away-file-entry');
           open.append(node('bdi', d.path), node('small', depth[d.status]));
+          if (d.analyzed) open.append(node('strong', 'AI suggestion available'));
           body.append(open);
         }
         const page = next => {
@@ -114,7 +116,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
         )
       );
     }
-    const quote = body.querySelector('blockquote');
+    const quote = body.querySelector('blockquote, .away-reasons');
     body.scrollTop = 0;
     (quote || body).focus();
     quote?.scrollIntoView({ block: 'nearest' });
@@ -122,7 +124,73 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
   void load(initial);
 }
 
-function correction(line, field, value, save) {
+function preferenceForm(parent, pattern, suggestion, apply) {
+  const box = node('fieldset');
+  box.append(node('legend', 'Preview · this workspace only'));
+  function entry(label, value, limit) {
+    const row = node('label', label);
+    const input = node('input');
+    input.maxLength = limit;
+    input.value = value;
+    row.append(input);
+    box.append(row);
+    return input;
+  }
+  const words = entry('Filename contains these consecutive words', pattern, 100);
+  const category = entry('Suggest category', suggestion, 240);
+  box.append(
+    node(
+      'small',
+      'Use words from the example, in order. Matches ignore case and punctuation at the same review depth. File corrections take priority.'
+    ),
+    button(
+      'Save preference',
+      () => {
+        const pattern = words.value
+          .trim()
+          .toLowerCase()
+          .split(/[^\p{L}\p{N}]+/u)
+          .filter(Boolean)
+          .join(' ');
+        const suggestion = category.value.trim();
+        if (!pattern || !suggestion) return (pattern ? category : words).focus();
+        apply({ pattern, suggestion });
+      },
+      true
+    ),
+    button('Cancel preview', () => box.remove())
+  );
+  parent.querySelector('fieldset')?.remove();
+  parent.append(box);
+  words.focus();
+}
+
+function preferences(parent, learning, save) {
+  for (const p of learning.matches || []) {
+    const item = node('article');
+    item.append(
+      node('strong', `Saved from ${p.example}`),
+      node('p', `“${p.pattern}” → ${p.suggestion}`)
+    );
+    if (save && learning.enabled)
+      item.append(
+        button('Change preference', () =>
+          preferenceForm(item, p.pattern, p.suggestion, values =>
+            save({ action: 'revise', preference: { id: p.id, ...values } })
+          )
+        )
+      );
+    if (save)
+      item.append(
+        button('Forget preference', () =>
+          save({ action: 'forget-preference', preference: { id: p.id } })
+        )
+      );
+    parent.append(item);
+  }
+}
+
+function correction(line, field, value, save, learning) {
   const correct = button(value ? 'Edit correction' : 'Correct', () => {
     correct.hidden = true;
     const form = node('form');
@@ -132,7 +200,8 @@ function correction(line, field, value, save) {
     input.maxLength = 240;
     input.value = value || '';
     label.append(input);
-    const submit = button('Save correction', null, true);
+    const canLearn = field === 'category' && learning?.enabled && learning.can_save;
+    const submit = button(canLearn ? 'Just this file' : 'Save correction', null, true);
     submit.type = 'submit';
     submit.disabled = !input.value.trim();
     input.oninput = () => {
@@ -151,6 +220,17 @@ function correction(line, field, value, save) {
         correct.focus();
       })
     );
+    if (canLearn) {
+      form.append(
+        button('Preview preference', () => {
+          if (!input.value.trim()) return input.focus();
+          preferenceForm(form, learning.preview || '', input.value.trim(), preference => {
+            if (!input.value.trim()) return input.focus();
+            save({ action: 'correct', field, value: input.value.trim(), preference });
+          });
+        })
+      );
+    }
     line.append(form);
     input.focus();
   });
@@ -158,7 +238,7 @@ function correction(line, field, value, save) {
   if (value) line.append(button('Remove correction', () => save({ action: 'clear', field })));
 }
 
-function details(body, folder, d, load, save) {
+function details(body, folder, d, load, save, explain) {
   const title = node('h2');
   title.append(node('bdi', d.path));
   body.append(
@@ -172,6 +252,45 @@ function details(body, folder, d, load, save) {
     node('p', `Modified ${new Date(d.modified).toLocaleString()}`)
   );
   if (d.arrival) body.append(node('p', `Downloaded ${new Date(d.arrival).toLocaleString()}`));
+  if (d.advice) {
+    const note = node('aside');
+    note.className = 'away-advice';
+    const why = button(explain ? 'Hide explanation' : 'Why this?', () =>
+      load(d.ref, undefined, undefined, undefined, !explain)
+    );
+    why.setAttribute('aria-expanded', String(explain));
+    note.append(node('strong', d.advice.title), why);
+    const ai = d.advice.ai;
+    if (ai)
+      note.append(
+        node('p', `AI suggestion: ${ai.category}`),
+        node('small', `${ai.provider} · ${ai.model} · ${ai.source}`)
+      );
+    if (explain) {
+      const reasons = node('div');
+      reasons.className = 'away-reasons';
+      reasons.tabIndex = -1;
+      for (const reason of d.advice.reasons) reasons.append(node('p', reason));
+      preferences(reasons, d.advice.learning, save);
+      note.append(reasons);
+    }
+    body.append(note);
+    const learning = d.advice.learning;
+    if (learning.locked)
+      body.append(node('small', 'Learning unavailable. Check Learned in Downloads.'));
+    else if (save) {
+      const on = learning.enabled;
+      body.append(
+        button(on ? 'Turn off learning' : 'Enable learning', () =>
+          save({ action: on ? 'stop-learning' : 'learn' })
+        ),
+        node(
+          'small',
+          `${on ? 'On' : 'Off'} for this workspace. Only category preferences you explicitly save apply. No AI needed.`
+        )
+      );
+    }
+  }
   const u = d.understanding;
   if (u) {
     const coverage = [`${u.passages} passage${u.passages === 1 ? '' : 's'} read`];
@@ -207,7 +326,7 @@ function details(body, folder, d, load, save) {
         line.append(block);
       }
     }
-    if (save) correction(line, source, corrected, save);
+    if (save) correction(line, source, corrected, save, d.advice?.learning);
     body.append(line);
   }
   if (u?.summary) finding('Summary · opening text', u.summary, 'summary');
@@ -244,7 +363,7 @@ function details(body, folder, d, load, save) {
     actions.replaceChildren(
       node(
         'p',
-        'Remove all saved Away findings, corrections and matches for this version, including earlier reviews? The file stays where it is.'
+        'Remove all saved Away findings, corrections, preferences based on this file and matches for this version, including earlier reviews? The file stays where it is.'
       ),
       confirm,
       button('Cancel', () => {

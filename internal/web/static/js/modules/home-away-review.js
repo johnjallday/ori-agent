@@ -15,8 +15,85 @@ function choice(parent, text) {
   return input;
 }
 
+const sharing = {
+  '': 'Nothing',
+  name: 'Filename only',
+  metadata: 'Type and modified date only',
+  excerpt: 'Opening excerpt only (120 characters)'
+};
+
 function describe(f) {
-  return `${folders[f.key][0]} · ${f.manager} · ${f.contents ? 'Local text + metadata' : 'Metadata only'}`;
+  const ai = f.share ? ` · AI: ${sharing[f.share]}` : '';
+  return `${folders[f.key][0]} · ${f.manager} · ${f.contents ? 'Local text + metadata' : 'Metadata only'}${ai}`;
+}
+
+function analysisOptions(offer, selected, start) {
+  const row = node('fieldset');
+  if (!offer) {
+    row.append(
+      node(
+        'small',
+        'AI off · No supported direct Claude API with verified pricing. Local review is available.'
+      )
+    );
+    return { row, consent: () => undefined };
+  }
+  const on = choice(row, 'AI category suggestions for this review');
+  const options = node('div');
+  options.className = 'away-analysis';
+  options.hidden = true;
+  row.append(options);
+  options.append(
+    node('strong', `${offer.provider} · ${offer.model}`),
+    node(
+      'p',
+      'Send just the evidence selected below, one file per request. Never whole files or preferences. AI results expire when dismissed.'
+    )
+  );
+  const limit = node('input');
+  limit.type = 'number';
+  limit.min = limit.value = String(offer.max_cents);
+  limit.max = '10000';
+  limit.required = true;
+  const valid = () => {
+    start.disabled = on.checked && (!limit.validity.valid || !selected.some(f => f.share));
+  };
+  const selects = selected.map(folder => {
+    const label = node('label', `Share from ${folders[folder.key][0]}`);
+    const select = node('select');
+    for (const [value, text] of Object.entries(sharing)) {
+      if (value !== 'excerpt' || folder.contents) select.add(new Option(text, value));
+    }
+    select.onchange = () => {
+      folder.share = select.value;
+      valid();
+    };
+    label.append(select);
+    options.append(label);
+    return select;
+  });
+  const budget = node('label', 'Session limit · US cents across all folders');
+  budget.append(limit);
+  limit.oninput = valid;
+  options.append(
+    budget,
+    node(
+      'p',
+      `Reserves ${offer.max_cents}¢ per request, even if interrupted. Requests are not retried. Short excerpts are skipped.`
+    )
+  );
+  on.onchange = () => {
+    options.hidden = !on.checked;
+    selects.forEach((select, i) => {
+      select.value = selected[i].share = '';
+    });
+    valid();
+  };
+  return {
+    row,
+    consent: () =>
+      on.checked ? { proof: offer.proof, limit_cents: limit.valueAsNumber } : undefined
+  };
 }
 
 const rooms = { documents: 'Library', downloads: 'Mailroom', desktop: 'Workbench' };
@@ -50,6 +127,7 @@ function evidence({ key, workspace }, d, refresh) {
     item.append(node('strong', corrected ? `Your correction: ${corrected}` : date));
   }
   if (d.related) item.append(node('span', `${d.related_kind}: ${d.related}`));
+  if (d.analyzed) item.append(node('strong', 'AI suggestion available'));
   if (d.ref)
     item.append(button('File details', () => openAwayFiles(key, workspace, d.ref, refresh)));
   return item;
@@ -145,7 +223,7 @@ export function awayPanel(host, control) {
     // folder choices and confirmation, and a completed report stays intact.
     return request('view', undefined, { keepRunning: true });
   }
-  async function request(action = 'view', revision, { selected, offsets, keepRunning } = {}) {
+  async function request(action = 'view', revision, { selected, offsets, keepRunning, ai } = {}) {
     clearTimeout(timer);
     const run = ++generation;
     const seq = ++sequence;
@@ -159,6 +237,7 @@ export function awayPanel(host, control) {
         action,
         revision,
         selected,
+        ai,
         offsets,
         keep_running: action === 'activate' || action === 'resume' ? keepRunning : undefined
       });
@@ -181,7 +260,7 @@ export function awayPanel(host, control) {
             host.replaceChildren(
               node(
                 'p',
-                'End this review and remove all local Away findings and progress? Your files stay where they are.'
+                'End this review and remove all Away findings, learning settings, preferences and progress? Your files stay where they are.'
               ),
               forget,
               button('Cancel', () => request())
@@ -211,7 +290,7 @@ export function awayPanel(host, control) {
       node('strong', 'Away Mode'),
       node(
         'p',
-        'One read-only review when this Mac has capacity. Choose folders and their subfolders. No cloud processing or file changes.'
+        'One read-only review when this Mac has capacity. Choose folders and their subfolders. No file changes. AI is off unless you explicitly choose it at confirmation.'
       )
     );
     const selected = new Map();
@@ -255,11 +334,18 @@ export function awayPanel(host, control) {
       'Confirm this review',
       () =>
         request('activate', view.revision, {
-          selected: selected.map(({ key, proof, contents }) => ({ key, proof, contents })),
+          selected: selected.map(({ key, proof, contents, share }) => ({
+            key,
+            proof,
+            contents,
+            share
+          })),
+          ai: analysis.consent(),
           keepRunning: policy.input.checked
         }),
       true
     );
+    const analysis = analysisOptions(view.ai, selected, start);
     host.replaceChildren(
       node('strong', 'Just this time'),
       ...selected.map(f => node('p', describe(f))),
@@ -267,6 +353,7 @@ export function awayPanel(host, control) {
         'p',
         'Includes subfolders, except protected and excluded items. Ori saves local findings, short excerpts from approved text and progress until you forget them.'
       ),
+      analysis.row,
       policy.label,
       node(
         'small',
@@ -283,6 +370,21 @@ export function awayPanel(host, control) {
     savedRecords = records;
     if (!records) message = reason;
     const actions = [];
+    if (view.state && view.ai) {
+      const ai = view.ai;
+      actions.push(
+        node('strong', `AI · ${ai.provider} · ${ai.model}`),
+        node(
+          'p',
+          `${ai.reserved_cents}¢ reserved of ${ai.limit_cents}¢. Check File details for sources. Failed or interrupted calls still count.`
+        )
+      );
+      if (ai.unavailable)
+        actions.push(node('p', 'AI unavailable or changed. Local findings remain available.'));
+      else if (ai.limit_cents - ai.reserved_cents < ai.max_cents)
+        actions.push(node('p', 'Not enough budget for another request.'));
+      actions.push(button('Turn off AI', () => request('disable-ai', view.revision)));
+    }
     if (view.state === 'paused') {
       const policy = inputPolicy(view.keep_running);
       actions.push(

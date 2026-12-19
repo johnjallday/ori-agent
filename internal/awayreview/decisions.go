@@ -4,15 +4,17 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 )
 
+const putDecision = `INSERT INTO away_decisions(owner,scope,contents,path,peer,field,value) VALUES(?,?,?,?,?,?,?)
+	ON CONFLICT(owner,scope,contents,path,peer,field) DO UPDATE SET value=excluded.value`
+
 type FileEdit struct {
-	Action string   `json:"action"`
-	Field  string   `json:"field,omitempty"`
-	Value  string   `json:"value,omitempty"`
-	Peer   *FileRef `json:"peer,omitempty"`
+	Preference *Preference `json:"preference,omitempty"`
+	Action     string      `json:"action"`
+	Field      string      `json:"field,omitempty"`
+	Value      string      `json:"value,omitempty"`
+	Peer       *FileRef    `json:"peer,omitempty"`
 }
 
 // A partial read can later recover more dates. Never attach a correction
@@ -74,6 +76,13 @@ func (s *Service) decisions(ctx context.Context, owner, proof, version string, d
 // Called under Service.mu with no active reader and only after re-projecting
 // both the source and its candidates. No browser-supplied paths or evidence.
 func (s *Service) edit(ctx context.Context, owner string, f Folder, r record, d Finding, edit FileEdit) error {
+	switch edit.Action {
+	case "learn", "stop-learning", "revise", "forget-preference":
+		return s.editLearning(ctx, owner, f, d, edit)
+	}
+	if edit.Preference != nil && (edit.Action != "correct" || edit.Field != "category") {
+		return ErrChanged
+	}
 	path, peer := d.Path, d.Path
 	field := d.fields()[edit.Field]
 	value := strings.TrimSpace(edit.Value)
@@ -114,13 +123,15 @@ func (s *Service) edit(ctx context.Context, owner string, f Folder, r record, d 
 		_, err := s.db.ExecContext(ctx, `DELETE FROM away_decisions WHERE owner=? AND scope=? AND contents=? AND path=? AND peer=? AND field=?`, owner, f.Proof, d.Contents, path, path, field)
 		return err
 	case "correct":
-		if field == "" || edit.Peer != nil || value == "" || utf8.RuneCountInString(value) > 240 || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		if field == "" || edit.Peer != nil || !validDecision(value) {
 			return ErrChanged
+		}
+		if edit.Preference != nil {
+			return s.savePreference(ctx, owner, f, d, value, *edit.Preference)
 		}
 	default:
 		return ErrChanged
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO away_decisions(owner,scope,contents,path,peer,field,value) VALUES(?,?,?,?,?,?,?)
-		ON CONFLICT(owner,scope,contents,path,peer,field) DO UPDATE SET value=excluded.value`, owner, f.Proof, d.Contents, path, peer, field, value)
+	_, err := s.db.ExecContext(ctx, putDecision, owner, f.Proof, d.Contents, path, peer, field, value)
 	return err
 }

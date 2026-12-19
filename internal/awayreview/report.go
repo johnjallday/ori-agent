@@ -3,6 +3,8 @@ package awayreview
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/filesearch"
@@ -12,6 +14,10 @@ const pageSize = 8
 
 type Finding struct {
 	filesearch.Observation
+	rejected    map[string]bool
+	run         string
+	Analyzed    bool              `json:"analyzed,omitempty"`
+	Advice      *Advice           `json:"advice,omitempty"`
 	Ref         *FileRef          `json:"ref,omitempty"`
 	Path        string            `json:"path,omitempty"`
 	Modified    string            `json:"modified,omitempty"`
@@ -66,13 +72,13 @@ func (s *Service) records(ctx context.Context, owner, id, proof string, offset i
 	return list, rows.Err()
 }
 
-func (s *Service) project(ctx context.Context, owner, id string, f *Folder, offset int) error {
+func (s *Service) project(ctx context.Context, owner string, run session, f *Folder, offset int) error {
 	root, ok := s.current(ctx, owner, f.Selection)
 	if !ok {
 		f.Problem = revoked
 		return nil
 	}
-	list, err := s.records(ctx, owner, id, f.Proof, offset)
+	list, err := s.records(ctx, owner, run.ID, f.Proof, offset)
 	if err != nil {
 		return err
 	}
@@ -93,6 +99,8 @@ func (s *Service) project(ctx context.Context, owner, id string, f *Folder, offs
 			f.Findings = append(f.Findings, Finding{Observation: filesearch.Observation{Status: "skipped"}})
 			continue
 		}
+		// Show where to inspect the result, never the AI output or a passage.
+		d.Analyzed = s.suggestion(ctx, owner, run, f.Selection, r, d) != nil
 		// A list or report isn't a request for text excerpts.
 		d.Understanding = nil
 		d.Matches = nil
@@ -113,6 +121,11 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 	ref := r.ref(sel.Proof)
 	d.Ref = &ref
 	d.Path = r.file.Path
+	if d.Category == "" {
+		if ext := strings.TrimPrefix(filepath.Ext(d.Path), "."); ext != "" {
+			d.Category, d.CategorySource = strings.ToUpper(ext)+" file", "filename"
+		}
+	}
 	d.Modified = time.Unix(0, r.file.Modified).Format(time.RFC3339)
 	if sel.Key == "downloads" && r.file.Downloaded > 0 {
 		d.Arrival = time.Unix(0, r.file.Downloaded).Format(time.RFC3339)
@@ -122,6 +135,7 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 		return Finding{}, err
 	}
 	d.Corrections = corrections
+	d.rejected, d.run = rejected, r.run
 	d.Matches, err = s.matches(ctx, owner, sel, root, r, rejected)
 	if len(d.Matches) != 0 {
 		d.Related = d.Matches[0].Path
@@ -130,7 +144,8 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 	return d, err
 }
 
-func (s *Service) folder(ctx context.Context, owner, id string, sel Selection, records bool, offset int) (Folder, error) {
+func (s *Service) folder(ctx context.Context, owner string, run session, sel Selection, records bool, offset int) (Folder, error) {
+	id := run.ID
 	f := s.offer(ctx, owner, sel.Key)
 	if id != "" {
 		if f.Proof != sel.Proof {
@@ -138,10 +153,10 @@ func (s *Service) folder(ctx context.Context, owner, id string, sel Selection, r
 		} else if err := s.coverage(ctx, owner, id, &f); err != nil {
 			return Folder{}, err
 		}
-		f.Contents = sel.Contents
+		f.Contents, f.Share = sel.Contents, sel.Share
 	}
 	if f.Problem == "" && (records || f.Progress != nil) {
-		if err := s.project(ctx, owner, id, &f, offset); err != nil {
+		if err := s.project(ctx, owner, run, &f, offset); err != nil {
 			return Folder{}, err
 		}
 	}

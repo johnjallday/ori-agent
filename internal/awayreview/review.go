@@ -181,6 +181,9 @@ func (s *Service) reviewFiles(ctx context.Context, owner string, run session) er
 			return err
 		}
 	}
+	if run.AI != nil {
+		return s.analyze(ctx, owner, run)
+	}
 	return ctx.Err()
 }
 
@@ -229,7 +232,7 @@ func (s *Service) forget(ctx context.Context, owner string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, q := range []string{`DELETE FROM away_inventory WHERE owner=?`, `DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`} {
+	for _, q := range []string{`DELETE FROM away_inventory WHERE owner=?`, `DELETE FROM away_learning WHERE owner=?`, `DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`} {
 		if _, err = tx.ExecContext(ctx, q, owner); err != nil {
 			return err
 		}

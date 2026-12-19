@@ -69,6 +69,22 @@ dialog.away-file {
   font-weight: 400;
   color: var(--ink);
 }
+.away-advice {
+  margin-block: 1rem;
+  padding: 0.5rem 0.9rem;
+  border-inline-start: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--paper));
+}
+.away-advice > strong {
+  font:
+    1.18rem/1.4 Georgia,
+    serif;
+  margin-inline-end: 0.5rem;
+}
+.away-reasons {
+  border-top: 1px solid var(--rule);
+  font-size: 0.9rem;
+}
 .away-file article {
   margin-top: 1rem;
   padding-top: 0.85rem;
@@ -104,6 +120,23 @@ dialog.away-file {
   border-radius: 0.45rem;
   font-size: 1rem;
 }
+.away-file fieldset {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--rule);
+  margin-block: 1rem;
+}
+.away-file legend {
+  float: none;
+  font-size: 1rem;
+  width: auto;
+  color: var(--accent);
+}
+.away-file fieldset small {
+  display: block;
+  margin-block-end: 0.5rem;
+}
+.away-file button.modern-btn-primary,
 .away-file button[type="submit"] {
   background: var(--accent);
   color: var(--paper);

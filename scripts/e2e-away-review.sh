@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Real demo, APFS, owner, parser, ticket events, timer and restart. Simulate
 # Mac sensors and hold one synthetic read open until cancellation. Pass
-# --files as the second argument for the file understanding/restart journey.
+# --files for file understanding or --managers for preferences and recorded AI.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
 mode="${2:-}"
-[[ -z $mode || $mode == --files ]] || exit 2
+[[ -z $mode || $mode == --files || $mode == --managers ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -17,7 +17,7 @@ export ORI_DEMO_SPLIT_PROFILE=1 ORI_DEMO_OPEN=0 ORI_DEMO_NO_CODEX=1 ORI_KEEP_DEM
 run=$(mktemp -d "$(pwd -P)/tmp-away.XXXXXX")
 echo "Preserved demo and logs: $run"
 export TMPDIR="$run" ORI_AWAY_TEST_ROOT="$run" ORI_AWAY_INTERRUPT=1
-python3 - "$run" <<'PY'
+python3 - "$run" "$mode" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path.cwd()
 run = pathlib.Path(sys.argv[1])
@@ -42,10 +42,13 @@ barrier.write_text(original.replace(line, '''
         return n, r.ctx.Err()
     }
     return n, err'''))
-(run / 'overlay.json').write_text(json.dumps({'Replace': {
+replace = {
     str(reader): str(barrier),
     str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go.fixture')
-}}))
+}
+if sys.argv[2] == '--managers':
+    replace[str(root / 'internal/server/away_analyzer.go')] = str(root / 'internal/server/testdata/away_analyzer.go.fixture')
+(run / 'overlay.json').write_text(json.dumps({'Replace': replace}))
 PY
 # wt demo owns the normal build path. Protect it even if startup fails
 # before the demo creates its marker, or this script is interrupted.
@@ -84,9 +87,13 @@ home="${homes[0]%/*}"
 phase() {
   local spec=tests/away-file-review.spec.ts
   if [[ $mode == --files ]]; then spec=tests/file-understanding.spec.ts; fi
+  if [[ $mode == --managers ]]; then spec=tests/file-manager-intelligence.spec.ts; fi
   ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
-if [[ $mode == --files ]]; then
+if [[ $mode == --managers ]]; then
+  phase learn
+  phase interrupt-ai
+elif [[ $mode == --files ]]; then
   phase edit
 else
   phase activate
@@ -97,7 +104,7 @@ stop
 unset ORI_AWAY_INTERRUPT
 ./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 server=$!
-if [[ $mode == --files ]]; then
+if [[ $mode == --files || $mode == --managers ]]; then
   phase restart
   [[ -f $home/home/inspection-only && ! -e $home/home/unexpected-read ]] || { echo 'Unexpected content read during inspection.' >&2; exit 1; }
 else

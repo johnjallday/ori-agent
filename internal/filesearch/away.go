@@ -16,6 +16,12 @@ type AwayRoot struct {
 	Exclude       []string
 }
 
+// AllowsFolder narrows a remembered relative destination to this review.
+// The caller still verifies the live directory under its linked root.
+func (a AwayRoot) AllowsFolder(path string) bool {
+	return validExclusions([]string{path}) && !excludedPath(path, a.Exclude)
+}
+
 func (s *Service) AwayRoot(ctx context.Context, owner, key string, otherRoots []string) (AwayRoot, error) {
 	g := s.Policy()
 	root, err := knownfolder.ResolveForAnchor(g.Home, key)
