@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Real demo, APFS, owner, parser, ticket events, timer and restart. Simulate
 # Mac sensors and hold one synthetic read open until cancellation. Pass
-# --files for file understanding or --managers for preferences and recorded AI.
+# --files for file understanding, --managers for preferences and recorded AI,
+# or --history for the consolidated report and confirmed follow-ups.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
 mode="${2:-}"
-[[ -z $mode || $mode == --files || $mode == --managers ]] || exit 2
+[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -46,7 +47,7 @@ replace = {
     str(reader): str(barrier),
     str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go.fixture')
 }
-if sys.argv[2] == '--managers':
+if sys.argv[2] in ('--managers', '--history'):
     replace[str(root / 'internal/server/away_analyzer.go')] = str(root / 'internal/server/testdata/away_analyzer.go.fixture')
 (run / 'overlay.json').write_text(json.dumps({'Replace': replace}))
 PY
@@ -88,11 +89,14 @@ phase() {
   local spec=tests/away-file-review.spec.ts
   if [[ $mode == --files ]]; then spec=tests/file-understanding.spec.ts; fi
   if [[ $mode == --managers ]]; then spec=tests/file-manager-intelligence.spec.ts; fi
+  if [[ $mode == --history ]]; then spec=tests/while-you-were-away.spec.ts; fi
   ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
 if [[ $mode == --managers ]]; then
   phase learn
   phase interrupt-ai
+elif [[ $mode == --history ]]; then
+  phase report
 elif [[ $mode == --files ]]; then
   phase edit
 else
@@ -104,7 +108,7 @@ stop
 unset ORI_AWAY_INTERRUPT
 ./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 server=$!
-if [[ $mode == --files || $mode == --managers ]]; then
+if [[ $mode == --files || $mode == --managers || $mode == --history ]]; then
   phase restart
   [[ -f $home/home/inspection-only && ! -e $home/home/unexpected-read ]] || { echo 'Unexpected content read during inspection.' >&2; exit 1; }
 else

@@ -9,6 +9,7 @@ import (
 // compares two current versions; a Desktop pin belongs to one physical item.
 // A date found in text isn't permission to put a ticket on the notice board.
 type Decision struct {
+	version string
 	Ref     FileRef  `json:"ref"`
 	Peer    *FileRef `json:"peer,omitempty"`
 	Path    string   `json:"path"`
@@ -26,7 +27,14 @@ func (s *Service) followups(ctx context.Context, owner string, scope Scope, key 
 	switch key {
 	case "downloads":
 		for _, m := range d.Matches {
-			item.Peer, item.Related, item.Title = &m.Ref, m.Path, m.Kind
+			item.Peer, item.Related, item.Title, item.version = &m.Ref, m.Path, m.Kind, m.version
+			item.State = "pending"
+			if status := d.disposition[m.version]; status != "" {
+				item.State = status
+				if status == "completed" {
+					item.Title = "Kept both downloads"
+				}
+			}
 			items = append(items, item)
 		}
 	case "desktop":
@@ -39,12 +47,46 @@ func (s *Service) followups(ctx context.Context, owner string, scope Scope, key 
 			item.State, item.Title = "completed", "Kept on Desktop"
 		case c.Desktop == "Review temporary clutter" || (c.Desktop == "" && len(d.Matches) > 0):
 			item.Title = "Keep on Desktop?"
+			if d.disposition[d.version] == "dismissed" {
+				item.State = "dismissed"
+			}
 		default:
 			return nil
 		}
 		items = append(items, item)
 	}
 	return items
+}
+
+// Bind both sides to the observations that were checked, not just their
+// current names. Canonical order prevents simultaneous opposite-side edits
+// from inserting two resolutions for a single comparison.
+func (s *Service) resolveDecision(ctx context.Context, owner string, f Folder, r record, d Finding, edit FileEdit) error {
+	if edit.Field != "" || edit.Value != "" {
+		return ErrChanged
+	}
+	for _, item := range d.Decisions {
+		if item.State != "pending" || (edit.Peer == nil) != (item.Peer == nil) || (item.Peer != nil && *item.Peer != *edit.Peer) {
+			continue
+		}
+		status := "dismissed"
+		if edit.Action == "keep-both" {
+			if f.Key != "downloads" || item.Peer == nil {
+				return ErrChanged
+			}
+			status = "completed"
+		}
+		a, b := r.version, r.version
+		if item.Peer != nil {
+			b = item.version
+		}
+		return changedOne(s.db.ExecContext(ctx, `INSERT OR IGNORE INTO away_decisions(owner,scope,contents,path,peer,field,value)
+		 SELECT a.owner,a.scope,a.contents,min(a.path,b.path),max(a.path,b.path),'followup',? FROM away_files a
+		 JOIN away_files b USING(owner,scope,contents,run)
+		 WHERE a.owner=? AND a.scope=? AND a.contents=? AND a.run=? AND a.rowid=? AND a.version=? AND b.version=?`,
+			status, owner, f.Proof, d.Contents, r.run, r.row, a, b))
+	}
+	return ErrChanged
 }
 
 // Decisions must not disappear or inflate as the user pages through files.

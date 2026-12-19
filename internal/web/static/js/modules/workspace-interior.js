@@ -10,6 +10,8 @@ import {
 } from './desktop-workbench.js';
 import { openDocumentsLibrary } from './documents-library.js';
 import { request } from './file-search-api.js';
+import { findingTarget } from './away-links.js';
+import { openAwayFiles } from './away-file.js';
 
 // Never infer a room from a title, a path, the first link or the selected agent.
 export function interiorFor(page) {
@@ -175,8 +177,9 @@ const rooms = {
       // Share the in-flight station read, never a result from an earlier visit.
       return dir.desktopOverview || desktopOverview(await readDesktop(id, dir.id));
     },
-    open(c, { id, dir, manager }, opener, back) {
+    open(c, { id, dir, manager }, opener, back, action, away) {
       openDesktopWorkbench({
+        away,
         workspace: id,
         dir,
         overview: true,
@@ -200,12 +203,13 @@ const rooms = {
       const { overview } = await request('library', { workspace: id, action: 'overview' });
       return librarySummary(overview);
     },
-    open(c, room, opener, back, action) {
+    open(c, room, opener, back, action, away) {
       const origin = () => opener(action) || opener();
       openDocumentsLibrary(c.page, origin(), {
+        away,
         quickManager: room.dir.overview_room?.kind === 'documents' ? { name: room.manager } : null,
         term: action === 'open' ? room.query?.trim() : '',
-        collection: room.summary.shortcuts?.[action],
+        collection: room.summary?.shortcuts?.[action],
         room: action,
         opener: origin,
         onReturn: back
@@ -217,8 +221,9 @@ const rooms = {
     art: 'mailroom',
     action: 'Review inbox',
     read: mailroomSummary,
-    open(c, room, opener, back) {
+    open(c, room, opener, back, action, away) {
       openMailroom({
+        away,
         workspaceId: room.id,
         link: room.dir.id,
         anchored: true,
@@ -301,13 +306,34 @@ export function bindInterior(c) {
     room.dispose();
     c.interior = room = null;
   }
-  if (!next) return;
+  if (!next) {
+    // A revoked anchor has no interior at all. A stale bookmark should
+    // explain that refusal, not silently strand the owner on Overview.
+    if (
+      c.viewMode === 'details' &&
+      c.page?.directoriesLoaded &&
+      !c.page.openedAwayLink &&
+      !c.page._destroyed
+    ) {
+      const key = Object.keys(rooms).find(k => findingTarget(globalThis.location?.hash, k));
+      if (key) {
+        c.page.openedAwayLink = true;
+        openAwayFiles(key, c.page.workspaceId, null, null, { unavailable: true });
+      }
+    }
+    return;
+  }
   if (!room) c.interior = room = mount(c, next);
   else if (room.dir.downloads && room.answer !== c.page.linkedLooks?.downloads?.get(room.dir.id))
     room.sync();
   room.host = host;
   paint(host, room);
   room.chat();
+  const target = findingTarget(globalThis.location?.hash, room.kind);
+  if (target && !c.page.openedAwayLink) {
+    c.page.openedAwayLink = true;
+    room.openFinding(target);
+  }
   const search = host.querySelector('input');
   if (search) {
     search.oninput = () => {
@@ -449,6 +475,9 @@ function mount(c, room) {
     channel?.close();
     if (restoreLook) restoreLook();
     stopChat?.();
+  };
+  room.openFinding = target => {
+    if (current()) spec.open(c, room, opener, refresh, 'away', target);
   };
   room.chat = chat;
   room.sync = () => void update('initial');

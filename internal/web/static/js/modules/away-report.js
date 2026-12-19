@@ -1,6 +1,17 @@
 import { node, button, openAwayFiles } from './away-file.js';
 
-export const rooms = { documents: 'Library', downloads: 'Mailroom', desktop: 'Workbench' };
+import { findingURL, rooms } from './away-links.js';
+
+export function roomLink(folder, item) {
+  const href = findingURL(folder, item);
+  if (!href) return null;
+  const link = node('a', `Open in ${rooms[folder.key]} ↗`);
+  link.href = href;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return link;
+}
+
 const names = { documents: 'Documents', downloads: 'Downloads', desktop: 'Desktop' };
 const outcomes = {
   waiting: 'Waiting',
@@ -92,8 +103,12 @@ export function decisionSection(folders, pending, refresh) {
       const status = d.state === 'dismissed' ? 'Dismissed · ' : '';
       line.append(node('span', status + d.title), node('bdi', d.path));
       if (d.related) line.append(node('bdi', d.related));
+      const link = roomLink(f, d);
+      if (link) line.append(link);
       line.append(
-        button('Review finding', () => openAwayFiles(f.key, f.workspace, d.ref, refresh))
+        button('Review finding', () =>
+          openAwayFiles(f.key, f.workspace, d.ref, refresh, { peer: d.peer })
+        )
       );
       group.append(line);
     }

@@ -9,10 +9,11 @@ import (
 )
 
 type Match struct {
-	Ref    FileRef `json:"ref"`
-	Path   string  `json:"path"`
-	Kind   string  `json:"kind"`
-	Reason string  `json:"reason"`
+	version string
+	Ref     FileRef `json:"ref"`
+	Path    string  `json:"path"`
+	Kind    string  `json:"kind"`
+	Reason  string  `json:"reason"`
 }
 
 const candidateBatch = 16
@@ -77,7 +78,7 @@ func (s *Service) matches(ctx context.Context, owner string, sel Selection, root
 				if seen[peer.file.Path] || rejected[peer.version] || peer.finding.Status == "skipped" || !root.Current(ctx, peer.file) {
 					continue
 				}
-				m := Match{Ref: peer.ref(sel.Proof), Path: peer.file.Path, Kind: "Possible version"}
+				m := Match{version: peer.version, Ref: peer.ref(sel.Proof), Path: peer.file.Path, Kind: "Possible version"}
 				if byCode {
 					other := peer.finding.Understanding
 					if other == nil || other.Reference != code {

@@ -1,5 +1,6 @@
 import { node, button, post, depth, openAwayFiles } from './away-file.js';
-import { rooms, historyPicker, reportLead, coverage, decisionSection } from './away-report.js';
+import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
+import { rooms } from './away-links.js';
 
 const folders = {
   documents: ['Documents', 'Categories, related documents and explicit dates from approved text'],
@@ -97,7 +98,8 @@ function analysisOptions(offer, selected, start) {
   };
 }
 
-function evidence({ key, workspace }, d, refresh) {
+function evidence(folder, d, refresh) {
+  const { key, workspace } = folder;
   const item = node('li');
   if (!d.path) {
     item.textContent = 'Skipped · file changed or unavailable.';
@@ -129,6 +131,8 @@ function evidence({ key, workspace }, d, refresh) {
   }
   if (d.related) item.append(node('span', `${d.related_kind}: ${d.related}`));
   if (d.analyzed) item.append(node('strong', 'AI suggestion available'));
+  const link = roomLink(folder, d);
+  if (link) item.append(link);
   if (d.ref)
     item.append(button('File details', () => openAwayFiles(key, workspace, d.ref, refresh)));
   return item;

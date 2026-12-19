@@ -2,6 +2,7 @@ package awayreview
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -71,6 +72,71 @@ func TestConsolidatedDecisionsIgnorePagingAndRepeatedVisits(t *testing.T) {
 	}
 	if historyView(t, s, "first").Pending != 0 {
 		t.Fatal("new version appeared in old review")
+	}
+}
+
+func TestPairDismissalIsNotEndForgetOrRejection(t *testing.T) {
+	s, scope, q := managerReview(t, "downloads", map[string]string{"Guide.pdf": "one", "Guide v2.pdf": "two"})
+	item := historyView(t, s, "").Folders[0].Decisions[0]
+	q.Ref, q.Peer = &item.Ref, item.Peer
+	other := q
+	other.Ref, other.Peer = q.Peer, q.Ref
+	change(t, s, other, FileEdit{Action: "dismiss-finding", Peer: q.Ref})
+	if d := inspectFile(t, s, q)[0]; d.Decisions[0].State != "dismissed" || len(d.Matches) != 1 || d.Advice == nil {
+		t.Fatal(d)
+	}
+	endReview(t, s)
+	managerAgain(t, s, scope, "downloads", "second")
+	refused(t, s, "me", q)
+	for _, id := range []string{"", "first", "second"} {
+		v := historyView(t, s, id)
+		if v.Pending != 0 || v.State != "complete" || len(v.Folders[0].Decisions) != 1 || v.Folders[0].Decisions[0].State != "dismissed" {
+			t.Fatal(id, v)
+		}
+	}
+	item = historyView(t, s, "").Folders[0].Decisions[0]
+	q.Ref, q.Peer = &item.Ref, item.Peer
+	other.Ref, other.Peer = item.Peer, nil
+	change(t, s, other, FileEdit{Action: "forget"})
+	refused(t, s, "me", q)
+	for _, id := range []string{"first", "second"} {
+		if v := historyView(t, s, id); len(v.Folders[0].Decisions) != 0 || len(v.Folders[0].Findings) != 1 {
+			t.Fatal(id, v)
+		}
+	}
+	endReview(t, s)
+	managerAgain(t, s, scope, "downloads", "third")
+	if historyView(t, s, "").Pending != 1 || historyView(t, s, "first").Pending != 0 {
+		t.Fatal("re-review resurrected old membership or dismissal")
+	}
+}
+
+func TestCompetingPairDecisionsAndReplacement(t *testing.T) {
+	s, scope, q := managerReview(t, "downloads", map[string]string{"Guide.pdf": "one", "Guide v2.pdf": "two"})
+	v := historyView(t, s, "")
+	item := v.Folders[0].Decisions[0]
+	q.Ref = &item.Ref
+	results := make(chan error, 2)
+	for _, action := range []string{"dismiss-finding", "keep-both"} {
+		go func(q FileRequest) {
+			q.Edit = &FileEdit{Action: action, Peer: item.Peer}
+			_, err := s.Do(t.Context(), "me", Request{Action: "file", File: &q, Revision: v.Revision})
+			results <- err
+		}(q)
+	}
+	a, b := <-results, <-results
+	if (a == nil) == (b == nil) || !errors.Is(errors.Join(a, b), ErrChanged) || historyView(t, s, "").Pending != 0 {
+		t.Fatal(a, b)
+	}
+	if err := os.WriteFile(filepath.Join(scope.Root.Path, item.Related), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	q.Peer = item.Peer
+	refused(t, s, "me", q)
+	endReview(t, s)
+	managerAgain(t, s, scope, "downloads", "second")
+	if historyView(t, s, "").Pending != 1 {
+		t.Fatal("replacement inherited a decision")
 	}
 }
 

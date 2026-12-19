@@ -30,6 +30,7 @@ type FileRequest struct {
 	Offset    int       `json:"offset,omitempty"`
 	Ref       *FileRef  `json:"ref,omitempty"`
 	Source    string    `json:"source,omitempty"`
+	Peer      *FileRef  `json:"peer,omitempty"`
 	Edit      *FileEdit `json:"edit,omitempty"`
 }
 
@@ -58,7 +59,7 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		}
 	}
 	if q.Ref == nil {
-		if q.Source != "" {
+		if q.Source != "" || q.Peer != nil {
 			return View{}, ErrChanged
 		}
 		if err := s.project(ctx, owner, run, &f, q.Offset); err != nil {
@@ -78,11 +79,11 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		if err != nil {
 			return View{}, err
 		}
-		root, ok := s.current(ctx, owner, f.Selection)
-		if !ok || r.ref(f.Proof) != *q.Ref {
+		scope, err := s.resolve(ctx, owner, q.Key)
+		if err != nil || scope.proof(owner, q.Key) != f.Proof || r.ref(f.Proof) != *q.Ref {
 			return View{}, ErrChanged
 		}
-		d, err := s.describe(ctx, owner, f.Selection, root, r)
+		d, err := s.describe(ctx, owner, f.Selection, scope.Root, r)
 		if err != nil {
 			return View{}, err
 		}
@@ -91,8 +92,12 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 				return View{}, err
 			}
 			d.Advice.AI = s.suggestion(ctx, owner, run, f.Selection, r, d)
+			d.Decisions = s.followups(ctx, owner, scope, f.Key, d)
 		}
-		if _, ok := s.current(ctx, owner, f.Selection); !ok || d.Ref == nil || !root.Current(ctx, r.file) {
+		if q.Peer != nil && !slices.ContainsFunc(d.Decisions, func(item Decision) bool { return item.Peer != nil && *item.Peer == *q.Peer }) {
+			return View{}, ErrChanged
+		}
+		if _, ok := s.current(ctx, owner, f.Selection); !ok || d.Ref == nil || !scope.Root.Current(ctx, r.file) {
 			return View{}, ErrChanged
 		}
 		if q.Edit != nil {

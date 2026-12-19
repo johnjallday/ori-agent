@@ -15,6 +15,8 @@ const pageSize = 8
 type Finding struct {
 	filesearch.Observation
 	rejected    map[string]bool
+	disposition map[string]string
+	version     string
 	run         string
 	Analyzed    bool              `json:"analyzed,omitempty"`
 	Advice      *Advice           `json:"advice,omitempty"`
@@ -141,13 +143,12 @@ func (s *Service) describe(ctx context.Context, owner string, sel Selection, roo
 	if sel.Key == "downloads" && r.file.Downloaded > 0 {
 		d.Arrival = time.Unix(0, r.file.Downloaded).Format(time.RFC3339)
 	}
-	corrections, rejected, err := s.decisions(ctx, owner, sel.Proof, r.version, d)
-	if err != nil {
+	if err := s.decisions(ctx, owner, sel.Proof, r.version, &d); err != nil {
 		return Finding{}, err
 	}
-	d.Corrections = corrections
-	d.rejected, d.run = rejected, r.run
-	d.Matches, err = s.matches(ctx, owner, sel, root, r, rejected)
+	d.version, d.run = r.version, r.run
+	var err error
+	d.Matches, err = s.matches(ctx, owner, sel, root, r, d.rejected)
 	if len(d.Matches) != 0 {
 		d.Related = d.Matches[0].Path
 		d.RelatedKind = d.Matches[0].Kind

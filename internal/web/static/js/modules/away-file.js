@@ -1,3 +1,5 @@
+import { rooms } from './away-links.js';
+
 export function node(tag, text) {
   const el = document.createElement(tag);
   if (text) el.textContent = text;
@@ -33,7 +35,7 @@ export const depth = {
 
 // No ambient lookups or client-side finding cache. Even a click from a freshly
 // rendered report must go back through current scope and version checks.
-export function openAwayFiles(key, workspace, initial, refreshReport) {
+export function openAwayFiles(key, workspace, initial, refreshReport, options = {}) {
   const dialog = node('dialog');
   dialog.className = 'away-file';
   dialog.setAttribute('aria-label', 'Away findings');
@@ -41,7 +43,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
   const body = node('section');
   body.tabIndex = -1;
   head.append(
-    node('strong', 'Away findings'),
+    node('strong', `${rooms[key]} · Away findings`),
     button('Close', () => dialog.close())
   );
   dialog.append(head, body);
@@ -55,6 +57,10 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
     dialog.remove();
   };
   dialog.showModal();
+  if (options.unavailable) {
+    body.append(node('p', 'No current finding. Check folder access and the workspace manager.'));
+    return;
+  }
   let offset = 0;
   async function load(ref, source, edit, revision, explain = false) {
     body.replaceChildren(
@@ -64,7 +70,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
       const result = await post({
         action: 'file',
         revision,
-        file: { key, workspace, ref, offset, source, edit }
+        file: { key, workspace, ref, offset, source, edit, peer: options.peer }
       });
       if (edit) {
         refreshReport?.(result.revision);
@@ -83,7 +89,13 @@ export function openAwayFiles(key, workspace, initial, refreshReport) {
         if (!initial) body.append(button('← Reviewed files', () => load()));
         const active = result.state === 'waiting' || result.state === 'running';
         const save = active ? null : change => load(ref, undefined, change, result.revision);
-        details(body, folder, folder.findings[0], load, save, explain);
+        const keep =
+          options.keep &&
+          (finding => {
+            dialog.close();
+            options.keep(finding);
+          });
+        details(body, folder, folder.findings[0], load, save, explain, options.peer, keep);
       } else {
         body.append(node('h2', `${folder.manager} · Reviewed files`));
         if (!folder.findings?.length) body.append(node('p', 'No saved findings in this review.'));
@@ -238,7 +250,46 @@ function correction(line, field, value, save, learning) {
   if (value) line.append(button('Remove correction', () => save({ action: 'clear', field })));
 }
 
-function details(body, folder, d, load, save, explain) {
+function followup(body, d, decision, save, keep) {
+  const row = node('article');
+  row.className = 'away-followup';
+  const status = { pending: 'Needs you', dismissed: 'Dismissed', completed: 'Handled' };
+  row.append(node('strong', `${status[decision.state]} · ${decision.title}`));
+  if (decision.related) row.append(node('bdi', decision.related));
+  if (save && decision.state === 'pending') {
+    const choices = node('div');
+    const peer = decision.peer;
+    if (peer) {
+      const review = button('Review comparison', () => {
+        const confirm = button(
+          'Confirm: Keep both',
+          () => save({ action: 'keep-both', peer }),
+          true
+        );
+        choices.replaceChildren(
+          node(
+            'p',
+            `Keep “${d.path}” and “${decision.related}”? This records your choice only. Neither file moves.`
+          ),
+          confirm,
+          button('Cancel', () => {
+            choices.replaceChildren(review, dismiss);
+            review.focus();
+          })
+        );
+        confirm.focus();
+      });
+      choices.append(review);
+    } else if (keep) choices.append(button('Keep on Desktop', () => keep(d)));
+    else choices.append(node('p', 'Open in Workbench to keep this file.'));
+    const dismiss = button('Dismiss finding', () => save({ action: 'dismiss-finding', peer }));
+    choices.append(dismiss);
+    row.append(choices);
+  }
+  body.append(row);
+}
+
+function details(body, folder, d, load, save, explain, target, keep) {
   const title = node('h2');
   title.append(node('bdi', d.path));
   body.append(
@@ -290,6 +341,9 @@ function details(body, folder, d, load, save, explain) {
         )
       );
     }
+  }
+  for (const decision of d.decisions || []) {
+    if (!target || decision.peer?.stamp === target.stamp) followup(body, d, decision, save, keep);
   }
   const u = d.understanding;
   if (u) {
