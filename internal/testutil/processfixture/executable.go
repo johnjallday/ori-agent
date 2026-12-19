@@ -59,7 +59,9 @@ func buildExecutable(t *testing.T) string {
 		name += ".exe"
 	}
 	path := filepath.Join(t.TempDir(), name)
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	// This compiles the whole package again while its CI shard is busy: cmd/server
+	// takes 82-115 s on a passing run. The limit is only there to stop a hang.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 	goTool, err := exec.LookPath("go")
 	if err != nil {
