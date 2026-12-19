@@ -149,7 +149,24 @@ test('Music Manager: studio setup, review and session suggestion', async ({
       ? `Studio setup for ${program.studio_manager}`
       : 'Self-guided studio setup'
   );
-  await expect(wizard).toContainText('What’s your main DAW?');
+  // The pinned package supplies all prompts together. Older Bases keep Ori's wording.
+  const questions = (await get(api)).studio_questions ?? {
+    main_daw: 'What’s your main DAW?',
+    other_daws: 'Do you use any other DAWs?',
+    templates: 'Do you use project templates?',
+    template_picks: 'Which project templates do you use?',
+    template_answers: {
+      uses_templates: 'Yes, I use templates',
+      wants_to_try_templates: 'Not yet, but I’d like to',
+      scratch: 'No, I start from scratch'
+    },
+    resources: 'What do you reach for?',
+    workflow: 'How do you like to work?',
+    goal: 'What would you like to accomplish?',
+    review: 'Does this sound right?'
+  };
+  const choices = questions.template_answers;
+  await expect(wizard).toContainText(questions.main_daw);
   await expect(wizard.getByRole('radio', { checked: true })).toHaveCount(0);
   await click('Detect DAWs');
   const daw = wizard.getByRole('radio', { name: /REAPER/ });
@@ -166,7 +183,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await files();
     await click('Resume studio setup');
   } else await click('Next');
-  await expect(wizard).toContainText('Do you use any other DAWs?');
+  await expect(wizard).toContainText(questions.other_daws);
   await expect(wizard).toContainText('Main DAW: REAPER');
   await expect(wizard.getByRole('checkbox', { name: /REAPER/ })).toHaveCount(0);
   expect((await get(api)).profile.studio_draft.daws).toMatchObject({
@@ -176,14 +193,14 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   await wizard.getByRole('checkbox', { name: fresh ? 'No other DAWs' : /Logic Pro/ }).check();
   await shot('other-daws');
   await click('Next');
-  await expect(wizard).toContainText('Do you use project templates?');
+  await expect(wizard).toContainText(questions.templates);
   const reviewAccess = wizard.getByRole('button', { name: 'Review template access' });
   const custom = wizard.getByRole('button', { name: 'Choose a custom folder…' });
   await expect(custom).toHaveCount(0);
   await expect(reviewAccess).toHaveCount(0);
   await shot('template-usage');
   if (fresh) {
-    await wizard.getByRole('radio', { name: 'Not yet, but I’d like to' }).check();
+    await wizard.getByRole('radio', { name: choices.wants_to_try_templates }).check();
     await expect(wizard).toContainText('Nothing will be created');
     await expect(reviewAccess).toHaveCount(0);
     await expect(custom).toHaveCount(0);
@@ -192,11 +209,11 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await expect(wizard).toHaveCount(0);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await click('Resume studio setup');
-    await expect(wizard).toContainText('What do you reach for?');
+    await expect(wizard).toContainText(questions.resources);
     await click('Back');
-    await expect(wizard.getByRole('radio', { name: 'Not yet, but I’d like to' })).toBeChecked();
+    await expect(wizard.getByRole('radio', { name: choices.wants_to_try_templates })).toBeChecked();
   }
-  await wizard.getByRole('radio', { name: 'Yes, I use templates' }).check();
+  await wizard.getByRole('radio', { name: choices.uses_templates }).check();
   expect(
     commits.filter(p => p.includes('/templates/') || p.includes('/resource-catalog/'))
   ).toEqual([]);
@@ -281,6 +298,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await click('Approve and inspect');
     const pick = wizard.getByRole('checkbox', { name: /Live Choir/ });
     await expect(pick).toBeVisible({ timeout: 20_000 });
+    await expect(wizard).toContainText(questions.template_picks);
     expect((await get(catalog)).operation.sources).toMatchObject([
       { source_id: pending.sources[0].source_id, state: 'complete' }
     ]);
@@ -288,9 +306,7 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await wizard.getByLabel('Use for').fill('Live harmonies');
     await click('Update list');
     // Wait for the replacement form, not the same value on the old input.
-    await expect(
-      wizard.getByRole('heading', { name: 'Do you use project templates?' })
-    ).toBeFocused();
+    await expect(wizard.getByRole('heading', { name: questions.templates })).toBeFocused();
     await expect(wizard.getByLabel('Use for')).toHaveValue('Live harmonies');
     await wizard.getByLabel('Use for').scrollIntoViewIfNeeded();
     await shot('picked');
@@ -349,15 +365,16 @@ test('Music Manager: studio setup, review and session suggestion', async ({
   if (fresh) {
     await click('Not now');
     await click('Next');
-    await expect(wizard).toContainText('What do you reach for?');
+    await expect(wizard).toContainText(questions.resources);
     expect((await get(api)).profile.studio_draft.templates).toEqual({ mode: 'uses_templates' });
     await click('Back');
-    await wizard.getByRole('radio', { name: 'No, I start from scratch' }).check();
+    await wizard.getByRole('radio', { name: choices.scratch }).check();
     await expect(reviewAccess).toHaveCount(0);
     await expect(custom).toHaveCount(0);
     await shot('declined');
   } else {
     await click('Read templates');
+    await expect(wizard).toContainText(questions.template_picks);
     await wizard.getByRole('checkbox', { name: 'Vocals' }).check();
     await wizard.getByRole('textbox', { name: 'Use for' }).fill('Stacked harmony parts');
     await shot('picked');
@@ -367,19 +384,19 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await click('Resume studio setup');
   }
   if (fresh) await click('Next');
-  await expect(wizard).toContainText('What do you reach for?');
+  await expect(wizard).toContainText(questions.resources);
   await wizard.getByRole('checkbox', { name: fresh ? 'No preference' : 'Loops' }).check();
   await click('Next');
   if (fresh) {
-    await expect(wizard).toContainText('How do you like to work?');
+    await expect(wizard).toContainText(questions.workflow);
     await wizard.getByRole('checkbox', { name: 'No preference' }).check();
     await shot('workflow');
     await click('Next');
   } else {
-    await expect(wizard).toContainText('What would you like to accomplish?');
+    await expect(wizard).toContainText(questions.goal);
     await expect(wizard).toContainText('5 / 5');
     await click('Back');
-    await expect(wizard).toContainText('What do you reach for?');
+    await expect(wizard).toContainText(questions.resources);
     await click('Next');
     await click('Finish later');
     await expect(wizard).toHaveCount(0);
@@ -390,16 +407,16 @@ test('Music Manager: studio setup, review and session suggestion', async ({
     await shot('short-path');
     expect((await get(api)).profile.studio_draft.workflow).toBeUndefined();
   }
-  await expect(wizard).toContainText('What would you like to accomplish?');
+  await expect(wizard).toContainText(questions.goal);
   if (fresh) await wizard.getByRole('checkbox', { name: 'No preference' }).check();
   else await wizard.getByLabel('My goal').fill('Record the EP');
   await click('Next');
-  await expect(wizard).toContainText('Does this sound right?');
+  await expect(wizard).toContainText(questions.review);
   if (!fresh) {
     await expect(wizard).toContainText('Optional');
     await shot('optional');
     await click('Edit Workflow and defaults');
-    await expect(wizard).not.toContainText('How do you like to work?');
+    await expect(wizard).not.toContainText(questions.workflow);
     await expect(wizard.getByLabel('Tempo')).toHaveValue('');
     await wizard.getByLabel('Other workflow notes').fill('Record chorus vocals first');
     await wizard.getByLabel('Tempo').fill('92');

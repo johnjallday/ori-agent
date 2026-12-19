@@ -23,7 +23,7 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 			provider.ProgramID, provider.HomeSchemaVersion, integration.ExpectedProgramID, integration.ExpectedProgramSchema)
 	}
 	// The fallback is the commit the published tag peels to, not the candidate.
-	if provider.MinimumVersion != "0.15.0" || provider.FallbackCommit != "7890e9bfbd29c3cf685b1dd5e0dc89684c3f4c9a" ||
+	if provider.MinimumVersion != "0.16.0" || provider.FallbackCommit != "69f5dcf25015a4dd30f57062b5aaba6e89d9ded3" ||
 		provider.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed Home provider floor drifted: %#v", provider)
 	}
@@ -56,8 +56,10 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 	features0150 := append(slices.Clone(features0140),
 		plugin.HostFeatureHomeSetupIntroV1, plugin.HostFeatureHomeOverviewV1, plugin.HostFeatureHomeManagerActionsV1)
 	slices.Sort(features0150)
-	if !slices.Equal(provider.RequiredHostFeatures, features0150) {
-		t.Fatalf("required host features = %v, want %v", provider.RequiredHostFeatures, features0150)
+	features0160 := append(slices.Clone(features0150), plugin.HostFeatureHomeStudioQuestionsV1)
+	slices.Sort(features0160)
+	if !slices.Equal(provider.RequiredHostFeatures, features0160) {
+		t.Fatalf("required host features = %v, want %v", provider.RequiredHostFeatures, features0160)
 	}
 	// A Base can step through these releases when a direct jump is refused.
 	// Each earlier floor keeps its exact published commit and requirements.
@@ -68,8 +70,9 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 		version, commit string
 		features        []string
 	}{
+		{"0.15.0", "7890e9bfbd29c3cf685b1dd5e0dc89684c3f4c9a", features0150},
 		{"0.14.0", "e7b68c200e04151a833f8cbcac675d1e3fffcbb9", features0140},
-		{"0.13.0", "01662b98f1710582f6fff837fdaca71309ba80e9", features0130},
+		// 0.10.0 needs the dashboard change and the rename in separate reviews.
 		{"0.12.0", "50842eb34da8cd76c329edb2bac84975962d6834", features0120},
 		{"0.11.0", "b925062ab9ff82f22abe47298c2e73f8f92d305b", features0110},
 	} {
@@ -79,15 +82,14 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 			t.Fatalf("earlier floor %d = %#v, want %s at %s", index, floor, want.version, want.commit)
 		}
 	}
-	// Versions compare as numbers, so 0.9.0 through 0.14.0 sit below the floor
-	// and 0.15.1 above it.
-	for _, older := range []string{"0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0"} {
+	// Versions compare as numbers, including across the 0.9 to 0.10 boundary.
+	for _, older := range []string{"0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0"} {
 		if below, ok := CompareVersions(older, provider.MinimumVersion); !ok || below >= 0 {
 			t.Fatalf("%s does not sit below the floor %s", older, provider.MinimumVersion)
 		}
 	}
-	if above, ok := CompareVersions("0.15.1", provider.MinimumVersion); !ok || above <= 0 {
-		t.Fatalf("0.15.1 does not sit above the floor %s", provider.MinimumVersion)
+	if above, ok := CompareVersions("0.16.1", provider.MinimumVersion); !ok || above <= 0 {
+		t.Fatalf("0.16.1 does not sit above the floor %s", provider.MinimumVersion)
 	}
 	release := provider.ReleaseEntry()
 	if release.FallbackSource() != provider.SourceRepository+"#sha="+provider.FallbackCommit ||
@@ -192,6 +194,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 		plugin.HostFeatureTemplateGroupRequirementsV1, plugin.HostFeatureHomeProjectTeamsV1)
 	shape0150 := append(slices.Clone(shape0140),
 		plugin.HostFeatureHomeSetupIntroV1, plugin.HostFeatureHomeOverviewV1, plugin.HostFeatureHomeManagerActionsV1)
+	shape0160 := append(slices.Clone(shape0150), plugin.HostFeatureHomeStudioQuestionsV1)
 	loadable := func() (plugin.PluginDescriptor, plugin.TrustReport) {
 		descriptor := plugin.PluginDescriptor{
 			Name: provider.PluginID, Version: version, SourceLocation: source, SourceFormat: provider.SourceFormat,
@@ -199,7 +202,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 			WorkspaceSurfaces: &plugin.SurfaceContribution{
 				Name: provider.PluginID, Version: version,
 				Protocol:              plugin.ProtocolRange{Min: 1, Max: 1},
-				RequiresHostFeatures:  slices.Clone(shape0150),
+				RequiresHostFeatures:  slices.Clone(shape0160),
 				AssistantProgramHomes: []projecttemplates.AssistantProgramHome{{ID: provider.ProgramID, SchemaVersion: provider.HomeSchemaVersion, Version: 1}},
 			},
 		}
@@ -210,9 +213,8 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 		t.Fatalf("reviewed Home release = %v, want loadable", got)
 	}
 
-	// A version bump alone cannot qualify the old package. Each new
-	// requirement also matters if the other two are present.
-	for _, missing := range shape0150[len(shape0140):] {
+	// Each requirement matters even when every other feature is present.
+	for _, missing := range shape0160 {
 		t.Run("missing "+missing, func(t *testing.T) {
 			d, r := loadable()
 			d.WorkspaceSurfaces.RequiresHostFeatures = slices.DeleteFunc(d.WorkspaceSurfaces.RequiresHostFeatures,
@@ -295,6 +297,9 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 		}, ReleaseRejected},
 		"previous eighteen-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.RequiresHostFeatures = slices.Clone(shape0140)
+		}, ReleaseRejected},
+		"previous twenty-one-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = slices.Clone(shape0150)
 		}, ReleaseRejected},
 		"another Home": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.AssistantProgramHomes[0].ID = "another-home"

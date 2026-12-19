@@ -236,6 +236,13 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect(installedMusic.enabled).toBe(true);
   if (reviewedMusic) {
     expect(installedMusic).toMatchObject(reviewedMusic);
+    const studio = await get(`${program}/profile`);
+    expect(studio.profile).toBeNull();
+    expect(studio.templates.consented ?? false).toBe(false);
+    expect(studio.studio_questions.main_daw).toBeTruthy();
+    if (reviewedMusic.version === reviewedFolderVersions.music) {
+      expect(studio.studio_questions.main_daw).toBe('What’s your main DAW for making music?');
+    }
     console.log('Installed Music', installedMusic.version, installedMusic.source);
   }
   expect(
