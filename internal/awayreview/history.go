@@ -145,8 +145,18 @@ func (s *Service) published(ctx context.Context, owner string, latest session, f
 	return session{ID: id}, nil
 }
 
-func (s *Service) history(ctx context.Context, owner string, live session, req Request) (View, error) {
-	v := View{Revision: s.revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review}
+// Do holds mu for commands. A full projection must not delay a pause or
+// consent withdrawal. Discard it if a command won while we were reading.
+func (s *Service) history(ctx context.Context, owner string, live session, req Request) (v View, err error) {
+	revision := s.revision
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.closed || s.revision != revision {
+			v, err = View{}, ErrChanged
+		}
+	}()
+	v = View{Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review}
 	if live.ID != "" {
 		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State})
 	}

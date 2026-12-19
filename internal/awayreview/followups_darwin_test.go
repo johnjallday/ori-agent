@@ -167,7 +167,7 @@ func TestInterruptedInventoryDoesNotSettleEarlierDecision(t *testing.T) {
 func TestReportRequiresActualPinNotManagerAdvice(t *testing.T) {
 	s, _, _ := managerReview(t, "desktop", map[string]string{"Poster export.png": "one"})
 	c := Choices{Desktop: "Review temporary clutter"}
-	s.host.Choices = func(context.Context, string, string, Scope, string) Choices { return c }
+	s.host.Desktop = func(context.Context, string, Scope) func(string) Choices { return func(string) Choices { return c } }
 	if historyView(t, s, "").Pending != 1 {
 		t.Fatal("missing follow-up")
 	}

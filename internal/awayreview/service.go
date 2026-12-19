@@ -76,6 +76,7 @@ type View struct {
 	State       string   `json:"state,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
 	Saved       bool     `json:"saved,omitempty"`
+	Records     bool     `json:"records,omitempty"`
 	KeepRunning bool     `json:"keep_running,omitempty"`
 }
 
@@ -230,13 +231,17 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if run.ID != "" || archived {
 			return s.history(ctx, owner, run, r)
 		}
+		// Older installations have current records, not dated summaries.
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Records); err != nil {
+			return View{}, err
+		}
 	case "history":
 		return s.history(ctx, owner, run, r)
 	case "summary":
 		// Bind the toolbar switch to the displayed session without looking
 		// up folders or exposing names, managers or findings to Today.
 		v = View{Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning}
-		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_history WHERE owner=?)`, owner).Scan(&v.Saved)
+		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=? UNION ALL SELECT 1 FROM away_history WHERE owner=?)`, owner, owner).Scan(&v.Saved)
 		return v, err
 	case "records":
 		if run.ID != "" {
@@ -368,7 +373,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 	}
 	for _, sel := range run.Selected {
-		f, err := s.folder(ctx, owner, run, sel, r.Action == "records", r.Offsets[sel.Key])
+		f, err := s.folder(ctx, owner, run, sel, v.Records || r.Action == "records", r.Offsets[sel.Key])
 		if err != nil {
 			return View{}, err
 		}

@@ -18,7 +18,7 @@ type Decision struct {
 	State   string   `json:"state"`
 }
 
-func (s *Service) followups(ctx context.Context, owner string, scope Scope, key string, d Finding) []Decision {
+func followups(key string, d Finding, c Choices) []Decision {
 	if d.Ref == nil {
 		return nil
 	}
@@ -38,14 +38,13 @@ func (s *Service) followups(ctx context.Context, owner string, scope Scope, key 
 			items = append(items, item)
 		}
 	case "desktop":
-		if filepath.Base(d.Path) != d.Path || s.host.Choices == nil {
+		if filepath.Base(d.Path) != d.Path {
 			return nil
 		}
-		c := s.host.Choices(ctx, owner, key, scope, d.Path)
 		switch {
 		case c.Pinned:
 			item.State, item.Title = "completed", "Kept on Desktop"
-		case c.Desktop == "Review temporary clutter" || (c.Desktop == "" && len(d.Matches) > 0):
+		case c.Desktop == "Review temporary clutter" || (c.CanGroup && len(d.Matches) > 0):
 			item.Title = "Keep on Desktop?"
 			if d.disposition[d.version] == "dismissed" {
 				item.State = "dismissed"
@@ -101,15 +100,19 @@ func (s *Service) collectDecisions(ctx context.Context, owner, id string, f *Fol
 		f.Problem = revoked
 		return nil
 	}
+	var desktop func(string) Choices
+	if f.Key == "desktop" && s.host.Desktop != nil {
+		desktop = s.host.Desktop(ctx, owner, scope)
+	}
 	seen := map[[2]int64]bool{}
 	var after int64
 	for {
 		rows, err := s.db.QueryContext(ctx, `SELECT `+recordColumns+` FROM away_files f
-		 WHERE owner=? AND scope=? AND run=? AND contents=? AND priority>=? AND rowid>?
-		 AND EXISTS(SELECT 1 FROM away_seen v WHERE v.owner=f.owner AND v.scope=f.scope AND v.run=? AND v.path=f.path AND v.contents=f.contents AND v.priority>=?)
+		 WHERE owner=? AND scope=? AND run=? AND contents=? AND result<>'' AND rowid>?
+		 AND EXISTS(SELECT 1 FROM away_seen v WHERE v.owner=f.owner AND v.scope=f.scope AND v.run=? AND v.path=f.path AND v.contents=f.contents AND (v.priority>=? OR v.run=f.run))
 		 AND CASE WHEN ?='desktop' THEN instr(path,'/')=0 ELSE
 		 EXISTS(SELECT 1 FROM away_files p WHERE p.owner=f.owner AND p.scope=f.scope AND p.run=f.run AND p.family=f.family AND p.path<>f.path)
-		 OR json_extract(result,'$.understanding.reference') IS NOT NULL END ORDER BY rowid LIMIT ?`, owner, f.Proof, id, f.Contents, finished, after, f.visit, finished, f.Key, candidateBatch)
+		 OR json_extract(result,'$.understanding.reference') IS NOT NULL END ORDER BY rowid LIMIT ?`, owner, f.Proof, id, f.Contents, after, f.visit, finished, f.Key, candidateBatch)
 		if err != nil {
 			return err
 		}
@@ -131,7 +134,11 @@ func (s *Service) collectDecisions(ctx context.Context, owner, id string, f *Fol
 			if err != nil {
 				return err
 			}
-			for _, item := range s.followups(ctx, owner, scope, f.Key, d) {
+			var c Choices
+			if desktop != nil && d.Ref != nil {
+				c = desktop(d.Path)
+			}
+			for _, item := range followups(f.Key, d, c) {
 				if item.Peer != nil {
 					a, b := item.Ref.Row, item.Peer.Row
 					pair := [2]int64{min(a, b), max(a, b)}

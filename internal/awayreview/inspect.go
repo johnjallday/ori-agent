@@ -71,8 +71,8 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 	} else {
 		var r record
 		err := r.scan(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM away_files
-			WHERE owner=? AND scope=? AND rowid=? AND run=? AND result<>'' AND (run<>? OR (contents=? AND priority>=?))`,
-			owner, f.Proof, q.Ref.Row, run.ID, liveID, f.Contents, finished))
+			WHERE owner=? AND scope=? AND rowid=? AND run=? AND result<>'' AND (run<>? OR contents=?)`,
+			owner, f.Proof, q.Ref.Row, run.ID, liveID, f.Contents))
 		if errors.Is(err, sql.ErrNoRows) {
 			return View{}, ErrChanged
 		}
@@ -83,6 +83,12 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		if err != nil || scope.proof(owner, q.Key) != f.Proof || r.ref(f.Proof) != *q.Ref {
 			return View{}, ErrChanged
 		}
+		if q.Peer != nil {
+			if q.Key != "downloads" || q.Peer.Row <= 0 {
+				return View{}, ErrChanged
+			}
+			r.target = q.Peer.Row
+		}
 		d, err := s.describe(ctx, owner, f.Selection, scope.Root, r)
 		if err != nil {
 			return View{}, err
@@ -92,7 +98,6 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 				return View{}, err
 			}
 			d.Advice.AI = s.suggestion(ctx, owner, run, f.Selection, r, d)
-			d.Decisions = s.followups(ctx, owner, scope, f.Key, d)
 		}
 		if q.Peer != nil && !slices.ContainsFunc(d.Decisions, func(item Decision) bool { return item.Peer != nil && *item.Peer == *q.Peer }) {
 			return View{}, ErrChanged

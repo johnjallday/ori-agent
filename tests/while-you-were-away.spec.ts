@@ -38,13 +38,27 @@ test(`While you were away · ${step}`, async ({ page, request, baseURL }) => {
     post('/api/heading-out/review', { action: 'history', review });
   const inspection = join(home, 'inspection-only');
   const forbidden: string[] = [];
+  let confirmingKeep = false;
+  let keeps = 0;
   page.context().on('request', r => {
     const path = new URL(r.url()).pathname;
     if (
       path === '/api/heading-out' ||
-      (r.method() === 'POST' && /\/(tasks|move|download-batch|folder-manager-look)$/.test(path))
+      (r.method() === 'POST' &&
+        /\/(tasks|move|move-items|download-ticket|download-batch|folder-manager-look)$/.test(path))
     )
       forbidden.push(path);
+    if (r.method() === 'POST' && path.endsWith('/desktop')) {
+      const { action, items } = r.postDataJSON();
+      if (
+        confirmingKeep &&
+        action === 'keep' &&
+        items?.length === 1 &&
+        items[0].path === 'Poster export.png'
+      )
+        keeps++;
+      else if (action !== 'visit') forbidden.push(`${path}:${action}`);
+    }
   });
   await installLocalCdn(page);
   const panel = page.locator('#homeHeadingOut');
@@ -176,8 +190,11 @@ test(`While you were away · ${step}`, async ({ page, request, baseURL }) => {
       await expect(bench.getByRole('button', { name: 'Confirm: Keep on Desktop' })).toBeVisible();
       expect((await history()).pending).toBe(1);
       if (phone) {
+        confirmingKeep = true;
         await bench.getByRole('button', { name: 'Confirm: Keep on Desktop' }).click();
         await expect(bench).toContainText('Choice saved');
+        confirmingKeep = false;
+        expect(keeps).toBe(1);
       } else await bench.getByRole('button', { name: 'Cancel' }).click();
       await desk.tab.close();
     }

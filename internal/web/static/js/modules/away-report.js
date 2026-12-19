@@ -72,8 +72,9 @@ export function coverage(folders) {
       );
       if (p.new || p.changed)
         line.append(node('span', `${p.new || 0} new · ${p.changed || 0} changed`));
-      if (p.incomplete)
-        line.append(node('p', `${p.incomplete} partial, skipped or failed during review.`));
+      if (p.partial) line.append(node('p', `${p.partial} partial reads.`));
+      if (p.skipped) line.append(node('p', `${p.skipped} skipped during review.`));
+      if (p.unreadable) line.append(node('p', `${p.unreadable} unreadable.`));
       if (p.unavailable)
         line.append(node('p', `${p.unavailable} offline items skipped before review.`));
       if (p.stale) line.append(node('p', `${p.stale} no longer available on this page.`));

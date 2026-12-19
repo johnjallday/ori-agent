@@ -98,6 +98,7 @@ type Host struct {
 	Busy     func() bool
 	Analyzer func() Processor
 	Choices  func(ctx context.Context, owner, key string, scope Scope, path string) Choices
+	Desktop  func(ctx context.Context, owner string, scope Scope) func(string) Choices
 }
 
 type worker struct {

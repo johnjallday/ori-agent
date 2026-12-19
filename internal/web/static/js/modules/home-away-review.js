@@ -198,7 +198,8 @@ export function awayPanel(host, control) {
       if (seq !== sequence) return;
       const changed = current?.revision !== view.revision || current?.state !== view.state;
       display(view);
-      if (savedRecords && changed) return request(view.state ? 'view' : 'records', view.revision);
+      if (savedRecords && (changed || recheck))
+        return request(view.state ? 'view' : 'records', view.revision, { offsets: pages });
       if (reportOpen && (changed || recheck)) return refresh();
       if (message && message.textContent !== view.reason) message.textContent = view.reason;
     } catch {
@@ -270,7 +271,8 @@ export function awayPanel(host, control) {
       // Activation acknowledges consent before the first Mac check returns.
       display(view, action === 'activate' || action === 'resume' ? 250 : 3000);
       if (run !== generation) return;
-      if (view.history || action === 'records') report(view, action === 'records');
+      if (view.history || view.records || action === 'records')
+        report(view, !!view.records || action === 'records');
       else configure(view, keepRunning);
       if (view.saved)
         host.append(

@@ -13,6 +13,9 @@ type Progress struct {
 	New         int    `json:"new"`
 	Changed     int    `json:"changed"`
 	Incomplete  int    `json:"incomplete"`
+	Partial     int    `json:"partial,omitempty"`
+	Skipped     int    `json:"skipped,omitempty"`
+	Unreadable  int    `json:"unreadable,omitempty"`
 	Warning     string `json:"warning,omitempty"`
 	Unavailable int    `json:"unavailable,omitempty"`
 	Stale       int    `json:"stale,omitempty"`
@@ -36,8 +39,9 @@ func coverage(ctx context.Context, db queryRower, owner, id string, f *Folder) e
 		return nil
 	}
 	err = db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE priority<?),count(*) FILTER(WHERE reused),count(*) FILTER(WHERE priority=?),
-		count(*) FILTER(WHERE change='new' AND priority>=?),count(*) FILTER(WHERE change='changed' AND priority>=?)
-		FROM away_seen WHERE owner=? AND scope=? AND run=?`, finished, retryNextTime, finished, finished, owner, f.Proof, id).Scan(&p.Total, &p.Remaining, &p.Reused, &p.Incomplete, &p.New, &p.Changed)
+		count(*) FILTER(WHERE change='new' AND priority>=? AND status<>'skipped'),count(*) FILTER(WHERE change='changed' AND priority>=? AND status<>'skipped'),
+		count(*) FILTER(WHERE status='partial' AND priority=?),count(*) FILTER(WHERE status='skipped' AND priority=?),count(*) FILTER(WHERE status='unreadable' AND priority=?)
+		FROM away_seen WHERE owner=? AND scope=? AND run=?`, finished, retryNextTime, finished, finished, retryNextTime, retryNextTime, retryNextTime, owner, f.Proof, id).Scan(&p.Total, &p.Remaining, &p.Reused, &p.Incomplete, &p.New, &p.Changed, &p.Partial, &p.Skipped, &p.Unreadable)
 	if err != nil {
 		return err
 	}

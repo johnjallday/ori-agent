@@ -35,6 +35,7 @@ type Finding struct {
 }
 
 type record struct {
+	target  int64 // explicit peer lookup, before the ordinary match limit
 	visit   string
 	row     int64
 	version string
@@ -82,9 +83,10 @@ func (s *Service) project(ctx context.Context, owner string, run session, f *Fol
 		f.Problem = revoked
 		return nil
 	}
-	// A paused retry can still hold an older partial result. Only an
-	// explicit visit to saved records may inspect it before publication.
-	list, err := s.records(ctx, owner, run.ID, f.Proof, f.visit, offset, run.State == "" && f.visit == "")
+	// A paused retry can still hold an older partial result. Preserve
+	// earlier visits without crediting that observation to the retry.
+	saved := (f.visit != "" && f.visit != run.ID) || (run.State == "" && f.visit == "")
+	list, err := s.records(ctx, owner, run.ID, f.Proof, f.visit, offset, saved)
 	if err != nil {
 		return err
 	}
