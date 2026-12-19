@@ -65,12 +65,14 @@ export function connectionCards(view, submit) {
       if (!card.confirmed)
         actions.append(button('Confirm connection', () => decide('confirm'), true));
       const edit = button('Edit', () => {
-        const editing = edit.textContent === 'Edit';
+        const editing = edit.getAttribute('aria-expanded') !== 'true';
+        edit.setAttribute('aria-expanded', String(editing));
         why.open = true;
         for (const remove of removals) remove.hidden = !editing;
         edit.textContent = editing ? 'Cancel edit' : 'Edit';
         if (editing) removals[0].focus();
       });
+      edit.setAttribute('aria-expanded', 'false');
       actions.append(
         edit,
         button('Not related', () => decide('reject'))

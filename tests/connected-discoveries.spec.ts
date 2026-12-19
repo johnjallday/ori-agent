@@ -35,6 +35,18 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
   };
   const history = (review?: string) =>
     post('/api/heading-out/review', { action: 'history', review });
+  const assistant = async () =>
+    (await (await request.get('/api/personal-assistant')).json()).personal_assistant;
+  const ownership = async () => {
+    const workspaces = (await (await request.get('/api/workspaces')).json()).folders;
+    const memory =
+      (await (await request.get('/api/personal-assistant/knowledge')).json()).items || [];
+    return {
+      projects: workspaces.map(w => [w.id, w.project_path || '']).sort(),
+      approved: memory.filter(item => item.state === 'approved')
+    };
+  };
+  let baseline: Awaited<ReturnType<typeof ownership>>;
   const forbidden: string[] = [];
   page.context().on('request', r => {
     const path = new URL(r.url()).pathname;
@@ -54,6 +66,7 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     expect(
       await panel.locator('[data-panel]').evaluate(el => el.scrollWidth <= el.clientWidth + 1)
     ).toBe(true);
+    if (await card.count()) await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: `${evidence}/${name}.png` });
   };
   const open = async (today: boolean, phone = false) => {
@@ -107,6 +120,15 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await tab.screenshot({ path: `${evidence}/${room}${phone ? '-phone' : ''}.png` });
     return { tab, dialog, url };
   };
+  const denied = async (url: string) => {
+    const tab = await page.context().newPage();
+    await installLocalCdn(tab);
+    await tab.goto(url);
+    const dialog = tab.locator('dialog.away-file');
+    await expect(dialog).toContainText('No current finding', { timeout: 15000 });
+    await expect(dialog).not.toContainText(/OAK-413|invoice|plan.txt|estimate.txt/);
+    await tab.close();
+  };
   if (step === 'report') {
     await freshGuidedHQ(request);
     for (const name of names) await mkdir(join(home, name));
@@ -131,6 +153,7 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
         ])
       )
     });
+    baseline = await ownership();
     await start();
     await writeFile(join(home, 'inspection-only'), 'guard', { flag: 'wx' });
     await open(true);
@@ -160,10 +183,26 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await button('End review').click();
     await expect(button('Activate Away Mode')).toBeVisible();
   } else {
+    baseline = await ownership();
     await open(false, true);
-    await picker.selectOption((await history()).review);
+    const first = (await history()).review;
+    await picker.selectOption(first);
     await expect(card).toContainText('Confirmed connection');
     await shot('confirmed-history-phone');
+    await card.locator('summary').click();
+    const oldMail = await card.getByRole('link', { name: 'Open in Mailroom' }).getAttribute('href');
+    await post('/api/personal-assistant/pause', { if_version: (await assistant()).state_version });
+    await button('Not related').click();
+    await expect(panel).toContainText('The review changed');
+    await button('Check again').click();
+    await expect(options).toContainText('Sharing unavailable');
+    await expect(card).toHaveCount(0);
+    await expect(panel.getByRole('region', { name: 'Coverage' })).toContainText('2 of 2 checked');
+    await shot('paused');
+    await denied(oldMail!);
+    await post('/api/personal-assistant/resume', { if_version: (await assistant()).state_version });
+    await open(false, true);
+    await expect(card).toContainText('Confirmed connection');
     await options.locator('summary').click();
     await expect(options).toContainText('Shared: Downloads');
     await button('Withdraw Downloads').click();
@@ -172,8 +211,34 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await expect(card).toContainText('Possible connection');
     await expect(card).not.toContainText(/Downloads|invoice/);
     await expect(card.locator('article')).toHaveCount(2);
+    await card.locator('summary').click();
     await shot('withdraw-phone');
+    await denied(oldMail!);
+    await open(true);
+    await expect(card).not.toContainText(/Downloads|invoice/);
+    await picker.selectOption(first);
+    await expect(card.locator('article')).toHaveCount(2);
+    await card.locator('summary').click();
+    const oldDesk = await card
+      .getByRole('link', { name: 'Open in Workbench' })
+      .getAttribute('href');
+    const doc = await citation('Library', true);
+    await doc.dialog.getByRole('button', { name: 'Forget this file' }).click();
+    await doc.dialog.getByRole('button', { name: 'Forget findings' }).click();
+    await expect(doc.dialog).toContainText('Findings forgotten');
+    await doc.tab.close();
+    await expect(card).toHaveCount(0);
+    await expect(panel.locator('.away-lead')).toContainText('No decisions waiting · 4 checked');
+    await shot('forgotten');
+    for (const review of [undefined, first])
+      expect((await history(review)).discovery.connections).toBeUndefined();
+    await denied(oldDesk!);
+    await denied(doc.url!);
   }
+  expect(await ownership()).toEqual(baseline);
+  await expect(readFile(join(home, 'Ori Workspaces', 'my-hq', 'MEMORY.md'))).rejects.toMatchObject({
+    code: 'ENOENT'
+  });
   expect(forbidden).toEqual([]);
   for (const [path, data] of Object.entries(originals))
     expect(await readFile(join(home, path), 'utf8')).toBe(data);

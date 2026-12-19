@@ -130,7 +130,23 @@ func (s *Service) discovery(ctx context.Context, owner string, live session, rev
 		return d, err
 	}
 	d.Connections, err = s.connect(ctx, owner, review, recipient, participants, d.Shared)
-	return d, err
+	if err != nil || len(d.Connections) == 0 {
+		return d, err
+	}
+	// File checks can take time. A manager, the recipient, a grant or the
+	// depth ceiling may have changed independently of this service's mutex.
+	current, err := s.load(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	latest, _, _, err := s.sharingOptions(ctx, owner, current, review)
+	if err != nil {
+		return nil, err
+	}
+	if latest.Proof != d.Proof {
+		return nil, ErrChanged
+	}
+	return d, nil
 }
 
 func (s *Service) changeSharing(ctx context.Context, owner string, live session, r Request) error {

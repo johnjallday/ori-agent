@@ -147,6 +147,14 @@ func (s *Service) transition(ctx context.Context, owner string, run *session) er
 	}
 	if run.persisted == "" {
 		err = changedOne(tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_sessions(owner,session) VALUES(?,?)`, owner, string(data)))
+		// A shallower review or a new manager/root retires prior sharing at
+		// activation, even if the new walk is interrupted before inventory.
+		for _, sel := range run.Selected {
+			if err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(ctx, `DELETE FROM away_sharing WHERE owner=? AND key=? AND (scope<>? OR NOT ?)`, owner, sel.Key, sel.Proof, sel.Contents)
+		}
 	} else {
 		err = changedOne(tx.ExecContext(ctx, `UPDATE away_sessions SET session=? WHERE owner=? AND session=?`, string(data), owner, run.persisted))
 	}

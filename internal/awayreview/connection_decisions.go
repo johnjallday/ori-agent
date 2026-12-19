@@ -86,9 +86,35 @@ func (s *Service) decideConnection(ctx context.Context, owner string, run sessio
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO away_connections(owner,stamp,choice,members) VALUES(?,?,?,?)
+	// A second process can withdraw between projection and write. Check
+	// every supporting grant (not just the member being removed) in the
+	// write transaction, without holding it across folder or HQ lookups.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	checked := map[string]bool{}
+	for _, item := range card.Sources {
+		if checked[item.grant] {
+			continue
+		}
+		var valid bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_sharing WHERE owner=? AND run=? AND key=? AND grant_id=?)`, owner, review, item.Key, item.grant).Scan(&valid)
+		if err != nil {
+			return err
+		}
+		if !valid {
+			return ErrChanged
+		}
+		checked[item.grant] = true
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO away_connections(owner,stamp,choice,members) VALUES(?,?,?,?)
 	 ON CONFLICT(owner,stamp) DO UPDATE SET choice=excluded.choice, members=excluded.members`, owner, stamp, edit.Action, string(data))
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // A connection fragment cannot be stripped down into an ordinary finding

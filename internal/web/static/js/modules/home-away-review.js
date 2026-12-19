@@ -1,4 +1,4 @@
-import { node, button, post, depth, openAwayFiles } from './away-file.js';
+import { node, button, post, depth, openAwayFiles, onAwayChange } from './away-file.js';
 import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
 import { connectionCards, sharingOptions } from './away-discoveries.js';
@@ -162,6 +162,10 @@ export function awayPanel(host, control) {
   let review;
   let pages;
   let pending = false;
+  onAwayChange(() => {
+    if (reportOpen) refresh();
+    else if (savedRecords) summary(null, true);
+  });
   // A status poll never requests folder details. It outlives the open panel,
   // but must not overwrite a newer command or a different tab's revision.
   let sequence = 0;
@@ -279,6 +283,15 @@ export function awayPanel(host, control) {
       if (view.history || view.records || action === 'records')
         report(view, !!view.records || action === 'records');
       else configure(view, keepRunning);
+      if (update) {
+        const target =
+          host.querySelector('.away-connection h3') || host.querySelector('.away-sharing summary');
+        if (target) {
+          if (target.tagName === 'H3') target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'center' });
+        }
+      }
       if (view.saved)
         host.append(
           button('Forget Away records', () => {
