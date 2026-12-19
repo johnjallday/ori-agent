@@ -313,6 +313,21 @@ body.home-command-page .home-command-main {
   cursor: pointer;
   padding-block: 0.4rem;
 }
+.heading-out-panel .away-connection {
+  padding: 0.4rem 0.75rem 0.65rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--atlas-accent) 7%, transparent);
+  border-block-start: 2px solid var(--atlas-accent);
+}
+.heading-out-panel .away-connection > div {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+.heading-out-panel .away-connection article {
+  margin-block: 0.65rem;
+  justify-items: start;
+}
 .heading-out-panel .away-sharing {
   padding: 0.25rem 0.65rem;
   border: 1px solid var(--atlas-edge);

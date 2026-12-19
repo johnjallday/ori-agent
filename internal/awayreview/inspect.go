@@ -15,8 +15,9 @@ import (
 // Row is a lookup hint, not authority. SQLite can reuse it after a deletion.
 // Bind the displayed result to its exact review, scope, depth and file version.
 type FileRef struct {
-	Row   int64  `json:"row"`
-	Stamp string `json:"stamp"`
+	Review string `json:"review,omitempty"` // connection-only hint, never ordinary file authority
+	Row    int64  `json:"row"`
+	Stamp  string `json:"stamp"`
 }
 
 func (r record) ref(proof string) FileRef {
@@ -43,6 +44,18 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 	f := s.offer(ctx, owner, q.Key)
 	if f.Problem != "" || f.Workspace != q.Workspace {
 		return View{}, ErrChanged
+	}
+	var hint *FileRef
+	if q.Ref != nil && q.Ref.Review != "" {
+		if q.Peer != nil {
+			return View{}, ErrChanged
+		}
+		hint = q.Ref
+		ref, err := s.connectionRef(ctx, owner, run, q)
+		if err != nil {
+			return View{}, err
+		}
+		q.Ref = &ref
 	}
 	state := run.State
 	liveID := run.ID
@@ -121,6 +134,9 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		}
 		if q.Source != "" && (d.Understanding == nil || d.Understanding.Sources[q.Source].Number == 0) {
 			return View{}, ErrChanged
+		}
+		if hint != nil {
+			d.Ref = hint // subsequent clicks must pass the same connection checks
 		}
 		f.Findings = []Finding{d}
 	}

@@ -1,4 +1,5 @@
 import { node, button } from './away-file.js';
+import { roomLink } from './away-report.js';
 
 const names = { documents: 'Documents', downloads: 'Downloads', desktop: 'Desktop' };
 
@@ -19,8 +20,15 @@ function scope(key, fields) {
   return `${names[key]} · ${labels.join(', ')}`;
 }
 
-export function connectionCards(discovery) {
-  return (discovery.connections || []).map(card => {
+export function connectionCards(view, submit) {
+  const editable = !['waiting', 'running'].includes(view.state);
+  return (view.discovery.connections || []).map(card => {
+    const decide = (action, remove) =>
+      submit({
+        action: 'connection',
+        review: view.review,
+        connection: { action, remove, proof: card.proof }
+      });
     const section = node('section');
     section.className = 'away-section away-connection';
     section.setAttribute('aria-label', `Connection ${card.reference}`);
@@ -32,14 +40,43 @@ export function connectionCards(discovery) {
         `Each source labels ${card.reference} as a project or reference number. A shared number alone doesn’t prove these belong together.`
       )
     );
+    const removals = [];
     for (const source of card.sources) {
       const line = node('article');
       line.append(node('strong', names[source.key]));
       if (source.category) line.append(node('span', source.category));
       if (source.filename) line.append(node('bdi', source.filename));
+      const link = roomLink(source, source);
+      if (link) line.append(link);
+      if (editable) {
+        const remove = button(`Remove ${names[source.key]}`, () =>
+          decide('remove', source.ref.stamp)
+        );
+        remove.hidden = true;
+        removals.push(remove);
+        line.append(remove);
+      }
       why.append(line);
     }
-    section.append(node('h3', `Possible connection · ${card.reference}`), why);
+    const title = card.confirmed ? 'Confirmed connection' : 'Possible connection';
+    section.append(node('h3', `${title} · ${card.reference}`), why);
+    if (editable) {
+      const actions = node('div');
+      if (!card.confirmed)
+        actions.append(button('Confirm connection', () => decide('confirm'), true));
+      const edit = button('Edit', () => {
+        const editing = edit.textContent === 'Edit';
+        why.open = true;
+        for (const remove of removals) remove.hidden = !editing;
+        edit.textContent = editing ? 'Cancel edit' : 'Edit';
+        if (editing) removals[0].focus();
+      });
+      actions.append(
+        edit,
+        button('Not related', () => decide('reject'))
+      );
+      section.append(actions);
+    } else section.append(node('p', 'Pause or finish the review to make changes.'));
     return section;
   });
 }

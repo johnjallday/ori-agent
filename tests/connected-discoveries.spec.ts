@@ -92,6 +92,21 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await button('Confirm sharing').click();
     await expect(options).toContainText(`Shared: ${folders[0]}`);
   };
+  const citation = async (room: string, phone = false) => {
+    const link = card.getByRole('link', { name: `Open in ${room}` });
+    const url = await link.getAttribute('href');
+    expect(url).not.toMatch(/OAK|\.txt|invoice|estimate/);
+    const tab = await page.context().newPage();
+    await installLocalCdn(tab);
+    await tab.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 960 });
+    await tab.goto(url!);
+    const dialog = tab.locator('dialog.away-file');
+    await expect(dialog.locator('blockquote')).toContainText('Passage 1', { timeout: 15000 });
+    await expect(dialog.locator('blockquote')).toContainText('OAK-413');
+    await expect(dialog).not.toContainText('OAK-914');
+    await tab.screenshot({ path: `${evidence}/${room}${phone ? '-phone' : ''}.png` });
+    return { tab, dialog, url };
+  };
   if (step === 'report') {
     await freshGuidedHQ(request);
     for (const name of names) await mkdir(join(home, name));
@@ -130,14 +145,33 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await expect(card).not.toContainText(/Desktop|\.txt|OAK-914/);
     await shot('pair');
     expect(Object.keys((await history()).discovery.shared)).toEqual(['documents', 'downloads']);
+    await share(['Desktop']);
+    await card.locator('summary').click();
+    await expect(card.locator('article')).toHaveCount(3);
+    await expect(card).not.toContainText(/\.txt|OAK-914/);
+    await shot('three');
+    for (const room of ['Library', 'Mailroom', 'Workbench']) {
+      const { tab } = await citation(room, room === 'Workbench');
+      await tab.close();
+    }
+    await button('Confirm connection').click();
+    await expect(card).toContainText('Confirmed connection');
+    await shot('confirmed');
+    await button('End review').click();
+    await expect(button('Activate Away Mode')).toBeVisible();
   } else {
     await open(false, true);
+    await picker.selectOption((await history()).review);
+    await expect(card).toContainText('Confirmed connection');
+    await shot('confirmed-history-phone');
     await options.locator('summary').click();
     await expect(options).toContainText('Shared: Downloads');
     await button('Withdraw Downloads').click();
     await expect(options).not.toContainText('Shared: Downloads');
-    expect(Object.keys((await history()).discovery.shared)).toEqual(['documents']);
-    await expect(card).toHaveCount(0);
+    expect(Object.keys((await history()).discovery.shared)).toEqual(['desktop', 'documents']);
+    await expect(card).toContainText('Possible connection');
+    await expect(card).not.toContainText(/Downloads|invoice/);
+    await expect(card.locator('article')).toHaveCount(2);
     await shot('withdraw-phone');
   }
   expect(forbidden).toEqual([]);

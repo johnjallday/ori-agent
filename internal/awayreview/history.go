@@ -269,5 +269,10 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	if err != nil {
 		return View{}, err
 	}
+	for _, card := range v.Discovery.Connections {
+		if !card.Confirmed {
+			v.Pending++
+		}
+	}
 	return v, nil
 }

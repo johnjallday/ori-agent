@@ -447,7 +447,23 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS away_sharing (
 		 owner TEXT NOT NULL, run TEXT NOT NULL, key TEXT NOT NULL, scope TEXT NOT NULL,
 		 recipient TEXT NOT NULL, category INTEGER NOT NULL, filename INTEGER NOT NULL,
-		 grant_id TEXT NOT NULL, PRIMARY KEY(owner,run,key));`)
+		 grant_id TEXT NOT NULL, PRIMARY KEY(owner,run,key));
+		 CREATE TABLE IF NOT EXISTS away_connections (
+		 owner TEXT NOT NULL, stamp TEXT NOT NULL, choice TEXT NOT NULL, members TEXT NOT NULL,
+		 PRIMARY KEY(owner,stamp));
+		 CREATE TRIGGER IF NOT EXISTS away_connection_delete AFTER DELETE ON away_files WHEN OLD.contents=1 BEGIN
+		 DELETE FROM away_connections WHERE owner=OLD.owner AND EXISTS
+		 (SELECT 1 FROM json_each(members) WHERE json_extract(value,'$.row')=OLD.rowid);
+		 END;
+		 CREATE TRIGGER IF NOT EXISTS away_connection_replace AFTER UPDATE OF version ON away_files
+		 WHEN OLD.contents=1 AND OLD.version<>NEW.version BEGIN
+		 DELETE FROM away_connections WHERE owner=OLD.owner AND EXISTS
+		 (SELECT 1 FROM json_each(members) WHERE json_extract(value,'$.row')=OLD.rowid);
+		 END;
+		 CREATE TRIGGER IF NOT EXISTS away_connection_withdraw AFTER DELETE ON away_sharing BEGIN
+		 DELETE FROM away_connections WHERE owner=OLD.owner AND EXISTS
+		 (SELECT 1 FROM json_each(members) WHERE json_extract(value,'$.key')=OLD.key);
+		 END;`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

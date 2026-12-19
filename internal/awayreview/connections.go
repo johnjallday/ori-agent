@@ -10,17 +10,22 @@ import (
 // The report receives a projection, never a Finding, a relative path or a
 // passage. Only the owner's separate workspace inspection can show those.
 type ConnectionSource struct {
-	Key      string `json:"key"`
-	Category string `json:"category,omitempty"`
-	Filename string `json:"filename,omitempty"`
+	Ref      FileRef `json:"ref"`
+	Slug     string  `json:"slug"`
+	Key      string  `json:"key"`
+	Category string  `json:"category,omitempty"`
+	Filename string  `json:"filename,omitempty"`
 
 	workspace string
 	member    string
 	grant     string
-	row       int64
+	file      FileRef
 }
 
 type Connection struct {
+	stamp     string
+	Proof     string             `json:"proof"`
+	Confirmed bool               `json:"confirmed,omitempty"`
 	Reference string             `json:"reference"`
 	Sources   []ConnectionSource `json:"sources"`
 }
@@ -69,7 +74,7 @@ func (s *Service) connectedSources(ctx context.Context, owner, review, recipient
 			if code == "" || (d.Status != "readable" && d.Status != "partial") || !root.Current(ctx, r.file) {
 				continue
 			}
-			item := ConnectionSource{Key: f.Key, workspace: f.Workspace, grant: p.grant, row: r.row,
+			item := ConnectionSource{Key: f.Key, Slug: f.Slug, workspace: f.Workspace, grant: p.grant, file: r.ref(f.Proof),
 				member: digest(recipient, f.Proof, r.version, code, d.Understanding.Sources["reference"])}
 			if fields.Filename {
 				item.Filename = filepath.Base(r.file.Path)
@@ -103,13 +108,25 @@ func (s *Service) connect(ctx context.Context, owner, review, recipient string, 
 			return nil, err
 		}
 	}
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	choices, err := s.connectionChoices(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
 	var cards []Connection
 	for code, sources := range groups {
-		if !slices.ContainsFunc(sources, func(other ConnectionSource) bool { return other.workspace != sources[0].workspace }) {
+		sources = slices.DeleteFunc(sources, func(item ConnectionSource) bool { return choices[item.member] == "remove" })
+		if len(sources) < 2 || !slices.ContainsFunc(sources, func(other ConnectionSource) bool { return other.workspace != sources[0].workspace }) {
 			continue
 		}
 		slices.SortFunc(sources, func(a, b ConnectionSource) int { return strings.Compare(a.member, b.member) })
-		cards = append(cards, Connection{Reference: code, Sources: sources})
+		card := newConnection(review, code, sources)
+		if choices[card.stamp] != "reject" {
+			card.Confirmed = choices[card.stamp] == "confirm"
+			cards = append(cards, card)
+		}
 	}
 	slices.SortFunc(cards, func(a, b Connection) int { return strings.Compare(a.Reference, b.Reference) })
 	return cards, nil

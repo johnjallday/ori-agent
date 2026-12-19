@@ -510,13 +510,14 @@ export function awayPanel(host, control) {
       return;
     }
     const select = value => request('history', undefined, { review: value || undefined });
+    const submit = update => request('history', view.revision, { review, update });
     host.replaceChildren(
       reportLead(view),
       reason,
       ...actions,
       historyPicker(view, review, select),
-      sharingOptions(view, update => request('history', view.revision, { review, update })),
-      ...connectionCards(view.discovery),
+      sharingOptions(view, submit),
+      ...connectionCards(view, submit),
       coverage(view.folders),
       decisionSection(view.folders, true, refresh),
       observations,

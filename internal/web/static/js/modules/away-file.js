@@ -133,7 +133,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport, options = 
     (quote || body).focus();
     quote?.scrollIntoView({ block: 'nearest' });
   }
-  void load(initial);
+  void load(initial, initial?.review ? 'reference' : undefined);
 }
 
 function preferenceForm(parent, pattern, suggestion, apply) {
@@ -380,9 +380,11 @@ function details(body, folder, d, load, save, explain, target, keep) {
         line.append(block);
       }
     }
-    if (save) correction(line, source, corrected, save, d.advice?.learning);
+    if (save && source !== 'reference')
+      correction(line, source, corrected, save, d.advice?.learning);
     body.append(line);
   }
+  if (u?.reference) finding('Labeled reference', u.reference, 'reference');
   if (u?.summary) finding('Summary · opening text', u.summary, 'summary');
   if (d.category) {
     const text = d.category_source === 'text';
