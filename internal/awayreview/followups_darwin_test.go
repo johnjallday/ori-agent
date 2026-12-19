@@ -140,6 +140,30 @@ func TestCompetingPairDecisionsAndReplacement(t *testing.T) {
 	}
 }
 
+func TestInterruptedInventoryDoesNotSettleEarlierDecision(t *testing.T) {
+	s, scope, q := managerReview(t, "downloads", map[string]string{"Guide.pdf": "one", "Guide v2.pdf": "two"})
+	first := historyView(t, s, "")
+	q.Ref = &first.Folders[0].Decisions[0].Ref
+	endReview(t, s)
+	sel := Selection{Key: q.Key, Proof: scope.proof("me", q.Key)}
+	if err := s.save(t.Context(), "me", session{ID: "interrupted", State: "waiting", Selected: []Selection{sel}}); err != nil {
+		t.Fatal(err)
+	}
+	endReview(t, s)
+	if v := historyView(t, s, ""); v.Pending != 1 || v.Folders[0].Progress != nil || historyView(t, s, "first").Pending != 1 {
+		t.Fatal(v)
+	}
+	if len(inspectFile(t, s, q)[0].Decisions) != 1 || historyView(t, s, "interrupted").Pending != 0 {
+		t.Fatal("misattributed earlier decision")
+	}
+	sel.Contents = true
+	if err := s.save(t.Context(), "me", session{ID: "different", State: "waiting", Selected: []Selection{sel}}); err != nil {
+		t.Fatal(err)
+	}
+	endReview(t, s)
+	refused(t, s, "me", q)
+}
+
 func TestReportRequiresActualPinNotManagerAdvice(t *testing.T) {
 	s, _, _ := managerReview(t, "desktop", map[string]string{"Poster export.png": "one"})
 	c := Choices{Desktop: "Review temporary clutter"}

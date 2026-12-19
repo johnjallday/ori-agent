@@ -82,7 +82,7 @@ func (s *Service) latest(ctx context.Context, owner string, live session, f *Fol
 				return session{}, ErrChanged
 			}
 			f.Selection = sel
-			return live, nil
+			return s.published(ctx, owner, live, f)
 		}
 	}
 	var last session
@@ -113,7 +113,36 @@ func (s *Service) latest(ctx context.Context, owner string, live session, f *Fol
 		return session{}, nil
 	}
 	f.Selection = saved.Selection
-	return last, nil
+	return s.published(ctx, owner, last, f)
+}
+
+// An interrupted walk may never have published an inventory. It shouldn't
+// silently settle an earlier decision. Only fall back to a published review
+// when every subsequent selection kept the exact same proof and depth.
+func (s *Service) published(ctx context.Context, owner string, latest session, f *Folder) (session, error) {
+	var id, problem string
+	err := s.db.QueryRowContext(ctx, `SELECT run,problem FROM away_coverage WHERE owner=? AND scope=?`, owner, f.Proof).Scan(&id, &problem)
+	if errors.Is(err, sql.ErrNoRows) {
+		return latest, nil
+	}
+	if err != nil {
+		return session{}, err
+	}
+	if problem == revoked {
+		return session{}, ErrChanged
+	}
+	if id == latest.ID {
+		return latest, nil
+	}
+	var compatible bool
+	err = s.db.QueryRowContext(ctx, `SELECT count(*)>0 AND min(json_extract(j.value,'$.proof')=? AND json_extract(j.value,'$.contents')=?)
+	 FROM away_history h,json_each(h.folders) j WHERE h.owner=? AND json_extract(j.value,'$.key')=?
+	 AND h.rowid >= (SELECT rowid FROM away_history WHERE owner=? AND run=?)`, f.Proof, f.Contents, owner, f.Key, owner, id).Scan(&compatible)
+	if err != nil || !compatible {
+		return latest, err
+	}
+	f.Share = ""
+	return session{ID: id}, nil
 }
 
 func (s *Service) history(ctx context.Context, owner string, live session, req Request) (View, error) {
@@ -171,6 +200,9 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			}
 			f := s.offer(ctx, owner, key)
 			last, err := s.latest(ctx, owner, live, &f)
+			if errors.Is(err, ErrChanged) {
+				continue
+			}
 			if err != nil {
 				return View{}, err
 			}
@@ -205,7 +237,10 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 				return View{}, err
 			}
 		}
-		if f.Problem == "" && (f.Progress != nil || f.Earlier) {
+		if req.Review == "" && f.Progress == nil && last.ID != v.Review {
+			f.visit = last.ID
+		}
+		if f.Problem == "" && (f.Progress != nil || f.visit != v.Review) {
 			if err := s.collectDecisions(ctx, owner, last.ID, &f); err != nil {
 				return View{}, err
 			}

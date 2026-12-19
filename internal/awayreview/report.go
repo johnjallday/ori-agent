@@ -56,11 +56,11 @@ func (r *record) scan(row interface{ Scan(...any) error }) error {
 	return json.Unmarshal([]byte(raw), &r.finding.Observation)
 }
 
-func (s *Service) records(ctx context.Context, owner, id, proof, visit string, offset int) ([]record, error) {
+func (s *Service) records(ctx context.Context, owner, id, proof, visit string, offset int, saved bool) ([]record, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+recordColumns+` FROM away_files f
-	 WHERE owner=? AND scope=? AND run=? AND (priority>=? OR (?='' AND result<>''))
+	 WHERE owner=? AND scope=? AND run=? AND (priority>=? OR (? AND result<>''))
 	 AND (?='' OR EXISTS(SELECT 1 FROM away_seen v WHERE v.owner=f.owner AND v.scope=f.scope AND v.run=? AND v.path=f.path AND v.contents=f.contents AND v.priority>=?))
-	 ORDER BY modified DESC,path,contents DESC LIMIT ? OFFSET ?`, owner, proof, id, finished, visit, visit, visit, finished, pageSize+1, offset)
+	 ORDER BY modified DESC,path,contents DESC LIMIT ? OFFSET ?`, owner, proof, id, finished, saved, visit, visit, finished, pageSize+1, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,9 @@ func (s *Service) project(ctx context.Context, owner string, run session, f *Fol
 		f.Problem = revoked
 		return nil
 	}
-	list, err := s.records(ctx, owner, run.ID, f.Proof, f.visit, offset)
+	// A paused retry can still hold an older partial result. Only an
+	// explicit visit to saved records may inspect it before publication.
+	list, err := s.records(ctx, owner, run.ID, f.Proof, f.visit, offset, run.State == "" && f.visit == "")
 	if err != nil {
 		return err
 	}
