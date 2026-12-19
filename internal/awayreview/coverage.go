@@ -10,15 +10,24 @@ type Progress struct {
 	Total       int    `json:"total"`
 	Remaining   int    `json:"remaining"`
 	Reused      int    `json:"reused"`
+	New         int    `json:"new"`
+	Changed     int    `json:"changed"`
 	Incomplete  int    `json:"incomplete"`
+	Partial     int    `json:"partial,omitempty"`
+	Skipped     int    `json:"skipped,omitempty"`
+	Unreadable  int    `json:"unreadable,omitempty"`
 	Warning     string `json:"warning,omitempty"`
 	Unavailable int    `json:"unavailable,omitempty"`
 	Stale       int    `json:"stale,omitempty"`
 }
 
-func (s *Service) coverage(ctx context.Context, owner, id string, f *Folder) error {
+type queryRower interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func coverage(ctx context.Context, db queryRower, owner, id string, f *Folder) error {
 	var p Progress
-	err := s.db.QueryRowContext(ctx, `SELECT problem,unavailable FROM away_coverage WHERE owner=? AND scope=? AND run=?`, owner, f.Proof, id).Scan(&p.Warning, &p.Unavailable)
+	err := db.QueryRowContext(ctx, `SELECT problem,unavailable FROM away_coverage WHERE owner=? AND scope=? AND run=?`, owner, f.Proof, id).Scan(&p.Warning, &p.Unavailable)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -29,7 +38,10 @@ func (s *Service) coverage(ctx context.Context, owner, id string, f *Folder) err
 		f.Problem = revoked
 		return nil
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE priority<?),count(*) FILTER(WHERE reused),count(*) FILTER(WHERE priority=?) FROM away_files WHERE owner=? AND scope=? AND run=?`, finished, retryNextTime, owner, f.Proof, id).Scan(&p.Total, &p.Remaining, &p.Reused, &p.Incomplete)
+	err = db.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER(WHERE priority<?),count(*) FILTER(WHERE reused),count(*) FILTER(WHERE priority=?),
+		count(*) FILTER(WHERE change='new' AND priority>=? AND status<>'skipped'),count(*) FILTER(WHERE change='changed' AND priority>=? AND status<>'skipped'),
+		count(*) FILTER(WHERE status='partial' AND priority=?),count(*) FILTER(WHERE status='skipped' AND priority=?),count(*) FILTER(WHERE status='unreadable' AND priority=?)
+		FROM away_seen WHERE owner=? AND scope=? AND run=?`, finished, retryNextTime, finished, finished, retryNextTime, retryNextTime, retryNextTime, owner, f.Proof, id).Scan(&p.Total, &p.Remaining, &p.Reused, &p.Incomplete, &p.New, &p.Changed, &p.Partial, &p.Skipped, &p.Unreadable)
 	if err != nil {
 		return err
 	}

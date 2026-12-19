@@ -1,0 +1,269 @@
+package awayreview
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+)
+
+type Review struct {
+	ID      string `json:"id"`
+	Started string `json:"started,omitempty"`
+	Ended   string `json:"ended,omitempty"`
+	Outcome string `json:"outcome"`
+}
+
+func timestamp() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+
+// Take the counts while this run still owns away_coverage. Only store the
+// selection proof and depth, never a projected folder, manager name or AI.
+func snapshot(ctx context.Context, db queryRower, owner string, run session) ([]Folder, error) {
+	var folders []Folder
+	for _, sel := range run.Selected {
+		sel.Share = ""
+		f := Folder{Selection: sel}
+		if err := coverage(ctx, db, owner, run.ID, &f); err != nil {
+			return nil, err
+		}
+		folders = append(folders, f)
+	}
+	return folders, nil
+}
+
+func archive(ctx context.Context, tx *sql.Tx, owner string, run session) error {
+	folders, err := snapshot(ctx, tx, owner, run)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(folders)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders) VALUES(?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data))
+	return err
+}
+
+// Completion can win while the caller joins the worker. End only that run,
+// and expire its AI ledger in the very same commit as the history entry.
+func (s *Service) end(ctx context.Context, owner, id string) error {
+	run, err := s.load(ctx, owner)
+	if err != nil || run.ID != id {
+		return ErrChanged
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err = changedOne(tx.ExecContext(ctx, `DELETE FROM away_sessions WHERE owner=? AND session=?`, owner, run.persisted)); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner=?`, owner); err != nil {
+		return err
+	}
+	if run.State != "complete" {
+		run.State, run.Ended = "interrupted", timestamp()
+	}
+	if err = archive(ctx, tx, owner, run); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// A newer selection is a ceiling, including after End review and before
+// inventory starts. An unrelated review doesn't erase other managers' work.
+func (s *Service) latest(ctx context.Context, owner string, live session, f *Folder) (session, error) {
+	for _, sel := range live.Selected {
+		if live.ID != "" && sel.Key == f.Key {
+			if sel.Proof != f.Proof {
+				return session{}, ErrChanged
+			}
+			f.Selection = sel
+			return s.published(ctx, owner, live, f)
+		}
+	}
+	var last session
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT h.run,j.value FROM away_history h,json_each(h.folders) j
+	 WHERE h.owner=? AND json_extract(j.value,'$.key')=? ORDER BY h.rowid DESC LIMIT 1`, owner, f.Key).Scan(&last.ID, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Pre-history profiles have only the last published inventory.
+		err = s.db.QueryRowContext(ctx, `SELECT run,problem FROM away_coverage WHERE owner=? AND scope=?`, owner, f.Proof).Scan(&last.ID, &f.Problem)
+		if errors.Is(err, sql.ErrNoRows) {
+			return session{}, nil
+		}
+		if err == nil && f.Problem == revoked {
+			return session{}, ErrChanged
+		}
+		f.Problem = ""
+		return last, err
+	}
+	if err != nil {
+		return session{}, err
+	}
+	var saved Folder
+	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
+		return session{}, err
+	}
+	if saved.Proof != f.Proof || saved.Problem != "" {
+		// A manager can still open an empty list, not a previous seat's files.
+		return session{}, nil
+	}
+	f.Selection = saved.Selection
+	return s.published(ctx, owner, last, f)
+}
+
+// An interrupted walk may never have published an inventory. It shouldn't
+// silently settle an earlier decision. Only fall back to a published review
+// when every subsequent selection kept the exact same proof and depth.
+func (s *Service) published(ctx context.Context, owner string, latest session, f *Folder) (session, error) {
+	var id, problem string
+	err := s.db.QueryRowContext(ctx, `SELECT run,problem FROM away_coverage WHERE owner=? AND scope=?`, owner, f.Proof).Scan(&id, &problem)
+	if errors.Is(err, sql.ErrNoRows) {
+		return latest, nil
+	}
+	if err != nil {
+		return session{}, err
+	}
+	if problem == revoked {
+		return session{}, ErrChanged
+	}
+	if id == latest.ID {
+		return latest, nil
+	}
+	var compatible bool
+	err = s.db.QueryRowContext(ctx, `SELECT count(*)>0 AND min(json_extract(j.value,'$.proof')=? AND json_extract(j.value,'$.contents')=?)
+	 FROM away_history h,json_each(h.folders) j WHERE h.owner=? AND json_extract(j.value,'$.key')=?
+	 AND h.rowid >= (SELECT rowid FROM away_history WHERE owner=? AND run=?)`, f.Proof, f.Contents, owner, f.Key, owner, id).Scan(&compatible)
+	if err != nil || !compatible {
+		return latest, err
+	}
+	f.Share = ""
+	return session{ID: id}, nil
+}
+
+// Do holds mu for commands. A full projection must not delay a pause or
+// consent withdrawal. Discard it if a command won while we were reading.
+func (s *Service) history(ctx context.Context, owner string, live session, req Request) (v View, err error) {
+	revision := s.revision
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.closed || s.revision != revision {
+			v, err = View{}, ErrChanged
+		}
+	}()
+	v = View{Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review}
+	if live.ID != "" {
+		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State})
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT run,started,ended,outcome FROM away_history WHERE owner=? AND run<>? ORDER BY rowid DESC`, owner, live.ID)
+	if err != nil {
+		return View{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var h Review
+		if err = rows.Scan(&h.ID, &h.Started, &h.Ended, &h.Outcome); err != nil {
+			return View{}, err
+		}
+		v.History = append(v.History, h)
+	}
+	if err = rows.Err(); err != nil {
+		return View{}, err
+	}
+	if len(v.History) == 0 {
+		return View{}, ErrChanged
+	}
+	if v.Review == "" {
+		v.Review = v.History[0].ID
+	}
+	if !slices.ContainsFunc(v.History, func(h Review) bool { return h.ID == v.Review }) {
+		return View{}, ErrChanged
+	}
+	v.Saved = true
+	var raw string
+	err = s.db.QueryRowContext(ctx, `SELECT folders FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) && v.Review == live.ID {
+		v.Folders, err = snapshot(ctx, s.db, owner, live)
+	} else if err == nil {
+		err = json.Unmarshal([]byte(raw), &v.Folders)
+	}
+	if err != nil {
+		return View{}, err
+	}
+	if v.Review == live.ID {
+		v.AI, err = s.aiView(ctx, owner, live)
+		if err != nil {
+			return View{}, err
+		}
+	}
+	// The consolidated view carries forward decisions from managers not
+	// selected this time, without re-announcing their observations.
+	if req.Review == "" {
+		for _, key := range keys {
+			if slices.ContainsFunc(v.Folders, func(f Folder) bool { return f.Key == key }) {
+				continue
+			}
+			f := s.offer(ctx, owner, key)
+			last, err := s.latest(ctx, owner, live, &f)
+			if errors.Is(err, ErrChanged) {
+				continue
+			}
+			if err != nil {
+				return View{}, err
+			}
+			if last.ID != "" && f.Problem == "" {
+				v.Folders = append(v.Folders, Folder{Selection: f.Selection, Earlier: true, visit: last.ID})
+			}
+		}
+	}
+	for i, saved := range v.Folders {
+		f := s.offer(ctx, owner, saved.Key)
+		last, err := s.latest(ctx, owner, live, &f)
+		if err != nil && !errors.Is(err, ErrChanged) {
+			return View{}, err
+		}
+		if err != nil || last.ID == "" || f.Proof != saved.Proof || saved.Problem != "" {
+			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Problem: revoked}
+			continue
+		}
+		if f.Contents != saved.Contents {
+			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Progress: saved.Progress, Problem: "Review depth changed. Details hidden."}
+			continue
+		}
+		f.Progress, f.Earlier, f.visit = saved.Progress, saved.Earlier, v.Review
+		if saved.Earlier {
+			f.visit = saved.visit
+		}
+		if live.ID != v.Review {
+			last.AI, f.Share = nil, ""
+		}
+		if f.Progress != nil {
+			if err := s.project(ctx, owner, last, &f, req.Offsets[f.Key]); err != nil {
+				return View{}, err
+			}
+		}
+		if req.Review == "" && f.Progress == nil && last.ID != v.Review {
+			f.visit = last.ID
+		}
+		if f.Problem == "" && (f.Progress != nil || f.visit != v.Review) {
+			if err := s.collectDecisions(ctx, owner, last.ID, &f); err != nil {
+				return View{}, err
+			}
+		}
+		if f.Problem != "" {
+			f = Folder{Selection: Selection{Key: saved.Key}, Problem: revoked}
+		}
+		for _, d := range f.Decisions {
+			if d.State == "pending" {
+				v.Pending++
+			}
+		}
+		v.Folders[i] = f
+	}
+	return v, nil
+}

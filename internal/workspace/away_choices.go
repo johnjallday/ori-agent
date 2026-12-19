@@ -11,51 +11,67 @@ import (
 	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
-// AwayDesktop reads only the saved decision for one already reviewed item.
-// Do not take a Workbench snapshot: that lists children and issues action tokens.
-func (h *HTTPHandler) AwayDesktop(ctx context.Context, owner, id, link, path, name string) (string, string) {
-	if h == nil || h.linkedMoves == nil || filepath.Base(name) != name || h.desktopOwner(ctx, id) != owner {
-		return "", ""
+type AwayDeskChoice struct {
+	Title, Reason    string
+	Pinned, CanGroup bool
+}
+
+// AwayDesktop snapshots the journal once per report, without listing any
+// children or issuing action tokens. Each lookup checks the live item. An
+// unavailable journal or protected screenshot never opts into grouping.
+func (h *HTTPHandler) AwayDesktop(ctx context.Context, owner, id, link, path string) func(string) AwayDeskChoice {
+	none := func(string) AwayDeskChoice { return AwayDeskChoice{} }
+	if h == nil || h.linkedMoves == nil || h.desktopOwner(ctx, id) != owner {
+		return none
 	}
 	ref, witness, err := h.desktopSource(id, link)
 	if err != nil || ref.Path != path {
-		return "", ""
+		return none
 	}
-	root, current, err := openLinkedRoot(path)
-	if err != nil {
-		return "", ""
-	}
-	defer func() { _ = root.Close() }()
-	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || current != witness {
-		return "", ""
-	}
-	key := desktopKeepKey(root, info)
 	doc, err := h.linkedMoves.desktopJournal()
-	if err != nil || key == "" {
-		return "", ""
-	}
-	if doc.DesktopKeeps[key] || doc.DesktopKeeps[deskHash(owner, key)] {
-		return "Keep visible", "You pinned this item in Workbench."
+	if err != nil {
+		return none
 	}
 	view := desktopView{owner: owner}
-	if group, ok := h.loadBoard(ctx, &view, doc, ref, witness)[key]; ok {
-		if !group.Finished {
-			return "Keep visible", "Part of active work in Workbench."
+	groups := h.loadBoard(ctx, &view, doc, ref, witness)
+	pref := h.deskPreference(id, view.scope)
+	return func(name string) AwayDeskChoice {
+		if filepath.Base(name) != name || ctx.Err() != nil {
+			return AwayDeskChoice{}
 		}
-		return "Finished work", "You marked this group finished in Workbench."
-	}
-	if desktopCapture.MatchString(name) {
-		pref := h.deskPreference(id, view.scope)
-		if pref.Unavailable || !info.ModTime().Before(time.Now().Add(-time.Duration(pref.Days)*24*time.Hour)) {
-			return "", ""
+		root, current, err := openLinkedRoot(path)
+		if err != nil {
+			return AwayDeskChoice{}
 		}
-		return "Review temporary clutter", fmt.Sprintf("Timestamped screenshot unchanged for more than %d days (Workbench threshold).", pref.Days)
+		defer func() { _ = root.Close() }()
+		info, err := root.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() || current != witness {
+			return AwayDeskChoice{}
+		}
+		key := desktopKeepKey(root, info)
+		if key == "" {
+			return AwayDeskChoice{}
+		}
+		if doc.DesktopKeeps[key] || doc.DesktopKeeps[deskHash(owner, key)] {
+			return AwayDeskChoice{Title: "Keep visible", Reason: "You pinned this item in Workbench.", Pinned: true}
+		}
+		if group, ok := groups[key]; ok {
+			if !group.Finished {
+				return AwayDeskChoice{Title: "Keep visible", Reason: "Part of active work in Workbench."}
+			}
+			return AwayDeskChoice{Title: "Finished work", Reason: "You marked this group finished in Workbench."}
+		}
+		if desktopCapture.MatchString(name) {
+			if pref.Unavailable || !info.ModTime().Before(time.Now().Add(-time.Duration(pref.Days)*24*time.Hour)) {
+				return AwayDeskChoice{}
+			}
+			return AwayDeskChoice{Title: "Review temporary clutter", Reason: fmt.Sprintf("Timestamped screenshot unchanged for more than %d days (Workbench threshold).", pref.Days)}
+		}
+		if desktopFileGroup(DirectoryEntry{Name: name}, time.Time{}) == "Temporary exports" || strings.HasSuffix(strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name))), " export") {
+			return AwayDeskChoice{Title: "Review temporary clutter", Reason: "The filename looks like an export. Check whether it is still in use."}
+		}
+		return AwayDeskChoice{CanGroup: true}
 	}
-	if desktopFileGroup(DirectoryEntry{Name: name}, time.Time{}) == "Temporary exports" || strings.HasSuffix(strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name))), " export") {
-		return "Review temporary clutter", "The filename looks like an export. Check whether it is still in use."
-	}
-	return "", ""
 }
 
 // AwayDownload only suggests an existing folder on this exact link, based on

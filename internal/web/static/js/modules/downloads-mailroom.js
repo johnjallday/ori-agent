@@ -74,6 +74,7 @@ const desk = `<svg class="dm-desk" viewBox="0 0 700 300" aria-hidden="true" focu
 </svg>`;
 
 export function openMailroom({
+  away,
   workspaceId,
   link,
   slug,
@@ -105,6 +106,7 @@ export function openMailroom({
   }
   dialog.showModal();
   openInbox({
+    away,
     dialog,
     workspaceId,
     slug,

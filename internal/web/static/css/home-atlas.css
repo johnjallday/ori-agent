@@ -255,6 +255,64 @@ body.home-command-page .home-command-main {
 .heading-out-panel [data-away] input {
   accent-color: var(--atlas-accent);
 }
+.heading-out-panel [data-away] > *,
+.heading-out-panel [data-away] .away-section > * {
+  min-width: 0;
+}
+.heading-out-panel .away-lead strong {
+  font:
+    650 1.35rem/1.25 Georgia,
+    serif;
+}
+.heading-out-panel .away-lead p {
+  font-weight: 600;
+  color: var(--atlas-accent);
+}
+.heading-out-panel [data-away] .away-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.heading-out-panel .away-history select {
+  min-width: 0;
+  padding: 0.45rem;
+  border: 1px solid var(--atlas-edge);
+  background: var(--hc-panel-raised);
+  color: inherit;
+  border-radius: 5px;
+}
+.heading-out-panel .away-coverage {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.heading-out-panel .away-coverage span {
+  display: block;
+}
+.heading-out-panel .away-coverage p {
+  border-inline-start: 3px solid #bf662f;
+  padding-inline-start: 0.55rem;
+}
+.heading-out-panel .away-section h3 {
+  margin: 0.4rem 0;
+  font:
+    650 1.15rem/1.3 Georgia,
+    serif;
+}
+.heading-out-panel .away-section article {
+  display: grid;
+  border-inline-start: 3px solid var(--atlas-accent);
+  padding-inline-start: 0.65rem;
+  margin-block: 0.3rem;
+  font-size: 0.85rem;
+}
+.heading-out-panel .away-section summary {
+  cursor: pointer;
+  padding-block: 0.4rem;
+}
 .heading-out-panel [data-away] .away-analysis {
   display: grid;
   gap: 0.5rem;

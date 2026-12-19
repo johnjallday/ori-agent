@@ -82,6 +82,7 @@ export async function downloadRequest(path, body, method = 'POST', progress) {
 // All names, paths and server messages are text nodes. Each view owns a
 // generation so a response arriving after Back cannot replace a newer view.
 export function openInbox({
+  away,
   dialog,
   workspaceId,
   link,
@@ -408,5 +409,14 @@ export function openInbox({
       )
     );
   }
-  void load();
+  if (away && anchored) {
+    // A link to saved evidence is not a request to list or preview downloads.
+    const { panel, footer } = view('Mailroom', room);
+    footer.replaceChildren();
+    panel.append(
+      button('Show incoming files', () => load()),
+      button('Away findings', () => openAwayFiles('downloads', workspaceId))
+    );
+    openAwayFiles('downloads', workspaceId, away.ref, null, { peer: away.peer });
+  } else void load();
 }

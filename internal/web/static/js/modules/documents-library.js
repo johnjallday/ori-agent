@@ -188,4 +188,5 @@ export function openDocumentsLibrary(page, trigger, options = {}) {
     show(options.room);
     rooms[options.room]();
   } else refresh();
+  if (options.away) openAwayFiles('documents', id, options.away.ref);
 }

@@ -88,6 +88,7 @@ func (b *ServerBuilder) initializeFileSearch() {
 				return b.sessionHandler.AwayManager(ctx, owner, key)
 			}, awayreview.Host{
 				Choices:  b.awayChoices,
+				Desktop:  b.awayDesktop,
 				Analyzer: b.awayAnalyzer,
 				Gate:     b.resetWork, Busy: func() bool {
 					return b.taskExecutor == nil || b.mapActivityTracker == nil || b.folderAgentService == nil ||

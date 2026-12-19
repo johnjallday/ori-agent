@@ -124,7 +124,7 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
     expect(await readFile(estimate)).toEqual(old);
     await close();
     await report();
-    await panel.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await panel.getByRole('button', { name: 'End review', exact: true }).click();
     await panel.getByRole('button', { name: 'Inspect saved records' }).click();
     await expect(panel).toContainText('Long.md');
     // An independent client changes the saved records while the report is open.
@@ -145,6 +145,12 @@ test(`File understanding · ${step}`, async ({ page, request, baseURL }) => {
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(panel).toContainText('Saved Away records');
     await expect(panel).not.toContainText('Long.md');
+    // A filesystem permission change does not advance the Away revision.
+    await expect(panel).toContainText('Broken.pdf');
+    await rename(join(home, 'Documents'), join(home, 'documents-revoked'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(panel).not.toContainText('Broken.pdf');
+    await expect(panel).toContainText('Saved Away records');
     return;
   }
   await freshGuidedHQ(request);

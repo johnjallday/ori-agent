@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 116
+const schemaVersion = 117
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -441,6 +441,8 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		 DELETE FROM away_ai WHERE owner=OLD.owner;
 		 END;`)
 		return err
+	case 117:
+		return db.migration117AwayHistory(ctx)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}

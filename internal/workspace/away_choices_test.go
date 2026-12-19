@@ -17,8 +17,7 @@ func TestAwayDesktopRespectsRealPins(t *testing.T) {
 		t.Fatal(err)
 	}
 	advice := func() string {
-		title, _ := f.h.AwayDesktop(t.Context(), "local", f.id, "project", f.root, name)
-		return title
+		return f.h.AwayDesktop(t.Context(), "local", f.id, "project", f.root)(name).Title
 	}
 	if advice() != "Review temporary clutter" {
 		t.Fatal(advice())
@@ -29,6 +28,18 @@ func TestAwayDesktopRespectsRealPins(t *testing.T) {
 	}
 	if advice() != "Keep visible" || !desktopRead(t, f, 200).Rows[0].Kept {
 		t.Fatal(advice())
+	}
+}
+
+func TestAwayDesktopProtectsRecentScreenshotsFromGrouping(t *testing.T) {
+	requireMacMove(t)
+	f := desktopFixture(t)
+	name := "Screenshot 2026-12-12 at 12.23.59.png"
+	if err := os.WriteFile(filepath.Join(f.root, name), []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.h.AwayDesktop(t.Context(), "local", f.id, "project", f.root)(name); got.CanGroup || got.Title != "" {
+		t.Fatal(got)
 	}
 }
 

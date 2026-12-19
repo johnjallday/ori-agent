@@ -10,6 +10,14 @@ import (
 	"github.com/johnjallday/ori-agent/internal/awayreview"
 )
 
+func (b *ServerBuilder) awayDesktop(ctx context.Context, owner string, scope awayreview.Scope) func(string) awayreview.Choices {
+	read := b.workspaceHandler.AwayDesktop(ctx, owner, scope.Workspace, scope.Reference, scope.Root.Path)
+	return func(path string) awayreview.Choices {
+		choice := read(path)
+		return awayreview.Choices{Desktop: choice.Title, Reason: choice.Reason, Pinned: choice.Pinned, CanGroup: choice.CanGroup}
+	}
+}
+
 func (b *ServerBuilder) awayChoices(ctx context.Context, owner, key string, scope awayreview.Scope, path string) awayreview.Choices {
 	var c awayreview.Choices
 	switch key {
@@ -18,7 +26,7 @@ func (b *ServerBuilder) awayChoices(ctx context.Context, owner, key string, scop
 	case "downloads":
 		c.Destination, c.Reason, c.Example, c.DownloadLearning = b.workspaceHandler.AwayDownload(scope.Workspace, scope.Reference, scope.Root.Path, path, scope.Root.AllowsFolder)
 	case "desktop":
-		c.Desktop, c.Reason = b.workspaceHandler.AwayDesktop(ctx, owner, scope.Workspace, scope.Reference, scope.Root.Path, path)
+		c = b.awayDesktop(ctx, owner, scope)(path)
 	}
 	return c
 }

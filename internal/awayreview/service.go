@@ -47,28 +47,36 @@ type Request struct {
 	Selected    []Selection    `json:"selected,omitempty"`
 	Offsets     map[string]int `json:"offsets,omitempty"`
 	File        *FileRequest   `json:"file,omitempty"`
+	Review      string         `json:"review,omitempty"`
 }
 
 type Folder struct {
 	Selection
-	Slug       string    `json:"slug,omitempty"`
-	Workspace  string    `json:"workspace,omitempty"`
-	Findings   []Finding `json:"findings,omitempty"`
-	Offset     int       `json:"offset,omitempty"`
-	Next       int       `json:"next,omitempty"`
-	Manager    string    `json:"manager,omitempty"`
-	Problem    string    `json:"problem,omitempty"`
-	Exclusions int       `json:"exclusions,omitempty"`
-	Progress   *Progress `json:"progress,omitempty"`
+	visit      string
+	Slug       string     `json:"slug,omitempty"`
+	Workspace  string     `json:"workspace,omitempty"`
+	Findings   []Finding  `json:"findings,omitempty"`
+	Decisions  []Decision `json:"decisions,omitempty"`
+	Earlier    bool       `json:"earlier,omitempty"`
+	Offset     int        `json:"offset,omitempty"`
+	Next       int        `json:"next,omitempty"`
+	Manager    string     `json:"manager,omitempty"`
+	Problem    string     `json:"problem,omitempty"`
+	Exclusions int        `json:"exclusions,omitempty"`
+	Progress   *Progress  `json:"progress,omitempty"`
 }
 
 type View struct {
+	History     []Review `json:"history,omitempty"`
+	Pending     int      `json:"pending,omitempty"`
+	Review      string   `json:"review,omitempty"`
 	AI          *AIView  `json:"ai,omitempty"`
 	Revision    string   `json:"revision"`
 	Folders     []Folder `json:"folders"`
 	State       string   `json:"state,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
 	Saved       bool     `json:"saved,omitempty"`
+	Records     bool     `json:"records,omitempty"`
 	KeepRunning bool     `json:"keep_running,omitempty"`
 }
 
@@ -76,6 +84,7 @@ type session struct {
 	persisted         string  // last durable snapshot for compare-and-swap across workers
 	AI                *AIView `json:",omitempty"`
 	ID, State, Reason string
+	Started, Ended    string
 	Selected          []Selection
 	KeepRunning       bool
 }
@@ -117,14 +126,31 @@ func (s *Service) load(ctx context.Context, owner string) (session, error) {
 // An old worker must never recreate a dismissed session or overwrite a
 // withdrawal, even if another Ori process owns the newer transition.
 func (s *Service) transition(ctx context.Context, owner string, run *session) error {
+	if run.persisted == "" {
+		run.Started = timestamp()
+	}
+	if run.State == "complete" && run.Ended == "" {
+		run.Ended = timestamp()
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 	data, err := json.Marshal(run)
 	if err != nil {
 		return err
 	}
 	if run.persisted == "" {
-		err = changedOne(s.db.ExecContext(ctx, `INSERT OR IGNORE INTO away_sessions(owner,session) VALUES(?,?)`, owner, string(data)))
+		err = changedOne(tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_sessions(owner,session) VALUES(?,?)`, owner, string(data)))
 	} else {
-		err = changedOne(s.db.ExecContext(ctx, `UPDATE away_sessions SET session=? WHERE owner=? AND session=?`, string(data), owner, run.persisted))
+		err = changedOne(tx.ExecContext(ctx, `UPDATE away_sessions SET session=? WHERE owner=? AND session=?`, string(data), owner, run.persisted))
+	}
+	if err == nil && run.State == "complete" {
+		err = archive(ctx, tx, owner, *run)
+	}
+	if err == nil {
+		err = tx.Commit()
 	}
 	if err == nil {
 		run.persisted = string(data)
@@ -160,14 +186,17 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if s.closed || owner == "" || (r.Action != "activate" && (r.Selected != nil || r.AI != nil)) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
-	if r.Action != "view" && r.Action != "summary" && r.Action != "file" && r.Revision != s.revision {
+	if r.Review != "" && r.Action != "history" {
+		return v, ErrChanged
+	}
+	if r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && r.Action != "file" && r.Revision != s.revision {
 		return v, ErrChanged
 	}
 	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
 		return v, ErrChanged
 	}
 	for key, offset := range r.Offsets {
-		if (r.Action != "view" && r.Action != "records") || !slices.Contains(keys, key) || offset < 0 || offset%pageSize != 0 {
+		if (r.Action != "view" && r.Action != "records" && r.Action != "history") || !slices.Contains(keys, key) || offset < 0 || offset%pageSize != 0 {
 			return v, ErrChanged
 		}
 	}
@@ -194,10 +223,26 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			}
 		}
 		return s.inspect(ctx, owner, run, *r.File)
+	case "report":
+		var archived bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_history WHERE owner=?)`, owner).Scan(&archived); err != nil {
+			return v, err
+		}
+		if run.ID != "" || archived {
+			return s.history(ctx, owner, run, r)
+		}
+		// Older installations have current records, not dated summaries.
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Records); err != nil {
+			return View{}, err
+		}
+	case "history":
+		return s.history(ctx, owner, run, r)
 	case "summary":
 		// Bind the toolbar switch to the displayed session without looking
 		// up folders or exposing names, managers or findings to Today.
-		return View{Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning}, nil
+		v = View{Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning}
+		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=? UNION ALL SELECT 1 FROM away_history WHERE owner=?)`, owner, owner).Scan(&v.Saved)
+		return v, err
 	case "records":
 		if run.ID != "" {
 			return v, ErrChanged
@@ -307,12 +352,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			s.worker.stop()
 			s.worker = nil
 		}
-		// An interrupted inventory can have staging rows but no published
-		// coverage yet. These aren't saved findings and must not outlive it.
-		if _, err = s.db.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner=?`, owner); err != nil {
-			return v, err
-		}
-		if _, err = s.db.ExecContext(ctx, `DELETE FROM away_sessions WHERE owner=?`, owner); err != nil {
+		if err = s.end(ctx, owner, run.ID); err != nil {
 			return v, err
 		}
 		run = session{}
@@ -324,7 +364,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		return View{}, err
 	}
 	v.Revision, v.State, v.Reason, v.KeepRunning = s.revision, run.State, run.Reason, run.KeepRunning
-	if err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Saved); err != nil {
+	if err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=? UNION ALL SELECT 1 FROM away_history WHERE owner=?)`, owner, owner).Scan(&v.Saved); err != nil {
 		return View{}, err
 	}
 	if run.ID == "" {
@@ -333,7 +373,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 	}
 	for _, sel := range run.Selected {
-		f, err := s.folder(ctx, owner, run, sel, r.Action == "records", r.Offsets[sel.Key])
+		f, err := s.folder(ctx, owner, run, sel, v.Records || r.Action == "records", r.Offsets[sel.Key])
 		if err != nil {
 			return View{}, err
 		}

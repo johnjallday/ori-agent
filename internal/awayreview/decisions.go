@@ -36,41 +36,47 @@ func (d Finding) fields() map[string]string {
 	return fields
 }
 
-func (s *Service) decisions(ctx context.Context, owner, proof, version string, d Finding) (map[string]string, map[string]bool, error) {
+func (s *Service) decisions(ctx context.Context, owner, proof, version string, d *Finding) error {
 	// A rejection can only narrow results. Apply it to both depths for the
 	// same pair of versions, without ever importing a deeper correction.
 	rows, err := s.db.QueryContext(ctx, `SELECT a.version,b.version,d.field,d.value FROM away_decisions d
 		JOIN away_files a ON a.owner=d.owner AND a.scope=d.scope AND a.path=d.path AND a.contents=d.contents
 		JOIN away_files b ON b.owner=d.owner AND b.scope=d.scope AND b.path=d.peer AND b.contents=d.contents
-		WHERE d.owner=? AND d.scope=? AND (d.contents=? OR d.field='reject') AND (d.path=? OR d.peer=?)`,
+		WHERE d.owner=? AND d.scope=? AND (d.contents=? OR d.field IN ('reject','followup')) AND (d.path=? OR d.peer=?)`,
 		owner, proof, d.Contents, d.Path, d.Path)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	defer func() { _ = rows.Close() }()
-	corrections := map[string]string{}
-	rejected := map[string]bool{}
+	d.Corrections = map[string]string{}
+	d.rejected = map[string]bool{}
+	d.disposition = map[string]string{}
 	fields := d.fields()
 	for rows.Next() {
 		var a, b, field, value string
 		if err := rows.Scan(&a, &b, &field, &value); err != nil {
-			return nil, nil, err
+			return err
 		}
-		if field == "reject" {
+		if field == "reject" || field == "followup" {
+			if b == version {
+				a, b = b, a
+			}
 			if a == version {
-				rejected[b] = true
-			} else if b == version {
-				rejected[a] = true
+				if field == "reject" {
+					d.rejected[b] = true
+				} else {
+					d.disposition[b] = value
+				}
 			}
 			continue
 		}
 		for id, key := range fields {
 			if field == key {
-				corrections[id] = value
+				d.Corrections[id] = value
 			}
 		}
 	}
-	return corrections, rejected, rows.Err()
+	return rows.Err()
 }
 
 // Called under Service.mu with no active reader and only after re-projecting
@@ -87,6 +93,8 @@ func (s *Service) edit(ctx context.Context, owner string, f Folder, r record, d 
 	field := d.fields()[edit.Field]
 	value := strings.TrimSpace(edit.Value)
 	switch edit.Action {
+	case "dismiss-finding", "keep-both":
+		return s.resolveDecision(ctx, owner, f, r, d, edit)
 	case "forget":
 		if edit.Peer != nil || edit.Field != "" || edit.Value != "" {
 			return ErrChanged

@@ -30,6 +30,7 @@ type FileRequest struct {
 	Offset    int       `json:"offset,omitempty"`
 	Ref       *FileRef  `json:"ref,omitempty"`
 	Source    string    `json:"source,omitempty"`
+	Peer      *FileRef  `json:"peer,omitempty"`
 	Edit      *FileEdit `json:"edit,omitempty"`
 }
 
@@ -43,13 +44,14 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 	if f.Problem != "" || f.Workspace != q.Workspace {
 		return View{}, ErrChanged
 	}
+	state := run.State
+	liveID := run.ID
+	run, err := s.latest(ctx, owner, run, &f)
+	if err != nil {
+		return View{}, err
+	}
 	if run.ID != "" {
-		i := slices.IndexFunc(run.Selected, func(sel Selection) bool { return sel.Key == q.Key })
-		if i < 0 || run.Selected[i].Proof != f.Proof {
-			return View{}, ErrChanged
-		}
-		f.Selection = run.Selected[i]
-		if err := s.coverage(ctx, owner, run.ID, &f); err != nil {
+		if err := coverage(ctx, s.db, owner, run.ID, &f); err != nil {
 			return View{}, err
 		}
 		if f.Problem != "" {
@@ -57,7 +59,7 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		}
 	}
 	if q.Ref == nil {
-		if q.Source != "" {
+		if q.Source != "" || q.Peer != nil {
 			return View{}, ErrChanged
 		}
 		if err := s.project(ctx, owner, run, &f, q.Offset); err != nil {
@@ -69,19 +71,25 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 	} else {
 		var r record
 		err := r.scan(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM away_files
-			WHERE owner=? AND scope=? AND rowid=? AND ((?='' AND result<>'') OR (run=? AND contents=? AND priority>=?))`,
-			owner, f.Proof, q.Ref.Row, run.ID, run.ID, f.Contents, finished))
+			WHERE owner=? AND scope=? AND rowid=? AND run=? AND result<>'' AND (run<>? OR contents=?)`,
+			owner, f.Proof, q.Ref.Row, run.ID, liveID, f.Contents))
 		if errors.Is(err, sql.ErrNoRows) {
 			return View{}, ErrChanged
 		}
 		if err != nil {
 			return View{}, err
 		}
-		root, ok := s.current(ctx, owner, f.Selection)
-		if !ok || r.ref(f.Proof) != *q.Ref {
+		scope, err := s.resolve(ctx, owner, q.Key)
+		if err != nil || scope.proof(owner, q.Key) != f.Proof || r.ref(f.Proof) != *q.Ref {
 			return View{}, ErrChanged
 		}
-		d, err := s.describe(ctx, owner, f.Selection, root, r)
+		if q.Peer != nil {
+			if q.Key != "downloads" || q.Peer.Row <= 0 {
+				return View{}, ErrChanged
+			}
+			r.target = q.Peer.Row
+		}
+		d, err := s.describe(ctx, owner, f.Selection, scope.Root, r)
 		if err != nil {
 			return View{}, err
 		}
@@ -91,7 +99,10 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 			}
 			d.Advice.AI = s.suggestion(ctx, owner, run, f.Selection, r, d)
 		}
-		if _, ok := s.current(ctx, owner, f.Selection); !ok || d.Ref == nil || !root.Current(ctx, r.file) {
+		if q.Peer != nil && !slices.ContainsFunc(d.Decisions, func(item Decision) bool { return item.Peer != nil && *item.Peer == *q.Peer }) {
+			return View{}, ErrChanged
+		}
+		if _, ok := s.current(ctx, owner, f.Selection); !ok || d.Ref == nil || !scope.Root.Current(ctx, r.file) {
 			return View{}, ErrChanged
 		}
 		if q.Edit != nil {
@@ -113,5 +124,5 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 		}
 		f.Findings = []Finding{d}
 	}
-	return View{Revision: s.revision, State: run.State, Folders: []Folder{f}}, nil
+	return View{Revision: s.revision, State: state, Folders: []Folder{f}}, nil
 }

@@ -90,6 +90,16 @@ dialog.away-file {
   padding-top: 0.85rem;
   border-top: 1px solid var(--rule);
 }
+.away-file .away-followup {
+  display: grid;
+  gap: 0.45rem;
+  margin-block: 0.75rem;
+  border-block: 1px solid var(--rule);
+  padding-block: 0.75rem;
+}
+.away-file .away-followup > bdi {
+  font-weight: 600;
+}
 .away-file article > strong {
   color: var(--accent);
   font-size: 0.85rem;

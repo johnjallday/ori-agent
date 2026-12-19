@@ -1,4 +1,4 @@
-import { openAwayFiles } from './away-file.js';
+import { openAwayFiles, post as reviewRequest } from './away-file.js';
 import { itemsOf, paintBoard } from './desktop-board.js';
 
 // A modal over the current view: no navigation, no second map or saved camera.
@@ -177,6 +177,7 @@ function captureSelection({ panel, tools, list, checks, update }) {
 }
 
 export function openDesktopWorkbench({
+  away,
   workspace,
   dir,
   face,
@@ -220,7 +221,8 @@ export function openDesktopWorkbench({
     dialog.remove();
     back(view.status, leave);
   });
-  if (!screenshots) button(footer, 'Away findings', () => openAwayFiles('desktop', workspace));
+  const findings = ref => openAwayFiles('desktop', workspace, ref, null, { keep: reviewKeep });
+  if (!screenshots) button(footer, 'Away findings', () => findings());
   if (files) button(footer, 'Open Files', () => exit(files));
   if (report) button(footer, 'Folder report', () => exit(report));
   button(
@@ -667,7 +669,48 @@ export function openDesktopWorkbench({
     }
   }
 
-  function confirm(action, rows, cancel) {
+  // Obtain an ordinary signed Workbench selection, then recheck the Away
+  // version before showing and accepting the existing Keep confirmation.
+  async function reviewKeep(finding) {
+    if (busy || !dialog.open) return;
+    busy = true;
+    reset();
+    const current = async () => {
+      const result = await reviewRequest({
+        action: 'file',
+        file: { key: 'desktop', workspace, ref: finding.ref }
+      });
+      const d = result.folders[0].findings[0];
+      return (
+        dialog.open &&
+        d.path === finding.path &&
+        d.decisions?.some(item => item.state === 'pending') &&
+        !['waiting', 'running'].includes(result.state)
+      );
+    };
+    try {
+      view = await readDesktop(workspace, dir.id, signal);
+      const row = view.rows.find(
+        r => r.name === finding.path && r.selection && !r.folder && !r.kept && !r.work_id
+      );
+      if (!row || !(await current())) throw new Error();
+      confirm(
+        'keep',
+        [row],
+        () => {
+          summary();
+          findings(finding.ref);
+        },
+        current
+      );
+    } catch {
+      if (dialog.open) summary('This finding changed or Keep is unavailable. Check Desktop again.');
+    } finally {
+      busy = false;
+    }
+  }
+
+  function confirm(action, rows, cancel, current) {
     reset();
     const label = action === 'keep' ? 'Keep on Desktop' : 'Stop keeping';
     add(panel, 'h3', `${label} · ${rows.length}`);
@@ -675,17 +718,24 @@ export function openDesktopWorkbench({
     const list = add(panel, 'ul');
     for (const row of rows) add(list, 'li', row.name);
     const items = rows.map(({ name, selection }) => ({ path: name, selection }));
-    button(actions, `Confirm: ${label}`, () => apply({ action, items }), 'desktop-primary');
+    button(
+      actions,
+      `Confirm: ${label}`,
+      () => apply({ action, items }, 'desktop', current),
+      'desktop-primary'
+    );
     button(actions, 'Cancel', cancel);
   }
 
-  async function apply(body, route = 'desktop') {
+  async function apply(body, route = 'desktop', current) {
     if (busy) return;
     busy = true;
     reset();
     add(panel, 'p', 'Checking your selection…').setAttribute('role', 'status');
     let message, receipt;
     try {
+      if (current && !(await current().catch(() => false)))
+        throw new Error('The finding changed. Check Desktop again.');
       receipt = await post(`${endpoint}/${route}`, body, signal);
       message = receipt.message;
     } catch (err) {
@@ -787,5 +837,9 @@ export function openDesktopWorkbench({
     button(actions, 'Browse locally', () => refresh());
     button(actions, 'Not now', () => exit());
   }
-  void enter();
+  if (away && !screenshots) {
+    add(panel, 'p', 'Saved Away findings. No files moved.');
+    button(actions, 'Open workbench', () => enter());
+    findings(away.ref);
+  } else void enter();
 }

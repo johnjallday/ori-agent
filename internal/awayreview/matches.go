@@ -9,10 +9,11 @@ import (
 )
 
 type Match struct {
-	Ref    FileRef `json:"ref"`
-	Path   string  `json:"path"`
-	Kind   string  `json:"kind"`
-	Reason string  `json:"reason"`
+	version string
+	Ref     FileRef `json:"ref"`
+	Path    string  `json:"path"`
+	Kind    string  `json:"kind"`
+	Reason  string  `json:"reason"`
 }
 
 const candidateBatch = 16
@@ -20,12 +21,13 @@ const candidateBatch = 16
 // Close the cursor before checking files. Continue after unavailable and
 // rejected peers without holding the single DB connection or a whole family.
 func (s *Service) candidates(ctx context.Context, owner, proof string, r record, stem string, reference bool, after int64) ([]record, error) {
-	const base = `SELECT ` + recordColumns + ` FROM away_files WHERE owner=? AND scope=? AND run=? AND contents=? AND path<>? AND priority>=? AND rowid>? AND `
+	const base = `SELECT ` + recordColumns + ` FROM away_files WHERE owner=? AND scope=? AND run=? AND contents=? AND path<>? AND result<>'' AND rowid>? AND (?=0 OR rowid=?)
+	 AND (?='' OR EXISTS(SELECT 1 FROM away_seen v WHERE v.owner=away_files.owner AND v.scope=away_files.scope AND v.run=? AND v.path=away_files.path AND v.contents=away_files.contents AND (v.priority>=? OR v.run=away_files.run))) AND `
 	query := base + `family=? ORDER BY rowid LIMIT ?`
 	if reference {
 		query = base + `contents=1 AND CASE WHEN json_valid(result) THEN json_extract(result,'$.understanding.reference') END=? ORDER BY rowid LIMIT ?`
 	}
-	rows, err := s.db.QueryContext(ctx, query, owner, proof, r.run, r.finding.Contents, r.file.Path, finished, after, stem, candidateBatch)
+	rows, err := s.db.QueryContext(ctx, query, owner, proof, r.run, r.finding.Contents, r.file.Path, after, r.target, r.target, r.visit, r.visit, finished, stem, candidateBatch)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +78,7 @@ func (s *Service) matches(ctx context.Context, owner string, sel Selection, root
 				if seen[peer.file.Path] || rejected[peer.version] || peer.finding.Status == "skipped" || !root.Current(ctx, peer.file) {
 					continue
 				}
-				m := Match{Ref: peer.ref(sel.Proof), Path: peer.file.Path, Kind: "Possible version"}
+				m := Match{version: peer.version, Ref: peer.ref(sel.Proof), Path: peer.file.Path, Kind: "Possible version"}
 				if byCode {
 					other := peer.finding.Understanding
 					if other == nil || other.Reference != code {
