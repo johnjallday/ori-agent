@@ -3,6 +3,8 @@ package awayreview
 import (
 	"context"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 )
@@ -13,6 +15,9 @@ type ReferenceIndex struct {
 	Approved   bool           `json:"approved"`
 	Incomplete bool           `json:"incomplete"`
 	Count      int            `json:"count"`
+	Keys       []string       `json:"keys,omitempty"`
+	Matched    int            `json:"matched,omitempty"`
+	Previous   int            `json:"previous,omitempty"`
 	Items      []ReferenceRow `json:"items,omitempty"`
 	Next       int            `json:"next,omitempty"`
 }
@@ -28,23 +33,41 @@ type ReferenceRow struct {
 }
 
 type ReferenceFilter struct {
-	Offset int `json:"offset,omitempty"`
+	Offset int    `json:"offset,omitempty"`
+	Search string `json:"search,omitempty"`
+	Key    string `json:"key,omitempty"`
 }
 
 const referencePage = 32
 
 func (q ReferenceFilter) valid() bool {
-	return q.Offset >= 0 && q.Offset%referencePage == 0
+	return q.Offset >= 0 && q.Offset%referencePage == 0 && (q.Key == "" || slices.Contains(keys, q.Key))
 }
 
 func (s *Service) privateReferences(ctx context.Context, owner string, v View, visits []participant, q *ReferenceFilter) error {
 	idx := v.References
 	var displayed []func() bool
+	var search string
+	if q != nil {
+		search = strings.ToLower(strings.TrimSpace(q.Search))
+		idx.Previous = max(0, q.Offset-referencePage)
+	}
 	for _, p := range visits {
 		f := p.folder
+		if q != nil {
+			idx.Keys = append(idx.Keys, f.Key)
+		}
 		err := s.eachReference(ctx, owner, v.Review, p, func(root filesearch.AwayRoot, r record, code string) error {
 			idx.Count++
-			if q == nil || idx.Count <= q.Offset {
+			if q == nil || (q.Key != "" && q.Key != f.Key) {
+				return nil
+			}
+			name := filepath.Base(r.file.Path)
+			if search != "" && !strings.Contains(strings.ToLower(name), search) && !strings.Contains(strings.ToLower(code), search) {
+				return nil
+			}
+			idx.Matched++
+			if idx.Matched <= q.Offset {
 				return nil
 			}
 			if len(idx.Items) == referencePage {
@@ -53,7 +76,7 @@ func (s *Service) privateReferences(ctx context.Context, owner string, v View, v
 			}
 			source := r.finding.Understanding.Sources["reference"]
 			idx.Items = append(idx.Items, ReferenceRow{
-				Reference: code, Filename: filepath.Base(r.file.Path), Key: f.Key, Workspace: f.Workspace,
+				Reference: code, Filename: name, Key: f.Key, Workspace: f.Workspace,
 				Ref: r.ref(f.Proof), Page: source.Page, Passage: source.Number,
 			})
 			version := r.file

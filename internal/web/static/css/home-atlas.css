@@ -297,9 +297,12 @@ body.home-command-page .home-command-main {
   white-space: normal;
 }
 dialog.away-explorer {
-  width: min(56rem, 94vw);
-  max-height: 86dvh;
-  padding: 1.5rem;
+  --hairline: color-mix(in srgb, var(--atlas-edge) 52%, transparent);
+  --tint: color-mix(in srgb, var(--atlas-accent) 7%, transparent);
+  width: min(60rem, 94vw);
+  height: min(46rem, 86dvh);
+  max-height: none;
+  padding: clamp(1rem, 3vw, 2rem);
   color: var(--hc-ink);
   background: var(--hc-panel-raised);
   border: 1px solid var(--atlas-edge);
@@ -314,11 +317,138 @@ dialog.away-explorer {
   justify-content: space-between;
   align-items: center;
 }
+.away-explorer[open] {
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
 .away-explorer h2 {
   font:
-    1.8rem/1.2 Georgia,
+    clamp(1.55rem, 4vw, 2.3rem)/1.25 Georgia,
     serif;
+  letter-spacing: -0.035em;
+  margin: 0.2rem 0 0.65rem;
+  color: inherit;
+}
+.away-explorer header small,
+.reference-columns {
+  font:
+    600 0.73rem/1.4 ui-monospace,
+    monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
   color: var(--atlas-accent);
+}
+.away-explorer button {
+  color: var(--atlas-accent);
+  min-height: 2.65rem;
+  white-space: normal;
+}
+.away-explorer :focus-visible {
+  outline: 2px solid var(--atlas-accent);
+  outline-offset: -2px;
+}
+.away-explorer [role="tablist"] {
+  display: flex;
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 1.15rem;
+}
+.away-explorer [role="tab"] {
+  border-radius: 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  font-size: 1rem;
+}
+.away-explorer [role="tab"][aria-selected="true"] {
+  border-color: currentColor;
+  background: var(--tint);
+}
+.away-explorer [role="tabpanel"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.away-explorer [role="status"] {
+  font-size: 0.875rem;
+  margin: 0.75rem 0;
+}
+.reference-filters:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) auto;
+  gap: 0.6rem;
+}
+.reference-filters input,
+.reference-filters select {
+  min-width: 0;
+  height: 2.75rem;
+  border: 1px solid var(--atlas-edge);
+  border-radius: 0.4rem;
+  background: var(--hc-panel-raised);
+  color: inherit;
+  font-size: 1rem;
+  padding-inline: 0.75rem;
+}
+.reference-results {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  font-size: 0.95rem;
+}
+.reference-results ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.reference-columns,
+.reference-row {
+  display: grid;
+  gap: 0.8rem;
+  align-items: baseline;
+  grid-template-columns: 1fr 1.65fr 1.4fr 0.7fr;
+  padding: 0.9rem;
+  border-bottom: 1px solid var(--hairline);
+}
+.reference-columns {
+  position: sticky;
+  top: 0;
+  background: var(--atlas-paper);
+  padding-block: 0.6rem;
+}
+.reference-row strong {
+  font-family: ui-monospace, monospace;
+  color: var(--atlas-accent);
+}
+.reference-row span {
+  font-size: 0.875rem;
+}
+@media (max-width: 680px) {
+  dialog.away-explorer {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+  }
+  .reference-filters:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .reference-filters input,
+  .reference-row strong,
+  .reference-row bdi {
+    grid-column: 1 / -1;
+  }
+  .reference-columns {
+    display: none;
+  }
+  .reference-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.2rem 0.5rem;
+    padding-inline: 0.2rem;
+  }
+  .reference-row bdi {
+    font-size: 1.05rem;
+  }
 }
 .heading-out-panel .away-coverage {
   display: grid;

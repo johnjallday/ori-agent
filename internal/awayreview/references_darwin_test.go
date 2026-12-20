@@ -53,6 +53,19 @@ func TestReferenceCountSpansUnchangedPagesWithoutSharing(t *testing.T) {
 		if tail.Next != 0 || len(tail.Items) != 3 || tail.Count != idx.Count {
 			t.Fatal(tail)
 		}
+		last := tail.Items[2]
+		q := ReferenceFilter{Search: "  " + strings.ToUpper(last.Filename) + "  ", Key: "desktop"}
+		found := referenceView(t, s, id, q).References
+		if found.Count != idx.Count || found.Matched != 1 || found.Items[0] != last {
+			t.Fatal("filtered only the first page", found)
+		}
+		q = ReferenceFilter{Search: "oak-4", Key: "downloads"}
+		if scoped := referenceView(t, s, id, q).References; scoped.Matched != 1 || scoped.Items[0].Key != "downloads" {
+			t.Fatal(scoped)
+		}
+		if secret := referenceView(t, s, id, ReferenceFilter{Search: "Secret"}).References; secret.Matched != 0 {
+			t.Fatal("searched a passage", secret)
+		}
 	}
 }
 
@@ -92,6 +105,7 @@ func TestReferenceListRequiresOwnerAndSelectedReview(t *testing.T) {
 		{Action: "references", References: q.References},
 		{Action: "references", Review: "run"},
 		{Action: "references", Review: "run", References: &ReferenceFilter{Offset: -1}},
+		{Action: "references", Review: "run", References: &ReferenceFilter{Key: "other"}},
 		{Action: "summary", References: q.References},
 	} {
 		if _, err := s.Do(t.Context(), "me", r); !errors.Is(err, ErrChanged) {

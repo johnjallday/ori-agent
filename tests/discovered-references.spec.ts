@@ -1,0 +1,144 @@
+import { expect, test } from '@playwright/test';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { freshGuidedHQ } from './helpers/fresh-guided-hq';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+const sandbox = process.env.ORI_AWAY_DEMO;
+const step = process.env.ORI_AWAY_STEP;
+const evidence = 'tasks/evidence-discovered-references';
+const originals = {
+  'Documents/Oak estimate.txt': 'Estimate. Project: OAK-413. Private terms.',
+  'Downloads/Oak invoice.txt': 'Invoice. Reference: OAK-413. Private amount.',
+  'Desktop/Oak floor plan.txt': 'Floor plan. Project: OAK-914.'
+};
+const names = ['Documents', 'Downloads', 'Desktop'];
+const managers = ['Robin', 'Arthur', 'Drew'];
+
+test.skip(!sandbox, 'requires scripts/e2e-away-review.sh PORT --references');
+test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
+  test.setTimeout(120000);
+  expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
+  expect(await realpath(sandbox!)).toBe(sandbox);
+  expect((await readFile(join(sandbox!, '.ori-demo-owner'), 'utf8')).trim()).toBe(
+    `worktree=${await realpath('.')}`
+  );
+  const home = join(sandbox!, 'home');
+  expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(home);
+  expect(await realpath(home)).toBe(home);
+  const guard = join(home, 'inspection-only');
+  const post = async (url: string, data: object) => {
+    const result = await request.post(url, { headers: { Origin: baseURL! }, data });
+    expect(result.status(), await result.text()).toBe(200);
+    return result.json();
+  };
+  const history = (review?: string) =>
+    post('/api/heading-out/review', { action: 'history', review });
+  const panel = page.locator('#homeHeadingOut');
+  const explorer = page.getByRole('dialog', { name: 'Reference Explorer' });
+  const entry = panel.getByRole('button', { name: 'View discovered references' });
+  const search = explorer.getByRole('searchbox');
+  const scope = explorer.getByRole('combobox', { name: 'Workspace' });
+  const rows = explorer.locator('.reference-row');
+  const tab = (name: string) => explorer.getByRole('tab', { name, exact: true });
+  const click = (name: string) => explorer.getByRole('button', { name, exact: true }).click();
+  const shot = async (name: string) => {
+    for (const region of [explorer, explorer.locator('.reference-results')])
+      expect(await region.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: `${evidence}/${name}.png` });
+  };
+  await installLocalCdn(page);
+  const start = async (read = true) => {
+    await page.goto('/?view=map');
+    await panel.getByRole('switch', { name: 'Away Mode' }).click();
+    for (const [i, name] of names.entries()) {
+      await panel.getByRole('checkbox', { name: new RegExp(managers[i]) }).check();
+      if (read) await panel.getByLabel(`Read contents locally for ${name}`).check();
+    }
+    await panel.getByRole('button', { name: 'Activate Away Mode' }).click();
+    await expect(panel.getByLabel('AI category suggestions for this review')).not.toBeChecked();
+    await panel.getByRole('button', { name: 'Confirm this review' }).click();
+    await expect(panel).toContainText('Review complete', { timeout: 30000 });
+    await writeFile(guard, 'guard', { flag: 'wx' });
+  };
+  const open = async (phone = false) => {
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1440, height: 960 });
+    await page.goto(phone ? '/?view=tree' : '/?view=map');
+    if (phone) await panel.getByRole('button', { name: 'Heading out', exact: true }).click();
+    else {
+      await page.locator('#personalAssistantLauncher').click();
+      await page.locator('#todayAwayReview').click();
+    }
+    await expect(panel).toContainText('3 current references');
+    await entry.focus();
+    await page.keyboard.press('Enter');
+    await expect(search).toBeFocused();
+    await expect(tab('References')).toHaveAttribute('aria-selected', 'true');
+    await expect(rows).toHaveCount(3);
+  };
+  if (step === 'report') {
+    await freshGuidedHQ(request);
+    for (const name of names) await mkdir(join(home, name));
+    for (const [path, data] of Object.entries(originals))
+      await writeFile(join(home, path), data, { flag: 'wx' });
+    const hq = (await (await request.get('/api/personal-hq/status')).json()).status.workspace.id;
+    const quick = async (action: string, fields = {}) =>
+      (await post('/api/personal-assistant/everyday-folders', { action, hq, ...fields })).folders;
+    const setup = await quick('setup', {
+      selected: Object.fromEntries((await quick('review')).map(f => [f.key, f.review]))
+    });
+    await quick('hire', {
+      hires: Object.fromEntries(
+        setup.map((f, i) => [
+          f.key,
+          {
+            name: managers[i],
+            character: f.character,
+            workspace_id: f.workspace_id,
+            review: f.hire_review
+          }
+        ])
+      )
+    });
+    await start();
+    await open();
+    await expect(explorer).not.toContainText(/Private amount|Reference: OAK|Possible connection/);
+    await shot('references-light');
+    await search.fill('no matches');
+    await expect(explorer).toContainText('No references match');
+    await shot('empty-filters');
+    await search.fill('floor PLAN');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('OAK-914');
+    await click('Clear filters');
+    await expect(search).toBeFocused();
+    await expect(rows).toHaveCount(3);
+    await search.fill('OAK-413');
+    await expect(rows).toHaveCount(2);
+    await scope.selectOption('downloads');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('Oak invoice.txt');
+    await shot('downloads-only');
+    await tab('References').press('ArrowRight');
+    await expect(tab('Connections')).toBeFocused();
+    await expect(explorer.locator('.away-sharing')).toBeVisible();
+    await expect(explorer.locator('.away-connection')).toHaveCount(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect(rows).toHaveCount(1);
+    await expect(scope).toHaveValue('downloads');
+    await expect(search).toHaveValue('OAK-413');
+    expect((await history()).discovery.shared).toBeUndefined();
+    await page.keyboard.press('Escape');
+    await expect(entry).toBeFocused();
+  } else {
+    await open(true);
+    await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+    await shot('phone-dark');
+    await click('Close');
+    await expect(entry).toBeFocused();
+  }
+  for (const [path, data] of Object.entries(originals))
+    expect(await readFile(join(home, path), 'utf8')).toBe(data);
+  for (const path of ['requests.jsonl', 'unexpected-read'])
+    await expect(readFile(join(home, path))).rejects.toMatchObject({ code: 'ENOENT' });
+});
