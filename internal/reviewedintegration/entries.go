@@ -36,6 +36,24 @@ var builtInEntries = mustRegistry([]Entry{
 	},
 })
 
+// Presentation only: first compatible Ori and local service facts from the
+// tagged manifests. Missing or changed releases get the expanded disclosure.
+var setupPreviews = map[string]setupPreview{
+	"reaper-plugin": {
+		firstOri: "0.0.138", // home_sheet_v1
+		purpose:  "REAPER project access and live control",
+		service:  "reaper-service", transport: "mcp_stdio",
+		executable: "reaper-plugin-darwin-arm64 serve",
+		artifact:   "reaper-plugin-darwin-arm64", platform: "darwin/arm64",
+		capability: "reaper-live-control", label: "REAPER Live Control",
+		screens: []string{"REAPER Live Control", "Tidy up project"},
+		digests: map[string]string{
+			"0.14.0": "145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2",
+			"0.14.1": "96c8a9e2b89df058071f6af94091c8dc952627a5ad61099edcd3967404be035a",
+		},
+	},
+}
+
 // builtInHomeProviders are reviewed plugins that contribute only an independent
 // Assistant Program Home. Same floor rule as above; a content-only release has
 // no platform asset, so its fallback commit is verified against the published

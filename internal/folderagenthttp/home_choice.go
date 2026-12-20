@@ -121,6 +121,9 @@ type HomeSetupTools struct {
 	SourceURL        string   `json:"source_url,omitempty"`
 	Platforms        []string `json:"platforms,omitempty"`
 	HostFeatures     []string `json:"host_features,omitempty"`
+	// Only present for a known, fully summarized local service release.
+	FirstOri string `json:"first_ori,omitempty"`
+	Purpose  string `json:"purpose,omitempty"`
 	// About is the reviewed registry's description of what it is (and is
 	// not); Scope says what it does not touch; ReleaseNote explains a release
 	// other than the newest.

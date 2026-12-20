@@ -1,6 +1,7 @@
-import { node, button, post, depth, openAwayFiles } from './away-file.js';
+import { node, button, post, depth, openAwayFiles, onAwayChange } from './away-file.js';
 import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
+import { connectionCards, sharingOptions } from './away-discoveries.js';
 
 const folders = {
   documents: ['Documents', 'Categories, related documents and explicit dates from approved text'],
@@ -161,6 +162,12 @@ export function awayPanel(host, control) {
   let review;
   let pages;
   let pending = false;
+  let invalidations = 0;
+  onAwayChange(() => {
+    invalidations++;
+    if (reportOpen) refresh();
+    else if (savedRecords) summary(null, true);
+  });
   // A status poll never requests folder details. It outlives the open panel,
   // but must not overwrite a newer command or a different tab's revision.
   let sequence = 0;
@@ -240,11 +247,12 @@ export function awayPanel(host, control) {
   async function request(
     action = 'report',
     revision,
-    { selected, offsets, keepRunning, ai, review: target } = {}
+    { selected, offsets, keepRunning, ai, review: target, update } = {}
   ) {
     clearTimeout(timer);
     const run = ++generation;
     const seq = ++sequence;
+    const started = invalidations;
     pending = true;
     control.disabled = true;
     savedRecords = false;
@@ -254,6 +262,10 @@ export function awayPanel(host, control) {
     message = null;
     host.replaceChildren(node('p', 'Checking Away Mode…'));
     try {
+      if (update) {
+        await post({ ...update, revision });
+        if (seq !== sequence) return;
+      }
       let view = await post({
         action,
         review,
@@ -268,12 +280,24 @@ export function awayPanel(host, control) {
         view = await post({ action: 'history' });
       if (seq !== sequence) return;
       pending = false;
+      // Another tab may have withdrawn while this response was in flight.
+      // Retry just the read, never replay the command that preceded it.
+      if (run === generation && view.history && started !== invalidations) return refresh();
       // Activation acknowledges consent before the first Mac check returns.
       display(view, action === 'activate' || action === 'resume' ? 250 : 3000);
       if (run !== generation) return;
       if (view.history || view.records || action === 'records')
         report(view, !!view.records || action === 'records');
       else configure(view, keepRunning);
+      if (update) {
+        const target =
+          host.querySelector('.away-connection h3') || host.querySelector('.away-sharing summary');
+        if (target) {
+          if (target.tagName === 'H3') target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'center' });
+        }
+      }
       if (view.saved)
         host.append(
           button('Forget Away records', () => {
@@ -350,7 +374,10 @@ export function awayPanel(host, control) {
         activate.disabled = !selected.size;
       };
     }
-    host.append(activate);
+    host.append(
+      node('p', 'Connected discoveries starts off. Choose what to share in the finished report.'),
+      activate
+    );
     if (view.saved)
       host.append(
         button('While you were away', () => request()),
@@ -502,11 +529,14 @@ export function awayPanel(host, control) {
       return;
     }
     const select = value => request('history', undefined, { review: value || undefined });
+    const submit = update => request('history', view.revision, { review, update });
     host.replaceChildren(
       reportLead(view),
       reason,
       ...actions,
       historyPicker(view, review, select),
+      sharingOptions(view, submit),
+      ...connectionCards(view, submit),
       coverage(view.folders),
       decisionSection(view.folders, true, refresh),
       observations,

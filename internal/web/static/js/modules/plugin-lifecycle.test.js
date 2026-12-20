@@ -250,6 +250,71 @@ test('the summary line counts what is disclosed, omits zero counts and leads wit
   assert.equal(PL.trustSummary(PL.trustModel({})), 'Nothing disclosed');
 });
 
+test('a tab preview keeps full wording available and never folds services, permissions or warnings', () => {
+  const PL = load();
+  const preview = new FakeElement('div');
+  preview.textContent = 'Visible access summary';
+  const render = changes =>
+    PL.renderTrustReport(
+      {
+        ...FULL_REPORT,
+        Dashboard: {
+          Label: 'Songs',
+          Reads: [{ ID: 'home.sheet', Label: 'Sheet rows', Detail: 'Saved numbers' }],
+          ...changes
+        }
+      },
+      { summary: false, dashboardPreview: preview }
+    );
+  const report = render({});
+  assert.ok(report.children.includes(preview));
+  const details = report.children.find(section =>
+    section.textContent.startsWith('Full tab details')
+  );
+  assert.equal(details.open, false);
+  assert.match(details.textContent, /Sheet rows — Saved numbers/);
+  for (const title of [
+    'Runs these background services',
+    'Downloads and runs these files',
+    'Grants these permissions',
+    'Warnings'
+  ]) {
+    assert.equal(report.children.find(section => section.textContent.startsWith(title)).open, true);
+  }
+  for (const extra of [
+    { Hosts: [{ Host: 'music.example' }] },
+    { Keys: [{ ID: 'api', Host: 'music.example', Label: 'Key' }] },
+    { Operations: ['read.metadata'] },
+    { SendsReads: true }
+  ]) {
+    const full = render(extra);
+    assert.ok(!full.children.includes(preview));
+    assert.equal(
+      full.children.find(section => section.textContent.includes('Sheet rows')).open,
+      true
+    );
+  }
+});
+
+test('grouping passive additions keeps every name and leaves skipped items outside', () => {
+  const PL = load();
+  const report = PL.renderTrustReport(
+    {
+      Blueprints: ['Studio', 'Song'],
+      AssistantProgramHomes: ['My Base'],
+      Skills: ['<b>skill</b>'],
+      Unsupported: [{ Kind: 'hook', Detail: 'Not supported' }]
+    },
+    { summary: false, groupAdditions: true }
+  );
+  const [inventory, skipped] = report.children;
+  assert.equal(inventory.children[0].textContent, 'Adds 2 blueprints · 1 Base · 1 skill');
+  assert.equal(inventory.open, false);
+  assert.match(inventory.textContent, /Studio, Song.*My Base.*<b>skill<\/b>/);
+  assert.equal(skipped.open, true);
+  assert.match(skipped.textContent, /Not supported/);
+});
+
 test('the report leads with the summary unless a surface already showed it', () => {
   const PL = load(async () => jsonResponse(200, {}));
   const first = PL.renderTrustReport(FULL_REPORT).children[0];

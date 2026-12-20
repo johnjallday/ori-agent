@@ -72,7 +72,9 @@ func TestAwayUpgradeCreatesNoGrantAndResetClearsEveryRecord(t *testing.T) {
 	 VALUES('local','scope','example.txt',0,'example.txt','category','budget');
 	 INSERT INTO away_learning VALUES('local','workspace');
 	 INSERT INTO away_preferences VALUES('rule','local','scope',0,'example.txt','example','budget');
-	 INSERT INTO away_ai VALUES('local','run','stamp',1,21,'Finance')`)
+	 INSERT INTO away_ai VALUES('local','run','stamp',1,21,'Finance');
+	 INSERT INTO away_sharing VALUES('local','run','documents','scope','recipient',0,0,'grant');
+	 INSERT INTO away_connections VALUES('local','stamp','confirm','[]')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +83,7 @@ func TestAwayUpgradeCreatesNoGrantAndResetClearsEveryRecord(t *testing.T) {
 	}
 	counts, err := ResetAppRecords(ctx, path)
 	if err != nil || counts["away_inventory"] != 1 || counts["away_sessions"] != 1 || counts["away_files"] != 1 || counts["away_decisions"] != 1 ||
+		counts["away_sharing"] != 1 || counts["away_connections"] != 1 ||
 		counts["away_learning"] != 1 || counts["away_preferences"] != 1 || counts["away_ai"] != 1 || counts["away_coverage"] != 1 || counts["library_sources"] != 1 {
 		t.Fatal(counts, err)
 	}

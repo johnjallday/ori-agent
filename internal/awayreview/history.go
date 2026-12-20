@@ -265,5 +265,14 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		}
 		v.Folders[i] = f
 	}
+	v.Discovery, err = s.discovery(ctx, owner, live, v.Review)
+	if err != nil {
+		return View{}, err
+	}
+	for _, card := range v.Discovery.Connections {
+		if !card.Confirmed {
+			v.Pending++
+		}
+	}
 	return v, nil
 }
