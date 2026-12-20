@@ -39,15 +39,23 @@ export function baseFillScreenView(summary, { assistantPage = '' } = {}) {
   if (!summary.fill && rows) {
     return {
       kind: 'ask',
-      title: `Learn the ${rows} ${lowerNoun(words, { plural: rows !== 1 })}?`,
+      title: `Read details for ${rows} ${lowerNoun(words, { plural: rows !== 1 })}?`,
       text: songDetailsQuestion({ reader_name: summary.fill_reader }),
       action: null
     };
   }
   const role = String(summary.fill_role || '').trim() || 'assistant';
   const view = libraryFillView(summary.fill, { words, role });
-  const title = `Filling in the ${many}`;
-  if (!view) return { kind: 'none', title, text: `There is nothing to fill in now.`, action: null };
+  // The Overview's words: "Song details" (music-base-active-songs).
+  const noun = lowerNoun(words);
+  const title = `${noun[0].toUpperCase()}${noun.slice(1)} details`;
+  if (!view)
+    return {
+      kind: 'none',
+      title,
+      text: `There are no ${many}’ details to read now.`,
+      action: null
+    };
   return {
     kind: 'line',
     title,

@@ -134,7 +134,7 @@ test('while a fill runs the chip says so, and the announcement does not change w
   };
   const cue = baseLearningCue(state);
   assert.equal(cue.kind, 'live');
-  assert.equal(cue.line, 'REAPER Assistant is filling in 7 songs…');
+  assert.equal(cue.line, 'REAPER Assistant is reading details for 7 songs…');
   assert.equal(cue.announce, 'Learning the songs');
   const later = baseLearningCue({
     ...state,
@@ -153,9 +153,9 @@ test('this page answer ends on the same result as the card; a fill that needs th
   };
   const cue = baseLearningCue(ended);
   assert.equal(cue.kind, 'report', 'what the owner follows stays in front');
-  assert.equal(cue.line, '7 songs filled in · filled in by REAPER Assistant.');
+  assert.equal(cue.line, 'Details read for 7 songs · read by REAPER Assistant.');
   assert.deepEqual(texts(cue.body(fakeDoc())), [
-    '7 songs filled in · filled in by REAPER Assistant.',
+    'Details read for 7 songs · read by REAPER Assistant.',
     '6–24 tracks, 84–128 BPM.'
   ]);
   // Not this page's answer: nothing is said about an old fill.
@@ -172,7 +172,7 @@ test('this page answer ends on the same result as the card; a fill that needs th
       }
     }
   });
-  assert.equal(needs.line, 'This Base has no REAPER Assistant to fill in the songs yet.');
+  assert.equal(needs.line, 'This Base has no REAPER Assistant to read the songs’ details yet.');
   const link = find(needs.body(fakeDoc()), node => node.tag === 'a');
   assert.equal(link.textContent, 'Add your REAPER Assistant');
   assert.equal(link.href, '/workspaces/home/assistant#projectLibrarySharing');

@@ -32,10 +32,14 @@ const needs = reason => ({
 test('a Base never asked gets the switch question, with its count and reader', () => {
   const view = baseFillScreenView(offer);
   assert.equal(view.kind, 'ask');
-  assert.equal(view.title, 'Learn the 7 songs?');
+  // The Overview's words, from the Songs page's Read song details too.
+  assert.equal(view.title, 'Read details for 7 songs?');
   assert.equal(view.text, `Ori REAPER Plugin ${SWITCH}`);
   assert.equal(view.action, null);
-  assert.equal(baseFillScreenView({ words, fill_offer: { rows: 1 } }).title, 'Learn the 1 song?');
+  assert.equal(
+    baseFillScreenView({ words, fill_offer: { rows: 1 } }).title,
+    'Read details for 1 song?'
+  );
   assert.match(
     baseFillScreenView({ words, fill_offer: { rows: 2 } }).text,
     /^The app plugin reads/
@@ -47,9 +51,9 @@ test('every other Base gets Team and settings line and its one action', () => {
   const run = baseFillScreenView(running, { assistantPage: page });
   assert.deepEqual(
     [run.kind, run.text, run.action],
-    ['line', 'REAPER Assistant is filling in 7 songs…', null]
+    ['line', 'REAPER Assistant is reading details for 7 songs…', null]
   );
-  assert.equal(run.title, 'Filling in the songs');
+  assert.equal(run.title, 'Song details');
   assert.deepEqual(baseFillScreenView(needs('no_model'), { assistantPage: page }).action, {
     kind: 'link',
     label: 'Choose a model',
@@ -234,7 +238,7 @@ test('the page ask opens the question for this Base only, out of the page frame,
   const dialog = doc.body.children[0];
   assert.equal(dialog.open, true);
   assert.deepEqual(texts(dialog).slice(0, 4), [
-    'Learn the 7 songs?',
+    'Read details for 7 songs?',
     `Ori REAPER Plugin ${SWITCH}`,
     'Allow',
     'Not now'
@@ -285,7 +289,7 @@ test('answered elsewhere while the question was open: nothing is given twice', a
     texts(dialog).includes('This was answered somewhere else, so nothing was changed here.')
   );
   assert.ok(
-    texts(dialog).includes('REAPER Assistant is filling in 7 songs…'),
+    texts(dialog).includes('REAPER Assistant is reading details for 7 songs…'),
     'it says what stands now'
   );
   assert.equal(
