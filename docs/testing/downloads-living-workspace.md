@@ -2,13 +2,26 @@
 
 Use the feature worktree on a Mac with local Files enabled. In zsh run `source scripts/wt.sh` and `ORI_DEMO_NO_CODEX=1 wt demo 8931`. Use the printed sandbox as the home for every file below. Keep real downloads and credentials out of the demo.
 
+## Help when a download finishes
+
+macOS only. While Ori is open, the server watches the Downloads folder itself, never its subfolders, and lists names, sizes and dates. It opens, reads and moves nothing, and asks no model. A file counts as finished 30 seconds after its name, size and dates stop changing; `.crdownload`, `.part`, `.download` and similar temporary files never count.
+
+1. Anchor a workspace to the sandbox's `Downloads` with a few files already in it. No notice appears for those. Copy in two files close together. After about 30 seconds **one** notice sits under the navigation bar on whichever page is open, with the workspace lead's name and portrait, and stays until it is answered. A third file joins it instead of raising another.
+2. Open the notice. One file opens its card; several open a choice. Close the room: the notice is still there. Press × or **Leave all in Downloads**: it is gone in every tab, the files stay on disk and still count as new in the Inbox, and the same files never raise it again, also after a restart or a rename. Moving a file away or keeping it takes it out; Undo does not bring the notice back.
+3. The card is the same from the notice and from the Inbox: preview, **Ask agent**, **Organize**, **Create ticket** and **More**. Change, rename, replace or move the file on disk before opening it: the card says so, and offers no action for a file that has gone.
+4. **When to help**, in the room's footer, is one choice per folder: **As new files arrive**, **When I return to Ori** (one summary after leaving the window) or **Only when I ask**. A link starts on arrivals. A Downloads that Quick setup made starts on **Only when I ask**, where nothing lists the folder until it is opened and Home's sign reads **Open to check**.
+5. Remove the workspace's agent. The notice says **Ori · Downloads**, the desk shows a parcel, and the card keeps every file action with **No Downloads agent assigned** set apart. **Hire an agent** returns to the same card. It starts no first look and gives no access to files.
+6. With Downloads linked to several workspaces there is still one notice: from the workspace anchored to it, otherwise from the one that linked it first. Unlinking every one of them ends it.
+
+`tests/downloads-arrivals.spec.ts` covers this with real 30-second waits. Use a fresh sandbox for each test, as below.
+
 ## Review a new arrival
 
 1. Open the demo at `http://localhost:8931`. Designate a workspace as Personal HQ. In a second workspace open **Files → Link a folder**. Link the sandbox’s `Downloads` and `Night Drive` directories on the same disk. Leave agent write access off.
 2. On **Map**, press Enter on Downloads. Expect an empty desk. Escape returns focus to the same building. Add a disposable PDF directly to Downloads. Bring the browser back into focus and open **Downloads**. Review the PDF and choose **More → Keep here → Review changes → Confirm batch**. Its bytes stay put and the map shows no new files.
 3. Put a test ZIP named `Night Drive - Vocals.zip` in Downloads. Return to the map. One new file appears. Open the mailroom, review the match and check the complete destination, including the file name. Cancel and verify the original is untouched.
 4. Preview again. In another tab unlink Night Drive through Files. Confirm the old preview. It must refuse without moving anything. Relink the folder, cancel the stale preview and confirm a fresh one. Compare the bytes at the displayed destination. No ticket exists yet.
-5. Choose **Review ticket**, check Personal HQ, edit the mixing instructions and press **Create ticket**. Inspect the ticket link in another tab. Expect one backlog ticket. In **History → Undo move**, restore the ZIP. Check the ticket still exists and Map, Inbox and Files now agree on one new file.
+5. Choose **Create ticket**, check Personal HQ, edit the mixing instructions and press **Create ticket**. Inspect the ticket link in another tab. Expect one backlog ticket. In **History → Undo move**, restore the ZIP. Check the ticket still exists and Map, Inbox and Files now agree on one new file.
 6. Review the ZIP again and create a ticket in the second workspace without moving it. Open **All files** to check the original.
 
 ## Preview and ask about two files
@@ -38,7 +51,7 @@ Chat is limited to eight files and six questions per five-minute review. Expired
 
 **What Suggest folders learns.** A confirmed batch (moved and kept files, never Trash or Decide later) and a confirmed Files review in Downloads become earlier decisions the lead sees on its next ask; Undo takes them back. Where the lead had answered, each file is counted as kept, changed or left in place: from 5 outcomes the Inbox, the batch result, Files' review result and the Downloads report show "Last N suggestions: …". A correction made twice, or a reply in Files followed by a Move, is offered once as a rule (**Save rule**, **Edit**, **Not now**); only saving it makes a rule, and it also waits under Suggested rules in Memory. **Learned in Downloads** (beside History) lists the tally, the rules and every earlier decision with **Forget**, **Forget all** and **Learn from my moves in this folder**; Forget never moves a file, and switching off stops recording and sending earlier decisions at once while rules still go with every ask.
 
-No automatic sorting, automatic rules, permanent deletion, new monitoring or implicit access is part of this flow.
+No automatic sorting, automatic rules, permanent deletion or implicit access is part of this flow.
 
 ## Other checks
 

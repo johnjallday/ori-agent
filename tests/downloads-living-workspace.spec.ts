@@ -193,7 +193,7 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
   });
   let ticketUrl = '';
   await test.step('approve an edited HQ ticket and retry a lost response', async () => {
-    await button('Review ticket').click();
+    await button('Create ticket').click();
     await expect(room.getByRole('combobox')).toHaveValue(hq.id);
     await expect(room.locator('option:checked')).toContainText('Personal HQ');
     await room.getByLabel('Title').fill(title);
@@ -253,7 +253,7 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     await page.goto(url);
     await open();
     await row.click();
-    await button('Review ticket').click();
+    await button('Create ticket').click();
     await room.getByRole('combobox').selectOption(folder.id);
     await room.getByLabel('Title').fill('Review this download later');
     await button('Create ticket').click();

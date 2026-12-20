@@ -47,7 +47,7 @@ function sizeText(n) {
   return (n / 1024 ** 2).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB';
 }
 
-function details({ label, meta }) {
+export function details({ label, meta }) {
   const date = new Date(meta.modified);
   return [kind(label), sizeText(meta.size), Number.isFinite(+date) && date.toLocaleDateString()]
     .filter(Boolean)

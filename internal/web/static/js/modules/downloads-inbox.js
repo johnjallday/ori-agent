@@ -3,11 +3,15 @@ import { downloadActions } from './downloads-handoff.js';
 import { inboxBatches } from './downloads-batch.js';
 import { askDownloads } from './downloads-chat.js';
 import { askingRows, downloadsAnswer } from './downloads-answer.js';
+import { findAgain, renewSelection, sinceThen } from './downloads-card.js';
+import { downloadsHelp } from './downloads-help.js';
 import { chooseWhenToHelp } from './downloads-help-view.js';
+import { hireDownloadsAgent } from './downloads-hire.js';
 import { renderLearned, tallyLines } from './downloads-learned.js';
-import { addReader, renderInboxList, showPreview } from './downloads-list.js';
+import { addReader, details, renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
 import { loadLinkedPage } from './home-tree-sources.js';
+import { workspaceRootURL } from './workspace-routes.js';
 import { stationLink } from './workspace-station-link.js';
 
 const words = text =>
@@ -124,6 +128,11 @@ export function openInbox({
   let page, places, state, learned;
   // Who leads this workspace: null is nobody, undefined not known yet.
   let lead;
+  let staffed = null; // redraws what the open view says or offers about the lead
+  let shownNotice; // the notice as it stood when the shown listing was asked for
+  const place = anchored ? 'Downloads workspace' : 'Linked Downloads';
+  const unavailable =
+    'Downloads unavailable. Check access on your Mac or relink the folder in Files.';
   const batchRequest = body => downloadRequest(base + '/download-batch', body);
   let returnTo;
   const actions = downloadActions({
@@ -134,7 +143,13 @@ export function openInbox({
     request: downloadRequest,
     complete,
     reload: load,
-    reloadIfClosed: () => refresh().catch(() => {})
+    reloadIfClosed: () => refresh().catch(() => {}),
+    // A file with a ticket has been dealt with. It stays new in the Inbox.
+    ticketed(row) {
+      if (!row.meta.arrival) return;
+      void downloadsHelp.leave(downloadsHelp.status()?.notice, row.meta.arrival).catch(() => {});
+      delete row.meta.arrival;
+    }
   });
   function batches() {
     return inboxBatches({
@@ -158,6 +173,7 @@ export function openInbox({
       link,
       places: places || [],
       ticketButton: actions.ticketButton,
+      hasLead: () => lead !== null,
       workspaceId
     });
   }
@@ -176,6 +192,7 @@ export function openInbox({
   }
   function view(title, back = list, backText = '← Inbox') {
     const id = ++revision;
+    staffed = null;
     const header = node('header');
     const allFiles = button('All files ↗', files);
     allFiles.dataset.files = '';
@@ -223,10 +240,12 @@ export function openInbox({
     return title;
   }
   function staff(next) {
+    const before = lead;
     lead = next;
     desk.staff(next);
     const who = dialog.querySelector('.dm-who');
     if (who) who.textContent = next?.lead || '';
+    if (before?.lead !== next?.lead || (before === null) !== (next === null)) staffed?.();
   }
   async function refresh() {
     const read = ++readNumber;
@@ -244,6 +263,7 @@ export function openInbox({
     const { current, status, panel, footer } = view('Inbox', room);
     footer.replaceChildren();
     status.textContent = 'Checking Downloads…';
+    const notice = downloadsHelp.status()?.notice;
     try {
       const [listing, destinations, learnedNow] = await Promise.all([
         refresh(),
@@ -256,17 +276,22 @@ export function openInbox({
       state = { selected: new Set(), expanded: new Set() };
       returnTo = null;
       places = (destinations?.places || []).filter(place => !place.read_only);
-      const fresh = arrivals ? askingRows(page.rows).filter(row => row.meta.arrival) : [];
-      arrivals = false;
-      if (fresh.length === 1) return review(fresh, 0);
-      list(
-        [message, !destinations && 'Linked destinations are unavailable.'].filter(Boolean).join(' ')
-      );
+      shownNotice = notice;
+      const missing = destinations ? '' : 'Linked destinations are unavailable.';
+      // Straight from the notice, once: its one file, or a choice of several.
+      if (arrivals) {
+        arrivals = false;
+        const fresh = waiting();
+        if (fresh.length === 1)
+          return void card(fresh, 0, { back: room, listed: true, message: missing });
+        if (fresh.length) return chooseArrival(missing);
+        message = 'What was new has left Downloads or was already reviewed.';
+      }
+      list([message, missing].filter(Boolean).join(' '));
     } catch {
       if (!current()) return;
       onChange?.(null);
-      status.textContent =
-        'Downloads unavailable. Check access on your Mac or relink the folder in Files.';
+      status.textContent = unavailable;
       panel.append(button('Try again', () => load()));
     }
   }
@@ -275,7 +300,6 @@ export function openInbox({
     if (!page) return void load();
     const { panel, status, footer } = view('Inbox', room);
     const answer = downloadsAnswer(page);
-    const place = anchored ? 'Downloads workspace' : 'Linked Downloads';
     atDesk({ panel, status }, place, answer.reviewed && answer.count > 0);
     status.textContent = [
       typeof message === 'string' && message,
@@ -308,7 +332,7 @@ export function openInbox({
         compare: batch?.compare,
         preview(row, visible) {
           returnTo = { row, scroll: dialog.scrollTop };
-          review(visible, visible.indexOf(row));
+          void card(visible, visible.indexOf(row));
         }
       });
     if (returnTo) {
@@ -320,19 +344,114 @@ export function openInbox({
       returnTo = null;
     }
   }
-  function review(visible, index) {
-    const row = visible[index];
-    const match = matchPlace(row.label, places);
-    const { panel, status, current } = view(row.label);
-    atDesk({ panel, status }, row.meta.arrival ? 'New download' : 'Downloads');
+  // The files of the open notice, as the last listing marked them.
+  const waiting = () => askingRows(page.rows).filter(row => row.meta.arrival);
+  const helpButton = back => button('When to help', () => helpView(back));
+
+  // Several new downloads: choose one, or leave them all where they are.
+  function chooseArrival(message = '') {
+    const rows = waiting();
+    if (!rows.length) return list(message);
+    const several = rows.length > 1;
+    const screen = view(`${rows.length} new download${several ? 's' : ''}`, room);
+    const { panel, status, footer, busy, current } = screen;
+    atDesk(screen, place, true);
+    const said = typeof message === 'string' ? message : '';
+    const words = () => {
+      status.textContent = [
+        said,
+        lead
+          ? `Choose a file. ${lead.lead} will ask before reading it.`
+          : 'Choose a file to preview, organize or link to a ticket.'
+      ]
+        .filter(Boolean)
+        .join(' ');
+    };
+    staffed = words;
+    words();
+    const picks = node('div', '', 'dm-picks');
+    for (const [index, row] of rows.entries()) {
+      const pick = button(
+        '',
+        () => void card(rows, index, { back: chooseArrival, backText: '← New downloads' }),
+        'dm-pick'
+      );
+      pick.append(node('strong', row.label), node('span', details(row)));
+      picks.append(pick);
+    }
+    const tools = node('div', '', 'dm-tools');
+    tools.append(button('Open the inbox', () => list()));
+    panel.append(picks, tools);
+    footer.className = 'dm-split';
+    footer.replaceChildren(
+      helpButton(chooseArrival),
+      button(several ? 'Leave all in Downloads' : 'Leave in Downloads', async () => {
+        busy(true);
+        try {
+          // Only the files this listing showed. A later one keeps its notice.
+          await downloadsHelp.leave(shownNotice);
+          if (current()) room();
+        } catch (error) {
+          if (current()) status.textContent = notSaved(error);
+        } finally {
+          busy(false);
+        }
+      })
+    );
+  }
+  const notSaved = error =>
+    error.status ? error.message : 'Couldn’t save that. Check that Ori is running.';
+
+  // One file's card, the same from the Inbox and from the notice. Unless its
+  // rows were listed just now it lists Downloads first: selections expire, and
+  // the file may have moved, changed or been replaced since.
+  async function card(rows, index, { back = list, backText, listed = false, message = '' } = {}) {
+    const asked = rows[index];
+    const screen = view(asked.label, back, backText);
+    const { panel, heading, status, footer, current, busy } = screen;
+    atDesk(screen, asked.meta.arrival ? 'New download' : 'Downloads');
+    const again = said =>
+      card(rows, index, { back, backText, message: typeof said === 'string' ? said : '' });
+    let row = asked;
+    let note = '';
+    if (!listed) {
+      status.textContent = 'Checking the file…';
+      const notice = downloadsHelp.status()?.notice;
+      const next = await refresh().catch(() => null);
+      if (!current()) return;
+      if (!next) {
+        onChange?.(null);
+        status.textContent = unavailable;
+        panel.append(button('Try again', again));
+        return;
+      }
+      page = next;
+      shownNotice = notice;
+      state.selected = renewSelection(state.selected, page.rows);
+      const found = findAgain(asked, page.rows);
+      note = sinceThen(found, asked.label);
+      if (!found.row) {
+        status.textContent = note;
+        panel.append(button('Back to inbox', () => list()));
+        return;
+      }
+      row = found.row;
+      rows = rows
+        .map(other => (other === asked ? row : findAgain(other, page.rows).row))
+        .filter(Boolean);
+      index = rows.indexOf(row);
+      heading.textContent = row.label;
+    }
+    const match = page.readOnly ? null : matchPlace(row.label, places);
+    const step = to => void card(rows, to, { back, backText });
     const nav = node('div', '', 'dm-tools');
-    const previous = button('Previous', () => review(visible, index - 1));
-    const next = button('Next', () => review(visible, index + 1));
+    const previous = button('Previous', () => step(index - 1));
+    const next = button('Next', () => step(index + 1));
     previous.disabled = index === 0;
-    next.disabled = index === visible.length - 1;
-    nav.append(previous, node('span', `${index + 1} of ${visible.length}`), next);
+    next.disabled = index === rows.length - 1;
+    if (rows.length > 1) nav.append(previous, node('span', `${index + 1} of ${rows.length}`), next);
     addReader({ base, request: downloadRequest, row, host: nav, node, button, current });
-    panel.append(nav);
+    if (nav.childElementCount) panel.append(nav);
     dialog.onkeydown = e => {
       if (
         e.defaultPrevented ||
@@ -348,18 +467,95 @@ export function openInbox({
       e.stopPropagation();
       (e.key === 'ArrowLeft' ? previous : next).click();
     };
-    status.textContent = match
-      ? 'Name matches the linked folder “' + match.name + '”.'
-      : 'Choose what happens to this file.';
+    status.textContent = [
+      message,
+      note,
+      page.readOnly
+        ? 'Read-only. Check folder permissions in Files.'
+        : match
+          ? 'Name matches the linked folder “' + match.name + '”.'
+          : !note && !message && 'Choose what happens to this file.'
+    ]
+      .filter(Boolean)
+      .join(' ');
     void showPreview({ base, request: downloadRequest, row, panel, node, current });
-    if (page.readOnly) {
-      status.textContent = 'Read-only. Check folder permissions in Files.';
-      return;
-    }
-    actions.choices({ row, match }, panel, current, places);
-    const controls = node('div', '', 'dm-selection');
-    batches().controls(controls, [row], [row], 0);
-    panel.append(controls);
+    const acts = node('section', '', 'dm-acts');
+    panel.append(acts);
+    // Drawn again when the workspace gains or loses its lead.
+    staffed = () => {
+      const held = acts.contains(document.activeElement);
+      acts.replaceChildren(node('h3', 'What would you like to do?'));
+      const ticket = actions.ticketAction(row);
+      if (page.readOnly) {
+        // Nothing here can move. A ticket changes no file.
+        if (ticket) acts.append(ticket);
+      } else {
+        actions.suggested({ row, match }, acts);
+        const controls = node('div', '', 'dm-selection dm-actions');
+        batches().controls(controls, [row], [row], 0, {
+          organize: 'Organize',
+          between: ticket ? [ticket] : []
+        });
+        acts.append(controls);
+        actions.folders({ row, match }, acts, places);
+      }
+      if (lead === null) acts.append(hireHint(again));
+      if (held) heading.focus({ preventScroll: true });
+    };
+    staffed();
+    footer.firstChild.replaceWith(helpButton(again));
+    if (!row.meta.arrival) return;
+    footer.className = 'dm-split';
+    footer.replaceChildren(
+      helpButton(again),
+      button('Leave in Downloads', async () => {
+        busy(true);
+        try {
+          await downloadsHelp.leave(downloadsHelp.status()?.notice, row.meta.arrival);
+          if (!current()) return;
+          delete row.meta.arrival;
+          // Back to where it was opened: the Inbox, or what is left of the notice.
+          const stays = `“${row.label}” stays in Downloads.`;
+          if (back === list) list(stays);
+          else if (waiting().length) chooseArrival(stays);
+          else room();
+        } catch (error) {
+          if (current()) status.textContent = notSaved(error);
+        } finally {
+          busy(false);
+        }
+      })
+    );
+  }
+  // Set apart from the file's own actions: none of them needs an agent.
+  function hireHint(again) {
+    const hint = node('div', '', 'dm-hire');
+    const words = node('div');
+    words.append(
+      node('strong', 'No Downloads agent assigned'),
+      node('p', 'Hire an agent to ask about your files. You choose what it can read.')
+    );
+    const link = downloadsHelp.status()?.links?.find(item => item.workspace_id === workspaceId);
+    hint.append(
+      words,
+      button('Hire an agent', () =>
+        hireDownloadsAgent({
+          workspaceId,
+          quick: link?.quick_setup === true,
+          team: () => window.location.assign(workspaceRootURL(slug)),
+          node,
+          button,
+          view,
+          back: again,
+          request: downloadRequest,
+          async hired(name) {
+            await downloadsHelp.refresh();
+            await again(`${name} is hired for Downloads.`);
+          }
+        })
+      )
+    );
+    return hint;
   }
   function helpView(back = list) {
     chooseWhenToHelp({ node, button, view, back, lead: lead?.lead });

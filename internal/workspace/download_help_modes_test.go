@@ -174,7 +174,7 @@ func TestQuickSetupDownloadsStartsOnRequest(t *testing.T) {
 	f.lists.Store(0)
 	f.restart(t)
 	status := f.status(t)
-	if status.Mode != HelpOnRequest || !status.Links[0].Anchored {
+	if status.Mode != HelpOnRequest || !status.Links[0].Anchored || !status.Links[0].QuickSetup {
 		t.Fatalf("starting mode: %+v", status)
 	}
 	f.add(t, "Unexpected.pdf")

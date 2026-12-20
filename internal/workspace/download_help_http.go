@@ -27,6 +27,8 @@ type downloadHelpOnLink struct {
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Anchored    bool   `json:"anchored,omitempty"`
+	// QuickSetup says which reviewed hire fills an open role here.
+	QuickSetup bool `json:"quick_setup,omitempty"`
 	// Lead is absent when nobody leads the workspace, or the agent is gone.
 	Lead *DownloadLead `json:"lead,omitempty"`
 }
@@ -51,7 +53,7 @@ func (s *downloadHelpService) status() downloadHelpStatus {
 	}
 	out := downloadHelpStatus{Available: true, Mode: s.mode}
 	for _, link := range s.links {
-		on := downloadHelpOnLink{WorkspaceID: link.ref.WorkspaceID, DirectoryID: link.ref.ID, Anchored: link.anchored}
+		on := downloadHelpOnLink{WorkspaceID: link.ref.WorkspaceID, DirectoryID: link.ref.ID, Anchored: link.anchored, QuickSetup: link.quick}
 		// The same record Ask agent addresses, read again for each answer.
 		if ws, err := s.h.store.Get(link.ref.WorkspaceID); err == nil && ws != nil {
 			on.Name, on.Slug, on.Lead = ws.Name, ws.FolderSlug, s.h.leadOf(ws)

@@ -23,7 +23,8 @@ export function downloadActions({
   request,
   complete,
   reload,
-  reloadIfClosed
+  reloadIfClosed,
+  ticketed
 }) {
   const ticketPath = base + '/download-ticket';
 
@@ -150,6 +151,7 @@ export function downloadActions({
             ticket.owning_workspace_id !== submitted.workspace_id
           )
             throw new Error();
+          ticketed?.(row);
           const receipt = view(created ? 'Ticket created' : 'Ticket already saved');
           receipt.status.textContent = ticket.title;
           const link = node(
@@ -183,21 +185,27 @@ export function downloadActions({
     }
   }
 
+  // Opens the ticket's own review. Null where the listing grants none.
+  function ticketAction(row) {
+    return row.meta.ticket ? button('Create ticket', () => ticket(row)) : null;
+  }
   function ticketButton(row, panel) {
-    if (row.meta.ticket) panel.append(button('Review ticket', () => ticket(row)));
+    const action = ticketAction(row);
+    if (action) panel.append(action);
   }
 
-  function choices({ row, match }, panel, current, places) {
+  // The folder whose name the file carries, offered before anything else.
+  function suggested({ row, match }, panel) {
     if (match)
       panel.append(button('Review move to ' + match.name, () => preview(row, match), 'dm-primary'));
-    const others = places.filter(p => p !== match);
-    if (others.length) {
-      const folders = node('details');
-      folders.append(node('summary', match ? 'Choose another folder' : 'Choose a linked folder'));
-      for (const place of others) folders.append(button(place.name, () => preview(row, place)));
-      panel.append(folders);
-    }
-    ticketButton(row, panel);
   }
-  return { choices, ticketButton };
+  function folders({ row, match }, panel, places) {
+    const others = places.filter(p => p !== match);
+    if (!others.length) return;
+    const list = node('details');
+    list.append(node('summary', match ? 'Choose another folder' : 'Choose a linked folder'));
+    for (const place of others) list.append(button(place.name, () => preview(row, place)));
+    panel.append(list);
+  }
+  return { suggested, folders, ticketAction, ticketButton };
 }
