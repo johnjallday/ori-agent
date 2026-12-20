@@ -76,6 +76,7 @@ type HTTPHandler struct {
 	// inboxAnswers keeps the lead's Inbox answers until Confirm batch.
 	inboxAnswers    inboxAnswers
 	inboxModel      func(workspaceID, lead string) InboxModel
+	downloadLead    func(workspaceID, name string) *DownloadLead
 	downloadOwner   func(context.Context) (string, error)
 	ownDownloads    func(string) bool // host-known Downloads identity, not the link name
 	ownDesktop      func(string) bool

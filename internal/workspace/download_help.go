@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,9 +41,6 @@ const (
 // downloadLink is one live link to the person's Downloads.
 type downloadLink struct {
 	ref      DirectoryReference
-	name     string
-	slug     string
-	lead     string
 	anchored bool
 	// quick: Quick setup connected it, and its first look promises no
 	// monitoring.
@@ -85,6 +83,7 @@ type downloadHelpService struct {
 	warned  bool
 	checked time.Time // the last return
 
+	changed      atomic.Bool
 	wake         chan struct{}
 	cancel       context.CancelFunc
 	done         chan struct{}
@@ -181,8 +180,10 @@ func (s *downloadHelpService) stop() {
 	<-done
 }
 
-// linksChanged asks for the links to be read again soon.
+// linksChanged asks for the links to be read again soon, or by the next answer
+// if that comes first.
 func (s *downloadHelpService) linksChanged() {
+	s.changed.Store(true)
 	select {
 	case s.wake <- struct{}{}:
 	default:
@@ -258,8 +259,7 @@ func (s *downloadHelpService) readLinks(full bool) []downloadLink {
 			}
 			anchored := ws.AnchorDirectoryReferenceID() == ref.ID
 			_, quick := ws.GetSharedData(EverydayRootKey)
-			links = append(links, downloadLink{ref: ref, name: ws.Name, slug: ws.FolderSlug, lead: ws.EntryAgentName(),
-				anchored: anchored, quick: anchored && quick})
+			links = append(links, downloadLink{ref: ref, anchored: anchored, quick: anchored && quick})
 		}
 	}
 	slices.SortFunc(links, func(a, b downloadLink) int {
@@ -348,7 +348,7 @@ func (s *downloadHelpService) refreshLinks(full bool) {
 // verify checks the links and the folder the answer depends on, and reads
 // everything again when one of them changed. It lists nothing.
 func (s *downloadHelpService) verify() {
-	if !s.read {
+	if !s.read || s.changed.Swap(false) {
 		s.refresh()
 		return
 	}

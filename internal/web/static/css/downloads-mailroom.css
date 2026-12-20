@@ -36,7 +36,7 @@
 .dl-notice {
   position: fixed;
   z-index: 1045;
-  inset: calc(var(--navbar-offset, 76px) + 8px) 16px auto;
+  inset: calc(var(--navbar-offset, 76px) - 4px) 16px auto;
   margin-inline: auto;
   display: flex;
   flex-wrap: wrap;
@@ -66,9 +66,27 @@
   gap: 12px;
   align-items: center;
   min-width: 0;
-  padding: 14px 4px 14px 16px;
+  padding: 11px 4px 11px 14px;
   border-radius: 16px;
   text-align: left;
+}
+.dl-notice-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--wash);
+  color: var(--accent);
+  font-size: 21px;
+  font-weight: 700;
+}
+.dl-notice-face .agent-avatar {
+  --aa-size: 50px;
+  border-radius: 0;
 }
 .dl-notice-words {
   display: grid;
@@ -226,15 +244,75 @@
   text-transform: uppercase;
   color: var(--faint);
 }
+/* The counter in two layers, with the workspace's lead between them. Sizes are
+   shares of the 700 by 300 drawing, so any portrait keeps its place. */
 .dm-hero {
+  position: relative;
+  container-type: inline-size;
   width: 39%;
+  border-bottom: 5px solid #784533;
   border-radius: 10px;
   overflow: hidden;
 }
 .dm-desk {
   display: block;
   width: 100%;
-  border-bottom: 5px solid #784533;
+}
+.dm-counter {
+  position: absolute;
+  inset: 0;
+}
+.dm-unstaffed {
+  visibility: hidden;
+}
+.is-unstaffed .dm-unstaffed {
+  visibility: visible;
+}
+.dm-agent {
+  position: absolute;
+  left: 37.6%;
+  top: 24%;
+  width: 19.4%;
+  aspect-ratio: 1;
+}
+.dm-agent > span {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: #fff6dc;
+}
+.dm-agent .agent-avatar {
+  --aa-size: 19.4cqw;
+}
+.dm-plate {
+  position: absolute;
+  left: 32.8%;
+  top: 74.8%;
+  width: 29.8%;
+  height: 10.6%;
+  overflow: hidden;
+  color: #512f23;
+  font-size: max(7px, 2.5cqw);
+  font-weight: 700;
+  line-height: 4.6cqw;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+/* A character stands in the room; only a picture or initials need a frame. */
+.dm-agent .agent-avatar--character {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.dm-who {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.dm-who:not(:empty)::before {
+  content: " · ";
 }
 .dm-summary {
   display: grid;
@@ -570,8 +648,8 @@
   .dm-arrival .dm-incoming {
     animation: dm-deliver 1.15s ease-out both;
   }
-  .dm-arrival .dm-pip {
-    transform-origin: 320px 200px;
+  .dm-arrival .dm-agent {
+    transform-origin: 50% 100%;
     animation: dm-sort 0.55s 0.8s ease-in-out 2 alternate;
   }
 }
@@ -585,7 +663,7 @@
 }
 @keyframes dm-sort {
   to {
-    transform: rotate(-8deg) translateY(4px);
+    transform: translateY(-5%) rotate(3deg);
   }
 }
 @media (max-width: 560px) {

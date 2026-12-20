@@ -91,7 +91,7 @@ export function openInbox({
   anchored,
   room,
   backLabel,
-  illustration,
+  desk,
   report,
   files,
   answers,
@@ -122,6 +122,8 @@ export function openInbox({
   let revision = 0;
   let readNumber = 0;
   let page, places, state, learned;
+  // Who leads this workspace: null is nobody, undefined not known yet.
+  let lead;
   const batchRequest = body => downloadRequest(base + '/download-batch', body);
   let returnTo;
   const actions = downloadActions({
@@ -206,6 +208,26 @@ export function openInbox({
     };
     return { panel, heading, status, footer, current, busy };
   }
+  // The desk stands beside a view's title, with its lead named in words too.
+  function atDesk({ panel, status }, place, arrival = false) {
+    const title = node('div');
+    const where = node('small');
+    const who = node('span', lead?.lead || '', 'dm-who');
+    where.append(node('span', place), who);
+    title.append(where, panel.querySelector('h2'), status);
+    const summary = node('div', '', 'dm-summary');
+    desk.arrival(arrival);
+    summary.append(desk.scene, title);
+    panel.append(summary);
+    title.querySelector('h2').focus({ preventScroll: true });
+    return title;
+  }
+  function staff(next) {
+    lead = next;
+    desk.staff(next);
+    const who = dialog.querySelector('.dm-who');
+    if (who) who.textContent = next?.lead || '';
+  }
   async function refresh() {
     const read = ++readNumber;
     const reading = loadLinkedPage(
@@ -253,6 +275,8 @@ export function openInbox({
     if (!page) return void load();
     const { panel, status, footer } = view('Inbox', room);
     const answer = downloadsAnswer(page);
+    const place = anchored ? 'Downloads workspace' : 'Linked Downloads';
+    atDesk({ panel, status }, place, answer.reviewed && answer.count > 0);
     status.textContent = [
       typeof message === 'string' && message,
       !answer.count && !answer.reviewed && !answer.partial ? 'No loose files' : answer.heading,
@@ -260,19 +284,6 @@ export function openInbox({
     ]
       .filter(Boolean)
       .join(' · ');
-    const title = node('div');
-    title.append(
-      node('small', anchored ? 'Downloads workspace' : 'Linked Downloads'),
-      panel.querySelector('h2'),
-      status
-    );
-    const desk = node('div', '', 'dm-summary');
-    illustration
-      .querySelector('svg')
-      .classList.toggle('dm-arrival', answer.reviewed && answer.count > 0);
-    desk.append(illustration, title);
-    panel.append(desk);
-    title.querySelector('h2').focus({ preventScroll: true });
     if (page.readOnly) panel.append(node('p', 'Read-only. Check folder permissions in Files.'));
     if (!answer.count && !page.partial) panel.append(node('h3', 'All caught up'));
     const tools = node('div', '', 'dm-tools');
@@ -313,6 +324,7 @@ export function openInbox({
     const row = visible[index];
     const match = matchPlace(row.label, places);
     const { panel, status, current } = view(row.label);
+    atDesk({ panel, status }, row.meta.arrival ? 'New download' : 'Downloads');
     const nav = node('div', '', 'dm-tools');
     const previous = button('Previous', () => review(visible, index - 1));
     const next = button('Next', () => review(visible, index + 1));
@@ -350,7 +362,7 @@ export function openInbox({
     panel.append(controls);
   }
   function helpView(back = list) {
-    chooseWhenToHelp({ node, button, view, back });
+    chooseWhenToHelp({ node, button, view, back, lead: lead?.lead });
   }
   // Learned in Downloads: the tally, the rules (edited in Memory), the
   // earlier decisions with Forget, Forget all and the switch. Forget never
@@ -428,4 +440,5 @@ export function openInbox({
     );
     openAwayFiles('downloads', workspaceId, away.ref, null, { peer: away.peer });
   } else void load();
+  return { staff };
 }

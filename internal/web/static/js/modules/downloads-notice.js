@@ -1,6 +1,7 @@
 // One compact notice for finished downloads, on whichever Ori page is open. It
 // opens the Mailroom; it never reads, moves or sends a file by itself.
 import { downloadsHelp } from './downloads-help.js';
+import { inboxPortrait } from './downloads-lead.js';
 import { workspaceRootURL } from './workspace-routes.js';
 
 /** What the notice says, or null when there is nothing to say. */
@@ -8,10 +9,12 @@ export function noticeWords(status) {
   const notice = status?.notice;
   if (!notice?.count) return null;
   const one = notice.count === 1;
+  const lead = status.links?.[0]?.lead || null;
   return {
-    who: 'Ori · Downloads',
+    lead,
+    who: `Ori · ${lead?.lead || 'Downloads'}`,
     title: one ? notice.name : `${notice.count} new downloads`,
-    action: one ? 'File options' : 'Choose a file'
+    action: !one ? 'Choose a file' : lead ? 'Help with this file' : 'File options'
   };
 }
 
@@ -31,8 +34,10 @@ export function mountDownloadsNotice(help = downloadsHelp, doc = document, win =
   const who = node('small');
   const title = node('strong');
   const action = node('span', 'dl-notice-action');
+  const face = node('span', 'dl-notice-face');
+  face.setAttribute('aria-hidden', 'true');
   words.append(who, title, action);
-  open.append(words);
+  open.append(face, words);
   const dismiss = node('button', 'dl-notice-dismiss', '×');
   dismiss.type = 'button';
   dismiss.setAttribute('aria-label', 'Dismiss download help');
@@ -45,6 +50,7 @@ export function mountDownloadsNotice(help = downloadsHelp, doc = document, win =
   doc.body.prepend(host, said);
 
   let shown = null;
+  let drawn;
   let before = null;
   host.addEventListener('focusin', event => {
     if (!host.contains(event.relatedTarget)) before = event.relatedTarget;
@@ -62,6 +68,14 @@ export function mountDownloadsNotice(help = downloadsHelp, doc = document, win =
       return;
     }
     if (title.textContent !== next.title) said.textContent = `New in Downloads: ${next.title}`;
+    // Redraw the portrait only for another lead or another look.
+    const portrait = JSON.stringify(next.lead);
+    if (portrait !== drawn) {
+      drawn = portrait;
+      face.replaceChildren();
+      if (next.lead) inboxPortrait(face, next.lead, win);
+      else face.append(node('i', 'bi bi-inbox'));
+    }
     who.textContent = next.who;
     title.textContent = next.title;
     action.textContent = next.action + ' →';
@@ -78,6 +92,7 @@ export function mountDownloadsNotice(help = downloadsHelp, doc = document, win =
       slug: link.slug,
       anchored: link.anchored === true,
       arrivals: true,
+      backLabel: '← Back',
       answers: here?.linkedLooks?.downloads,
       opener: () => (host.hidden ? before : open),
       openFiles: () =>

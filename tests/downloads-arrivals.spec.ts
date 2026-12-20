@@ -117,6 +117,96 @@ test('an anchored Downloads raises one notice for the files that finished', asyn
   expect(asked.filter(url => !url.endsWith('/download-batch'))).toEqual([]);
 });
 
+// A 2×2 PNG: an uploaded portrait is an image, whatever it shows.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DwHwyBNAMDAwMDAwAk6QP9Yv3nZQAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+test('the notice, the desk and the card show the workspace’s own lead', async ({ page }) => {
+  const { src, post, add, help } = await sandbox(page);
+  const long = 'Bartholomew the remarkably patient keeper of downloads';
+  await post('/api/agents', {
+    name: 'Avery',
+    role: 'orchestrator',
+    appearance: { mode: 'character', character: { catalog_id: 'operations-keeper' } }
+  });
+  await post('/api/agents', { name: long, role: 'orchestrator' });
+  await post('/api/agents', { name: 'Casey', role: 'orchestrator' });
+  const uploaded = await page.request.post('/api/agents/Casey/appearance/upload', {
+    multipart: { image: { name: 'casey.png', mimeType: 'image/png', buffer: PNG } }
+  });
+  expect(uploaded.ok(), await uploaded.text()).toBe(true);
+  const make = async (name: string, lead: string) => {
+    const { folder } = await post('/api/workspaces', { name, entry_agent_name: lead });
+    const { directory } = await post(`/api/workspaces/${folder.id}/directories`, {
+      path: src,
+      name: 'Downloads'
+    });
+    return { id: folder.id, slug: folder.folder_slug, link: directory.id };
+  };
+  const desk = await make('Post office', 'Avery');
+  await make('Second desk', 'Casey'); // linked later: it does not speak
+  await expect.poll(async () => (await help()).links?.length, { timeout: 15000 }).toBe(2);
+  const swap = async (from: string, to: string) => {
+    await post(`/api/workspaces/${desk.id}/agents`, { agent_name: to });
+    const gone = await page.request.delete(
+      `/api/workspaces/${desk.id}/agents/${encodeURIComponent(from)}`
+    );
+    expect(gone.ok(), await gone.text()).toBe(true);
+  };
+  await open(page, `/workspaces/${desk.slug}?mode=map`);
+  const notice = noticeOf(page);
+  const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+  const behind = room.locator('.dm-agent');
+  add('Northstar-Invoice-1042.txt', 'Invoice 1042');
+  await expect(notice).toContainText('Ori · Avery', { timeout: SETTLED });
+  await expect(notice).toHaveCount(1); // for two workspaces
+  await expect(notice).toContainText('Help with this file');
+  await expect(notice.locator('[data-aa-character="operations-keeper"]')).toBeVisible();
+  await page.screenshot({ path: join(evidence, '3-notice-character.png') });
+
+  await notice.getByRole('button', { name: /Help with this file/ }).click();
+  await expect(room.getByRole('heading', { name: 'Northstar-Invoice-1042.txt' })).toBeVisible();
+  await expect(room.locator('.dm-who')).toHaveText('Avery');
+  await expect(behind.locator('[data-aa-character="operations-keeper"]')).toBeVisible();
+  await expect(room.locator('.dm-pip')).toHaveCount(0);
+  await page.screenshot({ path: join(evidence, '3-card-character.png') });
+
+  await test.step('another lead shows while the room and the notice are open', async () => {
+    await swap('Avery', long);
+    await expect(room.locator('.dm-who')).toHaveText(long, { timeout: 15000 });
+    await expect(behind.locator('.agent-avatar--generated')).toBeVisible();
+    await page.screenshot({ path: join(evidence, '3-card-long-name.png') });
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(room).toBeHidden();
+    await expect(notice).toContainText('Ori · ' + long);
+    await page.screenshot({ path: join(evidence, '3-notice-long-name.png') });
+    await swap(long, 'Casey');
+    await expect(notice).toContainText('Ori · Casey', { timeout: 15000 });
+    await expect
+      .poll(() =>
+        notice
+          .locator('img.agent-avatar__img')
+          .evaluate((img: HTMLImageElement) => img.naturalWidth)
+      )
+      .toBeGreaterThan(0);
+  });
+
+  await test.step('with nobody leading, the desk is empty and says so', async () => {
+    const cleared = await page.request.delete(`/api/workspaces/${desk.id}/roles/manager`);
+    expect(cleared.ok(), await cleared.text()).toBe(true);
+    await expect(notice).toContainText('Ori · Downloads', { timeout: 15000 });
+    await expect(notice).toContainText('File options');
+    await notice.getByRole('button', { name: /File options/ }).click();
+    await expect(room.locator('.dm-hero')).toHaveClass(/is-unstaffed/);
+    await expect(room.locator('.dm-plate')).toHaveText('Inbox');
+    await expect(behind).toBeEmpty();
+    await page.screenshot({ path: join(evidence, '3-card-nobody.png') });
+  });
+});
+
 // Playwright keeps every page focused, so say what a real window would.
 async function leaveOri(page: Page) {
   await page.evaluate(() => {

@@ -27,6 +27,8 @@ type downloadHelpOnLink struct {
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Anchored    bool   `json:"anchored,omitempty"`
+	// Lead is absent when nobody leads the workspace, or the agent is gone.
+	Lead *DownloadLead `json:"lead,omitempty"`
 }
 
 type downloadNotice struct {
@@ -49,8 +51,12 @@ func (s *downloadHelpService) status() downloadHelpStatus {
 	}
 	out := downloadHelpStatus{Available: true, Mode: s.mode}
 	for _, link := range s.links {
-		out.Links = append(out.Links, downloadHelpOnLink{WorkspaceID: link.ref.WorkspaceID, DirectoryID: link.ref.ID,
-			Name: link.name, Slug: link.slug, Anchored: link.anchored})
+		on := downloadHelpOnLink{WorkspaceID: link.ref.WorkspaceID, DirectoryID: link.ref.ID, Anchored: link.anchored}
+		// The same record Ask agent addresses, read again for each answer.
+		if ws, err := s.h.store.Get(link.ref.WorkspaceID); err == nil && ws != nil {
+			on.Name, on.Slug, on.Lead = ws.Name, ws.FolderSlug, s.h.leadOf(ws)
+		}
+		out.Links = append(out.Links, on)
 	}
 	if files := s.openFiles(); len(files) > 0 {
 		out.Notice = &downloadNotice{ID: s.trigger.id, Through: files[len(files)-1].seq, Count: len(files)}

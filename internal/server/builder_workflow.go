@@ -1036,6 +1036,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	b.workspaceHandler.SetLinkedMoveStore(workspace.NewLinkedMoveStore(config.DefaultDataDir()))
 	b.workspaceHandler.SetFolderSuggester(b.suggestDownloadFolders)
 	b.workspaceHandler.SetInboxModel(b.inboxModel)
+	b.workspaceHandler.SetDownloadLead(b.downloadLead)
 	b.workspaceHandler.SetDesktopCheck(func(path string) bool { return b.folderAgentService.IsDesktop(path) })
 	b.workspaceHandler.SetOwnDownloads(func(path string) bool {
 		if b.personalAssistantFolderDigest == nil {

@@ -1,5 +1,6 @@
 import { addReader } from './downloads-list.js';
-import { inboxPortrait, offerInboxModel } from './downloads-chat-setup.js';
+import { offerInboxModel } from './downloads-chat-setup.js';
+import { inboxPortrait } from './downloads-lead.js';
 
 export const differences = 'What changed between these files?';
 

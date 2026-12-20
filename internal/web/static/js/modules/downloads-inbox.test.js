@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchPlace, readChatStream } from './downloads-inbox.js';
 import { matchAttachments } from './downloads-chat.js';
-import { inboxModelChoices, inboxPortrait } from './downloads-chat-setup.js';
+import { inboxModelChoices } from './downloads-chat-setup.js';
+import { inboxPortrait, leadOf } from './downloads-lead.js';
 import { inboxGroups } from './downloads-list.js';
 import { downloadsAnswer } from './downloads-answer.js';
 
@@ -78,6 +79,20 @@ test('chat portrait keeps workspace image ownership and falls back to initials w
     }
   });
   assert.equal(host.innerHTML, 'rendered');
+});
+
+test('the lead is this workspace’s own, nobody, or not known yet', () => {
+  const avery = { lead: 'Avery' };
+  const status = {
+    available: true,
+    links: [{ workspace_id: 'a', lead: avery }, { workspace_id: 'b' }]
+  };
+  assert.equal(leadOf(status, 'a'), avery);
+  assert.equal(leadOf(status, 'b'), null);
+  // Never say there is no agent before the server has.
+  for (const unknown of [undefined, null, { available: false }])
+    assert.equal(leadOf(unknown, 'a'), undefined);
+  assert.equal(leadOf(status, 'c'), undefined);
 });
 
 test('renew chat selections by the exact version, never matching name alone', () => {

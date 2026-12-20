@@ -16,7 +16,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
-	"github.com/johnjallday/ori-agent/internal/types"
 )
 
 // InboxModel is deliberately not an agent session. Send receives only a bounded
@@ -32,13 +31,10 @@ type InboxModel struct {
 // InboxModelSetup is for display only. A nonempty Reason blocks chat.
 // The portrait and picker never enter the model request or the transcript.
 type InboxModelSetup struct {
-	Reason                string                 `json:"-"`
-	Lead                  string                 `json:"lead"`
-	WorkspaceCopy         bool                   `json:"workspace_copy"`
-	Providers             []string               `json:"providers,omitempty"`
-	ProviderID            string                 `json:"provider_id,omitempty"`
-	Appearance            *types.AgentAppearance `json:"appearance,omitempty"`
-	AppearanceWorkspaceID string                 `json:"appearance_workspace_id,omitempty"`
+	DownloadLead
+	Reason     string   `json:"-"`
+	Providers  []string `json:"providers,omitempty"`
+	ProviderID string   `json:"provider_id,omitempty"`
 }
 
 func (s *InboxModelSetup) Error() string { return s.Reason }

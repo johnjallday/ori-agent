@@ -293,7 +293,7 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
   await expect(station).toContainText('1 new file');
   await station.click();
   await expect(room.locator('.dm-arrival')).toHaveCount(1);
-  await expect(room.locator('.dm-pip')).toHaveCSS('animation-name', 'none');
+  await expect(room.locator('.dm-agent')).toHaveCSS('animation-name', 'none');
   await expect(room.locator('.dm-incoming')).toHaveCSS('animation-name', 'none');
   await capture('phone-reduced-motion');
   await page.keyboard.press('Escape');
