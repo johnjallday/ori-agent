@@ -11,7 +11,7 @@ const opening =
 const letter = 'e-?mail|message|letter|reply|response';
 const written = {
   draft: letter,
-  ticket: `ticket|to-?do|reminder|task|follow-?up(?! (?:${letter})\\b)`,
+  ticket: [/ticket|to-?do|reminder|task/.source, `follow-?up(?! (?:${letter})\\b)`].join('|'),
   summary: 'summary|overview|recap'
 };
 const making =
