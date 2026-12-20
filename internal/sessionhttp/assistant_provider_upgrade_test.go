@@ -140,6 +140,17 @@ func TestAssistantProviderUpgradeHTTP(t *testing.T) {
 		len(review.DisplayWords) != 1 || review.DisplayWords[0] != word {
 		t.Fatalf("creation default review = %d %s", rr.Code, rr.Body.String())
 	}
+	fake.review.Plan.IconChanged = true
+	for icon, want := range map[string]string{"candidate-thumbnail": "Updates the plugin icon.", "": "Restores Ori’s default plugin icon."} {
+		fake.review.Trust.IconPNG = icon
+		rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
+		review = providerUpgradeReviewView{}
+		if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &review) != nil || review.IconPNG != icon ||
+			len(review.Additions) != 2 || review.Additions[1] != want {
+			t.Fatalf("plugin icon change: %d %s", rr.Code, rr.Body.String())
+		}
+	}
+	fake.review.Plan.IconChanged, fake.review.Trust.IconPNG = false, ""
 	// The review says what the release does to its full-page tab, so a tab the
 	// installed release already has is never shown as added (#1032).
 	fake.review.Trust.Dashboard = &plugin.DashboardDisclosure{Label: "Songs"}

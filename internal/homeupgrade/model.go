@@ -118,6 +118,8 @@ type Plan struct {
 	Homes           []PlanHome    `json:"homes"`
 	// TrashedHomes keep their old pin and stay read-only if restored.
 	TrashedHomes int `json:"trashed_homes"`
+	// An artwork-only update must not be described as new Base guidance.
+	IconChanged bool `json:"icon_changed,omitempty"`
 	// DashboardChange says what the release does to the plugin's dashboard
 	// declaration as a whole: "added", "changed", "removed", or "" when it is
 	// the same.

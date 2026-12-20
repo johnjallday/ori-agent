@@ -265,6 +265,18 @@ for (const width of [1280, 390]) {
     const row = available.locator('[data-integration-key="ori_reaper"]');
     await expect(row).toContainText('REAPER');
     await expect(row).toContainText('Reviewed by Ori');
+    await expect(row.locator('.plugin-identity-icon svg')).toBeVisible();
+    expect(server.calls).toEqual([]);
+    // Only the inspected review has artwork. A catalog row cannot fetch it.
+    const thumbnail = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#087165';
+      ctx.fillRect(8, 8, 48, 48);
+      return canvas.toDataURL();
+    });
+    server.install.steps[0].integration.trust = { IconPNG: thumbnail.split(',')[1] };
     const guided = row.getByRole('link', { name: 'Guided Setup', exact: true });
     await expect(guided).toHaveAttribute(
       'href',
@@ -305,6 +317,10 @@ for (const width of [1280, 390]) {
         .getByRole('button', { name: 'Install plugin', exact: true })
     ).toBeHidden();
     expect(server.calls.filter(call => call.endsWith('/actions/review_install'))).toHaveLength(1);
+    const icon = review.locator('.plugin-identity-icon');
+    await expect(icon).toHaveAttribute('aria-hidden', 'true');
+    await expect(icon.locator('img')).toHaveAttribute('src', thumbnail);
+    await expect(review).not.toContainText('iVBOR');
     await expect(review).not.toContainText('Consent expires');
     await expect(review).toContainText(
       'Ori downloads the reviewed 0.6.0 release from johnjallday/reaper-plugin, checks its fingerprint, and installs it. Nothing runs until you enable it.'

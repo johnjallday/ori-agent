@@ -2242,6 +2242,15 @@
   gap: 0.5rem;
   overflow-wrap: anywhere;
 }
+/* Keep the icon beside even a multi-line package name. */
+.plugin-trust-report > .plugin-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 0;
+}
+.plugin-trust-report > .plugin-identity > .plugin-identity-icon {
+  grid-row: span 2;
+}
 .plugin-identity-icon {
   display: inline-grid;
   place-items: center;

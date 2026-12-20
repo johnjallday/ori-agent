@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -70,6 +71,95 @@ func TestPluginIconReview(t *testing.T) {
 	}
 }
 
+func TestInstalledIconFollowsCommittedGeneration(t *testing.T) {
+	root, store := makeClaudeBundle(t), t.TempDir()
+	reg := &fakeRegistrar{}
+	manager := NewManager(reg, store, "")
+	file := filepath.Join(root, "icon.png")
+	original := testIcon(t, 256, 170)
+	writeFile(t, file, original)
+	preview, err := manager.Preview(root, "")
+	if err != nil || preview.IconPNG == "" {
+		t.Fatalf("preview: %v", err)
+	}
+	accept := func(want TrustReport) ConfirmFunc {
+		return func(got TrustReport) bool { return got.Fingerprint == want.Fingerprint }
+	}
+	if _, err = manager.Install(root, "", accept(preview)); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		list, err := NewManager(reg, store, "").List()
+		if err != nil || len(list) != 1 || list[0].IconPNG != want {
+			t.Fatalf("wrong snapshot after restart: %v", err)
+		}
+	}
+	updated := testIcon(t, 256, 23)
+	writeFile(t, file, updated)
+	candidate, changed, err := manager.UpdatePreview(preview.Name)
+	if err != nil || !changed || candidate.IconPNG == "" || candidate.IconPNG == preview.IconPNG {
+		t.Fatalf("icon-only update needs its own review: %v", err)
+	}
+	check(preview.IconPNG)
+	if _, err = manager.Update(preview.Name, func(TrustReport) bool { return false }); !errors.Is(err, ErrInstallDeclined) {
+		t.Fatalf("decline: %v", err)
+	}
+	check(preview.IconPNG)
+	writeFile(t, file, original)
+	if _, err = manager.Update(preview.Name, accept(candidate)); !errors.Is(err, ErrInstallDeclined) {
+		t.Fatalf("accepted stale review: %v", err)
+	}
+	writeFile(t, file, updated)
+	if _, err = manager.Update(preview.Name, accept(candidate)); err != nil {
+		t.Fatal(err)
+	}
+	check(candidate.IconPNG)
+	other := makeClaudeBundle(t)
+	writeFile(t, filepath.Join(other, "icon.png"), "invalid")
+	writeFile(t, filepath.Join(other, ".mcp.json"), `{"ori-reaper":{"command":"/usr/bin/true"},"fails":{"command":"/usr/bin/true"}}`)
+	replacement, changed, err := manager.PreviewReplacement(preview.Name, other, FormatClaude)
+	if err != nil || !changed || replacement.IconPNG != "" {
+		t.Fatalf("replacement should remove the icon: %v", err)
+	}
+	reg.failOn = "reaper/fails"
+	if _, err = manager.UpdateFromSource(preview.Name, other, FormatClaude, accept(replacement)); err == nil {
+		t.Fatal("expected registration failure")
+	}
+	check(candidate.IconPNG)
+	reg.failOn = ""
+	if _, err = manager.UpdateFromSource(preview.Name, other, FormatClaude, accept(replacement)); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	if err = manager.Uninstall(preview.Name); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := manager.List(); err != nil || len(list) != 0 {
+		t.Fatalf("uninstall: %v", err)
+	}
+}
+
+func TestLegacyPluginGainingIconNeedsReview(t *testing.T) {
+	root := makeClaudeBundle(t)
+	m := NewManager(&fakeRegistrar{}, t.TempDir(), "")
+	legacy, err := m.Install(root, "", func(TrustReport) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.ComponentFingerprint = ""
+	if err := m.store.Put(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if _, changed, err := m.UpdatePreview(legacy.Name); err != nil || changed {
+		t.Fatalf("unchanged legacy record: changed=%v err=%v", changed, err)
+	}
+	writeFile(t, filepath.Join(root, "icon.png"), testIcon(t, 256, 42))
+	if r, changed, err := m.UpdatePreview(legacy.Name); err != nil || !changed || r.IconPNG == "" {
+		t.Fatalf("legacy icon update skipped review: changed=%v err=%v", changed, err)
+	}
+}
+
 func TestPluginIconOnlyUsesSelectedPackage(t *testing.T) {
 	root := t.TempDir()
 	valid := testIcon(t, 256, 100)
@@ -94,8 +184,10 @@ func TestPluginIconOnlyUsesSelectedPackage(t *testing.T) {
 	if err != nil || r.Author != "DJ" || r.IconPNG == "" || r.IconPNG != readPackageIcon(root, "assets/note.png").png || r.IconPNG == readPackageIcon(root, "").png {
 		t.Fatalf("explicit local logo did not take precedence: %v", err)
 	}
-	writeFile(t, manifest, `{"name":"album","interface":{"logo":42}}`)
-	if _, err := m.Preview(root, FormatCodex); err != nil {
-		t.Fatalf("bad optional logo blocked preview: %v", err)
+	for _, bad := range []string{`42`, `null`, `""`, `"https://example.org/icon.png"`} {
+		writeFile(t, manifest, `{"name":"album","interface":{"logo":`+bad+`}}`)
+		if r, err := m.Preview(root, FormatCodex); err != nil || r.IconPNG != "" {
+			t.Errorf("bad optional logo %s should show the fallback: %v", bad, err)
+		}
 	}
 }

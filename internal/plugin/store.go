@@ -16,6 +16,7 @@ type InstalledPlugin struct {
 	Name        string       `json:"name"`
 	Version     string       `json:"version,omitempty"`
 	Description string       `json:"description,omitempty"`
+	IconPNG     string       `json:"icon_png,omitempty"` // reviewed thumbnail; never reread a mutable source on List
 	Source      string       `json:"source"`
 	Format      SourceFormat `json:"format"`
 	InstallDir  string       `json:"install_dir"`

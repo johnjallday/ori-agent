@@ -50,6 +50,7 @@ var setupPreviews = map[string]setupPreview{
 		digests: map[string]string{
 			"0.14.0": "145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2",
 			"0.14.1": "96c8a9e2b89df058071f6af94091c8dc952627a5ad61099edcd3967404be035a",
+			"0.14.2": "7c00e14de41e12b9685cb213d69f8745d34fe0fa7350a4f02785579f1219e7a4",
 		},
 	},
 }

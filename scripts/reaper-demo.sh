@@ -511,6 +511,14 @@ start_server() {
 }
 
 : >"$server_log"
+if [[ "$mode" == test && "$test_suite" == legacy && -n "$install_order" ]]; then
+	# The paired creator, like music-home-demo's, needs model metadata to
+	# fill a role. This suite makes no inference requests.
+	if [[ "$port" == 8944 ]] || lsof -nP -t -iTCP:8944 -sTCP:LISTEN >/dev/null 2>&1; then
+		fail "model fixture port 8944 is occupied; refusing to contact it"
+	fi
+	export LM_STUDIO_BASE_URL=http://127.0.0.1:8944/v1 LM_STUDIO_MODEL=ori-synthetic-model
+fi
 if [[ -n "$model_port" ]]; then
 	# The spec opts into this loopback fixture only for an explicit model turn.
 	export LM_STUDIO_BASE_URL="http://127.0.0.1:$model_port/v1"

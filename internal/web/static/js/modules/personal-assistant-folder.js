@@ -2986,6 +2986,7 @@ const pluginSetupWizard = createPluginSetupWizard({
   readRows: pluginSetupRows,
   blocked: () => state.busy || conversationReviewLoading(),
   trust: {
+    icon: report => window.PluginLifecycle?.icon?.(report),
     render: (report, options) => window.PluginLifecycle?.renderTrustReport?.(report, options),
     summary: report => {
       const lifecycle = window.PluginLifecycle;

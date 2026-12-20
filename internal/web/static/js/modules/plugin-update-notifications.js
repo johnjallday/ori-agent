@@ -65,8 +65,8 @@
     }
     if (update.componentsChanged) {
       return {
-        label: 'Update available · components changed',
-        detail: 'The plugin’s trusted component footprint changed.'
+        label: 'Update available · review changes',
+        detail: 'The plugin package changed. Review its contents and access before updating.'
       };
     }
     return {

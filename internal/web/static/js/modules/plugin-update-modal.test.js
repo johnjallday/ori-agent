@@ -106,6 +106,58 @@ test('cached status redraws cannot erase a failed plugin-list refresh', async ()
   }
 });
 
+test('installed redraws use the listed snapshot, never a new preview or catalog URL', async () => {
+  const list = element();
+  const rows = [element(), element()];
+  rows.forEach(row => {
+    row.prepend = child => {
+      row.icon = child;
+    };
+  });
+  list.querySelectorAll = selector => (selector === '.plugin-identity' ? rows : []);
+  const plugins = [
+    { name: 'a', icon_png: 'installed' },
+    { name: 'b', logo: 'https://example.net/icon.png' }
+  ];
+  const requests = [];
+  const sandbox = vm.createContext({
+    document: { addEventListener() {}, getElementById: id => (id === 'pluginList' ? list : null) },
+    window: {
+      PluginLifecycle: {
+        request: async (method, url) => {
+          requests.push([method, url]);
+          return { ok: true, data: { plugins } };
+        },
+        icon: record => record?.icon_png || 'glyph',
+        capitalize: String,
+        LIFECYCLE_LABELS: { DISABLED: 'disabled' }
+      },
+      PluginUpdateNotifications: {
+        escapeHTML: String,
+        pluginNotice: () => null,
+        createController: () => ({})
+      }
+    }
+  });
+  vm.runInContext(PLUGINS_PAGE_SOURCE, sandbox);
+  await sandbox.window.loadPlugins();
+  assert.equal((list.innerHTML.match(/plugin-identity/g) || []).length, 2);
+  assert.deepEqual(
+    rows.map(row => row.icon),
+    ['installed', 'glyph']
+  );
+  delete plugins[0].icon_png;
+  await sandbox.window.loadPlugins();
+  assert.deepEqual(
+    rows.map(row => row.icon),
+    ['glyph', 'glyph']
+  );
+  assert.deepEqual(requests, [
+    ['GET', '/api/plugins'],
+    ['GET', '/api/plugins']
+  ]);
+});
+
 // Plugin dashboards PRD 35-38: the plugin's row lists each key with the host
 // it is sent to and whether it is saved, offers Ori's own key actions, and
 // has the request record. Nothing in it is a key.

@@ -336,6 +336,10 @@ test('the plugin step shows its permissions before the press; a failed press ret
   const report = { Name: 'music-project-management', Version: '0.16.0' };
   doc.defaultView = {
     PluginLifecycle: {
+      icon(value) {
+        assert.deepEqual(value, report);
+        return doc.createElement('svg');
+      },
       renderTrustReport(value) {
         assert.deepEqual(value, report);
         return doc.createElement('aside');
@@ -355,6 +359,7 @@ test('the plugin step shows its permissions before the press; a failed press ret
               source: 'https://github.com/johnjallday/music#sha=reviewed',
               plan: {
                 ...basePlan().plan,
+                plugin: { name: 'Music Project Management', step: 'install', version: '0.16.0' },
                 steps: [
                   { kind: 'plugin', title: 'Install Music Project Management', chip: '0.16.0' },
                   ...basePlan().plan.steps
@@ -373,6 +378,9 @@ test('the plugin step shows its permissions before the press; a failed press ret
   await flush();
   // The trust report is in view (not folded behind About this plugin).
   assert.ok(card.querySelector('aside'));
+  const heading = card.querySelector('.music-setup-tools__title');
+  assert.ok(heading.querySelector('svg'));
+  assert.equal(text(heading, 'span'), 'Music Project Management');
   // The plugin's facts are chips, with one About this plugin section.
   const facts = card.all().find(n => n.dataset?.pluginFacts === 'true');
   assert.deepEqual(
@@ -432,6 +440,10 @@ test('the tools step shows what its own install review shows, in view before the
   doc.defaultView = {
     PluginLifecycle: {
       reviewedFingerprint: value => value.trust.Fingerprint,
+      icon(value) {
+        assert.deepEqual(value, toolsDisclosure.trust);
+        return doc.createElement('img');
+      },
       renderTrustReport(value, options) {
         shown.push([value, options]);
         return doc.createElement('aside');
@@ -460,6 +472,7 @@ test('the tools step shows what its own install review shows, in view before the
   );
   const section = card.all().find(n => n.dataset?.baseSetupTools === 'install');
   assert.ok(section, 'the tools section is drawn');
+  assert.ok(section.querySelector('.music-setup-tools__title').querySelector('img'));
   // The full trust report, in view: it runs on this computer. (The card may
   // draw the plan again once faces load; each drawing shows the same report.)
   assert.ok(shown.length >= 1);
@@ -7587,6 +7600,12 @@ function pluginReview({
     trust: { Name: 'reaper-plugin', Version: tools, Fingerprint: 'tools', ...trust }
   };
   const lifecycle = {
+    icon: report => {
+      const slot = doc.createElement('span');
+      slot.className = 'plugin-identity-icon';
+      slot.dataset.report = report?.Fingerprint || 'fallback';
+      return slot;
+    },
     reviewedFingerprint: ({ trust }) => trust.Fingerprint,
     trustModel: report => ({
       name: report.Name,
@@ -7655,6 +7674,24 @@ test('the last step counts new installs and shows the one Ori requirement for bo
   );
 });
 
+test('the compact rows use each reviewed package for its own icon, independent of access warnings', () => {
+  const releases = { music: '0.16.1', tools: '0.14.2' };
+  const { copy, rows } = pluginReview(releases);
+  const artwork = row => row.querySelector('summary').querySelector('.plugin-identity-icon');
+  assert.deepEqual(
+    rows.map(row => artwork(row).dataset.report),
+    ['music', 'tools']
+  );
+  assert.deepEqual(
+    rows.map(row => row.open),
+    [false, false]
+  );
+  assert.equal(text(copy, '.music-setup-compatible'), 'Requires Ori Agent 0.0.145 or later');
+  const warned = pluginReview({ ...releases, trust: { Warnings: ['Review access'] } });
+  assert.equal(warned.rows[1].open, true);
+  assert.equal(artwork(warned.rows[1]).dataset.report, 'tools');
+});
+
 test('a tools-only retry still accounts for the enabled Music release', () => {
   const { copy, rows } = pluginReview({ music: '0.16.0', musicStep: 'none' });
   assert.equal(rows.length, 1);
@@ -7674,6 +7711,9 @@ test('a partial or mismatched review never guesses an Ori version', () => {
     const { copy, rows } = pluginReview(input);
     assert.equal(copy.querySelector('.music-setup-compatible'), null);
     assert.equal(rows[1].open, true);
+    if (input.trust) {
+      assert.equal(rows[1].querySelector('.plugin-identity-icon').dataset.report, 'fallback');
+    }
   }
 });
 

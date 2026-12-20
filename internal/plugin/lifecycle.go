@@ -220,6 +220,7 @@ func (m *Manager) installDescriptor(d PluginDescriptor, source string, confirm C
 		Name:                 d.Name,
 		Version:              d.Version,
 		Description:          d.Description,
+		IconPNG:              d.icon.png,
 		Source:               source,
 		Format:               d.SourceFormat,
 		InstallDir:           d.InstallDir,
@@ -512,8 +513,9 @@ func (m *Manager) resolveUpdatePreview(existing InstalledPlugin) (updatePreviewR
 	}, nil
 }
 
-// Update reinstalls a plugin from its recorded source (re-pulling git sources),
-// re-running the trust prompt when the registered component set changed.
+// Update reinstalls a plugin from its recorded source (re-pulling git sources).
+// Always check a supplied confirmation: a pending change may have reverted to
+// the installed fingerprint since preview. The UI prompts on changed previews.
 func (m *Manager) Update(name string, confirm ConfirmFunc) (InstalledPlugin, error) {
 	m.operationMu.Lock()
 	defer m.operationMu.Unlock()
@@ -576,7 +578,7 @@ func (m *Manager) Update(name string, confirm ConfirmFunc) (InstalledPlugin, err
 		restoreSurface()
 		return InstalledPlugin{}, err
 	}
-	if (existing.ComponentFingerprint != componentFingerprint || componentsChanged(existing, d)) && confirm != nil && !confirm(BuildTrustReport(d)) {
+	if confirm != nil && !confirm(BuildTrustReport(d)) {
 		restoreSurface()
 		return InstalledPlugin{}, ErrInstallDeclined
 	}
@@ -616,6 +618,7 @@ func (m *Manager) Update(name string, confirm ConfirmFunc) (InstalledPlugin, err
 		Name:                 d.Name,
 		Version:              d.Version,
 		Description:          d.Description,
+		IconPNG:              d.icon.png,
 		Source:               existing.Source,
 		Format:               d.SourceFormat,
 		InstallDir:           d.InstallDir,
@@ -746,7 +749,8 @@ func (m *Manager) UpdateFromSource(name, source string, prefer SourceFormat, con
 	}
 	updated := InstalledPlugin{
 		Name: candidate.Name, Version: candidate.Version, Description: candidate.Description,
-		Source: source, Format: candidate.SourceFormat, InstallDir: candidate.InstallDir,
+		IconPNG: candidate.icon.png,
+		Source:  source, Format: candidate.SourceFormat, InstallDir: candidate.InstallDir,
 		MCPServers: registered.MCPServers, Skills: registered.Skills,
 		SkillPaths:        skillPathsOf(candidate),
 		WorkspaceSurfaces: candidate.WorkspaceSurfaces, ResolvedArtifacts: resolvedArtifacts,
@@ -927,17 +931,16 @@ func (m *Manager) reload(existing InstalledPlugin) (PluginDescriptor, error) {
 	return Normalize(mfst, existing.Source)
 }
 
-// componentsChanged reports whether the descriptor's registered component set
-// differs from what the plugin previously registered.
+// componentsChanged reports whether the reviewed footprint changed, including
+// the package icon shown on confirmation.
 func componentsChanged(existing InstalledPlugin, d PluginDescriptor) bool {
 	fingerprint := trustedComponentFingerprint(d)
 	if existing.ComponentFingerprint != "" {
 		return fingerprint == "" || existing.ComponentFingerprint != fingerprint
 	}
-	// Records written before trusted footprint fingerprints existed retain the
-	// old MCP/skill comparison. Any newly contributed Surface is a changed
-	// executable footprint and therefore always requires preview/confirmation.
-	if d.WorkspaceSurfaces != nil {
+	// Records predating fingerprints retain the old MCP/skill comparison.
+	// A new Surface or a change to the icon still needs a review.
+	if d.WorkspaceSurfaces != nil || existing.IconPNG != d.icon.png {
 		return true
 	}
 	servers := make([]string, 0, len(d.MCPServers))

@@ -4039,19 +4039,9 @@ a.quest-title:focus-visible {
 .music-plugin-row > summary::-webkit-details-marker {
   display: none;
 }
-.music-plugin-row > summary > i:first-child {
-  display: grid;
-  place-items: center;
+.music-plugin-row > summary > .plugin-identity-icon {
   width: 2rem;
   height: 2rem;
-  border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--success-text) 11%, transparent);
-  color: var(--success-text);
-  font-size: 1.1rem;
-}
-.music-plugin-row > summary > .bi-soundwave:first-child {
-  background: color-mix(in srgb, var(--hc-amber, var(--cozy-ink)) 11%, transparent);
-  color: var(--hc-amber, var(--cozy-ink));
 }
 .music-plugin-row > summary > .bi-chevron-down {
   color: var(--cozy-ink-dim);

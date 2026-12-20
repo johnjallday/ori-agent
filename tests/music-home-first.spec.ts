@@ -184,7 +184,10 @@ test('review the same workspace, then set up one song or the eligible songs toge
       .locator('[data-step="plugin"] .music-setup-chip, [data-step="tools"] .music-setup-chip')
       .allTextContents();
     expect(versions).toHaveLength(2);
-    if (versions[0] === '0.16.0' && ['0.14.0', '0.14.1'].includes(versions[1])) {
+    if (
+      ['0.16.0', '0.16.1'].includes(versions[0]) &&
+      ['0.14.0', '0.14.1', '0.14.2'].includes(versions[1])
+    ) {
       for (const row of await reviews.all()) {
         const warning = row.locator('.plugin-trust-warning');
         if (await warning.count()) await expect(warning.first()).toBeVisible();
@@ -193,6 +196,16 @@ test('review the same workspace, then set up one song or the eligible songs toge
       await expect(card.locator('.music-setup-compatible')).toHaveText(
         'Requires Ori Agent 0.0.145 or later'
       );
+    }
+    for (const [index, review] of (await reviews.all()).entries()) {
+      const icon = review.locator('summary > .plugin-identity-icon');
+      await expect(icon).toHaveAttribute('aria-hidden', 'true');
+      if (versions[index] === ['0.16.1', '0.14.2'][index]) {
+        await expect(icon.locator('img')).toHaveAttribute('alt', '');
+        await expect(icon.locator('img')).toHaveJSProperty('naturalWidth', 64);
+      } else if (['0.16.0', '0.14.0', '0.14.1'].includes(versions[index])) {
+        await expect(icon.locator('svg')).toBeVisible();
+      }
     }
     await expect(card.locator('[data-step="plugin"]')).toBeHidden();
     await card.screenshot({ path: join(evidence, 'review-plugin-summary.png') });
@@ -228,7 +241,12 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await reviewPlugins.click();
   // Bind the install to this final review, since declining discarded the first one.
   let reviewedMusic: { version: string; source: string } | undefined;
+  let reviewedIcons: string[] = [];
   if (testDownload) {
+    reviewedIcons = await card
+      .locator('.music-plugin-row > summary > .plugin-identity-icon')
+      .evaluateAll(slots => slots.map(slot => slot.querySelector('img')?.src || ''));
+    expect(reviewedIcons).toHaveLength(2);
     await card.getByText('All setup steps', { exact: true }).click();
     const version = await card.locator('[data-step="plugin"] .music-setup-chip').innerText();
     const revision = card.getByText(
@@ -278,6 +296,10 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect(installedMusic.enabled).toBe(true);
   if (reviewedMusic) {
     expect(installedMusic).toMatchObject(reviewedMusic);
+    const installed = [installedMusic, await plugin('reaper-plugin')];
+    expect(installed.map(p => (p.icon_png ? `data:image/png;base64,${p.icon_png}` : ''))).toEqual(
+      reviewedIcons
+    );
     const studio = await get(`${program}/profile`);
     expect(studio.profile).toBeNull();
     expect(studio.templates.consented ?? false).toBe(false);

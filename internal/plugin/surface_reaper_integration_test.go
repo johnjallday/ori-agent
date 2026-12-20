@@ -46,8 +46,9 @@ func TestLocalReaperPluginProjectEntryContribution(t *testing.T) {
 			strings.Contains(template.Instructions, "file_fallback_for") || !strings.Contains(strings.ToLower(template.Instructions), "never edit the .rpp file") {
 			t.Fatalf("task template authority = %+v", template)
 		}
-		if template.ID == "apply" && !strings.Contains(template.Instructions, "workspace_notes") {
-			t.Fatalf("apply task does not require the host note tool")
+		// workspace_notes only lists and reads. The report needs the host writer.
+		if template.ID == "apply" && !strings.Contains(template.Instructions, "workspace_save_note") {
+			t.Fatalf("apply task does not require the host workspace_save_note tool")
 		}
 	}
 }

@@ -899,6 +899,8 @@ export class HomePackageUpgradeDialog {
     this.parts.confirm?.remove();
     this.review = review;
     heading.textContent = `Update ${text(review?.plugin_id)} to ${text(review?.to_version)}?`;
+    const icon = globalThis.PluginLifecycle?.icon?.(review);
+    if (icon) heading.prepend(icon, ' ');
     status.textContent = providerUpgradeSummary(review);
     body.replaceChildren(renderUpgradeReview(review, this.document));
     const confirm = element(this.document, 'button', {
