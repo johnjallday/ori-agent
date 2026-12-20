@@ -3,62 +3,14 @@
 import { sinceThen } from './downloads-card.js';
 import { cancelOnEscape, offerInboxModel } from './downloads-chat-setup.js';
 import { addressIn, editDraft } from './downloads-draft.js';
+import { usual } from './downloads-intent.js';
 import { details, showPreview } from './downloads-list.js';
-
-// "Please could you …": what comes before the verb that says what to do.
-const opening =
-  /^(?:(?:hey|hi|ok|okay|so|then|also|now|just|please|pls|kindly|ori|first|next|finally)\b[\s,:-]*|(?:can|could|would|will) (?:you|we|i)\s+|(?:i|we)(?:['’]d| would) like (?:you )?to\s+|(?:i|we) (?:want|need)(?: you)? to\s+|help me(?: to)?\s+|let['’]?s\s+|go ahead and\s+)+/;
-const kinds = [
-  [
-    'draft',
-    /^(?:write|draft|compose|prepare|create|make|start|send)\b.*\b(?:e-?mail|message|letter|reply|response)\b/
-  ],
-  [
-    'ticket',
-    /^(?:(?:create|make|add|open|file|log|raise|start|set up|write|draft|turn)\b.*\b(?:ticket|to-?do|reminder|task|follow-?up)\b|ticket\b|remind\b|follow up\b)/
-  ],
-  [
-    'summary',
-    /^(?:summari[sz]e|sum up|recap|condense|tl;?dr|(?:a )?(?:short |quick |brief )?summary)\b|^(?:give|write|make|draft|prepare|show|create)\b.*\b(?:summary|overview|recap)\b/
-  ],
-  [
-    'organize',
-    /^(?:organi[sz]e|move|sort|tidy|archive|store|place|trash|delete|put(?! together)|file (?:this|it|the|away|under|in)|save (?:this|it|the \w+) (?:to|in|into|under)|(?:send|throw) .*\b(?:trash|bin|folder|archive))\b/
-  ],
-  [
-    'draft',
-    /^(?:e-?mail(?! address)|mail|reply|respond|forward|compose|draft|send|write (?:back|to)|message(?! me)|notify|ask (?!me\b|yourself\b)|tell (?!me\b|us\b)|let (?!me\b|us\b).+ know)\b/
-  ]
-];
-const first = ['draft', 'ticket', 'organize', 'summary'];
-
-/**
- * Which of the card's actions a typed request means, by the verbs its parts
- * begin with. "What did the email say?" begins with none of them: anything
- * that fits no button is a question about the file.
- */
-export function sortRequest(text) {
-  const parts = text
-    .toLowerCase()
-    .split(/[.,;:!?]+(?=\s|$)|\n+|\s+(?:and|then|&)\s+/)
-    .map(part => part.trim().replace(opening, ''));
-  const found = new Set(parts.map(part => kinds.find(([, verb]) => verb.test(part))?.[0]));
-  return first.find(kind => found.has(kind)) || 'question';
-}
 
 const titles = {
   draft: 'Draft an email',
   summary: 'Summarize',
   question: 'Ask about this file'
 };
-// What a button asks for when the person typed nothing that fits it.
-const usual = { draft: 'Draft an email about this file.', summary: 'Summarize this file.' };
-
-/** The words that go with a pressed button: the typed ones, unless they plainly ask for another. */
-export function requestFor(intent, text) {
-  const said = text.trim();
-  return said && ['question', intent].includes(sortRequest(said)) ? said : usual[intent];
-}
 
 /** Why the person is asked again: what is different from the review they saw. */
 export function sinceReview(before, now, file = '') {
@@ -120,7 +72,7 @@ export function requestBox({ node, lead, text, typed, go }) {
 /**
  * One request about one file, from the step that asks to its answer. `find`
  * lists Downloads again and finds the file in it; `back` is its card, which
- * still holds the request.
+ * still holds the request, and `finished` tells it what that request became.
  */
 export function fileRequests({
   base,
@@ -133,6 +85,7 @@ export function fileRequests({
   request,
   find,
   back,
+  finished,
   onStaff,
   ticket
 }) {
@@ -213,6 +166,12 @@ export function fileRequests({
       ? error.message
       : `Ori stopped answering. ${lead} may have received this request. Ori won’t send it again by itself.`;
 
+  // What a draft uses in place of the file, and that it is a part of it only.
+  const given = source =>
+    source ? { summary: source.text, ...(source.partial ? { partial: true } : {}) } : {};
+  const lookAgain = error =>
+    (error.status === 409 && error.code !== 'permission_used') || error.status === 403;
+
   const cancelled = lead =>
     `Cancelled. ${lead} may already have received this request. Ori won’t send it again by itself.`;
 
@@ -229,14 +188,16 @@ export function fileRequests({
     const home = source?.home || back;
     const screen = open(titles[intent], () => home(sending ? cancelled(lead) : ''), source?.word);
     const { panel, status, footer, current } = screen;
-    const asked = row;
-    const again = (extra = {}) => step({ row: asked, intent, said, source, ...extra });
+    const last = row;
+    const again = (extra = {}) => step({ row, intent, said, source, ...extra });
     const cancel = button('Cancel', () => screen.leave());
     footer.append(cancel);
     status.textContent = 'Checking the file…';
-    const found = await find(asked, current);
+    const found = await find(last, current);
     if (!current()) return;
-    const since = found ? sinceThen(found, asked.label) : '';
+    const since = found ? sinceThen(found, last.label) : '';
+    // The server asks nothing about a folder that can no longer be changed.
+    if (found?.readOnly) return home('Nothing was sent. Downloads is read-only now.');
     // The card says what became of a file that is not here to ask about, and
     // a summary is kept on screen when it no longer describes the file.
     if (!found?.row?.meta.chatSelection)
@@ -272,7 +233,7 @@ export function fileRequests({
       item: itemOf(row),
       task: drafting ? 'draft' : 'answer',
       request: said,
-      ...(source ? { summary: source.text } : {})
+      ...given(source)
     });
     let review;
     try {
@@ -318,6 +279,7 @@ export function fileRequests({
         node('div', source.text, 'dm-answer dm-shared'),
         hint(
           `Only this ${source.word}, for this request`,
+          source.partial && `The ${source.word} covers only part of this file.`,
           `Draft from ${source.word} sends your request, the ${source.word} above and ${facts} to ${to}. The file isn’t read again.`
         )
       );
@@ -365,7 +327,7 @@ export function fileRequests({
     // Another agent, or none, while the person was deciding.
     onStaff(next => {
       if (sending) return;
-      if (next === null) back('No agent helps with Downloads now. Nothing was sent.');
+      if (next === null) home('No agent helps with Downloads now. Nothing was sent.');
       else if (next && next.lead !== lead) again({ before: review });
     });
 
@@ -377,15 +339,18 @@ export function fileRequests({
         const body = { ...asks(), id: review.id, token, read };
         const result = await send(screen, body, 'Checking the file…');
         if (!current()) return;
+        if (!source) finished(row, intent, said);
         if (drafting) drafted({ row, said, result, source, read });
         else answered({ row, intent, said, result });
       } catch (error) {
         if (!current()) return;
         sending = false;
-        if (error.status === 409 || error.status === 403) return again({ before: review });
+        if (lookAgain(error)) return again({ before: review });
         // Reading gave nothing. Not reading is the person's to choose.
         if (error.status === 422 && drafting) return again({ unread: error.message });
-        // The permission is spent, so trying again asks again.
+        // The permission is spent, so trying again asks again. The request may
+        // have been sent: no later change of agent says that it was not.
+        onStaff(null);
         const nothing = error.status === 422;
         title.textContent = nothing
           ? `${lead} couldn’t read this file`
@@ -395,6 +360,8 @@ export function fileRequests({
         const why = node('p', problem(error, lead), 'dm-problem');
         why.setAttribute('role', 'alert');
         terms.replaceChildren(why);
+        const receipt = read && !nothing && error.files?.[0]?.status;
+        if (receipt) terms.append(node('p', `This file: ${receipt}.`, 'dm-note'));
         footer.replaceChildren(
           button(`Back to ${source?.word || 'file'}`, () => screen.leave()),
           ...(nothing ? [] : [button('Ask again', () => again(), 'dm-primary')])
@@ -440,13 +407,14 @@ export function fileRequests({
       !newer &&
       row.meta.ticket &&
       button('Create ticket', async () => {
+        screen.footer.inert = true; // no draft is asked for meanwhile
         const found = await find(row, current);
         if (!current()) return;
         const since = found ? sinceThen(found, row.label) : 'Downloads is unavailable.';
         if (!found?.row) return again({ note: since });
         if (found.changed || found.replaced) return again({ note: since, newer: found.row });
         ticket(found.row, {
-          details: result.answer,
+          details: [result.answer, result.partial && readPart(result)].filter(Boolean).join('\n\n'),
           back: () => again(),
           from: `← Back to ${word}`
         });
@@ -467,7 +435,7 @@ export function fileRequests({
     // Asked first, when the agent or the model is not the one named here, or
     // after the five minutes a permission lasts.
     const home = (said = '', now) => again({ spent: true, note: said, newer: now });
-    const source = { word, text: result.answer, home };
+    const source = { word, text: result.answer, partial: result.partial, home };
     const first = before =>
       step({ row, intent: 'draft', said: result.draft_from.request, before, source });
     const draft = button(
@@ -478,13 +446,13 @@ export function fileRequests({
         sending = true;
         const { id, token, request: words } = result.draft_from;
         try {
-          const body = { item: itemOf(row), task: 'draft', request: words, summary: result.answer };
+          const body = { item: itemOf(row), task: 'draft', request: words, ...given(source) };
           const made = await send(screen, { ...body, id, token }, 'Checking the file…');
           if (current()) drafted({ row, said: words, result: made, source });
         } catch (error) {
           if (!current()) return;
           sending = false;
-          if (error.status === 409 || error.status === 403) return first(result);
+          if (lookAgain(error)) return first(result);
           home(problem(error, result.lead));
         }
       },
@@ -500,7 +468,11 @@ export function fileRequests({
     panel.append(
       fileLine(row, current),
       source
-        ? hint(`Drafted from the ${source.word}`, 'The file was not read again.')
+        ? hint(
+            `Drafted from the ${source.word}`,
+            source.partial && `The ${source.word} covers only part of this file.`,
+            'The file was not read again.'
+          )
         : read
           ? hint(
               'Drafted from the file',

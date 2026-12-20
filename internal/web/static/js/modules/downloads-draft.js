@@ -2,13 +2,22 @@
 // looks for no mailbox and keeps no copy, so leaving it asks first.
 
 const address = /[\p{L}\p{N}][\p{L}\p{N}._%+-]*@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+// What stands before an address to write to: "email …", "send it to Sarah <…".
+// "The bill from …" and "not …" name somebody else.
+const toward =
+  /(?:^|\b(?:to|e-?mail|mail|send|forward|ask|tell|notify|remind|message|write|reply|cc|recipient|let)\b(?:(?!\b(?:from|not|by|of|about|except|without|pay|paid|is|was)\b)[^.;!?\n]){0,60})[\s<("'“:]*$/i;
 
 /**
- * The one address the person typed. Several are theirs to choose from, and a
- * name is not an address.
+ * The one address the person asked to write to, as they typed it. A name is no
+ * address, another role in the sentence is no recipient, and several are theirs
+ * to choose from. When in doubt it stays empty.
  */
 export function addressIn(text) {
-  const found = new Map((text.match(address) || []).map(one => [one.toLowerCase(), one]));
+  const found = new Map();
+  for (const { 0: one, index } of text.matchAll(address)) {
+    const before = text.slice(0, index).replace(address, 'them');
+    if (toward.test(before)) found.set(one.toLowerCase(), one);
+  }
   return found.size === 1 ? [...found.values()][0] : '';
 }
 

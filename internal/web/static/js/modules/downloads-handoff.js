@@ -164,6 +164,17 @@ export function downloadActions({
             search: new URLSearchParams({ ticket: ticket.id })
           });
           receipt.panel.append(link);
+          // One ticket for each file in a workspace: an earlier one is kept as
+          // it is. Give back what was written for it just now.
+          if (submitted.description && submitted.description !== (ticket.description || '').trim())
+            receipt.panel.append(
+              node(
+                'p',
+                'This file already had this ticket, so your details were not saved. Copy what you need into it:',
+                'dm-note'
+              ),
+              node('div', submitted.description, 'dm-answer dm-shared')
+            );
         } catch (error) {
           if (!current()) return;
           // The review outlived its listing while the person was writing. It

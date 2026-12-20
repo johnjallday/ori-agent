@@ -8,13 +8,27 @@ test('only one address the person typed is a recipient, never a name or a choice
     addressIn('Send it to <Sarah.Lee+pay@mail.example.co.uk>'),
     'Sarah.Lee+pay@mail.example.co.uk'
   );
-  assert.equal(addressIn('sarah@example.com, and again SARAH@example.com'), 'SARAH@example.com');
+  for (const text of [
+    'sarah@example.com, please approve',
+    'sarah@example.com: ask for approval',
+    'Read it and email Sarah at sarah@example.com',
+    'forward this to my accountant, sarah@example.com',
+    'Email Sarah (sarah@example.com) the total',
+    'email sarah@example.com the bill from billing@example.org',
+    'Reply to sarah@example.com, then write to sarah@example.com again'
+  ])
+    assert.equal(addressIn(text), 'sarah@example.com', text);
   for (const text of [
     '',
     'email Sarah for payment approval',
     'ask sarah@ or @sarah',
-    'sarah@localhost',
-    'email sarah@example.com the bill from billing@example.org'
+    'email sarah@localhost',
+    'email sarah@example.com and bob@example.com',
+    // An address the person named for another reason.
+    'Email Sarah for approval of the bill from billing@northstar.example',
+    'Email Sarah, not bob@old.example',
+    'Ask whether to pay billing@northstar.example',
+    'Tell Sarah about the invoice sent by billing@northstar.example'
   ])
     assert.equal(addressIn(text), '', text);
 });

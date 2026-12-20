@@ -42,6 +42,27 @@ func (f *downloadRequestFixture) ask(t *testing.T, req downloadRequestBody, want
 	return reply
 }
 
+type downloadStreamEnd struct {
+	Status  int
+	Message string
+	Files   []inboxEvidence
+}
+
+// stream asks as the page does and returns the stream's last record.
+func (f *downloadRequestFixture) stream(t *testing.T, req downloadRequestBody) downloadStreamEnd {
+	t.Helper()
+	out, _ := proposalCall(t, f.linkedOpenFixture, func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Accept", "application/x-ndjson")
+		f.h.DownloadRequest(w, r)
+	}, "", req)
+	lines := strings.Split(strings.TrimSpace(out.Body.String()), "\n")
+	var end downloadStreamEnd
+	if len(lines) < 2 || strings.Contains(out.Body.String(), "PRIVATE") || json.Unmarshal([]byte(lines[len(lines)-1]), &end) != nil {
+		t.Fatalf("not a progress stream: %s", out.Body)
+	}
+	return end
+}
+
 func (f *downloadRequestFixture) sent() int { return len(f.calls) + len(f.drafts) }
 
 func (r downloadRequestReply) allow(req downloadRequestBody) downloadRequestBody {
@@ -300,6 +321,46 @@ func TestDownloadRequestReportsAPartialRead(t *testing.T) {
 	if !done.Partial || !strings.HasPrefix(done.File.Status, "Read · truncated") {
 		t.Fatalf("a shortened read was not reported: %+v", done.File)
 	}
+	// The summary of a part stays one when a draft uses it, and cannot drop it.
+	draft := downloadRequestBody{Item: req.Item, Task: downloadDraftEmail, Request: done.DraftFrom.Request, Summary: done.Answer, ID: done.DraftFrom.ID, Token: done.DraftFrom.Token}
+	f.ask(t, draft, 409)
+	draft.Partial = true
+	if got := f.ask(t, draft, 200); !got.Partial || len(f.drafts) != 1 || !strings.Contains(f.drafts[0], "covers only part of this file") {
+		t.Fatalf("the partial read was forgotten: %+v %v", got, f.drafts)
+	}
+}
+
+func TestDownloadRequestPermissionExpires(t *testing.T) {
+	f := newDownloadRequest(t)
+	ref, err := f.h.linkedFileSource(f.id, "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, id, err := openLinkedRoot(ref.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	info, err := root.Lstat("A.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A listing that ends in a moment, signed as the server signs one.
+	expires := time.Now().Add(2 * time.Second).Unix()
+	item := linkedMoveBodyItem{Path: "A.txt", Selection: f.h.signLinked(ref, id, "A.txt", "inbox-chat-file", sourceVersion(info), expires)}
+	req := downloadRequestBody{Item: item, Task: downloadDraftEmail, Request: "Email Sarah"}
+	review := f.ask(t, req, 200)
+	if review.Expires != expires {
+		t.Fatalf("a permission outlives its listing: %d, want %d", review.Expires, expires)
+	}
+	for time.Now().Unix() < expires {
+		time.Sleep(50 * time.Millisecond)
+	}
+	f.ask(t, review.allow(req), 409)
+	f.ask(t, review.withoutReading(req), 409)
+	if f.sent() != 0 {
+		t.Fatal("sent with an expired permission")
+	}
 }
 
 func TestDownloadRequestDraftsFromTheAnswerWithoutReading(t *testing.T) {
@@ -336,11 +397,18 @@ func TestDownloadRequestFailureKeepsTheReceiptAndLeaksNothing(t *testing.T) {
 	}
 	req := downloadRequestBody{Item: f.items["A.txt"], Task: downloadAnswer, Request: "Summarize"}
 	review := f.ask(t, req, 200)
-	f.ask(t, review.allow(req), 503)
-	f.ask(t, review.allow(req), 409) // a failure is never resent
+	// The page asks for progress, so the refusal is the stream's last record.
+	last := f.stream(t, review.allow(req))
+	if last.Status != 503 || len(last.Files) != 1 || last.Files[0].Status != "Read · extracted text" || last.Files[0].Text != "" {
+		t.Fatalf("a failure without what was read: %+v", last)
+	}
+	out, _ := proposalCall(t, f.linkedOpenFixture, f.h.DownloadRequest, "", review.allow(req)) // a failure is never resent
+	if out.Code != 409 || !strings.Contains(out.Body.String(), `"permission_used"`) {
+		t.Fatalf("a spent permission: %d %s", out.Code, out.Body)
+	}
 	f.reply = "I can’t write that email."
 	req.Task = downloadDraftEmail
-	out, _ := proposalCall(t, f.linkedOpenFixture, f.h.DownloadRequest, "", f.ask(t, req, 200).allow(req))
+	out, _ = proposalCall(t, f.linkedOpenFixture, f.h.DownloadRequest, "", f.ask(t, req, 200).allow(req))
 	if out.Code != 503 || !strings.Contains(out.Body.String(), "usable draft") || strings.Contains(out.Body.String(), "can’t write that") {
 		t.Fatalf("a reply that is no draft: %d %s", out.Code, out.Body)
 	}

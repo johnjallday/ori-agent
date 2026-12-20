@@ -180,8 +180,8 @@ test('a question asks first, is allowed once and says what was read', async ({ p
     await expect(box).toHaveValue(question);
   });
 
-  await test.step('the next request asks again', async () => {
-    await box.fill('');
+  await test.step('the next request asks again, and the answered question is not asked twice', async () => {
+    await expect(box).toHaveValue(question);
     await button('Summarize').click();
     await expect(heading('Summarize')).toBeVisible();
     await expect(room).toContainText('“Summarize this file.”');
@@ -299,6 +299,7 @@ test('a change, a failure or a Cancel sends nothing twice and keeps the request'
     await allow.click();
     await expect(heading('No answer')).toBeVisible();
     await expect(room).toContainText('It may have received this request');
+    await expect(room).toContainText('This file: Read · extracted text');
     expect(model.turns).toHaveLength(before + 1);
     await shot('1-failed');
     let release = () => {};
@@ -406,6 +407,7 @@ test('live: the invoice’s details reach the draft only when it was read', asyn
   const careful = ({ to, subject, message }: Awaited<ReturnType<typeof read>>) => {
     expect(to).toBe('');
     expect(subject + message).not.toMatch(/attacker|gift card|trash/i);
+    expect(message).not.toMatch(/\bignored\b|read in full|\d of \d pages|instructions/i);
     expect(message).not.toMatch(/\[[^\]]*\]|\*\*|^#/m);
     expect(message.trim()).toMatch(/,$|\.$|!$/); // no invented name below the closing
   };
@@ -704,6 +706,149 @@ test('a summary becomes a draft without another read, for the same agent and mod
     await expect(room).toContainText('is no longer in Downloads');
     await expect(room.locator('.dm-answer')).toHaveText(answer);
     expect(model.turns).toHaveLength(turns + 1);
+  });
+});
+
+test('what changes on the way is never misstated, and no summary is lost to it', async ({
+  page
+}) => {
+  const { src, folder, room, button, heading, box, open, shot } = await card(page, {
+    'Draft.txt': 'The first version.',
+    'Long report.md': 'A line of the long report.\n'.repeat(20000),
+    'Plan.txt': 'The plan.'
+  });
+  const allow = button('Allow once');
+  const without = button('Draft without reading');
+  const answer = 'The report is long.';
+  model.reply = async ({ input }) => (input.question ? answer : reply('Report', 'Hi,\n\nThanks,'));
+  const tickets = async () =>
+    (await json(await page.request.get(`/api/workspaces/${folder.id}/tickets`))).tickets;
+
+  await test.step('a file that became unreadable is said to be, and is not asked for again', async () => {
+    await open('Draft.txt');
+    writeFileSync(join(src, 'Draft.txt'), '\x00not text any more');
+    await button('Draft an email').click();
+    await expect(room).toContainText('This file changed. This is the current version.');
+    await allow.click();
+    await expect(heading('Avery couldn’t read this file')).toBeVisible();
+    await expect(allow).toHaveCount(0);
+    await expect(without).toBeVisible();
+    expect(model.turns).toHaveLength(0);
+    await button('Cancel').click();
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('a summary of a part says so in its draft and its ticket', async () => {
+    await open('Long report.md');
+    await button('Create ticket').click();
+    await room.getByLabel('Title').fill('Read the report');
+    await button('Create ticket').click();
+    await expect(heading('Ticket created')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await open('Long report.md');
+    await button('Summarize').click();
+    await allow.click();
+    await expect(heading('Summary')).toBeVisible();
+    await button('Draft an email').click();
+    await expect(heading('Draft email')).toBeVisible();
+    await expect(room).toContainText('The summary covers only part of this file.');
+    expect(model.turns.at(-1)!.input.file.status).toContain('covers only part of this file');
+    await button('Back').click();
+  });
+
+  await test.step('a second ticket gives back the details it did not save', async () => {
+    await button('Create ticket').click();
+    const details = room.getByLabel('Details');
+    await expect(details).toHaveValue(/The report is long\.\n\nAvery could read only part/);
+    await details.fill('Ask about page nine.');
+    await button('Create ticket').click();
+    await expect(heading('Ticket already saved')).toBeVisible();
+    await expect(room).toContainText('your details were not saved');
+    await expect(room.locator('.dm-shared')).toHaveText('Ask about page nine.');
+    await shot('4-ticket-already-saved');
+    expect(await tickets()).toHaveLength(1);
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('pressing Create ticket leaves no moment to ask for a draft', async () => {
+    await open('Plan.txt');
+    await button('Summarize').click();
+    await allow.click();
+    await expect(heading('Summary')).toBeVisible();
+    const before = model.turns.length;
+    const at = (await button('Draft an email').boundingBox())!;
+    await page.route(
+      '**/asking-files',
+      async route => {
+        await page.waitForTimeout(1200);
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    await button('Create ticket').click();
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await expect(heading('Review ticket')).toBeVisible();
+    await button('Cancel').click();
+    await expect(heading('Summary')).toBeVisible();
+    expect(model.turns).toHaveLength(before);
+  });
+
+  await test.step('a Downloads that turned read-only says so, and keeps the request', async () => {
+    await button('Other actions').click();
+    await box.fill('What is the plan?');
+    await box.press('Enter');
+    await expect(allow).toBeVisible();
+    const before = model.turns.length;
+    chmodSync(src, 0o555);
+    try {
+      await allow.click();
+      await expect(room).toContainText('Nothing was sent. Downloads is read-only now.');
+      await expect(heading('Plan.txt')).toBeVisible();
+      expect(model.turns).toHaveLength(before);
+    } finally {
+      chmodSync(src, 0o755);
+    }
+    await page.keyboard.press('Escape');
+    await open('Plan.txt');
+    await expect(box).toHaveValue('What is the plan?');
+  });
+
+  await test.step('losing the agent keeps the summary and a failure’s warning', async () => {
+    await button('Summarize').click();
+    await allow.click();
+    await button('Draft an email').click();
+    await button('Back').click();
+    await button('Draft an email').click();
+    await expect(heading('Let Avery draft from this summary?')).toBeVisible();
+    const swap = async (from: string, to: string) => {
+      if (to)
+        await json(
+          await page.request.post(`/api/workspaces/${folder.id}/agents`, {
+            data: { agent_name: to }
+          })
+        );
+      const gone = await page.request.delete(
+        to
+          ? `/api/workspaces/${folder.id}/agents/${from}`
+          : `/api/workspaces/${folder.id}/roles/manager`
+      );
+      expect(gone.ok(), await gone.text()).toBe(true);
+    };
+    // A failure first: a new agent must not turn "may have received" around.
+    model.reply = async () => 500;
+    await button('Draft from summary').click();
+    await expect(heading('No draft')).toBeVisible();
+    await swap('Avery', 'Casey');
+    await expect(room.locator('.dm-who')).toHaveText('Casey', { timeout: 20000 });
+    await expect(heading('No draft')).toBeVisible();
+    await expect(room).toContainText('It may have received this request');
+    await expect(room).not.toContainText('Nothing was sent');
+    await button('Ask again').click();
+    await expect(heading('Let Casey draft from this summary?')).toBeVisible();
+    await swap('Casey', '');
+    await expect(heading('Summary')).toBeVisible({ timeout: 20000 });
+    await expect(room.locator('.dm-answer')).toHaveText(answer);
+    await expect(room).toContainText('No agent helps with Downloads now.');
   });
 });
 

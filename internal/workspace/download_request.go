@@ -36,6 +36,8 @@ type downloadRequestBody struct {
 	Request string             `json:"request"`
 	// Summary is what a draft uses in place of the file.
 	Summary string `json:"summary,omitempty"`
+	// Partial says that the summary was written from a partial read.
+	Partial bool `json:"partial,omitempty"`
 	// Without an id this asks for a review: nothing is read or sent.
 	ID    string `json:"id,omitempty"`
 	Token string `json:"token,omitempty"`
@@ -47,6 +49,7 @@ type downloadRequestBody struct {
 // is offered, so a client cannot turn reading on by itself.
 type downloadPermission struct {
 	ID, Task, Request, Summary string
+	Partial                    bool
 	Read                       bool
 }
 
@@ -84,7 +87,7 @@ type downloadRequestReply struct {
 
 var (
 	errDownloadRequestChanged = refuse(http.StatusConflict, "The file, the agent or this review is no longer current. Nothing was sent.")
-	errDownloadRequestUsed    = refuse(http.StatusConflict, "This permission was already used. Nothing was sent again.")
+	errDownloadRequestUsed    = &moveRefusal{status: http.StatusConflict, code: "permission_used", message: "This permission was already used. Nothing was sent again."}
 )
 
 // usedPermissions refuses a second use. It keeps ids and times only, until the
@@ -139,7 +142,7 @@ func validDownloadRequest(req downloadRequestBody) bool {
 		return false
 	}
 	// A draft from a summary never reads the file again.
-	if req.Summary != "" && (req.Task != downloadDraftEmail || req.Read) {
+	if req.Summary != "" && (req.Task != downloadDraftEmail || req.Read) || req.Summary == "" && req.Partial {
 		return false
 	}
 	return (req.ID == "") == (req.Token == "") && (req.ID != "" || !req.Read)
@@ -172,7 +175,7 @@ func (h *HTTPHandler) downloadRequest(ctx context.Context, ref DirectoryReferenc
 		Expires: expires, Lead: lead, Provider: model.Provider, Model: model.Model,
 		AppDefault: model.AppDefault, CodexCLI: model.CodexCLI, File: file,
 	}
-	permission := downloadPermission{ID: req.ID, Task: req.Task, Request: req.Request, Summary: req.Summary, Read: req.Read}
+	permission := downloadPermission{ID: req.ID, Task: req.Task, Request: req.Request, Summary: req.Summary, Partial: req.Partial, Read: req.Read}
 
 	if req.ID == "" {
 		reply.Setup = model.Setup
@@ -204,11 +207,14 @@ func (h *HTTPHandler) downloadRequest(ctx context.Context, ref DirectoryReferenc
 		evidence := []inboxEvidence{file}
 		readInboxDocuments(ctx, ref, rootID, versions, evidence, progress)
 		file = evidence[0]
+	} else if req.Partial {
+		file.Status = "Not read again. The summary covers only part of this file"
 	}
 	payload, err := downloadPayload(req, file)
 	readable := file.Text != ""
 	file.Text = "" // the page gets a receipt, not an extraction endpoint
-	reply.File, reply.Partial = file, readable && !strings.HasPrefix(file.Status, "Read · extracted text")
+	reply.File = file
+	reply.Partial = req.Partial || readable && !strings.HasPrefix(file.Status, "Read · extracted text")
 	if err != nil {
 		return reply, refuse(http.StatusBadRequest, "This request is too long.")
 	}
@@ -257,7 +263,7 @@ func (h *HTTPHandler) downloadRequest(ctx context.Context, ref DirectoryReferenc
 		return reply, nil
 	}
 	reply.Answer = answer
-	next := downloadPermission{ID: uuid.NewString(), Task: downloadDraftEmail, Request: summaryDraftRequest, Summary: answer}
+	next := downloadPermission{ID: uuid.NewString(), Task: downloadDraftEmail, Request: summaryDraftRequest, Summary: answer, Partial: reply.Partial}
 	reply.DraftFrom = &downloadDraftGrant{ID: next.ID, Token: sign(lead, model, next), Request: next.Request}
 	return reply, nil
 }

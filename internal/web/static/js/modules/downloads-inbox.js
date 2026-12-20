@@ -10,7 +10,8 @@ import { hireDownloadsAgent } from './downloads-hire.js';
 import { renderLearned, tallyLines } from './downloads-learned.js';
 import { addReader, details, renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
-import { fileRequests, requestBox, requestFor, sortRequest } from './downloads-request.js';
+import { requestFor, sortRequest } from './downloads-intent.js';
+import { fileRequests, requestBox } from './downloads-request.js';
 import { loadLinkedPage } from './home-tree-sources.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { stationLink } from './workspace-station-link.js';
@@ -80,6 +81,7 @@ export async function downloadRequest(path, body, method = 'POST', progress, sig
     );
     error.status = streaming ? result.status : response.status;
     if (streaming) error.files = result.files;
+    error.code = result.code;
     if (result.code === 'inbox_model_required') error.modelSetup = result.details;
     throw error;
   }
@@ -133,6 +135,7 @@ export function openInbox({
   let staffed = null; // redraws what the open view says or offers about the lead
   let guard = null; // the open view's say before it is left
   const typed = new Map(); // requests still in their cards, by path
+  const done = new Map(); // what the last of them became
   const place = anchored ? 'Downloads workspace' : 'Linked Downloads';
   const unavailable =
     'Downloads unavailable. Check access on your Mac or relink the folder in Files.';
@@ -148,8 +151,10 @@ export function openInbox({
     reload: load,
     reloadIfClosed: () => refresh().catch(() => {}),
     async renew(row, current) {
-      const now = (await find(row, current))?.row;
-      return now?.meta.ticket?.key === row.meta.ticket.key ? now : null;
+      const now = await find(row, current);
+      // A file that was not listed again has only its expired proof.
+      if (!now || now.unlisted) return null;
+      return now.row?.meta.ticket?.key === row.meta.ticket.key ? now.row : null;
     },
     // A file with a ticket has been dealt with. It stays new in the Inbox.
     ticketed(row) {
@@ -433,7 +438,7 @@ export function openInbox({
     // What was typed for this file stays with it, under its new name too.
     const said = typed.get(asked.meta.path);
     if (said && found.row) typed.set(found.row.meta.path, said);
-    return found;
+    return { ...found, readOnly: page.readOnly === true };
   }
 
   // One file's card, the same from the Inbox and from the notice. Unless its
@@ -531,13 +536,14 @@ export function openInbox({
     });
     // A review opens on the file as it is now. When that is no longer the file
     // this card showed, the card says so first.
+    const readOnly = page.readOnly === true;
     async function latest(open) {
       if (acts.inert) return;
       acts.inert = true;
       const found = await find(row, current);
       if (!current()) return;
       const since = found?.row && !found.unlisted && sinceThen(found, row.label);
-      if (!found?.row || since) return void reviewed();
+      if (!found?.row || since || found.readOnly !== readOnly) return void reviewed();
       open([found.row]);
     }
     const move = place =>
@@ -555,6 +561,7 @@ export function openInbox({
       request: downloadRequest,
       find,
       back: again,
+      finished: ({ meta }, intent, said) => done.set(meta.path, { intent, said }),
       onStaff: redraw => {
         staffed = redraw;
       },
@@ -564,7 +571,10 @@ export function openInbox({
     // Neither needs the agent. The words choose the review and nothing in it.
     const own = { organize: () => void latest(reviews.organize), ticket: toTicket };
     const pressed = (label, intent) =>
-      button(label, () => ask(intent, requestFor(intent, typed.get(row.meta.path) || '')));
+      button(label, () => {
+        const { path } = row.meta;
+        ask(intent, requestFor(intent, typed.get(path) || '', done.get(path)));
+      });
     // Drawn again when the workspace gains or loses its lead.
     staffed = () => {
       const held = acts.contains(document.activeElement) && document.activeElement;
