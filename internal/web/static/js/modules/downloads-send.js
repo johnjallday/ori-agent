@@ -49,7 +49,7 @@ export async function sendsSinceThen({ base, request, store }) {
   for (const one of unfinished.read(store).filter(entry => entry.base === base)) {
     let now;
     try {
-      now = await request(`${base}/download-email/outcome`, { id: one.id });
+      now = await request(`${base}/download-email/outcome`, { id: one.id, since: one.at });
     } catch {
       continue; // Ori or Downloads is unavailable: say it next time
     }
@@ -100,7 +100,8 @@ export function emailSending({
   organize,
   store = globalThis.localStorage,
   win = globalThis.window,
-  pause = ms => new Promise(go => setTimeout(go, ms))
+  pause = ms => new Promise(go => setTimeout(go, ms)),
+  now = () => Date.now()
 }) {
   const path = name => `${base}/download-email/${name}`;
   const item = row => ({ path: row.meta.path, selection: row.meta.chatSelection });
@@ -121,8 +122,12 @@ export function emailSending({
 
   /** Who would send, or why nobody can. It asks neither Google nor a model. */
   const from = () =>
-    request(path('sender'), {}).catch(() => ({
-      unavailable: { reason: 'unknown', message: 'Ori didn’t answer, so it can’t send now.' }
+    request(path('sender'), {}).catch(error => ({
+      unavailable: {
+        reason: 'unknown',
+        // Ori's own words when it answered; that it did not, when it did not.
+        message: error.status ? error.message : 'Ori didn’t answer, so it can’t send now.'
+      }
     }));
 
   // What stopped a review or a Send, as the draft says it. Nothing was sent.
@@ -233,7 +238,8 @@ export function emailSending({
       footer.replaceChildren(progress);
       progress.focus({ preventScroll: true });
       const id = shown.review.id;
-      unfinished.add(store, { id, at: Date.now(), base });
+      const pressed = now();
+      unfinished.add(store, { id, at: pressed, base });
       const body = {
         item: item(row),
         to: shown.to,
@@ -255,7 +261,13 @@ export function emailSending({
           return;
         }
       }
-      if (!answer || answer.state === 'sending') answer = await settle(id, current);
+      if (!answer || answer.state === 'sending') {
+        progress.textContent = 'Still sending. Ori will say how it ended.';
+        // As long as Ori may still be sending it, and a little more: no
+        // other try is offered while the first can still go out.
+        const until = pressed + ((shown.send_within || 600) + 15) * 1000;
+        answer = await settle(id, pressed, until, current);
+      }
       if (!current()) return;
       if (answer) unfinished.drop(store, id);
       if (answer?.state === 'sent') return receipt(row, shown);
@@ -263,18 +275,21 @@ export function emailSending({
     }
   }
 
-  // Waits for a send this page lost sight of, for a minute at most.
-  async function settle(id, current) {
-    for (let tries = 0; tries < 40 && current(); tries++) {
+  // Waits for a send this page lost sight of, until Ori can no longer be
+  // sending it.
+  async function settle(id, pressed, until, current) {
+    let last = null;
+    while (current() && now() < until) {
       await pause(1500);
       try {
-        const now = await request(path('outcome'), { id });
-        if (now.state !== 'sending') return now;
+        last = await request(path('outcome'), { id, since: pressed });
+        // No record yet may be a Send still on its way to Ori.
+        if (last.state !== 'sending' && last.reason !== 'unrecorded') return last;
       } catch {
         // Ori is busy or gone: ask again
       }
     }
-    return null;
+    return last?.state === 'sending' ? null : last;
   }
 
   function receipt(row, shown) {

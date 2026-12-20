@@ -172,6 +172,8 @@ func TestBrokerSendNewSortsResults(t *testing.T) {
 		{notSent(ErrPermissionDenied), DeliveryNotSent, ReasonPermission},
 		{notSent(ErrExpired), DeliveryNotSent, ReasonExpired},
 		{notSent(ErrUnreachable), DeliveryNotSent, ReasonUnreachable},
+		{notSent(ErrTimeout), DeliveryNotSent, ReasonTooSlow},
+		{notSent(ErrLocalRequest), DeliveryNotSent, ReasonLocal},
 		{notSent(ErrProvider), DeliveryNotSent, ReasonRefused},
 		{ErrDeliveryUnknown, DeliveryUnknown, ""},
 		// An error that proves nothing is not known, never "not sent".

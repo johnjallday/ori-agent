@@ -24,7 +24,7 @@ type fakeHQMail struct {
 	resultErr   error
 	// What the send's context was when it started.
 	sendErr      error
-	sendDeadline bool
+	sendDeadline time.Time
 	duringSend   func() // runs inside Send before prepare
 }
 
@@ -61,7 +61,7 @@ func (m *fakeHQMail) Send(ctx context.Context, id, accountID string, prepare fun
 	}
 	m.outcomes[id] = EmailOutcome{ID: id, State: "sending"}
 	m.sendErr = ctx.Err()
-	_, m.sendDeadline = ctx.Deadline()
+	m.sendDeadline, _ = ctx.Deadline()
 	during := m.duringSend
 	m.mu.Unlock()
 	if during != nil {
@@ -533,15 +533,60 @@ func TestDownloadEmailSendOutlivesThePage(t *testing.T) {
 	if f.mail.sendErr != nil {
 		t.Fatal("the send ran on the page's cancelled request")
 	}
-	if !f.mail.sendDeadline {
-		t.Fatal("a send has no time limit")
+	if left := time.Until(f.mail.sendDeadline); left <= 0 || left > 2*time.Minute {
+		t.Fatalf("a send without a file has %v", left)
 	}
 }
 
-func TestDownloadEmailOutcomeOfAForgottenSend(t *testing.T) {
+// A file goes at the speed of the Mac's upload; the page is told how long a
+// send may take, so it waits that long before it offers another try.
+func TestDownloadEmailGivesAFileTimeToUpload(t *testing.T) {
 	f := newDownloadEmail(t)
-	code, got := f.call(t, f.h.DownloadEmailOutcome, map[string]string{"id": "never-seen"})
-	if code != 200 || got["state"] != "unknown" || !strings.Contains(got["message"].(string), "Sent folder") {
-		t.Fatalf("got %d %v", code, got)
+	plain, _ := f.review(t, f.draft())
+	draft := f.draft()
+	draft.Attach = true
+	review, confirmed := f.review(t, draft)
+	if plain.SendWithin != 120 || review.SendWithin != 600 {
+		t.Fatalf("send within %d and %d seconds", plain.SendWithin, review.SendWithin)
+	}
+	if code, _ := f.call(t, f.h.DownloadEmailSend, confirmed); code != 200 {
+		t.Fatalf("send %d", code)
+	}
+	if left := time.Until(f.mail.sendDeadline); left < 9*time.Minute || left > 10*time.Minute {
+		t.Fatalf("a send with a file has %v", left)
+	}
+}
+
+func TestDownloadEmailSaysWhyNothingWasSent(t *testing.T) {
+	for reason, want := range map[string]string{
+		"too_slow":    "The upload took too long and stopped before Gmail had all of it. Nothing was sent.",
+		"local":       "Ori couldn’t prepare the email for Gmail. Nothing was sent.",
+		"unreachable": "Ori couldn’t reach Gmail. Nothing was sent.",
+	} {
+		if got := emailOutcomeMessage(EmailOutcome{State: "not_sent", Reason: reason}); got != want {
+			t.Errorf("%s: %q", reason, got)
+		}
+	}
+}
+
+func TestDownloadEmailOutcomeOfASendOriHasNoRecordOf(t *testing.T) {
+	f := newDownloadEmail(t)
+	for since, reason := range map[int64]string{
+		0:                      "no record of sending this email",
+		time.Now().UnixMilli(): "no record of sending this email",
+		processStarted.Add(-time.Minute).UnixMilli(): "started again after you pressed Send",
+	} {
+		code, got := f.call(t, f.h.DownloadEmailOutcome, map[string]any{"id": "never-seen", "since": since})
+		message, _ := got["message"].(string)
+		if code != 200 || got["state"] != "unknown" || !strings.Contains(message, reason) || !strings.Contains(message, "Sent folder") {
+			t.Fatalf("since %d: %d %v", since, code, got)
+		}
+	}
+	// A day after a press in this run: the outcome was let go.
+	started := processStarted
+	processStarted = time.Now().Add(-48 * time.Hour)
+	defer func() { processStarted = started }()
+	if got := unrecordedReason(time.Now().Add(-25*time.Hour).UnixMilli(), time.Now()); got != "forgotten" {
+		t.Fatalf("a day later: %s", got)
 	}
 }

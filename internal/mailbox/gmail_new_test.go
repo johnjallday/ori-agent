@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 )
@@ -205,6 +206,28 @@ func TestGmailSendNewLargeAttachmentIsOneRequest(t *testing.T) {
 	requests, messages := got.count()
 	if requests != 1 || messages != 1 || !strings.Contains(got.queries[0], "uploadType=multipart") {
 		t.Fatalf("requests %d, messages %d, %v", requests, messages, got.queries)
+	}
+}
+
+// Time running out while the message is still being written is "not sent",
+// and said as too slow, not as Gmail being out of reach.
+func TestGmailSendNewOutOfTimeMidUploadIsNotSent(t *testing.T) {
+	release := make(chan struct{})
+	g, _, _ := newStandInGmail(t, func(w http.ResponseWriter, _ *http.Request) {})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release // read nothing while the client writes
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	if err := g.UseLocalEndpoint(srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	email := sampleNewEmail()
+	email.Attachment = &Attachment{Name: "big.pdf", Data: bytes.Repeat([]byte{0x42}, 17<<20)}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err := g.SendNew(ctx, testAccount(), email)
+	if !errors.As(err, new(*NotSentError)) || !errors.Is(err, ErrTimeout) {
+		t.Fatalf("err = %v; want not sent, timed out", err)
 	}
 }
 

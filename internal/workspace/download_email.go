@@ -98,8 +98,15 @@ func (h *HTTPHandler) SetDownloadEmail(d DownloadEmail) { h.downloadEmail = d }
 // processStarted tells a review sealed before a restart from a forged one.
 var processStarted = time.Now()
 
-// emailSendTime bounds one send, which goes on when the page is closed.
-const emailSendTime = 2 * time.Minute
+// sendWithin bounds one send, which goes on when the page is closed. A file
+// goes at the speed of this Mac's upload: Gmail's largest, about 34 MB once
+// encoded, takes three minutes at 1.5 Mbit/s.
+func sendWithin(attach bool) time.Duration {
+	if attach {
+		return 10 * time.Minute
+	}
+	return 2 * time.Minute
+}
 
 // DownloadEmailFileBytes is the largest original Gmail takes as an attachment
 // (mailbox.MaxAttachmentBytes).
@@ -139,6 +146,9 @@ type downloadEmailReview struct {
 	Message    string             `json:"message"`
 	File       inboxEvidence      `json:"file"`
 	Attachment *downloadEmailFile `json:"attachment,omitempty"`
+	// SendWithin is how many seconds a Send may take, so a page that lost
+	// its answer waits that long before it offers another try.
+	SendWithin int64 `json:"send_within"`
 }
 
 // downloadEmailFile is the original as the review shows it.
@@ -306,7 +316,8 @@ func (h *HTTPHandler) downloadEmailReview(ctx context.Context, ref DirectoryRefe
 	return &downloadEmailReview{
 		Review: seal, Expires: expires, From: from,
 		To: email.To, Subject: email.Subject, Message: email.Body, Attachment: attachment,
-		File: inboxEvidence{Name: req.Item.Path, Bytes: versions[0].Bytes, Modified: time.Unix(0, versions[0].Modified).UTC()},
+		SendWithin: int64(sendWithin(req.Attach) / time.Second),
+		File:       inboxEvidence{Name: req.Item.Path, Bytes: versions[0].Bytes, Modified: time.Unix(0, versions[0].Modified).UTC()},
 	}, nil
 }
 
@@ -354,7 +365,7 @@ func (h *HTTPHandler) DownloadEmailSend(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), emailSendTime)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), sendWithin(req.Attach))
 	defer cancel()
 	outcome, err := h.downloadEmailSend(ctx, ref, req)
 	switch {
@@ -451,16 +462,34 @@ func (h *HTTPHandler) emailStillReviewed(ctx context.Context, ref DirectoryRefer
 func (h *HTTPHandler) DownloadEmailOutcome(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID string `json:"id"`
+		// Since is when the page pressed Send, in milliseconds, so a send Ori
+		// has no record of is said for the reason it has none.
+		Since int64 `json:"since,omitempty"`
 	}
 	if _, ok := h.emailReady(w, r, &req); !ok {
 		return
 	}
 	outcome, ok := h.downloadEmail.Outcome(r.Context(), req.ID)
 	if !ok {
-		// Forgotten: Ori restarted, or a day has passed.
-		outcome = EmailOutcome{ID: req.ID, State: "unknown", Reason: "forgotten"}
+		outcome = EmailOutcome{ID: req.ID, State: "unknown", Reason: unrecordedReason(req.Since, time.Now())}
 	}
 	writeJSON(w, http.StatusOK, emailResult(outcome))
+}
+
+// unrecordedReason says why Ori holds no outcome for a send pressed at since:
+// it started again after that, a day has passed, or the send never reached it
+// as a send (it may still have been refused, as an expired review is, before
+// anything was recorded). In each case the result stays "not known".
+func unrecordedReason(since int64, now time.Time) string {
+	pressed := time.UnixMilli(since)
+	switch {
+	case since > 0 && pressed.Before(processStarted):
+		return "restarted"
+	case since > 0 && now.Sub(pressed) > 24*time.Hour:
+		return "forgotten"
+	default:
+		return "unrecorded"
+	}
 }
 
 // downloadsLead is the agent who helps with Downloads, whether or not it has a
@@ -487,8 +516,13 @@ func emailOutcomeMessage(o EmailOutcome) string {
 	case "sent":
 		return "Sent."
 	case "unknown":
-		if o.Reason == "forgotten" {
-			return "Ori restarted or a day has passed, so it can’t tell whether this email was sent. Look in Gmail’s Sent folder before you send it again."
+		switch o.Reason {
+		case "restarted":
+			return "Ori started again after you pressed Send, so it can’t tell whether this email was sent. Look in Gmail’s Sent folder before you send it again."
+		case "forgotten":
+			return "Ori keeps what became of a send for a day, so it can’t tell whether this email was sent. Look in Gmail’s Sent folder before you send it again."
+		case "unrecorded":
+			return "Ori has no record of sending this email: your Send may never have reached it. Look in Gmail’s Sent folder before you send it again."
 		}
 		return unknown
 	}
@@ -501,6 +535,10 @@ func emailOutcomeMessage(o EmailOutcome) string {
 		return "Gmail asked Ori to wait before sending more. Nothing was sent."
 	case "unreachable":
 		return "Ori couldn’t reach Gmail. Nothing was sent."
+	case "too_slow":
+		return "The upload took too long and stopped before Gmail had all of it. Nothing was sent."
+	case "local":
+		return "Ori couldn’t prepare the email for Gmail. Nothing was sent."
 	case "disconnected":
 		return "Personal HQ’s mailbox isn’t connected. Nothing was sent."
 	case "unauthorized":

@@ -108,7 +108,15 @@ function mailroom({ answers }) {
     },
     focus() {}
   });
-  const room = { views: [], requests: [], store: storage(), edits: [], done: 0 };
+  const room = {
+    views: [],
+    requests: [],
+    store: storage(),
+    edits: [],
+    done: 0,
+    clock: 1_000_000,
+    waited: 0
+  };
   const button = (label, onclick, className) =>
     Object.assign(node('button', label, className), { onclick });
   const view = (title, back) => {
@@ -146,7 +154,12 @@ function mailroom({ answers }) {
     done: () => room.done++,
     store: room.store,
     win: { addEventListener() {}, removeEventListener() {} },
-    pause: async () => {}
+    // A clock that moves only while the page waits.
+    now: () => room.clock,
+    pause: async ms => {
+      room.clock += ms;
+      room.waited += ms;
+    }
   });
   room.screen = () => room.views.at(-1);
   room.text = () =>
@@ -305,6 +318,71 @@ test('a lost answer is learned from Ori, never by sending again', async () => {
   assert.match(gone.text(), /Sent folder/);
   // Kept, so the Inbox can say how it ended.
   assert.equal(unfinished.read(gone.store).length, 1);
+});
+
+test('no other try is offered while Ori may still be sending', async () => {
+  let asked = 0;
+  // A send of a file, slow to upload: still going after two and a half minutes.
+  const room = mailroom({
+    answers: {
+      review: { ...reviewed, send_within: 600 },
+      send: new Error('Failed to fetch'),
+      outcome: () => (++asked <= 100 ? { id: 'r1', state: 'sending' } : { id: 'r1', state: 'sent' })
+    }
+  });
+  await room.review(draft());
+  room.button('Send').onclick();
+  await new Promise(go => setTimeout(go, 10));
+  assert.ok(room.waited >= 150_000, `waited ${room.waited} ms`);
+  assert.deepEqual(
+    room.views.map(view => view.title),
+    ['Review email', 'Email receipt']
+  );
+  assert.equal(room.sends().length, 1);
+  // Each question names when Send was pressed, for a truthful "no record".
+  assert.equal(room.requests.find(r => r.path.endsWith('/outcome')).body.since, 1_000_000);
+});
+
+test('no record of a send is said only once Ori can no longer be sending it', async () => {
+  const unrecorded = {
+    id: 'r1',
+    state: 'unknown',
+    reason: 'unrecorded',
+    message: 'Ori has no record of sending this email: your Send may never have reached it.'
+  };
+  const room = mailroom({
+    answers: {
+      review: { ...reviewed, send_within: 120 },
+      send: new Error('Failed to fetch'),
+      outcome: unrecorded
+    }
+  });
+  await room.review(draft());
+  room.button('Send').onclick();
+  await new Promise(go => setTimeout(go, 10));
+  assert.ok(room.waited >= 135_000 - 1500, `waited ${room.waited} ms`);
+  assert.equal(room.screen().title, 'Email may have been sent');
+  assert.match(room.text(), /no record of sending this email/);
+});
+
+test('who would send says Ori’s own reason when it answers', async () => {
+  const flow = emailSending({
+    base: '/d',
+    request: async () => {
+      throw refused(503, 'Service Unavailable', 'Sending email is unavailable here.');
+    }
+  });
+  assert.equal((await flow.from()).unavailable.message, 'Sending email is unavailable here.');
+  const silent = emailSending({
+    base: '/d',
+    request: async () => {
+      throw new Error('Failed to fetch');
+    }
+  });
+  assert.equal(
+    (await silent.from()).unavailable.message,
+    'Ori didn’t answer, so it can’t send now.'
+  );
 });
 
 test('an attached original is named with its preview, sent with the review and on the receipt', async () => {

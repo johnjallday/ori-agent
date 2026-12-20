@@ -48,7 +48,7 @@ func (g *GmailProvider) SendNew(ctx context.Context, account Account, email NewE
 	}
 	svc, err := gmailapi.NewService(ctx, opts...)
 	if err != nil {
-		return SendResult{}, notSent(ErrProvider)
+		return SendResult{}, notSent(ErrLocalRequest)
 	}
 	if g.endpointOverride != "" {
 		svc.BasePath = g.endpointOverride
@@ -90,8 +90,13 @@ func classifyNewSend(err error, wrote bool) error {
 	return ErrDeliveryUnknown
 }
 
-// ErrUnreachable is a send whose request never completely reached Gmail.
-var ErrUnreachable = errors.New("mailbox: Gmail could not be reached")
+// Sends that never left this Mac complete.
+var (
+	// ErrUnreachable is a send whose request never completely reached Gmail.
+	ErrUnreachable = errors.New("mailbox: Gmail could not be reached")
+	// ErrLocalRequest is a send Ori could not even prepare.
+	ErrLocalRequest = errors.New("mailbox: the request to Gmail could not be prepared")
+)
 
 // requestWatch notes whether a request was written completely, or answered,
 // which shows that the server had it. It sits under oauth2.Transport, so the

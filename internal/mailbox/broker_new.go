@@ -42,9 +42,11 @@ const (
 	ReasonPermission   = "permission"   // Gmail refused: the account may not send
 	ReasonRateLimited  = "rate_limited"
 	ReasonUnreachable  = "unreachable" // nothing complete reached Gmail
+	ReasonTooSlow      = "too_slow"    // the time ran out before Gmail had all of it
 	ReasonRefused      = "refused"     // any other refusal by Gmail
 	ReasonDisconnected = "disconnected"
 	ReasonInvalid      = "invalid" // the message could not be built
+	ReasonLocal        = "local"   // Ori could not prepare the request
 	ReasonInterrupted  = "interrupted"
 )
 
@@ -172,8 +174,12 @@ func notSentReason(err error) string {
 		return ReasonPermission
 	case errors.Is(err, ErrRateLimited):
 		return ReasonRateLimited
-	case errors.Is(err, ErrTimeout), errors.Is(err, ErrUnreachable):
+	case errors.Is(err, ErrTimeout):
+		return ReasonTooSlow
+	case errors.Is(err, ErrUnreachable):
 		return ReasonUnreachable
+	case errors.Is(err, ErrLocalRequest):
+		return ReasonLocal
 	case errors.Is(err, ErrDisconnected):
 		return ReasonDisconnected
 	case errors.Is(err, ErrNewEmailAddress), errors.Is(err, ErrNewEmailSubject),
