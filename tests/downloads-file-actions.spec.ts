@@ -114,6 +114,7 @@ test('a question asks first, is allowed once and says what was read', async ({ p
   const { src, room, button, heading, box, open, type, shot } = await card(page, {
     [invoice]: textPDF([invoiceText]),
     'Long report.md': 'A line of the long report.\n'.repeat(20000),
+    'Long contract.pdf': textPDF(Array.from({ length: 300 }, (_, i) => `Clause ${i + 1}.`)),
     'Setup.zip': 'archive',
     'Broken.txt': '\x00not text',
     'Notes.txt': 'Meet Harbor Audio on Monday.'
@@ -200,6 +201,16 @@ test('a question asks first, is allowed once and says what was read', async ({ p
     await expect(heading('Summary')).toBeVisible();
     await expect(room).toContainText('Avery could read only part of this file.');
     await expect(room.locator('.dm-partial')).toContainText('Read · truncated');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await open('Long contract.pdf');
+    await button('Summarize').click();
+    await allow.click();
+    await expect(heading('Summary')).toBeVisible();
+    await expect(room).toContainText('Avery could read only part of this file.');
+    await expect(room.locator('.dm-partial')).toContainText(
+      '300 PDF pages total · 256 native · 44 unprocessed'
+    );
     await shot('1-partial');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
@@ -237,6 +248,25 @@ test('a change, a failure or a Cancel sends nothing twice and keeps the request'
   );
   const allow = button('Allow once');
   const progress = room.locator('.dm-progress');
+
+  await test.step('a review older than five minutes is asked again, with the request kept', async () => {
+    await open(invoice);
+    await type(question);
+    await expect(allow).toBeVisible();
+    // What the server answers once the listing behind a permission expired.
+    await page.route(
+      '**/download-request',
+      route => route.fulfill({ status: 409, json: { message: 'Nothing was sent.' } }),
+      { times: 1 }
+    );
+    await allow.click();
+    await expect(room).toContainText('Nothing was sent. That permission had expired.');
+    await expect(room).toContainText(`“${question}”`);
+    await expect(allow).toBeEnabled();
+    expect(model.turns).toHaveLength(0);
+    await button('Cancel').click();
+    await page.keyboard.press('Escape');
+  });
 
   await test.step('a replaced file or another agent is looked at again before anything is sent', async () => {
     const before = model.turns.length;
@@ -676,6 +706,229 @@ test('a summary becomes a draft without another read, for the same agent and mod
     expect(model.turns).toHaveLength(turns + 1);
   });
 });
+
+test('ticked files keep their conversation, and the card keeps its other actions', async ({
+  page
+}) => {
+  const { room, button, heading, box, open, type } = await card(page, {
+    'Willow v1.txt': 'Delivery: June 3',
+    'Willow v2.txt': 'Delivery: June 7',
+    'Plan.txt': 'The plan.'
+  });
+  const asked = room.getByLabel('Question', { exact: true });
+  const consent = room.getByLabel('Allow agent to read these files');
+  const replies = room.locator('.dm-reply');
+  model.reply = async ({ input }) => `Answer ${(input.history?.length || 0) + 1}.`;
+
+  await test.step('Suggest folders from a card names that file and returns to the card', async () => {
+    await open('Plan.txt');
+    await type('What is the plan?');
+    await button('Cancel').click();
+    await button('More').click();
+    await room.getByRole('menuitem', { name: 'Suggest folders' }).click();
+    await expect(heading('Suggest folders')).toBeVisible();
+    await expect(room).toContainText('1 file. Only the listed filenames');
+    await button('Cancel').click();
+    await expect(box).toHaveValue('What is the plan?');
+    await button('More').click();
+    await room.getByRole('menuitem', { name: 'Keep here' }).click();
+    await expect(button('Review changes')).toBeEnabled();
+    await button('← Back to file').click();
+    await expect(heading('Plan.txt')).toBeVisible();
+    await page.keyboard.press('Escape');
+    expect(model.turns).toHaveLength(0);
+  });
+
+  await test.step('reading stays on for the conversation’s next question', async () => {
+    await room.getByRole('checkbox', { name: 'Select group Willow.txt' }).check();
+    await button('Ask agent').click();
+    await expect(heading('Ask Avery')).toBeVisible();
+    await expect(room).toContainText('2 files · Up to 6 questions');
+    await expect(consent).not.toBeChecked();
+    await asked.fill('When is it delivered?');
+    await button('Send').click();
+    await expect(replies).toHaveCount(1);
+    expect(model.turns[0].raw).not.toContain('June 3');
+    await consent.check();
+    for (const [i, words] of ['Compare them.', 'And the other one?'].entries()) {
+      await asked.fill(words);
+      await button('Send').click();
+      await expect(replies).toHaveCount(i + 2);
+      const { input } = model.turns.at(-1)!;
+      expect(input.history).toHaveLength(i + 1);
+      expect(input.files.map((one: { excerpt: string }) => one.excerpt)).toEqual([
+        'Delivery: June 3',
+        'Delivery: June 7'
+      ]);
+    }
+    await button('Edit model').click();
+    await page.keyboard.press('Escape');
+    await expect(replies).toHaveCount(3);
+    await page.keyboard.press('Escape');
+    await expect(room).toContainText('2 selected');
+  });
+
+  await test.step('Explain differences still opens a conversation of its own', async () => {
+    await button('More').click();
+    await room.getByRole('menuitem', { name: 'Compare contents' }).click();
+    await expect(room).toContainText('Different contents');
+    await button('Explain differences').click();
+    await expect(asked).toHaveValue('What changed between these files?');
+    await expect(consent).not.toBeChecked();
+    expect(model.turns).toHaveLength(3);
+  });
+});
+
+// The notice waits for a real 30 seconds. Everything here is done by keyboard.
+for (const kind of ['anchored', 'linked'])
+  test(`from the notice of an ${kind} Downloads to a copied draft, by keyboard alone`, async ({
+    page
+  }) => {
+    page.setDefaultTimeout(30000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    const home = await demoHome(page);
+    const src = join(home, 'Downloads');
+    mkdirSync(src, { recursive: true });
+    mkdirSync(evidence, { recursive: true });
+    const post = async (url: string, data: unknown) => json(await page.request.post(url, { data }));
+    const help = async () => json(await page.request.get('/api/downloads/help'));
+    let lead = 'Avery';
+    let folder;
+    if (kind === 'linked') {
+      await post('/api/agents', {
+        name: lead,
+        role: 'orchestrator',
+        llm_provider: 'lmstudio',
+        model: 'fixture-small'
+      });
+      ({ folder } = await post('/api/workspaces', { name: 'Post', entry_agent_name: lead }));
+      await post(`/api/workspaces/${folder.id}/directories`, { path: src, name: 'Downloads' });
+    } else {
+      ({ folder } = await post('/api/workspaces', {
+        name: 'Post',
+        blank: true,
+        anchor_path: src
+      }));
+      // The manager every blank workspace gets, on the app's default model.
+      await expect.poll(async () => (await help()).links?.[0]?.lead?.lead || '').not.toBe('');
+      lead = (await help()).links[0].lead.lead;
+      await post('/api/settings/system-model', { provider: 'lmstudio', model: 'fixture-small' });
+    }
+    await expect.poll(async () => (await help()).mode).toBe('arrival');
+    await installLocalCdn(page);
+    await page.route('**/api/onboarding/status', r =>
+      r.fulfill({ json: { completed: true, skipped: true, needs_onboarding: false } })
+    );
+    await page.goto('/agents');
+    writeFileSync(join(src, invoice), textPDF([invoiceText]), { flag: 'wx' });
+    const notice = page.getByRole('complementary', { name: 'New downloads' });
+    await expect(notice).toContainText(invoice, { timeout: 60000 });
+    const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+    const button = (name: string) => room.getByRole('button', { name, exact: true });
+    const heading = (name: string) => room.getByRole('heading', { name, exact: true });
+    const box = room.getByLabel('What would you like me to do?');
+    const tabTo = async (target: ReturnType<typeof button>) => {
+      await expect(target).toBeVisible();
+      for (let i = 0; i < 60; i++) {
+        if (await target.evaluate(el => el === document.activeElement)) return;
+        await page.keyboard.press('Tab');
+      }
+      throw new Error('Tab never reached ' + target);
+    };
+    const press = async (name: string) => {
+      await tabTo(button(name));
+      await page.keyboard.press('Enter');
+    };
+    const body = 'Hi Sarah,\n\nCould you approve $1,260, due December 31, 2026?\n\nThanks,';
+    model.reply = async ({ input }) =>
+      input.question ? 'It is $1,260.' : reply('Approval', input.file.excerpt ? body : 'Hi,');
+
+    await test.step('declined, the draft knows only the name', async () => {
+      await tabTo(notice.locator('.dl-notice-open'));
+      await page.keyboard.press('Enter');
+      await expect(heading(invoice)).toBeFocused();
+      await tabTo(box);
+      await page.keyboard.type(asking);
+      await page.keyboard.press('Enter');
+      await expect(heading('Draft an email')).toBeFocused();
+      await expect(room).toContainText(lead);
+      await expect(room).toContainText(
+        kind === 'anchored' ? 'fixture-small · App default' : 'fixture-small'
+      );
+      expect(model.turns).toHaveLength(0);
+      await press('Draft without reading');
+      await expect(heading('Draft email')).toBeFocused();
+      await expect(room).toContainText('The file was not read');
+      await expect(room.getByLabel('To', { exact: true })).toHaveValue('');
+      expect(model.turns[0].raw).not.toContain('1,260');
+      await press('Back');
+    });
+
+    await test.step('allowed, it is edited and copied, and pastes as edited', async () => {
+      await expect(box).toHaveValue(asking);
+      await tabTo(box);
+      await page.keyboard.press('Enter');
+      await press('Allow once');
+      await expect(room).toContainText('Drafted from the file');
+      await expect(room).toContainText('Read · extracted text');
+      const message = room.getByLabel('Message');
+      await expect(message).toHaveValue(body);
+      await tabTo(message);
+      await page.keyboard.press('Meta+ArrowDown');
+      await page.keyboard.type('\nJ');
+      await press('Copy draft');
+      await expect(room).toContainText('Copied.');
+      await page.screenshot({ path: join(evidence, `5-${kind}-copied.png`) });
+      await page.keyboard.press('Escape');
+      await tabTo(box);
+      await page.keyboard.press('Meta+a');
+      await page.keyboard.press('Meta+v');
+      await expect(box).toHaveValue(`Subject: Approval\n\n${body}\nJ`);
+      await box.fill('');
+    });
+
+    await test.step('nothing moves, and no file or ticket changed', async () => {
+      const moving = await page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter(one => one.playState === 'running')
+            .filter(one =>
+              ((one.effect as KeyframeEffect)?.target as Element)?.closest?.('.dm-room')
+            ).length
+      );
+      expect(moving).toBe(0);
+      expect(existsSync(join(src, invoice))).toBe(true);
+      const { tickets } = await json(
+        await page.request.get(`/api/workspaces/${folder.id}/tickets`)
+      );
+      expect(tickets).toHaveLength(0);
+      // Asking is no decision about the file: the notice still offers it.
+      expect((await help()).notice?.count).toBe(1);
+    });
+
+    await test.step('from the Inbox the same card asks again, and drafts from the summary', async () => {
+      await page.keyboard.press('Escape');
+      await expect(room).toBeHidden();
+      await page.goto(`/workspaces/${folder.folder_slug}?mode=map`);
+      const opener = page.locator('[data-cmd-hq-station^="folder:"]:visible').first();
+      const tile = page.locator('[data-mailroom]:visible').first();
+      await opener.or(tile).first().click();
+      await room.locator('.dm-item', { hasText: invoice }).press('Enter');
+      const before = model.turns.length;
+      await press('Summarize');
+      await expect(button('Allow once')).toBeVisible();
+      expect(model.turns).toHaveLength(before);
+      await press('Allow once');
+      await expect(heading('Summary')).toBeFocused();
+      await press('Draft an email');
+      await expect(heading('Draft email')).toBeFocused();
+      expect(model.turns).toHaveLength(before + 2);
+      expect(model.turns.at(-1)!.input.file.excerpt).toBeUndefined();
+      expect(model.turns.at(-1)!.input.summary).toBe('It is $1,260.');
+    });
+  });
 
 test('a request opens the move and ticket reviews, chooses nothing in them and comes back', async ({
   page
