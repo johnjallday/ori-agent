@@ -58,7 +58,7 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
     await page.screenshot({ path: `${evidence}/${name}.png` });
   };
   await installLocalCdn(page);
-  const start = async (read = true, included = names) => {
+  const start = async (read = true, included = names, watch = false) => {
     await page.goto('/?view=map');
     await panel.getByRole('switch', { name: 'Away Mode' }).click();
     for (const [i, name] of names.entries()) {
@@ -68,7 +68,17 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
     }
     await panel.getByRole('button', { name: 'Activate Away Mode' }).click();
     await expect(panel.getByLabel('AI category suggestions for this review')).not.toBeChecked();
+    const pressure = join(home, 'simulate-pressure');
+    if (watch) await writeFile(pressure, 'high', { flag: 'wx' });
     await panel.getByRole('button', { name: 'Confirm this review' }).click();
+    if (watch) {
+      await entry.click();
+      await expect(explorer).toContainText('0 current references · Incomplete review');
+      await unlink(pressure);
+      await expect(rows).toHaveCount(3, { timeout: 30000 });
+      await click('Close');
+      await expect(entry).toBeFocused();
+    }
     await expect(panel).toContainText('Review complete', { timeout: 30000 });
     await writeFile(guard, 'guard', { flag: 'wx' });
   };
@@ -125,7 +135,7 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
         ])
       )
     });
-    await start();
+    await start(true, names, true);
     await open();
     await expect(explorer).not.toContainText(/Private amount|Reference: OAK|Possible connection/);
     await expect(explorer).toContainText('Private to you');
@@ -171,6 +181,12 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
     await expect(scope).toHaveValue('downloads');
     await expect(search).toHaveValue('OAK-413');
     expect((await history()).discovery.shared).toBeUndefined();
+    // Escape while the old opener has been removed by an in-flight refresh.
+    const refreshing = page.waitForRequest(
+      r => r.url().endsWith('/api/heading-out/review') && r.postDataJSON().action === 'history'
+    );
+    await click('Refresh');
+    await refreshing;
     await page.keyboard.press('Escape');
     await expect(entry).toBeFocused();
     await entry.click();
@@ -270,6 +286,22 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
     await click('File details');
     const file = page.locator('dialog.away-file');
     await expect(file).toContainText('Oak invoice.txt');
+    const category = file.locator('article', { hasText: 'Possible category' });
+    await category.getByRole('button', { name: 'Correct', exact: true }).click();
+    await category.getByRole('textbox').fill('Unsaved draft');
+    const refreshed = page.waitForResponse(
+      r =>
+        r.url().endsWith('/api/heading-out/review') &&
+        r.request().postDataJSON().action === 'references'
+    );
+    await page.evaluate(() => {
+      const other = new BroadcastChannel('ori-away-reviews');
+      other.postMessage('changed');
+      other.close();
+    });
+    await refreshed;
+    await expect(category.getByRole('textbox')).toHaveValue('Unsaved draft');
+    await category.getByRole('button', { name: 'Cancel', exact: true }).click();
     await file.getByRole('button', { name: 'Forget this file' }).click();
     await file.getByRole('button', { name: 'Forget findings' }).click();
     await expect(file).toContainText('Findings forgotten');
@@ -330,6 +362,15 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
     await expect(explorer).toContainText('No references match');
     await expect(panel).toContainText('36 current references');
     await click('Close');
+    await expect(entry).toBeFocused();
+    // Change outside Ori without any notification. A successful explorer
+    // read must invalidate the old report too, not just failed inspections.
+    await rename(join(home, 'Documents', 'Binder 12.txt'), join(home, 'saved-binder'));
+    await entry.click();
+    await expect(explorer).toContainText('35 current references');
+    await click('Close');
+    await expect(entry).toBeFocused();
+    await expect(panel).toContainText('35 current references');
     const end = async () => {
       await panel.getByRole('button', { name: 'End review' }).click();
       await expect(panel.getByRole('button', { name: 'Activate Away Mode' })).toBeVisible();

@@ -4,7 +4,7 @@ import { rooms } from './away-links.js';
 import { showConnections } from './away-discoveries.js';
 
 const names = { documents: 'Documents', downloads: 'Downloads', desktop: 'Desktop' };
-const workspace = key => `${names[key]} · ${rooms[key]}`;
+const workspace = (key, name) => `${name || names[key]} · ${rooms[key]}`;
 const sourceLabel = row => (row.page ? `Page ${row.page}` : `Passage ${row.passage}`);
 
 export function referenceSummary({ count, approved, incomplete }) {
@@ -118,13 +118,19 @@ function openReferences(review, host, refresh) {
   const unsubscribe = onAwayChange(invalidate);
   window.addEventListener('focus', invalidate);
   document.addEventListener('visibilitychange', invalidate);
-  dialog.onclose = () => {
+  host.addEventListener('away-state-changed', invalidate);
+  dialog.onclose = async () => {
     clearTimeout(delay);
     unsubscribe();
     window.removeEventListener('focus', invalidate);
     document.removeEventListener('visibilitychange', invalidate);
+    host.removeEventListener('away-state-changed', invalidate);
     dialog.remove();
-    host.querySelector('.away-reference-entry button')?.focus();
+    // The report may have been replaced while the dialog was open. Wait
+    // for the new opener, without stealing focus if the owner has moved on.
+    await refresh();
+    if (document.activeElement === document.body)
+      (host.querySelector('.away-reference-entry button') || host.querySelector('button'))?.focus();
   };
   dialog.showModal();
   tabs.activate(0);
@@ -144,8 +150,11 @@ function openReferences(review, host, refresh) {
   function list(index, restore) {
     const key = scope.value;
     scope.replaceChildren(new Option('All workspaces', ''));
-    for (const entry of index.keys || []) scope.add(new Option(workspace(entry), entry));
-    if (key && !index.keys?.includes(key))
+    for (const entry of Object.keys(names)) {
+      if (Object.hasOwn(index.workspaces || {}, entry))
+        scope.add(new Option(workspace(entry, index.workspaces[entry]), entry));
+    }
+    if (key && !Object.hasOwn(index.workspaces || {}, key))
       scope.add(new Option(`${names[key]} · unavailable`, key));
     scope.value = key;
     const items = index.items || [];
@@ -173,7 +182,7 @@ function openReferences(review, host, refresh) {
       row.append(
         node('strong', item.reference),
         node('bdi', item.filename),
-        node('span', workspace(item.key)),
+        node('span', workspace(item.key, index.workspaces[item.key])),
         node('span', sourceLabel(item))
       );
       line.append(row);
@@ -220,7 +229,10 @@ function openReferences(review, host, refresh) {
       detail.append(
         back,
         title,
-        node('p', `${workspace(key)} · ${sourceLabel(quote)}${quote.ocr ? ' · OCR' : ''}`),
+        node(
+          'p',
+          `${workspace(key, folder.workspace_name)} · ${sourceLabel(quote)}${quote.ocr ? ' · OCR' : ''}`
+        ),
         block,
         node('p', 'Ori found this identifier in the document. It didn’t create a project.')
       );

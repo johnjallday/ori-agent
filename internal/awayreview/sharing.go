@@ -48,6 +48,7 @@ type Discovery struct {
 	Assistant   string                  `json:"assistant,omitempty"`
 	Proof       string                  `json:"proof,omitempty"`
 	Eligible    []string                `json:"eligible,omitempty"`
+	Workspaces  map[string]string       `json:"workspaces,omitempty"`
 	Shared      map[string]SharedFields `json:"shared,omitempty"`
 	Withdraw    []string                `json:"withdraw,omitempty"`
 }
@@ -80,7 +81,7 @@ func (s *Service) sharingOptions(ctx context.Context, owner string, live session
 	if err != nil {
 		return nil, nil, "", err
 	}
-	d := &Discovery{epoch: epoch, Shared: map[string]SharedFields{}}
+	d := &Discovery{epoch: epoch, Shared: map[string]SharedFields{}, Workspaces: map[string]string{}}
 	for _, key := range keys {
 		var anyGrant bool
 		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_sharing WHERE owner=? AND key=?)`, owner, key).Scan(&anyGrant)
@@ -138,7 +139,8 @@ func (s *Service) sharingOptions(ctx context.Context, owner string, live session
 		}
 		d.Eligible = append(d.Eligible, f.Key)
 		participants = append(participants, p)
-		bindings = append(bindings, f.Proof, p.latest, p.grant)
+		d.Workspaces[f.Key] = f.WorkspaceName
+		bindings = append(bindings, f.Proof, f.WorkspaceName, p.latest, p.grant)
 	}
 	d.Proof = digest(recipient, name, review, bindings, d.epoch)
 	return d, participants, recipient, nil

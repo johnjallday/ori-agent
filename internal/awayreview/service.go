@@ -21,6 +21,7 @@ var ErrChanged = errors.New("review the folders and managers again")
 var keys = []string{"documents", "downloads", "desktop"}
 
 type Scope struct {
+	WorkspaceName                                 string `json:"-"` // display only; preserve existing proof identities on rename
 	Workspace, Reference, Manager, Instance, Slug string
 	Root                                          filesearch.AwayRoot
 }
@@ -56,18 +57,19 @@ type Request struct {
 
 type Folder struct {
 	Selection
-	visit      string
-	Slug       string     `json:"slug,omitempty"`
-	Workspace  string     `json:"workspace,omitempty"`
-	Findings   []Finding  `json:"findings,omitempty"`
-	Decisions  []Decision `json:"decisions,omitempty"`
-	Earlier    bool       `json:"earlier,omitempty"`
-	Offset     int        `json:"offset,omitempty"`
-	Next       int        `json:"next,omitempty"`
-	Manager    string     `json:"manager,omitempty"`
-	Problem    string     `json:"problem,omitempty"`
-	Exclusions int        `json:"exclusions,omitempty"`
-	Progress   *Progress  `json:"progress,omitempty"`
+	visit         string
+	Slug          string     `json:"slug,omitempty"`
+	Workspace     string     `json:"workspace,omitempty"`
+	WorkspaceName string     `json:"workspace_name,omitempty"`
+	Findings      []Finding  `json:"findings,omitempty"`
+	Decisions     []Decision `json:"decisions,omitempty"`
+	Earlier       bool       `json:"earlier,omitempty"`
+	Offset        int        `json:"offset,omitempty"`
+	Next          int        `json:"next,omitempty"`
+	Manager       string     `json:"manager,omitempty"`
+	Problem       string     `json:"problem,omitempty"`
+	Exclusions    int        `json:"exclusions,omitempty"`
+	Progress      *Progress  `json:"progress,omitempty"`
 }
 
 type View struct {
@@ -189,6 +191,7 @@ func (s *Service) offer(ctx context.Context, owner, key string) Folder {
 	f.Manager = scope.Manager
 	f.Slug = scope.Slug
 	f.Workspace = scope.Workspace
+	f.WorkspaceName = scope.WorkspaceName
 	f.Exclusions = len(scope.Root.Exclude)
 	return f
 }

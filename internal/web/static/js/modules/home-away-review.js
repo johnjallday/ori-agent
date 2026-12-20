@@ -208,7 +208,10 @@ export function awayPanel(host, control) {
       display(view);
       if (savedRecords && (changed || recheck))
         return request(view.state ? 'view' : 'records', view.revision, { offsets: pages });
-      if (reportOpen && (changed || recheck)) return refresh();
+      if (reportOpen && (changed || recheck)) {
+        if (changed) host.dispatchEvent(new Event('away-state-changed'));
+        return refresh();
+      }
       if (message && message.textContent !== view.reason) message.textContent = view.reason;
     } catch {
       if (seq !== sequence) return;

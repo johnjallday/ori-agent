@@ -35,6 +35,24 @@ type FileRequest struct {
 	Edit      *FileEdit `json:"edit,omitempty"`
 }
 
+// The physical file can be unchanged when another process forgets the
+// observation or narrows access during an explanation. Recheck both.
+func (s *Service) currentObservation(ctx context.Context, owner string, f Folder, r record) bool {
+	live, err := s.load(ctx, owner)
+	if err != nil {
+		return false
+	}
+	depth := f.Contents
+	last, err := s.latest(ctx, owner, live, &f)
+	if err != nil || last.ID != r.run || depth != f.Contents || f.Problem != "" {
+		return false
+	}
+	var current record
+	err = current.scan(s.db.QueryRowContext(ctx, `SELECT `+recordColumns+` FROM away_files
+		WHERE owner=? AND scope=? AND rowid=? AND run=? AND result<>''`, owner, f.Proof, r.row, r.run))
+	return err == nil && current.ref(f.Proof) == r.ref(f.Proof)
+}
+
 // A workspace can only narrow the local owner's review. In particular a new
 // metadata run must not open a content record left over from an earlier run.
 func (s *Service) inspect(ctx context.Context, owner string, run session, q FileRequest) (View, error) {
@@ -126,6 +144,8 @@ func (s *Service) inspect(ctx context.Context, owner string, run session, q File
 			if err != nil || ref != *q.Ref {
 				return View{}, ErrChanged
 			}
+		} else if !s.currentObservation(ctx, owner, f, r) {
+			return View{}, ErrChanged
 		}
 		if q.Edit != nil {
 			if err := s.edit(ctx, owner, f, r, d, *q.Edit); err != nil {

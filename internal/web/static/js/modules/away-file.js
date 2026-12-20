@@ -76,10 +76,12 @@ export function openAwayFiles(key, workspace, initial, refreshReport, options = 
   const hide = () => {
     if (document.hidden) dialog.close();
   };
-  const unsubscribe = onAwayChange(() => dialog.close());
+  // Only connection links depend on cross-workspace sharing. Keep ordinary
+  // correction drafts open; saving them rechecks the version and revision.
+  const unsubscribe = initial?.review && onAwayChange(() => dialog.close());
   document.addEventListener('visibilitychange', hide);
   dialog.onclose = () => {
-    unsubscribe();
+    if (unsubscribe) unsubscribe();
     document.removeEventListener('visibilitychange', hide);
     dialog.remove();
   };

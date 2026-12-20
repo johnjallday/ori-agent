@@ -12,14 +12,14 @@ import (
 // The report gets counts only. Rows are a local-owner projection, never
 // connection sources or inputs to a manager, and contain no excerpt or path.
 type ReferenceIndex struct {
-	Approved   bool           `json:"approved"`
-	Incomplete bool           `json:"incomplete"`
-	Count      int            `json:"count"`
-	Keys       []string       `json:"keys,omitempty"`
-	Matched    int            `json:"matched,omitempty"`
-	Previous   int            `json:"previous,omitempty"`
-	Items      []ReferenceRow `json:"items,omitempty"`
-	Next       int            `json:"next,omitempty"`
+	Approved   bool              `json:"approved"`
+	Incomplete bool              `json:"incomplete"`
+	Count      int               `json:"count"`
+	Workspaces map[string]string `json:"workspaces,omitempty"`
+	Matched    int               `json:"matched,omitempty"`
+	Previous   int               `json:"previous,omitempty"`
+	Items      []ReferenceRow    `json:"items,omitempty"`
+	Next       int               `json:"next,omitempty"`
 }
 
 type ReferenceRow struct {
@@ -50,18 +50,22 @@ func (s *Service) privateReferences(ctx context.Context, owner string, v View, v
 		return err
 	}
 	idx := v.References
-	var displayed []func() bool
+	// Keep only metadata witnesses until the final cross-folder check, not
+	// observations, passages or a second list of display rows.
+	versions := make(map[string][]filesearch.AwayFile)
 	var search string
 	if q != nil {
+		idx.Workspaces = make(map[string]string)
 		search = strings.ToLower(strings.TrimSpace(q.Search))
 		idx.Previous = max(0, q.Offset-referencePage)
 	}
 	for _, p := range visits {
 		f := p.folder
 		if q != nil {
-			idx.Keys = append(idx.Keys, f.Key)
+			idx.Workspaces[f.Key] = f.WorkspaceName
 		}
-		err := s.eachReference(ctx, owner, v.Review, p, func(root filesearch.AwayRoot, r record, code string) error {
+		err := s.eachReference(ctx, owner, v.Review, p, func(_ filesearch.AwayRoot, r record, code string) error {
+			versions[f.Key] = append(versions[f.Key], r.file)
 			idx.Count++
 			if q == nil || (q.Key != "" && q.Key != f.Key) {
 				return nil
@@ -83,8 +87,6 @@ func (s *Service) privateReferences(ctx context.Context, owner string, v View, v
 				Reference: code, Filename: name, Key: f.Key, Workspace: f.Workspace,
 				Ref: r.ref(f.Proof), Page: source.Page, Passage: source.Number,
 			})
-			version := r.file
-			displayed = append(displayed, func() bool { return root.Current(ctx, version) })
 			return nil
 		})
 		if err != nil {
@@ -103,10 +105,14 @@ func (s *Service) privateReferences(ctx context.Context, owner string, v View, v
 		if err != nil || last.ID != p.latest || f.Proof != p.folder.Proof || !f.Contents || f.Problem != "" {
 			return ErrChanged
 		}
-	}
-	for _, current := range displayed {
-		if !current() {
+		root, ok := s.current(ctx, owner, f.Selection)
+		if !ok || f.WorkspaceName != p.folder.WorkspaceName {
 			return ErrChanged
+		}
+		for _, version := range versions[f.Key] {
+			if !root.Current(ctx, version) {
+				return ErrChanged
+			}
 		}
 	}
 	after, err := s.epoch(ctx, owner)

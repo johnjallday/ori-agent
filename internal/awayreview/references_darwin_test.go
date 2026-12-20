@@ -169,6 +169,79 @@ func TestReferenceTabsKeepPrivateEvidenceSeparateFromComparison(t *testing.T) {
 	}
 }
 
+func TestReferenceInspectionRejectsConcurrentLossOfEvidence(t *testing.T) {
+	for _, action := range []string{"forget", "metadata"} {
+		t.Run(action, func(t *testing.T) {
+			s, _, _ := connectionFixture(t)
+			reviewAll(t, s, "one", "")
+			endReview(t, s)
+			other := New(s.db, s.resolve, s.host)
+			defer other.Close()
+			row := referenceView(t, s, "one", ReferenceFilter{}).References.Items[0]
+			q := FileRequest{Key: row.Key, Workspace: row.Workspace, Ref: &row.Ref, Source: "reference"}
+			s.host.Choices = func(ctx context.Context, owner, key string, _ Scope, _ string) Choices {
+				if action == "forget" {
+					edit := q
+					edit.Source = ""
+					change(t, other, edit, FileEdit{Action: "forget"})
+				} else {
+					sel := other.offer(ctx, owner, key).Selection
+					if err := other.save(ctx, owner, session{ID: "cut", State: "waiting", Selected: []Selection{sel}}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return Choices{}
+			}
+			refused(t, s, "me", q)
+		})
+	}
+}
+
+func TestReferenceCountRechecksOtherFoldersAfterScan(t *testing.T) {
+	for _, action := range []string{"history", "references"} {
+		t.Run(action, func(t *testing.T) {
+			s, scopes, _ := connectionFixture(t)
+			reviewAll(t, s, "one", "")
+			resolve := s.resolve
+			// First resolve all three offers, then start scanning. Replace
+			// Documents when checking Downloads, without changing the DB.
+			var scanning, replaced bool
+			s.resolve = func(ctx context.Context, owner, key string) (Scope, error) {
+				if key == "desktop" {
+					scanning = true
+				}
+				if scanning && key == "downloads" && !replaced {
+					replaced = true
+					if err := os.WriteFile(filepath.Join(scopes["documents"].Root.Path, "Private.txt"), []byte("replacement"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return resolve(ctx, owner, key)
+			}
+			q := Request{Action: action, Review: "one"}
+			if action == "references" {
+				q.References = &ReferenceFilter{Key: "downloads"}
+			}
+			if _, err := s.Do(t.Context(), "me", q); !replaced || !errors.Is(err, ErrChanged) {
+				t.Fatal("published an unverifiable count", err)
+			}
+			if v := historyView(t, s, "one"); v.References.Count != 2 {
+				t.Fatal(v)
+			}
+		})
+	}
+}
+
+func TestReferenceUsesCurrentWorkspaceNameWithoutChangingProof(t *testing.T) {
+	s, scopes, _ := connectionFixture(t)
+	reviewAll(t, s, "one", "")
+	scopes["documents"].WorkspaceName = "Documents 2"
+	v := referenceView(t, s, "one", ReferenceFilter{Key: "documents"})
+	if v.References.Workspaces["documents"] != "Documents 2" || v.References.Matched != 1 || historyView(t, s, "").Discovery.Workspaces["documents"] != "Documents 2" {
+		t.Fatal(v)
+	}
+}
+
 func TestReferenceListRequiresOwnerAndSelectedReview(t *testing.T) {
 	s, _, _ := reviewFixture(t, map[string]string{"Estimate.txt": "Project: OAK-413"})
 	q := Request{Action: "references", Review: "run", References: &ReferenceFilter{}}
