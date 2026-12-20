@@ -125,10 +125,13 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     expect(existsSync(into)).toBe(false);
   };
   const row = room.locator('.dm-item').filter({ hasText: zip });
-  const preview = async () => {
-    await row.click();
+  const review = async () => {
     await button('Review move to Night Drive').click();
     await expect(room.locator('.dm-path')).toHaveText(into);
+  };
+  const preview = async () => {
+    await row.click();
+    await review();
   };
   const title = 'Mix Night Drive vocals';
   const tickets = async () =>
@@ -173,17 +176,18 @@ test('Downloads mailroom uses the actual link, reviews one arrival and returns t
     await preview();
     await capture('preview');
     await button('Cancel').click();
-    await expect(row).toBeVisible();
+    await expect(room.getByRole('heading', { name: zip })).toBeVisible();
     checkOriginal();
-    await preview();
+    await review();
     await json(await page.request.delete(base + '/' + destination.id));
     await button('Confirm move').click();
     await expect(room).toContainText(/disconnected|changed/);
     checkOriginal();
     await capture('disconnect');
     await link(target, 'Night Drive');
+    // Back on the card, the folder linked again is the one it offers.
     await button('Cancel').click();
-    await preview();
+    await review();
     await button('Confirm move').click();
     await expect(room).toContainText('Moved to ' + into);
     expect(readFileSync(into)).toEqual(bytes);

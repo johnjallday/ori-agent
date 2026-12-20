@@ -676,3 +676,154 @@ test('a summary becomes a draft without another read, for the same agent and mod
     expect(model.turns).toHaveLength(turns + 1);
   });
 });
+
+test('a request opens the move and ticket reviews, chooses nothing in them and comes back', async ({
+  page
+}) => {
+  const { home, src, folder, links, room, button, heading, box, open, type, shot } = await card(
+    page,
+    { [invoice]: textPDF([invoiceText]), 'Plan.txt': 'The plan.', 'Notes.txt': 'The notes.' }
+  );
+  const here = (name: string) => join(src, name);
+  const there = (name: string) => join(home, 'Finance', name);
+  const tickets = async () =>
+    (await json(await page.request.get(`/api/workspaces/${folder.id}/tickets`))).tickets;
+  // Neither review needs a model.
+  const uses = async (llm_provider: string, name: string) =>
+    json(
+      await page.request.patch(`/api/workspaces/${folder.id}/agents/Avery`, {
+        data: { llm_provider, model: name }
+      })
+    );
+  await uses('codex', 'gpt-5.3-codex');
+  const moving = 'Move this to Finance';
+
+  await test.step('a typed move opens the review with no folder chosen, and Cancel returns', async () => {
+    await open(invoice);
+    await type(moving);
+    await expect(heading('Review batch')).toBeVisible();
+    await expect(room).toContainText('Decide later · 1');
+    await expect(button('Review changes')).toBeDisabled();
+    await shot('4-typed-move');
+    await button('Cancel').click();
+    await expect(heading(invoice)).toBeVisible();
+    await expect(box).toHaveValue(moving);
+    await button('Organize').click();
+    await expect(heading('Review batch')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveValue(moving);
+    expect(existsSync(here(invoice))).toBe(true);
+  });
+
+  const choose = async () => {
+    await button('Organize').click();
+    await room.getByLabel('Browse destinations').selectOption({ label: 'Finance' });
+    await room.getByLabel('Destination for ' + invoice).selectOption({ label: 'Finance' });
+    await button('Review changes').click();
+    await expect(button('Confirm batch')).toBeVisible();
+  };
+  await test.step('a cancelled move leaves the file, and a finished one is undone', async () => {
+    await choose();
+    await button('Cancel').click();
+    await button('Cancel').click();
+    await expect(box).toHaveValue(moving);
+    expect(existsSync(here(invoice))).toBe(true);
+    await choose();
+    await button('Confirm batch').click();
+    await expect(room).toContainText('1 moved');
+    expect(existsSync(there(invoice))).toBe(true);
+    await button('Undo batch').click();
+    await expect(heading('Undo results')).toBeVisible();
+    expect(existsSync(here(invoice))).toBe(true);
+    await button('Back to inbox').click();
+  });
+
+  await test.step('a typed ticket is created only by its own review', async () => {
+    const asked = 'Create a ticket to pay this';
+    await open(invoice);
+    await type(asked);
+    await expect(heading('Review ticket')).toBeVisible();
+    await expect(room.getByLabel('Title')).toHaveValue('Review Northstar-Invoice-1042');
+    await button('Cancel').click();
+    await expect(box).toHaveValue(asked);
+    expect(await tickets()).toHaveLength(0);
+    await button('Create ticket').click();
+    await room.getByLabel('Title').fill('Pay Northstar');
+    await button('Create ticket').click();
+    await expect(heading('Ticket created')).toBeVisible();
+    expect((await tickets()).map((one: { title: string }) => one.title)).toEqual(['Pay Northstar']);
+    expect(existsSync(here(invoice))).toBe(true);
+    await page.keyboard.press('Escape');
+    expect(model.turns).toHaveLength(0);
+  });
+
+  await test.step('a file that changed, was replaced or left is shown before any review', async () => {
+    await open('Plan.txt');
+    writeFileSync(here('Plan.txt'), 'The plan, longer.');
+    await button('Organize').click();
+    await expect(room).toContainText('This file changed. This is the current version.');
+    await expect(heading('Review batch')).toHaveCount(0);
+    renameSync(here('Plan.txt'), join(home, 'old plan.txt'));
+    writeFileSync(here('Plan.txt'), 'Another plan.');
+    await button('Create ticket').click();
+    await expect(room).toContainText('Another file took this name.');
+    await expect(heading('Review ticket')).toHaveCount(0);
+    renameSync(here('Plan.txt'), join(home, 'older plan.txt'));
+    await type('move this');
+    await expect(room).toContainText('is no longer in Downloads');
+    await shot('4-file-left');
+    await button('Back to inbox').click();
+  });
+
+  await test.step('an unlinked folder refuses the move and is not offered again', async () => {
+    await open('Notes.txt');
+    await room.getByText('Choose a linked folder').click();
+    await button('Finance').click();
+    await expect(button('Confirm move')).toBeVisible();
+    const gone = await page.request.delete(
+      `/api/workspaces/${folder.id}/directories/${links.Finance}`
+    );
+    expect(gone.ok(), await gone.text()).toBe(true);
+    await button('Confirm move').click();
+    await expect(room).toContainText(/disconnected|changed/);
+    expect(existsSync(here('Notes.txt'))).toBe(true);
+    await shot('4-unlinked');
+    await button('Cancel').click();
+    await expect(heading('Notes.txt')).toBeVisible();
+    await expect(room.getByText('Choose a linked folder')).toHaveCount(0);
+  });
+
+  await test.step('a summary goes into the ticket’s details to edit, also when the review expired', async () => {
+    await uses('lmstudio', 'fixture-small');
+    const answer = 'Two notes about the spring tour.';
+    model.reply = async () => answer;
+    await button('Summarize').click();
+    await button('Allow once').click();
+    await expect(heading('Summary')).toBeVisible();
+    await everyScreen(page, '4-summary');
+    await button('Create ticket').click();
+    const details = room.getByLabel('Details');
+    await expect(details).toHaveValue(`Follow up on Notes.txt\n\n${answer}`);
+    await shot('4-ticket-from-summary');
+    await button('Cancel').click();
+    await expect(heading('Summary')).toBeVisible();
+    await expect(room.locator('.dm-answer')).toHaveText(answer);
+    await button('Create ticket').click();
+    await details.fill(`${answer} Call Harbor first.`);
+    await page.route(
+      '**/download-ticket',
+      route => route.fulfill({ status: 403, json: { message: 'Reopen the download.' } }),
+      { times: 1 }
+    );
+    await button('Create ticket').click();
+    await expect(room).toContainText('This review had expired, so nothing was saved.');
+    await expect(details).toHaveValue(`${answer} Call Harbor first.`);
+    expect(await tickets()).toHaveLength(1);
+    await button('Create ticket').click();
+    await expect(heading('Ticket created')).toBeVisible();
+    const saved = (await tickets()).find((one: { title: string }) => one.title === 'Review Notes');
+    expect(saved.description).toBe(`${answer} Call Harbor first.`);
+    expect(existsSync(here('Notes.txt'))).toBe(true);
+    expect(model.turns).toHaveLength(1);
+  });
+});

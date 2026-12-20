@@ -433,14 +433,30 @@ export function fileRequests({
       receipt
     );
     const other = button('Other actions', () => screen.leave());
-    const toTicket = ticket && button('Create ticket', () => ticket(result.answer));
+    const word = summary ? 'summary' : 'answer';
+    // The ticket's own review, with these words in Details to edit. It needs
+    // no model, only the file these words are about.
+    const toTicket =
+      !newer &&
+      row.meta.ticket &&
+      button('Create ticket', async () => {
+        const found = await find(row, current);
+        if (!current()) return;
+        const since = found ? sinceThen(found, row.label) : 'Downloads is unavailable.';
+        if (!found?.row) return again({ note: since });
+        if (found.changed || found.replaced) return again({ note: since, newer: found.row });
+        ticket(found.row, {
+          details: result.answer,
+          back: () => again(),
+          from: `← Back to ${word}`
+        });
+      });
     if (newer) {
       // What is on screen describes a file that is no longer there.
       const label = summary ? 'Summarize again' : 'Ask again';
       const renew = button(label, () => step({ row: newer, intent, said }), 'dm-primary');
-      return offer(screen, other, [toTicket, renew]);
+      return offer(screen, other, [renew]);
     }
-    const word = summary ? 'summary' : 'answer';
     panel.append(
       node(
         'p',
