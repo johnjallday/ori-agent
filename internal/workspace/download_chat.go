@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
-	orihttp "github.com/johnjallday/ori-agent/internal/http"
 )
 
 // InboxModel is deliberately not an agent session. Send receives only a bounded
@@ -26,6 +25,8 @@ type InboxModel struct {
 	CodexCLI             bool
 	Setup                *InboxModelSetup
 	Send                 func(context.Context, string) (string, error)
+	// Draft is the same single call with instructions to write one email.
+	Draft func(context.Context, string) (string, error)
 }
 
 // InboxModelSetup is for display only. A nonempty Reason blocks chat.
@@ -110,19 +111,11 @@ func (h *HTTPHandler) DownloadChat(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	progress := inboxProgress{w: w, cancel: cancel, enabled: req.Read && r.Header.Get("Accept") == "application/x-ndjson"}
 	review, err := h.inboxQuestion(ctx, ref, req, progress.report)
-	if progress.started {
-		progress.finish(review, err)
-		return
+	var files []inboxEvidence
+	if review != nil {
+		files = review.Files
 	}
-	if setup, ok := err.(*InboxModelSetup); ok {
-		writeJSON(w, http.StatusServiceUnavailable, orihttp.APIError{Code: "inbox_model_required", Message: setup.Reason, Details: setup})
-		return
-	}
-	if err != nil {
-		writeMoveRefusal(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, review)
+	progress.respond(review, files, err)
 }
 
 // Only immediate, previously listed Inbox files are eligible. A move, Open or

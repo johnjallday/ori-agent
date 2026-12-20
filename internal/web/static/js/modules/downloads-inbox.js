@@ -10,6 +10,8 @@ import { hireDownloadsAgent } from './downloads-hire.js';
 import { renderLearned, tallyLines } from './downloads-learned.js';
 import { addReader, details, renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
+import { requestFor, sortRequest } from './downloads-intent.js';
+import { fileRequests, requestBox } from './downloads-request.js';
 import { loadLinkedPage } from './home-tree-sources.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { stationLink } from './workspace-station-link.js';
@@ -52,12 +54,13 @@ export async function readChatStream(response, progress) {
   }
 }
 
-export async function downloadRequest(path, body, method = 'POST', progress) {
+export async function downloadRequest(path, body, method = 'POST', progress, signal) {
   const response = await fetch(
     path,
     body
       ? {
           method,
+          signal,
           headers: {
             'Content-Type': 'application/json',
             ...(progress ? { Accept: 'application/x-ndjson' } : {})
@@ -78,6 +81,7 @@ export async function downloadRequest(path, body, method = 'POST', progress) {
     );
     error.status = streaming ? result.status : response.status;
     if (streaming) error.files = result.files;
+    error.code = result.code;
     if (result.code === 'inbox_model_required') error.modelSetup = result.details;
     throw error;
   }
@@ -129,6 +133,9 @@ export function openInbox({
   // Who leads this workspace: null is nobody, undefined not known yet.
   let lead;
   let staffed = null; // redraws what the open view says or offers about the lead
+  let guard = null; // the open view's say before it is left
+  const typed = new Map(); // requests still in their cards, by path
+  const done = new Map(); // what the last of them became
   const place = anchored ? 'Downloads workspace' : 'Linked Downloads';
   const unavailable =
     'Downloads unavailable. Check access on your Mac or relink the folder in Files.';
@@ -143,6 +150,12 @@ export function openInbox({
     complete,
     reload: load,
     reloadIfClosed: () => refresh().catch(() => {}),
+    async renew(row, current) {
+      const now = await find(row, current);
+      // A file that was not listed again has only its expired proof.
+      if (!now || now.unlisted) return null;
+      return now.row?.meta.ticket?.key === row.meta.ticket.key ? now.row : null;
+    },
     // A file with a ticket has been dealt with. It stays new in the Inbox.
     ticketed(row) {
       if (!row.meta.arrival) return;
@@ -150,11 +163,12 @@ export function openInbox({
       delete row.meta.arrival;
     }
   });
-  function batches() {
+  // A card's own reviews go back to it, not to the list.
+  function batches({ back = list, view: open = view } = {}) {
     return inboxBatches({
       node,
       button,
-      view,
+      view: open,
       request: batchRequest,
       chat: (rows, hidden, prompt) =>
         askDownloads(
@@ -163,7 +177,7 @@ export function openInbox({
           hidden,
           prompt
         ),
-      back: list,
+      back,
       load,
       refresh: () => {
         page = null;
@@ -191,11 +205,13 @@ export function openInbox({
   }
   function view(title, back = list, backText = '← Inbox') {
     const id = ++revision;
-    staffed = null;
+    staffed = guard = null;
+    const leaving = action => () => (guard ? guard(action) : action());
+    const leave = leaving(back);
     const header = node('header');
-    const allFiles = button('All files ↗', files);
+    const allFiles = button('All files ↗', leaving(files));
     allFiles.dataset.files = '';
-    header.append(button(back === room ? backLabel : backText, back), allFiles);
+    header.append(button(back === room ? backLabel : backText, leave), allFiles);
     const panel = node('section', '', 'dm-panel');
     const heading = node('h2', title);
     heading.tabIndex = -1;
@@ -220,9 +236,13 @@ export function openInbox({
     }
     dialog.oncancel = e => {
       e.preventDefault();
-      if (!panel.inert) back();
+      if (!panel.inert) leave();
     };
-    return { panel, heading, status, footer, current, busy };
+    // A view that would lose something is asked before any way out of it.
+    const holds = ask => {
+      if (current()) guard = ask;
+    };
+    return { panel, heading, status, footer, current, busy, leave, guard: holds };
   }
   // The desk stands beside a view's title, with its lead named in words too.
   function atDesk({ panel, status }, place, arrival = false) {
@@ -244,7 +264,7 @@ export function openInbox({
     desk.staff(next);
     const who = dialog.querySelector('.dm-who');
     if (who) who.textContent = next?.lead || '';
-    if (before?.lead !== next?.lead || (before === null) !== (next === null)) staffed?.();
+    if (before?.lead !== next?.lead || (before === null) !== (next === null)) staffed?.(next);
   }
   async function refresh() {
     const read = ++readNumber;
@@ -258,6 +278,11 @@ export function openInbox({
       onChange?.(downloadsAnswer(next));
     return next;
   }
+  // The linked folders a file can move to, null when they cannot be read.
+  const linkedPlaces = () =>
+    downloadRequest(base + '/suggest-places')
+      .then(found => (found.places || []).filter(place => !place.read_only))
+      .catch(() => null);
   async function load(message = '') {
     const { current, status, panel, footer } = view('Inbox', room);
     footer.replaceChildren();
@@ -265,7 +290,7 @@ export function openInbox({
     try {
       const [listing, destinations, learnedNow] = await Promise.all([
         refresh(),
-        downloadRequest(base + '/suggest-places').catch(() => null),
+        linkedPlaces(),
         batchRequest({ action: 'learned' }).catch(() => null)
       ]);
       if (!current()) return;
@@ -273,7 +298,7 @@ export function openInbox({
       learned = learnedNow;
       state = { selected: new Set(), expanded: new Set() };
       returnTo = null;
-      places = (destinations?.places || []).filter(place => !place.read_only);
+      places = destinations || [];
       const missing = destinations ? '' : 'Linked destinations are unavailable.';
       // Straight from the notice, once: its one file, or a choice of several.
       if (arrivals) {
@@ -402,31 +427,55 @@ export function openInbox({
   const notSaved = error =>
     error.status ? error.message : 'Couldn’t save that. Check that Ori is running.';
 
+  // Lists Downloads again and finds the file there, with what became of it.
+  // Null says Downloads could not be read.
+  async function find(asked, current) {
+    const next = await refresh().catch(() => null);
+    if (!next || !current()) return null;
+    page = next;
+    state.selected = renewSelection(state.selected, page.rows);
+    const found = findAgain(asked, page.rows, page.partial);
+    // What was typed for this file stays with it, under its new name too.
+    const said = typed.get(asked.meta.path);
+    if (said && found.row) typed.set(found.row.meta.path, said);
+    return { ...found, readOnly: page.readOnly === true };
+  }
+
   // One file's card, the same from the Inbox and from the notice. Unless its
   // rows were listed just now it lists Downloads first: selections expire, and
-  // the file may have moved, changed or been replaced since.
-  async function card(rows, index, { back = list, backText, listed = false, message = '' } = {}) {
+  // the file may have moved, changed or been replaced since. After a review the
+  // linked folders are read again too: one may have been unlinked meanwhile.
+  async function card(
+    rows,
+    index,
+    { back = list, backText, listed = false, relink = false, message = '' } = {}
+  ) {
     const asked = rows[index];
     const screen = view(asked.label, back, backText);
     const { panel, heading, status, footer, current, busy } = screen;
     atDesk(screen, asked.meta.arrival ? 'New download' : 'Downloads');
-    const again = said =>
-      card(rows, index, { back, backText, message: typeof said === 'string' ? said : '' });
+    const reopen = more => said =>
+      card(rows, index, {
+        back,
+        backText,
+        message: typeof said === 'string' ? said : '',
+        ...more
+      });
+    const again = reopen();
+    const reviewed = reopen({ relink: true });
     let row = asked;
     let note = '';
     if (!listed) {
       status.textContent = 'Checking the file…';
-      const next = await refresh().catch(() => null);
+      const [found, linked] = await Promise.all([find(asked, current), relink && linkedPlaces()]);
       if (!current()) return;
-      if (!next) {
+      if (linked) places = linked;
+      if (!found) {
         onChange?.(null);
         status.textContent = unavailable;
         panel.append(button('Try again', again));
         return;
       }
-      page = next;
-      state.selected = renewSelection(state.selected, page.rows);
-      const found = findAgain(asked, page.rows, page.partial);
       note = sinceThen(found, asked.label);
       if (!found.row) {
         status.textContent = note;
@@ -479,26 +528,94 @@ export function openInbox({
     void showPreview({ base, request: downloadRequest, row, panel, node, current });
     const acts = node('section', '', 'dm-acts');
     panel.append(acts);
+    const toFile = '← Back to file';
+    const reviews = batches({
+      back: reviewed,
+      view: (title, leave, text) =>
+        leave ? view(title, leave, text) : view(title, reviewed, toFile)
+    });
+    // A review opens on the file as it is now. When that is no longer the file
+    // this card showed, the card says so first.
+    const readOnly = page.readOnly === true;
+    async function latest(open) {
+      if (acts.inert) return;
+      acts.inert = true;
+      const found = await find(row, current);
+      if (!current()) return;
+      const since = found?.row && !found.unlisted && sinceThen(found, row.label);
+      if (!found?.row || since || found.readOnly !== readOnly) return void reviewed();
+      open([found.row]);
+    }
+    const move = place =>
+      void latest(([row]) => actions.preview(row, place, () => reviewed(), toFile));
+    const toTicket = () =>
+      void latest(([row]) => actions.ticket(row, { back: () => reviewed(), from: toFile }));
+    const requests = fileRequests({
+      base,
+      workspaceId,
+      slug,
+      node,
+      button,
+      view,
+      atDesk,
+      request: downloadRequest,
+      find,
+      back: again,
+      finished: ({ meta }, intent, said) => done.set(meta.path, { intent, said }),
+      onStaff: redraw => {
+        staffed = redraw;
+      },
+      ticket: actions.ticket
+    });
+    const ask = (intent, text) => requests.ask(row, intent, text);
+    // Neither needs the agent. The words choose the review and nothing in it.
+    const own = { organize: () => void latest(reviews.organize), ticket: toTicket };
+    const pressed = (label, intent) =>
+      button(label, () => {
+        const { path } = row.meta;
+        ask(intent, requestFor(intent, typed.get(path) || '', done.get(path)));
+      });
     // Drawn again when the workspace gains or loses its lead.
     staffed = () => {
-      const held = acts.contains(document.activeElement);
-      acts.replaceChildren(node('h3', 'What would you like to do?'));
-      const ticket = actions.ticketAction(row);
+      const held = acts.contains(document.activeElement) && document.activeElement;
+      const helps = lead !== null && !page.readOnly;
+      acts.replaceChildren(
+        helps
+          ? requestBox({
+              node,
+              lead: lead?.lead,
+              text: typed.get(row.meta.path) || '',
+              typed: text => typed.set(row.meta.path, text),
+              go: text => {
+                const kind = sortRequest(text);
+                if (own[kind] && (kind !== 'ticket' || row.meta.ticket)) own[kind]();
+                else ask(kind === 'ticket' ? 'question' : kind, text);
+              }
+            })
+          : node('h3', 'What would you like to do?')
+      );
+      const ticket = actions.ticketAction(row, toTicket);
       if (page.readOnly) {
         // Nothing here can move. A ticket changes no file.
         if (ticket) acts.append(ticket);
       } else {
-        actions.suggested({ row, match }, acts);
+        if (!helps) actions.suggested({ row, match, move }, acts);
         const controls = node('div', '', 'dm-selection dm-actions');
-        batches().controls(controls, [row], [row], 0, {
+        reviews.controls(controls, [row], [row], 0, {
+          asks: [pressed('Draft an email', 'draft'), pressed('Summarize', 'summary')],
           organize: 'Organize',
-          between: ticket ? [ticket] : []
+          between: ticket ? [ticket] : [],
+          latest: open => void latest(open)
         });
         acts.append(controls);
-        actions.folders({ row, match }, acts, places);
+        if (helps) actions.suggested({ row, match, move }, acts);
+        actions.folders({ row, match, move }, acts, places);
       }
       if (lead === null) acts.append(hireHint(again));
-      if (held) heading.focus({ preventScroll: true });
+      // Somebody typing keeps their place in the new box.
+      const box = held?.id && acts.querySelector('#' + held.id);
+      if (held) (box || heading).focus({ preventScroll: true });
+      if (box) box.setSelectionRange(held.selectionStart, held.selectionEnd);
     };
     staffed();
     footer.firstChild.replaceWith(helpButton(again));

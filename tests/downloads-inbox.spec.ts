@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { demoHome, json, requireMailroomDemo } from './helpers/downloads-mailroom';
+import { demoHome, json, requireMailroomDemo, textPDF } from './helpers/downloads-mailroom';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 requireMailroomDemo();
@@ -30,31 +30,8 @@ const filenames = [
   'Song.mp3'
 ];
 
-// Real text-bearing PDFs. Keep the text ASCII so string offsets are byte offsets.
 function proofPDF(date: string) {
   return textPDF([`Delivery date: ${date}. Reference: Willow.`]);
-}
-function textPDF(lines: string[]) {
-  let pdf = '%PDF-1.4\n';
-  const offsets = ['0000000000 65535 f '];
-  const kids = lines.map((_, i) => `${4 + 2 * i} 0 R`).join(' ');
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    `<< /Type /Pages /Kids [${kids}] /Count ${lines.length} >>`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
-  ];
-  for (const line of lines) {
-    const stream = `BT /F 12 Tf 72 720 Td (${line}) Tj ET`;
-    objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
-      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
-    );
-  }
-  for (const [i, body] of objects.entries()) {
-    offsets.push(`${String(pdf.length).padStart(10, '0')} 00000 n `);
-    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
-  }
-  return `${pdf}xref\n0 ${offsets.length}\n${offsets.join('\n')}\ntrailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
 }
 
 async function desk(page: Page, model = '', lead = model ? 'Inbox lead' : '') {
@@ -969,6 +946,8 @@ test('live Inbox chat reads only approved PDFs, follows up, resets and refuses r
   await capture('opened-preview');
   await button('Next').click();
   await expect(room.locator('.dm-preview')).toContainText('June 7');
+  await page.keyboard.press('Escape');
+  await select(second).check();
   await button('Ask agent').click();
   await expect(room).toContainText('1 file · Up to 6');
   await expect(room).not.toContainText(first);

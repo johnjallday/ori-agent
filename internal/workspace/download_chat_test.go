@@ -50,7 +50,18 @@ func newInboxChat(t *testing.T) *inboxChatFixture {
 		}
 		return f.model
 	})
-	out, _ := proposalCall(t, linked, f.h.ListAskingDownloads, "", nil)
+	f.relist(t)
+	t.Cleanup(func() {
+		if len(sessions.all()) != 0 {
+			t.Error("wrote to the regular chat")
+		}
+	})
+	return f
+}
+
+func (f *inboxChatFixture) relist(t *testing.T) {
+	t.Helper()
+	out, _ := proposalCall(t, f.linkedOpenFixture, f.h.ListAskingDownloads, "", nil)
 	var listing struct {
 		Entries []struct {
 			Path string
@@ -63,12 +74,6 @@ func newInboxChat(t *testing.T) *inboxChatFixture {
 			f.items[entry.Path] = linkedMoveBodyItem{Path: entry.Path, Selection: entry.Chat}
 		}
 	}
-	t.Cleanup(func() {
-		if len(sessions.all()) != 0 {
-			t.Error("wrote to the regular chat")
-		}
-	})
-	return f
 }
 
 func (f *inboxChatFixture) send(t *testing.T, req inboxChatRequest, want int) inboxChatReview {

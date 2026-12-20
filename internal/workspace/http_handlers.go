@@ -74,14 +74,16 @@ type HTTPHandler struct {
 	linkedMoveSongs LinkedMoveSongs
 	folderSuggester FolderSuggester
 	// inboxAnswers keeps the lead's Inbox answers until Confirm batch.
-	inboxAnswers    inboxAnswers
-	inboxModel      func(workspaceID, lead string) InboxModel
-	downloadLead    func(workspaceID, name string) *DownloadLead
-	downloadOwner   func(context.Context) (string, error)
-	ownDownloads    func(string) bool // host-known Downloads identity, not the link name
-	ownDesktop      func(string) bool
-	desktopProjects DesktopProjects
-	desktopLock     func() func()
+	inboxAnswers inboxAnswers
+	inboxModel   func(workspaceID, lead string) InboxModel
+	// downloadPermissions holds the one-time permissions already used.
+	downloadPermissions usedPermissions
+	downloadLead        func(workspaceID, name string) *DownloadLead
+	downloadOwner       func(context.Context) (string, error)
+	ownDownloads        func(string) bool // host-known Downloads identity, not the link name
+	ownDesktop          func(string) bool
+	desktopProjects     DesktopProjects
+	desktopLock         func() func()
 	// proposals are Files' folder proposals in memory; proposalChat posts
 	// their turns into the lead's conversation (optional: without it the
 	// proposal works in Files alone).

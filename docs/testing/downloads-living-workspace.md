@@ -8,12 +8,33 @@ macOS only. While Ori is open, the server watches the Downloads folder itself, n
 
 1. Anchor a workspace to the sandbox's `Downloads` with a few files already in it. No notice appears for those. Copy in two files close together. After about 30 seconds **one** notice sits under the navigation bar on whichever page is open, with the workspace lead's name and portrait, and stays until it is answered. A third file joins it instead of raising another.
 2. Open the notice. One file opens its card; several open a choice. Close the room: the notice is still there. Press × or **Leave all in Downloads**: it is gone in every tab, the files stay on disk and still count as new in the Inbox, and the same files never raise it again, also after a restart or a rename. Moving a file away or keeping it takes it out; Undo does not bring the notice back.
-3. The card is the same from the notice and from the Inbox: preview, **Ask agent**, **Organize**, **Create ticket** and **More**. Change, rename, replace or move the file on disk before opening it: the card says so, and offers no action for a file that has gone.
+3. The card is the same from the notice and from the Inbox: preview, a box for a request, **Draft an email**, **Summarize**, **Organize**, **Create ticket** and **More** (see [Ask about one file](#ask-about-one-file)). Change, rename, replace or move the file on disk before opening it: the card says so, and offers no action for a file that has gone.
 4. **When to help**, in the room's footer, is one choice per folder: **As new files arrive**, **When I return to Ori** (one summary after leaving the window) or **Only when I ask**. A link starts on arrivals. A Downloads that Quick setup made starts on **Only when I ask**, where nothing lists the folder until it is opened and Home's sign reads **Open to check**.
 5. Remove the workspace's agent. The notice says **Ori · Downloads**, the desk shows a parcel, and the card keeps every file action with **No Downloads agent assigned** set apart. **Hire an agent** returns to the same card. It starts no first look and gives no access to files.
 6. With Downloads linked to several workspaces there is still one notice: from the workspace anchored to it, otherwise from the one that linked it first. Unlinking every one of them ends it.
 
 `tests/downloads-arrivals.spec.ts` covers this with real 30-second waits. Use a fresh sandbox for each test, as below.
+
+## Ask about one file
+
+Use a workspace whose lead has a model, a second linked folder on the same disk and a synthetic, text-bearing `Northstar-Invoice-1042.pdf` ($1,260, due December 31, 2026). No mailbox is needed. Ori sorts what is typed by itself, by the verbs the request begins with; what fits no button is asked as a question. Nothing leaves the Mac before **Allow once** or **Draft without reading**.
+
+1. Open the invoice's card and type "Read this invoice and email Sarah for payment approval." The next step names the file, the agent and the model, quotes the request and says what would be shared. **Cancel** and Escape return to the card with the request still typed.
+2. **Draft without reading** sends the request and the file's name, size and date. The draft says the file was not read, and **To** is empty: only one address typed in the request fills it. Go back and ask again with **Allow once**: the draft has the amount and the due date and shows what was read. Edit it, then try Back, Escape and **All files**: each asks first. **Copy draft** takes it as edited.
+3. **Summarize** asks again: one permission is for one request. From the summary, **Draft an email** uses the text on screen without another read, and **Create ticket** puts it in Details to edit. Going back and drafting a second time asks first, and so does another agent or model.
+4. Replace the PDF while the step is open, then reassign the agent while it is open. Each time nothing is sent, the request is still there and the step says what changed. The same holds after five minutes. Cancel midway or let the model fail: nothing is sent again by itself.
+5. Try a ZIP and a file over 16 MiB (said before asking), a file with no readable text (said after **Allow once**; nothing is sent) and a PDF of more than 256 pages (a partial read). An email draft offers **Draft without reading** for each of the first three and never switches to it by itself.
+6. Remove the agent's model and the app default. **Organize** and **Create ticket**, pressed or typed, still open their reviews with nothing chosen in them, and choosing a model in place keeps the request. With no agent, or with a read-only Downloads, the box and the agent's buttons are absent.
+
+`tests/downloads-file-actions.spec.ts` covers this against a model server that the test itself answers for, so it can tell that nothing was sent. Each test needs its own sandbox, which one command gives it:
+
+```sh
+LM_STUDIO_BASE_URL=http://127.0.0.1:19851/v1 ./scripts/e2e-fresh.sh --sandbox-env ORI_MAILROOM_SANDBOX \
+  --env ORI_FILE_ACTIONS_MODEL_PORT=19851 tests/downloads-file-actions.spec.ts -- -g 'an email draft'
+# Real turns for the invoice's details:
+with-keys ./scripts/e2e-fresh.sh --sandbox-env ORI_MAILROOM_SANDBOX \
+  --env ORI_FILE_ACTIONS_LIVE_MODEL=claude-haiku-5-5 tests/downloads-file-actions.spec.ts -- -g 'live'
+```
 
 ## Review a new arrival
 
@@ -29,7 +50,7 @@ macOS only. While Ori is open, the server watches the Downloads folder itself, n
 For the native-reader check, start a fresh `./scripts/demo-server.sh --native-picker 8931` instead of the desktop-suppressed demo. With a configured `with-keys` helper, use `with-keys make check-env` and `with-keys ./scripts/demo-server.sh --native-picker 8931` for the direct Claude API. Use a workspace with an explicitly configured API lead. Link the printed sandbox’s Downloads and Projects folders on the same disk. No agent file permissions are needed. Only use disposable text-bearing PDFs you are comfortable sharing.
 
 1. Put `Willow v1.pdf` (Delivery: June 3) and `Willow v2.pdf` (Delivery: June 7) in Downloads. Open **Map → Downloads → Inbox** and expand the pair. Checkboxes select; filenames preview. Try left/right arrows, **Open in Preview**, then Escape. Check focus, scroll, filters and selection. Preview can change last-used metadata. Ask agent rechecks the file automatically; refresh the Inbox before reselecting for local comparison or a move.
-2. Select both. **More → Compare contents** should show **Different contents**, entirely locally. Choose **Explain differences**. Check both filenames, lead, provider and question. Also try **Ask agent** after filtering one selection out. Both files and the hidden count must be shown. From a single preview, only that previewed file is included.
+2. Select both. **More → Compare contents** should show **Different contents**, entirely locally. Choose **Explain differences**. Check both filenames, lead, provider and question. Also try **Ask agent** after filtering one selection out. Both files and the hidden count must be shown. A single file's card asks about that file only, one request at a time.
 3. Type immediately, even while attachments are being checked. Send with **Allow agent to read these files** off. Expect an explanation that contents are unavailable. Check the box, ask again, verify both dates and read receipts, then ask “How many days later?” (four). **New conversation** must clear the history and grant. Replace a file before sending: expect refusal with your draft intact. Choose **Review updated files**; verify the current names, sizes and dates. Nothing should be sent automatically, and read access must be off again.
 4. Back in the Inbox, select both and choose **Move to…**. Pick Projects for one and **Keep here** for the other. **Review changes → Confirm batch → Undo batch** must restore both original files and pending counts. The × only clears selection.
 

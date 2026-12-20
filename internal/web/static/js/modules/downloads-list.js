@@ -74,8 +74,8 @@ export function addReader({ base, request, row, host, node, button, current }) {
   host.append(open, notice);
 }
 
-export async function showPreview({ base, request, row, panel, node, current }) {
-  panel.append(node('p', details(row)));
+export async function showPreview({ base, request, row, panel, node, current, facts = true }) {
+  if (facts) panel.append(node('p', details(row)));
   const host = node('div', 'Loading preview…', 'dm-preview');
   panel.append(host);
   const unavailable = () => {
