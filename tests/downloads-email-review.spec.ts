@@ -1,0 +1,414 @@
+import { test, expect, type Page } from '@playwright/test';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  demoHome,
+  json,
+  localModel,
+  requireMailroomDemo,
+  textPDF
+} from './helpers/downloads-mailroom';
+import { gmailStandIn } from './helpers/gmail-standin';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+// Reviewing and sending a new email about one download, on a fresh isolated
+// demo per test, with a model and a Gmail stand-in this test answers for:
+//   export LM_STUDIO_BASE_URL=http://127.0.0.1:19861/v1 ORI_GMAIL_ENDPOINT=http://127.0.0.1:19862/
+//   ./scripts/e2e-fresh.sh --sandbox-env ORI_MAILROOM_SANDBOX \
+//     --env ORI_EMAIL_REVIEW_MODEL_PORT=19861 --env ORI_EMAIL_REVIEW_GMAIL_PORT=19862 \
+//     tests/downloads-email-review.spec.ts -- -g '<one test>'
+// Nothing reaches Google: the stand-in is the only Gmail, and its account is
+// synthetic.
+requireMailroomDemo();
+test.describe.configure({ retries: 0, timeout: 180000 });
+
+const modelPort = Number(process.env.ORI_EMAIL_REVIEW_MODEL_PORT);
+const gmailPort = Number(process.env.ORI_EMAIL_REVIEW_GMAIL_PORT);
+const evidence = 'tasks/evidence-downloads-email-review';
+const invoice = 'Northstar-Invoice-1042.pdf';
+const invoiceText =
+  'Northstar Studio\nInvoice 1042\nThree days of studio rental\nTotal due: $1,260\nDue December 31, 2026';
+const asking = 'Read this invoice and email Sarah for payment approval.';
+const gmail = {
+  readonly: 'https://www.googleapis.com/auth/gmail.readonly',
+  send: 'https://www.googleapis.com/auth/gmail.send'
+};
+
+let model: Awaited<ReturnType<typeof localModel>>;
+let standIn: Awaited<ReturnType<typeof gmailStandIn>>;
+test.beforeEach(async () => {
+  test.skip(
+    !modelPort || !gmailPort,
+    'Needs a demo that uses this test’s model and Gmail stand-in'
+  );
+  model = await localModel(modelPort);
+  model.reply = async () =>
+    JSON.stringify({
+      subject: 'Approval requested for Northstar invoice 1042',
+      message: 'Hi Sarah,\n\nCould you approve the Northstar invoice?\n\nThanks,'
+    });
+  standIn = await gmailStandIn(gmailPort);
+});
+test.afterEach(async () => {
+  await model?.close();
+  await standIn?.close();
+});
+
+// A Personal HQ whose Gmail account may send, as the Google connection records it.
+async function hqWithGmail(
+  home: string,
+  post: (url: string, data: unknown) => Promise<any>,
+  address = 'jamie@example.com',
+  scopes = [gmail.readonly, gmail.send]
+) {
+  const { folder: hq } = await post('/api/workspaces', { name: 'Home base', blank: true });
+  await post('/api/personal-hq/designate', { workspace_id: hq.id });
+  const { vault } = await post('/api/vault/vaults', {
+    name: 'Synthetic',
+    vault_password: 'synthetic vault password',
+    storage: { mode: 'managed' }
+  });
+  const account = await gmailAccount(home, post, address, scopes, vault.id);
+  await post('/api/personal-hq/email/link', { account_id: account.id });
+  return { hq, account, vault };
+}
+
+async function gmailAccount(
+  home: string,
+  post: (url: string, data: unknown) => Promise<any>,
+  address: string,
+  scopes: string[],
+  vault: string
+) {
+  const { account } = await post('/api/vault/email-accounts', {
+    vault_id: vault,
+    provider: 'gmail',
+    auth_type: 'oauth2',
+    email_address: address,
+    display_name: address.startsWith('jamie') ? 'Jamie Lee' : 'Robin Park',
+    label: address,
+    credentials: { access_token: 'synthetic-token' }
+  });
+  mkdirSync(join(home, 'connections'), { recursive: true });
+  writeFileSync(
+    join(home, 'connections', 'google.json'),
+    JSON.stringify({
+      id: 'synthetic-connection',
+      provider: 'google',
+      subject: 'synthetic-subject',
+      email: address,
+      grants: {
+        gmail: {
+          connection_id: 'synthetic-connection',
+          product: 'gmail',
+          transport: 'native',
+          credential_ref: account.id,
+          granted_scopes: scopes,
+          health: 'healthy'
+        }
+      }
+    })
+  );
+  return account;
+}
+
+async function mailroom(page: Page, { hq = true } = {}) {
+  page.setDefaultTimeout(20000);
+  const home = await demoHome(page);
+  const src = join(home, 'Downloads');
+  mkdirSync(src, { recursive: true });
+  mkdirSync(evidence, { recursive: true });
+  writeFileSync(join(src, invoice), textPDF([invoiceText]), { flag: 'wx' });
+  const post = async (url: string, data: unknown) => json(await page.request.post(url, { data }));
+  const face = { mode: 'character', character: { catalog_id: 'operations-keeper' } };
+  for (const name of ['Avery', 'Casey'])
+    await post('/api/agents', {
+      name,
+      role: 'orchestrator',
+      llm_provider: 'lmstudio',
+      model: 'fixture-small',
+      appearance: face
+    });
+  const { folder } = await post('/api/workspaces', {
+    name: 'Post office',
+    entry_agent_name: 'Avery'
+  });
+  const link = (
+    await post(`/api/workspaces/${folder.id}/directories`, { path: src, name: 'Downloads' })
+  ).directory.id;
+  const mail = hq ? await hqWithGmail(home, post) : null;
+  await installLocalCdn(page);
+  await page.route('**/api/onboarding/status', r =>
+    r.fulfill({ json: { completed: true, skipped: true, needs_onboarding: false } })
+  );
+  const station = page.locator(`[data-cmd-hq-station="folder:${link}"]:visible`).first();
+  const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+  const button = (name: string | RegExp) => room.getByRole('button', { name, exact: true });
+  const heading = (name: string) => room.getByRole('heading', { name, exact: true });
+  const box = room.getByLabel('What would you like me to do?');
+  const visit = async () => {
+    await page.goto(`/workspaces/${folder.folder_slug}?mode=map`);
+    await station.press('Enter');
+    await expect(room).toBeVisible();
+  };
+  // From the card to an edited draft, without reading the file.
+  const draft = async () => {
+    if (!(await room.isVisible())) await visit();
+    await room.locator('.dm-item', { hasText: invoice }).first().click();
+    await box.fill(asking);
+    await box.press('Enter');
+    await button('Draft without reading').click();
+    await expect(heading('Draft email')).toBeVisible();
+  };
+  const fields = {
+    to: room.getByLabel('To', { exact: true }),
+    subject: room.getByLabel('Subject'),
+    message: room.getByLabel('Message')
+  };
+  const shot = (name: string) =>
+    page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
+  return { home, src, folder, link, mail, post, room, button, heading, draft, fields, shot, visit };
+}
+
+// Nothing runs outside its screen, in any size or theme.
+async function everyScreen(page: Page, name: string) {
+  const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+  for (const [size, width, height] of [
+    ['narrow', 390, 844],
+    ['wide', 1280, 860]
+  ] as const)
+    for (const theme of ['dark', 'light']) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(t => document.documentElement.setAttribute('data-bs-theme', t), theme);
+      expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await page.screenshot({
+        path: join(evidence, `${name}-${size}-${theme}.png`),
+        animations: 'disabled'
+      });
+    }
+  await page.setViewportSize({ width: 1280, height: 860 });
+}
+
+const edited = 'Hi Sarah,\n\nCould you approve $1,260 for Northstar by Friday?\n\nThanks,\nJamie';
+
+test('a reviewed email goes out once from HQ’s account, with the person’s edits', async ({
+  page
+}) => {
+  const { src, room, button, heading, draft, fields, shot } = await mailroom(page);
+  const sendButton = button('Send');
+
+  await test.step('the draft names who sends it and offers a review', async () => {
+    await draft();
+    await expect(room).toContainText('From Jamie Lee <jamie@example.com>');
+    await expect(button('Review email')).toBeVisible();
+    await fields.to.fill('test@example.com');
+    await fields.message.fill(edited);
+    await everyScreen(page, '1-draft');
+  });
+
+  await test.step('the review shows the email as it will go out, and nothing has been sent', async () => {
+    await button('Review email').click();
+    await expect(heading('Review email')).toBeVisible();
+    const envelope = room.getByRole('region', { name: 'Email for review' });
+    for (const said of [
+      'Jamie Lee <jamie@example.com>',
+      'test@example.com',
+      'Approval requested for Northstar invoice 1042',
+      'by Friday?',
+      'No attachment'
+    ])
+      await expect(envelope).toContainText(said);
+    expect(standIn.messages).toHaveLength(0);
+    await everyScreen(page, '1-review');
+  });
+
+  await test.step('Edit draft goes back with everything kept, and a new review shows the change', async () => {
+    await button('Edit draft').click();
+    await expect(heading('Draft email')).toBeVisible();
+    await expect(fields.to).toHaveValue('test@example.com');
+    await expect(fields.message).toHaveValue(edited);
+    await fields.to.fill('Approver <approver@example.com>');
+    await button('Review email').click();
+    await expect(room.getByRole('region', { name: 'Email for review' })).toContainText(
+      'approver@example.com'
+    );
+    await expect(room).not.toContainText('test@example.com');
+    expect(standIn.messages).toHaveLength(0);
+  });
+
+  await test.step('two quick presses, a replay and a second tab send one message', async () => {
+    standIn.hold = true;
+    const sent = page.waitForRequest(r => r.url().endsWith('/download-email/send'));
+    await sendButton.dblclick();
+    const body = (await sent).postDataJSON();
+    await expect(room.getByRole('status').filter({ hasText: 'Sending…' })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(heading('Review email')).toBeVisible();
+    // The same review from this page and from a second tab, as a browser posts it.
+    const replay = async (from: Page) =>
+      from.evaluate(
+        async ([url, data]) => {
+          const r = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+          });
+          return { status: r.status, code: (await r.json()).code };
+        },
+        [(await sent).url(), body] as const
+      );
+    expect(await replay(page)).toEqual({ status: 409, code: 'email_used' });
+    const tab = await page.context().newPage();
+    await tab.goto(new URL('/', (await sent).url()).href);
+    expect(await replay(tab)).toEqual({ status: 409, code: 'email_used' });
+    await tab.close();
+    standIn.release();
+  });
+
+  await test.step('the receipt says what went out, and the stand-in has exactly that', async () => {
+    await expect(heading('Email receipt')).toBeVisible();
+    await expect(room).toContainText('Sent');
+    await expect(room).toContainText(`${invoice} is still in Downloads.`);
+    expect(standIn.messages).toHaveLength(1);
+    const [message] = standIn.messages;
+    expect(message.answer).toBe('accepted');
+    expect(message.from).toBe('"Jamie Lee" <jamie@example.com>');
+    expect(message.to).toBe('approver@example.com');
+    expect(message.subject).toBe('Approval requested for Northstar invoice 1042');
+    expect(message.text).toBe(edited);
+    expect(message.attachments).toHaveLength(0);
+    expect(existsSync(join(src, invoice))).toBe(true);
+    await everyScreen(page, '1-receipt');
+    await shot('1-receipt');
+    // A sent draft no longer asks before it is left.
+    await button('Done').click();
+    await expect(heading(invoice)).toBeVisible();
+    expect(standIn.messages).toHaveLength(1);
+  });
+});
+
+test('a change between the review and Send sends nothing and keeps the draft', async ({ page }) => {
+  const { home, src, folder, mail, post, room, button, heading, draft, fields, shot } =
+    await mailroom(page);
+  const review = async () => {
+    await button('Review email').click();
+    await expect(heading('Review email')).toBeVisible();
+    await expect(button('Send')).toBeVisible();
+  };
+  const refused = async (said: string, name: string) => {
+    await button('Send').click();
+    await expect(heading('Draft email')).toBeVisible();
+    await expect(room.getByRole('alert')).toContainText(said);
+    await expect(fields.to).toHaveValue('test@example.com');
+    await expect(fields.message).toHaveValue(edited);
+    expect(standIn.messages).toHaveLength(0);
+    await room.getByRole('alert').scrollIntoViewIfNeeded();
+    await shot(name);
+  };
+  await draft();
+  await fields.to.fill('test@example.com');
+  await fields.message.fill(edited);
+
+  await test.step('another agent', async () => {
+    await review();
+    await post(`/api/workspaces/${folder.id}/agents`, { agent_name: 'Casey' });
+    const gone = await page.request.delete(`/api/workspaces/${folder.id}/agents/Avery`);
+    expect(gone.ok(), await gone.text()).toBe(true);
+    await refused(
+      'Casey helps with Downloads now, not Avery. Nothing was sent.',
+      '1-another-agent'
+    );
+  });
+
+  await test.step('another account connected to HQ', async () => {
+    await review();
+    const other = await gmailAccount(
+      home,
+      post,
+      'robin@example.com',
+      [gmail.readonly, gmail.send],
+      mail!.vault.id
+    );
+    await post('/api/personal-hq/email/link', { account_id: other.id });
+    await refused(
+      'Personal HQ sends from another account now. Nothing was sent.',
+      '1-another-account'
+    );
+    await expect(room).toContainText('From Robin Park <robin@example.com>');
+  });
+
+  await test.step('the file replaced', async () => {
+    await review();
+    renameSync(join(src, invoice), join(home, 'old.pdf'));
+    writeFileSync(join(src, invoice), textPDF(['Another invoice.']));
+    await refused('Nothing was sent.', '1-replaced');
+    await expect(room.getByRole('alert')).toContainText('Another file took this name.');
+  });
+});
+
+test('Gmail’s refusal is not sent, a dropped connection is not known, and nothing is sent again', async ({
+  page
+}) => {
+  const { room, button, heading, draft, fields, shot } = await mailroom(page);
+  await draft();
+  await fields.to.fill('test@example.com');
+
+  await test.step('refused', async () => {
+    standIn.answer = 403;
+    await button('Review email').click();
+    await button('Send').click();
+    await expect(heading('Email not sent')).toBeVisible();
+    await expect(room.getByRole('alert')).toContainText('may only read mail. Nothing was sent.');
+    expect(standIn.messages.map(m => m.answer)).toEqual([403]);
+    await everyScreen(page, '1-not-sent');
+  });
+
+  await test.step('taken, then the connection dropped', async () => {
+    standIn.answer = 'drop';
+    await button('Review again').click();
+    await expect(heading('Review email')).toBeVisible();
+    await button('Send').click();
+    await expect(heading('Email may have been sent')).toBeVisible();
+    await expect(room.getByRole('alert')).toContainText('Look in Gmail’s Sent folder');
+    await expect(room.getByRole('link', { name: /Open Gmail’s Sent folder/ })).toHaveAttribute(
+      'href',
+      /authuser=jamie%40example\.com#sent$/
+    );
+    await everyScreen(page, '1-not-known');
+    await page.waitForTimeout(3000);
+    expect(standIn.messages.map(m => m.answer)).toEqual([403, 'dropped']);
+    await shot('1-not-known');
+  });
+
+  await test.step('another try starts with a new review', async () => {
+    standIn.answer = 'accept';
+    await button('Review again').click();
+    await button('Send').click();
+    await expect(heading('Email receipt')).toBeVisible();
+    expect(standIn.messages.map(m => m.answer)).toEqual([403, 'dropped', 'accepted']);
+  });
+});
+
+test('a page reloaded while sending neither cancels nor repeats the send', async ({ page }) => {
+  const { room, button, heading, draft, fields, visit } = await mailroom(page);
+  await draft();
+  await fields.to.fill('test@example.com');
+  await button('Review email').click();
+  standIn.hold = true;
+  await button('Send').click();
+  await expect.poll(() => standIn.messages.length).toBe(1);
+  await page.reload();
+  standIn.release();
+  await visit();
+  await expect(room.getByRole('status').first()).toContainText(/Your email of .+: Sent\./, {
+    timeout: 20000
+  });
+  await page.waitForTimeout(2000);
+  expect(standIn.messages.map(m => m.answer)).toEqual(['accepted']);
+  // Said once.
+  await visit();
+  await expect(heading('Inbox')).toBeVisible();
+  await expect(room).not.toContainText('Your email of');
+  expect(readFileSync(join(await demoHome(page), 'Downloads', invoice)).length).toBeGreaterThan(0);
+});

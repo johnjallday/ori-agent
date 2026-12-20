@@ -986,6 +986,111 @@
 .dm-draft-manual {
   margin-top: 14px;
 }
+/* Who sends the draft, and what stopped its last review. */
+.dm-panel .dm-from {
+  color: var(--faint);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.dm-panel .dm-draft [aria-invalid="true"] {
+  border-color: #ce9142;
+  box-shadow: 0 0 0 1px #ce9142;
+}
+.dm-panel .dm-draft .dm-problem {
+  padding-left: 12px;
+  border-left: 3px solid #ce9142;
+}
+/* The email as it goes out: who, to whom, what, the letter and its file. */
+.dm-envelope {
+  margin-top: 16px;
+  padding: 2px 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+.dm-panel .dm-facts {
+  display: grid;
+  margin: 0;
+}
+.dm-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.dm-facts > div:last-child {
+  border-bottom: 0;
+}
+.dm-facts dt {
+  flex: 0 0 96px;
+  color: var(--faint);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.dm-facts dd {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.dm-letter {
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.dm-panel .dm-attached {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--faint);
+  font-size: 14px;
+}
+.dm-envelope + .dm-hint {
+  margin-top: 14px;
+}
+/* A receipt: what went out, and that the file stayed. */
+.dm-sent {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 22px;
+}
+/* Why an email was not sent, or why Ori can't tell. */
+.dm-panel .dm-alert {
+  margin-top: 22px;
+  padding: 12px 14px;
+  border-left: 3px solid #ce9142;
+  border-radius: 8px;
+  background: var(--wash);
+  color: var(--ink);
+}
+.dm-sent-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--wash);
+  color: var(--accent);
+  font-size: 20px;
+}
+.dm-panel .dm-sent h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.dm-sent + .dm-facts,
+.dm-alert + .dm-facts {
+  margin-top: 16px;
+  padding: 2px 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--wash);
+}
 .dm-partial {
   padding-left: 12px;
   border-left: 3px solid #ce9142;

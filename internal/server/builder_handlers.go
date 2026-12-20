@@ -1357,6 +1357,15 @@ func (b *ServerBuilder) wireMailboxRuntime() {
 		return
 	}
 	gmailProvider := mailbox.NewGmailProvider(mailboxvault.NewResolver(b.vaultStore))
+	// A demo or a test points Gmail at a stand-in on this Mac. Only the
+	// process environment can: no page, setting or workspace.
+	if standIn := os.Getenv("ORI_GMAIL_ENDPOINT"); standIn != "" {
+		if err := gmailProvider.UseLocalEndpoint(standIn); err != nil {
+			logger.Warn("ORI_GMAIL_ENDPOINT ignored", logger.Fields{"error": err.Error()})
+		} else {
+			logger.Warn("Gmail requests go to a stand-in on this Mac, not to Google", logger.Fields{"endpoint": standIn})
+		}
+	}
 	// Reads go to the reader for how each account was connected: the Gmail API
 	// for Google sign-in, IMAP for a password or app password. Sending stays on
 	// the Gmail provider below; a password account cannot send yet.
@@ -1437,6 +1446,12 @@ func (b *ServerBuilder) wireMailboxRuntime() {
 		b.mailDrafter = replies
 		if b.chatHandler != nil {
 			b.chatHandler.SetMailDrafter(replies)
+		}
+		if b.connStore != nil && b.userProvider != nil {
+			b.downloadEmail = &downloadEmail{
+				hq: b.personalHQService, workspaces: b.workspaceStore, accounts: b.vaultStore,
+				google: b.connStore, broker: broker, user: b.userProvider.CurrentUserID,
+			}
 		}
 	}
 }

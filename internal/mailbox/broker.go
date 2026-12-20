@@ -100,6 +100,9 @@ type Broker struct {
 
 	mu        sync.Mutex
 	proposals map[string]*ReplyProposal
+	// newEmails holds what became of each new email, never its content
+	// (broker_new.go).
+	newEmails map[string]*NewEmailRecord
 }
 
 // NewBroker constructs the broker. sender and authz are required; audit may be nil.
