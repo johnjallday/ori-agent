@@ -30,6 +30,14 @@ func TestSetupPreviewRequiresReviewedLocalService(t *testing.T) {
 	if first, purpose := entry.SetupPreview(patch.Version, patch); first != "0.0.138" || purpose == "" {
 		t.Fatalf("missing icon release preview: %q %q", first, purpose)
 	}
+	patch.Version = "0.15.0"
+	if first, purpose := entry.SetupPreview(patch.Version, patch); first != "" || purpose != "" {
+		t.Fatal("the icon release's digest must not cover Studio v2")
+	}
+	patch.Artifacts[0].SHA256 = "1f0b5c67c196552cd9c1edf62faf5a367824f0a9cfc295a3a304d4b1dddae02c"
+	if first, purpose := entry.SetupPreview(patch.Version, patch); first != "0.0.138" || purpose == "" {
+		t.Fatalf("missing Studio v2 release preview: %q %q", first, purpose)
+	}
 	for name, change := range map[string]func(*plugin.TrustReport){
 		"version":    func(r *plugin.TrustReport) { r.Version = "0.14.2" },
 		"identity":   func(r *plugin.TrustReport) { r.Name = "other" },

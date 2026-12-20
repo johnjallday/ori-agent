@@ -186,7 +186,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
     expect(versions).toHaveLength(2);
     if (
       ['0.16.0', '0.16.1'].includes(versions[0]) &&
-      ['0.14.0', '0.14.1', '0.14.2'].includes(versions[1])
+      ['0.14.0', '0.14.1', '0.14.2', '0.15.0'].includes(versions[1])
     ) {
       for (const row of await reviews.all()) {
         const warning = row.locator('.plugin-trust-warning');
@@ -200,7 +200,8 @@ test('review the same workspace, then set up one song or the eligible songs toge
     for (const [index, review] of (await reviews.all()).entries()) {
       const icon = review.locator('summary > .plugin-identity-icon');
       await expect(icon).toHaveAttribute('aria-hidden', 'true');
-      if (versions[index] === ['0.16.1', '0.14.2'][index]) {
+      const iconVersions = index === 0 ? ['0.16.1'] : ['0.14.2', '0.15.0'];
+      if (iconVersions.includes(versions[index])) {
         await expect(icon.locator('img')).toHaveAttribute('alt', '');
         await expect(icon.locator('img')).toHaveJSProperty('naturalWidth', 64);
       } else if (['0.16.0', '0.14.0', '0.14.1'].includes(versions[index])) {
