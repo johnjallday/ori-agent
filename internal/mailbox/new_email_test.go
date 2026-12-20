@@ -145,8 +145,19 @@ func TestBuildNewEmailAttachesTheExactBytes(t *testing.T) {
 
 func TestBuildNewEmailRefusesMoreThanGmailTakes(t *testing.T) {
 	e := sampleNewEmail()
-	e.Attachment = &Attachment{Name: "huge.mov", Data: make([]byte, 19<<20)}
+	e.Attachment = &Attachment{Name: "huge.mov", Data: make([]byte, MaxAttachmentBytes+1)}
 	if _, err := BuildNewEmail(e, time.Now()); !errors.Is(err, ErrNewEmailTooBig) {
 		t.Fatalf("err = %v", err)
+	}
+	// The largest file Gmail takes still fits, with the longest text.
+	e.Attachment.Data = e.Attachment.Data[:MaxAttachmentBytes]
+	e.Body = strings.Repeat("é", MaxNewEmailBodyBytes/2)
+	e.Subject = strings.Repeat("송", MaxNewEmailSubjectBytes/3)
+	raw, err := BuildNewEmail(e, time.Now())
+	if err != nil || len(raw) > MaxNewEmailBytes || e.EncodedSize() > MaxNewEmailBytes {
+		t.Fatalf("largest email: %d bytes (estimated %d), %v", len(raw), e.EncodedSize(), err)
+	}
+	if len(raw) > e.EncodedSize() {
+		t.Fatalf("the estimate %d is below the real size %d", e.EncodedSize(), len(raw))
 	}
 }

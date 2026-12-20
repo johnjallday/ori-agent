@@ -1051,6 +1051,46 @@
 .dm-envelope + .dm-hint {
   margin-top: 14px;
 }
+.dm-panel .dm-attached .dm-file {
+  margin-top: 4px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.dm-clip {
+  color: var(--faint);
+  font-size: 14px;
+}
+.dm-clip::before,
+.dm-panel .dm-attach span::before {
+  content: "📎" / "";
+  margin-right: 6px;
+}
+/* Attach original: a choice beside the message, never made for the person. */
+.dm-panel .dm-attach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-weight: 600;
+}
+.dm-panel .dm-attach input {
+  flex: none;
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.dm-panel .dm-attach small {
+  flex-basis: 100%;
+  color: var(--faint);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
 /* A receipt: what went out, and that the file stayed. */
 .dm-sent {
   display: flex;

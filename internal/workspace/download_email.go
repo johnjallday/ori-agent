@@ -3,8 +3,12 @@ package workspace
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -97,6 +101,10 @@ var processStarted = time.Now()
 // emailSendTime bounds one send, which goes on when the page is closed.
 const emailSendTime = 2 * time.Minute
 
+// DownloadEmailFileBytes is the largest original Gmail takes as an attachment
+// (mailbox.MaxAttachmentBytes).
+const DownloadEmailFileBytes = 25_000_000
+
 type downloadEmailBody struct {
 	Item    linkedMoveBodyItem `json:"item"`
 	To      string             `json:"to"`
@@ -117,16 +125,26 @@ type downloadEmailSeal struct {
 	AccountID   string `json:"account_id"`
 	FromName    string `json:"from_name"`
 	FromAddress string `json:"from_address"`
+	// Digest is the SHA-256 of the original's bytes when it is attached, so
+	// the review holds the bytes and not only the name, size and date.
+	Digest string `json:"digest,omitempty"`
 }
 
 type downloadEmailReview struct {
-	Review  downloadEmailSeal `json:"review"`
-	Expires int64             `json:"expires"`
-	From    EmailFrom         `json:"from"`
-	To      string            `json:"to"`
-	Subject string            `json:"subject"`
-	Message string            `json:"message"`
-	File    inboxEvidence     `json:"file"`
+	Review     downloadEmailSeal  `json:"review"`
+	Expires    int64              `json:"expires"`
+	From       EmailFrom          `json:"from"`
+	To         string             `json:"to"`
+	Subject    string             `json:"subject"`
+	Message    string             `json:"message"`
+	File       inboxEvidence      `json:"file"`
+	Attachment *downloadEmailFile `json:"attachment,omitempty"`
+}
+
+// downloadEmailFile is the original as the review shows it.
+type downloadEmailFile struct {
+	Name  string `json:"name"`
+	Bytes int64  `json:"bytes"`
 }
 
 type downloadEmailResult struct {
@@ -205,7 +223,7 @@ func (h *HTTPHandler) DownloadEmailSender(w http.ResponseWriter, r *http.Request
 	if from, err := h.emailFrom(r.Context()); err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"unavailable": err})
 	} else {
-		writeJSON(w, http.StatusOK, map[string]any{"from": from})
+		writeJSON(w, http.StatusOK, map[string]any{"from": from, "max_file_bytes": DownloadEmailFileBytes})
 	}
 }
 
@@ -237,9 +255,21 @@ func (h *HTTPHandler) downloadEmailReview(ctx context.Context, ref DirectoryRefe
 	if err != nil {
 		return nil, err
 	}
-	_, versions, expires, err := h.inboxChatVersions(ref, items)
+	rootID, versions, expires, err := h.inboxChatVersions(ref, items)
 	if err != nil {
 		return nil, emailChanged("file", "This file changed or left Downloads.")
+	}
+	var attachment *downloadEmailFile
+	digest := ""
+	if req.Attach {
+		if versions[0].Bytes > DownloadEmailFileBytes {
+			return nil, &EmailFieldError{Field: "attach", Message: fileTooBig(versions[0].Bytes)}
+		}
+		// Read once to tie the review to these bytes; they are not kept.
+		if digest, err = originalDigest(ref, req.Item.Path, rootID, versions[0]); err != nil {
+			return nil, emailChanged("file", "This file changed while Ori read it.")
+		}
+		attachment = &downloadEmailFile{Name: path.Base(req.Item.Path), Bytes: versions[0].Bytes}
 	}
 	lead := h.downloadsLead(ref.WorkspaceID)
 	if lead == "" {
@@ -251,24 +281,51 @@ func (h *HTTPHandler) downloadEmailReview(ctx context.Context, ref DirectoryRefe
 	}
 	seal := downloadEmailSeal{
 		ID: uuid.NewString(), Issued: time.Now().Unix(), Lead: lead,
-		AccountID: from.AccountID, FromName: from.Name, FromAddress: from.Address,
+		AccountID: from.AccountID, FromName: from.Name, FromAddress: from.Address, Digest: digest,
 	}
 	sealed := downloadEmailBody{Item: req.Item, To: email.To, Subject: email.Subject, Message: email.Body, Attach: req.Attach}
 	seal.Token = h.sealEmail(ref, sealed, seal, expires)
 	return &downloadEmailReview{
 		Review: seal, Expires: expires, From: from,
-		To: email.To, Subject: email.Subject, Message: email.Body,
+		To: email.To, Subject: email.Subject, Message: email.Body, Attachment: attachment,
 		File: inboxEvidence{Name: req.Item.Path, Bytes: versions[0].Bytes, Modified: time.Unix(0, versions[0].Modified).UTC()},
 	}, nil
 }
 
 // sealEmail signs everything the review shows and stands on. The item's
-// selection is signed for the file's version, so the seal holds that too.
+// selection is signed for the file's version, so the seal holds that too, and
+// an attached original's bytes by their digest.
 func (h *HTTPHandler) sealEmail(ref DirectoryReference, req downloadEmailBody, seal downloadEmailSeal, expires int64) string {
 	return h.signLinked(ref, "", seal.ID, "download-email", []any{
 		seal.Issued, seal.Lead, seal.AccountID, seal.FromName, seal.FromAddress,
-		req.Item, req.To, req.Subject, req.Message, req.Attach,
+		req.Item, req.To, req.Subject, req.Message, req.Attach, seal.Digest,
 	}, expires)
+}
+
+// readOriginal reads the file the review named, at the version it saw. The
+// file stays in Downloads as it is.
+func readOriginal(ref DirectoryReference, name, rootID string, version SourceVersion) ([]byte, error) {
+	file, err := ReadVersionedFile(ref.Path, name, DownloadEmailFileBytes, rootID, version)
+	return file.Data, err
+}
+
+func originalDigest(ref DirectoryReference, name, rootID string, version SourceVersion) (string, error) {
+	data, err := readOriginal(ref, name, rootID, version)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// fileTooBig says it in the unit the Mailroom shows sizes in.
+func fileTooBig(bytes int64) string {
+	mib := func(n int64) string { return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20)) }
+	limit, size := mib(DownloadEmailFileBytes), mib(bytes)
+	if size == limit {
+		return "Gmail sends attachments up to " + limit + ", and this file is just over that."
+	}
+	return "Gmail sends attachments up to " + limit + ". This file is " + size + "."
 }
 
 // DownloadEmailSend handles POST …/download-email/send: one press on Send. It
@@ -340,8 +397,20 @@ func (h *HTTPHandler) accountChanged(ctx context.Context, seal *downloadEmailSea
 // permission. It returns the email as it goes out.
 func (h *HTTPHandler) emailStillReviewed(ctx context.Context, ref DirectoryReference, req downloadEmailBody) (OutgoingEmail, error) {
 	seal := req.Review
-	if _, _, _, err := h.inboxChatVersions(ref, []linkedMoveBodyItem{req.Item}); err != nil {
+	rootID, versions, _, err := h.inboxChatVersions(ref, []linkedMoveBodyItem{req.Item})
+	if err != nil {
 		return OutgoingEmail{}, emailChanged("file", "This file changed or left Downloads since you reviewed the email.")
+	}
+	var file *OutgoingFile
+	if req.Attach {
+		// The very bytes the review was tied to, or nothing is sent. They
+		// go no further than this one send.
+		data, err := readOriginal(ref, req.Item.Path, rootID, versions[0])
+		sum := sha256.Sum256(data)
+		if err != nil || seal.Digest == "" || !hmac.Equal([]byte(hex.EncodeToString(sum[:])), []byte(seal.Digest)) {
+			return OutgoingEmail{}, emailChanged("file", "This file’s contents changed since you reviewed the email.")
+		}
+		file = &OutgoingFile{Name: path.Base(req.Item.Path), Data: data}
 	}
 	if lead := h.downloadsLead(ref.WorkspaceID); lead != seal.Lead {
 		if lead == "" {
@@ -355,7 +424,7 @@ func (h *HTTPHandler) emailStillReviewed(ctx context.Context, ref DirectoryRefer
 	}
 	return OutgoingEmail{
 		FromName: from.Name, FromAddress: from.Address,
-		To: req.To, Subject: req.Subject, Body: req.Message,
+		To: req.To, Subject: req.Subject, Body: req.Message, File: file,
 	}, nil
 }
 

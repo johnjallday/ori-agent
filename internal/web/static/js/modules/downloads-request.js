@@ -4,7 +4,7 @@ import { sinceThen } from './downloads-card.js';
 import { cancelOnEscape, offerInboxModel } from './downloads-chat-setup.js';
 import { addressIn, editDraft } from './downloads-draft.js';
 import { usual } from './downloads-intent.js';
-import { details, showPreview } from './downloads-list.js';
+import { details, showPreview, sizeText } from './downloads-list.js';
 import { emailSending } from './downloads-send.js';
 
 const titles = {
@@ -504,6 +504,7 @@ export function fileRequests({
         draft,
         sending: {
           from: email.from(),
+          file: { size: sizeText(row.meta.size), bytes: row.meta.size },
           note,
           field,
           review: () => void email.review(row, draft, write),
@@ -525,6 +526,7 @@ export function fileRequests({
     atDesk,
     request,
     find,
+    fileLine,
     done: back,
     organize
   });

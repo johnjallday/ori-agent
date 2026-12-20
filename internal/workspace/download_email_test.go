@@ -415,6 +415,104 @@ func TestDownloadEmailNotSentAndNotKnownAreAnswers(t *testing.T) {
 	}
 }
 
+func TestDownloadEmailAttachesTheReviewedBytes(t *testing.T) {
+	f := newDownloadEmail(t)
+	name := "노스스타 송장 1042.pdf"
+	body := []byte("%PDF-1.4 PRIVATE invoice bytes \x00\xff")
+	if err := os.WriteFile(filepath.Join(f.root, name), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f.relist(t)
+	draft := f.draft()
+	draft.Item = f.items[name]
+
+	plain, _ := f.review(t, draft)
+	if plain.Attachment != nil || plain.Review.Digest != "" {
+		t.Fatalf("attached without being asked: %+v", plain)
+	}
+	draft.Attach = true
+	review, confirmed := f.review(t, draft)
+	if review.Attachment == nil || review.Attachment.Name != name || review.Attachment.Bytes != int64(len(body)) || len(review.Review.Digest) != 64 {
+		t.Fatalf("review = %+v", review)
+	}
+	if code, got := f.call(t, f.h.DownloadEmailSend, confirmed); code != 200 || got["state"] != "sent" {
+		t.Fatalf("send = %d %v", code, got)
+	}
+	file := f.mail.sent[0].File
+	if file == nil || file.Name != name || string(file.Data) != string(body) {
+		t.Fatalf("sent %+v", file)
+	}
+	// The original stays in Downloads, unchanged.
+	if kept, err := os.ReadFile(filepath.Join(f.root, name)); err != nil || string(kept) != string(body) {
+		t.Fatalf("the original changed: %v", err)
+	}
+}
+
+func TestDownloadEmailSendsNothingWhenTheBytesDiffer(t *testing.T) {
+	f := newDownloadEmail(t)
+	ref, err := f.h.linkedFileSource(f.id, "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := f.draft()
+	draft.Attach = true
+	_, confirmed := f.review(t, draft)
+	// Bytes that differ from the reviewed ones under the same version: only
+	// the digest can tell.
+	seal := *confirmed.Review
+	seal.Digest = strings.Repeat("0", 64)
+	expires, _ := linkedExpiry(seal.Token, time.Now())
+	seal.Token = f.h.sealEmail(ref, confirmed, seal, expires)
+	forged := confirmed
+	forged.Review = &seal
+	code, got := f.call(t, f.h.DownloadEmailSend, forged)
+	if code != 409 || whatChanged(got) != "file" || !strings.Contains(got["message"].(string), "contents changed") || f.mail.count() != 0 {
+		t.Fatalf("got %d %v", code, got)
+	}
+	// Turning the attachment off needs a new review too.
+	off := confirmed
+	off.Attach = false
+	if code, got := f.call(t, f.h.DownloadEmailSend, off); code != 409 || whatChanged(got) != "review" {
+		t.Fatalf("attachment off: %d %v", code, got)
+	}
+	if f.mail.count() != 0 {
+		t.Fatal("sent")
+	}
+}
+
+func TestDownloadEmailFileSizesShareOneUnit(t *testing.T) {
+	if got := fileTooBig(26_000_000); got != "Gmail sends attachments up to 23.8 MiB. This file is 24.8 MiB." {
+		t.Fatal(got)
+	}
+}
+
+func TestDownloadEmailSaysBeforeTheReviewThatAFileIsTooBig(t *testing.T) {
+	f := newDownloadEmail(t)
+	big := filepath.Join(f.root, "Session.wav")
+	if err := os.WriteFile(big, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(big, DownloadEmailFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	f.relist(t)
+	draft := f.draft()
+	draft.Item, draft.Attach = f.items["Session.wav"], true
+	code, got := f.call(t, f.h.DownloadEmailReview, draft)
+	details, _ := got["details"].(map[string]any)
+	if code != 400 || details["field"] != "attach" || got["message"] != "Gmail sends attachments up to 23.8 MiB, and this file is just over that." {
+		t.Fatalf("got %d %v", code, got)
+	}
+	// Without the file, the same email can be reviewed.
+	draft.Attach = false
+	if code, _ := f.call(t, f.h.DownloadEmailReview, draft); code != 200 {
+		t.Fatalf("without the file: %d", code)
+	}
+	if _, sender := f.call(t, f.h.DownloadEmailSender, struct{}{}); sender["max_file_bytes"] != float64(DownloadEmailFileBytes) {
+		t.Fatalf("sender = %v", sender)
+	}
+}
+
 // Closing or reloading the page cancels its request, not the send.
 func TestDownloadEmailSendOutlivesThePage(t *testing.T) {
 	f := newDownloadEmail(t)

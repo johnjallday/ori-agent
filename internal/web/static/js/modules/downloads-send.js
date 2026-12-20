@@ -80,6 +80,7 @@ export function emailSending({
   atDesk,
   request,
   find,
+  fileLine,
   done,
   organize,
   store = globalThis.localStorage,
@@ -118,7 +119,9 @@ export function emailSending({
       return { note: error.message };
     const found = await find(row, current);
     const since = found ? sinceThen(found, row.label) : 'Downloads is unavailable.';
-    return { note: [error.message, since].filter(Boolean).join(' '), current: found?.row };
+    // The listing says how the file changed; the server's sentence is for
+    // when it cannot.
+    return { note: since ? `Nothing was sent. ${since}` : error.message, current: found?.row };
   }
 
   /** The email as it will go out, and Send. */
@@ -176,7 +179,12 @@ export function emailSending({
     const envelope = node('section', '', 'dm-envelope');
     envelope.setAttribute('aria-label', 'Email for review');
     const letter = node('div', shown.message, 'dm-letter');
-    const attached = node('p', 'No attachment', 'dm-attached');
+    // The original by name, with its local preview one press away.
+    let attached = node('p', 'No attachment', 'dm-attached');
+    if (shown.attachment) {
+      attached = node('div', '', 'dm-attached');
+      attached.append(node('span', 'Attached', 'dm-clip'), fileLine(row, current));
+    }
     envelope.append(
       facts([
         ['From', sender(shown.from)],
@@ -266,7 +274,7 @@ export function emailSending({
       facts([
         ['To', shown.to],
         ['Subject', shown.subject],
-        ['Attachment', 'None']
+        ['Attachment', shown.attachment?.name || 'None']
       ])
     );
     footer.className = 'dm-split';

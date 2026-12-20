@@ -124,6 +124,7 @@ function mailroom({ answers }) {
       return result;
     },
     find: async () => ({ row }),
+    fileLine: shown => node('div', `${shown.label} · Preview`, 'dm-file'),
     done: () => room.done++,
     store: room.store,
     win: { addEventListener() {}, removeEventListener() {} },
@@ -276,6 +277,27 @@ test('a lost answer is learned from Ori, never by sending again', async () => {
   assert.match(gone.text(), /Sent folder/);
   // Kept, so the Inbox can say how it ended.
   assert.equal(unfinished.read(gone.store).length, 1);
+});
+
+test('an attached original is named with its preview, sent with the review and on the receipt', async () => {
+  const room = mailroom({
+    answers: {
+      review: { ...reviewed, attachment: { name: 'Northstar-Invoice-1042.pdf', bytes: 248000 } },
+      send: { id: 'r1', state: 'sent', message: 'Sent.' }
+    }
+  });
+  await room.review({ ...draft(), attach: true });
+  assert.equal(room.requests[0].body.attach, true);
+  assert.match(room.text(), /Attached\nNorthstar-Invoice-1042\.pdf · Preview/);
+  assert.doesNotMatch(room.text(), /No attachment/);
+  room.button('Send').onclick();
+  await new Promise(go => setTimeout(go));
+  assert.equal(room.sends()[0].body.attach, true);
+  assert.match(room.text(), /Attachment\nNorthstar-Invoice-1042\.pdf/);
+  // Not attached: neither asked nor sent.
+  const plain = mailroom({ answers: { review: reviewed } });
+  await plain.review(draft());
+  assert.equal('attach' in plain.requests[0].body, false);
 });
 
 test('a replayed review shows how the first send ended', async () => {

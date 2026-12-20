@@ -44,8 +44,12 @@ type Attachment struct {
 const (
 	MaxNewEmailSubjectBytes = 900
 	MaxNewEmailBodyBytes    = 64 << 10
-	// MaxNewEmailBytes is Gmail's limit for a whole message, after encoding.
-	MaxNewEmailBytes = 25 * 1000 * 1000
+	// MaxNewEmailBytes is what Gmail's API takes for a whole message upload,
+	// after encoding (maxSize of gmail.users.messages.send).
+	MaxNewEmailBytes = 36_700_160
+	// MaxAttachmentBytes is Gmail's documented limit for attachments. Encoded,
+	// such a file still fits in MaxNewEmailBytes with the longest text.
+	MaxAttachmentBytes = 25_000_000
 )
 
 // Delivery is what became of a new email.
@@ -141,20 +145,25 @@ func (e NewEmail) Check() error {
 	if strings.TrimSpace(e.Body) == "" || len(e.Body) > MaxNewEmailBodyBytes || !utf8.ValidString(e.Body) {
 		return ErrNewEmailBody
 	}
-	if a := e.Attachment; a != nil && (strings.TrimSpace(a.Name) == "" || !utf8.ValidString(a.Name)) {
-		return errors.New("mailbox: the attachment has no name")
+	if a := e.Attachment; a != nil {
+		if strings.TrimSpace(a.Name) == "" || !utf8.ValidString(a.Name) {
+			return errors.New("mailbox: the attachment has no name")
+		}
+		if len(a.Data) > MaxAttachmentBytes {
+			return ErrNewEmailTooBig
+		}
 	}
 	return nil
 }
 
-// EncodedSize is the size of the whole message once encoded, without building
-// it: the text, the headers and the attachment in base64 lines of 76.
+// EncodedSize is at least the size of the whole message once encoded, without
+// building it: headers, the text in quoted-printable (at most three
+// characters a byte, plus soft line breaks) and the file in base64 lines of 76.
 func (e NewEmail) EncodedSize() int {
-	size := 4<<10 + len(e.Subject)*2 + len(e.Body)*3
+	size := 8<<10 + len(e.Subject)*2 + len(e.Body)*4
 	if e.Attachment != nil {
-		n := len(e.Attachment.Data)
-		size += (n + 2) / 3 * 4 * 78 / 76
-		size += len(e.Attachment.Name) * 6
+		chars := (len(e.Attachment.Data) + 2) / 3 * 4
+		size += chars + 2*((chars+75)/76) + len(e.Attachment.Name)*6
 	}
 	return size
 }

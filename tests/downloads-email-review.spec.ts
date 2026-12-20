@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -112,13 +112,17 @@ async function gmailAccount(
   return account;
 }
 
-async function mailroom(page: Page, { hq = true } = {}) {
+async function mailroom(
+  page: Page,
+  { hq = true, files = {} as Record<string, string | Buffer> } = {}
+) {
   page.setDefaultTimeout(20000);
   const home = await demoHome(page);
   const src = join(home, 'Downloads');
   mkdirSync(src, { recursive: true });
   mkdirSync(evidence, { recursive: true });
-  writeFileSync(join(src, invoice), textPDF([invoiceText]), { flag: 'wx' });
+  for (const [name, body] of Object.entries({ [invoice]: textPDF([invoiceText]), ...files }))
+    writeFileSync(join(src, name), body, { flag: 'wx' });
   const post = async (url: string, data: unknown) => json(await page.request.post(url, { data }));
   const face = { mode: 'character', character: { catalog_id: 'operations-keeper' } };
   for (const name of ['Avery', 'Casey'])
@@ -152,9 +156,9 @@ async function mailroom(page: Page, { hq = true } = {}) {
     await expect(room).toBeVisible();
   };
   // From the card to an edited draft, without reading the file.
-  const draft = async () => {
+  const draft = async (name = invoice) => {
     if (!(await room.isVisible())) await visit();
-    await room.locator('.dm-item', { hasText: invoice }).first().click();
+    await room.locator('.dm-item', { hasText: name }).first().click();
     await box.fill(asking);
     await box.press('Enter');
     await button('Draft without reading').click();
@@ -163,15 +167,17 @@ async function mailroom(page: Page, { hq = true } = {}) {
   const fields = {
     to: room.getByLabel('To', { exact: true }),
     subject: room.getByLabel('Subject'),
-    message: room.getByLabel('Message')
+    message: room.getByLabel('Message'),
+    attach: room.getByRole('checkbox', { name: /Attach original/ })
   };
   const shot = (name: string) =>
     page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
   return { home, src, folder, link, mail, post, room, button, heading, draft, fields, shot, visit };
 }
 
-// Nothing runs outside its screen, in any size or theme.
-async function everyScreen(page: Page, name: string) {
+// Nothing runs outside its screen, in any size or theme. `show` is scrolled
+// into view for each shot.
+async function everyScreen(page: Page, name: string, show?: Locator) {
   const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
   for (const [size, width, height] of [
     ['narrow', 390, 844],
@@ -181,6 +187,8 @@ async function everyScreen(page: Page, name: string) {
       await page.setViewportSize({ width, height });
       await page.evaluate(t => document.documentElement.setAttribute('data-bs-theme', t), theme);
       expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      // Centred: the footer is sticky and can cover what is merely in view.
+      await show?.evaluate(el => el.scrollIntoView({ block: 'center' }));
       await page.screenshot({
         path: join(evidence, `${name}-${size}-${theme}.png`),
         animations: 'disabled'
@@ -228,11 +236,23 @@ test('a reviewed email goes out once from HQ’s account, with the person’s ed
     await expect(fields.to).toHaveValue('test@example.com');
     await expect(fields.message).toHaveValue(edited);
     await fields.to.fill('Approver <approver@example.com>');
+    await expect(fields.attach).not.toBeChecked();
+    await fields.attach.check();
+    await everyScreen(page, '2-draft-attach', fields.attach);
     await button('Review email').click();
-    await expect(room.getByRole('region', { name: 'Email for review' })).toContainText(
-      'approver@example.com'
-    );
+    const envelope = room.getByRole('region', { name: 'Email for review' });
+    await expect(envelope).toContainText('approver@example.com');
+    await expect(envelope).toContainText('Attached');
+    await expect(envelope).toContainText(invoice);
     await expect(room).not.toContainText('test@example.com');
+    await envelope.getByRole('button', { name: 'Preview' }).click();
+    await expect(envelope.locator('.dm-preview')).toBeVisible();
+    await everyScreen(page, '2-review-attach');
+    // Turning it off needs a new review, and the draft keeps the choice.
+    await button('Edit draft').click();
+    await expect(fields.attach).toBeChecked();
+    await button('Review email').click();
+    await expect(button('Send')).toBeVisible();
     expect(standIn.messages).toHaveLength(0);
   });
 
@@ -277,7 +297,11 @@ test('a reviewed email goes out once from HQ’s account, with the person’s ed
     expect(message.to).toBe('approver@example.com');
     expect(message.subject).toBe('Approval requested for Northstar invoice 1042');
     expect(message.text).toBe(edited);
-    expect(message.attachments).toHaveLength(0);
+    expect(message.attachments).toHaveLength(1);
+    expect(message.attachments[0].name).toBe(invoice);
+    expect(message.attachments[0].type).toBe('application/pdf');
+    expect(message.attachments[0].data.equals(readFileSync(join(src, invoice)))).toBe(true);
+    await expect(room).toContainText(`Attachment${invoice}`);
     expect(existsSync(join(src, invoice))).toBe(true);
     await everyScreen(page, '1-receipt');
     await shot('1-receipt');
@@ -387,6 +411,91 @@ test('Gmail’s refusal is not sent, a dropped connection is not known, and noth
     await button('Send').click();
     await expect(heading('Email receipt')).toBeVisible();
     expect(standIn.messages.map(m => m.answer)).toEqual([403, 'dropped', 'accepted']);
+  });
+});
+
+test('the original goes with its exact bytes and name, or not at all', async ({ page }) => {
+  const korean = '노스스타 송장 1042.pdf';
+  const stems = 'Night Drive Stems.zip';
+  const stemBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0xff, 0x10, 0x80, 0x0d, 0x0a]);
+  const { home, src, room, button, heading, draft, fields, shot, visit } = await mailroom(page, {
+    files: {
+      [korean]: textPDF(['Korean named invoice']),
+      [stems]: stemBytes,
+      'Session.wav': Buffer.alloc(26_000_000)
+    }
+  });
+  const sendTo = async (name: string) => {
+    await fields.to.fill('test@example.com');
+    await fields.attach.check();
+    await button('Review email').click();
+    await expect(room.getByRole('region', { name: 'Email for review' })).toContainText(name);
+    await button('Send').click();
+    await expect(heading('Email receipt')).toBeVisible();
+    await expect(room).toContainText(`Attachment${name}`);
+  };
+
+  await test.step('a Korean file name arrives as it is', async () => {
+    await draft(korean);
+    await sendTo(korean);
+    const [message] = standIn.accepted();
+    expect(message.attachments.map(a => a.name)).toEqual([korean]);
+    expect(message.attachments[0].data.equals(readFileSync(join(src, korean)))).toBe(true);
+    await shot('2-korean-receipt');
+  });
+
+  await test.step('a type without a local preview is still named, and sent byte for byte', async () => {
+    await visit();
+    await draft(stems);
+    await fields.to.fill('test@example.com');
+    await fields.attach.check();
+    await button('Review email').click();
+    const envelope = room.getByRole('region', { name: 'Email for review' });
+    await expect(envelope).toContainText(stems);
+    await envelope.getByRole('button', { name: 'Preview' }).click();
+    await envelope
+      .locator('.dm-file-preview')
+      .evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await shot('2-no-preview');
+    await button('Send').click();
+    await expect(heading('Email receipt')).toBeVisible();
+    expect(standIn.accepted()[1].attachments[0].data.equals(stemBytes)).toBe(true);
+  });
+
+  await test.step('too big for Gmail is said before any review', async () => {
+    await visit();
+    await draft('Session.wav');
+    await expect(fields.attach).toBeDisabled();
+    await expect(room).toContainText(
+      'Gmail sends attachments up to 23.8 MiB. This file is 24.8 MiB.'
+    );
+    await everyScreen(page, '2-too-big', fields.attach);
+  });
+
+  await test.step('renamed before the review, it goes under its new name', async () => {
+    await visit();
+    await draft();
+    await fields.to.fill('test@example.com');
+    await fields.attach.check();
+    renameSync(join(src, invoice), join(src, 'Northstar 1042 paid.pdf'));
+    await button('Review email').click();
+    await expect(room).toContainText(`This file was “${invoice}” before.`);
+    await expect(room.getByRole('region', { name: 'Email for review' })).toContainText(
+      'Northstar 1042 paid.pdf'
+    );
+    await shot('2-renamed');
+  });
+
+  await test.step('edited between the review and Send, nothing is sent', async () => {
+    writeFileSync(join(src, 'Northstar 1042 paid.pdf'), textPDF(['Edited after the review.']));
+    await button('Send').click();
+    await expect(heading('Draft email')).toBeVisible();
+    await expect(room.getByRole('alert')).toContainText('Nothing was sent.');
+    await expect(fields.attach).toBeChecked();
+    expect(standIn.messages).toHaveLength(2);
+    await room.getByRole('alert').scrollIntoViewIfNeeded();
+    await shot('2-edited-before-send');
+    expect(existsSync(join(home, 'Downloads', 'Northstar 1042 paid.pdf'))).toBe(true);
   });
 });
 

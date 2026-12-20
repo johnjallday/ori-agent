@@ -226,6 +226,25 @@ func TestDownloadEmailSendsOnlyFromHQsAccount(t *testing.T) {
 	}
 }
 
+func TestDownloadEmailAttachesTheFileAsGiven(t *testing.T) {
+	if workspace.DownloadEmailFileBytes != mailbox.MaxAttachmentBytes {
+		t.Fatalf("Downloads allows %d bytes, Gmail %d", workspace.DownloadEmailFileBytes, mailbox.MaxAttachmentBytes)
+	}
+	c := newDownloadEmailCase(t)
+	data := []byte("%PDF bytes")
+	_, err := c.mail.Send(context.Background(), "r", "acct-1", func(context.Context) (workspace.OutgoingEmail, error) {
+		e := outgoing()
+		e.File = &workspace.OutgoingFile{Name: "송장.pdf", Data: data}
+		return e, nil
+	})
+	if err != nil || len(c.sender.news) != 1 {
+		t.Fatalf("Send: %v", err)
+	}
+	if a := c.sender.news[0].Attachment; a == nil || a.Name != "송장.pdf" || string(a.Data) != string(data) {
+		t.Fatalf("attachment %+v", a)
+	}
+}
+
 func TestDownloadEmailReportsWhatGmailDid(t *testing.T) {
 	for state, err := range map[string]error{
 		"not_sent": &mailbox.NotSentError{Reason: mailbox.ErrPermissionDenied},

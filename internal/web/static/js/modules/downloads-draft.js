@@ -1,6 +1,7 @@
 // An email draft to edit, copy and, through Personal HQ's account, review and
 // send. It is a piece of text in this page: Ori keeps no copy, so leaving it
 // asks first, and going to its review and back keeps every word.
+import { sizeText } from './downloads-list.js';
 
 const address = /[\p{L}\p{N}][\p{L}\p{N}._%+-]*@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 // What stands before an address to write to: "email …", "send it to Sarah <…".
@@ -151,6 +152,19 @@ export function editDraft(screen, { node, button, to = '', draft, sending, win =
     const all = whole.selectionEnd - whole.selectionStart === whole.value.length;
     if (all && whole.value === text()) setTimeout(() => current() && copied());
   };
+  // The original goes only when the person ticks it, every time.
+  const file = sending?.file;
+  let attach, wrap;
+  if (file) {
+    wrap = node('label', '', 'dm-attach');
+    attach = node('input');
+    attach.type = 'checkbox';
+    attach.checked = draft.attach === true;
+    attach.onchange = () => (draft.attach = attach.checked);
+    wrap.append(attach, node('span', `Attach original · ${file.size}`));
+    form.append(wrap);
+    fields.attach = attach;
+  }
   // What stopped the last review, beside the field it is about.
   const problem = node('p', sending?.note || '', 'dm-problem');
   problem.setAttribute('role', 'alert');
@@ -170,7 +184,6 @@ export function editDraft(screen, { node, button, to = '', draft, sending, win =
   const usual = [button('Back', () => screen.leave()), said, copy];
   let review;
   if (sending) {
-    const attach = sending.attach?.(form, draft);
     review = button(
       'Review email',
       () => {
@@ -195,10 +208,29 @@ export function editDraft(screen, { node, button, to = '', draft, sending, win =
     // Who sends is known without asking Google or a model.
     void Promise.resolve(sending.from).then(answer => {
       if (!current()) return;
-      if (answer?.from) return void (from.textContent = `From ${sender(answer.from)}`);
+      if (answer?.from) {
+        from.textContent = `From ${sender(answer.from)}`;
+        // Too big for Gmail is said here, before any review.
+        if (attach && file.bytes > answer.max_file_bytes) {
+          attach.disabled = true;
+          attach.checked = draft.attach = false;
+          // In the unit the file's own size is shown in.
+          const limit = sizeText(answer.max_file_bytes);
+          wrap.append(
+            node(
+              'small',
+              limit === file.size
+                ? `Gmail sends attachments up to ${limit}, and this file is just over that.`
+                : `Gmail sends attachments up to ${limit}. This file is ${file.size}.`
+            )
+          );
+        }
+        return;
+      }
       from.textContent = '';
       from.hidden = true;
-      review.remove?.();
+      usual.splice(usual.indexOf(review), 1);
+      footer.replaceChildren(...usual);
       copy.className = 'dm-primary';
       sending.cannot?.(panel, answer?.unavailable, form);
     });
