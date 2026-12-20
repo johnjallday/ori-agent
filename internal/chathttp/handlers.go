@@ -1058,17 +1058,35 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sessionID := h.getSessionID(r)
-	// Resuming a saved workspace conversation can omit route context. Its
-	// session binding does not exempt it from that workspace's setup.
-	if h.managerGuard != nil && sessionID != "" && h.sessionStore != nil {
-		if sess, err := h.sessionStore.GetSession(r.Context(), sessionID); err == nil && sess != nil && sess.FolderID != normalizedRouteContext.WorkspaceID {
-			if err := h.managerGuard.Check(sess.FolderID); err != nil {
+	// A shared agent's name cannot move a saved conversation to another
+	// workspace. Check before reading messages or dispatching slash commands.
+	const wrongConversation = "Open this conversation in its original workspace."
+	guardWorkspace := normalizedRouteContext.WorkspaceID
+	if sessionID != "" && h.sessionStore != nil {
+		sess, err := h.sessionStore.GetSession(r.Context(), sessionID)
+		if err != nil || sess == nil {
+			orihttp.Conflict(w, "Conversation unavailable. Reload before sending another message.")
+			return
+		}
+		if sess.FolderID != "" && sess.FolderID != guardWorkspace {
+			if guardWorkspace != "" {
+				orihttp.Conflict(w, wrongConversation)
+				return
+			}
+			// An omitted route is not a workspace tool grant. The saved
+			// workspace still imposes its setup and catalog restrictions.
+			guardWorkspace = sess.FolderID
+			if err := h.managerGuard.Check(guardWorkspace); err != nil {
 				orihttp.Conflict(w, err.Error())
 				return
 			}
 		}
 	}
 	executionAgent := h.resolveExecutionAgentName(r.Context(), sessionID, req.AgentName, normalizedRouteContext.WorkspaceID)
+	if workspace.CatalogOnlyRuntime(h.workspaceStore, guardWorkspace, executionAgent.Name, h.store) {
+		orihttp.Conflict(w, workspace.ErrCatalogOnlyRuntime.Error())
+		return
+	}
 	h.dismissWaitingWrites(r.Context(), sessionID)
 	if h.maybeHandleBackupAdvisor(w, r, executionAgent.Name, normalizedRouteContext.WorkspaceID, q, len(req.Files) > 0) {
 		return
@@ -1191,6 +1209,10 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 				"error":        wsErr,
 			})
 		} else if routeWorkspace != nil {
+			if guardWorkspace != "" && guardWorkspace != routeWorkspace.ID {
+				orihttp.Conflict(w, wrongConversation)
+				return
+			}
 			if !hadWorkspaceContext {
 				if err := h.managerGuard.Check(routeWorkspace.ID); err != nil {
 					orihttp.Conflict(w, err.Error())
@@ -1206,6 +1228,10 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 
 	ag, err := h.resolveEffectiveAgent(current, normalizedRouteContext)
 	if err != nil {
+		if errors.Is(err, workspace.ErrCatalogOnlyRuntime) {
+			orihttp.Conflict(w, workspace.ErrCatalogOnlyRuntime.Error())
+			return
+		}
 		if errors.Is(err, errAgentPaused) {
 			orihttp.Conflict(w, fmt.Sprintf("Agent %q is disabled. Turn Enabled on before sending messages.", current))
 			return
@@ -1507,6 +1533,10 @@ func (h *Handler) handleDirectToolCommand(w http.ResponseWriter, r *http.Request
 	}
 	ag, err := h.resolveEffectiveAgent(current, normalizedRouteContext)
 	if err != nil {
+		if errors.Is(err, workspace.ErrCatalogOnlyRuntime) {
+			orihttp.Conflict(w, workspace.ErrCatalogOnlyRuntime.Error())
+			return
+		}
 		if errors.Is(err, errAgentPaused) {
 			orihttp.Conflict(w, fmt.Sprintf("Agent %q is disabled. Turn Enabled on before starting a chat or running tools.", current))
 			return
