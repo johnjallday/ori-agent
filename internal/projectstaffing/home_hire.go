@@ -285,6 +285,24 @@ func (tx *Tx) HireShared(ctx context.Context, team Team, grant Grant, modelReady
 // HireSharedNamed is the same guarded create with exact, already-confirmed
 // names by declared role id. It changes no role, digest, consent scope or bind.
 func (tx *Tx) HireSharedNamed(ctx context.Context, team Team, grant Grant, modelReady bool, names map[string]string, create SharedCreate) ([]Fill, error) {
+	return tx.hireShared(ctx, team, grant, modelReady, names, create, false)
+}
+
+// HireForAdvice creates only the reviewed, unbound definition. An existing
+// sharing choice stays as-is. Unlike song setup it cannot replace a lost hire.
+func (tx *Tx) HireForAdvice(ctx context.Context, team Team, name string, modelReady bool, create SharedCreate) error {
+	if len(team.Roles) != 1 || name == "" {
+		return ErrNotShared
+	}
+	if err := tx.Recover(); err != nil {
+		return err
+	}
+	_, err := tx.hireShared(ctx, team, Grant{Source: workspace.ProjectStaffingConsentHomeSwitch}, modelReady,
+		map[string]string{team.Roles[0].ID: name}, create, true)
+	return err
+}
+
+func (tx *Tx) hireShared(ctx context.Context, team Team, grant Grant, modelReady bool, names map[string]string, create SharedCreate, advice bool) ([]Fill, error) {
 	for id, name := range names {
 		declared := false
 		for _, role := range team.Roles {
@@ -308,10 +326,13 @@ func (tx *Tx) HireSharedNamed(ctx context.Context, team Team, grant Grant, model
 	}
 	consent, err := s.consents.ReadFor(tx.home, team.PluginID, team.BlueprintID)
 	if err != nil {
+		if advice {
+			return nil, err
+		}
 		consent = nil // An unreadable record is no consent; the grant replaces it.
 	}
 	switch {
-	case consent == nil && offerDismissed(home, team):
+	case !advice && consent == nil && offerDismissed(home, team):
 		// The owner said "Not now" to the Home's offer: Set up does not overrule it.
 		return nil, ErrNoConsent
 	case consent == nil && !modelReady:
@@ -320,7 +341,7 @@ func (tx *Tx) HireSharedNamed(ctx context.Context, team Team, grant Grant, model
 		return nil, ErrNoModel
 	case consent == nil:
 		request := workspace.ProjectStaffingConsentGrant{
-			Source: grant.Source, OfferID: grant.OfferID,
+			Source: grant.Source, OfferID: grant.OfferID, InitiallyOff: advice,
 			PluginID: team.PluginID, BlueprintID: team.BlueprintID, TeamDigest: team.Digest,
 		}
 		for _, role := range team.Roles {
@@ -329,7 +350,7 @@ func (tx *Tx) HireSharedNamed(ctx context.Context, team Team, grant Grant, model
 		if consent, err = s.consents.Grant(tx.home, request); err != nil {
 			return nil, err
 		}
-	case consent.RevokedAt != nil:
+	case !advice && consent.RevokedAt != nil:
 		return nil, ErrNoConsent
 	case !consent.Covers(team.PluginID, team.BlueprintID):
 		return nil, ErrNotShared
@@ -337,6 +358,16 @@ func (tx *Tx) HireSharedNamed(ctx context.Context, team Team, grant Grant, model
 		return nil, ErrConsentStale
 	}
 
+	if advice {
+		role := team.Roles[0]
+		entry, ok := consent.Role(role.ID)
+		if !ok || len(consent.Roles) != 1 || (entry.AgentName != "" && (entry.AgentName != names[role.ID] || !s.agentExists(entry.AgentName))) {
+			return nil, ErrAssistantMissing
+		}
+		// This detached copy drives name selection only. No grant is written;
+		// every song still reads the owner's actual switch from storage.
+		consent.RevokedAt = nil
+	}
 	roleIDs := make([]string, 0, len(team.Roles))
 	for _, role := range team.Roles {
 		roleIDs = append(roleIDs, role.ID)
@@ -405,6 +436,9 @@ func (tx *Tx) HireSharedNamed(ctx context.Context, team Team, grant Grant, model
 				return fills, errors.Join(createErr, releaseErr)
 			}
 			return fills, createErr
+		}
+		if advice && !s.holdsMarker(fill.Name, tx.home, role.ID, entry.ReservationID) {
+			return fills, ErrReservationHeld
 		}
 		if err := s.consents.RecordAgent(tx.home, team.PluginID, team.BlueprintID, team.Digest, role.ID, fill.Name); err != nil {
 			return fills, err

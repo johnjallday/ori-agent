@@ -1068,6 +1068,8 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		// The Home's resource workspaces (one optional per attachment): whether
 		// each can be set up and the one that exists. Reads only.
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/resource-workspaces", s.Handlers.Session.GetAssistantResourceWorkspaces)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/shared-assistant", s.Handlers.Session.SharedAssistant)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/shared-assistant", s.Handlers.Session.SharedAssistant)
 		// A resource workspace's catalog (the resource catalog contract in docs/architecture):
 		// owner-only; GETs read Ori's own files and call no plugin operation.
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/resource-catalog", s.Handlers.Session.GetResourceCatalog)

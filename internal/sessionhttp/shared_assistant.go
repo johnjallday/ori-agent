@@ -1,0 +1,252 @@
+package sessionhttp
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/llm"
+	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
+	"github.com/johnjallday/ori-agent/internal/projectstaffing"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/store"
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
+
+// These are the two reviewed provider contracts, not a general rule that
+// roles with similar names or a common plugin may substitute for one another.
+type assistantPair struct {
+	song, studio         workspace.AssistantProjectProviderOwner
+	songRole, studioRole workspace.AssistantProgramRoleSpec
+}
+
+func (p assistantPair) team() projectstaffing.Team {
+	return projectstaffing.Team{PluginID: p.song.PluginID, BlueprintID: p.song.BlueprintID, Digest: p.song.ProjectTeamDigest, Roles: []workspace.AssistantProgramRoleSpec{p.songRole}}
+}
+
+func installedAssistantPair(installed []plugin.InstalledPlugin, owner *workspace.AssistantProgramHomeOwner) (assistantPair, bool) {
+	var pair assistantPair
+	if owner == nil || owner.PluginID != "music-project-management" || owner.ProgramID != "music-producer-assistant" {
+		return pair, false
+	}
+	var app *plugin.InstalledPlugin
+	for i := range installed {
+		if !strings.EqualFold(installed[i].Name, "reaper-plugin") {
+			continue
+		}
+		if app != nil {
+			return pair, false
+		}
+		app = &installed[i]
+	}
+	if app == nil || !app.Enabled || app.Name != "reaper-plugin" {
+		return pair, false
+	}
+	for _, bp := range app.ResolvedBlueprints {
+		project := bp.Template.AssistantProject
+		var pin *workspace.AssistantProjectProviderOwner
+		var role *workspace.AssistantProgramRoleSpec
+		var roleID string
+		switch bp.ID {
+		case "reaper-song":
+			if bp.Version != 12 || project.IsResource() {
+				return pair, false
+			}
+			pin, role, roleID = &pair.song, &pair.songRole, "reaper-assistant"
+		case "reaper-studio":
+			if bp.Version != 2 || !project.IsResource() {
+				return pair, false
+			}
+			pin, role, roleID = &pair.studio, &pair.studioRole, "reaper-studio-assistant"
+		default:
+			continue
+		}
+		if pin.PluginID != "" || project == nil || project.ID != bp.ID+"-team" || project.Version != 1 || len(project.Roles) != 1 {
+			return pair, false
+		}
+		*pin = workspace.AssistantProjectProviderOwner{PluginID: app.Name, PluginVersion: app.Version, BlueprintID: bp.ID, BlueprintVersion: bp.Version,
+			ProjectTeamID: project.ID, ProjectTeamSchema: project.SchemaVersion, ProjectTeamVersion: project.Version,
+			ProjectTeamDigest: projecttemplates.AssistantProjectDigest(project), WorkspaceKind: project.WorkspaceKind,
+			PluginGeneration: app.EvidenceGeneration(), ComponentFingerprint: app.ComponentFingerprint}
+		roles, ok := plugin.ExactIndependentProjectRoles(installed, owner, pin)
+		if !ok || len(roles) != 1 || roles[0].ID != roleID || !roles[0].Required || !roles[0].Primary || roles[0].SystemPrompt == "" {
+			return pair, false
+		}
+		*role = roles[0]
+	}
+	return pair, pair.song.Valid() && pair.studio.Valid()
+}
+
+// AdviceModel resolves a model without invoking it. Only the profile's model
+// selection crosses contexts, never its settings, tools, prompt or messages.
+type AdviceModel func(name, provider, model string, hire bool) (string, string, ReplyNoteChat)
+
+func (h *Handler) SetAdviceModel(resolve AdviceModel, create func(provider, model string) projectstaffing.SharedCreate) {
+	h.adviceModel, h.adviceCreator = resolve, create
+}
+
+type assistantReview struct {
+	Name     string `json:"name,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Hired    bool   `json:"hired"`
+	Sharing  bool   `json:"sharing"`
+	Review   string `json:"review,omitempty"`
+	Notice   string `json:"notice,omitempty"`
+	pair     assistantPair
+	source   store.StaffingSelection
+	chat     ReplyNoteChat
+}
+
+func (h *Handler) reviewAssistant(ctx context.Context, scope projectlibrary.Scope) assistantReview {
+	var plan assistantReview
+	if scope.ProviderID != "music-project-management" || scope.ProgramID != "music-producer-assistant" {
+		return plan
+	}
+	plan.Notice = "Setup advice is read-only here. Check that the Base and its compatible REAPER plugin are enabled."
+	home, err := h.workspaceTaskStore.Get(scope.HomeID)
+	state := homeState(home, err)
+	if state == nil || home.GetAssistantProjectLink() != nil || state.Key.Normalize().OwnerUserID != scope.OwnerUserID ||
+		!h.assistantLibraryProviderEvidence(scope, home) || h.projectStaffing == nil || h.agentStore == nil {
+		return plan
+	}
+	installed, err := h.installedPluginLister.List()
+	if err != nil {
+		return plan
+	}
+	pair, ok := installedAssistantPair(installed, state.HomeProvider)
+	if !ok {
+		return plan
+	}
+	plan.pair = pair
+	team := pair.team()
+	consent := state.StaffingConsentFor(team.PluginID, team.BlueprintID)
+	plan.Notice = "The shared assignment could not be verified. Review the team before continuing."
+	if consent != nil {
+		if consent.Validate() != nil || consent.TeamDigest != team.Digest || len(consent.Roles) != 1 || consent.Roles[0].RoleID != pair.songRole.ID {
+			return plan
+		}
+		plan.Sharing = consent.Active()
+		entry := consent.Roles[0]
+		if entry.AgentName != "" || (entry.PendingName != "" && h.projectStaffing.AgentExists(entry.PendingName)) {
+			snapshot := store.ReadStaffingSnapshot(ctx, h.agentStore)
+			name, err := h.projectStaffing.VerifiedHire(home.ID, team)
+			if err != nil {
+				return plan
+			}
+			for _, p := range snapshot.Profiles {
+				if p.Name == name && !p.Paused && p.Witness != "" {
+					plan.Hired, plan.Name, plan.Provider, plan.Model = true, name, p.Provider, p.Model
+					plan.source = store.StaffingSelection{Name: name, Witness: p.Witness}
+				}
+			}
+			if !plan.Hired {
+				return plan
+			}
+		} else if entry.PendingName != "" {
+			plan.Name = entry.PendingName
+		}
+	}
+	if plan.Name == "" {
+		plan.Name = h.projectStaffing.FreeName(home.ID, pair.songRole.Label)
+	}
+	if plan.Name == "" || (!plan.Hired && h.sharedAgentCreator == nil) {
+		return plan
+	}
+	plan.Notice = "Choose an available model that supports isolated advice, then try again."
+	if h.adviceModel == nil {
+		return plan
+	}
+	plan.Provider, plan.Model, plan.chat = h.adviceModel(plan.Name, plan.Provider, plan.Model, !plan.Hired)
+	if plan.chat == nil || plan.Provider == "" || plan.Model == "" {
+		return plan
+	}
+	plan.Notice = ""
+	plan.Review, _ = digestJSON([]any{scope, state.HomeProvider, pair.song, pair.studio, consent, plan.Name, plan.Provider, plan.Model, plan.source.Witness})
+	return plan
+}
+
+func (h *Handler) hireReviewedAdvisor(ctx context.Context, tx *projectstaffing.Tx, plan assistantReview) error {
+	create := h.sharedAgentCreator
+	if h.adviceCreator != nil {
+		create = h.adviceCreator(plan.Provider, plan.Model)
+	}
+	return tx.HireForAdvice(ctx, plan.pair.team(), plan.Name, plan.chat != nil, create)
+}
+
+type assistantAction struct {
+	Action   string `json:"action"`
+	Review   string `json:"review"`
+	Question string `json:"question,omitempty"`
+}
+
+var errAdviceChanged = errors.New("assistant review changed")
+
+// SharedAssistant is owner-only. The Base never becomes a project and never
+// acquires a Manager binding or a chat session by asking a question.
+func (h *Handler) SharedAssistant(w http.ResponseWriter, r *http.Request) {
+	scope, _, ok := h.assistantLibraryScope(w, r)
+	if !ok {
+		return
+	}
+	if r.URL.RawQuery != "" {
+		_ = orihttp.RespondBadRequest(w, "Invalid assistant request")
+		return
+	}
+	ctx := r.Context()
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodGet {
+		_ = orihttp.RespondSuccess(w, h.reviewAssistant(ctx, scope))
+		return
+	}
+	var req assistantAction
+	if !decodeStrictAction(w, r, &req, "Invalid assistant request") {
+		return
+	}
+	req.Question = strings.TrimSpace(req.Question)
+	if len(req.Review) != 64 || len(req.Question) > 4000 || h.projectStaffing == nil ||
+		!((req.Action == "hire" && req.Question == "") || (req.Action == "ask" && req.Question != "")) {
+		_ = orihttp.RespondBadRequest(w, "Review the assistant and choose one action.")
+		return
+	}
+	var plan assistantReview
+	err := h.projectStaffing.WithHome(scope.HomeID, func(tx *projectstaffing.Tx) error {
+		plan = h.reviewAssistant(ctx, scope)
+		if plan.Review != req.Review {
+			return errAdviceChanged
+		}
+		if req.Action == "hire" && !plan.Hired {
+			return h.hireReviewedAdvisor(ctx, tx, plan)
+		}
+		if !plan.Hired {
+			return errAdviceChanged
+		}
+		return nil
+	})
+	if err != nil {
+		_ = orihttp.RespondConflict(w, "The assistant or team changed. Review the current assignment again.")
+		return
+	}
+	if req.Action == "hire" {
+		_ = orihttp.RespondSuccess(w, h.reviewAssistant(ctx, scope))
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	response, err := plan.chat(ctx, llm.ChatRequest{Isolated: true, Model: plan.Model, MaxTokens: 1000,
+		SystemPrompt: plan.pair.studioRole.SystemPrompt + "\nCurrent context: Base setup advice only. You have no access to settings, catalogs, workspaces or tools. For inventory questions direct the owner to Studio. Do not claim to have inspected or changed anything. Reply briefly in plain text without Markdown.",
+		Messages:     []llm.Message{llm.NewUserMessage(req.Question)}})
+	if err != nil || response == nil || len(response.ToolCalls) != 0 || strings.TrimSpace(response.Content) == "" {
+		_ = orihttp.RespondConflict(w, "No advice was returned. Check the assistant’s model and provider.")
+		return
+	}
+	if h.reviewAssistant(ctx, scope).Review != plan.Review {
+		_ = orihttp.RespondConflict(w, "The assignment changed. Ask again.")
+		return
+	}
+	_ = orihttp.RespondSuccess(w, map[string]string{"answer": response.Content, "name": plan.Name})
+}

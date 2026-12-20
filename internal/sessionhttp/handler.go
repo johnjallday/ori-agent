@@ -132,6 +132,8 @@ type Handler struct {
 	// sharedAgentCreator creates the Home's shared assistant before any song
 	// exists, for the Home's offer to add it (assistant-reads-projects FR16).
 	sharedAgentCreator projectstaffing.SharedCreate
+	adviceCreator      func(provider, model string) projectstaffing.SharedCreate
+	adviceModel        AdviceModel
 	// factsReadRunner runs the Home assistant's read turns.
 	fillRunner *projectlibrary.FillRunner
 	// staffingReceipts refuses a finish request_id reused for another song or
