@@ -123,7 +123,7 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	op, err := service.CommitSources(context.Background(), "local", "studio-one", review.Token, "approve", []string{"project_templates", "reaper_scripts"})
+	op, err := service.CommitSources(context.Background(), "local", "studio-one", review.Token, "approve", []string{"project_templates", "track_templates", "reaper_scripts"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +156,29 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 	out, err := song.resourceCatalogSearchTool().Call(context.Background(), `{"query":"vocal","limit":5}`)
 	if err != nil || !strings.Contains(out, `"Vocal chain"`) || !strings.Contains(out, "/catalog?entry=") || !strings.Contains(out, resourcecatalog.DataNotice) {
 		t.Fatalf("search = %s, %v", out, err)
+	}
+	// A real ticket sent the list noun as a search query. The track
+	// template is named Vocal chain, not "track templates".
+	for _, args := range []string{
+		`{"query":"track templates","category":"templates","limit":10}`,
+		`{"query":"Track template"}`,
+		`{"kind":"track_template"}`,
+	} {
+		out, err := song.resourceCatalogSearchTool().Call(t.Context(), args)
+		if err != nil || !strings.Contains(out, `"total":1`) || !strings.Contains(out, `"kind_label":"Track template"`) || !strings.Contains(out, "/catalog?entry=") {
+			t.Fatalf("%s: %s, %v", args, out, err)
+		}
+	}
+	for _, args := range []string{
+		`{"query":"track templ"}`,
+		`{"query":"track templates","kind":"project_template"}`,
+		`{"query":"track templates","category":"scripts"}`,
+		`{"query":"track templates","favorites_only":true}`,
+	} {
+		out, err := song.resourceCatalogSearchTool().Call(t.Context(), args)
+		if err != nil || !strings.Contains(out, `"total":0`) || strings.Contains(out, "/catalog?entry=") {
+			t.Fatalf("ignored a filter for %s: %s, %v", args, out, err)
+		}
 	}
 	if _, err := song.resourceCatalogSearchTool().Call(context.Background(), `{"query":"vocal","workspace_id":"studio-one"}`); err == nil {
 		t.Fatal("a tool argument named a workspace")

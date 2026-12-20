@@ -112,7 +112,7 @@ func (s *Service) LookupReady(caller LookupCaller) error {
 	return err
 }
 
-// Search finds current entries of the caller's Studio by name, tag or note.
+// Search finds current entries by name, tag, note or exact kind label.
 func (s *Service) Search(caller LookupCaller, query LookupQuery) (LookupAnswer, error) {
 	if len(query.Query) > maxQueryBytes || !utf8.ValidString(query.Query) || query.Limit < 0 || query.Limit > lookupMaxLimit {
 		return LookupAnswer{}, ErrInvalidRequest
@@ -126,7 +126,7 @@ func (s *Service) Search(caller LookupCaller, query LookupQuery) (LookupAnswer, 
 		var matches []EntryRecord
 		for _, entry := range state.observations.Entries {
 			if state.access(entry) != AccessCurrent || (query.Category != "" && entry.Category != query.Category) ||
-				(query.Kind != "" && entry.Kind != query.Kind) || (needle != "" && !state.matches(entry, needle)) {
+				(query.Kind != "" && entry.Kind != query.Kind) || (needle != "" && !state.matchesLookup(entry, needle)) {
 				continue
 			}
 			if _, favorite := state.annotations.Annotations[entry.EntryID]; query.FavoritesOnly && (!favorite || !state.annotations.Annotations[entry.EntryID].Favorite) {
@@ -158,6 +158,22 @@ func (s *Service) Search(caller LookupCaller, query LookupQuery) (LookupAnswer, 
 		}
 		return fitAnswer(answer, lookupMaxSearchBytes), nil
 	})
+}
+
+// A request for a list may put the type (e.g. “track templates”) in the
+// text query instead of kind. Match the provider's whole label, not a
+// fragment. Explicit category, kind and favorite filters still apply.
+func (c catalogState) matchesLookup(entry EntryRecord, needle string) bool {
+	if c.matches(entry, needle) {
+		return true
+	}
+	category, _ := c.declaration.Category(entry.Category)
+	for _, kind := range category.Kinds {
+		if kind.ID == entry.Kind {
+			return strings.EqualFold(needle, kind.Label) || strings.EqualFold(needle, kind.Label+"s")
+		}
+	}
+	return false
 }
 
 // Detail returns one current entry of the caller's Studio. An entry outside

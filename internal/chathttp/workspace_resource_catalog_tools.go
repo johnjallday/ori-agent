@@ -53,11 +53,11 @@ func (p *WorkspaceToolProvider) resourceCatalogSearchTool() toolapi.Tool {
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{Name: "resource_catalog_search",
 			Description: "Search the resource catalog of this Base's resource workspace (for example the owner's studio templates, scripts and plugins) for entries relevant to the user's request. " +
-				"Returns at most ten bounded entries. " + resourceCatalogToolCaveat,
+				"For a list, filter by category or kind and omit query. Zero matches for a text query do not mean the category is empty. Returns at most ten bounded entries. " + resourceCatalogToolCaveat,
 			Parameters: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-				"query":          map[string]any{"type": "string", "description": "Words to match in names, tags and notes (up to 120 characters)."},
+				"query":          map[string]any{"type": "string", "description": "Literal name, tag or note fragment, or a whole kind label (up to 120 bytes)."},
 				"category":       map[string]any{"type": "string", "description": "Optional category id from a previous answer's coverage."},
-				"kind":           map[string]any{"type": "string", "description": "Optional kind id."},
+				"kind":           map[string]any{"type": "string", "description": "Optional kind ID, e.g. track_template for track templates or project_template for project templates."},
 				"favorites_only": map[string]any{"type": "boolean", "description": "Only the owner's favorites."},
 				"limit":          map[string]any{"type": "integer", "minimum": 1, "maximum": 10, "description": "How many entries (default 5)."},
 			}}},
