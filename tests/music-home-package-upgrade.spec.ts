@@ -1,10 +1,11 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
-  readdirSync,
-  rmSync,
+  renameSync,
   writeFileSync,
   realpathSync
 } from 'node:fs';
@@ -63,13 +64,22 @@ function managerPrompt(root: string): string {
   return homeDeclaration(root).roles[0].system_prompt;
 }
 
-// A developer replaces the local package with a newer export in place: the
-// installed plugin's recorded source now holds the newer release.
+function checkedSandbox() {
+  const root = realpathSync(process.env.ORI_MUSIC_HOME_SANDBOX!);
+  expect(dirname(root)).toBe(realpathSync(tmpdir()));
+  expect(realpathSync(PLUGIN_PATH)).toBe(join(root, 'plugin-source', PLUGIN));
+  expect(realpathSync(UPGRADE_PATH)).toBe(join(root, 'evidence', 'upgrade-candidate'));
+  expect(existsSync(join(PLUGIN_PATH, '.git'))).toBe(false);
+  return root;
+}
+
+// Replace only the disposable export, retaining its original contents for inspection.
 function swapInstalledExport() {
-  for (const entry of readdirSync(PLUGIN_PATH)) {
-    rmSync(join(PLUGIN_PATH, entry), { recursive: true, force: true });
-  }
-  cpSync(UPGRADE_PATH, PLUGIN_PATH, { recursive: true });
+  const root = checkedSandbox();
+  const installed = join(root, 'plugin-source', PLUGIN);
+  const backup = mkdtempSync(join(root, 'before-upgrade-'));
+  renameSync(installed, join(backup, PLUGIN));
+  cpSync(UPGRADE_PATH, installed, { recursive: true, force: false, errorOnExist: true });
 }
 
 async function installedVersion(request: APIRequestContext): Promise<string> {
@@ -82,6 +92,7 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   page,
   request
 }) => {
+  checkedSandbox();
   expect(VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   expect(UPGRADE_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   expect(UPGRADE_VERSION).not.toBe(VERSION);
@@ -214,7 +225,12 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   const addsExperience = Boolean(
     !homeDeclaration(PLUGIN_PATH).experience && homeDeclaration(UPGRADE_PATH).experience
   );
+  const studioQuestions = homeDeclaration(UPGRADE_PATH).home_profile?.studio_questions;
+  const addsQuestions = Boolean(
+    !homeDeclaration(PLUGIN_PATH).home_profile?.studio_questions && studioQuestions
+  );
   const adds =
+    addsQuestions ||
     addsExperience ||
     addsTeam ||
     addsProfile ||
@@ -307,6 +323,8 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   const verifyOriginal =
     addsExperience && VERSION === '0.14.0' ? await populateForExperience(request, home.id) : null;
   if (verifyOriginal) await verifyOriginal(false);
+  const verifyStudio =
+    addsQuestions && !addsProfile ? await populateStudio(request, profileURL) : null;
   swapInstalledExport();
 
   // On the Plugins page, Update reviews the Home upgrade in place: no
@@ -342,6 +360,7 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   expect(await installedVersion(request)).toBe(VERSION);
   expect((await json(await request.get(programURL))).declaration.station_name).toBe(oldType);
   if (verifyOriginal) await verifyOriginal(false);
+  if (verifyStudio) await verifyStudio(undefined);
 
   // The Home's own link (older refusals and other surfaces still use it)
   // opens the same review of exactly the new release, and commits nothing.
@@ -366,6 +385,11 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     // The review names what the release adds, and does not call the upgrade
     // guidance-only.
     await expect(dialog).toContainText('What this release adds');
+    if (addsQuestions) {
+      await expect(dialog).toContainText(
+        'Adds Music Manager’s studio setup questions. Saved answers and permissions stay the same.'
+      );
+    }
     if (addsExperience) {
       await expect(dialog).toContainText('Adds guided setup and a new Overview');
       await expect(dialog).toContainText('saved priorities and session notes');
@@ -475,6 +499,7 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   if (promptChanged) await expect(card).toContainText('1 staffed agent got the new guidance');
   await expect(page.locator('#assistantProgramDisabled')).toBeHidden();
   await evidence(page, '03-home-upgraded');
+  if (verifyStudio) await verifyStudio(studioQuestions);
 
   if (addsProfile) {
     // The upgraded Home has the card, empty: nothing was looked for or read,
@@ -656,12 +681,43 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   }
 });
 
+// Keep a confirmed setup and a different, unfinished edit behind the old pin.
+// Only the question text may change when the owner accepts the update.
+async function populateStudio(request: APIRequestContext, url: string) {
+  let view = await json(await request.get(url));
+  expect(view.studio_questions).toBeUndefined();
+  for (const answer of [
+    { daws: { primary: 'reaper', apps: ['reaper'] } },
+    { templates: { mode: 'wants_to_try_templates' } },
+    { resources: { items: ['loops'] } },
+    { workflow: { tempo_bpm: 92 } },
+    { goal: { text: 'Finish the chorus' } },
+    { confirm: true },
+    { daws: { primary: 'logic-pro', apps: ['logic-pro'], pending_others: true } }
+  ]) {
+    view = await json(
+      await request.post(`${url}/studio`, {
+        data: { request_id: crypto.randomUUID(), if_revision: view.revision, ...answer }
+      })
+    );
+  }
+  expect(view.studio_answers.daws.primary).toBe('reaper');
+  expect(view.profile.studio_draft.daws.primary).toBe('logic-pro');
+  expect(view.profile.templates).toBeUndefined();
+  return async (questions: unknown) => {
+    const current = await json(await request.get(url));
+    expect(current.studio_questions).toEqual(questions);
+    expect(current.revision).toBe(view.revision);
+    expect(current.profile).toEqual(view.profile);
+    expect(current.studio_answers).toEqual(view.studio_answers);
+    expect(current.templates.consented ?? false).toBe(false);
+  };
+}
+
 // Put real saved records behind the old pin through the same owner, folder,
 // library and field reviews as a person adding a folder to an existing Base.
 async function populateForExperience(request: APIRequestContext, id: string) {
-  const root = realpathSync(process.env.ORI_MUSIC_HOME_SANDBOX!);
-  expect(dirname(root)).toBe(realpathSync(tmpdir()));
-  expect(realpathSync(PLUGIN_PATH)).toBe(join(root, 'plugin-source', PLUGIN));
+  const root = checkedSandbox();
   for (let i = 1; i <= 5; i++) {
     const dir = join(root, 'Documents', 'Mix-' + i);
     mkdirSync(dir, { recursive: true, mode: 0o750 });

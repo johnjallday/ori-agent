@@ -4,7 +4,11 @@ import { existsSync, readFileSync, readdirSync, realpathSync, mkdirSync } from '
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { exerciseBase } from './helpers/music-base-experience';
-import { reviewedFolderSources, reviewedFolderVersions } from './helpers/reviewed-folder-packages';
+import {
+  music016StudioQuestions,
+  reviewedFolderSources,
+  reviewedFolderVersions
+} from './helpers/reviewed-folder-packages';
 import { installLocalCdn } from './helpers/offline-cdn';
 import {
   openSongsList,
@@ -236,6 +240,13 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect(installedMusic.enabled).toBe(true);
   if (reviewedMusic) {
     expect(installedMusic).toMatchObject(reviewedMusic);
+    const studio = await get(`${program}/profile`);
+    expect(studio.profile).toBeNull();
+    expect(studio.templates.consented ?? false).toBe(false);
+    expect(studio.studio_questions.main_daw).toBeTruthy();
+    if (reviewedMusic.version === '0.16.0') {
+      expect(studio.studio_questions).toEqual(music016StudioQuestions);
+    }
     console.log('Installed Music', installedMusic.version, installedMusic.source);
   }
   expect(
