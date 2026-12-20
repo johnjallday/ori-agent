@@ -403,6 +403,123 @@ test('a new download can be opened, organized or left, with or without an agent'
   });
 });
 
+test('a linked Downloads helps by keyboard on any screen, and stops when it is unlinked', async ({
+  page
+}) => {
+  const { src, post, add, help } = await sandbox(page);
+  await post('/api/agents', {
+    name: 'Avery',
+    role: 'orchestrator',
+    appearance: { mode: 'character', character: { catalog_id: 'operations-keeper' } }
+  });
+  const { folder } = await post('/api/workspaces', {
+    name: 'Post office',
+    entry_agent_name: 'Avery'
+  });
+  const linked = await post(`/api/workspaces/${folder.id}/directories`, {
+    path: src,
+    name: 'Downloads'
+  });
+  await expect.poll(async () => (await help()).mode).toBe('arrival');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, '/agents');
+  const notice = noticeOf(page);
+  const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+  const button = (name: string) => room.getByRole('button', { name, exact: true });
+  const long = 'Statement_of_account_for_the_Northstar_shipping_company_December_2026.txt';
+  add(long);
+  add('Plan.txt');
+  await expect(notice).toContainText('2 new downloads', { timeout: SETTLED });
+
+  const focused = (target: ReturnType<typeof button>) =>
+    target.evaluate(el => el === document.activeElement);
+  const tabTo = async (target: ReturnType<typeof button>) => {
+    for (let i = 0; i < 80; i++) {
+      if (await focused(target)) return;
+      await page.keyboard.press('Tab');
+    }
+    throw new Error('Tab never reached ' + target);
+  };
+  // Every size and theme of one screen: nothing is cut off or runs outside.
+  const everyScreen = async (name: string, shown: ReturnType<typeof button>) => {
+    for (const [size, width, height] of [
+      ['wide', 1440, 900],
+      ['narrow', 390, 844]
+    ] as const)
+      for (const theme of ['light', 'dark']) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(t => document.documentElement.setAttribute('data-bs-theme', t), theme);
+        const box = (await shown.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(await shown.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+        await page.screenshot({ path: join(evidence, `5-${name}-${size}-${theme}.png`) });
+      }
+  };
+
+  await test.step('the notice, the choice and the card are reached by keyboard alone', async () => {
+    await everyScreen('notice', notice);
+    await tabTo(notice.locator('.dl-notice-open'));
+    await page.keyboard.press('Enter');
+    await expect(room.getByRole('heading', { name: '2 new downloads' })).toBeFocused();
+    await everyScreen('choose', room);
+    await tabTo(room.locator('.dm-pick', { hasText: long }));
+    await page.keyboard.press('Enter');
+    await expect(room.getByRole('heading', { name: long })).toBeFocused();
+    await expect(room.locator('.dm-preview pre')).toHaveText(long);
+    await everyScreen('card', room);
+    // One Escape closes only the menu; the arrow goes to the next file.
+    await tabTo(button('More'));
+    await page.keyboard.press('Enter');
+    await expect(room.getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button('More')).toBeFocused();
+    await tabTo(button('Previous'));
+    await page.keyboard.press('ArrowLeft');
+    await expect(room.getByRole('heading', { name: 'Plan.txt' })).toBeFocused();
+    await tabTo(button('Leave in Downloads'));
+    await page.keyboard.press('Enter');
+    await expect(room.getByRole('heading', { name: '1 new download' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(room).toBeHidden();
+    await expect(notice.locator('.dl-notice-open')).toBeFocused();
+    await expect(notice).toContainText(long);
+  });
+
+  await test.step('with reduced motion nothing in the notice or the room moves', async () => {
+    const moving = () =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter(animation => animation.playState === 'running')
+            .map(animation => (animation.effect as KeyframeEffect)?.target as Element)
+            .filter(el => el?.closest?.('.dl-notice, .dm-room')).length
+      );
+    expect(await moving()).toBe(0);
+    await page.keyboard.press('Enter');
+    await expect(room.getByRole('heading', { name: long })).toBeFocused();
+    expect(await moving()).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(room).toBeHidden();
+  });
+
+  await test.step('unlinking ends the help and withdraws the open notice', async () => {
+    await expect(notice).toBeVisible();
+    const id = linked.id || linked.directory?.id || linked.directory_reference?.id;
+    const gone = await page.request.delete(`/api/workspaces/${folder.id}/directories/${id}`);
+    expect(gone.ok(), await gone.text()).toBeTruthy();
+    await expect(notice).toBeHidden({ timeout: 15000 });
+    add('After.txt');
+    await page.waitForTimeout(36000);
+    await expect(notice).toBeHidden();
+    const now = await help();
+    expect(now.links || []).toEqual([]);
+    expect(now.notice).toBeUndefined();
+  });
+});
+
 test('a Quick setup Downloads raises nothing until it is asked to, and hires its manager', async ({
   page
 }) => {
