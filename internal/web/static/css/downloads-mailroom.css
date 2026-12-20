@@ -1065,6 +1065,19 @@
   content: "📎" / "";
   margin-right: 6px;
 }
+/* Where what stops sending is fixed, and a way to look again. */
+.dm-panel .dm-draft ~ .dm-hint {
+  margin-top: 18px;
+}
+.dm-fix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+}
+.dm-room .dm-fix button {
+  border-color: var(--line);
+}
 /* Attach original: a choice beside the message, never made for the person. */
 .dm-panel .dm-attach {
   display: flex;

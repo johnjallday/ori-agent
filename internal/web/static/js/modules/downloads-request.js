@@ -5,7 +5,7 @@ import { cancelOnEscape, offerInboxModel } from './downloads-chat-setup.js';
 import { addressIn, editDraft } from './downloads-draft.js';
 import { usual } from './downloads-intent.js';
 import { details, showPreview, sizeText } from './downloads-list.js';
-import { emailSending } from './downloads-send.js';
+import { emailSending, fixLink } from './downloads-send.js';
 
 const titles = {
   draft: 'Draft an email',
@@ -508,9 +508,26 @@ export function fileRequests({
           note,
           field,
           review: () => void email.review(row, draft, write),
+          // Why in one sentence, and the place that fixes it in another tab.
+          // Back here, the same draft looks again.
           cannot(where, why) {
             status.textContent = 'Edit it here, then copy it.';
-            where.append(hint('Ori can’t send this email', why?.message));
+            const box = hint('Ori can’t send this email', why?.message);
+            const ways = node('div', '', 'dm-fix');
+            ways.append(
+              ...[fixLink(node, why), button('Check again', () => write())].filter(Boolean)
+            );
+            box.append(ways);
+            where.append(box);
+            const back = () => {
+              if (!current()) return window.removeEventListener('focus', back);
+              void email.from().then(answer => {
+                if (!current() || !answer?.from) return;
+                window.removeEventListener('focus', back);
+                write();
+              });
+            };
+            window.addEventListener('focus', back);
           }
         }
       });

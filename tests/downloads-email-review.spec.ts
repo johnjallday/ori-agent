@@ -499,6 +499,120 @@ test('the original goes with its exact bytes and name, or not at all', async ({ 
   });
 });
 
+test('when Ori cannot send, the draft says why, leads to the fix and is kept', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { home, post, room, button, heading, draft, fields, shot } = await mailroom(page, {
+    hq: false
+  });
+  const why = room.locator('.dm-hint', { hasText: 'Ori can’t send this email' });
+  const fix = (name: string) => why.getByRole('link', { name: `${name} ↗` });
+  const copies = async () => {
+    await expect(button('Review email')).toHaveCount(0);
+    await button('Copy draft').click();
+    await expect(room.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(edited);
+  };
+  const again = async (said: string, name: string) => {
+    await why.getByRole('button', { name: 'Check again' }).click();
+    await expect(why).toContainText(said);
+    await expect(fields.message).toHaveValue(edited);
+    await why.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await shot(name);
+  };
+
+  await test.step('no Personal HQ', async () => {
+    await draft();
+    await fields.to.fill('test@example.com');
+    await fields.message.fill(edited);
+    await expect(why).toContainText('Email goes out through Personal HQ, and there is none yet.');
+    await expect(fix('Set up Personal HQ')).toHaveAttribute('href', '/');
+    await expect(fix('Set up Personal HQ')).toHaveAttribute('target', '_blank');
+    await copies();
+    await why.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await everyScreen(page, '3-no-hq', why);
+  });
+
+  const { folder: hq } = await post('/api/workspaces', { name: 'Home base', blank: true });
+  await test.step('no mailbox', async () => {
+    await post('/api/personal-hq/designate', { workspace_id: hq.id });
+    await again('Personal HQ has no mailbox connected.', '3-no-mailbox');
+    await expect(fix('Set up HQ’s email')).toHaveAttribute(
+      'href',
+      `/workspaces/${encodeURIComponent(hq.folder_slug)}?station=email`
+    );
+    await copies();
+  });
+
+  const password = 'synthetic vault password';
+  const { vault } = await post('/api/vault/vaults', {
+    name: 'Synthetic',
+    vault_password: password,
+    storage: { mode: 'managed' }
+  });
+  await test.step('Gmail connected for reading only, then sending enabled in another tab', async () => {
+    const account = await gmailAccount(home, post, 'jamie@example.com', [gmail.readonly], vault.id);
+    await post('/api/personal-hq/email/link', { account_id: account.id });
+    await again('Gmail is connected for reading only.', '3-read-only');
+    await expect(fix('Enable sending')).toHaveAttribute('href', '/settings#google-account');
+    const [settings] = await Promise.all([
+      page.context().waitForEvent('page'),
+      fix('Enable sending').click()
+    ]);
+    // The draft stays in this tab while the person enables sending there.
+    await expect(heading('Draft email')).toBeVisible();
+    await gmailAccount(
+      home,
+      post,
+      'jamie@example.com',
+      [gmail.readonly, gmail.send],
+      vault.id
+    ).then(sending => post('/api/personal-hq/email/link', { account_id: sending.id }));
+    await settings.close();
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(button('Review email')).toBeVisible();
+    await expect(room).toContainText('From Jamie Lee <jamie@example.com>');
+    await expect(fields.to).toHaveValue('test@example.com');
+    await expect(fields.message).toHaveValue(edited);
+  });
+
+  await test.step('a locked vault', async () => {
+    await post(`/api/vault/lock?vault_id=${vault.id}`, {});
+    // Found at the review: the draft comes back and says why.
+    await button('Review email').click();
+    await expect(heading('Draft email')).toBeVisible();
+    await expect(why).toContainText('The vault that keeps Personal HQ’s mailbox is locked.');
+    await expect(room.getByRole('alert')).toBeHidden(); // said once, in the box
+    await expect(fields.message).toHaveValue(edited);
+    await expect(fix('Unlock the vault')).toHaveAttribute('href', '/vaults');
+    await why.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await shot('3-locked-vault');
+    await post('/api/vault/unlock', { vault_id: vault.id, vault_password: password });
+    await why.getByRole('button', { name: 'Check again' }).click();
+    await expect(button('Review email')).toBeVisible();
+  });
+
+  await test.step('access revoked at Google shows only at Send, as not sent', async () => {
+    await fields.to.fill('test@example.com');
+    standIn.answer = 401;
+    await button('Review email').click();
+    await button('Send').click();
+    await expect(heading('Email not sent')).toBeVisible();
+    await expect(room.getByRole('alert')).toContainText(
+      'Gmail needs you to connect this account again. Nothing was sent.'
+    );
+    await expect(room.getByRole('link', { name: 'Reconnect Gmail ↗' })).toHaveAttribute(
+      'href',
+      '/settings#google-account'
+    );
+    await everyScreen(page, '3-revoked');
+    await button('Edit draft').click();
+    await button('Copy draft').click();
+    await expect(room.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible();
+    expect(standIn.messages.map(m => m.answer)).toEqual([401]);
+  });
+});
+
 test('a page reloaded while sending neither cancels nor repeats the send', async ({ page }) => {
   const { room, button, heading, draft, fields, visit } = await mailroom(page);
   await draft();

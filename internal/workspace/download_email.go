@@ -150,6 +150,24 @@ type downloadEmailFile struct {
 type downloadEmailResult struct {
 	EmailOutcome
 	Message string `json:"message"`
+	// Where a refusal by Gmail is fixed, when it can be.
+	Fix  string `json:"fix,omitempty"`
+	Href string `json:"href,omitempty"`
+}
+
+// emailResult is an outcome as the page shows it. Gmail's refusals for the
+// account's sake lead to Settings → Google Account, where its permission is.
+func emailResult(o EmailOutcome) downloadEmailResult {
+	result := downloadEmailResult{EmailOutcome: o, Message: emailOutcomeMessage(o)}
+	if o.State == "not_sent" {
+		switch o.Reason {
+		case "permission":
+			result.Fix, result.Href = "Enable sending", "/settings#google-account"
+		case "expired":
+			result.Fix, result.Href = "Reconnect Gmail", "/settings#google-account"
+		}
+	}
+	return result
 }
 
 // emailChanged refuses a review that no longer holds. what says which fact
@@ -343,12 +361,12 @@ func (h *HTTPHandler) DownloadEmailSend(w http.ResponseWriter, r *http.Request) 
 	case errors.Is(err, ErrEmailUsed):
 		writeJSON(w, http.StatusConflict, orihttp.APIError{Code: "email_used",
 			Message: "This review was already used. Nothing was sent again.",
-			Details: downloadEmailResult{outcome, emailOutcomeMessage(outcome)}})
+			Details: emailResult(outcome)})
 	case isEmailRefusal(err) || outcome.ID == "":
 		writeEmailRefusal(w, err)
 	default:
 		// Sent, not sent or not known: each is an answer, not a failure.
-		writeJSON(w, http.StatusOK, downloadEmailResult{outcome, emailOutcomeMessage(outcome)})
+		writeJSON(w, http.StatusOK, emailResult(outcome))
 	}
 }
 
@@ -442,7 +460,7 @@ func (h *HTTPHandler) DownloadEmailOutcome(w http.ResponseWriter, r *http.Reques
 		// Forgotten: Ori restarted, or a day has passed.
 		outcome = EmailOutcome{ID: req.ID, State: "unknown", Reason: "forgotten"}
 	}
-	writeJSON(w, http.StatusOK, downloadEmailResult{outcome, emailOutcomeMessage(outcome)})
+	writeJSON(w, http.StatusOK, emailResult(outcome))
 }
 
 // downloadsLead is the agent who helps with Downloads, whether or not it has a

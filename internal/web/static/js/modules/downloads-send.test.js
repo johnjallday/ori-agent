@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emailSending, sendsSinceThen, sentFolder, unfinished } from './downloads-send.js';
+import { emailSending, fixLink, sendsSinceThen, sentFolder, unfinished } from './downloads-send.js';
 
 // A browser's localStorage, as far as sending uses it.
 function storage() {
@@ -61,6 +61,24 @@ test('a reloaded page learns how each send ended, once', async () => {
   offline.seen();
   assert.deepEqual(offline.lines, []);
   assert.equal(unfinished.read(store).length, 2);
+});
+
+test('the place that fixes sending opens in a new tab, and only Ori’s own pages', () => {
+  const node = (tag, text) => ({ tag, textContent: text });
+  const link = fixLink(node, { fix: 'Enable sending', href: '/settings#google-account' });
+  assert.equal(link.textContent, 'Enable sending ↗');
+  assert.equal(link.href, '/settings#google-account');
+  assert.equal(link.target, '_blank');
+  for (const href of [
+    'https://evil.example/',
+    '//evil.example/x',
+    'javascript:alert(1)',
+    '',
+    undefined
+  ])
+    assert.equal(fixLink(node, { fix: 'Go', href }), null, String(href));
+  assert.equal(fixLink(node, { href: '/vaults' }), null);
+  assert.equal(fixLink(node, undefined), null);
 });
 
 test('the Sent folder opens on the account that sent', () => {
@@ -225,6 +243,16 @@ test('a field the server refuses is named on the draft, and nothing is reviewed'
   });
   await room.review(draft());
   assert.deepEqual(room.edits, [{ note: 'Type one email address in To.', field: 'to' }]);
+});
+
+test('a review that finds sending impossible leaves the reason to the draft', async () => {
+  const room = mailroom({
+    answers: {
+      review: refused(409, 'email_unavailable', 'The vault is locked.', { reason: 'vault_locked' })
+    }
+  });
+  await room.review(draft());
+  assert.deepEqual(room.edits, [{}]);
 });
 
 test('not sent, and not known, each start a new review to try again', async () => {

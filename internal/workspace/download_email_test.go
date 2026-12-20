@@ -412,6 +412,11 @@ func TestDownloadEmailNotSentAndNotKnownAreAnswers(t *testing.T) {
 		if code != 200 || got["state"] != state || !strings.Contains(got["message"].(string), want) {
 			t.Fatalf("%s: %d %v", state, code, got)
 		}
+		// A refusal for the account's sake leads to where it is fixed; a
+		// result Ori cannot tell leads nowhere but Gmail's Sent folder.
+		if fix := got["fix"]; (state == "not_sent") != (fix == "Enable sending" && got["href"] == "/settings#google-account") {
+			t.Fatalf("%s: fix %v %v", state, fix, got["href"])
+		}
 	}
 }
 

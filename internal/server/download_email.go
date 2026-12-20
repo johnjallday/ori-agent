@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -58,24 +59,29 @@ func (d *downloadEmail) hqAccount(ctx context.Context) (string, *vault.EmailAcco
 	}
 	status, err := d.hq.Status(ctx, userID)
 	if err != nil || status == nil || !status.Valid {
-		return "", nil, unavailable("no_hq", "Email goes out through Personal HQ, and there is none yet.", "", "")
+		return "", nil, unavailable("no_hq", "Email goes out through Personal HQ, and there is none yet.", "Set up Personal HQ", "/")
 	}
 	ws, err := d.workspaces.Get(status.WorkspaceID)
 	if err != nil || ws == nil {
-		return "", nil, unavailable("no_hq", "Email goes out through Personal HQ, and Ori can’t open it.", "", "")
+		return "", nil, unavailable("no_hq", "Email goes out through Personal HQ, and Ori can’t open it.", "Open Home", "/")
+	}
+	// HQ's own email setup, where a mailbox is connected and linked.
+	hqEmail := "/"
+	if slug := strings.TrimSpace(ws.FolderSlug); slug != "" {
+		hqEmail = "/workspaces/" + url.PathEscape(slug) + "?station=email"
 	}
 	binding, ok := emailBindingFor(ws)
 	if !ok {
-		return "", nil, unavailable("no_mailbox", "Personal HQ has no mailbox connected.", "", "")
+		return "", nil, unavailable("no_mailbox", "Personal HQ has no mailbox connected.", "Set up HQ’s email", hqEmail)
 	}
 	account, err := d.accounts.GetEmailAccount(ctx, stringFromConfig(binding.Config, "account_id"))
 	switch {
 	case errors.Is(err, vault.ErrVaultLocked):
 		return "", nil, unavailable("vault_locked", "The vault that keeps Personal HQ’s mailbox is locked.", "Unlock the vault", "/vaults")
 	case err != nil || account == nil:
-		return "", nil, unavailable("no_mailbox", "Personal HQ’s mailbox can’t be found.", "", "")
+		return "", nil, unavailable("no_mailbox", "Personal HQ’s mailbox can’t be found.", "Set up HQ’s email", hqEmail)
 	case account.Provider != vault.EmailProviderGmail || account.AuthType != vault.EmailAuthTypeOAuth2:
-		return "", nil, unavailable("cannot_send", "Ori can read Personal HQ’s mailbox but not send from it. Sending needs Gmail connected with Google.", "Open Google Account", googleAccountSettings)
+		return "", nil, unavailable("cannot_send", "Ori can read Personal HQ’s mailbox but sends only through Gmail connected with Google.", "Open Google Account", googleAccountSettings)
 	}
 	// Only the Google connection records what was granted. An account added
 	// another way has no such record: Gmail decides at Send.
@@ -83,7 +89,7 @@ func (d *downloadEmail) hqAccount(ctx context.Context) (string, *vault.EmailAcco
 		if grant, ok := conn.Grant(connections.ProductGmail); ok && grant != nil && grant.CredentialRef == account.ID {
 			switch {
 			case grant.Health == connections.HealthReconnectRequired:
-				return "", nil, unavailable("reconnect", "Gmail needs you to connect it again.", "Open Google Account", googleAccountSettings)
+				return "", nil, unavailable("reconnect", "Gmail needs you to connect it again.", "Reconnect Gmail", googleAccountSettings)
 			case !slices.Contains(grant.GrantedScopes, connections.GmailSendScope):
 				return "", nil, unavailable("read_only", "Gmail is connected for reading only.", "Enable sending", googleAccountSettings)
 			}

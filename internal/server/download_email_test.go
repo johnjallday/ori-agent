@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/connections"
@@ -62,7 +63,7 @@ func newDownloadEmailCase(t *testing.T) *downloadEmailCase {
 		t.Fatalf("designate: %v", err)
 	}
 	wstore := workspace.NewInMemoryStore()
-	_ = wstore.Save(&workspace.Workspace{ID: "hq-1", MCPBindings: []workspace.MCPBinding{{
+	_ = wstore.Save(&workspace.Workspace{ID: "hq-1", FolderSlug: "home base", MCPBindings: []workspace.MCPBinding{{
 		ID: "b1", ServerName: "gmail", Enabled: true,
 		Config: map[string]any{"account_id": "acct-1", "allowed_actions": []any{"read", "search"}},
 	}}})
@@ -126,7 +127,7 @@ func TestDownloadEmailFromSaysWhyItCannotSend(t *testing.T) {
 		}, "no_hq"},
 		"no mailbox": {func(c *downloadEmailCase) {
 			c.mail.workspaces = workspace.NewInMemoryStore()
-			_ = c.mail.workspaces.Save(&workspace.Workspace{ID: "hq-1"})
+			_ = c.mail.workspaces.Save(&workspace.Workspace{ID: "hq-1", FolderSlug: "home base"})
 		}, "no_mailbox"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -136,6 +137,13 @@ func TestDownloadEmailFromSaysWhyItCannotSend(t *testing.T) {
 			var unavailable *workspace.EmailUnavailable
 			if !errors.As(err, &unavailable) || unavailable.Reason != tc.reason || unavailable.Message == "" {
 				t.Fatalf("From error = %v; want %s", err, tc.reason)
+			}
+			// One sentence, and the existing place that fixes it.
+			if strings.Count(unavailable.Message, ". ") != 0 || unavailable.Fix == "" || !strings.HasPrefix(unavailable.Href, "/") {
+				t.Fatalf("%s: %+v", tc.reason, unavailable)
+			}
+			if tc.reason == "no_mailbox" && unavailable.Href != "/workspaces/home%20base?station=email" {
+				t.Fatalf("mailbox setup at %q", unavailable.Href)
 			}
 		})
 	}

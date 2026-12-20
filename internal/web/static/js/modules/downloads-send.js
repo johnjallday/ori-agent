@@ -63,6 +63,21 @@ export async function sendsSinceThen({ base, request, store }) {
   return { lines, seen: () => ended.forEach(id => unfinished.drop(store, id)) };
 }
 
+/**
+ * The existing place that fixes what stops sending, in a new tab: the draft
+ * lives only in this one. Only Ori's own pages are linked.
+ */
+export function fixLink(node, why) {
+  const { fix, href } = why || {};
+  if (!fix || typeof href !== 'string' || !href.startsWith('/') || href.startsWith('//'))
+    return null;
+  const link = node('a', `${fix} ↗`);
+  link.href = href;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return link;
+}
+
 /** Gmail's Sent folder for the account that sent, in a new tab. */
 export const sentFolder = from =>
   `https://mail.google.com/mail/?authuser=${encodeURIComponent(from)}#sent`;
@@ -115,6 +130,8 @@ export function emailSending({
     if (!error.status)
       return { note: 'Ori didn’t answer. Nothing was sent. Check that it is running.' };
     if (error.code === 'email_field') return { note: error.message, field: error.details?.field };
+    // The draft asks who would send again and says why nobody can, once.
+    if (error.code === 'email_unavailable') return {};
     if (error.code !== 'email_changed' || error.details?.what !== 'file')
       return { note: error.message };
     const found = await find(row, current);
@@ -322,6 +339,9 @@ export function emailSending({
       sent.rel = 'noopener noreferrer';
       panel.append(sent);
     }
+    // A refusal for the account's sake: where it is fixed.
+    const fix = !unknown && fixLink(node, answer);
+    if (fix) panel.append(fix);
     footer.className = 'dm-split';
     const actions = [
       button('Edit draft', () => screen.leave()),
