@@ -193,7 +193,8 @@ export function baseReviewTitle(plan) {
 const firstOriRelease = new Map([
   ['music-project-management@0.14.0', '0.0.143'],
   ['music-project-management@0.15.0', '0.0.144'],
-  ['music-project-management@0.16.0', '0.0.145']
+  ['music-project-management@0.16.0', '0.0.145'],
+  ['music-project-management@0.16.1', '0.0.145']
 ]);
 
 function appendPluginReview(doc, copy, choice, lifecycle, plugins) {
@@ -231,11 +232,9 @@ function appendPluginReview(doc, copy, choice, lifecycle, plugins) {
     if (description) body.append(make('small', description));
     // Keep new or more powerful requests in full view before approval.
     row.open = !description || Boolean(plugin.release_note);
-    summary.append(
-      icon(make, music ? 'music-note-list' : 'soundwave'),
-      body,
-      icon(make, 'chevron-down')
-    );
+    const artwork = lifecycle?.icon?.(reviewed ? trust : null);
+    if (artwork) summary.append(artwork);
+    summary.append(body, icon(make, 'chevron-down'));
     row.append(summary);
     const report = make('div', '', 'music-plugin-report');
     if (music) appendPluginDisclosure(doc, report, choice, lifecycle, { showTitle: false });
@@ -292,9 +291,14 @@ function icon(make, name) {
   return node;
 }
 
-function appendRelease(doc, section, { name, version, url, fallback, kind }) {
+function appendRelease(doc, section, { name, artwork, version, url, fallback, kind }) {
   const make = maker(doc);
-  if (name) section.append(make('h4', name, 'music-setup-tools__title'));
+  if (name) {
+    const title = make('h4', '', 'music-setup-tools__title plugin-identity');
+    if (artwork) title.append(artwork);
+    title.append(make('span', name));
+    section.append(title);
+  }
   let source = '';
   try {
     const parsed = new URL(url);
@@ -344,6 +348,7 @@ export function appendToolsDisclosure(doc, copy, tools, lifecycle, { showTitle =
     throw new Error('The plugin review could not load. Reopen setup to try again.');
   appendRelease(doc, section, {
     name: showTitle ? tools.name || 'Its tools' : '',
+    artwork: showTitle && lifecycle.icon?.(tools.trust),
     version: tools.version,
     url: tools.source_url,
     fallback: tools.source,
@@ -512,7 +517,8 @@ function appendPluginDisclosure(doc, copy, choice, lifecycle, { showTitle = true
   const model = lifecycle.trustModel?.(choice.plugin_disclosure);
   const preview = baseTabPreview(doc, model?.dashboard);
   appendRelease(doc, copy, {
-    name: showTitle ? choice.plan?.plugin?.name : '',
+    name: showTitle ? choice.plan?.plugin?.name || model?.name : '',
+    artwork: showTitle && lifecycle.icon?.(choice.plugin_disclosure),
     version: choice.version,
     url: choice.source,
     kind: 'pluginFacts'

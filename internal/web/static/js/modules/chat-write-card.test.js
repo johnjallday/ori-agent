@@ -83,6 +83,7 @@ test('write confirmation shows every argument as text and sends only the scoped 
 test('setup receipts share the text-only renderer and never offer an always-allow choice', () => {
   const setup = {
     action: 'install',
+    icon_png: 'reviewed',
     name: 'Notebook',
     version: '1',
     source: 'https://example.org/notes',
@@ -99,7 +100,7 @@ test('setup receipts share the text-only renderer and never offer an always-allo
     calls: [{ setup, read_choice: 'not-for-setup' }]
   };
   const context = {
-    window: {},
+    window: { PluginLifecycle: { icon: row => new Element(row.icon_png) } },
     document: { createElement: tag => new Element(tag) },
     setTimeout: () => 0,
     clearTimeout: () => {}
@@ -112,6 +113,7 @@ test('setup receipts share the text-only renderer and never offer an always-allo
       host.querySelectorAll('button').map(b => b.textContent),
       state === 'Waiting' ? ['Decline', 'Install'] : []
     );
+    assert.equal(host.querySelectorAll('reviewed').length, 1);
     assert.equal(host.querySelectorAll('pre')[0].textContent, setup.commands[0]);
     const text = host
       .querySelectorAll('p')

@@ -26,6 +26,17 @@ type trustedFingerprintInput struct {
 	AssetDigest       string                        `json:"asset_digest,omitempty"`
 }
 
+// reviewFingerprint binds the displayed identity and exact artwork to consent,
+// not to runtime ownership. A picture alone must not revoke a project's skills.
+func reviewFingerprint(d PluginDescriptor) string {
+	data, err := json.Marshal([]string{trustedComponentFingerprint(d), d.Name, d.Version, d.Author, string(d.SourceFormat), d.icon.digest})
+	if err != nil {
+		return ""
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
+}
+
 // trustedComponentFingerprint changes whenever executable/runtime footprint or
 // requested access changes. It intentionally stores only the digest in
 // installed.json; trust previews carry the human-readable diff surface.

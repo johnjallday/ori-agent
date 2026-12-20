@@ -1092,7 +1092,14 @@ async function ptcStartRecovery(action, template, readiness) {
     // A reviewed release is confirmed by the version the preview disclosed, so
     // a release published in between is refused rather than installed unseen.
     apply: preview =>
-      client.confirmRecovery(template.id, action, pluginName, generation, preview?.release),
+      client.confirmRecovery(
+        template.id,
+        action,
+        pluginName,
+        generation,
+        preview?.release,
+        preview?.trust?.Fingerprint
+      ),
     onState: (state, payload) =>
       ptcRenderRecovery(state, payload, { action, template, copy, pluginName })
   });

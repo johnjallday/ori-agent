@@ -149,7 +149,7 @@ Ori’s reviewed project-tool row binds the Base and reader identities, eligible
 
 A song whose folder holds several `.rpp` files is asked about on every open. The first request names no file and is answered `409` with `reason: "needs_choice"` and the files (`files`: `name` and `saved_at`, newest saved first; `project_files`: the names); nothing opens. While the Base's song details are on, a file the Base holds numbers for also carries `facts` (`tempo_bpm`, `tempo_varies`, `length_seconds`, `track_count`), and the list shows them under its name ("96 BPM, varies · 1:15 · 3 tracks"): a fill reads every `.rpp` of a song, not only the newest, so two takes can be told apart before one is opened. The numbers are shown only for the very file they were read from (same name, size and save time); a file saved since shows none until the next fill. The browser shows them and the second request adds `selected_file`, the name that was picked. Ori opens it only when it is in the list Ori itself reads at that moment: a regular file with the app's extension directly inside the folder the song was set up with. A link, a folder, a name that starts with a dot, another app's file and anything in a subfolder are never listed, a name with a path in it is refused before anything is read, and the song's own attached file must still be the one that was set up, or nothing in the folder opens. No choice is remembered. A song with one such file opens on the first request, as before.
 
-The reviewed floors now supply Music 0.16.0 and REAPER 0.14.0. At runtime Ori still checks the installed packages and REAPER’s private `project.recents.read` declaration. Installing the pair does not grant access to Recent Projects. To check local candidates without reading a real profile, use `scripts/reaper-demo.sh test --suite resume --music-source <music-worktree> --reaper-source <reaper-worktree> --install-order music-first` (repeat with `reaper-first`). The suite uses synthetic songs, a disposable Base, no desktop launches, and only a scripted loopback model for its chat case. It refuses a system-wide portable `reaper.ini`, including a dangling link.
+The reviewed floors now supply Music 0.16.1 and REAPER 0.14.2. At runtime Ori still checks the installed packages and REAPER’s private `project.recents.read` declaration. Installing the pair does not grant access to Recent Projects. To check local candidates without reading a real profile, use `scripts/reaper-demo.sh test --suite resume --music-source <music-worktree> --reaper-source <reaper-worktree> --install-order music-first` (repeat with `reaper-first`). The suite uses synthetic songs, a disposable Base, no desktop launches, and only a scripted loopback model for its chat case. It refuses a system-wide portable `reaper.ini`, including a dangling link.
 
 ## Templates on the Base profile
 
@@ -196,7 +196,7 @@ read-only operation, only after the owner agreed.
   clears the list and withdraws the consent in one write. **Detect again** asks
   the operation for the version only.
 - **Reviewed floor.** The floor stayed at 0.9.0 while this read was added,
-  moved to 0.12.0 with the project reader, and is now 0.14.0 (see "Reviewed
+  moved to 0.12.0 with the project reader, and is now 0.14.2 (see "Reviewed
   floor and latest release"). A Base whose installed REAPER plugin has no such operation works
   otherwise unchanged and shows "Update the REAPER plugin to read templates." in
   the templates row.
@@ -228,11 +228,11 @@ Linked projects must be explicitly disconnected before organizational reparentin
 
 Ori’s reviewed registry entry for this integration is a **floor**, not a pin. A person reviewed the `johnjallday/reaper-plugin` repository and its minimum release; every later stable release from that repository is accepted once Ori’s automatic identity, host-feature, blueprint, program, platform and artifact checks pass. The entry in `internal/reviewedintegration/entries.go` holds:
 
-- Minimum reviewed version `0.14.0`, the first that fills a Base's sheet (`sheet_fill`).
-- Fallback commit `827c472ffa1c12df9c6389247cd39dab888350f7` (the `v0.14.0` tag’s commit), installed when the latest release cannot be checked.
+- Minimum reviewed version `0.14.2`, the first with a waveform icon. It retains `sheet_fill` from 0.14.0.
+- Fallback commit `bc666fdc2d1001de2f5404f3f8a9c5e920cea758` (the `v0.14.2` tag’s commit), installed when the latest release cannot be checked.
 - Blueprint `reaper-song` at version 12 **or later**.
 - Referenced Base program `music-producer-assistant` schema 1 and surface protocol 1, both **exact**.
-- Required host features `blueprint_inputs_v1`, `home_profile_v1`, `home_sheet_v1`, `independent_program_homes_v1`, `resource_workspaces_v1`, `setup_quests_v2`, `specialist_setup_journey_v1` and `template_group_requirements_v1`: all eight the 0.14.0 manifest requires. `home_sheet_v1` replaced `project_facts_v1` there. The private reader adds no host feature. A release may require more, as long as this Ori build has them.
+- Required host features `blueprint_inputs_v1`, `home_profile_v1`, `home_sheet_v1`, `independent_program_homes_v1`, `resource_workspaces_v1`, `setup_quests_v2`, `specialist_setup_journey_v1` and `template_group_requirements_v1`: all eight the 0.14.2 manifest requires. `home_sheet_v1` replaced `project_facts_v1` in 0.14.0. The private reader adds no host feature. A release may require more, as long as this Ori build has them.
 - Platform `darwin/arm64`.
 
 ### How the latest release is chosen
@@ -280,7 +280,7 @@ ORI_INTEGRATION_RELEASES_API=http://127.0.0.1:9 ./scripts/demo-server.sh 8931
 
 ### When the floor moves
 
-A plugin release that keeps its blueprint version, program schema, protocol and required host features needs **no change to Ori**. Version 0.8.0 changed those assumptions, so the floor moved only after the compatible host RC, Music package, REAPER tag and REAPER artifact were published and verified. Version 0.9.0 raised the blueprint to v10 (one REAPER Assistant) and moved the floor the same way, after its tag and artifact were published and verified. Future floor changes follow the same order:
+A plugin release that keeps its blueprint version, program schema, protocol and required host features needs **no change to Ori** for compatibility. The owner separately approved raising the floor to 0.14.2 so the reviewed fallback also carries the plugin icon. Version 0.8.0 changed those assumptions, so the floor moved only after the compatible host RC, Music package, REAPER tag and REAPER artifact were published and verified. Version 0.9.0 raised the blueprint to v10 (one REAPER Assistant) and moved the floor the same way, after its tag and artifact were published and verified. Future floor changes follow the same order:
 
 1. Confirm the new tag and release exist on `johnjallday/reaper-plugin`, and record the tag’s resolved commit.
 2. Download the published `darwin_arm64` asset and its checksum. Compare size and SHA-256 against the manifest at that commit, and confirm the executable reports the new version.
@@ -291,8 +291,8 @@ A locally built candidate is not release evidence. A squash merge upstream chang
 
 ### Verification evidence for the fallback release
 
-- [REAPER v0.14.0](https://github.com/johnjallday/reaper-plugin/releases/tag/v0.14.0) was published December 1, 2026. Annotated tag `75601b0e95e8d3c67ac15ed3eb89f8cff14568da` points to `827c472ffa1c12df9c6389247cd39dab888350f7` ([plugin PR #24](https://github.com/johnjallday/reaper-plugin/pull/24)). The release tree matches the tested candidate `1778934`.
-- Downloaded asset `reaper-plugin_v0.14.0_darwin_arm64`: **9,476,786 bytes**, SHA-256 `145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2`. The bytes, published checksum, release metadata and tagged manifest agree. The downloaded plugin CLI reported `0.14.0` with `version`; this did not open REAPER.
+- [REAPER v0.14.2](https://github.com/johnjallday/reaper-plugin/releases/tag/v0.14.2) points to `bc666fdc2d1001de2f5404f3f8a9c5e920cea758` ([plugin PR #27](https://github.com/johnjallday/reaper-plugin/pull/27)). The release tree matches the tested candidate `329f2d0`, including `icon.png`.
+- Downloaded asset `reaper-plugin_v0.14.2_darwin_arm64`: **9,493,538 bytes**, SHA-256 `7c00e14de41e12b9685cb213d69f8745d34fe0fa7350a4f02785579f1219e7a4`. The bytes, reproducible build, published checksum, release metadata and tagged manifest agree. The downloaded plugin CLI reported `0.14.2` with `version`; this did not open REAPER.
 - The manifest declares `sheet.fill` beside `project.recents.read` on `reaper-service`, and no longer `project.facts.read`. Song blueprint 12 gives the REAPER Assistant the `reaper-sheet-fill` skill; Studio blueprint 1, the Song team's schema and version, setup quest and protocol are unchanged. The [independent Music floor](architecture/independent-program-homes.md) supplies the Base.
 
 ### Rerun the checks
@@ -304,7 +304,7 @@ ORI_TEST_REVIEWED_INTEGRATION_RELEASE=1 go test ./internal/setupjourney \
   -run '^TestReviewedIntegrationPublishedRelease$' -count=1 -v
 
 # The published exact-commit source meets the host contract and the floor.
-ORI_REVIEWED_PLUGIN_CANDIDATE='https://github.com/johnjallday/reaper-plugin#sha=827c472ffa1c12df9c6389247cd39dab888350f7' \
+ORI_REVIEWED_PLUGIN_CANDIDATE='https://github.com/johnjallday/reaper-plugin#sha=bc666fdc2d1001de2f5404f3f8a9c5e920cea758' \
   go test ./internal/plugin ./internal/reviewedintegration \
   -run 'TestReviewedCandidateHostContract|TestReviewedCandidateMeetsTheFloor' -count=1 -v
 ```

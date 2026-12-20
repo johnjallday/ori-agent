@@ -444,6 +444,22 @@ func TestUpgradeLeavesAnEquippedLeadsOwnInstructionsAndMovesItsRole(t *testing.T
 	}
 }
 
+func TestBaseUpgradeRefusesDifferentArtworkWithTheSameRuntime(t *testing.T) {
+	h := newHarness(t)
+	report := &h.plugins.target.Inspection.Report
+	report.IconPNG, report.Fingerprint = "first", "first-review"
+	review, err := h.service.Review(t.Context(), "local", testPlugin)
+	if err != nil || !review.Plan.IconChanged {
+		t.Fatalf("review: %v", err)
+	}
+	// IconChanged stays true and the replacement's runtime fingerprint stays
+	// the same. Consent must still distinguish the two candidates.
+	report.IconPNG, report.Fingerprint = "second", "second-review"
+	if _, err := h.service.Commit(t.Context(), "local", testPlugin, review.Token); !errors.Is(err, ErrReviewStale) || h.plugins.replaced != 0 {
+		t.Fatalf("changed review: %v, replacements: %d", err, h.plugins.replaced)
+	}
+}
+
 func TestCommitRefusesAReviewThatNoLongerMatches(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)

@@ -80,6 +80,10 @@
         const item = add(list, setup ? 'div' : 'li', '');
         if (setup) {
           item.style.overflowWrap = 'anywhere';
+          if (setup.action === 'install') {
+            const icon = window.PluginLifecycle?.icon?.(setup);
+            if (icon) item.append(icon);
+          }
           add(item, 'strong', [setup.name, setup.version].filter(Boolean).join(' '));
           add(item, 'p', `From: ${setup.source}`);
           if (setup.action === 'install') {

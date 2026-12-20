@@ -2699,6 +2699,9 @@ function renderInstalls(doc, installs, lines, phase) {
     const { state, words } = installState(entry, lines, phase);
     if (state) item.dataset.state = state;
     const head = el(doc, 'span', 'folder-agent-card__install-head');
+    // Plan lines carry metadata only. Never inspect a package for this row.
+    const icon = cardWindow(doc)?.PluginLifecycle?.icon?.();
+    if (icon) head.append(icon);
     head.append(
       el(doc, 'span', 'folder-agent-card__line-name', entry.name),
       el(

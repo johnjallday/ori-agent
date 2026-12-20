@@ -13,6 +13,9 @@ import (
 // ErrInstallDeclined is returned when the trust prompt is declined.
 var ErrInstallDeclined = errors.New("plugin: installation declined at trust prompt")
 
+// ErrAlreadyInstalled protects surface ownership from a duplicate install.
+var ErrAlreadyInstalled = errors.New("plugin: already installed; use Update instead")
+
 // Manager performs plugin install/uninstall against injected component
 // registrars and the installed-plugins store. The concrete registrar/installer
 // adapters over Ori's live MCP and skills managers are wired during server
@@ -199,6 +202,13 @@ func (m *Manager) installDescriptor(d PluginDescriptor, source string, confirm C
 	if err := m.guardReplacement(d.Name, d.Version, componentFingerprint); err != nil {
 		return InstalledPlugin{}, err
 	}
+	// A second surface install would overwrite the owner and then delete it
+	// on duplicate registration. Plain portable reinstalls remain supported.
+	if current, found, err := m.store.Get(d.Name); err != nil {
+		return InstalledPlugin{}, err
+	} else if found && (current.WorkspaceSurfaces != nil || d.WorkspaceSurfaces != nil) {
+		return InstalledPlugin{}, ErrAlreadyInstalled
+	}
 
 	if confirm != nil && !confirm(BuildTrustReport(d)) {
 		return InstalledPlugin{}, ErrInstallDeclined
@@ -220,6 +230,7 @@ func (m *Manager) installDescriptor(d PluginDescriptor, source string, confirm C
 		Name:                 d.Name,
 		Version:              d.Version,
 		Description:          d.Description,
+		IconPNG:              d.icon.png,
 		Source:               source,
 		Format:               d.SourceFormat,
 		InstallDir:           d.InstallDir,
@@ -512,8 +523,9 @@ func (m *Manager) resolveUpdatePreview(existing InstalledPlugin) (updatePreviewR
 	}, nil
 }
 
-// Update reinstalls a plugin from its recorded source (re-pulling git sources),
-// re-running the trust prompt when the registered component set changed.
+// Update reinstalls a plugin from its recorded source (re-pulling git sources).
+// Always check a supplied confirmation: a pending change may have reverted to
+// the installed fingerprint since preview. The UI prompts on changed previews.
 func (m *Manager) Update(name string, confirm ConfirmFunc) (InstalledPlugin, error) {
 	m.operationMu.Lock()
 	defer m.operationMu.Unlock()
@@ -527,6 +539,31 @@ func (m *Manager) Update(name string, confirm ConfirmFunc) (InstalledPlugin, err
 	oldDescriptor, err := m.installedDescriptor(existing)
 	if err != nil {
 		return InstalledPlugin{}, fmt.Errorf("plugin: read existing generation before update: %w", err)
+	}
+
+	// Consent must precede changes to an enabled checkout. Re-resolve in the
+	// isolated preview first, then fast-forward only to that specific commit.
+	var revision, reviewed string
+	if mutableGitSource(existing.Source) {
+		candidate, err := m.previewReload(existing)
+		if err != nil {
+			return InstalledPlugin{}, err
+		}
+		if err := prepareTrustedBlueprints(&candidate); err != nil {
+			return InstalledPlugin{}, err
+		}
+		if err := m.guardReplacement(existing.Name, candidate.Version, trustedComponentFingerprint(candidate)); err != nil {
+			return InstalledPlugin{}, err
+		}
+		revision, err = gitRevision(candidate.InstallDir)
+		if err != nil {
+			return InstalledPlugin{}, err
+		}
+		report := BuildTrustReport(candidate)
+		if candidate.Name != existing.Name || (confirm != nil && !confirm(report)) {
+			return InstalledPlugin{}, ErrInstallDeclined
+		}
+		reviewed = report.Fingerprint
 	}
 
 	// Stop the old generation before a git refresh or artifact replacement can
@@ -558,7 +595,7 @@ func (m *Manager) Update(name string, confirm ConfirmFunc) (InstalledPlugin, err
 		return nil
 	}
 
-	d, err := m.reload(existing)
+	d, err := m.reload(existing, revision)
 	if err != nil {
 		restoreSurface()
 		return InstalledPlugin{}, err
@@ -576,7 +613,8 @@ func (m *Manager) Update(name string, confirm ConfirmFunc) (InstalledPlugin, err
 		restoreSurface()
 		return InstalledPlugin{}, err
 	}
-	if (existing.ComponentFingerprint != componentFingerprint || componentsChanged(existing, d)) && confirm != nil && !confirm(BuildTrustReport(d)) {
+	if d.Name != existing.Name || (revision != "" && reviewFingerprint(d) != reviewed) ||
+		(revision == "" && confirm != nil && !confirm(BuildTrustReport(d))) {
 		restoreSurface()
 		return InstalledPlugin{}, ErrInstallDeclined
 	}
@@ -616,6 +654,7 @@ func (m *Manager) Update(name string, confirm ConfirmFunc) (InstalledPlugin, err
 		Name:                 d.Name,
 		Version:              d.Version,
 		Description:          d.Description,
+		IconPNG:              d.icon.png,
 		Source:               existing.Source,
 		Format:               d.SourceFormat,
 		InstallDir:           d.InstallDir,
@@ -746,7 +785,8 @@ func (m *Manager) UpdateFromSource(name, source string, prefer SourceFormat, con
 	}
 	updated := InstalledPlugin{
 		Name: candidate.Name, Version: candidate.Version, Description: candidate.Description,
-		Source: source, Format: candidate.SourceFormat, InstallDir: candidate.InstallDir,
+		IconPNG: candidate.icon.png,
+		Source:  source, Format: candidate.SourceFormat, InstallDir: candidate.InstallDir,
 		MCPServers: registered.MCPServers, Skills: registered.Skills,
 		SkillPaths:        skillPathsOf(candidate),
 		WorkspaceSurfaces: candidate.WorkspaceSurfaces, ResolvedArtifacts: resolvedArtifacts,
@@ -892,19 +932,17 @@ func (m *Manager) previewReload(existing InstalledPlugin) (PluginDescriptor, err
 // whose components differ from the recorded ones for a reason that has nothing
 // to do with the plugin changing, and the user would be asked to re-approve
 // access on the strength of a path bug.
-func (m *Manager) reload(existing InstalledPlugin) (PluginDescriptor, error) {
+func (m *Manager) reload(existing InstalledPlugin, revision string) (PluginDescriptor, error) {
 	installRoot, err := canonicalInstallRoot(existing.InstallDir, existing.Source, m.cloneDir)
 	if err != nil {
 		return PluginDescriptor{}, err
 	}
-	if g, ok := parseGitSubdir(existing.Source); ok {
-		// Composite git repo + subdirectory. Pinned commits are immutable, so
-		// re-resolving is idempotent; unpinned subdir sources pull for latest.
-		if g.Sha == "" && g.Ref == "" {
-			if err := pullGit(installRoot); err != nil {
-				return PluginDescriptor{}, err
-			}
+	if revision != "" {
+		if err := runGit("-C", installRoot, "pull", "--ff-only", "origin", revision); err != nil {
+			return PluginDescriptor{}, err
 		}
+	}
+	if _, ok := parseGitSubdir(existing.Source); ok {
 		root, err := ResolveSource(existing.Source, m.cloneDir)
 		if err != nil {
 			return PluginDescriptor{}, err
@@ -915,11 +953,6 @@ func (m *Manager) reload(existing InstalledPlugin) (PluginDescriptor, error) {
 		}
 		return Normalize(mfst, existing.Source)
 	}
-	if isGitURL(existing.Source) {
-		if err := pullGit(installRoot); err != nil {
-			return PluginDescriptor{}, err
-		}
-	}
 	mfst, err := DetectManifest(installRoot, existing.Format)
 	if err != nil {
 		return PluginDescriptor{}, err
@@ -927,16 +960,17 @@ func (m *Manager) reload(existing InstalledPlugin) (PluginDescriptor, error) {
 	return Normalize(mfst, existing.Source)
 }
 
-// componentsChanged reports whether the descriptor's registered component set
-// differs from what the plugin previously registered.
+// componentsChanged reports whether the reviewed footprint changed, including
+// the package icon shown on confirmation.
 func componentsChanged(existing InstalledPlugin, d PluginDescriptor) bool {
+	if existing.IconPNG != d.icon.png {
+		return true
+	}
 	fingerprint := trustedComponentFingerprint(d)
 	if existing.ComponentFingerprint != "" {
 		return fingerprint == "" || existing.ComponentFingerprint != fingerprint
 	}
-	// Records written before trusted footprint fingerprints existed retain the
-	// old MCP/skill comparison. Any newly contributed Surface is a changed
-	// executable footprint and therefore always requires preview/confirmation.
+	// Records predating fingerprints retain the old MCP/skill comparison.
 	if d.WorkspaceSurfaces != nil {
 		return true
 	}

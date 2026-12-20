@@ -85,7 +85,7 @@ func (m *Manager) PrepareChatCandidate(ctx context.Context, source string) (*Cha
 			}
 		}
 		_, local, localDigest, err := inspectChatTree(existing.InstallDir, source)
-		if err != nil || local.Fingerprint != report.Fingerprint || local.Version != report.Version || localDigest != c.installDigest || existing.ComponentFingerprint != report.Fingerprint {
+		if err != nil || local.Fingerprint != report.Fingerprint || local.Version != report.Version || localDigest != c.installDigest || existing.ComponentFingerprint != trustedComponentFingerprint(d) || existing.IconPNG != report.IconPNG {
 			return nil, errors.New("the installed copy differs from this link; review it on the Plugins page")
 		}
 		c.AlreadyInstalled = true

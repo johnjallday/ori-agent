@@ -80,6 +80,8 @@ func (s *Service) derivePlan(ctx context.Context, ownerID, pluginID string) (Pla
 		FromVersion: installed.Version, FromFingerprint: installed.ComponentFingerprint, FromGeneration: installed.EvidenceGeneration(),
 		ToVersion: target.Inspection.Descriptor.Version, ToFingerprint: target.Inspection.Fingerprint,
 		Programs: programs, TrashedHomes: trashed,
+		ReviewFingerprint:   target.Inspection.Report.Fingerprint,
+		IconChanged:         installed.IconPNG != target.Inspection.Report.IconPNG,
 		DashboardChange:     dashboardChange(currentDashboard, nextDashboard),
 		DashboardPageChange: pageChange, DashboardTreeChange: treeChange,
 	}

@@ -252,7 +252,12 @@ test('integration reviews are named by their outcome', () => {
       publisher: 'Ori',
       supported_platforms: ['darwin/arm64'],
       required_host_features: ['assistant_program_v1'],
-      trust: { skills: ['tidy'], artifacts: [{ sha256: 'abc', size: 1 }], empty: [] }
+      trust: {
+        IconPNG: 'thumbnail',
+        skills: ['tidy'],
+        artifacts: [{ sha256: 'abc', size: 1 }],
+        empty: []
+      }
     }
   });
   assert.deepEqual(

@@ -474,6 +474,45 @@ func TestUpdatePreviewGitDoesNotMutateInstalledCheckout(t *testing.T) {
 	}
 }
 
+func TestStaleGitIconReviewLeavesEnabledCheckoutUntouched(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	repo, original := gitInitPluginRepo(t)
+	m := NewManager(&fakeRegistrar{}, t.TempDir(), t.TempDir())
+	p, err := m.Install(encodeGitSubdir(repo, "plugins/demo", "", ""), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetEnabled(p.Name, true); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(repo, "plugins/demo/icon.png")
+	writeFile(t, file, testIcon(t, 256, 1))
+	commitGitAll(t, repo, "reviewed icon")
+	preview, changed, err := m.UpdatePreview(p.Name)
+	if err != nil || !changed || preview.IconPNG == "" {
+		t.Fatalf("preview: %v", err)
+	}
+	writeFile(t, file, testIcon(t, 256, 2))
+	commitGitAll(t, repo, "newer icon")
+	confirm := func(r TrustReport) bool { return r.Fingerprint == preview.Fingerprint }
+	if _, err := m.Update(p.Name, confirm); !errors.Is(err, ErrInstallDeclined) {
+		t.Fatalf("stale update: %v", err)
+	}
+	if head, err := gitRevision(p.InstallDir); err != nil || head != original {
+		t.Fatalf("stale review changed the installed checkout: %s, %v", head, err)
+	}
+	preview, _, err = m.UpdatePreview(p.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := m.Update(p.Name, confirm)
+	if err != nil || updated.IconPNG != preview.IconPNG || !updated.Enabled {
+		t.Fatalf("fresh update: %v", err)
+	}
+}
+
 func TestCheckUpdatePreservesPinnedGitSource(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")

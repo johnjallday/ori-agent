@@ -1,5 +1,11 @@
 /* Plugins page confirmation surfaces. */
 
+/* Keep the beginning of a long disclosure below the wrapping navbar. */
+#pluginTrust,
+#pluginTrustTitle {
+  scroll-margin-top: calc(var(--navbar-offset, 76px) + var(--space-3));
+}
+
 .plugin-install-directory {
   color: var(--text-secondary);
   overflow-wrap: anywhere;

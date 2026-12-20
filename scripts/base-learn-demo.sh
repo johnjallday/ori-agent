@@ -7,7 +7,7 @@
 # Usage: ./scripts/base-learn-demo.sh PORT REAPER_SOURCE [MUSIC_SOURCE]
 #
 # What it leaves on http://localhost:PORT:
-#   - REAPER plugin v0.14.0 (ORI_REAPER_PLUGIN_REF overrides) and the music
+#   - REAPER plugin v0.14.2 (ORI_REAPER_PLUGIN_REF overrides) and the music
 #     package's committed HEAD (MUSIC_SOURCE, else the paired worktree), staged
 #     by scripts/reaper-demo.sh into a fresh $TMPDIR/ori-base-learn.* sandbox.
 #   - "Ori Music Demo" from scripts/folder-agent-fixtures.sh, with its seven
@@ -75,7 +75,7 @@ project "$demo/Picker Songs/Track-1/Song.rpp" 120 107 Kick Snare Bass Lead Pad F
 project "$demo/Picker Songs/Track-2/Song.rpp" 100 150 Kick Bass Keys Vocal Pad Guitar Strings Choir
 
 # Stage and serve.
-NO_BROWSER=1 ORI_REAPER_PLUGIN_REF=${ORI_REAPER_PLUGIN_REF:-v0.14.0} scripts/reaper-demo.sh serve \
+NO_BROWSER=1 ORI_REAPER_PLUGIN_REF=${ORI_REAPER_PLUGIN_REF:-v0.14.2} scripts/reaper-demo.sh serve \
 	--port "$port" --reaper-source "$reaper" ${music_args[@]+"${music_args[@]}"} --keep --sandbox "$sandbox" \
 	>"$sandbox/staging.log" 2>&1 &
 server=$!

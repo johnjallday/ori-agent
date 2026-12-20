@@ -63,21 +63,23 @@ test('a preview sends an action and a plugin name, never a source, and changes n
   });
 });
 
-test('a confirmation echoes the generation and the previewed release', async () => {
+test('a confirmation echoes the generation, release and reviewed fingerprint', async () => {
   const { client, requests } = load(() => ({ body: { outcome: { completed: true } } }));
   await client.confirmRecovery(
     'plugin:x:y',
     'install_plugin',
     'music-project-management',
     7,
-    '0.1.0'
+    '0.1.0',
+    'reviewed'
   );
   assert.deepEqual(JSON.parse(JSON.stringify(requests[0].body)), {
     action: 'install_plugin',
     plugin: 'music-project-management',
     confirm: true,
     generation: 7,
-    release: '0.1.0'
+    release: '0.1.0',
+    fingerprint: 'reviewed'
   });
 });
 

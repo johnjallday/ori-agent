@@ -91,6 +91,7 @@ type providerUpgradeReviewView struct {
 	Token        string                                   `json:"token"`
 	ExpiresAt    time.Time                                `json:"expires_at"`
 	PluginID     string                                   `json:"plugin_id"`
+	IconPNG      string                                   `json:"icon_png,omitempty"`
 	FromVersion  string                                   `json:"from_version"`
 	ToVersion    string                                   `json:"to_version"`
 	Roles        []providerUpgradeRoleView                `json:"roles"`
@@ -439,7 +440,8 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		Token: review.Token, ExpiresAt: review.ExpiresAt, PluginID: plan.PluginID,
 		FromVersion: plan.FromVersion, ToVersion: plan.ToVersion, TrashedHomes: plan.TrashedHomes,
 		Roles: []providerUpgradeRoleView{}, Homes: make([]providerUpgradeHomeView, 0, len(plan.Homes)),
-		Skills: append([]string{}, review.Trust.Skills...), Warnings: review.Trust.Warnings,
+		IconPNG: review.Trust.IconPNG,
+		Skills:  append([]string{}, review.Trust.Skills...), Warnings: review.Trust.Warnings,
 		Dashboard: review.Trust.Dashboard, DashboardPageChange: plan.DashboardPageChange,
 	}
 	for _, program := range plan.Programs {
@@ -483,6 +485,13 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 	// in full.
 	view.Additions = append(view.Additions,
 		providerUpgradeDashboardAdditions(plan.DashboardPageChange, plan.DashboardTreeChange, review.Trust.Dashboard)...)
+	if plan.IconChanged {
+		line := "Updates the plugin icon."
+		if view.IconPNG == "" {
+			line = "Restores Ori’s default plugin icon."
+		}
+		view.Additions = append(view.Additions, line)
+	}
 	if h.pluginUpdateSnapshot != nil {
 		for _, update := range h.pluginUpdateSnapshot().Updates {
 			if order, ok := reviewedintegration.CompareVersions(update.AvailableVersion, plan.ToVersion); update.Name == pluginID &&

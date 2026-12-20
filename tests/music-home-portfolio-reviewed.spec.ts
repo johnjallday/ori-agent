@@ -91,6 +91,14 @@ function watchHandoff(page: Page, base: string, { arrival = '' } = {}) {
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
+    // HQ polls read-only delegation activity on page load. Do not exempt
+    // previews, confirmations or any other request to this endpoint.
+    if (
+      path === '/api/chat/delegation' &&
+      method === 'POST' &&
+      request.postData() === JSON.stringify({ action: 'activity' })
+    )
+      return;
     if (path.startsWith(`${base}/`)) library.push(`${method} ${path.slice(base.length)}`);
     if (arrival) {
       if (request.isNavigationRequest()) {
@@ -243,19 +251,20 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   await expect(offerCard).toContainText('Observed 5 REAPER session folders.');
   await expect(offerCard).toContainText('Set up one Music Production Base for these projects?');
   await shot(page, '16-reviewed-release-offer');
-  const disclosures: string[] = [];
-  page.on('dialog', async dialog => {
-    disclosures.push(dialog.message());
-    await dialog.accept(); // Only inside the disposable HOME; the test asserts consequences below.
-  });
   // Set up is the one-card run for the whole collection (portfolio-hire-once.spec.ts).
   // With the provider not installed there is no one-card plan yet (no Home
   // template to plan from), so the card's own button is the step-by-step path:
   // it reviews the provider release, then opens the Home creator.
   await offerCard.getByRole('button', { name: 'Yes, set up Music Production Base' }).click();
-  await expect
-    .poll(() => disclosures.join('\n'), { timeout: 30_000 })
-    .toContain('Reviewed source: https://github.com/johnjallday/music-project-management#sha=');
+  const disclosure = page.getByRole('dialog', { name: /Set up Music Production Base:/ });
+  await expect(disclosure).toContainText(
+    'Reviewed source: https://github.com/johnjallday/music-project-management#sha=',
+    { timeout: 30_000 }
+  );
+  const icon = disclosure.locator('.plugin-identity-icon');
+  await expect(icon).toHaveAttribute('aria-hidden', 'true');
+  const reviewedIcon = await icon.locator('img').getAttribute('src');
+  await disclosure.getByRole('button', { name: 'Confirm' }).click();
   const creator = page.locator('#addFolderModal');
   await expect(creator.getByRole('button', { name: 'Continue →' })).toBeVisible({
     timeout: 60_000
@@ -269,6 +278,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     /^https:\/\/github\.com\/johnjallday\/music-project-management#sha=[0-9a-f]{40}$/
   );
   expect(installed.source.startsWith(sandbox)).toBe(false);
+  expect(reviewedIcon).toBe(`data:image/png;base64,${installed.icon_png}`);
   expect(
     (plugins.plugins || []).some((row: { name: string }) => row.name === 'reaper-plugin')
   ).toBe(false);
@@ -405,8 +415,16 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   await reviewProject(page, homePage, 'Album-3');
   const setup = page.getByRole('dialog', { name: 'Album-3' });
   await expect(setup.getByRole('heading', { name: 'Project setup' })).toBeVisible();
+  // Since Music 0.14 the installed plain team exists, but cannot open .rpp.
+  // Only the older no-team state offers an integration from this dialog.
+  const plainTeam = installed.resolved_blueprints?.some(
+    (blueprint: { id: string }) => blueprint.id === 'plain-song'
+  );
+  if (installed.version === '0.16.1') expect(plainTeam).toBe(true);
   await expect(setup).toContainText(
-    'A compatible installed project integration with existing-project support is required'
+    plainTeam
+      ? "No observed project file uses the installed blueprint's supported format."
+      : 'A compatible installed project integration with existing-project support is required'
   );
   await expect(setup.getByRole('button', { name: /Work on this project/i })).toHaveCount(0);
   await shot(page, '22b-reviewed-portfolio-inert-project-setup');
@@ -415,13 +433,22 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   // supports is labelled plainly and, where this computer can complete it, can
   // review that integration and come back to the same song. Chip/fake chooser
   // evidence; the install itself is NOT confirmed here.
-  await expect(setup).toContainText('Needs a project integration');
-  const offerSupported = process.platform === 'darwin' && process.arch === 'arm64';
+  await expect(setup).toContainText(
+    plainTeam ? 'Catalog record only' : 'Needs a project integration'
+  );
+  const offerSupported = !plainTeam && process.platform === 'darwin' && process.arch === 'arm64';
   const album3Entry = projects.rows.find((row: { name: string }) => row.name === 'Album-3')?.id;
   const album3Activation = await json(
     await request.get(`${base}/projects/${album3Entry}/activation`)
   );
-  expect(album3Activation.observed_format).toBe('reaper');
+  if (plainTeam) {
+    expect(album3Activation).toMatchObject({
+      state: 'unsupported_format',
+      blueprint_id: 'plugin:music-project-management:plain-song'
+    });
+  } else {
+    expect(album3Activation.observed_format).toBe('reaper');
+  }
   expect(album3Activation.integration_offer ?? null).toEqual(
     offerSupported
       ? {

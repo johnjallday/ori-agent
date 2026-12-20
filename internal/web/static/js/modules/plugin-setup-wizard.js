@@ -374,7 +374,10 @@ export function createPluginSetupWizard({
     const review = state.frozen || view.review;
     const operation = (review && (review.operation || review.action)) || step.operation;
     const reading = state.reading || (view.busy && !review);
-    const decision = [make('h3', `${VERBS[operation] || 'Review'} ${step.name}`)];
+    const heading = make('h3', `${VERBS[operation] || 'Review'} ${step.name}`);
+    const icon = trust.icon?.(review?.disclosure);
+    if (icon) heading.prepend(icon, ' ');
+    const decision = [heading];
     const body = [];
     let confirmable = false;
     if (review) {
@@ -407,7 +410,14 @@ export function createPluginSetupWizard({
         const details = make('details', '', 'plugin-setup-wizard__details');
         details.append(
           make('summary', 'Everything Ori reviewed'),
-          make('pre', JSON.stringify(review.details, null, 2))
+          make(
+            'pre',
+            JSON.stringify(
+              review.details,
+              (key, value) => (key === 'IconPNG' || key === 'icon_png' ? undefined : value),
+              2
+            )
+          )
         );
         body.push(details);
       }

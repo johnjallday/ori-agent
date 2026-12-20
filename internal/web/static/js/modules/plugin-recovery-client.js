@@ -27,16 +27,15 @@ function prcPreviewRecovery(templateID, action, plugin, generation) {
   });
 }
 
-// confirmRecovery applies the reviewed action. The generation and release are
-// the ones the disclosure was derived from; the server refuses either if the
-// plugin or its newest reviewed release changed in between.
-function prcConfirmRecovery(templateID, action, plugin, generation, release) {
+// Pin both the installed generation and the exact candidate disclosure.
+function prcConfirmRecovery(templateID, action, plugin, generation, release, fingerprint) {
   return window.PluginLifecycle.request('POST', prcEndpoint(templateID), {
     action,
     plugin,
     confirm: true,
     generation: Number(generation) || 0,
-    release: String(release || '') || undefined
+    release: String(release || '') || undefined,
+    fingerprint: fingerprint || undefined
   });
 }
 
