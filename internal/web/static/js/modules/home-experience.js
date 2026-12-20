@@ -338,7 +338,11 @@ export function bindExperience(c, root) {
     // The question opens Ori's own review of it, where Not now is an answer;
     // a reading's result opens Ori's line about it and its one action.
     const line = fresh && !fresh.read_only ? detailsLine(fresh.details, fresh.words) : null;
-    if (line && line.press === press && line.state === detailsLine(previous?.details, previous?.words)?.state)
+    if (
+      line &&
+      line.press === press &&
+      line.state === detailsLine(previous?.details, previous?.words)?.state
+    )
       review = { type: OPEN_FILL_EVENT, detail: { workspaceId, overview: press === 'details' } };
     if (fresh && press.startsWith('project-')) {
       const project = fresh.library.projects?.find(p => p.id === press.slice(8));
@@ -365,6 +369,13 @@ export function bindExperience(c, root) {
               .querySelector('.home-experience-actions > button')
               ?.focus({ preventScroll: true });
           };
+          // Choosing the songs binds each song by its own revision, so a
+          // reading of their details never invalidates the draft.
+          if (offer.action === 'choose_active') {
+            const { openActiveSongs } = await import('./home-active-songs.js');
+            if (current()) openActiveSongs({ view: fresh, offer, trigger: button, current, done });
+            return;
+          }
           openManagerReview({
             view: fresh,
             offer,

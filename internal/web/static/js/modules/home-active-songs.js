@@ -1,0 +1,747 @@
+// home-active-songs.js — "Choose active songs" on a Base's Overview
+// (music-base-active-songs): pick the songs you're working on once, optionally
+// give them workspaces, and review everything that saving does in one place.
+//
+// What it plans is active-songs-plan.js. What it writes is the library's own:
+// field writes bound to each song's fields_revision, then workspaces through
+// runSetup (library-setup.js), the same reviewed activation and staffing the
+// Map's sheet uses. A reading of song details may run meanwhile: it refreshes a
+// row's details in place and never throws a draft away (rowChanged). Cancel
+// writes nothing; Back keeps the draft; a partial save says what was confirmed
+// and Try again reads the songs first, then sends only what is unfinished.
+import {
+  createOption,
+  draftChanges,
+  onMap,
+  outcomeMessage,
+  pickerOrder,
+  reviewSummary,
+  rowChanged,
+  rowHint,
+  saveLabel,
+  staffingLine,
+  staffingPlan,
+  workspacePlan
+} from './active-songs-plan.js';
+import { newSave, runSave, summarizeSave } from './active-songs-save.js';
+import { BASE_LEARNING_EVENT, baseLearning } from './base-learning.js';
+import { fillRunning } from './library-fill.js';
+import { lowerNoun, songFactsLabel } from './library-open.js';
+import { createLibraryClient, loadSetupRows, loadStaffingPlan } from './library-setup.js';
+
+// The library serves at most 50 songs a page (projectlibrary Query).
+const PAGE = 50;
+const SHOWN = 6;
+const CHANGED = 'The Base changed. Close this and check Overview again.';
+const many = (n, one, other = one + 's') => `${n} ${n === 1 ? one : other}`;
+
+// fn over items, a few at a time, results in order.
+async function limited(items, fn, width = 6) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(width, items.length) }, worker));
+  return results;
+}
+
+// "Create workspaces" starts as the person last left it on this Base.
+const preferenceKey = id => `ori:active-songs-create:${id}`;
+function preferCreate(id) {
+  try {
+    return globalThis.localStorage?.getItem(preferenceKey(id)) !== '0';
+  } catch (_) {
+    return true;
+  }
+}
+function rememberCreate(id, on) {
+  try {
+    globalThis.localStorage?.setItem(preferenceKey(id), on ? '1' : '0');
+  } catch (_) {
+    /* A preference that cannot be kept starts checked next time. */
+  }
+}
+
+/**
+ * openActiveSongs opens the picker over the Overview. view is the Overview's
+ * fresh experience, offer the press's choose_active offer; current() says the
+ * Overview is still this Base's; done(message) runs after a save closes it.
+ */
+export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl }) {
+  const doc = trigger.ownerDocument;
+  if (!current() || doc.querySelector('dialog.home-review[open]')) return null;
+  const words = view.words;
+  const songs = lowerNoun(words, { plural: true });
+  const client = createLibraryClient(view.workspace_id, fetchImpl);
+  const stages = view.overview?.stages || [];
+  const make = (tag, className = '', words = undefined) => {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (words !== undefined) node.textContent = words;
+    return node;
+  };
+
+  const dialog = make('dialog', 'home-review home-active-songs');
+  dialog.setAttribute('aria-labelledby', 'active-songs-title');
+  const header = make('header');
+  const close = make('button', 'btn-close');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Cancel');
+  const lead = trigger.closest?.('.home-experience')?.querySelector('.home-experience-lead');
+  header.append(lead ? lead.cloneNode(true) : 'Base', close);
+  const form = make('form');
+  const body = make('section');
+  const title = make('h2', '', offer.label || 'Choose active songs');
+  title.id = 'active-songs-title';
+  title.tabIndex = -1;
+  const pick = make('div', 'active-songs-pick');
+  const review = make('div', 'active-songs-review');
+  const result = make('div', 'active-songs-result');
+  review.hidden = result.hidden = true;
+  const alert = make('p');
+  alert.setAttribute('role', 'alert');
+  alert.tabIndex = -1;
+  body.append(title, pick, review, result, alert);
+  const footer = make('footer');
+  const back = make('button', '', 'Cancel');
+  back.type = 'button';
+  const submit = make('button', '', 'Review changes');
+  submit.type = 'submit';
+  footer.append(back, submit);
+  form.append(body, footer);
+  dialog.append(header, form);
+
+  // ---- The picker ----------------------------------------------------------
+  pick.append(make('p', '', 'Select what you’re working on. You can change this anytime.'));
+  const counts = make('div', 'active-songs-count');
+  const total = make('span');
+  const chosen = make('b');
+  chosen.setAttribute('aria-live', 'polite');
+  counts.append(total, chosen);
+  const list = make('div', 'active-songs-list');
+  list.setAttribute('role', 'group');
+  list.setAttribute('aria-labelledby', 'active-songs-title');
+  const more = make('button', 'active-songs-more');
+  more.type = 'button';
+  more.hidden = true;
+  const createBox = make('label', 'active-songs-create');
+  const createInput = make('input');
+  createInput.type = 'checkbox';
+  const createWords = make('span');
+  const createTitle = make('b');
+  const createHint = make('small');
+  createWords.append(createTitle, createHint);
+  createBox.append(createInput, createWords);
+  createBox.hidden = true;
+  const retention = make('p', 'active-songs-note');
+  retention.hidden = true;
+  pick.append(counts, list, more, createBox, retention);
+
+  const draft = {
+    selected: new Set(),
+    edits: new Map(),
+    create: preferCreate(view.workspace_id)
+  };
+  createInput.checked = draft.create;
+  // Each song as it showed, by id, in the order the list shows them.
+  const rows = new Map();
+  const touched = new Set();
+  const changedElsewhere = new Map();
+  const nodes = new Map();
+  let cursor = '';
+  let reveal = false;
+  let mode = 'pick';
+  let busy = false;
+  let pending = null;
+  let message = '';
+  let saveState = null;
+
+  function setAlert(text) {
+    alert.textContent = text || '';
+    if (text) alert.focus({ preventScroll: true });
+  }
+  function heading(words) {
+    title.textContent = words;
+    dialog.scrollTop = 0;
+    title.focus({ preventScroll: true });
+  }
+
+  function songRow(row) {
+    const box = make('div', 'active-song');
+    box.dataset.song = row.id;
+    const label = make('label');
+    const input = make('input');
+    input.type = 'checkbox';
+    input.dataset.pick = row.id;
+    input.checked = draft.selected.has(row.id);
+    input.setAttribute('aria-describedby', `active-song-${row.id}-hint`);
+    const name = make('span', 'active-song__name');
+    const strong = make('b', '', row.name);
+    const hint = make('small');
+    hint.id = `active-song-${row.id}-hint`;
+    name.append(strong, hint);
+    const facts = make('span', 'active-song__facts');
+    const stage = make('span', 'active-song__stage');
+    label.append(input, name, facts, stage);
+    const editor = make('details', 'active-song__edit');
+    editor.append(make('summary', '', 'Edit details'));
+    const pair = make('div', 'home-review-pair');
+    const select = (labelText, field, options, value) => {
+      const wrap = make('label', '', labelText);
+      const control = make('select');
+      control.dataset.field = field;
+      for (const [id, text] of options) {
+        const option = make('option', '', text);
+        option.value = id;
+        option.selected = id === value;
+        control.append(option);
+      }
+      wrap.append(control);
+      return wrap;
+    };
+    const stageNow = row.stage && row.stage !== 'unknown' ? row.stage : '';
+    const stageOptions = [['', 'None'], ...stages.map(s => [s.id, s.label])];
+    if (stageNow && !stageOptions.some(([id]) => id === stageNow))
+      stageOptions.push([stageNow, stageNow]);
+    pair.append(
+      select('Stage', 'stage', stageOptions, stageNow),
+      select(
+        'Priority',
+        'priority',
+        [['', 'None'], ...['0', '1', '2', '3', '4', '5'].map(v => [v, v])],
+        String(row.priority ?? '')
+      )
+    );
+    const next = make('label', '', 'Next action');
+    const nextInput = make('input');
+    nextInput.dataset.field = 'next';
+    nextInput.maxLength = 240;
+    nextInput.value = row.next_action || '';
+    next.append(nextInput);
+    editor.append(pair, next);
+    const note = make('p', 'active-song__changed');
+    note.hidden = true;
+    box.append(label, editor, note);
+    nodes.set(row.id, { box, input, hint, facts, stage, editor, note });
+    paint(row);
+    return box;
+  }
+
+  // A row's words, from the row as it is now; the person's choices stay.
+  function paint(row) {
+    const node = nodes.get(row.id);
+    if (!node) return;
+    node.hint.textContent = [rowHint(row), row.app].filter(Boolean).join(' · ');
+    node.facts.textContent = songFactsLabel(row.facts, words);
+    const label = stages.find(s => s.id === row.stage)?.label || '';
+    node.stage.textContent = label;
+    const changed = changedElsewhere.get(row.id);
+    node.note.hidden = !changed;
+    node.note.textContent = changed
+      ? 'Changed since you opened this list. Review shows it as it is now.'
+      : '';
+  }
+
+  function updateChoice() {
+    const changes = draftChanges([...rows.values()], draft);
+    chosen.textContent = `${draft.selected.size} selected`;
+    const option = createOption(changes, words);
+    createBox.hidden = !option;
+    if (option) {
+      createTitle.textContent = option.label;
+      createHint.textContent = createInput.checked ? option.on : option.off;
+    }
+    retention.hidden = !changes.held.length;
+    retention.textContent = changes.held.length
+      ? `Unchecked active ${songs} go on hold. Their workspaces and history stay as they are.`
+      : '';
+    if (mode === 'pick') submit.disabled = busy || !changes.changed;
+    return changes;
+  }
+
+  function showRows() {
+    const ordered = pickerOrder([...rows.values()]);
+    const limit = reveal ? ordered.length : Math.max(SHOWN, draft.selected.size);
+    ordered.forEach((row, index) => {
+      if (!nodes.has(row.id)) list.append(songRow(row));
+      nodes.get(row.id).box.hidden = index >= limit;
+    });
+    const hidden = ordered.length - Math.min(limit, ordered.length);
+    more.hidden = !hidden && !cursor;
+    more.textContent = hidden
+      ? `Show ${many(hidden, 'more ' + lowerNoun(words), 'more ' + songs)}`
+      : `Show more ${songs}`;
+  }
+
+  async function readPage(query) {
+    const page = await client.request(`/projects?${query}`);
+    if (page?.provider_read_only) throw new Error(CHANGED);
+    return page;
+  }
+
+  // The songs active now (every page of them), then the library a page at a
+  // time. A song read twice is the same song.
+  async function loadFirst() {
+    let next = '';
+    do {
+      const query = new URLSearchParams({ status: 'active', page_size: String(PAGE) });
+      if (next) query.set('cursor', next);
+      const page = await readPage(query);
+      for (const row of page.rows || []) take(row, true);
+      next = String(page.next_cursor || '');
+    } while (next && rows.size < 500);
+    await loadMore();
+  }
+  async function loadMore() {
+    const query = new URLSearchParams({ page_size: String(PAGE) });
+    if (cursor) query.set('cursor', cursor);
+    const page = await readPage(query);
+    for (const row of page.rows || []) take(row, false);
+    cursor = String(page.next_cursor || '');
+    const all = Number(view.library?.total) || rows.size;
+    total.textContent = `${many(Math.max(all, rows.size), lowerNoun(words), songs)} in your library`;
+  }
+  function take(row, active) {
+    if (!row?.id || rows.has(row.id)) return;
+    rows.set(row.id, row);
+    if (active || row.status === 'active') draft.selected.add(row.id);
+  }
+
+  function onEdit(event) {
+    const target = event.target;
+    const id = target.closest?.('[data-song]')?.dataset.song;
+    if (!id || !rows.has(id)) return;
+    if (target.dataset.pick) {
+      if (event.type !== 'change') return;
+      touched.add(id);
+      if (target.checked) draft.selected.add(id);
+      else draft.selected.delete(id);
+    } else if (target.dataset.field) {
+      const edit = draft.edits.get(id) || {};
+      edit[target.dataset.field] =
+        target.dataset.field === 'next'
+          ? target.value.trim().replace(/[\r\n\t]+/g, ' ')
+          : target.value;
+      draft.edits.set(id, edit);
+    } else return;
+    setAlert('');
+    updateChoice();
+  }
+  list.addEventListener('change', onEdit);
+  list.addEventListener('input', onEdit);
+  createInput.addEventListener('change', () => {
+    draft.create = createInput.checked;
+    updateChoice();
+  });
+  more.addEventListener('click', async () => {
+    if (busy) return;
+    const firstHidden = [...nodes.values()].find(node => node.box.hidden)?.input;
+    if (!reveal) {
+      reveal = true;
+      showRows();
+      firstHidden?.focus({ preventScroll: true });
+      if (!cursor) return;
+    }
+    busy = true;
+    more.disabled = true;
+    try {
+      const before = rows.size;
+      await loadMore();
+      showRows();
+      [...nodes.values()][before]?.input.focus({ preventScroll: true });
+    } catch (error) {
+      setAlert(error.message || 'More songs could not be read.');
+    } finally {
+      busy = false;
+      more.disabled = false;
+      updateChoice();
+    }
+  });
+
+  // ---- Details read while the picker is open --------------------------------
+  // The lead's watcher follows a reading. When it ends, the loaded songs are
+  // read again: details change in place; a changed choice is marked on its row.
+  let refreshing = false;
+  async function refreshRows() {
+    if (refreshing || !dialog.open) return;
+    refreshing = true;
+    try {
+      const fresh = new Map();
+      let next = '';
+      do {
+        const query = new URLSearchParams({ status: 'active', page_size: String(PAGE) });
+        if (next) query.set('cursor', next);
+        const page = await readPage(query);
+        for (const row of page.rows || []) fresh.set(row.id, row);
+        next = String(page.next_cursor || '');
+      } while (next && fresh.size < 500);
+      const pages = Math.ceil(Math.max(0, rows.size - fresh.size) / PAGE) || 1;
+      let at = '';
+      for (let i = 0; i < pages; i++) {
+        const query = new URLSearchParams({ page_size: String(PAGE) });
+        if (at) query.set('cursor', at);
+        const page = await readPage(query);
+        for (const row of page.rows || []) if (!fresh.has(row.id)) fresh.set(row.id, row);
+        at = String(page.next_cursor || '');
+        if (!at) break;
+      }
+      for (const [id, before] of rows) {
+        const after = fresh.get(id);
+        if (!after) continue;
+        if (rowChanged(before, after)) changedElsewhere.set(id, after);
+        else rows.set(id, { ...before, facts: after.facts, app: after.app });
+        paint(rows.get(id));
+      }
+    } catch (_) {
+      /* The rows keep what they showed; review reads each song again. */
+    } finally {
+      refreshing = false;
+    }
+  }
+  let wasReading = fillRunning(baseLearning(view.workspace_id)?.state()?.summary?.fill);
+  const onLearning = event => {
+    if (event?.detail?.workspaceId !== view.workspace_id) return;
+    const reading = fillRunning(baseLearning(view.workspace_id)?.state()?.summary?.fill);
+    if (wasReading && !reading) void refreshRows();
+    wasReading = reading;
+  };
+  doc.addEventListener(BASE_LEARNING_EVENT, onLearning);
+
+  // ---- Review ---------------------------------------------------------------
+  // Each song the review names is read again first. A changed choice sends the
+  // person back to the list with that song as it is now; a details refresh does
+  // not.
+  async function settle(changes) {
+    const ids = [
+      ...new Set([...changes.patches.map(p => p.row.id), ...changes.make.map(r => r.id)])
+    ];
+    const reads = await limited(ids, id =>
+      client
+        .request(`/projects/${encodeURIComponent(id)}`)
+        .then(detail => {
+          if (detail?.provider_read_only) throw new Error(CHANGED);
+          return detail?.row || null;
+        })
+        .catch(error => {
+          if (error?.message === CHANGED) throw error;
+          return null;
+        })
+    );
+    let stale = 0;
+    ids.forEach((id, i) => {
+      const before = rows.get(id);
+      const after = reads[i];
+      if (rowChanged(before, after)) {
+        stale++;
+        if (after) changedElsewhere.set(id, after);
+      } else rows.set(id, { ...before, facts: after.facts, app: after.app });
+    });
+    for (const [id, after] of changedElsewhere) adopt(id, after);
+    return stale;
+  }
+  // A song changed elsewhere is taken as it is now. The person's own tick on
+  // it stays; an untouched one follows the song's new status.
+  function adopt(id, after) {
+    const node = nodes.get(id);
+    rows.set(id, after);
+    if (!touched.has(id)) {
+      if (after.status === 'active') draft.selected.add(id);
+      else draft.selected.delete(id);
+      if (node) node.input.checked = draft.selected.has(id);
+    }
+    paint(after);
+  }
+
+  async function toReview() {
+    let changes = updateChoice();
+    if (!changes.changed) {
+      setAlert('Choose a change to review.');
+      return;
+    }
+    changedElsewhere.clear();
+    const stale = await settle(changes);
+    if (stale) {
+      for (const id of changedElsewhere.keys()) {
+        const node = nodes.get(id);
+        if (node) node.box.hidden = false;
+      }
+      changes = updateChoice();
+      setAlert(
+        `${many(stale, lowerNoun(words), songs)} changed since you opened this list. Check ${stale === 1 ? 'it' : 'them'}, then review again.`
+      );
+      // Their notes stay until the person reviews again.
+      return;
+    }
+    changes = updateChoice();
+    const work = changes.make.length
+      ? workspacePlan(
+          changes.make,
+          (await loadSetupRows(client, { entryIDs: changes.make.map(r => r.id) })).rows,
+          words
+        )
+      : { create: [], already: [], excluded: [] };
+    const plan = work.create.length ? await loadStaffingPlan(client) : null;
+    const teams = staffingPlan(plan, work.create);
+    pending = { changes, work, teams, staff: teams.some(t => t.kind !== 'blocked') };
+    drawReview();
+  }
+
+  function reviewRow(row, actions) {
+    const line = make('div', 'active-songs-line');
+    const name = make('span');
+    name.append(make('b', '', row.name), make('small', '', row.app || ''));
+    const what = make('span', 'active-songs-what');
+    for (const action of actions) what.append(make('span', '', action));
+    line.append(name, what);
+    return line;
+  }
+
+  function drawReview() {
+    const { changes, work, teams } = pending;
+    review.replaceChildren();
+    review.append(make('p', '', reviewSummary(changes, work.create, words)));
+    const box = make('div', 'active-songs-box');
+    const creating = new Set(work.create.map(item => item.row.id));
+    // On the Map before or now: a song put on hold keeps its workspace too.
+    const keeping = new Set(work.already.map(item => item.row.id));
+    for (const row of rows.values()) if (onMap(row)) keeping.add(row.id);
+    const named = new Map();
+    for (const { row, patch } of changes.patches) named.set(row.id, { row, patch });
+    for (const item of work.create)
+      if (!named.has(item.row.id)) named.set(item.row.id, { row: item.row });
+    for (const [id, { row, patch }] of named) {
+      const actions = [];
+      if (patch?.status === 'active') actions.push('Make active');
+      if (patch?.status === 'on_hold') actions.push('Put on hold');
+      if (patch && Object.keys(patch).some(k => k !== 'status')) actions.push('Update details');
+      if (creating.has(id)) actions.push('Create workspace');
+      else if (keeping.has(id) && patch?.status) actions.push('Keep workspace');
+      box.append(reviewRow(row, actions));
+    }
+    review.append(box);
+    if (work.excluded.length) {
+      const left = make('div', 'active-songs-box active-songs-excluded');
+      left.append(
+        make('h3', '', `No workspace for ${many(work.excluded.length, lowerNoun(words), songs)}`)
+      );
+      for (const item of work.excluded) {
+        const line = make('p');
+        line.append(make('b', '', item.row.name + ' · '), item.reason);
+        left.append(line);
+      }
+      left.append(make('small', '', 'They still become active. Nothing else about them changes.'));
+      review.append(left);
+    }
+    if (teams.length) {
+      const staff = make('div', 'active-songs-box');
+      const canStaff = teams.some(t => t.kind !== 'blocked');
+      const names = [...new Set(teams.filter(t => t.kind !== 'blocked').map(t => t.name))];
+      const lines = make('div');
+      const drawLines = () => {
+        lines.replaceChildren(
+          ...teams.map(team => make('small', '', staffingLine(team, pending.staff, words)))
+        );
+      };
+      if (canStaff) {
+        const label = make('label', 'active-songs-create');
+        const input = make('input');
+        input.type = 'checkbox';
+        input.checked = pending.staff;
+        input.addEventListener('change', () => {
+          pending.staff = input.checked;
+          drawLines();
+        });
+        const text = make('span');
+        text.append(make('b', '', `Include ${names.join(' and ')}`), lines);
+        label.append(input, text);
+        staff.append(label);
+      } else {
+        staff.append(lines);
+      }
+      drawLines();
+      review.append(staff);
+    }
+    review.append(
+      make(
+        'p',
+        'active-songs-note',
+        changes.held.length
+          ? `${songs[0].toUpperCase() + songs.slice(1)} on hold keep their workspaces and history. Your project files stay unchanged. No tickets start and no AI model runs.`
+          : 'Your project files stay unchanged. No tickets start and no AI model runs.'
+      )
+    );
+    mode = 'review';
+    pick.hidden = true;
+    result.hidden = true;
+    review.hidden = false;
+    back.textContent = 'Back';
+    submit.textContent = saveLabel(work.create);
+    submit.disabled = false;
+    setAlert('');
+    heading('Review changes');
+  }
+
+  function toPick() {
+    mode = 'pick';
+    pending = null;
+    review.hidden = true;
+    result.hidden = true;
+    pick.hidden = false;
+    back.textContent = 'Cancel';
+    submit.textContent = 'Review changes';
+    submit.hidden = false;
+    setAlert('');
+    heading(offer.label || 'Choose active songs');
+    updateChoice();
+  }
+
+  // ---- Save -----------------------------------------------------------------
+  // The field writes, then each team's workspaces (active-songs-save.js).
+  async function save(retry = false) {
+    if (busy) return;
+    busy = true;
+    submit.disabled = back.disabled = close.disabled = true;
+    setAlert('');
+    let outcome;
+    try {
+      if (!current() || !dialog.open) throw new Error(CHANGED);
+      if (!retry) saveState = newSave({ ...pending, dismissSetup: view.setup === 'result' });
+      outcome = await runSave(saveState, { client, retry, shouldContinue: () => dialog.open });
+    } catch (error) {
+      if (saveState) saveState.error = error?.message || CHANGED;
+      outcome = saveState
+        ? summarizeSave(saveState)
+        : {
+            complete: false,
+            failed: [],
+            unsaved: [],
+            skipped: [],
+            error: error?.message || CHANGED
+          };
+    } finally {
+      busy = false;
+      close.disabled = false;
+    }
+    if (outcome.complete) {
+      rememberCreate(view.workspace_id, draft.create);
+      message = outcomeMessage(outcome, words);
+      dialog.close();
+      return;
+    }
+    drawResult(outcome);
+  }
+
+  function drawResult(outcome) {
+    mode = 'result';
+    result.replaceChildren();
+    const done = outcomeMessage(outcome, words);
+    result.append(make('p', '', `Confirmed so far: ${done}.`));
+    const list = make('ul');
+    const add = text => list.append(make('li', '', text));
+    if (outcome.skipped.length)
+      add(
+        `${outcome.skipped.join(', ')} changed somewhere else, so ${outcome.skipped.length === 1 ? 'it was' : 'they were'} not changed here.`
+      );
+    if (outcome.unsaved.length) add(`Not confirmed yet: ${outcome.unsaved.join(', ')}.`);
+    for (const { item, waiting } of outcome.failed) {
+      if (waiting) add(`${item.name}: not set up yet.`);
+      else if (item.stage === 'staffing')
+        add(
+          `${item.name}: its workspace is on the Map, but the assistant did not join (${item.message}).`
+        );
+      else add(`${item.name}: no workspace yet (${item.message}).`);
+    }
+    if (outcome.error) add(outcome.error);
+    result.append(list);
+    result.append(
+      make(
+        'p',
+        'active-songs-note',
+        'Try again reads each song first and sends only what is unfinished. Nothing confirmed is sent twice.'
+      )
+    );
+    pick.hidden = review.hidden = true;
+    result.hidden = false;
+    back.textContent = 'Close';
+    back.disabled = false;
+    const retryable = outcome.unsaved.length || outcome.failed.length || outcome.error;
+    submit.textContent = 'Try again';
+    submit.hidden = !retryable;
+    submit.disabled = !retryable;
+    message = `Saved in part: ${done}. Check the current records before trying again.`;
+    heading('Some changes were not saved');
+  }
+
+  // ---- Wiring ---------------------------------------------------------------
+  back.addEventListener('click', () => {
+    if (busy) return;
+    if (mode === 'review') toPick();
+    else dialog.close();
+  });
+  close.addEventListener('click', () => {
+    if (!busy) dialog.close();
+  });
+  dialog.addEventListener('cancel', event => {
+    if (busy) event.preventDefault();
+  });
+  dialog.addEventListener('keydown', event => {
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (busy || submit.disabled) return;
+    if (mode === 'pick') {
+      busy = true;
+      submit.disabled = true;
+      toReview()
+        .catch(error => setAlert(error?.message || 'These songs could not be checked. Try again.'))
+        .finally(() => {
+          busy = false;
+          if (mode === 'pick') updateChoice();
+        });
+    } else if (mode === 'review') void save(false);
+    else if (mode === 'result') void save(true);
+  });
+  dialog.addEventListener('close', () => {
+    doc.removeEventListener(BASE_LEARNING_EVENT, onLearning);
+    dialog.remove();
+    if (message) {
+      void done(message);
+      return;
+    }
+    // After the dialog's own key handling, so Escape lands here too. The
+    // Overview may have drawn itself again meanwhile: the same press, then.
+    const press = trigger.dataset?.homePress || '';
+    setTimeout(() => {
+      const target = trigger.isConnected
+        ? trigger
+        : (press && doc.querySelector(`.home-experience [data-home-press="${press}"]`)) ||
+          doc.querySelector('.home-experience-actions > button');
+      target?.focus();
+    }, 0);
+  });
+
+  doc.body.append(dialog);
+  dialog.showModal();
+  heading(offer.label || 'Choose active songs');
+  submit.disabled = true;
+  busy = true;
+  total.textContent = `Reading your ${songs}…`;
+  loadFirst()
+    .then(() => {
+      showRows();
+      updateChoice();
+    })
+    .catch(error =>
+      setAlert(error?.message || 'Your songs could not be read. Close this and try again.')
+    )
+    .finally(() => {
+      busy = false;
+      updateChoice();
+    });
+  return dialog;
+}

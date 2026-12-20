@@ -123,7 +123,11 @@ class MapSetupCard extends ProjectLibraryPanel {
   // question, or how its fill stands. A summary that cannot be read asks nothing.
   async readSummary() {
     // The Overview's Base asks nothing here, so there is nothing to read.
-    if (this.state?.open !== true || this.state.stage !== 'result' || this.state.overview === true) {
+    if (
+      this.state?.open !== true ||
+      this.state.stage !== 'result' ||
+      this.state.overview === true
+    ) {
       this.summary = null;
       return;
     }

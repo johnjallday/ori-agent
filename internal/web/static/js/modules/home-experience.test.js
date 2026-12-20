@@ -42,7 +42,13 @@ function view() {
             project,
             session: { recap: 'My <private> note', next_action: 'Revise' }
           },
-          { action: 'recap', evidence: 'open_goal', title: 'Where?', label: 'Write recap', project },
+          {
+            action: 'recap',
+            evidence: 'open_goal',
+            title: 'Where?',
+            label: 'Write recap',
+            project
+          },
           { action: 'review_details', evidence: 'details_available', label: 'Review' }
         ]
       },
@@ -110,7 +116,10 @@ test('manual choices reuse approved labels, without duplicating the lead', () =>
   assert.equal(panel.match(/>Plan/g).length, 1);
   // With drafts active, choosing them again is "Change", beside the lead and
   // in the package's own label for them.
-  assert.match(panel, /offer-0">Plan[^]*?<\/button><button type="button" data-home-press="offer-\d">Change active drafts/);
+  assert.match(
+    panel,
+    /offer-0">Plan[^]*?<\/button><button type="button" data-home-press="offer-\d">Change active drafts/
+  );
   assert.doesNotMatch(panel, /Choose drafts/);
   c.homeExperience.read_only = true;
   assert.doesNotMatch(
@@ -136,18 +145,32 @@ test('before any song is active the hero asks once, with one count and one readi
     total: 8,
     projects: [],
     offers: [
-      { action: 'choose_active', evidence: 'no_active', title: 'Which songs?', label: 'Choose active songs' },
+      {
+        action: 'choose_active',
+        evidence: 'no_active',
+        title: 'Which songs?',
+        label: 'Choose active songs'
+      },
       { action: 'review_details', evidence: 'details_available', label: 'Review song details' }
     ]
   };
   const html = experienceHTML(c, () => '');
-  assert.match(html, /<h2>Which songs\?<\/h2><p>I found 8 songs\. Choose which songs to focus on\.<\/p>/);
+  assert.match(
+    html,
+    /<h2>Which songs\?<\/h2><p>I found 8 songs\. Choose which songs to focus on\.<\/p>/
+  );
   assert.equal(html.match(/8 songs/g).length, 2, 'the count, and the list link');
-  assert.match(html, /data-home-press="details">Read song details<\/button><span aria-hidden="true">·<\/span><span>Optional tempo and track info/);
+  assert.match(
+    html,
+    /data-home-press="details">Read song details<\/button><span aria-hidden="true">·<\/span><span>Optional tempo and track info/
+  );
   assert.match(html, /offer-0">Choose active songs[^]*?data-home-press="list">View all songs/);
   assert.doesNotMatch(html, /listed|Review song details|Change active/);
   c.homeExperience.partial = true;
-  assert.match(experienceHTML(c, () => ''), /I found 8 songs, though some folders weren’t checked\./);
+  assert.match(
+    experienceHTML(c, () => ''),
+    /I found 8 songs, though some folders weren’t checked\./
+  );
   // A paused Base is not a new one.
   c.homeExperience.library.held = 2;
   assert.match(
@@ -155,7 +178,10 @@ test('before any song is active the hero asks once, with one count and one readi
     /2 songs are on hold\. Their workspaces and session history are still here\./
   );
   c.homeExperience.library.held = 8;
-  assert.match(experienceHTML(c, () => ''), /Your songs are on hold/);
+  assert.match(
+    experienceHTML(c, () => ''),
+    /Your songs are on hold/
+  );
 });
 
 test('the reading line follows the reading, in the host’s words', () => {
@@ -167,7 +193,10 @@ test('the reading line follows the reading, in the host’s words', () => {
     detailsLine({ state: 'reading', rows: 7, filler: 'REAPER Assistant' }, words).text,
     'REAPER Assistant is reading details for 7 songs…'
   );
-  assert.equal(detailsLine({ state: 'reading', rows: 1 }, words).text, 'Your assistant is reading details for 1 song…');
+  assert.equal(
+    detailsLine({ state: 'reading', rows: 1 }, words).text,
+    'Your assistant is reading details for 1 song…'
+  );
   const read = detailsLine({ state: 'read', rows: 8, read: 7 }, words);
   assert.deepEqual([read.text, read.press], ['Details read for 7 songs', 'details-status']);
   assert.equal(detailsLine({ state: 'stopped', rows: 7 }, words).press, 'details-status');
@@ -257,7 +286,10 @@ test('partial and disconnected results show only saved facts and no invented man
   assert.match(html, /Not on the Map/);
   assert.doesNotMatch(html, /Lead manager|undefined|priority|>0 BPM|View on Map/);
   c.homeExperience.library.projects[0].on_map = true;
-  assert.match(experienceHTML(c, () => ''), /On the Map[\s\S]*data-home-press="map">View on Map/);
+  assert.match(
+    experienceHTML(c, () => ''),
+    /On the Map[\s\S]*data-home-press="map">View on Map/
+  );
 });
 
 test('recovery uses the native mode switch only while setup is still pending', async t => {

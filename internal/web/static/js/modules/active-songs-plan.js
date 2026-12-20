@@ -1,0 +1,276 @@
+// active-songs-plan.js — what "Choose active songs" changes, as pure functions
+// (music-base-active-songs). The picker keeps each song as the row it showed:
+// its entry ID and the fields_revision it was read at. Nothing here reads or
+// writes; home-active-songs.js does, from these plans.
+//
+// Never widened: a plan names only songs the person saw and changed, never
+// "every song" or a server-side filter. A song's details (tempo, length,
+// tracks) can change while the picker is open without changing the plan; a
+// changed fields_revision is a changed choice (rowChanged).
+import { fieldChanges } from './home-manager-review.js';
+import { lowerNoun } from './library-open.js';
+import { SETUP_KINDS, plainSetupReason } from './library-setup.js';
+
+const count = n => (Number.isInteger(n) && n > 0 ? n : 0);
+const many = (n, one, other = one + 's') => `${n} ${n === 1 ? one : other}`;
+
+export const onMap = row => row?.connection === 'connected';
+
+/** Songs active now first, then the rest in the list's own order. Stable. */
+export function pickerOrder(rows) {
+  const list = Array.isArray(rows) ? rows.filter(row => row && row.id) : [];
+  return [
+    ...list.filter(row => row.status === 'active'),
+    ...list.filter(row => row.status !== 'active')
+  ];
+}
+
+/** The short word a picker row shows beside its name. */
+export function rowHint(row) {
+  if (onMap(row)) return 'On the Map';
+  if (row?.status === 'active') return 'Active';
+  if (row?.status === 'on_hold') return 'On hold';
+  return '';
+}
+
+/**
+ * rowChanged says a fresh read of a song is a changed choice, not a details
+ * refresh: its fields moved (status, stage, priority, next action), it went on
+ * or off the Map, or it is gone. Facts alone never count.
+ */
+export function rowChanged(before, after) {
+  if (!after || after.id !== before?.id) return true;
+  return (
+    Number(after.fields_revision) !== Number(before.fields_revision) ||
+    onMap(after) !== onMap(before)
+  );
+}
+
+// The values a song is saved with: the person's edits over what it showed.
+function values(row, draft) {
+  const edit = draft.edits?.get?.(row.id) || {};
+  return {
+    active: draft.selected.has(row.id),
+    stage: edit.stage ?? (row.stage && row.stage !== 'unknown' ? row.stage : ''),
+    priority: edit.priority ?? String(row.priority ?? ''),
+    next: edit.next ?? (row.next_action || '')
+  };
+}
+
+/**
+ * draftChanges is the draft against the rows it was made from: each song's
+ * field patch (status folded in), the songs made active or put on hold, the
+ * selected songs with no workspace (candidates) and the ones that get one now
+ * (make, only with "Create workspaces" on). changed is false when Review has
+ * nothing to show.
+ */
+export function draftChanges(rows, draft) {
+  const patches = [];
+  const added = [];
+  const held = [];
+  const candidates = [];
+  const mapped = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const patch = fieldChanges(row, values(row, draft));
+    if (Object.keys(patch).length) patches.push({ row, patch });
+    if (patch.status === 'active') added.push(row);
+    if (patch.status === 'on_hold') held.push(row);
+    if (draft.selected.has(row.id)) (onMap(row) ? mapped : candidates).push(row);
+  }
+  const make = draft.create ? candidates : [];
+  return {
+    patches,
+    added,
+    held,
+    candidates,
+    make,
+    mapped,
+    selected: draft.selected.size,
+    changed: patches.length > 0 || make.length > 0
+  };
+}
+
+/** The "Create workspaces" option's words, or null when no selection needs one. */
+export function createOption(changes, words) {
+  const n = changes.candidates.length;
+  if (!n) return null;
+  const existing = changes.mapped.length;
+  const noun = lowerNoun(words, { plural: n !== 1 });
+  return {
+    label: existing
+      ? `Create ${many(n, 'new workspace')}`
+      : n === 1
+        ? `Create a workspace for this ${noun}`
+        : `Create workspaces for these ${noun}`,
+    on: existing
+      ? `${existing} already on the Map. Their workspaces stay as they are.`
+      : n === 1
+        ? `This ${noun} gets its own space on the Map.`
+        : `Each ${lowerNoun(words)} gets its own space on the Map.`,
+    off: 'Only your active list changes. You can add workspaces later from the Map.'
+  };
+}
+
+/**
+ * exclusion is why a selected song gets no workspace from this review, in one
+ * sentence, or '' when it can have one. Its file, its tools and its folder are
+ * each their own decision, made where they always are.
+ */
+export function exclusion(setupRow, words) {
+  const noun = lowerNoun(words);
+  switch (setupRow?.kind) {
+    case SETUP_KINDS.SETUP:
+    case SETUP_KINDS.CONNECTED:
+      return '';
+    case SETUP_KINDS.FILE_CHOICE:
+      return `It has project files from more than one app. Choose its file from Songs to give this ${noun} a workspace.`;
+    default: {
+      const tools = String(setupRow?.integration?.display_name || '').trim();
+      if (tools)
+        return `${tools} isn’t installed. Install it from Songs to give this ${noun} a workspace.`;
+      return plainSetupReason(setupRow?.state, setupRow?.reason);
+    }
+  }
+}
+
+/**
+ * workspacePlan splits the selected songs that would get a workspace by what
+ * their fresh setup read says: the ones it creates (in the person's order),
+ * the ones already on the Map now, and the ones left out with their reason.
+ */
+export function workspacePlan(make, setupRows, words) {
+  const byID = new Map((Array.isArray(setupRows) ? setupRows : []).map(row => [row.id, row]));
+  const create = [];
+  const already = [];
+  const excluded = [];
+  for (const row of make) {
+    const setup = byID.get(row.id);
+    if (!setup) {
+      excluded.push({ row, reason: `This ${lowerNoun(words)} could not be read again.` });
+      continue;
+    }
+    if (setup.kind === SETUP_KINDS.CONNECTED) already.push({ row, setup });
+    else if (setup.kind === SETUP_KINDS.SETUP) create.push({ row, setup });
+    else excluded.push({ row, setup, reason: exclusion(setup, words) });
+  }
+  return { create, already, excluded };
+}
+
+/**
+ * staffingPlan is who joins the new workspaces, one entry per team in the
+ * order the press runs them: the Base's team first, then each other team its
+ * songs belong to. kind is join (the assistant exists), create (approved, the
+ * first song hires it), first (never asked: this review is the approval, and
+ * it also joins songs put on the Map later) or blocked (no assistant, and why).
+ */
+export function staffingPlan(plan, items) {
+  if (!items.length || !plan || plan.plan === 'unreadable') {
+    return items.length
+      ? [
+          {
+            kind: 'blocked',
+            plan: null,
+            items,
+            name: '',
+            reason: plan?.message || 'Whether an assistant can join could not be read.'
+          }
+        ]
+      : [];
+  }
+  // A song's team is the other team that names its blueprint, else the Base's.
+  const others = (Array.isArray(plan.others) ? plan.others : []).filter(o => o?.blueprintId);
+  const teamOf = item =>
+    others.find(o => o.blueprintId === String(item.setup?.blueprintId || '')) || plan;
+  const entry = team => {
+    const members = items.filter(item => teamOf(item) === team);
+    const name = team.agentName || team.roleLabel || 'Assistant';
+    const first = Boolean(team.canReviewSharing && team.teamDigest && team.roleLabel);
+    const kind = first
+      ? 'first'
+      : team.plan === 'join' && team.teamDigest
+        ? 'join'
+        : team.plan === 'create' && team.teamDigest
+          ? 'create'
+          : 'blocked';
+    return {
+      kind,
+      plan: team,
+      items: members,
+      name,
+      reason: kind === 'blocked' ? team.message || 'This assistant is not available here.' : ''
+    };
+  };
+  return [plan, ...others].map(entry).filter(team => team.items.length);
+}
+
+/** One sentence per team for the review. on is "Include assistants". */
+export function staffingLine(team, on, words) {
+  const n = team.items.length;
+  const these = n === 1 ? 'this workspace' : `these ${n} workspaces`;
+  const songs = lowerNoun(words, { plural: true });
+  if (team.kind === 'blocked') return `No assistant joins ${these}: ${team.reason}`;
+  if (!on) return `No assistant joins ${these}. You can add one later.`;
+  switch (team.kind) {
+    case 'join':
+      return `${team.name} joins ${these}.`;
+    case 'create':
+      return `Ori hires ${team.name} for this Base, and it joins ${these}.`;
+    default:
+      return `Ori hires ${team.name} for this Base, and it joins ${these}. From now on it also joins ${songs} you put on the Map from this Base. Turn that off in Team and settings.`;
+  }
+}
+
+/**
+ * writePlan batches the field writes. A song whose only change is its status
+ * goes in one explicit bulk write per status; a song with other edits is its
+ * own reviewed write, status included. No entry is ever added here.
+ */
+export function writePlan(patches) {
+  const bulk = new Map();
+  const rows = [];
+  for (const { row, patch } of patches) {
+    const keys = Object.keys(patch);
+    if (keys.length === 1 && keys[0] === 'status') {
+      if (!bulk.has(patch.status)) bulk.set(patch.status, []);
+      bulk.get(patch.status).push(row);
+    } else rows.push({ row, patch });
+  }
+  return {
+    bulk: [...bulk.entries()].map(([status, list]) => ({
+      status,
+      rows: list,
+      entries: list.map(row => ({ entry_id: row.id, if_fields_revision: row.fields_revision }))
+    })),
+    rows
+  };
+}
+
+/** The review's opening sentence. */
+export function reviewSummary(changes, create, words) {
+  const active = count(changes.selected);
+  const noun = lowerNoun(words, { plural: active !== 1 });
+  const lead = `You’ll have ${active} active ${noun}.`;
+  const made = create.length
+    ? `Ori will create ${many(create.length, 'workspace')} on the Map.`
+    : 'No workspaces will be created or removed.';
+  return `${lead} ${made}`;
+}
+
+/** What Save says it will do, on its own button. */
+export function saveLabel(create) {
+  return create.length ? `Save & create ${many(create.length, 'workspace')}` : 'Save changes';
+}
+
+/**
+ * outcomeMessage is the one line after a save: what was confirmed, and what was
+ * not, never more than happened.
+ */
+export function outcomeMessage(outcome, words) {
+  const parts = [];
+  const active = count(outcome.active);
+  if (Number.isInteger(outcome.active))
+    parts.push(`${active} active ${lowerNoun(words, { plural: active !== 1 })}`);
+  if (count(outcome.created)) parts.push(`${many(outcome.created, 'workspace')} created`);
+  if (count(outcome.staffed)) parts.push(`${many(outcome.staffed, 'assistant')} joined`);
+  return parts.join(' · ') || 'Changes saved';
+}
