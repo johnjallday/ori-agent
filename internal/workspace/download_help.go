@@ -430,7 +430,7 @@ func (s *downloadHelpService) follow(t *downloadTrigger) {
 				s.refreshLinks(false)
 				return
 			}
-			if t.listing == nil {
+			if event == folderChanged && t.listing == nil {
 				t.listing = time.AfterFunc(s.delay, func() {
 					s.background(t, func() {
 						t.listing = nil

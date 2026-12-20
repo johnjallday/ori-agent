@@ -1,7 +1,5 @@
 package workspace
 
-import "errors"
-
 // folderEvent is what the kernel said about one watched folder.
 type folderEvent int
 
@@ -26,5 +24,3 @@ type folderEvents interface {
 	Events() <-chan folderEvent
 	Close()
 }
-
-var errFolderEventsUnsupported = errors.New("folder events are not supported on this platform")

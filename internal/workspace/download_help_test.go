@@ -218,6 +218,37 @@ func TestDownloadHelpAnnouncesFinishedFilesOnce(t *testing.T) {
 	}
 }
 
+// The card leaves its own file and no other, by the key its listing carried.
+func TestLeavingOneFileKeepsTheNoticeForTheRest(t *testing.T) {
+	f := newHelpFixture(t)
+	f.add(t, "Plan.pdf")
+	f.add(t, "Readme.pdf")
+	notice := f.notice(t, 2)
+	_, arrivals := f.asks(t)
+	for what, key := range map[string]string{
+		"a key nobody gave out": "nonsense",
+		"a file's name":         "Plan.pdf",
+	} {
+		if after := f.leave(t, notice, key); after.Notice == nil || after.Notice.Count != 2 {
+			t.Fatalf("%s left a file: %+v", what, after.Notice)
+		}
+	}
+	withdrawn := &downloadNotice{ID: "an earlier notice", Through: notice.Through}
+	if after := f.leave(t, withdrawn, arrivals["Plan.pdf"]); after.Notice == nil || after.Notice.Count != 2 {
+		t.Fatalf("an earlier notice left a file of this one: %+v", after.Notice)
+	}
+	after := f.leave(t, notice, arrivals["Plan.pdf"])
+	if after.Notice == nil || after.Notice.ID != notice.ID || after.Notice.Name != "Readme.pdf" {
+		t.Fatalf("after leaving one of two: %+v", after.Notice)
+	}
+	if asks, arrivals := f.asks(t); !asks["Plan.pdf"] || arrivals["Plan.pdf"] != "" || arrivals["Readme.pdf"] == "" {
+		t.Fatalf("the Inbox after leaving one: %v %v", asks, arrivals)
+	}
+	if last := f.leave(t, notice, arrivals["Readme.pdf"]); last.Notice != nil {
+		t.Fatalf("the last file kept the notice: %+v", last.Notice)
+	}
+}
+
 // Leaving a file must hold for that file, not for its place.
 func TestALeftDownloadStaysLeftWhenItComesBack(t *testing.T) {
 	f := newHelpFixture(t)
