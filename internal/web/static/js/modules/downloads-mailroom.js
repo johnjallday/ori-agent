@@ -116,6 +116,7 @@ export function bindMailroomTile(tile, ws, signal) {
   // The 30 seconds, the focus and the first paint are nobody asking.
   const refresh = async () => {
     if (document.hidden || signal.aborted || !downloadsHelp.lists()) return;
+    if (!(await downloadsHelp.mayList()) || signal.aborted) return;
     const run = ++revision;
     const answer = await readDownloads(ws.id, link).catch(() => null);
     if (revision === run) paint(answer);

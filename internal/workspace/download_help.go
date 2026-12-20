@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -75,7 +77,7 @@ type downloadHelpService struct {
 	mu      sync.Mutex
 	running bool
 	read    bool // the links were read at least once
-	seen    map[string]bool
+	seen    map[string]seenWorkspace
 	links   []downloadLink
 	mode    string
 	left    map[string]bool
@@ -90,18 +92,29 @@ type downloadHelpService struct {
 	subscription string
 }
 
+// seenWorkspace is what the last read of a workspace found, and the record it
+// read. A folder can be linked in ways that announce nothing.
+type seenWorkspace struct {
+	linked bool
+	record string
+}
+
 func newDownloadHelpService(h *HTTPHandler) *downloadHelpService {
-	return &downloadHelpService{h: h, watch: watchFolder, list: listDownloads, now: time.Now, seen: map[string]bool{},
+	return &downloadHelpService{h: h, watch: watchFolder, list: listDownloads, now: time.Now, seen: map[string]seenWorkspace{},
 		settle: downloadSettle, delay: downloadListDelay, every: downloadLinkCheck, wake: make(chan struct{}, 1)}
+}
+
+// helpsWithDownloads says this is a Mac where the help can run.
+func (h *HTTPHandler) helpsWithDownloads() bool {
+	return h != nil && h.linkedDesktop && h.linkedMoves != nil && h.ownDownloads != nil
 }
 
 // StartDownloadHelp begins watching for finished downloads as each Downloads'
 // choice says. It is a local Mac feature; elsewhere it does nothing.
 func (h *HTTPHandler) StartDownloadHelp() {
-	if h == nil || !h.linkedDesktop || h.linkedMoves == nil || h.ownDownloads == nil {
-		return
+	if h.helpsWithDownloads() {
+		h.downloadHelp.start()
 	}
-	h.downloadHelp.start()
 }
 
 // StopDownloadHelp ends the watch and joins its work.
@@ -123,17 +136,25 @@ func (h *HTTPHandler) SetDirectorySync(manager *DirectorySyncManager) {
 }
 
 func (h *HTTPHandler) mayWatchFolder(ref DirectoryReference) bool {
-	if !h.linkedDesktop || h.ownDownloads == nil || !h.ownDownloads(ref.Path) {
+	if !h.helpsWithDownloads() || !h.ownDownloads(ref.Path) {
 		return true
 	}
 	s := h.downloadHelp
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.running {
-		return true
+		return false // the choice is not read yet; the watcher is told when it is
 	}
 	s.verify()
 	return s.mode == "" || s.mode == HelpOnArrival
+}
+
+// setMode takes the mode as it is now and tells the watcher of a change.
+func (s *downloadHelpService) setMode(mode string) {
+	if mode != s.mode && s.chosen != nil {
+		go s.chosen()
+	}
+	s.mode = mode
 }
 
 func (s *downloadHelpService) start() {
@@ -231,35 +252,48 @@ func (s *downloadHelpService) background(t *downloadTrigger, work func()) {
 
 // readLinks finds every live link to the person's own Downloads, the one that
 // speaks for them first: the workspace anchored there, otherwise the one that
-// linked it first. A full read follows a change to some workspace's links. The
-// regular check reads only the workspaces that have had one, which finds one
-// restored from the Trash, and workspaces it has not seen.
-func (s *downloadHelpService) readLinks(full bool) []downloadLink {
+// linked it first. closed are links that cannot be used now, such as while the
+// folder is missing or macOS refuses it: the choice made for them still holds.
+// A full read follows a change to some workspace's links. The regular check
+// reads the workspaces that have had one, which finds one restored from the
+// Trash, and those whose record changed since.
+func (s *downloadHelpService) readLinks(full bool) (links, closed []downloadLink, err error) {
 	h := s.h
 	if h.folderWorkspaceResolver == nil || h.ownDownloads == nil {
-		return nil
+		return nil, nil, nil
 	}
 	ids, err := h.store.List()
 	if err != nil {
-		return nil
+		return nil, nil, err
 	}
-	var links []downloadLink
 	for _, id := range ids {
-		if had, seen := s.seen[id]; seen && !had && !full {
+		record := h.workspaceRecordStamp(id)
+		seen, known := s.seen[id]
+		if known && !seen.linked && !full && record != "" && record == seen.record {
 			continue
 		}
-		ws, err := h.folderWorkspaceResolver.GetFolderWorkspace(id)
-		if err != nil || ws == nil {
+		ws, readErr := h.folderWorkspaceResolver.GetFolderWorkspace(id)
+		if readErr != nil || ws == nil {
+			// A workspace in the Trash takes its record with it. Any other that
+			// had a link and cannot be read may still hold a choice.
+			if row, rowErr := h.store.Get(id); seen.linked && (rowErr != nil || !workspaceAway(row)) {
+				err = cmp.Or(readErr, ErrSourceUnreadable)
+			}
 			continue
 		}
-		s.seen[id] = slices.ContainsFunc(ws.DirectoryReferences, downloadsLink)
+		s.seen[id] = seenWorkspace{linked: slices.ContainsFunc(ws.DirectoryReferences, downloadsLink), record: record}
 		for _, ref := range ws.DirectoryReferences {
-			if !h.liveDownloadLink(id, ref) {
+			if !downloadsLink(ref) || ref.Purpose != "" || workspaceAway(ws) {
 				continue
 			}
 			anchored := ws.AnchorDirectoryReferenceID() == ref.ID
 			_, quick := ws.GetSharedData(EverydayRootKey)
-			links = append(links, downloadLink{ref: ref, anchored: anchored, quick: anchored && quick})
+			link := downloadLink{ref: ref, anchored: anchored, quick: anchored && quick}
+			if h.liveDownloadLink(id, ref) {
+				links = append(links, link)
+			} else {
+				closed = append(closed, link)
+			}
 		}
 	}
 	slices.SortFunc(links, func(a, b downloadLink) int {
@@ -271,7 +305,28 @@ func (s *downloadHelpService) readLinks(full bool) []downloadLink {
 		}
 		return cmp.Or(a.ref.CreatedAt.Compare(b.ref.CreatedAt), cmp.Compare(a.ref.WorkspaceID, b.ref.WorkspaceID), cmp.Compare(a.ref.ID, b.ref.ID))
 	})
-	return links
+	return links, closed, err
+}
+
+func workspaceAway(ws *Workspace) bool {
+	return ws != nil && (ws.Status == StatusTrashed || ws.Status == StatusMissing)
+}
+
+// workspaceRecordStamp changes whenever a workspace's own record is written.
+// It reads no record, so the regular check can ask about every workspace.
+func (h *HTTPHandler) workspaceRecordStamp(id string) string {
+	if h.folderResolver == nil {
+		return ""
+	}
+	folder, err := h.folderResolver.GetFolderPath(id)
+	if err != nil {
+		return ""
+	}
+	info, err := os.Lstat(filepath.Join(folder, WorkspaceConfigFile))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
 }
 
 // liveDownloadLink says ref is, right now, a link the Mailroom would open.
@@ -312,21 +367,38 @@ func (s *downloadHelpService) refresh() { s.refreshLinks(true) }
 func (s *downloadHelpService) refreshLinks(full bool) {
 	full = full || !s.read
 	s.read = true
-	s.links = s.readLinks(full)
-	if len(s.links) == 0 {
-		s.mode, s.left = "", nil
+	links, closed, unread := s.readLinks(full)
+	s.links = links
+	if len(links) == 0 && unread == nil && len(closed) == 0 {
+		s.setMode("")
+		s.left = nil
 		s.end()
 		return
 	}
-	refs := linkRefs(s.links)
+	held := links
+	if len(links) == 0 {
+		held = closed
+	}
+	refs := linkRefs(held)
 	state, err := s.h.linkedMoves.downloadHelp(refs)
-	if err != nil {
-		// An unreadable choice is not a choice to watch.
-		s.mode, s.left = HelpOnRequest, nil
+	if err != nil || len(held) == 0 {
+		// A choice nobody can read now is not a choice to watch.
+		s.setMode(HelpOnRequest)
+		s.left = nil
 		s.end()
 		return
 	}
-	s.mode, s.left = cmp.Or(state.mode, startingHelp(s.links)), state.left
+	s.setMode(cmp.Or(state.mode, startingHelp(held)))
+	s.left = state.left
+	if len(links) == 0 {
+		s.end() // what was chosen still holds, with nothing to watch
+		return
+	}
+	if state.uneven {
+		// A workspace linked the folder since the choice. Not saved now, it is
+		// tried again at the next read.
+		_ = s.h.linkedMoves.shareDownloadHelp(refs)
+	}
 	path := s.links[0].ref.Path
 	rootID := directoryid.At(path)
 	if t := s.trigger; t != nil {
@@ -517,7 +589,8 @@ func (s *downloadHelpService) withFolder(t *downloadTrigger, use func(func(arriv
 }
 
 // openFiles is the notice as it is true now: every file still there and still
-// new to the Inbox. Callers hold mu.
+// new to the Inbox. A file that is not under its name is looked for once, so a
+// rename does not withdraw it. Callers hold mu.
 func (s *downloadHelpService) openFiles() []arrivedFile {
 	t := s.trigger
 	if t == nil || len(t.tracker.open) == 0 {
@@ -526,6 +599,15 @@ func (s *downloadHelpService) openFiles() []arrivedFile {
 	handled, err := s.h.linkedMoves.handledDownloads(t.links, t.rootID)
 	if err != nil {
 		return nil
+	}
+	missing := false
+	s.withFolder(t, func(look func(arrivedFile) (DirectoryEntry, bool)) {
+		missing = slices.ContainsFunc(t.tracker.open, func(file arrivedFile) bool { _, here := look(file); return !here })
+	})
+	if missing {
+		if listing, err := s.list(t.path); err == nil && listing.rootID == t.rootID {
+			t.tracker.refind(listing)
+		}
 	}
 	s.withFolder(t, func(look func(arrivedFile) (DirectoryEntry, bool)) {
 		t.tracker.close(func(file arrivedFile) bool {
@@ -550,9 +632,6 @@ func (s *downloadHelpService) choose(mode string) error {
 	// comes next is new on the next return.
 	if t := s.trigger; t != nil && t.mode == HelpOnReturn && !t.tracker.primed && s.look(t) != nil {
 		s.end()
-	}
-	if s.chosen != nil {
-		go s.chosen()
 	}
 	return nil
 }

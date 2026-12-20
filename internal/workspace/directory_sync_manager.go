@@ -59,6 +59,7 @@ type DirectorySyncManager struct {
 
 	mu                sync.RWMutex
 	watched           map[string]directoryWatchTarget
+	held              map[string]bool // workspaces with a folder the filter leaves out
 	workspaceAccessed map[string]time.Time
 
 	started bool
@@ -100,6 +101,7 @@ func NewDirectorySyncManager(store Store, eventBus *EventBus, config DirectorySy
 		ctx:               ctx,
 		cancel:            cancel,
 		watched:           make(map[string]directoryWatchTarget),
+		held:              make(map[string]bool),
 		workspaceAccessed: make(map[string]time.Time),
 	}, nil
 }
@@ -114,7 +116,7 @@ func (m *DirectorySyncManager) SetWatchFilter(allowed func(DirectoryReference) b
 }
 
 // Recheck applies the links and the filter as they are now to the workspaces
-// already watched.
+// already watched, and to those the filter kept out of it.
 func (m *DirectorySyncManager) Recheck() { m.syncWatchedDirectories() }
 
 // Start starts filesystem watching and periodic sync.
@@ -256,6 +258,11 @@ func (m *DirectorySyncManager) watchedWorkspaceIDs() []string {
 		seen[target.WorkspaceID] = struct{}{}
 		ids = append(ids, target.WorkspaceID)
 	}
+	for id := range m.held {
+		if _, ok := seen[id]; !ok {
+			ids = append(ids, id)
+		}
+	}
 	return ids
 }
 
@@ -292,8 +299,13 @@ func (m *DirectorySyncManager) watchWorkspace(workspaceID string, touchAccess bo
 	}
 
 	desired := make(map[string]directoryWatchTarget)
+	held := false
 	for _, dir := range ws.DirectoryReferences {
-		if dir.Purpose == "sample_library" || m.allowed != nil && !m.allowed(dir) {
+		if dir.Purpose == "sample_library" {
+			continue
+		}
+		if m.allowed != nil && !m.allowed(dir) {
+			held = true
 			continue
 		}
 		path := strings.TrimSpace(dir.Path)
@@ -320,6 +332,11 @@ func (m *DirectorySyncManager) watchWorkspace(workspaceID string, touchAccess bo
 	defer m.mu.Unlock()
 	if touchAccess {
 		m.workspaceAccessed[workspaceID] = time.Now()
+	}
+	if held {
+		m.held[workspaceID] = true
+	} else {
+		delete(m.held, workspaceID)
 	}
 
 	// Remove stale watchers for this workspace only.
@@ -392,6 +409,7 @@ func (m *DirectorySyncManager) unwatchWorkspaceLocked(workspaceID string) {
 		delete(m.watched, watchKey)
 	}
 	delete(m.workspaceAccessed, workspaceID)
+	delete(m.held, workspaceID)
 }
 
 func (m *DirectorySyncManager) evictLeastRecentlyUsedWorkspaceLocked(protectedWorkspaceID string) bool {

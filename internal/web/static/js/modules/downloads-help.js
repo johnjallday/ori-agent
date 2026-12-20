@@ -15,20 +15,21 @@ const SETTLING = 45000;
 
 /** How long until the next question, for a page that is visible. */
 export function askAgainIn(status, sinceReturn = Infinity) {
+  if (status?.starting) return 2000;
   if (!status?.available) return 60000;
   if (status.mode === ARRIVAL || status.notice || sinceReturn < SETTLING) return 5000;
   return 30000;
 }
 
 /**
- * Whether the page may list Downloads by itself. undefined: not known yet.
- * A status nobody could read allows nothing; where no workspace links the
- * person's own Downloads there is no choice to obey.
+ * Whether the page may list Downloads by itself. undefined: not known yet, also
+ * while Ori starts. A status nobody could read allows nothing. A choice holds
+ * while its folder cannot be reached; with no choice there is none to obey.
  */
 export function listsByItself(status) {
-  if (status === undefined) return undefined;
+  if (status === undefined || status?.starting) return undefined;
   if (!status) return false;
-  return !status.available || status.mode === ARRIVAL;
+  return (status.mode || ARRIVAL) === ARRIVAL;
 }
 
 /**
@@ -51,6 +52,11 @@ export function createDownloadsHelp(win = globalThis.window, doc = globalThis.do
   let cameBack = false;
   let memory = '';
   let channel = null;
+  // A page that was left asks nothing, so another tab may have chosen since.
+  // Its own answer is old until one asked for after that comes back.
+  let stale = false;
+  let leaves = 0;
+  let renewing = null;
   const now = () => Date.now();
 
   function publish(next) {
@@ -60,6 +66,7 @@ export function createDownloadsHelp(win = globalThis.window, doc = globalThis.do
   }
   async function request(path, body) {
     const run = ++asked;
+    const since = leaves;
     const response = await win.fetch(
       BASE + path,
       body
@@ -79,6 +86,7 @@ export function createDownloadsHelp(win = globalThis.window, doc = globalThis.do
     // A slower, older answer never replaces a newer one.
     if (run > answered) {
       answered = run;
+      if (since === leaves) stale = false;
       publish(answer);
     }
     return answer;
@@ -103,6 +111,19 @@ export function createDownloadsHelp(win = globalThis.window, doc = globalThis.do
     }
     schedule();
     return status;
+  }
+  // One question for everything on the page that woke up with it.
+  function renew() {
+    if (renewing) return renewing;
+    const run = refresh().finally(() => {
+      if (renewing === run) renewing = null;
+    });
+    return (renewing = run);
+  }
+  function wentAway() {
+    leaves++;
+    stale = true;
+    renewing = null;
   }
   async function act(path, body) {
     const answer = await request(path, body);
@@ -136,13 +157,23 @@ export function createDownloadsHelp(win = globalThis.window, doc = globalThis.do
     const since = away();
     away(0);
     if (since && now() - since > AWAY_GAP) cameBack = true;
-    void refresh();
+    void renew();
+  }
+  // Two tabs do not hear in order that one was left and the other opened. The
+  // one being looked at knows the person is here.
+  function stillHere(event) {
+    if (event.key === AWAY_KEY && event.newValue && !doc.hidden && doc.hasFocus()) away(0);
   }
 
   return {
     status: () => status,
     /** undefined until the first answer, then whether the page may list. */
     lists: () => listsByItself(status),
+    /** Whether a read nobody asked for may happen now, asking first if unsure. */
+    async mayList() {
+      if (stale) await renew();
+      return !stale && listsByItself(status) === true;
+    },
     refresh,
     subscribe(listener, { signal } = {}) {
       if (signal?.aborted) return () => {};
@@ -152,12 +183,12 @@ export function createDownloadsHelp(win = globalThis.window, doc = globalThis.do
       if (status !== undefined) listener(status);
       return stop;
     },
-    /** Leaves the files of the notice shown, or one file of it, in Downloads. */
-    leave(notice, file) {
+    /** Leaves the notice as it was shown, or just the files given by their keys. */
+    leave(notice, files) {
       if (!notice) return Promise.resolve(status);
       return act(
         '/leave',
-        file ? { notice: notice.id, file } : { notice: notice.id, through: notice.through }
+        files ? { notice: notice.id, files } : { notice: notice.id, through: notice.through }
       );
     },
     choose: mode => act('/mode', { mode }),
@@ -171,13 +202,19 @@ export function createDownloadsHelp(win = globalThis.window, doc = globalThis.do
         };
       }
       win.addEventListener('focus', back);
-      win.addEventListener('blur', () => win.setTimeout(left, 0));
+      win.addEventListener('storage', stillHere);
+      win.addEventListener('blur', () => {
+        wentAway();
+        win.setTimeout(left, 0);
+      });
       win.addEventListener('pagehide', () => {
         if (!away()) away(now());
       });
       doc.addEventListener('visibilitychange', () => {
-        if (doc.hidden) left();
-        else back();
+        if (doc.hidden) {
+          wentAway();
+          left();
+        } else back();
         schedule();
       });
       const since = away();

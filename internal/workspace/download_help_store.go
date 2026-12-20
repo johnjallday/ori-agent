@@ -43,6 +43,8 @@ func (d downloadHelp) matches(ref DirectoryReference) bool {
 type helpState struct {
 	mode string // "" until the person chose
 	left map[string]bool
+	// uneven: a link that joined since does not hold the shared answer yet.
+	uneven bool
 }
 
 func (s *LinkedMoveStore) downloadHelp(refs []DirectoryReference) (helpState, error) {
@@ -69,7 +71,20 @@ func (s *LinkedMoveStore) downloadHelp(refs []DirectoryReference) (helpState, er
 			state.left[id] = true
 		}
 	}
+	for _, ref := range refs {
+		help, ok := doc.Help[linkedMoveKey(ref.WorkspaceID, ref.ID)]
+		if !ok || !help.matches(ref) {
+			help = downloadHelp{}
+		}
+		state.uneven = state.uneven || help.Mode != state.mode || len(help.Left) != len(state.left)
+	}
 	return state, nil
+}
+
+// shareDownloadHelp gives every live link the answer they hold together, so a
+// later unlink of any one of them loses nothing.
+func (s *LinkedMoveStore) shareDownloadHelp(refs []DirectoryReference) error {
+	return s.editDownloadHelp(refs, func(*downloadHelp) {})
 }
 
 // editDownloadHelp changes what every live link of one Downloads remembers, in

@@ -35,6 +35,29 @@ test('the station separates loading and unreadable from zero and partial', () =>
   assert.match(mailroomStation(null, true).value, /workspace/);
   assert.match(mailroomStation(null, false).value, /Linked/);
 });
+test('a page that woke up lists Downloads only once the choice is confirmed', async () => {
+  let reads = 0;
+  let confirmed = false;
+  const store = downloadsAnswers(
+    'w',
+    async () => {
+      reads++;
+      return new Response(JSON.stringify({ entries: [] }));
+    },
+    null,
+    () => true, // what the page still remembers
+    async () => confirmed
+  );
+  const settle = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+  store.directories([{ id: 'a', downloads: true }]);
+  store.refreshDirectories();
+  await settle();
+  assert.equal(reads, 0);
+  confirmed = true;
+  store.refreshDirectories();
+  await settle();
+  assert.equal(reads, 1);
+});
 test('a page lists Downloads by itself only while new files are watched', async () => {
   let reads = 0;
   let may;

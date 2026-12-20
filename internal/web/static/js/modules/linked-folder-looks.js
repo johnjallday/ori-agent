@@ -234,7 +234,13 @@ export function watchLinkedLooks(
 ) {
   // Only "As new files arrive" lets the page read Downloads every 30 seconds,
   // on focus or when a look ends. Otherwise the count waits to be asked for.
-  const downloads = downloadsAnswers(workspaceID, fetchImpl, onDownloadsChange, help.lists);
+  const downloads = downloadsAnswers(
+    workspaceID,
+    fetchImpl,
+    onDownloadsChange,
+    help.lists,
+    help.mayList
+  );
   const stopHelp = help.subscribe(downloads.modeChanged);
   const arrivals = globalThis.window?.setInterval?.(downloads.refreshDirectories, 30000);
   globalThis.window?.addEventListener?.('focus', downloads.refreshDirectories);

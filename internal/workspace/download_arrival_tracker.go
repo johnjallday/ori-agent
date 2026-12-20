@@ -287,6 +287,26 @@ func (t *arrivalTracker) returned(id string) {
 	delete(t.pending, id)
 }
 
+// refind follows the files of the open notice to where a listing has them now:
+// renamed, or saved again in place by an app. It takes in nothing new.
+func (t *arrivalTracker) refind(listing downloadsListing) {
+	for i, file := range t.open {
+		at := slices.IndexFunc(listing.files, func(now DirectoryEntry) bool { return now.downloadID == file.downloadID })
+		if at < 0 {
+			at = slices.IndexFunc(listing.files, func(now DirectoryEntry) bool {
+				return now.Name == file.Name && !t.known[now.downloadID] && savedOver(file.downloadID, now.downloadID)
+			})
+		}
+		if at < 0 {
+			continue
+		}
+		now := listing.files[at]
+		t.open[i].DirectoryEntry = now
+		t.known[now.downloadID] = true
+		t.names[now.Name] = now.downloadID
+	}
+}
+
 // close takes files out of the open notice.
 func (t *arrivalTracker) close(which func(arrivedFile) bool) {
 	t.open = slices.DeleteFunc(t.open, which)

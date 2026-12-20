@@ -38,6 +38,16 @@ test('a card finds the very file again and says what became of it', () => {
   assert.match(say([kept]), /already reviewed/);
 });
 
+test('a partial listing never says that a file is gone', () => {
+  const asked = file('Invoice.pdf', 'a');
+  const found = findAgain(asked, [file('Other.pdf', 'b')], true);
+  assert.equal(found.row, asked); // its own actions check the file again
+  assert.match(sinceThen(found, 'Invoice.pdf'), /more files than Ori lists/);
+  // What a partial listing does show is still believed.
+  const kept = file('Invoice.pdf', 'a', { asks: false, ticket: undefined });
+  assert.equal(findAgain(asked, [kept], true).decided, true);
+});
+
 test('a fresh listing keeps only ticks for the exact versions that were ticked', () => {
   const ticked = [file('A', 'a'), file('B', 'b'), file('C', 'c')];
   const a = file('A', 'a', { moveSelection: 'renewed' });

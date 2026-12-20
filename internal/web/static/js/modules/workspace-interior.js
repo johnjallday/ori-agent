@@ -461,16 +461,17 @@ function mount(c, room) {
       (target && !target.disabled ? target : opener('refresh'))?.focus({ preventScroll: true });
     }
   }
-  const refresh = () => {
+  const refresh = async () => {
     // Ordinary Downloads already refreshes on focus through linkedLooks.
-    if (
+    const wanted = () =>
       current() &&
       !dir.downloads &&
-      (kind !== 'downloads' || downloadsHelp.lists()) &&
       !room.summary?.first &&
-      !document.querySelector('dialog[open]')
-    )
-      void update('refresh');
+      !document.querySelector('dialog[open]');
+    if (!wanted()) return;
+    // Another tab may have chosen since this one was last looked at.
+    if (kind === 'downloads' && (!(await downloadsHelp.mayList()) || !wanted())) return;
+    void update('refresh');
   };
   const channel =
     kind === 'documents' && typeof BroadcastChannel === 'function'

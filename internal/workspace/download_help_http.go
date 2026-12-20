@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 )
@@ -14,11 +15,14 @@ import (
 // when the notice is about one, never a path, and like the Mailroom's own
 // listing it is answered only to a page on this Mac.
 type downloadHelpStatus struct {
-	// Available is false when no workspace links this person's Downloads.
-	Available bool                 `json:"available"`
-	Mode      string               `json:"mode,omitempty"`
-	Links     []downloadHelpOnLink `json:"links,omitempty"` // the one that speaks first
-	Notice    *downloadNotice      `json:"notice,omitempty"`
+	// Available is false when no workspace links this person's Downloads, or no
+	// link can be used now. Mode is still named then, when one was chosen.
+	Available bool `json:"available"`
+	// Starting: Ori has only just started and cannot say yet.
+	Starting bool                 `json:"starting,omitempty"`
+	Mode     string               `json:"mode,omitempty"`
+	Links    []downloadHelpOnLink `json:"links,omitempty"` // the one that speaks first
+	Notice   *downloadNotice      `json:"notice,omitempty"`
 }
 
 type downloadHelpOnLink struct {
@@ -45,11 +49,11 @@ type downloadNotice struct {
 // status reads the current answer. Callers hold mu.
 func (s *downloadHelpService) status() downloadHelpStatus {
 	if !s.running {
-		return downloadHelpStatus{}
+		return downloadHelpStatus{Starting: s.h.helpsWithDownloads()}
 	}
 	s.verify()
 	if len(s.links) == 0 {
-		return downloadHelpStatus{}
+		return downloadHelpStatus{Mode: s.mode}
 	}
 	out := downloadHelpStatus{Available: true, Mode: s.mode}
 	for _, link := range s.links {
@@ -90,7 +94,7 @@ func (h *HTTPHandler) helpRequest(w http.ResponseWriter, r *http.Request, body a
 		return
 	}
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	d.DisallowUnknownFields()
 	if err != nil || kind != "application/json" || r.URL.RawQuery != "" || d.Decode(body) != nil || d.Decode(new(any)) != io.EOF {
 		orihttp.BadRequest(w, "Choose an action for Downloads.")
@@ -128,18 +132,18 @@ func (h *HTTPHandler) ChooseDownloadHelp(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// LeaveDownloads handles POST /api/downloads/help/leave: dismissing the notice,
-// Leave all in Downloads, or leaving the one file on the card.
+// LeaveDownloads handles POST /api/downloads/help/leave: dismissing the notice
+// as it was shown, or leaving exactly the files a listing showed, one or all.
 func (h *HTTPHandler) LeaveDownloads(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Notice  string `json:"notice"`
-		Through int    `json:"through,omitempty"`
-		File    string `json:"file,omitempty"`
+		Notice  string   `json:"notice"`
+		Through int      `json:"through,omitempty"`
+		Files   []string `json:"files,omitempty"`
 	}
 	h.helpRequest(w, r, &body, func(s *downloadHelpService) error {
 		return s.leave(body.Notice, func(file arrivedFile) bool {
-			if body.File != "" {
-				return h.arrivalKey(file.downloadID) == body.File
+			if len(body.Files) > 0 {
+				return slices.Contains(body.Files, h.arrivalKey(file.downloadID))
 			}
 			return file.seq <= body.Through
 		})

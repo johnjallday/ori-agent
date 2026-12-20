@@ -90,13 +90,29 @@ func TestReturnModeChecksOncePerReturn(t *testing.T) {
 	f.later()
 	f.comeBack(t)
 	f.notice(t, 2)
-	// The file leaves the notice with no listing to say so.
-	if err := os.Remove(filepath.Join(f.root, "While away.pdf")); err != nil {
-		t.Fatal(err)
-	}
-	f.notice(t, 1)
 	if got := f.lists.Load() - lists; got != 2 {
 		t.Fatalf("two returns listed Downloads %d times", got)
+	}
+	// A file that is not under its name is looked for once, and nothing else
+	// found on the way is taken in.
+	f.add(t, "Not checked yet.pdf")
+	if err := os.Rename(filepath.Join(f.root, "While away.pdf"), filepath.Join(f.root, "Renamed.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	f.notice(t, 2)
+	if asks, arrivals := f.asks(t); !asks["Renamed.pdf"] || arrivals["Renamed.pdf"] == "" {
+		t.Fatalf("a renamed file left the notice: %v", arrivals)
+	}
+	if err := os.Remove(filepath.Join(f.root, "Renamed.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	if one := f.notice(t, 1); one.Name != "Growing.zip" {
+		t.Fatalf("after one file is gone: %+v", one)
+	}
+	time.Sleep(3 * testSettle)
+	f.notice(t, 1)
+	if got := f.lists.Load() - lists; got != 4 {
+		t.Fatalf("two returns, a rename and a removal listed Downloads %d times", got)
 	}
 }
 
@@ -158,8 +174,95 @@ func TestManualModeListsNothingUntilAsked(t *testing.T) {
 		t.Fatal("opening Downloads does not show the file")
 	}
 	f.choose(t, HelpOnArrival)
+	f.watched(t, manager, "after choosing arrivals again")
 	f.quiet(t, "what arrived in manual mode")
 	f.add(t, "Asked.pdf")
+	f.notice(t, 1)
+	// A page that opens while Ori still starts waits for the choice too.
+	f.h.StopDownloadHelp()
+	if result, err := manager.WatchWorkspace(f.id); err != nil || result.Watched != 0 {
+		t.Fatalf("watched Downloads before the choice was read: %+v %v", result, err)
+	}
+	if status := f.status(t); status.Available || !status.Starting {
+		t.Fatalf("before the choice was read: %+v", status)
+	}
+	f.restart(t)
+	f.watched(t, manager, "once the choice was read")
+}
+
+func (f *helpFixture) watched(t *testing.T, manager *DirectorySyncManager, when string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !manager.watcher.IsWatching(f.id + "::project") {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: the workspace page does not watch its folder", when)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// The choice outlives the folder: a page must not take "unavailable" for leave
+// to list, and must not list while the choice cannot be read.
+func TestTheChoiceHoldsWhileDownloadsCannotBeReached(t *testing.T) {
+	f := newHelpFixture(t)
+	f.choose(t, HelpOnRequest)
+	s := f.h.downloadHelp
+	own := func(own bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		f.h.SetOwnDownloads(func(path string) bool { return own && path == f.root })
+	}
+	own(false) // as on a Mac where the folder is away for a moment
+	if status := f.status(t); status.Available || status.Mode != HelpOnRequest {
+		t.Fatalf("while the folder is away: %+v", status)
+	}
+	own(true)
+	f.recheck()
+	if status := f.status(t); !status.Available || status.Mode != HelpOnRequest {
+		t.Fatalf("once it is back: %+v", status)
+	}
+	// Chosen or not, a record that cannot be read allows nothing. One that went
+	// to the Trash with its workspace leaves no choice behind.
+	f.choose(t, HelpOnArrival)
+	s.mu.Lock()
+	f.h.folderWorkspaceResolver = unreadableRecords{}
+	s.mu.Unlock()
+	f.recheck()
+	if status := f.status(t); status.Available || status.Mode != HelpOnRequest {
+		t.Fatalf("with an unreadable record: %+v", status)
+	}
+	f.update(t, f.id, func(ws *Workspace) error { ws.Status = StatusTrashed; return nil })
+	f.recheck()
+	if status := f.status(t); status.Available || status.Mode != "" {
+		t.Fatalf("with the workspace in the Trash: %+v", status)
+	}
+}
+
+type unreadableRecords struct{}
+
+func (unreadableRecords) GetFolderWorkspace(string) (*Workspace, error) {
+	return nil, ErrSourceUnreadable
+}
+
+// Some ways of linking a folder announce nothing.
+func TestAFolderLinkedWithoutAnEventIsFound(t *testing.T) {
+	f := newHelpFixture(t)
+	f.update(t, f.id, func(ws *Workspace) error { return ws.DeleteDirectoryReference("project") })
+	if err := f.store.Save(newTestWorkspace("second", "Second desk")); err != nil {
+		t.Fatal(err)
+	}
+	f.recheck()
+	if f.status(t).Available {
+		t.Fatal("nothing is linked")
+	}
+	f.update(t, "second", func(ws *Workspace) error {
+		return ws.AddDirectoryReference(DirectoryReference{ID: "quiet", Name: "Downloads", Path: f.root})
+	})
+	f.recheck() // the regular check, with no event
+	if status := f.status(t); !status.Available || status.Links[0].DirectoryID != "quiet" {
+		t.Fatalf("the regular check missed a new link: %+v", status)
+	}
+	f.add(t, "New here.pdf")
 	f.notice(t, 1)
 }
 
@@ -331,12 +434,52 @@ func TestSeveralWorkspacesShareOneNotice(t *testing.T) {
 		t.Fatalf("the anchored workspace speaks: %+v", status)
 	}
 	f.choose(t, HelpOnRequest)
-	// Losing the first workspace loses neither the choice nor what was left.
+	f.unlinkFirst(t)
+	if status := f.status(t); status.Mode != HelpOnRequest || len(status.Links) != 1 {
+		t.Fatalf("after one unlinked: %+v", status)
+	}
+}
+
+func (f *helpFixture) unlinkFirst(t *testing.T) {
+	t.Helper()
 	f.update(t, f.id, func(ws *Workspace) error { return ws.DeleteDirectoryReference("project") })
 	if err := f.h.linkedMoves.Forget(f.id, "project"); err != nil {
 		t.Fatal(err)
 	}
-	if status := f.status(t); status.Mode != HelpOnRequest || len(status.Links) != 1 {
-		t.Fatalf("after one unlinked: %+v", status)
+}
+
+// Losing the workspace that chose loses neither the choice nor what was left,
+// for one that linked the folder only afterwards.
+func TestAWorkspaceThatLinksLaterKeepsTheSharedChoice(t *testing.T) {
+	f := newHelpFixture(t)
+	f.choose(t, HelpOnReturn)
+	f.add(t, "Left.pdf")
+	f.later()
+	f.comeBack(t)
+	f.leave(t, f.notice(t, 1))
+	if err := f.store.Save(newTestWorkspace("second", "Second desk")); err != nil {
+		t.Fatal(err)
 	}
+	f.update(t, "second", func(ws *Workspace) error {
+		return ws.AddDirectoryReference(DirectoryReference{ID: "also", Name: "Downloads", Path: f.root})
+	})
+	f.recheck()
+	f.unlinkFirst(t)
+	status := f.status(t)
+	if status.Mode != HelpOnReturn || len(status.Links) != 1 || status.Links[0].WorkspaceID != "second" {
+		t.Fatalf("the choice went with the workspace that made it: %+v", status)
+	}
+	// The left file is away while the new trigger takes its backlog.
+	inside, away := filepath.Join(f.root, "Left.pdf"), filepath.Join(filepath.Dir(f.root), "Left.pdf")
+	if err := os.Rename(inside, away); err != nil {
+		t.Fatal(err)
+	}
+	f.later()
+	f.comeBack(t)
+	if err := os.Rename(away, inside); err != nil {
+		t.Fatal(err)
+	}
+	f.later()
+	f.comeBack(t)
+	f.quiet(t, "a file left before")
 }

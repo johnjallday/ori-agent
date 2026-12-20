@@ -126,6 +126,28 @@ test('an anchored Downloads raises one notice for the files that finished', asyn
     await expect(notice).toContainText('statement 2026-12-19.pdf', { timeout: SETTLED });
     await page.screenshot({ path: join(evidence, '1-notice-one-file.png') });
   });
+
+  await test.step('a rename keeps it, and leaving all leaves every file shown', async () => {
+    const renamed = 'Statement.pdf';
+    renameSync(
+      join(
+        src,
+        'A very long file name that a bank or an airline likes to give its statement 2026-12-19.pdf'
+      ),
+      join(src, renamed)
+    );
+    await expect(notice).toContainText(renamed, { timeout: 15000 });
+    add('Second.pdf');
+    await expect(notice).toContainText('2 new downloads', { timeout: SETTLED });
+    await notice.getByRole('button', { name: /2 new downloads/ }).click();
+    const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+    await expect(room.locator('.dm-pick')).toHaveCount(2);
+    await room.getByRole('button', { name: 'Leave all in Downloads' }).click();
+    await expect(room).toBeHidden();
+    await expect(notice).toBeHidden();
+    expect((await help()).notice).toBeUndefined();
+    for (const name of [renamed, 'Second.pdf']) expect(existsSync(join(src, name))).toBe(true);
+  });
   expect(asked.filter(url => !url.endsWith('/download-batch'))).toEqual([]);
 });
 

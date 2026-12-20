@@ -11,19 +11,23 @@ const edited = (a, b) => a.meta.size !== b.meta.size || a.meta.modified !== b.me
 /**
  * The file again in a newer listing: `row` is what to show now, or undefined
  * when it left Downloads or was decided elsewhere. The flags say what changed.
+ * A partial listing cannot say that a file is gone. Its row stays as it was:
+ * every action on it checks the file itself.
  */
-export function findAgain(asked, rows) {
+export function findAgain(asked, rows, partial = false) {
   const id = identity(asked);
   const same = id ? rows.find(row => identity(row) === id) : undefined;
   const here = rows.find(row => row.meta?.path === asked.meta.path);
   if (same) return { row: same, renamed: same !== here, changed: edited(same, asked) };
-  if (!here) return {};
+  if (!here) return partial ? { row: asked, unlisted: true } : {};
   if (!here.meta.asks) return { decided: true };
   return id ? { row: here, replaced: true } : { row: here, changed: edited(here, asked) };
 }
 
 /** One sentence for what changed, or '' for the very file that was chosen. */
-export function sinceThen({ row, renamed, changed, replaced, decided }, name) {
+export function sinceThen({ row, renamed, changed, replaced, decided, unlisted }, name) {
+  if (unlisted)
+    return 'Downloads holds more files than Ori lists, and this one was not listed again.';
   if (decided) return `“${name}” was already reviewed.`;
   if (!row) return `“${name}” is no longer in Downloads. It may have been moved.`;
   if (replaced) return 'Another file took this name. This is the new one.';

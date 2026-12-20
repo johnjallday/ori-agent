@@ -46,6 +46,7 @@ func (f *helpFixture) restart(t *testing.T) {
 	f.h.StopDownloadHelp()
 	f.h.linkedMoves = NewLinkedMoveStore(filepath.Dir(f.h.linkedMoves.path))
 	s := newDownloadHelpService(f.h)
+	s.chosen = f.h.downloadHelp.chosen
 	s.settle, s.delay, s.every = testSettle, 10*time.Millisecond, time.Hour
 	s.list = func(path string) (downloadsListing, error) {
 		f.lists.Add(1)
@@ -115,11 +116,13 @@ func (f *helpFixture) quiet(t *testing.T, when string) {
 	}
 }
 
-func (f *helpFixture) leave(t *testing.T, notice *downloadNotice, file string) downloadHelpStatus {
+// leave dismisses the notice as it was shown, or leaves only the files named by
+// their keys.
+func (f *helpFixture) leave(t *testing.T, notice *downloadNotice, files ...string) downloadHelpStatus {
 	t.Helper()
 	body := map[string]any{"notice": notice.ID, "through": notice.Through}
-	if file != "" {
-		body = map[string]any{"notice": notice.ID, "file": file}
+	if len(files) > 0 {
+		body = map[string]any{"notice": notice.ID, "files": files}
 	}
 	out, status := f.call(t, f.h.LeaveDownloads, body)
 	if out.Code != http.StatusOK {
@@ -187,10 +190,10 @@ func TestDownloadHelpAnnouncesFinishedFilesOnce(t *testing.T) {
 	shown := f.status(t).Notice
 	f.add(t, "Third.pdf")
 	f.notice(t, 2)
-	if after := f.leave(t, shown, ""); after.Notice == nil || after.Notice.Name != "Third.pdf" {
+	if after := f.leave(t, shown); after.Notice == nil || after.Notice.Name != "Third.pdf" {
 		t.Fatalf("dismissed a file nobody was shown: %+v", after.Notice)
 	}
-	f.leave(t, f.status(t).Notice, "")
+	f.leave(t, f.status(t).Notice)
 	f.quiet(t, "dismissed")
 	after, arrivals := f.asks(t)
 	if !after["Invoice 1042.pdf"] || !after["Third.pdf"] || len(arrivals) != 0 {
@@ -244,8 +247,34 @@ func TestLeavingOneFileKeepsTheNoticeForTheRest(t *testing.T) {
 	if asks, arrivals := f.asks(t); !asks["Plan.pdf"] || arrivals["Plan.pdf"] != "" || arrivals["Readme.pdf"] == "" {
 		t.Fatalf("the Inbox after leaving one: %v %v", asks, arrivals)
 	}
-	if last := f.leave(t, notice, arrivals["Readme.pdf"]); last.Notice != nil {
-		t.Fatalf("the last file kept the notice: %+v", last.Notice)
+	// "Leave all" leaves every file its listing showed, and only those: not one
+	// that joined since, and not fewer than the page last counted.
+	f.add(t, "Joined.pdf")
+	f.notice(t, 2)
+	_, arrivals = f.asks(t)
+	f.add(t, "Unseen.pdf")
+	f.notice(t, 3)
+	rest := f.leave(t, notice, arrivals["Readme.pdf"], arrivals["Joined.pdf"])
+	if rest.Notice == nil || rest.Notice.Name != "Unseen.pdf" {
+		t.Fatalf("after leaving all that was shown: %+v", rest.Notice)
+	}
+}
+
+// A renamed file is the same download, whoever looks first.
+func TestARenamedFileStaysInTheNotice(t *testing.T) {
+	f := newHelpFixture(t)
+	f.add(t, "Scan.pdf")
+	f.notice(t, 1)
+	if err := os.Rename(filepath.Join(f.root, "Scan.pdf"), filepath.Join(f.root, "Lease.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	// The page asks before the folder's own event has been read.
+	if one := f.status(t).Notice; one == nil || one.Name != "Lease.pdf" {
+		t.Fatalf("right after the rename: %+v", one)
+	}
+	time.Sleep(4 * testSettle)
+	if one := f.status(t).Notice; one == nil || one.Count != 1 || one.Name != "Lease.pdf" {
+		t.Fatalf("later: %+v", one)
 	}
 }
 
@@ -253,7 +282,7 @@ func TestLeavingOneFileKeepsTheNoticeForTheRest(t *testing.T) {
 func TestALeftDownloadStaysLeftWhenItComesBack(t *testing.T) {
 	f := newHelpFixture(t)
 	f.add(t, "Away.pdf")
-	f.leave(t, f.notice(t, 1), "")
+	f.leave(t, f.notice(t, 1))
 	away := filepath.Join(filepath.Dir(f.root), "Away.pdf")
 	if err := os.Rename(filepath.Join(f.root, "Away.pdf"), away); err != nil {
 		t.Fatal(err)
@@ -326,7 +355,7 @@ func TestDownloadHelpFindsAFileBeyondTheInboxPage(t *testing.T) {
 			t.Fatalf("the Inbox cannot show %s", name)
 		}
 	}
-	f.leave(t, notice, "")
+	f.leave(t, notice)
 	if asks, _ := f.asks(t); len(asks) != count {
 		t.Fatalf("leaving them changed the Inbox from %d to %d", count, len(asks))
 	}
@@ -360,7 +389,7 @@ func TestDownloadHelpIsLocalAndObeysReset(t *testing.T) {
 	if out, _ := f.call(t, f.h.ChooseDownloadHelp, map[string]string{"mode": "browser"}); out.Code != http.StatusBadRequest {
 		t.Fatalf("an unknown mode: %d", out.Code)
 	}
-	f.leave(t, notice, "")
+	f.leave(t, notice)
 	if err := f.h.linkedMoves.ResetDownloadHelp(); err != nil {
 		t.Fatal(err)
 	}

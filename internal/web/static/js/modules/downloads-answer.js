@@ -42,14 +42,24 @@ export const UNREAD = Object.freeze({ unread: true });
 // A report open always reads again. Out-of-order completions use the newer
 // answer; removing a link (or leaving the workspace) drops in-flight reads.
 // mayList says whether reads nobody asked for may happen: undefined is not
-// known yet, and waits.
-export function downloadsAnswers(workspaceId, fetchImpl, changed, mayList = () => true) {
+// known yet, and waits. confirm asks again first where that answer may be old.
+export function downloadsAnswers(
+  workspaceId,
+  fetchImpl,
+  changed,
+  mayList = () => true,
+  confirm = null
+) {
   const links = new Map();
   let references = [];
   let reports = [];
   let allowed = mayList();
+  const unasked = read => {
+    if (!confirm) return read();
+    void confirm().then(may => may && allowed && read());
+  };
   function begin(link) {
-    if (allowed) return void refresh(link);
+    if (allowed) return unasked(() => void refresh(link));
     if (allowed === undefined) return;
     const slot = links.get(link);
     slot.request = null;
@@ -108,9 +118,11 @@ export function downloadsAnswers(workspaceId, fetchImpl, changed, mayList = () =
       sync();
     },
     refreshDirectories() {
-      if (!allowed) return;
-      for (const link of references)
-        if (!globalThis.document?.hidden && links.has(link)) void refresh(link);
+      if (!allowed || globalThis.document?.hidden) return;
+      unasked(() => {
+        for (const link of references)
+          if (!globalThis.document?.hidden && links.has(link)) void refresh(link);
+      });
     },
     /** The person chose when Ori lists Downloads: start over from there. */
     modeChanged() {

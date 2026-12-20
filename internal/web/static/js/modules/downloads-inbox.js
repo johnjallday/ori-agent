@@ -129,7 +129,6 @@ export function openInbox({
   // Who leads this workspace: null is nobody, undefined not known yet.
   let lead;
   let staffed = null; // redraws what the open view says or offers about the lead
-  let shownNotice; // the notice as it stood when the shown listing was asked for
   const place = anchored ? 'Downloads workspace' : 'Linked Downloads';
   const unavailable =
     'Downloads unavailable. Check access on your Mac or relink the folder in Files.';
@@ -147,7 +146,7 @@ export function openInbox({
     // A file with a ticket has been dealt with. It stays new in the Inbox.
     ticketed(row) {
       if (!row.meta.arrival) return;
-      void downloadsHelp.leave(downloadsHelp.status()?.notice, row.meta.arrival).catch(() => {});
+      void downloadsHelp.leave(downloadsHelp.status()?.notice, [row.meta.arrival]).catch(() => {});
       delete row.meta.arrival;
     }
   });
@@ -263,7 +262,6 @@ export function openInbox({
     const { current, status, panel, footer } = view('Inbox', room);
     footer.replaceChildren();
     status.textContent = 'Checking Downloads…';
-    const notice = downloadsHelp.status()?.notice;
     try {
       const [listing, destinations, learnedNow] = await Promise.all([
         refresh(),
@@ -276,7 +274,6 @@ export function openInbox({
       state = { selected: new Set(), expanded: new Set() };
       returnTo = null;
       places = (destinations?.places || []).filter(place => !place.read_only);
-      shownNotice = notice;
       const missing = destinations ? '' : 'Linked destinations are unavailable.';
       // Straight from the notice, once: its one file, or a choice of several.
       if (arrivals) {
@@ -389,7 +386,10 @@ export function openInbox({
         busy(true);
         try {
           // Only the files this listing showed. A later one keeps its notice.
-          await downloadsHelp.leave(shownNotice);
+          await downloadsHelp.leave(
+            downloadsHelp.status()?.notice,
+            rows.map(row => row.meta.arrival)
+          );
           if (current()) room();
         } catch (error) {
           if (current()) status.textContent = notSaved(error);
@@ -416,7 +416,6 @@ export function openInbox({
     let note = '';
     if (!listed) {
       status.textContent = 'Checking the file…';
-      const notice = downloadsHelp.status()?.notice;
       const next = await refresh().catch(() => null);
       if (!current()) return;
       if (!next) {
@@ -426,9 +425,8 @@ export function openInbox({
         return;
       }
       page = next;
-      shownNotice = notice;
       state.selected = renewSelection(state.selected, page.rows);
-      const found = findAgain(asked, page.rows);
+      const found = findAgain(asked, page.rows, page.partial);
       note = sinceThen(found, asked.label);
       if (!found.row) {
         status.textContent = note;
@@ -437,7 +435,7 @@ export function openInbox({
       }
       row = found.row;
       rows = rows
-        .map(other => (other === asked ? row : findAgain(other, page.rows).row))
+        .map(other => (other === asked ? row : findAgain(other, page.rows, page.partial).row))
         .filter(Boolean);
       index = rows.indexOf(row);
       heading.textContent = row.label;
@@ -511,7 +509,7 @@ export function openInbox({
       button('Leave in Downloads', async () => {
         busy(true);
         try {
-          await downloadsHelp.leave(downloadsHelp.status()?.notice, row.meta.arrival);
+          await downloadsHelp.leave(downloadsHelp.status()?.notice, [row.meta.arrival]);
           if (!current()) return;
           delete row.meta.arrival;
           // Back to where it was opened: the Inbox, or what is left of the notice.

@@ -31,15 +31,18 @@ function browser(answer) {
       }
     };
     const help = createDownloadsHelp(win, doc);
-    const fire = name => (on[name] || []).forEach(fn => fn());
+    const fire = (name, event) => (on[name] || []).forEach(fn => fn(event));
     return {
       help,
+      // The browser tells the other tabs of a change one tab made.
+      hear: newValue => fire('storage', { key: 'ori.downloads.away', newValue }),
       start: () => help.start(),
       leave() {
         doc.focused = false;
         fire('blur');
       },
       back() {
+        doc.hidden = false;
         doc.focused = true;
         fire('focus');
       }
@@ -66,6 +69,11 @@ test('only arrival mode lets a page list Downloads by itself', () => {
   assert.equal(listsByItself({ available: true, mode: 'return' }), false);
   assert.equal(listsByItself({ available: true, mode: 'manual' }), false);
   assert.equal(listsByItself({ available: false }), true);
+  // The choice holds while the folder is away, and waits while Ori starts.
+  assert.equal(listsByItself({ available: false, mode: 'manual' }), false);
+  assert.equal(listsByItself({ available: false, mode: 'arrival' }), true);
+  assert.equal(listsByItself({ available: false, starting: true }), undefined);
+  assert.equal(askAgainIn({ available: false, starting: true }), 2000);
 });
 
 test('opening Ori is a return; moving around inside it is not', () => {
@@ -148,11 +156,61 @@ test('leaving names the notice that was shown, so a later file is not swept away
   const { tab, requests } = browser(says({ available: true, mode: 'arrival' }));
   const { help } = tab();
   await help.leave({ id: 'n', through: 4, count: 2 });
-  await help.leave({ id: 'n', through: 4 }, 'key');
+  // From a listing: exactly the files it showed, whatever the count said.
+  await help.leave({ id: 'n', through: 4 }, ['a', 'b']);
   assert.deepEqual(requests, [
     '/leave {"notice":"n","through":4}',
-    '/leave {"notice":"n","file":"key"}'
+    '/leave {"notice":"n","files":["a","b"]}'
   ]);
+});
+
+test('a tab asks again before it lists, when another tab may have chosen meanwhile', async () => {
+  let mode = 'arrival';
+  let down = false;
+  const { tab, requests } = browser(async () => {
+    if (down) throw new TypeError('offline');
+    return new Response(JSON.stringify({ available: true, mode }));
+  });
+  const a = tab();
+  a.start();
+  await settle();
+  assert.equal(await a.help.mayList(), true);
+  assert.equal(count(requests, 'read'), 1); // fresh enough: nothing more to ask
+  a.leave();
+  mode = 'manual'; // chosen in another tab while this one was not looked at
+  a.back();
+  // What else woke up with the page shares its one question.
+  const answers = await Promise.all([a.help.mayList(), a.help.mayList()]);
+  assert.deepEqual(answers, [false, false]);
+  assert.equal(count(requests, 'read'), 2);
+  // With no answer, the old one is no permission either.
+  mode = 'arrival';
+  await a.help.refresh();
+  assert.equal(await a.help.mayList(), true);
+  a.leave();
+  down = true;
+  a.back();
+  assert.equal(await a.help.mayList(), false);
+});
+
+test('a tab left behind cannot claim the person went away', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { tab, requests, storage } = browser(says({ available: true, mode: 'return' }));
+  const inOri = { referrer: 'http://localhost:8765/' };
+  const a = tab(inOri);
+  const b = tab({ ...inOri, hidden: true });
+  a.start();
+  b.start();
+  await settle();
+  // The new tab is heard first, and only then the one that was left.
+  b.back();
+  a.leave();
+  b.hear(storage.get('ori.downloads.away'));
+  t.mock.timers.setTime(1_060_000);
+  b.leave();
+  a.back();
+  await settle();
+  assert.equal(count(requests, '/return'), 0);
 });
 
 test('one file is named and several are counted', () => {
