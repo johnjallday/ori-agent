@@ -1564,6 +1564,17 @@
   outline: 2px solid rgb(var(--ws-district-accent, 70, 211, 154));
   outline-offset: 2px;
 }
+/* A quiet Base's lot (music-base-active-songs): the active songs together,
+   then "Add song" as the plain second choice, both inside the lot. */
+.ws-map-scoped-setup + .ws-map-scoped-setup {
+  margin-top: 6px;
+}
+.ws-map-scoped-setup.is-secondary {
+  min-height: 36px;
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+}
 .ws-map-scoped-empty.is-lot {
   flex-direction: column;
 }

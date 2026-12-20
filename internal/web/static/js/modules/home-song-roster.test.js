@@ -256,6 +256,15 @@ test('tile facts use each Home’s own words, leaving out the track count and th
   });
 });
 
+test('a quiet Base’s empty song list says where songs go, not a badge', () => {
+  const empty = rosterView([], { quiet: { one: 'song', many: 'songs' }, sheet: { href: '/x' } });
+  assert.equal(empty.empty.action.label, 'Add songs to the Map.');
+  assert.equal(
+    rosterView([], {}).empty.action.label,
+    'Put projects on the map from the map’s library badge.'
+  );
+});
+
 test('a song on hold keeps its tile, which says so (music-base-active-songs)', () => {
   const rosters = {
     music: [

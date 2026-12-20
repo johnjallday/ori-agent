@@ -245,6 +245,34 @@ export function writePlan(patches) {
   };
 }
 
+/**
+ * detailChanges words a song's edits for the review, one short line each:
+ * "Stage: Recording", "Priority: 5", "Next action: Compare takes", or the
+ * cleared value as "None". Status is the review's own line. Pure.
+ */
+export function detailChanges(patch, stages = []) {
+  const lines = [];
+  if (!patch) return lines;
+  if ('stage' in patch)
+    lines.push(`Stage: ${stages.find(s => s.id === patch.stage)?.label || patch.stage || 'None'}`);
+  if ('priority' in patch) lines.push(`Priority: ${patch.priority}`);
+  if (patch.clear_priority) lines.push('Priority: None');
+  if ('next_action' in patch) lines.push(`Next action: ${patch.next_action || 'None'}`);
+  return lines;
+}
+
+/**
+ * failureWords is why one write was not confirmed, in a person's words: a
+ * reply that never came back is said so (Try again reads first), never a
+ * browser's "Failed to fetch". Pure.
+ */
+export function failureWords(message) {
+  const text = String(message || '').trim();
+  if (!text || /failed to fetch|networkerror|load failed|network request failed/i.test(text))
+    return 'no reply came back, so it may have been saved';
+  return text;
+}
+
 /** The review's opening sentence. */
 export function reviewSummary(changes, create, words) {
   const active = count(changes.selected);

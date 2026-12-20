@@ -361,6 +361,10 @@ export function bindExperience(c, root) {
           const current = () => eligible(c) && c.workspaceId() === workspaceId && c.active;
           const done = async message => {
             if (!current()) return;
+            // Choosing songs can add workspaces and change what tiles say:
+            // the members, the Map's state and tile facts are read again, as
+            // after the Map's own review (no camera move: no ids).
+            if (offer.action === 'choose_active') await c.landSetUpProjects?.([]);
             await refreshExperience(c);
             if (!current()) return;
             const status = c.container.querySelector('.home-experience-status');

@@ -240,6 +240,19 @@ export function membersEmptyHTML(library) {
 }
 
 /**
+ * For a Base whose Overview asks which songs the owner works on, its own
+ * nouns ({ one, many }, lower case), so its set-up button and song list speak
+ * of songs and the Map; null for any other Home. Pure.
+ */
+export function quietLibrary(summary) {
+  if (summary?.overview !== true) return null;
+  const words = summary.words && typeof summary.words === 'object' ? summary.words : {};
+  const one = String(words.noun || '').trim() || 'Song';
+  const many = String(words.noun_plural || '').trim() || one + 's';
+  return { one: one.toLowerCase(), many: many.toLowerCase() };
+}
+
+/**
  * The { shelf, toSetUp } a library summary implies, or null. A Base whose
  * Overview asks which songs the owner works on counts none
  * (music-base-active-songs). Pure.
@@ -272,6 +285,7 @@ export class WorkspaceMembersPanel {
     this.taskFilters = { status: 'default', member: 'all', dateRange: 'any' };
     this.colorPopoverOpen = false;
     this.library = null; // { shelf, toSetUp } for a managed Home with projects waiting
+    this.libraryQuiet = null; // { one, many } for a Base whose Overview asks (quietLibrary)
     this.songRosterRows = null; // connected songs of a managed Home, server order
     this.songRosterWords = null; // the roster response's words (neutral when absent)
     this.songRosterExpanded = false;
@@ -287,7 +301,9 @@ export class WorkspaceMembersPanel {
         { headers: { Accept: 'application/json' }, cache: 'no-store', signal }
       );
       if (!res.ok) return null;
-      return libraryEmptyStateFromSummary(await res.json());
+      const summary = await res.json();
+      this.libraryQuiet = quietLibrary(summary);
+      return libraryEmptyStateFromSummary(summary);
     } catch (_) {
       return null;
     }
@@ -345,7 +361,8 @@ export class WorkspaceMembersPanel {
       rosterView(this.songRosterRows, {
         expanded: this.songRosterExpanded,
         sheet,
-        words: this.songRosterWords
+        words: this.songRosterWords,
+        quiet: this.libraryQuiet
       }),
       {
         onShowAll: event => {
@@ -492,9 +509,11 @@ export class WorkspaceMembersPanel {
         this.group = null;
         return;
       }
-      const library = directMembers(this.group).length ? null : await this.loadLibrary(signal);
+      // Read for a Home with members too: whether its Overview asks decides
+      // how its set-up button and song list speak (music-base-active-songs).
+      const library = await this.loadLibrary(signal);
       if (!isCurrent()) return;
-      this.library = library;
+      this.library = directMembers(this.group).length ? null : library;
       this.renderMembers();
       if (hasMusicFolderContext(this.tree, this.workspaceId)) {
         this.sourceFoldersRead = this.loadSourceFolders(signal, isCurrent);
@@ -540,6 +559,10 @@ export class WorkspaceMembersPanel {
   applyHeaderIdentity() {
     if (this.els.setupBtn) {
       this.els.setupBtn.hidden = this.group?.group_template?.kind !== 'managed_home';
+      // The same sheet; on a quiet Base it adds songs to the Map.
+      const quiet = this.libraryQuiet;
+      this.els.setupBtn.textContent = quiet ? `Add ${quiet.one}…` : 'Set up projects…';
+      if (quiet) this.els.setupBtn.title = `Add ${quiet.many} to the Map`;
     }
     if (!this.group) return;
     const members = directMembers(this.group);

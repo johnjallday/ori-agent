@@ -193,6 +193,28 @@ test('progressLine keeps the connection and the assistant apart', () => {
     progressLine({ status: 'failed', stage: 'connection', message: 'it changed' }),
     'Failed: it changed'
   );
+  // A lost reply is not a refusal: the assistant may have been added.
+  assert.equal(
+    progressLine({ status: 'failed', stage: 'staffing', message: 'Failed to fetch' }),
+    'On the map · assistant not confirmed: no reply came back, so it may have been added'
+  );
+  assert.match(
+    summarizeRun(
+      {
+        done: [],
+        failed: {
+          name: 'Album-2',
+          stage: 'staffing',
+          workspaceId: 'w',
+          message: 'Failed to fetch'
+        },
+        remaining: []
+      },
+      null,
+      { roleLabel: 'REAPER Assistant' }
+    ),
+    /Album-2 is on the map, but whether its REAPER Assistant was added is not confirmed: no reply came back\./
+  );
 });
 
 test('a connected row offers the assistant only when the Home can fill it, never ticked by default', () => {

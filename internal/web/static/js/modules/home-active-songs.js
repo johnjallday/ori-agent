@@ -11,7 +11,9 @@
 // and Try again reads the songs first, then sends only what is unfinished.
 import {
   createOption,
+  detailChanges,
   draftChanges,
+  failureWords,
   onMap,
   outcomeMessage,
   pickerOrder,
@@ -517,7 +519,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
       const actions = [];
       if (patch?.status === 'active') actions.push('Make active');
       if (patch?.status === 'on_hold') actions.push('Put on hold');
-      if (patch && Object.keys(patch).some(k => k !== 'status')) actions.push('Update details');
+      actions.push(...detailChanges(patch, stages));
       if (creating.has(id)) actions.push('Create workspace');
       else if (keeping.has(id) && patch?.status) actions.push('Keep workspace');
       box.append(reviewRow(row, actions));
@@ -651,11 +653,11 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
       if (waiting) add(`${item.name}: not set up yet.`);
       else if (item.stage === 'staffing')
         add(
-          `${item.name}: its workspace is on the Map, but the assistant did not join (${item.message}).`
+          `${item.name}: its workspace is on the Map, but the assistant is not confirmed (${failureWords(item.message)}).`
         );
-      else add(`${item.name}: no workspace yet (${item.message}).`);
+      else add(`${item.name}: no workspace confirmed yet (${failureWords(item.message)}).`);
     }
-    if (outcome.error) add(outcome.error);
+    if (outcome.error) add(`Not confirmed: ${failureWords(outcome.error)}.`);
     result.append(list);
     result.append(
       make(

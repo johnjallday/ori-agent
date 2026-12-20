@@ -5,7 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createOption,
+  detailChanges,
   draftChanges,
+  failureWords,
   exclusion,
   outcomeMessage,
   pickerOrder,
@@ -102,6 +104,35 @@ test('the draft changes only the songs the person changed, never the rest of the
   const same = draftChanges(rows, draft(['kept', 'dropped'], { create: false }));
   assert.equal(same.changed, false);
   assert.deepEqual(draftChanges([], draft([])).patches, []);
+});
+
+test('a lost reply is said in words, never the browser’s', () => {
+  for (const lost of [
+    'Failed to fetch',
+    'NetworkError when attempting to fetch resource.',
+    'Load failed',
+    ''
+  ])
+    assert.equal(failureWords(lost), 'no reply came back, so it may have been saved');
+  assert.equal(failureWords('Choose a model first.'), 'Choose a model first.');
+});
+
+test('the review names each detail a song’s edit changes', () => {
+  const stages = [{ id: 'recording', label: 'Recording' }];
+  assert.deepEqual(
+    detailChanges(
+      { status: 'active', stage: 'recording', priority: 5, next_action: 'Compare takes' },
+      stages
+    ),
+    ['Stage: Recording', 'Priority: 5', 'Next action: Compare takes']
+  );
+  assert.deepEqual(detailChanges({ stage: '', clear_priority: true, next_action: '' }, stages), [
+    'Stage: None',
+    'Priority: None',
+    'Next action: None'
+  ]);
+  assert.deepEqual(detailChanges({ status: 'on_hold' }, stages), []);
+  assert.deepEqual(detailChanges(undefined), []);
 });
 
 test('detail edits travel with the song, status folded in', () => {

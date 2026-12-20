@@ -205,6 +205,15 @@ export function confirmStaffing(plan, count, choice = 'staff') {
  * The line a row shows once it has run: its connection and, separately, its
  * assistant. Pure.
  */
+// A reply that never came back is not a refusal: the assistant may have been
+// added, and retrying finds out (music-base-active-songs).
+const LOST_REPLY = /failed to fetch|networkerror|load failed|network request failed/i;
+function assistantFailure(message) {
+  return LOST_REPLY.test(String(message || ''))
+    ? 'assistant not confirmed: no reply came back, so it may have been added'
+    : `assistant not added: ${message || 'it could not be added'}`;
+}
+
 export function progressLine(progress) {
   if (!progress) return '';
   if (progress.status === 'working') return 'Putting on the map…';
@@ -213,7 +222,7 @@ export function progressLine(progress) {
     return assistant ? `On the map · ${assistant}` : 'On the map';
   }
   if (progress.stage === 'staffing') {
-    return `On the map · assistant not added: ${progress.message || 'it could not be added'}`;
+    return `On the map · ${assistantFailure(progress.message)}`;
   }
   return `Failed: ${progress.message || 'could not be put on the map'}`;
 }
@@ -250,7 +259,13 @@ export function summarizeRun(result, staffing, plan, noun = { one: 'project', ma
   if (failed) {
     parts.push(
       failed.stage === 'staffing'
-        ? sentence(`${failed.name} is on the map, but its ${role} was not added: ${failed.message}`)
+        ? LOST_REPLY.test(String(failed.message || ''))
+          ? sentence(
+              `${failed.name} is on the map, but whether its ${role} was added is not confirmed: no reply came back`
+            )
+          : sentence(
+              `${failed.name} is on the map, but its ${role} was not added: ${failed.message}`
+            )
         : sentence(`Stopped at ${failed.name}: ${failed.message}`)
     );
     if (remaining.length) parts.push(`${remaining.length} not reached.`);
@@ -324,7 +339,7 @@ export function resultRows(run) {
         row.placementNote = failed.placementNote || '';
         row.workspaceId = failed.workspaceId || '';
         row.connection = failed.created ? 'Put on the map' : 'On the map';
-        row.assistant = `assistant not added: ${failed.message || 'it could not be added'}`;
+        row.assistant = assistantFailure(failed.message);
         row.recovery = staffingRecovery(failed.reason);
       } else {
         row.connection = `Not put on the map: ${failed.message || 'it could not be put there'}`;

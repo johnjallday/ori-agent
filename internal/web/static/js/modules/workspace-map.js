@@ -1328,7 +1328,7 @@
         open +
         '<span class="ws-map-scoped-empty-count">No ' +
         escapeHtml(quiet.noun) +
-        ' workspaces yet. They appear here when you add them, and planning a session needs none.</span>' +
+        ' workspaces yet.</span>' +
         (quiet.active
           ? '<button type="button" class="ws-map-scoped-setup" data-setup-active="' +
             escapeHtml(groupId) +
