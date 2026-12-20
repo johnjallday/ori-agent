@@ -113,7 +113,7 @@ export function renderBaseSetupPlan(
     ) {
       throw new Error('Plugin details are unavailable. Review setup again.');
     }
-    if (plan.plugin?.step === 'none' && !plan.tools?.step) {
+    if (plan.plugin?.step === 'none') {
       copy.append(
         make(
           'p',
@@ -202,6 +202,11 @@ function appendPluginReview(doc, copy, choice, lifecycle, plugins) {
   const make = maker(doc);
   const group = make('div', '', 'music-plugin-review');
   const versions = [];
+  // A retry may only have REAPER left to install. The Base still needs Music.
+  const current = choice.plan.plugin;
+  if (current?.step === 'none') {
+    versions.push(firstOriRelease.get(`music-project-management@${current.version}`));
+  }
   const installing = plugins.every(plugin => plugin.step === 'install');
   for (const plugin of plugins) {
     const music = plugin === choice.plan.plugin;
@@ -223,7 +228,7 @@ function appendPluginReview(doc, copy, choice, lifecycle, plugins) {
     const action = { install: 'Install', update: 'Update', enable: 'Turn on' }[plugin.step];
     const name = installing || !action ? plugin.name : `${action} ${plugin.name}`;
     body.append(make('b', name));
-    const description = minimum && pluginPurpose(model, plugin.step);
+    const description = minimum && pluginPurpose(model, plugin);
     if (description) body.append(make('small', description));
     // Keep new or more powerful requests in full view before approval.
     row.open = !description || Boolean(plugin.release_note);
@@ -247,9 +252,16 @@ function appendPluginReview(doc, copy, choice, lifecycle, plugins) {
   }
 }
 
+// From each tagged REAPER manifest's service artifact. This only decides
+// whether to fold the report; Ori still verifies the download at install.
+const reaperArtifacts = new Map([
+  ['0.14.0', '145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2'],
+  ['0.14.1', '96c8a9e2b89df058071f6af94091c8dc952627a5ad61099edcd3967404be035a']
+]);
+
 // Only the familiar, fully summarized access starts folded. An extra
 // permission, command, warning or external connection opens the full report.
-function pluginPurpose(model, step) {
+function pluginPurpose(model, { step, version }) {
   if (
     model.mcpCommands.length ||
     model.scopes.length ||
@@ -262,8 +274,12 @@ function pluginPurpose(model, step) {
       model.dashboard ||
       model.services.length !== 1 ||
       model.services[0].id !== 'reaper-service' ||
+      model.services[0].transport !== 'mcp_stdio' ||
+      model.services[0].executable !== 'reaper-plugin-darwin-arm64 serve' ||
       model.artifacts.length !== 1 ||
       model.artifacts[0].id !== 'reaper-plugin-darwin-arm64' ||
+      model.artifacts[0].platform !== 'darwin/arm64' ||
+      model.artifacts[0].sha256 !== reaperArtifacts.get(version) ||
       model.capabilities.some(name => name !== 'reaper-live-control — REAPER Live Control') ||
       model.surfaces.some(
         surface =>
@@ -411,7 +427,13 @@ function details(doc, copy, name) {
 // Only summarize groups whose complete scope we can show. New permissions
 // and screens use the open, verbatim disclosure until they have a preview.
 const baseReads = new Map([
-  ['home.projects', ['Projects', 'Name, stage, status, next action and priority']],
+  [
+    'home.projects',
+    [
+      'Projects',
+      'Name, stage, status, next action, priority, connection status and last saved time'
+    ]
+  ],
   ['home.sheet', ['Song details', 'Saved numbers such as tempo and track count']],
   ['home.labels', ['Tags & groups', 'Your tags and each song’s folder name']],
   [
@@ -442,7 +464,7 @@ function baseTabPreview(doc, dashboard) {
     return frame;
   }
   if (fileTree) {
-    const files = tab('folder2-open', 'Files', 'Opens first', true);
+    const files = tab('folder2-open', 'Files', 'New columns', true);
     const scroll = make('div', '', 'music-preview-columns');
     const table = make('table');
     table.setAttribute('aria-label', 'Example Files tab with added columns');

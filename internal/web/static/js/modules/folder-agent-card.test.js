@@ -1001,6 +1001,9 @@ test('Songs shows its own read scope and Ori screens, or defers to the full repo
     .join(' ');
   for (const term of [
     'priority',
+    'connection status',
+    'last saved time',
+    'New columns',
     'tempo and track count',
     'folder name',
     'needs your help',
@@ -7558,8 +7561,20 @@ function guidedPlan() {
   return payload;
 }
 
+const reviewedService = {
+  id: 'reaper-service',
+  transport: 'mcp_stdio',
+  executable: 'reaper-plugin-darwin-arm64 serve'
+};
+const reviewedArtifact = {
+  id: 'reaper-plugin-darwin-arm64',
+  platform: 'darwin/arm64',
+  sha256: '96c8a9e2b89df058071f6af94091c8dc952627a5ad61099edcd3967404be035a'
+};
+
 function pluginReview({
   music = '0.15.0',
+  musicStep = 'install',
   tools = '0.14.1',
   change = {},
   trust = {},
@@ -7568,7 +7583,7 @@ function pluginReview({
   const doc = stubDocument();
   const choice = guidedPlan();
   choice.version = music;
-  choice.plan.plugin = { name: 'Music Project Management', step: 'install', version: music };
+  choice.plan.plugin = { name: 'Music Project Management', step: musicStep, version: music };
   choice.plugin_disclosure = {
     Name: 'music-project-management',
     Version: music,
@@ -7588,11 +7603,8 @@ function pluginReview({
       warnings: report.Warnings || [],
       mcpCommands: report.MCPCommands || [],
       unsupported: [],
-      services: report === choice.plugin_disclosure ? [] : [{ id: 'reaper-service' }],
-      artifacts:
-        report === choice.plugin_disclosure
-          ? []
-          : report.Artifacts || [{ id: 'reaper-plugin-darwin-arm64' }],
+      services: report === choice.plugin_disclosure ? [] : report.Services || [reviewedService],
+      artifacts: report === choice.plugin_disclosure ? [] : report.Artifacts || [reviewedArtifact],
       surfaces: report.Surfaces || [],
       capabilities: report.SurfaceCapabilities || [],
       dashboard:
@@ -7652,6 +7664,15 @@ test('the last step counts new installs and shows the one Ori requirement for bo
   );
 });
 
+test('a tools-only retry still accounts for the enabled Music release', () => {
+  const { copy, rows } = pluginReview({ music: '0.16.0', musicStep: 'none' });
+  assert.equal(rows.length, 1);
+  assert.match(text(copy, '.base-guide-plugin'), /0\.16\.0 · Already enabled/);
+  assert.equal(text(copy, '.music-setup-compatible'), 'Requires Ori Agent 0.0.145 or later');
+  const unknown = pluginReview({ music: '0.17.0', musicStep: 'none' });
+  assert.equal(unknown.copy.querySelector('.music-setup-compatible'), null);
+});
+
 test('a partial or mismatched review never guesses an Ori version', () => {
   for (const input of [
     { tools: '0.14.2' },
@@ -7669,7 +7690,9 @@ test('the compact review opens unexpected access, warnings and release notes bef
   for (const trust of [
     { MCPCommands: ['run'] },
     { SymbolicScopes: ['files.read'] },
-    { Artifacts: [{ id: 'other-binary' }] },
+    { Services: [{ ...reviewedService, executable: 'reaper-plugin-darwin-arm64 other' }] },
+    { Artifacts: [{ ...reviewedArtifact, sha256: 'a'.repeat(64) }] },
+    { Artifacts: [{ ...reviewedArtifact, id: 'other-binary' }] },
     { Surfaces: [{ capability: 'reaper-live-control', label: 'New screen' }] },
     { SurfaceCapabilities: ['new-capability'] },
     { Warnings: ['Review access'] }

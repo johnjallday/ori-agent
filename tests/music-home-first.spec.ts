@@ -185,7 +185,11 @@ test('review the same workspace, then set up one song or the eligible songs toge
       .allTextContents();
     expect(versions).toHaveLength(2);
     if (versions[0] === '0.16.0' && ['0.14.0', '0.14.1'].includes(versions[1])) {
-      await expect(card.locator('.music-plugin-row[open]')).toHaveCount(0);
+      for (const row of await reviews.all()) {
+        const warning = row.locator('.plugin-trust-warning');
+        if (await warning.count()) await expect(warning.first()).toBeVisible();
+        else await expect(row).not.toHaveAttribute('open', '');
+      }
       await expect(card.locator('.music-setup-compatible')).toHaveText(
         'Requires Ori Agent 0.0.145 or later'
       );
