@@ -107,7 +107,13 @@ export function watchBaseLearning(
   let timer = 0;
   let stopped = false;
   const changed = () => {
-    const next = JSON.stringify([state.setupOpen, state.summary, state.answered, state.note]);
+    const next = JSON.stringify([
+      state.setupOpen,
+      state.overview,
+      state.summary,
+      state.answered,
+      state.note
+    ]);
     if (next === signature) return;
     signature = next;
     doc?.dispatchEvent?.(new CustomEvent(BASE_LEARNING_EVENT, { detail: { workspaceId: id } }));
@@ -120,9 +126,12 @@ export function watchBaseLearning(
   async function refresh() {
     if (stopped) return state;
     let setupOpen = false;
+    let overview = false;
     let summary = null;
     try {
-      setupOpen = (await call('/base-setup'))?.open === true;
+      const setup = await call('/base-setup');
+      setupOpen = setup?.open === true;
+      overview = setup?.overview === true;
     } catch (_) {
       setupOpen = false;
     }
@@ -132,7 +141,7 @@ export function watchBaseLearning(
       summary = null;
     }
     if (stopped) return state;
-    state = { ...state, setupOpen, summary };
+    state = { ...state, setupOpen, overview, summary };
     changed();
     schedule();
     return state;
@@ -144,7 +153,7 @@ export function watchBaseLearning(
   async function answer(learn) {
     await refresh();
     const question = state.summary?.fill_question;
-    if (state.setupOpen || !question) {
+    if (state.setupOpen || state.overview || !question) {
       state = { ...state, note: 'This was answered somewhere else, so nothing was changed here.' };
       changed();
       return state;
@@ -221,7 +230,10 @@ function refocus(balloon, doc) {
  * or the lead is missing or paused (no lead, nothing asked from its chip).
  */
 export function baseLearningCue(state, { answer, doc: pageDoc = globalThis.document } = {}) {
-  if (!state || state.setupOpen) return null;
+  // A Base whose Overview asks which songs the owner is working on also asks
+  // about their details there, and shows the reading there: the chip stays
+  // quiet (music-base-active-songs).
+  if (!state || state.setupOpen || state.overview) return null;
   const summary = state.summary || {};
   const words = summary.words;
   const songs = lowerNoun(words, { plural: true });

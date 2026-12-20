@@ -28,7 +28,9 @@ function fixture(
     asks = false,
     lead = true,
     fillReason = '',
-    fillEnds = 'completed'
+    fillEnds = 'completed',
+    // music-base-active-songs: the Base's Overview asks instead.
+    overview = false
   } = {}
 ) {
   const global = (name, value) => {
@@ -75,7 +77,8 @@ function fixture(
       folder: 'Ori Music Demo',
       tree_scan_scope: TREE_SCOPE,
       tree_scan_limit: 5000,
-      picker_available: true
+      picker_available: true,
+      ...(overview ? { overview: true } : {})
     };
     if (base.tools)
       return {
@@ -544,6 +547,33 @@ for (const result of ['complete', 'partial'])
     await f.load();
     assert.equal(f.mount.hidden, true, 'finished for good');
   });
+
+// music-base-active-songs: a Base whose Overview asks which songs the owner
+// works on, and about reading them, ends the card at what was found. Nothing
+// is asked or read here; one press goes to Overview and ends the card.
+test('with an Overview that asks, "8 songs found" asks nothing and points there', async t => {
+  const f = fixture(t, { initialized: true, rootID: 'root', scan: 'complete', asks: true, overview: true });
+  const clicked = [];
+  globalThis.document.querySelector = selector => ({ click: () => clicked.push(selector) });
+  await f.load();
+  assert.equal(f.get('h2').textContent, '8 songs found');
+  assert.equal(f.get('[data-folder-copy]').textContent, 'Choose the ones you’re working on from Overview.');
+  assert.equal(f.get('[data-folder-ask]').hidden, true, 'the question is the Overview’s');
+  assert.equal(f.get('[data-folder-fill]').hidden, true);
+  assert.equal(f.get('[data-folder-songs]').hidden, true);
+  assert.equal(f.get('[data-folder-action]').textContent, 'Go to Overview');
+  await f.get('[data-folder-action]').click();
+  await settle();
+  assert.deepEqual(clicked, ['[data-cmd-view-mode="details"]']);
+  assert.deepEqual(f.posts(), ['/base-setup/dismiss'], 'nothing granted, read or filled');
+});
+
+test('with an Overview, every step before the result stays on the card', async t => {
+  const f = fixture(t, { initialized: true, rootID: 'root', scan: 'cut-off', overview: true });
+  await f.load();
+  assert.match(f.get('h2').textContent, /was cut off/);
+  assert.equal(f.get('[data-folder-action]').textContent, 'Find songs');
+});
 
 test('Dismiss ends the set-up for good without opening the list', async t => {
   const f = fixture(t, { initialized: true, rootID: 'root', scan: 'complete' });

@@ -834,7 +834,11 @@ export class WorkspaceCommandView {
       document.addEventListener(SONGS_CLOSED_EVENT, this.boundExperienceRefresh);
       document.addEventListener(FILL_CLOSED_EVENT, this.boundExperienceRefresh);
       document.addEventListener(BASE_LEARNING_EVENT, event => {
-        if (this.homeExperience?.filling && event.detail?.workspaceId === this.workspaceId())
+        // The lead's watcher reads the Base while a reading runs; the
+        // Overview's one line follows it to its result.
+        const reading =
+          this.homeExperience?.filling || this.homeExperience?.details?.state === 'reading';
+        if (reading && event.detail?.workspaceId === this.workspaceId())
           this.boundExperienceRefresh();
       });
       document.addEventListener('ori:workspace-surfaces-changed', this.boundExperienceRefresh);

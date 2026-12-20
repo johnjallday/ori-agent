@@ -57,6 +57,29 @@ export function baseFillScreenView(summary, { assistantPage = '' } = {}) {
   };
 }
 
+/**
+ * overviewAsk is the same question as the Overview asks it
+ * (music-base-active-songs): how many songs the reader reads, what it reads
+ * and keeps, what it never changes or opens, which songs it cannot read, and
+ * that choosing songs goes on while it reads. Allow and Not now are its two
+ * answers; Not now stops the Overview asking.
+ */
+export function overviewAsk(view, scope, words) {
+  const rows = count(scope?.rows);
+  return {
+    ...view,
+    title: `Read details for ${rows} ${lowerNoun(words, { plural: rows !== 1 })}?`,
+    text: [
+      view.text,
+      scope?.notRead,
+      `You can choose active ${lowerNoun(words, { plural: true })} while it reads.`
+    ]
+      .filter(Boolean)
+      .join(' '),
+    allow: 'Allow reading'
+  };
+}
+
 // The line's one action, as this dialog offers it: a fill is pressed here;
 // everything else is a link to where Team and settings does it.
 function screenAction(action, assistantPage) {
@@ -144,7 +167,7 @@ export function mountBaseFillScreen({
     if (!overview || view?.kind !== 'ask') return view;
     const scope = libraryFillQuestionView(summary.fill_question, { words: summary.words });
     if (!scope) return { kind: 'none', title: 'Project details', text: ANSWERED_ELSEWHERE };
-    return { ...view, text: [view.text, scope.notRead].filter(Boolean).join(' ') };
+    return overviewAsk(view, scope, summary.words);
   }
 
   const make = (tag, className, text) => {
@@ -216,7 +239,7 @@ export function mountBaseFillScreen({
     dialog.dataset.kind = view?.kind || 'error';
     if (view?.kind === 'ask') {
       actions.append(
-        button('Allow', 'btn-primary', () => void answer(true)),
+        button(view.allow || 'Allow', 'btn-primary', () => void answer(true)),
         button('Not now', 'btn-outline-secondary', () =>
           overview ? void answer(false) : dialog.close()
         )

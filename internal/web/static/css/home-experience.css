@@ -314,6 +314,51 @@
 .ws-cmd .home-experience-actions details[open] {
   flex-basis: 100%;
 }
+/* The one line about reading song details: a quiet status, never a second
+   call to action beside the hero's own. */
+.ws-cmd .home-experience-hero p.home-experience-details,
+.ws-cmd .home-experience-panel .home-experience-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  margin: 0.6rem 0 0;
+  font-size: 0.93rem;
+  color: var(--ws-ink-dim);
+}
+.ws-cmd .home-experience .home-experience-details button[data-home-press] {
+  min-height: 2.25rem;
+  padding: 0.25rem 0;
+}
+.ws-cmd .home-experience .home-experience-details[data-details="reading"]::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--ws-faction);
+  animation: home-experience-reading 1.4s ease-in-out infinite;
+}
+@keyframes home-experience-reading {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-cmd .home-experience .home-experience-details[data-details="reading"]::before {
+    animation: none;
+  }
+}
+.ws-cmd .home-experience-panel .home-experience-foot {
+  margin: 0;
+  border-top: 1px solid var(--ws-line-bright);
+  padding-top: 0.35rem;
+}
+/* The lead is the one filled button; its partner beside it is plain. */
+.ws-cmd .home-experience .home-experience-actions > button[data-home-press] ~ button[data-home-press] {
+  color: var(--ws-faction);
+  background: transparent;
+  padding-inline: 0.75rem;
+}
 .ws-cmd .home-experience-actions summary {
   display: list-item;
 }

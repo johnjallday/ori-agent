@@ -96,6 +96,8 @@ const find = (node, test) =>
 test('the card open, no question, or no lead: the chip asks nothing', () => {
   assert.equal(baseLearningCue(null), null);
   assert.equal(baseLearningCue({ ...asking, setupOpen: true }), null, 'the card asks');
+  // music-base-active-songs: the Overview asks, and shows the reading there.
+  assert.equal(baseLearningCue({ ...asking, overview: true }), null, 'the Overview asks');
   assert.equal(baseLearningCue({ ...asking, summary: { words } }), null);
   const leaderless = { ...asking, summary: { words, fill_question: { ...question, lead: null } } };
   assert.equal(baseLearningCue(leaderless), null, 'a missing or paused lead asks nothing');

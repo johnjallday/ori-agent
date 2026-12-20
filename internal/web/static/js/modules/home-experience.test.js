@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bindExperience,
+  detailsLine,
   experienceHTML,
+  heroLines,
   refreshExperience,
   setupIntroElement
 } from './home-experience.js';
@@ -40,9 +42,11 @@ function view() {
             project,
             session: { recap: 'My <private> note', next_action: 'Revise' }
           },
+          { action: 'recap', evidence: 'open_goal', title: 'Where?', label: 'Write recap', project },
           { action: 'review_details', evidence: 'details_available', label: 'Review' }
         ]
-      }
+      },
+      details: { state: 'offer', rows: 1 }
     }
   };
 }
@@ -81,7 +85,11 @@ test('owner view escapes records and follows panel order while keeping workspace
   assert.match(render(), /Editors[\s\S]*Active drafts[\s\S]*Drafting[\s\S]*Conversations/);
   assert.match(render(), /My &lt;private&gt; note/);
   assert.match(render(), /&lt;draft&gt;/);
-  assert.match(render(), /Other ideas/);
+  assert.match(render(), /Other ideas[\s\S]*Write recap/);
+  // Reading details is its own line under the active songs, never a button
+  // among the suggestions.
+  assert.doesNotMatch(render(), />Review</);
+  assert.match(render(), /Active drafts[\s\S]*data-home-press="details">Read project details/);
   assert.doesNotMatch(render(), /<draft>|<private>|<iframe|<script/);
   c.homeExperience.setup = 'listing';
   assert.match(render(), /Continue setup/);
@@ -100,12 +108,80 @@ test('manual choices reuse approved labels, without duplicating the lead', () =>
   c.homeExperience.manual = { plan_session: 'Plan', choose_active: 'Choose drafts' };
   const panel = experienceHTML(c, () => '');
   assert.equal(panel.match(/>Plan/g).length, 1);
-  assert.match(panel, /Choose drafts/);
+  // With drafts active, choosing them again is "Change", beside the lead and
+  // in the package's own label for them.
+  assert.match(panel, /offer-0">Plan[^]*?<\/button><button type="button" data-home-press="offer-\d">Change active drafts/);
+  assert.doesNotMatch(panel, /Choose drafts/);
   c.homeExperience.read_only = true;
   assert.doesNotMatch(
     experienceHTML(c, () => ''),
-    /Choose drafts/
+    /Change active drafts|Choose drafts/
   );
+});
+
+test('before any song is active the hero asks once, with one count and one reading line', () => {
+  const c = view();
+  const songs = { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs' };
+  Object.assign(c.homeExperience, {
+    setup: 'result',
+    listed: 8,
+    words: songs,
+    manual: { choose_active: 'Choose active songs', plan_session: 'Plan' },
+    details: { state: 'offer', rows: 7 }
+  });
+  c.homeExperience.overview.intro = 'Choose which songs to focus on.';
+  c.homeExperience.library = {
+    active: 0,
+    held: 0,
+    total: 8,
+    projects: [],
+    offers: [
+      { action: 'choose_active', evidence: 'no_active', title: 'Which songs?', label: 'Choose active songs' },
+      { action: 'review_details', evidence: 'details_available', label: 'Review song details' }
+    ]
+  };
+  const html = experienceHTML(c, () => '');
+  assert.match(html, /<h2>Which songs\?<\/h2><p>I found 8 songs\. Choose which songs to focus on\.<\/p>/);
+  assert.equal(html.match(/8 songs/g).length, 2, 'the count, and the list link');
+  assert.match(html, /data-home-press="details">Read song details<\/button><span aria-hidden="true">·<\/span><span>Optional tempo and track info/);
+  assert.match(html, /offer-0">Choose active songs[^]*?data-home-press="list">View all songs/);
+  assert.doesNotMatch(html, /listed|Review song details|Change active/);
+  c.homeExperience.partial = true;
+  assert.match(experienceHTML(c, () => ''), /I found 8 songs, though some folders weren’t checked\./);
+  // A paused Base is not a new one.
+  c.homeExperience.library.held = 2;
+  assert.match(
+    experienceHTML(c, () => ''),
+    /2 songs are on hold\. Their workspaces and session history are still here\./
+  );
+  c.homeExperience.library.held = 8;
+  assert.match(experienceHTML(c, () => ''), /Your songs are on hold/);
+});
+
+test('the reading line follows the reading, in the host’s words', () => {
+  const words = { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs' };
+  assert.equal(detailsLine(null, words), null);
+  assert.equal(detailsLine({ state: 'offer', rows: 0 }, words), null);
+  assert.equal(detailsLine({ state: 'offer', rows: 7 }, words).label, 'Read song details');
+  assert.equal(
+    detailsLine({ state: 'reading', rows: 7, filler: 'REAPER Assistant' }, words).text,
+    'REAPER Assistant is reading details for 7 songs…'
+  );
+  assert.equal(detailsLine({ state: 'reading', rows: 1 }, words).text, 'Your assistant is reading details for 1 song…');
+  const read = detailsLine({ state: 'read', rows: 8, read: 7 }, words);
+  assert.deepEqual([read.text, read.press], ['Details read for 7 songs', 'details-status']);
+  assert.equal(detailsLine({ state: 'stopped', rows: 7 }, words).press, 'details-status');
+  assert.equal(detailsLine({ state: 'unknown' }, words), null);
+});
+
+test('hero lines keep a plan’s evidence and say nothing invented for an empty Base', () => {
+  const base = { overview: { intro: 'Intro', empty: 'No songs yet.' }, words: null };
+  assert.deepEqual(heroLines({ ...base, library: { total: 0 } }, null), ['No songs yet.']);
+  const offer = { evidence: 'next_action', project: { name: 'A', next_action: 'Mix' } };
+  assert.deepEqual(heroLines({ ...base, library: { total: 3, active: 1 } }, offer), ['A', 'Mix']);
+  assert.deepEqual(heroLines({ ...base, setup: 'listing', library: {} }, null), [
+    'Continue from the last completed step.'
+  ]);
 });
 
 test('leaving Overview discards notes and ignores a late response', async t => {
@@ -148,12 +224,13 @@ test('repeated presses open one review, and changed evidence or a disabled provi
       click = fn;
     }
   });
-  const button = { dataset: { homePress: 'offer-1' }, setAttribute() {}, removeAttribute() {} };
+  const button = { dataset: { homePress: 'details' }, setAttribute() {}, removeAttribute() {} };
   const press = () => click({ target: { closest: () => button } });
   await Promise.all([press(), press()]);
   assert.equal(request.mock.callCount(), 1);
   assert.deepEqual(events, [{ workspaceId: 'base', overview: true }]);
-  fresh.library.offers[1].action = 'arbitrary';
+  // Answered elsewhere meanwhile: the question is gone, so nothing opens.
+  fresh.details = { state: 'reading', rows: 1 };
   await press();
   assert.match(status.textContent, /changed/);
   fresh = null;
@@ -172,10 +249,15 @@ test('partial and disconnected results show only saved facts and no invented man
   });
   c.homeExperience.library.projects[0].availability = 'revoked_source';
   const html = experienceHTML(c, () => '<aside></aside>');
-  assert.match(html, /Partial list · 3 drafts listed/);
+  // The one count belongs to the question before anything is active; with a
+  // draft active the hero is the plan's evidence alone.
+  assert.doesNotMatch(html, /Partial list|listed/);
   assert.match(html, /Folder unavailable/);
   assert.match(html, /Revise/);
-  assert.doesNotMatch(html, /Lead manager|undefined|priority|>0 BPM/);
+  assert.match(html, /Not on the Map/);
+  assert.doesNotMatch(html, /Lead manager|undefined|priority|>0 BPM|View on Map/);
+  c.homeExperience.library.projects[0].on_map = true;
+  assert.match(experienceHTML(c, () => ''), /On the Map[\s\S]*data-home-press="map">View on Map/);
 });
 
 test('recovery uses the native mode switch only while setup is still pending', async t => {

@@ -369,7 +369,16 @@ test('stop listens no more', async () => {
 test('only a live Overview question can defer the shared Map offer', async () => {
   const summary = { ...offer, fill_question: { rows: 7, not_read: [{ count: 1, name: 'Logic' }] } };
   const { dialog, calls, doc } = await opened([summary], { overview: true });
-  assert.match(texts(dialog).join(' '), /1 Logic song/);
+  const words = texts(dialog).join(' ');
+  assert.match(words, /1 Logic song/);
+  // The Overview's question (music-base-active-songs): the songs it reads,
+  // what it keeps and clears, and that choosing goes on while it reads.
+  assert.match(words, /Read details for 7 songs\?/);
+  assert.match(words, /tempo, length, track count, track names, markers and regions/);
+  assert.match(words, /Nothing is changed, and audio is not opened/);
+  assert.match(words, /Turning this off clears everything it read/);
+  assert.match(words, /You can choose active songs while it reads/);
+  assert.ok(buttons(dialog).some(b => b.textContent === 'Allow reading'));
   await press(dialog, 'Not now');
   assert.deepEqual(
     calls.filter(([method]) => method === 'POST').map(c => c[1]),
@@ -378,7 +387,7 @@ test('only a live Overview question can defer the shared Map offer', async () =>
   assert.ok(doc.events.includes('ori:base-learning-answered'));
   for (const changed of [offer, { ...summary, fill_reader: 'Changed reader' }]) {
     const stale = await opened([summary, changed], { overview: true });
-    await press(stale.dialog, 'Allow');
+    await press(stale.dialog, 'Allow reading');
     assert.equal(
       stale.calls.some(([m]) => m === 'POST'),
       false
