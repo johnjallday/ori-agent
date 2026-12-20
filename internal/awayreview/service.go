@@ -40,17 +40,18 @@ type Selection struct {
 }
 
 type Request struct {
-	Connection  *ConnectionEdit `json:"connection,omitempty"`
-	Sharing     *Sharing        `json:"sharing,omitempty"`
-	Withdraw    string          `json:"withdraw,omitempty"`
-	AI          *AIConsent      `json:"ai,omitempty"`
-	Action      string          `json:"action"`
-	KeepRunning bool            `json:"keep_running,omitempty"`
-	Revision    string          `json:"revision,omitempty"`
-	Selected    []Selection     `json:"selected,omitempty"`
-	Offsets     map[string]int  `json:"offsets,omitempty"`
-	File        *FileRequest    `json:"file,omitempty"`
-	Review      string          `json:"review,omitempty"`
+	References  *ReferenceFilter `json:"references,omitempty"`
+	Connection  *ConnectionEdit  `json:"connection,omitempty"`
+	Sharing     *Sharing         `json:"sharing,omitempty"`
+	Withdraw    string           `json:"withdraw,omitempty"`
+	AI          *AIConsent       `json:"ai,omitempty"`
+	Action      string           `json:"action"`
+	KeepRunning bool             `json:"keep_running,omitempty"`
+	Revision    string           `json:"revision,omitempty"`
+	Selected    []Selection      `json:"selected,omitempty"`
+	Offsets     map[string]int   `json:"offsets,omitempty"`
+	File        *FileRequest     `json:"file,omitempty"`
+	Review      string           `json:"review,omitempty"`
 }
 
 type Folder struct {
@@ -70,18 +71,19 @@ type Folder struct {
 }
 
 type View struct {
-	Discovery   *Discovery `json:"discovery,omitempty"`
-	History     []Review   `json:"history,omitempty"`
-	Pending     int        `json:"pending,omitempty"`
-	Review      string     `json:"review,omitempty"`
-	AI          *AIView    `json:"ai,omitempty"`
-	Revision    string     `json:"revision"`
-	Folders     []Folder   `json:"folders"`
-	State       string     `json:"state,omitempty"`
-	Reason      string     `json:"reason,omitempty"`
-	Saved       bool       `json:"saved,omitempty"`
-	Records     bool       `json:"records,omitempty"`
-	KeepRunning bool       `json:"keep_running,omitempty"`
+	References  *ReferenceIndex `json:"references,omitempty"`
+	Discovery   *Discovery      `json:"discovery,omitempty"`
+	History     []Review        `json:"history,omitempty"`
+	Pending     int             `json:"pending,omitempty"`
+	Review      string          `json:"review,omitempty"`
+	AI          *AIView         `json:"ai,omitempty"`
+	Revision    string          `json:"revision"`
+	Folders     []Folder        `json:"folders"`
+	State       string          `json:"state,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
+	Saved       bool            `json:"saved,omitempty"`
+	Records     bool            `json:"records,omitempty"`
+	KeepRunning bool            `json:"keep_running,omitempty"`
 }
 
 type session struct {
@@ -204,10 +206,13 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if (r.Sharing != nil) != (r.Action == "share") || (r.Withdraw != "") != (r.Action == "withdraw") {
 		return v, ErrChanged
 	}
-	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && r.Action != "history" && r.Action != "share" && r.Action != "connection") {
+	if (r.References != nil) != (r.Action == "references") || (r.References != nil && (r.Review == "" || !r.References.valid())) {
 		return v, ErrChanged
 	}
-	if r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && r.Action != "file" && r.Revision != s.revision {
+	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && r.Action != "history" && r.Action != "references" && r.Action != "share" && r.Action != "connection") {
+		return v, ErrChanged
+	}
+	if r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && r.Action != "references" && r.Action != "file" && r.Revision != s.revision {
 		return v, ErrChanged
 	}
 	if r.KeepRunning && r.Action != "activate" && r.Action != "resume" {
@@ -268,7 +273,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Records); err != nil {
 			return View{}, err
 		}
-	case "history":
+	case "history", "references":
 		return s.history(ctx, owner, run, r)
 	case "summary":
 		// Bind the toolbar switch to the displayed session without looking

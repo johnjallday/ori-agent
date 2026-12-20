@@ -181,9 +181,11 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	if v.Review == "" {
 		v.Review = v.History[0].ID
 	}
-	if !slices.ContainsFunc(v.History, func(h Review) bool { return h.ID == v.Review }) {
+	selected := slices.IndexFunc(v.History, func(h Review) bool { return h.ID == v.Review })
+	if selected < 0 {
 		return View{}, ErrChanged
 	}
+	v.References = &ReferenceIndex{Incomplete: v.History[selected].Outcome != "complete"}
 	v.Saved = true
 	var raw string
 	err = s.db.QueryRowContext(ctx, `SELECT folders FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw)
@@ -195,7 +197,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	if err != nil {
 		return View{}, err
 	}
-	if v.Review == live.ID {
+	if v.Review == live.ID && req.References == nil {
 		v.AI, err = s.aiView(ctx, owner, live)
 		if err != nil {
 			return View{}, err
@@ -221,19 +223,33 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			}
 		}
 	}
+	var visits []participant
 	for i, saved := range v.Folders {
+		if !saved.Earlier && saved.Contents {
+			v.References.Approved = true
+			p := saved.Progress
+			if p == nil || p.Remaining+p.Incomplete+p.Unavailable > 0 || p.Warning != "" {
+				v.References.Incomplete = true
+			}
+		}
 		f := s.offer(ctx, owner, saved.Key)
 		last, err := s.latest(ctx, owner, live, &f)
 		if err != nil && !errors.Is(err, ErrChanged) {
 			return View{}, err
 		}
 		if err != nil || last.ID == "" || f.Proof != saved.Proof || saved.Problem != "" {
-			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Problem: revoked}
+			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Progress: saved.Progress, Problem: revoked}
 			continue
 		}
 		if f.Contents != saved.Contents {
 			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Progress: saved.Progress, Problem: "Review depth changed. Details hidden."}
 			continue
+		}
+		if !saved.Earlier && saved.Contents && saved.Progress != nil && f.Problem == "" {
+			visits = append(visits, participant{folder: f, latest: last.ID})
+		}
+		if req.References != nil {
+			continue // the explorer never needs ordinary file pages or follow-ups
 		}
 		f.Progress, f.Earlier, f.visit = saved.Progress, saved.Earlier, v.Review
 		if saved.Earlier {
@@ -265,8 +281,19 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		}
 		v.Folders[i] = f
 	}
+	for _, f := range v.Folders {
+		if !f.Earlier && f.Problem != "" {
+			v.References.Incomplete = true
+		}
+	}
+	if req.References != nil {
+		v.History, v.Folders = nil, nil
+	}
 	v.Discovery, err = s.discovery(ctx, owner, live, v.Review)
 	if err != nil {
+		return View{}, err
+	}
+	if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
 		return View{}, err
 	}
 	for _, card := range v.Discovery.Connections {

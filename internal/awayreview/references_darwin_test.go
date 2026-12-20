@@ -1,0 +1,101 @@
+package awayreview
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func referenceView(t *testing.T, s *Service, id string, filter ReferenceFilter) View {
+	t.Helper()
+	v, err := s.Do(t.Context(), "me", Request{Action: "references", Review: id, References: &filter})
+	if err != nil || v.References == nil {
+		t.Fatal(v, err)
+	}
+	return v
+}
+
+func TestReferenceCountSpansUnchangedPagesWithoutSharing(t *testing.T) {
+	s, scopes, _ := connectionFixture(t)
+	s.host.Assistant = nil
+	for i := range referencePage {
+		name := fmt.Sprintf("Plan-%d.txt", i)
+		if err := os.WriteFile(filepath.Join(scopes["desktop"].Root.Path, name), []byte("Secret. Project: XYZ-91"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reviewAll(t, s, "first", "")
+	endReview(t, s)
+	reviewAll(t, s, "repeat", "")
+	for _, id := range []string{"first", "repeat"} {
+		v := historyView(t, s, id)
+		idx := v.References
+		data, _ := json.Marshal(v)
+		if !idx.Approved || idx.Incomplete || idx.Count != referencePage+3 || len(idx.Items) != 0 || len(v.Folders[2].Findings) != pageSize || strings.Contains(string(data), "XYZ-91") {
+			t.Fatal(string(data))
+		}
+		v = referenceView(t, s, id, ReferenceFilter{})
+		idx = v.References
+		if len(v.Folders) != 0 || len(v.Discovery.Connections) != 0 || idx.Next != referencePage || len(idx.Items) != referencePage || idx.Items[0].Reference != idx.Items[1].Reference {
+			t.Fatal(v)
+		}
+		data, _ = json.Marshal(v)
+		for _, forbidden := range []string{"Secret", "Project:", "understanding", "category", "Witness", "summary"} {
+			if strings.Contains(string(data), forbidden) {
+				t.Fatal(string(data))
+			}
+		}
+		tail := referenceView(t, s, id, ReferenceFilter{Offset: idx.Next}).References
+		if tail.Next != 0 || len(tail.Items) != 3 || tail.Count != idx.Count {
+			t.Fatal(tail)
+		}
+	}
+}
+
+func TestReferenceCountDistinguishesEmptyMetadataAndPartial(t *testing.T) {
+	s, scope, _ := reviewFixture(t, map[string]string{"No label.txt": "OAK-413"})
+	if idx := historyView(t, s, "").References; !idx.Approved || idx.Incomplete || idx.Count != 0 {
+		t.Fatal(idx)
+	}
+	endReview(t, s)
+	if err := os.WriteFile(filepath.Join(scope.Root.Path, "partial.txt"), []byte("Ref: OAK-914. "+strings.Repeat("more ", 40000)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reviewAgain(t, s, scope, "partial", true)
+	if idx := historyView(t, s, "partial").References; !idx.Incomplete || idx.Count != 1 {
+		t.Fatal(idx)
+	}
+	if idx := historyView(t, s, "run").References; idx.Count != 0 {
+		t.Fatal("old visit acquired new file", idx)
+	}
+	endReview(t, s)
+	reviewAgain(t, s, scope, "meta", false)
+	if idx := historyView(t, s, "").References; idx.Approved || idx.Count != 0 {
+		t.Fatal(idx)
+	}
+	if idx := referenceView(t, s, "partial", ReferenceFilter{}).References; !idx.Incomplete || idx.Count != 0 {
+		t.Fatal(idx)
+	}
+}
+
+func TestReferenceListRequiresOwnerAndSelectedReview(t *testing.T) {
+	s, _, _ := reviewFixture(t, map[string]string{"Estimate.txt": "Project: OAK-413"})
+	q := Request{Action: "references", Review: "run", References: &ReferenceFilter{}}
+	if _, err := s.Do(t.Context(), "other", q); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+	for _, r := range []Request{
+		{Action: "references", References: q.References},
+		{Action: "references", Review: "run"},
+		{Action: "references", Review: "run", References: &ReferenceFilter{Offset: -1}},
+		{Action: "summary", References: q.References},
+	} {
+		if _, err := s.Do(t.Context(), "me", r); !errors.Is(err, ErrChanged) {
+			t.Fatal(r, err)
+		}
+	}
+}

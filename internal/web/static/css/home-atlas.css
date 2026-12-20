@@ -283,6 +283,43 @@ body.home-command-page .home-command-main {
   color: inherit;
   border-radius: 5px;
 }
+.away-reference-entry {
+  display: grid;
+  justify-items: start;
+  border-inline-start: 3px solid var(--atlas-accent);
+  padding: 0.35rem 0.6rem;
+  background: color-mix(in srgb, var(--atlas-accent) 7%, transparent);
+}
+.away-reference-entry button {
+  color: var(--atlas-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  white-space: normal;
+}
+dialog.away-explorer {
+  width: min(56rem, 94vw);
+  max-height: 86dvh;
+  padding: 1.5rem;
+  color: var(--hc-ink);
+  background: var(--hc-panel-raised);
+  border: 1px solid var(--atlas-edge);
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+}
+.away-explorer::backdrop {
+  background: #10211ebd;
+}
+.away-explorer header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.away-explorer h2 {
+  font:
+    1.8rem/1.2 Georgia,
+    serif;
+  color: var(--atlas-accent);
+}
 .heading-out-panel .away-coverage {
   display: grid;
   gap: 0.35rem;

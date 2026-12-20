@@ -1,6 +1,7 @@
 import { node, button, post, depth, openAwayFiles, onAwayChange } from './away-file.js';
 import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
+import { referenceEntry } from './away-references.js';
 import { connectionCards, sharingOptions } from './away-discoveries.js';
 
 const folders = {
@@ -535,6 +536,7 @@ export function awayPanel(host, control) {
       reason,
       ...actions,
       historyPicker(view, review, select),
+      referenceEntry(view),
       sharingOptions(view, submit),
       ...connectionCards(view, submit),
       coverage(view.folders),
