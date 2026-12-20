@@ -3,6 +3,7 @@ import { downloadActions } from './downloads-handoff.js';
 import { inboxBatches } from './downloads-batch.js';
 import { askDownloads } from './downloads-chat.js';
 import { askingRows, downloadsAnswer } from './downloads-answer.js';
+import { chooseWhenToHelp } from './downloads-help-view.js';
 import { renderLearned, tallyLines } from './downloads-learned.js';
 import { addReader, renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
@@ -185,6 +186,7 @@ export function openInbox({
     panel.append(heading, status);
     const footer = node('footer');
     footer.append(
+      button('When to help', () => helpView()),
       button('History', historyView),
       button('Learned in Downloads', () => learnedView())
     );
@@ -346,6 +348,9 @@ export function openInbox({
     const controls = node('div', '', 'dm-selection');
     batches().controls(controls, [row], [row], 0);
     panel.append(controls);
+  }
+  function helpView(back = list) {
+    chooseWhenToHelp({ node, button, view, back });
   }
   // Learned in Downloads: the tally, the rules (edited in Memory), the
   // earlier decisions with Forget, Forget all and the switch. Forget never

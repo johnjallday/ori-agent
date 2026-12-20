@@ -1043,6 +1043,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		}
 		return folderagent.ResolveRootIdentity(path, b.personalAssistantFolderDigest.KnownFolderRoot).Policy == folderlook.RootDownloads
 	})
+	b.workspaceHandler.SetDirectorySync(b.directorySyncManager)
 	// A Files folder proposal's request, answers and outcome appear in the
 	// lead's conversation, where the drawer draws its card.
 	if chat := newFolderProposalChat(b.sessionStore); chat != nil {

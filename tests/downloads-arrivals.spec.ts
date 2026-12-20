@@ -116,3 +116,129 @@ test('an anchored Downloads raises one notice for the files that finished', asyn
   });
   expect(asked.filter(url => !url.endsWith('/download-batch'))).toEqual([]);
 });
+
+// Playwright keeps every page focused, so say what a real window would.
+async function leaveOri(page: Page) {
+  await page.evaluate(() => {
+    document.hasFocus = () => false;
+    window.dispatchEvent(new Event('blur'));
+  });
+}
+async function returnToOri(page: Page) {
+  await page.evaluate(() => {
+    document.hasFocus = () => true;
+    window.dispatchEvent(new Event('focus'));
+  });
+}
+
+test('the person chooses when Ori helps, and nothing is listed behind that', async ({ page }) => {
+  const { src, post, add, help } = await sandbox(page);
+  add('Old plan.pdf');
+  const { folder } = await post('/api/workspaces', {
+    name: 'Downloads desk',
+    blank: true,
+    anchor_path: src
+  });
+  await expect.poll(async () => (await help()).mode).toBe('arrival');
+  const requests: string[] = [];
+  page.context().on('request', r => {
+    if (/asking-files$|downloads\/help\/return$/.test(r.url()))
+      requests.push(r.url().split('/').pop()!);
+  });
+  const listings = () => requests.filter(name => name === 'asking-files').length;
+  await open(page, '/?view=map');
+  const notice = noticeOf(page);
+  const tile = page.locator(`.ws-map-tile[data-ws-id="${folder.id}"]`);
+  const sign = tile.locator('[data-mailroom]');
+  const room = page.getByRole('dialog', { name: 'Downloads mailroom' });
+  const choose = async (mode: string) => {
+    if (!(await room.isVisible())) await sign.click();
+    await room.getByRole('button', { name: 'When to help' }).click();
+    await room.getByRole('radio', { name: mode }).check();
+    await room.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(room).toContainText(`Saved: ${mode}.`);
+    await page.keyboard.press('Escape');
+    await expect(room).toBeHidden();
+  };
+  await expect(sign).toContainText('1 loose file');
+
+  await test.step('changing the mode withdraws an open notice at once', async () => {
+    add('Waiting.pdf');
+    await expect(notice).toContainText('Waiting.pdf', { timeout: SETTLED });
+    await sign.click();
+    await room.getByRole('button', { name: 'When to help' }).click();
+    await expect(room.getByRole('radio', { name: 'As new files arrive' })).toBeChecked();
+    await page.screenshot({ path: join(evidence, '2-when-to-help.png') });
+    await room.getByRole('button', { name: 'Cancel' }).click();
+    await expect(room.getByRole('heading', { name: 'Inbox' })).toBeVisible();
+    await choose('Only when I ask');
+    await expect(notice).toBeHidden();
+    await expect(sign).toHaveText('Open to check');
+  });
+
+  await test.step('only when I ask lists nothing until Downloads is opened', async () => {
+    const before = listings();
+    add('Unasked.pdf');
+    await page.waitForTimeout(34000);
+    await leaveOri(page);
+    await page.waitForTimeout(1500);
+    await returnToOri(page);
+    await page.reload();
+    await expect(sign).toHaveText('Open to check');
+    await page.waitForTimeout(2000);
+    expect(listings()).toBe(before);
+    await expect(notice).toBeHidden();
+    await page.screenshot({ path: join(evidence, '2-manual-home.png') });
+    await page.goto(`/workspaces/${folder.folder_slug}?mode=map`);
+    const station = page.locator('[data-cmd-hq-station^="folder:"]:visible').first();
+    await expect(station).toContainText('Open to check');
+    await page.goto(`/workspaces/${folder.folder_slug}?mode=details`);
+    await page.waitForTimeout(2000);
+    expect(listings()).toBe(before);
+    await page.goto('/?view=map');
+    await sign.click();
+    await expect(room).toContainText('Unasked.pdf');
+    await page.keyboard.press('Escape');
+    await expect(sign).toContainText('3 loose files');
+    expect(listings()).toBe(before + 1);
+  });
+
+  await test.step('when I return to Ori checks once for each return', async () => {
+    await choose('When I return to Ori');
+    // The person just read this count; nothing has read a newer one.
+    await expect(sign).toContainText('3 loose files');
+    const other = await page.context().newPage();
+    await open(other, '/usage');
+    await page.waitForTimeout(3000);
+    requests.length = 0;
+    add('While away.pdf');
+    await page.waitForTimeout(33000);
+    await expect(notice).toBeHidden();
+    expect(requests).toEqual([]);
+    await leaveOri(other);
+    await leaveOri(page);
+    await page.waitForTimeout(1500);
+    await returnToOri(page);
+    await returnToOri(other);
+    await expect(notice).toContainText('While away.pdf', { timeout: SETTLED });
+    expect(requests.filter(name => name === 'return')).toHaveLength(1);
+    expect(listings()).toBe(0);
+    await page.screenshot({ path: join(evidence, '2-return-notice.png') });
+    await other.close();
+  });
+
+  await test.step('trashing the workspace takes its notice; restoring starts over', async () => {
+    await choose('As new files arrive');
+    add('Last.pdf');
+    await expect(notice).toContainText('Last.pdf', { timeout: SETTLED });
+    const trashed = await page.request.delete(`/api/workspaces/${folder.id}?confirm=true`);
+    expect((await json(trashed)).trashed).toBe(true);
+    await expect(notice).toBeHidden({ timeout: 15000 });
+    expect(await help()).toEqual({ available: false });
+    add('While in the Trash.pdf');
+    await post(`/api/workspaces/${folder.id}/restore`, {});
+    await expect.poll(async () => (await help()).mode, { timeout: 40000 }).toBe('arrival');
+    await page.waitForTimeout(34000);
+    await expect(notice).toBeHidden();
+  });
+});

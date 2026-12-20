@@ -34,20 +34,36 @@ export function readDownloads(workspaceId, link, fetchImpl) {
   ).then(downloadsAnswer);
 }
 
+// Downloads the person asked Ori not to list by itself. Nothing is counted
+// until they open it.
+export const UNREAD = Object.freeze({ unread: true });
+
 // A link entering its finished state starts one read, not one per look poll.
 // A report open always reads again. Out-of-order completions use the newer
 // answer; removing a link (or leaving the workspace) drops in-flight reads.
-export function downloadsAnswers(workspaceId, fetchImpl, changed) {
+// mayList says whether reads nobody asked for may happen: undefined is not
+// known yet, and waits.
+export function downloadsAnswers(workspaceId, fetchImpl, changed, mayList = () => true) {
   const links = new Map();
   let references = [];
   let reports = [];
+  let allowed = mayList();
+  function begin(link) {
+    if (allowed) return void refresh(link);
+    if (allowed === undefined) return;
+    const slot = links.get(link);
+    slot.request = null;
+    if (slot.answer === UNREAD) return;
+    slot.answer = UNREAD;
+    changed?.(link);
+  }
   function sync() {
     const eligible = new Set([...references, ...reports]);
     for (const link of links.keys()) if (!eligible.has(link)) links.delete(link);
     for (const link of eligible) {
       if (links.has(link)) continue;
       links.set(link, {});
-      void refresh(link);
+      begin(link);
     }
   }
   function observe(link, reading) {
@@ -92,8 +108,16 @@ export function downloadsAnswers(workspaceId, fetchImpl, changed) {
       sync();
     },
     refreshDirectories() {
+      if (!allowed) return;
       for (const link of references)
         if (!globalThis.document?.hidden && links.has(link)) void refresh(link);
+    },
+    /** The person chose when Ori lists Downloads: start over from there. */
+    modeChanged() {
+      const may = mayList();
+      if (may === allowed) return;
+      allowed = may;
+      for (const link of links.keys()) begin(link);
     },
     clear: () => links.clear()
   };

@@ -735,6 +735,47 @@
   resize: vertical;
   min-height: 85px;
 }
+.dm-modes [role="radiogroup"] {
+  display: grid;
+  gap: 9px;
+}
+.dm-mode {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  cursor: pointer;
+}
+.dm-mode:hover {
+  border-color: var(--accent);
+}
+.dm-mode:has(:checked) {
+  border-color: var(--accent);
+  background: var(--wash);
+}
+.dm-panel .dm-mode input {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.dm-mode strong,
+.dm-room .dm-mode small {
+  display: block;
+}
+.dm-room .dm-mode small {
+  margin-top: 2px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
 /* Learned in Downloads: one list (tally, rules, earlier decisions). */
 .dm-tally {
   margin: 8px 0 0;

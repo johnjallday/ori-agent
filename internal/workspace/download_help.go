@@ -71,6 +71,8 @@ type downloadHelpService struct {
 	settle time.Duration
 	delay  time.Duration
 	every  time.Duration
+	// chosen tells the directory watcher that the mode changed.
+	chosen func()
 
 	mu      sync.Mutex
 	running bool
@@ -108,6 +110,31 @@ func (h *HTTPHandler) StopDownloadHelp() {
 	if h != nil && h.downloadHelp != nil {
 		h.downloadHelp.stop()
 	}
+}
+
+// SetDirectorySync makes the watcher behind an open workspace page follow the
+// same choice. It lists a folder and opens every file in it, so it may hold
+// Downloads only where the person lets Ori watch Downloads.
+func (h *HTTPHandler) SetDirectorySync(manager *DirectorySyncManager) {
+	if h == nil || manager == nil {
+		return
+	}
+	manager.SetWatchFilter(h.mayWatchFolder)
+	h.downloadHelp.chosen = manager.Recheck
+}
+
+func (h *HTTPHandler) mayWatchFolder(ref DirectoryReference) bool {
+	if !h.linkedDesktop || h.ownDownloads == nil || !h.ownDownloads(ref.Path) {
+		return true
+	}
+	s := h.downloadHelp
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.running {
+		return true
+	}
+	s.verify()
+	return s.mode == "" || s.mode == HelpOnArrival
 }
 
 func (s *downloadHelpService) start() {
@@ -519,8 +546,13 @@ func (s *downloadHelpService) choose(mode string) error {
 		return err
 	}
 	s.refresh()
+	// Choosing is asking: what is there now is the backlog, so a file that
+	// comes next is new on the next return.
 	if t := s.trigger; t != nil && t.mode == HelpOnReturn && !t.tracker.primed && s.look(t) != nil {
 		s.end()
+	}
+	if s.chosen != nil {
+		go s.chosen()
 	}
 	return nil
 }

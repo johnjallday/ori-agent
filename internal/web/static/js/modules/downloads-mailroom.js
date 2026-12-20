@@ -1,10 +1,12 @@
 import { openInbox } from './downloads-inbox.js';
-import { readDownloads } from './downloads-answer.js';
+import { readDownloads, UNREAD } from './downloads-answer.js';
+import { downloadsHelp } from './downloads-help.js';
 import { workspaceRootURL } from './workspace-routes.js';
 
 export function mailroomSign(answer) {
   if (answer === undefined) return 'Checking…';
   if (!answer) return 'Unavailable';
+  if (answer.unread) return 'Open to check';
   if (!answer.count && !answer.partial) return answer.reviewed ? 'No new files' : 'No loose files';
   return answer.heading;
 }
@@ -76,6 +78,17 @@ const desk = `<svg class="dm-desk" viewBox="0 0 700 300" aria-hidden="true" focu
 // Signs on this page that show a workspace's count. The Mailroom can be opened
 // from a sign, from the workspace or from the notice; each read reaches all.
 const signs = new Set();
+// What the Mailroom last read for each workspace, for the modes in which
+// nothing else reads it. A new mode starts over.
+const lastRead = new Map();
+let listed = downloadsHelp.lists();
+downloadsHelp.subscribe(() => {
+  if (listed !== downloadsHelp.lists()) lastRead.clear();
+  listed = downloadsHelp.lists();
+});
+
+/** What the person last saw in this workspace's Mailroom, if anything. */
+export const mailroomRead = workspaceId => lastRead.get(workspaceId);
 
 export function openMailroom({
   away,
@@ -124,6 +137,7 @@ export function openMailroom({
     answers,
     arrivals,
     onChange(answer) {
+      lastRead.set(workspaceId, answer);
       for (const sign of signs) sign(workspaceId, answer);
     }
   });
@@ -144,8 +158,9 @@ export function bindMailroomTile(tile, ws, signal) {
     tile.setAttribute('aria-keyshortcuts', 'M');
     tile.setAttribute('aria-description', slot.textContent);
   };
+  // The 30 seconds, the focus and the first paint are nobody asking.
   const refresh = async () => {
-    if (document.hidden || signal.aborted) return;
+    if (document.hidden || signal.aborted || !downloadsHelp.lists()) return;
     const run = ++revision;
     const answer = await readDownloads(ws.id, link).catch(() => null);
     if (revision === run) paint(answer);
@@ -186,7 +201,17 @@ export function bindMailroomTile(tile, ws, signal) {
     },
     { signal }
   );
-  void refresh();
+  let may;
+  downloadsHelp.subscribe(
+    () => {
+      if (may === downloadsHelp.lists()) return;
+      may = downloadsHelp.lists();
+      if (may) return void refresh();
+      revision++;
+      paint(mailroomRead(ws.id) || UNREAD);
+    },
+    { signal }
+  );
   const timer = setInterval(refresh, 30000);
   window.addEventListener('focus', refresh, { signal });
   signal.addEventListener('abort', () => clearInterval(timer), { once: true });

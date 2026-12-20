@@ -47,6 +47,7 @@ type directoryWatchTarget struct {
 // DirectorySyncManager keeps directory references in sync by watching filesystem changes.
 type DirectorySyncManager struct {
 	admissionGate *resetstate.WorkGate
+	allowed       func(DirectoryReference) bool // nil allows every linked folder
 	store         Store
 	eventBus      *EventBus
 	watcher       *filewatcher.Watcher
@@ -105,6 +106,16 @@ func NewDirectorySyncManager(store Store, eventBus *EventBus, config DirectorySy
 
 // SetAdmissionGate configures reset admission before Start or other callers.
 func (m *DirectorySyncManager) SetAdmissionGate(gate *resetstate.WorkGate) { m.admissionGate = gate }
+
+// SetWatchFilter leaves out linked folders the person asked Ori not to watch.
+// It is initialization-only, before Start or other callers.
+func (m *DirectorySyncManager) SetWatchFilter(allowed func(DirectoryReference) bool) {
+	m.allowed = allowed
+}
+
+// Recheck applies the links and the filter as they are now to the workspaces
+// already watched.
+func (m *DirectorySyncManager) Recheck() { m.syncWatchedDirectories() }
 
 // Start starts filesystem watching and periodic sync.
 func (m *DirectorySyncManager) Start() {
@@ -282,7 +293,7 @@ func (m *DirectorySyncManager) watchWorkspace(workspaceID string, touchAccess bo
 
 	desired := make(map[string]directoryWatchTarget)
 	for _, dir := range ws.DirectoryReferences {
-		if dir.Purpose == "sample_library" {
+		if dir.Purpose == "sample_library" || m.allowed != nil && !m.allowed(dir) {
 			continue
 		}
 		path := strings.TrimSpace(dir.Path)
