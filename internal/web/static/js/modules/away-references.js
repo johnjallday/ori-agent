@@ -1,7 +1,7 @@
 import { button, node, onAwayChange, openAwayFiles, post } from './away-file.js';
 import { roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
-import { connectionCards, sharingOptions } from './away-discoveries.js';
+import { showConnections } from './away-discoveries.js';
 
 const names = { documents: 'Documents', downloads: 'Downloads', desktop: 'Desktop' };
 const workspace = key => `${names[key]} · ${rooms[key]}`;
@@ -42,14 +42,14 @@ function tabBar(panel, select) {
     bar.append(tab);
     return tab;
   });
-  function activate(index) {
+  function activate(index, openSharing = false) {
     tabs.forEach((tab, i) => {
       tab.setAttribute('aria-selected', String(index === i));
       tab.tabIndex = index === i ? 0 : -1;
     });
     panel.setAttribute('aria-labelledby', tabs[index].id);
     tabs[index].focus();
-    select(index);
+    select(index, openSharing);
   }
   return { bar, activate };
 }
@@ -61,8 +61,13 @@ function openReferences(review, host, refresh) {
   const head = node('header');
   const title = node('div');
   title.append(node('small', 'While you were away'), node('h2', 'Reference Explorer'));
+  const reload = button('Refresh', () => {
+    refresh();
+    load();
+  });
   head.append(
     title,
+    reload,
     button('Close', () => dialog.close())
   );
   const panel = node('div');
@@ -89,21 +94,35 @@ function openReferences(review, host, refresh) {
   results.className = 'reference-results';
   const status = node('p');
   status.setAttribute('role', 'status');
-  panel.append(filters, status, results);
+  const privacy = node('div');
+  privacy.className = 'reference-privacy';
+  privacy.append(
+    node('span', 'Private to you · Only approved fields are compared.'),
+    button('Review sharing', () => tabs.activate(1, true))
+  );
+  panel.append(filters, privacy, status, results);
   let connections = false;
   let offset = 0;
   let sequence = 0;
   let delay;
-  const tabs = tabBar(panel, index => {
+  const tabs = tabBar(panel, (index, openSharing) => {
     connections = index === 1;
-    load();
+    load(0, null, openSharing);
   });
   dialog.append(head, tabs.bar, panel);
   document.body.append(dialog);
-  const unsubscribe = onAwayChange(() => load());
+  // Re-fetch the active tab, not the last quote or a consent command.
+  const invalidate = () => {
+    if (dialog.open) load();
+  };
+  const unsubscribe = onAwayChange(invalidate);
+  window.addEventListener('focus', invalidate);
+  document.addEventListener('visibilitychange', invalidate);
   dialog.onclose = () => {
     clearTimeout(delay);
     unsubscribe();
+    window.removeEventListener('focus', invalidate);
+    document.removeEventListener('visibilitychange', invalidate);
     dialog.remove();
     host.querySelector('.away-reference-entry button')?.focus();
   };
@@ -173,7 +192,7 @@ function openReferences(review, host, refresh) {
   // identifier lookup. A list refresh invalidates even an in-flight quote.
   async function inspect({ key, workspace: id, ref, filename, reference }) {
     const request = ++sequence;
-    filters.hidden = true;
+    privacy.hidden = filters.hidden = true;
     status.textContent = 'Checking saved evidence…';
     results.replaceChildren();
     results.focus();
@@ -225,31 +244,49 @@ function openReferences(review, host, refresh) {
     }
   }
 
-  function load(wait = 0, restore) {
-    filters.hidden = connections;
+  async function submit(update, revision) {
+    const request = ++sequence;
+    results.replaceChildren();
+    status.textContent = 'Updating this review…';
+    results.focus();
+    try {
+      await post({ ...update, revision });
+      refresh();
+      invalidate();
+    } catch {
+      refresh();
+      if (dialog.open && request === sequence) unavailable();
+    }
+  }
+
+  function load(wait = 0, restore, openSharing = false) {
+    privacy.hidden = filters.hidden = connections;
     clearTimeout(delay);
     const request = ++sequence;
     results.replaceChildren();
-    status.textContent = 'Checking current references…';
+    status.textContent = connections ? 'Checking sharing…' : 'Checking current references…';
+    if (document.hidden) return;
     clear.disabled = !scope.value && !search.value;
     delay = setTimeout(async () => {
       try {
-        const references = { offset, key: scope.value, search: search.value };
-        const view = await post({ action: 'references', review, references });
+        const view = await post(
+          connections
+            ? { action: 'connections', review }
+            : {
+                action: 'references',
+                review,
+                references: { offset, key: scope.value, search: search.value }
+              }
+        );
         if (!dialog.open || request !== sequence) return;
         if (!connections) return list(view.references, restore);
-        const submit = async update => {
-          results.replaceChildren();
-          try {
-            await post({ ...update, revision: view.revision });
-            refresh();
-            if (dialog.open) load();
-          } catch {
-            unavailable();
-          }
-        };
-        status.textContent = referenceSummary(view.references);
-        results.append(sharingOptions(view, submit), ...connectionCards(view, submit));
+        showConnections(
+          view,
+          update => submit(update, view.revision),
+          results,
+          status,
+          openSharing
+        );
       } catch {
         if (dialog.open && request === sequence) unavailable();
       }

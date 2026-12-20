@@ -1,6 +1,7 @@
 package awayreview
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,7 @@ func TestReferenceCountSpansUnchangedPagesWithoutSharing(t *testing.T) {
 		}
 		v = referenceView(t, s, id, ReferenceFilter{})
 		idx = v.References
-		if len(v.Folders) != 0 || len(v.Discovery.Connections) != 0 || idx.Next != referencePage || len(idx.Items) != referencePage || idx.Items[0].Reference != idx.Items[1].Reference {
+		if len(v.Folders) != 0 || v.Discovery != nil || idx.Next != referencePage || len(idx.Items) != referencePage || idx.Items[0].Reference != idx.Items[1].Reference {
 			t.Fatal(v)
 		}
 		data, _ = json.Marshal(v)
@@ -124,6 +125,50 @@ func TestPrivateReferenceUsesExactCurrentFileWithoutAssistant(t *testing.T) {
 	}
 }
 
+func TestReferenceTabsKeepPrivateEvidenceSeparateFromComparison(t *testing.T) {
+	s, _, _ := connectionFixture(t)
+	reviewAll(t, s, "first", "")
+	v := shareFolders(t, s, map[string]SharedFields{"documents": {Category: true}, "downloads": {Category: true}})
+	q := Request{Action: "connections", Review: "first"}
+	shared, err := s.Do(t.Context(), "me", q)
+	if err != nil || shared.References != nil || shared.Folders != nil || len(shared.Discovery.Connections) != 1 {
+		t.Fatal(shared, err)
+	}
+	data, _ := json.Marshal(shared)
+	if strings.Contains(string(data), "Private.txt") || strings.Contains(string(data), "Secret") {
+		t.Fatal(string(data))
+	}
+	old := connectionFile(t, v, "downloads")
+	private := func() FileRequest {
+		before := s.host.Assistant
+		s.host.Assistant = func(context.Context, string) Assistant {
+			t.Fatal("recipient lookup while searching")
+			return Assistant{}
+		}
+		defer func() { s.host.Assistant = before }()
+		v := referenceView(t, s, "first", ReferenceFilter{Key: "downloads"})
+		if v.Discovery != nil || v.References.Count != 3 || v.References.Matched != 1 {
+			t.Fatal(v)
+		}
+		row := v.References.Items[0]
+		return FileRequest{Key: row.Key, Workspace: row.Workspace, Ref: &row.Ref, Source: "reference"}
+	}
+	invoice := private()
+	if _, err := s.Do(t.Context(), "me", Request{Action: "withdraw", Revision: shared.Revision, Withdraw: "downloads"}); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, s, "me", old)
+	if *private().Ref != *invoice.Ref || inspectFile(t, s, invoice)[0].Understanding.CitedReference() == "" {
+		t.Fatal("withdrawing invalidated private access")
+	}
+	invoice.Source = ""
+	change(t, s, invoice, FileEdit{Action: "forget"})
+	refused(t, s, "me", invoice)
+	if index := referenceView(t, s, "first", ReferenceFilter{}).References; index.Count != 2 {
+		t.Fatal(index)
+	}
+}
+
 func TestReferenceListRequiresOwnerAndSelectedReview(t *testing.T) {
 	s, _, _ := reviewFixture(t, map[string]string{"Estimate.txt": "Project: OAK-413"})
 	q := Request{Action: "references", Review: "run", References: &ReferenceFilter{}}
@@ -131,6 +176,8 @@ func TestReferenceListRequiresOwnerAndSelectedReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []Request{
+		{Action: "connections"},
+		{Action: "connections", Review: "run", References: q.References},
 		{Action: "references", References: q.References},
 		{Action: "references", Review: "run"},
 		{Action: "references", Review: "run", References: &ReferenceFilter{Offset: -1}},

@@ -45,6 +45,10 @@ func (q ReferenceFilter) valid() bool {
 }
 
 func (s *Service) privateReferences(ctx context.Context, owner string, v View, visits []participant, q *ReferenceFilter) error {
+	before, err := s.epoch(ctx, owner)
+	if err != nil {
+		return err
+	}
 	idx := v.References
 	var displayed []func() bool
 	var search string
@@ -105,11 +109,11 @@ func (s *Service) privateReferences(ctx context.Context, owner string, v View, v
 			return ErrChanged
 		}
 	}
-	var epoch string
-	if err := s.db.QueryRowContext(ctx, `SELECT coalesce((SELECT stamp FROM away_epochs WHERE owner=?),'')`, owner).Scan(&epoch); err != nil {
+	after, err := s.epoch(ctx, owner)
+	if err != nil {
 		return err
 	}
-	if epoch != v.Discovery.epoch {
+	if after != before {
 		return ErrChanged
 	}
 	return ctx.Err()

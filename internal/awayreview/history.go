@@ -185,6 +185,13 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	if selected < 0 {
 		return View{}, ErrChanged
 	}
+	// Connections get only their authorized projection. In particular, do
+	// not bundle the private list (or ordinary filenames) with this response.
+	if req.Action == "connections" {
+		v.History = nil
+		v.Discovery, err = s.discovery(ctx, owner, live, v.Review)
+		return v, err
+	}
 	v.References = &ReferenceIndex{Incomplete: v.History[selected].Outcome != "complete"}
 	v.Saved = true
 	var raw string
@@ -286,14 +293,15 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v.References.Incomplete = true
 		}
 	}
+	if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
+		return View{}, err
+	}
 	if req.References != nil {
 		v.History, v.Folders = nil, nil
+		return v, nil // no assistant lookup or cross-workspace comparison
 	}
 	v.Discovery, err = s.discovery(ctx, owner, live, v.Review)
 	if err != nil {
-		return View{}, err
-	}
-	if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
 		return View{}, err
 	}
 	for _, card := range v.Discovery.Connections {

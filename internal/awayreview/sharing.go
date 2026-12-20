@@ -67,13 +67,20 @@ func advanceEpoch(ctx context.Context, tx *sql.Tx, owner string, expected *strin
 	 ON CONFLICT(owner) DO UPDATE SET stamp=excluded.stamp`, owner, uuid.NewString(), expected, owner, expected))
 }
 
+func (s *Service) epoch(ctx context.Context, owner string) (string, error) {
+	var stamp string
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce((SELECT stamp FROM away_epochs WHERE owner=?),'')`, owner).Scan(&stamp)
+	return stamp, err
+}
+
 // Reconstruct the offer even for a stale form. An archived proof alone is
 // insufficient: a later shallow selection or a changed seat closes access.
 func (s *Service) sharingOptions(ctx context.Context, owner string, live session, review string) (*Discovery, []participant, string, error) {
-	d := &Discovery{Shared: map[string]SharedFields{}}
-	if err := s.db.QueryRowContext(ctx, `SELECT coalesce((SELECT stamp FROM away_epochs WHERE owner=?),'')`, owner).Scan(&d.epoch); err != nil {
+	epoch, err := s.epoch(ctx, owner)
+	if err != nil {
 		return nil, nil, "", err
 	}
+	d := &Discovery{epoch: epoch, Shared: map[string]SharedFields{}}
 	for _, key := range keys {
 		var anyGrant bool
 		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_sharing WHERE owner=? AND key=?)`, owner, key).Scan(&anyGrant)
@@ -90,7 +97,7 @@ func (s *Service) sharingOptions(ctx context.Context, owner string, live session
 		return d, nil, "", nil
 	}
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT folders FROM away_history WHERE owner=? AND run=?`, owner, review).Scan(&raw)
+	err = s.db.QueryRowContext(ctx, `SELECT folders FROM away_history WHERE owner=? AND run=?`, owner, review).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, nil, "", nil // still running; no published report yet
 	}

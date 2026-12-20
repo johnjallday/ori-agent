@@ -317,6 +317,25 @@ dialog.away-explorer {
   justify-content: space-between;
   align-items: center;
 }
+.away-explorer header > div {
+  margin-right: auto;
+}
+.away-explorer header button {
+  padding-inline: 0.5rem;
+}
+.reference-privacy:not([hidden]) {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 0.875rem;
+  padding-top: 0.3rem;
+  border-bottom: 1px solid var(--hairline);
+}
+.reference-privacy button {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .away-explorer[open] {
   display: flex;
   flex-direction: column;
@@ -505,44 +524,83 @@ dialog.away-explorer {
   border-inline-start: 3px solid #bf662f;
   padding-inline-start: 0.55rem;
 }
-.heading-out-panel .away-section h3 {
+.away-explorer .away-section {
+  margin-bottom: 1rem;
+  padding: 0.7rem 1rem;
+}
+.away-explorer .away-section h3 {
+  font-size: 1.35rem;
+  color: inherit;
+}
+.away-explorer .away-section p {
+  margin-block: 0.6rem;
+}
+.away-explorer .sharing-choices:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14.5rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+.away-explorer .sharing-choices fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0.8rem;
+  background: var(--tint);
+}
+.away-explorer .sharing-choices label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  cursor: pointer;
+  padding-block: 0.55rem;
+  font-size: 0.875rem;
+  accent-color: var(--atlas-accent);
+}
+.away-explorer .sharing-choices button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.away-explorer button.modern-btn-primary {
+  background: var(--atlas-accent);
+  color: var(--atlas-on-accent);
+}
+:is(.heading-out-panel, .away-explorer) .away-section h3 {
   margin: 0.4rem 0;
   font:
     650 1.15rem/1.3 Georgia,
     serif;
 }
-.heading-out-panel .away-section article {
+:is(.heading-out-panel, .away-explorer) .away-section article {
   display: grid;
   border-inline-start: 3px solid var(--atlas-accent);
   padding-inline-start: 0.65rem;
   margin-block: 0.3rem;
   font-size: 0.85rem;
 }
-.heading-out-panel .away-section summary {
+:is(.heading-out-panel, .away-explorer) .away-section summary {
   cursor: pointer;
   padding-block: 0.4rem;
 }
-.heading-out-panel .away-connection {
+:is(.heading-out-panel, .away-explorer) .away-connection {
   padding: 0.4rem 0.75rem 0.65rem;
   border-radius: 6px;
   background: color-mix(in srgb, var(--atlas-accent) 7%, transparent);
   border-block-start: 2px solid var(--atlas-accent);
 }
-.heading-out-panel .away-connection > div {
+:is(.heading-out-panel, .away-explorer) .away-connection > div {
   display: flex;
   gap: 0.25rem;
   flex-wrap: wrap;
 }
-.heading-out-panel .away-connection article {
+:is(.heading-out-panel, .away-explorer) .away-connection article {
   margin-block: 0.65rem;
   justify-items: start;
 }
-.heading-out-panel .away-sharing {
+:is(.heading-out-panel, .away-explorer) .away-sharing {
   padding: 0.25rem 0.65rem;
   border: 1px solid var(--atlas-edge);
   border-radius: 6px;
 }
-.heading-out-panel .away-sharing summary {
+:is(.heading-out-panel, .away-explorer) .away-sharing summary {
   font-weight: 650;
   color: var(--atlas-accent);
 }

@@ -83,11 +83,11 @@ export function connectionCards(view, submit) {
   });
 }
 
-export function sharingOptions(view, submit) {
+export function sharingOptions(view, submit, label = 'Connected discoveries') {
   const d = view.discovery;
   const panel = node('details');
   panel.className = 'away-section away-sharing';
-  panel.append(node('summary', 'Connected discoveries'));
+  panel.append(node('summary', label));
   const recipient = `${d.assistant} · Personal Assistant in My HQ`;
   if (!d.assistant) {
     panel.append(node('p', 'Sharing unavailable. Check your Personal Assistant and My HQ.'));
@@ -99,7 +99,10 @@ export function sharingOptions(view, submit) {
       node('p', 'Only for this review. Local comparison, no AI, file access or learning.')
     );
     const choices = node('div');
+    choices.className = 'sharing-choices';
     const preview = node('div');
+    preview.className = 'sharing-preview';
+    preview.hidden = true;
     const rows = [];
     for (const key of d.eligible) {
       const fieldset = node('fieldset');
@@ -124,6 +127,8 @@ export function sharingOptions(view, submit) {
     const check = button('Preview sharing', () => {
       const add = {};
       preview.replaceChildren(node('strong', `What ${recipient} may see`));
+      for (const [key, fields] of Object.entries(d.shared || {}))
+        preview.append(node('p', `Already shared: ${scope(key, fields)}`));
       for (const { key, ref, category, filename } of rows) {
         if (!ref.checked) continue;
         add[key] = { category: category.checked, filename: filename.checked };
@@ -159,4 +164,25 @@ export function sharingOptions(view, submit) {
       );
   }
   return panel;
+}
+
+export function showConnections(view, submit, results, status, openSharing) {
+  const d = view.discovery;
+  const shared = Object.keys(d.shared || {});
+  const options = sharingOptions(view, submit, 'Review sharing');
+  options.open = openSharing;
+  const cards = connectionCards(view, submit);
+  status.textContent = shared.length
+    ? `Sharing with ${d.assistant} · ${shared.map(key => names[key]).join(', ')}`
+    : 'Private to you · No workspaces sharing in this review';
+  results.append(options, ...cards);
+  if (!cards.length) {
+    const message = !d.assistant
+      ? 'Sharing unavailable. You can still inspect references privately.'
+      : shared.length < 2
+        ? 'Compare references by approving at least two workspaces for this review.'
+        : 'No connections to show for these workspaces.';
+    results.append(node('p', message));
+  }
+  if (openSharing) options.querySelector('summary').focus();
 }
