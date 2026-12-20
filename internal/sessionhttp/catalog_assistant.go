@@ -27,10 +27,14 @@ func separateCatalogStaffing(t projecttemplates.Template) bool {
 
 type catalogAssignment struct {
 	assistantReview
-	Assigned bool   `json:"assigned"`
-	Studio   string `json:"studio,omitempty"`
-	caller   resourcecatalog.LookupCaller
-	link     *workspace.AssistantProjectLink
+	Assigned       bool   `json:"assigned"`
+	Studio         string `json:"studio,omitempty"`
+	Previous       string `json:"previous,omitempty"`
+	previousID     string
+	previousSource store.StaffingSelection
+	seat           string
+	caller         resourcecatalog.LookupCaller
+	link           *workspace.AssistantProjectLink
 }
 
 func (h *Handler) catalogScope(r *http.Request) (projectlibrary.Scope, bool) {
@@ -46,7 +50,7 @@ func (h *Handler) catalogScope(r *http.Request) (projectlibrary.Scope, bool) {
 		return projectlibrary.Scope{}, false
 	}
 	link := ws.GetAssistantProjectLink()
-	if !workspace.AssistantProjectLinkIsResource(link) || link.Key.Normalize().OwnerUserID != owner {
+	if !workspace.AssistantProjectLinkIsResource(link) || link.Key.Normalize().OwnerUserID != owner || link.ProjectProvider.PluginID != "reaper-plugin" || link.ProjectProvider.BlueprintID != "reaper-studio" || link.ProjectProvider.ProjectTeamID != "reaper-studio-team" {
 		return projectlibrary.Scope{}, false
 	}
 	key := link.Key.Normalize()
@@ -68,16 +72,30 @@ func (h *Handler) reviewCatalog(ctx context.Context, scope projectlibrary.Scope,
 	home, err := h.workspaceTaskStore.Get(scope.HomeID)
 	state := homeState(home, err)
 	if state == nil || link == nil || link.ID != workspace.AssistantProjectLinkID(scope.HomeID, id) || link.StateRevision < 1 || link.StationWorkspaceID != scope.HomeID || link.Key.Normalize() != state.Key.Normalize() ||
-		!reflect.DeepEqual(link.HomeProvider, state.HomeProvider) || !reflect.DeepEqual(link.ProjectProvider, &base.pair.studio) || !reflect.DeepEqual(link.ProjectRoles, []workspace.AssistantProgramRoleSpec{base.pair.studioRole}) {
+		!reflect.DeepEqual(link.HomeProvider, state.HomeProvider) || !h.compatibleCatalogChild(ws, base.pair.studio, base.pair.studioRole) {
 		return catalogAssignment{}, errAdviceChanged
 	}
-	plan := catalogAssignment{assistantReview: base, Studio: ws.Name, link: link}
+	plan := catalogAssignment{assistantReview: base, Studio: ws.Name, link: link, seat: catalogSeat(ws)}
+	if plan.seat == "" {
+		return catalogAssignment{}, errAdviceChanged
+	}
 	bindings := link.ProjectBindings.Bindings
-	if len(bindings) > 1 {
+	if len(bindings) > 1 || (len(bindings) == 0 && ws.EntryAgentName() != "") {
 		return catalogAssignment{}, errAdviceChanged
 	}
 	for _, b := range bindings {
-		if b.RoleID != base.pair.studioRole.ID || !base.Hired || b.AgentName != base.Name || b.CatalogHireID != base.identity || b.AgentInstanceID == "" {
+		if b.RoleID != base.pair.studioRole.ID {
+			return catalogAssignment{}, errAdviceChanged
+		}
+		if b.CatalogHireID == "" {
+			if !h.reviewPreviousCatalog(ctx, ws, &plan, b) {
+				plan.Review = ""
+				plan.Notice = "The Studio assignment is customized or cannot be verified. It stays in place. Review the workspace role before making a change."
+				return plan, errAdviceChanged
+			}
+			continue
+		}
+		if !base.Hired || b.AgentName != base.Name || b.CatalogHireID != base.identity || b.AgentInstanceID == "" {
 			return catalogAssignment{}, errAdviceChanged
 		}
 		plan.Assigned = true
@@ -85,7 +103,11 @@ func (h *Handler) reviewCatalog(ctx context.Context, scope projectlibrary.Scope,
 	}
 	matches := 0
 	for _, inst := range ws.GetAgentInstances() {
-		if inst.RoleID != base.pair.studioRole.ID && !strings.EqualFold(inst.Name, base.Name) {
+		if plan.previousID != "" && inst.ID == plan.previousID {
+			matches++
+			continue
+		}
+		if inst.RoleID != base.pair.studioRole.ID && !strings.EqualFold(inst.Name, base.Name) && (plan.Previous == "" || !strings.EqualFold(inst.Name, plan.Previous)) {
 			continue
 		}
 		if !plan.Assigned || !inst.CatalogOnly || inst.ID != plan.caller.AgentInstanceID || inst.Name != base.Name || inst.RoleID != base.pair.studioRole.ID {
@@ -93,11 +115,27 @@ func (h *Handler) reviewCatalog(ctx context.Context, scope projectlibrary.Scope,
 		}
 		matches++
 	}
-	if plan.Assigned && matches != 1 {
+	if matches != len(bindings) {
 		return catalogAssignment{}, errAdviceChanged
 	}
-	plan.Review, err = digestJSON([]any{base.Review, id, ws.Name, link, ws.GetAgentInstances()})
+	local, exists, err := h.workspaceTaskStore.GetWorkspaceAgent(id, plan.Name)
+	if err != nil || (plan.Assigned && !exists) || (exists && (local == nil || local.Status == types.AgentStatusDisabled || (!plan.Assigned && !reflect.DeepEqual(local.Settings, plan.localProfile().Settings)))) {
+		plan.Review = ""
+		plan.Notice = "A saved Studio profile is unavailable or has different settings. Nothing was replaced. Review the workspace team."
+		return plan, errAdviceChanged
+	}
+	plan.Review, err = digestJSON([]any{base.Review, plan.seat, plan.previousSource.Witness})
 	return plan, err
+}
+
+// localProfile is deliberately built from an allowlist. Never copy song
+// instructions, credentials, native tools, default toolbox or history.
+func (p catalogAssignment) localProfile() *agent.Agent {
+	role := p.pair.studioRole
+	off := false
+	return &agent.Agent{Role: types.AgentRole(role.Role), Settings: types.Settings{
+		Provider: p.Provider, Model: p.Model, SystemPrompt: role.SystemPrompt, AllowWebSearch: &off,
+	}}
 }
 
 func (h *Handler) assignCatalog(ctx context.Context, tx *projectstaffing.Tx, scope projectlibrary.Scope, id string, plan catalogAssignment) error {
@@ -110,31 +148,30 @@ func (h *Handler) assignCatalog(ctx context.Context, tx *projectstaffing.Tx, sco
 		}
 		fresh, err := h.reviewCatalog(ctx, scope, id)
 		if err != nil || !fresh.Hired || fresh.Name != plan.Name || fresh.Provider != plan.Provider || fresh.Model != plan.Model ||
-			fresh.pair.studio != plan.pair.studio || !reflect.DeepEqual(fresh.link, plan.link) {
+			fresh.pair.studio != plan.pair.studio || fresh.seat != plan.seat || fresh.previousSource != plan.previousSource {
 			return errAdviceChanged
 		}
 		plan = fresh
 	}
 	role := plan.pair.studioRole
-	return store.WithStaffingProfiles(ctx, h.agentStore, []store.StaffingSelection{plan.source}, func(profiles map[string]*agent.Agent) error {
+	sources := []store.StaffingSelection{plan.source}
+	if plan.Previous != "" {
+		sources = append(sources, plan.previousSource)
+	}
+	return store.WithStaffingProfiles(ctx, h.agentStore, sources, func(profiles map[string]*agent.Agent) error {
 		root := profiles[plan.Name]
 		if root == nil || root.Settings.Provider != plan.Provider || root.Settings.Model != plan.Model {
 			return errAdviceChanged
 		}
 		return workspace.UpdateStaffingBindings(h.workspaceTaskStore, id, func(current *workspace.Workspace) error {
 			link := current.GetAssistantProjectLink()
-			if current.OwnerUserID != scope.OwnerUserID || current.Status == workspace.StatusTrashed || current.Status == workspace.StatusMissing || !reflect.DeepEqual(plan.link, link) {
+			if link == nil || plan.seat == "" || catalogSeat(current) != plan.seat {
 				return errAdviceChanged
 			}
-			for _, i := range current.GetAgentInstances() {
-				if i.RoleID == role.ID || strings.EqualFold(i.Name, plan.Name) {
-					return errAdviceChanged
-				}
+			if plan.Previous != "" && !h.previousCatalogIntact(id, plan, profiles[plan.Previous]) {
+				return errAdviceChanged
 			}
-			// A new, constrained attachment, not a copy of the song's prompt,
-			// credentials, default toolbox, native tools or message history.
-			off := false
-			local := &agent.Agent{Role: types.AgentRole(role.Role), Settings: types.Settings{Provider: plan.Provider, Model: plan.Model, SystemPrompt: role.SystemPrompt, AllowWebSearch: &off}}
+			local := plan.localProfile()
 			old, exists, err := h.workspaceTaskStore.GetWorkspaceAgent(id, plan.Name)
 			if err != nil {
 				return err
@@ -147,9 +184,26 @@ func (h *Handler) assignCatalog(ctx context.Context, tx *projectstaffing.Tx, sco
 			} else if err := h.workspaceTaskStore.SaveWorkspaceAgent(id, plan.Name, local); err != nil {
 				return err
 			}
-			instance := workspace.AgentInstance{ID: uuid.NewString(), Name: plan.Name, InstanceNumber: 1, NodeID: "assistant-" + role.ID, RoleID: role.ID, Role: role.Label, Description: role.Description, RoleSource: workspace.RoleSourceAssigned, CatalogOnly: true, EntryPoint: true, CreatedAt: time.Now().UTC()}
-			current.AgentInstances = append(current.AgentInstances, instance)
-			link.ProjectBindings = workspace.AssistantRoleBindingSet{StateRevision: link.ProjectBindings.StateRevision + 1, Bindings: []workspace.AssistantRoleBinding{{RoleID: role.ID, AgentName: plan.Name, AgentInstanceID: instance.ID, CatalogHireID: plan.identity}}}
+			instance := workspace.AgentInstance{
+				ID: uuid.NewString(), Name: plan.Name, InstanceNumber: 1, NodeID: "assistant-" + role.ID,
+				RoleID: role.ID, Role: role.Label, Description: role.Description, RoleSource: workspace.RoleSourceAssigned,
+				CatalogOnly: true, EntryPoint: true, CreatedAt: time.Now().UTC(),
+			}
+			if plan.Previous == "" {
+				current.AgentInstances = append(current.AgentInstances, instance)
+			} else {
+				// Replace only the reviewed instance. Neither the old snapshot
+				// nor its definition, sessions or credentials are copied or deleted.
+				for i, prior := range current.AgentInstances {
+					if prior.ID == plan.previousID {
+						current.AgentInstances[i] = instance
+					}
+				}
+			}
+			link.ProjectBindings = workspace.AssistantRoleBindingSet{
+				StateRevision: link.ProjectBindings.StateRevision + 1,
+				Bindings:      []workspace.AssistantRoleBinding{{RoleID: role.ID, AgentName: plan.Name, AgentInstanceID: instance.ID, CatalogHireID: plan.identity}},
+			}
 			current.SetAssistantProjectLink(link)
 			return current.SetEntryAgentName(plan.Name)
 		})
@@ -181,7 +235,7 @@ func (h *Handler) CatalogAssistant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Question = strings.TrimSpace(req.Question)
-	if len(req.Review) != 64 || len(req.Question) > 4000 || !((req.Action == "assign" && req.Question == "") || (req.Action == "ask" && req.Question != "")) {
+	if !req.valid("assign") {
 		_ = orihttp.RespondBadRequest(w, "Choose one catalog action.")
 		return
 	}

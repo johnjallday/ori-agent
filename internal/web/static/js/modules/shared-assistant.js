@@ -10,15 +10,19 @@ export function adviceReview(plan) {
     scope: plan.sharing
       ? 'Song sharing stays on. No songs are opened or changed here.'
       : 'Song sharing stays off. You can turn it on separately.',
-    action: plan.studio
-      ? plan.assigned
-        ? 'Ask about the catalog'
+    action: plan.previous
+      ? plan.hired
+        ? `Switch to ${plan.name}`
+        : `Hire ${plan.name} and switch`
+      : plan.studio
+        ? plan.assigned
+          ? 'Ask about the catalog'
+          : plan.hired
+            ? `Use ${plan.name}`
+            : `Hire ${plan.name} for this Base`
         : plan.hired
-          ? `Use ${plan.name}`
-          : `Hire ${plan.name} for this Base`
-      : plan.hired
-        ? 'Ask about setup'
-        : `Hire ${plan.name}`
+          ? 'Ask about setup'
+          : `Hire ${plan.name}`
   };
 }
 
@@ -40,7 +44,7 @@ export function catalogSummary(catalog) {
   const count = catalog.results.length;
   return [
     count
-      ? `Showing ${count} of ${catalog.total} matches in approved sources.`
+      ? `Showing ${count} of ${catalog.total} ${catalog.total === 1 ? 'match' : 'matches'} in approved sources.`
       : 'No matches in the approved catalog.',
     'Saved observations may be out of date. A listing does not verify contents or availability.',
     ...catalog.coverage.map(item => `${item.label}: ${categoryStateLine(item)}`)
@@ -94,6 +98,7 @@ export async function mountSharedAssistant(homeId, root, studio = false) {
       )
     );
     if (!view) {
+      if (plan.previous) root.append(node('h3', plan.previous));
       root.append(node('p', plan.notice));
       return;
     }
@@ -107,6 +112,8 @@ export async function mountSharedAssistant(homeId, root, studio = false) {
           : 'Advice only. No settings, files or private drafts are read or changed.'
       )
     );
+    if (plan.previous)
+      root.append(node('p', `Currently answering in ${plan.studio}: ${plan.previous}.`));
     if (plan.destinations?.length) {
       const nav = node('nav', '', 'shared-assistant-actions');
       nav.setAttribute('aria-label', 'Ask in another workspace');
@@ -117,7 +124,7 @@ export async function mountSharedAssistant(homeId, root, studio = false) {
       }
       root.append(nav);
     }
-    const status = node('p');
+    const status = node('div');
     status.setAttribute('role', 'status');
     const controls = node('div', '', 'shared-assistant-actions');
     root.append(controls, status);
@@ -142,13 +149,18 @@ export async function mountSharedAssistant(homeId, root, studio = false) {
           controls.replaceChildren(open);
           open.focus();
         });
-        const change = studio
-          ? `${plan.hired ? 'Reuse this Base’s assistant' : 'Hire once for this Base'} in ${plan.studio}. `
-          : '';
+        const change = plan.previous
+          ? `In ${plan.studio}, replace ${plan.previous} with ${plan.name} for catalog questions only. ${plan.previous} stays saved with its settings and past chats. No messages are transferred. Songs, catalog notes and source permissions stay as they are. `
+          : studio
+            ? `${plan.hired ? 'Reuse this Base’s assistant' : 'Hire once for this Base'} in ${plan.studio}. `
+            : '';
         controls.replaceChildren(node('p', change + view.scope), confirm, cancel);
         cancel.focus();
       };
-      const open = button(studio ? 'Review catalog assistant' : 'Review hire', review);
+      const open = button(
+        plan.previous ? 'Review switch' : studio ? 'Review catalog assistant' : 'Review hire',
+        review
+      );
       controls.append(open);
       return;
     }

@@ -189,6 +189,9 @@ func (s *Service) decide(song Song, consent *workspace.ProjectStaffingConsent, r
 		PluginID: song.Provider.PluginID, BlueprintID: song.Provider.BlueprintID, Digest: song.Provider.ProjectTeamDigest,
 		Roles: song.RequiredRoles(),
 	}
+	if err := s.checkSongHire(song.Home.ID, song.Provider, team.Roles, consent); err != nil {
+		return nil, err
+	}
 	return s.decideTeam(song.Home.ID, team, consent, roleIDs, s.nameTaken(song), reserve)
 }
 

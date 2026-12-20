@@ -29,22 +29,34 @@ func (p assistantPair) team() projectstaffing.Team {
 	return projectstaffing.Team{PluginID: p.song.PluginID, BlueprintID: p.song.BlueprintID, Digest: p.song.ProjectTeamDigest, Roles: []workspace.AssistantProgramRoleSpec{p.songRole}}
 }
 
-func installedAssistantPair(installed []plugin.InstalledPlugin, owner *workspace.AssistantProgramHomeOwner) (assistantPair, bool) {
-	var pair assistantPair
+func uniqueAssistantApp(installed []plugin.InstalledPlugin, owner *workspace.AssistantProgramHomeOwner) *plugin.InstalledPlugin {
 	if owner == nil || owner.PluginID != "music-project-management" || owner.ProgramID != "music-producer-assistant" {
-		return pair, false
+		return nil
 	}
 	var app *plugin.InstalledPlugin
+	homes := 0
 	for i := range installed {
+		if strings.EqualFold(installed[i].Name, owner.PluginID) {
+			homes++
+		}
 		if !strings.EqualFold(installed[i].Name, "reaper-plugin") {
 			continue
 		}
 		if app != nil {
-			return pair, false
+			return nil
 		}
 		app = &installed[i]
 	}
-	if app == nil || !app.Enabled || app.Name != "reaper-plugin" {
+	if homes != 1 || app == nil || !app.Enabled || app.Name != "reaper-plugin" {
+		return nil
+	}
+	return app
+}
+
+func installedAssistantPair(installed []plugin.InstalledPlugin, owner *workspace.AssistantProgramHomeOwner) (assistantPair, bool) {
+	var pair assistantPair
+	app := uniqueAssistantApp(installed, owner)
+	if app == nil {
 		return pair, false
 	}
 	for _, bp := range app.ResolvedBlueprints {
@@ -113,7 +125,7 @@ func (h *Handler) reviewAssistant(ctx context.Context, scope projectlibrary.Scop
 	plan.Notice = "Setup advice is read-only here. Check that the Base and its compatible REAPER plugin are enabled."
 	home, err := h.workspaceTaskStore.Get(scope.HomeID)
 	state := homeState(home, err)
-	if state == nil || home.GetAssistantProjectLink() != nil || state.Key.Normalize().OwnerUserID != scope.OwnerUserID ||
+	if state == nil || home.ID != scope.HomeID || home.OwnerUserID != scope.OwnerUserID || home.GetAssistantProjectLink() != nil || state.Key.Normalize().OwnerUserID != scope.OwnerUserID ||
 		!h.assistantLibraryProviderEvidence(scope, home) || h.projectStaffing == nil || h.agentStore == nil {
 		return plan
 	}
@@ -173,7 +185,7 @@ func (h *Handler) reviewAssistant(ctx context.Context, scope projectlibrary.Scop
 		return plan
 	}
 	plan.Notice = ""
-	plan.Review, _ = digestJSON([]any{scope, state.HomeProvider, pair.song, pair.studio, consent, plan.Name, plan.Provider, plan.Model, plan.source.Witness})
+	plan.Review, _ = digestJSON([]any{scope, state.HomeProvider, pair.song, pair.studio, consent, plan.Name, plan.Provider, plan.Model, plan.source.Witness, plan.identity})
 	return plan
 }
 
@@ -192,7 +204,7 @@ func (h *Handler) catalogIdentity(homeID, roleID, name string) string {
 	case root.AssistantSetup != nil && root.AssistantSetup.ID != "":
 		proof = root.AssistantSetup.ID
 	case root.Statistics != nil && !root.Statistics.CreatedAt.IsZero():
-		proof = root.Statistics.CreatedAt
+		proof = root.Statistics.CreatedAt.UTC()
 	default:
 		return ""
 	}
@@ -212,6 +224,13 @@ type assistantAction struct {
 	Action   string `json:"action"`
 	Review   string `json:"review"`
 	Question string `json:"question,omitempty"`
+}
+
+func (a assistantAction) valid(confirm string) bool {
+	if len(a.Review) != 64 || len(a.Question) > 4000 {
+		return false
+	}
+	return (a.Action == confirm && a.Question == "") || (a.Action == "ask" && a.Question != "")
 }
 
 var errAdviceChanged = errors.New("assistant review changed")
@@ -283,8 +302,7 @@ func (h *Handler) SharedAssistant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Question = strings.TrimSpace(req.Question)
-	if len(req.Review) != 64 || len(req.Question) > 4000 || h.projectStaffing == nil ||
-		!((req.Action == "hire" && req.Question == "") || (req.Action == "ask" && req.Question != "")) {
+	if h.projectStaffing == nil || !req.valid("hire") {
 		_ = orihttp.RespondBadRequest(w, "Review the assistant and choose one action.")
 		return
 	}

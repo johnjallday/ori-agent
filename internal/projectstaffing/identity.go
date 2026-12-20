@@ -14,7 +14,7 @@ func (s *Service) VerifiedHire(homeID string, team Team) (string, error) {
 		return "", ErrNotShared
 	}
 	consent, err := s.consents.ReadFor(homeID, team.PluginID, team.BlueprintID)
-	if err != nil || consent == nil {
+	if err != nil || consent == nil || consent.Validate() != nil || !consent.Covers(team.PluginID, team.BlueprintID) {
 		return "", ErrNoConsent
 	}
 	role, ok := consent.Role(team.Roles[0].ID)
@@ -48,7 +48,7 @@ func (s *Service) VerifiedHire(homeID string, team Team) (string, error) {
 		if err != nil || song.Home.ID != homeID || song.Provider.IsResource() || song.Provider.PluginID != team.PluginID ||
 			song.Provider.BlueprintID != team.BlueprintID || song.Provider.ProjectTeamDigest != team.Digest ||
 			song.Link.ID != workspace.AssistantProjectLinkID(homeID, song.Project.ID) || song.Link.Key.Normalize() != song.Home.GetAssistantProgramState().Key.Normalize() ||
-			song.Home.OwnerUserID != song.Project.OwnerUserID {
+			song.Home.OwnerUserID != song.Project.OwnerUserID || !workspace.AssistantProjectLinkMirrorsAgree(s.workspaces, song.Project) {
 			continue
 		}
 		instance := song.FilledRoles()[role.RoleID]
@@ -56,14 +56,50 @@ func (s *Service) VerifiedHire(homeID string, team Team) (string, error) {
 			continue
 		}
 		local, found, err := s.workspaces.GetWorkspaceAgent(song.Project.ID, name)
-		if err == nil && found && originalDefinition(root, local, instance) {
+		if err == nil && found && originalDefinition(root, local, instance, copy.Digest) {
 			return name, nil
 		}
 	}
 	return "", ErrAssistantMissing
 }
 
-func originalDefinition(root, local *agent.Agent, instance workspace.AgentInstance) bool {
-	return local != nil && root.Statistics != nil && local.Statistics != nil && !root.Statistics.CreatedAt.IsZero() &&
-		root.Statistics.CreatedAt.Equal(local.Statistics.CreatedAt) && !root.Statistics.CreatedAt.After(instance.CreatedAt)
+func sharedREAPERSong(p workspace.AssistantProjectProviderOwner) bool {
+	return p.PluginID == "reaper-plugin" && p.BlueprintID == "reaper-song" && p.BlueprintVersion == 12 && p.ProjectTeamID == "reaper-song-team"
+}
+
+// A reviewed split REAPER song must not rebind a replacement of a shared
+// profile by name. A disabled, vanished or disputed hire is not an autofill
+// vacancy. In particular, a Studio hire did not authorize staffing a song.
+func (s *Service) checkSongHire(homeID string, p workspace.AssistantProjectProviderOwner, roles []workspace.AssistantProgramRoleSpec, consent *workspace.ProjectStaffingConsent) error {
+	if !sharedREAPERSong(p) || consent == nil {
+		return nil
+	}
+	if !consent.Active() {
+		return ErrNoConsent
+	}
+	entry, ok := consent.Role("reaper-assistant")
+	if !ok || len(roles) != 1 || roles[0].ID != entry.RoleID || consent.TeamDigest != p.ProjectTeamDigest {
+		return ErrConsentStale
+	}
+	if entry.AgentName == "" {
+		if entry.PendingName != "" && s.agentExists(entry.PendingName) {
+			return ErrReservationHeld
+		}
+		return nil
+	}
+	_, err := s.VerifiedHire(homeID, Team{PluginID: p.PluginID, BlueprintID: p.BlueprintID, Digest: p.ProjectTeamDigest, Roles: roles})
+	return err
+}
+
+func originalDefinition(root, local *agent.Agent, instance workspace.AgentInstance, trackedDigest string) bool {
+	if local == nil || root.Statistics == nil || root.Statistics.CreatedAt.IsZero() || root.Statistics.CreatedAt.After(instance.CreatedAt) {
+		return false
+	}
+	if local.Statistics != nil {
+		return root.Statistics.CreatedAt.Equal(local.Statistics.CreatedAt)
+	}
+	// The guarded production adapter intentionally saves only a definition.
+	// Require the digest recorded at settlement (or last verified carry),
+	// never a comparison to a possibly customized song prompt alone.
+	return trackedDigest != "" && CopyDigest(root) == trackedDigest
 }

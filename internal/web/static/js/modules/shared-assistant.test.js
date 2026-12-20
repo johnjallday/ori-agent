@@ -12,6 +12,13 @@ test('Studio offers a single hire, reuse or questions, never automatic approval'
   );
 });
 
+test('legacy review distinguishes switching to the hire from creating one', () => {
+  const plan = { studio: 'Existing', previous: 'Keeper', name: 'Guide', review: 'prior' };
+  assert.equal(adviceReview(plan).action, 'Hire Guide and switch');
+  assert.equal(adviceReview({ ...plan, hired: true }).action, 'Switch to Guide');
+  assert.equal(adviceReview({ ...plan, notice: 'Customized' }), null);
+});
+
 test('catalog reports absent, partial and stale coverage even when empty', () => {
   const text = catalogSummary({
     results: [],

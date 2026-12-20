@@ -29,14 +29,30 @@ func (h *Handler) catalogLookupEvidence(home, executing, studio *workspace.Works
 	if err != nil {
 		return false
 	}
+	pair, paired := installedAssistantPair(installed, state.HomeProvider)
+	if !paired {
+		// Only a genuine older installation can use the original v1 path.
+		// A broken or ambiguous current pair cannot fall back to that policy.
+		link := studio.GetAssistantProjectLink()
+		if uniqueAssistantApp(installed, state.HomeProvider) == nil || !workspace.AssistantProjectLinkIsResource(link) || link.ProjectProvider.BlueprintVersion != 1 {
+			return false
+		}
+	}
 	check := func(ws *workspace.Workspace, blueprint, role string) bool {
 		link := ws.GetAssistantProjectLink()
-		if link == nil || link.StationWorkspaceID != home.ID || link.Key.Normalize() != state.Key.Normalize() || !reflect.DeepEqual(link.HomeProvider, state.HomeProvider) {
+		if link == nil || link.ID != workspace.AssistantProjectLinkID(home.ID, ws.ID) || link.StationWorkspaceID != home.ID ||
+			link.Key.Normalize() != state.Key.Normalize() || !reflect.DeepEqual(link.HomeProvider, state.HomeProvider) {
 			return false
 		}
 		p := link.ProjectProvider
 		if p == nil || p.PluginID != "reaper-plugin" || p.BlueprintID != blueprint || p.ProjectTeamID != blueprint+"-team" {
 			return false
+		}
+		if paired {
+			if ws.ID == studio.ID {
+				return h.compatibleCatalogChild(ws, pair.studio, pair.studioRole)
+			}
+			return h.compatibleCatalogChild(ws, pair.song, pair.songRole)
 		}
 		roles, ok := plugin.ExactIndependentProjectRoles(installed, state.HomeProvider, p)
 		return ok && len(roles) == 1 && roles[0].ID == role && reflect.DeepEqual(roles, link.ProjectRoles)
@@ -48,16 +64,19 @@ func (h *Handler) catalogLookupEvidence(home, executing, studio *workspace.Works
 		return check(executing, "reaper-song", "reaper-assistant")
 	}
 	link := executing.GetAssistantProjectLink()
-	if link.ProjectProvider.BlueprintVersion == 1 {
-		return true
-	}
-	pair, ok := installedAssistantPair(installed, state.HomeProvider)
-	if !ok || len(link.ProjectBindings.Bindings) != 1 || h.projectStaffing == nil {
+	if len(link.ProjectBindings.Bindings) != 1 {
 		return false
 	}
 	binding := link.ProjectBindings.Bindings[0]
+	if binding.CatalogHireID == "" {
+		// Keep an existing v1 assignment usable until its owner switches.
+		return link.ProjectProvider.BlueprintVersion == 1
+	}
+	if !paired || h.projectStaffing == nil {
+		return false
+	}
 	name, err := h.projectStaffing.VerifiedHire(home.ID, pair.team())
-	return err == nil && binding.CatalogHireID != "" && name == binding.AgentName && binding.CatalogHireID == h.catalogIdentity(home.ID, pair.songRole.ID, name)
+	return err == nil && name == binding.AgentName && binding.CatalogHireID == h.catalogIdentity(home.ID, pair.songRole.ID, name)
 }
 
 // Only the question is sent to the model. It can propose search filters, not

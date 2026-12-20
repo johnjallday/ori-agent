@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projectstaffing"
 	"github.com/johnjallday/ori-agent/internal/resourcecatalog"
 	"github.com/johnjallday/ori-agent/internal/store"
@@ -31,7 +32,11 @@ func staffCatalogSong(h *Handler, f *resourceSummaryFixture, id string, pair ass
 			}
 		}
 		root, _ := h.agentStore.GetAgent(fill.Name)
-		if err := f.store.SaveWorkspaceAgent(id, fill.Name, root); err != nil {
+		// Production staffing fences and saves the definition only, never
+		// the root's statistics or history.
+		definition := *root
+		definition.Statistics = nil
+		if err := f.store.SaveWorkspaceAgent(id, fill.Name, &definition); err != nil {
 			return err
 		}
 		if err := f.store.Update(id, func(ws *workspace.Workspace) error {
@@ -53,7 +58,13 @@ func TestCatalogAssistantOverlapsFirstSongAndKeepsDistinctDestinations(t *testin
 			h, f, id, calls := studioFixture(t)
 			pair, _ := installedAssistantPair(f.installed, f.home.GetAssistantProgramState().HomeProvider)
 			for _, key := range []string{"first", "second", "third"} {
-				f.linkChild(t, key, key, &pair.song, pair.songRole)
+				pin := pair.song
+				if key == "first" && order == "song-first" {
+					// Existing v12 songs keep their own creation pin across the upgrade.
+					pin.PluginVersion = "0.14.2"
+					pin.PluginGeneration = 1
+				}
+				f.linkChild(t, key, key, &pin, pair.songRole)
 			}
 			if _, err := h.projectStaffing.Consents().Grant(f.home.ID, workspace.ProjectStaffingConsentGrant{PluginID: pair.song.PluginID, BlueprintID: pair.song.BlueprintID, TeamDigest: pair.song.ProjectTeamDigest, RoleIDs: []string{pair.songRole.ID}, Source: workspace.ProjectStaffingConsentHomeSwitch}); err != nil {
 				t.Fatal(err)
@@ -64,6 +75,12 @@ func TestCatalogAssistantOverlapsFirstSongAndKeepsDistinctDestinations(t *testin
 			go func() { result <- staffCatalogSong(h, f, "first", pair) }()
 			if order == "song-first" {
 				if err := <-result; err != nil {
+					t.Fatal(err)
+				}
+				local, _, _ := f.store.GetWorkspaceAgent("first", pair.songRole.Label)
+				local.Settings.Model = "song override"
+				local.Settings.SystemPrompt = "PRIVATE SONG instructions"
+				if err := f.store.SaveWorkspaceAgent("first", pair.songRole.Label, local); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -96,6 +113,9 @@ func TestCatalogAssistantOverlapsFirstSongAndKeepsDistinctDestinations(t *testin
 				if !ok || !strings.Contains(local.Settings.SystemPrompt, "PRIVATE SONG") || workspace.CatalogOnlyRuntime(f.store, key, name, h.agentStore) {
 					t.Fatal("song inherited Studio context")
 				}
+				if (local.Settings.Model == "song override") != (key == "first" && order == "song-first") {
+					t.Fatal("song override lost or copied")
+				}
 				caller := resourcecatalog.LookupCaller{WorkspaceID: key, AgentInstanceID: "instance-" + key, AgentName: name}
 				if answer, err := h.ResourceCatalogs().Search(caller, resourcecatalog.LookupQuery{}); err != nil || answer.Total != 1 {
 					t.Fatalf("song lookup: %+v %v", answer, err)
@@ -111,6 +131,20 @@ func TestCatalogAssistantOverlapsFirstSongAndKeepsDistinctDestinations(t *testin
 			if err := staffCatalogSong(h, f, "third", pair); !errors.Is(err, projectstaffing.ErrNoConsent) {
 				t.Fatal(err)
 			}
+			home, _ := f.store.Get(f.home.ID)
+			preview := h.projectStaffing.PreviewCreate(projectstaffing.CreatePreview{Home: home, Provider: &pair.song, Roles: pair.team().Roles})
+			if len(preview) != 0 {
+				t.Fatal("off switch advertised an automatic song hire", preview)
+			}
+			fills, err := h.projectStaffing.FillCreated("third", nil, &projectstaffing.Grant{Source: workspace.ProjectStaffingConsentReviewedCreate}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, fill := range fills {
+				if fill.RoleID == pair.songRole.ID {
+					t.Fatal("song review silently renewed sharing")
+				}
+			}
 			if got := studioCall(t, h, id, "", "", "", 200); got["assigned"] != true || got["sharing"] != false {
 				t.Fatal(got)
 			}
@@ -118,6 +152,63 @@ func TestCatalogAssistantOverlapsFirstSongAndKeepsDistinctDestinations(t *testin
 				t.Fatal("Studio accepted a song grant")
 			}
 		})
+	}
+}
+
+func TestCatalogAssistantSharingOffOpensSongFileOnly(t *testing.T) {
+	h, f, id, calls := studioFixture(t)
+	plan := studioCall(t, h, id, "", "", "", 200)
+	assigned := studioCall(t, h, id, "assign", plan["review"].(string), "", 200)
+	pair, _ := installedAssistantPair(f.installed, f.home.GetAssistantProgramState().HomeProvider)
+	song := f.linkChild(t, "dry-take", "Dry Take", &pair.song, pair.songRole)
+	h.libraryOpenerOverride = &fakeOpener{store: f.store, rows: map[string]projectlibrary.ActivationEligibility{"entry": {State: "connected", WorkspaceID: song.ID}}}
+	var selected string
+	h.selectFileOnly = func(_ context.Context, id string) error { selected = id; return nil }
+	h.assistantWorkspaceRoleStaffer = func(context.Context, string, []RoleStaffingFill) error {
+		t.Fatal("staffed with sharing off")
+		return nil
+	}
+	code, opened := catalogCall(t, h.OpenAssistantLibraryProject, "POST", "/open", map[string]string{"workspaceID": f.home.ID, "entryID": "entry"}, `{"request_id":"dry"}`)
+	if code != 200 || opened["staffing"] != "off" || opened["agent_name"] != nil || selected != song.ID {
+		t.Fatalf("Open: %d %v, file-only selected for %q", code, opened, selected)
+	}
+	persisted, _ := f.store.Get(song.ID)
+	if len(persisted.GetAgentInstances()) != 0 || len(*calls) != 0 || len(h.agentStore.ListAgents()) != 1 {
+		t.Fatal("opening added an assistant or called a model")
+	}
+	if current := studioCall(t, h, id, "", "", "", 200); current["sharing"] != false || current["name"] != assigned["name"] || current["assigned"] != true {
+		t.Fatal(current)
+	}
+}
+
+func TestCatalogAssistantCannotCrossBases(t *testing.T) {
+	h, f, id, _ := studioFixture(t)
+	first := studioCall(t, h, id, "", "", "", 200)
+	first = studioCall(t, h, id, "assign", first["review"].(string), "", 200)
+	approveStudioTemplate(t, h, id)
+	state := f.home.GetAssistantProgramState()
+	key := state.Key
+	key.OwnerUserID = "second-owner"
+	home, created, err := f.programs.EnsureNamedIndependentStation(key, state.Declaration, "Second Base", *state.HomeProvider)
+	if err != nil || !created {
+		t.Fatal(err)
+	}
+	other := *f
+	other.home = home
+	pair, _ := installedAssistantPair(f.installed, state.HomeProvider)
+	second := other.linkChild(t, "second-studio", "Second Studio", &pair.studio, pair.studioRole)
+	studioCall(t, h, second.ID, "", "", "", 404)
+	h.currentUserID = func(context.Context) (string, error) { return key.OwnerUserID, nil }
+	studioCall(t, h, id, "ask", first["review"].(string), "Templates?", 404)
+	studioCall(t, h, second.ID, "assign", first["review"].(string), "", 409)
+	plan := studioCall(t, h, second.ID, "", "", "", 200)
+	if plan["hired"] != false || plan["name"] == first["name"] {
+		t.Fatal("wrong Base inherited the hire", plan)
+	}
+	assigned := studioCall(t, h, second.ID, "assign", plan["review"].(string), "", 200)
+	answer := studioCall(t, h, second.ID, "ask", assigned["review"].(string), "Templates?", 200)
+	if answer["catalog"] != nil || !strings.Contains(answer["answer"].(string), "No approved") {
+		t.Fatal("inherited grants", answer)
 	}
 }
 

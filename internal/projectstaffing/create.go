@@ -50,7 +50,7 @@ func (s *Service) PreviewCreate(in CreatePreview) []CreatedFill {
 	var consent *workspace.ProjectStaffingConsent
 	if in.Home != nil && in.Provider != nil {
 		consent = in.Home.GetAssistantProgramState().StaffingConsentFor(in.Provider.PluginID, in.Provider.BlueprintID)
-		if consent != nil && consent.Validate() != nil {
+		if consent != nil && consent.Validate() != nil && !sharedREAPERSong(*in.Provider) {
 			consent = nil
 		}
 	}
@@ -68,6 +68,9 @@ func (s *Service) PreviewCreate(in CreatePreview) []CreatedFill {
 				fill.Name = free(homeRoleName(role, in.DefaultPrimaryName))
 			}
 		case in.Provider != nil && consent.Covers(in.Provider.PluginID, in.Provider.BlueprintID):
+			if s.checkSongHire(in.Home.ID, *in.Provider, []workspace.AssistantProgramRoleSpec{role}, consent) != nil {
+				continue
+			}
 			if entry, covered := consent.Role(role.ID); covered && entry.AgentName != "" && s.agentExists(entry.AgentName) {
 				fill.Mode, fill.Name = ModeBind, entry.AgentName
 			} else {
@@ -169,7 +172,7 @@ func (s *Service) fillCreated(projectID string, explicit map[string]bool, grant 
 				switch {
 				case sharedErr == nil:
 					fill.Name, fill.Mode, decided = sharedFill.Name, sharedFill.Mode, true
-				case errors.Is(sharedErr, errNoModel):
+				case errors.Is(sharedErr, errNoModel), errors.Is(sharedErr, errUnverifiedHire):
 					continue
 				case !errors.Is(sharedErr, ErrNotShared) && !errors.Is(sharedErr, ErrNoConsent) &&
 					!errors.Is(sharedErr, ErrConsentStale) && !errors.Is(sharedErr, ErrAssistantMissing) &&
@@ -192,10 +195,11 @@ func (s *Service) fillCreated(projectID string, explicit map[string]bool, grant 
 }
 
 var errNoModel = errors.New("projectstaffing: no model for a new agent")
+var errUnverifiedHire = errors.New("projectstaffing: review the existing hire before staffing")
 
 // sharedCreatedFill fills one project role under the Home's consent, treating
-// the reviewed create as the user's fresh agreement: it renews a consent given
-// for an older team, and replaces a recorded assistant that is gone.
+// the reviewed create as the user's fresh agreement for ordinary teams.
+// The shared REAPER hire has its own switch and identity check instead.
 func (s *Service) sharedCreatedFill(projectID string, role workspace.AssistantProgramRoleSpec, grant *Grant, modelReady bool) (Fill, error) {
 	song, err := s.Song(projectID)
 	if err != nil {
@@ -204,7 +208,13 @@ func (s *Service) sharedCreatedFill(projectID string, role workspace.AssistantPr
 	provider := song.Provider
 	consent, err := s.consents.ReadFor(song.Home.ID, provider.PluginID, provider.BlueprintID)
 	if err != nil {
+		if sharedREAPERSong(provider) {
+			return Fill{}, errUnverifiedHire
+		}
 		consent = nil
+	}
+	if s.checkSongHire(song.Home.ID, provider, song.RequiredRoles(), consent) != nil {
+		return Fill{}, errUnverifiedHire
 	}
 	covers := consent.Covers(provider.PluginID, provider.BlueprintID)
 	if grant != nil && covers && consent.RevokedAt == nil && consent.TeamDigest != provider.ProjectTeamDigest {

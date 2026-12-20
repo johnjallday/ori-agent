@@ -9,14 +9,22 @@ import (
 
 var ErrCatalogOnlyRuntime = errors.New("ask this assistant on the Catalog page; this assignment allows catalog lookups only")
 
-// SeparateCatalogAssignment distinguishes the reviewed Studio v2 slot from
-// legacy teams whose staffing flows must continue to work unchanged.
+// SeparateCatalogAssignment applies to Studio v2 and a v1 seat only after
+// its owner switches it. Until then the legacy staffing flows still apply.
 func SeparateCatalogAssignment(link *AssistantProjectLink) bool {
 	if !AssistantProjectLinkIsResource(link) {
 		return false
 	}
 	p := link.ProjectProvider
-	return p.PluginID == "reaper-plugin" && p.BlueprintID == "reaper-studio" && p.BlueprintVersion == 2 && p.ProjectTeamID == "reaper-studio-team"
+	if p.PluginID != "reaper-plugin" || p.BlueprintID != "reaper-studio" || p.ProjectTeamID != "reaper-studio-team" {
+		return false
+	}
+	for _, b := range link.ProjectBindings.Bindings {
+		if b.CatalogHireID != "" {
+			return true
+		}
+	}
+	return p.BlueprintVersion == 2
 }
 
 // CatalogOnlyRuntime prevents a resource assignment from falling through to

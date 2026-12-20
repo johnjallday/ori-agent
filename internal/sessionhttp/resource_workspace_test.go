@@ -98,7 +98,7 @@ func (f *resourceSummaryFixture) linkChild(t *testing.T, id, name string, projec
 	key := homeState.Key.Normalize()
 	templateID := "plugin:" + project.PluginID + ":" + project.BlueprintID
 	studio := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: name})
-	studio.ID, studio.OwnerUserID = id, "local"
+	studio.ID, studio.OwnerUserID = id, f.home.OwnerUserID
 	studio.SetTemplateProvenance(&workspace.TemplateProvenance{
 		TemplateID: templateID, AssistantProgram: homeState.Declaration,
 		AssistantProjectRoles: []workspace.AssistantProgramRoleSpec{role},
