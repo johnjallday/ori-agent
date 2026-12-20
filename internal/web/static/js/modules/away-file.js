@@ -14,6 +14,17 @@ export function button(text, action, primary = false) {
   return b;
 }
 
+// Signal invalidation only, never send a finding or grant to another tab.
+let changes;
+if (typeof window !== 'undefined' && window.BroadcastChannel) {
+  changes = new window.BroadcastChannel('ori-away-reviews');
+}
+
+export function onAwayChange(listener) {
+  changes?.addEventListener('message', listener);
+  return () => changes?.removeEventListener('message', listener);
+}
+
 export async function post(body) {
   const res = await fetch('/api/heading-out/review', {
     method: 'POST',
@@ -22,6 +33,11 @@ export async function post(body) {
     body: JSON.stringify(body)
   });
   if (!res.ok) throw new Error(String(res.status));
+  if (
+    body.file?.edit ||
+    ['share', 'withdraw', 'connection', 'activate', 'forget'].includes(body.action)
+  )
+    changes?.postMessage('changed');
   return res.json();
 }
 
@@ -51,8 +67,10 @@ export function openAwayFiles(key, workspace, initial, refreshReport, options = 
   const hide = () => {
     if (document.hidden) dialog.close();
   };
+  const unsubscribe = initial?.review && onAwayChange(() => dialog.close());
   document.addEventListener('visibilitychange', hide);
   dialog.onclose = () => {
+    if (unsubscribe) unsubscribe();
     document.removeEventListener('visibilitychange', hide);
     dialog.remove();
   };
@@ -75,6 +93,15 @@ export function openAwayFiles(key, workspace, initial, refreshReport, options = 
       if (edit) {
         refreshReport?.(result.revision);
         if (!dialog.open) return;
+        // Correcting a displayed field changes the connection hint. Never
+        // retry the old link or convert it to a less restricted file link.
+        if (ref.review && edit.field === 'category') {
+          body.replaceChildren(
+            node('p', 'Category updated. Reopen the source from your refreshed report.')
+          );
+          body.focus();
+          return;
+        }
         if (edit.action !== 'forget')
           return load(ref, undefined, undefined, undefined, !!edit.preference);
         body.replaceChildren(node('p', 'Findings forgotten. The original file hasn’t changed.'));
@@ -133,7 +160,7 @@ export function openAwayFiles(key, workspace, initial, refreshReport, options = 
     (quote || body).focus();
     quote?.scrollIntoView({ block: 'nearest' });
   }
-  void load(initial);
+  void load(initial, initial?.review ? 'reference' : undefined);
 }
 
 function preferenceForm(parent, pattern, suggestion, apply) {
@@ -380,9 +407,11 @@ function details(body, folder, d, load, save, explain, target, keep) {
         line.append(block);
       }
     }
-    if (save) correction(line, source, corrected, save, d.advice?.learning);
+    if (save && source !== 'reference')
+      correction(line, source, corrected, save, d.advice?.learning);
     body.append(line);
   }
+  if (u?.reference) finding('Labeled reference', u.reference, 'reference');
   if (u?.summary) finding('Summary · opening text', u.summary, 'summary');
   if (d.category) {
     const text = d.category_source === 'text';

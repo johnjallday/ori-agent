@@ -14,17 +14,33 @@ import (
 // Keep a few local citations, not a searchable copy of the document. Passage
 // numbers and page numbers come from the authorized reader, including gaps.
 type Understanding struct {
-	Reference   string                        `json:"reference,omitempty"`
-	Summary     string                        `json:"summary"`
-	Passages    int                           `json:"passages"`
-	Pages       int                           `json:"pages,omitempty"`
-	Missing     []int                         `json:"missing,omitempty"`
-	Unprocessed int                           `json:"unprocessed,omitempty"`
-	Sources     map[string]fileparser.Passage `json:"sources,omitempty"`
+	Reference        string                        `json:"reference,omitempty"`
+	ReferenceChecked bool                          `json:"reference_checked,omitempty"`
+	Summary          string                        `json:"summary"`
+	Passages         int                           `json:"passages"`
+	Pages            int                           `json:"pages,omitempty"`
+	Missing          []int                         `json:"missing,omitempty"`
+	Unprocessed      int                           `json:"unprocessed,omitempty"`
+	Sources          map[string]fileparser.Passage `json:"sources,omitempty"`
 }
 
 // A labelled code, not a common word, date or an arbitrary number.
-var projectCode = regexp.MustCompile(`(?i)\b(?:project|reference|ref)\s*(?:id|no\.)?\s*[:#]\s*([a-z]{2,12}-[0-9]{2,12})\b`)
+// Capture the label without its delimiter. A word boundary alone also
+// matches a prefix of compound references like OAK-413-01 or OAK-413/02.
+var projectCode = regexp.MustCompile(`(?i)\b((?:project|reference|ref)\s*(?:id|no\.)?\s*[:#]\s*([a-z]{2,12}-[0-9]{2,12}))(?:$|[\s,;!?)\]}]|\.(?:\s|$))`)
+
+// CitedReference accepts only a complete labeled clue from a saved passage.
+// Do not infer a connection from an uncited or older bare code.
+func (u *Understanding) CitedReference() string {
+	if u == nil || !u.ReferenceChecked || u.Reference == "" {
+		return ""
+	}
+	p := u.Sources["reference"]
+	if m := projectCode.FindStringSubmatch(p.Text); p.Number > 0 && m != nil && m[1] == p.Text && strings.ToUpper(m[2]) == u.Reference {
+		return u.Reference
+	}
+	return ""
+}
 
 var awayCategory = regexp.MustCompile(`(?i)\b(estimate|quote|proposal|invoice|receipt|agreement|contract|statement|letter|report|manual|handbook|plan|note|budget|itinerary)s?\b`)
 
@@ -96,9 +112,10 @@ func (o *Observation) understand(path string, read fileparser.Reading) {
 		}
 		if u.Reference == "" {
 			if m := projectCode.FindStringSubmatch(p.Text); m != nil {
-				u.Reference = strings.ToUpper(m[1])
+				u.Reference = strings.ToUpper(m[2])
+				u.ReferenceChecked = true
 				source := p
-				source.Text = m[0]
+				source.Text = m[1]
 				u.Sources["reference"] = source
 			}
 		}

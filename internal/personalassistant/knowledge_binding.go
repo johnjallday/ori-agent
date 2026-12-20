@@ -43,6 +43,27 @@ func (r *KnowledgeResolver) Resolve(ctx context.Context, userID string) (Knowled
 	if err != nil {
 		return KnowledgeBinding{}, err
 	}
+	return r.bind(ctx, userID, state)
+}
+
+// ActiveLocalIdentity checks the same profile provenance and HQ links as
+// knowledge reads, without loading knowledge, briefs or model availability.
+func (s *Service) ActiveLocalIdentity(ctx context.Context, userID string) (KnowledgeBinding, string, error) {
+	if s == nil || s.store == nil || s.personalHQ == nil || s.profiles == nil || userID == "" {
+		return KnowledgeBinding{}, "", ErrRepairNeeded
+	}
+	state, err := s.store.GetState(ctx, userID)
+	if err != nil {
+		return KnowledgeBinding{}, "", err
+	}
+	binding, err := NewKnowledgeResolver(s.store, s.personalHQ, s.profiles).bind(ctx, userID, state)
+	if err != nil || binding.Paused {
+		return KnowledgeBinding{}, "", ErrRepairNeeded
+	}
+	return binding, state.DisplayName, nil
+}
+
+func (r *KnowledgeResolver) bind(ctx context.Context, userID string, state *State) (KnowledgeBinding, error) {
 	if state == nil || state.UserID != userID || state.ValidateStateInvariants() != nil || state.RenameStep != RenameNone {
 		return KnowledgeBinding{}, ErrRepairNeeded
 	}

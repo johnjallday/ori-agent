@@ -10,6 +10,19 @@ import (
 	"github.com/johnjallday/ori-agent/internal/awayreview"
 )
 
+// Use only the local profile and HQ binding, never the model-aware projection.
+func (b *ServerBuilder) awayAssistant(ctx context.Context, owner string) awayreview.Assistant {
+	current, err := b.userProvider.CurrentUserID(ctx)
+	if err != nil || current != owner || !b.server.folderSearchReady() || b.personalAssistantService == nil {
+		return awayreview.Assistant{}
+	}
+	a, name, err := b.personalAssistantService.ActiveLocalIdentity(ctx, owner)
+	if err != nil {
+		return awayreview.Assistant{}
+	}
+	return awayreview.Assistant{ID: a.AssistantID, HQ: a.HQWorkspaceID, Instance: a.EntryAgentInstanceID, Name: name}
+}
+
 func (b *ServerBuilder) awayDesktop(ctx context.Context, owner string, scope awayreview.Scope) func(string) awayreview.Choices {
 	read := b.workspaceHandler.AwayDesktop(ctx, owner, scope.Workspace, scope.Reference, scope.Root.Path)
 	return func(path string) awayreview.Choices {

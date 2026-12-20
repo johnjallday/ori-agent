@@ -40,14 +40,17 @@ type Selection struct {
 }
 
 type Request struct {
-	AI          *AIConsent     `json:"ai,omitempty"`
-	Action      string         `json:"action"`
-	KeepRunning bool           `json:"keep_running,omitempty"`
-	Revision    string         `json:"revision,omitempty"`
-	Selected    []Selection    `json:"selected,omitempty"`
-	Offsets     map[string]int `json:"offsets,omitempty"`
-	File        *FileRequest   `json:"file,omitempty"`
-	Review      string         `json:"review,omitempty"`
+	Connection  *ConnectionEdit `json:"connection,omitempty"`
+	Sharing     *Sharing        `json:"sharing,omitempty"`
+	Withdraw    string          `json:"withdraw,omitempty"`
+	AI          *AIConsent      `json:"ai,omitempty"`
+	Action      string          `json:"action"`
+	KeepRunning bool            `json:"keep_running,omitempty"`
+	Revision    string          `json:"revision,omitempty"`
+	Selected    []Selection     `json:"selected,omitempty"`
+	Offsets     map[string]int  `json:"offsets,omitempty"`
+	File        *FileRequest    `json:"file,omitempty"`
+	Review      string          `json:"review,omitempty"`
 }
 
 type Folder struct {
@@ -67,17 +70,18 @@ type Folder struct {
 }
 
 type View struct {
-	History     []Review `json:"history,omitempty"`
-	Pending     int      `json:"pending,omitempty"`
-	Review      string   `json:"review,omitempty"`
-	AI          *AIView  `json:"ai,omitempty"`
-	Revision    string   `json:"revision"`
-	Folders     []Folder `json:"folders"`
-	State       string   `json:"state,omitempty"`
-	Reason      string   `json:"reason,omitempty"`
-	Saved       bool     `json:"saved,omitempty"`
-	Records     bool     `json:"records,omitempty"`
-	KeepRunning bool     `json:"keep_running,omitempty"`
+	Discovery   *Discovery `json:"discovery,omitempty"`
+	History     []Review   `json:"history,omitempty"`
+	Pending     int        `json:"pending,omitempty"`
+	Review      string     `json:"review,omitempty"`
+	AI          *AIView    `json:"ai,omitempty"`
+	Revision    string     `json:"revision"`
+	Folders     []Folder   `json:"folders"`
+	State       string     `json:"state,omitempty"`
+	Reason      string     `json:"reason,omitempty"`
+	Saved       bool       `json:"saved,omitempty"`
+	Records     bool       `json:"records,omitempty"`
+	KeepRunning bool       `json:"keep_running,omitempty"`
 }
 
 type session struct {
@@ -143,6 +147,17 @@ func (s *Service) transition(ctx context.Context, owner string, run *session) er
 	}
 	if run.persisted == "" {
 		err = changedOne(tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_sessions(owner,session) VALUES(?,?)`, owner, string(data)))
+		if err == nil {
+			err = advanceEpoch(ctx, tx, owner, nil)
+		}
+		// A shallower review or a new manager/root retires prior sharing at
+		// activation, even if the new walk is interrupted before inventory.
+		for _, sel := range run.Selected {
+			if err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(ctx, `DELETE FROM away_sharing WHERE owner=? AND key=? AND (scope<>? OR NOT ?)`, owner, sel.Key, sel.Proof, sel.Contents)
+		}
 	} else {
 		err = changedOne(tx.ExecContext(ctx, `UPDATE away_sessions SET session=? WHERE owner=? AND session=?`, string(data), owner, run.persisted))
 	}
@@ -186,7 +201,10 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if s.closed || owner == "" || (r.Action != "activate" && (r.Selected != nil || r.AI != nil)) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
-	if r.Review != "" && r.Action != "history" {
+	if (r.Sharing != nil) != (r.Action == "share") || (r.Withdraw != "") != (r.Action == "withdraw") {
+		return v, ErrChanged
+	}
+	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && r.Action != "history" && r.Action != "share" && r.Action != "connection") {
 		return v, ErrChanged
 	}
 	if r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && r.Action != "file" && r.Revision != s.revision {
@@ -212,6 +230,21 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 	}
 	switch r.Action {
+	case "connection":
+		if run.State == "waiting" || run.State == "running" {
+			return View{}, ErrChanged
+		}
+		if err := s.decideConnection(ctx, owner, run, r.Review, *r.Connection); err != nil {
+			return View{}, err
+		}
+		s.revision = uuid.NewString()
+		return View{Revision: s.revision}, nil
+	case "share", "withdraw":
+		if err := s.changeSharing(ctx, owner, run, r); err != nil {
+			return View{}, err
+		}
+		s.revision = uuid.NewString()
+		return View{Revision: s.revision}, nil
 	case "file":
 		if r.File.Edit != nil {
 			if r.Revision != s.revision || r.File.Ref == nil || r.File.Source != "" || run.State == "running" || run.State == "waiting" {
