@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -58,10 +58,11 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
     await page.screenshot({ path: `${evidence}/${name}.png` });
   };
   await installLocalCdn(page);
-  const start = async (read = true) => {
+  const start = async (read = true, included = names) => {
     await page.goto('/?view=map');
     await panel.getByRole('switch', { name: 'Away Mode' }).click();
     for (const [i, name] of names.entries()) {
+      if (!included.includes(name)) continue;
       await panel.getByRole('checkbox', { name: new RegExp(managers[i]) }).check();
       if (read) await panel.getByLabel(`Read contents locally for ${name}`).check();
     }
@@ -279,8 +280,82 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
     await expect(panel.locator('.away-lead')).toContainText('3 checked');
     await shot('forgotten');
     await denied(privateURL!);
+    const assistant = async () =>
+      (await (await request.get('/api/personal-assistant')).json()).personal_assistant;
+    await post('/api/personal-assistant/pause', { if_version: (await assistant()).state_version });
+    await tab('Connections').click();
+    await expect(explorer).toContainText('Sharing unavailable');
+    await shot('assistant-unavailable');
+    await tab('References').click();
+    await rows.filter({ hasText: 'estimate' }).click();
+    await expect(explorer.locator('blockquote')).toHaveText('Project: OAK-413');
+    await post('/api/personal-assistant/resume', { if_version: (await assistant()).state_version });
     await click('Close');
     await expect(entry).toBeFocused();
+
+    // A later review has more than one report page and explorer page. The
+    // last workspace must be searchable before turning either page.
+    const first = (await history()).review;
+    for (let i = 0; i < 34; i++) {
+      const text = `Ref: BOOK-${100 + i}. ` + (i ? 'Note.' : 'More text. '.repeat(20000));
+      await writeFile(join(home, 'Documents', `Binder ${i}.txt`), text, { flag: 'wx' });
+    }
+    await unlink(guard);
+    await start();
+    await expect(panel).toContainText('37 current references · Incomplete review');
+    await expect(panel.getByRole('region', { name: 'Coverage' })).toContainText('1 partial');
+    expect((await history(first)).references.count).toBe(2);
+    await entry.click();
+    await expect(rows).toHaveCount(32);
+    await expect(explorer).not.toContainText('Oak floor plan');
+    await search.fill('floor plan');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('OAK-914');
+    await click('Clear filters');
+    await click('More references');
+    await expect(rows).toHaveCount(5);
+    await shot('partial-last-page');
+    await click('Previous references');
+    await expect(rows).toHaveCount(32);
+    await search.fill('BOOK-111');
+    await expect(rows).toHaveCount(1);
+    const copy = join(home, 'Documents', 'Binder 11.txt');
+    await rename(copy, join(home, 'original-binder'));
+    await writeFile(copy, 'Replacement. Ref: BOOK-111.', { flag: 'wx' });
+    await rows.click();
+    await expect(explorer).toContainText('No current finding');
+    await expect(explorer.locator('blockquote, a')).toHaveCount(0);
+    await shot('replacement-refused');
+    await click('Refresh references');
+    await expect(explorer).toContainText('No references match');
+    await expect(panel).toContainText('36 current references');
+    await click('Close');
+    const end = async () => {
+      await panel.getByRole('button', { name: 'End review' }).click();
+      await expect(panel.getByRole('button', { name: 'Activate Away Mode' })).toBeVisible();
+      await unlink(guard);
+    };
+    await end();
+    await start(true, ['Desktop']);
+    await entry.click();
+    await expect(rows).toHaveCount(1);
+    await rows.click();
+    await click('File details');
+    await file.getByRole('button', { name: 'Forget this file' }).click();
+    await file.getByRole('button', { name: 'Forget findings' }).click();
+    await expect(file).toContainText('Findings forgotten');
+    await file.getByRole('button', { name: 'Close' }).click();
+    await expect(explorer).toContainText('No current references found');
+    await shot('empty-current');
+    await click('Close');
+    await end();
+    await start(false);
+    await entry.click();
+    await expect(explorer).toContainText('No text approved');
+    await expect(rows).toHaveCount(0);
+    await shot('metadata-only');
+    await click('Close');
+    expect((await history(first)).references.count).toBe(0);
   }
   for (const [path, data] of Object.entries(originals))
     expect(await readFile(join(home, path), 'utf8')).toBe(data);
