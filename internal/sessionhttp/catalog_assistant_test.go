@@ -11,6 +11,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectstaffing"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -147,6 +148,54 @@ func TestCatalogAssistantLookupIsCitedIsolatedAndRevocable(t *testing.T) {
 	}
 	f.installed[1].Enabled = false
 	studioCall(t, h, id, "ask", assigned["review"].(string), "Which templates?", 409)
+}
+
+func TestCatalogEvidenceKeepsAnIndependentProviderSeparate(t *testing.T) {
+	h, f, _ := adviceFixture(t)
+	state := f.home.GetAssistantProgramState()
+	pair, ok := installedAssistantPair(f.installed, state.HomeProvider)
+	if !ok {
+		t.Fatal("missing baseline pair")
+	}
+	// A different provider offers identically named teams. The Home really
+	// accepts this provider. It can use its own catalog, not the shared hire.
+	const other = "independent-reader"
+	f.installed[1].Name = other
+	declaration := &f.installed[0].WorkspaceSurfaces.AssistantProgramHomes[0]
+	for i := range declaration.AllowedProjectAttachments {
+		declaration.AllowedProjectAttachments[i].ProviderPluginID = other
+	}
+	state.HomeProvider.DeclarationDigest = projecttemplates.AssistantProgramHomeDigest(*declaration)
+	f.home.SetAssistantProgramState(state)
+	child := func(id string, pin workspace.AssistantProjectProviderOwner, role workspace.AssistantProgramRoleSpec) *workspace.Workspace {
+		pin.PluginID = other
+		ws := &workspace.Workspace{ID: id}
+		ws.SetAssistantProjectLink(&workspace.AssistantProjectLink{
+			ID: workspace.AssistantProjectLinkID(f.home.ID, id), StationWorkspaceID: f.home.ID, Key: state.Key,
+			HomeProvider: state.HomeProvider, ProjectProvider: &pin, ProjectRoles: []workspace.AssistantProgramRoleSpec{role},
+		})
+		return ws
+	}
+	studio := child("resource", pair.studio, pair.studioRole)
+	project := child("project", pair.song, pair.songRole)
+	if !h.catalogLookupEvidence(f.home, studio, studio) || !h.catalogLookupEvidence(f.home, project, studio) {
+		t.Fatal("the independent team's own exact declarations were rejected")
+	}
+	if _, ok := installedAssistantPair(f.installed, state.HomeProvider); ok || workspace.SeparateCatalogAssignment(studio.GetAssistantProjectLink()) {
+		t.Fatal("a matching blueprint name enabled shared staffing")
+	}
+	link := project.GetAssistantProjectLink()
+	link.ProjectProvider = &pair.song
+	project.SetAssistantProjectLink(link)
+	if h.catalogLookupEvidence(f.home, project, studio) {
+		t.Fatal("a different provider gained catalog access")
+	}
+	link = studio.GetAssistantProjectLink()
+	link.ProjectBindings.Bindings = []workspace.AssistantRoleBinding{{CatalogHireID: "borrowed"}}
+	studio.SetAssistantProjectLink(link)
+	if h.catalogLookupEvidence(f.home, studio, studio) {
+		t.Fatal("an independent team accepted a shared seat")
+	}
 }
 
 func TestCatalogFilterNoModelOperations(t *testing.T) {

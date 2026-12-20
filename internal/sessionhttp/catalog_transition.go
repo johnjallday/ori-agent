@@ -3,19 +3,16 @@ package sessionhttp
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
-
-// The normalized Studio v1 declaration from the reviewed 0.14.2 release.
-// Do not reinterpret arbitrary old pins or replace immutable creation evidence
-// with a current plugin generation. Song v12's declaration is unchanged.
-const reviewedStudioV1Digest = "1ba08221c91d33e876cdc247ffa8c87753484007206fc95f83850958f3d33628"
 
 func (h *Handler) compatibleCatalogChild(ws *workspace.Workspace, pin workspace.AssistantProjectProviderOwner, role workspace.AssistantProgramRoleSpec) bool {
 	link := ws.GetAssistantProjectLink()
@@ -31,9 +28,8 @@ func (h *Handler) compatibleCatalogChild(ws *workspace.Workspace, pin workspace.
 	if !p.Valid() || p.PluginID != pin.PluginID || p.BlueprintID != pin.BlueprintID || p.ProjectTeamID != pin.ProjectTeamID || p.ProjectTeamSchema != pin.ProjectTeamSchema || p.ProjectTeamVersion != pin.ProjectTeamVersion || p.WorkspaceKind != pin.WorkspaceKind {
 		return false
 	}
-	switch p.PluginVersion {
-	case "0.14.0", "0.14.1", "0.14.2":
-	default:
+	spec, ok := folderdigest.SharedAssistantForReader(p.PluginID)
+	if !ok || !slices.Contains(spec.Legacy.Releases[:], p.PluginVersion) {
 		return false
 	}
 	// The primary projection can omit portable provenance. Its mirror must
@@ -51,11 +47,11 @@ func (h *Handler) compatibleCatalogChild(ws *workspace.Workspace, pin workspace.
 		return p.BlueprintVersion == pin.BlueprintVersion && p.ProjectTeamDigest == pin.ProjectTeamDigest && reflect.DeepEqual(link.ProjectRoles[0], role)
 	}
 	old := link.ProjectRoles[0]
-	if p.BlueprintVersion != 1 || p.ProjectTeamDigest != reviewedStudioV1Digest || old.Scope != workspace.AssistantRoleScopeProject || old.CapabilityID != "" || old.ID != role.ID {
+	if p.BlueprintVersion != spec.Legacy.CatalogVersion || p.ProjectTeamDigest != spec.Legacy.CatalogDigest || old.Scope != workspace.AssistantRoleScopeProject || old.CapabilityID != "" || old.ID != role.ID {
 		return false
 	}
 	decl := &projecttemplates.AssistantProjectDeclaration{SchemaVersion: p.ProjectTeamSchema, Version: p.ProjectTeamVersion, ID: p.ProjectTeamID, WorkspaceKind: p.WorkspaceKind,
-		Home:  projecttemplates.AssistantProjectHomeReference{ProviderPluginID: "music-project-management", ProgramID: "music-producer-assistant", HomeSchemaVersion: 1, MinHomeVersion: 1, MaxHomeVersion: 1},
+		Home:  projecttemplates.AssistantProjectHomeReference{ProviderPluginID: spec.HomePluginID, ProgramID: spec.ProgramID, HomeSchemaVersion: 1, MinHomeVersion: 1, MaxHomeVersion: 1},
 		Roles: []projecttemplates.AssistantProjectRole{{ID: old.ID, Label: old.Label, Description: old.Description, Required: old.Required, Primary: old.Primary, Role: old.Role, Type: old.Type, SystemPrompt: old.SystemPrompt, Skills: old.Skills}},
 	}
 	return projecttemplates.AssistantProjectDigest(decl) == p.ProjectTeamDigest

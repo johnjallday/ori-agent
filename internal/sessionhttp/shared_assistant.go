@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/plugin"
@@ -29,17 +30,14 @@ func (p assistantPair) team() projectstaffing.Team {
 	return projectstaffing.Team{PluginID: p.song.PluginID, BlueprintID: p.song.BlueprintID, Digest: p.song.ProjectTeamDigest, Roles: []workspace.AssistantProgramRoleSpec{p.songRole}}
 }
 
-func uniqueAssistantApp(installed []plugin.InstalledPlugin, owner *workspace.AssistantProgramHomeOwner) *plugin.InstalledPlugin {
-	if owner == nil || owner.PluginID != "music-project-management" || owner.ProgramID != "music-producer-assistant" {
-		return nil
-	}
+func uniqueAssistantApp(installed []plugin.InstalledPlugin, homeID, pluginID string) *plugin.InstalledPlugin {
 	var app *plugin.InstalledPlugin
 	homes := 0
 	for i := range installed {
-		if strings.EqualFold(installed[i].Name, owner.PluginID) {
+		if strings.EqualFold(installed[i].Name, homeID) {
 			homes++
 		}
-		if !strings.EqualFold(installed[i].Name, "reaper-plugin") {
+		if !strings.EqualFold(installed[i].Name, pluginID) {
 			continue
 		}
 		if app != nil {
@@ -47,7 +45,7 @@ func uniqueAssistantApp(installed []plugin.InstalledPlugin, owner *workspace.Ass
 		}
 		app = &installed[i]
 	}
-	if homes != 1 || app == nil || !app.Enabled || app.Name != "reaper-plugin" {
+	if homes != 1 || app == nil || !app.Enabled || app.Name != pluginID {
 		return nil
 	}
 	return app
@@ -55,7 +53,14 @@ func uniqueAssistantApp(installed []plugin.InstalledPlugin, owner *workspace.Ass
 
 func installedAssistantPair(installed []plugin.InstalledPlugin, owner *workspace.AssistantProgramHomeOwner) (assistantPair, bool) {
 	var pair assistantPair
-	app := uniqueAssistantApp(installed, owner)
+	if owner == nil {
+		return pair, false
+	}
+	spec, ok := folderdigest.SharedAssistantForHome(owner.PluginID, owner.ProgramID)
+	if !ok {
+		return pair, false
+	}
+	app := uniqueAssistantApp(installed, spec.HomePluginID, spec.PluginID)
 	if app == nil {
 		return pair, false
 	}
@@ -63,22 +68,17 @@ func installedAssistantPair(installed []plugin.InstalledPlugin, owner *workspace
 		project := bp.Template.AssistantProject
 		var pin *workspace.AssistantProjectProviderOwner
 		var role *workspace.AssistantProgramRoleSpec
-		var roleID string
+		var seat folderdigest.AssistantSeat
 		switch bp.ID {
-		case "reaper-song":
-			if bp.Version != 12 || project.IsResource() {
-				return pair, false
-			}
-			pin, role, roleID = &pair.song, &pair.songRole, "reaper-assistant"
-		case "reaper-studio":
-			if bp.Version != 2 || !project.IsResource() {
-				return pair, false
-			}
-			pin, role, roleID = &pair.studio, &pair.studioRole, "reaper-studio-assistant"
+		case spec.Project.BlueprintID:
+			pin, role, seat = &pair.song, &pair.songRole, spec.Project
+		case spec.Catalog.BlueprintID:
+			pin, role, seat = &pair.studio, &pair.studioRole, spec.Catalog
 		default:
 			continue
 		}
-		if pin.PluginID != "" || project == nil || project.ID != bp.ID+"-team" || project.Version != 1 || len(project.Roles) != 1 {
+		if pin.PluginID != "" || project == nil || bp.Version != seat.Version || project.IsResource() != (seat == spec.Catalog) ||
+			project.ID != seat.TeamID || project.Version != 1 || len(project.Roles) != 1 {
 			return pair, false
 		}
 		*pin = workspace.AssistantProjectProviderOwner{PluginID: app.Name, PluginVersion: app.Version, BlueprintID: bp.ID, BlueprintVersion: bp.Version,
@@ -86,7 +86,7 @@ func installedAssistantPair(installed []plugin.InstalledPlugin, owner *workspace
 			ProjectTeamDigest: projecttemplates.AssistantProjectDigest(project), WorkspaceKind: project.WorkspaceKind,
 			PluginGeneration: app.EvidenceGeneration(), ComponentFingerprint: app.ComponentFingerprint}
 		roles, ok := plugin.ExactIndependentProjectRoles(installed, owner, pin)
-		if !ok || len(roles) != 1 || roles[0].ID != roleID || !roles[0].Required || !roles[0].Primary || roles[0].SystemPrompt == "" {
+		if !ok || len(roles) != 1 || roles[0].ID != seat.RoleID || !roles[0].Required || !roles[0].Primary || roles[0].SystemPrompt == "" {
 			return pair, false
 		}
 		*role = roles[0]
@@ -119,10 +119,11 @@ type assistantReview struct {
 
 func (h *Handler) reviewAssistant(ctx context.Context, scope projectlibrary.Scope) assistantReview {
 	var plan assistantReview
-	if scope.ProviderID != "music-project-management" || scope.ProgramID != "music-producer-assistant" {
+	spec, ok := folderdigest.SharedAssistantForHome(scope.ProviderID, scope.ProgramID)
+	if !ok {
 		return plan
 	}
-	plan.Notice = "Setup advice is read-only here. Check that the Base and its compatible REAPER plugin are enabled."
+	plan.Notice = "Setup advice is read-only here. Check that the Base and its compatible " + spec.Name + " plugin are enabled."
 	home, err := h.workspaceTaskStore.Get(scope.HomeID)
 	state := homeState(home, err)
 	if state == nil || home.ID != scope.HomeID || home.OwnerUserID != scope.OwnerUserID || home.GetAssistantProjectLink() != nil || state.Key.Normalize().OwnerUserID != scope.OwnerUserID ||

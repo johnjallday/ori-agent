@@ -37,7 +37,7 @@ func legacyStudioFixture(t *testing.T, studioHeld, sharedHeld bool) (*Handler, *
 	old := pair.studio
 	old.BlueprintVersion, old.PluginVersion, old.PluginGeneration = 1, "0.14.2", 1
 	old.ComponentFingerprint, old.ProjectTeamDigest = strings.Repeat("a", 64), projecttemplates.AssistantProjectDigest(&decl)
-	if old.ProjectTeamDigest != reviewedStudioV1Digest {
+	if old.ProjectTeamDigest != "1ba08221c91d33e876cdc247ffa8c87753484007206fc95f83850958f3d33628" {
 		t.Fatal(old.ProjectTeamDigest)
 	}
 	role := decl.ProgramRoles()[0]

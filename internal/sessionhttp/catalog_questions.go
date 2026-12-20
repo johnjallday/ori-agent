@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/plugin"
@@ -25,27 +26,42 @@ func (h *Handler) catalogLookupEvidence(home, executing, studio *workspace.Works
 	if state == nil || state.HomeProvider == nil || h.installedPluginLister == nil {
 		return false
 	}
+	catalog := studio.GetAssistantProjectLink()
+	if !workspace.AssistantProjectLinkIsResource(catalog) {
+		return false
+	}
+	provider := catalog.ProjectProvider.PluginID
 	installed, err := h.installedPluginLister.List()
 	if err != nil {
 		return false
 	}
-	pair, paired := installedAssistantPair(installed, state.HomeProvider)
-	if !paired {
-		// Only a genuine older installation can use the original v1 path.
-		// A broken or ambiguous current pair cannot fall back to that policy.
-		link := studio.GetAssistantProjectLink()
-		if uniqueAssistantApp(installed, state.HomeProvider) == nil || !workspace.AssistantProjectLinkIsResource(link) || link.ProjectProvider.BlueprintVersion != 1 {
+	spec, shared := folderdigest.SharedAssistantForReader(provider)
+	var pair assistantPair
+	var paired bool
+	if shared {
+		if spec.HomePluginID != state.HomeProvider.PluginID || spec.ProgramID != state.HomeProvider.ProgramID {
+			return false
+		}
+		pair, paired = installedAssistantPair(installed, state.HomeProvider)
+		// A broken current pair cannot fall back to the legacy policy.
+		if !paired && catalog.ProjectProvider.BlueprintVersion != spec.Legacy.CatalogVersion {
 			return false
 		}
 	}
-	check := func(ws *workspace.Workspace, blueprint, role string) bool {
+	if !paired && uniqueAssistantApp(installed, state.HomeProvider.PluginID, provider) == nil {
+		return false
+	}
+	check := func(ws *workspace.Workspace, seat folderdigest.AssistantSeat) bool {
 		link := ws.GetAssistantProjectLink()
 		if link == nil || link.ID != workspace.AssistantProjectLinkID(home.ID, ws.ID) || link.StationWorkspaceID != home.ID ||
 			link.Key.Normalize() != state.Key.Normalize() || !reflect.DeepEqual(link.HomeProvider, state.HomeProvider) {
 			return false
 		}
 		p := link.ProjectProvider
-		if p == nil || p.PluginID != "reaper-plugin" || p.BlueprintID != blueprint || p.ProjectTeamID != blueprint+"-team" {
+		if p == nil || p.PluginID != provider || p.IsResource() != (ws.ID == studio.ID) {
+			return false
+		}
+		if shared && (p.BlueprintID != seat.BlueprintID || p.ProjectTeamID != seat.TeamID) {
 			return false
 		}
 		if paired {
@@ -55,22 +71,37 @@ func (h *Handler) catalogLookupEvidence(home, executing, studio *workspace.Works
 			return h.compatibleCatalogChild(ws, pair.song, pair.songRole)
 		}
 		roles, ok := plugin.ExactIndependentProjectRoles(installed, state.HomeProvider, p)
-		return ok && len(roles) == 1 && roles[0].ID == role && reflect.DeepEqual(roles, link.ProjectRoles)
+		if !ok || !reflect.DeepEqual(roles, link.ProjectRoles) {
+			return false
+		}
+		// Independent teams retain their own declared roles, never a
+		// shared binding or an exception for a superseded provider pin.
+		if !shared {
+			for _, binding := range link.ProjectBindings.Bindings {
+				if binding.CatalogHireID != "" {
+					return false
+				}
+			}
+			return true
+		}
+		return len(roles) == 1 && roles[0].ID == seat.RoleID && roles[0].Primary
 	}
-	if !check(studio, "reaper-studio", "reaper-studio-assistant") {
+	if !check(studio, spec.Catalog) {
 		return false
 	}
 	if executing.ID != studio.ID {
-		return check(executing, "reaper-song", "reaper-assistant")
+		return check(executing, spec.Project)
 	}
-	link := executing.GetAssistantProjectLink()
-	if len(link.ProjectBindings.Bindings) != 1 {
+	if !shared {
+		return true
+	}
+	if len(catalog.ProjectBindings.Bindings) != 1 {
 		return false
 	}
-	binding := link.ProjectBindings.Bindings[0]
+	binding := catalog.ProjectBindings.Bindings[0]
 	if binding.CatalogHireID == "" {
 		// Keep an existing v1 assignment usable until its owner switches.
-		return link.ProjectProvider.BlueprintVersion == 1
+		return catalog.ProjectProvider.BlueprintVersion == spec.Legacy.CatalogVersion
 	}
 	if !paired || h.projectStaffing == nil {
 		return false

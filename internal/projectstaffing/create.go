@@ -50,7 +50,7 @@ func (s *Service) PreviewCreate(in CreatePreview) []CreatedFill {
 	var consent *workspace.ProjectStaffingConsent
 	if in.Home != nil && in.Provider != nil {
 		consent = in.Home.GetAssistantProgramState().StaffingConsentFor(in.Provider.PluginID, in.Provider.BlueprintID)
-		if consent != nil && consent.Validate() != nil && !sharedREAPERSong(*in.Provider) {
+		if consent != nil && consent.Validate() != nil && sharedProjectRole(*in.Provider) == "" {
 			consent = nil
 		}
 	}
@@ -199,7 +199,7 @@ var errUnverifiedHire = errors.New("projectstaffing: review the existing hire be
 
 // sharedCreatedFill fills one project role under the Home's consent, treating
 // the reviewed create as the user's fresh agreement for ordinary teams.
-// The shared REAPER hire has its own switch and identity check instead.
+// A hire shared with a catalog has its own switch and identity check instead.
 func (s *Service) sharedCreatedFill(projectID string, role workspace.AssistantProgramRoleSpec, grant *Grant, modelReady bool) (Fill, error) {
 	song, err := s.Song(projectID)
 	if err != nil {
@@ -208,7 +208,7 @@ func (s *Service) sharedCreatedFill(projectID string, role workspace.AssistantPr
 	provider := song.Provider
 	consent, err := s.consents.ReadFor(song.Home.ID, provider.PluginID, provider.BlueprintID)
 	if err != nil {
-		if sharedREAPERSong(provider) {
+		if sharedProjectRole(provider) != "" {
 			return Fill{}, errUnverifiedHire
 		}
 		consent = nil

@@ -2,6 +2,7 @@ package projectstaffing
 
 import (
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -63,21 +64,26 @@ func (s *Service) VerifiedHire(homeID string, team Team) (string, error) {
 	return "", ErrAssistantMissing
 }
 
-func sharedREAPERSong(p workspace.AssistantProjectProviderOwner) bool {
-	return p.PluginID == "reaper-plugin" && p.BlueprintID == "reaper-song" && p.BlueprintVersion == 12 && p.ProjectTeamID == "reaper-song-team"
+func sharedProjectRole(p workspace.AssistantProjectProviderOwner) string {
+	app, ok := folderdigest.SharedAssistantForReader(p.PluginID)
+	if !ok || p.IsResource() || p.BlueprintID != app.Project.BlueprintID || p.BlueprintVersion != app.Project.Version || p.ProjectTeamID != app.Project.TeamID {
+		return ""
+	}
+	return app.Project.RoleID
 }
 
-// A reviewed split REAPER song must not rebind a replacement of a shared
+// A reviewed split project must not rebind a replacement of a shared
 // profile by name. A disabled, vanished or disputed hire is not an autofill
 // vacancy. In particular, a Studio hire did not authorize staffing a song.
 func (s *Service) checkSongHire(homeID string, p workspace.AssistantProjectProviderOwner, roles []workspace.AssistantProgramRoleSpec, consent *workspace.ProjectStaffingConsent) error {
-	if !sharedREAPERSong(p) || consent == nil {
+	roleID := sharedProjectRole(p)
+	if roleID == "" || consent == nil {
 		return nil
 	}
 	if !consent.Active() {
 		return ErrNoConsent
 	}
-	entry, ok := consent.Role("reaper-assistant")
+	entry, ok := consent.Role(roleID)
 	if !ok || len(roles) != 1 || roles[0].ID != entry.RoleID || consent.TeamDigest != p.ProjectTeamDigest {
 		return ErrConsentStale
 	}

@@ -273,7 +273,7 @@ func (s *Service) boundToLink(ws *workspace.Workspace, link *workspace.Assistant
 	declared := false
 	for _, role := range link.ProjectRoles {
 		if role.ID == instance.RoleID {
-			if declared || role.Scope != workspace.AssistantRoleScopeProject || !role.Primary {
+			if declared || role.Scope != workspace.AssistantRoleScopeProject {
 				return false
 			}
 			declared = true

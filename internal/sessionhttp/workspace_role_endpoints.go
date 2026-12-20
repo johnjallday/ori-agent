@@ -111,7 +111,7 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondNotFound(w, "Workspace not found")
 		return
 	}
-	if agentworkspace.SeparateCatalogAssignment(current.GetAssistantProjectLink()) && roleID == "reaper-studio-assistant" {
+	if seat := agentworkspace.SeparateCatalogRole(current.GetAssistantProjectLink()); seat != "" && roleID == seat {
 		_ = orihttp.RespondConflict(w, "Review the Base assistant on the Catalog page.")
 		return
 	}

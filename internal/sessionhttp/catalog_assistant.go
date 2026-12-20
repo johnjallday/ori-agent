@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projectstaffing"
@@ -21,8 +22,11 @@ import (
 
 func separateCatalogStaffing(t projecttemplates.Template) bool {
 	p := t.PluginOwner
-	return p != nil && p.PluginID == "reaper-plugin" && p.BlueprintID == "reaper-studio" && p.BlueprintVersion == 2 &&
-		t.AssistantProject.IsResource() && t.AssistantProject.ID == "reaper-studio-team"
+	if p == nil || !t.AssistantProject.IsResource() {
+		return false
+	}
+	spec, ok := folderdigest.SharedAssistantForReader(p.PluginID)
+	return ok && p.BlueprintID == spec.Catalog.BlueprintID && p.BlueprintVersion == spec.Catalog.Version && t.AssistantProject.ID == spec.Catalog.TeamID
 }
 
 type catalogAssignment struct {
@@ -50,10 +54,14 @@ func (h *Handler) catalogScope(r *http.Request) (projectlibrary.Scope, bool) {
 		return projectlibrary.Scope{}, false
 	}
 	link := ws.GetAssistantProjectLink()
-	if !workspace.AssistantProjectLinkIsResource(link) || link.Key.Normalize().OwnerUserID != owner || link.ProjectProvider.PluginID != "reaper-plugin" || link.ProjectProvider.BlueprintID != "reaper-studio" || link.ProjectProvider.ProjectTeamID != "reaper-studio-team" {
+	if !workspace.AssistantProjectLinkIsResource(link) {
 		return projectlibrary.Scope{}, false
 	}
-	key := link.Key.Normalize()
+	key, p := link.Key.Normalize(), link.ProjectProvider
+	spec, ok := folderdigest.SharedAssistantForHome(key.PluginID, key.ProgramID)
+	if !ok || key.OwnerUserID != owner || p.PluginID != spec.PluginID || p.BlueprintID != spec.Catalog.BlueprintID || p.ProjectTeamID != spec.Catalog.TeamID {
+		return projectlibrary.Scope{}, false
+	}
 	return projectlibrary.Scope{OwnerUserID: owner, HomeID: link.StationWorkspaceID, ProviderID: key.PluginID, ProgramID: key.ProgramID}, true
 }
 

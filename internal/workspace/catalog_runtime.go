@@ -4,27 +4,36 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	agentstore "github.com/johnjallday/ori-agent/internal/store"
 )
 
 var ErrCatalogOnlyRuntime = errors.New("ask this assistant on the Catalog page; this assignment allows catalog lookups only")
 
-// SeparateCatalogAssignment applies to Studio v2 and a v1 seat only after
-// its owner switches it. Until then the legacy staffing flows still apply.
 func SeparateCatalogAssignment(link *AssistantProjectLink) bool {
+	return SeparateCatalogRole(link) != ""
+}
+
+// SeparateCatalogRole reserves the current catalog seat for its own review.
+// An older seat uses ordinary staffing until the owner switches it.
+func SeparateCatalogRole(link *AssistantProjectLink) string {
 	if !AssistantProjectLinkIsResource(link) {
-		return false
+		return ""
 	}
 	p := link.ProjectProvider
-	if p.PluginID != "reaper-plugin" || p.BlueprintID != "reaper-studio" || p.ProjectTeamID != "reaper-studio-team" {
-		return false
+	app, ok := folderdigest.SharedAssistantForReader(p.PluginID)
+	if !ok || p.BlueprintID != app.Catalog.BlueprintID || p.ProjectTeamID != app.Catalog.TeamID {
+		return ""
+	}
+	if p.BlueprintVersion == app.Catalog.Version {
+		return app.Catalog.RoleID
 	}
 	for _, b := range link.ProjectBindings.Bindings {
 		if b.CatalogHireID != "" {
-			return true
+			return app.Catalog.RoleID
 		}
 	}
-	return p.BlueprintVersion == 2
+	return ""
 }
 
 // CatalogOnlyRuntime prevents a resource assignment from falling through to
