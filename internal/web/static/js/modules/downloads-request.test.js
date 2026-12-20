@@ -64,6 +64,8 @@ test('a pressed button takes the typed words unless they plainly ask for another
   assert.equal(requestFor('summary', ' Only the dates '), 'Only the dates');
   assert.equal(requestFor('summary', 'Summarize page two'), 'Summarize page two');
   assert.equal(requestFor('summary', 'Email Sarah for approval'), 'Summarize this file.');
+  assert.equal(requestFor('draft', 'Email Sarah for approval'), 'Email Sarah for approval');
+  assert.equal(requestFor('draft', 'Summarize this'), 'Draft an email about this file.');
 });
 
 test('asking again says what is different since the review the person saw', () => {

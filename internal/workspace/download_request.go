@@ -27,7 +27,7 @@ const (
 	downloadRequestBytes = 4096
 
 	// The request behind Draft an email on an answer. The person typed none.
-	summaryDraftRequest = "Draft an email from this summary."
+	summaryDraftRequest = "Draft an email about this file from this summary."
 )
 
 type downloadRequestBody struct {

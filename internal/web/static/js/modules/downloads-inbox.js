@@ -529,7 +529,10 @@ export function openInbox({
               lead: lead?.lead,
               text: typed.get(row.meta.path) || '',
               typed: text => typed.set(row.meta.path, text),
-              go: text => ask(sortRequest(text) === 'summary' ? 'summary' : 'question', text)
+              go: text => {
+                const kind = sortRequest(text);
+                ask(['draft', 'summary'].includes(kind) ? kind : 'question', text);
+              }
             })
           : node('h3', 'What would you like to do?')
       );
@@ -541,7 +544,7 @@ export function openInbox({
         if (!helps) actions.suggested({ row, match }, acts);
         const controls = node('div', '', 'dm-selection dm-actions');
         batches().controls(controls, [row], [row], 0, {
-          asks: [pressed('Summarize', 'summary')],
+          asks: [pressed('Draft an email', 'draft'), pressed('Summarize', 'summary')],
           organize: 'Organize',
           between: ticket ? [ticket] : []
         });

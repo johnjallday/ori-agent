@@ -929,6 +929,20 @@
 .dm-hint p {
   font-size: 14px;
 }
+.dm-file + .dm-hint {
+  margin-top: 16px;
+}
+/* On a phone the choices take the first row and the way back the second. */
+.dm-offers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+.dm-room footer:has(.dm-offers) {
+  flex-wrap: wrap-reverse;
+}
 .dm-model {
   display: flex;
   flex-wrap: wrap;
@@ -951,6 +965,25 @@
   unicode-bidi: plaintext;
 }
 .dm-answer ~ .dm-note {
+  margin-top: 14px;
+}
+.dm-answer.dm-shared {
+  max-height: 24dvh;
+  margin: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--line);
+  overflow: auto;
+}
+.dm-panel .dm-draft {
+  gap: 12px;
+}
+.dm-panel .dm-draft textarea,
+.dm-draft-manual textarea {
+  field-sizing: content;
+  min-height: 180px;
+  max-height: 60dvh;
+}
+.dm-draft-manual {
   margin-top: 14px;
 }
 .dm-partial {

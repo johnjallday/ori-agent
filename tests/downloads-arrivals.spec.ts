@@ -281,7 +281,7 @@ test('a new download can be opened, organized or left, with or without an agent'
     await expect(heading('Readme.txt')).toBeVisible();
     await expect(room.locator('.dm-preview pre')).toHaveText('Readme.txt');
     await expect(room.getByLabel('What would you like me to do?')).toBeVisible();
-    for (const name of ['Summarize', 'Organize', 'Create ticket', 'More'])
+    for (const name of ['Draft an email', 'Summarize', 'Organize', 'Create ticket', 'More'])
       await expect(button(name)).toBeVisible();
     await expect(button('Ask agent')).toHaveCount(0);
     await expect(button('Hire an agent')).toHaveCount(0);

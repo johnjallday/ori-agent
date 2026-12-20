@@ -3,8 +3,8 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { readFileSync, realpathSync } from 'node:fs';
 
-// A real text-bearing PDF, one page for each line. Keep the text ASCII so
-// string offsets are byte offsets, and without parentheses.
+// A real text-bearing PDF, one page for each entry. Keep the text ASCII so
+// string offsets are byte offsets, without parentheses and in short lines.
 export function textPDF(lines: string[]) {
   let pdf = '%PDF-1.4\n';
   const offsets = ['0000000000 65535 f '];
@@ -15,7 +15,8 @@ export function textPDF(lines: string[]) {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
   ];
   for (const line of lines) {
-    const stream = `BT /F 12 Tf 72 720 Td (${line}) Tj ET`;
+    // Text past the page's right edge is cut off, as it is on paper.
+    const stream = `BT /F 12 Tf 72 720 Td (${line.split('\n').join(') Tj 0 -18 Td (')}) Tj ET`;
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
       `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
