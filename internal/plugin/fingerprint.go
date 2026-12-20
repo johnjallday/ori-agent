@@ -24,16 +24,19 @@ type trustedFingerprintInput struct {
 	WorkspaceSurfaces *SurfaceContribution          `json:"workspace_surfaces,omitempty"`
 	Blueprints        []trustedBlueprintFingerprint `json:"blueprints,omitempty"`
 	AssetDigest       string                        `json:"asset_digest,omitempty"`
+	IconDigest        string                        `json:"icon_digest,omitempty"`
 }
 
 // trustedComponentFingerprint changes whenever executable/runtime footprint or
-// requested access changes. It intentionally stores only the digest in
+// requested access changes. It also binds a disclosed icon to confirmation;
+// omitting an absent icon preserves older fingerprints. It stores only the digest in
 // installed.json; trust previews carry the human-readable diff surface.
 func trustedComponentFingerprint(descriptor PluginDescriptor) string {
 	input := trustedFingerprintInput{
 		MCPServers:        append([]MCPServerSpec(nil), descriptor.MCPServers...),
 		WorkspaceSurfaces: descriptor.WorkspaceSurfaces,
 		AssetDigest:       descriptor.TrustedAssetDigest,
+		IconDigest:        descriptor.icon.digest,
 	}
 	for _, skill := range descriptor.Skills {
 		digest, err := SkillTreeDigest(skill.Path)

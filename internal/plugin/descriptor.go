@@ -34,9 +34,10 @@ type PluginDescriptor struct {
 	SourceLocation string       `json:"source_location,omitempty"`
 	InstallDir     string       `json:"install_dir"`
 
-	MCPServers         []MCPServerSpec        `json:"mcp_servers,omitempty"`
-	Skills             []SkillSpec            `json:"skills,omitempty"`
-	Interface          *InterfaceMetadata     `json:"interface,omitempty"`
+	MCPServers         []MCPServerSpec    `json:"mcp_servers,omitempty"`
+	Skills             []SkillSpec        `json:"skills,omitempty"`
+	Interface          *InterfaceMetadata `json:"interface,omitempty"`
+	icon               packageIcon
 	WorkspaceSurfaces  *SurfaceContribution   `json:"workspace_surfaces,omitempty"`
 	ResolvedBlueprints []ResolvedBlueprint    `json:"resolved_blueprints,omitempty"`
 	TrustedAssetDigest string                 `json:"trusted_asset_digest,omitempty"`

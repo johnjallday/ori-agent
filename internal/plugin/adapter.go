@@ -32,17 +32,20 @@ func Normalize(m locatedManifest, sourceLocation string) (PluginDescriptor, erro
 	d.MCPServers = servers
 	d.Skills = loadSkills(m)
 
+	var logo string
 	if m.raw.Interface != nil {
+		logo, _ = jsonString(m.raw.Interface.Logo)
 		d.Interface = &InterfaceMetadata{
 			DisplayName:      m.raw.Interface.DisplayName,
 			ShortDescription: m.raw.Interface.ShortDescription,
 			LongDescription:  m.raw.Interface.LongDescription,
 			Category:         m.raw.Interface.Category,
-			Logo:             m.raw.Interface.Logo,
+			Logo:             logo,
 			DefaultPrompt:    m.raw.Interface.DefaultPrompt,
 		}
 	}
 
+	d.icon = readPackageIcon(m.root, logo)
 	d.WorkspaceSurfaces = m.contribution
 	d.Unsupported = collectUnsupported(m)
 	return d, nil

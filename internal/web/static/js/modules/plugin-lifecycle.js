@@ -366,6 +366,28 @@ function plCreate(tag, className) {
   return el;
 }
 
+// A decorative snapshot, never a plugin URL. The fallback is the Plugins
+// glyph from Settings, including when the browser cannot decode a snapshot.
+function plIcon(record) {
+  const slot = plCreate('span', 'plugin-identity-icon');
+  slot.setAttribute('aria-hidden', 'true');
+  const fallback = () => {
+    slot.innerHTML =
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10,2V4H8A2,2 0 0,0 6,6V8H4V10H6V14H4V16H6V18A2,2 0 0,0 8,20H10V22H12V20H16V22H18V20A2,2 0 0,0 20,18V6A2,2 0 0,0 18,4H16V2H14V4H12V2H10M8,6H18V18H8V6Z"/></svg>';
+  };
+  const png = record?.IconPNG ?? record?.icon_png;
+  if (typeof png === 'string' && png.length <= 24576 && /^iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(png)) {
+    const image = plCreate('img', '');
+    image.alt = '';
+    image.addEventListener('error', fallback, { once: true });
+    image.src = 'data:image/png;base64,' + png;
+    slot.appendChild(image);
+  } else {
+    fallback();
+  }
+  return slot;
+}
+
 // Each section is a disclosure. `open` says whether it starts expanded.
 function plSection(title, className, open = false) {
   const wrapper = plCreate('details', className);
@@ -450,6 +472,21 @@ function plCopyButton(value) {
 function plRenderTrustReport(report, options) {
   const model = plTrustModel(report);
   const root = plCreate('div', 'plugin-trust-report');
+
+  if (options?.summary !== false && model.name) {
+    const identity = plCreate('div', 'plugin-identity');
+    identity.appendChild(plIcon(report));
+    const label = plCreate('strong', '');
+    label.textContent = [model.name, report.Version || report.version].filter(Boolean).join(' · ');
+    identity.appendChild(label);
+    const author = report.Author || report.author;
+    if (author) {
+      const byline = plCreate('span', 'text-muted small');
+      byline.textContent = 'Manifest author: ' + author;
+      identity.appendChild(byline);
+    }
+    root.appendChild(identity);
+  }
 
   if (plIsEmptyTrust(model)) {
     const empty = plCreate('p', 'plugin-trust-empty');
@@ -765,6 +802,7 @@ window.PluginLifecycle = {
   isEmptyTrust: plIsEmptyTrust,
   trustSummary: plTrustSummary,
   renderTrustReport: plRenderTrustReport,
+  icon: plIcon,
   dashboardModel: plDashboardModel,
   FILE_TREE_SUMMARY: PL_FILE_TREE_SUMMARY,
   SCREENS_HEADING: PL_SCREENS_HEADING,

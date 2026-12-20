@@ -254,6 +254,19 @@ the `.mcp.json` shape (Codex wraps servers under `mcpServers`; Claude uses a bar
 map), and the plugin-root model (Claude's `${CLAUDE_PLUGIN_ROOT}` vs. Codex relative
 command + `cwd`, which Ori resolves to an absolute command).
 
+### Optional plugin icon
+
+Put a static **256 × 256 PNG** (at most 128 KiB) named `icon.png` at the
+package root, beside `.claude-plugin/` or `.codex-plugin/`. Use transparency
+and a simple silhouette that reads at 24 pixels. Where the portable manifest
+supports `interface.logo`, a package-relative PNG path such as
+`./assets/mark.png` takes precedence. Do not add an Ori contribution field.
+
+Ori never requests a URL for artwork. A missing, linked, out-of-package,
+animated or invalid image gets the standard Plugins glyph instead. Ori shows
+a small copy of the reviewed image, not a live link to the source folder.
+An icon is not proof of identity: check the source and requested access.
+
 ## Workspace Surface v1
 
 A plugin may add an Ori contribution at the fixed path

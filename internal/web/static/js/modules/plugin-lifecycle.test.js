@@ -145,6 +145,43 @@ test('the trust model normalizes both key styles and fills gaps', () => {
   assert.equal(PL.isEmptyTrust(empty), true);
 });
 
+test('review identity keeps manifest text and warnings beside a silent local icon', () => {
+  const PL = load();
+  const IconPNG = 'iVBORw0KGgoAAA==';
+  const report = PL.renderTrustReport({
+    ...TRUST,
+    Name: '<track>',
+    Version: '1.2',
+    Author: 'DJ',
+    IconPNG
+  });
+  const identity = report.children[0];
+  assert.match(identity.textContent, /<track> · 1.2/);
+  assert.match(identity.textContent, /Manifest author: DJ/);
+  assert.match(report.textContent, /the binary is missing/);
+  const slot = identity.children[0];
+  assert.equal(slot.attributes['aria-hidden'], 'true');
+  const image = slot.children[0];
+  assert.equal(image.alt, '');
+  assert.equal(image.src, 'data:image/png;base64,' + IconPNG);
+  image.listeners.error();
+  assert.match(slot.innerHTML, /<svg/);
+  for (const icon_png of [
+    undefined,
+    'https://example.org/a.png',
+    'iVBORw0KGgo" onerror=',
+    'A'.repeat(25000)
+  ]) {
+    const root = PL.renderTrustReport({ name: 'legacy', icon_png });
+    assert.match(root.textContent, /legacy.*registers nothing/);
+    assert.match(root.children[0].children[0].innerHTML, /<svg/);
+    assert.equal(
+      root.descendants().some(node => node.tagName === 'IMG'),
+      false
+    );
+  }
+});
+
 test('the disclosure shows every section, including the warnings', () => {
   const PL = load(async () => jsonResponse(200, {}));
   const report = PL.renderTrustReport(TRUST);
