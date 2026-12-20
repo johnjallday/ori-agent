@@ -34,6 +34,14 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
   };
   const history = (review?: string) =>
     post('/api/heading-out/review', { action: 'history', review });
+  let citations = 0;
+  page.on('request', r => {
+    if (
+      r.url().endsWith('/api/heading-out/review') &&
+      r.postDataJSON()?.file?.source === 'reference'
+    )
+      citations++;
+  });
   const panel = page.locator('#homeHeadingOut');
   const explorer = page.getByRole('dialog', { name: 'Reference Explorer' });
   const entry = panel.getByRole('button', { name: 'View discovered references' });
@@ -119,6 +127,23 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText('Oak invoice.txt');
     await shot('downloads-only');
+    expect(citations).toBe(0);
+    await rows.press('Enter');
+    const quote = explorer.locator('blockquote');
+    await expect(quote).toHaveText('Reference: OAK-413');
+    await expect(quote).toBeFocused();
+    expect(citations).toBe(1);
+    await expect(explorer).toContainText('Oak invoice.txt');
+    await expect(explorer).toContainText('Downloads · Mailroom · Passage 1');
+    await expect(explorer).not.toContainText(/Private amount|estimate.txt|floor plan/);
+    const url = await explorer.getByRole('link', { name: /Open in Mailroom/ }).getAttribute('href');
+    expect(url).toMatch(/mode=details#away\.downloads\./);
+    expect(url).not.toMatch(/OAK|\.txt|invoice/);
+    await shot('invoice-evidence');
+    await click('← Back to references');
+    await expect(rows).toBeFocused();
+    await expect(scope).toHaveValue('downloads');
+    await expect(search).toHaveValue('OAK-413');
     await tab('References').press('ArrowRight');
     await expect(tab('Connections')).toBeFocused();
     await expect(explorer.locator('.away-sharing')).toBeVisible();
@@ -134,6 +159,9 @@ test(`Discovered references · ${step}`, async ({ page, request, baseURL }) => {
     await open(true);
     await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
     await shot('phone-dark');
+    await rows.filter({ hasText: 'Oak floor plan' }).click();
+    await expect(explorer.locator('blockquote')).toHaveText('Project: OAK-914');
+    await shot('evidence-phone-dark');
     await click('Close');
     await expect(entry).toBeFocused();
   }

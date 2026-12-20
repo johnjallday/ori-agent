@@ -95,6 +95,35 @@ func TestReferenceCountDistinguishesEmptyMetadataAndPartial(t *testing.T) {
 	}
 }
 
+func TestPrivateReferenceUsesExactCurrentFileWithoutAssistant(t *testing.T) {
+	s, scopes, _ := connectionFixture(t)
+	reviewAll(t, s, "first", "")
+	s.host.Assistant = nil
+	row := referenceView(t, s, "first", ReferenceFilter{Key: "downloads"}).References.Items[0]
+	q := FileRequest{Key: row.Key, Workspace: row.Workspace, Ref: &row.Ref, Source: "reference"}
+	u := inspectFile(t, s, q)[0].Understanding
+	if len(u.Sources) != 1 || u.Sources["reference"].Text != "Reference: oak-413" || u.CitedReference() != row.Reference {
+		t.Fatal(u)
+	}
+	scopes["downloads"].Instance = "replacement"
+	refused(t, s, "me", q)
+	if v := historyView(t, s, "first"); v.References.Count != 2 || v.Folders[1].Progress.Total != 1 {
+		t.Fatal(v)
+	}
+	scopes["downloads"].Instance = "downloads"
+	path := filepath.Join(scopes["downloads"].Root.Path, row.Filename)
+	if err := os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("Reference: oak-413"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, s, "me", q)
+	if idx := referenceView(t, s, "first", ReferenceFilter{}).References; idx.Count != 2 || len(idx.Items) != 2 {
+		t.Fatal(idx)
+	}
+}
+
 func TestReferenceListRequiresOwnerAndSelectedReview(t *testing.T) {
 	s, _, _ := reviewFixture(t, map[string]string{"Estimate.txt": "Project: OAK-413"})
 	q := Request{Action: "references", Review: "run", References: &ReferenceFilter{}}

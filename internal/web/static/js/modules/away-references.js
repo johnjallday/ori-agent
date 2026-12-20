@@ -1,10 +1,11 @@
-import { button, node, onAwayChange, post } from './away-file.js';
+import { button, node, onAwayChange, openAwayFiles, post } from './away-file.js';
+import { roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
 import { connectionCards, sharingOptions } from './away-discoveries.js';
 
 const names = { documents: 'Documents', downloads: 'Downloads', desktop: 'Desktop' };
 const workspace = key => `${names[key]} · ${rooms[key]}`;
-const location = row => (row.page ? `Page ${row.page}` : `Passage ${row.passage}`);
+const sourceLabel = row => (row.page ? `Page ${row.page}` : `Passage ${row.passage}`);
 
 export function referenceSummary({ count, approved, incomplete }) {
   if (!approved) return 'No text approved for local reading.';
@@ -95,7 +96,6 @@ function openReferences(review, host, refresh) {
   let delay;
   const tabs = tabBar(panel, index => {
     connections = index === 1;
-    filters.hidden = connections;
     load();
   });
   dialog.append(head, tabs.bar, panel);
@@ -122,7 +122,7 @@ function openReferences(review, host, refresh) {
     load();
     results.focus();
   }
-  function list(index) {
+  function list(index, restore) {
     const key = scope.value;
     scope.replaceChildren(new Option('All workspaces', ''));
     for (const entry of index.keys || []) scope.add(new Option(workspace(entry), entry));
@@ -148,22 +148,85 @@ function openReferences(review, host, refresh) {
       columns.append(node('span', label));
     const rows = node('ul');
     for (const item of items) {
-      const row = node('li');
+      const line = node('li');
+      const row = button('', () => inspect(item));
       row.className = 'reference-row';
       row.append(
         node('strong', item.reference),
         node('bdi', item.filename),
         node('span', workspace(item.key)),
-        node('span', location(item))
+        node('span', sourceLabel(item))
       );
-      rows.append(row);
+      line.append(row);
+      rows.append(line);
     }
     results.append(columns, rows);
     if (offset) results.append(button('Previous references', () => page(index.previous || 0)));
     if (index.next) results.append(button('More references', () => page(index.next)));
+    if (restore) {
+      const i = items.findIndex(row => row.ref.stamp === restore);
+      (rows.children[i]?.firstElementChild || search).focus();
+    }
   }
 
-  function load(wait = 0) {
+  // Use the existing workspace-local file authority, never a path or an
+  // identifier lookup. A list refresh invalidates even an in-flight quote.
+  async function inspect({ key, workspace: id, ref, filename, reference }) {
+    const request = ++sequence;
+    filters.hidden = true;
+    status.textContent = 'Checking saved evidence…';
+    results.replaceChildren();
+    results.focus();
+    try {
+      const file = { key, workspace: id, ref, source: 'reference' };
+      const view = await post({ action: 'file', file });
+      if (!dialog.open || request !== sequence) return;
+      const folder = view.folders[0];
+      const finding = folder.findings[0];
+      const quote = finding.understanding.sources.reference;
+      if (
+        !quote?.text ||
+        finding.ref.stamp !== ref.stamp ||
+        finding.understanding.reference !== reference
+      )
+        throw new Error('Changed');
+      status.textContent = 'Saved evidence';
+      const detail = node('article');
+      detail.className = 'reference-detail';
+      const title = node('h3');
+      title.append(node('bdi', filename));
+      const block = node('blockquote', quote.text);
+      block.tabIndex = -1;
+      const back = button('← Back to references', () => load(0, ref.stamp));
+      detail.append(
+        back,
+        title,
+        node('p', `${workspace(key)} · ${sourceLabel(quote)}${quote.ocr ? ' · OCR' : ''}`),
+        block,
+        node('p', 'Ori found this identifier in the document. It didn’t create a project.')
+      );
+      const link = roomLink(folder, finding);
+      if (link) detail.append(link);
+      detail.append(
+        button('File details', () =>
+          openAwayFiles(key, id, ref, () => {
+            refresh();
+            if (dialog.open) load();
+          })
+        )
+      );
+      results.append(detail);
+      block.focus();
+    } catch {
+      if (dialog.open && request === sequence) {
+        unavailable('No current finding. The file, review or workspace access may have changed.');
+        refresh();
+      }
+    }
+  }
+
+  function load(wait = 0, restore) {
+    filters.hidden = connections;
     clearTimeout(delay);
     const request = ++sequence;
     results.replaceChildren();
@@ -174,7 +237,7 @@ function openReferences(review, host, refresh) {
         const references = { offset, key: scope.value, search: search.value };
         const view = await post({ action: 'references', review, references });
         if (!dialog.open || request !== sequence) return;
-        if (!connections) return list(view.references);
+        if (!connections) return list(view.references, restore);
         const submit = async update => {
           results.replaceChildren();
           try {
@@ -192,8 +255,8 @@ function openReferences(review, host, refresh) {
       }
     }, wait);
   }
-  function unavailable() {
-    status.textContent = 'This review is unavailable or has changed.';
+  function unavailable(message = 'This review is unavailable or has changed.') {
+    status.textContent = message;
     results.replaceChildren(button('Refresh references', () => load()));
     results.focus();
   }
