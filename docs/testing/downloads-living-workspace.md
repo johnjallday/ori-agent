@@ -17,7 +17,7 @@ macOS only. While Ori is open, the server watches the Downloads folder itself, n
 
 ## Ask about one file
 
-Use a workspace whose lead has a model, a second linked folder on the same disk and a synthetic, text-bearing `Northstar-Invoice-1042.pdf` ($1,260, due December 31, 2026). No mailbox is needed. Ori sorts what is typed by itself, by the verbs the request begins with; what fits no button is asked as a question. Nothing leaves the Mac before **Allow once** or **Draft without reading**.
+Use a workspace whose lead has a model, a second linked folder on the same disk and a synthetic, text-bearing `Northstar-Invoice-1042.pdf` ($1,260, due December 31, 2026). Drafting needs no mailbox; sending one is in [Review and send the email](#review-and-send-the-email). Ori sorts what is typed by itself, by the verbs the request begins with; what fits no button is asked as a question. Nothing leaves the Mac before **Allow once** or **Draft without reading**.
 
 1. Open the invoice's card and type "Read this invoice and email Sarah for payment approval." The next step names the file, the agent and the model, quotes the request and says what would be shared. **Cancel** and Escape return to the card with the request still typed.
 2. **Draft without reading** sends the request and the file's name, size and date. The draft says the file was not read, and **To** is empty: only one address typed in the request fills it. Go back and ask again with **Allow once**: the draft has the amount and the due date and shows what was read. Edit it, then try Back, Escape and **All files**: each asks first. **Copy draft** takes it as edited.
@@ -35,6 +35,26 @@ LM_STUDIO_BASE_URL=http://127.0.0.1:19851/v1 ./scripts/e2e-fresh.sh --sandbox-en
 with-keys ./scripts/e2e-fresh.sh --sandbox-env ORI_MAILROOM_SANDBOX \
   --env ORI_FILE_ACTIONS_LIVE_MODEL=claude-haiku-5-5 tests/downloads-file-actions.spec.ts -- -g 'live'
 ```
+
+## Review and send the email
+
+A draft is sent only from its review, with one press on **Send**, through the Gmail account of the Personal HQ: never by an agent, a tool or a typed request. To try it without Google, give Ori a stand-in for Gmail on this Mac: `ORI_GMAIL_ENDPOINT=http://127.0.0.1:<port>/` points every Gmail request there. Ori takes it only from its own environment and only with a loopback IP address (not `localhost`), and logs a warning at startup while it is set. `tests/helpers/gmail-standin.ts` is such a stand-in; it keeps each message it is sent and answers as the test says. The account is synthetic: a vault email account with any access token, linked to HQ, plus `<data dir>/connections/google.json` recording which permissions were granted.
+
+1. On the draft, **From** names HQ's account. Type an address, change a sentence and **Review email**: From, To, Subject and the message show as they will go out, with "No attachment". **Edit draft** goes back with everything kept.
+2. Tick **Attach original** (off for every new draft) and review again: the file and its Preview are in the review. A file over Gmail's 25 MB says so on the draft, before any review.
+3. Press **Send** twice quickly: one message, and a receipt naming the file that is still in Downloads. A replay of the same review, also from a second tab, sends nothing.
+4. With the review open, replace or edit the file, reassign the agent or link another account to HQ: nothing is sent, the draft says what changed and keeps every word. A review lasts as long as the listing it came from (five minutes) and does not survive a restart.
+5. Let the stand-in refuse (a 4xx): **Email not sent**. Let it take the message and drop the connection: **Email may have been sent**, with Gmail's Sent folder to look in. Neither is sent again by itself; **Review again** starts a new review. Reload the page while it sends: the Inbox then says how it ended.
+6. Without HQ, a mailbox, Gmail's send permission, an unlocked vault or a Google connection, the draft says why in one sentence and links to the place that fixes it, in a new tab. **Copy draft** still works, and the same draft looks again when you come back.
+
+```sh
+LM_STUDIO_BASE_URL=http://127.0.0.1:19861/v1 ORI_GMAIL_ENDPOINT=http://127.0.0.1:19862/ \
+  ./scripts/e2e-fresh.sh --sandbox-env ORI_MAILROOM_SANDBOX \
+  --env ORI_EMAIL_REVIEW_MODEL_PORT=19861 --env ORI_EMAIL_REVIEW_GMAIL_PORT=19862 \
+  tests/downloads-email-review.spec.ts -- -g 'goes out once'
+```
+
+A real send through Google is not part of any test: do it by hand, to an address of your own, after connecting Gmail with **Enable sending** under Settings → Google Account.
 
 ## Review a new arrival
 
