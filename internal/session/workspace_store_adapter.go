@@ -301,6 +301,7 @@ func (a *WorkspaceStoreAdapter) toSessionWorkspace(ws *workspace.Workspace) *Wor
 		sessionWS.AgentInstances = make([]AgentInstance, len(ws.AgentInstances))
 		for i, ai := range ws.AgentInstances {
 			sessionWS.AgentInstances[i] = AgentInstance{
+				CatalogHireID:      ai.CatalogHireID,
 				CatalogOnly:        ai.CatalogOnly,
 				ID:                 ai.ID,
 				Name:               ai.Name,
@@ -547,6 +548,7 @@ func (a *WorkspaceStoreAdapter) toAgentWorkspace(ws *Workspace) *workspace.Works
 		agentWS.AgentInstances = make([]workspace.AgentInstance, len(ws.AgentInstances))
 		for i, ai := range ws.AgentInstances {
 			agentWS.AgentInstances[i] = workspace.AgentInstance{
+				CatalogHireID:      ai.CatalogHireID,
 				CatalogOnly:        ai.CatalogOnly,
 				ID:                 ai.ID,
 				Name:               ai.Name,

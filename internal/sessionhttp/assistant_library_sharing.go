@@ -217,6 +217,12 @@ func (h *Handler) librarySharingFor(home *workspace.Workspace, shared sharingTea
 		if entry, covered := consent.Role(role.ID); covered && entry.AgentName != "" {
 			view.AgentName = entry.AgentName
 			view.AssistantMissing = !h.agentExists(entry.AgentName)
+			// The older, pre-split Home has no independent provider or shared
+			// seat. Preserve its own sharing display and recovery controls.
+			if state.HomeProvider != nil && h.projectStaffing != nil {
+				_, err := h.projectStaffing.HomeAssistant(home.ID, team.PluginID, team.BlueprintID)
+				view.AssistantMissing = err != nil
+			}
 			view.Hired = !view.AssistantMissing
 		}
 	}

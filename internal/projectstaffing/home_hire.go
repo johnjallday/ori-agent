@@ -93,7 +93,7 @@ func (s *Service) settleShared(homeID string) error {
 	}
 	for _, consent := range consents {
 		for _, role := range consent.Roles {
-			if role.AgentName != "" || role.PendingName == "" || role.ReservationID == "" {
+			if role.AgentName != "" || role.PendingName == "" || role.ReservationID == "" || role.SkillsPending {
 				continue
 			}
 			if !s.holdsMarker(role.PendingName, homeID, role.RoleID, role.ReservationID) {
@@ -154,6 +154,10 @@ func (s *Service) HomeAssistant(homeID, pluginID, blueprintID string) (string, e
 	consent, err := s.consents.ReadFor(homeID, pluginID, blueprintID)
 	if err != nil || consent == nil || !consent.Covers(pluginID, blueprintID) {
 		return "", ErrNoConsent
+	}
+	if roleID := sharedBlueprintRole(pluginID, blueprintID); roleID != "" {
+		return s.VerifiedHire(homeID, Team{PluginID: pluginID, BlueprintID: blueprintID, Digest: consent.TeamDigest,
+			Roles: []workspace.AssistantProgramRoleSpec{{ID: roleID}}})
 	}
 	for _, role := range consent.Roles {
 		if role.AgentName == "" {
@@ -251,10 +255,15 @@ func (s *Service) PlanShared(homeID string, team Team) (SharedPlan, error) {
 	switch {
 	case entry.AgentName != "" && s.agentExists(entry.AgentName):
 		plan.State, plan.Name = SharedHas, entry.AgentName
+		if home.GetAssistantProgramState().HomeProvider != nil && sharedBlueprintRole(team.PluginID, team.BlueprintID) == role.ID {
+			if _, err := s.VerifiedHire(home.ID, team); err != nil {
+				plan.State = SharedHeld
+			}
+		}
 	case entry.AgentName == "" && entry.PendingName != "" && s.agentExists(entry.PendingName):
 		// The reservation's own create made it (the sweep records it), or a
 		// stranger holds the name and the owner decides.
-		if s.holdsMarker(entry.PendingName, home.ID, role.ID, entry.ReservationID) {
+		if !entry.SkillsPending && s.holdsMarker(entry.PendingName, home.ID, role.ID, entry.ReservationID) {
 			plan.State, plan.Name = SharedHas, entry.PendingName
 		} else {
 			plan.State, plan.Name = SharedHeld, entry.PendingName
@@ -358,6 +367,30 @@ func (tx *Tx) hireShared(ctx context.Context, team Team, grant Grant, modelReady
 		return nil, ErrConsentStale
 	}
 
+	if home.GetAssistantProgramState().HomeProvider != nil && len(team.Roles) == 1 && sharedBlueprintRole(team.PluginID, team.BlueprintID) == team.Roles[0].ID {
+		role := team.Roles[0]
+		entry, _ := consent.Role(role.ID)
+		if entry.SkillsPending && s.agentExists(entry.PendingName) {
+			// Only an explicit retry of this exact hire may finish the original
+			// skill write. Startup, previews and song opens cannot grant skills.
+			if !s.PendingSkillHire(tx.home, team, entry) || s.ResumeSkills == nil || (names[role.ID] != "" && names[role.ID] != entry.PendingName) {
+				return nil, ErrReservationHeld
+			}
+			marker := sharedMarker(tx.home, role.ID, entry.ReservationID, team.Digest)
+			if err := s.ResumeSkills(ctx, role, entry.PendingName, marker); err != nil {
+				return nil, err
+			}
+			if err := s.consents.RecordAgent(tx.home, team.PluginID, team.BlueprintID, team.Digest, role.ID, entry.PendingName); err != nil {
+				return nil, err
+			}
+			return []Fill{{RoleID: role.ID, Label: role.Label, Mode: ModeBind, Name: entry.PendingName}}, nil
+		}
+		if entry.AgentName != "" && s.agentExists(entry.AgentName) {
+			if _, err := s.VerifiedHire(tx.home, team); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if advice {
 		role := team.Roles[0]
 		entry, ok := consent.Role(role.ID)
@@ -420,12 +453,17 @@ func (tx *Tx) hireShared(ctx context.Context, team Team, grant Grant, modelReady
 		if !found || entry.PendingName != fill.Name || entry.ReservationID == "" {
 			return fills, ErrNoConsent
 		}
+		needsSkills := home.GetAssistantProgramState().HomeProvider != nil && len(role.Skills) > 0 && sharedBlueprintRole(team.PluginID, team.BlueprintID) == role.ID
+		if needsSkills {
+			if err := s.consents.RequireSkillCompletion(tx.home, team.PluginID, team.BlueprintID, team.Digest, role.ID, entry.ReservationID); err != nil {
+				return fills, err
+			}
+		}
 		created, createErr := create(ctx, role, fill.Name, sharedMarker(tx.home, role.ID, entry.ReservationID, team.Digest))
 		switch {
 		case createErr == nil:
-		case created:
-			// The profile exists and something after it failed. It keeps its
-			// reservation; the sweep records it by its marker.
+		case created || (needsSkills && s.holdsMarker(fill.Name, tx.home, role.ID, entry.ReservationID)):
+			// Keep the reservation. Skill-bearing hires need an explicit retry.
 			return fills, createErr
 		case s.holdsMarker(fill.Name, tx.home, role.ID, entry.ReservationID):
 			// An earlier attempt under this same reservation made the agent.

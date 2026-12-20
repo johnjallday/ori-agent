@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -107,6 +108,7 @@ type assistantReview struct {
 	Provider     string                 `json:"provider,omitempty"`
 	Model        string                 `json:"model,omitempty"`
 	Hired        bool                   `json:"hired"`
+	Resume       bool                   `json:"resume,omitempty"`
 	Sharing      bool                   `json:"sharing"`
 	Review       string                 `json:"review,omitempty"`
 	Notice       string                 `json:"notice,omitempty"`
@@ -152,20 +154,25 @@ func (h *Handler) reviewAssistant(ctx context.Context, scope projectlibrary.Scop
 			snapshot := store.ReadStaffingSnapshot(ctx, h.agentStore)
 			name, err := h.projectStaffing.VerifiedHire(home.ID, team)
 			if err != nil {
-				return plan
+				if !h.projectStaffing.PendingSkillHire(home.ID, team, entry) || h.projectStaffing.ResumeSkills == nil {
+					return plan
+				}
+				plan.Resume, name = true, entry.PendingName
 			}
 			for _, p := range snapshot.Profiles {
 				if p.Name == name && !p.Paused && p.Witness != "" {
-					plan.Hired, plan.Name, plan.Provider, plan.Model = true, name, p.Provider, p.Model
+					plan.Hired, plan.Name, plan.Provider, plan.Model = !plan.Resume, name, p.Provider, p.Model
 					plan.source = store.StaffingSelection{Name: name, Witness: p.Witness}
 				}
 			}
-			if !plan.Hired {
+			if plan.source.Witness == "" {
 				return plan
 			}
-			plan.identity = h.catalogIdentity(home.ID, pair.songRole.ID, name)
-			if plan.identity == "" {
-				return plan
+			if plan.Hired {
+				plan.identity = h.catalogIdentity(home.ID, pair.songRole.ID, name)
+				if plan.identity == "" {
+					return plan
+				}
 			}
 		} else if entry.PendingName != "" {
 			plan.Name = entry.PendingName
@@ -181,7 +188,7 @@ func (h *Handler) reviewAssistant(ctx context.Context, scope projectlibrary.Scop
 	if h.adviceModel == nil {
 		return plan
 	}
-	plan.Provider, plan.Model, plan.chat = h.adviceModel(plan.Name, plan.Provider, plan.Model, !plan.Hired)
+	plan.Provider, plan.Model, plan.chat = h.adviceModel(plan.Name, plan.Provider, plan.Model, !plan.Hired && !plan.Resume)
 	if plan.chat == nil || plan.Provider == "" || plan.Model == "" {
 		return plan
 	}
@@ -238,7 +245,7 @@ var errAdviceChanged = errors.New("assistant review changed")
 
 // Destinations are navigation, never execution evidence. A song must be a
 // tracked copy with its actual bound instance, not merely a namesake.
-func (h *Handler) assistantDestinations(scope projectlibrary.Scope, plan assistantReview) []resourceWorkspaceRef {
+func (h *Handler) assistantDestinations(ctx context.Context, scope projectlibrary.Scope, plan assistantReview) []resourceWorkspaceRef {
 	if !plan.Hired || plan.Review == "" {
 		return nil
 	}
@@ -262,6 +269,10 @@ func (h *Handler) assistantDestinations(scope projectlibrary.Scope, plan assista
 		}
 		ref := resourceWorkspaceRef{ID: ws.ID, Name: ws.Name, URL: "/workspaces/" + url.PathEscape(ws.FolderSlug)}
 		if workspace.SameResourceAttachment(link.ProjectProvider, &plan.pair.studio) {
+			seat, err := h.reviewCatalog(ctx, scope, ws.ID)
+			if err != nil || !seat.Assigned || seat.identity != plan.identity {
+				continue
+			}
 			ref.Name = "Catalog · " + ws.Name
 			ref.URL += "/catalog"
 			destinations = append(destinations, ref)
@@ -275,6 +286,12 @@ func (h *Handler) assistantDestinations(scope projectlibrary.Scope, plan assista
 	}
 	return destinations
 }
+
+// Inventory belongs on the authorized Catalog surface, never in free-form
+// setup advice. Route known resource requests without consulting the model.
+var catalogTopic = regexp.MustCompile(`(?i)\b(catalog(?:ue)?s?|inventor(?:y|ies)|templates?|scripts?|presets?|effects?|instruments?|plug[ -]?ins?|vsts?|fx chains?|approved sources?|installed resources?)\b`)
+
+const catalogHandoff = "I can’t see your inventory from this Base. Open Studio’s Catalog to check approved sources and ask about listed resources."
 
 // SharedAssistant is owner-only. The Base never becomes a project and never
 // acquires a Manager binding or a chat session by asking a question.
@@ -291,7 +308,7 @@ func (h *Handler) SharedAssistant(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	show := func() {
 		plan := h.reviewAssistant(ctx, scope)
-		plan.Destinations = h.assistantDestinations(scope, plan)
+		plan.Destinations = h.assistantDestinations(ctx, scope, plan)
 		_ = orihttp.RespondSuccess(w, plan)
 	}
 	if r.Method == http.MethodGet {
@@ -329,10 +346,14 @@ func (h *Handler) SharedAssistant(w http.ResponseWriter, r *http.Request) {
 		show()
 		return
 	}
+	if catalogTopic.MatchString(req.Question) {
+		_ = orihttp.RespondSuccess(w, map[string]string{"answer": catalogHandoff, "name": plan.Name})
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	response, err := plan.chat(ctx, llm.ChatRequest{Isolated: true, Model: plan.Model, MaxTokens: 1000,
-		SystemPrompt: plan.pair.studioRole.SystemPrompt + "\nCurrent context: Base setup advice only. You have no access to settings, catalogs, workspaces or tools. For inventory questions direct the owner to Studio. Do not claim to have inspected or changed anything. Reply briefly in plain text without Markdown.",
+		SystemPrompt: plan.pair.studioRole.SystemPrompt + "\nCurrent context: Base setup advice only. You have no access to settings, catalogs, workspaces or tools. For inventory questions reply only CATALOG. Do not claim to have inspected or changed anything. Reply briefly in plain text without Markdown.",
 		Messages:     []llm.Message{llm.NewUserMessage(req.Question)}})
 	if err != nil || response == nil || len(response.ToolCalls) != 0 || strings.TrimSpace(response.Content) == "" {
 		_ = orihttp.RespondConflict(w, "No advice was returned. Check the assistant’s model and provider.")
@@ -342,5 +363,9 @@ func (h *Handler) SharedAssistant(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondConflict(w, "The assignment changed. Ask again.")
 		return
 	}
-	_ = orihttp.RespondSuccess(w, map[string]string{"answer": response.Content, "name": plan.Name})
+	answer := response.Content
+	if strings.EqualFold(strings.TrimSpace(answer), "catalog") {
+		answer = catalogHandoff
+	}
+	_ = orihttp.RespondSuccess(w, map[string]string{"answer": answer, "name": plan.Name})
 }

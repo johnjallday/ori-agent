@@ -14,11 +14,12 @@ const ModeHeld = "held"
 // CreatedFill is how one required role is filled when a reviewed create makes a
 // project: the Home's roles on the Home, the project's on the project.
 type CreatedFill struct {
-	RoleID string
-	Label  string
-	Scope  workspace.AssistantRoleScope
-	Name   string
-	Mode   string
+	SourceWitness string `json:"-"`
+	RoleID        string
+	Label         string
+	Scope         workspace.AssistantRoleScope
+	Name          string
+	Mode          string
 }
 
 // CreatePreview is what a reviewed create is about to staff, read before the
@@ -172,6 +173,7 @@ func (s *Service) fillCreated(projectID string, explicit map[string]bool, grant 
 				switch {
 				case sharedErr == nil:
 					fill.Name, fill.Mode, decided = sharedFill.Name, sharedFill.Mode, true
+					fill.SourceWitness = sharedFill.SourceWitness
 				case errors.Is(sharedErr, errNoModel), errors.Is(sharedErr, errUnverifiedHire):
 					continue
 				case !errors.Is(sharedErr, ErrNotShared) && !errors.Is(sharedErr, ErrNoConsent) &&

@@ -116,7 +116,7 @@ func TestCatalogAssistantOverlapsFirstSongAndKeepsDistinctDestinations(t *testin
 				if (local.Settings.Model == "song override") != (key == "first" && order == "song-first") {
 					t.Fatal("song override lost or copied")
 				}
-				caller := resourcecatalog.LookupCaller{WorkspaceID: key, AgentInstanceID: "instance-" + key, AgentName: name}
+				caller := resourcecatalog.LookupCaller{OwnerUserID: "local", WorkspaceID: key, AgentInstanceID: "instance-" + key, AgentName: name}
 				if answer, err := h.ResourceCatalogs().Search(caller, resourcecatalog.LookupQuery{}); err != nil || answer.Total != 1 {
 					t.Fatalf("song lookup: %+v %v", answer, err)
 				}
@@ -220,7 +220,7 @@ func TestCatalogAssistantRejectsChangedOwnerRoleOrEvidence(t *testing.T) {
 			assigned := studioCall(t, h, id, "assign", plan["review"].(string), "", 200)
 			approveStudioTemplate(t, h, id)
 			ws, _ := f.store.Get(id)
-			caller := resourcecatalog.LookupCaller{WorkspaceID: id, AgentInstanceID: ws.AgentInstances[0].ID, AgentName: assigned["name"].(string)}
+			caller := resourcecatalog.LookupCaller{OwnerUserID: "local", WorkspaceID: id, AgentInstanceID: ws.AgentInstances[0].ID, AgentName: assigned["name"].(string)}
 			if err := h.ResourceCatalogs().LookupReady(caller); err != nil {
 				t.Fatal(err)
 			}

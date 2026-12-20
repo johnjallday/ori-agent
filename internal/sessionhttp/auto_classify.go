@@ -132,6 +132,11 @@ func (h *AutoClassifyHandler) HandleAutoClassify(w http.ResponseWriter, r *http.
 		return
 	}
 
+	if classification.WorkspaceID != "" && !canMoveConversation(h.sessionStore, sess.FolderID, classification.WorkspaceID) {
+		orihttp.WriteJSON(w, AutoClassifyResponse{Reasoning: "This conversation stays in its original workspace."})
+		return
+	}
+
 	// Apply the classification if we have results
 	applied := false
 	if classification.WorkspaceID != "" || classification.AgentName != "" {

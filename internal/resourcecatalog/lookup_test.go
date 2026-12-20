@@ -73,7 +73,7 @@ func (f *catalogFixture) bindAgent(t *testing.T, workspaceID, roleID, agentName 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ws, LookupCaller{WorkspaceID: workspaceID, AgentInstanceID: instanceID, AgentName: agentName}
+	return ws, LookupCaller{OwnerUserID: "local", WorkspaceID: workspaceID, AgentInstanceID: instanceID, AgentName: agentName}
 }
 
 func newLookupFixture(t *testing.T) (*catalogFixture, LookupCaller) {
@@ -138,6 +138,36 @@ func TestLookup_TheStudiosOwnAssistantReadsItsCatalog(t *testing.T) {
 	}
 }
 
+func TestLookupRejectsForeignUserAndStaleGrants(t *testing.T) {
+	f, caller := newLookupFixture(t)
+	for _, user := range []string{"", "other"} {
+		other := caller
+		other.OwnerUserID = user
+		if _, err := f.service.Search(other, LookupQuery{}); lookupReason(err) != LookupNotAuthorized {
+			t.Fatalf("user %q: %v", user, err)
+		}
+	}
+	state, err := f.service.loadState("local", f.studio.ID)
+	if err != nil || !state.hasGrants {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*Grants){
+		"owner":    func(g *Grants) { g.OwnerUserID = "other" },
+		"studio":   func(g *Grants) { g.StudioWorkspaceID = "other" },
+		"link":     func(g *Grants) { g.LinkID = "other" },
+		"provider": func(g *Grants) { g.Provider.ID = "other" },
+	} {
+		g := state.grants
+		change(&g)
+		if err := writeDocument(state.ref.paths.grants(), g); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.service.Search(caller, LookupQuery{}); lookupReason(err) != LookupNotAuthorized {
+			t.Errorf("stale %s: %v", name, err)
+		}
+	}
+}
+
 func TestLookup_RefusesEveryCallerTheChainDoesNotProve(t *testing.T) {
 	f, caller := newLookupFixture(t)
 	other, otherCaller := f.linkTestChild(t, "song-two", "", "reaper-assistant", "REAPER Assistant")
@@ -150,6 +180,7 @@ func TestLookup_RefusesEveryCallerTheChainDoesNotProve(t *testing.T) {
 		"an unknown workspace":         {WorkspaceID: "nowhere", AgentInstanceID: caller.AgentInstanceID, AgentName: caller.AgentName},
 	}
 	for name, spoofed := range cases {
+		spoofed.OwnerUserID = caller.OwnerUserID
 		if _, err := f.service.Search(spoofed, LookupQuery{}); lookupReason(err) != LookupNotAuthorized {
 			t.Errorf("%s: err = %v", name, err)
 		}
@@ -161,7 +192,7 @@ func TestLookup_RefusesEveryCallerTheChainDoesNotProve(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.Search(LookupCaller{WorkspaceID: caller.WorkspaceID, AgentInstanceID: "inst-loose", AgentName: "Helper"}, LookupQuery{}); lookupReason(err) != LookupNotAuthorized {
+	if _, err := f.service.Search(LookupCaller{OwnerUserID: caller.OwnerUserID, WorkspaceID: caller.WorkspaceID, AgentInstanceID: "inst-loose", AgentName: "Helper"}, LookupQuery{}); lookupReason(err) != LookupNotAuthorized {
 		t.Fatalf("unbound agent err = %v", err)
 	}
 	// A disabled agent.

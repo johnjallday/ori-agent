@@ -12,6 +12,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/resourcecatalog"
 	"github.com/johnjallday/ori-agent/internal/types"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -146,6 +147,7 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 		return names
 	}
 	song := NewWorkspaceToolProvider(nil, store, "song-one")
+	song.SetUserProfileDeps(nil, userprofile.LocalUserProvider{})
 	song.SetExecutingAgent("Assistant")
 	song.SetExecutingInstanceID("inst-song-one")
 	song.SetResourceCatalogs(func() *resourcecatalog.Service { return service })
@@ -184,7 +186,12 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 		t.Fatal("a tool argument named a workspace")
 	}
 
+	song.userProvider = nil
+	if _, err := song.resourceCatalogSearchTool().Call(t.Context(), `{}`); err == nil {
+		t.Fatal("lookup reused the workspace owner's identity without a current user")
+	}
 	unbound := NewWorkspaceToolProvider(nil, store, "song-one")
+	unbound.SetUserProfileDeps(nil, userprofile.LocalUserProvider{})
 	unbound.SetExecutingAgent("Assistant")
 	unbound.SetExecutingInstanceID("not-an-instance")
 	unbound.SetResourceCatalogs(func() *resourcecatalog.Service { return service })
@@ -195,6 +202,7 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 		t.Fatalf("unbound call err = %v", err)
 	}
 	home2 := NewWorkspaceToolProvider(nil, store, home.ID)
+	home2.SetUserProfileDeps(nil, userprofile.LocalUserProvider{})
 	home2.SetExecutingAgent("Assistant")
 	home2.SetExecutingInstanceID("inst-song-one")
 	home2.SetResourceCatalogs(func() *resourcecatalog.Service { return service })

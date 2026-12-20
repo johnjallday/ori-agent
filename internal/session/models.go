@@ -279,8 +279,9 @@ type AgentInstance struct {
 
 	// RoleSource records how the role was filled ("created" or "assigned").
 	// Mirrors workspace.AgentInstance.RoleSource.
-	RoleSource  string `json:"role_source,omitempty"`
-	CatalogOnly bool   `json:"catalog_only,omitempty"`
+	RoleSource    string `json:"role_source,omitempty"`
+	CatalogOnly   bool   `json:"catalog_only,omitempty"`
+	CatalogHireID string `json:"catalog_hire_id,omitempty"`
 
 	// EntryPoint marks the instance as the default workspace entry node.
 	EntryPoint bool `json:"entry_point,omitempty"`

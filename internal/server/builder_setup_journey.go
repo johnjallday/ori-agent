@@ -204,6 +204,7 @@ func (b *ServerBuilder) initializeSetupJourney() {
 		readers[specialist.SetupStepAssistantProgramStaffing] = staffingAdapter
 		b.assistantStaffing = staffingAdapter
 		b.projectStaffing = projectstaffing.New(b.workspaceStore, b.st)
+		b.projectStaffing.ResumeSkills = staffingAdapter.ResumeSharedSkills
 		// A Home's shared assistant hired at setup that a previous process
 		// created but never recorded is recorded now, by the marker its own
 		// create left (assistant-reads-projects FR10).

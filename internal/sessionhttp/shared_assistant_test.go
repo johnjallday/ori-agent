@@ -101,7 +101,7 @@ func TestSharedAssistantIsolatedBaseBeforeAnySong(t *testing.T) {
 		t.Fatalf("hire: %v", hired)
 	}
 	assistantCall(t, h, id, "hire", review, "", 409)
-	for _, text := range []string{"What buffer should I try?", "Which templates are listed?"} {
+	for _, text := range []string{"What buffer should I try?", "What sample rate should I use?"} {
 		got := assistantCall(t, h, id, "ask", hired["review"].(string), text, 200)
 		if got["name"] != hired["name"] || got["answer"] != "Try 128 samples." {
 			t.Fatalf("answer: %v", got)
@@ -109,6 +109,12 @@ func TestSharedAssistantIsolatedBaseBeforeAnySong(t *testing.T) {
 		req := (*calls)[len(*calls)-1]
 		if !req.Isolated || llm.CheckIsolatedRequest(req) != nil || len(req.Messages) != 1 || req.Messages[0].Content != text || !strings.Contains(req.SystemPrompt, "Base setup advice only") || strings.Contains(req.SystemPrompt, "PRIVATE") {
 			t.Fatalf("wrong context: %+v", req)
+		}
+	}
+	for _, question := range []string{"Which templates are listed?", "List installed plug-ins", "Show my scripts", "What’s in my catalog?"} {
+		got := assistantCall(t, h, id, "ask", hired["review"].(string), question, 200)
+		if got["answer"] != catalogHandoff || len(*calls) != 2 {
+			t.Fatal("inventory went to the advice model", got)
 		}
 	}
 	home, _ := f.store.Get(id)

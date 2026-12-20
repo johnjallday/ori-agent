@@ -49,6 +49,7 @@ func (e *LookupError) Unwrap() error { return ErrLookupUnavailable }
 // workspace and the exact executing agent instance. It is never built from
 // tool arguments.
 type LookupCaller struct {
+	OwnerUserID     string
 	WorkspaceID     string
 	AgentInstanceID string
 	AgentName       string
@@ -227,7 +228,8 @@ func (s *Service) authorizeLookup(caller LookupCaller) (catalogState, error) {
 		return refuse(LookupNotAuthorized)
 	}
 	link := ws.GetAssistantProjectLink()
-	if ws.ID != caller.WorkspaceID || !s.boundToLink(ws, link, caller) {
+	if caller.OwnerUserID == "" || normalizedOwner(ws.OwnerUserID) != caller.OwnerUserID ||
+		ws.ID != caller.WorkspaceID || !s.boundToLink(ws, link, caller) {
 		return refuse(LookupNotAuthorized)
 	}
 	studio := ws
@@ -262,6 +264,9 @@ func (s *Service) authorizeLookup(caller LookupCaller) (catalogState, error) {
 		return refuse(LookupProviderUnavailable)
 	case !state.hasGrants:
 		return refuse(LookupNothingApproved)
+	case state.ref.link == nil || state.grants.OwnerUserID != caller.OwnerUserID || state.grants.StudioWorkspaceID != studio.ID ||
+		state.grants.LinkID != state.ref.link.ID || state.grants.Provider != state.status.Catalog:
+		return refuse(LookupNotAuthorized)
 	}
 	return state, nil
 }

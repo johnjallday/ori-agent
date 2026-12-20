@@ -1062,11 +1062,20 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// workspace. Check before reading messages or dispatching slash commands.
 	const wrongConversation = "Open this conversation in its original workspace."
 	guardWorkspace := normalizedRouteContext.WorkspaceID
+	unfiled := false
 	if sessionID != "" && h.sessionStore != nil {
 		sess, err := h.sessionStore.GetSession(r.Context(), sessionID)
 		if err != nil || sess == nil {
 			orihttp.Conflict(w, "Conversation unavailable. Reload before sending another message.")
 			return
+		}
+		unfiled = sess.FolderID == ""
+		if unfiled && guardWorkspace != "" && h.workspaceStore != nil {
+			ws, err := h.workspaceStore.Get(guardWorkspace)
+			if err != nil || ws == nil || ws.SharedConversationScope() {
+				orihttp.Conflict(w, wrongConversation)
+				return
+			}
 		}
 		if sess.FolderID != "" && sess.FolderID != guardWorkspace {
 			if guardWorkspace != "" {
@@ -1209,7 +1218,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 				"error":        wsErr,
 			})
 		} else if routeWorkspace != nil {
-			if guardWorkspace != "" && guardWorkspace != routeWorkspace.ID {
+			if (guardWorkspace != "" && guardWorkspace != routeWorkspace.ID) || (unfiled && routeWorkspace.SharedConversationScope()) {
 				orihttp.Conflict(w, wrongConversation)
 				return
 			}

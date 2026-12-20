@@ -90,10 +90,13 @@ func TestCatalogTransitionReviewsOnlyTheStudioSeat(t *testing.T) {
 			}
 			if tc.shared {
 				base := assistantCall(t, h, f.home.ID, "", "", "", 200)
+				if base["destinations"] != nil {
+					t.Fatal("attributed a vacant or separately staffed Studio to this hire", base)
+				}
 				assistantCall(t, h, f.home.ID, "ask", base["review"].(string), "buffers?", 200)
 			}
 			var entry string
-			oldCaller := resourcecatalog.LookupCaller{WorkspaceID: id, AgentInstanceID: "before", AgentName: legacyStudioAgent}
+			oldCaller := resourcecatalog.LookupCaller{OwnerUserID: "local", WorkspaceID: id, AgentInstanceID: "before", AgentName: legacyStudioAgent}
 			if tc.studio {
 				approveStudioTemplate(t, h, id)
 				answer, err := h.ResourceCatalogs().Search(oldCaller, resourcecatalog.LookupQuery{})
@@ -127,7 +130,7 @@ func TestCatalogTransitionReviewsOnlyTheStudioSeat(t *testing.T) {
 				if h.ResourceCatalogs().LookupReady(oldCaller) == nil {
 					t.Fatal("retired instance still has access")
 				}
-				caller := resourcecatalog.LookupCaller{WorkspaceID: id, AgentInstanceID: after.AgentInstances[0].ID, AgentName: after.EntryAgentName()}
+				caller := resourcecatalog.LookupCaller{OwnerUserID: "local", WorkspaceID: id, AgentInstanceID: after.AgentInstances[0].ID, AgentName: after.EntryAgentName()}
 				answer, err := h.ResourceCatalogs().Detail(caller, entry)
 				if err != nil || answer.CatalogRevision != 1 || answer.Results[0].Note != "keep this annotation" || !answer.Results[0].Favorite {
 					t.Fatalf("catalog changed: %v %+v", err, answer)
@@ -151,7 +154,7 @@ func TestCatalogTransitionHonorsThePreviousPackageUntilUpdated(t *testing.T) {
 		t.Fatal(err)
 	}
 	approveStudioTemplate(t, h, id)
-	caller := resourcecatalog.LookupCaller{WorkspaceID: id, AgentName: legacyStudioAgent, AgentInstanceID: "before"}
+	caller := resourcecatalog.LookupCaller{OwnerUserID: "local", WorkspaceID: id, AgentName: legacyStudioAgent, AgentInstanceID: "before"}
 	if err := h.ResourceCatalogs().LookupReady(caller); err != nil {
 		t.Fatal(err)
 	}
@@ -200,13 +203,19 @@ func TestCatalogTransitionNamesakeCannotTakeTheSeatOrJoinANewSong(t *testing.T) 
 }
 
 func TestCatalogTransitionDoesNotReplaceEditedOrStaleBindings(t *testing.T) {
-	for _, change := range []string{"instructions", "manual", "prompt", "model", "provider", "stale", "changed plugin", "ambiguous provider", "unrelated declaration"} {
+	for _, change := range []string{"instructions", "manual", "prompt", "model", "toolbox", "skills", "mcp", "provider", "stale", "changed plugin", "ambiguous provider", "unrelated declaration"} {
 		t.Run(change, func(t *testing.T) {
 			h, f, id := legacyStudioFixture(t, true, false)
 			plan := studioCall(t, h, id, "", "", "", 200)
 			if err := f.store.Update(id, func(ws *workspace.Workspace) error {
 				link := ws.GetAssistantProjectLink()
 				switch change {
+				case "toolbox":
+					ws.ToolboxAssignments = []workspace.AgentToolboxAssignment{{AgentInstanceID: "before", ToolboxID: "custom", ToolboxVersion: 1}}
+				case "skills":
+					ws.AgentSkillAccess = []workspace.AgentSkillAccess{{AgentInstanceID: "before"}}
+				case "mcp":
+					ws.AgentMCPAccess = []workspace.AgentMCPAccess{{AgentInstanceID: "before"}}
 				case "instructions":
 					ws.AgentInstances[0].CustomInstructions = "private owner choices"
 				case "manual":
@@ -240,7 +249,8 @@ func TestCatalogTransitionDoesNotReplaceEditedOrStaleBindings(t *testing.T) {
 			if len(h.agentStore.ListAgents()) != 1 || ws.EntryAgentName() != legacyStudioAgent || ws.AgentInstances[0].ID != "before" {
 				t.Fatal("stale review wrote")
 			}
-			if change == "manual" || change == "instructions" || change == "prompt" || change == "model" {
+			switch change {
+			case "manual", "instructions", "prompt", "model", "toolbox", "skills", "mcp":
 				fresh := studioCall(t, h, id, "", "", "", 200)
 				if fresh["review"] != nil || fresh["notice"] == nil {
 					t.Fatal("offered customized assignment", fresh)

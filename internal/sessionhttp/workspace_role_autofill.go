@@ -118,7 +118,7 @@ func (h *Handler) autoRoleFills(tx *projectstaffing.Tx, workspaceID string, expl
 		if fill.Mode == projectstaffing.ModeBind {
 			mode = roleStaffingModeAssign
 		}
-		fills = append(fills, RoleStaffingFill{RoleID: fill.RoleID, Mode: mode, Name: fill.Name})
+		fills = append(fills, RoleStaffingFill{RoleID: fill.RoleID, Mode: mode, Name: fill.Name, SourceWitness: fill.SourceWitness})
 	}
 	return fills
 }

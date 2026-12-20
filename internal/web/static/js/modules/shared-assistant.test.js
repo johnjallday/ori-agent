@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adviceReview, catalogSummary } from './shared-assistant.js';
+import { adviceReview, catalogSummary, mountSharedAssistant } from './shared-assistant.js';
 
 test('Studio offers a single hire, reuse or questions, never automatic approval', () => {
   const plan = { studio: 'My Studio', name: 'Guide', review: 'current' };
@@ -10,6 +10,58 @@ test('Studio offers a single hire, reuse or questions, never automatic approval'
     adviceReview({ ...plan, hired: true, assigned: true }).action,
     'Ask about the catalog'
   );
+});
+
+test('a pending profile is a retry, not an offer to hire another agent', () => {
+  const plan = { name: 'Guide', review: 'current', resume: true };
+  assert.equal(adviceReview(plan).action, 'Finish hire');
+  assert.equal(adviceReview({ ...plan, studio: 'Studio' }).action, 'Finish hire and assign');
+});
+
+test('refreshing a stale review preserves the draft without resending it', async t => {
+  const elements = [];
+  const originalDocument = globalThis.document;
+  t.after(() => {
+    if (originalDocument) globalThis.document = originalDocument;
+    else delete globalThis.document;
+  });
+  globalThis.document = {
+    createElement(tag) {
+      const element = {
+        tag,
+        append() {},
+        replaceChildren() {},
+        setAttribute() {},
+        focus() {},
+        addEventListener(event, callback) {
+          this[event] = callback;
+        }
+      };
+      elements.push(element);
+      return element;
+    }
+  };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const body = options.body && JSON.parse(options.body);
+    requests.push(body?.review || 'get');
+    const review = requests.length === 1 ? 'old' : 'new';
+    return {
+      ok: body?.review !== 'old',
+      json: async () =>
+        body ? { message: 'Changed', answer: 'Answer' } : { name: 'Guide', hired: true, review }
+    };
+  });
+  const latest = tag => elements.findLast(el => el.tag === tag);
+  await mountSharedAssistant('home', document.createElement('div'));
+  latest('textarea').value = 'Buffer?';
+  const submit = () => latest('form').submit({ preventDefault() {} });
+  await submit();
+  await elements.find(el => el.textContent === 'Review again').click();
+  assert.equal(latest('textarea').value, 'Buffer?');
+  assert.deepEqual(requests, ['get', 'old', 'get']);
+  await submit();
+  assert.deepEqual(requests, ['get', 'old', 'get', 'new']);
 });
 
 test('legacy review distinguishes switching to the hire from creating one', () => {

@@ -79,7 +79,7 @@ func (h *Handler) reviewPreviousCatalog(ctx context.Context, ws *workspace.Works
 		}
 		plan.previousID = inst.ID
 	}
-	if plan.previousID == "" {
+	if plan.previousID == "" || customizedCatalogAccess(ws, plan.previousID) {
 		return false
 	}
 	for _, p := range store.ReadStaffingSnapshot(ctx, h.agentStore).Profiles {
@@ -99,9 +99,28 @@ func (h *Handler) previousCatalogIntact(id string, plan catalogAssignment, root 
 		local.Settings.SystemPrompt == plan.link.ProjectRoles[0].SystemPrompt && reflect.DeepEqual(local.Settings, root.Settings)
 }
 
+// An untouched startup migration describes the original capabilities. A
+// manually chosen or edited recipe or explicit access rule belongs to the owner.
+func customizedCatalogAccess(ws *workspace.Workspace, id string) bool {
+	if _, ok := ws.GetAgentSkillAccess(id); ok {
+		return true
+	}
+	if _, ok := ws.GetAgentMCPAccess(id); ok {
+		return true
+	}
+	assignment, ok := ws.GetToolboxAssignment(id)
+	if !ok {
+		return false
+	}
+	box, found := ws.GetToolbox(assignment.ToolboxID)
+	return !found || assignment.Provenance != workspace.ToolboxProvenanceMigration || assignment.ToolboxVersion != 1 ||
+		box.Provenance != workspace.ToolboxProvenanceMigration || box.Version != 1
+}
+
 // Bind the review to the complete seat, including changes that do not bump
 // the link revision. The comparison is repeated under the Studio update lock.
 func catalogSeat(ws *workspace.Workspace) string {
-	digest, _ := digestJSON([]any{ws.ID, ws.Name, ws.ParentID, ws.OwnerUserID, ws.Status, ws.EntryAgentName(), ws.GetAssistantProjectLink(), ws.GetAgentInstances()})
+	digest, _ := digestJSON([]any{ws.ID, ws.Name, ws.ParentID, ws.OwnerUserID, ws.Status, ws.EntryAgentName(), ws.GetAssistantProjectLink(), ws.GetAgentInstances(),
+		ws.ListToolboxAssignments(), ws.GetToolboxes(), ws.ListAgentSkillAccess(), ws.ListAgentMCPAccess()})
 	return digest
 }

@@ -1,8 +1,12 @@
 package projectstaffing
 
 import (
+	"context"
+	"time"
+
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -22,6 +26,13 @@ func (s *Service) VerifiedHire(homeID string, team Team) (string, error) {
 	if !ok || len(consent.Roles) != 1 || consent.TeamDigest != team.Digest {
 		return "", ErrConsentStale
 	}
+	if role.SkillsPending {
+		return "", ErrReservationHeld
+	}
+	creationTeam := role.CreationTeamDigest
+	if creationTeam == "" {
+		creationTeam = team.Digest
+	}
 	name := role.AgentName
 	if name == "" && role.PendingName != "" && s.holdsMarker(role.PendingName, homeID, role.RoleID, role.ReservationID) {
 		name, role.CreationID = role.PendingName, role.ReservationID
@@ -37,7 +48,13 @@ func (s *Service) VerifiedHire(homeID string, team Team) (string, error) {
 		// Older hires cleared the reservation ID on settlement. Their immutable
 		// marker still identifies the Base, role and exact reviewed team.
 		if marker.ID != "" && (role.CreationID == "" || marker.ID == role.CreationID) &&
-			marker.RunID == homeID && marker.OperationID == sharedRoleOperation(role.RoleID) && marker.ReviewDigest == team.Digest {
+			marker.RunID == homeID && marker.OperationID == sharedRoleOperation(role.RoleID) && marker.ReviewDigest == creationTeam && role.ProjectCreatedAt == "" {
+			return name, nil
+		}
+		return "", ErrAssistantMissing
+	}
+	if role.ProjectCreatedAt != "" {
+		if root.Statistics != nil && !root.Statistics.CreatedAt.IsZero() && root.Statistics.CreatedAt.UTC().Format(time.RFC3339Nano) == role.ProjectCreatedAt {
 			return name, nil
 		}
 		return "", ErrAssistantMissing
@@ -47,7 +64,7 @@ func (s *Service) VerifiedHire(homeID string, team Team) (string, error) {
 	for _, copy := range role.Copies {
 		song, err := s.Song(copy.WorkspaceID)
 		if err != nil || song.Home.ID != homeID || song.Provider.IsResource() || song.Provider.PluginID != team.PluginID ||
-			song.Provider.BlueprintID != team.BlueprintID || song.Provider.ProjectTeamDigest != team.Digest ||
+			song.Provider.BlueprintID != team.BlueprintID || song.Provider.ProjectTeamDigest != creationTeam ||
 			song.Link.ID != workspace.AssistantProjectLinkID(homeID, song.Project.ID) || song.Link.Key.Normalize() != song.Home.GetAssistantProgramState().Key.Normalize() ||
 			song.Home.OwnerUserID != song.Project.OwnerUserID || !workspace.AssistantProjectLinkMirrorsAgree(s.workspaces, song.Project) {
 			continue
@@ -62,6 +79,39 @@ func (s *Service) VerifiedHire(homeID string, team Team) (string, error) {
 		}
 	}
 	return "", ErrAssistantMissing
+}
+
+// PendingSkillHire identifies an interrupted creation, not a usable agent.
+func (s *Service) PendingSkillHire(homeID string, team Team, entry workspace.ProjectStaffingConsentRole) bool {
+	if !entry.SkillsPending || entry.AgentName != "" || len(team.Roles) != 1 || len(team.Roles[0].Skills) == 0 ||
+		team.Roles[0].ID != entry.RoleID || !s.holdsMarker(entry.PendingName, homeID, entry.RoleID, entry.ReservationID) {
+		return false
+	}
+	root, ok := s.agents.GetAgent(entry.PendingName)
+	return ok && root != nil && root.AssistantSetup != nil && root.AssistantSetup.ReviewDigest == team.Digest && root.Status != types.AgentStatusDisabled
+}
+
+func sharedBlueprintRole(pluginID, blueprintID string) string {
+	app, ok := folderdigest.SharedAssistantForReader(pluginID)
+	if ok && app.Project.BlueprintID == blueprintID {
+		return app.Project.RoleID
+	}
+	return ""
+}
+
+// Take the witness BEFORE checking the creation evidence. A replacement
+// between either read and the bind then fails the adapter's source fence.
+func (s *Service) bindWitness(name string) string {
+	profiles, ok := s.agents.(store.Store)
+	if !ok {
+		return ""
+	}
+	for _, profile := range store.ReadStaffingSnapshot(context.Background(), profiles).Profiles {
+		if profile.Name == name && !profile.Paused {
+			return profile.Witness
+		}
+	}
+	return ""
 }
 
 func sharedProjectRole(p workspace.AssistantProjectProviderOwner) string {

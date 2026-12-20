@@ -35,6 +35,7 @@ type catalogAssignment struct {
 	Studio         string `json:"studio,omitempty"`
 	Previous       string `json:"previous,omitempty"`
 	previousID     string
+	resumeID       string
 	previousSource store.StaffingSelection
 	seat           string
 	caller         resourcecatalog.LookupCaller
@@ -88,8 +89,18 @@ func (h *Handler) reviewCatalog(ctx context.Context, scope projectlibrary.Scope,
 		return catalogAssignment{}, errAdviceChanged
 	}
 	bindings := link.ProjectBindings.Bindings
-	if len(bindings) > 1 || (len(bindings) == 0 && ws.EntryAgentName() != "") {
+	if len(bindings) > 1 {
 		return catalogAssignment{}, errAdviceChanged
+	}
+	// Disconnect removes the link, not the instance. Reuse only the exact
+	// restricted seat, with a new review before restoring its binding.
+	if len(bindings) == 0 && ws.EntryAgentName() != "" {
+		instances := ws.GetAgentInstances()
+		if !base.Hired || ws.EntryAgentName() != base.Name || len(instances) != 1 || !instances[0].CatalogOnly ||
+			instances[0].CatalogHireID != base.identity || instances[0].ID == "" || instances[0].RoleSource != workspace.RoleSourceAssigned {
+			return catalogAssignment{}, errAdviceChanged
+		}
+		plan.resumeID = instances[0].ID
 	}
 	for _, b := range bindings {
 		if b.RoleID != base.pair.studioRole.ID {
@@ -107,7 +118,7 @@ func (h *Handler) reviewCatalog(ctx context.Context, scope projectlibrary.Scope,
 			return catalogAssignment{}, errAdviceChanged
 		}
 		plan.Assigned = true
-		plan.caller = resourcecatalog.LookupCaller{WorkspaceID: id, AgentInstanceID: b.AgentInstanceID, AgentName: b.AgentName}
+		plan.caller = resourcecatalog.LookupCaller{OwnerUserID: scope.OwnerUserID, WorkspaceID: id, AgentInstanceID: b.AgentInstanceID, AgentName: b.AgentName}
 	}
 	matches := 0
 	for _, inst := range ws.GetAgentInstances() {
@@ -118,7 +129,13 @@ func (h *Handler) reviewCatalog(ctx context.Context, scope projectlibrary.Scope,
 		if inst.RoleID != base.pair.studioRole.ID && !strings.EqualFold(inst.Name, base.Name) && (plan.Previous == "" || !strings.EqualFold(inst.Name, plan.Previous)) {
 			continue
 		}
-		if !plan.Assigned || !inst.CatalogOnly || inst.ID != plan.caller.AgentInstanceID || inst.Name != base.Name || inst.RoleID != base.pair.studioRole.ID {
+		if !inst.CatalogOnly || inst.CatalogHireID != base.identity || inst.Name != base.Name || inst.RoleID != base.pair.studioRole.ID || inst.CustomInstructions != "" {
+			return catalogAssignment{}, errAdviceChanged
+		}
+		if plan.resumeID != "" && inst.ID == plan.resumeID {
+			continue
+		}
+		if !plan.Assigned || inst.ID != plan.caller.AgentInstanceID {
 			return catalogAssignment{}, errAdviceChanged
 		}
 		matches++
@@ -127,12 +144,17 @@ func (h *Handler) reviewCatalog(ctx context.Context, scope projectlibrary.Scope,
 		return catalogAssignment{}, errAdviceChanged
 	}
 	local, exists, err := h.workspaceTaskStore.GetWorkspaceAgent(id, plan.Name)
-	if err != nil || (plan.Assigned && !exists) || (exists && (local == nil || local.Status == types.AgentStatusDisabled || (!plan.Assigned && !reflect.DeepEqual(local.Settings, plan.localProfile().Settings)))) {
+	if (plan.Assigned || plan.resumeID != "") && exists && local != nil {
+		// A local selection is authoritative. Never silently fall back to
+		// the Base model, or import a different prompt or tool policy.
+		plan.Provider, plan.Model, plan.chat = h.adviceModel(plan.Name, local.Settings.Provider, local.Settings.Model, false)
+	}
+	if err != nil || plan.chat == nil || ((plan.Assigned || plan.resumeID != "") && !exists) || (exists && (local == nil || local.Status == types.AgentStatusDisabled || !reflect.DeepEqual(local.Settings, plan.localProfile().Settings))) {
 		plan.Review = ""
 		plan.Notice = "A saved Studio profile is unavailable or has different settings. Nothing was replaced. Review the workspace team."
 		return plan, errAdviceChanged
 	}
-	plan.Review, err = digestJSON([]any{base.Review, plan.seat, plan.previousSource.Witness})
+	plan.Review, err = digestJSON([]any{base.Review, plan.seat, plan.previousSource.Witness, plan.Provider, plan.Model})
 	return plan, err
 }
 
@@ -168,7 +190,7 @@ func (h *Handler) assignCatalog(ctx context.Context, tx *projectstaffing.Tx, sco
 	}
 	return store.WithStaffingProfiles(ctx, h.agentStore, sources, func(profiles map[string]*agent.Agent) error {
 		root := profiles[plan.Name]
-		if root == nil || root.Settings.Provider != plan.Provider || root.Settings.Model != plan.Model {
+		if root == nil || (plan.resumeID == "" && (root.Settings.Provider != plan.Provider || root.Settings.Model != plan.Model)) {
 			return errAdviceChanged
 		}
 		return workspace.UpdateStaffingBindings(h.workspaceTaskStore, id, func(current *workspace.Workspace) error {
@@ -195,9 +217,11 @@ func (h *Handler) assignCatalog(ctx context.Context, tx *projectstaffing.Tx, sco
 			instance := workspace.AgentInstance{
 				ID: uuid.NewString(), Name: plan.Name, InstanceNumber: 1, NodeID: "assistant-" + role.ID,
 				RoleID: role.ID, Role: role.Label, Description: role.Description, RoleSource: workspace.RoleSourceAssigned,
-				CatalogOnly: true, EntryPoint: true, CreatedAt: time.Now().UTC(),
+				CatalogOnly: true, CatalogHireID: plan.identity, EntryPoint: true, CreatedAt: time.Now().UTC(),
 			}
-			if plan.Previous == "" {
+			if plan.resumeID != "" {
+				instance.ID = plan.resumeID
+			} else if plan.Previous == "" {
 				current.AgentInstances = append(current.AgentInstances, instance)
 			} else {
 				// Replace only the reviewed instance. Neither the old snapshot

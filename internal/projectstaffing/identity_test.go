@@ -2,6 +2,7 @@ package projectstaffing
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
@@ -46,6 +47,31 @@ func TestAdviceHireKeepsSharingOffEvenAcrossInterruptedCreate(t *testing.T) {
 	c, _ = service.Consents().Read("home")
 	if !c.Active() {
 		t.Fatal("retry turned sharing off")
+	}
+}
+
+func TestVerifiedHireKeepsOriginalMarkerAfterReviewedTeamUpdate(t *testing.T) {
+	_, s, roster := hiredFixture(t)
+	calls := 0
+	if _, err := hire(t, s, true, creator(roster, &calls)); err != nil {
+		t.Fatal(err)
+	}
+	next := songTeam
+	next.Digest = strings.Repeat("d", 64)
+	if _, err := s.VerifiedHire("home", next); !errors.Is(err, ErrConsentStale) {
+		t.Fatal("unreviewed team accepted", err)
+	}
+	if _, err := s.Consents().Grant("home", workspace.ProjectStaffingConsentGrant{Source: workspace.ProjectStaffingConsentHomeSwitch,
+		PluginID: next.PluginID, BlueprintID: next.BlueprintID, TeamDigest: next.Digest, RoleIDs: []string{next.Roles[0].ID}}); err != nil {
+		t.Fatal(err)
+	}
+	name, err := s.VerifiedHire("home", next)
+	if err != nil || name != next.Roles[0].Label || roster[name].AssistantSetup.ReviewDigest != songTeam.Digest {
+		t.Fatal("reviewed update lost creation proof", name, err)
+	}
+	roster[name].AssistantSetup.ReviewDigest = next.Digest
+	if _, err := s.VerifiedHire("home", next); !errors.Is(err, ErrAssistantMissing) {
+		t.Fatal("accepted rewritten creation evidence", err)
 	}
 }
 

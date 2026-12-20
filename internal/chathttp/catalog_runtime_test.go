@@ -19,6 +19,9 @@ func TestCatalogOnlyStopsCommandsAndCrossedSongSessions(t *testing.T) {
 	sessions, closeSessions := setupWorkspaceToolSessionStore(t)
 	defer closeSessions()
 	ws := workspace.NewInMemoryStore()
+	if err := sessions.CreateSession(ctx, &session.Session{ID: "unfiled", AgentName: "Guide", Title: "Unfiled"}); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now()
 	for _, id := range []string{"studio", "first", "second"} {
 		if err := sessions.CreateWorkspace(ctx, &session.Workspace{ID: id, Name: id, CreatedAt: now, UpdatedAt: now}); err != nil {
@@ -33,6 +36,9 @@ func TestCatalogOnlyStopsCommandsAndCrossedSongSessions(t *testing.T) {
 		view := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: id, Agents: []string{"Guide"}})
 		view.ID = id
 		view.AgentInstances = []workspace.AgentInstance{{ID: "seat-" + id, Name: "Guide", CatalogOnly: id == "studio"}}
+		if id != "studio" {
+			view.SetAssistantProjectLink(&workspace.AssistantProjectLink{ProjectProvider: &workspace.AssistantProjectProviderOwner{PluginID: "reaper-plugin", BlueprintID: "reaper-song"}})
+		}
 		if id == "second" {
 			view.UpdatedAt = now.Add(time.Hour)
 		}
@@ -51,6 +57,9 @@ func TestCatalogOnlyStopsCommandsAndCrossedSongSessions(t *testing.T) {
 		{"studio", "chat-studio", "what templates?", "Catalog page"},
 		{"", "chat-studio", "resume", "Catalog page"},
 		{"second", "missing-chat", "continue", "Conversation unavailable"},
+		{"first", "unfiled", "/help", "original workspace"},
+		{"second", "unfiled", "continue", "original workspace"},
+		{"", "unfiled", "review code in this repository", "original workspace"},
 		{"second", "chat-first", "continue", "original workspace"},
 		{"", "chat-first", "review code in this repository", "original workspace"},
 		{"first", "chat-studio", "/tool resource_catalog_search {}", "original workspace"},

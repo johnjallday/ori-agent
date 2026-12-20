@@ -10,19 +10,23 @@ export function adviceReview(plan) {
     scope: plan.sharing
       ? 'Song sharing stays on. No songs are opened or changed here.'
       : 'Song sharing stays off. You can turn it on separately.',
-    action: plan.previous
-      ? plan.hired
-        ? `Switch to ${plan.name}`
-        : `Hire ${plan.name} and switch`
-      : plan.studio
-        ? plan.assigned
-          ? 'Ask about the catalog'
+    action: plan.resume
+      ? plan.studio
+        ? 'Finish hire and assign'
+        : 'Finish hire'
+      : plan.previous
+        ? plan.hired
+          ? `Switch to ${plan.name}`
+          : `Hire ${plan.name} and switch`
+        : plan.studio
+          ? plan.assigned
+            ? 'Ask about the catalog'
+            : plan.hired
+              ? `Use ${plan.name}`
+              : `Hire ${plan.name} for this Base`
           : plan.hired
-            ? `Use ${plan.name}`
-            : `Hire ${plan.name} for this Base`
-        : plan.hired
-          ? 'Ask about setup'
-          : `Hire ${plan.name}`
+            ? 'Ask about setup'
+            : `Hire ${plan.name}`
   };
 }
 
@@ -85,7 +89,7 @@ export async function sharedAssistantRequest(homeId, action, studio = false) {
 export async function mountSharedAssistant(homeId, root, studio = false) {
   if (!root || !homeId) return;
   const request = action => sharedAssistantRequest(homeId, action, studio);
-  const render = plan => {
+  const render = (plan, draft = '') => {
     const view = adviceReview(plan);
     root.hidden = !view && !plan.notice;
     root.replaceChildren();
@@ -112,6 +116,13 @@ export async function mountSharedAssistant(homeId, root, studio = false) {
           : 'Advice only. No settings, files or private drafts are read or changed.'
       )
     );
+    if (plan.resume)
+      root.append(
+        node(
+          'p',
+          'Setup was interrupted. Finish adding the declared skills to the existing assistant.'
+        )
+      );
     if (plan.previous)
       root.append(node('p', `Currently answering in ${plan.studio}: ${plan.previous}.`));
     if (plan.destinations?.length) {
@@ -170,6 +181,7 @@ export async function mountSharedAssistant(homeId, root, studio = false) {
     question.placeholder = studio
       ? 'Which templates are listed?'
       : 'What buffer size should I try for recording vocals?';
+    question.value = draft;
     question.maxLength = 4000;
     question.required = true;
     form.noValidate = true;
@@ -198,6 +210,17 @@ export async function mountSharedAssistant(homeId, root, studio = false) {
         question.value = '';
       } catch (error) {
         status.textContent = error.message;
+        const refresh = button('Review again', async () => {
+          refresh.disabled = true;
+          try {
+            // Refresh the choice, never replay a question to a changed model.
+            render(await request(), question.value);
+          } catch {
+            refresh.disabled = false;
+            status.textContent = 'Review unavailable. Reload before asking again.';
+          }
+        });
+        status.append(refresh);
       } finally {
         ask.disabled = question.disabled = false;
         question.focus();
