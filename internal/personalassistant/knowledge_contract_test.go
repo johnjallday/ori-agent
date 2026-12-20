@@ -67,6 +67,25 @@ func (f *knowledgeFixture) resolver() *KnowledgeResolver {
 	return NewKnowledgeResolver(f.relationships, f.hq, f.profiles)
 }
 
+type forbiddenModelProbe struct{}
+
+func (forbiddenModelProbe) PersonalAssistantModelAvailability() SourceAvailability {
+	panic("local identity must not probe a provider")
+}
+
+func TestActiveLocalIdentityRequiresOwnedProfileWithoutProbingModels(t *testing.T) {
+	f := newKnowledgeFixture(t)
+	s := NewService(f.relationships, f.hq, nil, forbiddenModelProbe{}).WithProfileReader(f.profiles)
+	b, name, err := s.ActiveLocalIdentity(t.Context(), "local")
+	if err != nil || b.AssistantID != "assistant-a" || name == "" {
+		t.Fatal(b, name, err)
+	}
+	f.profiles.provenance.AssistantID = "same-name-impostor"
+	if _, _, err := s.ActiveLocalIdentity(t.Context(), "local"); err == nil {
+		t.Fatal("same name passed without ownership")
+	}
+}
+
 func TestKnowledgeResolverRequiresCurrentOwnedHQAndEntry(t *testing.T) {
 	ctx := context.Background()
 	for _, status := range []RelationshipStatus{StatusActive, StatusPaused} {

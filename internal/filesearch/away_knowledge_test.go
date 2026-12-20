@@ -28,6 +28,25 @@ func TestAwayCitationsAreBoundedAndKeepPageNumbers(t *testing.T) {
 	}
 }
 
+func TestAwayCitedReferenceRejectsPrefixesAndLegacyClips(t *testing.T) {
+	for _, suffix := range []string{"-01", "-02", "/A", ".07", "B", "_01"} {
+		var o Observation
+		o.understand("a.txt", fileparser.Reading{Passages: []fileparser.Passage{{Number: 1, Text: "Project: OAK-413" + suffix}}})
+		if o.Understanding.Reference != "" {
+			t.Fatal(suffix, o.Understanding)
+		}
+	}
+	var o Observation
+	o.understand("a.txt", fileparser.Reading{Passages: []fileparser.Passage{{Number: 1, Text: "Project: OAK-413. Details"}}})
+	if o.Understanding.CitedReference() != "OAK-413" {
+		t.Fatal(o)
+	}
+	o.Understanding.ReferenceChecked = false
+	if o.Understanding.CitedReference() != "" {
+		t.Fatal("accepted a legacy prefix")
+	}
+}
+
 func TestAwayCompleteReferenceAtPassageBoundary(t *testing.T) {
 	var o Observation
 	data := []byte(strings.Repeat("x", 987) + " Ref: OAK-4137.")
