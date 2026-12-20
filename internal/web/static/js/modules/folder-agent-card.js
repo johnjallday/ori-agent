@@ -5,6 +5,7 @@
 // tools); this module only lays them out.
 
 import {
+  baseReviewTitle,
   planWithoutAssistant,
   renderBaseSetupPlan,
   renderHomeChoice
@@ -3487,7 +3488,7 @@ function renderMusicBaseCard(card, view, doc, options) {
                   .join(' · ')
               : phase === 'team'
                 ? 'Your team and folder access'
-                : 'Review plugins and setup';
+                : baseReviewTitle(plan);
         }
         renderBaseSetupPlan(doc, copy, on ? payload : { ...payload, plan }, lifecycle, {
           phase: guided ? phase : '',

@@ -172,15 +172,43 @@ test('review the same workspace, then set up one song or the eligible songs toge
   const plugin = async (name = 'music-project-management') =>
     (await get('/api/plugins')).plugins.find((p: { name: string }) => p.name === name);
   if (testDownload) {
-    // The plugin step and what the plugin may do are in view before the press.
-    await expect(card.locator('[data-step="plugin"]')).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Ori will install 2 plugins' })).toBeVisible();
+    const reviews = card.locator('.music-plugin-row');
+    await expect(reviews).toHaveCount(2);
+    await expect(reviews.first().locator('summary').first()).toContainText(
+      'Music Project Management'
+    );
+    await expect(reviews.last().locator('summary').first()).toContainText('Ori REAPER Plugin');
+    // New releases may need to start expanded until their access is reviewed.
+    const versions = await card
+      .locator('[data-step="plugin"] .music-setup-chip, [data-step="tools"] .music-setup-chip')
+      .allTextContents();
+    expect(versions).toHaveLength(2);
+    if (versions[0] === '0.16.0' && ['0.14.0', '0.14.1'].includes(versions[1])) {
+      await expect(card.locator('.music-plugin-row[open]')).toHaveCount(0);
+      await expect(card.locator('.music-setup-compatible')).toHaveText(
+        'Requires Ori Agent 0.0.145 or later'
+      );
+    }
+    await expect(card.locator('[data-step="plugin"]')).toBeHidden();
+    await card.screenshot({ path: join(evidence, 'review-plugin-summary.png') });
+    for (const [index, review] of (await reviews.all()).entries()) {
+      if (!(await review.evaluate(row => row.hasAttribute('open'))))
+        await review.locator('summary').first().click();
+      await review.screenshot({
+        path: join(evidence, index ? 'review-tools.png' : 'review-music.png')
+      });
+    }
     await expect(card.getByText('Example song', { exact: true })).toBeVisible();
+    await expect(card.locator('.music-preview-song')).toBeVisible();
+    await expect(card.locator('.music-preview-access')).toContainText('Tags & groups');
     await expect(card.locator('.plugin-trust-report').first()).toBeVisible();
-    // So are the songs' tools and everything their own install review shows.
+    await card.getByText('All setup steps', { exact: true }).click();
+    await expect(card.locator('[data-step="plugin"]')).toBeVisible();
     await expect(card.locator('[data-step="tools"]')).toContainText('Install Ori REAPER Plugin');
     const tools = card.locator('[data-base-setup-tools="install"]');
     await expect(tools).toContainText('not an audio plug-in');
-    await expect(tools).toContainText('darwin/arm64');
+    await expect(tools).toContainText('Mac with Apple silicon');
     await expect(tools.locator('.plugin-trust-report')).toBeVisible();
     await card.screenshot({ path: join(evidence, 'review-plugin.png') });
   }
@@ -197,10 +225,16 @@ test('review the same workspace, then set up one song or the eligible songs toge
   // Bind the install to this final review, since declining discarded the first one.
   let reviewedMusic: { version: string; source: string } | undefined;
   if (testDownload) {
+    await card.getByText('All setup steps', { exact: true }).click();
     const version = await card.locator('[data-step="plugin"] .music-setup-chip').innerText();
     const revision = card.getByText(
       /^Reviewed source: https:\/\/github\.com\/johnjallday\/music-project-management#/
     );
+    const music = card.locator('.music-plugin-row').first();
+    if (!(await music.evaluate(row => row.hasAttribute('open'))))
+      await music.locator('summary').first().click();
+    await music.getByText('About this plugin', { exact: true }).click();
+    await expect(revision).toBeVisible();
     const source = (await revision.textContent())!.replace('Reviewed source: ', '');
     expect(source).toMatch(
       /^https:\/\/github\.com\/johnjallday\/music-project-management#sha=[0-9a-f]{40}$/
