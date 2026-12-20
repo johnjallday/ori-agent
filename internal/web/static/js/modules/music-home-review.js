@@ -187,22 +187,20 @@ export function baseReviewTitle(plan) {
 }
 
 // First stable Ori release supporting each reviewed manifest. Music floors
-// are recorded in independent-program-homes.md. REAPER 0.14.0 and 0.14.1 need
-// home_sheet_v1, first shipped in Ori 0.0.138. The server still decides
+// are recorded in independent-program-homes.md. The reviewed integration
+// registry supplies the tools release's requirement. The server still decides
 // compatibility. Never infer an app version from a plugin's minimum_version.
 const firstOriRelease = new Map([
   ['music-project-management@0.14.0', '0.0.143'],
   ['music-project-management@0.15.0', '0.0.144'],
-  ['music-project-management@0.16.0', '0.0.145'],
-  ['reaper-plugin@0.14.0', '0.0.138'],
-  ['reaper-plugin@0.14.1', '0.0.138']
+  ['music-project-management@0.16.0', '0.0.145']
 ]);
 
 function appendPluginReview(doc, copy, choice, lifecycle, plugins) {
   const make = maker(doc);
   const group = make('div', '', 'music-plugin-review');
   const versions = [];
-  // A retry may only have REAPER left to install. The Base still needs Music.
+  // A retry may only have tools left to install. The Base still needs Music.
   const current = choice.plan.plugin;
   if (current?.step === 'none') {
     versions.push(firstOriRelease.get(`music-project-management@${current.version}`));
@@ -219,7 +217,8 @@ function appendPluginReview(doc, copy, choice, lifecycle, plugins) {
       (!music || plugin.version === choice.version) &&
       plugin.version === (trust?.Version || trust?.version) &&
       lifecycle.reviewedFingerprint?.({ trust });
-    const minimum = reviewed && firstOriRelease.get(`${id}@${plugin.version}`);
+    const minimum =
+      reviewed && (music ? firstOriRelease.get(`${id}@${plugin.version}`) : plugin.first_ori);
     versions.push(minimum);
 
     const row = make('details', '', 'music-plugin-row');
@@ -252,16 +251,9 @@ function appendPluginReview(doc, copy, choice, lifecycle, plugins) {
   }
 }
 
-// From each tagged REAPER manifest's service artifact. This only decides
-// whether to fold the report; Ori still verifies the download at install.
-const reaperArtifacts = new Map([
-  ['0.14.0', '145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2'],
-  ['0.14.1', '96c8a9e2b89df058071f6af94091c8dc952627a5ad61099edcd3967404be035a']
-]);
-
 // Only the familiar, fully summarized access starts folded. An extra
 // permission, command, warning or external connection opens the full report.
-function pluginPurpose(model, { step, version }) {
+function pluginPurpose(model, { step, purpose, plugin_id }) {
   if (
     model.mcpCommands.length ||
     model.scopes.length ||
@@ -269,27 +261,11 @@ function pluginPurpose(model, { step, version }) {
     model.unsupported.length
   )
     return '';
-  if (model.name === 'reaper-plugin') {
-    if (
-      model.dashboard ||
-      model.services.length !== 1 ||
-      model.services[0].id !== 'reaper-service' ||
-      model.services[0].transport !== 'mcp_stdio' ||
-      model.services[0].executable !== 'reaper-plugin-darwin-arm64 serve' ||
-      model.artifacts.length !== 1 ||
-      model.artifacts[0].id !== 'reaper-plugin-darwin-arm64' ||
-      model.artifacts[0].platform !== 'darwin/arm64' ||
-      model.artifacts[0].sha256 !== reaperArtifacts.get(version) ||
-      model.capabilities.some(name => name !== 'reaper-live-control — REAPER Live Control') ||
-      model.surfaces.some(
-        surface =>
-          surface.capability !== 'reaper-live-control' ||
-          !['REAPER Live Control', 'Tidy up project'].includes(surface.label)
-      )
-    )
+  if (plugin_id) {
+    if (!purpose || model.dashboard || model.services.length !== 1 || model.artifacts.length !== 1)
       return '';
     const action = step === 'enable' ? 'Runs' : 'Downloads and runs';
-    return `${action} a local service for REAPER project access and live control.`;
+    return `${action} a local service for ${purpose}.`;
   }
   const tab = model.dashboard;
   if (

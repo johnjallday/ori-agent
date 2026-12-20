@@ -7561,17 +7561,6 @@ function guidedPlan() {
   return payload;
 }
 
-const reviewedService = {
-  id: 'reaper-service',
-  transport: 'mcp_stdio',
-  executable: 'reaper-plugin-darwin-arm64 serve'
-};
-const reviewedArtifact = {
-  id: 'reaper-plugin-darwin-arm64',
-  platform: 'darwin/arm64',
-  sha256: '96c8a9e2b89df058071f6af94091c8dc952627a5ad61099edcd3967404be035a'
-};
-
 function pluginReview({
   music = '0.15.0',
   musicStep = 'install',
@@ -7592,6 +7581,8 @@ function pluginReview({
   choice.plan.tools = {
     ...toolsDisclosure,
     version: tools,
+    first_ori: '0.0.138',
+    purpose: 'REAPER project access and live control',
     ...change,
     trust: { Name: 'reaper-plugin', Version: tools, Fingerprint: 'tools', ...trust }
   };
@@ -7603,8 +7594,8 @@ function pluginReview({
       warnings: report.Warnings || [],
       mcpCommands: report.MCPCommands || [],
       unsupported: [],
-      services: report === choice.plugin_disclosure ? [] : report.Services || [reviewedService],
-      artifacts: report === choice.plugin_disclosure ? [] : report.Artifacts || [reviewedArtifact],
+      services: report === choice.plugin_disclosure ? [] : [{}],
+      artifacts: report === choice.plugin_disclosure ? [] : [{}],
       surfaces: report.Surfaces || [],
       capabilities: report.SurfaceCapabilities || [],
       dashboard:
@@ -7675,7 +7666,7 @@ test('a tools-only retry still accounts for the enabled Music release', () => {
 
 test('a partial or mismatched review never guesses an Ori version', () => {
   for (const input of [
-    { tools: '0.14.2' },
+    { tools: '0.14.2', change: { first_ori: undefined, purpose: undefined } },
     { trust: { Fingerprint: '' } },
     { trust: { Version: '0.14.0' } },
     { trust: { Name: 'other' } }
@@ -7690,15 +7681,12 @@ test('the compact review opens unexpected access, warnings and release notes bef
   for (const trust of [
     { MCPCommands: ['run'] },
     { SymbolicScopes: ['files.read'] },
-    { Services: [{ ...reviewedService, executable: 'reaper-plugin-darwin-arm64 other' }] },
-    { Artifacts: [{ ...reviewedArtifact, sha256: 'a'.repeat(64) }] },
-    { Artifacts: [{ ...reviewedArtifact, id: 'other-binary' }] },
-    { Surfaces: [{ capability: 'reaper-live-control', label: 'New screen' }] },
-    { SurfaceCapabilities: ['new-capability'] },
+    { SurfaceCapabilities: ['new-capability'], Warnings: ['New capability'] },
     { Warnings: ['Review access'] }
   ]) {
     assert.equal(pluginReview({ trust }).rows[1].open, true);
   }
+  assert.equal(pluginReview({ change: { purpose: undefined } }).rows[1].open, true);
   const { rows } = pluginReview({ change: { release_note: 'Check this release.' } });
   assert.equal(rows[1].open, true);
   assert.equal(text(rows[1], '.plugin-trust-warning'), 'Check this release.');
