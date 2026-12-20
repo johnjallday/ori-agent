@@ -25,8 +25,8 @@ import (
 // Shared by the release, recovery and folder setup fixtures. Keep the
 // previous release below the reviewed minimum to exercise update paths.
 const (
-	musicFloor         = "0.16.0"
-	previousMusicFloor = "0.15.0"
+	musicFloor         = "0.16.1"
+	previousMusicFloor = "0.16.0"
 )
 
 // homeReleases publishes a fixed list of Home provider releases, newest first.

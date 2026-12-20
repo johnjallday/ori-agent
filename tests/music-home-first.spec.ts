@@ -304,7 +304,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
     expect(studio.profile).toBeNull();
     expect(studio.templates.consented ?? false).toBe(false);
     expect(studio.studio_questions.main_daw).toBeTruthy();
-    if (reviewedMusic.version === '0.16.0') {
+    if (['0.16.0', '0.16.1'].includes(reviewedMusic.version)) {
       expect(studio.studio_questions).toEqual(music016StudioQuestions);
     }
     console.log('Installed Music', installedMusic.version, installedMusic.source);

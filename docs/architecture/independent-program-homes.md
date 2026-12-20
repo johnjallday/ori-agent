@@ -27,8 +27,8 @@ From 2026-09-30 the reviewed REAPER floor was `v0.9.0` at
 project role, same project team schema/version 1); it moved to `v0.12.0`, the
 first release with the project reader, then to `v0.12.1` (Ask Ori entry removed).
 It moved to `v0.13.0` (private Recent Projects reader, Song blueprint 11) and is
-now `v0.14.0` at `827c472ffa1c12df9c6389247cd39dab888350f7`, which fills a
-Home's sheet, with Song blueprint 12; the team's schema and version are unchanged.
+now `v0.14.2` at `bc666fdc2d1001de2f5404f3f8a9c5e920cea758`. It adds a
+waveform icon and keeps sheet fill, Song blueprint 12 and the team's schema and version.
 Music Project Management `v0.1.1` was a guidance-only update that existing
 Homes could take through §6.1.
 
@@ -768,32 +768,32 @@ release may need the release between to move forward one review at a time
 (§6.1, "One release at a time"). Rule for floor PRs: when the floor moves, the
 floor it replaces joins `EarlierFloors` (at most four); the owner approved the
 rule on 2026-12-12. For Music Project Management, the four
-earlier floors are 0.15.0, 0.14.0, 0.12.0 and 0.11.0. These are not simply
+earlier floors are 0.16.0, 0.15.0, 0.12.0 and 0.11.0. These are not simply
 the four latest releases. A Base on 0.10.0 needs the 0.11.0 Songs page change
 and the 0.12.0 rename in separate reviews. Dropping 0.11.0 would block it.
-Bases on 0.12.0 through 0.15.0 can move directly to 0.16.0, so 0.13.0 is no
-longer needed as an intermediate target.
+Bases on 0.12.0 through 0.16.0 can move directly to 0.16.1. Neither 0.13.0
+nor 0.14.0 is required as an intermediate target.
 
 The reviewed Music Project Management minimum is
-[0.16.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.16.0).
+[0.16.1](https://github.com/johnjallday/music-project-management/releases/tag/v0.16.1).
 Its annotated tag resolves to commit
-`69f5dcf25015a4dd30f57062b5aaba6e89d9ded3`, the fallback when Ori cannot
-resolve the release listing. The [published archive](https://github.com/johnjallday/music-project-management/releases/download/v0.16.0/music-project-management_v0.16.0.tar.gz)
-matched its [SHA-256 checksum](https://github.com/johnjallday/music-project-management/releases/download/v0.16.0/music-project-management_v0.16.0.tar.gz.sha256)
-`92abddc2f0d93398f84c883ec814e92a543fb99c904f5b9a5cf0d66cf6fd91b6`.
-Both manifests declare 0.16.0. All 21 files matched the tagged tree on
-2026-12-19.
+`0f598a2008c479bfe4b3ff92a51b8212121a8854`, the fallback when Ori cannot
+resolve the release listing. The [published archive](https://github.com/johnjallday/music-project-management/releases/download/v0.16.1/music-project-management_v0.16.1.tar.gz)
+matched its [SHA-256 checksum](https://github.com/johnjallday/music-project-management/releases/download/v0.16.1/music-project-management_v0.16.1.tar.gz.sha256)
+`676bcb2b238b671df56b95aa869ac1a3e07d2195d190bb515feb3c36759bd9b8`.
+Both manifests declare 0.16.1. All 22 files matched the tested tree, including
+the new album-and-note `icon.png`, separate from the studio illustration.
 
 [Ori v0.0.145](https://github.com/johnjallday/ori-agent/releases/tag/v0.0.145)
-is the first stable host with all 22 required features. The new feature,
-`home_studio_questions_v1`, lets Music supply the eight studio setup prompts
+is the first stable host with all 22 required features, unchanged since 0.16.0.
+`home_studio_questions_v1` lets Music supply the eight studio setup prompts
 and three template choices (§3.2). Its Portfolio Manager skill directs owners
 to setup and uses confirmed preferences. Ori controls the interview and
 permissions. The Base stays at schema and version 1. No new role, profile
 row or permission is added.
 
 Fresh reviewed installs select the newest compatible release at or above
-0.16.0. A folder recommendation reports an older installed copy as needing
+0.16.1. A folder recommendation reports an older installed copy as needing
 an update. An existing Base stays on its installed declaration until its
 owner approves a reviewed Base update (§6.1). A Base on 0.15.0 can adopt
 Music’s questions in one review. Drafts, confirmed answers and grants stay
@@ -801,6 +801,8 @@ unchanged. Earlier floors are available only to the reviewed Base upgrade
 when a direct jump is incompatible.
 
 Earlier floors:
+
+- `0.16.0` at `69f5dcf25015a4dd30f57062b5aaba6e89d9ded3` ([Music v0.16.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.16.0), 2026-12-19) introduced studio setup questions and Portfolio Manager guidance. It has no plugin icon.
 
 - `0.15.0` at `7890e9bfbd29c3cf685b1dd5e0dc89684c3f4c9a` ([Music v0.15.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.15.0), 2026-12-16) adds guided setup, Overview and manager actions. It requires Ori v0.0.144 and 21 features, including `home_setup_intro_v1`, `home_overview_v1` and `home_manager_actions_v1`.
 
@@ -824,10 +826,10 @@ Earlier floors:
 card's Tags field) reached every build that could load it as the newest release
 above the `0.8.0` floor; the floor then moved straight to `0.10.0`.
 
-Music 0.16.0 has no platform binary. Its annotated tag
-`ab0b694ad2344dfb7877691229a67c0ee4811709` points to the fallback commit
+Music 0.16.1 has no platform binary. Its annotated tag
+`53a76c01af61a3e41477f7fe6c66f8002622e70c` points to the fallback commit
 in §5.1. Running `git archive --format=tar.gz` with the prefix
-`music-project-management-0.16.0/` at that commit reproduced all 833,694
+`music-project-management-0.16.1/` at that commit reproduced all 880,039
 bytes of the published archive. To load the fallback through Ori’s release check:
 
 ```bash
