@@ -144,8 +144,22 @@ func repoName(url string) string {
 	return url
 }
 
-// pullGit fast-forwards an existing git clone in place (used when updating a
-// plugin installed from a git source).
+func mutableGitSource(source string) bool {
+	if g, ok := parseGitSubdir(source); ok {
+		return g.Sha == "" && g.Ref == ""
+	}
+	return isGitURL(source)
+}
+
+func gitRevision(dir string) (string, error) {
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "--verify", "HEAD").Output() // #nosec G204 -- managed preview directory
+	if err != nil {
+		return "", fmt.Errorf("plugin: read preview revision: %w", err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// pullGit fast-forwards an isolated preview checkout.
 func pullGit(dir string) error {
 	cmd := exec.Command("git", "-C", dir, "pull", "--ff-only") // #nosec G204 -- dir is a managed clone path
 	if out, err := cmd.CombinedOutput(); err != nil {

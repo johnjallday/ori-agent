@@ -85,7 +85,8 @@ func TestInstalledIconFollowsCommittedGeneration(t *testing.T) {
 	accept := func(want TrustReport) ConfirmFunc {
 		return func(got TrustReport) bool { return got.Fingerprint == want.Fingerprint }
 	}
-	if _, err = manager.Install(root, "", accept(preview)); err != nil {
+	installed, err := manager.Install(root, "", accept(preview))
+	if err != nil {
 		t.Fatal(err)
 	}
 	check := func(want string) {
@@ -111,8 +112,12 @@ func TestInstalledIconFollowsCommittedGeneration(t *testing.T) {
 		t.Fatalf("accepted stale review: %v", err)
 	}
 	writeFile(t, file, updated)
-	if _, err = manager.Update(preview.Name, accept(candidate)); err != nil {
+	replaced, err := manager.Update(preview.Name, accept(candidate))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if replaced.ComponentFingerprint != installed.ComponentFingerprint || replaced.EvidenceGeneration() != installed.EvidenceGeneration() {
+		t.Fatal("changing artwork alone invalidated the project's runtime owner")
 	}
 	check(candidate.IconPNG)
 	other := makeClaudeBundle(t)
@@ -137,6 +142,56 @@ func TestInstalledIconFollowsCommittedGeneration(t *testing.T) {
 	}
 	if list, err := manager.List(); err != nil || len(list) != 0 {
 		t.Fatalf("uninstall: %v", err)
+	}
+}
+
+func TestIconReviewBindsManifestIdentity(t *testing.T) {
+	root := makeClaudeBundle(t)
+	writeFile(t, filepath.Join(root, "icon.png"), testIcon(t, 256, 1))
+	m := NewManager(&fakeRegistrar{}, t.TempDir(), "")
+	before, err := m.Preview(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, manifest := range []string{
+		`{"name":"other","version":"0.1.0"}`,
+		`{"name":"reaper","version":"0.2.0"}`,
+		`{"name":"reaper","version":"0.1.0","author":{"name":"other"}}`,
+	} {
+		writeFile(t, filepath.Join(root, ".claude-plugin", "plugin.json"), manifest)
+		if _, err := m.Install(root, "", func(r TrustReport) bool { return r.Fingerprint == before.Fingerprint }); !errors.Is(err, ErrInstallDeclined) {
+			t.Fatalf("stale confirmation for %s: %v", manifest, err)
+		}
+	}
+}
+
+func TestDuplicateInstallKeepsSurfaceOwnerAndIcon(t *testing.T) {
+	m := NewManager(&fakeRegistrar{}, t.TempDir(), "")
+	if err := m.store.Put(InstalledPlugin{Name: "reaper", IconPNG: "original", WorkspaceSurfaces: &SurfaceContribution{}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Install(makeClaudeBundle(t), "", nil); !errors.Is(err, ErrAlreadyInstalled) {
+		t.Fatalf("duplicate install: %v", err)
+	}
+	if record, ok, err := m.store.Get("reaper"); err != nil || !ok || record.IconPNG != "original" || record.WorkspaceSurfaces == nil {
+		t.Fatal("duplicate install lost the old owner")
+	}
+}
+
+func TestInstalledSnapshotsPublishedByRename(t *testing.T) {
+	store := NewStore(t.TempDir())
+	if err := store.Put(InstalledPlugin{Name: "one", IconPNG: "original"}); err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.Stat(store.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(InstalledPlugin{Name: "one", IconPNG: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := os.Stat(store.path); err != nil || os.SameFile(old, current) {
+		t.Fatal("the existing registry was overwritten in place")
 	}
 }
 

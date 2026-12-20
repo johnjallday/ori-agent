@@ -24,19 +24,27 @@ type trustedFingerprintInput struct {
 	WorkspaceSurfaces *SurfaceContribution          `json:"workspace_surfaces,omitempty"`
 	Blueprints        []trustedBlueprintFingerprint `json:"blueprints,omitempty"`
 	AssetDigest       string                        `json:"asset_digest,omitempty"`
-	IconDigest        string                        `json:"icon_digest,omitempty"`
+}
+
+// reviewFingerprint binds the displayed identity and exact artwork to consent,
+// not to runtime ownership. A picture alone must not revoke a project's skills.
+func reviewFingerprint(d PluginDescriptor) string {
+	data, err := json.Marshal([]string{trustedComponentFingerprint(d), d.Name, d.Version, d.Author, string(d.SourceFormat), d.icon.digest})
+	if err != nil {
+		return ""
+	}
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
 }
 
 // trustedComponentFingerprint changes whenever executable/runtime footprint or
-// requested access changes. It also binds a disclosed icon to confirmation;
-// omitting an absent icon preserves older fingerprints. It stores only the digest in
+// requested access changes. It intentionally stores only the digest in
 // installed.json; trust previews carry the human-readable diff surface.
 func trustedComponentFingerprint(descriptor PluginDescriptor) string {
 	input := trustedFingerprintInput{
 		MCPServers:        append([]MCPServerSpec(nil), descriptor.MCPServers...),
 		WorkspaceSurfaces: descriptor.WorkspaceSurfaces,
 		AssetDigest:       descriptor.TrustedAssetDigest,
-		IconDigest:        descriptor.icon.digest,
 	}
 	for _, skill := range descriptor.Skills {
 		digest, err := SkillTreeDigest(skill.Path)

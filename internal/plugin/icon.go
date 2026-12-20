@@ -34,23 +34,35 @@ func readPackageIcon(root, logo string) packageIcon {
 	if len(name) > 512 || !strings.HasSuffix(name, ".png") || strings.Contains(name, ":") || !filepath.IsLocal(name) {
 		return packageIcon{}
 	}
+	// Pin the directory identity before validating the relative path. Neither
+	// a root swap nor a different file at the checked name may supply bytes.
+	before, err := os.Lstat(root) // #nosec G304 -- selected package root, not the logo path
+	if err != nil || !before.IsDir() {
+		return packageIcon{}
+	}
 	if _, err := containedPluginComponent(root, name, false); err != nil {
 		return packageIcon{}
 	}
-	// Reopen beneath the selected package root, not relative to the server's
-	// working directory. Containment must hold even if the source changes.
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return packageIcon{}
 	}
 	defer func() { _ = dir.Close() }()
-	file, err := dir.Open(name)
+	opened, err := dir.Stat(".")
+	if err != nil || !os.SameFile(before, opened) {
+		return packageIcon{}
+	}
+	checked, err := dir.Lstat(name)
+	if err != nil || !checked.Mode().IsRegular() || checked.Size() > maxIconBytes {
+		return packageIcon{}
+	}
+	file, err := dir.OpenFile(name, iconOpenFlags, 0)
 	if err != nil {
 		return packageIcon{}
 	}
 	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxIconBytes {
+	if err != nil || !os.SameFile(checked, info) || !info.Mode().IsRegular() || info.Size() > maxIconBytes {
 		return packageIcon{}
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxIconBytes+1))

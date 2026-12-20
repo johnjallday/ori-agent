@@ -1237,7 +1237,8 @@ async function applyHomeProviderRecovery(recovery) {
       recovery.action,
       recovery.pluginID,
       recovery.generation,
-      recovery.preview?.release
+      recovery.preview?.release,
+      recovery.preview?.trust?.Fingerprint
     );
   } finally {
     setBusy(false);

@@ -258,6 +258,17 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const server = newServer();
     await mockSetup(page, server);
+    const artworkRequests: string[] = [];
+    page.on('request', req => {
+      const url = new URL(req.url());
+      if (
+        (req.resourceType() === 'image' &&
+          /^https?:$/.test(url.protocol) &&
+          url.origin !== new URL(page.url()).origin) ||
+        (url.pathname.startsWith('/api/plugins/') && req.method() === 'POST')
+      )
+        artworkRequests.push(url.pathname);
+    });
     await page.goto('/plugins');
 
     const available = page.locator('#availableIntegrationsCard');
@@ -267,6 +278,7 @@ for (const width of [1280, 390]) {
     await expect(row).toContainText('Reviewed by Ori');
     await expect(row.locator('.plugin-identity-icon svg')).toBeVisible();
     expect(server.calls).toEqual([]);
+    expect(artworkRequests).toEqual([]);
     // Only the inspected review has artwork. A catalog row cannot fetch it.
     const thumbnail = await page.evaluate(() => {
       const canvas = document.createElement('canvas');

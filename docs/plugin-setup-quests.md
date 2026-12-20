@@ -209,8 +209,9 @@ installed, and Not installed / Installed · Enabled / Installed · Switched off.
 Install, enable and update all use the existing
 `POST /api/project-templates/{templateID}/plugin-recovery` endpoint through the
 shared `plugin-recovery-client.js`, with the card's exact request body. Install
-and update preview first (`confirm: false`); the step then shows the release,
-the minimum reviewed version, the source and the full trust report, with
+and update preview first (`confirm: false`) and echo `trust.Fingerprint` as
+`fingerprint` on confirmation. The step shows the release, the minimum
+reviewed version, the source and the full trust report, with
 **Install** or **Update** and **Cancel**. Enable applies at once, like the
 card, because its components were disclosed at install. One install
 confirmation installs and enables the provider. After success a toast confirms

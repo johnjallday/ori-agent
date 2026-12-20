@@ -172,6 +172,7 @@ async function mockQuest(
           changed: false,
           trust: {
             Name: 'music-project-management',
+            Fingerprint: 'bound-candidate',
             Skills: ['music-project-management'],
             AssistantProgramHomes: ['music-producer-assistant — Music Production Home']
           }
@@ -219,6 +220,7 @@ test('a missing reviewed Home provider is installed from the group screen', asyn
     dialog.getByRole('button', { name: 'Install Music Project Management…' })
   ).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Build Group', exact: true })).toHaveCount(0);
+  await expect(review.locator('.plugin-identity-icon svg')).toBeVisible();
   await expect(review).toContainText('Release: 0.1.0');
   await expect(review).toContainText('Minimum reviewed version: 0.1.0');
   await expect(review).toContainText(
@@ -247,14 +249,15 @@ test('a missing reviewed Home provider is installed from the group screen', asyn
     plugin: 'music-project-management',
     confirm: true,
     generation: 0,
-    release: '0.1.0'
+    release: '0.1.0',
+    fingerprint: 'bound-candidate'
   });
   expect(state.reads).toBeGreaterThan(readsBeforeConfirm);
   await expect(dialog.locator('#specialistSetupJourneyLiveStatus')).toHaveText(
     'Installed and enabled.'
   );
   await expect(
-    page.locator('#toastContainer .toast-success', {
+    dialog.locator('.toast-container--modal .toast-success', {
       hasText: 'Music Project Management installed and enabled.'
     })
   ).toBeVisible();
@@ -327,7 +330,7 @@ test('a switched-off provider is enabled from the group screen', async ({ page }
     .click();
   await expect(dialog.getByRole('button', { name: 'Build Group', exact: true })).toBeVisible();
   await expect(
-    page.locator('#toastContainer .toast-success', {
+    dialog.locator('.toast-container--modal .toast-success', {
       hasText: 'Music Project Management enabled.'
     })
   ).toBeVisible();

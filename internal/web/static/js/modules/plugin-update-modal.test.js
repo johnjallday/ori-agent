@@ -120,9 +120,13 @@ test('installed redraws use the listed snapshot, never a new preview or catalog 
     { name: 'b', logo: 'https://example.net/icon.png' }
   ];
   const requests = [];
+  let poll;
   const sandbox = vm.createContext({
     document: { addEventListener() {}, getElementById: id => (id === 'pluginList' ? list : null) },
     window: {
+      setInterval(fn) {
+        poll = fn;
+      },
       PluginLifecycle: {
         request: async (method, url) => {
           requests.push([method, url]);
@@ -135,7 +139,10 @@ test('installed redraws use the listed snapshot, never a new preview or catalog 
       PluginUpdateNotifications: {
         escapeHTML: String,
         pluginNotice: () => null,
-        createController: () => ({})
+        createController: options => {
+          options.setIntervalFn(() => {}, 60000);
+          return {};
+        }
       }
     }
   });
@@ -147,7 +154,8 @@ test('installed redraws use the listed snapshot, never a new preview or catalog 
     ['installed', 'glyph']
   );
   delete plugins[0].icon_png;
-  await sandbox.window.loadPlugins();
+  poll();
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(
     rows.map(row => row.icon),
     ['glyph', 'glyph']

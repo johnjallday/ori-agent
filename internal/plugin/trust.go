@@ -219,7 +219,7 @@ func BuildTrustReport(d PluginDescriptor) TrustReport {
 	r := TrustReport{
 		Name: d.Name, Format: d.SourceFormat, Unsupported: d.Unsupported,
 		Author: d.Author, IconPNG: d.icon.png,
-		Version: d.Version, Fingerprint: trustedComponentFingerprint(d),
+		Version: d.Version, Fingerprint: reviewFingerprint(d),
 		Dashboard: BuildDashboardDisclosure(d.WorkspaceSurfaces),
 	}
 	for _, spec := range d.MCPServers {

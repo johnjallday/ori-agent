@@ -149,8 +149,14 @@ func TestBlueprintRecoveryRefusesAnArtifactThatFailsDigestVerification(t *testin
 	}
 
 	s := pluginRecoveryTestServer(t, "workspace-surface-demo", tampered)
+	// Confirm this actual disclosure to reach artifact verification rather
+	// than stopping at the missing or stale review guard.
+	preview, err := s.Handlers.Plugin.Manager().Preview(tampered, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	w, resp := postRecovery(t, s, "needs-plugin",
-		`{"action":"install_plugin","plugin":"workspace-surface-demo","confirm":true}`)
+		`{"action":"install_plugin","plugin":"workspace-surface-demo","confirm":true,"fingerprint":"`+preview.Fingerprint+`"}`)
 	if w.Code == http.StatusOK {
 		t.Fatalf("an artifact with a mismatched digest was accepted: %s", w.Body.String())
 	}

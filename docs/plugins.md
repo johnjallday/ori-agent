@@ -153,7 +153,7 @@ The endpoint is `POST /api/project-templates/{templateID}/plugin-recovery`:
 ```
 {"action": "install_plugin" | "enable_plugin" | "review_plugin_update",
  "plugin": "<name>", "confirm": false | true, "generation": <uint64>,
- "release": "<version>"}
+ "release": "<version>", "fingerprint": "<trust.Fingerprint>"}
 ```
 
 The client sends an action name and a plugin name — **never a source, a path,
@@ -162,7 +162,10 @@ declaration, and refuses the request outright if the named blueprint does not
 actually depend on the named plugin. `generation` is the installed-plugin
 generation the client's disclosure was read at; a confirmation carrying a
 stale generation is refused with `409`, so a captured/replayed confirmation
-can never be applied after the plugin has moved on. The response always
+can never be applied after the plugin has moved on. Install and update
+confirmations must echo `trust.Fingerprint` from the preview. This also
+protects a local source whose artwork, identity or commands changed without
+an installed generation change. Enable needs no preview. The response always
 carries the freshly re-derived readiness and, on success, the blueprint's
 current qualified ID.
 
@@ -266,6 +269,8 @@ Ori never requests a URL for artwork. A missing, linked, out-of-package,
 animated or invalid image gets the standard Plugins glyph instead. Ori shows
 a small copy of the reviewed image, not a live link to the source folder.
 An icon is not proof of identity: check the source and requested access.
+Changing only the image requires a new review but does not change the
+runtime fingerprint that binds projects to their installed skills.
 
 ## Workspace Surface v1
 

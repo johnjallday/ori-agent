@@ -6581,7 +6581,6 @@ async function startPortfolioSetup(offer) {
     const disclosure = provider.disclosure || {};
     const action = portfolioProviderAction(provider);
     const parts = [
-      `Set up Music Production Base: ${action}?`,
       `Plugin: ${provider.plugin_id} ${provider.version || ''}`,
       provider.source ? `Reviewed source: ${provider.source}` : '',
       (disclosure.AssistantProgramHomes || []).length
@@ -6590,7 +6589,15 @@ async function startPortfolioSetup(offer) {
       (disclosure.Skills || []).length ? `Skills: ${disclosure.Skills.join(', ')}` : '',
       'Only the reviewed provider is installed; project integrations and the native music apps are not installed.'
     ].filter(Boolean);
-    if (!window.confirm(parts.join('\n'))) return;
+    const { confirmDialog } = await import('./song-card-suggestions.js');
+    if (!current()) return;
+    const accepted = await confirmDialog({
+      title: `Set up Music Production Base: ${action}?`,
+      icon: window.PluginLifecycle?.icon?.(disclosure),
+      lines: parts,
+      trigger: document.activeElement
+    });
+    if (!accepted || !current()) return;
     provider = await post({ confirm: true, reviewed_version: provider.version });
     if (!current()) return;
     if (!provider?.ready) throw new Error('The Base provider could not be enabled.');

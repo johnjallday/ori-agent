@@ -4719,8 +4719,20 @@ test('the button names plugin installation once, without recounting: Set it up a
 });
 
 test('the install block lists each plugin with its release, source and why; no block at none', () => {
-  const card = installCard(['reaper-tools', 'music-production-home']);
+  const doc = stubDocument();
+  doc.defaultView = { PluginLifecycle: { icon: () => doc.createElement('svg') } };
+  const card = renderFolderAgentReport(
+    folderAgentReportView(
+      reported({
+        model_sentence: '',
+        tools_sentence: '',
+        plan: installPlan(['reaper-tools', 'music-production-home'])
+      })
+    ),
+    doc
+  );
   const block = card.querySelector('.folder-agent-card__installs');
+  assert.equal(block.querySelectorAll('svg').length, 2);
   assert.equal(text(block, '.folder-agent-card__heading'), 'Downloads and installs 2 plugins');
   const rows = block.querySelectorAll('.folder-agent-card__install');
   assert.deepEqual(

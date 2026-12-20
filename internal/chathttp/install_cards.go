@@ -59,7 +59,7 @@ func (h *Handler) installProposal(ctx context.Context, ws *workspace.Workspace, 
 	if _, found := reviewedintegration.ForPlugin(report.Name); found {
 		return nil, errors.Join(errors.New("use the Plugins page for a reviewed plugin"), candidate.Discard())
 	}
-	d := &session.SetupDisclosure{Action: "install", Name: report.Name, Version: report.Version, Workspace: ws.Name, Source: source, Installed: candidate.AlreadyInstalled, Commands: report.MCPCommands, Skills: report.Skills, Warnings: report.Warnings}
+	d := &session.SetupDisclosure{Action: "install", Name: report.Name, Version: report.Version, IconPNG: report.IconPNG, Workspace: ws.Name, Source: source, Installed: candidate.AlreadyInstalled, Commands: report.MCPCommands, Skills: report.Skills, Warnings: report.Warnings}
 	for _, u := range report.Unsupported {
 		d.Unsupported = append(d.Unsupported, u.Kind+": "+u.Detail)
 	}

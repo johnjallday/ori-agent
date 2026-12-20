@@ -86,7 +86,23 @@ func (s *Store) save(list []InstalledPlugin) error {
 	if err != nil {
 		return fmt.Errorf("plugin: marshal store: %w", err)
 	}
-	if err := os.WriteFile(s.path, data, 0o600); err != nil {
+	// Publish the complete registry in one rename. A short write must leave
+	// the previous generations (including their reviewed snapshots) intact.
+	file, err := os.CreateTemp(filepath.Dir(s.path), ".installed-*")
+	if err != nil {
+		return fmt.Errorf("plugin: create temporary store: %w", err)
+	}
+	defer func() { _ = os.Remove(file.Name()) }()
+	if _, err = file.Write(data); err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(file.Name(), s.path)
+	}
+	if err != nil {
 		return fmt.Errorf("plugin: write store: %w", err)
 	}
 	return nil

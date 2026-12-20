@@ -245,6 +245,13 @@
 
   const updateController = updateNotifications.createController({
     load: async () => api('GET', '/api/plugins/updates'),
+    // Re-read the installed records on the existing poll as well. Another
+    // tab may have changed a snapshot without changing its version.
+    setIntervalFn: (poll, delay) =>
+      window.setInterval(() => {
+        poll();
+        void window.loadPlugins();
+      }, delay),
     onSnapshot: (snapshot, model) => {
       updateIndex = updateNotifications.indexUpdates(snapshot);
       renderUpdateNotice(model);
