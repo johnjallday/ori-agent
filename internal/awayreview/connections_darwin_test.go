@@ -3,6 +3,7 @@ package awayreview
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,6 +112,25 @@ func TestConnectionsOnlyGroupCitedAuthorizedWorkspaces(t *testing.T) {
 	v = shareFolders(t, s, map[string]SharedFields{"documents": {}, "downloads": {}, "desktop": {}})
 	if len(v.Discovery.Connections) != 1 || len(historyView(t, s, "first").Discovery.Connections) != 1 {
 		t.Fatal("duplicate or missing group")
+	}
+}
+
+func TestConnectionsRefuseMetadataWorkspaceEvenWithOlderText(t *testing.T) {
+	s, _, _ := connectionFixture(t)
+	connectedReview(t, s, "full")
+	endReview(t, s)
+	reviewAll(t, s, "mixed", "desktop")
+	v := historyView(t, s, "mixed")
+	if len(v.Discovery.Eligible) != 2 || v.Folders[2].Contents {
+		t.Fatal(v.Discovery)
+	}
+	r := shareRequest(v, map[string]SharedFields{"desktop": {Filename: true}})
+	if _, err := s.Do(t.Context(), "me", r); !errors.Is(err, ErrChanged) {
+		t.Fatal("shared an earlier, deeper observation", err)
+	}
+	v = shareFolders(t, s, map[string]SharedFields{"documents": {}, "downloads": {}})
+	if cards := v.Discovery.Connections; len(cards) != 1 || len(cards[0].Sources) != 2 {
+		t.Fatal(cards)
 	}
 }
 
