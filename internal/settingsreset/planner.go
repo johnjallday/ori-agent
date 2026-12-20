@@ -72,7 +72,10 @@ type Owners struct {
 	Uploads    *sessionfiles.Store
 	Workspaces *workspace.FileStore
 	Allowlist  *workspace.Allowlist
-	Vaults     *vault.Store
+	// LinkedMoves holds the choices for new downloads beside Files' move
+	// records. Optional: an installation without it has none to forget.
+	LinkedMoves *workspace.LinkedMoveStore
+	Vaults      *vault.Store
 	// PluginPaths are the owner-resolved installed-plugin locations. A zero value
 	// is an unavailable owner and produces a blocker; no layout is ever guessed
 	// and no live plugin manager is constructed for inspection.
@@ -613,6 +616,9 @@ func inspectCategory(ctx context.Context, owners Owners, id CategoryID, category
 		} else {
 			unknown("owned uploads")
 			block("uploads_owner_unavailable", id, "The uploads owner is unavailable.", "Restore the uploads owner before reset; no directory default will be guessed.")
+		}
+		if path := owners.LinkedMoves.PersistencePath(); path != "" {
+			target("download_help", path, "Forget when Ori helps with new downloads and which arrivals you left in Downloads; keep the records that undo a file move.")
 		}
 	case CategorySetupSteps:
 		if owners.Setup == nil {

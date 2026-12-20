@@ -179,6 +179,10 @@ type linkedMovesDocument struct {
 	// Learned is what Suggest folders learned in each link (folder_learning.go):
 	// a separate list beside the batches, with the same key and lifetime.
 	Learned map[string]learnedFolder `json:"learned,omitempty"`
+	// Help is when Ori offers help with new downloads and which arrivals the
+	// person left there (download_help_store.go). It needs no move record, so
+	// dropLink, which a first move also runs, leaves it alone.
+	Help map[string]downloadHelp `json:"download_help,omitempty"`
 }
 
 // dropLink forgets everything kept beside a link's record.
@@ -397,10 +401,13 @@ func (s *LinkedMoveStore) Forget(workspaceID, linkID string) error {
 		return err
 	}
 	key := linkedMoveKey(workspaceID, linkID)
-	if _, ok := doc.Records[key]; !ok {
+	_, moved := doc.Records[key]
+	_, helped := doc.Help[key]
+	if !moved && !helped {
 		return nil
 	}
 	delete(doc.Records, key)
+	delete(doc.Help, key)
 	doc.dropLink(key)
 	return s.save(doc)
 }

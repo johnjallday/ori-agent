@@ -89,6 +89,8 @@ type HTTPHandler struct {
 	// linkedMoves keeps the last move of each linked folder for its Undo.
 	// Optional: without it moves offer no Undo.
 	linkedMoves *LinkedMoveStore
+	// downloadHelp raises the notice for finished downloads once started.
+	downloadHelp *downloadHelpService
 }
 
 // NewHTTPHandler creates a new HTTP handler
@@ -105,6 +107,7 @@ func NewHTTPHandler(store Store, orchestrator *Orchestrator, eventBus *EventBus)
 		revealFile:         platform.RevealInFileManager,
 		proposals:          newFolderProposals(),
 	}
+	handler.downloadHelp = newDownloadHelpService(handler)
 	if resolver, ok := store.(FolderResolver); ok {
 		handler.folderResolver = resolver
 	}

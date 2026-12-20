@@ -40,6 +40,9 @@ func (h *HTTPHandler) undoInbox(ref DirectoryReference, root *os.Root, id string
 				return inboxReceipt{}, err
 			}
 			e.Undo = h.restoreInboxEntry(ref, root, id, e)
+			if e.Undo == "back" {
+				h.downloadHelp.putBack(ref.Path, root, e.Name)
+			}
 		}
 		if err := save(); err != nil {
 			return inboxReceipt{}, err

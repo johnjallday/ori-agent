@@ -580,6 +580,12 @@ async function installFixtureRoutes(page: Page) {
       await json(route, { count: 0, vaults: [] });
       return;
     }
+    // Every page asks whether a finished download waits. The fictional profile
+    // links no Downloads folder, so there is never a notice to photograph.
+    if (url.pathname === '/api/downloads/help' && request.method() === 'GET') {
+      await json(route, { available: false });
+      return;
+    }
     // Overview checks for an existing design on the same vault-free profile.
     // Only the metadata lookup is expected, never a draft or record operation.
     if (url.pathname === '/api/workspace-app' && request.method() === 'POST') {

@@ -2,7 +2,7 @@ import { openAwayFiles } from './away-file.js';
 import { downloadActions } from './downloads-handoff.js';
 import { inboxBatches } from './downloads-batch.js';
 import { askDownloads } from './downloads-chat.js';
-import { downloadsAnswer } from './downloads-answer.js';
+import { askingRows, downloadsAnswer } from './downloads-answer.js';
 import { renderLearned, tallyLines } from './downloads-learned.js';
 import { addReader, renderInboxList, showPreview } from './downloads-list.js';
 import { downloadResultText } from './downloads-report.js';
@@ -94,6 +94,7 @@ export function openInbox({
   report,
   files,
   answers,
+  arrivals = false, // opened from the notice: go straight to its files
   onChange
 }) {
   const base = `/api/workspaces/${encodeURIComponent(workspaceId)}/directories/${encodeURIComponent(link)}`;
@@ -231,6 +232,9 @@ export function openInbox({
       state = { selected: new Set(), expanded: new Set() };
       returnTo = null;
       places = (destinations?.places || []).filter(place => !place.read_only);
+      const fresh = arrivals ? askingRows(page.rows).filter(row => row.meta.arrival) : [];
+      arrivals = false;
+      if (fresh.length === 1) return review(fresh, 0);
       list(
         [message, !destinations && 'Linked destinations are unavailable.'].filter(Boolean).join(' ')
       );

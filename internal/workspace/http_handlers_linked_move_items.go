@@ -1227,6 +1227,7 @@ func (h *HTTPHandler) runLinkedUndo(ref DirectoryReference, root *os.Root, into 
 			answer.NotBack++
 		} else {
 			outcome.Result = "back"
+			h.downloadHelp.putBack(ref.Path, root, item.From)
 			answer.Back++
 			answer.Unmatched = append(answer.Unmatched, step.unmatched...)
 		}

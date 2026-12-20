@@ -73,6 +73,10 @@ const desk = `<svg class="dm-desk" viewBox="0 0 700 300" aria-hidden="true" focu
   <use href="#dm-parcel" x="538" y="205"/><use href="#dm-parcel" x="573" y="223"/><use href="#dm-parcel" x="562" y="176"/>
 </svg>`;
 
+// Signs on this page that show a workspace's count. The Mailroom can be opened
+// from a sign, from the workspace or from the notice; each read reaches all.
+const signs = new Set();
+
 export function openMailroom({
   away,
   workspaceId,
@@ -83,7 +87,7 @@ export function openMailroom({
   openFiles,
   report,
   answers,
-  onChange,
+  arrivals,
   onOverviewReturn
 }) {
   if (document.querySelector('dialog.dm-room[open]')) return;
@@ -118,7 +122,10 @@ export function openMailroom({
     files: () => leave(openFiles),
     report: report && (() => leave(report)),
     answers,
-    onChange
+    arrivals,
+    onChange(answer) {
+      for (const sign of signs) sign(workspaceId, answer);
+    }
   });
 }
 
@@ -151,13 +158,16 @@ export function bindMailroomTile(tile, ws, signal) {
       anchored: true,
       opener,
       openFiles: () =>
-        window.location.assign(workspaceRootURL(ws.folder_slug, { search: 'mode=files' })),
-      onChange: answer => {
-        revision++;
-        paint(answer);
-      }
+        window.location.assign(workspaceRootURL(ws.folder_slug, { search: 'mode=files' }))
     });
   }
+  const sign = (workspaceId, answer) => {
+    if (workspaceId !== ws.id) return;
+    revision++;
+    paint(answer);
+  };
+  signs.add(sign);
+  signal.addEventListener('abort', () => signs.delete(sign), { once: true });
   slot.addEventListener(
     'click',
     e => {
