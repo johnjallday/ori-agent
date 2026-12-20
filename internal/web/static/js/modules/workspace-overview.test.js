@@ -8,6 +8,8 @@ import {
   CONVERSATIONS_SHOWN,
   capabilityAccessHTML,
   bindOverview,
+  quietMapState,
+  activeUnmapped,
   setupProjectsChipHTML
 } from './workspace-overview.js';
 import { WorkspaceCommandView } from './workspace-command.js';
@@ -156,6 +158,65 @@ test('a managed Home adds workspaces from its own shelf; a plain group does not'
   assert.match(
     linkedWorkspacesHTML(c),
     /data-cmd-setup-projects>Put projects on the map…<\/button>/
+  );
+});
+
+// music-base-active-songs: a Base whose Overview asks which songs the owner
+// works on counts nothing on its Map. Its active songs with no workspace are
+// offered together, by id; any other song is one "Add song" away.
+test('a quiet Base’s Map offers its active songs together and Add song, with no count', async () => {
+  const words = { noun: 'Song', noun_plural: 'Songs' };
+  const state = quietMapState({ words }, 6, ['a', 'b', 'a', '', null]);
+  assert.deepEqual(state, {
+    quiet: true,
+    toSetUp: 6,
+    active: ['a', 'b'],
+    noun: 'song',
+    nouns: 'songs'
+  });
+  const html = setupProjectsChipHTML(state, 3);
+  assert.match(
+    html,
+    /data-cmd-setup-active>Add 2 active songs <span aria-hidden="true">→<\/span><\/button>/
+  );
+  assert.match(
+    html,
+    /data-cmd-setup-projects><span aria-hidden="true">\+<\/span> Add song<\/button>/
+  );
+  assert.doesNotMatch(html, /to put on the map|on the shelf|<b>/);
+  assert.equal(setupProjectsChipHTML(state, 0), '', 'an empty Base’s lot has the buttons');
+  assert.doesNotMatch(
+    setupProjectsChipHTML(quietMapState({ words }, 0, ['a']), 2),
+    /Add song/,
+    'nothing left to add'
+  );
+  assert.match(setupProjectsChipHTML(quietMapState({ words }, 1, ['a']), 2), /Add 1 active song /);
+  assert.equal(setupProjectsChipHTML(quietMapState({ words }, 0, []), 2), '');
+  // The read names only active songs with no workspace, and fails closed.
+  const seen = [];
+  const fetchImpl = async url => {
+    seen.push(url);
+    return {
+      ok: true,
+      json: async () => ({
+        rows: [
+          { id: 'x', status: 'active' },
+          { id: 'y', status: 'on_hold' }
+        ]
+      })
+    };
+  };
+  assert.deepEqual(await activeUnmapped('base 1', fetchImpl), ['x']);
+  assert.match(
+    seen[0],
+    /\/api\/workspaces\/base%201\/assistant-program\/library\/projects\?status=active&connection=catalog_only&page_size=50$/
+  );
+  assert.deepEqual(await activeUnmapped('b', async () => ({ ok: false })), []);
+  assert.deepEqual(
+    await activeUnmapped('b', async () => {
+      throw new Error('offline');
+    }),
+    []
   );
 });
 

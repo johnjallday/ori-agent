@@ -136,6 +136,9 @@ type RosterRow struct {
 	// columns (PRD #792 FR15); the browser words and cuts them.
 	Stage      string `json:"stage,omitempty"`
 	NextAction string `json:"next_action,omitempty"`
+	// Status is the entry's own status, so a tile can say a song is on hold:
+	// its workspace, team and history stay (music-base-active-songs).
+	Status string `json:"status,omitempty"`
 	// FolderSlug lets the host build the child's page route; never sent.
 	FolderSlug string `json:"-"`
 }
@@ -249,7 +252,7 @@ func (s *Store) Roster(scope Scope) ([]RosterRow, error) {
 		rows = append(rows, RosterRow{WorkspaceID: child.ID, EntryID: entry.ID, Title: row.Name,
 			KeeperAgentName: child.EntryAgentName(), LastSession: lastAcceptedRecap(doc.Sessions, entry.ID),
 			LastSavedAt: row.LastSavedAt, Facts: row.Facts, OpenWork: child.TicketCounts(), FolderSlug: child.FolderSlug,
-			Stage: entry.Fields.Stage, NextAction: entry.Fields.NextAction})
+			Stage: entry.Fields.Stage, NextAction: entry.Fields.NextAction, Status: entry.Fields.Status})
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rosterLess(rows[i], rows[j]) })
 	return rows, nil

@@ -538,11 +538,27 @@ function el(doc, tag, className, text) {
  *   client: a library client (createLibraryClient by default)
  *   doc: the document (globalThis.document by default)
  */
+/**
+ * The sheet's subtitle on a Base whose Overview asks which songs the owner
+ * works on (music-base-active-songs): the Base's own noun and the Map, never
+ * a shelf. "8 songs · 4 already on the Map · 1 can't be put on the Map here".
+ */
+export function quietSubtitle(totals, noun = { one: 'project', many: 'projects' }) {
+  const t = totals || {};
+  const found = t.found || 0;
+  const parts = [`${found} ${found === 1 ? noun.one : noun.many}`];
+  if (t.connected > 0) parts.push(`${t.connected} already on the Map`);
+  if (t.dashboard > 0) parts.push(`${t.dashboard} can't be put on the Map here`);
+  return parts.join(' · ');
+}
+
 export function openLibrarySheet({
   homeID,
   homeName = 'this Base',
   take = null,
   noun = null,
+  // A Base whose Overview asks: no shelf words (music-base-active-songs).
+  quiet = false,
   intakeRootID = '',
   entryID = '',
   songSetup = false,
@@ -573,6 +589,10 @@ export function openLibrarySheet({
   const checkedTools = new Set();
   let readingSuggestions = false;
   const ticked = Array.isArray(take?.ids) ? take.ids.filter(Boolean) : null;
+  // The link to Team and settings' list, named for where it goes on a quiet
+  // Base (no shelf there).
+  const shelfLabel = quiet ? 'Open Team and settings' : 'Open the shelf';
+  const shownSubtitle = view => (quiet ? quietSubtitle(view.totals, state.noun) : view.subtitle);
   const state = {
     phase: 'loading', // loading | review | list | running | results | repair | move | moving | sharing
     // What the review loads: 'review' (the songs it takes) or 'list' (the
@@ -890,7 +910,7 @@ export function openLibrarySheet({
         why.title = item.reason;
         row.append(why);
         if (shelfRoute) {
-          const link = el(doc, 'a', `${SHEET_CLASS}-link`, 'Open the shelf');
+          const link = el(doc, 'a', `${SHEET_CLASS}-link`, shelfLabel);
           link.href = shelfRoute;
           row.append(link);
         }
@@ -1648,7 +1668,7 @@ export function openLibrarySheet({
       done.addEventListener('click', () => close());
       footer.append(back, done);
     } else if (state.phase === 'repair') {
-      subtitle.textContent = view.subtitle;
+      subtitle.textContent = shownSubtitle(view);
       const count = view.repairing.length;
       body.append(
         el(
@@ -1686,7 +1706,7 @@ export function openLibrarySheet({
       });
       footer.append(go, back);
     } else {
-      subtitle.textContent = view.subtitle;
+      subtitle.textContent = shownSubtitle(view);
       if (!view.items.length) {
         body.append(
           el(
@@ -1773,7 +1793,7 @@ export function openLibrarySheet({
       }
       footer.append(cancel);
       if (shelfRoute) {
-        const link = el(doc, 'a', `${SHEET_CLASS}-shelf`, 'Open the shelf');
+        const link = el(doc, 'a', `${SHEET_CLASS}-shelf`, shelfLabel);
         link.href = shelfRoute;
         footer.append(link);
       }

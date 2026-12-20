@@ -84,6 +84,16 @@ func TestHomeExperienceOnlyServesThePinnedOwnersNativeView(t *testing.T) {
 	if body := setup(); !strings.Contains(body, `"overview":true`) {
 		t.Fatalf("set-up view without the Overview flag: %.200s", body)
 	}
+	// The Map and the outer badge read the summary: no songs to put on the map
+	// are counted on such a Base.
+	summary := func() string {
+		response := httptest.NewRecorder()
+		handler.GetAssistantLibrarySummary(response, assistantProgramRequest(http.MethodGet, "/library/summary", station.ID, ""))
+		return response.Body.String()
+	}
+	if body := summary(); !strings.Contains(body, `"overview":true`) {
+		t.Fatalf("summary without the Overview flag: %.200s", body)
+	}
 	disabled := record
 	disabled.Enabled = false
 	assign(disabled)
@@ -93,6 +103,9 @@ func TestHomeExperienceOnlyServesThePinnedOwnersNativeView(t *testing.T) {
 	fallback()
 	if body := setup(); strings.Contains(body, `"overview":true`) {
 		t.Fatalf("a Base without its Overview silenced the Map's card: %.200s", body)
+	}
+	if body := summary(); strings.Contains(body, `"overview":true`) {
+		t.Fatalf("a Base without its Overview stopped counting: %.200s", body)
 	}
 	newer := record
 	newer.InstalledAt = time.Now().Add(time.Hour)

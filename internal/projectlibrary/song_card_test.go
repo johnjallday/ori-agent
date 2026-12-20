@@ -261,6 +261,10 @@ func TestRoster_ListsConnectedSongsBySessionThenSaveThenName(t *testing.T) {
 		rows[1].Stage != "" || rows[1].NextAction != "" {
 		t.Fatalf("roster stage and next action: %+v", rows)
 	}
+	// music-base-active-songs: the tile can say a song is on hold.
+	if rows[0].Status != "active" {
+		t.Fatalf("roster status: %+v", rows[0])
+	}
 	payload, _ := json.Marshal(rows)
 	if strings.Contains(string(payload), "folder_slug") || strings.Contains(string(payload), "FolderSlug") {
 		t.Fatalf("the slug is host-only: %s", payload)

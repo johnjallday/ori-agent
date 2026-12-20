@@ -884,6 +884,12 @@ body:has(.ws-map-canvas.is-placement-active) .ws-cmd-map-group-bar {
 .ws-cmd-map-group-bar .ws-cmd-map-setup-projects:focus-visible {
   border-color: var(--ws-group-accent, var(--ws-faction));
 }
+/* A quiet Base's "Add N active songs" and "+ Add song" side by side
+   (music-base-active-songs). */
+.ws-cmd-map-setup-slot:has(.ws-cmd-map-setup-projects + .ws-cmd-map-setup-projects) {
+  display: inline-flex;
+  gap: 6px;
+}
 /* With no members the two actions are the point of the map (FR-27). */
 .ws-cmd-map-group-bar.is-empty .ws-cmd-map-zone-action {
   border-color: var(--ws-group-accent-line, var(--ws-line-bright));

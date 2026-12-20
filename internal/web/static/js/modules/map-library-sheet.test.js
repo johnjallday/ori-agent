@@ -10,6 +10,7 @@ import {
   folderGroups,
   openLibrarySheet,
   progressLine,
+  quietSubtitle,
   sheetPosition,
   loadConnectedStaffing,
   mergeRuns,
@@ -19,6 +20,16 @@ import {
   summarizeRepair,
   summarizeRun
 } from './map-library-sheet.js';
+
+test('a quiet Base’s sheet counts songs and the Map, never a shelf (music-base-active-songs)', () => {
+  const noun = { one: 'song', many: 'songs' };
+  assert.equal(
+    quietSubtitle({ found: 8, connected: 4, dashboard: 1 }, noun),
+    "8 songs · 4 already on the Map · 1 can't be put on the Map here"
+  );
+  assert.equal(quietSubtitle({ found: 1 }, noun), '1 song');
+  assert.equal(quietSubtitle(null), '0 projects');
+});
 
 const rows = [
   { id: 'e1', name: 'Album-1', kind: 'setup', files: ['Album-1.rpp'] },
@@ -558,7 +569,11 @@ test('the sheet speaks of the shelf and the map, never the dashboard', () => {
     assert.doesNotMatch(said, /dashboard|File-only/i, file);
   }
   const sheet = strings('./map-library-sheet.js');
-  assert.equal((sheet.match(/'Open the shelf'/g) || []).length, 2, 'row link and footer link');
+  // One label for the row link and the footer link; a quiet Base names
+  // Team and settings instead (music-base-active-songs).
+  assert.equal((sheet.match(/'Open the shelf'/g) || []).length, 1);
+  const source = readFileSync(new URL('./map-library-sheet.js', import.meta.url), 'utf8');
+  assert.equal((source.match(/`\$\{SHEET_CLASS\}-(?:link|shelf)`, shelfLabel\)/g) || []).length, 2);
   assert.match(
     sheet,
     /Each workspace only reads its project file\. Your files stay where they are and are never changed\./

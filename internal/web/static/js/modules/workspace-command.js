@@ -53,6 +53,8 @@ import {
   bindOverview,
   captureOverview,
   addWorkspaceMenuHTML,
+  activeUnmapped,
+  quietMapState,
   setupProjectsChipHTML
 } from './workspace-overview.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
@@ -14419,6 +14421,16 @@ export class WorkspaceCommandView {
         void this.toggleMusicFolders();
         return;
       }
+      // The active songs with no workspace, together, without choosing them
+      // again: the Map's own review, on exactly those songs.
+      const setupActive = event.target.closest('[data-cmd-setup-active]');
+      if (setupActive) {
+        this.openActiveSongsOnMap(
+          setupActive,
+          setupActive.closest('[data-map-zone="detachment"]') || null
+        );
+        return;
+      }
       const setupProjects = event.target.closest('[data-cmd-setup-projects]');
       if (setupProjects) {
         const menu = setupProjects.closest('details');
@@ -16175,7 +16187,12 @@ export class WorkspaceCommandView {
           }
           // The outer map's badge reads the same count (home-library-badges.js).
           const toSetUp = libraryToSetUp(summary);
-          if (toSetUp > 0) {
+          if (summary.overview === true) {
+            // A Base whose Overview asks which songs the owner works on: no
+            // shelf count, a quiet lot, and its active songs with no
+            // workspace offered together (music-base-active-songs).
+            next = quietMapState(summary, toSetUp, await activeUnmapped(workspaceId));
+          } else if (toSetUp > 0) {
             next = { shelf: Number(summary.digest?.projects) || toSetUp, toSetUp };
           }
         }
@@ -16224,6 +16241,8 @@ export class WorkspaceCommandView {
   // The toolbar's "N to set up" follows the shelf count in place, so an open
   // picker or menu beside it is left as it is.
   homeWideSetupState() {
+    // A quiet Base counts no songs per folder either.
+    if (this.libraryEmptyState?.quiet) return this.libraryEmptyState;
     const data = this.homeMapFolders;
     if (
       data?.homeID &&
@@ -16244,9 +16263,9 @@ export class WorkspaceCommandView {
     const html = setupProjectsChipHTML(state, count);
     // A button already there keeps its element (and so its focus, and a sheet
     // placed beside it): only its number changes.
-    const number = html && slot.querySelector?.('[data-cmd-setup-projects] b');
+    const number = html && !state?.quiet && slot.querySelector?.('[data-cmd-setup-projects] b');
     if (number) number.textContent = String(state.toSetUp);
-    else slot.innerHTML = html;
+    else if (slot.innerHTML !== html) slot.innerHTML = html;
   }
 
   // The toolbar's members count follows the members in place after a run
@@ -16268,7 +16287,23 @@ export class WorkspaceCommandView {
    * FR-6). After a run the members reload, the lot gives way to the new
    * tiles, and the camera frames them.
    */
-  openLibrarySetupSheet(element, beside = null, intakeRootID = '', entryID = '') {
+  // "Add N active songs": the active songs that have no workspace, read again
+  // at the press so a song added meanwhile is not offered twice.
+  async openActiveSongsOnMap(element, beside = null) {
+    const homeID = this.workspaceId();
+    const ids = homeID ? await activeUnmapped(homeID) : [];
+    if (this.workspaceId() !== homeID) return false;
+    if (!ids.length) {
+      await this.loadLibraryEmptyState();
+      this.announceDetachment(
+        `Your active ${this.libraryEmptyState?.nouns || 'songs'} are already on the Map.`
+      );
+      return false;
+    }
+    return this.openLibrarySetupSheet(element, beside, '', '', ids);
+  }
+
+  openLibrarySetupSheet(element, beside = null, intakeRootID = '', entryID = '', takeIDs = null) {
     const homeID = this.workspaceId();
     if (!homeID) return false;
     const host = this.ensureDetachmentHost();
@@ -16278,6 +16313,15 @@ export class WorkspaceCommandView {
       homeID,
       intakeRootID,
       entryID,
+      ...(Array.isArray(takeIDs) && takeIDs.length ? { take: { ids: takeIDs } } : {}),
+      // A Base whose Overview asks: the sheet speaks of songs and the Map,
+      // never a shelf (music-base-active-songs).
+      ...(this.libraryEmptyState?.quiet
+        ? {
+            quiet: true,
+            noun: { one: this.libraryEmptyState.noun, many: this.libraryEmptyState.nouns }
+          }
+        : {}),
       homeName: String(this.page?.workspace?.name || '').trim() || 'this Base',
       songSetup,
       anchor: element || null,
@@ -16528,6 +16572,7 @@ export class WorkspaceCommandView {
         this.memberAgentPortraitHTML(name, isCommander, options),
       onSelect: (id, row) => this.selectDetachmentMember(id, row),
       onSetupProjects: (groupId, { element } = {}) => this.openLibrarySetupSheet(element),
+      onSetupActive: (groupId, { element } = {}) => void this.openActiveSongsOnMap(element),
       // The combined surface's overlays cover the top band and the left
       // column; the district opens framed in what they leave clear.
       frameInsets: this.detachmentFrameInsets(),

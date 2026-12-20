@@ -239,8 +239,13 @@ export function membersEmptyHTML(library) {
   );
 }
 
-/** The { shelf, toSetUp } a library summary implies, or null. Pure. */
+/**
+ * The { shelf, toSetUp } a library summary implies, or null. A Base whose
+ * Overview asks which songs the owner works on counts none
+ * (music-base-active-songs). Pure.
+ */
 export function libraryEmptyStateFromSummary(summary) {
+  if (summary?.overview === true) return null;
   const digest = summary && summary.digest;
   if (!digest || digest.setup_note) return null;
   const toSetUp = Number(digest.activatable);

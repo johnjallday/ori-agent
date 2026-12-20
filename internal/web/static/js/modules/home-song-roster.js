@@ -65,9 +65,14 @@ export function songFactsSnapshot(rosters, words = {}) {
       // "varies"; the card and the tooltip keep both. A project with only a
       // track count shows that.
       const facts = row?.facts && typeof row.facts === 'object' ? row.facts : null;
-      const label =
+      const measured =
         songFactsLabel(facts && { ...facts, track_count: 0, tempo_varies: false }, homeWords) ||
         songFactsLabel(facts, homeWords);
+      // A song on hold keeps its workspace; its tile says so
+      // (music-base-active-songs).
+      const label = [row?.status === 'on_hold' ? 'On hold' : '', measured]
+        .filter(Boolean)
+        .join(' · ');
       if (id && label) snapshot[id] = label;
     }
   }

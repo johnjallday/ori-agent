@@ -169,7 +169,12 @@ func (h *Handler) GetAssistantLibrarySummary(w http.ResponseWriter, r *http.Requ
 		FillRole             string                                `json:"fill_role,omitempty"`
 		FillLead             *libraryLeadView                      `json:"fill_lead,omitempty"`
 		SharedAssistantOffer *sharedAssistantOffer                 `json:"shared_assistant_offer,omitempty"`
-	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), fill, fillOffer, reader, question, ranges, role, lead, offer})
+		// Overview says this Base's Overview asks which songs the owner works
+		// on, so its Map and badge stop counting songs to put on the map
+		// (music-base-active-songs).
+		Overview bool `json:"overview,omitempty"`
+	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), fill, fillOffer, reader, question, ranges, role, lead, offer,
+		h.homeExperience(scope, station) != nil})
 }
 
 // librarySuggestionsRoute is the Home's suggestions shelf, or "" when the
