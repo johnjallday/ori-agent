@@ -279,6 +279,7 @@ func (t *baseTools) disclosure() *folderagenthttp.HomeSetupTools {
 		}
 		if shown.Trust != nil {
 			out.Trust = *shown.Trust
+			out.FirstOri, out.Purpose = t.Entry.SetupPreview(t.Version, shown.Trust)
 		}
 	}
 	return out

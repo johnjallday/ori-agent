@@ -376,6 +376,11 @@ function plSection(title, className, open = false) {
   return wrapper;
 }
 
+function plCount(items, label) {
+  const plural = label === 'capability' ? 'capabilities' : `${label}s`;
+  return `${items.length} ${items.length === 1 ? label : plural}`;
+}
+
 /**
  * trustSummary counts a trust model in one line, what can act on the machine
  * first. It is a signpost to the full report, never a replacement for it.
@@ -396,10 +401,7 @@ function plTrustSummary(model) {
   ];
   const parts = counts
     .filter(([items]) => items.length > 0)
-    .map(([items, label]) => {
-      const plural = label === 'capability' ? 'capabilities' : `${label}s`;
-      return `${items.length} ${items.length === 1 ? label : plural}`;
-    });
+    .map(([items, label]) => plCount(items, label));
   if (model.dashboard?.fileTree) parts.push('columns on Files');
   if (model.dashboard?.label) parts.push('1 full-page tab');
   return parts.length ? parts.join(' · ') : 'Nothing disclosed';
@@ -446,6 +448,8 @@ function plCopyButton(value) {
  *
  * options.summary: false leaves out the summary line, for a surface that has
  * already shown it above its decision.
+ * Base setup supplies a dashboardPreview with the page's reads and screens,
+ * and uses groupAdditions for one expandable inventory of passive additions.
  */
 function plRenderTrustReport(report, options) {
   const model = plTrustModel(report);
@@ -526,14 +530,24 @@ function plRenderTrustReport(report, options) {
   }
 
   if (model.dashboard) {
-    // What the page reads is access the user is agreeing to, so it starts
-    // open like the permission sections above.
+    // Base setup can show the same reads and screens visually. Only the
+    // duplicate prose folds, never outside contact, keys or service calls.
+    const { hosts, sendsReads, keys, operations } = model.dashboard;
+    const preview =
+      !hosts?.length && !sendsReads && !keys?.length && !operations?.length
+        ? options?.dashboardPreview
+        : null;
+    if (preview) root.appendChild(preview);
     const { fileTree, label } = model.dashboard;
     // The page is named by its own label ("the Songs page"), one name for it.
     let title = label ? `Adds the ${label} page` : 'Adds a full-page tab';
     if (fileTree)
       title = label ? `Adds columns to Files and the ${label} page` : 'Adds columns to Files';
-    const section = plSection(title, 'plugin-trust-section', true);
+    const section = plSection(
+      preview ? 'Full tab details' : title,
+      'plugin-trust-section',
+      !preview
+    );
     section.appendChild(plRenderDashboardDisclosure(model.dashboard));
     root.appendChild(section);
   }
@@ -560,34 +574,30 @@ function plRenderTrustReport(report, options) {
     root.appendChild(section);
   }
 
-  if (model.blueprints.length > 0) {
-    const section = plSection('Adds these blueprints', 'plugin-trust-section');
-    const value = plCreate('p', 'plugin-trust-value');
-    value.textContent = model.blueprints.join(', ');
-    section.appendChild(value);
-    root.appendChild(section);
+  const additions = [
+    [model.blueprints, 'blueprint', 'Adds these blueprints'],
+    [model.homes, 'Base', model.homes.length === 1 ? 'Adds this Base' : 'Adds these Bases'],
+    [model.skills, 'skill', model.skills.length === 1 ? 'Adds this skill' : 'Adds these skills']
+  ].filter(([items]) => items.length);
+  let grouped;
+  if (options?.groupAdditions && additions.length > 1) {
+    const counts = additions.map(([items, name]) => plCount(items, name));
+    grouped = plSection(`Adds ${counts.join(' · ')}`, 'plugin-trust-section');
+    root.appendChild(grouped);
   }
-
-  if (model.homes.length > 0) {
-    const section = plSection(
-      model.homes.length === 1 ? 'Adds this Base' : 'Adds these Bases',
-      'plugin-trust-section'
-    );
+  for (const [items, , title] of additions) {
+    const section = grouped || plSection(title, 'plugin-trust-section');
     const value = plCreate('p', 'plugin-trust-value');
-    value.textContent = model.homes.join(', ');
+    if (grouped) {
+      const heading = plCreate('strong', '');
+      heading.textContent = title + ' — ';
+      value.appendChild(heading);
+    }
+    const names = plCreate('span', '');
+    names.textContent = items.join(', ');
+    value.appendChild(names);
     section.appendChild(value);
-    root.appendChild(section);
-  }
-
-  if (model.skills.length > 0) {
-    const section = plSection(
-      model.skills.length === 1 ? 'Adds this skill' : 'Adds these skills',
-      'plugin-trust-section'
-    );
-    const value = plCreate('p', 'plugin-trust-value');
-    value.textContent = model.skills.join(', ');
-    section.appendChild(value);
-    root.appendChild(section);
+    if (!grouped) root.appendChild(section);
   }
 
   if (model.unsupported.length > 0) {
