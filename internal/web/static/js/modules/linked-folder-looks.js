@@ -18,6 +18,7 @@ import {
 
 import { mountDownloadsReport } from './downloads-report.js';
 import { asksAboutDownloads, downloadsAnswers } from './downloads-answer.js';
+import { downloadsHelp } from './downloads-help.js';
 
 const POLL_MS = 1500;
 
@@ -229,9 +230,18 @@ export function linkedLookCue(views, { review } = {}) {
  */
 export function watchLinkedLooks(
   workspaceID,
-  { onChange, onDownloadsChange, fetchImpl, pollMs = POLL_MS } = {}
+  { onChange, onDownloadsChange, fetchImpl, pollMs = POLL_MS, help = downloadsHelp } = {}
 ) {
-  const downloads = downloadsAnswers(workspaceID, fetchImpl, onDownloadsChange);
+  // Only "As new files arrive" lets the page read Downloads every 30 seconds,
+  // on focus or when a look ends. Otherwise the count waits to be asked for.
+  const downloads = downloadsAnswers(
+    workspaceID,
+    fetchImpl,
+    onDownloadsChange,
+    help.lists,
+    help.mayList
+  );
+  const stopHelp = help.subscribe(downloads.modeChanged);
   const arrivals = globalThis.window?.setInterval?.(downloads.refreshDirectories, 30000);
   globalThis.window?.addEventListener?.('focus', downloads.refreshDirectories);
   let views = [];
@@ -275,6 +285,7 @@ export function watchLinkedLooks(
     downloads,
     stop() {
       stopped = true;
+      stopHelp();
       globalThis.window?.clearInterval?.(arrivals);
       globalThis.window?.removeEventListener?.('focus', downloads.refreshDirectories);
       downloads.clear();

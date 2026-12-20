@@ -107,7 +107,12 @@ test('select, filter and preview a snapshot without sorting on disk', async ({ p
   const { src, unchanged, station, room, capture, select } = await desk(page);
   const requests: string[] = [];
   page.on('request', r => {
-    if (r.method() === 'POST' && /directories\//.test(r.url()))
+    // What was learned is read with every listing. It sends and sorts nothing.
+    if (
+      r.method() === 'POST' &&
+      /directories\//.test(r.url()) &&
+      r.postDataJSON()?.action !== 'learned'
+    )
       requests.push(r.url().split('/').pop()!);
   });
   await station.press('Enter');
@@ -168,8 +173,24 @@ test('local PDF previews navigate the filtered list and reject stale files', asy
   await expect(button('Next')).toBeDisabled();
   await capture('pdf-next');
   writeFileSync(first, proofPDF('June 9'));
+  // A card lists Downloads again as it opens, so it shows the file as it is now.
+  await page.keyboard.press('ArrowLeft');
+  await expect(room).toContainText('This file changed. This is the current version.');
+  await expect(room.locator('.dm-preview')).toContainText('June 9');
+  await page.keyboard.press('ArrowRight');
+  await expect(room.locator('.dm-preview')).toContainText('June 7');
+  // Replaced between that listing and the read, it is refused.
+  await page.route(
+    '**/preview',
+    async route => {
+      writeFileSync(first, proofPDF('June 11'));
+      await route.continue();
+    },
+    { times: 1 }
+  );
   await page.keyboard.press('ArrowLeft');
   await expect(room.locator('.dm-preview')).toContainText('changed');
+  await expect(room.locator('.dm-preview')).not.toContainText('June 11');
   await capture('stale-preview');
   await page.keyboard.press('Escape');
   await expect(file).toBeFocused();
@@ -193,7 +214,9 @@ test('similar names offer local comparison without sending or changing selection
   const calls: string[] = [];
   page.on('request', r => {
     if (r.url().endsWith('/download-chat')) calls.push(r.postDataJSON().question || 'review');
-    if (r.url().endsWith('/download-batch')) calls.push(r.postDataJSON().action);
+    // What was learned is read with every listing. It sends nothing.
+    const { action } = r.url().endsWith('/download-batch') ? r.postDataJSON() : { action: '' };
+    if (action && action !== 'learned') calls.push(action);
   });
   await station.press('Enter');
   await select('Readme.md').check();
@@ -205,7 +228,8 @@ test('similar names offer local comparison without sending or changing selection
   await expect(room).toContainText('Different contents');
   expect(calls).toEqual(['compare']);
   await button('Explain differences').click();
-  await expect(room).toContainText('Review the files manually.');
+  // A blank workspace has its own manager, here without a model.
+  await expect(room).toContainText('Choose a model to enable Send.');
   await expect(room).not.toContainText('Readme.md');
   expect(calls).toEqual(['compare', 'review']);
   await page.keyboard.press('Escape');

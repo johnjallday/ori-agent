@@ -161,6 +161,9 @@ func (s *Server) Start() {
 	if s.Workflow != nil {
 		s.Workflow.Start()
 	}
+	if s.Handlers != nil {
+		s.Handlers.Workspace.StartDownloadHelp()
+	}
 	if s.continuityWorker != nil {
 		s.continuityWorker.Start()
 	}
@@ -295,6 +298,9 @@ func (s *Server) shutdownBackground(ctx context.Context) error {
 		}
 		if s.blueprintReintake != nil {
 			s.blueprintReintake.Stop()
+		}
+		if s.Handlers != nil {
+			s.Handlers.Workspace.StopDownloadHelp()
 		}
 		if s.Workflow != nil {
 			s.Workflow.Shutdown()

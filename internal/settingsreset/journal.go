@@ -303,6 +303,9 @@ func optionalTargetKinds(id CategoryID) []string {
 	switch id {
 	case CategoryAgents:
 		return []string{"agent_state"}
+	case CategoryAppRecords:
+		// When Ori offers help with new downloads, and the arrivals left there.
+		return []string{"download_help"}
 	case CategoryIntegrations:
 		// Each user's connection to the calendars on this Mac, added after
 		// receipts of this category were first written.

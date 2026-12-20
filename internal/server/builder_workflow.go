@@ -1036,6 +1036,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	b.workspaceHandler.SetLinkedMoveStore(workspace.NewLinkedMoveStore(config.DefaultDataDir()))
 	b.workspaceHandler.SetFolderSuggester(b.suggestDownloadFolders)
 	b.workspaceHandler.SetInboxModel(b.inboxModel)
+	b.workspaceHandler.SetDownloadLead(b.downloadLead)
 	b.workspaceHandler.SetDesktopCheck(func(path string) bool { return b.folderAgentService.IsDesktop(path) })
 	b.workspaceHandler.SetOwnDownloads(func(path string) bool {
 		if b.personalAssistantFolderDigest == nil {
@@ -1043,6 +1044,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		}
 		return folderagent.ResolveRootIdentity(path, b.personalAssistantFolderDigest.KnownFolderRoot).Policy == folderlook.RootDownloads
 	})
+	b.workspaceHandler.SetDirectorySync(b.directorySyncManager)
 	// A Files folder proposal's request, answers and outcome appear in the
 	// lead's conversation, where the drawer draws its card.
 	if chat := newFolderProposalChat(b.sessionStore); chat != nil {

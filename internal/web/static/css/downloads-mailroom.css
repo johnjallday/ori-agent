@@ -13,13 +13,146 @@
   border-radius: 6px;
   cursor: pointer;
 }
-.dm-room {
+.dm-room,
+.dl-notice {
   --paper: #fffaf0;
   --ink: #253f40;
   --faint: #566863;
   --line: #decfb7;
   --accent: #125b57;
   --wash: #f3ecdc;
+}
+[data-bs-theme="dark"] :is(.dm-room, .dl-notice) {
+  --paper: #192d30;
+  --ink: #fff1d7;
+  --faint: #c2cec9;
+  --line: #425757;
+  --accent: #a2e2ce;
+  --wash: #243d3e;
+}
+/* One compact notice for finished downloads, on any page. It hangs under the
+   navbar between a page's title and its buttons: the assistant has the right
+   edge and Home's map keeps its controls along the bottom. */
+.dl-notice {
+  position: fixed;
+  z-index: 1045;
+  inset: calc(var(--navbar-offset, 76px) - 4px) 16px auto;
+  margin-inline: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  width: min(380px, calc(100vw - 32px));
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 12px 44px #081d2540;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.dl-notice[hidden] {
+  display: none;
+}
+.dl-notice button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.dl-notice-open {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 11px 4px 11px 14px;
+  border-radius: 16px;
+  text-align: left;
+}
+.dl-notice-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--wash);
+  color: var(--accent);
+  font-size: 21px;
+  font-weight: 700;
+}
+.dl-notice-face .agent-avatar {
+  --aa-size: 50px;
+  border-radius: 0;
+}
+.dl-notice-words {
+  display: grid;
+  min-width: 0;
+}
+.dl-notice-words small {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-notice-words strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.dl-notice-action {
+  margin-top: 2px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.dl-notice-open:hover .dl-notice-action {
+  text-decoration: underline;
+}
+.dl-notice-dismiss {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 4px 4px 0 0;
+  border-radius: 12px;
+  font-size: 22px;
+  line-height: 1;
+}
+.dl-notice-dismiss:hover {
+  background: var(--wash);
+}
+.dl-notice :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -2px;
+}
+.dl-notice-problem {
+  width: 100%;
+  margin: 0;
+  padding: 0 16px 12px;
+  font-size: 13px;
+}
+.dl-notice-problem:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dl-notice {
+    animation: dl-notice-in 0.22s ease-out;
+  }
+}
+@keyframes dl-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+.dm-room {
   color: var(--ink);
   background: var(--paper);
   padding: 0;
@@ -32,14 +165,6 @@
   box-shadow: 0 22px 95px #081d2599;
   font-size: 15px;
   line-height: 1.45;
-}
-[data-bs-theme="dark"] .dm-room {
-  --paper: #192d30;
-  --ink: #fff1d7;
-  --faint: #c2cec9;
-  --line: #425757;
-  --accent: #a2e2ce;
-  --wash: #243d3e;
 }
 .dm-room::backdrop {
   background: #081b24ad;
@@ -119,15 +244,75 @@
   text-transform: uppercase;
   color: var(--faint);
 }
+/* The counter in two layers, with the workspace's lead between them. Sizes are
+   shares of the 700 by 300 drawing, so any portrait keeps its place. */
 .dm-hero {
+  position: relative;
+  container-type: inline-size;
   width: 39%;
+  border-bottom: 5px solid #784533;
   border-radius: 10px;
   overflow: hidden;
 }
 .dm-desk {
   display: block;
   width: 100%;
-  border-bottom: 5px solid #784533;
+}
+.dm-counter {
+  position: absolute;
+  inset: 0;
+}
+.dm-unstaffed {
+  visibility: hidden;
+}
+.is-unstaffed .dm-unstaffed {
+  visibility: visible;
+}
+.dm-agent {
+  position: absolute;
+  left: 37.6%;
+  top: 24%;
+  width: 19.4%;
+  aspect-ratio: 1;
+}
+.dm-agent > span {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: #fff6dc;
+}
+.dm-agent .agent-avatar {
+  --aa-size: 19.4cqw;
+}
+.dm-plate {
+  position: absolute;
+  left: 32.8%;
+  top: 74.8%;
+  width: 29.8%;
+  height: 10.6%;
+  overflow: hidden;
+  color: #512f23;
+  font-size: max(7px, 2.5cqw);
+  font-weight: 700;
+  line-height: 4.6cqw;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+/* A character stands in the room; only a picture or initials need a frame. */
+.dm-agent .agent-avatar--character {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.dm-who {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.dm-who:not(:empty)::before {
+  content: " · ";
 }
 .dm-summary {
   display: grid;
@@ -463,8 +648,8 @@
   .dm-arrival .dm-incoming {
     animation: dm-deliver 1.15s ease-out both;
   }
-  .dm-arrival .dm-pip {
-    transform-origin: 320px 200px;
+  .dm-arrival .dm-agent {
+    transform-origin: 50% 100%;
     animation: dm-sort 0.55s 0.8s ease-in-out 2 alternate;
   }
 }
@@ -478,7 +663,7 @@
 }
 @keyframes dm-sort {
   to {
-    transform: rotate(-8deg) translateY(4px);
+    transform: translateY(-5%) rotate(3deg);
   }
 }
 @media (max-width: 560px) {
@@ -627,6 +812,178 @@
 .dm-panel textarea {
   resize: vertical;
   min-height: 85px;
+}
+/* A file's card: what to do with it, then what is set apart from that. */
+.dm-acts {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+.dm-acts h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.dm-acts > button,
+.dm-acts > details {
+  margin: 0;
+}
+.dm-acts > button {
+  justify-self: start;
+}
+.dm-room .dm-acts > button:not(.dm-primary),
+.dm-room .dm-actions button:not(.dm-primary, [role="menuitem"]) {
+  border-color: var(--line);
+}
+.dm-panel .dm-actions {
+  gap: 8px;
+  margin: 0;
+}
+.dm-room .dm-actions > button,
+.dm-room .dm-actions > .dm-more > button {
+  flex: 1 1 130px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+}
+.dm-actions > .dm-more {
+  flex: 1 1 100px;
+}
+.dm-hire {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--wash);
+}
+.dm-hire > div {
+  flex: 1;
+  min-width: 0;
+}
+.dm-hire p {
+  margin-top: 2px;
+  font-size: 14px;
+}
+.dm-room .dm-hire button {
+  flex: none;
+  border-color: var(--line);
+  background: var(--paper);
+}
+.dm-room footer.dm-split {
+  justify-content: space-between;
+}
+.dm-picks {
+  display: grid;
+  gap: 9px;
+  margin-top: 14px;
+}
+.dm-room .dm-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 14px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 16px;
+  border-color: var(--line);
+  border-radius: 12px;
+  text-align: left;
+}
+.dm-pick strong {
+  min-width: 0;
+  color: var(--ink);
+  unicode-bidi: plaintext;
+}
+.dm-pick span {
+  flex: none;
+  color: var(--faint);
+  font-size: 13px;
+  font-weight: 400;
+}
+/* Quick setup's role card brings Home's colors; here it takes the room's. */
+.dm-hire-role {
+  --hc-line: var(--line);
+  --hc-line-bright: var(--line);
+  --hc-ink: var(--ink);
+  --hc-panel-raised: var(--wash);
+  --hc-signal: var(--accent);
+  --hc-signal-deep: var(--wash);
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+.dm-panel .dm-hire-role .everyday-role {
+  grid-template-columns: 3.4rem minmax(0, 1fr);
+}
+.dm-panel .dm-hire-role .everyday-role strong {
+  display: block;
+  margin: 8px 0 2px;
+}
+.dm-panel .dm-hire-role .everyday-role small {
+  display: block;
+  font: inherit;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.dm-panel .dm-hire-role .everyday-role input[type="text"] {
+  width: min(320px, 100%);
+  margin: 0;
+}
+.dm-hire-role > button {
+  justify-self: start;
+}
+@media (max-width: 560px) {
+  .dm-hire {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .dm-room .dm-pick {
+    display: grid;
+  }
+}
+.dm-modes [role="radiogroup"] {
+  display: grid;
+  gap: 9px;
+}
+.dm-mode {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  cursor: pointer;
+}
+.dm-mode:hover {
+  border-color: var(--accent);
+}
+.dm-mode:has(:checked) {
+  border-color: var(--accent);
+  background: var(--wash);
+}
+.dm-panel .dm-mode input {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.dm-mode strong,
+.dm-room .dm-mode small {
+  display: block;
+}
+.dm-room .dm-mode small {
+  margin-top: 2px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
 }
 /* Learned in Downloads: one list (tally, rules, earlier decisions). */
 .dm-tally {

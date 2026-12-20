@@ -50,21 +50,7 @@ func (b *ServerBuilder) inboxModel(id, lead string) workspace.InboxModel {
 		name = "claude"
 	}
 	model := strings.TrimSpace(settings.Model)
-	setup := &workspace.InboxModelSetup{Lead: lead, WorkspaceCopy: definition.FromWorkspaceCopy, ProviderID: name}
-	// As in ListWorkspaceAgentProfiles, workspace-owned images must not
-	// resolve to a same-named global profile. Omit inactive image choices.
-	if face := definition.Agent.Appearance; face != nil {
-		setup.Appearance = &types.AgentAppearance{Mode: face.Mode, Generated: face.Generated}
-		switch face.Mode {
-		case types.AppearanceModeCharacter:
-			setup.Appearance.Character = face.Character
-		case types.AppearanceModeUploaded:
-			setup.Appearance.Uploaded = face.Uploaded
-			if definition.Agent.WorkspaceLocalConfigID != "" {
-				setup.AppearanceWorkspaceID = id
-			}
-		}
-	}
+	setup := &workspace.InboxModelSetup{DownloadLead: portraitOf(definition.Agent, id, lead, definition.FromWorkspaceCopy), ProviderID: name}
 	for _, candidate := range config.ValidProviders() {
 		if provider, _, _ := b.inboxProvider(candidate); candidate != "codex" && provider != nil {
 			setup.Providers = append(setup.Providers, candidate)

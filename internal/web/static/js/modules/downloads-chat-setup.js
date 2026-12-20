@@ -16,24 +16,6 @@ export function inboxModelChoices(allowed, catalog) {
   });
 }
 
-// Use the reviewed lead's own face, not a name lookup in the global roster.
-export function inboxPortrait(host, setup, win = window) {
-  const { lead, appearance } = setup;
-  host.textContent = Array.from(lead)[0]?.toUpperCase() || '';
-  if (!win.AgentAvatar?.markup) return;
-  const catalog = win.CharacterCatalog;
-  const id = appearance?.mode === 'character' && appearance.character?.catalog_id;
-  const paint = () => {
-    const character = id ? catalog?.get(id) : null;
-    host.innerHTML = win.AgentAvatar.markup(
-      { name: lead, source: setup.workspace_copy ? 'workspace' : 'user', appearance, character },
-      { size: 54, workspaceId: setup.appearance_workspace_id }
-    );
-  };
-  if (id && catalog && !catalog.get(id)) void catalog.load().then(paint);
-  else paint();
-}
-
 export function offerInboxModel(
   setup,
   { workspaceId, slug, request, node, button, slot, recovery, current, check, model, editing }

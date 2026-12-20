@@ -87,7 +87,8 @@ func (f *inboxChatFixture) send(t *testing.T, req inboxChatRequest, want int) in
 func TestInboxChatConsentAndIsolatedHistory(t *testing.T) {
 	f := newInboxChat(t)
 	req := inboxChatRequest{Items: []linkedMoveBodyItem{f.items["A.txt"], f.items["B.md"], f.items["C.zip"], f.items["D.csv"], f.items["E.txt"]}}
-	f.model.Setup = &InboxModelSetup{Lead: "Avery", WorkspaceCopy: true, Providers: []string{"private-picker"}, Appearance: &types.AgentAppearance{Mode: types.AppearanceModeUploaded, Uploaded: &types.UploadedAppearance{Image: "private-avatar.png"}}}
+	f.model.Setup = &InboxModelSetup{Providers: []string{"private-picker"}, DownloadLead: DownloadLead{Lead: "Avery", WorkspaceCopy: true,
+		Appearance: &types.AgentAppearance{Mode: types.AppearanceModeUploaded, Uploaded: &types.UploadedAppearance{Image: "private-avatar.png"}}}}
 	start := f.send(t, req, 200)
 	if start.Setup == nil || start.Setup.Appearance.UploadedImage() != "private-avatar.png" || !start.Setup.WorkspaceCopy {
 		t.Fatal("missing lead presentation")
@@ -276,7 +277,7 @@ func TestInboxChatSetupIsNotPermissionAndInvalidatesAnOldGrant(t *testing.T) {
 	turn := inboxChatRequest{Items: req.Items, Token: start.Token, Conversation: start.Conversation, Read: true, Question: "read"}
 	f.model.AppDefault = false
 	f.send(t, turn, 409)
-	f.model = InboxModel{Setup: &InboxModelSetup{Lead: "Avery", Reason: "Choose a model.", WorkspaceCopy: true, Providers: []string{"claude"}}}
+	f.model = InboxModel{Setup: &InboxModelSetup{DownloadLead: DownloadLead{Lead: "Avery", WorkspaceCopy: true}, Reason: "Choose a model.", Providers: []string{"claude"}}}
 	f.send(t, turn, 409)
 	out, _ := proposalCall(t, f.linkedOpenFixture, f.h.DownloadChat, "", req)
 	var body struct {

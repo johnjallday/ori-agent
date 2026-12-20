@@ -340,6 +340,11 @@ func TestStartFreshAppliesEveryEnumeratedOwnerAndPreservesProtectedBytes(t *test
 	} {
 		mustPreview(t, f.WriteFile(relative, []byte("owned reset fixture\n")))
 	}
+	// The choice for new downloads and the files left there are forgotten; the
+	// record that can put a moved file back is not.
+	owners.LinkedMoves = workspace.NewLinkedMoveStore(root)
+	mustPreview(t, f.WriteFile("data/linked_folder_moves.json", []byte(`{"version":1,"records":{"w/d":{"id":"kept-move","workspace_id":"w"}},`+
+		`"download_help":{"w/d":{"link_created":1,"mode":"manual","left":["1:2:3"]}}}`)))
 	// A real installed inventory: one enabled managed plugin with every owned
 	// component, and one linked-source plugin whose bytes must survive. Start
 	// Fresh's plugin portion delegates to the same exact removal owner the
@@ -408,6 +413,12 @@ func TestStartFreshAppliesEveryEnumeratedOwnerAndPreservesProtectedBytes(t *test
 	mustPreview(t, err)
 	if operation.Revision != completedRevision || !operation.VerifiedComplete() {
 		t.Fatal("relaunch retried an already completed Start Fresh category")
+	}
+
+	moves, err := os.ReadFile(owners.LinkedMoves.PersistencePath())
+	mustPreview(t, err)
+	if strings.Contains(string(moves), "download_help") || strings.Contains(string(moves), "1:2:3") || !strings.Contains(string(moves), "kept-move") {
+		t.Fatalf("help with downloads after Start Fresh: %s", moves)
 	}
 
 	// The plugin portion ran the exact removal owner before the broader roots

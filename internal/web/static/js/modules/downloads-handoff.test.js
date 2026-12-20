@@ -14,13 +14,13 @@ test('Mailroom offers linked moves and tickets without querying a saved scan', (
   });
   const labels = [];
   const match = { name: 'Reports' };
-  actions.choices(
-    { row: { ...row, meta: { ...row.meta, ticket: 'ticket' } }, match },
-    { append: label => labels.push(label) },
-    () => true,
-    [match]
-  );
-  assert.deepEqual(labels, ['Review move to Reports', 'Review ticket']);
+  const panel = { append: label => labels.push(label) };
+  const file = { ...row, meta: { ...row.meta, ticket: 'ticket' } };
+  actions.suggested({ row: file, match }, panel);
+  actions.folders({ row: file, match }, panel, [match]);
+  actions.ticketButton(file, panel);
+  assert.deepEqual(labels, ['Review move to Reports', 'Create ticket']);
+  assert.equal(actions.ticketAction(row), null);
   assert.equal(actions.filingHistory, undefined);
 });
 

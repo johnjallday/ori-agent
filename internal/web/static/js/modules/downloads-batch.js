@@ -42,21 +42,24 @@ export function inboxBatches({
   places,
   ticketButton,
   chat,
+  hasLead = () => true,
   workspaceId
 }) {
   const call = (action, body = {}) => request({ action, ...body });
   const links = [{ dir_id: link, name: 'Downloads' }, ...places];
-  function controls(host, rows, visible, hidden) {
+  // With nobody leading the workspace there is no one to ask. On a file's card
+  // the same reviews carry the card's own labels, with its ticket among them.
+  function controls(host, rows, visible, hidden, { organize = 'Move to…', between = [] } = {}) {
+    const staffed = hasLead();
     if ((rows.length || visible.length) > 200) {
       host.append(node('span', 'Filter or select up to 200 files per batch.'));
       return;
     }
     if (!rows.length) {
-      if (visible.length)
+      if (visible.length && staffed)
         host.append(button(`Suggest folders for all ${visible.length}…`, () => ask(visible, 0)));
       return;
     }
-    const askAgent = button('Ask agent', () => chat(rows, hidden), 'dm-primary');
     const wrap = node('div', '', 'dm-more');
     const menu = node('div');
     menu.setAttribute('role', 'menu');
@@ -72,8 +75,8 @@ export function inboxBatches({
       if (open) (last ? menu.lastChild : menu.firstChild).focus();
     }
     if (rows.length === 2) menu.append(button('Compare contents', () => compare(rows, hidden)));
+    if (staffed) menu.append(button('Suggest folders', () => ask(rows, hidden)));
     menu.append(
-      button('Suggest folders', () => ask(rows, hidden)),
       button('Keep here', () => edit(rows, hidden, 'keep')),
       button(labels.trash, () => edit(rows, hidden, 'trash'), 'dm-trash')
     );
@@ -103,9 +106,10 @@ export function inboxBatches({
     };
     toggle(false);
     wrap.append(more, menu);
+    if (staffed) host.append(button('Ask agent', () => chat(rows, hidden), 'dm-primary'));
     host.append(
-      askAgent,
-      button('Move to…', () => edit(rows, hidden, 'later')),
+      button(organize, () => edit(rows, hidden, 'later')),
+      ...between,
       wrap
     );
   }
