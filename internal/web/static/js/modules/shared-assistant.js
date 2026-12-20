@@ -1,3 +1,5 @@
+import { categoryStateLine, formatDate } from './resource-catalog.js';
+
 // The server owns identity and permissions. A review is only valid for the
 // Base, team, choice and profile the owner saw. Nothing is sent on dismissal.
 export function adviceReview(plan) {
@@ -8,7 +10,15 @@ export function adviceReview(plan) {
     scope: plan.sharing
       ? 'Song sharing stays on. No songs are opened or changed here.'
       : 'Song sharing stays off. You can turn it on separately.',
-    action: plan.hired ? 'Ask about setup' : `Hire ${plan.name}`
+    action: plan.studio
+      ? plan.assigned
+        ? 'Ask about the catalog'
+        : plan.hired
+          ? `Use ${plan.name}`
+          : `Hire ${plan.name} for this Base`
+      : plan.hired
+        ? 'Ask about setup'
+        : `Hire ${plan.name}`
   };
 }
 
@@ -26,29 +36,63 @@ function button(text, click, primary = false) {
   return el;
 }
 
-export async function sharedAssistantRequest(homeId, action) {
-  const res = await fetch(
-    `/api/workspaces/${encodeURIComponent(homeId)}/assistant-program/shared-assistant`,
-    {
-      method: action ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-      body: action ? JSON.stringify(action) : undefined
-    }
-  );
+export function catalogSummary(catalog) {
+  const count = catalog.results.length;
+  return [
+    count
+      ? `Showing ${count} of ${catalog.total} matches in approved sources.`
+      : 'No matches in the approved catalog.',
+    'Saved observations may be out of date. A listing does not verify contents or availability.',
+    ...catalog.coverage.map(item => `${item.label}: ${categoryStateLine(item)}`)
+  ].join('\n');
+}
+
+function showCatalog(status, catalog) {
+  status.textContent = catalogSummary(catalog);
+  const list = node('ul');
+  for (const item of catalog.results) {
+    const row = node('li');
+    const link = node('a', item.name);
+    link.href = item.studio_url;
+    row.append(
+      link,
+      document.createTextNode(
+        ` · ${item.kind_label} · ${item.source_label} · ${item.state === 'present' ? 'seen' : 'no longer found, last seen'} ${formatDate(item.observed_at)}`
+      )
+    );
+    list.append(row);
+  }
+  if (list.childElementCount) status.append(list);
+}
+
+export async function sharedAssistantRequest(homeId, action, studio = false) {
+  const endpoint = studio ? 'resource-catalog/assistant' : 'assistant-program/shared-assistant';
+  const res = await fetch(`/api/workspaces/${encodeURIComponent(homeId)}/${endpoint}`, {
+    method: action ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+    body: action ? JSON.stringify(action) : undefined
+  });
   const result = await res.json();
   if (!res.ok)
     throw new Error(result.message || result.error || 'Reload to review the current team.');
   return result.data ?? result;
 }
 
-export async function mountSharedAssistant(homeId, root) {
+export async function mountSharedAssistant(homeId, root, studio = false) {
   if (!root || !homeId) return;
+  const request = action => sharedAssistantRequest(homeId, action, studio);
   const render = plan => {
     const view = adviceReview(plan);
     root.hidden = !view && !plan.notice;
     root.replaceChildren();
     if (root.hidden) return;
-    root.append(node('span', 'Base / Setup advice', 'assistant-program-role-id'));
+    root.append(
+      node(
+        'span',
+        studio ? 'Studio / Catalog questions' : 'Base / Setup advice',
+        'assistant-program-role-id'
+      )
+    );
     if (!view) {
       root.append(node('p', plan.notice));
       return;
@@ -56,24 +100,39 @@ export async function mountSharedAssistant(homeId, root) {
     root.append(
       node('h3', view.title),
       node('p', view.model),
-      node('p', 'Advice only. No settings, files or private drafts are read or changed.')
+      node(
+        'p',
+        studio
+          ? 'Only approved catalog entries. No sources are inspected or approved here.'
+          : 'Advice only. No settings, files or private drafts are read or changed.'
+      )
     );
+    if (plan.destinations?.length) {
+      const nav = node('nav', '', 'shared-assistant-actions');
+      nav.setAttribute('aria-label', 'Ask in another workspace');
+      for (const place of plan.destinations) {
+        const link = node('a', place.name);
+        link.href = place.url;
+        nav.append(link);
+      }
+      root.append(nav);
+    }
     const status = node('p');
     status.setAttribute('role', 'status');
     const controls = node('div', '', 'shared-assistant-actions');
     root.append(controls, status);
-    if (!plan.hired) {
+    if (studio ? !plan.assigned : !plan.hired) {
       const review = () => {
         const confirm = button(
           view.action,
           async () => {
             confirm.disabled = cancel.disabled = true;
             try {
-              render(await sharedAssistantRequest(homeId, { action: 'hire', review: plan.review }));
+              render(await request({ action: studio ? 'assign' : 'hire', review: plan.review }));
             } catch (error) {
               status.textContent = error.message;
               controls.replaceChildren(
-                button('Review again', () => mountSharedAssistant(homeId, root))
+                button('Review again', () => mountSharedAssistant(homeId, root, studio))
               );
             }
           },
@@ -83,17 +142,22 @@ export async function mountSharedAssistant(homeId, root) {
           controls.replaceChildren(open);
           open.focus();
         });
-        controls.replaceChildren(node('p', view.scope), confirm, cancel);
+        const change = studio
+          ? `${plan.hired ? 'Reuse this Base’s assistant' : 'Hire once for this Base'} in ${plan.studio}. `
+          : '';
+        controls.replaceChildren(node('p', change + view.scope), confirm, cancel);
         cancel.focus();
       };
-      const open = button('Review hire', review);
+      const open = button(studio ? 'Review catalog assistant' : 'Review hire', review);
       controls.append(open);
       return;
     }
     const form = node('form');
     const question = node('textarea', '', 'form-control');
-    question.setAttribute('aria-label', 'Setup question');
-    question.placeholder = 'What buffer size should I try for recording vocals?';
+    question.setAttribute('aria-label', studio ? 'Catalog question' : 'Setup question');
+    question.placeholder = studio
+      ? 'Which templates are listed?'
+      : 'What buffer size should I try for recording vocals?';
     question.maxLength = 4000;
     question.required = true;
     form.noValidate = true;
@@ -105,19 +169,20 @@ export async function mountSharedAssistant(homeId, root) {
       event.preventDefault();
       if (ask.disabled) return;
       if (!question.value.trim()) {
-        status.textContent = 'Enter a setup question first.';
+        status.textContent = 'Enter a question first.';
         question.focus();
         return;
       }
       ask.disabled = question.disabled = true;
       status.textContent = 'Asking…';
       try {
-        const reply = await sharedAssistantRequest(homeId, {
+        const reply = await request({
           action: 'ask',
           review: plan.review,
           question: question.value.trim()
         });
-        status.textContent = reply.answer;
+        if (reply.catalog) showCatalog(status, reply.catalog);
+        else status.textContent = reply.answer;
         question.value = '';
       } catch (error) {
         status.textContent = error.message;
@@ -128,8 +193,10 @@ export async function mountSharedAssistant(homeId, root) {
     });
   };
   try {
-    render(await sharedAssistantRequest(homeId));
+    render(await request());
   } catch {
-    render({ notice: 'Setup advice is unavailable. You can still set up this Base yourself.' });
+    if (studio) root.hidden = true;
+    else
+      render({ notice: 'Setup advice is unavailable. You can still set up this Base yourself.' });
   }
 }

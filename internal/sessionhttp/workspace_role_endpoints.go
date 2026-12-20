@@ -111,6 +111,10 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 		_ = orihttp.RespondNotFound(w, "Workspace not found")
 		return
 	}
+	if agentworkspace.SeparateCatalogAssignment(current.GetAssistantProjectLink()) && roleID == "reaper-studio-assistant" {
+		_ = orihttp.RespondConflict(w, "Review the Base assistant on the Catalog page.")
+		return
+	}
 	// A role already filled is replaced by clearing it first, so "fill" never
 	// silently attaches a second agent to one slot.
 	if holder := currentRoleHolder(current, roleID); holder != "" {

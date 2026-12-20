@@ -62,6 +62,15 @@ func TestWorkspaceStoreAdapter_AgentInstanceCustomInstructionsRoundTrip(t *testi
 	}
 }
 
+func TestWorkspaceStoreAdapter_CatalogOnlySurvivesDetachment(t *testing.T) {
+	adapter := &WorkspaceStoreAdapter{}
+	input := &workspace.Workspace{ID: "detached", AgentInstances: []workspace.AgentInstance{{ID: "studio-role", Name: "Shared", CatalogOnly: true}}}
+	got := adapter.toAgentWorkspace(adapter.toSessionWorkspace(input))
+	if len(got.AgentInstances) != 1 || !got.AgentInstances[0].CatalogOnly {
+		t.Fatal("catalog restriction lost")
+	}
+}
+
 func TestWorkspaceStoreAdapter_MCPRoundTrip(t *testing.T) {
 	adapter := &WorkspaceStoreAdapter{}
 	now := time.Now().UTC().Round(time.Second)

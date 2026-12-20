@@ -127,7 +127,7 @@ func (s *Service) fillCreated(projectID string, explicit map[string]bool, grant 
 		return nil, ErrNotShared
 	}
 	link := project.GetAssistantProjectLink()
-	if link == nil {
+	if link == nil || workspace.SeparateCatalogAssignment(link) {
 		return nil, ErrNotShared
 	}
 	home, err := s.workspaces.Get(link.StationWorkspaceID)

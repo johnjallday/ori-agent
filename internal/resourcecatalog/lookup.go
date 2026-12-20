@@ -191,7 +191,8 @@ func (s *Service) lookup(caller LookupCaller, read func(catalogState) (LookupAns
 	if err != nil {
 		return LookupAnswer{}, err
 	}
-	if second.ref.workspace.ID != first.ref.workspace.ID || second.grants.ApprovalRevision != first.grants.ApprovalRevision ||
+	if second.ref.workspace.ID != first.ref.workspace.ID || second.observations.Revision != first.observations.Revision ||
+		second.grants.ApprovalRevision != first.grants.ApprovalRevision ||
 		second.grants.InstallationID != first.grants.InstallationID {
 		return LookupAnswer{}, &LookupError{Reason: LookupNotAuthorized}
 	}
@@ -210,7 +211,7 @@ func (s *Service) authorizeLookup(caller LookupCaller) (catalogState, error) {
 		return refuse(LookupNotAuthorized)
 	}
 	link := ws.GetAssistantProjectLink()
-	if !s.boundToLink(ws, link, caller) {
+	if ws.ID != caller.WorkspaceID || !s.boundToLink(ws, link, caller) {
 		return refuse(LookupNotAuthorized)
 	}
 	studio := ws
@@ -226,6 +227,13 @@ func (s *Service) authorizeLookup(caller LookupCaller) (catalogState, error) {
 	home, err := s.deps.Workspaces.Get(studio.GetAssistantProjectLink().StationWorkspaceID)
 	if err != nil || home == nil || s.deps.HomeProviderAvailable == nil || !s.deps.HomeProviderAvailable(home) {
 		return refuse(LookupProviderUnavailable)
+	}
+	base := home.GetAssistantProgramState()
+	if base == nil || home.ID != link.StationWorkspaceID || normalizedOwner(home.OwnerUserID) != normalizedOwner(ws.OwnerUserID) ||
+		base.Key.Normalize().OwnerUserID != normalizedOwner(ws.OwnerUserID) || base.Key.Normalize() != link.Key.Normalize() ||
+		!workspace.AssistantProjectLinkMirrorsAgree(s.deps.Workspaces, ws) || !workspace.AssistantProjectLinkMirrorsAgree(s.deps.Workspaces, studio) ||
+		s.deps.LookupEvidence == nil || !s.deps.LookupEvidence(home, ws, studio) {
+		return refuse(LookupNotAuthorized)
 	}
 	state, err := s.loadState(studio.OwnerUserID, studio.ID)
 	if err != nil {
@@ -245,7 +253,7 @@ func (s *Service) authorizeLookup(caller LookupCaller) (catalogState, error) {
 // boundToLink requires the executing instance to be one of this workspace's
 // own agents, bound in the link to a declared role, and not switched off.
 func (s *Service) boundToLink(ws *workspace.Workspace, link *workspace.AssistantProjectLink, caller LookupCaller) bool {
-	if link == nil || link.StateRevision < 1 {
+	if link == nil || link.StateRevision < 1 || link.ProjectBindings.StateRevision < 1 || link.ProjectProvider == nil || !link.ProjectProvider.Valid() {
 		return false
 	}
 	var instance *workspace.AgentInstance
@@ -264,11 +272,19 @@ func (s *Service) boundToLink(ws *workspace.Workspace, link *workspace.Assistant
 	}
 	declared := false
 	for _, role := range link.ProjectRoles {
-		declared = declared || (role.ID == instance.RoleID && role.Scope == workspace.AssistantRoleScopeProject)
+		if role.ID == instance.RoleID {
+			if declared || role.Scope != workspace.AssistantRoleScopeProject || !role.Primary {
+				return false
+			}
+			declared = true
+		}
 	}
 	bound := 0
 	for _, binding := range link.ProjectBindings.Bindings {
-		if binding.RoleID == instance.RoleID && binding.AgentInstanceID == instance.ID && binding.AgentName == caller.AgentName {
+		if binding.RoleID == instance.RoleID || binding.AgentInstanceID == instance.ID || binding.AgentName == caller.AgentName {
+			if binding.RoleID != instance.RoleID || binding.AgentInstanceID != instance.ID || binding.AgentName != caller.AgentName {
+				return false
+			}
 			bound++
 		}
 	}
@@ -298,7 +314,7 @@ func (s *Service) linkedStudio(song *workspace.Workspace, link *workspace.Assist
 	var studios []*workspace.Workspace
 	for _, child := range linked {
 		songListed = songListed || child.ID == song.ID
-		if workspace.AssistantProjectLinkIsResource(child.GetAssistantProjectLink()) {
+		if candidate := child.GetAssistantProjectLink(); workspace.AssistantProjectLinkIsResource(candidate) && candidate.ProjectProvider.PluginID == link.ProjectProvider.PluginID {
 			studios = append(studios, child)
 		}
 	}

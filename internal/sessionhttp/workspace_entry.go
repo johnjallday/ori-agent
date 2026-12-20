@@ -272,6 +272,7 @@ func toWorkspaceAgentInstances(items []session.AgentInstance) []agentworkspace.A
 			CustomInstructions: item.CustomInstructions,
 			RoleID:             item.RoleID,
 			RoleSource:         item.RoleSource,
+			CatalogOnly:        item.CatalogOnly,
 			EntryPoint:         item.EntryPoint,
 			CreatedAt:          item.CreatedAt,
 		}

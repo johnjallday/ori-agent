@@ -117,6 +117,7 @@ func TestResourceCatalogTools_ALinkedSongSeesThemAndAnUnboundAgentDoesNot(t *tes
 	service := resourcecatalog.NewService(resourcecatalog.Deps{
 		Workspaces: store, Folders: store, DataDir: t.TempDir(), Provider: catalogToolProvider{declaration: catalogDeclaration},
 		HomeProviderAvailable: func(*workspace.Workspace) bool { return true },
+		LookupEvidence:        func(_, _, _ *workspace.Workspace) bool { return true },
 	})
 	review, err := service.ReviewSources(context.Background(), "local", "studio-one")
 	if err != nil {

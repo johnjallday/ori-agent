@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -90,16 +91,18 @@ func (h *Handler) SetAdviceModel(resolve AdviceModel, create func(provider, mode
 }
 
 type assistantReview struct {
-	Name     string `json:"name,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model,omitempty"`
-	Hired    bool   `json:"hired"`
-	Sharing  bool   `json:"sharing"`
-	Review   string `json:"review,omitempty"`
-	Notice   string `json:"notice,omitempty"`
-	pair     assistantPair
-	source   store.StaffingSelection
-	chat     ReplyNoteChat
+	Name         string                 `json:"name,omitempty"`
+	Provider     string                 `json:"provider,omitempty"`
+	Model        string                 `json:"model,omitempty"`
+	Hired        bool                   `json:"hired"`
+	Sharing      bool                   `json:"sharing"`
+	Review       string                 `json:"review,omitempty"`
+	Notice       string                 `json:"notice,omitempty"`
+	Destinations []resourceWorkspaceRef `json:"destinations,omitempty"`
+	pair         assistantPair
+	source       store.StaffingSelection
+	identity     string
+	chat         ReplyNoteChat
 }
 
 func (h *Handler) reviewAssistant(ctx context.Context, scope projectlibrary.Scope) assistantReview {
@@ -147,6 +150,10 @@ func (h *Handler) reviewAssistant(ctx context.Context, scope projectlibrary.Scop
 			if !plan.Hired {
 				return plan
 			}
+			plan.identity = h.catalogIdentity(home.ID, pair.songRole.ID, name)
+			if plan.identity == "" {
+				return plan
+			}
 		} else if entry.PendingName != "" {
 			plan.Name = entry.PendingName
 		}
@@ -170,6 +177,29 @@ func (h *Handler) reviewAssistant(ctx context.Context, scope projectlibrary.Scop
 	return plan
 }
 
+// catalogIdentity is computed only after VerifiedHire checks the creation
+// evidence. Model and display edits do not change who owns this attachment.
+func (h *Handler) catalogIdentity(homeID, roleID, name string) string {
+	if h.agentStore == nil {
+		return ""
+	}
+	root, ok := h.agentStore.GetAgent(name)
+	if !ok || root == nil {
+		return ""
+	}
+	var proof any
+	switch {
+	case root.AssistantSetup != nil && root.AssistantSetup.ID != "":
+		proof = root.AssistantSetup.ID
+	case root.Statistics != nil && !root.Statistics.CreatedAt.IsZero():
+		proof = root.Statistics.CreatedAt
+	default:
+		return ""
+	}
+	identity, _ := digestJSON([]any{homeID, roleID, proof})
+	return identity
+}
+
 func (h *Handler) hireReviewedAdvisor(ctx context.Context, tx *projectstaffing.Tx, plan assistantReview) error {
 	create := h.sharedAgentCreator
 	if h.adviceCreator != nil {
@@ -186,6 +216,46 @@ type assistantAction struct {
 
 var errAdviceChanged = errors.New("assistant review changed")
 
+// Destinations are navigation, never execution evidence. A song must be a
+// tracked copy with its actual bound instance, not merely a namesake.
+func (h *Handler) assistantDestinations(scope projectlibrary.Scope, plan assistantReview) []resourceWorkspaceRef {
+	if !plan.Hired || plan.Review == "" {
+		return nil
+	}
+	children, err := workspace.NewAssistantProgramStore(h.workspaceTaskStore).LinkedProjects(scope.HomeID)
+	if err != nil {
+		return nil
+	}
+	consent, err := h.projectStaffing.Consents().ReadFor(scope.HomeID, plan.pair.song.PluginID, plan.pair.song.BlueprintID)
+	if err != nil || consent == nil || len(consent.Roles) != 1 {
+		return nil
+	}
+	tracked := map[string]bool{}
+	for _, copy := range consent.Roles[0].Copies {
+		tracked[copy.WorkspaceID] = true
+	}
+	var destinations []resourceWorkspaceRef
+	for _, ws := range children {
+		link := ws.GetAssistantProjectLink()
+		if link == nil || link.ProjectProvider == nil || ws.OwnerUserID != scope.OwnerUserID || !workspace.IsCanonicalWorkspaceSlug(ws.FolderSlug) {
+			continue
+		}
+		ref := resourceWorkspaceRef{ID: ws.ID, Name: ws.Name, URL: "/workspaces/" + url.PathEscape(ws.FolderSlug)}
+		if workspace.SameResourceAttachment(link.ProjectProvider, &plan.pair.studio) {
+			ref.Name = "Catalog · " + ws.Name
+			ref.URL += "/catalog"
+			destinations = append(destinations, ref)
+		} else if tracked[ws.ID] && link.ProjectProvider.ProjectTeamDigest == plan.pair.song.ProjectTeamDigest && link.ProjectProvider.PluginID == plan.pair.song.PluginID && link.ProjectProvider.BlueprintID == plan.pair.song.BlueprintID {
+			instance := (projectstaffing.Song{Project: ws, Link: link}).FilledRoles()[plan.pair.songRole.ID]
+			if instance.Name == plan.Name && instance.RoleID == plan.pair.songRole.ID {
+				ref.Name = "Song · " + ws.Name
+				destinations = append(destinations, ref)
+			}
+		}
+	}
+	return destinations
+}
+
 // SharedAssistant is owner-only. The Base never becomes a project and never
 // acquires a Manager binding or a chat session by asking a question.
 func (h *Handler) SharedAssistant(w http.ResponseWriter, r *http.Request) {
@@ -199,8 +269,13 @@ func (h *Handler) SharedAssistant(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	w.Header().Set("Cache-Control", "no-store")
+	show := func() {
+		plan := h.reviewAssistant(ctx, scope)
+		plan.Destinations = h.assistantDestinations(scope, plan)
+		_ = orihttp.RespondSuccess(w, plan)
+	}
 	if r.Method == http.MethodGet {
-		_ = orihttp.RespondSuccess(w, h.reviewAssistant(ctx, scope))
+		show()
 		return
 	}
 	var req assistantAction
@@ -232,7 +307,7 @@ func (h *Handler) SharedAssistant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Action == "hire" {
-		_ = orihttp.RespondSuccess(w, h.reviewAssistant(ctx, scope))
+		show()
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)

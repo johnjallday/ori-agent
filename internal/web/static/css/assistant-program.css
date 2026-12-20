@@ -473,39 +473,6 @@ html:has(.assistant-program-body) {
   line-height: 1.4;
 }
 
-.shared-assistant {
-  margin-top: var(--space-3);
-  border-left-color: var(--primary-color);
-  overflow-wrap: anywhere;
-}
-.shared-assistant-actions,
-.shared-assistant form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  margin-top: var(--space-2);
-}
-.shared-assistant-actions > p,
-.shared-assistant form {
-  width: 100%;
-  min-width: 0;
-}
-.shared-assistant .modern-btn {
-  max-width: 100%;
-  white-space: normal;
-}
-.shared-assistant textarea {
-  flex: 1 1 18rem;
-  min-width: 0;
-  resize: vertical;
-}
-.shared-assistant [role="status"]:not(:empty) {
-  margin-top: var(--space-3);
-  color: var(--text-primary);
-  white-space: pre-wrap;
-}
-
 .assistant-program-stages {
   display: grid;
   gap: 0.7rem;

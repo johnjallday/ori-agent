@@ -1073,6 +1073,8 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		// A resource workspace's catalog (the resource catalog contract in docs/architecture):
 		// owner-only; GETs read Ori's own files and call no plugin operation.
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/resource-catalog", s.Handlers.Session.GetResourceCatalog)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/resource-catalog/assistant", s.Handlers.Session.CatalogAssistant)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/resource-catalog/assistant", s.Handlers.Session.CatalogAssistant)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/resource-catalog/entries", s.Handlers.Session.ListResourceCatalogEntries)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/resource-catalog/entries/{entryID}", s.Handlers.Session.GetResourceCatalogEntry)
 		mux.HandleFunc("PUT /api/workspaces/{workspaceID}/resource-catalog/entries/{entryID}/annotation", s.Handlers.Session.SetResourceCatalogAnnotation)

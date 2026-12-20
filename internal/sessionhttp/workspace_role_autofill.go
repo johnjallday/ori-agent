@@ -45,6 +45,9 @@ func (h *Handler) planRoleAutoFills(
 	if h == nil || h.projectStaffing == nil || h.assistantRoleStaffer == nil || h.workspaceTaskStore == nil {
 		return nil
 	}
+	if separateCatalogStaffing(sourceTemplate) {
+		return nil
+	}
 	declaration := templateProgramDeclaration(effectiveTemplate)
 	if declaration == nil || declaration.SchemaVersion < 2 {
 		return nil

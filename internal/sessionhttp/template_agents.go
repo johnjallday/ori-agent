@@ -56,6 +56,7 @@ type seedAgentsResult struct {
 type templateAgentPlan struct {
 	Revision              string                        `json:"revision,omitempty"`
 	HasAgents             bool                          `json:"has_agents"`
+	CatalogOnly           bool                          `json:"catalog_only,omitempty"`
 	TemplateID            string                        `json:"template_id,omitempty"`
 	TemplateName          string                        `json:"template_name,omitempty"`
 	EntryAgentName        string                        `json:"entry_agent_name,omitempty"`
@@ -673,6 +674,14 @@ func (h *Handler) buildTemplateAgentPlanForOwner(tpl projecttemplates.Template, 
 			}
 		}
 		plan.HasAgents = false
+		if separateCatalogStaffing(tpl) {
+			// These are requirements for execution, not for creating an empty
+			// catalog. Its one assignment has its own review after placement.
+			plan.CatalogOnly = true
+			for i := range assistantPlan.Roles {
+				assistantPlan.Roles[i].Required = false
+			}
+		}
 		plan.AssistantProgram = assistantPlan
 		return finalizeTemplateAgentPlan(plan)
 	}

@@ -37,6 +37,9 @@ func (h *LLMTaskHandler) resolveTaskAgent(agentName string, task Task) (*resolve
 	// Applies even on stripped-down handlers with no runtime resolver. Task,
 	// mission and delegated execution cannot turn an advisor into a native or
 	// generic tool runner through a global-profile/name collision.
+	if CatalogOnlyRuntime(h.workspaceStore, task.WorkspaceID, normalizedAgentName, h.agentStore) {
+		return nil, ErrCatalogOnlyRuntime
+	}
 	if BackupAdvisorRuntimeRestricted(h.workspaceStore, task.WorkspaceID, normalizedAgentName, h.agentStore) {
 		return nil, ErrBackupAdvisorRuntime
 	}

@@ -102,7 +102,7 @@ func (s *Service) Song(projectID string) (Song, error) {
 		return Song{}, ErrNotShared
 	}
 	link := project.GetAssistantProjectLink()
-	if link == nil || link.ProjectProvider == nil || !link.ProjectProvider.Valid() {
+	if link == nil || link.ProjectProvider == nil || !link.ProjectProvider.Valid() || workspace.SeparateCatalogAssignment(link) {
 		return Song{}, ErrNotShared
 	}
 	home, err := s.workspaces.Get(link.StationWorkspaceID)
