@@ -35,7 +35,16 @@ export async function post(body) {
   if (!res.ok) throw new Error(String(res.status));
   if (
     body.file?.edit ||
-    ['share', 'withdraw', 'connection', 'activate', 'forget'].includes(body.action)
+    [
+      'share',
+      'withdraw',
+      'connection',
+      'activate',
+      'forget',
+      'dismiss',
+      'resume',
+      'pause'
+    ].includes(body.action)
   )
     changes?.postMessage('changed');
   return res.json();
@@ -67,6 +76,8 @@ export function openAwayFiles(key, workspace, initial, refreshReport, options = 
   const hide = () => {
     if (document.hidden) dialog.close();
   };
+  // Only connection links depend on cross-workspace sharing. Keep ordinary
+  // correction drafts open; saving them rechecks the version and revision.
   const unsubscribe = initial?.review && onAwayChange(() => dialog.close());
   document.addEventListener('visibilitychange', hide);
   dialog.onclose = () => {

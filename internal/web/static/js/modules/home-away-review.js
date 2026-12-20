@@ -1,6 +1,7 @@
 import { node, button, post, depth, openAwayFiles, onAwayChange } from './away-file.js';
 import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
+import { referenceEntry } from './away-references.js';
 import { connectionCards, sharingOptions } from './away-discoveries.js';
 
 const folders = {
@@ -207,7 +208,10 @@ export function awayPanel(host, control) {
       display(view);
       if (savedRecords && (changed || recheck))
         return request(view.state ? 'view' : 'records', view.revision, { offsets: pages });
-      if (reportOpen && (changed || recheck)) return refresh();
+      if (reportOpen && (changed || recheck)) {
+        if (changed) host.dispatchEvent(new Event('away-state-changed'));
+        return refresh();
+      }
       if (message && message.textContent !== view.reason) message.textContent = view.reason;
     } catch {
       if (seq !== sequence) return;
@@ -535,6 +539,7 @@ export function awayPanel(host, control) {
       reason,
       ...actions,
       historyPicker(view, review, select),
+      referenceEntry(view, host, refresh),
       sharingOptions(view, submit),
       ...connectionCards(view, submit),
       coverage(view.folders),
