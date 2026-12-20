@@ -48,8 +48,15 @@ export function inboxBatches({
   const call = (action, body = {}) => request({ action, ...body });
   const links = [{ dir_id: link, name: 'Downloads' }, ...places];
   // With nobody leading the workspace there is no one to ask. On a file's card
-  // the same reviews carry the card's own labels, with its ticket among them.
-  function controls(host, rows, visible, hidden, { organize = 'Move to…', between = [] } = {}) {
+  // the same reviews carry the card's own labels, with its ticket among them,
+  // and its own requests to the agent in place of a conversation.
+  function controls(
+    host,
+    rows,
+    visible,
+    hidden,
+    { asks, organize = 'Move to…', between = [] } = {}
+  ) {
     const staffed = hasLead();
     if ((rows.length || visible.length) > 200) {
       host.append(node('span', 'Filter or select up to 200 files per batch.'));
@@ -106,7 +113,8 @@ export function inboxBatches({
     };
     toggle(false);
     wrap.append(more, menu);
-    if (staffed) host.append(button('Ask agent', () => chat(rows, hidden), 'dm-primary'));
+    if (staffed)
+      host.append(...(asks || [button('Ask agent', () => chat(rows, hidden), 'dm-primary')]));
     host.append(
       button(organize, () => edit(rows, hidden, 'later')),
       ...between,

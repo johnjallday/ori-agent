@@ -1,5 +1,5 @@
 import { addReader } from './downloads-list.js';
-import { offerInboxModel } from './downloads-chat-setup.js';
+import { cancelOnEscape, offerInboxModel } from './downloads-chat-setup.js';
 import { inboxPortrait } from './downloads-lead.js';
 
 export const differences = 'What changed between these files?';
@@ -134,19 +134,7 @@ export function askDownloads(
     slot.inert = open;
     restart.disabled = open;
     send.disabled = open || !review || history.length >= 6;
-    panel.onkeydown = open
-      ? event => {
-          if (
-            event.key !== 'Escape' ||
-            event.isComposing ||
-            event.defaultPrevented ||
-            !cancel.isConnected
-          )
-            return;
-          event.preventDefault();
-          cancel.click();
-        }
-      : null;
+    cancelOnEscape(panel, open && cancel);
   }
   function showLead(setup, model) {
     heading.textContent = `Ask ${setup.lead}`;

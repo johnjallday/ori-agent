@@ -823,6 +823,150 @@
   margin: 0;
   font-size: 18px;
 }
+/* What a person asks of the file. The box and its arrow are one field. */
+.dm-panel .dm-ask {
+  gap: 8px;
+  padding: 0;
+}
+.dm-ask label {
+  font-weight: inherit;
+}
+.dm-ask-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--wash);
+}
+.dm-ask-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.dm-panel .dm-ask textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  max-height: 30dvh;
+  margin: 0;
+  padding: 4px 6px;
+  border: 0;
+  outline: 0;
+  background: none;
+  field-sizing: content;
+}
+.dm-room .dm-ask .dm-primary {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+}
+/* The step that asks, and what comes back. */
+.dm-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.dm-file > div:first-child {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.dm-file strong {
+  unicode-bidi: plaintext;
+}
+.dm-file span {
+  color: var(--faint);
+  font-size: 13px;
+}
+.dm-room .dm-file button {
+  flex: none;
+  border-color: var(--line);
+}
+.dm-file-preview {
+  flex-basis: 100%;
+}
+.dm-file-preview .dm-preview {
+  margin-top: 8px;
+}
+.dm-file ~ h3 {
+  margin: 18px 0 0;
+  font-family: inherit;
+  font-size: 18px;
+}
+.dm-quote ~ .dm-chat-edit {
+  margin-block: 14px 10px;
+}
+.dm-quote {
+  margin: 12px 0 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--line);
+  color: var(--faint);
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.dm-terms {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.dm-hint {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--wash);
+}
+.dm-hint p {
+  font-size: 14px;
+}
+.dm-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.dm-model p {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-size: 14px;
+}
+.dm-panel .dm-problem {
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.dm-answer {
+  margin-top: 16px;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.dm-answer ~ .dm-note {
+  margin-top: 14px;
+}
+.dm-partial {
+  padding-left: 12px;
+  border-left: 3px solid #ce9142;
+}
+.dm-progress {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 0;
+  color: var(--faint);
+  text-align: right;
+}
+.dm-room .dm-progress:focus {
+  outline: none;
+}
 .dm-acts > button,
 .dm-acts > details {
   margin: 0;

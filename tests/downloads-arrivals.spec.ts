@@ -280,8 +280,10 @@ test('a new download can be opened, organized or left, with or without an agent'
     await room.locator('.dm-pick', { hasText: 'Readme.txt' }).click();
     await expect(heading('Readme.txt')).toBeVisible();
     await expect(room.locator('.dm-preview pre')).toHaveText('Readme.txt');
-    for (const name of ['Ask agent', 'Organize', 'Create ticket', 'More'])
+    await expect(room.getByLabel('What would you like me to do?')).toBeVisible();
+    for (const name of ['Summarize', 'Organize', 'Create ticket', 'More'])
       await expect(button(name)).toBeVisible();
+    await expect(button('Ask agent')).toHaveCount(0);
     await expect(button('Hire an agent')).toHaveCount(0);
     await shot('card-with-agent');
     await button('← New downloads').click();
@@ -334,7 +336,8 @@ test('a new download can be opened, organized or left, with or without an agent'
     await expect(room).toContainText('Choose a file to preview, organize or link to a ticket.');
     await room.locator('.dm-pick', { hasText: 'Plan.txt' }).click();
     await expect(room.locator('.dm-preview pre')).toHaveText('Plan.txt and more');
-    await expect(button('Ask agent')).toHaveCount(0);
+    await expect(room.getByLabel('What would you like me to do?')).toHaveCount(0);
+    await expect(button('Summarize')).toHaveCount(0);
     await expect(room).toContainText('No Downloads agent assigned');
     await shot('card-without-agent');
     await button('More').click();
@@ -382,7 +385,7 @@ test('a new download can be opened, organized or left, with or without an agent'
     await expect(heading('Plan.txt')).toBeVisible();
     await expect(room).toContainText('Finn is hired for Downloads.');
     await expect(room.locator('.dm-who')).toHaveText('Finn');
-    await expect(button('Ask agent')).toBeVisible();
+    await expect(button('Summarize')).toBeVisible();
     await expect(button('Hire an agent')).toHaveCount(0);
     await shot('card-after-hire');
     expect(asked.filter(body => /"look"/.test(body))).toEqual([]);
@@ -608,7 +611,7 @@ test('a Quick setup Downloads raises nothing until it is asked to, and hires its
     await button(`Hire ${name}`).click();
     await expect(room).toContainText(`${name} is hired for Downloads.`);
     await expect(room.getByRole('heading', { name: 'Asked.txt' })).toBeVisible();
-    await expect(button('Ask agent')).toBeVisible();
+    await expect(button('Summarize')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(room).toBeHidden();
     await expect(notice).toContainText(name);
