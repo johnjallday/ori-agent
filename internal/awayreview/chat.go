@@ -27,11 +27,45 @@ const ScanToolName = "request_file_scan"
 const ScanOffer = "Review a private scan on this Mac. Nothing has been scanned or shared."
 const ScanRefusal = "I can’t request a scan there. A manager can only propose a scan of their own managed folder. Nothing was scanned or shared."
 
-var explicitScan = regexp.MustCompile(`(?i)^(?:(?:can|could|would) you |please )*(?:scan\b.*\b(?:files?|folders?|downloads|documents|desktop|contracts?|invoices?|receipts?)\b|(?:find|search for|look for)\b.*\b(?:contracts?|invoices?|receipts?|downloads|desktop)\b)`)
-var namedFolder = regexp.MustCompile(`(?i)\b(documents|downloads|desktop)\b`)
+var explicitScan = regexp.MustCompile(`(?i)^(?:(?:can|could|would) you |please )*(?:scan\b.*\b(?:files?|folders?|workspaces?|downloads|documents|desktop|contracts?|invoices?|receipts?)\b|(?:find|search for|look for)\b.*\b(?:contracts?|invoices?|receipts?|downloads|desktop)\b)`)
+var scanDestination = regexp.MustCompile(`\b(?:scan|search|find|in|under|from|across|inside|of|and|or|on|within|workspace|folder)\s+(?:(?:the|my|our)\s+)?["'“]?(documents|downloads|desktop)\b`)
+var namedWorkspace = regexp.MustCompile(`\b([\p{L}\p{N}_-]+)["'”]?\s+(?:workspace|folder)\b`)
+var scanTarget = regexp.MustCompile(`\bscan\s+(?:(?:the|my|our)\s+)?["'“]?([\p{L}\p{N}_-]+)["'”]?\s+for\b`)
+
+// Distinguish a destination from a search term ("tax documents"). This
+// only refuses an offer; it never selects or authorizes a folder.
+func otherDestination(question, key string) bool {
+	q := strings.ToLower(question)
+	for _, match := range namedWorkspace.FindAllStringSubmatch(q, -1) {
+		switch match[1] {
+		case key, "your", "this", "the", "my", "our", "own":
+		default:
+			return true
+		}
+	}
+	for _, match := range scanDestination.FindAllStringSubmatch(q, -1) {
+		if match[1] != key {
+			return true
+		}
+	}
+	if match := scanTarget.FindStringSubmatch(q); match != nil {
+		switch match[1] {
+		case key, "files", "folder", "workspace", "here", "it", "these", "contracts", "invoices", "receipts":
+		default:
+			return true
+		}
+	}
+	return false
+}
 
 // Prefer the local tool for direct requests, including when no model is set.
-func DirectScan(question string) bool { return explicitScan.MatchString(question) }
+func DirectScan(question string) bool {
+	return explicitScan.MatchString(question) || checkInbox(question)
+}
+
+func checkInbox(question string) bool {
+	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(question), ".!?"), "Check shared findings")
+}
 
 // ScanTool is one foreground turn, not a reader. Call can only stage an offer;
 // the host binds it to its canonical reply after storage succeeds.
@@ -94,7 +128,7 @@ func (s *Service) currentChat(ctx context.Context, p *chatScan) bool {
 		}
 	} else {
 		f := s.offer(ctx, p.owner, p.key)
-		if f.Proof != p.proof || f.Workspace != p.Workspace || f.Manager != p.Agent {
+		if f.Proof != p.proof || f.Workspace != p.Workspace || f.Manager != p.Agent || s.host.ScanManager == nil || !s.host.ScanManager(p.Requester) {
 			return false
 		}
 	}
@@ -117,12 +151,8 @@ func (t *ScanTool) Call(ctx context.Context, args string) (string, error) {
 	if t == nil || json.Unmarshal([]byte(args), &empty) != nil || empty == nil || len(empty) != 0 || !t.service.currentChat(ctx, &t.request) {
 		return "", ErrChanged
 	}
-	if key := t.request.key; key != "" {
-		for _, folder := range namedFolder.FindAllString(t.request.question, -1) {
-			if !strings.EqualFold(key, folder) {
-				return "", errors.New("a manager may only propose a scan of their own folder")
-			}
-		}
+	if key := t.request.key; key != "" && otherDestination(t.request.question, key) {
+		return "", errors.New("a manager may only propose a scan of their own folder")
 	}
 	if !t.state.CompareAndSwap(0, 1) {
 		return "", ErrChanged
@@ -130,7 +160,11 @@ func (t *ScanTool) Call(ctx context.Context, args string) (string, error) {
 	return `{"status":"proposed","scanned":false,"shared":false}`, nil
 }
 
-func (t *ScanTool) Propose(ctx context.Context) string {
+// LocalReply runs only on the typed owner turn, not through model tool calls.
+func (t *ScanTool) LocalReply(ctx context.Context) string {
+	if t != nil && checkInbox(t.request.question) {
+		return t.receivedFindings(ctx)
+	}
 	if _, err := t.Call(ctx, `{}`); err != nil {
 		return ScanRefusal
 	}

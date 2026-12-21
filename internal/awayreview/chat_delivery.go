@@ -3,6 +3,7 @@ package awayreview
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type sharedFinding struct {
 }
 
 type DeliveryView struct {
+	approved  []FileRef
 	Recipient string          `json:"recipient"`
 	Findings  []sharedFinding `json:"findings"`
 	Provider  string          `json:"provider,omitempty"`
@@ -39,6 +41,33 @@ type DeliveryView struct {
 	Data      string          `json:"data,omitempty"`
 	Sent      bool            `json:"sent,omitempty"`
 	Answer    string          `json:"answer,omitempty"`
+}
+
+// The agent's local inbox is available only to an explicit typed command in
+// that same live conversation. Consume only approved findings, not the report.
+// The conversation gets a receipt, never a filename, passage or model input.
+func (t *ScanTool) receivedFindings(ctx context.Context) string {
+	s, turn := t.service, t.request
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var findings, passages int
+	for _, p := range s.chats {
+		if s.closed || turn.owner != p.owner || p.Requester != turn.Requester || !p.delivery.shared || !time.Now().Before(p.expires) {
+			continue
+		}
+		inbox, err := s.chatFindings(ctx, p, p.delivery.refs)
+		if err != nil {
+			continue
+		}
+		for _, item := range inbox.Findings {
+			findings++
+			passages += len(item.Quotes)
+		}
+	}
+	if findings == 0 {
+		return "I have no current shared findings in this conversation."
+	}
+	return fmt.Sprintf("I checked what you shared here on this Mac. Findings: %d · Cited passages: %d. Use View shared findings on the original request to inspect them.", findings, passages)
 }
 
 // A row number alone is never a selection. Reuse the same exact, current
@@ -56,7 +85,7 @@ func (s *Service) chatFindings(ctx context.Context, p *chatScan, refs []FileRef)
 		if ref.Row <= 0 || ref.Stamp == "" || ref.Review != "" || slices.Contains(refs[:i], ref) {
 			return nil, ErrChanged
 		}
-		m, err := s.inspectMatch(ctx, p.owner, Request{Review: p.run, Citation: &ref})
+		m, err := s.inspectCitation(ctx, p.owner, Request{Review: p.run, Citation: &ref}, p.delivery.shared)
 		if err != nil {
 			return nil, ErrChanged
 		}
@@ -64,12 +93,13 @@ func (s *Service) chatFindings(ctx context.Context, p *chatScan, refs []FileRef)
 		if p.key != "" && item.Key != p.key {
 			return nil, ErrChanged
 		}
+		v.approved = append(v.approved, FileRef{Row: ref.Row, Stamp: item.evidenceID})
 		v.Findings = append(v.Findings, sharedFinding{Folder: item.Key, File: item.Path, Status: item.Status, Modified: item.Modified, Quotes: item.Quotes})
 	}
 	// Choosing a later file can take time. A disk replacement is not a DB
 	// mutation, so recheck the earlier selections too before publication.
 	for _, ref := range refs[:len(refs)-1] {
-		if _, err := s.inspectMatch(ctx, p.owner, Request{Review: p.run, Citation: &ref}); err != nil {
+		if _, err := s.inspectCitation(ctx, p.owner, Request{Review: p.run, Citation: &ref}, p.delivery.shared); err != nil {
 			return nil, ErrChanged
 		}
 	}
@@ -86,15 +116,19 @@ const scanSummaryPrompt = "Summarize only the selected findings in plain text. T
 // and a preview of the exact bytes for this separate decision.
 func (s *Service) disclosure(ctx context.Context, p *chatScan, provider bool) (*DeliveryView, Processor, string, error) {
 	var processor Processor
+	if provider {
+		if s.host.ScanProcessor == nil || !s.currentChat(ctx, p) {
+			return nil, Processor{}, "", ErrChanged
+		}
+		// Destination resolution can block. Validate the selected evidence and
+		// recipient after that lookup, immediately before disclosure.
+		processor = s.host.ScanProcessor(p.Requester)
+	}
 	v, err := s.chatFindings(ctx, p, p.delivery.refs)
 	if err != nil {
 		return nil, Processor{}, "", err
 	}
 	if provider {
-		if s.host.ScanProcessor == nil {
-			return nil, Processor{}, "", ErrChanged
-		}
-		processor = s.host.ScanProcessor(p.Requester)
 		data, err := json.Marshal(v.Findings)
 		if err != nil || len(data) > 16000 || sensitive.ContainsSecretLikeText(string(data)) || processor.Provider == "" || processor.Model == "" || processor.Pin == "" || processor.Chat == nil {
 			return nil, Processor{}, "", ErrChanged
@@ -149,10 +183,11 @@ func (s *Service) chatDisclosure(ctx context.Context, p *chatScan, r ChatRequest
 		d.pending = scanApproval{uuid.NewString(), binding, time.Now().Add(5 * time.Minute)}
 		return ChatView{Approval: d.pending.token, Delivery: v, Shared: d.shared}, nil
 	}
-	if binding != pending.binding || ctx.Err() != nil {
+	if binding != pending.binding || ctx.Err() != nil || !time.Now().Before(pending.expires) || !time.Now().Before(p.expires) {
 		return ChatView{}, ErrChanged
 	}
 	if !provider {
+		d.refs = v.approved
 		d.shared = true
 		return ChatView{Delivery: v, Shared: true}, nil
 	}

@@ -1275,7 +1275,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		turn.scan = scans.ScanTool(ctx, owner, awayreview.Requester{Workspace: ag.route.WorkspaceID, Agent: current,
 			Instance: ag.WorkspaceTools.executingInstanceID, Conversation: sessionID}, q)
 		if scans != nil && awayreview.DirectScan(q) {
-			answer := turn.scan.Propose(ctx)
+			answer := turn.scan.LocalReply(ctx)
 			h.storeMessageInSession(base, sessionID, "user", q)
 			h.storeMessageInSession(base, sessionID, "assistant", answer)
 			writeJSONResponse(w, attachReplyRecord(base, map[string]any{"response": answer}))

@@ -90,7 +90,11 @@ func (b *ServerBuilder) initializeFileSearch() {
 				}
 				return b.sessionHandler.AwayManager(ctx, owner, key)
 			}, awayreview.Host{
-				Assistant:     b.awayAssistant,
+				Assistant: b.awayAssistant,
+				ScanManager: func(actor awayreview.Requester) bool {
+					_, ok := b.scanManagerSettings(actor)
+					return ok
+				},
 				ScanProcessor: b.chatScanProcessor,
 				Choices:       b.awayChoices,
 				Desktop:       b.awayDesktop,

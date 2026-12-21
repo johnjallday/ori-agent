@@ -535,7 +535,7 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 					}
 				}()
 				if awayreview.DirectScan(prompt) {
-					answer := tool.Propose(ctx)
+					answer := tool.LocalReply(ctx)
 					return HomeAssistantAskResponse{Intent: homeAssistantConversationIntent.Key, Identity: identity, Response: answer, Conversation: h.storeTurn(ctx, conversation, prompt, answer)}
 				}
 			}

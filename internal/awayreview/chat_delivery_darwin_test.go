@@ -70,8 +70,9 @@ func TestChatScanShareOnlyOneSelectedFindingLocally(t *testing.T) {
 
 func TestChatScanRevalidatesOnDisclosureAndRedisplay(t *testing.T) {
 	for name, revoke := range map[string]func(*testing.T, *Service, *Scope){
-		"seat":    func(_ *testing.T, _ *Service, scope *Scope) { scope.Instance = "replacement" },
-		"exclude": func(_ *testing.T, _ *Service, scope *Scope) { scope.Root.Exclude = []string{"paper.txt"} },
+		"disabled": func(_ *testing.T, s *Service, _ *Scope) { s.host.ScanManager = func(Requester) bool { return false } },
+		"seat":     func(_ *testing.T, _ *Service, scope *Scope) { scope.Instance = "replacement" },
+		"exclude":  func(_ *testing.T, _ *Service, scope *Scope) { scope.Root.Exclude = []string{"paper.txt"} },
 		"forget": func(t *testing.T, s *Service, _ *Scope) {
 			scanDo(t, s, Request{Action: "forget", Revision: s.revision})
 		},
@@ -103,6 +104,58 @@ func TestChatScanRevalidatesOnDisclosureAndRedisplay(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestChatScanRecipientChecksOnlyCurrentDeliveredFindingsAcrossRescan(t *testing.T) {
+	s, scope, r := deliveryFixture(t)
+	actor := s.chats[0].Requester
+	const command = "Check shared findings."
+	if !DirectScan(command) {
+		t.Fatal("not a local turn")
+	}
+	check := func() string { return s.ScanTool(t.Context(), "me", actor, command).LocalReply(t.Context()) }
+	before := check()
+	preview := chatDo(t, s, r)
+	if check() != before {
+		t.Fatal("preview disclosed a finding")
+	}
+	chatDo(t, s, decision(r, "share", preview.Approval))
+	receipt := check()
+	if !strings.Contains(receipt, "Findings: 1 · Cited passages: 2") || strings.Contains(receipt, "paper") || strings.Contains(receipt, "Deductible") {
+		t.Fatal(receipt)
+	}
+	runQuestion(t, s, "next", &Criteria{Keywords: []string{"missing"}}, true)
+	if got := chatDo(t, s, decision(r, "inbox", "")); digest(got.Delivery) != digest(preview.Delivery) || check() != receipt {
+		t.Fatal("unchanged evidence lost or substituted")
+	}
+	scope.Root.Exclude = []string{"paper.txt"}
+	if check() != before {
+		t.Fatal("excluded evidence in recipient inbox")
+	}
+}
+
+func TestChatScanReplacementWhileResolvingProviderBlocksSend(t *testing.T) {
+	s, scope, r := deliveryFixture(t)
+	chatDo(t, s, decision(r, "share", chatDo(t, s, r).Approval))
+	replace := false
+	s.host.ScanProcessor = func(Requester) Processor {
+		if replace {
+			path := filepath.Join(scope.Root.Path, "paper.txt")
+			if err := os.Rename(path, path+".old"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("replacement"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return recordingProcessor(func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+			t.Fatal("stale disclosure")
+			return nil, nil
+		})
+	}
+	p := chatDo(t, s, decision(r, "provider-preview", ""))
+	replace = true
+	rejectChat(t, s, decision(r, "send", p.Approval))
 }
 
 func TestChatScanForgetDuringProviderRequestHidesResult(t *testing.T) {

@@ -25,15 +25,19 @@ type ScanMatches struct {
 }
 
 type ScanMatch struct {
-	Ref      FileRef              `json:"ref"`
-	Key      string               `json:"key"`
-	Name     string               `json:"name"`
-	Path     string               `json:"path,omitempty"`
-	Status   string               `json:"status"`
-	Filename []string             `json:"filename,omitempty"`
-	Modified string               `json:"modified,omitempty"`
-	Text     bool                 `json:"text,omitempty"`
-	Quotes   []fileparser.Passage `json:"quotes,omitempty"`
+	// A delivered citation follows the exact historical version and evidence,
+	// even when an unchanged file is inventoried again. UI decisions still
+	// require the short-lived stamp of the latest inventory.
+	evidenceID string
+	Ref        FileRef              `json:"ref"`
+	Key        string               `json:"key"`
+	Name       string               `json:"name"`
+	Path       string               `json:"path,omitempty"`
+	Status     string               `json:"status"`
+	Filename   []string             `json:"filename,omitempty"`
+	Modified   string               `json:"modified,omitempty"`
+	Text       bool                 `json:"text,omitempty"`
+	Quotes     []fileparser.Passage `json:"quotes,omitempty"`
 }
 
 type savedHit struct {
@@ -108,6 +112,7 @@ func (s *Service) currentHit(ctx context.Context, owner, review string, folders 
 		Filename: evidence.Filename, Modified: evidence.Modified, Text: len(evidence.Quotes) > 0,
 		Ref: FileRef{Row: h.row, Stamp: digest(owner, review, q, f.Selection, h.latest, h.version, h.evidence)}}
 	if inspect {
+		item.evidenceID = digest(owner, review, q, f.Selection, h.version, h.evidence)
 		item.Path = file.Path
 		item.Quotes = evidence.Quotes
 	}
@@ -175,8 +180,19 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 }
 
 func (s *Service) inspectMatch(ctx context.Context, owner string, r Request) (*ScanMatches, error) {
+	return s.inspectCitation(ctx, owner, r, false)
+}
+
+func (s *Service) inspectCitation(ctx context.Context, owner string, r Request, delivered bool) (*ScanMatches, error) {
 	matches, err := s.scanMatches(ctx, owner, r)
-	if err != nil || matches == nil || len(matches.Items) != 1 || matches.Items[0].Ref != *r.Citation {
+	if err != nil || matches == nil || len(matches.Items) != 1 {
+		return nil, ErrChanged
+	}
+	ref := matches.Items[0].Ref
+	if delivered {
+		ref.Stamp = matches.Items[0].evidenceID
+	}
+	if ref != *r.Citation {
 		return nil, ErrChanged
 	}
 	return matches, nil

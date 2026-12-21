@@ -51,6 +51,16 @@ replace = {
 }
 if sys.argv[2] in ('--managers', '--history', '--connections', '--references', '--scan', '--question', '--chat-scan'):
     replace[str(root / 'internal/server/away_analyzer.go')] = str(root / 'internal/server/testdata/away_analyzer.go.fixture')
+if sys.argv[2] == '--chat-scan':
+    # Exercise the chat path too: fail the test on any unapproved send,
+    # then verify one explicit disclosure without contacting a live model.
+    wiring = root / 'internal/server/file_search.go'
+    original = wiring.read_text()
+    line = 'ScanProcessor: b.chatScanProcessor,'
+    assert original.count(line) == 1
+    recording = run / 'chat-processor.go.fixture'
+    recording.write_text(original.replace(line, 'ScanProcessor: func(awayreview.Requester) awayreview.Processor { return b.awayAnalyzer() },'))
+    replace[str(wiring)] = str(recording)
 (run / 'overlay.json').write_text(json.dumps({'Replace': replace}))
 PY
 # wt demo owns the normal build path. Protect it even if startup fails

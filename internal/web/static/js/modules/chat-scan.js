@@ -86,17 +86,20 @@ function attach(row, card) {
     let timer;
     let offset = 0;
     let refreshing;
+    let sending = false;
+    let summary;
     const report = (page = offset) => {
       offset = page;
       return load('report', { offset });
     };
     const invalidate = () => {
       if (!dialog.open || !refreshing) return;
-      if (document.hidden) {
-        clearTimeout(timer);
-        sequence++;
-        body.replaceChildren();
-      } else refreshing();
+      clearTimeout(timer);
+      sequence++;
+      body.replaceChildren();
+      // Never repeat a decision on a focus or cross-tab change. A pending
+      // send will refresh the local inbox once the one-shot call settles.
+      if (!document.hidden && !sending) refreshing();
     };
     const unsubscribe = onAwayChange(invalidate);
     window.addEventListener('focus', invalidate);
@@ -157,12 +160,13 @@ function attach(row, card) {
     async function load(action, fields = {}) {
       const id = ++sequence;
       clearTimeout(timer);
-      refreshing =
-        action === 'inspect'
-          ? () => load(action, fields)
-          : action === 'report'
-            ? () => report()
-            : null;
+      if (action === 'inspect') refreshing = () => load(action, fields);
+      else if (['inbox', 'share', 'provider-preview', 'send'].includes(action))
+        refreshing = () => load('inbox');
+      else if (['report', 'preview'].includes(action)) refreshing = () => report();
+      else refreshing = null;
+      sending = action === 'send';
+      if (action !== 'inbox') summary = undefined;
       body.replaceChildren(
         node('p', action === 'send' ? 'Asking for one summary…' : 'Checking scan…')
       );
@@ -174,12 +178,23 @@ function attach(row, card) {
           notifyScanStarted();
         }
         if (result.shared && !card.shared) started(true);
-        if (!dialog.open || id !== sequence) return;
+        if (!dialog.open) return;
+        if (action === 'send') {
+          sending = false;
+          // Keep the answer only in this dialog, never history. After a tab
+          // change wait for a fresh check of the same immutable delivery.
+          summary = result.delivery?.answer;
+          if (document.hidden) return;
+          if (id !== sequence) return load('inbox');
+        }
+        if (id !== sequence) return;
         if (action === 'options') return options(result);
         if (action === 'private' || action === 'local') return report();
         if (result.delivery) {
           refreshing = result.shared ? () => load('inbox') : () => report();
           if (document.hidden) return;
+          if (action === 'inbox' && result.delivery.sent && summary)
+            result.delivery.answer = summary;
           showDelivery(body, result, load, report);
           return;
         }
@@ -227,7 +242,23 @@ function attach(row, card) {
           button('Refresh report', () => report())
         );
       } catch {
-        if (!dialog.open || id !== sequence) return;
+        if (action === 'send') sending = false;
+        if (!dialog.open || id !== sequence) {
+          if (action === 'send' && dialog.open && !document.hidden) return load('inbox');
+          return;
+        }
+        summary = undefined;
+        if (!card.started && (action === 'start' || action === 'options')) {
+          // The scan may already be running even though its reply was lost.
+          // Recover this one live card; never repeat an approval.
+          const { cards } = await post({ action: 'list', conversation }).catch(() => ({}));
+          if (!dialog.open || id !== sequence || !current()) return;
+          const live = cards?.find(c => belongs(row, c) && c.manager === manager);
+          if (live?.started) {
+            started(live.shared);
+            return report();
+          }
+        }
         body.replaceChildren(
           node(
             'p',

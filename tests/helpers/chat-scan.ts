@@ -115,10 +115,74 @@ export async function chatScan(page: Page, home: string, summary: () => Promise<
   await expect(scan).not.toContainText(/Oak.txt/);
   await shot('shared');
   await click('Close');
-  await drawer.getByRole('button', { name: 'View shared findings' }).click();
+  await send('Check shared findings.');
+  await expect(drawer).toContainText('Findings: 1 · Cited passages: 1');
+  await expect(drawer).not.toContainText(/Spruce|Oak.txt|Contract expires on/);
+  const endpoint = '**/api/heading-out/chat-scan';
+  const inbox = drawer.getByRole('button', { name: 'View shared findings' });
+  // A delayed 200 must not overwrite a newer revocation from another tab.
+  let release!: () => void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let delayed = false;
+  await page.route(endpoint, async route => {
+    if (route.request().postDataJSON().action !== 'inbox') return route.continue();
+    if (delayed) return route.fulfill({ status: 409 });
+    delayed = true;
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    await page.evaluate(() => new BroadcastChannel('ori-away-reviews').postMessage('changed'));
+    await held;
+    await route.fulfill({ response });
+  });
+  await inbox.click();
+  await expect(scan).toContainText('No current evidence');
+  const late = command('inbox');
+  release();
+  await (await late).finished();
+  await page.unroute(endpoint);
+  await expect(scan).not.toContainText(/Spruce|Contract expires on/);
+  await click('Close');
+  await inbox.click();
   await expect(scan).toContainText(`Contract expires on ${soon}.`);
   await expect(scan).not.toContainText(/Oak.txt/);
   await expect(drawer).not.toContainText(/Spruce|Oak.txt|Contract expires on/);
+  const requests = join(home, 'requests.jsonl');
+  await click('Preview provider request');
+  await expect(scan).toContainText('Recording test provider');
+  await expect(scan).not.toContainText('Oak.txt');
+  await shot('provider-preview');
+  await expect(readFile(requests)).rejects.toMatchObject({ code: 'ENOENT' });
+  // Finish the only send while hidden. A fresh inbox check on return must
+  // restore its answer without ever replaying the approval.
+  await page.route(endpoint, async route => {
+    if (route.request().postDataJSON().action !== 'send') return route.continue();
+    const response = await route.fetch();
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await route.fulfill({ response });
+  });
+  const sending = command('send');
+  await click('Approve and send once');
+  const sent = await sending;
+  expect(sent.status()).toBe(200);
+  await sent.finished();
+  await page.unroute(endpoint);
+  await expect(scan).not.toContainText('Research');
+  const refreshed = command('inbox');
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, 'hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect((await refreshed).status()).toBe(200);
+  await expect(scan).toContainText('Research');
+  expect(await replay(sent.request().postDataJSON())).toBe(409);
+  const recorded = await readFile(requests, 'utf8');
+  expect(JSON.parse(recorded).map(f => f.file)).toEqual(['Spruce.txt']);
+  await shot('provider-answer');
   await click('Close');
   const options = await page.evaluate(async () =>
     (
@@ -139,6 +203,8 @@ export async function chatScan(page: Page, home: string, summary: () => Promise<
   await expect(drawer).not.toContainText(/Spruce|Oak.txt|Contract expires on/);
   await expect(drawer.getByRole('button', { name: 'View shared findings' })).toHaveCount(0);
   await shot('manager-refusal');
+  const receipt = await send('Check shared findings.', '/api/chat');
+  expect(receipt.response).toContain('no current shared findings');
   const own = await send('Scan Documents for plans.', '/api/chat');
   expect(own.scan_request, JSON.stringify(own)).toMatchObject({ manager: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -151,8 +217,17 @@ export async function chatScan(page: Page, home: string, summary: () => Promise<
   await click('Review scan');
   await expect(scan.locator('.scan-folder')).toContainText('Metadata only');
   await shot('manager-confirm-phone-dark');
+  let starts = 0;
+  await page.route(endpoint, async route => {
+    if (route.request().postDataJSON().action !== 'start') return route.continue();
+    starts++;
+    expect((await route.fetch()).status()).toBe(200);
+    await route.abort();
+  });
   await click('Start scan');
   await expect(scan).toContainText('Discovery Report', { timeout: 30000 });
+  await page.unroute(endpoint);
+  expect(starts).toBe(1);
   await expect(scan.locator('.scan-hit')).toHaveCount(1);
   await expect(scan).toContainText('Filename only');
   await scan.getByLabel('Select Plan.txt for sharing').check();
@@ -174,5 +249,5 @@ export async function chatScan(page: Page, home: string, summary: () => Promise<
   await expect(drawer.getByRole('button', { name: 'View shared findings' })).toHaveCount(0);
   expect(await readFile(join(home, 'original-plan.txt'), 'utf8')).toBe('Project: MAP-113.');
   expect(await readFile(file, 'utf8')).toBe(`Contract expires on ${soon}.`);
-  await expect(readFile(join(home, 'requests.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(requests, 'utf8')).toBe(recorded);
 }

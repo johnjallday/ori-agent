@@ -56,7 +56,7 @@ export function showDelivery(body, { delivery, approval, shared }, load, report)
     section.append(
       node(
         'p',
-        'Only these findings will be attached to this conversation on this Mac. No folder access, model request or automatic use in later replies.'
+        'Only these findings go to this requester’s local inbox on this Mac. No folder access, model request or automatic use in later replies.'
       )
     );
   for (const item of findings) {
@@ -99,7 +99,7 @@ export function showDelivery(body, { delivery, approval, shared }, load, report)
     section.append(
       node(
         'p',
-        'Attached here only, until Ori restarts or the request expires. Later chat turns do not send this evidence.'
+        'Ask “Check shared findings” here for a local receipt. Available until Ori restarts or the request expires. Later chat turns do not send this evidence.'
       )
     );
     if (sent) {
