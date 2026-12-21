@@ -23,6 +23,32 @@ import (
 //     still wanted (FR-32).
 //   - Nothing here ever closes a Ticket, and nothing here ever reopens one.
 
+// SaveExecutionSnapshot applies one of the manual executor's checkpoints.
+// Call under the workspace store lock. The executor holds its own snapshot
+// across model calls, including the last trace write after publishing Review.
+// Links and ticket edits belong to the live record, never to that snapshot.
+func (t *Task) SaveExecutionSnapshot(next Task) error {
+	if t.TicketVersion > next.TicketVersion {
+		// A content edit can be merged. A different transition (including a
+		// decision immediately after completion) or a newer run wins outright.
+		n := len(t.StateHistory)
+		if len(next.StateHistory) < n || (n > 0 && !t.StateHistory[n-1].Timestamp.Equal(next.StateHistory[n-1].Timestamp)) ||
+			(t.CurrentRunID != "" && t.CurrentRunID != next.CurrentRunID) {
+			return ErrTicketVersionConflict
+		}
+		next.Description, next.Details, next.Tags = t.Description, t.Details, t.Tags
+		next.Priority, next.DueDate, next.ReferenceURL = t.Priority, t.DueDate, t.ReferenceURL
+		next.StateRank = t.StateRank
+		next.TicketVersion, next.UpdatedAt = t.TicketVersion, t.UpdatedAt
+	}
+	next.LinkedNoteIDs, next.RunNotes = t.LinkedNoteIDs, t.RunNotes
+	if len(next.StateHistory) > len(t.StateHistory) {
+		touchTicket(&next)
+	}
+	*t = next
+	return nil
+}
+
 // TicketRunOutcome is how one execution attempt finished.
 type TicketRunOutcome string
 

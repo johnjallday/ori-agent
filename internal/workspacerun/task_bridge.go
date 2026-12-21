@@ -103,6 +103,7 @@ func (b *TaskRunBridge) ExecuteTaskRun(ctx context.Context, agentName string, ta
 		return workspace.TaskRunResult{}, err
 	}
 	b.persistCurrentRunID(task.WorkspaceID, task.ID, run.ID)
+	ctx = workspace.WithTicketRun(ctx, task.WorkspaceID, task.ID, run.ID)
 
 	if err := b.service.ExecuteRun(ctx, task.WorkspaceID, run.ID); err != nil {
 		return workspace.TaskRunResult{RunID: run.ID}, err

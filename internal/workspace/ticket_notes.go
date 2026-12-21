@@ -95,6 +95,33 @@ func IsNoteNotFound(err error) bool { return errors.Is(err, ErrNoteNotFound) }
 // Ticket unchanged rather than duplicating the reference or erroring, so a
 // double-click or a retried request is safe.
 func (s *TicketService) LinkNote(ctx context.Context, workspaceID, ticketID, noteID string, ifVersion int64) (*Ticket, error) {
+	return s.linkNote(ctx, workspaceID, ticketID, noteID, ifVersion, "")
+}
+
+// RunNoteWrites is the last attempt that actually wrote notes. A later
+// read-only attempt changes CurrentRunID without inheriting these outputs.
+type RunNoteWrites struct {
+	RunID   string   `json:"run_id"`
+	NoteIDs []string `json:"note_ids"`
+}
+
+type ticketRunKey struct{ workspaceID, ticketID string }
+
+// WithTicketRun carries the host-created identity to tools. The task payload
+// was serialized before run creation, so its CurrentRunID can be an older run.
+func WithTicketRun(ctx context.Context, workspaceID, ticketID, runID string) context.Context {
+	return context.WithValue(ctx, ticketRunKey{workspaceID, ticketID}, runID)
+}
+
+// LinkRunNote records a successful save, including rewrites of input notes.
+// A handler without a durable run can still link but cannot attest an output.
+func (s *TicketService) LinkRunNote(ctx context.Context, workspaceID, ticketID, noteID string) error {
+	runID, _ := ctx.Value(ticketRunKey{workspaceID, ticketID}).(string)
+	_, err := s.linkNote(ctx, workspaceID, ticketID, noteID, 0, runID)
+	return err
+}
+
+func (s *TicketService) linkNote(ctx context.Context, workspaceID, ticketID, noteID string, ifVersion int64, runID string) (*Ticket, error) {
 	ref, err := s.resolveNoteForWorkspace(ctx, workspaceID, noteID)
 	if err != nil {
 		return nil, err
@@ -109,15 +136,23 @@ func (s *TicketService) LinkNote(ctx context.Context, workspaceID, ticketID, not
 			if err := checkTicketVersion(task, ifVersion); err != nil {
 				return err
 			}
-			if slices.Contains(task.LinkedNoteIDs, ref.ID) {
-				// Already linked: return the current Ticket unchanged rather
-				// than duplicating the reference or erroring.
-				updated = *task
-				return nil
+			if runID != "" && task.CurrentRunID != runID {
+				return ErrTicketVersionConflict
 			}
-			task.LinkedNoteIDs = NormalizeLinkedNoteIDs(append(task.LinkedNoteIDs, ref.ID))
-			linked = true
-			touchTicket(task)
+			linked = !slices.Contains(task.LinkedNoteIDs, ref.ID)
+			if linked {
+				task.LinkedNoteIDs = NormalizeLinkedNoteIDs(append(task.LinkedNoteIDs, ref.ID))
+			}
+			if runID != "" {
+				var ids []string
+				if task.RunNotes != nil && task.RunNotes.RunID == runID {
+					ids = task.RunNotes.NoteIDs
+				}
+				task.RunNotes = &RunNoteWrites{RunID: runID, NoteIDs: NormalizeLinkedNoteIDs(append(ids, ref.ID))}
+			}
+			if linked || runID != "" {
+				touchTicket(task)
+			}
 			updated = *task
 			return nil
 		})
