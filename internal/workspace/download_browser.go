@@ -379,17 +379,29 @@ func (s *downloadHelpService) acceptChromeReport(g chromeGrant, heard browserHea
 	return true
 }
 
-// reported takes in one file Chrome finished. A file announced, left in
+// reported takes in one file Chrome finished. A file offered before, left in
 // Downloads or already waiting is never taken twice; one already decided in
 // the Inbox, or that the Inbox would not ask about, is dropped when its turn
 // comes. Callers hold mu.
 func (s *downloadHelpService) reported(t *downloadTrigger, file DirectoryEntry) {
 	id := file.downloadID
-	if _, waiting := t.tracker.pending[id]; waiting || t.tracker.known[id] || s.left[id] {
+	if _, waiting := t.tracker.pending[id]; waiting || t.tracker.known[id] || s.left[id] || s.offered[id] {
 		return
 	}
 	t.tracker.pending[id] = arrivedFile{DirectoryEntry: file, since: s.now()}
 	s.decide(t)
+}
+
+// rememberOffered keeps the files a browser trigger offered beyond its end,
+// for as long as Ori runs: identities only, never a name or a path, and no
+// more than the files left in Downloads are. Callers hold mu.
+func (s *downloadHelpService) rememberOffered(t *downloadTrigger) {
+	if s.offered == nil || len(s.offered) >= maxLeftDownloads {
+		s.offered = map[string]bool{}
+	}
+	for _, file := range t.tracker.open {
+		s.offered[file.downloadID] = true
+	}
 }
 
 // reportedName is the name of a file directly inside folder, and only when

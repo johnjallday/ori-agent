@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,6 +81,15 @@ func (talk *chromeTalk) answer() string {
 
 func (talk *chromeTalk) send(message string) {
 	_ = talk.c.WriteMessage(websocket.TextMessage, []byte(message))
+}
+
+// shut says Ori closed the socket within two seconds: not the client giving
+// up at its own deadline, and well before Ori's own limit on an exchange.
+func (talk *chromeTalk) shut() bool {
+	_ = talk.c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err := talk.c.ReadMessage()
+	var timeout net.Error
+	return err != nil && (!errors.As(err, &timeout) || !timeout.Timeout())
 }
 
 // closed waits for Ori to end the exchange, which it does after deciding.
@@ -458,7 +469,7 @@ func TestDownloadsChromeDisconnectEndsTheKeyMidExchange(t *testing.T) {
 	if status := f.browser(t, f.h.DisconnectDownloadsBrowser); status.Connected || status.Pairing {
 		t.Fatalf("after Disconnect: %+v", status)
 	}
-	if _, _, err := talk.c.ReadMessage(); err == nil {
+	if !talk.shut() {
 		t.Fatal("Disconnect left the exchange open")
 	}
 	// Had its location arrived anyway, Ori would refuse it.

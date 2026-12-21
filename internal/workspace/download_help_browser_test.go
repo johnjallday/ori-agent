@@ -175,6 +175,15 @@ func TestBrowserHelpOffersOnlyWhatChromeFinished(t *testing.T) {
 	report("Receipt 7.pdf")
 	f.quiet(t, "a dismissed file reported again")
 
+	// A file offered once is not offered again under a later trigger.
+	f.add(t, "Offered.pdf")
+	report("Offered.pdf")
+	f.notice(t, 1)
+	f.choose(t, HelpOnRequest)
+	f.choose(t, HelpOnBrowser)
+	report("Offered.pdf")
+	f.quiet(t, "a file offered under an earlier trigger")
+
 	if f.lists.Load() != lists {
 		t.Fatal("browser help listed Downloads by itself")
 	}
@@ -214,7 +223,7 @@ func TestBrowserHelpEndsWithItsTrigger(t *testing.T) {
 	if status := f.choose(t, HelpOnRequest); status.Notice != nil {
 		t.Fatal("the notice outlived its trigger")
 	}
-	if _, _, err := talk.c.ReadMessage(); err == nil {
+	if !talk.shut() {
 		t.Fatal("a change of mode left the exchange open")
 	}
 	f.choose(t, HelpOnBrowser)

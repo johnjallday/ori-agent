@@ -164,6 +164,11 @@ export function chooseWhenToHelp(
     form.onsubmit = async event => {
       event.preventDefault();
       const chosen = form.elements.help.value;
+      // The paused choice left as it was: nothing to save, and no refusal.
+      if (chosen === BROWSER && browser.input.disabled)
+        return void back(
+          'Still “When the browser finishes”. It resumes once Chrome is connected again.'
+        );
       busy(true);
       status.textContent = 'Saving…';
       try {

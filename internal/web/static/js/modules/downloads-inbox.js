@@ -137,6 +137,9 @@ export function openInbox({
   let lead;
   let staffed = null; // redraws what the open view says or offers about the lead
   let guard = null; // the open view's say before it is left
+  // The Inbox's word on paused browser help; it stops with the room.
+  let pausedWatch = null;
+  dialog.addEventListener('close', () => pausedWatch?.(), { once: true });
   const typed = new Map(); // requests still in their cards, by path
   const done = new Map(); // what the last of them became
   const place = anchored ? 'Downloads workspace' : 'Linked Downloads';
@@ -348,9 +351,10 @@ export function openInbox({
     const paused = node('p', '', 'dm-paused');
     paused.hidden = true;
     panel.append(paused);
-    let unheard = null;
-    unheard = downloadsHelp.subscribe(next => {
-      if (!current()) return void unheard?.();
+    // One listener for the Inbox on screen, never one per visit.
+    pausedWatch?.();
+    pausedWatch = downloadsHelp.subscribe(next => {
+      if (!current()) return;
       paused.textContent = pausedWords(next, 'mailroom');
       paused.hidden = !paused.textContent;
     });

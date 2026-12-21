@@ -101,6 +101,9 @@ type downloadHelpService struct {
 	checked time.Time // the last return
 	// chrome is the pairing with Downloads for Ori (download_browser.go).
 	chrome chromeConnection
+	// offered are the identities of files browser help has offered while Ori
+	// runs, so a report of one again under a later trigger brings up nothing.
+	offered map[string]bool
 
 	changed      atomic.Bool
 	wake         chan struct{}
@@ -605,6 +608,9 @@ func (s *downloadHelpService) decide(t *downloadTrigger) {
 				return !handled[file.downloadID] && !s.left[file.downloadID] && s.h.asksAboutDownload(t.links[0], t.rootID, file)
 			})
 		})
+		if t.mode == HelpOnBrowser {
+			s.rememberOffered(t)
+		}
 	}
 	if t.settling != nil {
 		t.settling.Stop()

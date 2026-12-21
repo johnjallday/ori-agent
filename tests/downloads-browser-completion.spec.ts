@@ -207,7 +207,10 @@ test('an anchored Downloads offers help only for what Chrome finished', async ({
       await room.locator('.dm-modes').evaluate(el => el.scrollIntoView({ block: 'start' }));
       await page.mouse.move(0, 0);
       await shot('5-paused-choice');
-      await room.getByRole('button', { name: '← Back' }).first().click();
+      // Saving the paused choice as it is changes nothing and refuses nothing.
+      await room.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(room).toContainText('Still “When the browser finishes”.');
+      await expect(room).not.toContainText('Connect Chrome to Downloads first');
       await expect(room.locator('.dm-paused')).toContainText(PAUSED_INBOX, live);
       await shot('6-paused-inbox');
       const paused = await help();
