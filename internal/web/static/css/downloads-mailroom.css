@@ -1144,6 +1144,171 @@
   border-radius: 13px;
   background: var(--wash);
 }
+/* A suggestion the person chose to keep: the receipt's offer, a card's saved
+   step and the list under When to help share the bookmark. */
+.dm-again,
+.dm-room .dm-saved-step {
+  --dm-kept: color-mix(in srgb, var(--accent) 14%, var(--paper));
+  position: relative;
+  padding: 14px 16px 14px 46px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  border-radius: 13px;
+  background: var(--dm-kept);
+}
+.dm-again::before,
+.dm-saved-step::before {
+  content: "";
+  position: absolute;
+  top: 17px;
+  left: 18px;
+  width: 13px;
+  height: 17px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+}
+.dm-again {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.dm-panel .dm-again h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.dm-panel .dm-again h3:focus {
+  outline: none;
+}
+.dm-again p {
+  margin: 2px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.dm-again-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.dm-room .dm-again-keep {
+  border-color: var(--line);
+  background: var(--paper);
+}
+.dm-again-status:empty {
+  display: none;
+}
+.dm-saved-steps {
+  display: grid;
+  gap: 8px;
+}
+.dm-saved-steps:empty {
+  display: none;
+}
+.dm-room .dm-saved-step {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding-right: 40px;
+  text-align: left;
+}
+.dm-room .dm-saved-step:not(:disabled):hover {
+  border-color: var(--accent);
+  background: var(--dm-kept);
+}
+.dm-saved-step::after {
+  content: "›" / "";
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  translate: 0 -50%;
+  font-size: 22px;
+  line-height: 1;
+}
+.dm-saved-step strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.dm-saved-step span {
+  color: var(--faint);
+  font-size: 13px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+/* When to help: this workspace's switch and its saved suggestions. */
+.dm-kept {
+  display: grid;
+  gap: 8px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.dm-panel .dm-kept h3 {
+  margin: 0;
+}
+.dm-kept-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+.dm-panel .dm-kept-switch input {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.dm-kept-list {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.dm-kept-list li {
+  --dm-kept: color-mix(in srgb, var(--accent) 14%, var(--paper));
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 14px 12px 46px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  border-radius: 13px;
+  background: var(--dm-kept);
+}
+.dm-kept-list li::before {
+  content: "";
+  position: absolute;
+  top: 15px;
+  left: 18px;
+  width: 13px;
+  height: 17px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+}
+.dm-kept-list li > div {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 2px;
+  min-width: 0;
+}
+.dm-kept-list strong {
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.dm-kept-list span {
+  color: var(--faint);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dm-room .dm-kept-list button {
+  border-color: var(--line);
+  background: var(--paper);
+}
 .dm-partial {
   padding-left: 12px;
   border-left: 3px solid #ce9142;

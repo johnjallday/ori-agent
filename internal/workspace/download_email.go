@@ -163,6 +163,9 @@ type downloadEmailResult struct {
 	// Where a refusal by Gmail is fixed, when it can be.
 	Fix  string `json:"fix,omitempty"`
 	Href string `json:"href,omitempty"`
+	// Suggestion comes only with the direct answer to a Send that sent
+	// (download_suggestions.go).
+	Suggestion *sentSuggestion `json:"suggestion,omitempty"`
 }
 
 // emailResult is an outcome as the page shows it. Gmail's refusals for the
@@ -377,7 +380,11 @@ func (h *HTTPHandler) DownloadEmailSend(w http.ResponseWriter, r *http.Request) 
 		writeEmailRefusal(w, err)
 	default:
 		// Sent, not sent or not known: each is an answer, not a failure.
-		writeJSON(w, http.StatusOK, emailResult(outcome))
+		result := emailResult(outcome)
+		if err == nil && outcome.State == "sent" {
+			result.Suggestion = h.offerAfterSend(ref, req)
+		}
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

@@ -21,8 +21,13 @@ func (b *ServerBuilder) downloadLead(workspaceID, name string) *workspace.Downlo
 			return &lead
 		}
 	}
-	if saved, _, ok := store.ResolveAgent(b.st, name); ok {
+	if saved, resolved, ok := store.ResolveAgent(b.st, name); ok {
 		lead := portraitOf(saved, workspaceID, name, false)
+		// Its folder says which agent of that name it is, for the suggestions
+		// saved for it. An agent with no folder of its own has none.
+		if folders, ok := b.st.(interface{ AgentFolder(string) (string, bool) }); ok {
+			lead.Folder, _ = folders.AgentFolder(resolved)
+		}
 		return &lead
 	}
 	return nil

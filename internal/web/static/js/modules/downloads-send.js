@@ -5,6 +5,7 @@
 // that was reloaded or closed meanwhile can still learn how it ended.
 import { sinceThen } from './downloads-card.js';
 import { draftText, holdDraft, sender } from './downloads-draft.js';
+import { offerAgain } from './downloads-suggestions.js';
 
 const key = 'ori.downloads.emails';
 
@@ -249,9 +250,13 @@ export function emailSending({
         review: shown.review
       };
       let answer;
+      // Only Send's own answer may offer to remember the step: a send this
+      // page learns of later is told nothing about suggestions.
+      let direct = false;
       try {
         // Never cancelled: leaving the page must not decide how a send ends.
         answer = await request(path('send'), body);
+        direct = true;
       } catch (error) {
         if (error.code === 'email_used') answer = error.details;
         else if (error.status) {
@@ -262,6 +267,7 @@ export function emailSending({
         }
       }
       if (!answer || answer.state === 'sending') {
+        direct = false;
         progress.textContent = 'Still sending. Ori will say how it ended.';
         // As long as Ori may still be sending it, and a little more: no
         // other try is offered while the first can still go out.
@@ -270,7 +276,7 @@ export function emailSending({
       }
       if (!current()) return;
       if (answer) unfinished.drop(store, id);
-      if (answer?.state === 'sent') return receipt(row, shown);
+      if (answer?.state === 'sent') return receipt(row, shown, direct && answer.suggestion);
       ended(row, draft, edit, shown, answer);
     }
   }
@@ -292,7 +298,7 @@ export function emailSending({
     return last?.state === 'sending' ? null : last;
   }
 
-  function receipt(row, shown) {
+  function receipt(row, shown, suggestion) {
     const screen = view('Email receipt', () => done(), '← Back to file');
     atDesk(screen, 'Downloads');
     const { panel, status, footer } = screen;
@@ -309,6 +315,8 @@ export function emailSending({
         ['Attachment', shown.attachment?.name || 'None']
       ])
     );
+    const again = offerAgain({ node, button, base, request, suggestion });
+    if (again) panel.append(again);
     footer.className = 'dm-split';
     const tidy =
       organize &&

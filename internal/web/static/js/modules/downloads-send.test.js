@@ -320,6 +320,47 @@ test('a lost answer is learned from Ori, never by sending again', async () => {
   assert.equal(unfinished.read(gone.store).length, 1);
 });
 
+const suggestion = {
+  lead: 'Avery',
+  to: 'sarah@example.com',
+  for: 'PDF files whose names start with “northstar invoice”',
+  offer: { id: 'r1', token: 't' }
+};
+
+test('the receipt asks whether to offer the step again only after Send’s own answer', async () => {
+  const room = mailroom({
+    answers: { review: reviewed, send: { id: 'r1', state: 'sent', message: 'Sent.', suggestion } }
+  });
+  await room.review(draft());
+  room.button('Send').onclick();
+  await new Promise(go => setTimeout(go));
+  assert.equal(room.screen().title, 'Email receipt');
+  assert.match(room.text(), /Offer this again\?/);
+  assert.match(room.text(), /Avery will suggest drafting an email to sarah@example\.com/);
+  assert.equal(room.requests.filter(r => r.path.endsWith('/download-suggestions')).length, 0);
+
+  // A send learned of later, from what Ori recorded: no offer, whatever it says.
+  const later = mailroom({
+    answers: {
+      review: reviewed,
+      send: new Error('Failed to fetch'),
+      outcome: { id: 'r1', state: 'sent', suggestion }
+    }
+  });
+  await later.review(draft());
+  later.button('Send').onclick();
+  await new Promise(go => setTimeout(go, 10));
+  assert.equal(later.screen().title, 'Email receipt');
+  assert.doesNotMatch(later.text(), /Offer this again|Remember/);
+
+  // Nothing offered: the receipt is as it was.
+  const plain = mailroom({ answers: { review: reviewed, send: { id: 'r1', state: 'sent' } } });
+  await plain.review(draft());
+  plain.button('Send').onclick();
+  await new Promise(go => setTimeout(go));
+  assert.doesNotMatch(plain.text(), /Offer this again|Remember/);
+});
+
 test('no other try is offered while Ori may still be sending', async () => {
   let asked = 0;
   // A send of a file, slow to upload: still going after two and a half minutes.

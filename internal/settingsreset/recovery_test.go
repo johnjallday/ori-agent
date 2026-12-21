@@ -343,8 +343,10 @@ func TestStartFreshAppliesEveryEnumeratedOwnerAndPreservesProtectedBytes(t *test
 	// The choice for new downloads and the files left there are forgotten; the
 	// record that can put a moved file back is not.
 	owners.LinkedMoves = workspace.NewLinkedMoveStore(root)
+	// So are the suggestions saved for its agents, and the preview counts them.
 	mustPreview(t, f.WriteFile("data/linked_folder_moves.json", []byte(`{"version":1,"records":{"w/d":{"id":"kept-move","workspace_id":"w"}},`+
-		`"download_help":{"w/d":{"link_created":1,"mode":"manual","left":["1:2:3"]}}}`)))
+		`"download_help":{"w/d":{"link_created":1,"mode":"manual","left":["1:2:3"]}},`+
+		`"download_suggestions":{"w/d":{"link_created":1,"saved":[{"id":"s1","step":"email","agent":"Avery","who":"saved:1","to":"sarah@example.com","type":".pdf","words":["northstar","invoice"]}]}}}`)))
 	// A real installed inventory: one enabled managed plugin with every owned
 	// component, and one linked-source plugin whose bytes must survive. Start
 	// Fresh's plugin portion delegates to the same exact removal owner the
@@ -376,6 +378,15 @@ func TestStartFreshAppliesEveryEnumeratedOwnerAndPreservesProtectedBytes(t *test
 	mustPreview(t, err)
 	if len(preview.Blockers) != 0 {
 		t.Fatalf("Start Fresh blockers = %+v", preview.Blockers)
+	}
+	named := false
+	for _, category := range preview.Categories {
+		for _, fact := range category.Facts {
+			named = named || fact.Name == "saved Downloads suggestions" && fact.Count != nil && *fact.Count == 1
+		}
+	}
+	if !named {
+		t.Fatalf("the preview does not count the saved suggestion: %+v", preview.Categories)
 	}
 	lifecycle.drain = func(context.Context) error {
 		return errors.Join(owners.Workspaces.Close(), owners.Database.Close())
@@ -417,7 +428,9 @@ func TestStartFreshAppliesEveryEnumeratedOwnerAndPreservesProtectedBytes(t *test
 
 	moves, err := os.ReadFile(owners.LinkedMoves.PersistencePath())
 	mustPreview(t, err)
-	if strings.Contains(string(moves), "download_help") || strings.Contains(string(moves), "1:2:3") || !strings.Contains(string(moves), "kept-move") {
+	if strings.Contains(string(moves), "download_help") || strings.Contains(string(moves), "1:2:3") ||
+		strings.Contains(string(moves), "download_suggestions") || strings.Contains(string(moves), "sarah@example.com") ||
+		!strings.Contains(string(moves), "kept-move") {
 		t.Fatalf("help with downloads after Start Fresh: %s", moves)
 	}
 

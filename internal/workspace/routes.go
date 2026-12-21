@@ -124,6 +124,7 @@ func RegisterRoutes(mux *http.ServeMux, h *HTTPHandler) {
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/download-email/review", h.DownloadEmailReview)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/download-email/send", h.DownloadEmailSend)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/download-email/outcome", h.DownloadEmailOutcome)
+	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/download-suggestions", h.DownloadSuggestions)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/download-preview", h.PreviewDownload)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/download-move", h.MoveDownload)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/directories/{dirId}/download-ticket", h.DownloadTicketDestinations)

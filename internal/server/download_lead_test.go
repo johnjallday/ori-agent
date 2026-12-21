@@ -1,10 +1,45 @@
 package server
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/types"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
+
+// A saved agent's own folder tells it from a later agent of the same name, for
+// the suggestions saved for it. The page never hears of the folder.
+func TestDownloadLeadNamesASavedAgentsOwnFolder(t *testing.T) {
+	dataDir, root := t.TempDir(), t.TempDir()
+	defaults := types.Settings{Model: "gpt-4o-mini"}
+	system, err := store.NewFileStore(filepath.Join(dataDir, "agents.json"), defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents, err := store.NewCompositeStore(system, root, filepath.Join(dataDir, "agent_state"), defaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agents.CreateAgent("Scout", nil); err != nil {
+		t.Fatal(err)
+	}
+	b := &ServerBuilder{workspaceStore: workspace.NewInMemoryStore(), st: agents}
+	lead := b.downloadLead("any-workspace", "Scout")
+	if lead == nil || lead.WorkspaceCopy || lead.Folder != filepath.Join(root, "Agents", "Scout") {
+		t.Fatalf("saved agent = %+v", lead)
+	}
+	if info, err := os.Stat(lead.Folder); err != nil || !info.IsDir() {
+		t.Fatalf("not its folder: %v", err)
+	}
+	// A workspace's own copy has no folder in the agent store.
+	own, id := suggestionLead(t, "", "")
+	if copied := own.downloadLead(id, "Avery"); copied == nil || !copied.WorkspaceCopy || copied.Folder != "" {
+		t.Fatalf("workspace copy = %+v", copied)
+	}
+}
 
 // The Mailroom used to learn the lead's face only from the chat check, which
 // fails without a model. Who leads the workspace does not depend on one.
