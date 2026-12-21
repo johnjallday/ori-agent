@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/assistantcontext"
@@ -14,15 +15,27 @@ import (
 // ProjectCard is the public review. No transcript, model arguments, or creation
 // request travels back from the browser as authority to create a workspace.
 type ProjectCard struct {
-	ID             string `json:"id"`
-	Revision       string `json:"revision"`
-	ConversationID string `json:"conversation_id"`
-	MessageID      string `json:"message_id"`
-	Name           string `json:"name"`
-	Manager        string `json:"manager"`
-	Provider       string `json:"provider"`
-	Model          string `json:"model"`
-	Brief          string `json:"brief"`
+	ID             string         `json:"id"`
+	Revision       string         `json:"revision"`
+	ConversationID string         `json:"conversation_id"`
+	MessageID      string         `json:"message_id"`
+	Name           string         `json:"name"`
+	Manager        string         `json:"manager"`
+	Provider       string         `json:"provider"`
+	Model          string         `json:"model"`
+	Brief          string         `json:"brief"`
+	Result         *ProjectResult `json:"result,omitempty"`
+}
+
+// A non-nil result is an accepted operation, not necessarily a complete one.
+// Each fact is independently observed, including on conversation reload.
+type ProjectResult struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	Route       string `json:"route,omitempty"`
+	Manager     bool   `json:"manager"`
+	Goal        bool   `json:"goal"`
+	Note        bool   `json:"note"`
+	RetryNote   bool   `json:"retry_note,omitempty"`
 }
 
 type ProjectOffer struct {
@@ -32,6 +45,7 @@ type ProjectOffer struct {
 	Sources      []string // ordered canonical user message IDs, never model-selected text
 	Question     bool
 	OperationID  string `json:"-"`
+	NoteSaved    bool   `json:"-"`
 }
 
 type ProjectOffers struct{ DB *database.DB }
@@ -47,7 +61,7 @@ func (s ProjectOffers) List(ctx context.Context, owner assistantcontext.SaveOwne
 		if err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT proposal,COALESCE(operation_id,'') FROM assistant_project_offers
+		rows, err := tx.QueryContext(ctx, `SELECT proposal,COALESCE(operation_id,''),note_saved FROM assistant_project_offers
 			WHERE session_id=? AND owner=? AND state_version=? AND epoch=? AND
 			(operation_id IS NOT NULL OR message_id=(SELECT id FROM messages WHERE session_id=? ORDER BY rowid DESC LIMIT 1))
 			ORDER BY rowid DESC LIMIT 32`, id, owner.UserID, owner.StateVersion, chat.ContextEpoch, id)
@@ -58,7 +72,7 @@ func (s ProjectOffers) List(ctx context.Context, owner assistantcontext.SaveOwne
 		for rows.Next() {
 			var raw string
 			var offer ProjectOffer
-			if err := rows.Scan(&raw, &offer.OperationID); err != nil {
+			if err := rows.Scan(&raw, &offer.OperationID, &offer.NoteSaved); err != nil {
 				return err
 			}
 			if err := json.Unmarshal([]byte(raw), &offer); err != nil {
@@ -123,6 +137,37 @@ func (s ProjectOffers) Edit(ctx context.Context, owner assistantcontext.SaveOwne
 		_, err = tx.ExecContext(ctx, `UPDATE assistant_project_offers SET proposal=? WHERE id=?`, string(raw), offer.ID)
 		return err
 	})
+}
+
+// ProjectWords re-reads the unabridged, local user rows. The proposal holds
+// references, never a model summary or the conversation's display window.
+func (s ProjectOffers) ProjectWords(ctx context.Context, owner assistantcontext.SaveOwner, offer ProjectOffer) (string, error) {
+	var words []string
+	err := s.DB.InTransaction(ctx, func(tx *sql.Tx) error {
+		chat, err := readContextOwner(ctx, tx, offer.ConversationID, owner)
+		if err != nil {
+			return err
+		}
+		var revision string
+		err = tx.QueryRowContext(ctx, `SELECT json_extract(proposal,'$.revision') FROM assistant_project_offers
+			WHERE id=? AND session_id=? AND owner=? AND state_version=? AND epoch=? AND operation_id=?`,
+			offer.ID, chat.ID, owner.UserID, owner.StateVersion, chat.ContextEpoch, offer.OperationID).Scan(&revision)
+		if err != nil || revision != offer.Revision || len(offer.Sources) == 0 {
+			return ErrProjectChanged
+		}
+		for _, id := range offer.Sources {
+			var text string
+			if err := tx.QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND session_id=? AND role='user' AND continuity_source_sequence IS NULL`, id, chat.ID).Scan(&text); err != nil || text == "" {
+				return ErrProjectChanged
+			}
+			words = append(words, text)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(words, "\n\n"), nil
 }
 
 func CheckProjectReview(ctx context.Context, tx *sql.Tx, owner assistantcontext.SaveOwner, offer ProjectOffer) error {

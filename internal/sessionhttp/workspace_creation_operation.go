@@ -39,6 +39,7 @@ type workspaceCreationOperation struct {
 	ResponseStatus   int                  `json:"-"`
 	Response         string               `json:"-"`
 	manager          *folderManagerReview // server-derived under the placement source lease, never decoded from a request
+	project          *projectAcceptance   // chat review; no separate confirmable form operation
 	claimed          bool
 	deferFirstGoal   bool
 	documentsWitness string // host observation at confirmation, never taken from request JSON
@@ -412,7 +413,9 @@ func (h *Handler) acceptWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 		return nil
 	}
 	var err error
-	if req.BuildReviewVersion != 0 {
+	if op.project != nil {
+		err = h.claimProject(r.Context(), op)
+	} else if req.BuildReviewVersion != 0 {
 		err = h.acceptCreationBuild(r.Context(), op, req, claim)
 	} else {
 		err = claim()
@@ -424,6 +427,9 @@ func (h *Handler) acceptWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 	ws.ID, ws.OwnerUserID = op.WorkspaceID, op.Owner
 	if ws.SharedData == nil {
 		ws.SharedData = make(map[string]any)
+	}
+	if op.project != nil {
+		ws.SharedData[projectNoteKey] = op.project.offer.ID
 	}
 	ws.SharedData[creationOperationIDKey] = op.ID
 	ws.SharedData[creationOperationDigestKey] = op.Digest

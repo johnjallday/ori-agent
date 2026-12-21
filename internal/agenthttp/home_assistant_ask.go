@@ -287,7 +287,7 @@ type HomeAssistantAskHandler struct {
 	// no hire.
 	HireProposals personalassistant.HireProposalStore
 	Projects      session.ProjectOffers
-	ReviewProject func(context.Context, *session.ProjectOffer) error
+	ProjectSetup  ProjectSetup
 	ProposalHires personalassistant.HireRecordStore
 	// Operations records what the assistant asked Ori to do in the app and what
 	// the watching tab observed. Nil registers no operation tool and loads no

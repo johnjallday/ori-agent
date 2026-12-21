@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/johnjallday/ori-agent/internal/llm"
+	"github.com/johnjallday/ori-agent/internal/session"
 )
 
 const projectPrompt = "Help me plan Duck Dinner. I'd like to serve duck breast with cherry sauce, roast potatoes, glazed carrots, braised cabbage, a green salad, homemade rolls and a pear tart. I need recipes and a shopping list that covers all seven dishes. I haven't settled the date, how many people are coming or whether anyone has dietary restrictions."
@@ -22,6 +23,111 @@ func projectAction(t *testing.T, f *workspaceReaderFixture, card map[string]any,
 		input[k] = v
 	}
 	return f.call(t, http.MethodPost, "/api/personal-assistant/projects/"+card["id"].(string)+"/"+action, input)
+}
+
+func TestAssistantProjectSetup(t *testing.T) {
+	for _, mode := range []string{"configured", "no model", "clarification"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newWorkspaceReaderFixture(t)
+			before := len(f.builder.workspaceFileStore.CachedWorkspaces())
+			id, words := "", projectPrompt
+			f.provider.script = []llm.ChatResponse{projectCall(false)}
+			if mode == "no model" {
+				if err := f.builder.configManager.SetSystemModel("", ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "clarification" {
+				f.provider.script = []llm.ChatResponse{{Content: "Five minutes."}, readerCall("assistant_propose_project", map[string]any{"question": "What's the aim?"}), projectCall(true)}
+				id = f.ask(t, "", "How long should I rest the duck?")["conversation"].(map[string]any)["id"].(string)
+				f.ask(t, id, "Help me plan a dinner project.")
+				words = "Help me plan a dinner project.\n\n" + projectPrompt
+			}
+			reply := f.ask(t, id, projectPrompt)
+			card, ok := reply["project"].(map[string]any)
+			if !ok {
+				t.Fatal(reply)
+			}
+			const goal = "Plan dinner for seven with a seasonal menu."
+			status, edited := projectAction(t, f, card, "change", map[string]any{"name": "Duck Dinner", "brief": goal})
+			if status != 200 {
+				t.Fatal(status, edited)
+			}
+			if status, _ := projectAction(t, f, card, "setup", nil); status != 409 {
+				t.Fatalf("old revision accepted: %d", status)
+			}
+			if status, _ := projectAction(t, f, edited, "setup", map[string]any{"model": "unreviewed"}); status != 409 {
+				t.Fatalf("accepted substituted choice: %d", status)
+			}
+			for range 2 {
+				status, saved := projectAction(t, f, edited, "setup", nil)
+				result, ok := saved["result"].(map[string]any)
+				if status != 200 || !ok || result["manager"] != true || result["goal"] != true || result["note"] != true {
+					t.Fatal(status, saved)
+				}
+				wid := result["workspace_id"].(string)
+				ws, err := f.builder.workspaceStore.Get(wid)
+				if err != nil || ws.Mission != goal || ws.GoalFirstRunPending || ws.EntryAgentName() != "Duck Dinner Manager" || len(ws.GetAgentInstances()) != 1 || len(ws.Tasks) != 0 {
+					t.Fatalf("workspace goal, lead or idle state wrong: %v", err)
+				}
+				notes, err := f.builder.sessionStore.ListNotesByWorkspace(t.Context(), wid)
+				if err != nil || len(notes) != 1 || notes[0].ID != ws.SharedData["assistant_project_note_id"] {
+					t.Fatal(err, notes)
+				}
+				note, err := f.builder.sessionStore.GetNote(t.Context(), notes[0].ID)
+				if err != nil || note.Content != words {
+					t.Fatal("source words", err, note)
+				}
+			}
+			if len(f.builder.workspaceFileStore.CachedWorkspaces()) != before+1 {
+				t.Fatal("duplicate workspace")
+			}
+			cards := reloadedConversation(t, f.draftServerFixture, edited["conversation_id"].(string))["projects"].([]any)
+			if len(cards) != 1 || cards[0].(map[string]any)["result"].(map[string]any)["note"] != true {
+				t.Fatal(cards)
+			}
+		})
+	}
+}
+
+func TestAssistantProjectRefusesStaleSetup(t *testing.T) {
+	for _, mode := range []string{"source changed", "model changed", "another message", "another chat", "manager taken", "owner changed"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newWorkspaceReaderFixture(t)
+			f.provider.script = []llm.ChatResponse{projectCall(false)}
+			reply := f.ask(t, "", projectPrompt)
+			card := reply["project"].(map[string]any)
+			id := card["conversation_id"].(string)
+			before := len(f.builder.workspaceFileStore.CachedWorkspaces())
+			switch mode {
+			case "source changed":
+				if _, err := f.builder.sessionStore.DB().ExecContext(t.Context(), `UPDATE messages SET content='Changed' WHERE session_id=? AND role='user'`, id); err != nil {
+					t.Fatal(err)
+				}
+			case "manager taken":
+				if err := f.builder.st.CreateAgent("Duck Dinner Manager", nil); err != nil {
+					t.Fatal(err)
+				}
+			case "owner changed":
+				if _, err := f.builder.sessionStore.DB().ExecContext(t.Context(), `UPDATE personal_assistant_state SET state_version=state_version+1`); err != nil {
+					t.Fatal(err)
+				}
+			case "model changed":
+				if err := f.builder.configManager.SetSystemModel("", ""); err != nil {
+					t.Fatal(err)
+				}
+			case "another message":
+				if err := f.builder.sessionStore.AddMessage(t.Context(), id, &session.Message{Role: session.RoleUser, Content: "Wait"}); err != nil {
+					t.Fatal(err)
+				}
+			case "another chat":
+				card["conversation_id"] = f.ask(t, "", "Hello")["conversation"].(map[string]any)["id"]
+			}
+			if status, body := projectAction(t, f, card, "setup", nil); status != 409 || len(f.builder.workspaceFileStore.CachedWorkspaces()) != before {
+				t.Fatal(status, body)
+			}
+		})
+	}
 }
 
 func TestAssistantProjectReview(t *testing.T) {

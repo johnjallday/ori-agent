@@ -48,12 +48,22 @@ export function renderProject(row, initial, currentId) {
     card.replaceChildren(element('small', 'New workspace'), title, details);
     if (!review.model)
       card.append(element('p', 'The manager can’t work until you choose a model.'));
-    card.append(
-      element('p', 'Your project description will be saved as a note. No work will start.')
-    );
     actions.replaceChildren();
-    button('Set it up', true, () => post('setup')).disabled = true;
-    button('Change…', false, edit);
+    if (review.result) {
+      card.dataset.result = '';
+      const { workspace_id, manager, goal, note, retry_note } = review.result;
+      status.textContent =
+        workspace_id && manager && goal && note
+          ? 'Workspace set up. No work started.'
+          : 'Setup is not fully verified. Reopen this conversation to check the result.';
+      if (retry_note) button('Retry note', true, () => post('setup'));
+    } else {
+      card.append(
+        element('p', 'Your project description will be saved as a note. No work will start.')
+      );
+      button('Set it up', true, () => post('setup'));
+      button('Change…', false, edit);
+    }
     card.append(actions, status);
   }
 

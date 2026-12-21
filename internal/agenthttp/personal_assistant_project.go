@@ -9,11 +9,18 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/johnjallday/ori-agent/internal/assistantcontext"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/session"
 )
+
+type ProjectSetup interface {
+	ReviewProject(context.Context, *session.ProjectOffer) error
+	SetupProject(*http.Request, assistantcontext.SaveOwner, session.ProjectOffer) (*session.ProjectResult, error)
+	ReadProject(context.Context, assistantcontext.SaveOwner, session.ProjectOffer) *session.ProjectResult
+}
 
 const projectTool = "assistant_propose_project"
 
@@ -48,7 +55,7 @@ type projectTurn struct {
 }
 
 func (h *HomeAssistantAskHandler) projectTurn(ctx context.Context, p *hireProposalTurn, prompt string) *projectTurn {
-	if h.Projects.DB == nil || h.ReviewProject == nil || isHireRequestHint(prompt) || simpleHQGreeting(prompt) {
+	if h.Projects.DB == nil || h.ProjectSetup == nil || isHireRequestHint(prompt) || simpleHQGreeting(prompt) {
 		return nil
 	}
 	text := strings.ToLower(strings.TrimSpace(prompt))
@@ -126,7 +133,7 @@ func (p *hireProposalTurn) reviewProject(ctx context.Context, args projectArgs) 
 	if !projectText(offer.Name, offer.Brief) {
 		return "", errHireProposalInvalid
 	}
-	if err := p.handler.ReviewProject(ctx, offer); err != nil {
+	if err := p.handler.ProjectSetup.ReviewProject(ctx, offer); err != nil {
 		t.offer = &session.ProjectOffer{Question: true}
 		return "I couldn’t verify a new manager and workspace under that name. What other name would you like to use?", nil
 	}
@@ -193,7 +200,7 @@ func (p *hireProposalTurn) saveProject(ctx context.Context, reply *HomeAssistant
 }
 
 func (h *HomeAssistantAskHandler) projectHistory(ctx context.Context, id string) []session.ProjectCard {
-	if h.Projects.DB == nil {
+	if h.Projects.DB == nil || h.ProjectSetup == nil {
 		return nil
 	}
 	owner, err := h.canonicalConversationOwner(ctx)
@@ -206,9 +213,13 @@ func (h *HomeAssistantAskHandler) projectHistory(ctx context.Context, id string)
 	}
 	var cards []session.ProjectCard
 	for _, offer := range offers {
-		if !offer.Question {
-			cards = append(cards, offer.ProjectCard)
+		if offer.Question {
+			continue
 		}
+		if offer.OperationID != "" {
+			offer.Result = h.ProjectSetup.ReadProject(ctx, owner, offer)
+		}
+		cards = append(cards, offer.ProjectCard)
 	}
 	return cards
 }
@@ -217,30 +228,65 @@ func projectConflict(w http.ResponseWriter) {
 	writeConversationError(w, http.StatusConflict, "project_changed", "This review changed or the name is taken. Reopen the conversation and review the project again.")
 }
 
+type projectRef struct {
+	ConversationID string `json:"conversation_id"`
+	Revision       string `json:"revision"`
+}
+
+func (h *HomeAssistantAskHandler) savedProject(r *http.Request, ref projectRef) (assistantcontext.SaveOwner, session.ProjectOffer, bool) {
+	owner, err := h.canonicalConversationOwner(r.Context())
+	if err == nil && h.Projects.DB != nil && h.ProjectSetup != nil && ref.ConversationID != "" && ref.Revision != "" {
+		offers, err := h.Projects.List(r.Context(), owner, ref.ConversationID)
+		if err == nil {
+			for _, offer := range offers {
+				if !offer.Question && offer.ID == r.PathValue("id") && offer.Revision == ref.Revision && offer.ConversationID == ref.ConversationID {
+					return owner, offer, true
+				}
+			}
+		}
+	}
+	return owner, session.ProjectOffer{}, false
+}
+
+func (h *HomeAssistantAskHandler) SetupProject(w http.ResponseWriter, r *http.Request) {
+	var ref projectRef
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	d.DisallowUnknownFields()
+	if d.Decode(&ref) != nil || d.Decode(new(any)) != io.EOF {
+		projectConflict(w)
+		return
+	}
+	owner, offer, ok := h.savedProject(r, ref)
+	if !ok {
+		projectConflict(w)
+		return
+	}
+	result, err := h.ProjectSetup.SetupProject(r, owner, offer)
+	if err != nil {
+		projectConflict(w)
+		return
+	}
+	offer.Result = result
+	orihttp.WriteJSON(w, offer.ProjectCard)
+}
+
 func (h *HomeAssistantAskHandler) EditProject(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		ConversationID string `json:"conversation_id"`
-		Revision       string `json:"revision"`
-		Name           string `json:"name"`
-		Brief          string `json:"brief"`
+		projectRef
+		Name  string `json:"name"`
+		Brief string `json:"brief"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &input) {
 		return
 	}
-	owner, err := h.canonicalConversationOwner(r.Context())
-	if err != nil || h.Projects.DB == nil || h.ReviewProject == nil {
+	owner, offer, ok := h.savedProject(r, input.projectRef)
+	if !ok || offer.OperationID != "" {
 		projectConflict(w)
 		return
 	}
-	offers, err := h.Projects.List(r.Context(), owner, input.ConversationID)
-	if err != nil || len(offers) == 0 {
-		projectConflict(w)
-		return
-	}
-	offer := offers[0]
 	offer.Name = strings.Join(strings.Fields(input.Name), " ")
 	offer.Brief = strings.Join(strings.Fields(input.Brief), " ")
-	if offer.ID != r.PathValue("id") || offer.Revision != input.Revision || offer.OperationID != "" || offer.Question || !projectText(offer.Name, offer.Brief) || h.ReviewProject(r.Context(), &offer) != nil || h.Projects.Edit(r.Context(), owner, &offer) != nil {
+	if !projectText(offer.Name, offer.Brief) || h.ProjectSetup.ReviewProject(r.Context(), &offer) != nil || h.Projects.Edit(r.Context(), owner, &offer) != nil {
 		projectConflict(w)
 		return
 	}
