@@ -179,6 +179,18 @@ type linkedMovesDocument struct {
 	// Learned is what Suggest folders learned in each link (folder_learning.go):
 	// a separate list beside the batches, with the same key and lifetime.
 	Learned map[string]learnedFolder `json:"learned,omitempty"`
+	// Help is when Ori offers help with new downloads and which arrivals the
+	// person left there (download_help_store.go). It needs no move record, so
+	// dropLink, which a first move also runs, leaves it alone.
+	Help map[string]downloadHelp `json:"download_help,omitempty"`
+	// Suggestions are the steps the person chose to have offered again in
+	// this link (download_suggestions.go). Like Help they need no move record
+	// and dropLink leaves them alone; unlinking forgets them.
+	Suggestions map[string]downloadSuggestions `json:"download_suggestions,omitempty"`
+	// Chrome is the one Chrome paired with this person's Downloads
+	// (download_browser.go). It belongs to the folder, not to a link, so no
+	// unlink or dropLink touches it; Disconnect and a reset forget it.
+	Chrome *chromePairing `json:"downloads_chrome,omitempty"`
 }
 
 // dropLink forgets everything kept beside a link's record.
@@ -397,10 +409,15 @@ func (s *LinkedMoveStore) Forget(workspaceID, linkID string) error {
 		return err
 	}
 	key := linkedMoveKey(workspaceID, linkID)
-	if _, ok := doc.Records[key]; !ok {
+	_, moved := doc.Records[key]
+	_, helped := doc.Help[key]
+	_, suggested := doc.Suggestions[key]
+	if !moved && !helped && !suggested {
 		return nil
 	}
 	delete(doc.Records, key)
+	delete(doc.Help, key)
+	delete(doc.Suggestions, key)
 	doc.dropLink(key)
 	return s.save(doc)
 }

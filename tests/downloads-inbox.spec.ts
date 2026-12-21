@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { demoHome, json, requireMailroomDemo } from './helpers/downloads-mailroom';
+import { demoHome, json, requireMailroomDemo, textPDF } from './helpers/downloads-mailroom';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 requireMailroomDemo();
@@ -30,31 +30,8 @@ const filenames = [
   'Song.mp3'
 ];
 
-// Real text-bearing PDFs. Keep the text ASCII so string offsets are byte offsets.
 function proofPDF(date: string) {
   return textPDF([`Delivery date: ${date}. Reference: Willow.`]);
-}
-function textPDF(lines: string[]) {
-  let pdf = '%PDF-1.4\n';
-  const offsets = ['0000000000 65535 f '];
-  const kids = lines.map((_, i) => `${4 + 2 * i} 0 R`).join(' ');
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    `<< /Type /Pages /Kids [${kids}] /Count ${lines.length} >>`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
-  ];
-  for (const line of lines) {
-    const stream = `BT /F 12 Tf 72 720 Td (${line}) Tj ET`;
-    objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
-      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
-    );
-  }
-  for (const [i, body] of objects.entries()) {
-    offsets.push(`${String(pdf.length).padStart(10, '0')} 00000 n `);
-    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
-  }
-  return `${pdf}xref\n0 ${offsets.length}\n${offsets.join('\n')}\ntrailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
 }
 
 async function desk(page: Page, model = '', lead = model ? 'Inbox lead' : '') {
@@ -107,7 +84,12 @@ test('select, filter and preview a snapshot without sorting on disk', async ({ p
   const { src, unchanged, station, room, capture, select } = await desk(page);
   const requests: string[] = [];
   page.on('request', r => {
-    if (r.method() === 'POST' && /directories\//.test(r.url()))
+    // What was learned is read with every listing. It sends and sorts nothing.
+    if (
+      r.method() === 'POST' &&
+      /directories\//.test(r.url()) &&
+      r.postDataJSON()?.action !== 'learned'
+    )
       requests.push(r.url().split('/').pop()!);
   });
   await station.press('Enter');
@@ -168,8 +150,24 @@ test('local PDF previews navigate the filtered list and reject stale files', asy
   await expect(button('Next')).toBeDisabled();
   await capture('pdf-next');
   writeFileSync(first, proofPDF('June 9'));
+  // A card lists Downloads again as it opens, so it shows the file as it is now.
+  await page.keyboard.press('ArrowLeft');
+  await expect(room).toContainText('This file changed. This is the current version.');
+  await expect(room.locator('.dm-preview')).toContainText('June 9');
+  await page.keyboard.press('ArrowRight');
+  await expect(room.locator('.dm-preview')).toContainText('June 7');
+  // Replaced between that listing and the read, it is refused.
+  await page.route(
+    '**/preview',
+    async route => {
+      writeFileSync(first, proofPDF('June 11'));
+      await route.continue();
+    },
+    { times: 1 }
+  );
   await page.keyboard.press('ArrowLeft');
   await expect(room.locator('.dm-preview')).toContainText('changed');
+  await expect(room.locator('.dm-preview')).not.toContainText('June 11');
   await capture('stale-preview');
   await page.keyboard.press('Escape');
   await expect(file).toBeFocused();
@@ -193,7 +191,9 @@ test('similar names offer local comparison without sending or changing selection
   const calls: string[] = [];
   page.on('request', r => {
     if (r.url().endsWith('/download-chat')) calls.push(r.postDataJSON().question || 'review');
-    if (r.url().endsWith('/download-batch')) calls.push(r.postDataJSON().action);
+    // What was learned is read with every listing. It sends nothing.
+    const { action } = r.url().endsWith('/download-batch') ? r.postDataJSON() : { action: '' };
+    if (action && action !== 'learned') calls.push(action);
   });
   await station.press('Enter');
   await select('Readme.md').check();
@@ -205,7 +205,8 @@ test('similar names offer local comparison without sending or changing selection
   await expect(room).toContainText('Different contents');
   expect(calls).toEqual(['compare']);
   await button('Explain differences').click();
-  await expect(room).toContainText('Review the files manually.');
+  // A blank workspace has its own manager, here without a model.
+  await expect(room).toContainText('Choose a model to enable Send.');
   await expect(room).not.toContainText('Readme.md');
   expect(calls).toEqual(['compare', 'review']);
   await page.keyboard.press('Escape');
@@ -945,6 +946,8 @@ test('live Inbox chat reads only approved PDFs, follows up, resets and refuses r
   await capture('opened-preview');
   await button('Next').click();
   await expect(room.locator('.dm-preview')).toContainText('June 7');
+  await page.keyboard.press('Escape');
+  await select(second).check();
   await button('Ask agent').click();
   await expect(room).toContainText('1 file · Up to 6');
   await expect(room).not.toContainText(first);

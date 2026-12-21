@@ -36,7 +36,7 @@ func (s *Service) EverydayModels(ctx context.Context) []HireModel {
 	return s.deps.Hiring.Models(ctx)
 }
 
-const EverydayRootKey = "everyday_folder_identity"
+const EverydayRootKey = workspace.EverydayRootKey
 
 // EverydayLook names the exact dormant connection and seat the owner may
 // opt into. This is deliberately separate from workspace creation.

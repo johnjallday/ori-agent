@@ -1,7 +1,8 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { readDownloads } from './downloads-answer.js';
 import { matchPlace, downloadRequest } from './downloads-inbox.js';
-import { openMailroom } from './downloads-mailroom.js';
+import { mailroomRead, openMailroom } from './downloads-mailroom.js';
+import { downloadsHelp } from './downloads-help.js';
 import {
   desktopDraft,
   desktopOverview,
@@ -99,16 +100,31 @@ export function incoming(answer, places) {
   };
 }
 
-async function mailroomSummary({ id, dir }, page, initial) {
+// Downloads nobody asked for yet: the button is the asking.
+const unasked = note => ({
+  first: true,
+  title: 'Incoming files',
+  action: 'Show incoming files',
+  note
+});
+
+async function mailroomSummary({ id, dir }, page, action) {
   // Ordinary anchors already have a Files-owned read. Quick setup never
   // subscribes to that poll: its first listing requires the button press.
   const answers = dir.downloads && page.linkedLooks?.downloads;
+  // Unless new files are watched, coming back from the Mailroom shows what it
+  // just read instead of listing Downloads again.
+  const back = action === 'return' && !downloadsHelp.lists();
+  // The page has not set up its own read yet. Do not list in its place before
+  // the choice is known to allow it: the page paints again when it has.
+  if (dir.downloads && !answers && action === 'initial' && !downloadsHelp.lists()) return undefined;
   const answer = answers
-    ? initial
+    ? action === 'initial' || back
       ? answers.get(dir.id)
       : await answers.refresh(dir.id)
-    : await readDownloads(id, dir.id);
+    : (back && mailroomRead(id)) || (await readDownloads(id, dir.id));
   if (answer === undefined) return undefined;
+  if (answer?.unread) return unasked('Ori lists Downloads only when you open it.');
   const places =
     answer?.count && !answer.readOnly
       ? await downloadRequest(
@@ -425,7 +441,7 @@ function mount(c, room) {
         return;
       }
       if (dir.downloads) room.answer = page.linkedLooks?.downloads?.get(dir.id);
-      const summary = await spec.read(room, page, action === 'initial');
+      const summary = await spec.read(room, page, action);
       if (!valid()) return;
       room.summary = summary;
     } catch {
@@ -445,15 +461,17 @@ function mount(c, room) {
       (target && !target.disabled ? target : opener('refresh'))?.focus({ preventScroll: true });
     }
   }
-  const refresh = () => {
+  const refresh = async () => {
     // Ordinary Downloads already refreshes on focus through linkedLooks.
-    if (
+    const wanted = () =>
       current() &&
       !dir.downloads &&
       !room.summary?.first &&
-      !document.querySelector('dialog[open]')
-    )
-      void update('refresh');
+      !document.querySelector('dialog[open]');
+    if (!wanted()) return;
+    // Another tab may have chosen since this one was last looked at.
+    if (kind === 'downloads' && (!(await downloadsHelp.mayList()) || !wanted())) return;
+    void update('refresh');
   };
   const channel =
     kind === 'documents' && typeof BroadcastChannel === 'function'
@@ -488,12 +506,9 @@ function mount(c, room) {
     void update(action);
   };
   if (kind === 'downloads' && !dir.downloads) {
-    room.summary = {
-      first: true,
-      title: 'Incoming files',
-      action: 'Show incoming files',
-      note: 'List filenames here without starting a first look or giving your manager access.'
-    };
+    room.summary = unasked(
+      'List filenames here without starting a first look or giving your manager access.'
+    );
   } else void update('initial');
   return room;
 }

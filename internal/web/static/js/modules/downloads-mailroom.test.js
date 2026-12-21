@@ -35,6 +35,75 @@ test('the station separates loading and unreadable from zero and partial', () =>
   assert.match(mailroomStation(null, true).value, /workspace/);
   assert.match(mailroomStation(null, false).value, /Linked/);
 });
+test('a page that woke up lists Downloads only once the choice is confirmed', async () => {
+  let reads = 0;
+  let confirmed = false;
+  const store = downloadsAnswers(
+    'w',
+    async () => {
+      reads++;
+      return new Response(JSON.stringify({ entries: [] }));
+    },
+    null,
+    () => true, // what the page still remembers
+    async () => confirmed
+  );
+  const settle = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+  store.directories([{ id: 'a', downloads: true }]);
+  store.refreshDirectories();
+  await settle();
+  assert.equal(reads, 0);
+  confirmed = true;
+  store.refreshDirectories();
+  await settle();
+  assert.equal(reads, 1);
+});
+test('a page lists Downloads by itself only while new files are watched', async () => {
+  let reads = 0;
+  let may;
+  const changes = [];
+  const store = downloadsAnswers(
+    'w',
+    async () => {
+      reads++;
+      return new Response(JSON.stringify({ entries: [{ name: 'A', path: 'A', asks: true }] }));
+    },
+    link => changes.push(link),
+    () => may
+  );
+  const settle = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+  store.directories([{ id: 'a', downloads: true }]);
+  store.refreshDirectories();
+  await settle();
+  assert.equal(reads, 0);
+  assert.equal(mailroomSign(store.get('a')), 'Checking…');
+  may = false;
+  store.modeChanged();
+  store.refreshDirectories();
+  store.sync([{ link: 'a', asks_where: true, state: 'reported' }]);
+  await settle();
+  assert.equal(reads, 0);
+  assert.deepEqual(changes, ['a']);
+  // No count nobody has read, and no tone that asks for attention.
+  assert.equal(mailroomSign(store.get('a')), 'Open to check');
+  assert.equal(mailroomStation(store.get('a'), true).tone, '');
+  // Opening Downloads reads it, and that count stays.
+  await store.refresh('a');
+  assert.equal(mailroomSign(store.get('a')), '1 loose file');
+  store.refreshDirectories();
+  await settle();
+  assert.equal(reads, 1);
+  may = true;
+  store.modeChanged();
+  await settle();
+  assert.equal(reads, 2);
+  // A read in flight when the person stops it is not shown.
+  store.refreshDirectories();
+  may = false;
+  store.modeChanged();
+  await settle();
+  assert.equal(mailroomSign(store.get('a')), 'Open to check');
+});
 test('an anchored folder with no lead survives report refreshes and forgets a disconnected read', async () => {
   let reads = 0;
   const store = downloadsAnswers('w', async url => {

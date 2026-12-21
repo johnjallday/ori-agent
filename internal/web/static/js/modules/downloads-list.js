@@ -41,13 +41,13 @@ export function inboxGroups(rows, { search = '', type = '', sort = 'Newest' } = 
   return [...groups.values()];
 }
 
-function sizeText(n) {
+export function sizeText(n) {
   if (n < 1024) return n + ' B';
   if (n < 1024 ** 2) return Math.ceil(n / 1024) + ' KiB';
   return (n / 1024 ** 2).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB';
 }
 
-function details({ label, meta }) {
+export function details({ label, meta }) {
   const date = new Date(meta.modified);
   return [kind(label), sizeText(meta.size), Number.isFinite(+date) && date.toLocaleDateString()]
     .filter(Boolean)
@@ -74,8 +74,8 @@ export function addReader({ base, request, row, host, node, button, current }) {
   host.append(open, notice);
 }
 
-export async function showPreview({ base, request, row, panel, node, current }) {
-  panel.append(node('p', details(row)));
+export async function showPreview({ base, request, row, panel, node, current, facts = true }) {
+  if (facts) panel.append(node('p', details(row)));
   const host = node('div', 'Loading preview…', 'dm-preview');
   panel.append(host);
   const unavailable = () => {

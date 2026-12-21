@@ -843,6 +843,8 @@ export async function loadLinkedPage(parent, { fetchImpl, asking = false } = {})
           ...(asking
             ? {
                 asks: entry.asks === true,
+                // In the open notice of new downloads, under this key.
+                ...(entry.arrival ? { arrival: entry.arrival } : {}),
                 chatSelection: entry.chat_selection,
                 chatVersion: entry.chat_version,
                 size: entry.size || 0,

@@ -19,6 +19,16 @@ func downloadIdentity(info os.FileInfo) string {
 	return entryBirthIdentity(info)
 }
 
+// agentFolderIdentity is an agent's own folder as this Mac knows it: a folder
+// renamed in place keeps it, and a folder made again under the same name does
+// not. Kept only in Ori's data directory.
+func agentFolderIdentity(info os.FileInfo) string {
+	if !info.IsDir() {
+		return ""
+	}
+	return entryBirthIdentity(info)
+}
+
 func entryBirthIdentity(info os.FileInfo) string {
 	s, ok := info.Sys().(*syscall.Stat_t)
 	id := directoryid.Witness(info)
