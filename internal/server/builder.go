@@ -471,6 +471,11 @@ type ServerBuilder struct {
 	// nil until the vault system initializes it.
 	mailDrafter chathttp.MailDrafter
 
+	// downloadEmail sends a reviewed new email from Downloads through Personal
+	// HQ's account. Built with the broker, before the workspace handler exists,
+	// and handed to it where its inbox model is.
+	downloadEmail workspace.DownloadEmail
+
 	// followUpService is the structured follow-up domain service.
 	followUpService *followup.Service
 

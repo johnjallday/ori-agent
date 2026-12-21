@@ -41,7 +41,7 @@ export function inboxGroups(rows, { search = '', type = '', sort = 'Newest' } = 
   return [...groups.values()];
 }
 
-function sizeText(n) {
+export function sizeText(n) {
   if (n < 1024) return n + ' B';
   if (n < 1024 ** 2) return Math.ceil(n / 1024) + ' KiB';
   return (n / 1024 ** 2).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB';

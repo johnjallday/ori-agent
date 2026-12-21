@@ -4,7 +4,8 @@ import { sinceThen } from './downloads-card.js';
 import { cancelOnEscape, offerInboxModel } from './downloads-chat-setup.js';
 import { addressIn, editDraft } from './downloads-draft.js';
 import { usual } from './downloads-intent.js';
-import { details, showPreview } from './downloads-list.js';
+import { details, showPreview, sizeText } from './downloads-list.js';
+import { emailSending, fixLink } from './downloads-send.js';
 
 const titles = {
   draft: 'Draft an email',
@@ -87,7 +88,8 @@ export function fileRequests({
   back,
   finished,
   onStaff,
-  ticket
+  ticket,
+  organize
 }) {
   const path = base + '/download-request';
   const quote = text => node('blockquote', `“${text}”`, 'dm-quote');
@@ -461,37 +463,90 @@ export function fileRequests({
     offer(screen, other, [toTicket, draft]);
   }
 
+  /**
+   * The draft, to edit, copy, or review and send. Its words live here only:
+   * the review and its way back keep them, and nothing stores them.
+   */
   function drafted({ row, said, result, source, read }) {
-    const screen = open('Draft email', () => (source?.home || back)(), source?.word);
-    const { panel, status, current } = screen;
-    status.textContent = 'Edit it here, then copy it.';
-    panel.append(
-      fileLine(row, current),
-      source
-        ? hint(
-            `Drafted from the ${source.word}`,
-            source.partial && `The ${source.word} covers only part of this file.`,
-            'The file was not read again.'
-          )
-        : read
-          ? hint(
-              'Drafted from the file',
-              result.partial && readPart(result),
-              `${result.file.status}. Check the original in Preview.`
-            )
-          : hint(
-              'The file was not read',
-              `${result.lead} knew only its name, size and date. Check anything this draft says about it.`
-            )
-    );
-    if (!source && said !== usual.draft) panel.append(quote(said));
-    editDraft(screen, {
-      node,
-      button,
+    const draft = {
       to: source ? '' : addressIn(said),
-      draft: result.draft
-    });
+      subject: result.draft.subject,
+      message: result.draft.message
+    };
+    const write = ({ note = '', field = '', current: now } = {}) => {
+      if (now) row = now;
+      const screen = open('Draft email', () => (source?.home || back)(), source?.word);
+      const { panel, status, current } = screen;
+      status.textContent = 'Edit it here, then review it to send it, or copy it.';
+      panel.append(
+        fileLine(row, current),
+        source
+          ? hint(
+              `Drafted from the ${source.word}`,
+              source.partial && `The ${source.word} covers only part of this file.`,
+              'The file was not read again.'
+            )
+          : read
+            ? hint(
+                'Drafted from the file',
+                result.partial && readPart(result),
+                `${result.file.status}. Check the original in Preview.`
+              )
+            : hint(
+                'The file was not read',
+                `${result.lead} knew only its name, size and date. Check anything this draft says about it.`
+              )
+      );
+      if (!source && said !== usual.draft) panel.append(quote(said));
+      editDraft(screen, {
+        node,
+        button,
+        draft,
+        sending: {
+          from: email.from(),
+          file: { size: sizeText(row.meta.size), bytes: row.meta.size },
+          note,
+          field,
+          review: () => void email.review(row, draft, write),
+          // Why in one sentence, and the place that fixes it in another tab.
+          // Back here, the same draft looks again.
+          cannot(where, why) {
+            status.textContent = 'Edit it here, then copy it.';
+            const box = hint('Ori can’t send this email', why?.message);
+            const ways = node('div', '', 'dm-fix');
+            ways.append(
+              ...[fixLink(node, why), button('Check again', () => write())].filter(Boolean)
+            );
+            box.append(ways);
+            where.append(box);
+            const back = () => {
+              if (!current()) return window.removeEventListener('focus', back);
+              void email.from().then(answer => {
+                if (!current() || !answer?.from) return;
+                window.removeEventListener('focus', back);
+                write();
+              });
+            };
+            window.addEventListener('focus', back);
+          }
+        }
+      });
+    };
+    write();
   }
+
+  const email = emailSending({
+    base,
+    node,
+    button,
+    view,
+    atDesk,
+    request,
+    find,
+    fileLine,
+    done: back,
+    organize
+  });
 
   return {
     ask: (row, intent, text) => void step({ row, intent, said: text })

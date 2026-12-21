@@ -12,6 +12,7 @@ import { addReader, details, renderInboxList, showPreview } from './downloads-li
 import { downloadResultText } from './downloads-report.js';
 import { requestFor, sortRequest } from './downloads-intent.js';
 import { fileRequests, requestBox } from './downloads-request.js';
+import { sendsSinceThen } from './downloads-send.js';
 import { loadLinkedPage } from './home-tree-sources.js';
 import { workspaceRootURL } from './workspace-routes.js';
 import { stationLink } from './workspace-station-link.js';
@@ -82,6 +83,7 @@ export async function downloadRequest(path, body, method = 'POST', progress, sig
     error.status = streaming ? result.status : response.status;
     if (streaming) error.files = result.files;
     error.code = result.code;
+    error.details = result.details;
     if (result.code === 'inbox_model_required') error.modelSetup = result.details;
     throw error;
   }
@@ -288,12 +290,18 @@ export function openInbox({
     footer.replaceChildren();
     status.textContent = 'Checking Downloads…';
     try {
-      const [listing, destinations, learnedNow] = await Promise.all([
+      const [listing, destinations, learnedNow, sends] = await Promise.all([
         refresh(),
         linkedPlaces(),
-        batchRequest({ action: 'learned' }).catch(() => null)
+        batchRequest({ action: 'learned' }).catch(() => null),
+        // How sends ended while no page watched them.
+        sendsSinceThen({ base, request: downloadRequest, store: globalThis.localStorage }).catch(
+          () => ({ lines: [], seen() {} })
+        )
       ]);
       if (!current()) return;
+      message = [...sends.lines, typeof message === 'string' && message].filter(Boolean).join(' ');
+      sends.seen();
       page = listing;
       learned = learnedNow;
       state = { selected: new Set(), expanded: new Set() };
@@ -304,10 +312,13 @@ export function openInbox({
       if (arrivals) {
         arrivals = false;
         const fresh = waiting();
+        const said = [message, missing].filter(Boolean).join(' ');
         if (fresh.length === 1)
-          return void card(fresh, 0, { back: room, listed: true, message: missing });
-        if (fresh.length) return chooseArrival(missing);
-        message = 'What was new has left Downloads or was already reviewed.';
+          return void card(fresh, 0, { back: room, listed: true, message: said });
+        if (fresh.length) return chooseArrival(said);
+        message = [message, 'What was new has left Downloads or was already reviewed.']
+          .filter(Boolean)
+          .join(' ');
       }
       list([message, missing].filter(Boolean).join(' '));
     } catch {
@@ -565,7 +576,8 @@ export function openInbox({
       onStaff: redraw => {
         staffed = redraw;
       },
-      ticket: actions.ticket
+      ticket: actions.ticket,
+      organize: found => void reviews.organize([found])
     });
     const ask = (intent, text) => requests.ask(row, intent, text);
     // Neither needs the agent. The words choose the review and nothing in it.

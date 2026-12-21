@@ -518,7 +518,9 @@ test('an email draft is read for or not, edited, copied and never lost', async (
     await expect(to).toHaveValue('');
     await expect(subject).toHaveValue('Approval for Northstar invoice 1042');
     await expect(message).toHaveValue(/\$1,260 .* December 31, 2026\?\n\nThanks,$/s);
-    await expect(room).not.toContainText(/\bsend\b/i);
+    // There is no Personal HQ here: the draft says so, and offers no review.
+    await expect(room).toContainText('Email goes out through Personal HQ, and there is none yet.');
+    await expect(button('Review email')).toHaveCount(0);
     await everyScreen(page, '2-draft');
   });
 
