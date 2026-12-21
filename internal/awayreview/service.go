@@ -305,13 +305,12 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		v = View{Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning, Scan: isScan(run.ID)}
 		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=? UNION ALL SELECT 1 FROM away_history WHERE owner=?)`, owner, owner).Scan(&v.Saved)
 		return v, err
-	case "records":
-		if run.ID != "" {
-			return v, ErrChanged
-		}
-	case "view":
+	case "records", "view":
 		if v.Scan && run.State == "complete" {
-			run, v.Scan = session{}, false // Away may offer a fresh review
+			run = session{} // Away may offer a fresh review or inspect its records.
+		}
+		if r.Action == "records" && run.ID != "" {
+			return v, ErrChanged
 		}
 	case "scan", "activate":
 		scan := r.Action == "scan"
@@ -345,7 +344,6 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()
-		v.Scan = scan
 		if scan {
 			return s.scanOptions(ctx, owner, run)
 		}

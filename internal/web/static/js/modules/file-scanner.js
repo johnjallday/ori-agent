@@ -114,8 +114,7 @@ export function openScanner() {
     if (!poll) {
       watching = null;
       body.replaceChildren(node('p', 'Checking scan…'));
-      if (!reading || !document.querySelector('dialog.away-explorer:not(.file-scanner)[open]'))
-        body.focus();
+      body.focus(); // Inert while an Explorer is open above us.
     }
     try {
       const view = await post(data);

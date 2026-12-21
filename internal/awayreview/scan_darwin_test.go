@@ -71,6 +71,38 @@ func TestScanReportUsesOnlyThisVisitAndCurrentEvidence(t *testing.T) {
 	refused(t, s, "me", q)
 }
 
+func TestScanReportRetainsPartialCountsAfterRevocation(t *testing.T) {
+	s, scope, docs := folderFixture(t)
+	for _, name := range []string{"one.txt", "two.txt", "three.txt"} {
+		if err := os.WriteFile(filepath.Join(docs, name), []byte("Reference: PLAN-124"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sel := s.offer(t.Context(), "me", "documents").Selection
+	sel.Contents = true
+	run := session{ID: scanPrefix + "partial", Selected: []Selection{sel}, State: "waiting"}
+	if err := s.save(t.Context(), "me", run); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.inventory(t.Context(), "me", run.ID, sel); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := s.db.Exec(`UPDATE away_files SET priority=?,result=CASE WHEN path='one.txt' THEN '{"status":"unreadable"}' ELSE '{"status":"skipped"}' END WHERE path<>'three.txt'`, retryNextTime); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE away_coverage SET unavailable=2 WHERE run=?`, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	scope.Instance = "replacement"
+	resumed := scanDo(t, s, Request{Action: "scan-resume", Review: run.ID, Revision: s.revision})
+	scanDo(t, s, Request{Action: "scan-stop", Review: run.ID, Revision: resumed.Revision})
+	v := scanDo(t, s, Request{Action: "scan-report", Review: run.ID})
+	p := v.Folders[0].Progress
+	if !v.References.Incomplete || v.Folders[0].Problem != revoked || p == nil || p.Total != 3 || p.Skipped != 1 || p.Unreadable != 1 || p.Remaining != 1 || p.Unavailable != 2 {
+		t.Fatal(v, p)
+	}
+}
+
 func TestScanReportAfterForgetAndShallowerVisit(t *testing.T) {
 	s, _, _ := connectionFixture(t)
 	id := scanPrefix + "one"

@@ -188,7 +188,7 @@ export function awayPanel(host, control) {
   }
   function display({ state, revision, reason, saved, scan }, delay = 3000) {
     if (scanButton) scanButton.hidden = false;
-    const scanning = scan && state !== 'complete';
+    const scanning = Boolean(scan && state !== 'complete');
     const poll = enabled(state);
     current = { state, revision, scan };
     if (scan) state = undefined;
@@ -246,9 +246,8 @@ export function awayPanel(host, control) {
     host.replaceChildren();
   }
   function toggle() {
-    if (current?.scan) return request('view', undefined, { keepRunning: true });
-    if (enabled(current?.state)) return request('pause', current.revision);
-    if (current?.state === 'paused')
+    if (!current?.scan && enabled(current?.state)) return request('pause', current.revision);
+    if (!current?.scan && current?.state === 'paused')
       return request('resume', current.revision, { keepRunning: true });
     // A switch isn't permission to read folders. A new review still needs
     // folder choices and confirmation, and a completed report stays intact.
@@ -563,8 +562,8 @@ export function awayPanel(host, control) {
     if (review) host.append(button('Latest report', () => request()));
     else if (view.state && !view.scan)
       host.append(button('End review', () => request('dismiss', view.revision)));
-    else if (view.scan && view.state !== 'complete') return;
-    else host.append(button('New review', () => request('view')));
+    else if (!view.scan || view.state === 'complete')
+      host.append(button('New review', () => request('view')));
   }
   return { open: () => request(), close, summary, toggle };
 }

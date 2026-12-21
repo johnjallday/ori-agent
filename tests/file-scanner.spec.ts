@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -165,6 +165,60 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
     await shot('passage-phone-dark');
     await page.keyboard.press('Escape');
     await expect(openRefs).toBeFocused();
+    await openRefs.press('Enter');
+    const row = explorer.locator('.reference-row');
+    await expect(row).toContainText('BOX-872');
+    const receipt = join(home, 'Downloads', 'Receipt.txt');
+    await rename(receipt, join(home, 'Original.txt'));
+    await writeFile(receipt, 'Replacement. Reference: BOX-872.', { flag: 'wx' });
+    await row.press('Enter');
+    await expect(explorer).toContainText('No current finding');
+    await expect(explorer.locator('blockquote')).toHaveCount(0);
+    await shot('replacement-refused');
+    await page.keyboard.press('Escape');
+    await expect(scan).toContainText('No current references found');
+    await click('Scan again');
+    await scan.getByRole('checkbox', { name: /^Downloads ·/ }).check();
+    await expect(scan.getByLabel('Read contents locally for Downloads')).not.toBeChecked();
+    await click('Review scan');
+    // An ordinary keep-running Away review wins in another tab. Even a
+    // previously confirmed set of folders and the same input policy can't replace it.
+    const other = await page.context().newPage();
+    await installLocalCdn(other);
+    await other.goto('/?view=map');
+    const panel = other.locator('#homeHeadingOut');
+    const toggle = panel.getByRole('switch', { name: 'Away Mode' });
+    await toggle.click();
+    await panel.getByRole('checkbox', { name: /^Documents ·/ }).check();
+    await panel.getByRole('button', { name: 'Activate Away Mode' }).click();
+    await panel.getByRole('button', { name: 'Confirm this review' }).click();
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(toggle).toContainText('Paused');
+    const paused = await summary();
+    expect(paused.keep_running).toBe(true);
+    await click('Start scan');
+    await expect(scan).toContainText('Check your choices again');
+    await click('Check again');
+    await expect(scan).toContainText('Away review paused');
+    await shot('away-busy');
+    expect(await summary()).toEqual(paused);
+    await click('Close');
+    await panel.getByRole('button', { name: 'End review' }).click();
+    await expect(toggle).toContainText('Off');
+    await other.close();
+    const saved = await post(endpoint, { action: 'history' });
+    expect(saved.history).toHaveLength(3);
+    expect(saved.discovery.shared).toBeUndefined();
+    await open.click();
+    await scan.getByRole('checkbox', { name: /^Documents ·/ }).check();
+    await click('Review scan');
+    await click('Cancel');
+    const after = await post(endpoint, { action: 'history' });
+    expect(after.history).toEqual(saved.history);
+    expect(after.state).toBeUndefined();
+    expect(await readFile(join(home, 'Original.txt'), 'utf8')).toBe('Reference: BOX-872.');
+    expect(await readFile(join(home, 'Documents', 'Plan.txt'), 'utf8')).toBe('Project: MAP-113.');
   }
   for (const name of ['requests.jsonl', 'unexpected-read'])
     await expect(readFile(join(home, name))).rejects.toMatchObject({ code: 'ENOENT' });

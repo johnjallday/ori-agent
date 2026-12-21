@@ -312,7 +312,8 @@ dialog.away-explorer {
 dialog.file-scanner {
   width: min(39rem, 94vw);
   height: auto;
-  max-height: 90dvh;
+  max-height: 94dvh;
+  padding-block: 1rem;
   overflow-y: auto;
 }
 .file-scanner header {
@@ -358,7 +359,7 @@ dialog.file-scanner {
   display: grid;
   gap: 0.4rem;
   font-size: 0.9rem;
-  margin-block: 0.8rem;
+  margin-block: 0.65rem;
 }
 .file-scanner .away-history select {
   min-width: 0;
@@ -372,7 +373,7 @@ dialog.file-scanner {
 .file-scanner .away-coverage > div {
   display: grid;
   gap: 0.25rem;
-  padding-block: 0.8rem;
+  padding-block: 0.6rem;
   border-top: 1px solid var(--hairline);
   font-variant-numeric: tabular-nums;
 }
@@ -560,9 +561,13 @@ dialog.file-scanner {
     width: 100vw;
     max-width: none;
     height: 100dvh;
+    max-height: 100dvh;
     border: 0;
     border-radius: 0;
     padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+  }
+  .away-explorer header > div {
+    flex-basis: 100%;
   }
   .reference-filters:not([hidden]) {
     grid-template-columns: minmax(0, 1fr) auto;
