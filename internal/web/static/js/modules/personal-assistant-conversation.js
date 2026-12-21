@@ -733,7 +733,7 @@ function applyReply(data, rows = {}) {
     renderFolderFocus(rows.userRow, reply.folder_focus);
     attachMessage(rows.assistantRow, nextId, reply.assistant_message_id);
     for (const old of document.querySelectorAll(
-      '#homeAssistantConversation .pa-project:not([data-result])'
+      '#homeAssistantConversation .pa-project:not([data-result]):not([aria-busy="true"])'
     ))
       old.remove();
     if (data.project?.conversation_id === nextId) {

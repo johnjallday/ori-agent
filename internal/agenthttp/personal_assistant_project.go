@@ -64,6 +64,12 @@ func (h *HomeAssistantAskHandler) projectTurn(ctx context.Context, p *hirePropos
 			return nil
 		}
 	}
+	opening := projectOpening(prompt)
+	// Planning can just be context for an ordinary question. Never replace
+	// the answer to that question with the host's local draft.
+	if end := strings.IndexAny(opening, ".!;"); end >= 0 && strings.Contains(opening[end+1:], "?") {
+		return nil
+	}
 	turn := &projectTurn{}
 	if c := p.conversation; c.id != "" {
 		offers, err := h.Projects.List(ctx, c.turn.saveOwner(), c.id)
@@ -75,9 +81,8 @@ func (h *HomeAssistantAskHandler) projectTurn(ctx context.Context, p *hirePropos
 		}
 	}
 	if turn.previous == nil && len(p.earlier) == 0 {
-		name := projectOpening(prompt)
-		if end := strings.IndexAny(name, ".!?;"); end > 0 && !thinProjectName(name[:end]) && len(strings.Fields(name[end+1:])) >= 5 {
-			turn.draft = &projectArgs{Name: strings.TrimSpace(name[:end]), Brief: prompt}
+		if end := strings.IndexAny(opening, ".!?;"); end > 0 && !thinProjectName(opening[:end]) && len(strings.Fields(opening[end+1:])) >= 5 {
+			turn.draft = &projectArgs{Name: strings.TrimSpace(opening[:end]), Brief: prompt}
 		}
 	}
 	return turn
@@ -175,12 +180,25 @@ func (p *hireProposalTurn) reviewProject(ctx context.Context, args projectArgs) 
 // redirect a specialist request (for instance, booking a trip) on that basis.
 func projectOpening(prompt string) string {
 	text := strings.Join(strings.Fields(prompt), " ")
-	for _, lead := range []string{"help me plan ", "help me organize ", "i'm planning ", "i’m planning ", "i am planning ", "my project is ", "i want to plan "} {
-		if len(text) > len(lead) && strings.EqualFold(text[:len(lead)], lead) {
-			return text[len(lead):]
+	for {
+		for _, lead := range []string{"help me plan ", "help me organize ", "i'm planning ", "i’m planning ", "i am planning ", "my project is ", "i want to plan "} {
+			if len(text) > len(lead) && strings.EqualFold(text[:len(lead)], lead) {
+				return text[len(lead):]
+			}
+		}
+		// Strip one polite prefix at a time, preserving the title's case and
+		// testing the opening before stripping "help me" itself.
+		before := text
+		for _, prefix := range compositionPolitePrefixes {
+			if len(text) > len(prefix) && strings.EqualFold(text[:len(prefix)], prefix) {
+				text = text[len(prefix):]
+				break
+			}
+		}
+		if before == text {
+			return ""
 		}
 	}
-	return ""
 }
 
 // With no Default model, handle only unambiguous planning requests locally.
@@ -192,7 +210,9 @@ func (p *hireProposalTurn) localProject(ctx context.Context, prompt string) (str
 		}
 	}
 	name := projectOpening(prompt)
-	continuing := p.project.previous != nil && p.project.previous.Question
+	// An explicit new opener is never a name/aim supplied in response to
+	// the last question. Do not carry that project's private words forward.
+	continuing := name == "" && p.project.previous != nil && p.project.previous.Question
 	if name == "" {
 		if !continuing {
 			return "", false

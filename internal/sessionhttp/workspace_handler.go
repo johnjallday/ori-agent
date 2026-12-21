@@ -1135,7 +1135,11 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		// The roster was seeded before this point, so without cleanup the user
 		// is left with agents in Your Agents for a workspace that does not
 		// exist (FR71).
-		h.rollbackSeededAgents(seed)
+		cleanup := h.rollbackSeededAgents(seed)
+		if op := creationOperationFrom(r.Context()); op != nil && op.project != nil && len(cleanup) == 0 {
+			_, readErr := h.store.GetWorkspace(r.Context(), ws.ID)
+			op.project.rolledBack = errors.Is(readErr, session.ErrWorkspaceNotFound)
+		}
 		if errors.Is(err, errStaffingReviewChanged) {
 			respondStaffingReviewChanged(w)
 			return
@@ -1231,7 +1235,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		seededStarterTasks = h.seedTemplateStarterTasksLogged(ws.ID, starterTemplate)
 	}
 	op := creationOperationFrom(r.Context())
-	if !managerHire {
+	if !managerHire && (op == nil || op.project == nil) {
 		h.applyCreateWorkspaceGoal(ws.ID, createWorkspaceGoal(req, kind, resolvedTemplate, templateResolved), op == nil || !op.deferFirstGoal)
 	}
 
@@ -1798,6 +1802,11 @@ func (h *Handler) provisionCreateWorkspaceFolder(ctx context.Context, w http.Res
 		UpdatedAt:      ws.UpdatedAt,
 	}
 
+	if op := creationOperationFrom(ctx); op != nil && op.project != nil {
+		// Match the mission on the initial SQLite row, never arm first open.
+		folderWS.Mission = op.project.offer.Brief
+	}
+
 	if workspaceAnchorDirectoryID(ws) != "" {
 		var err error
 		folderWS, err = buildFileStoreWorkspace(ws)
@@ -1844,7 +1853,10 @@ func (h *Handler) provisionCreateWorkspaceFolder(ctx context.Context, w http.Res
 			// The workspace record is gone, so the agents seeded for it must go
 			// too — otherwise retrying under a different name would find them
 			// already present and silently reuse them (FR72).
-			h.rollbackSeededAgents(seed)
+			cleanup := h.rollbackSeededAgents(seed)
+			if op := creationOperationFrom(ctx); op != nil && op.project != nil && len(cleanup) == 0 {
+				op.project.rolledBack = true
+			}
 			writeWorkspaceCreateSlugConflict(w, req.Name, h.globalWorkspaceSlugConflict(ctx, ws.FolderSlug, "", slugConflict.ParentDir))
 			return out, true
 		}

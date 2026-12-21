@@ -415,7 +415,12 @@ func (h *Handler) acceptWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 	}
 	var err error
 	if op.project != nil {
-		err = h.claimProject(r.Context(), op)
+		// Persist the inert mission with the very first workspace row. There
+		// must not be a crash window before a later best-effort goal update.
+		ws.MissionStateJSON, err = json.Marshal(map[string]string{"mission": op.project.offer.Brief})
+		if err == nil {
+			err = h.claimProject(r.Context(), op)
+		}
 	} else if req.BuildReviewVersion != 0 {
 		err = h.acceptCreationBuild(r.Context(), op, req, claim)
 	} else {
@@ -468,6 +473,9 @@ func (h *Handler) finishWorkspaceCreationOperation(ctx context.Context, op *work
 	state, prior := "refused", "reviewed"
 	if op.claimed {
 		state, prior = "reconciliation_required", "accepted"
+		if op.project != nil && op.project.rolledBack {
+			state = "refused"
+		}
 		if recorder.Code == http.StatusCreated && h.provesWorkspaceCreationOperation(ctx, op, recorder.Body.Bytes()) {
 			state = "complete"
 		}
@@ -493,6 +501,11 @@ func (h *Handler) finishWorkspaceCreationOperation(ctx context.Context, op *work
 		_, err := tx.ExecContext(ctx, `UPDATE workspace_creation_operations
 		SET state=?,response_status=?,response_json=?,documents_witness=?,updated_at=CURRENT_TIMESTAMP
 		WHERE id=? AND owner_user_id=? AND state=?`, state, recorder.Code, response, op.documentsWitness, op.ID, op.Owner, prior)
+		if err == nil && op.project != nil && op.project.rolledBack {
+			// Only a confirmed full rollback permits another review. Unknown or
+			// interrupted effects always keep the original claim.
+			_, err = tx.ExecContext(ctx, `UPDATE assistant_project_offers SET operation_id=NULL WHERE operation_id=? AND note_saved=0 AND EXISTS(SELECT 1 FROM workspace_creation_operations WHERE id=? AND state='refused')`, op.ID, op.ID)
+		}
 		if err != nil || state != "complete" {
 			return err
 		}

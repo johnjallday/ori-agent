@@ -477,18 +477,6 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		 owner TEXT NOT NULL, state_version INTEGER NOT NULL, epoch INTEGER NOT NULL,
 		 proposal TEXT NOT NULL, operation_id TEXT UNIQUE, note_saved INTEGER NOT NULL DEFAULT 0);
 		 CREATE INDEX IF NOT EXISTS assistant_project_session ON assistant_project_offers(session_id);`)
-		if err != nil {
-			return err
-		}
-		// Reduced legacy databases may have no note store. When present,
-		// remember insertion atomically so retries never undo a later deletion.
-		if exists, err := db.tableExists(ctx, "workspace_notes"); err != nil || !exists {
-			return err
-		}
-		_, err = db.ExecContext(ctx, `CREATE TRIGGER IF NOT EXISTS assistant_project_note_saved AFTER INSERT ON workspace_notes BEGIN
-		 UPDATE assistant_project_offers SET note_saved=1 WHERE id=NEW.id AND operation_id=
-		 (SELECT id FROM workspace_creation_operations WHERE workspace_id=NEW.workspace_id);
-		 END;`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

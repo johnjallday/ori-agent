@@ -148,6 +148,9 @@ export function renderProject(row, initial, currentId) {
   async function post(action, fields = {}) {
     if (busy || !card.isConnected || currentId() !== review.conversation_id) return;
     busy = true;
+    // A subsequent reply may retire an idle review, but not an acceptance
+    // whose first effects and receipt are still in flight.
+    if (action === 'setup') card.setAttribute('aria-busy', 'true');
     const controls = card.querySelectorAll('button, input, textarea');
     for (const control of controls) control.disabled = true;
     status.textContent = action === 'setup' ? 'Checking workspace setup…' : 'Checking the review…';
@@ -186,6 +189,7 @@ export function renderProject(row, initial, currentId) {
         'The reply was interrupted. Reopen the conversation to check the saved result.';
     } finally {
       busy = false;
+      card.removeAttribute('aria-busy');
       for (const control of controls) control.disabled = false;
     }
   }

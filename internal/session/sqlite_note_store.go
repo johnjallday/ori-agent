@@ -30,11 +30,20 @@ func parseNoteTimes(createdAtRaw, updatedAtRaw any) (time.Time, time.Time, error
 
 // CreateNote creates a new workspace note in the database.
 func (s *SQLiteStore) CreateNote(ctx context.Context, note *WorkspaceNote) error {
+	if err := insertNote(ctx, s.db, note); err != nil {
+		return err
+	}
+	return s.indexNewNote(ctx, note)
+}
+
+func insertNote(ctx context.Context, exec interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, note *WorkspaceNote) error {
 	if note.ID == "" {
 		return ErrInvalidID
 	}
 
-	_, err := s.db.ExecContext(ctx, `
+	_, err := exec.ExecContext(ctx, `
 		INSERT INTO workspace_notes (id, workspace_id, name, content, vault_reference_json, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 	`, note.ID, note.WorkspaceID, note.Name, note.Content, encodeNoteVaultReference(note.VaultRef), note.CreatedAt, note.UpdatedAt)
@@ -48,7 +57,10 @@ func (s *SQLiteStore) CreateNote(ctx context.Context, note *WorkspaceNote) error
 		}
 		return fmt.Errorf("failed to create note: %w", err)
 	}
+	return nil
+}
 
+func (s *SQLiteStore) indexNewNote(ctx context.Context, note *WorkspaceNote) error {
 	if err := s.replaceNoteTags(ctx, note.ID, note.Tags); err != nil {
 		return fmt.Errorf("failed to save note tags: %w", err)
 	}

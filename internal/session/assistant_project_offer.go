@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -43,6 +44,7 @@ type ProjectOffer struct {
 	PlanRevision string
 	ConfigDigest string
 	Sources      []string // ordered canonical user message IDs, never model-selected text
+	SourceDigest [sha256.Size]byte
 	Question     bool
 	OperationID  string `json:"-"`
 	NoteSaved    bool   `json:"-"`
@@ -62,8 +64,8 @@ func (s ProjectOffers) List(ctx context.Context, owner assistantcontext.SaveOwne
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT proposal,COALESCE(operation_id,''),note_saved FROM assistant_project_offers
-			WHERE session_id=? AND owner=? AND state_version=? AND epoch=? AND
-			(operation_id IS NOT NULL OR message_id=(SELECT id FROM messages WHERE session_id=? ORDER BY rowid DESC LIMIT 1))
+			WHERE session_id=? AND owner=? AND state_version=? AND
+			(operation_id IS NOT NULL OR (epoch=? AND message_id=(SELECT id FROM messages WHERE session_id=? ORDER BY rowid DESC LIMIT 1)))
 			ORDER BY rowid DESC LIMIT 32`, id, owner.UserID, owner.StateVersion, chat.ContextEpoch, id)
 		if err != nil {
 			return err
@@ -112,6 +114,11 @@ func (s ProjectOffers) Save(ctx context.Context, owner assistantcontext.SaveOwne
 			offer.Sources = previous.Sources
 		}
 		offer.Sources = append(offer.Sources, userMessage)
+		words, err := readProjectSources(ctx, tx, *offer)
+		if err != nil {
+			return err
+		}
+		offer.SourceDigest = sha256.Sum256([]byte(words))
 		offer.ID, offer.Revision = uuid.NewString(), uuid.NewString()
 		raw, err := json.Marshal(offer)
 		if err != nil {
@@ -139,35 +146,65 @@ func (s ProjectOffers) Edit(ctx context.Context, owner assistantcontext.SaveOwne
 	})
 }
 
-// ProjectWords re-reads the unabridged, local user rows. The proposal holds
-// references, never a model summary or the conversation's display window.
-func (s ProjectOffers) ProjectWords(ctx context.Context, owner assistantcontext.SaveOwner, offer ProjectOffer) (string, error) {
+// Accepted receipts survive unrelated message metadata edits. Verify the exact
+// local source rows, rather than granting a retry based on the chat epoch.
+func readProjectSources(ctx context.Context, tx *sql.Tx, offer ProjectOffer) (string, error) {
 	var words []string
+	for _, id := range offer.Sources {
+		var text string
+		if err := tx.QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND session_id=? AND role='user' AND continuity_source_sequence IS NULL`, id, offer.ConversationID).Scan(&text); err != nil || text == "" {
+			return "", ErrProjectChanged
+		}
+		words = append(words, text)
+	}
+	return strings.Join(words, "\n\n"), nil
+}
+
+func projectWords(ctx context.Context, tx *sql.Tx, owner assistantcontext.SaveOwner, offer ProjectOffer) (string, error) {
+	if _, err := readContextOwner(ctx, tx, offer.ConversationID, owner); err != nil {
+		return "", err
+	}
+	words, err := readProjectSources(ctx, tx, offer)
+	if err != nil || words == "" || sha256.Sum256([]byte(words)) != offer.SourceDigest {
+		return "", ErrProjectChanged
+	}
+	return words, nil
+}
+
+func (s ProjectOffers) ProjectWords(ctx context.Context, owner assistantcontext.SaveOwner, offer ProjectOffer) (string, error) {
+	var words string
 	err := s.DB.InTransaction(ctx, func(tx *sql.Tx) error {
-		chat, err := readContextOwner(ctx, tx, offer.ConversationID, owner)
+		var err error
+		words, err = projectWords(ctx, tx, owner, offer)
+		return err
+	})
+	return words, err
+}
+
+// SaveNote claims the one delivery and inserts the ordinary note in the same
+// transaction. A late request cannot undo a deletion or copy edited messages.
+func (s ProjectOffers) SaveNote(ctx context.Context, owner assistantcontext.SaveOwner, offer ProjectOffer, note *WorkspaceNote) error {
+	err := s.DB.InTransaction(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE assistant_project_offers SET note_saved=1
+			WHERE id=? AND session_id=? AND owner=? AND state_version=? AND operation_id=? AND note_saved=0
+			AND json_extract(proposal,'$.revision')=? AND EXISTS (SELECT 1 FROM workspace_creation_operations
+			WHERE id=? AND workspace_id=? AND owner_user_id=?)`, note.ID, offer.ConversationID, owner.UserID, owner.StateVersion, offer.OperationID, offer.Revision, offer.OperationID, note.WorkspaceID, owner.UserID)
 		if err != nil {
 			return err
 		}
-		var revision string
-		err = tx.QueryRowContext(ctx, `SELECT json_extract(proposal,'$.revision') FROM assistant_project_offers
-			WHERE id=? AND session_id=? AND owner=? AND state_version=? AND epoch=? AND operation_id=?`,
-			offer.ID, chat.ID, owner.UserID, owner.StateVersion, chat.ContextEpoch, offer.OperationID).Scan(&revision)
-		if err != nil || revision != offer.Revision || len(offer.Sources) == 0 {
+		if n, err := res.RowsAffected(); err != nil || n != 1 || note.ID != offer.ID {
 			return ErrProjectChanged
 		}
-		for _, id := range offer.Sources {
-			var text string
-			if err := tx.QueryRowContext(ctx, `SELECT content FROM messages WHERE id=? AND session_id=? AND role='user' AND continuity_source_sequence IS NULL`, id, chat.ID).Scan(&text); err != nil || text == "" {
-				return ErrProjectChanged
-			}
-			words = append(words, text)
+		words, err := projectWords(ctx, tx, owner, offer)
+		if err != nil || words != note.Content {
+			return ErrProjectChanged
 		}
-		return nil
+		return insertNote(ctx, tx, note)
 	})
 	if err != nil {
-		return "", err
+		return err
 	}
-	return strings.Join(words, "\n\n"), nil
+	return NewSQLiteStore(s.DB).indexNewNote(ctx, note)
 }
 
 func CheckProjectReview(ctx context.Context, tx *sql.Tx, owner assistantcontext.SaveOwner, offer ProjectOffer) error {

@@ -2,14 +2,19 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/johnjallday/ori-agent/internal/assistantcontext"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 const projectPrompt = "Help me plan Duck Dinner. I'd like to serve duck breast with cherry sauce, roast potatoes, glazed carrots, braised cabbage, a green salad, homemade rolls and a pear tart. I need recipes and a shopping list that covers all seven dishes. I haven't settled the date, how many people are coming or whether anyone has dietary restrictions."
@@ -200,9 +205,36 @@ func TestAssistantProjectInterruptedNote(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), `DROP TRIGGER interrupt_note`); err != nil {
 		t.Fatal(err)
 	}
+	// A different turn's metadata changes the chat epoch but not the
+	// accepted project's words or its one outstanding delivery.
+	id := card["conversation_id"].(string)
+	if err := f.builder.sessionStore.AddMessage(t.Context(), id, &session.Message{Role: session.RoleUser, Content: "Hello"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE messages SET content='Hello again' WHERE session_id=? AND content='Hello'`, id); err != nil {
+		t.Fatal(err)
+	}
+	owner := assistantcontext.SaveOwner{UserID: "local"}
+	if err := db.QueryRowContext(t.Context(), `SELECT hq_workspace_id,global_agent_profile_name,state_version FROM personal_assistant_state WHERE user_id='local'`).Scan(&owner.WorkspaceID, &owner.AgentName, &owner.StateVersion); err != nil {
+		t.Fatal(err)
+	}
+	offers := session.ProjectOffers{DB: db}
+	stale, err := offers.List(t.Context(), owner, id)
+	if err != nil || len(stale) != 1 || stale[0].NoteSaved {
+		t.Fatal("lost partial receipt", err)
+	}
 	cards := reloadedConversation(t, f.draftServerFixture, card["conversation_id"].(string))["projects"].([]any)
 	if cards[0].(map[string]any)["result"].(map[string]any)["note"] != false {
 		t.Fatal("reload silently wrote the note")
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE messages SET content='Different request' WHERE session_id=? AND content=?`, id, projectPrompt); err != nil {
+		t.Fatal(err)
+	}
+	if changed := setup(); changed["note"] != false || changed["retry_note"] != nil {
+		t.Fatal("retry copied changed source", changed)
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE messages SET content=? WHERE session_id=? AND content='Different request'`, projectPrompt, id); err != nil {
+		t.Fatal(err)
 	}
 	for range 2 {
 		result := setup()
@@ -210,8 +242,17 @@ func TestAssistantProjectInterruptedNote(t *testing.T) {
 			t.Fatal(result)
 		}
 	}
+	note, err := f.builder.sessionStore.GetNote(t.Context(), card["id"].(string))
+	if err != nil || note.Content != projectPrompt {
+		t.Fatal("wrong source after unrelated edit", err)
+	}
 	if status, _ := f.call(t, http.MethodDelete, "/api/notes/"+card["id"].(string), nil); status >= 300 {
 		t.Fatal(status)
+	}
+	// A competing request already read the stale snapshot before the
+	// winner delivered and the person deleted the note.
+	if err := offers.SaveNote(t.Context(), owner, stale[0], note); !errors.Is(err, session.ErrProjectChanged) {
+		t.Fatal("stale retry reinserted a deleted note", err)
 	}
 	if deleted := setup(); deleted["note"] != false || deleted["retry_note"] != nil {
 		t.Fatal("replay restored a deleted note", deleted)
@@ -281,6 +322,120 @@ func TestAssistantProjectDoesNotRequireOptionalDetails(t *testing.T) {
 		if !ok || card["name"] != "Duck Dinner" || !strings.HasSuffix(card["brief"].(string), "seven dishes.") || strings.Contains(reply["response"].(string), "?") {
 			t.Fatal(reply)
 		}
+	}
+}
+
+func TestAssistantProjectPlanningContextQuestion(t *testing.T) {
+	f := newWorkspaceReaderFixture(t)
+	f.provider.script = []llm.ChatResponse{{Content: "Five minutes."}}
+	reply := f.ask(t, "", "I'm planning dinner. How long should I rest duck breast?")
+	if reply["project"] != nil || reply["response"] != "Five minutes." {
+		t.Fatal(reply)
+	}
+}
+
+func TestAssistantProjectNewOpenerAfterCollision(t *testing.T) {
+	f := newWorkspaceReaderFixture(t)
+	if err := f.builder.configManager.SetSystemModel("", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.builder.st.CreateAgent("Merger Manager", nil); err != nil {
+		t.Fatal(err)
+	}
+	prior := f.ask(t, "", "Help me plan Merger. Keep the negotiations confidential.")
+	if prior["project"] != nil || !strings.Contains(prior["response"].(string), "?") {
+		t.Fatal(prior)
+	}
+	words := "Please " + projectPrompt
+	reply := f.ask(t, prior["conversation"].(map[string]any)["id"].(string), words)
+	card := reply["project"].(map[string]any)
+	if status, saved := projectAction(t, f, card, "setup", nil); status != 200 || saved["name"] != "Duck Dinner" {
+		t.Fatal(status, saved)
+	}
+	note, err := f.builder.sessionStore.GetNote(t.Context(), card["id"].(string))
+	if err != nil || note.Content != words {
+		t.Fatal("new project inherited earlier description", err)
+	}
+}
+
+func TestAssistantProjectFolderConflictKeepsReviewEditable(t *testing.T) {
+	f := newWorkspaceReaderFixture(t)
+	f.provider.script = []llm.ChatResponse{projectCall(false)}
+	card := f.ask(t, "", projectPrompt)["project"].(map[string]any)
+	if err := os.Mkdir(filepath.Join(f.builder.workspaceFileStore.BasePath(), "duck-dinner"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	if status, saved := projectAction(t, f, card, "setup", nil); status != 409 {
+		t.Fatal(status, saved)
+	}
+	if _, found := f.builder.st.GetAgent("Duck Dinner Manager"); found {
+		t.Fatal("seeded a manager for an occupied folder")
+	}
+	status, changed := projectAction(t, f, card, "change", map[string]any{"name": "Harvest Dinner", "brief": card["brief"]})
+	if status != 200 {
+		t.Fatal(status, changed)
+	}
+	if status, saved := projectAction(t, f, changed, "setup", nil); status != 200 || saved["result"].(map[string]any)["note"] != true {
+		t.Fatal(status, saved)
+	}
+}
+
+func TestAssistantProjectRetryAfterConfirmedRollback(t *testing.T) {
+	f := newWorkspaceReaderFixture(t)
+	f.provider.script = []llm.ChatResponse{projectCall(false)}
+	card := f.ask(t, "", projectPrompt)["project"].(map[string]any)
+	db := f.builder.sessionStore.DB()
+	if _, err := db.ExecContext(t.Context(), `CREATE TRIGGER interrupt_project BEFORE INSERT ON workspaces WHEN NEW.name='Duck Dinner' BEGIN SELECT RAISE(ABORT,'unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if status, saved := projectAction(t, f, card, "setup", nil); status != 409 {
+		t.Fatal("should keep review after rollback", status, saved)
+	}
+	if _, found := f.builder.st.GetAgent("Duck Dinner Manager"); found {
+		t.Fatal("manager survived rollback")
+	}
+	if _, err := db.ExecContext(t.Context(), `DROP TRIGGER interrupt_project`); err != nil {
+		t.Fatal(err)
+	}
+	if status, saved := projectAction(t, f, card, "setup", nil); status != 200 || saved["result"].(map[string]any)["note"] != true {
+		t.Fatal(status, saved)
+	}
+}
+
+func TestAssistantProjectInitialGoalAndEffectiveModel(t *testing.T) {
+	f := newWorkspaceReaderFixture(t)
+	f.provider.script = []llm.ChatResponse{projectCall(false)}
+	card := f.ask(t, "", projectPrompt)["project"].(map[string]any)
+	db := f.builder.sessionStore.DB()
+	if _, err := db.ExecContext(t.Context(), `CREATE TRIGGER require_initial_goal BEFORE INSERT ON workspaces WHEN NEW.name='Duck Dinner' AND COALESCE(json_extract(NEW.mission_state_json,'$.mission'),'')='' BEGIN SELECT RAISE(ABORT,'late goal'); END`); err != nil {
+		t.Fatal(err)
+	}
+	status, saved := projectAction(t, f, card, "setup", nil)
+	result := saved["result"].(map[string]any)
+	if status != 200 || result["goal"] != true || result["manager"] != true {
+		t.Fatal(status, saved)
+	}
+	wid := result["workspace_id"].(string)
+	name := card["manager"].(string)
+	profile, found := f.builder.st.GetAgent(name)
+	if !found || profile.Settings.Model != card["model"] {
+		t.Fatal("wrong global model")
+	}
+	copy := *profile
+	copy.Settings.Model = "different"
+	if err := f.builder.workspaceStore.SaveWorkspaceAgent(wid, name, &copy); err != nil {
+		t.Fatal(err)
+	}
+	if profile.Settings.Model != card["model"] {
+		t.Fatal("test changed global model")
+	}
+	if err := f.builder.workspaceStore.Update(wid, func(ws *workspace.Workspace) error { ws.Mission = ""; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	cards := reloadedConversation(t, f.draftServerFixture, card["conversation_id"].(string))["projects"].([]any)
+	result = cards[0].(map[string]any)["result"].(map[string]any)
+	if result["manager"] != false || result["goal"] != false || result["note"] != true {
+		t.Fatal("receipt ignored local changes", result)
 	}
 }
 
