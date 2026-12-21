@@ -170,9 +170,41 @@ func (s *LinkedMoveStore) handledDownloads(refs []DirectoryReference, rootID str
 	return handled, nil
 }
 
-// ResetDownloadHelp forgets every choice, every file left in Downloads and
-// every saved suggestion, and keeps the move records: Undo of a file already
-// moved is not Ori's to erase.
+// chromePairing reads the pairing with Chrome, nil when there is none.
+func (s *LinkedMoveStore) chromePairing() (*chromePairing, error) {
+	if s == nil {
+		return nil, errInboxStore
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	return doc.Chrome, nil
+}
+
+// setChromePairing replaces the pairing with Chrome; nil forgets it.
+func (s *LinkedMoveStore) setChromePairing(pairing *chromePairing) error {
+	if s == nil {
+		return errInboxStore
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return err
+	}
+	if doc.Chrome == nil && pairing == nil {
+		return nil
+	}
+	doc.Chrome = pairing
+	return s.save(doc)
+}
+
+// ResetDownloadHelp forgets every choice, every file left in Downloads, every
+// saved suggestion and the pairing with Chrome, and keeps the move records:
+// Undo of a file already moved is not Ori's to erase.
 func (s *LinkedMoveStore) ResetDownloadHelp() error {
 	if s == nil {
 		return nil
@@ -186,10 +218,10 @@ func (s *LinkedMoveStore) ResetDownloadHelp() error {
 	if err != nil {
 		return err
 	}
-	if len(doc.Help) == 0 && len(doc.Suggestions) == 0 {
+	if len(doc.Help) == 0 && len(doc.Suggestions) == 0 && doc.Chrome == nil {
 		return nil
 	}
-	doc.Help, doc.Suggestions = nil, nil
+	doc.Help, doc.Suggestions, doc.Chrome = nil, nil, nil
 	return s.save(doc)
 }
 

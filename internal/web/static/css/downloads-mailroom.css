@@ -1234,6 +1234,41 @@
   font-weight: 400;
   overflow-wrap: anywhere;
 }
+/* When to help: Chrome's connection, between the choice and the suggestions. */
+.dm-chrome {
+  display: grid;
+  gap: 8px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.dm-panel .dm-chrome h3,
+.dm-panel .dm-chrome p {
+  margin: 0;
+}
+.dm-chrome-last {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+.dm-chrome-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dm-panel .dm-chrome-code input {
+  flex: 1 1 260px;
+  width: auto;
+  min-width: 0;
+  margin-top: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.dm-chrome-actions {
+  justify-content: flex-start;
+}
 /* When to help: this workspace's switch and its saved suggestions. */
 .dm-kept {
   display: grid;

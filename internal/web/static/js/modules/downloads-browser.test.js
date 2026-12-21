@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { browserRequest, browserWords, pairingCode } from './downloads-browser.js';
+
+test('the code carries this Ori’s port, as Downloads for Ori’s options read it', () => {
+  assert.equal(pairingCode('c0de', { port: '8931', protocol: 'http:' }), '8931.c0de');
+  assert.equal(pairingCode('c0de', { port: '', protocol: 'http:' }), '80.c0de');
+});
+
+test('each state says where Chrome stands and offers only what can be done', () => {
+  assert.deepEqual(browserWords(undefined).actions, []);
+  assert.deepEqual(browserWords(null).actions, ['retry']);
+
+  const off = browserWords({ available: true, connected: false });
+  assert.equal(off.text, 'Chrome isn’t connected.');
+  assert.match(off.detail, /load the unpacked Downloads for Ori folder/);
+  assert.deepEqual(off.actions, ['pair']);
+
+  const unlinked = browserWords({ available: false, connected: false });
+  assert.deepEqual(unlinked.actions, []);
+  assert.match(unlinked.text, /Link Downloads/);
+
+  const waiting = { available: true, pairing: true, expires_in: 299 };
+  const mine = browserWords(waiting, 'c0de');
+  assert.equal(mine.code, 'c0de');
+  assert.match(mine.text, /within 5 minutes\. It works once\. Keep it private\./);
+  assert.deepEqual(mine.actions, ['cancel']);
+  assert.match(browserWords({ ...waiting, expires_in: 40 }, 'c0de').text, /within a minute/);
+  const elsewhere = browserWords(waiting);
+  assert.equal(elsewhere.code, undefined, 'a code shown in another window');
+  assert.deepEqual(elsewhere.actions, ['pair', 'cancel']);
+
+  for (const [failure, words] of [
+    ['expired', /expired before Chrome used it/],
+    ['interrupted', /began pairing and didn’t finish/]
+  ]) {
+    const failed = browserWords({ available: true, connected: false, failure });
+    assert.match(failed.text, words);
+    assert.deepEqual(failed.actions, ['pair']);
+  }
+
+  const connected = browserWords({ available: true, connected: true });
+  assert.equal(connected.text, 'Chrome is connected.');
+  assert.match(connected.last, /hasn’t reported a download since Ori started/);
+  assert.deepEqual(connected.actions, ['disconnect', 'pair']);
+  const reported = browserWords({
+    available: true,
+    connected: true,
+    failure: 'expired',
+    last: { name: 'Invoice 1042.pdf', at: '2026-12-21T10:00:00Z' }
+  });
+  assert.equal(reported.last, 'Last download Chrome reported: Invoice 1042.pdf');
+  assert.match(reported.detail, /stays connected with its earlier pairing/);
+  assert.match(reported.detail, /doesn’t read, move or alert you/);
+  // Connected and disconnectable even while Downloads cannot be reached.
+  assert.deepEqual(browserWords({ available: false, connected: true }).actions, [
+    'disconnect',
+    'pair'
+  ]);
+});
+
+test('reads are not cached, actions post nothing but an empty body', async () => {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push([url, init]);
+    return {
+      ok: url.endsWith('/pair'),
+      status: 409,
+      json: async () => ({ message: 'Link first.' })
+    };
+  };
+  await assert.rejects(browserRequest('', fetcher), { status: 409 });
+  assert.deepEqual(calls[0], ['/api/downloads/browser', { cache: 'no-store' }]);
+  await browserRequest('/pair', fetcher);
+  assert.equal(calls[1][0], '/api/downloads/browser/pair');
+  assert.equal(calls[1][1].method, 'POST');
+  assert.equal(calls[1][1].body, '{}');
+  await assert.rejects(browserRequest('/disconnect', fetcher), { message: 'Link first.' });
+});

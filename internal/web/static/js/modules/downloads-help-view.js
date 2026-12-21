@@ -1,7 +1,9 @@
 // "When to help": one choice for this person's Downloads, saved by the server
-// and the same from every workspace that links the folder. Below it, this
-// workspace's suggestions: its own switch and list.
+// and the same from every workspace that links the folder. Below it, Chrome's
+// connection (downloads-browser.js), which changes none of the modes, then
+// this workspace's suggestions: its own switch and list.
 import { ARRIVAL, MANUAL, RETURN, downloadsHelp } from './downloads-help.js';
+import { chromeSection } from './downloads-browser.js';
 import { keptSuggestions } from './downloads-suggestions.js';
 
 export const HELP_MODES = [
@@ -48,6 +50,7 @@ export function chooseWhenToHelp(
           if (current()) chooseWhenToHelp({ node, button, view, back, lead, suggestions }, help);
         })
       );
+      panel.append(chromeSection({ node, button, current }));
       return;
     }
     status.textContent = 'Choose what brings up new downloads.';
@@ -104,6 +107,7 @@ export function chooseWhenToHelp(
       }
     };
     panel.append(form);
+    panel.append(chromeSection({ node, button, current }));
     if (suggestions) panel.append(keptSuggestions({ node, button, ...suggestions }).box);
   }
   if (help.status()) draw();

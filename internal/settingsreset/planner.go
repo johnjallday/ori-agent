@@ -618,7 +618,7 @@ func inspectCategory(ctx context.Context, owners Owners, id CategoryID, category
 			block("uploads_owner_unavailable", id, "The uploads owner is unavailable.", "Restore the uploads owner before reset; no directory default will be guessed.")
 		}
 		if path := owners.LinkedMoves.PersistencePath(); path != "" {
-			target("download_help", path, "Forget when Ori helps with new downloads, which arrivals you left in Downloads and every suggestion you saved for your Downloads agents; keep the records that undo a file move.")
+			target("download_help", path, "Forget when Ori helps with new downloads, which arrivals you left in Downloads, every suggestion you saved for your Downloads agents and the pairing with Chrome; keep the records that undo a file move.")
 			fact := CountFact{Name: "saved Downloads suggestions"}
 			if n, err := owners.LinkedMoves.SavedSuggestions(); err == nil {
 				count := int64(n)

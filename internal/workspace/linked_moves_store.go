@@ -187,6 +187,10 @@ type linkedMovesDocument struct {
 	// this link (download_suggestions.go). Like Help they need no move record
 	// and dropLink leaves them alone; unlinking forgets them.
 	Suggestions map[string]downloadSuggestions `json:"download_suggestions,omitempty"`
+	// Chrome is the one Chrome paired with this person's Downloads
+	// (download_browser.go). It belongs to the folder, not to a link, so no
+	// unlink or dropLink touches it; Disconnect and a reset forget it.
+	Chrome *chromePairing `json:"downloads_chrome,omitempty"`
 }
 
 // dropLink forgets everything kept beside a link's record.

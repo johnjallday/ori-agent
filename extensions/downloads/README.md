@@ -1,0 +1,22 @@
+# Downloads for Ori 1.0.0
+
+Downloads for Ori is optional. It runs locally in Chrome 116 or newer and tells Ori on this Mac which download Chrome just finished. It isn't published in the Chrome Web Store. It is separate from Observe for Ori: its own ID, its own pairing and its own socket.
+
+1. From Ori source, run `node extensions/downloads/build.mjs`. In Chrome → Extensions, enable **Developer mode** and **Load unpacked** the printed folder (`bin/downloads-1.0.0`). Keep that folder in place. This build is independent of the Ori server.
+2. In Ori, link Downloads to a workspace if it isn't already. Open its Downloads mailroom → **When to help** → **Chrome** → **Get pairing code**.
+3. Open Downloads for Ori's options (click its toolbar button), paste the code and press **Connect to Ori**. Keep the code private. It expires after five minutes and works once.
+4. Finish a download in Chrome. Its name appears in the Mailroom as the last download Chrome reported.
+
+## What it sends
+
+Chrome asks only for its `downloads` and `storage` permissions. For each finished download in a normal window, the extension opens one short connection to Ori on `127.0.0.1`. Both sides prove they hold the pairing key, and Ori answers whether it wants the file. Only after Ori's signed yes does the extension send where the file was saved. It never sends web addresses, referrers, page titles or file contents, and it never reports private (incognito) windows.
+
+Ori accepts a location only for a file that is loose in the Downloads folder it was paired with, the way the Downloads inbox would list it: not in a subfolder, not a link, not still downloading, not a folder of the same name somewhere else. Ori keeps only the last accepted name, in memory, and shows no path or history. A report doesn't let Ori read, move or alert you about the file, doesn't start a model and doesn't change when Ori helps with new downloads.
+
+If Ori isn't running, refuses or the connection breaks, that download isn't reported: nothing is queued, retried or looked up later in Chrome's history.
+
+## Disconnecting
+
+**Disconnect** in the Mailroom forgets the key in Ori and ends any connection under way. Chrome's copy then no longer works. **Disconnect** in the extension's options removes its copy and asks Ori to forget the key too; if Ori isn't running, disconnect in the Mailroom as well. Pairing again replaces the key. A pairing lives in Ori's private data beside the Downloads help choice, never in a workspace folder, and in Chrome's local extension storage, never in synced data. Resetting Downloads help in Ori forgets it.
+
+Run the extension's checks with `node --test extensions/downloads/*.test.mjs` and Ori's pairing, report and revocation tests with `go test -short ./internal/workspace -run TestDownloadsChrome`.
