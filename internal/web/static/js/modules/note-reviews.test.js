@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decideReview, noteReviewsHTML } from './note-reviews.js';
+import { bindNoteReviews, decideReview, noteReviewsHTML } from './note-reviews.js';
 
 const ticket = {
   id: 'list',
@@ -12,7 +12,7 @@ const ticket = {
   legal_transitions: ['done', 'in_progress'],
   notes: [{ id: 'a/b', name: 'A & B', summary: '<script>milk</script>' }]
 };
-const expanded = JSON.stringify(['list', 'now', 'a/b']);
+const expanded = JSON.stringify(['list', 'now', 4, 'a/b']);
 
 test('Review leads; only a finished note expands, and only for the exact attempt', () => {
   const writing = { ...ticket, id: 'other', state: 'in_progress' };
@@ -24,10 +24,10 @@ test('Review leads; only a finished note expands, and only for the exact attempt
     noteReviewsHTML({ tickets: [{ ...ticket, run_id: 'later' }], expanded }),
     /milk/
   );
-  const open = noteReviewsHTML({ tickets: [ticket], expanded });
+  const open = noteReviewsHTML({ tickets: [ticket], expanded, slug: 'test kitchen' });
   assert.match(open, /A &amp; B/);
   assert.match(open, /&lt;script&gt;milk&lt;\/script&gt;/);
-  assert.match(open, /href="\/notes\/a%2Fb"/);
+  assert.match(open, /href="\/workspaces\/test%20kitchen\/notes\/a%2Fb"/);
   const list = { ...ticket, notes: [{ id: 'a/b', summary: '# Buy\n- [ ] Tea\n- Coffee' }] };
   assert.match(noteReviewsHTML({ tickets: [list], expanded }), /Buy · Tea · Coffee/);
 });
@@ -90,7 +90,37 @@ test('both decisions use only the versioned owning ticket transition; stale or f
   data = { workspace_id: 'other', tickets: [ticket] };
   await assert.rejects(move('done'), /Wrong workspace/);
   assert.deepEqual(moves, [
-    ['w', 'list', 'in_progress', { version: 4 }],
-    ['w', 'list', 'done', { version: 4 }]
+    ['w', 'list', 'in_progress', { version: 4, noteReviewRunId: 'now' }],
+    ['w', 'list', 'done', { version: 4, noteReviewRunId: 'now' }]
   ]);
+});
+
+test('an open preview survives a normal refresh but cannot silently adopt another version', async t => {
+  const previous = globalThis.document;
+  globalThis.document = { activeElement: null };
+  t.after(() => {
+    globalThis.document = previous;
+  });
+  let latest = ticket;
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    json: async () => ({ workspace_id: 'w', tickets: [latest] })
+  }));
+  const host = { isConnected: true, contains: () => false, addEventListener: () => {} };
+  const c = {
+    container: { querySelector: () => host },
+    workspaceId: () => 'w',
+    workspaceSlug: () => 'kitchen',
+    viewMode: 'details'
+  };
+  bindNoteReviews(c);
+  t.after(() => c.noteReviews.stop());
+  await new Promise(resolve => setImmediate(resolve));
+  c.noteReviews.expanded = expanded;
+  await c.noteReviews.refresh();
+  assert.match(host.innerHTML, /Looks good/);
+  latest = { ...ticket, version: 5 };
+  await c.noteReviews.refresh();
+  assert.doesNotMatch(host.innerHTML, /Looks good/);
+  assert.match(host.innerHTML, /changed/);
 });

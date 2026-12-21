@@ -386,8 +386,14 @@
     },
 
     /** The only way to change ticket state (FR-88). */
-    async transition(studioId, ticketId, to, { reason = '', runId = '', version } = {}) {
+    async transition(
+      studioId,
+      ticketId,
+      to,
+      { reason = '', runId = '', version, noteReviewRunId } = {}
+    ) {
       const body = { to, reason, run_id: runId };
+      if (noteReviewRunId) body.note_review_run_id = noteReviewRunId;
       if (typeof version === 'number' && version > 0) body.version = version;
       const payload = await request(
         'POST',

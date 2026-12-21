@@ -36,16 +36,41 @@ func (t *Task) SaveExecutionSnapshot(next Task) error {
 			(t.CurrentRunID != "" && t.CurrentRunID != next.CurrentRunID) {
 			return ErrTicketVersionConflict
 		}
-		next.Description, next.Details, next.Tags = t.Description, t.Details, t.Tags
-		next.Priority, next.DueDate, next.ReferenceURL = t.Priority, t.DueDate, t.ReferenceURL
-		next.StateRank = t.StateRank
-		next.TicketVersion, next.UpdatedAt = t.TicketVersion, t.UpdatedAt
 	}
-	next.LinkedNoteIDs, next.RunNotes = t.LinkedNoteIDs, t.RunNotes
+	// Copy execution fields onto the live task, not the other way round:
+	// schedule, result storage, dependencies and other authored fields can
+	// change through legacy editors that do not bump TicketVersion.
 	if len(next.StateHistory) > len(t.StateHistory) {
-		touchTicket(&next)
+		touchTicket(t)
 	}
-	*t = next
+	if next.Status == TaskStatusPending || t.To == "" || t.To == "unassigned" {
+		// Explicit switch-and-retry or a dependency's initial assignment.
+		t.To, t.AssignedNodeID = next.To, next.AssignedNodeID
+	}
+	t.Status, t.TicketState, t.StateHistory = next.Status, next.TicketState, next.StateHistory
+	t.AwaitingExecutionIntent, t.CurrentRunID = next.AwaitingExecutionIntent, next.CurrentRunID
+	t.StartedAt, t.CompletedAt, t.LastRun = next.StartedAt, next.CompletedAt, next.LastRun
+	t.Result, t.ResultType, t.StructuredResult, t.Error = next.Result, next.ResultType, next.StructuredResult, next.Error
+	t.ExecutionMode, t.ExecutionSteps, t.Progress = next.ExecutionMode, next.ExecutionSteps, next.Progress
+	t.ExecutionTrace, t.ExecutionHistory, t.ExecutionCount = next.ExecutionTrace, next.ExecutionHistory, next.ExecutionCount
+	t.AssistantOperationRun = next.AssistantOperationRun
+	// Context is shared with the legacy editor (labels, attachments, etc.).
+	// Merge only the executor's scratch keys, including their removal on reset.
+	for _, key := range []string{
+		"human_loop", "structured_output", "execution_retry", TaskContextFirstTaskFailure,
+		"user_assist_choice", "user_assist_fields", "user_assist_message",
+		"execution_step_waiting", "execution_step_waiting_index",
+		"execution_blocked_step_index", "execution_blocked_step_title", runtimeFileFallbackApprovalKey,
+	} {
+		if value, ok := next.Context[key]; ok {
+			if t.Context == nil {
+				t.Context = map[string]any{}
+			}
+			t.Context[key] = value
+		} else {
+			delete(t.Context, key)
+		}
+	}
 	return nil
 }
 

@@ -134,12 +134,15 @@ type TicketUpdateInput struct {
 
 // TicketTransitionInput describes an explicit state change (FR-88).
 type TicketTransitionInput struct {
-	To        TicketState
-	Actor     string
-	ActorID   string
-	Reason    string
-	RunID     string
-	IfVersion int64
+	// NoteReview checks a specific Overview decision under the same lock as
+	// its version and state, after any browser preflight has gone stale.
+	NoteReview func(*Task) bool
+	To         TicketState
+	Actor      string
+	ActorID    string
+	Reason     string
+	RunID      string
+	IfVersion  int64
 }
 
 // TicketQuery selects Tickets for a collection read. WorkspaceID is the
@@ -878,10 +881,7 @@ func applyTicketUpdate(task *Task, input TicketUpdateInput) error {
 		task.ReferenceURL = referenceURL
 	}
 	if input.LinkedNoteIDs != nil {
-		// Membership validation against the workspace's Note store lands in
-		// Group 5, which owns the Note relationship. Shape normalization is
-		// safe to do here and keeps stored data clean in the meantime.
-		task.LinkedNoteIDs = NormalizeLinkedNoteIDs(*input.LinkedNoteIDs)
+		task.replaceNoteLinks(*input.LinkedNoteIDs)
 	}
 	return nil
 }
@@ -910,6 +910,10 @@ func (s *TicketService) Transition(workspaceID, ticketID string, input TicketTra
 				return err
 			}
 			previous = task.CanonicalState()
+			if input.NoteReview != nil && (input.IfVersion <= 0 || previous != TicketStateReview ||
+				ws.Status == StatusTrashed || ws.Status == StatusMissing || !input.NoteReview(task)) {
+				return ErrTicketVersionConflict
+			}
 			// Requesting the state a Ticket is already in is idempotent
 			// rather than an error, so a repeated client call or a race
 			// between two promoters returns the current record instead of

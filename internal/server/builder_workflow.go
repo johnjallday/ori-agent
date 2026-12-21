@@ -900,7 +900,8 @@ func (b *ServerBuilder) initializeOrchestration() error {
 	if b.sessionStore != nil {
 		handler.SetTicketNoteLookup(session.NewTicketNoteLookup(b.sessionStore))
 		if b.sessionHandler != nil && b.workspaceRunService != nil {
-			b.sessionHandler.SetTicketRunActive(b.workspaceRunService.TicketRunActive)
+			b.sessionHandler.SetNoteReviewRuns(b.workspaceRunService.TicketRunActive, b.workspaceRunService.TicketRunSucceeded)
+			handler.SetNoteReviewCheck(b.sessionHandler.CanReviewNotes)
 		}
 	}
 

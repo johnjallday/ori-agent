@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -35,13 +36,16 @@ func TestRunNotes_LinkWritesNotChatOrInputs(t *testing.T) {
 	}
 	f.p.SetTaskID("")
 	f.p.SetRunTaskID("ticket")
+	if unbound := f.save(t, `{"name":"copied payload","content":"unbound"}`); unbound["warning"] == nil || len(get().LinkedNoteIDs) != 2 {
+		t.Fatal("unbound call linked to copied ticket")
+	}
 	f.ctx = workspace.WithTicketRun(f.ctx, f.ws, "ticket", "run")
 	created := f.save(t, `{"name":"list","content":"tea"}`)
 	id := created["id"].(string)
 	f.save(t, `{"note_id":"`+id+`","content":"tea and coffee"}`)
 	f.save(t, `{"note_id":"note-stock","content":"stock"}`)
 	got := get()
-	if !slices.Equal(got.LinkedNoteIDs, []string{"input", "note-stock", id}) || got.RunNotes == nil || got.RunNotes.RunID != "run" || !slices.Equal(got.RunNotes.NoteIDs, []string{id, "note-stock"}) {
+	if !slices.Equal(got.LinkedNoteIDs, []string{"input", "note-stock", id}) || len(got.NoteOutputs()) != 2 || got.RunNotes[0].NoteID != id || got.RunNotes[1].NoteID != "note-stock" {
 		t.Fatalf("links %v, outputs %+v", got.LinkedNoteIDs, got.RunNotes)
 	}
 	if _, err := f.p.saveNoteTool().Call(f.ctx, `{"note_id":"absent","content":"not saved"}`); err == nil || get().TicketVersion != got.TicketVersion {
@@ -54,5 +58,16 @@ func TestRunNotes_LinkWritesNotChatOrInputs(t *testing.T) {
 	}
 	if note, err := f.store.GetNote(f.ctx, result["id"].(string)); err != nil || note.Content != "saved once" {
 		t.Fatalf("saved note = %v, %v", note, err)
+	}
+	service := workspace.NewTicketService(store)
+	service.SetNoteLookup(session.NewTicketNoteLookup(f.store))
+	if _, err := service.UnlinkNote(f.ctx, f.ws, "ticket", id, got.TicketVersion); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.LinkNote(f.ctx, f.ws, "ticket", id, 0); err != nil {
+		t.Fatal(err)
+	}
+	if writes := get().NoteOutputs(); len(writes) != 1 || writes[0].NoteID != "note-stock" {
+		t.Fatalf("manual relink restored old attribution: %+v", writes)
 	}
 }

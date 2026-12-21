@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -46,14 +45,18 @@ func (b *TaskRunBridge) ExecuteTaskRun(ctx context.Context, agentName string, ta
 		return workspace.TaskRunResult{}, fmt.Errorf("workspace run task bridge is not configured")
 	}
 	// A copied run payload cannot erase a persisted task's restriction.
+	persisted := false
 	if b.workspaceStore != nil {
 		ws, err := b.workspaceStore.Get(task.WorkspaceID)
 		if err != nil || ws == nil {
 			return workspace.TaskRunResult{}, fmt.Errorf("canonical task policy is unavailable")
 		}
 		for _, saved := range ws.Tasks {
-			if saved.ID == task.ID && workspace.FirstTaskRecipe(&saved) != "" {
-				task = saved
+			if saved.ID == task.ID {
+				persisted = true
+				if workspace.FirstTaskRecipe(&saved) != "" {
+					task = saved
+				}
 				break
 			}
 		}
@@ -102,8 +105,14 @@ func (b *TaskRunBridge) ExecuteTaskRun(ctx context.Context, agentName string, ta
 	if err != nil {
 		return workspace.TaskRunResult{}, err
 	}
-	b.persistCurrentRunID(task.WorkspaceID, task.ID, run.ID)
-	ctx = workspace.WithTicketRun(ctx, task.WorkspaceID, task.ID, run.ID)
+	if persisted {
+		// Never begin tool execution against a previous attempt's identity.
+		if err := b.persistCurrentRunID(task.WorkspaceID, task.ID, run.ID); err != nil {
+			_ = b.service.failRun(ctx, run, err)
+			return workspace.TaskRunResult{}, fmt.Errorf("record ticket run: %w", err)
+		}
+		ctx = workspace.WithTicketRun(ctx, task.WorkspaceID, task.ID, run.ID)
+	}
 
 	if err := b.service.ExecuteRun(ctx, task.WorkspaceID, run.ID); err != nil {
 		return workspace.TaskRunResult{RunID: run.ID}, err
@@ -119,11 +128,8 @@ func (b *TaskRunBridge) ExecuteTaskRun(ctx context.Context, agentName string, ta
 	return workspace.TaskRunResult{Result: result, RunID: run.ID}, nil
 }
 
-func (b *TaskRunBridge) persistCurrentRunID(workspaceID, taskID, runID string) {
-	if b.workspaceStore == nil || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(taskID) == "" || strings.TrimSpace(runID) == "" {
-		return
-	}
-	_ = b.workspaceStore.Update(workspaceID, func(ws *workspace.Workspace) error {
+func (b *TaskRunBridge) persistCurrentRunID(workspaceID, taskID, runID string) error {
+	return b.workspaceStore.Update(workspaceID, func(ws *workspace.Workspace) error {
 		return ws.MutateTask(taskID, func(task *workspace.Task) error {
 			task.CurrentRunID = runID
 			return nil

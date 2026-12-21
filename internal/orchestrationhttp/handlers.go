@@ -615,6 +615,10 @@ func (h *Handler) TicketFromNoteHandler(w http.ResponseWriter, r *http.Request) 
 	h.ticketHandler.TicketFromNoteHandler(w, r)
 }
 
+func (h *Handler) SetNoteReviewCheck(check func(context.Context, *workspace.Task) bool) {
+	h.ticketHandler.noteReviewCheck = check
+}
+
 // SetTicketNoteLookup wires Note validation into the canonical Ticket service.
 // Without it, link operations are refused rather than accepting unvalidated
 // Note IDs.

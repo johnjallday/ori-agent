@@ -808,7 +808,7 @@ func (p *WorkspaceToolProvider) savedNoteResponse(ctx context.Context, note *ses
 			service := workspace.NewTicketService(p.workspaceStore)
 			service.SetNoteLookup(session.NewTicketNoteLookup(p.sessionStore))
 			service.SetEventBus(p.projectEventBus)
-			if err := service.LinkRunNote(context.WithoutCancel(ctx), p.workspaceID, p.runTaskID, note.ID); err == nil {
+			if err := service.LinkRunNote(context.WithoutCancel(ctx), p.workspaceID, p.runTaskID, note.ID, note.UpdatedAt); err == nil {
 				return marshalToolResponse(result)
 			}
 		}

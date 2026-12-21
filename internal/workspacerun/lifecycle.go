@@ -364,6 +364,17 @@ func (s *Service) TicketRunActive(workspaceID, ticketID, runID string) bool {
 	return ok && active.ticketID == ticketID && active.ctx.Err() == nil
 }
 
+// TicketRunSucceeded checks durable outcome, including a stop that raced
+// the executor's final return. Do not load a run's prompt or artifacts.
+func (s *Service) TicketRunSucceeded(ctx context.Context, workspaceID, ticketID, runID string) bool {
+	reader, ok := s.store.(OutcomeMetadataReader)
+	if !ok {
+		return false
+	}
+	out, err := reader.OutcomeMetadata(ctx, workspaceID, runID)
+	return err == nil && out.TicketID == ticketID && out.Status == RunStatusSucceeded
+}
+
 func (s *Service) StopRun(ctx context.Context, workspaceID, runID string) error {
 	release, err := s.enterMutation()
 	if err != nil {

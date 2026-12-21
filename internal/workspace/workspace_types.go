@@ -605,8 +605,8 @@ type Task struct {
 	// and linking never mutates the Note itself (FR-18).
 	LinkedNoteIDs []string `json:"linked_note_ids,omitempty"`
 	// RunNotes distinguishes writes by one attempt from input links. It is
-	// meaningful only for the matching CurrentRunID and still-linked notes.
-	RunNotes *RunNoteWrites `json:"run_notes,omitempty"`
+	// meaningful only for this execution's runs and still-linked notes.
+	RunNotes []RunNoteWrite `json:"run_notes,omitempty"`
 	// StateHistory is the append-only audit trail of state transitions
 	// (FR-40). Entries are never rewritten, so a reopened or retried Ticket
 	// keeps the full record of how it got here.
@@ -885,6 +885,7 @@ const (
 
 // TaskExecutionStep represents a persisted internal step for a task.
 type TaskExecutionStep struct {
+	RunID       string                  `json:"run_id,omitempty"` // durable run that completed this step
 	ID          string                  `json:"id"`
 	Index       int                     `json:"index"`
 	Title       string                  `json:"title"`

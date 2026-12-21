@@ -1,6 +1,7 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 
-const keyFor = (ticket, note) => JSON.stringify([ticket.id, ticket.run_id, note.id]);
+const keyFor = (ticket, note) =>
+  JSON.stringify([ticket.id, ticket.run_id, ticket.version, note.id]);
 
 // Keep the note's own words, but don't let a Markdown checklist push the
 // controls a screenful away. Render as escaped text, never agent HTML.
@@ -22,6 +23,7 @@ const decisions = [
 function canDecide(ticket, to) {
   return (
     ticket?.state === 'review' &&
+    !!ticket.run_id &&
     Number.isSafeInteger(ticket.version) &&
     ticket.version > 0 &&
     decisions.some(([move]) => move === to) &&
@@ -45,7 +47,7 @@ function decisionHTML(ticket, busy) {
   return `<div class="note-review-actions">${buttons.join('')}</div><small>${scope}Asking for changes moves the ticket to In Progress without starting another run.</small>`;
 }
 
-function ticketHTML(ticket, expanded, busy) {
+function ticketHTML(ticket, expanded, busy, slug) {
   const review = ticket.state === 'review';
   const caption = `${ticket.number ? `Ticket #${ticket.number}` : 'Ticket'} · ${ticket.title}`;
   const rows = ticket.notes.map(note => {
@@ -59,20 +61,20 @@ function ticketHTML(ticket, expanded, busy) {
       ${
         open
           ? `<div class="note-preview"><p>${text(excerpt(note))}</p>
-        <a href="/notes/${encodeURIComponent(note.id)}" data-review-link="${text(key)}">Open the note</a>${decisionHTML(ticket, busy)}</div>`
+        <a href="/workspaces/${encodeURIComponent(slug)}/notes/${encodeURIComponent(note.id)}" data-review-link="${text(key)}">Open the note</a>${decisionHTML(ticket, busy)}</div>`
           : ''
       }</li>`;
   });
   return `<article><small>${text(caption)}</small><ul>${rows.join('')}</ul></article>`;
 }
 
-export function noteReviewsHTML({ tickets = [], expanded, failed, busy, message }) {
+export function noteReviewsHTML({ tickets = [], expanded, failed, busy, message, slug }) {
   if (failed)
     return '<p role="status">Note reviews are unavailable. <button type="button" class="ws-cmd-agent-action" data-review-retry>Retry</button></p>';
   function section(state, title) {
     const entries = tickets.filter(t => t.state === state && t.notes.length);
     if (!entries.length) return '';
-    return `<section aria-label="${title}"><h3>${title}</h3>${entries.map(t => ticketHTML(t, expanded, busy)).join('')}</section>`;
+    return `<section aria-label="${title}"><h3>${title}</h3>${entries.map(t => ticketHTML(t, expanded, busy, slug)).join('')}</section>`;
   }
   const status = message
     ? `<p role="status">${text(message)} <button type="button" class="ws-cmd-nav-btn" data-review-dismiss>Dismiss</button></p>`
@@ -104,7 +106,10 @@ export async function decideReview(api, id, ticket, to, current) {
   )
     throw new Error('Review changed');
   if (!current()) return;
-  const updated = await api.transition(id, ticket.id, to, { version: ticket.version });
+  const updated = await api.transition(id, ticket.id, to, {
+    version: ticket.version,
+    noteReviewRunId: ticket.run_id
+  });
   if (updated?.id !== ticket.id || updated.owningWorkspaceId !== id || updated.state !== to)
     throw new Error('Move not confirmed');
 }
@@ -120,6 +125,7 @@ export function bindNoteReviews(c) {
   }
   if (!host || !id) return;
   const state = (c.noteReviews ||= reviewController(c, id));
+  state.slug = c.workspaceSlug();
   state.mount(host);
 }
 
@@ -189,6 +195,7 @@ function reviewController(c, id) {
     } catch {
       const latest = await api?.get(id, ticket.id).catch(() => null);
       const status = latest?.owningWorkspaceId === id ? latest.stateLabel : '';
+      state.expanded = null;
       state.message = `Decision not confirmed. ${status ? `Current ticket state: ${status}.` : 'Check the ticket in Tickets.'}`;
       state.tickets = [];
     } finally {
@@ -213,6 +220,14 @@ function reviewController(c, id) {
     try {
       const data = await readReviews(id);
       if (request !== revision) return;
+      // Do not silently let a poll upgrade the decision to a new version.
+      if (
+        state.expanded &&
+        !data.tickets.some(t => t.notes.some(n => keyFor(t, n) === state.expanded))
+      ) {
+        state.expanded = null;
+        state.message = 'The ticket or note changed. Check the latest version before deciding.';
+      }
       state.tickets = data.tickets;
       active = data.running;
       state.failed = false;
@@ -220,13 +235,12 @@ function reviewController(c, id) {
       if (request !== revision) return;
       state.failed = true;
       state.tickets = [];
+      state.expanded = null;
     } finally {
       loading = false;
       if (request !== revision && !state.busy) void refresh();
     }
     if (!current()) return;
-    if (!state.tickets.some(t => t.notes.some(n => keyFor(t, n) === state.expanded)))
-      state.expanded = null;
     paint();
     // Live events refresh immediately. Poll during a run (including before
     // its first write) and recover missed events or an out-of-band deletion.
