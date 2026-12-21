@@ -163,7 +163,7 @@ function firstLookController(c, id) {
     }
     if (view.state === 'decided') {
       void c.noteReviews?.refresh();
-      if (view.work.some(w => ['starting', 'started'].includes(w.state)))
+      if (view.work.some(w => ['starting', 'started', 'writing'].includes(w.state)))
         timer = setTimeout(() => load(), 1200);
     } else if (view.state === 'reading' || view.state === 'offered') {
       timer = setTimeout(() => load(), view.state === 'reading' ? 1000 : 6000);

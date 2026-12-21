@@ -49,7 +49,11 @@ function decisionHTML(ticket, busy) {
 
 function ticketHTML(ticket, expanded, busy, slug) {
   const review = ticket.state === 'review';
-  const caption = `${ticket.number ? `Ticket #${ticket.number}` : 'Ticket'} · ${ticket.title}`;
+  const number = ticket.number ? `Ticket #${ticket.number}` : 'Ticket';
+  const caption =
+    ticket.notes.length === 1 && ticket.notes[0].name === ticket.title
+      ? number
+      : `${number} · ${ticket.title}`;
   const rows = ticket.notes.map(note => {
     if (!note.id || note.unavailable) return '<li class="note-unavailable">Note unavailable</li>';
     const title = `<strong>${text(note.name || 'Untitled note')}</strong>`;

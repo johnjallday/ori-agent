@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync/atomic"
@@ -134,5 +135,121 @@ func TestProjectNotesManualTicketRun(t *testing.T) {
 	note, err := f.builder.sessionStore.GetNote(t.Context(), f.note)
 	if err != nil || note.Content != projectPrompt {
 		t.Fatal(err, note)
+	}
+}
+
+func (f *firstLookFixture) reviews(t *testing.T) []any {
+	t.Helper()
+	status, body := f.call(t, "GET", "/api/workspaces/"+f.id+"/note-reviews", nil)
+	if status != 200 {
+		t.Fatal(status, body)
+	}
+	return body["tickets"].([]any)
+}
+
+func TestProjectNotesLiveWriteAndInterruptedFinish(t *testing.T) {
+	for _, mode := range []string{"both", "person edited draft", "failed reply", "cancelled"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFirstLook(t)
+			rev := f.offer(t)
+			selected := []string{"Recipes"}
+			if mode == "both" {
+				selected = append(selected, "Shopping list")
+			}
+			entered, resume := make(chan struct{}, 2), make(chan struct{})
+			defer func() {
+				select {
+				case <-resume:
+				default:
+					close(resume)
+				}
+			}()
+			f.send = func(_, payload string) (string, error) {
+				var data map[string]string
+				if err := json.Unmarshal([]byte(payload), &data); err != nil {
+					return "", err
+				}
+				if data["draft"] == "" {
+					return "An actual first draft for " + data["selected_note"], nil
+				}
+				entered <- struct{}{}
+				<-resume
+				if mode == "failed reply" {
+					return "", errors.New("no answer")
+				}
+				return "Finished " + data["selected_note"], nil
+			}
+			decision := choice(rev, "start", selected...)
+			if status, view := f.look("POST", "/decide", decision); status != 200 {
+				t.Fatal(status, view)
+			}
+			for range selected {
+				select {
+				case <-entered:
+				case <-time.After(8 * time.Second):
+					t.Fatal("writer did not save a draft")
+				}
+			}
+			active := f.reviews(t)
+			if len(active) != len(selected) {
+				t.Fatal(active)
+			}
+			for _, raw := range active {
+				item := raw.(map[string]any)
+				notes := item["notes"].([]any)
+				if item["state"] != "in_progress" || len(notes) != 1 || notes[0].(map[string]any)["id"] == f.note || notes[0].(map[string]any)["summary"] != nil {
+					t.Fatal(item)
+				}
+			}
+			first := active[0].(map[string]any)
+			id := first["notes"].([]any)[0].(map[string]any)["id"].(string)
+			if mode == "person edited draft" {
+				if status, body := f.call(t, "PATCH", "/api/notes/"+id, map[string]string{"content": "My revision"}); status != 200 {
+					t.Fatal(status, body)
+				}
+			}
+			if mode == "cancelled" {
+				if err := f.builder.workspaceRunService.StopRun(t.Context(), f.id, first["run_id"].(string)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			close(resume)
+			deadline := time.Now().Add(8 * time.Second)
+			for {
+				ws, err := f.builder.workspaceStore.Get(f.id)
+				if err != nil || len(ws.Tasks) != len(selected) {
+					t.Fatal(err)
+				}
+				if !slices.ContainsFunc(ws.Tasks, func(task workspace.Task) bool { return len(task.ExecutionHistory) == 0 }) {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no outcome")
+				}
+				time.Sleep(30 * time.Millisecond)
+			}
+			_, replay := f.look("POST", "/decide", decision)
+			items := f.reviews(t)
+			if mode == "both" {
+				if len(items) != 2 || f.calls.Load() != 5 {
+					t.Fatal(items, replay, f.calls.Load())
+				}
+				for _, raw := range items {
+					item := raw.(map[string]any)
+					notes := item["notes"].([]any)
+					if item["state"] != "review" || len(notes) != 1 || notes[0].(map[string]any)["summary"] != "Finished "+item["title"].(string) {
+						t.Fatal(item)
+					}
+				}
+			} else if len(items) != 0 || f.calls.Load() != 3 {
+				t.Fatal(items, replay, f.calls.Load())
+			}
+			if mode == "person edited draft" {
+				note, err := f.builder.sessionStore.GetNote(t.Context(), id)
+				if err != nil || note.Content != "My revision" {
+					t.Fatal(note, err)
+				}
+			}
+		})
 	}
 }
