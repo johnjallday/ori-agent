@@ -551,7 +551,7 @@ export function awayPanel(host, control) {
       reason,
       ...actions,
       historyPicker(view, review, select),
-      referenceEntry(view, host, refresh),
+      referenceEntry(view, host, refresh, openScanner),
       sharingOptions(view, submit),
       ...connectionCards(view, submit),
       coverage(view.folders),

@@ -74,6 +74,7 @@ type Folder struct {
 
 type View struct {
 	Scan        bool            `json:"scan,omitempty"`
+	LastScan    string          `json:"last_scan,omitempty"`
 	References  *ReferenceIndex `json:"references,omitempty"`
 	Discovery   *Discovery      `json:"discovery,omitempty"`
 	History     []Review        `json:"history,omitempty"`
@@ -222,7 +223,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		return v, ErrChanged
 	}
 	scanCommand := r.Action == "scan-pause" || r.Action == "scan-resume" || r.Action == "scan-stop"
-	explorer := r.Action == "references" || r.Action == "connections"
+	explorer := r.Action == "references" || r.Action == "connections" || r.Action == "scan-report"
 	if (r.References != nil) != (r.Action == "references") || (r.References != nil && !r.References.valid()) || (explorer && r.Review == "") {
 		return v, ErrChanged
 	}
@@ -296,7 +297,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=?)`, owner).Scan(&v.Records); err != nil {
 			return View{}, err
 		}
-	case "history", "references", "connections":
+	case "history", "references", "connections", "scan-report":
 		return s.history(ctx, owner, run, r)
 	case "summary":
 		// Bind the toolbar switch to the displayed session without looking

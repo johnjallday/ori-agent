@@ -354,6 +354,21 @@ dialog.file-scanner {
 .away-explorer::backdrop {
   background: #10211ebd;
 }
+.file-scanner .away-history {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  margin-block: 0.8rem;
+}
+.file-scanner .away-history select {
+  min-width: 0;
+  min-height: 2.6rem;
+  padding-inline: 0.6rem;
+  border: 1px solid var(--atlas-edge);
+  border-radius: 0.4rem;
+  background: var(--hc-panel-raised);
+  color: inherit;
+}
 .file-scanner .away-coverage > div {
   display: grid;
   gap: 0.25rem;

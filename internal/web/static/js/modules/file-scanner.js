@@ -1,5 +1,6 @@
 import { button, node, onAwayChange, post } from './away-file.js';
-import { coverage } from './away-report.js';
+import { coverage, historyPicker } from './away-report.js';
+import { referenceEntry } from './away-references.js';
 import { scanChoices } from './file-scan-choices.js';
 
 export function scanRequest(revision, folders) {
@@ -31,12 +32,20 @@ export function openScanner() {
   let sequence = 0;
   let timer;
   let watching;
-  const unsubscribe = onAwayChange(() => {
-    if (dialog.open && watching) request(undefined, true);
-  });
+  let reportID;
+  function invalidate() {
+    if (!dialog.open) return;
+    if (watching) request(undefined, true);
+    else if (reportID) report(reportID);
+  }
+  const unsubscribe = onAwayChange(invalidate);
+  window.addEventListener('focus', invalidate);
+  document.addEventListener('visibilitychange', invalidate);
   dialog.onclose = () => {
     clearTimeout(timer);
     unsubscribe();
+    window.removeEventListener('focus', invalidate);
+    document.removeEventListener('visibilitychange', invalidate);
     dialog.remove();
   };
   dialog.showModal();
@@ -75,19 +84,49 @@ export function openScanner() {
     if (!paused) timer = setTimeout(() => request(undefined, true), 900);
   }
 
+  function report(review) {
+    return request({ action: 'scan-report', review });
+  }
+
+  function showReport(view) {
+    const refresh = () => report(view.review);
+    const choose = () => request();
+    const status = view.references.incomplete
+      ? 'Incomplete coverage · Findings reflect only the files checked.'
+      : 'Coverage complete · Only current references are shown.';
+    body.replaceChildren(
+      node('h2', 'Discovery Report'),
+      node('p', status),
+      referenceEntry(view, body, refresh, choose, true),
+      historyPicker(view, view.review, report, true),
+      coverage(view.folders, true),
+      button('Scan again', choose, true),
+      button('Refresh report', refresh)
+    );
+  }
+
   async function request(data = { action: 'scan-options' }, poll = false) {
     clearTimeout(timer);
     const current = ++sequence;
     const previous = watching?.review;
+    const reading = data.action === 'scan-report';
+    reportID = reading ? data.review : undefined;
     if (!poll) {
       watching = null;
       body.replaceChildren(node('p', 'Checking scan…'));
-      body.focus();
+      if (!reading || !document.querySelector('dialog.away-explorer:not(.file-scanner)[open]'))
+        body.focus();
     }
     try {
       const view = await post(data);
-      if (data.action !== 'scan-options') document.dispatchEvent(new Event('file-scan-changed'));
+      if (!reading && data.action !== 'scan-options')
+        document.dispatchEvent(new Event('file-scan-changed'));
       if (!dialog.open || current !== sequence) return;
+      if (reading) return showReport(view);
+      // Another tab may already own a newer session. Follow the visit we
+      // were watching, never the most recent report or pending decisions.
+      if (previous && (view.review !== previous || !active(view.state))) return report(previous);
+      if (data.action === 'scan-stop') return report(data.review);
       if (active(view.state) && view.scan) return progress(view);
       watching = null;
       if (active(view.state)) {
@@ -101,14 +140,8 @@ export function openScanner() {
         );
         return;
       }
-      if (previous || data.action === 'scan-stop') {
-        body.replaceChildren(
-          node('h2', 'Scan ended'),
-          button('New scan', () => request())
-        );
-        return;
-      }
       scanChoices(body, view, folders => request(scanRequest(view.revision, folders)), close);
+      if (view.last_scan) body.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {
       if (!dialog.open || current !== sequence) return;
       watching = null;

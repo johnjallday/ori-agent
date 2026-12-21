@@ -2,7 +2,6 @@ import { button, node, onAwayChange, openAwayFiles, post } from './away-file.js'
 import { roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
 import { showConnections } from './away-discoveries.js';
-import { openScanner } from './file-scanner.js';
 
 const names = { documents: 'Documents', downloads: 'Downloads', desktop: 'Desktop' };
 const workspace = (key, name) => `${name || names[key]} · ${rooms[key]}`;
@@ -15,12 +14,14 @@ export function referenceSummary({ count, approved, incomplete }) {
   return count ? total : 'No current references found.';
 }
 
-export function referenceEntry(view, host, refresh) {
+export function referenceEntry(view, host, refresh, scanFiles, fromScan = false) {
   const section = node('section');
   section.className = 'away-reference-entry';
   section.append(
     node('strong', referenceSummary(view.references)),
-    button('View discovered references', () => openReferences(view.review, host, refresh))
+    button(fromScan ? 'Open Reference Explorer' : 'View discovered references', () =>
+      openReferences(view.review, host, refresh, scanFiles, fromScan)
+    )
   );
   return section;
 }
@@ -55,13 +56,17 @@ function tabBar(panel, select) {
   return { bar, activate };
 }
 
-function openReferences(review, host, refresh) {
+function openReferences(review, host, refresh, scanFiles, fromScan) {
+  let scanning = false;
   const dialog = node('dialog');
   dialog.className = 'away-explorer';
   dialog.setAttribute('aria-label', 'Reference Explorer');
   const head = node('header');
   const title = node('div');
-  title.append(node('small', 'While you were away'), node('h2', 'Reference Explorer'));
+  title.append(
+    node('small', fromScan ? 'Discovery Report' : 'While you were away'),
+    node('h2', 'Reference Explorer')
+  );
   const reload = button('Refresh', () => {
     refresh();
     load();
@@ -69,8 +74,8 @@ function openReferences(review, host, refresh) {
   head.append(
     title,
     button('Scan files', () => {
+      scanning = true;
       dialog.close();
-      openScanner();
     }),
     reload,
     button('Close', () => dialog.close())
@@ -133,10 +138,11 @@ function openReferences(review, host, refresh) {
     host.removeEventListener('away-state-changed', invalidate);
     document.removeEventListener('file-scan-changed', invalidate);
     dialog.remove();
+    if (scanning) return scanFiles();
     // The report may have been replaced while the dialog was open. Wait
     // for the new opener, without stealing focus if the owner has moved on.
     await refresh();
-    if (document.activeElement === document.body)
+    if (document.activeElement === document.body || document.activeElement === host)
       (host.querySelector('.away-reference-entry button') || host.querySelector('button'))?.focus();
   };
   dialog.showModal();

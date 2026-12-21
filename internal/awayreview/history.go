@@ -175,6 +175,12 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	if err = rows.Err(); err != nil {
 		return View{}, err
 	}
+	scanReport := req.Action == "scan-report"
+	if scanReport {
+		v.History = slices.DeleteFunc(v.History, func(h Review) bool {
+			return !isScan(h.ID) || (h.Outcome != "complete" && h.Outcome != "interrupted")
+		})
+	}
 	if len(v.History) == 0 {
 		return View{}, ErrChanged
 	}
@@ -204,7 +210,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	if err != nil {
 		return View{}, err
 	}
-	if v.Review == live.ID && req.References == nil {
+	if v.Review == live.ID && req.References == nil && !scanReport {
 		v.AI, err = s.aiView(ctx, owner, live)
 		if err != nil {
 			return View{}, err
@@ -232,10 +238,10 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}
 	var visits []participant
 	for i, saved := range v.Folders {
-		if !saved.Earlier && saved.Contents {
-			v.References.Approved = true
+		if !saved.Earlier && (saved.Contents || isScan(v.Review)) {
+			v.References.Approved = v.References.Approved || saved.Contents
 			p := saved.Progress
-			if p == nil || p.Remaining+p.Incomplete+p.Unavailable > 0 || p.Warning != "" {
+			if p == nil || p.Remaining+p.Incomplete+p.Unavailable > 0 || p.Warning != "" || (isScan(v.Review) && p.Unsupported > 0) {
 				v.References.Incomplete = true
 			}
 		}
@@ -244,19 +250,26 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		if err != nil && !errors.Is(err, ErrChanged) {
 			return View{}, err
 		}
+		// An exact scan report carries the original depth and anonymous counts
+		// even when access is gone, but no current file pages or decisions.
+		if scanReport {
+			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key, Contents: saved.Contents}, Progress: saved.Progress}
+		}
 		if err != nil || last.ID == "" || f.Proof != saved.Proof || saved.Problem != "" {
-			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Progress: saved.Progress, Problem: revoked}
+			v.Folders[i].Problem = revoked
+			v.Folders[i].Proof = ""
 			continue
 		}
 		if f.Contents != saved.Contents {
-			v.Folders[i] = Folder{Selection: Selection{Key: saved.Key}, Progress: saved.Progress, Problem: "Review depth changed. Details hidden."}
+			v.Folders[i].Problem = "Review depth changed. Details hidden."
+			v.Folders[i].Proof = ""
 			continue
 		}
 		if !saved.Earlier && saved.Contents && saved.Progress != nil && f.Problem == "" {
 			visits = append(visits, participant{folder: f, latest: last.ID})
 		}
-		if req.References != nil {
-			continue // the explorer never needs ordinary file pages or follow-ups
+		if req.References != nil || scanReport {
+			continue // private projections never need ordinary file pages or follow-ups
 		}
 		f.Progress, f.Earlier, f.visit = saved.Progress, saved.Earlier, v.Review
 		if saved.Earlier {
@@ -295,6 +308,10 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}
 	if err := s.privateReferences(ctx, owner, v, visits, req.References); err != nil {
 		return View{}, err
+	}
+	if scanReport {
+		v.Scan, v.State, v.Reason, v.KeepRunning = true, v.History[selected].Outcome, "", false
+		return v, nil
 	}
 	if req.References != nil {
 		v.History, v.Folders = nil, nil

@@ -21,11 +21,11 @@ const outcomes = {
   interrupted: 'Interrupted'
 };
 
-export function historyPicker(view, selected, selectReview) {
-  const label = node('label', 'Review history');
+export function historyPicker(view, selected, selectReview, scan = false) {
+  const label = node('label', scan ? 'Scan history' : 'Review history');
   label.className = 'away-history';
   const picker = node('select');
-  picker.add(new Option('Latest · all pending decisions', ''));
+  if (!scan) picker.add(new Option('Latest · all pending decisions', ''));
   for (const review of view.history) {
     const start = review.started ? new Date(review.started).toLocaleString() : 'Earlier review';
     picker.add(new Option(`${outcomes[review.outcome]} · ${start}`, review.id));
@@ -83,11 +83,13 @@ export function coverage(folders, scan = false) {
       if (p.partial) line.append(node('p', `${p.partial} partial reads.`));
       if (p.skipped) line.append(node('p', `${p.skipped} skipped during review.`));
       if (p.unreadable) line.append(node('p', `${p.unreadable} unreadable.`));
+      if (scan && p.unsupported)
+        line.append(node('p', `${p.unsupported} unsupported · metadata only.`));
       if (p.unavailable)
         line.append(node('p', `${p.unavailable} offline items skipped before review.`));
       if (p.stale) line.append(node('p', `${p.stale} no longer available on this page.`));
       if (p.warning) line.append(node('p', p.warning));
-    } else if (!f.problem) line.append(node('span', 'Not yet listed'));
+    } else if (scan || !f.problem) line.append(node('span', 'Not yet listed'));
     if (f.problem) line.append(node('p', f.problem));
     box.append(line);
   }
