@@ -11,6 +11,7 @@ import { renderFolderFocus } from './personal-assistant-folder-tree.js';
 import { folderDiscussionBinding } from './personal-assistant-folder-presentation.js';
 import { arrangementID, mountArrangementHistory } from './workspace-arrangement.js';
 import { createReviewVisit } from './personal-assistant-review-visit.js';
+import { renderProject } from './personal-assistant-project.js';
 // Installs window.PersonalAssistantFolderProposal, the reply card the work
 // controller draws for a folder path the user wrote.
 import './personal-assistant-folder-proposal.js';
@@ -521,6 +522,15 @@ async function resume(id, options = {}) {
         renderResearchSources(row, message.workspace_context, { historical: true });
       }
       attachMessage(row, conversation.id, message.id);
+      if (
+        message.role === 'assistant' &&
+        !message.imported &&
+        Array.isArray(result.body.projects)
+      ) {
+        const project = result.body.projects.find(item => item.message_id === message.id);
+        if (project?.conversation_id === conversation.id)
+          renderProject(row, project, () => state.id);
+      }
       if (row) window.OriChatDelegation?.restoreOffer(row);
       if (
         message.role === 'assistant' &&
@@ -722,6 +732,13 @@ function applyReply(data, rows = {}) {
     attachMessage(rows.userRow, nextId, reply.user_message_id);
     renderFolderFocus(rows.userRow, reply.folder_focus);
     attachMessage(rows.assistantRow, nextId, reply.assistant_message_id);
+    for (const old of document.querySelectorAll(
+      '#homeAssistantConversation .pa-project:not([data-result])'
+    ))
+      old.remove();
+    if (data.project?.conversation_id === nextId) {
+      renderProject(rows.assistantRow, data.project, () => state.id);
+    }
     if (reply.assistant_message_id) window.PersonalAssistantDrafts?.replyAdded?.();
     if (data.arrangement && rows.assistantRow && reply.assistant_message_id) {
       // The reply's own saved summary shows at once. One canonical read then

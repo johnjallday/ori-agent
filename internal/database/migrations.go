@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 118
+const schemaVersion = 119
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -468,6 +468,15 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		 DELETE FROM away_connections WHERE owner=OLD.owner AND EXISTS
 		 (SELECT 1 FROM json_each(members) WHERE json_extract(value,'$.key')=OLD.key);
 		 END;`)
+		return err
+	case 119:
+		// A project proposal is inert chat metadata, not an executable hire.
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS assistant_project_offers (
+		 id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+		 message_id TEXT NOT NULL UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
+		 owner TEXT NOT NULL, state_version INTEGER NOT NULL, epoch INTEGER NOT NULL,
+		 proposal TEXT NOT NULL, operation_id TEXT UNIQUE, note_saved INTEGER NOT NULL DEFAULT 0);
+		 CREATE INDEX IF NOT EXISTS assistant_project_session ON assistant_project_offers(session_id);`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

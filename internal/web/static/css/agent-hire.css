@@ -84,6 +84,7 @@
 /* The assistant's offer to hire (personal-assistant-hire.js) sits inside the
    reply's bubble like the folder proposal does, drawn with the same card the
    Agents page uses, two roles to a row for the drawer's width. */
+.pa-project,
 .personal-assistant-hire {
   margin-top: 14px;
   padding: 14px 0 4px;
@@ -95,6 +96,56 @@
      markup must not turn its template whitespace into gaps. */
   white-space: normal;
   text-align: left;
+}
+
+.pa-project small {
+  color: var(--pa-accent-text, var(--primary-color));
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.pa-project h4 {
+  margin: 2px 0 12px;
+  font-size: 18px;
+  font-weight: 650;
+}
+.pa-project dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0 0 10px;
+}
+.pa-project dd {
+  margin: 0;
+}
+.pa-project dt,
+.pa-project p {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+.pa-project p {
+  margin: 4px 0;
+}
+.pa-project label {
+  display: block;
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+.pa-project input,
+.pa-project textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
 }
 
 .personal-assistant-hire__headline {

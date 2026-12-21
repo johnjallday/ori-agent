@@ -490,6 +490,7 @@ func (h *HomeAssistantRouteHandler) RoutePrompt(ctx context.Context, prompt stri
 			}
 		}
 		if isAssistantDraftSaveRequest(prompt) || isAssistantMemoryRequest(prompt) || panelExploratoryRequest(prompt) ||
+			(intent.Key == homeAssistantUtilityIntent.Key && projectOpening(prompt) != "") ||
 			((intent.Key == homeAssistantDefaultIntent.Key || intent.Key == homeAssistantWorkspaceCreateIntent.Key) && !panelExplicitExecution(prompt)) ||
 			((intent.Key == homeAssistantEmailIntent.Key || intent.Key == homeAssistantCalendarIntent.Key || intent.Key == homeAssistantTravelIntent.Key) &&
 				!panelExplicitExecution(prompt) && !isCompositionRequest(prompt) && !panelSpecialistRequest(prompt)) {

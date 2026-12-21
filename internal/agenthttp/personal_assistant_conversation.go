@@ -685,6 +685,9 @@ func (h *HomeAssistantAskHandler) ConversationHandler(w http.ResponseWriter, r *
 	} else {
 		body["saved"] = saved
 	}
+	if projects := h.projectHistory(r.Context(), record.ID); len(projects) > 0 {
+		body["projects"] = projects
+	}
 	// The hires the assistant offered in this conversation, drawn again as
 	// their cards in whatever state they are in now; the catalog travels with
 	// them so the role selector needs no request of its own.
