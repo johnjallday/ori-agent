@@ -431,6 +431,12 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	agentHandler.SetHireConversationAllowed(homeAssistantAskHandler.HireConversationAllowed)
 	if s.Handlers.Session != nil {
 		s.Handlers.Session.SetHireConversationAllowed(homeAssistantAskHandler.HireConversationAllowed)
+		if s.Storage.SessionStore != nil {
+			homeAssistantAskHandler.Projects.DB = s.Storage.SessionStore.DB()
+			homeAssistantAskHandler.ProjectSetup = s.Handlers.Session
+			mux.HandleFunc("POST /api/personal-assistant/projects/{id}/setup", homeAssistantAskHandler.SetupProject)
+			mux.HandleFunc("POST /api/personal-assistant/projects/{id}/change", homeAssistantAskHandler.EditProject)
+		}
 	}
 	homeAssistantRouteHandler.FolderConversation = homeAssistantAskHandler.FolderConversationRoute
 	homeAssistantRouteHandler.LinkConversation = homeAssistantAskHandler.LinkConversationRoute

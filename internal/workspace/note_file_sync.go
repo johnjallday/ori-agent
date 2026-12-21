@@ -19,6 +19,7 @@ type NoteFileParams struct {
 	Tags        []string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	CreateOnly  bool // initial delivery must never replace a person's file
 }
 
 // SyncNoteFile writes a note as a markdown file in the workspace's notes directory.
@@ -39,6 +40,12 @@ func SyncNoteFile(fs *FileStore, note NoteFileParams) {
 		return
 	}
 
+	if note.CreateOnly {
+		if err := writeNewNoteFile(folderPath, note); err != nil {
+			logger.Warn("Could not mirror new note without replacing a file", logger.Fields{"note_id": note.ID, "error": err})
+		}
+		return
+	}
 	notesDir := filepath.Join(folderPath, NotesDir)
 	if err := os.MkdirAll(notesDir, 0755); err != nil {
 		logger.Error("Failed to create notes directory", logger.Fields{
@@ -57,7 +64,56 @@ func SyncNoteFile(fs *FileStore, note NoteFileParams) {
 		return
 	}
 
-	// Build file content with YAML frontmatter
+	if err := os.WriteFile(filePath, noteMarkdown(note), 0600); err != nil {
+		logger.Error("Failed to write note file", logger.Fields{
+			"path":    filePath,
+			"note_id": note.ID,
+			"error":   err,
+		})
+		return
+	}
+
+	logger.Debug("Note synced to file", logger.Fields{
+		"note_id": note.ID,
+		"path":    filePath,
+	})
+}
+
+// A delayed first delivery may find files or links that did not exist at
+// setup time. Pin the folder, refuse linked notes directories and use O_EXCL.
+func writeNewNoteFile(folder string, note NoteFileParams) error {
+	info, err := os.Lstat(folder)
+	if err != nil || !info.IsDir() {
+		return ErrSourceChanged
+	}
+	root, err := os.OpenRoot(folder) // #nosec G304 G703 -- FileStore-resolved workspace, identity verified below.
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if current, err := root.Stat("."); err != nil || !os.SameFile(info, current) {
+		return ErrSourceChanged
+	}
+	if err := root.Mkdir(NotesDir, 0750); err != nil && !os.IsExist(err) {
+		return err
+	}
+	dir, err := openContainedDir(root, NotesDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	f, err := dir.OpenFile(NoteFilename(note.Name, note.ID), os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(noteMarkdown(note))
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+func noteMarkdown(note NoteFileParams) []byte {
 	var sb strings.Builder
 	sb.WriteString("---\n")
 	fmt.Fprintf(&sb, "id: %q\n", note.ID)
@@ -79,19 +135,7 @@ func SyncNoteFile(fs *FileStore, note NoteFileParams) {
 		sb.WriteString("\n")
 	}
 
-	if err := os.WriteFile(filePath, []byte(sb.String()), 0644); err != nil {
-		logger.Error("Failed to write note file", logger.Fields{
-			"path":    filePath,
-			"note_id": note.ID,
-			"error":   err,
-		})
-		return
-	}
-
-	logger.Debug("Note synced to file", logger.Fields{
-		"note_id": note.ID,
-		"path":    filePath,
-	})
+	return []byte(sb.String())
 }
 
 // DeleteNoteFile removes a note's markdown file from the workspace's notes directory.

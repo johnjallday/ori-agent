@@ -178,7 +178,7 @@ func assertNoPanelExecutionAuthority(t *testing.T, request llm.ChatRequest) {
 		"assistant_installed_capabilities": true, "assistant_mcp_catalog": true, "assistant_public_registry_sources": true, "assistant_propose_research_lookup": true,
 		// A text-only offer to hire an agent for the work a request described;
 		// the hire itself is the user's own click on the card.
-		"assistant_propose_hire": true,
+		"assistant_propose_hire": true, "assistant_propose_project": true,
 		// A local read of the reviewed registry and the plugin store's install
 		// state. It installs, enables and starts nothing.
 		"assistant_reviewed_integrations": true,

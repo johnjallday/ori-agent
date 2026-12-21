@@ -75,7 +75,7 @@ func ResetRecordTables() []string {
 		"agent_hires",
 		// A hire the assistant proposed in a conversation, and what it became;
 		// the conversation itself is a session record.
-		"assistant_hire_proposals",
+		"assistant_hire_proposals", "assistant_project_offers",
 		// Local Inbox review decisions never travel as workspace notes.
 		"inbox_review_actions",
 		// A reply kept as a note and an offer attached to a reply: local records

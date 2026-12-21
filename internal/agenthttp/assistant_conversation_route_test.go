@@ -47,6 +47,8 @@ func TestRoute_EverydayDraftingIsAnAssistantConversation(t *testing.T) {
 			"make it warmer",
 			"give it to me in Korean",
 			"Help me organize my thoughts for tomorrow",
+			"Help me plan Duck Dinner. I need recipes and a shopping list. I haven't settled the date.",
+			"Please help me plan Duck Dinner. I need recipes and a shopping list. I haven't settled the date.",
 		} {
 			t.Run(state+"/"+prompt, func(t *testing.T) {
 				handler, _ := newHiredRouteHandler(t, state)
