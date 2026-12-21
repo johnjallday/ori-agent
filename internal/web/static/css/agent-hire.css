@@ -127,6 +127,34 @@
 .pa-project p {
   margin: 4px 0;
 }
+.pa-project ul {
+  list-style: none;
+  margin: 12px 0 8px;
+  padding: 0;
+}
+.pa-project li {
+  display: flex;
+  gap: 8px;
+  margin-block: 3px;
+}
+.pa-project li::before {
+  content: "–";
+  min-width: 1em;
+  text-align: center;
+}
+.pa-project li[data-verified]::before {
+  content: "✓";
+  font-weight: 700;
+  color: var(--ori-success, var(--text-primary));
+}
+.pa-project .personal-assistant-hire__actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--pa-accent-text, var(--primary-color));
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
 .pa-project label {
   display: block;
   margin: 0 0 10px;

@@ -16,10 +16,6 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// The ordinary, editable note is identified by the workspace, not by its
-// title or a run. Its ID is reserved by the chat offer before any effects.
-const projectNoteKey = "assistant_project_note_id"
-
 // ReviewProject uses Blank's own manager declaration and effective model. A
 // collision needs a different workspace name, not reuse or an invisible suffix.
 func (h *Handler) ReviewProject(ctx context.Context, offer *session.ProjectOffer) error {
@@ -123,11 +119,11 @@ func (h *Handler) inspectProject(ctx context.Context, owner assistantcontext.Sav
 		return result
 	}
 	stored := h.observeWorkspaceCreationResource(ctx, op)
-	if stored == nil || stored.SharedData[projectNoteKey] != offer.ID || stored.Name != offer.Name {
+	if stored == nil || stored.SharedData[workspace.AssistantProjectNoteKey] != offer.ID || stored.Name != offer.Name {
 		return result
 	}
 	ws, err := h.readReviewedWorkspace(op.WorkspaceID)
-	if err != nil || ws == nil || ws.ID != op.WorkspaceID || ws.OwnerUserID != owner.UserID || ws.Name != offer.Name || ws.FolderSlug == "" || (ws.Status != "" && ws.Status != workspace.StatusActive) || ws.SharedData[projectNoteKey] != offer.ID {
+	if err != nil || ws == nil || ws.ID != op.WorkspaceID || ws.OwnerUserID != owner.UserID || ws.Name != offer.Name || ws.FolderSlug == "" || (ws.Status != "" && ws.Status != workspace.StatusActive) || ws.SharedData[workspace.AssistantProjectNoteKey] != offer.ID {
 		return result
 	}
 	result.WorkspaceID = ws.ID
@@ -160,7 +156,6 @@ func (h *Handler) inspectProject(ctx context.Context, owner assistantcontext.Sav
 	result.Note = err == nil && note != nil && note.WorkspaceID == ws.ID && note.Content == words
 	if result.Note {
 		result.RetryNote = false
-
 	}
 	return result
 }

@@ -1343,7 +1343,8 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	// workspace can drop the record; best-effort, so it never fails a create.
 	h.finishWorkspaceBuild(r.Context(), req.BuildSessionID, ws.ID, createdBuildDraft(req))
 
-	if h.workspaceWelcomeCreated != nil {
+	// Chat setup ends with its own receipt. Do not enqueue a lead welcome.
+	if h.workspaceWelcomeCreated != nil && (op == nil || op.project == nil) {
 		if err := h.workspaceWelcomeCreated(r.Context(), ws.ID); err != nil {
 			// Provisioning already completed. Do not invite another create just
 			// because its local delivery bookkeeping could not be confirmed.

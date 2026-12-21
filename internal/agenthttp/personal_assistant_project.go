@@ -76,7 +76,7 @@ func (h *HomeAssistantAskHandler) projectTurn(ctx context.Context, p *hirePropos
 	}
 	if turn.previous == nil && len(p.earlier) == 0 {
 		name := projectOpening(prompt)
-		if end := strings.IndexAny(name, ".!?;"); end > 0 && len(strings.Fields(name[end+1:])) >= 5 {
+		if end := strings.IndexAny(name, ".!?;"); end > 0 && !thinProjectName(name[:end]) && len(strings.Fields(name[end+1:])) >= 5 {
 			turn.draft = &projectArgs{Name: strings.TrimSpace(name[:end]), Brief: prompt}
 		}
 	}
@@ -94,7 +94,10 @@ func (t *projectTurn) instructions() string {
 }
 
 func (p *hireProposalTurn) proposeProject(ctx context.Context, raw string) (string, error) {
-	var args projectArgs
+	// A reply to a pending question continues it unless the model identifies
+	// a separate project. Only this immediate predecessor is eligible.
+	previous := p.project.previous
+	args := projectArgs{Continuation: previous != nil && previous.Question}
 	d := json.NewDecoder(strings.NewReader(raw))
 	d.DisallowUnknownFields()
 	if len(raw) > 8000 || !utf8.ValidString(raw) || d.Decode(&args) != nil || d.Decode(new(any)) != io.EOF || !p.conversation.turn.ledger.charge(utf8.RuneCountInString(raw)) {
@@ -104,6 +107,29 @@ func (p *hireProposalTurn) proposeProject(ctx context.Context, raw string) (stri
 		args = *draft
 	}
 	return p.reviewProject(ctx, args)
+}
+
+func thinProjectName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "a project", "something", "this", "it", "my project":
+		return true
+	}
+	return false
+}
+
+// Keep complete sentences when the host has to draw a brief from a long
+// description. The note, unlike this preview, always uses the whole message.
+func projectBrief(text string) string {
+	line := strings.Join(strings.Fields(text), " ")
+	if utf8.RuneCountInString(line) <= personalassistant.BriefMaxRunes {
+		return line
+	}
+	short := oneLineHireText(line, personalassistant.BriefMaxRunes-1)
+	if end := strings.LastIndexAny(short, ".!?。！？"); end >= 0 {
+		_, size := utf8.DecodeRuneInString(short[end:])
+		return short[:end+size]
+	}
+	return short + "…"
 }
 
 func projectText(name, brief string) bool {
@@ -129,7 +155,7 @@ func (p *hireProposalTurn) reviewProject(ctx context.Context, args projectArgs) 
 	}
 	offer := &session.ProjectOffer{}
 	offer.Name = oneLineHireText(args.Name, personalassistant.HireWorkspaceNameMaxRunes)
-	offer.Brief = oneLineHireText(args.Brief, personalassistant.BriefMaxRunes)
+	offer.Brief = projectBrief(args.Brief)
 	if !projectText(offer.Name, offer.Brief) {
 		return "", errHireProposalInvalid
 	}
@@ -166,15 +192,18 @@ func (p *hireProposalTurn) localProject(ctx context.Context, prompt string) (str
 		}
 	}
 	name := projectOpening(prompt)
+	continuing := p.project.previous != nil && p.project.previous.Question
 	if name == "" {
-		return "", false
+		if !continuing {
+			return "", false
+		}
+		name = prompt
 	}
 	if end := strings.IndexAny(name, ".!?;"); end >= 0 {
 		name = name[:end]
 	}
-	args := projectArgs{Name: strings.TrimSpace(name), Brief: prompt}
-	switch strings.ToLower(args.Name) {
-	case "", "a project", "something", "this", "it", "my project":
+	args := projectArgs{Name: strings.TrimSpace(name), Brief: prompt, Continuation: continuing}
+	if thinProjectName(name) {
 		args.Question = "What would you like this project to accomplish?"
 	}
 	answer, err := p.reviewProject(ctx, args)

@@ -20,6 +20,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 const creationOperationIDKey = "workspace_creation_operation_id"
@@ -429,7 +430,7 @@ func (h *Handler) acceptWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 		ws.SharedData = make(map[string]any)
 	}
 	if op.project != nil {
-		ws.SharedData[projectNoteKey] = op.project.offer.ID
+		ws.SharedData[workspace.AssistantProjectNoteKey] = op.project.offer.ID
 	}
 	ws.SharedData[creationOperationIDKey] = op.ID
 	ws.SharedData[creationOperationDigestKey] = op.Digest

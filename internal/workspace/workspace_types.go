@@ -103,6 +103,10 @@ type Folder struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// AssistantProjectNoteKey identifies the ordinary note holding the person's
+// project description. It is a reference, never permission to start a run.
+const AssistantProjectNoteKey = "assistant_project_note_id"
+
 // Workspace stores shared context between collaborating agents
 type Workspace struct {
 	ID                   string                      `json:"id"`

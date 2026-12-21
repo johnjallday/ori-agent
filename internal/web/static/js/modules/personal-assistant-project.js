@@ -1,3 +1,33 @@
+// A transport success or an operation ID alone never earns a tick.
+export function projectReceipt(review) {
+  const result = review?.result;
+  if (!result) return null;
+  const workspace = Boolean(result.workspace_id);
+  const lines = [
+    [workspace, 'Workspace created', 'Workspace not verified'],
+    [
+      workspace && result.manager === true,
+      `${review.manager} added`,
+      'Manager and model not verified'
+    ],
+    [workspace && result.goal === true, 'Brief saved as the goal', 'Goal not verified'],
+    [
+      workspace && result.note === true,
+      'Project description saved as a note',
+      'Original note not verified'
+    ]
+  ];
+  const complete = lines.every(([ok]) => ok);
+  return {
+    lines: lines.map(([ok, yes, no]) => ({ ok, text: ok ? yes : no })),
+    message: complete
+      ? 'Setup complete. No work started.'
+      : 'Setup is incomplete or could not be verified. Check the original workspace before trying again.',
+    retry: workspace && !result.note && result.retry_note === true,
+    route: workspace && /^\/workspaces\/[^/?#\\]+$/.test(result.route) ? result.route : ''
+  };
+}
+
 // The bubble and a reloaded conversation both draw the server's saved review.
 // Change never authorizes creation, even when the form is submitted with Enter.
 export function renderProject(row, initial, currentId) {
@@ -20,6 +50,7 @@ export function renderProject(row, initial, currentId) {
   card.setAttribute('aria-label', 'Workspace setup');
   const status = element('p', '', 'personal-assistant-hire__status');
   status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
   const actions = element('div', '', 'personal-assistant-hire__actions');
   const button = (label, primary, click) => {
     const control = element('button', label);
@@ -45,18 +76,31 @@ export function renderProject(row, initial, currentId) {
     ]) {
       details.append(element('dt', label), element('dd', value));
     }
-    card.replaceChildren(element('small', 'New workspace'), title, details);
+    const receipt = projectReceipt(review);
+    card.replaceChildren(
+      element('small', receipt ? 'Workspace setup' : 'New workspace'),
+      title,
+      details
+    );
     if (!review.model)
       card.append(element('p', 'The manager can’t work until you choose a model.'));
     actions.replaceChildren();
-    if (review.result) {
+    if (receipt) {
       card.dataset.result = '';
-      const { workspace_id, manager, goal, note, retry_note } = review.result;
-      status.textContent =
-        workspace_id && manager && goal && note
-          ? 'Workspace set up. No work started.'
-          : 'Setup is not fully verified. Reopen this conversation to check the result.';
-      if (retry_note) button('Retry note', true, () => post('setup'));
+      const list = element('ul');
+      for (const line of receipt.lines) {
+        const item = element('li', line.text);
+        if (line.ok) item.dataset.verified = '';
+        list.append(item);
+      }
+      card.append(list);
+      status.textContent = receipt.message;
+      if (receipt.retry) button('Retry note', true, () => post('setup'));
+      if (receipt.route) {
+        const link = element('a', `Open ${review.name}`);
+        link.href = receipt.route;
+        actions.append(link);
+      }
     } else {
       card.append(
         element('p', 'Your project description will be saved as a note. No work will start.')
@@ -64,7 +108,7 @@ export function renderProject(row, initial, currentId) {
       button('Set it up', true, () => post('setup'));
       button('Change…', false, edit);
     }
-    card.append(actions, status);
+    card.append(status, actions);
   }
 
   function edit() {
@@ -106,7 +150,7 @@ export function renderProject(row, initial, currentId) {
     busy = true;
     const controls = card.querySelectorAll('button, input, textarea');
     for (const control of controls) control.disabled = true;
-    status.textContent = 'Checking the review…';
+    status.textContent = action === 'setup' ? 'Checking workspace setup…' : 'Checking the review…';
     try {
       const response = await fetch(
         `/api/personal-assistant/projects/${encodeURIComponent(review.id)}/${action}`,
@@ -135,7 +179,8 @@ export function renderProject(row, initial, currentId) {
       review = next;
       status.textContent = '';
       paint();
-      actions.querySelector('button:not(:disabled)')?.focus();
+      actions.querySelector('button:not(:disabled), a')?.focus();
+      actions.scrollIntoView({ block: 'nearest' });
     } catch {
       status.textContent =
         'The reply was interrupted. Reopen the conversation to check the saved result.';

@@ -1,7 +1,9 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -66,6 +68,13 @@ func TestAssistantProjectSetup(t *testing.T) {
 					t.Fatal(status, saved)
 				}
 				wid := result["workspace_id"].(string)
+				if status, welcome := f.call(t, http.MethodPost, "/api/workspaces/"+wid+"/lead-conversation/open", map[string]any{}); status != 200 || welcome["state"] != "unavailable" {
+					t.Fatal(status, welcome)
+				}
+				var messages int
+				if err := f.builder.sessionStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM messages m JOIN sessions s ON m.session_id=s.id WHERE s.workspace_id=?`, wid).Scan(&messages); err != nil || messages != 0 {
+					t.Fatal("unexpected opening turn", messages, err)
+				}
 				ws, err := f.builder.workspaceStore.Get(wid)
 				if err != nil || ws.Mission != goal || ws.GoalFirstRunPending || ws.EntryAgentName() != "Duck Dinner Manager" || len(ws.GetAgentInstances()) != 1 || len(ws.Tasks) != 0 {
 					t.Fatalf("workspace goal, lead or idle state wrong: %v", err)
@@ -130,6 +139,85 @@ func TestAssistantProjectRefusesStaleSetup(t *testing.T) {
 	}
 }
 
+func TestAssistantProjectDoublePress(t *testing.T) {
+	f := newWorkspaceReaderFixture(t)
+	f.provider.script = []llm.ChatResponse{projectCall(false)}
+	card := f.ask(t, "", projectPrompt)["project"].(map[string]any)
+	before := len(f.builder.workspaceFileStore.CachedWorkspaces())
+	payload, err := json.Marshal(map[string]any{"conversation_id": card["conversation_id"], "revision": card["revision"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	responses := make(chan int, 2)
+	for range 2 {
+		go func() {
+			r := httptest.NewRequest(http.MethodPost, "/api/personal-assistant/projects/"+card["id"].(string)+"/setup", strings.NewReader(string(payload)))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			<-start
+			f.handler.ServeHTTP(w, r)
+			responses <- w.Code
+		}()
+	}
+	close(start)
+	a, b := <-responses, <-responses
+	if a != 200 && b != 200 || a != 200 && a != 409 || b != 200 && b != 409 {
+		t.Fatal(a, b)
+	}
+	status, saved := projectAction(t, f, card, "setup", nil)
+	result, ok := saved["result"].(map[string]any)
+	if status != 200 || !ok || result["note"] != true || len(f.builder.workspaceFileStore.CachedWorkspaces()) != before+1 {
+		t.Fatal(status, saved)
+	}
+	var count int
+	if err := f.builder.sessionStore.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM workspace_notes WHERE workspace_id=?`, result["workspace_id"]).Scan(&count); err != nil || count != 1 {
+		t.Fatal(err, count)
+	}
+}
+
+func TestAssistantProjectInterruptedNote(t *testing.T) {
+	f := newWorkspaceReaderFixture(t)
+	f.provider.script = []llm.ChatResponse{projectCall(false)}
+	card := f.ask(t, "", projectPrompt)["project"].(map[string]any)
+	before := len(f.builder.workspaceFileStore.CachedWorkspaces())
+	db := f.builder.sessionStore.DB()
+	if _, err := db.ExecContext(t.Context(), `CREATE TRIGGER interrupt_note BEFORE INSERT ON workspace_notes BEGIN SELECT RAISE(ABORT,'unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	setup := func() map[string]any {
+		status, saved := projectAction(t, f, card, "setup", nil)
+		result, ok := saved["result"].(map[string]any)
+		if status != 200 || !ok || result["manager"] != true || result["goal"] != true {
+			t.Fatal(status, saved)
+		}
+		return result
+	}
+	partial := setup()
+	if partial["note"] != false || partial["retry_note"] != true {
+		t.Fatal(partial)
+	}
+	if _, err := db.ExecContext(t.Context(), `DROP TRIGGER interrupt_note`); err != nil {
+		t.Fatal(err)
+	}
+	cards := reloadedConversation(t, f.draftServerFixture, card["conversation_id"].(string))["projects"].([]any)
+	if cards[0].(map[string]any)["result"].(map[string]any)["note"] != false {
+		t.Fatal("reload silently wrote the note")
+	}
+	for range 2 {
+		result := setup()
+		if result["workspace_id"] != partial["workspace_id"] || result["note"] != true || result["retry_note"] != nil || len(f.builder.workspaceFileStore.CachedWorkspaces()) != before+1 {
+			t.Fatal(result)
+		}
+	}
+	if status, _ := f.call(t, http.MethodDelete, "/api/notes/"+card["id"].(string), nil); status >= 300 {
+		t.Fatal(status)
+	}
+	if deleted := setup(); deleted["note"] != false || deleted["retry_note"] != nil {
+		t.Fatal("replay restored a deleted note", deleted)
+	}
+}
+
 func TestAssistantProjectReview(t *testing.T) {
 	f := newWorkspaceReaderFixture(t)
 	before := len(f.builder.workspaceFileStore.CachedWorkspaces())
@@ -190,7 +278,7 @@ func TestAssistantProjectDoesNotRequireOptionalDetails(t *testing.T) {
 	for range f.provider.script {
 		reply := f.ask(t, "", projectPrompt)
 		card, ok := reply["project"].(map[string]any)
-		if !ok || card["name"] != "Duck Dinner" || strings.Contains(reply["response"].(string), "?") {
+		if !ok || card["name"] != "Duck Dinner" || !strings.HasSuffix(card["brief"].(string), "seven dishes.") || strings.Contains(reply["response"].(string), "?") {
 			t.Fatal(reply)
 		}
 	}
