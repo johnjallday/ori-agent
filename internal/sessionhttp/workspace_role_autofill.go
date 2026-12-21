@@ -45,6 +45,9 @@ func (h *Handler) planRoleAutoFills(
 	if h == nil || h.projectStaffing == nil || h.assistantRoleStaffer == nil || h.workspaceTaskStore == nil {
 		return nil
 	}
+	if separateCatalogStaffing(sourceTemplate) {
+		return nil
+	}
 	declaration := templateProgramDeclaration(effectiveTemplate)
 	if declaration == nil || declaration.SchemaVersion < 2 {
 		return nil
@@ -115,7 +118,7 @@ func (h *Handler) autoRoleFills(tx *projectstaffing.Tx, workspaceID string, expl
 		if fill.Mode == projectstaffing.ModeBind {
 			mode = roleStaffingModeAssign
 		}
-		fills = append(fills, RoleStaffingFill{RoleID: fill.RoleID, Mode: mode, Name: fill.Name})
+		fills = append(fills, RoleStaffingFill{RoleID: fill.RoleID, Mode: mode, Name: fill.Name, SourceWitness: fill.SourceWitness})
 	}
 	return fills
 }

@@ -48,6 +48,12 @@ const reaperHasStudio =
   (manifestOf(reaperPath).blueprints || []).some(
     (blueprint: { id: string }) => blueprint.id === 'reaper-studio'
   );
+const sharedStudio =
+  reaperHasStudio &&
+  manifestOf(reaperPath).blueprints.some(
+    (blueprint: { id: string; version: number }) =>
+      blueprint.id === 'reaper-studio' && blueprint.version === 2
+  );
 // A REAPER commit that opens categories to the owner's own folders.
 const reaperFolders =
   reaperHasStudio &&
@@ -309,12 +315,18 @@ async function setUpStudio(page: Page, request: APIRequestContext) {
     name: 'Set up Music Portfolio Manager',
     exact: true
   });
-  if (await coordinator.count()) {
-    await coordinator.click();
-    await page.getByRole('button', { name: 'Create and fill group role' }).click();
-    await expect(creator).toBeVisible();
+  if (sharedStudio) {
+    await expect(creator.locator('#wizardStep3')).toContainText('without hiring anyone');
+    await expect(coordinator).not.toBeVisible();
+    await expect(creator.locator('#workspaceTeamLayout')).toBeHidden();
+  } else {
+    if (await coordinator.count()) {
+      await coordinator.click();
+      await page.getByRole('button', { name: 'Create and fill group role' }).click();
+      await expect(creator).toBeVisible();
+    }
+    await createAgentFor(page, 'REAPER Studio Assistant', `Studio Assistant ${RUN}`);
   }
-  await createAgentFor(page, 'REAPER Studio Assistant', `Studio Assistant ${RUN}`);
   await creator.locator('#wizardNextBtn').click();
   await expect(creator.locator('#workspaceReviewSummary')).toContainText('REAPER Studio');
   await shot(page, '03-studio-review');
@@ -334,6 +346,10 @@ async function setUpStudio(page: Page, request: APIRequestContext) {
   const studio = await json(await request.get(`/api/workspaces/${saved.studioID}`));
   expect(studio.parent_id).toBe(saved.homeID);
   saved.studioSlug = studio.folder_slug;
+  if (sharedStudio) {
+    expect(payload.role_staffing || []).toEqual([]);
+    expect(studio.entry_agent_name || '').toBe('');
+  }
   save();
   return payload;
 }

@@ -251,6 +251,7 @@ func (f *catalogFixture) newService(dataDir string) *Service {
 	ids := 0
 	return NewService(Deps{
 		Workspaces: f.store, Folders: f.store, DataDir: dataDir, Provider: f.provider,
+		LookupEvidence: func(_, _, _ *workspace.Workspace) bool { return true },
 		HomeProviderAvailable: func(*workspace.Workspace) bool {
 			f.mu.Lock()
 			defer f.mu.Unlock()

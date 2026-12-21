@@ -74,6 +74,12 @@ type AgentInstance struct {
 	// role — the "Also in this workspace" case. A role is a slot: at most one
 	// attachment carries any given RoleID.
 	RoleID string `json:"role_id,omitempty"`
+	// CatalogOnly keeps a shared attachment out of general execution even
+	// after detachment removes the Home link and its binding evidence.
+	CatalogOnly bool `json:"catalog_only,omitempty"`
+	// CatalogHireID identifies the restricted seat across a disconnect. It is
+	// not a binding; reconnect still requires a fresh owner review.
+	CatalogHireID string `json:"catalog_hire_id,omitempty"`
 	// RoleSource records how the role was filled: RoleSourceCreated when the
 	// fill minted a new agent definition, RoleSourceAssigned when it bound one
 	// the user already had. It is display provenance only — clearing a role

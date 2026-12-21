@@ -157,6 +157,9 @@ type AssistantProjectLink struct {
 // AssistantRoleBinding records the stable role-to-agent identity materialized
 // by the explicit hire operation.
 type AssistantRoleBinding struct {
+	// CatalogHireID identifies a reviewed catalog-only use of a shared
+	// definition. It is not a grant or a generic runtime assignment.
+	CatalogHireID   string `json:"catalog_hire_id,omitempty"`
 	RoleID          string `json:"role_id"`
 	AgentInstanceID string `json:"agent_instance_id"`
 	AgentName       string `json:"agent_name"`

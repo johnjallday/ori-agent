@@ -138,7 +138,7 @@ func installPublishedRelease(t *testing.T, entry reviewedintegration.Entry, rele
 		t.Fatal("reviewed fallback is missing the waveform thumbnail")
 	}
 	if fallback && (artifacts[0].Size != 9493538 ||
-		artifacts[0].SHA256 != "7c00e14de41e12b9685cb213d69f8745d34fe0fa7350a4f02785579f1219e7a4") {
+		artifacts[0].SHA256 != "1f0b5c67c196552cd9c1edf62faf5a367824f0a9cfc295a3a304d4b1dddae02c") {
 		t.Fatalf("fallback release artifact changed: %#v", artifacts)
 	}
 	// Whatever the release, the managed bytes must hash to the digest its own

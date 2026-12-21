@@ -123,6 +123,9 @@ func (h *Handler) resolveChatAgent(agentName string, routeCtx normalizedChatRout
 		return nil, fmt.Errorf("chat handler is not configured")
 	}
 
+	if workspace.CatalogOnlyRuntime(h.workspaceStore, routeCtx.WorkspaceID, agentName, h.store) {
+		return nil, workspace.ErrCatalogOnlyRuntime
+	}
 	baseAgent, ok := h.store.GetAgent(agentName)
 	if h.runtimeResolver == nil || strings.TrimSpace(routeCtx.WorkspaceID) == "" {
 		if !ok || baseAgent == nil {
@@ -164,7 +167,7 @@ func (h *Handler) resolveChatAgent(agentName string, routeCtx normalizedChatRout
 	}
 
 	if err != nil {
-		if errors.Is(err, workspace.ErrBackupAdvisorRuntime) {
+		if errors.Is(err, workspace.ErrBackupAdvisorRuntime) || errors.Is(err, workspace.ErrCatalogOnlyRuntime) {
 			return nil, err
 		}
 		if errors.Is(err, workspace.ErrAgentPaused) {

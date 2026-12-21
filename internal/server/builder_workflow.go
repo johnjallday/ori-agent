@@ -117,6 +117,7 @@ func (b *ServerBuilder) buildRuntimeTaskToolFactory() workspace.RuntimeTaskToolF
 		provider := chathttp.NewWorkspaceToolProvider(b.sessionStore, b.workspaceStore, task.WorkspaceID)
 		provider.SetExecutingAgent(agentName)
 		provider.SetExecutingInstanceID(agentInstanceID)
+		provider.SetUserProfileDeps(b.userStore, b.userProvider)
 		provider.SetProjectLibraryEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
 		provider.SetResourceCatalogs(b.sessionHandler.ResourceCatalogs)
 		// The ordinary task factory only knows an agent name. It must not

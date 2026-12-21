@@ -76,6 +76,9 @@ type Deps struct {
 	// enabled and still the one it is pinned to. Lookups need it; nil means
 	// lookups are unavailable.
 	HomeProviderAvailable func(home *workspace.Workspace) bool
+	// LookupEvidence verifies the installed reciprocal attachment and exact
+	// executing role. Browsing as the owner does not require assistant access.
+	LookupEvidence func(home, executing, studio *workspace.Workspace) bool
 	// HomeDir is the user's home folder; an owner folder under it is shown
 	// as ~/…, the way providers show their own locations.
 	HomeDir string

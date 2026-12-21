@@ -76,6 +76,7 @@ func (h *Handler) ResourceCatalogs() *resourcecatalog.Service {
 		Workspaces: h.workspaceTaskStore, Folders: folders, DataDir: dataDir, HomeDir: home,
 		Provider:              resourceCatalogProvider{list: h.installedPluginLister.List, call: h.resourceCatalogCall},
 		HomeProviderAvailable: h.assistantHomeProviderAvailable,
+		LookupEvidence:        h.catalogLookupEvidence,
 	})
 	return h.resourceCatalogs
 }

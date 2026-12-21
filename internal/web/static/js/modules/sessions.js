@@ -5152,7 +5152,9 @@ const sessionManager = {
         goalMaxLength: document.getElementById(group ? 'folderDescriptionInput' : 'folderGoalInput')
           ?.maxLength,
         rows: [
-          ...ui.creationTeamReviewRows(current || {}, roleRows, teamEffects),
+          ...(this.templateAgentPlan?.catalog_only
+            ? []
+            : ui.creationTeamReviewRows(current || {}, roleRows, teamEffects)),
           ...material.rows
         ],
         facts: [
@@ -5165,7 +5167,11 @@ const sessionManager = {
                 goal ||
                 'A workspace you can shape later.'
           },
-          ...(current?.roleSummary ? [{ label: 'Team', value: current.roleSummary }] : []),
+          ...(this.templateAgentPlan?.catalog_only
+            ? [{ label: 'Team', value: this.catalogTeamSummary() }]
+            : current?.roleSummary
+              ? [{ label: 'Team', value: current.roleSummary }]
+              : []),
           ...material.facts,
           { label: 'Now', value: material.now },
           { label: 'Later', value: material.later }
@@ -5571,10 +5577,15 @@ const sessionManager = {
         action: 'details',
         actionLabel: homeMissing ? 'Prepare Base in Details' : 'Edit destination'
       },
-      facts: grouped ? [{ label: 'Base roles', value: homeRoles }] : [],
-      now: grouped
-        ? `Create one project workspace inside “${homeName}” with the reviewed project team and link it to that Base. ${material.now.replace(firstSentence, '')}`
-        : `Create one standalone project workspace with the reviewed team and no Base link. ${material.now.replace(firstSentence, '')}`,
+      facts:
+        grouped && !this.templateAgentPlan?.catalog_only
+          ? [{ label: 'Base roles', value: homeRoles }]
+          : [],
+      now: this.templateAgentPlan?.catalog_only
+        ? `Create one catalog workspace inside “${homeName}”. Its Base roster stays unchanged.`
+        : grouped
+          ? `Create one project workspace inside “${homeName}” with the reviewed project team and link it to that Base. ${material.now.replace(firstSentence, '')}`
+          : `Create one standalone project workspace with the reviewed team and no Base link. ${material.now.replace(firstSentence, '')}`,
       later: [
         material.later,
         grouped && roles.some(role => !role.agent?.name)
@@ -9794,6 +9805,14 @@ const sessionManager = {
     if (panel) panel.hidden = !active;
     if (picker) picker.hidden = false;
     layout?.classList.toggle('is-assistant-program', active);
+    const catalogOnly =
+      !this.usesGroupRosterCreator() && this.templateAgentPlan?.catalog_only === true;
+    if (layout) layout.hidden = catalogOnly;
+    if (catalogOnly) {
+      if (title) title.textContent = 'Create a catalog without a team';
+      if (description) description.textContent = this.catalogTeamSummary();
+      return;
+    }
     if (advanced && active) advanced.hidden = true;
     // The primary's name/provider/model are set on the role's own row now. Left
     // visible, these fields would be a second place to name the primary, and
@@ -10823,7 +10842,14 @@ const sessionManager = {
 
   // Names the primary and accounts for the specialists — the two facts that
   // decide whether this is the team the user meant. Never the roster editor.
+  catalogTeamSummary() {
+    return 'Create the catalog without hiring anyone. On its Catalog page you can review the Base assistant separately. No sources are approved or inspected.';
+  },
+
   renderWorkspaceReceiptTeam(view) {
+    if (this.templateAgentPlan?.catalog_only) {
+      return `<div class="workspace-review-card"><div class="workspace-review-card-main"><strong>Catalog only</strong><span class="workspace-review-card-note">${this.catalogTeamSummary()}</span></div></div>`;
+    }
     if (this.workspaceCreatorContext?.connectionOnly) {
       // The project's required roles are filled when it is created; this card
       // is where the person sees who, before they confirm.

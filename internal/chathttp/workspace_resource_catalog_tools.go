@@ -33,15 +33,22 @@ func (p *WorkspaceToolProvider) resourceCatalogService() *resourcecatalog.Servic
 	return p.resourceCatalogs()
 }
 
-func (p *WorkspaceToolProvider) lookupCaller() resourcecatalog.LookupCaller {
-	return resourcecatalog.LookupCaller{WorkspaceID: p.workspaceID, AgentInstanceID: p.executingInstanceID, AgentName: p.executingAgent}
+func (p *WorkspaceToolProvider) lookupCaller(ctx context.Context) resourcecatalog.LookupCaller {
+	if p.userProvider == nil {
+		return resourcecatalog.LookupCaller{}
+	}
+	owner, err := p.userProvider.CurrentUserID(ctx)
+	if err != nil || owner == "" {
+		return resourcecatalog.LookupCaller{}
+	}
+	return resourcecatalog.LookupCaller{OwnerUserID: owner, WorkspaceID: p.workspaceID, AgentInstanceID: p.executingInstanceID, AgentName: p.executingAgent}
 }
 
 // resourceCatalogLookupEnabled is an exposure hint only: each call checks
 // the whole chain again.
 func (p *WorkspaceToolProvider) resourceCatalogLookupEnabled() bool {
 	service := p.resourceCatalogService()
-	return service != nil && service.LookupReady(p.lookupCaller()) == nil
+	return service != nil && service.LookupReady(p.lookupCaller(context.Background())) == nil
 }
 
 const resourceCatalogToolCaveat = "Results are what was seen when the owner's approved sources were inspected, with that time; " +
@@ -53,15 +60,15 @@ func (p *WorkspaceToolProvider) resourceCatalogSearchTool() toolapi.Tool {
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{Name: "resource_catalog_search",
 			Description: "Search the resource catalog of this Base's resource workspace (for example the owner's studio templates, scripts and plugins) for entries relevant to the user's request. " +
-				"Returns at most ten bounded entries. " + resourceCatalogToolCaveat,
+				"For a list, filter by category or kind and omit query. Zero matches for a text query do not mean the category is empty. Returns at most ten bounded entries. " + resourceCatalogToolCaveat,
 			Parameters: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-				"query":          map[string]any{"type": "string", "description": "Words to match in names, tags and notes (up to 120 characters)."},
+				"query":          map[string]any{"type": "string", "description": "Literal name, tag or note fragment, or a whole kind label (up to 120 bytes)."},
 				"category":       map[string]any{"type": "string", "description": "Optional category id from a previous answer's coverage."},
-				"kind":           map[string]any{"type": "string", "description": "Optional kind id."},
+				"kind":           map[string]any{"type": "string", "description": "Optional kind ID, e.g. track_template for track templates or project_template for project templates."},
 				"favorites_only": map[string]any{"type": "boolean", "description": "Only the owner's favorites."},
 				"limit":          map[string]any{"type": "integer", "minimum": 1, "maximum": 10, "description": "How many entries (default 5)."},
 			}}},
-		call: func(_ context.Context, raw string) (string, error) {
+		call: func(ctx context.Context, raw string) (string, error) {
 			var input struct {
 				Query         string `json:"query"`
 				Category      string `json:"category"`
@@ -76,7 +83,7 @@ func (p *WorkspaceToolProvider) resourceCatalogSearchTool() toolapi.Tool {
 			if service == nil {
 				return "", errors.New("catalog lookup is unavailable")
 			}
-			answer, err := service.Search(p.lookupCaller(), resourcecatalog.LookupQuery{
+			answer, err := service.Search(p.lookupCaller(ctx), resourcecatalog.LookupQuery{
 				Query: input.Query, Category: input.Category, Kind: input.Kind, FavoritesOnly: input.FavoritesOnly, Limit: input.Limit,
 			})
 			return lookupToolResult(answer, err)
@@ -92,7 +99,7 @@ func (p *WorkspaceToolProvider) resourceCatalogDetailTool() toolapi.Tool {
 			Parameters: map[string]any{"type": "object", "additionalProperties": false, "required": []string{"entry_id"}, "properties": map[string]any{
 				"entry_id": map[string]any{"type": "string", "description": "An entry_id from resource_catalog_search."},
 			}}},
-		call: func(_ context.Context, raw string) (string, error) {
+		call: func(ctx context.Context, raw string) (string, error) {
 			var input struct {
 				EntryID string `json:"entry_id"`
 			}
@@ -103,7 +110,7 @@ func (p *WorkspaceToolProvider) resourceCatalogDetailTool() toolapi.Tool {
 			if service == nil {
 				return "", errors.New("catalog lookup is unavailable")
 			}
-			answer, err := service.Detail(p.lookupCaller(), input.EntryID)
+			answer, err := service.Detail(p.lookupCaller(ctx), input.EntryID)
 			return lookupToolResult(answer, err)
 		},
 	}
