@@ -1,0 +1,224 @@
+package awayreview
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"github.com/johnjallday/ori-agent/internal/toolapi"
+)
+
+// ChatSource is installed only on the two interactive HTTP handlers. Neither
+// a background execution context nor a model can supply an owner.
+type ChatSource func(*http.Request) (*Service, string)
+
+type Requester struct {
+	Workspace, Agent, Instance, AssistantID, Conversation string
+}
+
+const ScanToolName = "request_file_scan"
+const ScanOffer = "Review a private scan on this Mac. Nothing has been scanned or shared."
+const ScanRefusal = "I can’t request a scan there. A manager can only propose a scan of their own managed folder. Nothing was scanned or shared."
+
+var explicitScan = regexp.MustCompile(`(?i)^(?:(?:can|could|would) you |please )*(?:scan\b.*\b(?:files?|folders?|downloads|documents|desktop|contracts?|invoices?|receipts?)\b|(?:find|search for|look for)\b.*\b(?:contracts?|invoices?|receipts?|downloads|desktop)\b)`)
+var namedFolder = regexp.MustCompile(`(?i)\b(documents|downloads|desktop)\b`)
+
+// Prefer the local tool for direct requests, including when no model is set.
+func DirectScan(question string) bool { return explicitScan.MatchString(question) }
+
+// ScanTool is one foreground turn, not a reader. Call can only stage an offer;
+// the host binds it to its canonical reply after storage succeeds.
+type ScanTool struct {
+	service *Service
+	request chatScan
+	state   atomic.Uint32 // 0 fresh, 1 proposed, 2 consumed by a stored reply
+}
+
+type chatScan struct {
+	Requester
+	owner, question, message, key, proof, recipient string
+	expires                                         time.Time
+}
+
+func (s *Service) ScanTool(ctx context.Context, owner string, actor Requester, question string) *ScanTool {
+	if s == nil || owner == "" || actor.Workspace == "" || actor.Agent == "" || actor.Instance == "" || question == "" || utf8.RuneCountInString(question) > 500 {
+		return nil
+	}
+	p := chatScan{Requester: actor, owner: owner, question: question}
+	if actor.AssistantID != "" {
+		if s.host.Assistant == nil {
+			return nil
+		}
+		p.recipient = s.host.Assistant(ctx, owner).Name + " · Personal Assistant"
+	} else {
+		if actor.Conversation == "" {
+			return nil
+		}
+		for _, key := range keys {
+			scope, err := s.resolve(ctx, owner, key)
+			if err == nil && scope.Workspace == actor.Workspace && scope.Instance == actor.Instance && scope.Manager == actor.Agent {
+				p.key, p.proof = key, scope.proof(owner, key)
+				p.recipient = actor.Agent + " · " + key + " manager"
+				break
+			}
+		}
+		if p.key == "" {
+			return nil
+		}
+	}
+	if !s.currentChat(ctx, &p) {
+		return nil
+	}
+	return &ScanTool{service: s, request: p}
+}
+
+func (s *Service) currentChat(ctx context.Context, p *chatScan) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if p.AssistantID != "" {
+		a := s.host.Assistant(ctx, p.owner)
+		if a.ID != p.AssistantID || a.HQ != p.Workspace || a.Instance != p.Instance || a.Name == "" || a.Name+" · Personal Assistant" != p.recipient {
+			return false
+		}
+	} else {
+		f := s.offer(ctx, p.owner, p.key)
+		if f.Proof != p.proof || f.Workspace != p.Workspace || f.Manager != p.Agent {
+			return false
+		}
+	}
+	if p.Conversation == "" {
+		return p.AssistantID != "" && p.message == ""
+	}
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions s JOIN workspaces w ON s.workspace_id=w.id WHERE w.owner_user_id=? AND s.id=? AND s.workspace_id=? AND s.agent_name=?
+	 AND (?='' OR EXISTS(SELECT 1 FROM messages m WHERE m.session_id=s.id AND m.id=? AND m.role='assistant' AND m.continuity_source_sequence IS NULL)))`,
+		p.owner, p.Conversation, p.Workspace, p.Agent, p.message, p.message).Scan(&ok)
+	return err == nil && ok
+}
+
+func (t *ScanTool) Definition() toolapi.ToolDefinition {
+	return toolapi.ToolDefinition{Name: ScanToolName, Description: "Propose a private local file scan only for the user's current request to find files. The owner must choose folders and approve. Managers can only propose their own managed folder. Never use history, another file tool or a bare yes. No file access, results or sharing.", Parameters: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}
+}
+
+func (t *ScanTool) Call(ctx context.Context, args string) (string, error) {
+	var empty map[string]any
+	if t == nil || json.Unmarshal([]byte(args), &empty) != nil || empty == nil || len(empty) != 0 || !t.service.currentChat(ctx, &t.request) {
+		return "", ErrChanged
+	}
+	if key := t.request.key; key != "" {
+		for _, folder := range namedFolder.FindAllString(t.request.question, -1) {
+			if !strings.EqualFold(key, folder) {
+				return "", errors.New(ScanRefusal)
+			}
+		}
+	}
+	if !t.state.CompareAndSwap(0, 1) {
+		return "", ErrChanged
+	}
+	return `{"status":"proposed","scanned":false,"shared":false}`, nil
+}
+
+func (t *ScanTool) Propose(ctx context.Context) string {
+	if _, err := t.Call(ctx, `{}`); err != nil {
+		return ScanRefusal
+	}
+	return ScanOffer
+}
+
+// An offer is never reconstructed from a message, even on a transcript reload.
+func (t *ScanTool) Bind(ctx context.Context, conversation, message string) *ScanCard {
+	if t == nil || conversation == "" || message == "" || !t.state.CompareAndSwap(1, 2) {
+		return nil
+	}
+	p, s := t.request, t.service
+	if p.Conversation != "" && p.Conversation != conversation {
+		return nil
+	}
+	p.Conversation, p.message = conversation, message
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || !s.currentChat(ctx, &p) {
+		return nil
+	}
+	p.expires = time.Now().Add(30 * time.Minute)
+	if len(s.chats) >= 128 {
+		s.chats = s.chats[1:]
+	}
+	s.chats = append(s.chats, &p)
+	card := p.card()
+	return &card
+}
+
+type ScanCard struct {
+	Conversation string `json:"conversation"`
+	Message      string `json:"message"`
+	Recipient    string `json:"recipient"`
+	Manager      bool   `json:"manager"`
+}
+
+func (p *chatScan) card() ScanCard {
+	return ScanCard{Conversation: p.Conversation, Message: p.message, Recipient: p.recipient, Manager: p.key != ""}
+}
+
+type ChatRequest struct {
+	Action       string `json:"action"`
+	Conversation string `json:"conversation"`
+	Message      string `json:"message,omitempty"`
+}
+
+type ChatView struct {
+	Cards    []ScanCard `json:"cards,omitempty"`
+	Question string     `json:"question,omitempty"`
+	View     *View      `json:"view,omitempty"`
+}
+
+func (s *Service) Chat(ctx context.Context, owner string, r ChatRequest) (ChatView, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var v ChatView
+	if s.closed || owner == "" || r.Conversation == "" {
+		return v, ErrChanged
+	}
+	for i, p := range s.chats {
+		if p.owner != owner || p.Conversation != r.Conversation || !time.Now().Before(p.expires) {
+			continue
+		}
+		if r.Action == "list" && r.Message == "" {
+			if s.currentChat(ctx, p) {
+				v.Cards = append(v.Cards, p.card())
+			}
+			continue
+		}
+		if p.message != r.Message {
+			continue
+		}
+		if !s.currentChat(ctx, p) {
+			return ChatView{}, ErrChanged
+		}
+		switch r.Action {
+		case "decline":
+			s.chats = append(s.chats[:i], s.chats[i+1:]...)
+			return v, nil
+		case "options":
+			v.Question = p.question
+			v.View = &View{Revision: s.revision}
+			for _, key := range keys {
+				if p.key == "" || p.key == key {
+					v.View.Folders = append(v.View.Folders, s.offer(ctx, owner, key))
+				}
+			}
+			return v, nil
+		}
+	}
+	if r.Action == "list" && r.Message == "" {
+		return v, nil
+	}
+	return ChatView{}, ErrChanged
+}

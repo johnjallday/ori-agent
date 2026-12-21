@@ -416,6 +416,7 @@ func (s *Server) newHomeAssistantAskHandler() *agenthttp.HomeAssistantAskHandler
 		}
 	}
 	handler := agenthttp.NewHomeAssistantAskHandler(sources, llmFactory, systemModel)
+	handler.ChatScans = s.chatScanner
 	handler.ArrangementPlanner = nil
 	if s.Core != nil {
 		handler.ArrangementPlanner = s.Core.ArrangementPlanner

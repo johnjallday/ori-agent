@@ -1,0 +1,52 @@
+import { expect, type Page } from '@playwright/test';
+import { join } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
+
+export async function chatScan(page: Page, home: string, summary: () => Promise<unknown>) {
+  const question = 'Find contracts expiring within six months.';
+  const soon = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+  const later = new Date(Date.now() + 400 * 86400000).toISOString().slice(0, 10);
+  const file = join(home, 'Downloads', 'Spruce.txt');
+  await writeFile(file, `Contract expires on ${soon}.`, { flag: 'wx' });
+  await writeFile(join(home, 'Downloads', 'Oak.txt'), `Contract expires on ${later}.`, {
+    flag: 'wx'
+  });
+  const drawer = page.locator('#personalAssistantPanel');
+  const input = page.locator('#personalAssistantInput');
+  const open = async (url: string) => {
+    await page.goto(url);
+    await page.waitForFunction(() => Boolean((window as any).PersonalAssistantConversation));
+    if (!(await drawer.isVisible())) await page.locator('#personalAssistantLauncher').click();
+    await expect(input).toBeEnabled();
+  };
+  const send = async (text: string, path = '/api/home-assistant/ask') => {
+    await input.fill(text);
+    const reply = page.waitForResponse(r => new URL(r.url()).pathname === path);
+    await page.locator('#personalAssistantSend').click();
+    const response = await reply;
+    expect(response.status(), await response.text()).toBe(200);
+    await page.waitForFunction(() => !(window as any).OriAskRouting.getState().busy);
+    return response.json();
+  };
+  const shot = (name: string) =>
+    page.screenshot({ path: `tasks/evidence-agent-file-scanner/${name}.png` });
+  const scan = page.getByRole('dialog', { name: 'Private scan request' });
+  const click = (name: string) => scan.getByRole('button', { name, exact: true }).click();
+  const review = () => drawer.getByRole('button', { name: 'Review private scan' }).last().click();
+  const before = await summary();
+  await open('/');
+  const first = await send(question);
+  expect(first.scan_request, JSON.stringify(first)).toMatchObject({ manager: false });
+  await shot('proposal');
+  await review();
+  await expect(scan).toContainText('Atlas · Personal Assistant');
+  await expect(scan.getByLabel('Document types')).toHaveValue('contract');
+  await expect(scan.getByLabel('Keywords')).toHaveValue('');
+  await expect(scan.getByLabel('Read contents locally for Downloads')).toBeDisabled();
+  await shot('criteria');
+  await click('Decline');
+  await expect(drawer).toContainText('Declined · Nothing scanned');
+  expect(await summary()).toEqual(before);
+  await shot('declined');
+  await expect(readFile(join(home, 'requests.jsonl'))).rejects.toMatchObject({ code: 'ENOENT' });
+}

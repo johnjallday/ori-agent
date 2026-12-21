@@ -19,6 +19,7 @@ import (
 	"github.com/openai/openai-go/v3"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/awayreview"
 	"github.com/johnjallday/ori-agent/internal/client"
 	"github.com/johnjallday/ori-agent/internal/delegation"
 	"github.com/johnjallday/ori-agent/internal/fileparser"
@@ -58,6 +59,7 @@ const (
 )
 
 type Handler struct {
+	ChatScans        awayreview.ChatSource
 	writes           writeInbox
 	utilityRegistry  *UtilityToolRegistry
 	utilityTelemetry *utilitytelemetry.Tracker
@@ -422,6 +424,9 @@ func (h *Handler) storeMessageInSession(ctx context.Context, sessionID, role, co
 	if msg.Role == session.RoleAssistant {
 		turn := chatTurnOf(ctx)
 		turn.storedReply(msg.ID)
+		if turn != nil && turn.scan != nil {
+			turn.scanCard = turn.scan.Bind(ctx, sessionID, msg.ID)
+		}
 		h.saveTurnOffer(ctx, turn, msg.ID, content)
 		h.saveTurnNotes(ctx, turn, sessionID, msg.ID)
 	}
@@ -1260,6 +1265,23 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		sessionID = sess.ID
 		r.Header.Set("X-Session-ID", sessionID)
 	}
+	// Only a typed drawer turn with a resolved workspace seat. Never install
+	// the proposal on the shared tool factory, slash commands or task runs.
+	if h.ChatScans != nil && req.WorkflowResponse == nil && approvedActionPlanID == "" && invokedSkill == nil && len(req.Files) == 0 &&
+		q == strings.TrimSpace(req.TypedText) && req.AgentName == current && !executionAgent.usesCompatibilityFallback() &&
+		req.RouteContext != nil && req.RouteContext.WorkspaceID == ag.route.WorkspaceID && ag.route.Origin == replyOfferPanelOrigin &&
+		ag.WorkspaceTools != nil && ag.WorkspaceTools.ownerHomeChat {
+		scans, owner := h.ChatScans(r)
+		turn.scan = scans.ScanTool(ctx, owner, awayreview.Requester{Workspace: ag.route.WorkspaceID, Agent: current,
+			Instance: ag.WorkspaceTools.executingInstanceID, Conversation: sessionID}, q)
+		if scans != nil && awayreview.DirectScan(q) {
+			answer := turn.scan.Propose(ctx)
+			h.storeMessageInSession(base, sessionID, "user", q)
+			h.storeMessageInSession(base, sessionID, "assistant", answer)
+			writeJSONResponse(w, attachReplyRecord(base, map[string]any{"response": answer}))
+			return
+		}
+	}
 	// Rehydrate conversation history from session store so the LLM has
 	// full context across page reloads and server restarts.
 	h.rehydrateSessionHistory(r.Context(), sessionID, ag)
@@ -1368,6 +1390,9 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		// Likewise the offer button: only the owner's own drawer turn with
 		// the workspace's entry agent (reply_offer_tool.go, FR34).
 		h.attachReplyOffer(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
+		if turn.scan != nil {
+			ag.WorkspaceTools.scan = turn.scan
+		}
 		ag.turnSkill = invokedSkill
 		tools = h.buildChatToolList(ag, current, invokedSkill)
 	}

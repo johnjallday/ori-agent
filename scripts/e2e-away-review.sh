@@ -3,12 +3,13 @@
 # Mac sensors and hold one synthetic read open until cancellation. Pass
 # --files for file understanding, --managers for preferences and recorded AI,
 # --history for the report, --connections for sharing, --references for the explorer,
-# --scan for ordinary scans, or --question for custom Discovery Reports.
+# --scan for ordinary scans, --question for custom Discovery Reports, or
+# --chat-scan for private requests in both drawer conversations.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
 mode="${2:-}"
-[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan || $mode == --question ]] || exit 2
+[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan || $mode == --question || $mode == --chat-scan ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -48,7 +49,7 @@ replace = {
     str(reader): str(barrier),
     str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go.fixture')
 }
-if sys.argv[2] in ('--managers', '--history', '--connections', '--references', '--scan', '--question'):
+if sys.argv[2] in ('--managers', '--history', '--connections', '--references', '--scan', '--question', '--chat-scan'):
     replace[str(root / 'internal/server/away_analyzer.go')] = str(root / 'internal/server/testdata/away_analyzer.go.fixture')
 (run / 'overlay.json').write_text(json.dumps({'Replace': replace}))
 PY
@@ -93,10 +94,13 @@ phase() {
   if [[ $mode == --history ]]; then spec=tests/while-you-were-away.spec.ts; fi
   if [[ $mode == --connections ]]; then spec=tests/connected-discoveries.spec.ts; fi
   if [[ $mode == --references ]]; then spec=tests/discovered-references.spec.ts; fi
-  if [[ $mode == --scan || $mode == --question ]]; then spec=tests/file-scanner.spec.ts; fi
+  if [[ $mode == --scan || $mode == --question || $mode == --chat-scan ]]; then spec=tests/file-scanner.spec.ts; fi
   ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
-if [[ $mode == --question ]]; then
+if [[ $mode == --chat-scan ]]; then
+  phase chat-scan
+  exit 0
+elif [[ $mode == --question ]]; then
   phase question
 elif [[ $mode == --scan ]]; then
   phase scan

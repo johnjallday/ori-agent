@@ -52,6 +52,7 @@ func (a personalAssistantContextAdapter) ResolvePersonalAssistantRelationship(ct
 
 	out.DisplayName = projection.DisplayName
 	out.AssistantID = projection.AssistantID
+	out.ScanInstance = projection.HQAgentInstanceID
 	out.HQWorkspaceID = projection.HQWorkspaceID
 	if projection.DailyBrief != nil {
 		out.SnoozeTimezone = projection.DailyBrief.Timezone

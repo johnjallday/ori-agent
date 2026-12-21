@@ -55,7 +55,7 @@ export function scanChoices(host, view, confirm, cancel) {
       next.disabled = !selected.size;
     };
   }
-  host.append(next, button('Cancel', cancel));
+  if (confirm) host.append(next, button('Cancel', cancel));
 
   function preview() {
     const folders = [...selected.values()];

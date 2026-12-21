@@ -114,6 +114,7 @@ type Service struct {
 	host      Host
 	worker    *worker
 	approval  scanApproval
+	chats     []*chatScan // live drawer requests; never restored from scan or conversation history
 	closed    bool
 	idle      func() time.Duration
 	resources func(ctx context.Context, manual bool) sample

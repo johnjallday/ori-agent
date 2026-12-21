@@ -44,6 +44,13 @@ func (b *ServerBuilder) awayChoices(ctx context.Context, owner, key string, scop
 	return c
 }
 
+func (s *Server) chatScanner(r *http.Request) (*awayreview.Service, string) {
+	if owner, ok := s.chatFolderOwner(r); ok {
+		return s.away, owner
+	}
+	return nil, ""
+}
+
 func (s *Server) awayReview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	owner, ok := s.chatFolderOwner(r)
@@ -58,11 +65,22 @@ func (s *Server) awayReview(w http.ResponseWriter, r *http.Request) {
 	var req awayreview.Request
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	d.DisallowUnknownFields()
-	if d.Decode(&req) != nil || d.Decode(new(any)) != io.EOF {
+	var chat awayreview.ChatRequest
+	var input any = &req
+	if r.URL.Path == chatScanPath {
+		input = &chat
+	}
+	if d.Decode(input) != nil || d.Decode(new(any)) != io.EOF {
 		http.Error(w, "Invalid choice", http.StatusBadRequest)
 		return
 	}
-	v, err := s.away.Do(r.Context(), owner, req)
+	var v any
+	var err error
+	if r.URL.Path == chatScanPath {
+		v, err = s.away.Chat(r.Context(), owner, chat)
+	} else {
+		v, err = s.away.Do(r.Context(), owner, req)
+	}
 	if errors.Is(err, awayreview.ErrChanged) {
 		http.Error(w, "Review choices again", http.StatusConflict)
 		return
