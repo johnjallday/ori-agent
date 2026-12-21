@@ -20,7 +20,7 @@ import (
 // song binds it when opened.
 //
 // created says this call wrote the agent's profile. A failure after that keeps
-// the profile (its marker lets the Home's sweep record it); a failure before it
+// the profile (a skill-bearing shared seat must finish its grants); a failure before it
 // leaves nothing.
 func (a *AssistantStaffingAdapter) CreateSharedProjectAgent(ctx context.Context, role workspace.AssistantProgramRoleSpec, name, provider, model string,
 	appearance *types.AgentAppearance, marker *agent.AssistantSetupProvenance) (bool, error) {
@@ -57,19 +57,7 @@ func (a *AssistantStaffingAdapter) CreateSharedProjectAgent(ctx context.Context,
 	// A shared project role's skills come from the personal source, as in a
 	// song of a Home whose projects have their own provider.
 	if created.Witness != "" {
-		preparer, ok := a.grants.(PreparedStaffingToolGrants)
-		if !ok {
-			return true, ErrConflict
-		}
-		apply, err := preparer.PrepareStaffingGrants(name, role.Skills, true)
-		if err != nil || apply == nil {
-			return true, ErrConflict
-		}
-		if err := store.WithStaffingProfiles(ctx, a.profiles, []store.StaffingSelection{created},
-			func(map[string]*agent.Agent) error { return apply() }); err != nil {
-			return true, err
-		}
-		return true, nil
+		return true, a.applySharedSkills(ctx, role, created, marker)
 	}
 	personal, ok := a.grants.(PersonalStaffingToolGrants)
 	if !ok {
@@ -81,4 +69,33 @@ func (a *AssistantStaffingAdapter) CreateSharedProjectAgent(ctx context.Context,
 		}
 	}
 	return true, nil
+}
+
+// ResumeSharedSkills completes an interrupted create without recreating the
+// profile or trusting its name. The fenced marker must match at write time.
+func (a *AssistantStaffingAdapter) ResumeSharedSkills(ctx context.Context, role workspace.AssistantProgramRoleSpec, name string, marker *agent.AssistantSetupProvenance) error {
+	for _, p := range store.ReadStaffingSnapshot(ctx, a.profiles).Profiles {
+		if p.Name == name && !p.Paused && p.Witness != "" {
+			return a.applySharedSkills(ctx, role, store.StaffingSelection{Name: name, Witness: p.Witness}, marker)
+		}
+	}
+	return ErrConflict
+}
+
+func (a *AssistantStaffingAdapter) applySharedSkills(ctx context.Context, role workspace.AssistantProgramRoleSpec, source store.StaffingSelection, marker *agent.AssistantSetupProvenance) error {
+	preparer, ok := a.grants.(PreparedStaffingToolGrants)
+	if !ok || marker == nil || marker.ID == "" {
+		return ErrConflict
+	}
+	apply, err := preparer.PrepareStaffingGrants(source.Name, role.Skills, true)
+	if err != nil || apply == nil {
+		return ErrConflict
+	}
+	return store.WithStaffingProfiles(ctx, a.profiles, []store.StaffingSelection{source}, func(profiles map[string]*agent.Agent) error {
+		root := profiles[source.Name]
+		if root == nil || root.AssistantSetup == nil || *root.AssistantSetup != *marker {
+			return ErrConflict
+		}
+		return apply()
+	})
 }

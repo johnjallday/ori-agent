@@ -11,13 +11,13 @@ package reviewedintegration
 // through it in the reviewed Base upgrade (independent-program-homes.md §5.1).
 var builtInEntries = mustRegistry([]Entry{
 	{
-		Key: "ori_reaper", PluginID: "reaper-plugin", MinimumVersion: "0.14.2",
+		Key: "ori_reaper", PluginID: "reaper-plugin", MinimumVersion: "0.15.0",
 		DisplayName:  "REAPER",
 		InstallTitle: "Install Ori REAPER Plugin",
 		InstallDescription: "Ori's REAPER integration is a local integration for Ori, not an audio plug-in, VST, " +
 			"effect, or instrument. It will not appear in REAPER's FX browser.",
 		SourceRepository: "https://github.com/johnjallday/reaper-plugin",
-		FallbackCommit:   "bc666fdc2d1001de2f5404f3f8a9c5e920cea758", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "1318eb908e5a5be27ab10356919b79a39db916bd", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/reaper-plugin",
 		ExpectedBlueprintID: "reaper-song", MinimumBlueprintVersion: 12,
 		ExpectedProgramID: "music-producer-assistant", ExpectedProgramSchema: 1,
@@ -51,6 +51,7 @@ var setupPreviews = map[string]setupPreview{
 			"0.14.0": "145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2",
 			"0.14.1": "96c8a9e2b89df058071f6af94091c8dc952627a5ad61099edcd3967404be035a",
 			"0.14.2": "7c00e14de41e12b9685cb213d69f8745d34fe0fa7350a4f02785579f1219e7a4",
+			"0.15.0": "1f0b5c67c196552cd9c1edf62faf5a367824f0a9cfc295a3a304d4b1dddae02c",
 		},
 	},
 }

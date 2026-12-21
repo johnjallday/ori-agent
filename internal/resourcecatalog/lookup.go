@@ -49,6 +49,7 @@ func (e *LookupError) Unwrap() error { return ErrLookupUnavailable }
 // workspace and the exact executing agent instance. It is never built from
 // tool arguments.
 type LookupCaller struct {
+	OwnerUserID     string
 	WorkspaceID     string
 	AgentInstanceID string
 	AgentName       string
@@ -112,7 +113,7 @@ func (s *Service) LookupReady(caller LookupCaller) error {
 	return err
 }
 
-// Search finds current entries of the caller's Studio by name, tag or note.
+// Search finds current entries by name, tag, note or exact kind label.
 func (s *Service) Search(caller LookupCaller, query LookupQuery) (LookupAnswer, error) {
 	if len(query.Query) > maxQueryBytes || !utf8.ValidString(query.Query) || query.Limit < 0 || query.Limit > lookupMaxLimit {
 		return LookupAnswer{}, ErrInvalidRequest
@@ -126,7 +127,7 @@ func (s *Service) Search(caller LookupCaller, query LookupQuery) (LookupAnswer, 
 		var matches []EntryRecord
 		for _, entry := range state.observations.Entries {
 			if state.access(entry) != AccessCurrent || (query.Category != "" && entry.Category != query.Category) ||
-				(query.Kind != "" && entry.Kind != query.Kind) || (needle != "" && !state.matches(entry, needle)) {
+				(query.Kind != "" && entry.Kind != query.Kind) || (needle != "" && !state.matchesLookup(entry, needle)) {
 				continue
 			}
 			if _, favorite := state.annotations.Annotations[entry.EntryID]; query.FavoritesOnly && (!favorite || !state.annotations.Annotations[entry.EntryID].Favorite) {
@@ -160,6 +161,22 @@ func (s *Service) Search(caller LookupCaller, query LookupQuery) (LookupAnswer, 
 	})
 }
 
+// A request for a list may put the type (e.g. “track templates”) in the
+// text query instead of kind. Match the provider's whole label, not a
+// fragment. Explicit category, kind and favorite filters still apply.
+func (c catalogState) matchesLookup(entry EntryRecord, needle string) bool {
+	if c.matches(entry, needle) {
+		return true
+	}
+	category, _ := c.declaration.Category(entry.Category)
+	for _, kind := range category.Kinds {
+		if kind.ID == entry.Kind {
+			return strings.EqualFold(needle, kind.Label) || strings.EqualFold(needle, kind.Label+"s")
+		}
+	}
+	return false
+}
+
 // Detail returns one current entry of the caller's Studio. An entry outside
 // what the caller may see answers exactly like an unknown one.
 func (s *Service) Detail(caller LookupCaller, entryID string) (LookupAnswer, error) {
@@ -191,7 +208,8 @@ func (s *Service) lookup(caller LookupCaller, read func(catalogState) (LookupAns
 	if err != nil {
 		return LookupAnswer{}, err
 	}
-	if second.ref.workspace.ID != first.ref.workspace.ID || second.grants.ApprovalRevision != first.grants.ApprovalRevision ||
+	if second.ref.workspace.ID != first.ref.workspace.ID || second.observations.Revision != first.observations.Revision ||
+		second.grants.ApprovalRevision != first.grants.ApprovalRevision ||
 		second.grants.InstallationID != first.grants.InstallationID {
 		return LookupAnswer{}, &LookupError{Reason: LookupNotAuthorized}
 	}
@@ -210,7 +228,8 @@ func (s *Service) authorizeLookup(caller LookupCaller) (catalogState, error) {
 		return refuse(LookupNotAuthorized)
 	}
 	link := ws.GetAssistantProjectLink()
-	if !s.boundToLink(ws, link, caller) {
+	if caller.OwnerUserID == "" || normalizedOwner(ws.OwnerUserID) != caller.OwnerUserID ||
+		ws.ID != caller.WorkspaceID || !s.boundToLink(ws, link, caller) {
 		return refuse(LookupNotAuthorized)
 	}
 	studio := ws
@@ -227,6 +246,13 @@ func (s *Service) authorizeLookup(caller LookupCaller) (catalogState, error) {
 	if err != nil || home == nil || s.deps.HomeProviderAvailable == nil || !s.deps.HomeProviderAvailable(home) {
 		return refuse(LookupProviderUnavailable)
 	}
+	base := home.GetAssistantProgramState()
+	if base == nil || home.ID != link.StationWorkspaceID || normalizedOwner(home.OwnerUserID) != normalizedOwner(ws.OwnerUserID) ||
+		base.Key.Normalize().OwnerUserID != normalizedOwner(ws.OwnerUserID) || base.Key.Normalize() != link.Key.Normalize() ||
+		!workspace.AssistantProjectLinkMirrorsAgree(s.deps.Workspaces, ws) || !workspace.AssistantProjectLinkMirrorsAgree(s.deps.Workspaces, studio) ||
+		s.deps.LookupEvidence == nil || !s.deps.LookupEvidence(home, ws, studio) {
+		return refuse(LookupNotAuthorized)
+	}
 	state, err := s.loadState(studio.OwnerUserID, studio.ID)
 	if err != nil {
 		return refuse(LookupNoStudio)
@@ -238,6 +264,9 @@ func (s *Service) authorizeLookup(caller LookupCaller) (catalogState, error) {
 		return refuse(LookupProviderUnavailable)
 	case !state.hasGrants:
 		return refuse(LookupNothingApproved)
+	case state.ref.link == nil || state.grants.OwnerUserID != caller.OwnerUserID || state.grants.StudioWorkspaceID != studio.ID ||
+		state.grants.LinkID != state.ref.link.ID || state.grants.Provider != state.status.Catalog:
+		return refuse(LookupNotAuthorized)
 	}
 	return state, nil
 }
@@ -245,7 +274,7 @@ func (s *Service) authorizeLookup(caller LookupCaller) (catalogState, error) {
 // boundToLink requires the executing instance to be one of this workspace's
 // own agents, bound in the link to a declared role, and not switched off.
 func (s *Service) boundToLink(ws *workspace.Workspace, link *workspace.AssistantProjectLink, caller LookupCaller) bool {
-	if link == nil || link.StateRevision < 1 {
+	if link == nil || link.StateRevision < 1 || link.ProjectBindings.StateRevision < 1 || link.ProjectProvider == nil || !link.ProjectProvider.Valid() {
 		return false
 	}
 	var instance *workspace.AgentInstance
@@ -264,11 +293,19 @@ func (s *Service) boundToLink(ws *workspace.Workspace, link *workspace.Assistant
 	}
 	declared := false
 	for _, role := range link.ProjectRoles {
-		declared = declared || (role.ID == instance.RoleID && role.Scope == workspace.AssistantRoleScopeProject)
+		if role.ID == instance.RoleID {
+			if declared || role.Scope != workspace.AssistantRoleScopeProject {
+				return false
+			}
+			declared = true
+		}
 	}
 	bound := 0
 	for _, binding := range link.ProjectBindings.Bindings {
-		if binding.RoleID == instance.RoleID && binding.AgentInstanceID == instance.ID && binding.AgentName == caller.AgentName {
+		if binding.RoleID == instance.RoleID || binding.AgentInstanceID == instance.ID || binding.AgentName == caller.AgentName {
+			if binding.RoleID != instance.RoleID || binding.AgentInstanceID != instance.ID || binding.AgentName != caller.AgentName {
+				return false
+			}
 			bound++
 		}
 	}
@@ -298,7 +335,7 @@ func (s *Service) linkedStudio(song *workspace.Workspace, link *workspace.Assist
 	var studios []*workspace.Workspace
 	for _, child := range linked {
 		songListed = songListed || child.ID == song.ID
-		if workspace.AssistantProjectLinkIsResource(child.GetAssistantProjectLink()) {
+		if candidate := child.GetAssistantProjectLink(); workspace.AssistantProjectLinkIsResource(candidate) && candidate.ProjectProvider.PluginID == link.ProjectProvider.PluginID {
 			studios = append(studios, child)
 		}
 	}

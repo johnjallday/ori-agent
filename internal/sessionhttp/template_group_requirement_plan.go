@@ -271,6 +271,10 @@ func (h *Handler) buildTemplateGroupRequirementPlan(
 		Exists: true, WorkspaceID: home.ID, Name: home.Name, FolderSlug: home.FolderSlug,
 		InputDefaults: homeProfileInputDefaults(template, home, ownerUserID),
 	}
+	if separateCatalogStaffing(template) {
+		plan.RequiredHomeRoles = notApplicableRequiredHomeRoles()
+		return plan
+	}
 	plan.RequiredHomeRoles = h.verifiedRequiredHomeRoles(effective, evaluation.ProgramKey, home)
 	if plan.RequiredHomeRoles.Verification == templateGroupRoleVerificationVerified &&
 		plan.RequiredHomeRoles.Missing != nil && *plan.RequiredHomeRoles.Missing > 0 {

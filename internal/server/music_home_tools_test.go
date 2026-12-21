@@ -84,7 +84,7 @@ func TestSongsIntegrationComesFromWhatTheLookFound(t *testing.T) {
 func reaperProjection(installed string, enabled bool) *setupjourney.IntegrationProjection {
 	entry, _ := reviewedintegration.Get("ori_reaper")
 	return &setupjourney.IntegrationProjection{Key: entry.Key, PluginID: entry.PluginID, Publisher: entry.PublisherLabel,
-		SourceLabel: entry.SourceLabel, SourceURL: entry.SourceRepository, ExpectedVersion: "0.14.2", MinimumVersion: entry.MinimumVersion,
+		SourceLabel: entry.SourceLabel, SourceURL: entry.SourceRepository, ExpectedVersion: entry.MinimumVersion, MinimumVersion: entry.MinimumVersion,
 		ReleaseChecked: true, InstalledVersion: installed, Enabled: enabled, SupportedPlatforms: entry.SupportedPlatforms,
 		RequiredHostFeatures: entry.RequiredHostFeatures, StateRevision: "rev-" + installed}
 }
@@ -97,8 +97,8 @@ func TestBaseToolsReadsTheInstallQuestsOwnState(t *testing.T) {
 		return (&musicHomeChoices{b: &ServerBuilder{reviewedIntegrationReader: reader}}).tools(t.Context(), "local", facts, nil)
 	}
 
-	ready := tools(&fakeIntegrationReader{read: setupjourney.CanonicalStepRead{Complete: true, Integration: reaperProjection("0.14.2", true)}})
-	if !ready.ready() || ready.runs() || ready.disclosure() != nil || ready.Installed != "0.14.2" {
+	ready := tools(&fakeIntegrationReader{read: setupjourney.CanonicalStepRead{Complete: true, Integration: reaperProjection("0.15.0", true)}})
+	if !ready.ready() || ready.runs() || ready.disclosure() != nil || ready.Installed != "0.15.0" {
 		t.Fatalf("ready tools need no step: %+v", ready)
 	}
 	if _, ok := ready.step("songs"); ok {
@@ -112,14 +112,14 @@ func TestBaseToolsReadsTheInstallQuestsOwnState(t *testing.T) {
 		version   string
 		title     string
 	}{
-		{setupjourney.ActionReviewInstall, "", personalassistant.FolderInstallInstall, "0.14.2", "Install Ori REAPER Plugin"},
-		{setupjourney.ActionReviewEnable, "0.14.2", personalassistant.FolderInstallEnable, "0.14.2", "Turn on Ori REAPER Plugin"},
-		{setupjourney.ActionReviewUpdate, "0.13.0", personalassistant.FolderInstallUpdate, "0.14.2", "Update Ori REAPER Plugin"},
+		{setupjourney.ActionReviewInstall, "", personalassistant.FolderInstallInstall, "0.15.0", "Install Ori REAPER Plugin"},
+		{setupjourney.ActionReviewEnable, "0.15.0", personalassistant.FolderInstallEnable, "0.15.0", "Turn on Ori REAPER Plugin"},
+		{setupjourney.ActionReviewUpdate, "0.14.2", personalassistant.FolderInstallUpdate, "0.15.0", "Update Ori REAPER Plugin"},
 	} {
 		reader := &fakeIntegrationReader{read: setupjourney.CanonicalStepRead{AvailableActions: []setupjourney.ActionID{tc.action, setupjourney.ActionManageIntegration},
 			Integration: reaperProjection(tc.installed, false)}}
 		got := tools(reader)
-		if got.Step != tc.step || got.Version != tc.version || got.Fingerprint != "fp-0.14.2" || got.Songs != 7 || !slices.Equal(reader.reviewed, []setupjourney.ActionID{tc.action}) {
+		if got.Step != tc.step || got.Version != tc.version || got.Fingerprint != "fp-0.15.0" || got.Songs != 7 || !slices.Equal(reader.reviewed, []setupjourney.ActionID{tc.action}) {
 			t.Fatalf("%s: tools = %+v, reviewed %v", tc.action, got, reader.reviewed)
 		}
 		step, ok := got.step("songs")
@@ -129,7 +129,7 @@ func TestBaseToolsReadsTheInstallQuestsOwnState(t *testing.T) {
 		shown := got.disclosure()
 		if shown == nil || shown.Step != tc.step || shown.Why != "" || !strings.Contains(shown.About, "not an audio plug-in") ||
 			!strings.Contains(shown.Scope, "do not install or open the desktop REAPER app") || shown.Trust == nil ||
-			!slices.Equal(shown.Platforms, []string{"darwin/arm64"}) || shown.Publisher != "Ori" || shown.SourceURL == "" || shown.MinimumVersion != "0.14.2" {
+			!slices.Equal(shown.Platforms, []string{"darwin/arm64"}) || shown.Publisher != "Ori" || shown.SourceURL == "" || shown.MinimumVersion != "0.15.0" {
 			t.Fatalf("%s: the card must show what the install review shows: %+v", tc.action, shown)
 		}
 	}
@@ -343,7 +343,7 @@ func TestBaseToolsInstallSaysWhatItDidNotDo(t *testing.T) {
 	if ok, line := choices.installTools(t.Context(), "local", "ws", &baseTools{Entry: entry, Step: toolsUnavailable, Why: "x"}, ""); ok || line != "" {
 		t.Fatalf("blocked tools: %v %q", ok, line)
 	}
-	install := &baseTools{Entry: entry, Step: personalassistant.FolderInstallInstall, Version: "0.14.2", Fingerprint: "fp"}
+	install := &baseTools{Entry: entry, Step: personalassistant.FolderInstallInstall, Version: entry.MinimumVersion, Fingerprint: "fp"}
 	if ok, line := choices.installTools(t.Context(), "local", "ws", install, ""); ok || line != "Ori REAPER Plugin could not be installed. Putting songs on the map asks for it again." {
 		t.Fatalf("a failed install: %v %q", ok, line)
 	}

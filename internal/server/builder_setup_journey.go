@@ -204,6 +204,7 @@ func (b *ServerBuilder) initializeSetupJourney() {
 		readers[specialist.SetupStepAssistantProgramStaffing] = staffingAdapter
 		b.assistantStaffing = staffingAdapter
 		b.projectStaffing = projectstaffing.New(b.workspaceStore, b.st)
+		b.projectStaffing.ResumeSkills = staffingAdapter.ResumeSharedSkills
 		// A Home's shared assistant hired at setup that a previous process
 		// created but never recorded is recorded now, by the marker its own
 		// create left (assistant-reads-projects FR10).
@@ -215,6 +216,11 @@ func (b *ServerBuilder) initializeSetupJourney() {
 		}
 		if b.sessionHandler != nil {
 			b.sessionHandler.SetSharedProjectStaffing(b.projectStaffing, b.systemModelAvailable)
+			b.sessionHandler.SetAdviceModel(b.adviceModel, func(provider, model string) projectstaffing.SharedCreate {
+				return func(ctx context.Context, role workspace.AssistantProgramRoleSpec, name string, marker *agentpkg.AssistantSetupProvenance) (bool, error) {
+					return staffingAdapter.CreateSharedProjectAgent(ctx, role, name, provider, model, nil, marker)
+				}
+			})
 			b.sessionHandler.SetSharedAgentCreator(func(ctx context.Context, role workspace.AssistantProgramRoleSpec, name string,
 				marker *agentpkg.AssistantSetupProvenance) (bool, error) {
 				return staffingAdapter.CreateSharedProjectAgent(ctx, role, name, "", "", nil, marker)

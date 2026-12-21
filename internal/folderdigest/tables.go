@@ -111,6 +111,13 @@ var capabilityRows = []CapabilityRow{
 					HomePluginID: "music-project-management", ProgramID: "music-producer-assistant", ManagerRole: "portfolio_manager", HomeSince: "0.6.0",
 					ReaderPluginID: "reaper-plugin", ServiceID: "reaper-service", ReaderSince: "0.13.0", ProjectRole: "reaper-assistant", BlueprintSince: 11,
 					BundleID: "com.cockos.reaper", TeamID: "Y3T58622SG",
+					assistant: assistantPolicy{
+						ProjectVersion: 12, ProjectTeam: "reaper-song-team",
+						Catalog: AssistantSeat{BlueprintID: "reaper-studio", Version: 2, TeamID: "reaper-studio-team", RoleID: "reaper-studio-assistant"},
+						// The original catalog team declaration, normalized from 0.14.2.
+						Legacy: AssistantLegacy{CatalogVersion: 1, CatalogDigest: "1ba08221c91d33e876cdc247ffa8c87753484007206fc95f83850958f3d33628",
+							Releases: [3]string{"0.14.0", "0.14.1", "0.14.2"}},
+					},
 				}},
 			{Match: ToolByExtension, Value: ".logicx", ToolID: "logic-pro", ToolName: "Logic Pro", HypothesisText: "Logic Pro may be one of the tools you use.",
 				AppBundles: []string{"Logic Pro.app", "Logic Pro X.app"}},

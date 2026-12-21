@@ -64,8 +64,16 @@ type ProjectStaffingConsentRole struct {
 	// on the agent it makes, so that agent can be recorded after a stop with no
 	// project to prove it. It is cleared with PendingName.
 	ReservationID string `json:"reservation_id,omitempty"`
-	Provider      string `json:"provider,omitempty"`
-	Model         string `json:"model,omitempty"`
+	// CreationID retains the reservation witness after a successful hire.
+	// A replacement definition with the same name cannot prove this marker.
+	CreationID string `json:"creation_id,omitempty"`
+	// Preserve original creation evidence independently of later approvals
+	// and the continued existence of the first project.
+	CreationTeamDigest string `json:"creation_team_digest,omitempty"`
+	ProjectCreatedAt   string `json:"project_created_at,omitempty"`
+	SkillsPending      bool   `json:"skills_pending,omitempty"`
+	Provider           string `json:"provider,omitempty"`
+	Model              string `json:"model,omitempty"`
 	// Copies are the projects holding their own copy of AgentName, each with the
 	// digest of that copy as Ori last wrote it. An edit to the agent is carried
 	// to a copy only while the copy still has that digest: a copy the user
@@ -131,11 +139,19 @@ func (c *ProjectStaffingConsent) Validate() error {
 	for _, role := range c.Roles {
 		if !consentText(role.RoleID, 80, false) || role.RoleID != strings.ToLower(role.RoleID) ||
 			!consentText(role.AgentName, 80, true) || !consentText(role.PendingName, 80, true) ||
-			!consentText(role.ReservationID, 80, true) ||
+			!consentText(role.ReservationID, 80, true) || !consentText(role.CreationID, 80, true) ||
 			!consentText(role.Provider, 120, true) || !consentText(role.Model, 240, true) {
 			return invalid("role")
 		}
-		if role.ReservationID != "" && role.PendingName == "" {
+		if role.CreationTeamDigest != "" && !lowerHex(role.CreationTeamDigest, 64) {
+			return invalid("creation team")
+		}
+		if role.ProjectCreatedAt != "" {
+			if _, err := time.Parse(time.RFC3339Nano, role.ProjectCreatedAt); err != nil || role.AgentName == "" {
+				return invalid("project creation")
+			}
+		}
+		if (role.ReservationID != "" && role.PendingName == "") || (role.SkillsPending && role.ReservationID == "") {
 			return invalid("reservation")
 		}
 		if _, duplicate := seen[role.RoleID]; duplicate {
@@ -434,6 +450,9 @@ type ProjectStaffingConsentGrant struct {
 	BlueprintID string
 	TeamDigest  string
 	RoleIDs     []string
+	// InitiallyOff records a hire without consenting to project staffing.
+	// It must never replace an existing decision, even momentarily.
+	InitiallyOff bool
 }
 
 // ProjectStaffingConsents reads and writes a Home's standing staffing consent.
@@ -581,6 +600,9 @@ var errConsentUnchanged = errors.New("project staffing consent unchanged")
 // leaves another team's consent as it is.
 func (c *ProjectStaffingConsents) Grant(homeID string, grant ProjectStaffingConsentGrant) (*ProjectStaffingConsent, error) {
 	return c.updateFor(homeID, grant.PluginID, grant.BlueprintID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+		if grant.InitiallyOff && current != nil {
+			return current, false, ErrProjectStaffingConsentInvalid
+		}
 		if current.Active() && current.Covers(grant.PluginID, grant.BlueprintID) && current.TeamDigest == grant.TeamDigest {
 			return current, false, nil
 		}
@@ -588,11 +610,18 @@ func (c *ProjectStaffingConsents) Grant(homeID string, grant ProjectStaffingCons
 			GrantedAt: c.now().UTC(), Source: grant.Source, OfferID: grant.OfferID,
 			PluginID: grant.PluginID, BlueprintID: grant.BlueprintID, TeamDigest: grant.TeamDigest,
 		}
+		if grant.InitiallyOff {
+			off := next.GrantedAt
+			next.RevokedAt = &off
+		}
 		for _, roleID := range grant.RoleIDs {
 			role := ProjectStaffingConsentRole{RoleID: roleID}
 			if current.Covers(grant.PluginID, grant.BlueprintID) {
 				if earlier, found := current.Role(roleID); found {
 					role = earlier
+					if current.TeamDigest != grant.TeamDigest && earlier.AgentName != "" && earlier.CreationTeamDigest == "" {
+						role.CreationTeamDigest = current.TeamDigest
+					}
 				}
 			}
 			next.Roles = append(next.Roles, role)
@@ -648,7 +677,27 @@ func (c *ProjectStaffingConsents) ReserveAgent(homeID, pluginID, blueprintID, te
 			now := c.now().UTC()
 			next.Roles[i].PendingName, next.Roles[i].ReservedAt = agentName, &now
 			next.Roles[i].ReservationID = reservationID
+			next.Roles[i].SkillsPending = false
 			return next, true, nil
+		}
+		return current, false, ErrProjectStaffingConsentInvalid
+	})
+	return err
+}
+
+// RequireSkillCompletion prevents a marker-only recovery after a stop
+// between creating the profile and persisting its declared skills.
+func (c *ProjectStaffingConsents) RequireSkillCompletion(homeID, pluginID, blueprintID, teamDigest, roleID, reservationID string) error {
+	_, err := c.updateFor(homeID, pluginID, blueprintID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
+		if current != nil && current.TeamDigest == teamDigest && reservationID != "" {
+			next := current.Clone()
+			for i := range next.Roles {
+				role := &next.Roles[i]
+				if role.RoleID == roleID && role.ReservationID == reservationID {
+					role.SkillsPending = true
+					return next, true, nil
+				}
+			}
 		}
 		return current, false, ErrProjectStaffingConsentInvalid
 	})
@@ -660,6 +709,10 @@ func (c *ProjectStaffingConsents) ReserveAgent(homeID, pluginID, blueprintID, te
 // and only while the role has no agent: a recorded name is never replaced. The
 // caller has seen that exact name created in a project for this role.
 func (c *ProjectStaffingConsents) RecordAgent(homeID, pluginID, blueprintID, teamDigest, roleID, agentName string) error {
+	return c.RecordCreatedAgent(homeID, pluginID, blueprintID, teamDigest, roleID, agentName, time.Time{})
+}
+
+func (c *ProjectStaffingConsents) RecordCreatedAgent(homeID, pluginID, blueprintID, teamDigest, roleID, agentName string, projectCreatedAt time.Time) error {
 	_, err := c.updateFor(homeID, pluginID, blueprintID, func(current *ProjectStaffingConsent) (*ProjectStaffingConsent, bool, error) {
 		if current == nil || !current.Covers(pluginID, blueprintID) || current.TeamDigest != teamDigest {
 			return current, false, nil
@@ -668,6 +721,11 @@ func (c *ProjectStaffingConsents) RecordAgent(homeID, pluginID, blueprintID, tea
 		for i := range next.Roles {
 			role := &next.Roles[i]
 			if role.RoleID == roleID && role.AgentName == "" && role.PendingName != "" && role.PendingName == agentName {
+				role.CreationID = role.ReservationID
+				role.SkillsPending = false
+				if !projectCreatedAt.IsZero() {
+					role.ProjectCreatedAt = projectCreatedAt.UTC().Format(time.RFC3339Nano)
+				}
 				role.AgentName, role.PendingName, role.ReservedAt, role.ReservationID = agentName, "", nil, ""
 				return next, true, nil
 			}
@@ -692,6 +750,7 @@ func (c *ProjectStaffingConsents) ReleaseReservation(homeID, roleID, agentName s
 				role := &next.Roles[i]
 				if role.RoleID == roleID && role.AgentName == "" && role.PendingName == agentName {
 					role.PendingName, role.ReservedAt, role.ReservationID = "", nil, ""
+					role.SkillsPending = false
 					return next, true, nil
 				}
 			}
@@ -717,6 +776,7 @@ func (c *ProjectStaffingConsents) ForgetAgent(homeID, pluginID, blueprintID, rol
 			if role.AgentName != agentName || agentName == "" {
 				return current, false, ErrProjectStaffingConsentInvalid
 			}
+			role.CreationID, role.ProjectCreatedAt, role.CreationTeamDigest = "", "", ""
 			role.AgentName, role.PendingName, role.ReservedAt, role.ReservationID, role.Copies = "", "", nil, "", nil
 			return next, true, nil
 		}

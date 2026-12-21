@@ -177,6 +177,11 @@ func PlanToolboxMigration(ws *Workspace, skillSource ToolboxMigrationSkillSource
 	learnedByAgent := make(map[string][]ResolvedSkill, len(instances))
 
 	for _, instance := range instances {
+		// Catalog seats have no general runtime. Never seed them with
+		// the shared definition's learned skills or the workspace MCP.
+		if instance.CatalogOnly {
+			continue
+		}
 		instancePlan := ToolboxMigrationInstancePlan{
 			AgentInstanceID: instance.ID,
 			AgentName:       instance.Name,
@@ -585,6 +590,9 @@ func toolboxMigrationNeeded(ws *Workspace) bool {
 		return true
 	}
 	for _, instance := range ws.GetAgentInstances() {
+		if instance.CatalogOnly {
+			continue
+		}
 		if _, assigned := ws.GetToolboxAssignment(instance.ID); !assigned {
 			return true
 		}

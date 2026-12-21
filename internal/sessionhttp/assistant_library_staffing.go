@@ -211,7 +211,7 @@ func (h *Handler) finishSharedStaffingLocked(ctx context.Context, scope projectl
 		if fill.Mode == projectstaffing.ModeCreate {
 			mode = "create"
 		}
-		if err := h.assistantWorkspaceRoleStaffer(ctx, songID, []RoleStaffingFill{{RoleID: fill.RoleID, Mode: mode, Name: fill.Name}}); err != nil {
+		if err := h.assistantWorkspaceRoleStaffer(ctx, songID, []RoleStaffingFill{{RoleID: fill.RoleID, Mode: mode, Name: fill.Name, SourceWitness: fill.SourceWitness}}); err != nil {
 			logger.Warn("Shared staffing: the role could not be filled", logger.Fields{"workspace_id": songID, "role_id": fill.RoleID, "error": err.Error()})
 			return h.afterStaffingError(tx, songID, fill, label)
 		}

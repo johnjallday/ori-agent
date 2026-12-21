@@ -21,7 +21,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
  * needs a separate explicit manager Open & hire. Both keep automatic placement and Move.
  *
  * Only model replies are scripted; use a disposable real-candidate sandbox.
- * Candidates must satisfy Ori's current reviewed floors (REAPER >=0.14.2,
+ * Candidates must satisfy Ori's current reviewed floors (REAPER >=0.15.0,
  * Music >=0.16.1); --music-ref can select an existing release without switching
  * its checkout. An older installed candidate is correctly refused, not a pass.
  *

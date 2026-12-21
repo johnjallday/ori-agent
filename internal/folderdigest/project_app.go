@@ -15,6 +15,7 @@ type resumePolicy struct {
 	ReaderPluginID, ServiceID, ProjectRole, ReaderSince string
 	BlueprintSince                                      int
 	BundleID, TeamID                                    string
+	assistant                                           assistantPolicy
 }
 
 // Only literal identifiers, never signing requirement expressions.

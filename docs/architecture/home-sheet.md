@@ -581,7 +581,8 @@ song team for songs made in other apps. Music 0.15.0
 Overview and manager actions. Music 0.16.0
 (`69f5dcf25015a4dd30f57062b5aaba6e89d9ded3`, 2026-12-19) adds studio setup
 questions and Portfolio Manager guidance. The current reviewed floors, Music
-0.16.1 and REAPER 0.14.2, include package icons. These releases keep the sheet unchanged.
+0.16.1 and REAPER 0.15.0, include package icons. Studio blueprint 2 changes
+assistant guidance, not the sheet.
 See [independent-program-homes.md](independent-program-homes.md).
 
 An older Ori that does not know `home_sheet_v1` steps down to the previous

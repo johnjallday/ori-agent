@@ -79,21 +79,32 @@ func (f *resourceSummaryFixture) summaries(t *testing.T) []resourceWorkspaceSumm
 func (f *resourceSummaryFixture) linkStudio(t *testing.T) *workspace.Workspace {
 	t.Helper()
 	homeState := f.home.GetAssistantProgramState()
-	key := homeState.Key.Normalize()
 	project := &workspace.AssistantProjectProviderOwner{
 		PluginID: "reaper-plugin", PluginVersion: "0.11.0", BlueprintID: "reaper-studio", BlueprintVersion: 1,
 		ProjectTeamID: "reaper-studio-team", ProjectTeamSchema: 1, ProjectTeamVersion: 1, ProjectTeamDigest: strings.Repeat("c", 64),
 		PluginGeneration: 5, ComponentFingerprint: strings.Repeat("d", 64), WorkspaceKind: workspace.AssistantWorkspaceKindResource,
 	}
-	studio := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "REAPER Studio"})
-	studio.ID, studio.OwnerUserID = "studio-one", "local"
+	role := workspace.AssistantProgramRoleSpec{ID: "reaper-studio-assistant", Label: "REAPER Studio Assistant",
+		Scope: workspace.AssistantRoleScopeProject, Required: true, Primary: true, SystemPrompt: "Explain the catalog."}
+	if pair, ok := installedAssistantPair(f.installed, homeState.HomeProvider); ok {
+		project, role = &pair.studio, pair.studioRole
+	}
+	return f.linkChild(t, "studio-one", "REAPER Studio", project, role)
+}
+
+func (f *resourceSummaryFixture) linkChild(t *testing.T, id, name string, project *workspace.AssistantProjectProviderOwner, role workspace.AssistantProgramRoleSpec) *workspace.Workspace {
+	t.Helper()
+	homeState := f.home.GetAssistantProgramState()
+	key := homeState.Key.Normalize()
+	templateID := "plugin:" + project.PluginID + ":" + project.BlueprintID
+	studio := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: name})
+	studio.ID, studio.OwnerUserID = id, f.home.OwnerUserID
 	studio.SetTemplateProvenance(&workspace.TemplateProvenance{
-		TemplateID: "plugin:reaper-plugin:reaper-studio", AssistantProgram: homeState.Declaration,
-		AssistantProjectRoles: []workspace.AssistantProgramRoleSpec{{ID: "reaper-studio-assistant", Label: "REAPER Studio Assistant",
-			Scope: workspace.AssistantRoleScopeProject, Required: true, Primary: true, SystemPrompt: "Explain the catalog."}},
+		TemplateID: templateID, AssistantProgram: homeState.Declaration,
+		AssistantProjectRoles: []workspace.AssistantProgramRoleSpec{role},
 		GroupRequirement: &workspace.GroupRequirementSnapshot{
 			SchemaVersion: workspace.GroupRequirementSnapshotSchemaVersion, Policy: "required", SelectedComposition: workspace.GroupRequirementCompositionGrouped,
-			TemplateID: "plugin:reaper-plugin:reaper-studio", DefinitionDigest: strings.Repeat("e", 64), ReviewDigest: strings.Repeat("f", 64),
+			TemplateID: templateID, DefinitionDigest: strings.Repeat("e", 64), ReviewDigest: strings.Repeat("f", 64),
 			OperationDigest: strings.Repeat("1", 64), AppliedAt: time.Now().UTC(), ProgramKey: &key,
 			HomeWorkspaceID: f.home.ID, ProjectLinkID: workspace.AssistantProjectLinkID(f.home.ID, studio.ID),
 			HomeProvider: homeState.HomeProvider, ProjectProvider: project,

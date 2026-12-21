@@ -43,6 +43,12 @@ func newCatalogHandler(t *testing.T) (*Handler, *resourceSummaryFixture, string)
 		installedPluginLister: staticPluginLister(fixture.installed),
 		currentUserID:         func(context.Context) (string, error) { return "local", nil },
 	}
+	wireFixtureCatalog(t, h)
+	return h, fixture, studio.ID
+}
+
+func wireFixtureCatalog(t *testing.T, h *Handler) {
+	t.Helper()
 	h.SetResourceCatalogDataDir(t.TempDir())
 	h.SetResourceCatalogCall(func(_ context.Context, installed plugin.InstalledPlugin, which string, input json.RawMessage) (json.RawMessage, error) {
 		if installed.Name != "reaper-plugin" {
@@ -60,7 +66,6 @@ func newCatalogHandler(t *testing.T) (*Handler, *resourceSummaryFixture, string)
 			"next_cursor": empty, "coverage": map[string]any{"visited": 1, "skipped": []any{}},
 		})
 	})
-	return h, fixture, studio.ID
 }
 
 func kindFor(sourceID string) string {
