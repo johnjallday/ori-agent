@@ -3268,6 +3268,15 @@ button.ws-cmd-rpg-class-card:focus-visible {
   color: var(--ws-faction);
   text-underline-offset: 3px;
 }
+.note-restore {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block-end: 10px;
+}
+.note-restore button {
+  flex: none;
+}
 .note-changes {
   max-block-size: 42vh;
   overflow: auto;

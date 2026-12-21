@@ -98,7 +98,13 @@ func (f *reviewFixture) reviews() []noteReview {
 }
 
 func (f *reviewFixture) decide(row noteReview, to workspace.TicketState) error {
-	_, err := f.TransitionNoteReview(f.t.Context(), workspace.NewTicketService(f.workspaceTaskStore), f.id, row.ID, row.RunID, workspace.TicketTransitionInput{IfVersion: row.Version, To: to, Actor: workspace.TicketActorUser})
+	var restored []string
+	for _, n := range row.Notes {
+		if n.Restored {
+			restored = append(restored, n.ID)
+		}
+	}
+	_, err := f.TransitionNoteReview(f.t.Context(), workspace.NewTicketService(f.workspaceTaskStore), f.id, row.ID, row.RunID, restored, workspace.TicketTransitionInput{IfVersion: row.Version, To: to, Actor: workspace.TicketActorUser})
 	return err
 }
 

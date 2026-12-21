@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -110,6 +111,78 @@ func writeNoteMirror(folder string, note NoteFileParams) error {
 		return ErrSourceChanged
 	}
 	return dir.Rename(tmp, name)
+}
+
+// ReplaceNoteMirror is the stricter write used by review restoration. The
+// file may have been edited outside Ori without being imported yet. Require
+// the entire expected mirror, not just ownership of its eight-character path.
+func ReplaceNoteMirror(fs *FileStore, before, after NoteFileParams) error {
+	if fs == nil {
+		return nil // DB-only note store
+	}
+	if before.WorkspaceID != after.WorkspaceID || before.ID == "" || before.ID != after.ID {
+		return ErrSourceChanged
+	}
+	folder, err := fs.GetFolderPath(before.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	dir, err := openNoteDirectory(folder, false)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	old, next := NoteFilename(before.Name, before.ID), NoteFilename(after.Name, after.ID)
+	if filepath.Base(old) != old || filepath.Base(next) != next || !matchesNoteMirror(dir, old, before) {
+		return ErrSourceChanged
+	}
+	// Stage privately. Never truncate an existing file or follow a link.
+	tmp := ".note-" + uuid.NewString()
+	if err := createNoteMirror(dir, tmp, after); err != nil {
+		return err
+	}
+	defer func() { _ = dir.Remove(tmp) }()
+	if old == next {
+		if !matchesNoteMirror(dir, old, before) {
+			return ErrSourceChanged
+		}
+		return dir.Rename(tmp, old)
+	}
+	// A rename must not evict a colliding destination. Publish the complete
+	// file exclusively before removing the old one, and unwind on failure.
+	if err := dir.Link(tmp, next); err != nil {
+		return err
+	}
+	if !matchesNoteMirror(dir, old, before) {
+		err = ErrSourceChanged
+	} else {
+		err = dir.Remove(old)
+	}
+	if err != nil && matchesNoteMirror(dir, next, after) {
+		_ = dir.Remove(next)
+	}
+	return err
+}
+
+func matchesNoteMirror(dir *os.Root, name string, note NoteFileParams) bool {
+	info, err := dir.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	want := noteMarkdown(note)
+	if info.Size() != int64(len(want)) {
+		return false
+	}
+	f, err := dir.Open(name)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	if opened, err := f.Stat(); err != nil || !os.SameFile(info, opened) {
+		return false
+	}
+	got, err := io.ReadAll(io.LimitReader(f, info.Size()+1))
+	return err == nil && bytes.Equal(got, want)
 }
 
 func createNoteMirror(dir *os.Root, name string, note NoteFileParams) error {

@@ -148,13 +148,14 @@ type ticketUpdateRequest struct {
 }
 
 type ticketTransitionRequest struct {
-	NoteReviewRunID string `json:"note_review_run_id"`
-	To              string `json:"to"`
-	Reason          string `json:"reason"`
-	Actor           string `json:"actor"`
-	ActorID         string `json:"actor_id"`
-	RunID           string `json:"run_id"`
-	Version         *int64 `json:"version"`
+	NoteReviewRunID string   `json:"note_review_run_id"`
+	RestoredNoteIDs []string `json:"restored_note_ids"`
+	To              string   `json:"to"`
+	Reason          string   `json:"reason"`
+	Actor           string   `json:"actor"`
+	ActorID         string   `json:"actor_id"`
+	RunID           string   `json:"run_id"`
+	Version         *int64   `json:"version"`
 }
 
 type ticketReorderRequest struct {
@@ -691,7 +692,7 @@ func (th *TicketHandler) TicketTransitionHandler(w http.ResponseWriter, r *http.
 	} else if th.noteReview == nil {
 		err = workspace.ErrTicketVersionConflict
 	} else {
-		ticket, err = th.noteReview(r.Context(), th.service, studioID, ticketID, req.NoteReviewRunID, input)
+		ticket, err = th.noteReview(r.Context(), th.service, studioID, ticketID, req.NoteReviewRunID, req.RestoredNoteIDs, input)
 	}
 	if err != nil {
 		th.respondTicketError(w, "transition ticket", studioID, ticketID, err)

@@ -929,6 +929,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 
 		// Notes search and bulk operations must be before the wildcard /api/notes/
 		mux.HandleFunc("GET /api/workspaces/{studioID}/note-reviews", s.Handlers.Session.HandleNoteReviews)
+		mux.HandleFunc("POST /api/workspaces/{studioID}/note-reviews/restore", s.Handlers.Session.RestoreNoteReview)
 		mux.HandleFunc("GET /api/workspaces/{studioID}/first-look", s.Handlers.Session.ProjectFirstLook)
 		mux.HandleFunc("POST /api/workspaces/{studioID}/first-look/open", s.Handlers.Session.ProjectFirstLook)
 		mux.HandleFunc("POST /api/workspaces/{studioID}/first-look/decide", s.Handlers.Session.DecideProjectNotes)

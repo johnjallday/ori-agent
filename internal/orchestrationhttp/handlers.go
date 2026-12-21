@@ -620,7 +620,7 @@ func (h *Handler) TicketFromNoteHandler(w http.ResponseWriter, r *http.Request) 
 	h.ticketHandler.TicketFromNoteHandler(w, r)
 }
 
-type NoteReviewTransition func(context.Context, *workspace.TicketService, string, string, string, workspace.TicketTransitionInput) (*workspace.Ticket, error)
+type NoteReviewTransition func(context.Context, *workspace.TicketService, string, string, string, []string, workspace.TicketTransitionInput) (*workspace.Ticket, error)
 
 func (h *Handler) SetNoteReviewTransition(transition NoteReviewTransition) {
 	h.ticketHandler.noteReview = transition

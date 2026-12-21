@@ -21,6 +21,7 @@ type reviewNote struct {
 	Name        string       `json:"name,omitempty"`
 	Summary     string       `json:"summary,omitempty"`
 	Changes     []noteChange `json:"changes,omitempty"`
+	Restored    bool         `json:"restored,omitempty"`
 	Unavailable bool         `json:"unavailable,omitempty"`
 }
 
@@ -67,14 +68,17 @@ func (h *Handler) reviewOutput(ctx context.Context, t *workspace.Task, write wor
 		return nil, nil
 	}
 	note, err := h.store.GetNote(ctx, write.NoteID)
-	if err != nil || note == nil || note.ID != write.NoteID || note.WorkspaceID != t.WorkspaceID || write.UpdatedAt.IsZero() || !note.UpdatedAt.Equal(write.UpdatedAt) {
+	if err != nil || note == nil || note.ID != write.NoteID || note.WorkspaceID != t.WorkspaceID || write.UpdatedAt.IsZero() {
 		return nil, nil
 	}
 	if active {
+		if !note.UpdatedAt.Equal(write.UpdatedAt) {
+			return nil, nil
+		}
 		return note, nil
 	}
 	kept, err := session.NewSQLiteStore(h.store.DB()).NoteReviewCopy(ctx, note, t.ID, write)
-	if err != nil {
+	if err != nil || (!note.UpdatedAt.Equal(write.UpdatedAt) && (kept == nil || !kept.Restored)) {
 		return nil, nil
 	}
 	return note, kept
@@ -83,20 +87,29 @@ func (h *Handler) reviewOutput(ctx context.Context, t *workspace.Task, write wor
 // CanReviewNotes runs inside the ticket transition. It reads the independent
 // run and note stores only; never re-enter the locked workspace store.
 func (h *Handler) CanReviewNotes(ctx context.Context, t *workspace.Task) bool {
-	return len(h.reviewDecision(ctx, t)) > 0
+	return len(h.reviewDecision(ctx, t, nil)) > 0
 }
 
-func (h *Handler) reviewDecision(ctx context.Context, t *workspace.Task) []*session.WorkspaceNote {
+func (h *Handler) reviewDecision(ctx context.Context, t *workspace.Task, expectedRestored []string) []*session.WorkspaceNote {
 	if !h.reviewableRun(ctx, t) {
 		return nil
 	}
 	var notes []*session.WorkspaceNote
+	var restored []string
 	for _, write := range t.NoteOutputs() {
-		note, _ := h.reviewOutput(ctx, t, write, false)
+		note, kept := h.reviewOutput(ctx, t, write, false)
 		if note == nil {
 			return nil
 		}
+		if kept != nil && kept.Restored {
+			restored = append(restored, note.ID)
+		}
 		notes = append(notes, note)
+	}
+	// A restore is note-local, so the ticket version alone cannot reject
+	// a decision from another tab looking at the pre-restore output.
+	if !slices.Equal(restored, expectedRestored) {
+		return nil
 	}
 	return notes
 }
@@ -104,7 +117,7 @@ func (h *Handler) reviewDecision(ctx context.Context, t *workspace.Task) []*sess
 // TransitionNoteReview serializes acceptance with tool writes. Take note
 // locks in stable order before the workspace update lock, as for a save.
 // Only keep the versions validated inside a successful Looks good move.
-func (h *Handler) TransitionNoteReview(ctx context.Context, service *workspace.TicketService, id, ticketID, runID string, input workspace.TicketTransitionInput) (*workspace.Ticket, error) {
+func (h *Handler) TransitionNoteReview(ctx context.Context, service *workspace.TicketService, id, ticketID, runID string, restored []string, input workspace.TicketTransitionInput) (*workspace.Ticket, error) {
 	if h.workspaceTaskStore == nil || runID == "" || (input.To != workspace.TicketStateDone && input.To != workspace.TicketStateInProgress) {
 		return nil, workspace.ErrTicketVersionConflict
 	}
@@ -130,7 +143,7 @@ func (h *Handler) TransitionNoteReview(ctx context.Context, service *workspace.T
 		if live.WorkspaceID != id || live.CurrentRunID != runID || !slices.Equal(outputs, live.NoteOutputs()) {
 			return false
 		}
-		notes = h.reviewDecision(ctx, live)
+		notes = h.reviewDecision(ctx, live, restored)
 		return len(notes) > 0
 	}
 	ticket, err := service.Transition(id, ticketID, input)
@@ -185,6 +198,7 @@ func (h *Handler) HandleNoteReviews(w http.ResponseWriter, r *http.Request) {
 			if !active {
 				item.Summary = noteExcerpt(note.Content)
 				if kept != nil {
+					item.Restored = kept.Restored
 					item.Changes = noteChanges(kept.Kept, session.VersionOf(note))
 				}
 			}

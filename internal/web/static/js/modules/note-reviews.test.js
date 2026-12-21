@@ -119,6 +119,70 @@ test('both decisions use only the versioned owning ticket transition; stale or f
   ]);
 });
 
+test('restore submits identifiers once and reopens the restored note without a stale action', async t => {
+  const previous = globalThis.document;
+  globalThis.document = { activeElement: null };
+  t.after(() => {
+    globalThis.document = previous;
+  });
+  const changed = { ...ticket.notes[0], changes: [{ removed: 'two', added: 'four' }] };
+  let latest = { ...ticket, notes: [changed, { id: 'sibling' }] };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options.method === 'POST') {
+      requests.push([url, JSON.parse(options.body)]);
+      latest = { ...ticket, notes: [{ id: changed.id, restored: true }, { id: 'sibling' }] };
+      return { status: 204 };
+    }
+    return { ok: true, json: async () => ({ workspace_id: 'w', tickets: [latest] }) };
+  });
+  let click;
+  const host = {
+    isConnected: true,
+    contains: () => false,
+    addEventListener: (_, handler) => (click = handler)
+  };
+  const c = {
+    container: { querySelector: () => host },
+    workspaceId: () => 'w',
+    workspaceSlug: () => 'kitchen',
+    viewMode: 'details'
+  };
+  bindNoteReviews(c);
+  t.after(() => c.noteReviews.stop());
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  const press = dataset =>
+    click({ target: { closest: () => ({ dataset, hasAttribute: () => false }) } });
+  press({ reviewToggle: expanded });
+  assert.match(host.innerHTML, /Put it back/);
+  press({ reviewRestore: expanded });
+  press({ reviewRestore: expanded });
+  await settle();
+  assert.deepEqual(requests, [
+    [
+      '/api/workspaces/w/note-reviews/restore',
+      { ticket_id: 'list', version: 4, run_id: 'now', note_id: 'a/b' }
+    ]
+  ]);
+  assert.match(host.innerHTML, /Put back as approved.*Open the note.*all 2 notes/s);
+  assert.doesNotMatch(host.innerHTML, /Put it back/);
+  let decision;
+  await decideReview(
+    {
+      transition: (...args) => {
+        decision = args[3];
+        return { id: 'list', owningWorkspaceId: 'w', state: 'done' };
+      }
+    },
+    'w',
+    latest,
+    'done',
+    () => true
+  );
+  assert.deepEqual(decision.restoredNoteIds, ['a/b']);
+});
+
 test('an open preview survives a normal refresh but cannot silently adopt another version', async t => {
   const previous = globalThis.document;
   globalThis.document = { activeElement: null };

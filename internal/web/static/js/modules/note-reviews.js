@@ -1,7 +1,8 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 
+const restoredIds = ticket => ticket.notes.filter(n => n.restored).map(n => n.id);
 const keyFor = (ticket, note) =>
-  JSON.stringify([ticket.id, ticket.run_id, ticket.version, note.id]);
+  JSON.stringify([ticket.id, ticket.run_id, ticket.version, note.id, ...restoredIds(ticket)]);
 
 // Keep the note's own words, but don't let a Markdown checklist push the
 // controls a screenful away. Render as escaped text, never agent HTML.
@@ -47,7 +48,8 @@ function decisionHTML(ticket, busy) {
   return `<div class="note-review-actions">${buttons.join('')}</div><small>${scope}Asking for changes moves the ticket to In Progress without starting another run.</small>`;
 }
 
-function previewHTML(note) {
+function previewHTML(note, key, busy) {
+  if (note.restored) return `<small>Put back as approved</small><p>${text(excerpt(note))}</p>`;
   if (!note.changes?.length) return `<p>${text(excerpt(note))}</p>`;
   function passage(kind, label, value) {
     if (typeof value !== 'string') return '';
@@ -58,7 +60,9 @@ function previewHTML(note) {
     const after = passage('after', change.name ? 'New name' : 'Added', change.added);
     return `<div class="note-change">${before}${after}</div>`;
   });
-  return `<div class="note-changes" role="region" aria-label="Changes since approval" tabindex="0">${edits.join('')}</div>`;
+  return `<div class="note-changes" role="region" aria-label="Changes since approval" tabindex="0">${edits.join('')}</div>
+    <div class="note-restore"><button type="button" class="ws-cmd-nav-btn" data-review-restore="${text(key)}"${busy ? ' disabled' : ''}>Put it back</button>
+    <small>Restores only this note to the version you approved.</small></div>`;
 }
 
 function ticketHTML(ticket, expanded, busy, slug) {
@@ -78,7 +82,7 @@ function ticketHTML(ticket, expanded, busy, slug) {
       <button type="button" class="ws-cmd-nav-btn" data-review-toggle="${text(key)}" aria-expanded="${open}">${open ? 'Close' : 'Review'}</button></div>
       ${
         open
-          ? `<div class="note-preview">${previewHTML(note)}
+          ? `<div class="note-preview">${previewHTML(note, key, busy)}
         <a href="/workspaces/${encodeURIComponent(slug)}/notes/${encodeURIComponent(note.id)}" data-review-link="${text(key)}">Open the note</a>${decisionHTML(ticket, busy)}</div>`
           : ''
       }</li>`;
@@ -124,9 +128,11 @@ export async function decideReview(api, id, ticket, to, current) {
   )
     throw new Error('Review changed');
   if (!current()) return;
+  const restored = restoredIds(ticket);
   const updated = await api.transition(id, ticket.id, to, {
     version: ticket.version,
-    noteReviewRunId: ticket.run_id
+    noteReviewRunId: ticket.run_id,
+    ...(restored.length && { restoredNoteIds: restored })
   });
   if (updated?.id !== ticket.id || updated.owningWorkspaceId !== id || updated.state !== to)
     throw new Error('Move not confirmed');
@@ -187,6 +193,7 @@ function reviewController(c, id) {
       state.message = '';
       if (button.hasAttribute('data-review-dismiss')) return paint();
       if (button.dataset.reviewMove) return void decide(button.dataset.reviewMove);
+      if (button.dataset.reviewRestore) return void restore(button.dataset.reviewRestore);
       const key = button.dataset.reviewToggle;
       if (key) {
         state.expanded = key === state.expanded ? null : key;
@@ -196,6 +203,45 @@ function reviewController(c, id) {
     });
     paint();
     if (!timer && !loading) void refresh();
+  }
+
+  async function restore(key) {
+    if (key !== state.expanded) return;
+    const ticket = state.tickets.find(t => t.notes.some(n => keyFor(t, n) === key));
+    const note = ticket?.notes.find(n => keyFor(ticket, n) === key);
+    if (ticket?.state !== 'review' || !note?.changes?.length || note.restored) return;
+    state.busy = true;
+    revision++;
+    clearTimeout(timer);
+    paint();
+    try {
+      const response = await fetch(
+        `/api/workspaces/${encodeURIComponent(id)}/note-reviews/restore`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ticket_id: ticket.id,
+            version: ticket.version,
+            run_id: ticket.run_id,
+            note_id: note.id
+          })
+        }
+      );
+      if (response.status !== 204) throw new Error('Restore not confirmed');
+      state.message = 'Note put back. The ticket is still in review.';
+      state.reopen = { id: ticket.id, version: ticket.version, run: ticket.run_id, note: note.id };
+    } catch {
+      state.message = 'Could not confirm the restore. Check the latest note and its file.';
+    } finally {
+      state.expanded = null;
+      state.tickets = [];
+      state.busy = false;
+      if (current()) {
+        paint();
+        await refresh();
+      }
+    }
   }
 
   async function decide(to) {
@@ -247,6 +293,15 @@ function reviewController(c, id) {
         state.message = 'The ticket or note changed. Check the latest version before deciding.';
       }
       state.tickets = data.tickets;
+      if (state.reopen) {
+        const { id: ticketId, version, run, note } = state.reopen;
+        const fresh = state.tickets.find(
+          t => t.id === ticketId && t.version === version && t.run_id === run
+        );
+        const restored = fresh?.notes.find(n => n.id === note && n.restored);
+        if (restored) state.expanded = keyFor(fresh, restored);
+        state.reopen = null;
+      }
       active = data.running;
       state.failed = false;
     } catch {

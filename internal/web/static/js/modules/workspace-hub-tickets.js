@@ -390,10 +390,11 @@
       studioId,
       ticketId,
       to,
-      { reason = '', runId = '', version, noteReviewRunId } = {}
+      { reason = '', runId = '', version, noteReviewRunId, restoredNoteIds } = {}
     ) {
       const body = { to, reason, run_id: runId };
       if (noteReviewRunId) body.note_review_run_id = noteReviewRunId;
+      if (noteReviewRunId && restoredNoteIds?.length) body.restored_note_ids = restoredNoteIds;
       if (typeof version === 'number' && version > 0) body.version = version;
       const payload = await request(
         'POST',
