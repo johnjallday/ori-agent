@@ -207,8 +207,12 @@ async function mailroom(page: Page, fresh = phase <= 1) {
       },
       [`${base}/download-suggestions`, body] as const
     );
-  const shot = (name: string) =>
-    page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
+  // `show` is scrolled to the middle first: the room scrolls, and its footer
+  // stays over the bottom.
+  const shot = async (name: string, show?: Locator) => {
+    await show?.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await page.screenshot({ path: join(evidence, `${name}.png`), animations: 'disabled' });
+  };
   return {
     home,
     src,
@@ -366,7 +370,7 @@ test('suggestions stay with their agent, switch off and are forgotten', async ({
     // Avery's is counted, never shown.
     await expect(kept).toContainText('1 more suggestion is kept for another agent');
     await expect(kept).not.toContainText(address);
-    await shot('3-casey');
+    await shot('3-casey', kept.getByText(/1 more suggestion is kept/));
   });
 
   await test.step('the first agent again: they are back', async () => {
@@ -610,7 +614,7 @@ test('the restart journey', async ({ page }) => {
     await card(next);
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(`Draft an email to ${address}`);
-    await shot('5-after-restart');
+    await shot('5-after-restart', rows.first());
     await card(hotel);
     await expect(rows).toHaveCount(0);
     const late = await fromPage(page, { action: 'remember', offer: journey.later });
@@ -626,7 +630,7 @@ test('the restart journey', async ({ page }) => {
     const kept = await whenToHelp();
     await expect(switched(kept)).not.toBeChecked();
     await expect(kept).toContainText(`Draft an email to ${address}`);
-    await shot('5-still-off');
+    await shot('5-still-off', kept.locator('li').first());
     await card(next);
     await expect(rows).toHaveCount(0);
     const again = await whenToHelp();
