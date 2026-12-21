@@ -46,8 +46,23 @@ export async function customDiscovery(page: Page, home: string, restart: boolean
     });
     await shot('preview-phone-dark');
     await absent('requests.jsonl');
+    // Focus changes while a paid request is outstanding must not discard
+    // the response or trigger a second send. Hold only the response.
+    await page.route('**/api/heading-out/review', async route => {
+      if (route.request().postDataJSON().action !== 'scan-send') return route.continue();
+      const response = await route.fetch();
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await route.fulfill({ response });
+    });
     await click('Approve and send once');
     await expect(scan).toContainText('AI suggestion · not evidence');
+    const recheck = page.waitForResponse(
+      res =>
+        res.url().endsWith('/api/heading-out/review') &&
+        res.request().postDataJSON()?.action === 'scan-inspect'
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await recheck;
     await expect(scan).toContainText('Research');
     expect(await readFile(join(home, 'requests.jsonl'), 'utf8')).toBe(exact + '\n');
     await shot('suggestion-phone-dark');

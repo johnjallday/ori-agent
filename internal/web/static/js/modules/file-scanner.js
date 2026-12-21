@@ -36,8 +36,19 @@ export function openScanner() {
   let timer;
   let watching;
   let reportID;
+  let sending = false;
+  let redisplay;
   function invalidate() {
-    if (!dialog.open) return;
+    // During dispatch the only visible state is the waiting message. Let
+    // the server finish its post-call verification; never replay the send.
+    if (!dialog.open || sending) return;
+    if (redisplay) {
+      if (document.hidden) {
+        sequence++;
+        body.replaceChildren();
+      } else redisplay();
+      return;
+    }
     if (watching) request(undefined, true);
     else if (reportID) report(reportID);
   }
@@ -112,8 +123,10 @@ export function openScanner() {
     );
   }
 
-  async function request(data = { action: 'scan-options' }, poll = false, back) {
+  async function request(data = { action: 'scan-options' }, poll = false, back, reply) {
     clearTimeout(timer);
+    sending = data.action === 'scan-send';
+    if (!reply) redisplay = null;
     const current = ++sequence;
     const previous = watching?.review;
     const reading = data.action === 'scan-report' || Boolean(back);
@@ -130,7 +143,18 @@ export function openScanner() {
       if (!reading && data.action !== 'scan-options')
         document.dispatchEvent(new Event('file-scan-changed'));
       if (!dialog.open || current !== sequence) return;
+      sending = false;
       if (back) {
+        // Keep only the transient suggestion while this inspection is open.
+        // Refocusing rechecks the exact citation and revision without AI.
+        if (reply && view.revision !== reply.revision) throw new Error('409');
+        if (reply) view.help = reply.help;
+        if (view.help?.suggestion) {
+          const local = { action: 'scan-inspect', citation: data.citation, review: data.review };
+          const saved = { revision: view.revision, help: view.help };
+          redisplay = () => request(local, false, back, saved);
+          if (document.hidden) return;
+        }
         const help = (action, approval) =>
           request(
             {
@@ -177,6 +201,8 @@ export function openScanner() {
       if (view.last_scan) body.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {
       if (!dialog.open || current !== sequence) return;
+      sending = false;
+      redisplay = null;
       watching = null;
       if (back) {
         body.replaceChildren(

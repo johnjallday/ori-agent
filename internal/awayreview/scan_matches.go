@@ -28,6 +28,7 @@ type ScanMatch struct {
 	Ref      FileRef              `json:"ref"`
 	Key      string               `json:"key"`
 	Name     string               `json:"name"`
+	Path     string               `json:"path,omitempty"`
 	Status   string               `json:"status"`
 	Filename []string             `json:"filename,omitempty"`
 	Modified string               `json:"modified,omitempty"`
@@ -36,25 +37,23 @@ type ScanMatch struct {
 }
 
 type savedHit struct {
-	row                                      int64
-	scope, latest, status, version, evidence string
-	contents                                 bool
+	row                              int64
+	scope, latest, version, evidence string
+	contents                         bool
 }
 
-// away_seen loses its path when a version or observation changes. Require
-// both that link and a current inventory entry at the original depth. Never
-// hold the single database connection across a resolver or filesystem call.
-const linkedHit = ` FROM away_scan_hits h JOIN away_seen v USING(owner,scope,run,path,contents)
- JOIN away_files f ON f.owner=h.owner AND f.scope=h.scope AND f.path=h.path AND f.contents=h.contents
- WHERE h.owner=? AND h.run=? AND v.priority>=? AND v.status<>'skipped'`
+// Version changes and forget erase the hit in the same transaction. Join
+// the current inventory at the exact depth, not the mutable parser result.
+const linkedHit = ` FROM away_scan_hits h JOIN away_files f USING(owner,scope,path,contents)
+ WHERE h.owner=? AND h.run=?`
 
 func (s *Service) hitPage(ctx context.Context, owner string, r Request) ([]savedHit, error) {
 	var row int64
 	if r.Citation != nil {
 		row = r.Citation.Row
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT h.rowid,h.scope,h.contents,f.run,v.status,f.version,h.evidence`+linkedHit+`
-	 AND (?=0 OR h.rowid=?) ORDER BY h.rowid LIMIT ? OFFSET ?`, owner, r.Review, finished, row, row, matchPage+1, r.MatchOffset)
+	rows, err := s.db.QueryContext(ctx, `SELECT h.rowid,h.scope,h.contents,f.run,f.version,h.evidence`+linkedHit+`
+	 AND (?=0 OR h.rowid=?) ORDER BY h.rowid LIMIT ? OFFSET ?`, owner, r.Review, row, row, matchPage+1, r.MatchOffset)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +61,7 @@ func (s *Service) hitPage(ctx context.Context, owner string, r Request) ([]saved
 	var hits []savedHit
 	for rows.Next() {
 		var h savedHit
-		if err := rows.Scan(&h.row, &h.scope, &h.contents, &h.latest, &h.status, &h.version, &h.evidence); err != nil {
+		if err := rows.Scan(&h.row, &h.scope, &h.contents, &h.latest, &h.version, &h.evidence); err != nil {
 			return nil, err
 		}
 		hits = append(hits, h)
@@ -98,17 +97,18 @@ func (s *Service) currentHit(ctx context.Context, owner, review string, folders 
 	// A forget or inventory change during lookup can revoke the link even
 	// when the bytes on disk are unchanged (also for metadata-only hits).
 	var linked bool
-	err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+linkedHit+` AND h.rowid=? AND h.scope=? AND f.run=? AND f.version=? AND h.evidence=?)`, owner, review, finished, h.row, h.scope, h.latest, h.version, h.evidence).Scan(&linked)
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+linkedHit+` AND h.rowid=? AND h.scope=? AND f.run=? AND f.version=? AND h.evidence=?)`, owner, review, h.row, h.scope, h.latest, h.version, h.evidence).Scan(&linked)
 	if err != nil {
 		return ScanMatch{}, err
 	}
 	if !linked {
 		return ScanMatch{}, ErrChanged
 	}
-	item := ScanMatch{Key: f.Key, Name: filepath.Base(file.Path), Status: h.status,
+	item := ScanMatch{Key: f.Key, Name: filepath.Base(file.Path), Status: evidence.Status,
 		Filename: evidence.Filename, Modified: evidence.Modified, Text: len(evidence.Quotes) > 0,
 		Ref: FileRef{Row: h.row, Stamp: digest(owner, review, q, f.Selection, h.latest, h.version, h.evidence)}}
 	if inspect {
+		item.Path = file.Path
 		item.Quotes = evidence.Quotes
 	}
 	return item, nil
@@ -145,6 +145,7 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 		result.Next = r.MatchOffset + matchPage
 		hits = hits[:matchPage]
 	}
+	var shown []savedHit
 	for _, h := range hits {
 		item, err := s.currentHit(ctx, owner, r.Review, folders, result.Criteria, h, r.Citation != nil)
 		if errors.Is(err, ErrChanged) && r.Citation == nil {
@@ -155,6 +156,16 @@ func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*Sc
 			return nil, err
 		}
 		result.Items = append(result.Items, item)
+		shown = append(shown, h)
+	}
+	// The database epoch cannot see a manager or file replacement while
+	// checking a later row. Revalidate the bounded page before publication.
+	if len(hits) > 1 {
+		for _, h := range shown {
+			if _, err := s.currentHit(ctx, owner, r.Review, folders, result.Criteria, h, false); err != nil {
+				return nil, err
+			}
+		}
 	}
 	after, err := s.epoch(ctx, owner)
 	if err != nil || before != after || ctx.Err() != nil {

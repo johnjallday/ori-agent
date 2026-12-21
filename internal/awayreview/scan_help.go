@@ -61,13 +61,15 @@ func refinementData(matches *ScanMatches) string {
 }
 
 func (s *Service) helpOffer(ctx context.Context, owner string, r Request) (View, Processor, string, error) {
-	p, destination := s.processor()
 	matches, err := s.inspectMatch(ctx, owner, r)
 	if err != nil || s.closed || r.Revision != s.revision {
 		return View{}, Processor{}, "", ErrChanged
 	}
 	v := View{Revision: s.revision, Matches: matches, Help: &ScanHelp{Status: "unavailable"}}
 	data := refinementData(matches)
+	// Resolve the actual client after potentially slow access checks, not
+	// before them: replacing a client does not change the old client's pin.
+	p, destination := s.processor()
 	if destination == nil || data == "" {
 		return v, Processor{}, "", nil
 	}

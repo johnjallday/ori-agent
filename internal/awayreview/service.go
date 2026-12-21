@@ -439,7 +439,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		// even if a drive reconnects during the quiet period.
 		for _, sel := range run.Selected {
 			if _, ok := s.current(ctx, owner, sel); !ok {
-				if err = s.skip(ctx, owner, run.ID, sel); err != nil {
+				if err = s.skip(ctx, owner, run, sel); err != nil {
 					return v, err
 				}
 			}

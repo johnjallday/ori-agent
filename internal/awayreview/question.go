@@ -58,14 +58,16 @@ func (q Criteria) valid() bool {
 }
 
 type scanEvidence struct {
+	Status   string               `json:"status"`
 	Filename []string             `json:"filename,omitempty"`
 	Modified string               `json:"modified,omitempty"`
 	Quotes   []fileparser.Passage `json:"quotes,omitempty"`
 }
 
 type criterion struct {
-	pattern *regexp.Regexp
-	label   string
+	pattern    *regexp.Regexp
+	label      string
+	identifier bool
 }
 
 type question struct {
@@ -79,8 +81,8 @@ func compileQuestion(q *Criteria) *question {
 	}
 	match := &question{}
 	add := func(label, pattern string) {
-		re := regexp.MustCompile(`(?i)(?:^|[^\pL\pN])(` + pattern + `)(?:$|[^\pL\pN])`)
-		match.terms = append(match.terms, criterion{re, label})
+		re := regexp.MustCompile(`(?i)(?:` + pattern + `)`)
+		match.terms = append(match.terms, criterion{pattern: re, label: label})
 	}
 	if len(q.Types) > 0 {
 		var alternatives []string
@@ -91,6 +93,7 @@ func compileQuestion(q *Criteria) *question {
 	}
 	for _, id := range q.Identifiers {
 		add(id, regexp.QuoteMeta(id))
+		match.terms[len(match.terms)-1].identifier = true
 	}
 	for _, word := range q.Keywords {
 		pattern := regexp.QuoteMeta(word)
@@ -114,9 +117,31 @@ func compileQuestion(q *Criteria) *question {
 	return match
 }
 
+// Check actual character boundaries, including punctuation in dense CSVs.
+// A clipped edge is not a word boundary. The adjacent overlapping passage
+// will contain the complete term unless the parser itself stopped short.
+func (c criterion) position(text string, clippedLeft, clippedRight bool) int {
+	for _, loc := range c.pattern.FindAllStringIndex(text, -1) {
+		left, right := text[:loc[0]], text[loc[1]:]
+		if (left == "" && clippedLeft) || (right == "" && clippedRight) {
+			continue
+		}
+		before, _ := utf8.DecodeLastRuneInString(left)
+		after, _ := utf8.DecodeRuneInString(right)
+		if unicode.IsLetter(before) || unicode.IsNumber(before) || unicode.IsLetter(after) || unicode.IsNumber(after) {
+			continue
+		}
+		if c.identifier && (strings.ContainsRune("-_/", before) || strings.ContainsRune("-_/", after)) {
+			continue
+		}
+		return loc[0]
+	}
+	return -1
+}
+
 // A name can fill a gap but never upgrades to textual support. Look across
 // all parsed passages, not only the opening or Away's selected sources.
-func (q *question) match(f filesearch.AwayFile, passages []fileparser.Passage) *scanEvidence {
+func (q *question) match(f filesearch.AwayFile, passages []fileparser.Passage, partial bool) *scanEvidence {
 	if q == nil {
 		return nil
 	}
@@ -131,19 +156,13 @@ func (q *question) match(f filesearch.AwayFile, passages []fileparser.Passage) *
 	for _, term := range q.terms {
 		found := false
 		for i, p := range passages {
-			// Adjacent chunks overlap by 128 characters. Ignore clipped
-			// edge words so a fragment cannot stand in for a complete term.
-			if i > 0 && passages[i-1].Page == p.Page {
-				_, p.Text, _ = strings.Cut(p.Text, " ")
-			}
-			if i+1 < len(passages) && passages[i+1].Page == p.Page {
-				p.Text = p.Text[:max(0, strings.LastIndexByte(p.Text, ' '))]
-			}
-			loc := term.pattern.FindStringSubmatchIndex(p.Text)
-			if loc == nil {
+			left := i > 0 && passages[i-1].Page == p.Page
+			right := (i+1 < len(passages) && passages[i+1].Page == p.Page) || (partial && i+1 == len(passages))
+			pos := term.position(p.Text, left, right)
+			if pos < 0 {
 				continue
 			}
-			start := max(0, utf8.RuneCountInString(p.Text[:loc[2]])-80)
+			start := max(0, utf8.RuneCountInString(p.Text[:pos])-80)
 			text := []rune(p.Text)
 			p.Text = string(text[start:min(start+240, len(text))])
 			if len(e.Quotes) == 0 || e.Quotes[len(e.Quotes)-1] != p {
@@ -153,7 +172,7 @@ func (q *question) match(f filesearch.AwayFile, passages []fileparser.Passage) *
 			break
 		}
 		if !found {
-			if !term.pattern.MatchString(name) {
+			if term.position(name, false, false) < 0 {
 				return nil
 			}
 			e.Filename = append(e.Filename, term.label)
@@ -162,16 +181,29 @@ func (q *question) match(f filesearch.AwayFile, passages []fileparser.Passage) *
 	return e
 }
 
-// A pause or crash must not leave a finished checkpoint without its hit.
-func (s *Service) checkpoint(ctx context.Context, owner, id string, sel Selection, path string, status int, data string, hit *scanEvidence) error {
-	const update = `UPDATE away_files SET priority=?,result=? WHERE owner=? AND scope=? AND run=? AND path=? AND contents=?`
-	args := []any{status, data, owner, sel.Proof, id, path, sel.Contents}
-	if hit == nil {
-		_, err := s.db.ExecContext(ctx, update, args...)
+// In another process Stop cannot cancel this worker's context. Verify the
+// durable grant before reads and again in the checkpoint transaction.
+func (run session) checkQuestion(ctx context.Context, db queryRower, owner string) error {
+	if run.Criteria == nil {
+		return nil
+	}
+	var active bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?)`, owner, run.persisted).Scan(&active); err != nil {
 		return err
 	}
-	evidence, err := json.Marshal(hit)
-	if err != nil {
+	if !active || run.State == "complete" {
+		return ErrChanged
+	}
+	return nil
+}
+
+// A pause or crash must not leave a finished checkpoint without its hit.
+func (s *Service) checkpoint(ctx context.Context, owner string, run session, sel Selection, path string, status int, data string, hit *scanEvidence) error {
+	id := run.ID
+	const update = `UPDATE away_files SET priority=?,result=? WHERE owner=? AND scope=? AND run=? AND path=? AND contents=?`
+	args := []any{status, data, owner, sel.Proof, id, path, sel.Contents}
+	if run.Criteria == nil {
+		_, err := s.db.ExecContext(ctx, update, args...)
 		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -179,7 +211,17 @@ func (s *Service) checkpoint(ctx context.Context, owner, id string, sel Selectio
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = changedOne(tx.ExecContext(ctx, update, args...)); err != nil {
+	if err := run.checkQuestion(ctx, tx, owner); err != nil {
+		return err
+	}
+	if err = changedOne(tx.ExecContext(ctx, update+` AND priority<?`, append(args, finished)...)); err != nil {
+		return err
+	}
+	if hit == nil {
+		return tx.Commit()
+	}
+	evidence, err := json.Marshal(hit)
+	if err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO away_scan_hits(owner,scope,run,path,contents,evidence) VALUES(?,?,?,?,?,?)`, owner, sel.Proof, id, path, sel.Contents, string(evidence)); err != nil {

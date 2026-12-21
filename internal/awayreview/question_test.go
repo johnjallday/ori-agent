@@ -41,23 +41,23 @@ func TestQuestionRequiresAllTermsAndSeparatesDateSources(t *testing.T) {
 	criteria := taxQuestion()
 	criteria.Identifiers = []string{"AC-42"}
 	q := compileQuestion(criteria)
-	if q.match(f, text[:1]) != nil || q.match(f, nil) != nil {
+	if q.match(f, text[:1], false) != nil || q.match(f, nil, false) != nil {
 		t.Fatal("modified date used as a tax year")
 	}
-	hit := q.match(f, text)
+	hit := q.match(f, text, false)
 	if hit == nil || len(hit.Filename) != 0 || len(hit.Quotes) != 2 || hit.Quotes[1].Page != 4 {
 		t.Fatal(hit)
 	}
 	criteria.DateMode = "issued"
-	if compileQuestion(criteria).match(f, text) != nil {
+	if compileQuestion(criteria).match(f, text, false) != nil {
 		t.Fatal("tax year treated as an invoice date")
 	}
 	criteria.DateMode = "modified"
-	if hit := compileQuestion(criteria).match(f, text); hit == nil || hit.Modified != "2025-05-01" {
+	if hit := compileQuestion(criteria).match(f, text, false); hit == nil || hit.Modified != "2025-05-01" {
 		t.Fatal(hit)
 	}
 	f.Path = "2025-tax-invoice.txt"
-	if hit := compileQuestion(taxQuestion()).match(f, nil); hit == nil || len(hit.Filename) != 3 || len(hit.Quotes) != 0 {
+	if hit := compileQuestion(taxQuestion()).match(f, nil, false); hit == nil || len(hit.Filename) != 3 || len(hit.Quotes) != 0 {
 		t.Fatal(hit)
 	}
 }

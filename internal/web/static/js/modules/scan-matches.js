@@ -122,7 +122,7 @@ export function matchDetail(body, { matches, help }, back, ask) {
   const detail = node('section');
   detail.className = 'scan-matches';
   detail.append(
-    node('h2', item.name),
+    node('h2', item.path || item.name),
     node('small', label(item)),
     node('p', terms(matches.criteria)),
     node('strong', matchReason(item))

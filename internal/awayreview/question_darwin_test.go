@@ -28,11 +28,19 @@ func runQuestion(t *testing.T, s *Service, id string, criteria *Criteria, read b
 	t.Helper()
 	sel := s.offer(t.Context(), "me", "documents").Selection
 	sel.Contents = read
-	run := session{ID: scanPrefix + id, State: "complete", Selected: []Selection{sel}, Criteria: criteria}
+	run := session{ID: scanPrefix + id, State: "waiting", Selected: []Selection{sel}, Criteria: criteria}
+	if err := s.save(t.Context(), "me", run); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.load(t.Context(), "me")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.reviewFiles(t.Context(), "me", run); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.save(t.Context(), "me", run); err != nil {
+	run.State = "complete"
+	if err := s.transition(t.Context(), "me", &run); err != nil {
 		t.Fatal(err)
 	}
 	return run
