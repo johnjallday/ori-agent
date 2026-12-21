@@ -899,6 +899,17 @@ func (b *ServerBuilder) initializeOrchestration() error {
 	// link operations are refused rather than accepting unvalidated IDs.
 	if b.sessionStore != nil {
 		handler.SetTicketNoteLookup(session.NewTicketNoteLookup(b.sessionStore))
+		if b.workspaceFileStore != nil && b.sessionStore.DB() != nil {
+			if err := session.NewSQLiteStore(b.sessionStore.DB()).RecoverNoteReviews(context.Background(), b.workspaceFileStore); err != nil {
+				logger.Warn("Could not finish interrupted note mirror", logger.Fields{"error": err})
+			}
+		}
+		if b.sessionHandler != nil && b.workspaceRunService != nil {
+			b.sessionHandler.SetNoteReviewRuns(b.workspaceRunService.TicketRunActive, b.workspaceRunService.TicketRunSucceeded)
+			b.sessionHandler.SetProjectNoteStarter(handler.StartProjectNote)
+			b.taskHandler.SetProjectNoteWriter(b.sessionHandler.WriteProjectNote)
+			handler.SetNoteReviewTransition(b.sessionHandler.TransitionNoteReview)
+		}
 	}
 
 	// Stop a task whose declared connection/runtime preconditions are unmet

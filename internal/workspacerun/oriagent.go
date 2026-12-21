@@ -66,7 +66,7 @@ func (e *OriAgentExecutor) Execute(ctx context.Context, run *Run) error {
 		task.ReferenceURL = strings.TrimSpace(run.ReferenceURL)
 	}
 	folders := e.folders
-	if workspace.FirstTaskRecipe(&task) == workspace.ChatRecipe {
+	if recipe := workspace.FirstTaskRecipe(&task); recipe == workspace.ChatRecipe || recipe == workspace.ProjectNoteRecipe {
 		folders = nil
 	}
 	memoryBefore := snapshotMemoryLines(folders, task.WorkspaceID)

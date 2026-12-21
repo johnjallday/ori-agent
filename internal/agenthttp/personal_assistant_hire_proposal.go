@@ -255,6 +255,7 @@ type hireProposalTurn struct {
 	conversation *openConversation
 	userID       string
 	plan         *hireProposalPlan
+	project      *projectTurn
 	lead         string
 	// earlier are this conversation's proposals before this turn, so the model
 	// knows what it already offered and what the user put aside.
@@ -373,6 +374,10 @@ func (p *hireProposalTurn) prompt() string {
 // the reply's card. storeTurn already performed the canonical atomic CAS; the
 // card is an offer, never persisted approval or an executable action.
 func (p *hireProposalTurn) finalize(ctx context.Context, response *HomeAssistantAskResponse) {
+	if p.project != nil && p.project.offer != nil && !response.ModelUnavailable {
+		p.saveProject(ctx, response)
+		return
+	}
 	if p.plan == nil || response.ModelUnavailable || response.Conversation == nil || !response.Conversation.Stored {
 		return
 	}

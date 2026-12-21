@@ -890,9 +890,9 @@ func AutoStoreResult(ws *Workspace, task *Task, result string, workspaceStore St
 // active output spec exists, it can perform one bounded normalize/repair pass
 // before CSV projection.
 func AutoStoreResultWithAssistant(ctx context.Context, ws *Workspace, task *Task, result string, workspaceStore Store, assistant TaskOutputSpecAssistant) {
-	if FirstTaskRecipe(task) == ChatRecipe {
-		return
-	} // Results stay on the run; no file output or follow-up model.
+	if recipe := FirstTaskRecipe(task); recipe == ChatRecipe || recipe == ProjectNoteRecipe {
+		return // Host-owned outputs only; no file output or follow-up model.
+	}
 	if task.ResultStorage != nil && task.ResultStorage.Enabled {
 		autoStoreTaskResult(ctx, ws, task, result, workspaceStore, assistant)
 	}

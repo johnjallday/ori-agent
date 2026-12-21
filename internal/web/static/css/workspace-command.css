@@ -3182,6 +3182,137 @@ button.ws-cmd-rpg-class-card:focus-visible {
   }
 }
 
+/* A notebook margin groups outputs by ticket, above every Overview layout. */
+.note-reviews {
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+  margin-block: 16px;
+}
+.note-reviews section {
+  border-inline-start: 3px solid var(--ws-faction);
+  padding: 12px clamp(12px, 2vw, 24px);
+  margin-block: 10px;
+  background: var(--ws-panel);
+}
+.note-reviews h3 {
+  font-size: 1.12rem;
+  font-weight: 700;
+  margin: 0;
+}
+.note-reviews article {
+  margin-top: 10px;
+}
+.note-reviews small,
+.note-reviews .note-unavailable {
+  color: var(--ws-ink-dim);
+}
+.note-reviews ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.note-reviews li {
+  padding-block: 6px;
+}
+.note-reviews li + li {
+  border-top: 1px solid var(--ws-line);
+}
+.project-look section {
+  padding-block: 20px;
+}
+.project-look p {
+  max-width: 75ch;
+  line-height: 1.55;
+  margin: 8px 0;
+}
+.project-look fieldset {
+  max-width: 42rem;
+  min-width: 0;
+  margin-block: 16px;
+  padding: 0;
+  border: 0;
+}
+.project-look legend {
+  font-size: 1rem;
+  font-weight: 650;
+  float: none;
+  margin-bottom: 6px;
+}
+.project-look label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-block-end: 1px solid var(--ws-line);
+  cursor: pointer;
+}
+.project-look input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ws-faction);
+}
+.note-review-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.note-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 6px;
+}
+.note-preview p {
+  margin: 8px 0;
+  max-width: 76ch;
+  line-height: 1.55;
+}
+.note-preview a {
+  color: var(--ws-faction);
+  text-underline-offset: 3px;
+}
+.note-restore {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block-end: 10px;
+}
+.note-restore button {
+  flex: none;
+}
+.note-changes {
+  max-block-size: 42vh;
+  overflow: auto;
+  margin-block: 10px;
+}
+.note-change + .note-change {
+  margin-block-start: 10px;
+}
+.note-change > div {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  align-items: baseline;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--change-color);
+  background: color-mix(in srgb, var(--change-color) 9%, transparent);
+}
+.note-change-before {
+  --change-color: #d47760;
+}
+.note-change-after {
+  --change-color: #39a47e;
+}
+.note-change span {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.note-change small {
+  font-weight: 650;
+}
+
 /* ---------- layout (garrison + rail scaffold; filled in Phase 2-3) ---------- */
 .ws-cmd-layout {
   display: grid;

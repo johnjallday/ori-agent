@@ -271,16 +271,6 @@ func (h *Handler) getNote(w http.ResponseWriter, r *http.Request, id string) {
 
 // updateNote handles PUT/PATCH /api/notes/{id}.
 func (h *Handler) updateNote(w http.ResponseWriter, r *http.Request, id string) {
-	note, err := h.store.GetNote(r.Context(), id)
-	if err == session.ErrNoteNotFound {
-		_ = orihttp.RespondNotFound(w, "Note not found")
-		return
-	}
-	if err != nil {
-		_ = orihttp.RespondInternalError(w, "Failed to get note")
-		return
-	}
-
 	var req struct {
 		Name        *string             `json:"name,omitempty"`
 		Content     *string             `json:"content,omitempty"`
@@ -290,6 +280,18 @@ func (h *Handler) updateNote(w http.ResponseWriter, r *http.Request, id string) 
 	}
 
 	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+
+	unlock := session.LockNoteWrite(id)
+	defer unlock()
+	note, err := h.store.GetNote(r.Context(), id)
+	if err == session.ErrNoteNotFound {
+		_ = orihttp.RespondNotFound(w, "Note not found")
+		return
+	}
+	if err != nil {
+		_ = orihttp.RespondInternalError(w, "Failed to get note")
 		return
 	}
 
@@ -336,12 +338,23 @@ func (h *Handler) updateNote(w http.ResponseWriter, r *http.Request, id string) 
 	})
 }
 
+// Keep deletion and file removal together with respect to draft completion.
+func (h *Handler) removeNote(ctx context.Context, id string) error {
+	unlock := session.LockNoteWrite(id)
+	defer unlock()
+	note, _ := h.store.GetNote(ctx, id)
+	if err := h.store.DeleteNote(ctx, id); err != nil {
+		return err
+	}
+	if note != nil {
+		h.deleteNoteFile(note)
+	}
+	return nil
+}
+
 // deleteNote handles DELETE /api/notes/{id}.
 func (h *Handler) deleteNote(w http.ResponseWriter, r *http.Request, id string) {
-	// Get note before deleting so we can remove the file
-	note, _ := h.store.GetNote(r.Context(), id)
-
-	err := h.store.DeleteNote(r.Context(), id)
+	err := h.removeNote(r.Context(), id)
 	if err == session.ErrNoteNotFound {
 		_ = orihttp.RespondNotFound(w, "Note not found")
 		return
@@ -350,11 +363,6 @@ func (h *Handler) deleteNote(w http.ResponseWriter, r *http.Request, id string) 
 		logger.Error("Failed to delete note", logger.Fields{"id": id, "error": err})
 		_ = orihttp.RespondInternalError(w, "Failed to delete note")
 		return
-	}
-
-	// Remove the note file from the workspace folder
-	if note != nil {
-		h.deleteNoteFile(note)
 	}
 
 	logger.Info("Note deleted", logger.Fields{"id": id})
@@ -512,21 +520,13 @@ func (h *Handler) HandleBulkDeleteNotes(w http.ResponseWriter, r *http.Request) 
 	var errors []string
 
 	for _, noteID := range req.NoteIDs {
-		// Get note before deleting so we can remove the file
-		note, _ := h.store.GetNote(r.Context(), noteID)
-
-		err := h.store.DeleteNote(r.Context(), noteID)
+		err := h.removeNote(r.Context(), noteID)
 		if err != nil {
 			failedCount++
 			errors = append(errors, noteID+": "+err.Error())
 			continue
 		}
 		successCount++
-
-		// Remove the note file from the workspace folder
-		if note != nil {
-			h.deleteNoteFile(note)
-		}
 	}
 
 	logger.Info("Bulk delete notes completed", logger.Fields{

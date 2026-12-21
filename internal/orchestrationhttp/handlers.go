@@ -501,6 +501,11 @@ func (h *Handler) StartTaskAsync(workspaceID, taskID string) error {
 	return h.taskHandlerSub.StartTaskAsync(workspaceID, taskID)
 }
 
+// StartProjectNote shares Give work's manual admission and duplicate guard.
+func (h *Handler) StartProjectNote(workspaceID string, ticket *workspace.Ticket) bool {
+	return h.ticketHandler != nil && h.ticketHandler.startCreatedTicket(workspaceID, ticket).Started
+}
+
 // startTicketByPerson is the ticket API's starter: a create request's start
 // intent is a person's explicit act.
 func (h *Handler) startTicketByPerson(workspaceID, ticketID string) error {
@@ -613,6 +618,12 @@ func (h *Handler) TicketsForNoteHandler(w http.ResponseWriter, r *http.Request) 
 // /api/workspaces/{studio_id}/notes/{note_id}/tickets.
 func (h *Handler) TicketFromNoteHandler(w http.ResponseWriter, r *http.Request) {
 	h.ticketHandler.TicketFromNoteHandler(w, r)
+}
+
+type NoteReviewTransition func(context.Context, *workspace.TicketService, string, string, string, []string, workspace.TicketTransitionInput) (*workspace.Ticket, error)
+
+func (h *Handler) SetNoteReviewTransition(transition NoteReviewTransition) {
+	h.ticketHandler.noteReview = transition
 }
 
 // SetTicketNoteLookup wires Note validation into the canonical Ticket service.

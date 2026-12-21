@@ -48,6 +48,8 @@ type Handler struct {
 	folderManager           *folderagent.Service
 	journeyModels           func(context.Context) []folderagent.HireModel
 	welcomePlanner          func(string, string) WelcomePlanner
+	projectPlanner          ProjectPlanner
+	startProjectNote        func(string, *workspace.Ticket) bool
 	folderSearch            *filesearch.Service
 	folderSearchAllowed     func(*http.Request, string) bool
 	guidedLookAllowed       func(*http.Request, string) bool
@@ -80,6 +82,8 @@ type Handler struct {
 	libraryTagAsker               func(context.Context, projectlibrary.Scope, projectlibrary.TagAsk) (projectlibrary.TagAnswer, error)
 	arrangementContext            func(context.Context, string, string) (projectlibrary.ArrangementPlanningContext, error)
 	workspaceTaskStore            workspace.Store
+	ticketRunActive               func(workspaceID, ticketID, runID string) bool
+	ticketRunSucceeded            func(context.Context, string, string, string) bool
 	assistantLibraryRoots         *projectlibrary.Roots // host native chooser; never accepts a browser path
 	recentProjects                *projectlibrary.RecentProjects
 	assistantLibraryOfferResolver projectlibrary.PortfolioRootResolver
