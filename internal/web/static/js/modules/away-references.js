@@ -129,14 +129,12 @@ function openReferences(review, host, refresh, scanFiles, fromScan) {
   window.addEventListener('focus', invalidate);
   document.addEventListener('visibilitychange', invalidate);
   host.addEventListener('away-state-changed', invalidate);
-  document.addEventListener('file-scan-changed', invalidate);
   dialog.onclose = async () => {
     clearTimeout(delay);
     unsubscribe();
     window.removeEventListener('focus', invalidate);
     document.removeEventListener('visibilitychange', invalidate);
     host.removeEventListener('away-state-changed', invalidate);
-    document.removeEventListener('file-scan-changed', invalidate);
     dialog.remove();
     if (scanning) return scanFiles();
     // The report may have been replaced while the dialog was open. Wait
@@ -210,6 +208,14 @@ function openReferences(review, host, refresh, scanFiles, fromScan) {
     }
   }
 
+  // BroadcastChannel does not notify its own tab. A scanner can sit on top
+  // of an open Away report, which must also drop withdrawn or forgotten data.
+  function changed() {
+    if (fromScan) document.dispatchEvent(new Event('file-scan-changed'));
+    refresh();
+    invalidate();
+  }
+
   // Use the existing workspace-local file authority, never a path or an
   // identifier lookup. A list refresh invalidates even an in-flight quote.
   async function inspect({ key, workspace: id, ref, filename, reference }) {
@@ -251,14 +257,7 @@ function openReferences(review, host, refresh, scanFiles, fromScan) {
       );
       const link = roomLink(folder, finding);
       if (link) detail.append(link);
-      detail.append(
-        button('File details', () =>
-          openAwayFiles(key, id, ref, () => {
-            refresh();
-            if (dialog.open) load();
-          })
-        )
-      );
+      detail.append(button('File details', () => openAwayFiles(key, id, ref, changed)));
       results.append(detail);
       block.focus();
     } catch {
@@ -276,8 +275,7 @@ function openReferences(review, host, refresh, scanFiles, fromScan) {
     results.focus();
     try {
       await post({ ...update, revision });
-      refresh();
-      invalidate();
+      changed();
     } catch {
       refresh();
       if (dialog.open && request === sequence) unavailable();

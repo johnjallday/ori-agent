@@ -52,7 +52,7 @@ func coverage(ctx context.Context, db queryRower, owner, id string, f *Folder) e
 	if err != nil {
 		return err
 	}
-	if f.Problem == "" || p.Total > 0 {
+	if f.Problem == "" || p.Total > 0 || p.Unavailable > 0 {
 		f.Progress = &p
 	}
 	return nil

@@ -76,6 +76,12 @@ export function scanChoices(host, view, confirm, cancel) {
         'Read-only, at low priority while you use this Mac. No AI or automatic sharing. Ori keeps local findings, including short passages from approved text, until you forget them in Away history.'
       )
     );
+    host.append(
+      node(
+        'p',
+        'Starting removes prior sharing and related connection decisions for metadata-only folders or changed folder access, even if you stop immediately.'
+      )
+    );
     if (view.state === 'complete' && !view.scan)
       host.append(
         node(

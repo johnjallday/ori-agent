@@ -69,6 +69,37 @@ func TestScanRequiresCurrentPrivateSelection(t *testing.T) {
 	}
 }
 
+func TestScanAcknowledgesStartEvenIfProgressReadFails(t *testing.T) {
+	s, _ := fixture(t)
+	v := scanDo(t, s, Request{Action: "scan-options"})
+	// Only the in-memory progress read fails; activation still commits.
+	if _, err := s.db.Exec(`ALTER TABLE away_coverage RENAME TO missing_coverage`); err != nil {
+		t.Fatal(err)
+	}
+	ack := scanDo(t, s, Request{Action: "scan", Revision: v.Revision, Selected: []Selection{v.Folders[0].Selection}})
+	if s.worker == nil || s.worker.id != ack.Review || ack.State != "waiting" {
+		t.Fatal(ack)
+	}
+	if _, err := s.Do(t.Context(), "me", Request{Action: "scan-options"}); err == nil {
+		t.Fatal("expected progress read to fail")
+	}
+}
+
+func TestScanRevokedAfterListingOnlyOfflineItems(t *testing.T) {
+	s, _ := fixture(t)
+	f := s.offer(t.Context(), "me", "documents")
+	id := scanPrefix + "offline"
+	if _, err := s.db.Exec(`INSERT INTO away_coverage VALUES(?,?,?,?,?)`, "me", f.Proof, id, "", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.skip(t.Context(), "me", id, f.Selection); err != nil {
+		t.Fatal(err)
+	}
+	if err := coverage(t.Context(), s.db, "me", id, &f); err != nil || f.Progress == nil || f.Progress.Unavailable != 3 || f.Problem != revoked {
+		t.Fatal(f, err)
+	}
+}
+
 func TestScanControlsAreExclusiveAndBoundToTheRun(t *testing.T) {
 	s, scope := fixture(t)
 	options := scanDo(t, s, Request{Action: "scan-options"})

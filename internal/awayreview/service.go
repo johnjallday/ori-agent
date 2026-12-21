@@ -345,7 +345,13 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		s.start(owner, run, confirmed)
 		s.revision = uuid.NewString()
 		if scan {
-			return s.scanOptions(ctx, owner, run)
+			// Do not turn an accepted start into a 503 if a subsequent coverage
+			// read fails. The first poll will fetch the actual checkpoints.
+			ack := View{Revision: s.revision, Review: run.ID, Scan: true, State: run.State, Reason: run.Reason}
+			for _, sel := range run.Selected {
+				ack.Folders = append(ack.Folders, Folder{Selection: sel})
+			}
+			return ack, nil
 		}
 	case "disable-ai":
 		if run.AI == nil {

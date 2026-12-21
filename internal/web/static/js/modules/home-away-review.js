@@ -167,12 +167,13 @@ export function awayPanel(host, control) {
   let invalidations = 0;
   const scanButton = document.getElementById('cockpitScanFiles');
   if (scanButton) scanButton.onclick = () => openScanner();
-  document.addEventListener('file-scan-changed', () => summary(null, true));
-  onAwayChange(() => {
+  function invalidate() {
     invalidations++;
     if (reportOpen) refresh();
     else summary(null, true);
-  });
+  }
+  document.addEventListener('file-scan-changed', invalidate);
+  onAwayChange(invalidate);
   // A status poll never requests folder details. It outlives the open panel,
   // but must not overwrite a newer command or a different tab's revision.
   let sequence = 0;
@@ -215,8 +216,10 @@ export function awayPanel(host, control) {
       if (seq !== sequence) return;
       const changed = current?.revision !== view.revision || current?.state !== view.state;
       display(view);
-      if (savedRecords && (changed || recheck))
-        return request(view.state ? 'view' : 'records', view.revision, { offsets: pages });
+      if (savedRecords && (changed || recheck)) {
+        const idle = !view.state || (view.scan && view.state === 'complete');
+        return request(idle ? 'records' : 'view', view.revision, { offsets: pages });
+      }
       if (reportOpen && (changed || recheck)) {
         if (changed) host.dispatchEvent(new Event('away-state-changed'));
         return refresh();

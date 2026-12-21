@@ -89,6 +89,7 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
       await click('Review scan');
       await expect(scan.locator('.scan-folder').first()).toContainText('Metadata only');
       await expect(scan.locator('.scan-folder').last()).toContainText('Metadata + local reading');
+      await expect(scan).toContainText('removes prior sharing and related connection decisions');
       await shot('confirm');
     };
     await choose();
@@ -102,9 +103,15 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
     const first = (await post(endpoint, { action: 'scan-options' })).review;
     await unlink(pressure);
     await expect(scan).toContainText('Scanning files', { timeout: 15000 });
+    await expect(scan).toContainText(/[1-9]\d* of 181 checked/);
     await shot('progress');
     await click('Pause');
     await expect(scan).toContainText('Scan paused');
+    const checkpoint = (await post(endpoint, { action: 'scan-options' })).folders[0].progress;
+    expect(checkpoint.remaining).toBeGreaterThan(0);
+    expect(checkpoint.remaining).toBeLessThan(181);
+    // Restarting the inventory would now add a 182nd item.
+    await writeFile(join(home, 'Documents', 'Later.txt'), 'After pause', { flag: 'wx' });
     await shot('paused');
     await click('Close');
     await expect(page.getByRole('switch', { name: 'Away Mode' })).not.toBeChecked();
@@ -128,7 +135,35 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
     await shot('passage');
     await page.keyboard.press('Escape');
     await expect(openRefs).toBeFocused();
+    const completed = await post(endpoint, { action: 'history', review: first });
+    expect(completed.discovery.shared).toBeUndefined();
+    await click('Close');
+    const away = page.locator('#homeHeadingOut');
+    await away.getByRole('switch', { name: 'Away Mode' }).click();
+    await away.getByRole('button', { name: 'Inspect saved records' }).click();
+    await expect(away).toContainText('Saved Away records');
+    const records = page.waitForResponse(
+      r => r.url().endsWith(endpoint) && r.request().postDataJSON().action === 'records'
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await records;
+    await expect(away).toContainText('Saved Away records');
+    await away.getByRole('button', { name: 'Close departure check' }).click();
+    await away.getByRole('button', { name: 'Heading out', exact: true }).click();
+    await away.getByRole('button', { name: 'View discovered references' }).click();
+    await explorer.getByRole('button', { name: 'Scan files' }).click();
+    await click('Discovery Report');
     await openRefs.press('Enter');
+    await explorer.getByRole('button', { name: 'Review sharing' }).click();
+    await explorer.getByLabel('Project or reference numbers from Downloads').check();
+    await explorer.getByRole('button', { name: 'Preview sharing' }).click();
+    await explorer.getByRole('button', { name: 'Confirm sharing' }).click();
+    const underlying = away.locator('.away-sharing');
+    await expect(underlying).toContainText('Shared: Downloads');
+    await explorer.locator('.away-sharing summary').click();
+    await explorer.getByRole('button', { name: 'Withdraw Downloads' }).click();
+    await expect(underlying).toContainText('Project or reference numbers');
+    await expect(underlying).not.toContainText('Shared: Downloads');
     await explorer.getByRole('button', { name: 'Scan files' }).press('Enter');
     await writeFile(pressure, 'high', { flag: 'wx' });
     await scan.getByRole('checkbox', { name: /^Documents ·/ }).check();
@@ -142,6 +177,9 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
     const history = await post(endpoint, { action: 'history' });
     expect(history.history.map(r => r.outcome)).toEqual(['interrupted', 'complete']);
     expect(history.history[1].id).toBe(first);
+    expect(
+      (await post(endpoint, { action: 'history', review: history.review })).discovery.shared
+    ).toBeUndefined();
     await expect(historyPicker).toHaveValue(history.review);
     await historyPicker.selectOption(first);
     await expect(scan).toContainText('1 current reference');
