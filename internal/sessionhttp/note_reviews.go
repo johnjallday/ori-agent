@@ -3,9 +3,11 @@ package sessionhttp
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -14,10 +16,12 @@ func (h *Handler) SetNoteReviewRuns(active func(string, string, string) bool, su
 }
 
 type reviewNote struct {
-	ID          string `json:"id,omitempty"`
-	Name        string `json:"name,omitempty"`
-	Summary     string `json:"summary,omitempty"`
-	Unavailable bool   `json:"unavailable,omitempty"`
+	ID          string       `json:"id,omitempty"`
+	Name        string       `json:"name,omitempty"`
+	Summary     string       `json:"summary,omitempty"`
+	Changes     []noteChange `json:"changes,omitempty"`
+	Restored    bool         `json:"restored,omitempty"`
+	Unavailable bool         `json:"unavailable,omitempty"`
 }
 
 type noteReview struct {
@@ -58,34 +62,105 @@ func noteExcerpt(content string) string {
 
 // A later writer (even a failed attempt on another ticket) must not
 // substitute new contents for the output the person was asked to review.
-func (h *Handler) reviewOutput(ctx context.Context, t *workspace.Task, write workspace.RunNoteWrite, active bool) reviewNote {
+func (h *Handler) reviewOutput(ctx context.Context, t *workspace.Task, write workspace.RunNoteWrite, active bool) (*session.WorkspaceNote, *session.ReviewCopy) {
 	if write.RunID != t.CurrentRunID && (h.ticketRunSucceeded == nil || !h.ticketRunSucceeded(ctx, t.WorkspaceID, t.ID, write.RunID)) {
-		return reviewNote{Unavailable: true}
+		return nil, nil
 	}
 	note, err := h.store.GetNote(ctx, write.NoteID)
-	if err != nil || note == nil || note.ID != write.NoteID || note.WorkspaceID != t.WorkspaceID || write.UpdatedAt.IsZero() || !note.UpdatedAt.Equal(write.UpdatedAt) {
-		return reviewNote{Unavailable: true}
+	if err != nil || note == nil || note.ID != write.NoteID || note.WorkspaceID != t.WorkspaceID || write.UpdatedAt.IsZero() {
+		return nil, nil
 	}
-	item := reviewNote{ID: note.ID, Name: note.Name}
-	if !active {
-		item.Summary = noteExcerpt(note.Content)
+	if active {
+		if !note.UpdatedAt.Equal(write.UpdatedAt) {
+			return nil, nil
+		}
+		return note, nil
 	}
-	return item
+	kept, err := session.NewSQLiteStore(h.store.DB()).NoteReviewCopy(ctx, note, t.ID, write)
+	if err != nil {
+		return nil, nil
+	}
+	if kept == nil || !kept.Restored {
+		if !note.UpdatedAt.Equal(write.UpdatedAt) || (write.Version != "" && write.Version != session.ReviewVersion(note)) {
+			return nil, nil
+		}
+	}
+	return note, kept
 }
 
 // CanReviewNotes runs inside the ticket transition. It reads the independent
 // run and note stores only; never re-enter the locked workspace store.
 func (h *Handler) CanReviewNotes(ctx context.Context, t *workspace.Task) bool {
+	return len(h.reviewDecision(ctx, t, nil)) > 0
+}
+
+func (h *Handler) reviewDecision(ctx context.Context, t *workspace.Task, expectedRestored []string) []*session.WorkspaceNote {
 	if !h.reviewableRun(ctx, t) {
-		return false
+		return nil
 	}
-	outputs := t.NoteOutputs()
+	var notes []*session.WorkspaceNote
+	var restored []string
+	for _, write := range t.NoteOutputs() {
+		note, kept := h.reviewOutput(ctx, t, write, false)
+		if note == nil {
+			return nil
+		}
+		if kept != nil && kept.Restored {
+			restored = append(restored, note.ID)
+		}
+		notes = append(notes, note)
+	}
+	// A restore is note-local, so the ticket version alone cannot reject
+	// a decision from another tab looking at the pre-restore output.
+	if !slices.Equal(restored, expectedRestored) {
+		return nil
+	}
+	return notes
+}
+
+// TransitionNoteReview serializes acceptance with tool writes. Take note
+// locks in stable order before the workspace update lock, as for a save.
+// Only keep the versions validated inside a successful Looks good move.
+func (h *Handler) TransitionNoteReview(ctx context.Context, service *workspace.TicketService, id, ticketID, runID string, restored []string, input workspace.TicketTransitionInput) (*workspace.Ticket, error) {
+	if h.workspaceTaskStore == nil || runID == "" || (input.To != workspace.TicketStateDone && input.To != workspace.TicketStateInProgress) {
+		return nil, workspace.ErrTicketVersionConflict
+	}
+	ws, err := h.workspaceTaskStore.Get(id)
+	if err != nil || ws == nil || ws.ID != id {
+		return nil, workspace.ErrTicketVersionConflict
+	}
+	task, err := ws.GetTask(ticketID)
+	if err != nil || task.TicketVersion != input.IfVersion || task.CurrentRunID != runID {
+		return nil, workspace.ErrTicketVersionConflict
+	}
+	outputs := task.NoteOutputs()
+	var ids []string
 	for _, write := range outputs {
-		if h.reviewOutput(ctx, t, write, false).Unavailable {
+		ids = append(ids, strings.TrimSpace(write.NoteID))
+	}
+	slices.Sort(ids)
+	for _, noteID := range slices.Compact(ids) {
+		defer session.LockNoteWrite(noteID)()
+	}
+	input.NoteReview = func(live *workspace.Task) bool {
+		if live.WorkspaceID != id || live.CurrentRunID != runID || !slices.Equal(outputs, live.NoteOutputs()) {
 			return false
 		}
+		notes := h.reviewDecision(ctx, live, restored)
+		if input.To == workspace.TicketStateDone {
+			// Commit proof with the decision itself. A legacy receipt with
+			// only a timestamp can still be reviewed, but cannot seed Undo.
+			for _, note := range notes {
+				for i, w := range live.RunNotes {
+					if w.NoteID == note.ID && w.Version != "" {
+						live.RunNotes[i].ApprovedVersion = session.ReviewVersion(note)
+					}
+				}
+			}
+		}
+		return len(notes) > 0
 	}
-	return len(outputs) > 0
+	return service.Transition(id, ticketID, input)
 }
 
 // HandleNoteReviews projects only this workspace's output notes, not input
@@ -119,11 +194,21 @@ func (h *Handler) HandleNoteReviews(w http.ResponseWriter, r *http.Request) {
 			entry.Legal = workspace.LegalTicketTransitions(entry.State)
 		}
 		for _, write := range outputs {
-			note := h.reviewOutput(r.Context(), t, write, active)
-			if note.Unavailable {
+			note, kept := h.reviewOutput(r.Context(), t, write, active)
+			if note == nil {
 				entry.Legal = nil
+				entry.Notes = append(entry.Notes, reviewNote{Unavailable: true})
+				continue
 			}
-			entry.Notes = append(entry.Notes, note)
+			item := reviewNote{ID: note.ID, Name: note.Name}
+			if !active {
+				item.Summary = noteExcerpt(note.Content)
+				if kept != nil {
+					item.Restored = kept.Restored
+					item.Changes = noteChanges(kept.Kept, session.VersionOf(note))
+				}
+			}
+			entry.Notes = append(entry.Notes, item)
 		}
 		items = append(items, entry)
 	}

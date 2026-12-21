@@ -9,7 +9,7 @@ func TestMigration120ResumesAfterAddingFirstLook(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version=120`); err != nil {
+	if _, err := db.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version>=120`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.migrate(ctx); err != nil {

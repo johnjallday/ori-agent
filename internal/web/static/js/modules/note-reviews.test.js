@@ -32,6 +32,24 @@ test('Review leads; only a finished note expands, and only for the exact attempt
   assert.match(noteReviewsHTML({ tickets: [list], expanded }), /Buy · Tea · Coffee/);
 });
 
+test('expanded changes show actual names and passages as text, not the excerpt or HTML', () => {
+  const note = {
+    ...ticket.notes[0],
+    changes: [
+      { name: true, removed: '<Old>', added: 'A & B' },
+      { removed: '2 lemons', added: '4 lemons' },
+      { added: '<img onerror=alert()>' }
+    ]
+  };
+  const tickets = [{ ...ticket, notes: [note] }];
+  assert.doesNotMatch(noteReviewsHTML({ tickets }), /lemons/);
+  const html = noteReviewsHTML({ tickets, expanded });
+  assert.match(html, /Old name.*&lt;Old&gt;.*New name.*A &amp; B/s);
+  assert.match(html, /Removed.*2 lemons.*Added.*4 lemons.*&lt;img/s);
+  assert.doesNotMatch(html, /<img|milk/);
+  assert.match(html, /Open the note.*Looks good.*Ask for changes/s);
+});
+
 test('a ticket named for its one output lists the note title once', () => {
   const html = noteReviewsHTML({ tickets: [{ ...ticket, title: 'A & B' }] });
   assert.equal(html.split('A &amp; B').length, 2);
@@ -99,6 +117,70 @@ test('both decisions use only the versioned owning ticket transition; stale or f
     ['w', 'list', 'in_progress', { version: 4, noteReviewRunId: 'now' }],
     ['w', 'list', 'done', { version: 4, noteReviewRunId: 'now' }]
   ]);
+});
+
+test('restore submits identifiers once and reopens the restored note without a stale action', async t => {
+  const previous = globalThis.document;
+  globalThis.document = { activeElement: null };
+  t.after(() => {
+    globalThis.document = previous;
+  });
+  const changed = { ...ticket.notes[0], changes: [{ removed: 'two', added: 'four' }] };
+  let latest = { ...ticket, notes: [changed, { id: 'sibling' }] };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options.method === 'POST') {
+      requests.push([url, JSON.parse(options.body)]);
+      latest = { ...ticket, notes: [{ id: changed.id, restored: true }, { id: 'sibling' }] };
+      return { status: 204 };
+    }
+    return { ok: true, json: async () => ({ workspace_id: 'w', tickets: [latest] }) };
+  });
+  let click;
+  const host = {
+    isConnected: true,
+    contains: () => false,
+    addEventListener: (_, handler) => (click = handler)
+  };
+  const c = {
+    container: { querySelector: () => host },
+    workspaceId: () => 'w',
+    workspaceSlug: () => 'kitchen',
+    viewMode: 'details'
+  };
+  bindNoteReviews(c);
+  t.after(() => c.noteReviews.stop());
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle();
+  const press = dataset =>
+    click({ target: { closest: () => ({ dataset, hasAttribute: () => false }) } });
+  press({ reviewToggle: expanded });
+  assert.match(host.innerHTML, /Put it back/);
+  press({ reviewRestore: expanded });
+  press({ reviewRestore: expanded });
+  await settle();
+  assert.deepEqual(requests, [
+    [
+      '/api/workspaces/w/note-reviews/restore',
+      { ticket_id: 'list', version: 4, run_id: 'now', note_id: 'a/b' }
+    ]
+  ]);
+  assert.match(host.innerHTML, /Put back as approved.*Open the note.*all 2 notes/s);
+  assert.doesNotMatch(host.innerHTML, /Put it back/);
+  let decision;
+  await decideReview(
+    {
+      transition: (...args) => {
+        decision = args[3];
+        return { id: 'list', owningWorkspaceId: 'w', state: 'done' };
+      }
+    },
+    'w',
+    latest,
+    'done',
+    () => true
+  );
+  assert.deepEqual(decision.restoredNoteIds, ['a/b']);
 });
 
 test('an open preview survives a normal refresh but cannot silently adopt another version', async t => {

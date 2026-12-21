@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -49,6 +51,10 @@ func SyncNoteFile(fs *FileStore, note NoteFileParams) {
 
 // Pin the folder for the entire operation, including later edits and deletes.
 func openNoteDirectory(folder string, create bool) (*os.Root, error) {
+	return openOwnedNoteDirectory(folder, create, "")
+}
+
+func openOwnedNoteDirectory(folder string, create bool, owner string) (*os.Root, error) {
 	info, err := os.Lstat(folder)
 	if err != nil || !info.IsDir() {
 		return nil, ErrSourceChanged
@@ -60,6 +66,19 @@ func openNoteDirectory(folder string, create bool) (*os.Root, error) {
 	defer func() { _ = root.Close() }()
 	if current, err := root.Stat("."); err != nil || !os.SameFile(info, current) {
 		return nil, ErrSourceChanged
+	}
+	if owner != "" {
+		marker, err := root.Lstat(WorkspaceConfigFile)
+		if err != nil || !marker.Mode().IsRegular() {
+			return nil, ErrSourceChanged
+		}
+		data, err := root.ReadFile(WorkspaceConfigFile)
+		var ws struct {
+			ID string `json:"id"`
+		}
+		if err != nil || json.Unmarshal(data, &ws) != nil || ws.ID != owner {
+			return nil, ErrSourceChanged
+		}
 	}
 	if create {
 		if err := root.Mkdir(NotesDir, 0750); err != nil && !os.IsExist(err) {
@@ -112,6 +131,144 @@ func writeNoteMirror(folder string, note NoteFileParams) error {
 	return dir.Rename(tmp, name)
 }
 
+// NoteMirrorRestore pins the owning directory before SQLite's writer lock.
+// Neither the staged file nor the displaced one is visible to import or
+// continuity. Only publish a Markdown file for a committed note version.
+type NoteMirrorRestore struct {
+	dir                          *os.Root
+	old, next, staged, displaced string
+	before                       NoteFileParams
+	claimed                      bool
+}
+
+func PrepareNoteMirrorRestore(fs *FileStore, before, after NoteFileParams, token uuid.UUID) (*NoteMirrorRestore, error) {
+	if fs == nil || before.WorkspaceID == "" || before.WorkspaceID != after.WorkspaceID || before.ID == "" || before.ID != after.ID {
+		return nil, ErrSourceChanged
+	}
+	folder, err := fs.GetFolderPath(before.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := openOwnedNoteDirectory(folder, false, before.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	m := &NoteMirrorRestore{dir: dir, old: NoteFilename(before.Name, before.ID), next: NoteFilename(after.Name, after.ID), before: before,
+		staged: ".tmp-note-" + token.String(), displaced: ".tmp-previous-" + token.String()}
+	if filepath.Base(m.old) != m.old || filepath.Base(m.next) != m.next || !matchesNoteMirror(dir, m.old, before) {
+		_ = dir.Close()
+		return nil, ErrSourceChanged
+	}
+	if err := createNoteMirror(dir, m.staged, after); err != nil {
+		_ = dir.Close()
+		return nil, err
+	}
+	// Reserve a private destination and check no-clobber publication is
+	// supported on this volume before displacing any user-visible file.
+	if err := dir.Link(m.staged, m.displaced); err != nil {
+		_ = dir.Remove(m.staged)
+		_ = dir.Close()
+		return nil, err
+	}
+	return m, nil
+}
+
+// Claim moves the entry aside BEFORE comparing its bytes. An editor's atomic
+// replacement during the initial check is thus preserved, never overwritten.
+func (m *NoteMirrorRestore) Claim() error {
+	if err := m.dir.Rename(m.old, m.displaced); err != nil {
+		return err
+	}
+	m.claimed = true
+	if !matchesNoteMirror(m.dir, m.displaced, m.before) {
+		return ErrSourceChanged
+	}
+	if _, err := m.dir.Lstat(m.next); !os.IsNotExist(err) {
+		return ErrSourceChanged
+	}
+	return nil
+}
+
+// Finish publishes exclusively, including rollback. Never remove an editor's
+// newer save to make room. Leave the displaced file intact on a conflict.
+func (m *NoteMirrorRestore) Finish(committed bool) error {
+	defer func() { _ = m.dir.Close() }()
+	if !m.claimed {
+		_ = m.dir.Remove(m.staged)
+		return m.dir.Remove(m.displaced)
+	}
+	if !committed {
+		if err := m.dir.Link(m.displaced, m.old); err != nil {
+			return err
+		}
+	} else {
+		if err := m.dir.Link(m.staged, m.next); err != nil {
+			return err
+		}
+		if !matchesNoteMirror(m.dir, m.displaced, m.before) {
+			return ErrSourceChanged
+		}
+	}
+	_ = m.dir.Remove(m.staged)
+	return m.dir.Remove(m.displaced)
+}
+
+// RecoverNoteMirror only republishes the exact committed version from this
+// installation's interrupted restore. Never infer authority from a scratch
+// filename or replace a newer file. An unrecognized backup stays untouched.
+func RecoverNoteMirror(fs *FileStore, n NoteFileParams, token uuid.UUID, committed bool) error {
+	folder, err := fs.GetFolderPath(n.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	dir, err := openOwnedNoteDirectory(folder, false, n.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	name := NoteFilename(n.Name, n.ID)
+	if filepath.Base(name) != name {
+		return ErrSourceChanged
+	}
+	pending := ".tmp-previous-" + token.String()
+	if committed {
+		pending = ".tmp-note-" + token.String()
+	}
+	if !matchesNoteMirror(dir, name, n) {
+		if !matchesNoteMirror(dir, pending, n) {
+			return ErrSourceChanged
+		}
+		if err := dir.Link(pending, name); err != nil {
+			return err
+		}
+	}
+	if matchesNoteMirror(dir, pending, n) {
+		_ = dir.Remove(pending)
+	}
+	return nil
+}
+
+func matchesNoteMirror(dir *os.Root, name string, note NoteFileParams) bool {
+	info, err := dir.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	want := noteMarkdown(note)
+	if info.Size() != int64(len(want)) {
+		return false
+	}
+	f, err := dir.Open(name)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	if opened, err := f.Stat(); err != nil || !os.SameFile(info, opened) {
+		return false
+	}
+	got, err := io.ReadAll(io.LimitReader(f, info.Size()+1))
+	return err == nil && bytes.Equal(got, want)
+}
+
 func createNoteMirror(dir *os.Root, name string, note NoteFileParams) error {
 	f, err := dir.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 	if err != nil {
@@ -120,6 +277,9 @@ func createNoteMirror(dir *os.Root, name string, note NoteFileParams) error {
 	_, err = f.Write(noteMarkdown(note))
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
+	}
+	if err != nil && strings.HasPrefix(name, ".tmp-note-") {
+		_ = dir.Remove(name)
 	}
 	return err
 }

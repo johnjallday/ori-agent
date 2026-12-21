@@ -620,8 +620,10 @@ func (h *Handler) TicketFromNoteHandler(w http.ResponseWriter, r *http.Request) 
 	h.ticketHandler.TicketFromNoteHandler(w, r)
 }
 
-func (h *Handler) SetNoteReviewCheck(check func(context.Context, *workspace.Task) bool) {
-	h.ticketHandler.noteReviewCheck = check
+type NoteReviewTransition func(context.Context, *workspace.TicketService, string, string, string, []string, workspace.TicketTransitionInput) (*workspace.Ticket, error)
+
+func (h *Handler) SetNoteReviewTransition(transition NoteReviewTransition) {
+	h.ticketHandler.noteReview = transition
 }
 
 // SetTicketNoteLookup wires Note validation into the canonical Ticket service.
