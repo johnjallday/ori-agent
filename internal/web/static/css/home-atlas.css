@@ -320,6 +320,92 @@ dialog.file-scanner {
   border-bottom: 1px solid var(--hairline);
   margin-bottom: 0.75rem;
 }
+.scan-question {
+  margin-bottom: 1.25rem;
+  padding: 0.9rem;
+  background: var(--tint);
+  border-left: 3px solid var(--atlas-accent);
+}
+.scan-question label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.scan-question input,
+.scan-question select {
+  background: var(--hc-panel-raised);
+  color: inherit;
+  border: 1px solid var(--atlas-edge);
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  min-width: 0;
+  width: 100%;
+  font-weight: 400;
+}
+.scan-terms {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+.scan-question p {
+  margin: 0.6rem 0;
+  font-size: 0.9rem;
+}
+.scan-question [role="alert"]:empty {
+  display: none;
+}
+.scan-help {
+  border-top: 1px solid var(--hairline);
+  padding: 0.75rem 0;
+  margin-block: 0.5rem;
+}
+.scan-help pre {
+  padding: 0.75rem;
+  background: var(--tint);
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.scan-help small {
+  display: block;
+  margin-inline: 0.75rem;
+}
+.scan-matches {
+  margin-block: 0.75rem 1rem;
+  overflow-wrap: anywhere;
+}
+.scan-matches .scan-hit {
+  display: grid;
+  gap: 0.15rem;
+  justify-items: start;
+  justify-content: stretch;
+  text-align: left;
+  background: var(--tint);
+  border-left: 3px solid var(--atlas-accent);
+  width: 100%;
+  padding: 0.7rem 1rem;
+  margin-block: 0.5rem;
+}
+.scan-hit bdi {
+  font-size: 1rem;
+  font-weight: 650;
+}
+.scan-matches small,
+.scan-hit span {
+  display: block;
+  color: var(--hc-ink);
+  font-weight: 400;
+}
+.scan-matches blockquote {
+  padding: 0.85rem 1rem;
+  color: var(--hc-ink);
+  background: var(--tint);
+  font:
+    1.1rem/1.45 Georgia,
+    serif;
+  border-inline-start: 3px solid var(--atlas-accent);
+}
 .file-scanner .scan-folder {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));

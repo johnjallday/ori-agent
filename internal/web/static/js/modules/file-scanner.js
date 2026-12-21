@@ -2,11 +2,14 @@ import { button, node, onAwayChange, post } from './away-file.js';
 import { coverage, historyPicker } from './away-report.js';
 import { referenceEntry } from './away-references.js';
 import { scanChoices } from './file-scan-choices.js';
+import { questionEditor } from './scan-question.js';
+import { matchDetail, matchList } from './scan-matches.js';
 
-export function scanRequest(revision, folders) {
+export function scanRequest(revision, folders, criteria) {
   return {
     action: 'scan',
     revision,
+    ...(criteria && { criteria }),
     selected: folders.map(({ key, proof, contents }) => ({
       key,
       proof,
@@ -33,8 +36,19 @@ export function openScanner() {
   let timer;
   let watching;
   let reportID;
+  let sending = false;
+  let redisplay;
   function invalidate() {
-    if (!dialog.open) return;
+    // During dispatch the only visible state is the waiting message. Let
+    // the server finish its post-call verification; never replay the send.
+    if (!dialog.open || sending) return;
+    if (redisplay) {
+      if (document.hidden) {
+        sequence++;
+        body.replaceChildren();
+      } else redisplay();
+      return;
+    }
     if (watching) request(undefined, true);
     else if (reportID) report(reportID);
   }
@@ -84,12 +98,15 @@ export function openScanner() {
     if (!paused) timer = setTimeout(() => request(undefined, true), 900);
   }
 
-  function report(review) {
-    return request({ action: 'scan-report', review });
+  function report(review, offset = 0) {
+    return request({ action: 'scan-report', review, match_offset: offset });
   }
 
   function showReport(view) {
-    const refresh = () => report(view.review);
+    const page = offset => report(view.review, offset);
+    const refresh = () => page(view.matches?.offset);
+    const inspect = citation =>
+      request({ action: 'scan-inspect', review: view.review, citation }, false, refresh);
     const choose = () => request();
     const status = view.references.incomplete
       ? 'Incomplete coverage · Findings reflect only the files checked.'
@@ -97,6 +114,7 @@ export function openScanner() {
     body.replaceChildren(
       node('h2', 'Discovery Report'),
       node('p', status),
+      ...(view.matches ? [matchList(view, inspect, page, choose)] : []),
       referenceEntry(view, body, refresh, choose, true),
       historyPicker(view, view.review, report, true),
       coverage(view.folders, true),
@@ -105,15 +123,19 @@ export function openScanner() {
     );
   }
 
-  async function request(data = { action: 'scan-options' }, poll = false) {
+  async function request(data = { action: 'scan-options' }, poll = false, back, reply) {
     clearTimeout(timer);
+    sending = data.action === 'scan-send';
+    if (!reply) redisplay = null;
     const current = ++sequence;
     const previous = watching?.review;
-    const reading = data.action === 'scan-report';
+    const reading = data.action === 'scan-report' || Boolean(back);
     reportID = reading ? data.review : undefined;
     if (!poll) {
       watching = null;
-      body.replaceChildren(node('p', 'Checking scan…'));
+      body.replaceChildren(
+        node('p', data.action === 'scan-send' ? 'Asking for one search term…' : 'Checking scan…')
+      );
       body.focus(); // Inert while an Explorer is open above us.
     }
     try {
@@ -121,6 +143,32 @@ export function openScanner() {
       if (!reading && data.action !== 'scan-options')
         document.dispatchEvent(new Event('file-scan-changed'));
       if (!dialog.open || current !== sequence) return;
+      sending = false;
+      if (back) {
+        // Keep only the transient suggestion while this inspection is open.
+        // Refocusing rechecks the exact citation and revision without AI.
+        if (reply && view.revision !== reply.revision) throw new Error('409');
+        if (reply) view.help = reply.help;
+        if (view.help?.suggestion) {
+          const local = { action: 'scan-inspect', citation: data.citation, review: data.review };
+          const saved = { revision: view.revision, help: view.help };
+          redisplay = () => request(local, false, back, saved);
+          if (document.hidden) return;
+        }
+        const help = (action, approval) =>
+          request(
+            {
+              action,
+              approval,
+              citation: data.citation,
+              review: data.review,
+              revision: view.revision
+            },
+            false,
+            back
+          );
+        return matchDetail(body, view, back, help);
+      }
       if (reading) return showReport(view);
       // Another tab may already own a newer session. Follow the visit we
       // were watching, never the most recent report or pending decisions.
@@ -139,11 +187,35 @@ export function openScanner() {
         );
         return;
       }
-      scanChoices(body, view, folders => request(scanRequest(view.revision, folders)), close);
+      body.replaceChildren();
+      const confirmQuestion = questionEditor(body);
+      const choices = node('div');
+      body.append(choices);
+      scanChoices(
+        choices,
+        view,
+        folders =>
+          confirmQuestion(criteria => request(scanRequest(view.revision, folders, criteria))),
+        close
+      );
       if (view.last_scan) body.append(button('Discovery Report', () => report(view.last_scan)));
     } catch (error) {
       if (!dialog.open || current !== sequence) return;
+      sending = false;
+      redisplay = null;
       watching = null;
+      if (back) {
+        body.replaceChildren(
+          node(
+            'p',
+            data.action === 'scan-inspect'
+              ? 'No current evidence. Check the file and folder access.'
+              : 'AI help unavailable or the preview changed. Recheck the match and preview again.'
+          ),
+          button('Back to matches', back)
+        );
+        return;
+      }
       body.replaceChildren(
         node(
           'p',

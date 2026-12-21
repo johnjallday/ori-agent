@@ -42,7 +42,14 @@ func archive(ctx context.Context, tx *sql.Tx, owner string, run session) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders) VALUES(?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data))
+	var criteria []byte
+	if run.Criteria != nil {
+		criteria, err = json.Marshal(run.Criteria)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders,criteria) VALUES(?,?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data), string(criteria))
 	return err
 }
 
@@ -310,6 +317,13 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		return View{}, err
 	}
 	if scanReport {
+		v.Matches, err = s.scanMatches(ctx, owner, req)
+		if err != nil {
+			return View{}, err
+		}
+		if v.Matches != nil && (v.Matches.Limited || slices.ContainsFunc(v.Folders, func(f Folder) bool { return !f.Contents })) {
+			v.References.Incomplete = true
+		}
 		v.Scan, v.State, v.Reason, v.KeepRunning = true, v.History[selected].Outcome, "", false
 		return v, nil
 	}

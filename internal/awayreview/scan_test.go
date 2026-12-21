@@ -92,7 +92,7 @@ func TestScanRevokedAfterListingOnlyOfflineItems(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO away_coverage VALUES(?,?,?,?,?)`, "me", f.Proof, id, "", 3); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.skip(t.Context(), "me", id, f.Selection); err != nil {
+	if err := s.skip(t.Context(), "me", session{ID: id}, f.Selection); err != nil {
 		t.Fatal(err)
 	}
 	if err := coverage(t.Context(), s.db, "me", id, &f); err != nil || f.Progress == nil || f.Progress.Unavailable != 3 || f.Problem != revoked {

@@ -41,6 +41,10 @@ type Selection struct {
 }
 
 type Request struct {
+	Criteria    *Criteria        `json:"criteria,omitempty"`
+	Citation    *FileRef         `json:"citation,omitempty"`
+	Approval    string           `json:"approval,omitempty"`
+	MatchOffset int              `json:"match_offset,omitempty"`
 	References  *ReferenceFilter `json:"references,omitempty"`
 	Connection  *ConnectionEdit  `json:"connection,omitempty"`
 	Sharing     *Sharing         `json:"sharing,omitempty"`
@@ -73,6 +77,8 @@ type Folder struct {
 }
 
 type View struct {
+	Matches     *ScanMatches    `json:"matches,omitempty"`
+	Help        *ScanHelp       `json:"help,omitempty"`
 	Scan        bool            `json:"scan,omitempty"`
 	LastScan    string          `json:"last_scan,omitempty"`
 	References  *ReferenceIndex `json:"references,omitempty"`
@@ -91,8 +97,9 @@ type View struct {
 }
 
 type session struct {
-	persisted         string  // last durable snapshot for compare-and-swap across workers
-	AI                *AIView `json:",omitempty"`
+	persisted         string    // last durable snapshot for compare-and-swap across workers
+	Criteria          *Criteria `json:",omitempty"`
+	AI                *AIView   `json:",omitempty"`
 	ID, State, Reason string
 	Started, Ended    string
 	Selected          []Selection
@@ -106,6 +113,7 @@ type Service struct {
 	revision  string // changes on each transition and restart; invalidates old confirmation forms
 	host      Host
 	worker    *worker
+	approval  scanApproval
 	closed    bool
 	idle      func() time.Duration
 	resources func(ctx context.Context, manual bool) sample
@@ -219,11 +227,26 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if s.closed || owner == "" || (r.Action != "activate" && r.Action != "scan" && r.Selected != nil) || (r.Action != "activate" && r.AI != nil) || (r.File != nil) != (r.Action == "file") {
 		return v, ErrChanged
 	}
+	if r.Criteria != nil && (r.Action != "scan" || !r.Criteria.valid()) {
+		return v, ErrChanged
+	}
 	if (r.Sharing != nil) != (r.Action == "share") || (r.Withdraw != "") != (r.Action == "withdraw") {
 		return v, ErrChanged
 	}
 	scanCommand := r.Action == "scan-pause" || r.Action == "scan-resume" || r.Action == "scan-stop"
-	explorer := r.Action == "references" || r.Action == "connections" || r.Action == "scan-report"
+	if r.MatchOffset != 0 && (r.Action != "scan-report" || r.MatchOffset < 0 || r.MatchOffset%matchPage != 0) {
+		return v, ErrChanged
+	}
+	decision := r.Action == "scan-send" || r.Action == "scan-decline"
+	help := r.Action == "scan-preview" || decision
+	if (r.Approval != "") != decision || (help && r.Revision != s.revision) {
+		return v, ErrChanged
+	}
+	inspection := r.Action == "scan-inspect" || help
+	if (r.Citation != nil) != inspection || (inspection && (r.Citation.Row <= 0 || r.Citation.Stamp == "" || r.Citation.Review != "")) {
+		return v, ErrChanged
+	}
+	explorer := r.Action == "references" || r.Action == "connections" || r.Action == "scan-report" || inspection
 	if (r.References != nil) != (r.Action == "references") || (r.References != nil && !r.References.valid()) || (explorer && r.Review == "") {
 		return v, ErrChanged
 	}
@@ -259,6 +282,11 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	switch r.Action {
 	case "scan-options":
 		return s.scanOptions(ctx, owner, run)
+	case "scan-preview", "scan-send", "scan-decline":
+		return s.scanHelp(ctx, owner, r)
+	case "scan-inspect":
+		matches, err := s.inspectMatch(ctx, owner, r)
+		return View{Revision: s.revision, Matches: matches}, err
 	case "connection":
 		if run.State == "waiting" || run.State == "running" {
 			return View{}, ErrChanged
@@ -338,6 +366,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		run = session{ID: uuid.NewString(), State: "waiting", Reason: "Checking this Mac.", Selected: r.Selected, KeepRunning: scan || r.KeepRunning, AI: ai}
 		if scan {
 			run.ID = scanPrefix + run.ID
+			run.Criteria = r.Criteria
 		}
 		if err = s.persist(ctx, owner, &run, previous); err != nil {
 			return v, err
@@ -410,7 +439,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		// even if a drive reconnects during the quiet period.
 		for _, sel := range run.Selected {
 			if _, ok := s.current(ctx, owner, sel); !ok {
-				if err = s.skip(ctx, owner, run.ID, sel); err != nil {
+				if err = s.skip(ctx, owner, run, sel); err != nil {
 					return v, err
 				}
 			}
