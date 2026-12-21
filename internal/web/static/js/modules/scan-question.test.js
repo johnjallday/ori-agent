@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { interpret } from './scan-question.js';
-import { matchReason } from './scan-matches.js';
+import { emptyMatches, matchReason } from './scan-matches.js';
 import { scanRequest } from './file-scanner.js';
 
 test('preview separates ambiguous years, document types, identifiers and terms locally', () => {
@@ -17,6 +17,17 @@ test('preview separates ambiguous years, document types, identifiers and terms l
     keywords: ['acme'],
     dates: ['2025-02-28']
   });
+});
+
+test('a hidden or unexamined visit is not a negative result', () => {
+  const view = { matches: {}, folders: [{}] };
+  assert.match(emptyMatches(view), /No files were checked/);
+  view.folders[0].progress = { total: 3, remaining: 2, skipped: 1 };
+  assert.match(emptyMatches(view), /No files were checked/);
+  view.folders[0].progress.remaining = 0;
+  assert.match(emptyMatches(view), /No matches in the material checked/);
+  view.matches.limited = true;
+  assert.match(emptyMatches(view), /hidden/);
 });
 
 test('filename dependencies keep even a cited result provisional', () => {

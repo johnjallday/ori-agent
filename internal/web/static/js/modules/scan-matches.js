@@ -27,6 +27,16 @@ function label(item) {
   return `${key} · ${depth[item.status]}${date}`;
 }
 
+export function emptyMatches({ matches, folders }) {
+  if (matches.next || matches.offset) return 'No current matches on this page.';
+  if (matches.limited || folders.some(f => f.problem))
+    return 'No current matches to show. Some evidence is hidden.';
+  if (!folders.some(({ progress: p }) => p && p.total > p.remaining + (p.skipped || 0))) {
+    return 'No files were checked for this question.';
+  }
+  return 'No matches in the material checked.';
+}
+
 export function matchList(view, inspect, page, choose) {
   const box = node('section');
   box.className = 'scan-matches';
@@ -34,11 +44,7 @@ export function matchList(view, inspect, page, choose) {
   box.append(node('strong', 'Your criteria'), node('p', terms(criteria)));
   if (limited)
     box.append(node('p', 'Some evidence is no longer available. Only current matches appear.'));
-  if (!items?.length) {
-    const none =
-      next || offset ? 'No current matches on this page.' : 'No matches in the material checked.';
-    box.append(node('p', none));
-  }
+  if (!items?.length) box.append(node('p', emptyMatches(view)));
   for (const item of items || []) {
     const row = button('', () => inspect(item.ref));
     row.className += ' scan-hit';

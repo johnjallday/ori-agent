@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 // Called only after file-scanner.spec verifies the disposable profile and owner.
@@ -51,6 +51,86 @@ export async function customDiscovery(page: Page, home: string, restart: boolean
     await expect(scan).toContainText('Research');
     expect(await readFile(join(home, 'requests.jsonl'), 'utf8')).toBe(exact + '\n');
     await shot('suggestion-phone-dark');
+    await click('Back to matches');
+    const history = scan.getByRole('combobox', { name: /Scan history/ });
+    const first = await history.inputValue();
+    await click('Open Reference Explorer');
+    const explorer = page.getByRole('dialog', { name: 'Reference Explorer' });
+    await explorer.getByRole('button', { name: 'Scan files' }).press('Enter');
+    const ask = scan.getByLabel(/What should Ori find/);
+    await expect(ask).toHaveValue('');
+    await ask.fill('Find invoices related to my 2025 taxes.');
+    await scan.getByLabel('How to check dates').selectOption('tax');
+    const docs = scan.getByRole('checkbox', { name: /^Documents ·/ });
+    await docs.check();
+    const read = scan.getByLabel('Read contents locally for Documents');
+    await expect(read).not.toBeChecked();
+    await shot('explorer-question');
+    await click('Review scan');
+    await click('Start scan');
+    await expect(scan.locator('.scan-hit')).toHaveCount(1, { timeout: 30000 });
+    await click('Keep metadata only');
+    await expect(scan).toContainText('contents not examined');
+    await expect(scan).not.toContainText(/Paper.txt|Deductible|Research/);
+    await expect(scan.locator('blockquote')).toHaveCount(0);
+    await shot('metadata-only');
+    await history.selectOption(first);
+    await expect(scan).toContainText('Review depth changed');
+    await expect(scan).not.toContainText(/Paper.txt|Deductible/);
+    await shot('restricted-history');
+    await absent('unexpected-read');
+    await unlink(join(home, 'inspection-only'));
+
+    // The same bytes, a different question, and a deterministic pause before inventory.
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await put('simulate-pressure', 'high');
+    await click('Scan again');
+    await ask.fill('Find AC-412');
+    await scan.getByLabel('Identifiers').fill('AC-413');
+    await docs.check();
+    await read.check();
+    await click('Review scan');
+    await click('Start scan');
+    await expect(scan).toContainText('Mac memory pressure is high');
+    await click('Pause');
+    await expect(scan).toContainText('Scan paused');
+    await shot('paused');
+    await unlink(join(home, 'simulate-pressure'));
+    await click('Resume');
+    await expect(scan.locator('.scan-hit')).toHaveCount(1, { timeout: 30000 });
+    await expect(scan).toContainText('ID: AC-413');
+    await expect(scan).not.toContainText('AC-412');
+    await put('inspection-only', 'guard');
+    await scan.locator('.scan-hit').click();
+    await expect(scan.locator('blockquote')).toContainText('AC-413');
+    await shot('different-question');
+    await click('Back to matches');
+    await expect(scan.locator('.scan-hit')).toHaveCount(1);
+    await rename(join(home, 'Documents/Paper.txt'), join(home, 'Original.txt'));
+    await put('Documents/Paper.txt', 'AC-413 is a replacement');
+    await scan.locator('.scan-hit').click();
+    await expect(scan).toContainText('No current evidence');
+    await expect(scan.locator('blockquote')).toHaveCount(0);
+    await shot('replacement-refused');
+    await click('Back to matches');
+    await expect(scan).toContainText('Some evidence is no longer available');
+    await expect(scan.locator('.scan-hit')).toHaveCount(0);
+    await put('simulate-pressure', 'high');
+    await click('Scan again');
+    await ask.fill('Find receipts');
+    await docs.check();
+    await click('Review scan');
+    await click('Start scan');
+    await click('Stop');
+    await expect(scan).toContainText('Incomplete coverage');
+    await expect(scan).toContainText('Not yet listed');
+    await expect(scan).toContainText('No files were checked for this question');
+    await expect(scan).toContainText('Type: receipt');
+    await shot('interrupted');
+    expect(await readFile(join(home, 'requests.jsonl'), 'utf8')).toBe(exact + '\n');
+    expect(await readFile(join(home, 'Original.txt'), 'utf8')).toContain(
+      'Deductible for tax year 2025'
+    );
   } else {
     await put(
       'Documents/Paper.txt',
