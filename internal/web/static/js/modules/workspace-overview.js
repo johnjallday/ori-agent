@@ -312,6 +312,7 @@ export function captureOverview(c) {
     'data-cmd-first-folder',
     'data-interior-action',
     'data-look-note',
+    'data-look-action',
     'data-review-toggle',
     'data-review-link',
     'data-review-retry',

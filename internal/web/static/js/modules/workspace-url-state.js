@@ -74,7 +74,13 @@ const VALID_PANELS = new Set(['tasks', 'backlog', 'settings']);
 // (with optional `song` and `tab`) is a Home's Songs dialog (home-songs.js),
 // which also removes its params once it has opened.
 // Project review targets Overview itself, without restoring the chat drawer.
-const CONSOLE_PANELS = new Set(['calendar', 'backup-recovery', 'assistant', 'songs', 'project-review']);
+const CONSOLE_PANELS = new Set([
+  'calendar',
+  'backup-recovery',
+  'assistant',
+  'songs',
+  'project-review'
+]);
 
 /** Parse a query string (with or without a leading `?`) into raw URL state. */
 export function parseWorkspaceURLState(search) {

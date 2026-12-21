@@ -29,3 +29,20 @@ test('manager text stays inert and each proposed note has its own check', () => 
   assert.doesNotMatch(html, /data-look-note="1" checked/);
   assert.doesNotMatch(firstLookHTML({ state: 'unavailable' }), /input/);
 });
+
+test('only a nonempty selection enables Start these; later and refused are quiet', () => {
+  assert.match(firstLookHTML(view, new Set()), /data-look-action="start" disabled/);
+  assert.doesNotMatch(firstLookHTML(view, new Set([1])), /data-look-action="start" disabled/);
+  assert.match(firstLookHTML(view, new Set([1]), true), /data-look-action="start" disabled/);
+  assert.equal(firstLookHTML({ state: 'later' }), '');
+  const result = firstLookHTML({
+    state: 'decided',
+    work: [
+      { title: 'Recipes', state: 'refused' },
+      { title: 'List', state: 'starting' }
+    ]
+  });
+  assert.match(result, /Recipes · Not started/);
+  assert.match(result, /List · Checking start/);
+  assert.doesNotMatch(result, /Being written|Run started|Start these/);
+});

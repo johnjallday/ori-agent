@@ -31,14 +31,15 @@ func (h *Handler) projectDestination(o session.ProjectOffer) (string, string) {
 }
 
 type firstLookView struct {
-	State     string   `json:"state"`
-	Revision  string   `json:"revision,omitempty"`
-	Manager   string   `json:"manager,omitempty"`
-	Provider  string   `json:"provider,omitempty"`
-	Model     string   `json:"model,omitempty"`
-	Summary   string   `json:"summary,omitempty"`
-	Questions string   `json:"questions,omitempty"`
-	Notes     []string `json:"notes,omitempty"`
+	State     string            `json:"state"`
+	Revision  string            `json:"revision,omitempty"`
+	Manager   string            `json:"manager,omitempty"`
+	Provider  string            `json:"provider,omitempty"`
+	Model     string            `json:"model,omitempty"`
+	Summary   string            `json:"summary,omitempty"`
+	Questions string            `json:"questions,omitempty"`
+	Notes     []string          `json:"notes,omitempty"`
+	Work      []projectNoteWork `json:"work,omitempty"`
 }
 
 type firstLookRecord struct {
@@ -230,5 +231,5 @@ func (h *Handler) ProjectFirstLook(w http.ResponseWriter, r *http.Request) {
 	if l.View.State == "reading" && time.Since(l.Claimed) > 70*time.Second {
 		l.View = firstLookView{State: "unavailable"}
 	}
-	orihttp.WriteJSON(w, l.View)
+	orihttp.WriteJSON(w, l.currentView(ctx, h))
 }

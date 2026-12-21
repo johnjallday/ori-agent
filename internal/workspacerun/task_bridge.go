@@ -76,6 +76,9 @@ func (b *TaskRunBridge) ExecuteTaskRun(ctx context.Context, agentName string, ta
 	contextPlan := DefaultTaskContextPlan()
 	if workspace.FirstTaskRecipe(&task) != "" {
 		policy.Mutation, policy.ExternalEffects = PolicyMutationDenied, PolicyExternalEffectsDenied
+		if workspace.FirstTaskRecipe(&task) == workspace.ProjectNoteRecipe {
+			policy.Mutation = PolicyMutationAllowed // host saves the selected note
+		}
 		contextPlan = ContextPlan{Strategy: "host_recipe"}
 	}
 	reservedID := ""

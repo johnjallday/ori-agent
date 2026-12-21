@@ -82,8 +82,9 @@ func (s *TicketService) clock() time.Time {
 // a silent server-side default that would make the two paths
 // indistinguishable.
 type TicketCreateInput struct {
-	chat   *ChatAssignment
-	chatID string
+	chat        *ChatAssignment
+	chatID      string
+	projectNote bool
 	// Only the source-bound Inbox bridge can mint this provenance.
 	inboxOwner    string
 	WorkspaceID   string
@@ -446,6 +447,13 @@ func (s *TicketService) CreateIdempotent(input TicketCreateInput) (ticket *Ticke
 	})
 }
 
+// CreateProjectNote uses the same Ready + named assignee path as Give work.
+// Only this host entry point can restrict the ticket to the note writer.
+func (s *TicketService) CreateProjectNote(input TicketCreateInput) (*Ticket, bool, error) {
+	input.projectNote = true
+	return s.CreateWithKey(input)
+}
+
 // CreateWithKey captures one Ticket per client retry key, held in SourceID (PRD
 // 760 FR-14). Unlike CreateIdempotent, a replay does not require the record to
 // still look as it was created: a retry that arrives after the ticket started
@@ -540,7 +548,18 @@ func (s *TicketService) createIdempotent(input TicketCreateInput, replay ticketR
 		if err := assignCreatedTicket(ws, &task, input); err != nil {
 			return err
 		}
-		if input.chat != nil {
+		if input.projectNote {
+			lead, ok := ws.FindUniqueAgentInstance(task.To, "")
+			if !ok || !lead.EntryPoint || lead.NodeID == "" || ws.EntryAgentName() != task.To {
+				return ErrTicketVersionConflict
+			}
+			// Assignment normally clears this marker. A refused manual start
+			// must stay quiet through background sweeps and restarts.
+			task.AssignedNodeID, task.AwaitingExecutionIntent = lead.NodeID, true
+			if _, err := ws.AddRecipeTask(task, ProjectNoteRecipe, 1); err != nil {
+				return err
+			}
+		} else if input.chat != nil {
 			task.ID = input.chatID
 			if err := input.chat.insert(ws, task, task.ID); err != nil {
 				return err

@@ -901,6 +901,8 @@ func (b *ServerBuilder) initializeOrchestration() error {
 		handler.SetTicketNoteLookup(session.NewTicketNoteLookup(b.sessionStore))
 		if b.sessionHandler != nil && b.workspaceRunService != nil {
 			b.sessionHandler.SetNoteReviewRuns(b.workspaceRunService.TicketRunActive, b.workspaceRunService.TicketRunSucceeded)
+			b.sessionHandler.SetProjectNoteStarter(handler.StartProjectNote)
+			b.taskHandler.SetProjectNoteWriter(b.sessionHandler.WriteProjectNote)
 			handler.SetNoteReviewCheck(b.sessionHandler.CanReviewNotes)
 		}
 	}

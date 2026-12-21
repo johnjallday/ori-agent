@@ -49,6 +49,7 @@ type Handler struct {
 	journeyModels           func(context.Context) []folderagent.HireModel
 	welcomePlanner          func(string, string) WelcomePlanner
 	projectPlanner          ProjectPlanner
+	startProjectNote        func(string, *workspace.Ticket) bool
 	folderSearch            *filesearch.Service
 	folderSearchAllowed     func(*http.Request, string) bool
 	guidedLookAllowed       func(*http.Request, string) bool
