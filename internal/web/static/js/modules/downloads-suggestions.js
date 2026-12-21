@@ -42,7 +42,7 @@ export function keptSuggestions({ node, button, base, request }) {
   }
   function paint() {
     if (!shown) return void box.replaceChildren(node('h3', 'Suggestions'), status);
-    const { on, lead, saved = [] } = shown;
+    const { on, lead, saved = [], others = 0 } = shown;
     const toggle = node('label', '', 'dm-kept-switch');
     const switched = node('input');
     switched.type = 'checkbox';
@@ -62,9 +62,7 @@ export function keptSuggestions({ node, button, base, request }) {
       toggle,
       node(
         'p',
-        lead
-          ? `For ${lead} in this workspace only. Another agent, or another workspace that links Downloads, keeps its own.`
-          : 'For this workspace only. Another workspace that links Downloads keeps its own.',
+        'This switch is for this workspace’s Downloads, whichever agent helps here. Another workspace that links Downloads has its own. Each agent’s suggestions show only while that agent helps here.',
         'dm-note'
       )
     ];
@@ -102,6 +100,25 @@ export function keptSuggestions({ node, button, base, request }) {
           'dm-note'
         )
       );
+    // Kept for an agent assigned before, or one renamed, removed or replaced:
+    // never shown here, but never out of reach either.
+    if (others) {
+      const more = node('div', '', 'dm-kept-others');
+      more.append(
+        node(
+          'p',
+          `${others === 1 ? '1 more suggestion is' : `${others} more suggestions are`} kept for another agent that helped here. ${others === 1 ? 'It shows' : 'They show'} again only if that agent helps here again.`
+        ),
+        button(others === 1 ? 'Forget it' : 'Forget them', () =>
+          act(
+            { action: 'forget-others' },
+            () => 'Forgotten. No file, ticket, draft or sent email changed.',
+            painted => painted?.switched
+          )
+        )
+      );
+      parts.push(more);
+    }
     box.replaceChildren(...parts, status);
     return { switched, forgets };
   }
@@ -232,9 +249,16 @@ export function offerAgain({ node, button, base, request, suggestion }) {
           status.textContent = '';
           return void say('Not saved', error.message).focus();
         }
-        // It may have been saved: pressing again keeps it once either way.
-        remember.disabled = once.disabled = false;
-        status.textContent = `${silent} Press Remember suggestion again to be sure.`;
+        // It may have been saved, so "Nothing was saved" is no longer
+        // true to say. Pressing again keeps it once either way, and When to
+        // help can forget it.
+        remember.disabled = false;
+        say(
+          'Maybe saved',
+          `Ori didn’t answer, so this suggestion may have been saved. Press Remember suggestion to be sure, or forget it under When to help.`,
+          [remember]
+        ).focus();
+        status.textContent = silent;
       }
     },
     'dm-again-keep'

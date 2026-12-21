@@ -363,6 +363,9 @@ test('suggestions stay with their agent, switch off and are forgotten', async ({
     await expect(rows).toHaveCount(0);
     const kept = await whenToHelp();
     await expect(kept).toContainText('Nothing saved for Casey.');
+    // Avery's is counted, never shown.
+    await expect(kept).toContainText('1 more suggestion is kept for another agent');
+    await expect(kept).not.toContainText(address);
     await shot('3-casey');
   });
 
@@ -372,7 +375,9 @@ test('suggestions stay with their agent, switch off and are forgotten', async ({
     await expect(rows).toHaveCount(1);
     const kept = await whenToHelp();
     await expect(kept).toContainText(`Draft an email to ${address}`);
-    await expect(kept).toContainText('For Avery in this workspace only.');
+    await expect(kept).toContainText(
+      'This switch is for this workspace’s Downloads, whichever agent helps here.'
+    );
     await everyScreen(page, '3-when-to-help', kept);
   });
 

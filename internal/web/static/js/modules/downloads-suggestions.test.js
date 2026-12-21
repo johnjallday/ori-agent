@@ -123,7 +123,13 @@ test('an unanswered Remember can be pressed again: it is kept once either way', 
   });
   const box = offerAgain({ ...room, base: '/d', suggestion: offered });
   await room.press(box, 'Remember suggestion').onclick();
-  assert.match(room.text(box), /Press Remember suggestion again to be sure/);
+  assert.match(
+    room.text(box),
+    /Maybe saved\nOri didn’t answer, so this suggestion may have been saved/
+  );
+  // It may be saved now: "Nothing was saved" is no longer offered.
+  assert.equal(room.press(box, 'Just this once'), undefined);
+  assert.equal(room.focused.textContent, 'Maybe saved');
   const again = room.press(box, 'Remember suggestion');
   assert.equal(again.disabled, false);
   await again.onclick();
@@ -238,7 +244,11 @@ test('When to help lists the assigned agent’s suggestions, says how far the sw
   await ready;
   const said = room.text(box);
   assert.match(said, /Suggest actions from previous choices/);
-  assert.match(said, /For Avery in this workspace only\. Another agent, or another workspace/);
+  assert.match(
+    said,
+    /This switch is for this workspace’s Downloads, whichever agent helps here\. Another workspace that links Downloads has its own\./
+  );
+  assert.doesNotMatch(said, /kept for another agent/);
   assert.match(said, /Draft an email to sarah@example\.com\nFor PDF files whose names start/);
   assert.ok(room.press(box, 'Forget suggestion'));
 });
@@ -296,6 +306,21 @@ test('a Forget refused or unanswered shows what is actually saved', async () => 
     assert.equal(room.press(box, 'Forget suggestion'), undefined);
     assert.match(room.text(box), failure.status ? /Not now\./ : /Ori didn’t answer/);
   }
+});
+
+test('what is kept for other agents is counted, not shown, and can be forgotten', async () => {
+  const room = page({
+    list: { on: true, lead: 'Casey', saved: [], others: 2 },
+    'forget-others': { on: true, lead: 'Casey', saved: [], others: 0 }
+  });
+  const { box, ready } = keptSuggestions({ ...room, base: '/d' });
+  await ready;
+  assert.match(room.text(box), /2 more suggestions are kept for another agent that helped here/);
+  assert.match(room.text(box), /Nothing saved for Casey/);
+  await room.press(box, 'Forget them').onclick();
+  assert.deepEqual(room.requests.at(-1).body, { action: 'forget-others' });
+  assert.doesNotMatch(room.text(box), /kept for another agent/);
+  assert.match(room.text(box), /Forgotten\. No file, ticket, draft or sent email changed\./);
 });
 
 test('with no agent, nothing is listed and the switch stays', async () => {

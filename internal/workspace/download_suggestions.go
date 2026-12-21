@@ -40,7 +40,8 @@ import (
 
 const (
 	stepEmail = "email"
-	// maxSavedSuggestions bounds one link's list; the oldest goes first.
+	// maxSavedSuggestions bounds one link's list. Remember refuses beyond it;
+	// the store's own bound, dropping the oldest, is only a backstop.
 	maxSavedSuggestions = 50
 	// suggestionOfferLife is as long as Ori keeps what became of a send.
 	suggestionOfferLife = 24 * time.Hour
@@ -99,15 +100,18 @@ func (s savedSuggestion) same(agent assignedAgent, to, kind string, words []stri
 	return s.heldBy(agent) && s.Step == stepEmail && strings.EqualFold(s.To, to) && s.Type == kind && slices.Equal(s.Words, words)
 }
 
-// similarFiles is what a suggestion for this file would be kept for. ok is
-// false for a name with no leading words, since the type alone would match
-// too much, and for one that may not be remembered.
+// similarFiles is what a suggestion for this file would be kept for: its type
+// and the words its name starts with, before the first word with a digit. ok
+// is false for a name with no such words, since the type alone would match
+// too much; for one whose words run to its end, since that would keep the
+// whole name; and for one that may not be remembered.
 func similarFiles(name string) (kind string, words []string, ok bool) {
 	if !learnableName(name) {
 		return "", nil, false
 	}
-	kind, words = fileType(name), filewords.Leading(filewords.Words(name))
-	return kind, words, kind != "" && len(words) > 0
+	all := filewords.Words(name)
+	kind, words = fileType(name), filewords.Leading(all)
+	return kind, words, kind != "" && len(words) > 0 && len(words) < len(all)
 }
 
 // similarText says which files: “PDF files whose names start with “northstar
@@ -127,9 +131,12 @@ func (h *HTTPHandler) suggestionsAgent(workspaceID string) assignedAgent {
 		return assignedAgent{}
 	}
 	agent := assignedAgent{name: lead.Lead}
+	// The saved agent's folder when there is one, whether or not the
+	// workspace also keeps a copy of it: a copy made later must not make it
+	// another agent. An agent only the workspace holds is its copy's folder.
 	folder, kind := lead.Folder, "saved"
-	if lead.WorkspaceCopy {
-		folder, kind = "", "copy"
+	if folder == "" && lead.WorkspaceCopy {
+		kind = "copy"
 		if h.folderResolver != nil {
 			if root, err := h.folderResolver.GetFolderPath(ws.ID); err == nil {
 				folder, _ = workspaceAgentDir(root, lead.Lead)
@@ -275,7 +282,7 @@ func (h *HTTPHandler) offerAfterSend(ref DirectoryReference, req downloadEmailBo
 }
 
 // suggestionRefused says why nothing was saved or drafted. what names the
-// fact: restart, link, agent, changed, expired, unsent, off or gone.
+// fact: restart, link, agent, changed, expired, unsent, off, full or gone.
 func suggestionRefused(what, message string) error {
 	return &emailRefusal{status: http.StatusConflict, code: "suggestion_refused", message: message, details: map[string]string{"what": what}}
 }
@@ -330,6 +337,11 @@ func (h *HTTPHandler) remember(ctx context.Context, ref DirectoryReference, offe
 				return nil
 			}
 		}
+		// Nothing the person chose is ever dropped to make room.
+		if len(d.Saved) >= maxSavedSuggestions {
+			_, err := nothing("full", "This Downloads already keeps 50 suggestions. Forget one under When to help first.")
+			return err
+		}
 		s := savedSuggestion{ID: uuid.NewString(), Step: stepEmail, Agent: agent.name, Who: agent.who,
 			To: offer.To, Type: offer.Type, Words: slices.Clone(offer.Words), At: time.Now().UTC()}
 		d.Saved = append(d.Saved, s)
@@ -353,17 +365,23 @@ func (s savedSuggestion) row() suggestionRow {
 
 // suggestionsView is the agent assigned now and its saved suggestions, newest
 // first. On is the switch; while it is off the list still shows what is kept,
-// so it can be forgotten.
+// so it can be forgotten. Others counts what this Downloads keeps for any
+// other agent: one assigned before, or one renamed, removed or replaced. They
+// are not shown, but they are kept, so the person can still forget them.
 type suggestionsView struct {
-	On    bool            `json:"on"`
-	Lead  string          `json:"lead,omitempty"`
-	Saved []suggestionRow `json:"saved"`
+	On     bool            `json:"on"`
+	Lead   string          `json:"lead,omitempty"`
+	Saved  []suggestionRow `json:"saved"`
+	Others int             `json:"others"`
 }
 
 func viewSuggestions(agent assignedAgent, d downloadSuggestions, keep func(savedSuggestion) bool) suggestionsView {
 	v := suggestionsView{On: !d.Off, Lead: agent.name, Saved: []suggestionRow{}}
 	for _, s := range slices.Backward(d.Saved) {
-		if s.heldBy(agent) && (keep == nil || keep(s)) {
+		switch {
+		case !s.heldBy(agent):
+			v.Others++
+		case keep == nil || keep(s):
 			v.Saved = append(v.Saved, s.row())
 		}
 	}
@@ -371,7 +389,7 @@ func viewSuggestions(agent assignedAgent, d downloadSuggestions, keep func(saved
 }
 
 type suggestionsBody struct {
-	// list, match, use, remember, forget or switch.
+	// list, match, use, remember, forget, forget-others or switch.
 	Action string           `json:"action"`
 	Name   string           `json:"name,omitempty"`
 	ID     string           `json:"id,omitempty"`
@@ -387,8 +405,9 @@ func fileName(name string) bool {
 
 // DownloadSuggestions handles POST …/download-suggestions: the saved
 // suggestions of the agent assigned now (list), those for one file (match),
-// one of them to draft with (use), Remember, Forget and the switch. None of
-// it reads a file, calls a model or grants anything.
+// one of them to draft with (use), Remember, Forget, forgetting what is kept
+// for other agents, and the switch. None of it reads a file, calls a model or
+// grants anything.
 func (h *HTTPHandler) DownloadSuggestions(w http.ResponseWriter, r *http.Request) {
 	var req suggestionsBody
 	ref, err := h.suggestionRequest(w, r, &req)
@@ -442,6 +461,11 @@ func (h *HTTPHandler) downloadSuggestions(ctx context.Context, ref DirectoryRefe
 		// One already gone is not an error: the answer says what is kept.
 		return edit(func(d *downloadSuggestions) {
 			d.Saved = slices.DeleteFunc(d.Saved, func(s savedSuggestion) bool { return s.ID == req.ID })
+		})
+	case "forget-others":
+		// Everything kept here for an agent other than the one assigned now.
+		return edit(func(d *downloadSuggestions) {
+			d.Saved = slices.DeleteFunc(d.Saved, func(s savedSuggestion) bool { return !s.heldBy(agent) })
 		})
 	case "switch":
 		if req.On == nil {

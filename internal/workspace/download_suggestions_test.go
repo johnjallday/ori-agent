@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -122,6 +124,11 @@ func refusedFor(t *testing.T, code int, got map[string]any, what string) {
 	}
 }
 
+func fmtJSON(v any) string {
+	data, _ := json.Marshal(v)
+	return string(data)
+}
+
 func (f *suggestionsFixture) moves(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile(f.h.linkedMoves.PersistencePath())
@@ -153,9 +160,22 @@ func TestDownloadSuggestionIsOfferedWithTheSentAnswerOnly(t *testing.T) {
 		t.Fatalf("outcome = %d %v", code, outcome)
 	}
 
-	// A name with no leading words, the type alone, would match too much.
-	if got := f.send(t, "2026-05-01.pdf", "sarah@example.com"); got.Suggestion != nil {
-		t.Fatalf("offered for a name without words: %+v", got.Suggestion)
+	// A name with no leading words, the type alone, would match too much; one
+	// whose words run to its end would keep the whole name.
+	for _, name := range []string{"2026-05-01.pdf", "Hotel-Receipt-May.pdf"} {
+		if got := f.send(t, name, "sarah@example.com"); got.Suggestion != nil {
+			t.Fatalf("offered for %s: %+v", name, got.Suggestion)
+		}
+	}
+	// A second press of the same Send, from this page or another, is told
+	// what became of it and offered nothing.
+	_, confirmed := f.review(t, downloadEmailBody{Item: f.items["Northstar-Invoice-1042.pdf"], To: "sarah@example.com", Subject: "Approval", Message: "Hi"})
+	if code, first := f.call(t, f.h.DownloadEmailSend, confirmed); code != http.StatusOK || first["suggestion"] == nil {
+		t.Fatalf("first press = %d %v", code, first)
+	}
+	if code, again := f.call(t, f.h.DownloadEmailSend, confirmed); code != http.StatusConflict || again["code"] != "email_used" ||
+		again["details"].(map[string]any)["suggestion"] != nil || strings.Contains(fmtJSON(again), "token") {
+		t.Fatalf("second press = %d %v", code, again)
 	}
 	// An agent whose own folder cannot be told: nothing it could keep apart.
 	f.agents["Avery"] = filepath.Join(t.TempDir(), "gone")
@@ -292,7 +312,14 @@ func TestRememberRefusesWhatChangedSinceTheSend(t *testing.T) {
 	t.Run("another agent took the name", func(t *testing.T) {
 		f := newSuggestions(t)
 		offer := f.send(t, "Northstar-Invoice-1042.pdf", "sarah@example.com").Suggestion.Offer
-		f.hire(t, "Avery")
+		// Removed, and a new agent made in its very folder.
+		folder := f.agents["Avery"]
+		if err := os.RemoveAll(folder); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(folder, 0o750); err != nil {
+			t.Fatal(err)
+		}
 		code, got := f.remember(t, offer)
 		refusedFor(t, code, got, "changed")
 	})
@@ -449,6 +476,78 @@ func TestDownloadSuggestionsGoWithTheLink(t *testing.T) {
 	}
 }
 
+func TestRememberPressedAtOnceKeepsOneSuggestion(t *testing.T) {
+	f := newSuggestions(t)
+	offer := f.send(t, "Northstar-Invoice-1042.pdf", "sarah@example.com").Suggestion.Offer
+	ids := make(chan any, 8)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			code, got := f.remember(t, offer)
+			if code != http.StatusOK {
+				t.Errorf("remember = %d %v", code, got)
+				return
+			}
+			ids <- got["saved"].(map[string]any)["id"]
+		})
+	}
+	wg.Wait()
+	close(ids)
+	first := <-ids
+	for id := range ids {
+		if id != first {
+			t.Fatalf("two suggestions: %v and %v", first, id)
+		}
+	}
+	if _, kept := f.list(t); len(kept) != 1 {
+		t.Fatalf("kept %+v", kept)
+	}
+}
+
+func TestDownloadSuggestionsOfOtherAgentsAreCountedAndCanBeForgotten(t *testing.T) {
+	f := newSuggestions(t)
+	f.remember(t, f.send(t, "Northstar-Invoice-1042.pdf", "sarah@example.com").Suggestion.Offer)
+	f.assign(t, "Casey")
+	f.remember(t, f.send(t, "Northstar-Invoice-1042.pdf", "ap@example.com").Suggestion.Offer)
+	// Casey sees her own, and that one more is kept for another agent. Its
+	// address is not shown.
+	code, got := f.suggest(t, suggestionsBody{Action: "list"})
+	if code != http.StatusOK || got["others"] != float64(1) || len(rows(t, got)) != 1 || strings.Contains(fmtJSON(got), "sarah@") {
+		t.Fatalf("Casey's list = %d %v", code, got)
+	}
+	// Forgetting them keeps Casey's own.
+	code, got = f.suggest(t, suggestionsBody{Action: "forget-others"})
+	if code != http.StatusOK || got["others"] != float64(0) || len(rows(t, got)) != 1 {
+		t.Fatalf("forget others = %d %v", code, got)
+	}
+	if record := f.moves(t); strings.Contains(record, "sarah@example.com") || !strings.Contains(record, "ap@example.com") {
+		t.Fatalf("record = %s", record)
+	}
+	// Avery back: nothing of hers is left.
+	f.assign(t, "Avery")
+	if _, kept := f.list(t); len(kept) != 0 {
+		t.Fatalf("Avery kept %+v", kept)
+	}
+}
+
+func TestRememberRefusesBeyondTheBoundAndDropsNothing(t *testing.T) {
+	f := newSuggestions(t)
+	ref := f.ref(t)
+	if _, err := f.h.linkedMoves.editSuggestions(ref, func(d *downloadSuggestions) error {
+		for i := range maxSavedSuggestions {
+			d.Saved = append(d.Saved, savedSuggestion{ID: strconv.Itoa(i), Step: stepEmail, Agent: "Avery", Who: "saved:old", To: "x@example.com", Type: ".txt", Words: []string{"old"}})
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, got := f.remember(t, f.send(t, "Northstar-Invoice-1042.pdf", "sarah@example.com").Suggestion.Offer)
+	refusedFor(t, code, got, "full")
+	if kept, _ := f.h.linkedMoves.suggestions(ref); len(kept.Saved) != maxSavedSuggestions || kept.Saved[0].ID != "0" {
+		t.Fatalf("dropped one: %d", len(kept.Saved))
+	}
+}
+
 func (f *suggestionsFixture) ref(t *testing.T) DirectoryReference {
 	t.Helper()
 	ws, err := f.store.Get(f.id)
@@ -466,12 +565,16 @@ func (f *suggestionsFixture) ref(t *testing.T) DirectoryReference {
 
 func TestSimilarFilesAreTheTypeAndTheLeadingWords(t *testing.T) {
 	for name, want := range map[string][]string{
-		"Northstar-Invoice-1042.pdf": {".pdf", "northstar", "invoice"},
-		"Hotel receipt May.PDF":      {".pdf", "hotel", "receipt", "may"},
-		"2026-05-01.pdf":             nil,
-		"IMG_1234.jpg":               {".jpg", "img"},
-		"Notes":                      nil,
-		"ab-12.pdf":                  nil,
+		"Northstar-Invoice-1042.pdf":    {".pdf", "northstar", "invoice"},
+		"Hotel receipt May 2026.PDF":    {".pdf", "hotel", "receipt", "may"},
+		"IMG_1234.jpg":                  {".jpg", "img"},
+		"Northstar Invoice final 2.pdf": {".pdf", "northstar", "invoice", "final"},
+		// Words that run to the end would keep the whole name.
+		"Hotel-Receipt-May.pdf":     nil,
+		"Offer letter Jane Doe.pdf": nil,
+		"2026-05-01.pdf":            nil,
+		"Notes":                     nil,
+		"ab-12.pdf":                 nil,
 	} {
 		kind, words, ok := similarFiles(name)
 		if got := append([]string{kind}, words...); ok != (want != nil) || ok && !slices.Equal(got, want) {

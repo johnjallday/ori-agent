@@ -18,19 +18,28 @@ func (b *ServerBuilder) downloadLead(workspaceID, name string) *workspace.Downlo
 	if b.workspaceStore != nil {
 		if own, ok, err := b.workspaceStore.GetWorkspaceAgent(workspaceID, name); err == nil && ok && own != nil {
 			lead := portraitOf(own, workspaceID, name, true)
+			lead.Folder = b.agentFolder(name)
 			return &lead
 		}
 	}
 	if saved, resolved, ok := store.ResolveAgent(b.st, name); ok {
 		lead := portraitOf(saved, workspaceID, name, false)
-		// Its folder says which agent of that name it is, for the suggestions
-		// saved for it. An agent with no folder of its own has none.
-		if folders, ok := b.st.(interface{ AgentFolder(string) (string, bool) }); ok {
-			lead.Folder, _ = folders.AgentFolder(resolved)
-		}
+		lead.Folder = b.agentFolder(resolved)
 		return &lead
 	}
 	return nil
+}
+
+// agentFolder is a saved agent's own folder: it says which agent of that name
+// it is, for the suggestions saved for it, whether or not a workspace keeps a
+// copy of it. An agent with no folder of its own has none.
+func (b *ServerBuilder) agentFolder(name string) string {
+	folders, ok := b.st.(interface{ AgentFolder(string) (string, bool) })
+	if !ok {
+		return ""
+	}
+	dir, _ := folders.AgentFolder(name)
+	return dir
 }
 
 // portraitOf is what the shared portrait renderer needs and nothing else. As

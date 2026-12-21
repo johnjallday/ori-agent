@@ -1305,9 +1305,23 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.dm-room .dm-kept-list button {
+.dm-room .dm-kept-list button,
+.dm-room .dm-kept-others button {
   border-color: var(--line);
   background: var(--paper);
+}
+.dm-kept-others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.dm-kept-others p {
+  flex: 1 1 240px;
+  min-width: 0;
+  color: var(--faint);
+  font-size: 14px;
 }
 .dm-partial {
   padding-left: 12px;

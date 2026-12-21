@@ -26,7 +26,8 @@ func TestDownloadLeadNamesASavedAgentsOwnFolder(t *testing.T) {
 	if err := agents.CreateAgent("Scout", nil); err != nil {
 		t.Fatal(err)
 	}
-	b := &ServerBuilder{workspaceStore: workspace.NewInMemoryStore(), st: agents}
+	workspaces := workspace.NewInMemoryStore()
+	b := &ServerBuilder{workspaceStore: workspaces, st: agents}
 	lead := b.downloadLead("any-workspace", "Scout")
 	if lead == nil || lead.WorkspaceCopy || lead.Folder != filepath.Join(root, "Agents", "Scout") {
 		t.Fatalf("saved agent = %+v", lead)
@@ -34,7 +35,20 @@ func TestDownloadLeadNamesASavedAgentsOwnFolder(t *testing.T) {
 	if info, err := os.Stat(lead.Folder); err != nil || !info.IsDir() {
 		t.Fatalf("not its folder: %v", err)
 	}
-	// A workspace's own copy has no folder in the agent store.
+	// A workspace that keeps its own copy of the agent shows the copy, and
+	// the agent is still the saved one, so a copy made later changes nothing.
+	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Post", Agents: []string{"Scout"}})
+	if err := workspaces.Save(ws); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := agents.GetAgent("Scout")
+	if err := workspaces.SaveWorkspaceAgent(ws.ID, "Scout", saved); err != nil {
+		t.Fatal(err)
+	}
+	if copied := b.downloadLead(ws.ID, "Scout"); copied == nil || !copied.WorkspaceCopy || copied.Folder != lead.Folder {
+		t.Fatalf("workspace copy of a saved agent = %+v", copied)
+	}
+	// An agent only a workspace holds has no folder in the agent store.
 	own, id := suggestionLead(t, "", "")
 	if copied := own.downloadLead(id, "Avery"); copied == nil || !copied.WorkspaceCopy || copied.Folder != "" {
 		t.Fatalf("workspace copy = %+v", copied)
