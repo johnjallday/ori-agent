@@ -161,6 +161,7 @@ func (th *TaskHandler) executeTaskWithStructuredSteps(
 		}
 
 		step.Status = workspace.TaskExecutionStepCompleted
+		step.RunID = persistedTask.CurrentRunID
 		step.Result = strings.TrimSpace(result)
 		persistedTask.Progress = &workspace.TaskProgress{
 			Percentage:     calculateStructuredStepProgress(persistedTask, nextIndex, true),

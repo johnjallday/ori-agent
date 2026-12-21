@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Ticket ↔ Note relationships
@@ -95,6 +96,68 @@ func IsNoteNotFound(err error) bool { return errors.Is(err, ErrNoteNotFound) }
 // Ticket unchanged rather than duplicating the reference or erroring, so a
 // double-click or a retried request is safe.
 func (s *TicketService) LinkNote(ctx context.Context, workspaceID, ticketID, noteID string, ifVersion int64) (*Ticket, error) {
+	return s.linkNote(ctx, workspaceID, ticketID, noteID, ifVersion, RunNoteWrite{})
+}
+
+// RunNoteWrite pins the existing note version, not a copy of the content.
+// Each linked note has at most one receipt on this ticket.
+type RunNoteWrite struct {
+	NoteID    string    `json:"note_id"`
+	RunID     string    `json:"run_id"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Removing an output link ends its attribution. Manually linking the same
+// note again later is not evidence of a new save.
+func (t *Task) replaceNoteLinks(ids []string) {
+	t.LinkedNoteIDs = NormalizeLinkedNoteIDs(ids)
+	t.RunNotes = slices.DeleteFunc(t.RunNotes, func(w RunNoteWrite) bool {
+		return !slices.Contains(t.LinkedNoteIDs, w.NoteID)
+	})
+}
+
+// NoteOutputs returns writes of this attempt only. Structured execution
+// creates a separate durable run for each step; only completed steps in the
+// current plan contribute, never failed tries or an older unrelated plan.
+func (t *Task) NoteOutputs() []RunNoteWrite {
+	if t.CurrentRunID == "" || len(t.RunNotes) == 0 {
+		return nil
+	}
+	runs := map[string]bool{t.CurrentRunID: true}
+	for _, step := range t.ExecutionSteps {
+		if step.Status == TaskExecutionStepCompleted && step.RunID != "" {
+			runs[step.RunID] = true
+		}
+	}
+	var out []RunNoteWrite
+	for _, write := range t.RunNotes {
+		if runs[write.RunID] && slices.Contains(t.LinkedNoteIDs, write.NoteID) {
+			out = append(out, write)
+		}
+	}
+	return out
+}
+
+type ticketRunKey struct{ workspaceID, ticketID string }
+
+// WithTicketRun carries the host-created identity to tools. The task payload
+// was serialized before run creation, so its CurrentRunID can be an older run.
+func WithTicketRun(ctx context.Context, workspaceID, ticketID, runID string) context.Context {
+	return context.WithValue(ctx, ticketRunKey{workspaceID, ticketID}, runID)
+}
+
+// LinkRunNote records a successful save, including rewrites of input notes.
+// An unbound tool call must not turn a copied task ID into a manual link.
+func (s *TicketService) LinkRunNote(ctx context.Context, workspaceID, ticketID, noteID string, updatedAt time.Time) error {
+	runID, _ := ctx.Value(ticketRunKey{workspaceID, ticketID}).(string)
+	if runID == "" || updatedAt.IsZero() {
+		return ErrTicketVersionConflict
+	}
+	_, err := s.linkNote(ctx, workspaceID, ticketID, noteID, 0, RunNoteWrite{NoteID: noteID, RunID: runID, UpdatedAt: updatedAt})
+	return err
+}
+
+func (s *TicketService) linkNote(ctx context.Context, workspaceID, ticketID, noteID string, ifVersion int64, write RunNoteWrite) (*Ticket, error) {
 	ref, err := s.resolveNoteForWorkspace(ctx, workspaceID, noteID)
 	if err != nil {
 		return nil, err
@@ -109,15 +172,24 @@ func (s *TicketService) LinkNote(ctx context.Context, workspaceID, ticketID, not
 			if err := checkTicketVersion(task, ifVersion); err != nil {
 				return err
 			}
-			if slices.Contains(task.LinkedNoteIDs, ref.ID) {
-				// Already linked: return the current Ticket unchanged rather
-				// than duplicating the reference or erroring.
-				updated = *task
-				return nil
+			if write.RunID != "" && task.CurrentRunID != write.RunID {
+				return ErrTicketVersionConflict
 			}
-			task.LinkedNoteIDs = NormalizeLinkedNoteIDs(append(task.LinkedNoteIDs, ref.ID))
-			linked = true
-			touchTicket(task)
+			linked = !slices.Contains(task.LinkedNoteIDs, ref.ID)
+			if linked {
+				task.LinkedNoteIDs = NormalizeLinkedNoteIDs(append(task.LinkedNoteIDs, ref.ID))
+			}
+			if write.RunID != "" {
+				i := slices.IndexFunc(task.RunNotes, func(w RunNoteWrite) bool { return w.NoteID == ref.ID })
+				if i < 0 {
+					task.RunNotes = append(task.RunNotes, write)
+				} else {
+					task.RunNotes[i] = write
+				}
+			}
+			if linked || write.RunID != "" {
+				touchTicket(task)
+			}
 			updated = *task
 			return nil
 		})
@@ -168,7 +240,7 @@ func (s *TicketService) UnlinkNote(ctx context.Context, workspaceID, ticketID, n
 				updated = *task
 				return nil
 			}
-			task.LinkedNoteIDs = NormalizeLinkedNoteIDs(remaining)
+			task.replaceNoteLinks(remaining)
 			touchTicket(task)
 			updated = *task
 			return nil

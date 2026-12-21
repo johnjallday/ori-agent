@@ -4,6 +4,7 @@ import { linkedAgents, placesLine } from './linked-agents.js';
 import { interiorHTML, bindInterior } from './workspace-interior.js';
 import { welcomeHTML, bindWelcome } from './workspace-welcome.js';
 import { bindFirstTickets } from './workspace-first-tickets.js';
+import { bindNoteReviews } from './note-reviews.js';
 
 // Presentation and delegation only. Agent, member, work and resource state stay
 // with WorkspaceCommandView and WorkspaceDetailPage's canonical owners.
@@ -309,6 +310,11 @@ export function captureOverview(c) {
     'data-cmd-setup-projects',
     'data-cmd-first-folder',
     'data-interior-action',
+    'data-review-toggle',
+    'data-review-link',
+    'data-review-retry',
+    'data-review-move',
+    'data-review-dismiss',
     'data-welcome-note',
     'data-first-checklist',
     'data-welcome-manager',
@@ -325,6 +331,14 @@ export function captureOverview(c) {
 }
 
 export function bindOverview(c) {
+  bindNoteReviews(c);
+  if (c.overviewFocus?.attribute?.startsWith('data-review-')) {
+    const { attribute, value } = c.overviewFocus;
+    Array.from(c.container.querySelectorAll('[' + attribute + ']'))
+      .find(node => node.getAttribute(attribute) === value)
+      ?.focus?.({ preventScroll: true });
+    c.overviewFocus = null;
+  }
   bindInterior(c);
   if (c.viewMode !== 'details' || c.isPersonalHQ()) return;
   const root = c.container?.querySelector?.('.ws-cmd-overview');

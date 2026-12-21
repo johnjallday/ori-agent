@@ -899,6 +899,10 @@ func (b *ServerBuilder) initializeOrchestration() error {
 	// link operations are refused rather than accepting unvalidated IDs.
 	if b.sessionStore != nil {
 		handler.SetTicketNoteLookup(session.NewTicketNoteLookup(b.sessionStore))
+		if b.sessionHandler != nil && b.workspaceRunService != nil {
+			b.sessionHandler.SetNoteReviewRuns(b.workspaceRunService.TicketRunActive, b.workspaceRunService.TicketRunSucceeded)
+			handler.SetNoteReviewCheck(b.sessionHandler.CanReviewNotes)
+		}
 	}
 
 	// Stop a task whose declared connection/runtime preconditions are unmet

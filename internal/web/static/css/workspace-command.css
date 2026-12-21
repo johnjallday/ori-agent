@@ -3176,6 +3176,64 @@ button.ws-cmd-rpg-class-card:focus-visible {
   }
 }
 
+/* A notebook margin groups outputs by ticket, above every Overview layout. */
+.note-reviews {
+  color: var(--ws-ink);
+  overflow-wrap: anywhere;
+  margin-block: 16px;
+}
+.note-reviews section {
+  border-inline-start: 3px solid var(--ws-faction);
+  padding: 12px clamp(12px, 2vw, 24px);
+  margin-block: 10px;
+  background: var(--ws-panel);
+}
+.note-reviews h3 {
+  font-size: 1.12rem;
+  font-weight: 700;
+  margin: 0;
+}
+.note-reviews article {
+  margin-top: 10px;
+}
+.note-reviews small,
+.note-reviews .note-unavailable {
+  color: var(--ws-ink-dim);
+}
+.note-reviews ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.note-reviews li {
+  padding-block: 6px;
+}
+.note-reviews li + li {
+  border-top: 1px solid var(--ws-line);
+}
+.note-review-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.note-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 6px;
+}
+.note-preview p {
+  margin: 8px 0;
+  max-width: 76ch;
+  line-height: 1.55;
+}
+.note-preview a {
+  color: var(--ws-faction);
+  text-underline-offset: 3px;
+}
+
 /* ---------- layout (garrison + rail scaffold; filled in Phase 2-3) ---------- */
 .ws-cmd-layout {
   display: grid;

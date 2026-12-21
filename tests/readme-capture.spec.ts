@@ -834,6 +834,18 @@ async function installFixtureRoutes(page: Page) {
       await json(route, { files: [] });
       return;
     }
+    // The launch note is reference material, not a ticket run's output.
+    if (
+      request.method() === 'GET' &&
+      pathWithQuery === `/api/workspaces/${README_SCENES.workspace_command.workspace_id}/note-reviews`
+    ) {
+      await json(route, {
+        workspace_id: README_SCENES.workspace_command.workspace_id,
+        tickets: [],
+        running: false
+      });
+      return;
+    }
     if (/^\/api\/workspaces\/[^/]+\/notes$/.test(url.pathname)) {
       const id = url.pathname.split('/')[3];
       await json(route, {
