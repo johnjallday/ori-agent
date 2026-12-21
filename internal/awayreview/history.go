@@ -156,7 +156,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v, err = View{}, ErrChanged
 		}
 	}()
-	v = View{Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review}
+	v = View{Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review, Scan: isScan(live.ID)}
 	if live.ID != "" {
 		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State})
 	}

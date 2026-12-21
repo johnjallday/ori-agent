@@ -1,0 +1,32 @@
+package awayreview
+
+import (
+	"context"
+	"strings"
+)
+
+// Only the service mints run IDs. Namespace them so the same discriminator
+// survives a restart and archiving. KeepRunning is an input policy, not origin.
+const scanPrefix = "scan-"
+
+func isScan(id string) bool { return strings.HasPrefix(id, scanPrefix) }
+
+// Never use the Away configuration or records projection for a scan. In
+// particular, don't consult the analyzer or prefill an earlier content grant.
+func (s *Service) scanOptions(ctx context.Context, owner string, run session) (View, error) {
+	v := View{Revision: s.revision, Review: run.ID, Scan: isScan(run.ID), State: run.State, Reason: run.Reason}
+	if run.ID != "" && run.State != "complete" {
+		if v.Scan {
+			folders, err := snapshot(ctx, s.db, owner, run)
+			if err != nil {
+				return View{}, err
+			}
+			v.Folders = folders
+		}
+		return v, nil
+	}
+	for _, key := range keys {
+		v.Folders = append(v.Folders, s.offer(ctx, owner, key))
+	}
+	return v, nil
+}

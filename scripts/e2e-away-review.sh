@@ -2,12 +2,13 @@
 # Real demo, APFS, owner, parser, ticket events, timer and restart. Simulate
 # Mac sensors and hold one synthetic read open until cancellation. Pass
 # --files for file understanding, --managers for preferences and recorded AI,
-# --history for the report, --connections for sharing, or --references for the explorer.
+# --history for the report, --connections for sharing, --references for the explorer,
+# or --scan for the Files and Reference Explorer scan journey.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
 mode="${2:-}"
-[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references ]] || exit 2
+[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -47,7 +48,7 @@ replace = {
     str(reader): str(barrier),
     str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go.fixture')
 }
-if sys.argv[2] in ('--managers', '--history', '--connections', '--references'):
+if sys.argv[2] in ('--managers', '--history', '--connections', '--references', '--scan'):
     replace[str(root / 'internal/server/away_analyzer.go')] = str(root / 'internal/server/testdata/away_analyzer.go.fixture')
 (run / 'overlay.json').write_text(json.dumps({'Replace': replace}))
 PY
@@ -92,9 +93,12 @@ phase() {
   if [[ $mode == --history ]]; then spec=tests/while-you-were-away.spec.ts; fi
   if [[ $mode == --connections ]]; then spec=tests/connected-discoveries.spec.ts; fi
   if [[ $mode == --references ]]; then spec=tests/discovered-references.spec.ts; fi
+  if [[ $mode == --scan ]]; then spec=tests/file-scanner.spec.ts; fi
   ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
-if [[ $mode == --managers ]]; then
+if [[ $mode == --scan ]]; then
+  phase scan
+elif [[ $mode == --managers ]]; then
   phase learn
   phase interrupt-ai
 elif [[ $mode == --history || $mode == --connections || $mode == --references ]]; then

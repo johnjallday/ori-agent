@@ -41,7 +41,7 @@ func TestAwayReviewLocalOwnerAndStrictChoices(t *testing.T) {
 	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), "documents") {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	for _, body := range []string{view + view, `{"action":"activate","path":"/"}`, `{"action":"view","owner":"local"}`} {
+	for _, body := range []string{view + view, `{"action":"activate","path":"/"}`, `{"action":"scan","selected":[{"key":"documents","path":"/"}]}`, `{"action":"view","owner":"local"}`} {
 		if w := post(endpoint, local, same, body); w.Code != http.StatusBadRequest {
 			t.Fatal(w.Code, body)
 		}

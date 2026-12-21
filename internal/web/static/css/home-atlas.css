@@ -309,6 +309,48 @@ dialog.away-explorer {
   border-radius: 1rem;
   overflow-wrap: anywhere;
 }
+dialog.file-scanner {
+  width: min(39rem, 94vw);
+  height: auto;
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+.file-scanner header {
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 0.75rem;
+}
+.file-scanner .scan-folder {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.25rem 1rem;
+  padding-block: 0.9rem;
+  border-top: 1px solid var(--hairline);
+}
+.scan-folder label {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0;
+  min-height: 2.2rem;
+  cursor: pointer;
+}
+.scan-folder label:first-child {
+  font-weight: 600;
+}
+.scan-folder input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--atlas-accent);
+}
+.scan-folder label:has(:disabled) {
+  color: var(--hc-ink-dim);
+  cursor: default;
+}
+.file-scanner .scan-folder:last-of-type {
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 1rem;
+}
 .away-explorer::backdrop {
   background: #10211ebd;
 }
