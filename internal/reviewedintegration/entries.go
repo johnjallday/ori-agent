@@ -61,10 +61,10 @@ var setupPreviews = map[string]setupPreview{
 // tag. See docs/architecture/independent-program-homes.md for release evidence.
 var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 	{
-		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.16.1",
+		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.17.0",
 		DisplayName:      "Music Project Management",
 		SourceRepository: "https://github.com/johnjallday/music-project-management",
-		FallbackCommit:   "0f598a2008c479bfe4b3ff92a51b8212121a8854", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "a705b198e60a038d356b271f4a9650813152fe58", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/music-project-management",
 		ProgramID: "music-producer-assistant", HomeSchemaVersion: 1,
 		RequiredHostFeatures: []string{
@@ -94,8 +94,10 @@ var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 		ExpectedProtocol: 1,
 		ReleaseReady:     true,
 		EarlierFloors: []HomeProviderFloor{
+			// 0.16.1 replaces 0.16.0 here: the same Base declaration and
+			// features (it added only the package icon), at the newer commit.
 			{
-				Version: "0.16.0", FallbackCommit: "69f5dcf25015a4dd30f57062b5aaba6e89d9ded3",
+				Version: "0.16.1", FallbackCommit: "0f598a2008c479bfe4b3ff92a51b8212121a8854",
 				RequiredHostFeatures: []string{
 					"independent_program_homes_v1",
 					"home_profile_v1",

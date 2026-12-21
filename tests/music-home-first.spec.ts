@@ -185,7 +185,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
       .allTextContents();
     expect(versions).toHaveLength(2);
     if (
-      ['0.16.0', '0.16.1'].includes(versions[0]) &&
+      ['0.16.0', '0.16.1', '0.17.0'].includes(versions[0]) &&
       ['0.14.0', '0.14.1', '0.14.2'].includes(versions[1])
     ) {
       for (const row of await reviews.all()) {
@@ -200,7 +200,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
     for (const [index, review] of (await reviews.all()).entries()) {
       const icon = review.locator('summary > .plugin-identity-icon');
       await expect(icon).toHaveAttribute('aria-hidden', 'true');
-      if (versions[index] === ['0.16.1', '0.14.2'][index]) {
+      if ([['0.16.1', '0.17.0'], ['0.14.2']][index].includes(versions[index])) {
         await expect(icon.locator('img')).toHaveAttribute('alt', '');
         await expect(icon.locator('img')).toHaveJSProperty('naturalWidth', 64);
       } else if (['0.16.0', '0.14.0', '0.14.1'].includes(versions[index])) {
@@ -304,7 +304,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
     expect(studio.profile).toBeNull();
     expect(studio.templates.consented ?? false).toBe(false);
     expect(studio.studio_questions.main_daw).toBeTruthy();
-    if (['0.16.0', '0.16.1'].includes(reviewedMusic.version)) {
+    if (['0.16.0', '0.16.1', '0.17.0'].includes(reviewedMusic.version)) {
       expect(studio.studio_questions).toEqual(music016StudioQuestions);
     }
     console.log('Installed Music', installedMusic.version, installedMusic.source);

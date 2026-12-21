@@ -7687,7 +7687,7 @@ test('the last step counts new installs and shows the one Ori requirement for bo
 });
 
 test('the compact rows use each reviewed package for its own icon, independent of access warnings', () => {
-  const releases = { music: '0.16.1', tools: '0.14.2' };
+  const releases = { music: '0.17.0', tools: '0.14.2' };
   const { copy, rows } = pluginReview(releases);
   const artwork = row => row.querySelector('summary').querySelector('.plugin-identity-icon');
   assert.deepEqual(
@@ -7709,7 +7709,7 @@ test('a tools-only retry still accounts for the enabled Music release', () => {
   assert.equal(rows.length, 1);
   assert.match(text(copy, '.base-guide-plugin'), /0\.16\.0 · Already enabled/);
   assert.equal(text(copy, '.music-setup-compatible'), 'Requires Ori Agent 0.0.145 or later');
-  const unknown = pluginReview({ music: '0.17.0', musicStep: 'none' });
+  const unknown = pluginReview({ music: '0.18.0', musicStep: 'none' });
   assert.equal(unknown.copy.querySelector('.music-setup-compatible'), null);
 });
 
