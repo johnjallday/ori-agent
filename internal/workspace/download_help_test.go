@@ -47,7 +47,7 @@ func (f *helpFixture) restart(t *testing.T) {
 	f.h.linkedMoves = NewLinkedMoveStore(filepath.Dir(f.h.linkedMoves.path))
 	s := newDownloadHelpService(f.h)
 	s.chosen = f.h.downloadHelp.chosen
-	s.settle, s.delay, s.every = testSettle, 10*time.Millisecond, time.Hour
+	s.settle, s.gather, s.delay, s.every = testSettle, testSettle, 10*time.Millisecond, time.Hour
 	s.list = func(path string) (downloadsListing, error) {
 		f.lists.Add(1)
 		return listDownloads(path)
@@ -386,7 +386,7 @@ func TestDownloadHelpIsLocalAndObeysReset(t *testing.T) {
 			}
 		}
 	}
-	if out, _ := f.call(t, f.h.ChooseDownloadHelp, map[string]string{"mode": "browser"}); out.Code != http.StatusBadRequest {
+	if out, _ := f.call(t, f.h.ChooseDownloadHelp, map[string]string{"mode": "always"}); out.Code != http.StatusBadRequest {
 		t.Fatalf("an unknown mode: %d", out.Code)
 	}
 	f.leave(t, notice)

@@ -1,6 +1,7 @@
 // Chrome in "When to help": pairing Downloads for Ori, whether it is connected
 // and the name of the last download it reported. Only a name, never a path.
-// Nothing here reads, moves or announces a file, or changes when Ori helps.
+// Nothing here reads, moves or announces a file, or changes when Ori helps:
+// only "When the browser finishes", chosen above, lets a report bring up help.
 const BASE = '/api/downloads/browser';
 
 /** The code as Downloads for Ori's options take it: this Ori's port and the code. */
@@ -58,7 +59,9 @@ export function browserWords(status, code = '') {
         : 'Chrome hasn’t reported a download since Ori started.',
       detail: [
         failure && `${failure} Chrome stays connected with its earlier pairing.`,
-        'Ori shows the last name only. It doesn’t read, move or alert you about these files.'
+        status.wants
+          ? 'Ori offers help with each download Chrome finishes. It doesn’t read, move or send a file unless you ask.'
+          : 'Ori turns Chrome’s reports away unless “When the browser finishes” is chosen. Then it offers help with each download Chrome finishes, with no folder monitoring.'
       ]
         .filter(Boolean)
         .join(' '),
@@ -103,9 +106,10 @@ const LABELS = {
 
 /**
  * The Chrome section of When to help. It asks again while it is shown, more
- * often while a code waits, and stops once `current()` is false.
+ * often while a code waits, and stops once `current()` is false. `onChange`
+ * hears when Chrome connects, disconnects or becomes reachable or not.
  */
-export function chromeSection({ node, button, current }, request = browserRequest) {
+export function chromeSection({ node, button, current, onChange }, request = browserRequest) {
   const box = node('section', '', 'dm-chrome');
   box.setAttribute('aria-labelledby', 'dm-chrome-title');
   const title = node('h3', 'Chrome');
@@ -181,7 +185,9 @@ export function chromeSection({ node, button, current }, request = browserReques
     if (path === '/pair') [code, codeId] = [next.code || '', next.code_id || ''];
     else if (path || !next.pairing || next.code_id !== codeId) code = '';
     if (!path && !same(next, answer)) said = '';
+    const was = answer;
     answer = next;
+    if (onChange && standing(next) !== standing(was)) onChange(next);
     return true;
   }
 
@@ -227,6 +233,10 @@ export function chromeSection({ node, button, current }, request = browserReques
   void refresh();
   return box;
 }
+
+// What the choice above depends on: whether Chrome can be heard, and is.
+const standing = status =>
+  JSON.stringify([!!status?.connected, !!status?.reachable, !!status?.wants]);
 
 // Two answers that differ only in the seconds a code has left say the same.
 // The code itself is only ever in the answer to the request that made it.

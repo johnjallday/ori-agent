@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"crypto/hmac"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +23,10 @@ type chromeStatus struct {
 	// Reachable: the Downloads Chrome is paired with is linked, allowed and the
 	// same folder now. Without it Ori answers every report no, and says so.
 	Reachable bool `json:"reachable,omitempty"`
+	// Wants: Ori asks Chrome for the downloads it finishes now, because "When
+	// the browser finishes" is chosen and listens for this pairing. In every
+	// other mode Ori turns reports away and the last one stays as it was.
+	Wants bool `json:"wants,omitempty"`
 	// Pairing: a code is waiting for Chrome, or Chrome is using it.
 	Pairing   bool `json:"pairing,omitempty"`
 	ExpiresIn int  `json:"expires_in,omitempty"` // seconds the code has left
@@ -53,7 +58,9 @@ func (s *downloadHelpService) chromeStatus() (chromeStatus, error) {
 	out.Available = len(s.links) > 0
 	out.Connected = pairing != nil
 	if pairing != nil {
-		_, out.Reachable = s.pairedLink(pairing.RootID)
+		out.Reachable = s.pairedReachable(pairing.RootID)
+		t := s.trigger
+		out.Wants = out.Reachable && t != nil && t.mode == HelpOnBrowser && hmac.Equal([]byte(t.chrome), []byte(pairing.Key))
 	}
 	if i := s.chrome.invite; i.code != "" {
 		out.Pairing = true
@@ -78,7 +85,7 @@ func (s *downloadHelpService) pairChrome() (string, error) {
 		return "", errNoDownloads
 	}
 	rootID := downloadsRootID(s.links[0].ref.Path)
-	if _, ok := s.pairedLink(rootID); !ok {
+	if !s.pairedReachable(rootID) {
 		return "", errChromeUnreachable
 	}
 	code := chromeSecret()

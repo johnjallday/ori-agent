@@ -24,10 +24,13 @@ import (
 // both sides prove they hold the pairing key. Chrome sends a file's location
 // only after Ori's authenticated yes in that same exchange.
 //
-// A report changes nothing but the name Ori shows as the last one: it grants
-// no read, starts no model, opens or moves no file and never touches when Ori
-// helps with new downloads or what brings up a notice. Nothing is queued: a
-// report Ori refuses, or never hears, is gone.
+// Ori says yes only while the person chose "When the browser finishes" and its
+// trigger listens for this very pairing and Downloads (download_help.go); in
+// every other mode it says no before Chrome names a file, and the last report
+// stays as it was. An accepted report can bring up the usual notice and
+// nothing more: it grants no read, starts no model, opens, moves or sends no
+// file and makes no ticket. Nothing is queued: a report Ori refuses, or never
+// hears, is gone.
 
 const (
 	// DownloadsChromePath is the extension's one socket.
@@ -155,20 +158,45 @@ func (s *downloadHelpService) expireChromeCode() {
 	}
 }
 
-// pairedLink is the live link to the Downloads Chrome is paired with, as Ori
-// knows its links now: still linked, still allowed and still that very folder.
-// It reads no workspace again, so a report can never start or end a trigger.
-// Callers hold mu.
-func (s *downloadHelpService) pairedLink(rootID string) (DirectoryReference, bool) {
+// pairedReachable says the Downloads Chrome is paired with has a live link, as
+// Ori knows its links now: still linked, still allowed and still that very
+// folder. It reads no workspace again. Callers hold mu.
+func (s *downloadHelpService) pairedReachable(rootID string) bool {
 	if !s.running || rootID == "" {
-		return DirectoryReference{}, false
+		return false
 	}
 	for _, link := range s.links {
 		if s.h.liveDownloadLink(link.ref.WorkspaceID, link.ref) && downloadsRootID(link.ref.Path) == rootID {
-			return link.ref, true
+			return true
 		}
 	}
-	return DirectoryReference{}, false
+	return false
+}
+
+// Why Chrome cannot bring up help now, as the Mailroom names it.
+const (
+	browserReady        = "ready"
+	browserDisconnected = "disconnected" // Chrome is not paired
+	browserUnreachable  = "unreachable"  // paired with a Downloads Ori cannot reach now
+)
+
+// browserPairing is the pairing browser help listens for: Chrome paired with
+// the Downloads whose identity is rootID, while that folder is still linked,
+// allowed and the same one. Otherwise it says why not. Callers hold mu.
+func (s *downloadHelpService) browserPairing(rootID string) (*chromePairing, string) {
+	pairing, err := s.h.linkedMoves.chromePairing()
+	switch {
+	case err != nil:
+		return nil, browserUnreachable
+	case pairing == nil:
+		return nil, browserDisconnected
+	case rootID == "" || pairing.RootID != rootID:
+		return nil, browserUnreachable
+	}
+	if !s.pairedReachable(rootID) {
+		return nil, browserUnreachable
+	}
+	return pairing, browserReady
 }
 
 // downloadsRootID is a folder's physical identity, as openLinkedRoot finds it.
@@ -248,13 +276,15 @@ func (s *downloadHelpService) commitChromePairing(g chromeGrant, key string) boo
 	if g.valid.Err() != nil || i.code == "" || i.code != g.key || !i.claimed || !s.now().Before(i.until) {
 		return false
 	}
-	if _, ok := s.pairedLink(i.rootID); !ok {
+	if !s.pairedReachable(i.rootID) {
 		return false
 	}
 	if s.h.linkedMoves.setChromePairing(&chromePairing{Key: key, RootID: i.rootID, PairedAt: s.now().UTC()}) != nil {
 		return false
 	}
 	s.chrome.invite, s.chrome.failure, s.chrome.last = chromeInvite{}, "", nil
+	// Browser help listens for this pairing from now on, never the one before.
+	s.refresh()
 	return true
 }
 
@@ -270,23 +300,53 @@ func (s *downloadHelpService) currentChromeKey(g chromeGrant) (*chromePairing, b
 	return pairing, true
 }
 
-// wantsChromeReport is Ori's answer to Chrome: yes only while this exact
-// pairing stands and its Downloads is linked, allowed and the same folder.
-func (s *downloadHelpService) wantsChromeReport(g chromeGrant) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// browserHeard is the browser trigger one exchange was told yes for. When that
+// trigger ends, so does the exchange.
+type browserHeard struct {
+	id   string
+	live context.Context
+}
+
+// listening is the live browser trigger, while it listens for this exchange's
+// own pairing. It checks the choice, the pairing, the links and the folder
+// first, and any change among them ends the trigger. Callers hold mu.
+func (s *downloadHelpService) listening(g chromeGrant) (*downloadTrigger, *chromePairing) {
 	pairing, ok := s.currentChromeKey(g)
 	if !ok {
-		return false
+		return nil, nil
 	}
-	_, ok = s.pairedLink(pairing.RootID)
-	return ok
+	s.verify()
+	t := s.trigger
+	if s.mode != HelpOnBrowser || t == nil || t.mode != HelpOnBrowser || !hmac.Equal([]byte(t.chrome), []byte(pairing.Key)) || pairing.RootID != t.rootID {
+		return nil, nil
+	}
+	return t, pairing
+}
+
+// wantsChromeReport is Ori's answer to Chrome: yes only in browser mode, while
+// its trigger listens for this exact pairing, and Downloads is linked, allowed
+// and the same folder. Any other mode answers no before Chrome names a file.
+func (s *downloadHelpService) wantsChromeReport(g chromeGrant) (browserHeard, bool) {
+	release, err := s.h.admissionGate.EnterReadRequest()
+	if err != nil {
+		return browserHeard{}, false
+	}
+	defer release()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, _ := s.listening(g)
+	if t == nil {
+		return browserHeard{}, false
+	}
+	return browserHeard{id: t.id, live: t.heard}, true
 }
 
 // acceptChromeReport checks everything again, at the moment of accepting: the
-// pairing, the link's access, the folder's identity and the file itself, read
-// by name through one handle to that folder without following a link.
-func (s *downloadHelpService) acceptChromeReport(g chromeGrant, location string) bool {
+// choice and the trigger that said yes, the pairing, the link's access, the
+// folder's identity and the file itself, read by name through one handle to
+// that folder without following a link. An accepted file waits a moment for
+// others that finish with it, then joins the notice if it is new.
+func (s *downloadHelpService) acceptChromeReport(g chromeGrant, heard browserHeard, location string) bool {
 	release, err := s.h.admissionGate.EnterReadRequest()
 	if err != nil {
 		return false
@@ -294,19 +354,15 @@ func (s *downloadHelpService) acceptChromeReport(g chromeGrant, location string)
 	defer release()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	pairing, ok := s.currentChromeKey(g)
+	t, pairing := s.listening(g)
+	if t == nil || t.id != heard.id {
+		return false
+	}
+	name, ok := reportedName(t.path, location)
 	if !ok {
 		return false
 	}
-	ref, ok := s.pairedLink(pairing.RootID)
-	if !ok {
-		return false
-	}
-	name, ok := reportedName(ref.Path, location)
-	if !ok {
-		return false
-	}
-	root, id, err := openLinkedRoot(ref.Path)
+	root, id, err := openLinkedRoot(t.path)
 	if err != nil {
 		return false
 	}
@@ -319,7 +375,21 @@ func (s *downloadHelpService) acceptChromeReport(g chromeGrant, location string)
 		return false
 	}
 	s.chrome.last = &chromeReport{name: file.Name, at: s.now()}
+	s.reported(t, file)
 	return true
+}
+
+// reported takes in one file Chrome finished. A file announced, left in
+// Downloads or already waiting is never taken twice; one already decided in
+// the Inbox, or that the Inbox would not ask about, is dropped when its turn
+// comes. Callers hold mu.
+func (s *downloadHelpService) reported(t *downloadTrigger, file DirectoryEntry) {
+	id := file.downloadID
+	if _, waiting := t.tracker.pending[id]; waiting || t.tracker.known[id] || s.left[id] {
+		return
+	}
+	t.tracker.pending[id] = arrivedFile{DirectoryEntry: file, since: s.now()}
+	s.decide(t)
 }
 
 // reportedName is the name of a file directly inside folder, and only when
@@ -360,6 +430,10 @@ func (s *downloadHelpService) forgetChrome() error {
 	}
 	s.chrome.invite, s.chrome.failure, s.chrome.last = chromeInvite{}, "", nil
 	s.endChromeEpoch()
+	if s.running {
+		// Browser help pauses at once, with its notice and what was waiting.
+		s.refresh()
+	}
 	return nil
 }
 
@@ -432,10 +506,14 @@ func (s *downloadHelpService) exchange(c *websocket.Conn, mode string) {
 			_ = c.WriteMessage(websocket.TextMessage, []byte(chromeMAC(g.key, "paired:"+transcript)))
 		}
 	case chromeReportProtocol:
-		if !s.wantsChromeReport(g) {
+		heard, wanted := s.wantsChromeReport(g)
+		if !wanted {
 			_ = say("skip")
 			return
 		}
+		// A change of mode, pairing or folder closes this socket too.
+		unheard := context.AfterFunc(heard.live, func() { _ = c.Close() })
+		defer unheard()
 		if !say("want") {
 			return
 		}
@@ -446,7 +524,7 @@ func (s *downloadHelpService) exchange(c *websocket.Conn, mode string) {
 		}
 		location := string(data[65:])
 		if hmac.Equal(data[:64], []byte(chromeMAC(g.key, "location:"+transcript+":"+location))) {
-			s.acceptChromeReport(g, location)
+			s.acceptChromeReport(g, heard, location)
 		}
 	case chromeRevokeProtocol:
 		// Revoking ends the epoch, which would close this socket before Ori

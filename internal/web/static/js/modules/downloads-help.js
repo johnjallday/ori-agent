@@ -4,8 +4,19 @@
 const BASE = '/api/downloads/help';
 
 export const ARRIVAL = 'arrival';
+// Only what a paired Chrome reports it finished. Nothing watches or lists.
+export const BROWSER = 'browser';
 export const RETURN = 'return';
 export const MANUAL = 'manual';
+
+/**
+ * Why help when the browser finishes waits, or '' when it does not: Chrome is
+ * not paired ("disconnected"), or paired with a Downloads Ori can't reach now.
+ */
+export function browserPaused(status) {
+  if (status?.mode !== BROWSER || !status.available || status.browser === 'ready') return '';
+  return status.browser === 'disconnected' ? 'disconnected' : 'unreachable';
+}
 
 const AWAY_KEY = 'ori.downloads.away';
 // Moving between two Ori tabs, or to another page of Ori, is not a return.
@@ -18,6 +29,7 @@ export function askAgainIn(status, sinceReturn = Infinity) {
   if (status?.starting) return 2000;
   if (!status?.available) return 60000;
   if (status.mode === ARRIVAL || status.notice || sinceReturn < SETTLING) return 5000;
+  if (status.mode === BROWSER && status.browser === 'ready') return 5000;
   return 30000;
 }
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 )
 
@@ -19,10 +20,14 @@ type downloadHelpStatus struct {
 	// link can be used now. Mode is still named then, when one was chosen.
 	Available bool `json:"available"`
 	// Starting: Ori has only just started and cannot say yet.
-	Starting bool                 `json:"starting,omitempty"`
-	Mode     string               `json:"mode,omitempty"`
-	Links    []downloadHelpOnLink `json:"links,omitempty"` // the one that speaks first
-	Notice   *downloadNotice      `json:"notice,omitempty"`
+	Starting bool   `json:"starting,omitempty"`
+	Mode     string `json:"mode,omitempty"`
+	// Browser says whether Chrome can bring up help with this Downloads now:
+	// "ready", or why not, "disconnected" or "unreachable". "When the browser
+	// finishes" is offered only when ready, and is paused while it is not.
+	Browser string               `json:"browser,omitempty"`
+	Links   []downloadHelpOnLink `json:"links,omitempty"` // the one that speaks first
+	Notice  *downloadNotice      `json:"notice,omitempty"`
 }
 
 type downloadHelpOnLink struct {
@@ -56,6 +61,7 @@ func (s *downloadHelpService) status() downloadHelpStatus {
 		return downloadHelpStatus{Mode: s.mode}
 	}
 	out := downloadHelpStatus{Available: true, Mode: s.mode}
+	_, out.Browser = s.browserPairing(directoryid.At(s.links[0].ref.Path))
 	for _, link := range s.links {
 		on := downloadHelpOnLink{WorkspaceID: link.ref.WorkspaceID, DirectoryID: link.ref.ID, Anchored: link.anchored, QuickSetup: link.quick}
 		// The same record Ask agent addresses, read again for each answer.
@@ -112,6 +118,8 @@ func (h *HTTPHandler) helpRequest(w http.ResponseWriter, r *http.Request, body a
 		orihttp.BadRequest(w, "Choose when Ori should help.")
 	case errors.Is(err, errNoDownloads):
 		orihttp.Conflict(w, "Link Downloads to a workspace first.")
+	case errors.Is(err, errBrowserUnready):
+		orihttp.Conflict(w, "Connect Chrome to Downloads first, then choose this.")
 	case err != nil:
 		orihttp.ServiceUnavailable(w, "Couldn’t save that. Try again.")
 	default:
