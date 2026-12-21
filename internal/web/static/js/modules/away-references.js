@@ -2,6 +2,7 @@ import { button, node, onAwayChange, openAwayFiles, post } from './away-file.js'
 import { roomLink } from './away-report.js';
 import { rooms } from './away-links.js';
 import { showConnections } from './away-discoveries.js';
+import { openScanner } from './file-scanner.js';
 
 const names = { documents: 'Documents', downloads: 'Downloads', desktop: 'Desktop' };
 const workspace = (key, name) => `${name || names[key]} · ${rooms[key]}`;
@@ -67,6 +68,10 @@ function openReferences(review, host, refresh) {
   });
   head.append(
     title,
+    button('Scan files', () => {
+      dialog.close();
+      openScanner();
+    }),
     reload,
     button('Close', () => dialog.close())
   );
@@ -119,12 +124,14 @@ function openReferences(review, host, refresh) {
   window.addEventListener('focus', invalidate);
   document.addEventListener('visibilitychange', invalidate);
   host.addEventListener('away-state-changed', invalidate);
+  document.addEventListener('file-scan-changed', invalidate);
   dialog.onclose = async () => {
     clearTimeout(delay);
     unsubscribe();
     window.removeEventListener('focus', invalidate);
     document.removeEventListener('visibilitychange', invalidate);
     host.removeEventListener('away-state-changed', invalidate);
+    document.removeEventListener('file-scan-changed', invalidate);
     dialog.remove();
     // The report may have been replaced while the dialog was open. Wait
     // for the new opener, without stealing focus if the owner has moved on.

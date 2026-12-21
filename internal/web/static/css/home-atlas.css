@@ -354,8 +354,24 @@ dialog.file-scanner {
 .away-explorer::backdrop {
   background: #10211ebd;
 }
+.file-scanner .away-coverage > div {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.8rem;
+  border-top: 1px solid var(--hairline);
+  font-variant-numeric: tabular-nums;
+}
+.file-scanner .away-coverage p {
+  margin: 0;
+}
+.file-scanner progress {
+  width: 100%;
+  height: 0.6rem;
+  accent-color: var(--atlas-accent);
+}
 .away-explorer header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
 }

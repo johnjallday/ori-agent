@@ -1,7 +1,9 @@
 package awayreview
 
 import (
+	"context"
 	"errors"
+	"sync"
 	"testing"
 )
 
@@ -64,6 +66,84 @@ func TestScanRequiresCurrentPrivateSelection(t *testing.T) {
 	status := scanDo(t, s, Request{Action: "summary"})
 	if !status.Scan || !status.KeepRunning || len(status.Folders) != 0 {
 		t.Fatal(status)
+	}
+}
+
+func TestScanControlsAreExclusiveAndBoundToTheRun(t *testing.T) {
+	s, scope := fixture(t)
+	options := scanDo(t, s, Request{Action: "scan-options"})
+	sel := options.Folders[0].Selection
+	sel.Contents = true
+	start := Request{Action: "scan", Revision: options.Revision, Selected: []Selection{sel}}
+	var wg sync.WaitGroup
+	results := make(chan error, 2)
+	for range 2 {
+		wg.Go(func() { _, err := s.Do(t.Context(), "me", start); results <- err })
+	}
+	wg.Wait()
+	if a, b := <-results, <-results; (a == nil) == (b == nil) || !errors.Is(errors.Join(a, b), ErrChanged) {
+		t.Fatal(a, b)
+	}
+	v := scanDo(t, s, Request{Action: "scan-options"})
+	rejectScan(t, s, Request{Action: "scan-stop", Review: "other", Revision: v.Revision})
+	rejectScan(t, s, Request{Action: "pause", Revision: v.Revision})
+	paused := scanDo(t, s, Request{Action: "scan-pause", Review: v.Review, Revision: v.Revision})
+	if paused.State != "paused" || paused.Folders[0].Selection != sel {
+		t.Fatal(paused)
+	}
+	for _, action := range []string{"scan", "activate"} {
+		rejectScan(t, s, Request{Action: action, Revision: paused.Revision, Selected: start.Selected})
+	}
+	rejectScan(t, s, Request{Action: "dismiss", Revision: paused.Revision})
+	rejectScan(t, s, Request{Action: "resume", Revision: paused.Revision})
+	rejectScan(t, s, Request{Action: "scan-resume", Review: v.Review, Revision: v.Revision})
+	rejectScan(t, s, Request{Action: "scan-resume", Review: v.Review, Revision: paused.Revision, Selected: start.Selected})
+	s.Close()
+	next := New(s.db, s.resolve, s.host)
+	defer next.Close()
+	next.resources = func(context.Context, bool) sample { return sample{block: memoryPressure} }
+	next.idle = s.idle
+	paused = scanDo(t, next, Request{Action: "scan-options"})
+	scope.Instance = "changed"
+	resumed := scanDo(t, next, Request{Action: "scan-resume", Revision: paused.Revision, Review: v.Review})
+	if !resumed.Scan || resumed.Review != v.Review || resumed.Folders[0].Problem != revoked || !scanDo(t, next, Request{Action: "summary"}).KeepRunning {
+		t.Fatal(resumed)
+	}
+	stopped := scanDo(t, next, Request{Action: "scan-stop", Revision: resumed.Revision, Review: v.Review})
+	rejectScan(t, next, Request{Action: "scan-resume", Revision: stopped.Revision, Review: v.Review})
+	var outcome string
+	if err := s.db.QueryRow(`SELECT outcome FROM away_history WHERE run=?`, v.Review).Scan(&outcome); err != nil || outcome != "interrupted" || next.worker != nil {
+		t.Fatal(outcome, err)
+	}
+}
+
+func TestScanDoesNotTakeOverPausedAwayEvenWithInputAllowed(t *testing.T) {
+	s, _ := fixture(t)
+	v := scanDo(t, s, Request{Action: "scan-options"})
+	choices := []Selection{v.Folders[0].Selection}
+	away := scanDo(t, s, Request{Action: "activate", Revision: v.Revision, Selected: choices, KeepRunning: true})
+	paused := scanDo(t, s, Request{Action: "pause", Revision: away.Revision})
+	blocked := scanDo(t, s, Request{Action: "scan-options"})
+	if blocked.Scan || blocked.State != "paused" || len(blocked.Folders) != 0 {
+		t.Fatal(blocked)
+	}
+	rejectScan(t, s, Request{Action: "scan", Revision: paused.Revision, Selected: choices})
+	rejectScan(t, s, Request{Action: "scan-stop", Revision: paused.Revision, Review: blocked.Review})
+	if status := scanDo(t, s, Request{Action: "summary"}); status.State != "paused" || !status.KeepRunning || status.Scan {
+		t.Fatal(status)
+	}
+}
+
+func TestScanStopAfterCompletionKeepsSingleCompletedVisit(t *testing.T) {
+	s, _ := fixture(t)
+	run := session{ID: scanPrefix + "done", State: "complete"}
+	if err := s.save(t.Context(), "me", run); err != nil {
+		t.Fatal(err)
+	}
+	scanDo(t, s, Request{Action: "scan-stop", Review: run.ID, Revision: s.revision})
+	var count int
+	if err := s.db.QueryRow(`SELECT count(*) FROM away_history WHERE outcome='complete' AND run=?`, run.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
 	}
 }
 

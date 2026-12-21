@@ -35,6 +35,7 @@ export async function post(body) {
   if (!res.ok) throw new Error(String(res.status));
   if (
     body.file?.edit ||
+    ['scan', 'scan-pause', 'scan-resume', 'scan-stop'].includes(body.action) ||
     [
       'share',
       'withdraw',

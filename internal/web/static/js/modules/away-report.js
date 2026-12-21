@@ -54,7 +54,7 @@ export function reportLead(view) {
   return lead;
 }
 
-export function coverage(folders) {
+export function coverage(folders, scan = false) {
   const box = node('section');
   box.className = 'away-coverage';
   box.setAttribute('aria-label', 'Coverage');
@@ -62,8 +62,16 @@ export function coverage(folders) {
     if (f.earlier) continue;
     const line = node('div');
     const p = f.progress;
-    line.append(node('strong', names[f.key]));
+    const depth = f.contents ? 'Local reading' : 'Metadata only';
+    line.append(node('strong', scan ? `${names[f.key]} · ${depth}` : names[f.key]));
     if (p) {
+      if (scan && p.total) {
+        const bar = node('progress');
+        bar.setAttribute('aria-label', names[f.key]);
+        bar.max = p.total;
+        bar.value = p.total - p.remaining;
+        line.append(bar);
+      }
       line.append(
         node(
           'span',

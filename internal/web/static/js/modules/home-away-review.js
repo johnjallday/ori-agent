@@ -171,7 +171,7 @@ export function awayPanel(host, control) {
   onAwayChange(() => {
     invalidations++;
     if (reportOpen) refresh();
-    else if (savedRecords) summary(null, true);
+    else summary(null, true);
   });
   // A status poll never requests folder details. It outlives the open panel,
   // but must not overwrite a newer command or a different tab's revision.
@@ -190,8 +190,8 @@ export function awayPanel(host, control) {
     if (scanButton) scanButton.hidden = false;
     const scanning = scan && state !== 'complete';
     const poll = enabled(state);
+    current = { state, revision, scan };
     if (scan) state = undefined;
-    current = { state, revision };
     const on = enabled(state);
     control.disabled = scanning;
     control.setAttribute('aria-checked', String(on));
@@ -246,6 +246,7 @@ export function awayPanel(host, control) {
     host.replaceChildren();
   }
   function toggle() {
+    if (current?.scan) return request('view', undefined, { keepRunning: true });
     if (enabled(current?.state)) return request('pause', current.revision);
     if (current?.state === 'paused')
       return request('resume', current.revision, { keepRunning: true });

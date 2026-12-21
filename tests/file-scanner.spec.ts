@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -63,6 +63,11 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
           ])
       )
     });
+    for (let i = 0; i < 180; i++)
+      await writeFile(join(home, 'Documents', `Note ${i}.txt`), 'Note', { flag: 'wx' });
+    const pressure = join(home, 'simulate-pressure');
+    await writeFile(pressure, 'high', { flag: 'wx' });
+    await writeFile(join(home, 'simulate-return'), 'active', { flag: 'wx' });
     await page.goto('/?view=tree');
     const before = await summary();
     const choose = async () => {
@@ -88,12 +93,39 @@ test(`Scan files · ${step}`, async ({ page, request, baseURL }) => {
     expect(await summary()).toEqual(before);
     await choose();
     await click('Start scan');
-    await expect.poll(async () => (await summary()).state).toBe('complete');
+    await expect(scan).toContainText('Mac memory pressure is high');
+    await shot('waiting');
+    const first = (await post(endpoint, { action: 'scan-options' })).review;
+    await unlink(pressure);
+    await expect(scan).toContainText('Scanning files', { timeout: 15000 });
+    await shot('progress');
+    await click('Pause');
+    await expect(scan).toContainText('Scan paused');
+    await shot('paused');
+    await click('Close');
     await expect(page.getByRole('switch', { name: 'Away Mode' })).not.toBeChecked();
+    await open.click();
+    await click('Resume');
+    await expect.poll(async () => (await summary()).state, { timeout: 45000 }).toBe('complete');
+    await expect(scan).toContainText('Scan ended');
+    await click('Close');
+    await page.getByRole('button', { name: 'Heading out', exact: true }).click();
+    await page.getByRole('button', { name: 'View discovered references' }).click();
+    const explorer = page.getByRole('dialog', { name: 'Reference Explorer' });
+    await explorer.getByRole('button', { name: 'Scan files' }).click();
+    await writeFile(pressure, 'high', { flag: 'wx' });
+    await scan.getByRole('checkbox', { name: /^Documents ·/ }).check();
+    await click('Review scan');
+    await click('Start scan');
+    await click('Stop');
+    await expect(scan).toContainText('Scan ended');
+    const history = await post(endpoint, { action: 'history' });
+    expect(history.history.map(r => r.outcome)).toEqual(['interrupted', 'complete']);
+    expect(history.history[1].id).toBe(first);
     await writeFile(join(home, 'inspection-only'), 'guard', { flag: 'wx' });
   } else {
     const v = await post(endpoint, { action: 'scan-options' });
-    expect(v.scan).toBe(true);
+    expect(v.state).toBeUndefined();
     expect(v.folders.every(f => !f.contents)).toBe(true);
   }
   for (const name of ['requests.jsonl', 'unexpected-read'])

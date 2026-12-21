@@ -221,11 +221,12 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	if (r.Sharing != nil) != (r.Action == "share") || (r.Withdraw != "") != (r.Action == "withdraw") {
 		return v, ErrChanged
 	}
+	scanCommand := r.Action == "scan-pause" || r.Action == "scan-resume" || r.Action == "scan-stop"
 	explorer := r.Action == "references" || r.Action == "connections"
 	if (r.References != nil) != (r.Action == "references") || (r.References != nil && !r.References.valid()) || (explorer && r.Review == "") {
 		return v, ErrChanged
 	}
-	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && r.Action != "history" && !explorer && r.Action != "share" && r.Action != "connection") {
+	if (r.Connection != nil) != (r.Action == "connection") || (r.Review != "" && !scanCommand && r.Action != "history" && !explorer && r.Action != "share" && r.Action != "connection") {
 		return v, ErrChanged
 	}
 	if r.Action != "scan-options" && r.Action != "view" && r.Action != "summary" && r.Action != "report" && r.Action != "history" && !explorer && r.Action != "file" && r.Revision != s.revision {
@@ -251,6 +252,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 	}
 	v.Scan = isScan(run.ID)
+	if scanCommand && (!v.Scan || r.Review != run.ID) {
+		return View{}, ErrChanged
+	}
 	switch r.Action {
 	case "scan-options":
 		return s.scanOptions(ctx, owner, run)
@@ -369,8 +373,8 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			return v, err
 		}
 		s.revision = uuid.NewString()
-	case "pause":
-		if v.Scan {
+	case "pause", "scan-pause":
+		if v.Scan != scanCommand {
 			return v, ErrChanged
 		}
 		// Moving the pointer to the switch can itself pause an ordinary
@@ -390,8 +394,8 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 			s.worker.set(run.State, run.Reason)
 		}
 		s.revision = uuid.NewString()
-	case "resume":
-		if v.Scan || run.State != "paused" || (s.worker != nil && s.worker.id != run.ID) {
+	case "resume", "scan-resume":
+		if v.Scan != scanCommand || run.State != "paused" || (s.worker != nil && s.worker.id != run.ID) {
 			return v, ErrChanged
 		}
 		if s.worker != nil {
@@ -406,7 +410,7 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 				}
 			}
 		}
-		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", r.KeepRunning
+		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", scanCommand || r.KeepRunning
 		if err = s.transition(ctx, owner, &run); err != nil {
 			return v, err
 		}
@@ -422,8 +426,8 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		}
 		run = session{}
 		s.revision = uuid.NewString()
-	case "dismiss":
-		if v.Scan || run.ID == "" {
+	case "dismiss", "scan-stop":
+		if v.Scan != scanCommand || run.ID == "" {
 			return v, ErrChanged
 		}
 		if s.worker != nil && s.worker.id == run.ID {
@@ -433,10 +437,17 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		if err = s.end(ctx, owner, run.ID); err != nil {
 			return v, err
 		}
-		run = session{}
 		s.revision = uuid.NewString()
+		if scanCommand {
+			// The archive, not a pre-cancellation worker status, owns the outcome.
+			return View{Revision: s.revision, Review: run.ID, Scan: true}, nil
+		}
+		run = session{}
 	default:
 		return v, ErrChanged
+	}
+	if scanCommand {
+		return s.scanOptions(ctx, owner, run)
 	}
 	v.Scan = isScan(run.ID)
 	if v.AI, err = s.aiView(ctx, owner, run); err != nil {
