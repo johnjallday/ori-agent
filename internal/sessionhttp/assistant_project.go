@@ -40,6 +40,8 @@ func (h *Handler) ReviewProject(ctx context.Context, offer *session.ProjectOffer
 	}
 	offer.Manager, offer.Provider, offer.Model = role.Name, role.Provider, role.Model
 	offer.PlanRevision, offer.ConfigDigest = plan.PlanRevision, role.ConfigDigest
+	destination := h.projectDestination(role)
+	offer.Destination, offer.DestinationPin, offer.CodexCLI = destination.Provider, destination.Pin, destination.CodexCLI
 	return nil
 }
 
@@ -81,7 +83,7 @@ func (h *Handler) SetupProject(r *http.Request, owner assistantcontext.SaveOwner
 	}
 	if offer.OperationID == "" {
 		fresh := offer
-		if h.ReviewProject(ctx, &fresh) != nil || fresh.ProjectCard != offer.ProjectCard || fresh.PlanRevision != offer.PlanRevision || fresh.ConfigDigest != offer.ConfigDigest {
+		if h.ReviewProject(ctx, &fresh) != nil || fresh.ProjectCard != offer.ProjectCard || fresh.PlanRevision != offer.PlanRevision || fresh.ConfigDigest != offer.ConfigDigest || fresh.DestinationPin != offer.DestinationPin {
 			return nil, session.ErrProjectChanged
 		}
 		body, err := json.Marshal(map[string]any{
@@ -163,6 +165,8 @@ func (h *Handler) inspectProject(ctx context.Context, owner assistantcontext.Sav
 		}
 		now := time.Now().UTC()
 		note = &session.WorkspaceNote{ID: offer.ID, WorkspaceID: ws.ID, Name: "Project description", Content: words, CreatedAt: now, UpdatedAt: now}
+		unlock := session.LockNoteWrite(note.ID)
+		defer unlock()
 		if offers.SaveNote(ctx, owner, offer, note) == nil {
 			workspace.SyncNoteFile(h.workspaceStore, workspace.NoteFileParams{ID: note.ID, WorkspaceID: ws.ID, Name: note.Name, Content: note.Content, CreatedAt: now, UpdatedAt: now, CreateOnly: true})
 			h.publishNoteCreated(ws.ID, note.ID)

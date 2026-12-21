@@ -145,6 +145,25 @@ func (s *SQLiteStore) UpdateNote(ctx context.Context, note *WorkspaceNote) error
 	return nil
 }
 
+// FinishNoteDraft expands only the unchanged draft written by this run. A
+// person may have edited, moved, deleted or protected it while the model ran.
+// Never restore an old version or replace the person's tags on a lost race.
+func (s *SQLiteStore) FinishNoteDraft(ctx context.Context, draft *WorkspaceNote, content string, at time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE workspace_notes SET content=?,updated_at=?
+		WHERE id=? AND workspace_id=? AND name=? AND content=? AND created_at=? AND updated_at=?
+		AND COALESCE(vault_reference_json,'')=''`, content, at, draft.ID, draft.WorkspaceID, draft.Name, draft.Content, draft.CreatedAt, draft.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	if err := database.CheckRowsAffectedWithError(res, "note", ErrNoteNotFound); err != nil {
+		return err
+	}
+	if err := s.indexNoteHeadings(ctx, draft.ID, content); err != nil {
+		return err
+	}
+	return s.indexNoteLinks(ctx, draft.ID, content, draft.WorkspaceID)
+}
+
 // DeleteNote removes a note.
 func (s *SQLiteStore) DeleteNote(ctx context.Context, id string) error {
 	result, err := s.db.ExecContext(ctx, "DELETE FROM workspace_notes WHERE id = ?", id)

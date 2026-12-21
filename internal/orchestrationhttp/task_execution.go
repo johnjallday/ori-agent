@@ -1105,7 +1105,8 @@ func (th *TaskHandler) executeTaskWithDependencies(ws *workspace.Workspace, task
 	}
 
 	var awaitingErr *taskExecutionAwaitingStepError
-	if errors.Is(ctx.Err(), context.Canceled) {
+	// StopRun cancels the run's child context, not this manual request.
+	if errors.Is(ctx.Err(), context.Canceled) || (recipe == workspace.ProjectNoteRecipe && errors.Is(execErr, context.Canceled)) {
 		completedAt := time.Now()
 		task.CompletedAt = &completedAt
 		if err := task.SetStatus(workspace.TaskStatusCancelled); err != nil {

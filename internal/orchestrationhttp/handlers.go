@@ -501,6 +501,11 @@ func (h *Handler) StartTaskAsync(workspaceID, taskID string) error {
 	return h.taskHandlerSub.StartTaskAsync(workspaceID, taskID)
 }
 
+// StartProjectNote shares Give work's manual admission and duplicate guard.
+func (h *Handler) StartProjectNote(workspaceID string, ticket *workspace.Ticket) bool {
+	return h.ticketHandler != nil && h.ticketHandler.startCreatedTicket(workspaceID, ticket).Started
+}
+
 // startTicketByPerson is the ticket API's starter: a create request's start
 // intent is a person's explicit act.
 func (h *Handler) startTicketByPerson(workspaceID, ticketID string) error {

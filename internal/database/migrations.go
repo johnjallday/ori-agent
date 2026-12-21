@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 119
+const schemaVersion = 120
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -477,6 +477,13 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		 owner TEXT NOT NULL, state_version INTEGER NOT NULL, epoch INTEGER NOT NULL,
 		 proposal TEXT NOT NULL, operation_id TEXT UNIQUE, note_saved INTEGER NOT NULL DEFAULT 0);
 		 CREATE INDEX IF NOT EXISTS assistant_project_session ON assistant_project_offers(session_id);`)
+		return err
+	case 120:
+		// The local project receipt owns the single opening turn and decision.
+		_, err := db.ExecContext(ctx, `ALTER TABLE assistant_project_offers ADD COLUMN first_look TEXT NOT NULL DEFAULT ''`)
+		if isDuplicateColumnError(err) {
+			return nil // startup stopped before recording this version
+		}
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

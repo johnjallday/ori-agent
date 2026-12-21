@@ -277,7 +277,13 @@ func (s *Service) ExecuteRun(ctx context.Context, workspaceID, runID string) err
 	if err := s.transition(ctx, run, RunStatusExecuting, "Executing run"); err != nil {
 		return err
 	}
-	if err := runner.Execute(runCtx, run); err != nil {
+	err = runner.Execute(runCtx, run)
+	// StopRun owns the terminal state when it cancels the child executor.
+	// Neither an error nor a late successful return may supersede that stop.
+	if runCtx.Err() != nil && ctx.Err() == nil {
+		return runCtx.Err()
+	}
+	if err != nil {
 		_ = s.failRun(ctx, run, err)
 		return err
 	}

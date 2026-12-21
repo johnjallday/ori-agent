@@ -5,6 +5,7 @@ import { interiorHTML, bindInterior } from './workspace-interior.js';
 import { welcomeHTML, bindWelcome } from './workspace-welcome.js';
 import { bindFirstTickets } from './workspace-first-tickets.js';
 import { bindNoteReviews } from './note-reviews.js';
+import { bindFirstLook } from './project-first-look.js';
 
 // Presentation and delegation only. Agent, member, work and resource state stay
 // with WorkspaceCommandView and WorkspaceDetailPage's canonical owners.
@@ -310,6 +311,8 @@ export function captureOverview(c) {
     'data-cmd-setup-projects',
     'data-cmd-first-folder',
     'data-interior-action',
+    'data-look-note',
+    'data-look-action',
     'data-review-toggle',
     'data-review-link',
     'data-review-retry',
@@ -331,8 +334,9 @@ export function captureOverview(c) {
 }
 
 export function bindOverview(c) {
+  bindFirstLook(c);
   bindNoteReviews(c);
-  if (c.overviewFocus?.attribute?.startsWith('data-review-')) {
+  if (/^data-(review|look)-/.test(c.overviewFocus?.attribute)) {
     const { attribute, value } = c.overviewFocus;
     Array.from(c.container.querySelectorAll('[' + attribute + ']'))
       .find(node => node.getAttribute(attribute) === value)

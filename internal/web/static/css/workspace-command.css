@@ -3211,6 +3211,41 @@ button.ws-cmd-rpg-class-card:focus-visible {
 .note-reviews li + li {
   border-top: 1px solid var(--ws-line);
 }
+.project-look section {
+  padding-block: 20px;
+}
+.project-look p {
+  max-width: 75ch;
+  line-height: 1.55;
+  margin: 8px 0;
+}
+.project-look fieldset {
+  max-width: 42rem;
+  min-width: 0;
+  margin-block: 16px;
+  padding: 0;
+  border: 0;
+}
+.project-look legend {
+  font-size: 1rem;
+  font-weight: 650;
+  float: none;
+  margin-bottom: 6px;
+}
+.project-look label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-block-end: 1px solid var(--ws-line);
+  cursor: pointer;
+}
+.project-look input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ws-faction);
+}
 .note-review-row {
   display: flex;
   align-items: center;

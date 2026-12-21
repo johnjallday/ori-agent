@@ -25,6 +25,8 @@ type ProjectCard struct {
 	Provider       string         `json:"provider"`
 	Model          string         `json:"model"`
 	Brief          string         `json:"brief"`
+	Destination    string         `json:"destination,omitempty"`
+	CodexCLI       bool           `json:"codex_cli,omitempty"`
 	Result         *ProjectResult `json:"result,omitempty"`
 }
 
@@ -41,13 +43,14 @@ type ProjectResult struct {
 
 type ProjectOffer struct {
 	ProjectCard
-	PlanRevision string
-	ConfigDigest string
-	Sources      []string // ordered canonical user message IDs, never model-selected text
-	SourceDigest [sha256.Size]byte
-	Question     bool
-	OperationID  string `json:"-"`
-	NoteSaved    bool   `json:"-"`
+	DestinationPin string
+	PlanRevision   string
+	ConfigDigest   string
+	Sources        []string // ordered canonical user message IDs, never model-selected text
+	SourceDigest   [sha256.Size]byte
+	Question       bool
+	OperationID    string `json:"-"`
+	NoteSaved      bool   `json:"-"`
 }
 
 type ProjectOffers struct{ DB *database.DB }

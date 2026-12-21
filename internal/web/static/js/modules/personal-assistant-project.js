@@ -1,3 +1,5 @@
+import { codexLookNotice } from './project-first-look.js';
+
 // A transport success or an operation ID alone never earns a tick.
 export function projectReceipt(review) {
   const result = review?.result;
@@ -84,6 +86,16 @@ export function renderProject(row, initial, currentId) {
     );
     if (!review.model)
       card.append(element('p', 'The manager can’t work until you choose a model.'));
+    else if (review.destination)
+      card.append(
+        element(
+          'p',
+          `On first open, your manager will read the goal and Project description using ${review.destination} · ${review.model}. You choose which notes to start.`
+        )
+      );
+    else card.append(element('p', 'This model isn’t available for a tool-free first look.'));
+    if (review.codex_cli)
+      card.append(element('p', `${codexLookNotice} The first look times out after 60 seconds.`));
     actions.replaceChildren();
     if (receipt) {
       card.dataset.result = '';
@@ -98,7 +110,7 @@ export function renderProject(row, initial, currentId) {
       if (receipt.retry) button('Retry note', true, () => post('setup'));
       if (receipt.route) {
         const link = element('a', `Open ${review.name}`);
-        link.href = receipt.route;
+        link.href = `${receipt.route}?mode=details&panel=project-review`;
         actions.append(link);
       }
     } else {

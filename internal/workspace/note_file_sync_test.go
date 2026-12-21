@@ -7,6 +7,52 @@ import (
 	"testing"
 )
 
+func TestNoteMirrorCollisionSurvivesEditAndDelete(t *testing.T) {
+	store, err := NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := newTestWorkspace("collision", "Collision")
+	if err := store.Save(ws); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := store.GetFolderPath(ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := NoteFileParams{ID: "12345678-first", WorkspaceID: ws.ID, Name: "Recipes", Content: "Mine"}
+	SyncNoteFile(store, original)
+	path := filepath.Join(folder, NotesDir, NoteFilename(original.Name, original.ID))
+	other := original
+	other.ID, other.Content = "12345678-second", "Other"
+	for _, create := range []bool{true, false} {
+		other.CreateOnly = create
+		SyncNoteFile(store, other)
+	}
+	DeleteNoteFile(store, ws.ID, other.ID, other.Name)
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(noteMarkdown(original)) {
+		t.Fatal(err, string(got))
+	}
+	original.Content = "My edit"
+	SyncNoteFile(store, original)
+	if got, err := os.ReadFile(path); err != nil || string(got) != string(noteMarkdown(original)) {
+		t.Fatal(err, string(got))
+	}
+	DeleteNoteFile(store, ws.ID, original.ID, original.Name)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectNoteDoesNotAutoStoreResults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "private.txt")
+	task := &Task{Context: map[string]any{TaskContextFirstTaskRecipe: ProjectNoteRecipe}, ResultStorage: &ResultStorageConfig{Enabled: true, FilePath: path}}
+	AutoStoreResult(newTestWorkspace("output", "Output"), task, "Done", nil)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("unexpected external result", err)
+	}
+}
+
 func TestNoteMirrorCreatesPrivateFiles(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX mode bits")
@@ -40,13 +86,13 @@ func TestNoteMirrorCreatesPrivateFiles(t *testing.T) {
 
 func TestNewNoteMirrorNeverReplacesFilesOrFollowsLinks(t *testing.T) {
 	folder := t.TempDir()
-	note := NoteFileParams{ID: "12345678", Name: "Project description", Content: "Original"}
-	if err := writeNewNoteFile(folder, note); err != nil {
+	note := NoteFileParams{ID: "12345678", Name: "Project description", Content: "Original", CreateOnly: true}
+	if err := writeNoteMirror(folder, note); err != nil {
 		t.Fatal(err)
 	}
 	target := filepath.Join(folder, NotesDir, NoteFilename(note.Name, note.ID))
 	note.Content = "Changed"
-	if err := writeNewNoteFile(folder, note); err == nil {
+	if err := writeNoteMirror(folder, note); err == nil {
 		t.Fatal("overwrote existing note")
 	}
 	note.Content = "Original"
@@ -57,7 +103,7 @@ func TestNewNoteMirrorNeverReplacesFilesOrFollowsLinks(t *testing.T) {
 	if err := os.Symlink(external, filepath.Join(other, NotesDir)); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
-	if err := writeNewNoteFile(other, note); err == nil {
+	if err := writeNoteMirror(other, note); err == nil {
 		t.Fatal("followed linked notes directory")
 	}
 	if entries, err := os.ReadDir(external); err != nil || len(entries) != 0 {

@@ -2,11 +2,13 @@ package workspace
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/logger"
 )
 
@@ -40,69 +42,78 @@ func SyncNoteFile(fs *FileStore, note NoteFileParams) {
 		return
 	}
 
-	if note.CreateOnly {
-		if err := writeNewNoteFile(folderPath, note); err != nil {
-			logger.Warn("Could not mirror new note without replacing a file", logger.Fields{"note_id": note.ID, "error": err})
-		}
-		return
+	if err := writeNoteMirror(folderPath, note); err != nil {
+		logger.Warn("Could not safely mirror note", logger.Fields{"note_id": note.ID, "error": err})
 	}
-	notesDir := filepath.Join(folderPath, NotesDir)
-	if err := os.MkdirAll(notesDir, 0755); err != nil {
-		logger.Error("Failed to create notes directory", logger.Fields{
-			"path":  notesDir,
-			"error": err,
-		})
-		return
-	}
-
-	filename := NoteFilename(note.Name, note.ID)
-	filePath := filepath.Join(notesDir, filename)
-
-	// Ensure the file path stays within the notes directory
-	if !strings.HasPrefix(filepath.Clean(filePath), filepath.Clean(notesDir)+string(filepath.Separator)) {
-		logger.Error("Note filename escapes notes directory", logger.Fields{"filename": filename})
-		return
-	}
-
-	if err := os.WriteFile(filePath, noteMarkdown(note), 0600); err != nil {
-		logger.Error("Failed to write note file", logger.Fields{
-			"path":    filePath,
-			"note_id": note.ID,
-			"error":   err,
-		})
-		return
-	}
-
-	logger.Debug("Note synced to file", logger.Fields{
-		"note_id": note.ID,
-		"path":    filePath,
-	})
 }
 
-// A delayed first delivery may find files or links that did not exist at
-// setup time. Pin the folder, refuse linked notes directories and use O_EXCL.
-func writeNewNoteFile(folder string, note NoteFileParams) error {
+// Pin the folder for the entire operation, including later edits and deletes.
+func openNoteDirectory(folder string, create bool) (*os.Root, error) {
 	info, err := os.Lstat(folder)
 	if err != nil || !info.IsDir() {
-		return ErrSourceChanged
+		return nil, ErrSourceChanged
 	}
 	root, err := os.OpenRoot(folder) // #nosec G304 G703 -- FileStore-resolved workspace, identity verified below.
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = root.Close() }()
 	if current, err := root.Stat("."); err != nil || !os.SameFile(info, current) {
-		return ErrSourceChanged
+		return nil, ErrSourceChanged
 	}
-	if err := root.Mkdir(NotesDir, 0750); err != nil && !os.IsExist(err) {
-		return err
+	if create {
+		if err := root.Mkdir(NotesDir, 0750); err != nil && !os.IsExist(err) {
+			return nil, err
+		}
 	}
-	dir, err := openContainedDir(root, NotesDir)
+	return openContainedDir(root, NotesDir)
+}
+
+// The filename contains only a short prefix. It is not proof that an existing
+// file belongs to the note; a collision at first delivery must stay harmless.
+func ownsNoteMirror(dir *os.Root, name, id string) bool {
+	info, err := dir.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || id == "" || filepath.Base(name) != name {
+		return false
+	}
+	f, err := dir.Open(name)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	want := fmt.Sprintf("---\nid: %q\n", id)
+	header := make([]byte, len(want))
+	_, err = io.ReadFull(f, header)
+	return err == nil && string(header) == want
+}
+
+func writeNoteMirror(folder string, note NoteFileParams) error {
+	dir, err := openNoteDirectory(folder, true)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = dir.Close() }()
-	f, err := dir.OpenFile(NoteFilename(note.Name, note.ID), os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
+	name := NoteFilename(note.Name, note.ID)
+	if filepath.Base(name) != name || note.ID == "" {
+		return ErrSourceChanged
+	}
+	if err := createNoteMirror(dir, name, note); !os.IsExist(err) || note.CreateOnly {
+		return err
+	}
+	// Replace the directory entry, never truncate a hard link's target.
+	tmp := ".note-" + uuid.NewString()
+	if err := createNoteMirror(dir, tmp, note); err != nil {
+		return err
+	}
+	defer func() { _ = dir.Remove(tmp) }()
+	if !ownsNoteMirror(dir, name, note.ID) {
+		return ErrSourceChanged
+	}
+	return dir.Rename(tmp, name)
+}
+
+func createNoteMirror(dir *os.Root, name string, note NoteFileParams) error {
+	f, err := dir.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
@@ -150,19 +161,18 @@ func DeleteNoteFile(fs *FileStore, workspaceID, noteID, noteName string) {
 		return
 	}
 
-	notesDir := filepath.Join(folderPath, NotesDir)
-	filename := NoteFilename(noteName, noteID)
-	filePath := filepath.Join(notesDir, filename)
-
-	// Ensure the file path stays within the notes directory
-	if !strings.HasPrefix(filepath.Clean(filePath), filepath.Clean(notesDir)+string(filepath.Separator)) {
-		logger.Error("Note filename escapes notes directory", logger.Fields{"filename": filename})
+	dir, err := openNoteDirectory(folderPath, false)
+	if err != nil {
 		return
 	}
-
-	if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
+	defer func() { _ = dir.Close() }()
+	filename := NoteFilename(noteName, noteID)
+	if !ownsNoteMirror(dir, filename, noteID) {
+		return
+	}
+	if err := dir.Remove(filename); err != nil && !os.IsNotExist(err) {
 		logger.Error("Failed to delete note file", logger.Fields{
-			"path":    filePath,
+			"path":    filename,
 			"note_id": noteID,
 			"error":   err,
 		})

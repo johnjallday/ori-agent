@@ -32,6 +32,12 @@ test('Review leads; only a finished note expands, and only for the exact attempt
   assert.match(noteReviewsHTML({ tickets: [list], expanded }), /Buy · Tea · Coffee/);
 });
 
+test('a ticket named for its one output lists the note title once', () => {
+  const html = noteReviewsHTML({ tickets: [{ ...ticket, title: 'A & B' }] });
+  assert.equal(html.split('A &amp; B').length, 2);
+  assert.match(html, /Ticket #3/);
+});
+
 test('empty lists are quiet and unavailable notes leave no stale actions', () => {
   assert.equal(noteReviewsHTML({ tickets: [] }), '');
   const failed = noteReviewsHTML({ tickets: [ticket], expanded, failed: true });

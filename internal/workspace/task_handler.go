@@ -76,7 +76,8 @@ type LLMTaskHandler struct {
 	usageRecorder UsageRecorder
 	// recipes are the host recipes this handler can run, by name. A task seeded
 	// under a recipe that is not here is refused; see executeRecipeTask.
-	recipes map[string]RecipeRunner
+	recipes           map[string]RecipeRunner
+	projectNoteWriter func(context.Context, string, Task) (string, error)
 	// recipeRuns holds the recipe tasks being run right now, by task id, so a
 	// task is never run twice at once whichever executor asked.
 	recipeRunsMu sync.Mutex
