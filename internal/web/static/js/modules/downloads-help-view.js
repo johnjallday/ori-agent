@@ -1,6 +1,8 @@
 // "When to help": one choice for this person's Downloads, saved by the server
-// and the same from every workspace that links the folder.
+// and the same from every workspace that links the folder. Below it, this
+// workspace's suggestions: its own switch and list.
 import { ARRIVAL, MANUAL, RETURN, downloadsHelp } from './downloads-help.js';
+import { keptSuggestions } from './downloads-suggestions.js';
 
 export const HELP_MODES = [
   [
@@ -20,8 +22,15 @@ export const HELP_MODES = [
   ]
 ];
 
-/** Draws the choice as a Mailroom view. back(message) returns to what was open. */
-export function chooseWhenToHelp({ node, button, view, back, lead = '' }, help = downloadsHelp) {
+/**
+ * Draws the choice as a Mailroom view. back(message) returns to what was open.
+ * `suggestions` ({ base, request }) is the Downloads link of the workspace
+ * open now, whose saved suggestions are listed under the choice.
+ */
+export function chooseWhenToHelp(
+  { node, button, view, back, lead = '', suggestions },
+  help = downloadsHelp
+) {
   const { panel, status, footer, current, busy } = view(
     lead ? `When should ${lead} help?` : 'When should Ori show new files?',
     back,
@@ -36,7 +45,7 @@ export function chooseWhenToHelp({ node, button, view, back, lead = '' }, help =
       panel.append(
         button('Try again', async () => {
           await help.refresh();
-          if (current()) chooseWhenToHelp({ node, button, view, back, lead }, help);
+          if (current()) chooseWhenToHelp({ node, button, view, back, lead, suggestions }, help);
         })
       );
       return;
@@ -95,6 +104,7 @@ export function chooseWhenToHelp({ node, button, view, back, lead = '' }, help =
       }
     };
     panel.append(form);
+    if (suggestions) panel.append(keptSuggestions({ node, button, ...suggestions }).box);
   }
   if (help.status()) draw();
   else {
