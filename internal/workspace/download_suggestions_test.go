@@ -609,7 +609,8 @@ func TestSavedSuggestionsBelongToOneLinkAndAreBounded(t *testing.T) {
 		}
 	}
 	got, err := store.suggestions(ref)
-	if err != nil || len(got.Saved) != maxSavedSuggestions || got.Saved[0].At != time.Unix(5, 0) {
+	// Equal, not !=: a time read back from JSON can carry another *Location.
+	if err != nil || len(got.Saved) != maxSavedSuggestions || !got.Saved[0].At.Equal(time.Unix(5, 0)) {
 		t.Fatalf("bounded = %d %v", len(got.Saved), err)
 	}
 	if n, err := store.SavedSuggestions(); err != nil || n != maxSavedSuggestions {
