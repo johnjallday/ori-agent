@@ -51,6 +51,34 @@ async function limited(items, fn, width = 6) {
   return results;
 }
 
+/**
+ * nextNewPage reads the library's next page after `cursor`. A library write
+ * since the last page (a reading of song details, another tab) makes its
+ * cursor stale (409): the read then starts over from the first page and goes
+ * on until a page holds a song not shown yet, so "Show more" keeps working
+ * and nothing the person picked is lost. `seen` answers has(id).
+ */
+export async function nextNewPage(readPage, cursor, seen, pageSize = PAGE) {
+  const at = from => {
+    const query = new URLSearchParams({ page_size: String(pageSize) });
+    if (from) query.set('cursor', from);
+    return readPage(query);
+  };
+  try {
+    return await at(cursor);
+  } catch (error) {
+    if (!cursor || error?.status !== 409) throw error;
+  }
+  let next = '';
+  for (let pages = 0; pages < 200; pages++) {
+    const page = await at(next);
+    const fresh = (page?.rows || []).some(row => row?.id && !seen.has(row.id));
+    if (fresh || !page?.next_cursor) return page;
+    next = String(page.next_cursor);
+  }
+  throw new Error('More songs could not be read. Close this and try again.');
+}
+
 // "Create workspaces" starts as the person last left it on this Base.
 const preferenceKey = id => `ori:active-songs-create:${id}`;
 function preferCreate(id) {
@@ -152,7 +180,11 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
   // Each song as it showed, by id, in the order the list shows them.
   const rows = new Map();
   const touched = new Set();
+  // Songs found changed (by a refresh or the review's re-read) and not taken
+  // in yet; songs gone from the library; songs taken in, whose note stays.
   const changedElsewhere = new Map();
+  const gone = new Set();
+  const noted = new Set();
   const nodes = new Map();
   let cursor = '';
   let reveal = false;
@@ -241,7 +273,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     node.facts.textContent = songFactsLabel(row.facts, words);
     const label = stages.find(s => s.id === row.stage)?.label || '';
     node.stage.textContent = label;
-    const changed = changedElsewhere.get(row.id);
+    const changed = changedElsewhere.has(row.id) || noted.has(row.id);
     node.note.hidden = !changed;
     node.note.textContent = changed
       ? 'Changed since you opened this list. Review shows it as it is now.'
@@ -299,9 +331,7 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     await loadMore();
   }
   async function loadMore() {
-    const query = new URLSearchParams({ page_size: String(PAGE) });
-    if (cursor) query.set('cursor', cursor);
-    const page = await readPage(query);
+    const page = await nextNewPage(readPage, cursor, rows);
     for (const row of page.rows || []) take(row, false);
     cursor = String(page.next_cursor || '');
     const all = Number(view.library?.total) || rows.size;
@@ -430,20 +460,19 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
         })
         .catch(error => {
           if (error?.message === CHANGED) throw error;
-          return null;
+          // Gone is a change; a read that failed is not: check again later.
+          if (error?.status === 404) return null;
+          throw new Error(`These ${songs} could not be checked just now. Try again.`);
         })
     );
-    let stale = 0;
     ids.forEach((id, i) => {
       const before = rows.get(id);
       const after = reads[i];
       if (rowChanged(before, after)) {
-        stale++;
         if (after) changedElsewhere.set(id, after);
+        else gone.add(id);
       } else rows.set(id, { ...before, facts: after.facts, app: after.app });
     });
-    for (const [id, after] of changedElsewhere) adopt(id, after);
-    return stale;
   }
   // A song changed elsewhere is taken as it is now. The person's own tick on
   // it stays; an untouched one follows the song's new status.
@@ -464,18 +493,31 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
       setAlert('Choose a change to review.');
       return;
     }
-    changedElsewhere.clear();
-    const stale = await settle(changes);
+    // Songs a reading's refresh found changed, and any the re-read finds now,
+    // are taken as they are and shown before anything is reviewed.
+    await settle(changes);
+    const stale = changedElsewhere.size + gone.size;
     if (stale) {
-      for (const id of changedElsewhere.keys()) {
+      for (const [id, after] of changedElsewhere) {
+        adopt(id, after);
+        noted.add(id);
         const node = nodes.get(id);
         if (node) node.box.hidden = false;
       }
+      changedElsewhere.clear();
+      // A song gone from the library leaves the list and the draft.
+      for (const id of gone) {
+        rows.delete(id);
+        draft.selected.delete(id);
+        draft.edits.delete(id);
+        nodes.get(id)?.box.remove();
+        nodes.delete(id);
+      }
+      gone.clear();
       changes = updateChoice();
       setAlert(
         `${many(stale, lowerNoun(words), songs)} changed since you opened this list. Check ${stale === 1 ? 'it' : 'them'}, then review again.`
       );
-      // Their notes stay until the person reviews again.
       return;
     }
     changes = updateChoice();
@@ -674,7 +716,10 @@ export function openActiveSongs({ view, offer, trigger, current, done, fetchImpl
     submit.textContent = 'Try again';
     submit.hidden = !retryable;
     submit.disabled = !retryable;
-    message = `Saved in part: ${done}. Check the current records before trying again.`;
+    message =
+      done === 'nothing yet'
+        ? 'Nothing was confirmed. Check the current records before trying again.'
+        : `Saved in part: ${done}. Check the current records before trying again.`;
     heading('Some changes were not saved');
   }
 

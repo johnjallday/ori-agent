@@ -182,7 +182,7 @@ export function heroLines(view, offer) {
   if (!count(library.active) && count(library.held)) {
     const held = count(library.held);
     return [
-      `${held === total ? 'Your' : held} ${plural(words, held)} ${held === 1 ? 'is' : 'are'} on hold. Their workspaces and session history are still here.`
+      `${held === total ? 'Your' : held} ${plural(words, held)} ${held === 1 ? 'is' : 'are'} on hold. Nothing about them was removed.`
     ];
   }
   const found = `I found ${total} ${plural(words, total)}${view.partial ? ', though some folders weren’t checked' : ''}.`;

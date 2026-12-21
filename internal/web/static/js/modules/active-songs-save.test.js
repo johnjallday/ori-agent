@@ -322,6 +322,94 @@ test('a race in a workspace commit reruns from that song; a failed assistant is 
   assert.equal(retried.staffed, 3);
 });
 
+test('a status write raced by a reading is retried on the library’s own conflict reply', async () => {
+  const rows = [song('a')];
+  let raced = 0;
+  const client = library(rows, {
+    bulk: () =>
+      raced++ === 0
+        ? Object.assign(new Error('Project library changed'), {
+            status: 409,
+            reason: 'stale_review'
+          })
+        : null
+  });
+  const { setup } = setupRecorder(client);
+  const outcome = await runSave(plan(rows, ['a'], { create: false }), { client, key, setup });
+  assert.equal(outcome.complete, true);
+  const bulks = client.calls.filter(c => c[1] === '/projects/fields/bulk');
+  assert.equal(bulks.length, 2);
+  assert.equal(
+    bulks[0][2].idempotency_key,
+    bulks[1][2].idempotency_key,
+    'the same request, replayed'
+  );
+});
+
+test('a song that cannot be read on retry stays unfinished, never "changed elsewhere"', async () => {
+  const rows = [song('a'), song('b')];
+  let down = true;
+  const client = library(rows, {
+    bulk: () => (down ? new TypeError('Failed to fetch') : null)
+  });
+  const request = client.request;
+  client.request = async path => {
+    if (down) throw new TypeError('Failed to fetch');
+    return request(path);
+  };
+  const { runs, setup } = setupRecorder(client);
+  const state = plan(rows, ['a', 'b'], { create: false });
+  const first = await runSave(state, { client, key, setup });
+  assert.equal(first.complete, false);
+  const still = await runSave(state, { client, key, setup, retry: true });
+  assert.deepEqual([still.complete, still.skipped, still.unsaved], [false, [], ['A', 'B']]);
+  assert.equal(still.active, null, 'no total is claimed while anything is unfinished');
+  assert.match(still.error, /Failed to fetch/);
+  down = false;
+  const done = await runSave(state, { client, key, setup, retry: true });
+  assert.equal(done.complete, true);
+  assert.equal(done.active, 2);
+  assert.deepEqual(runs, []);
+});
+
+test('after a reconcile leaves fewer songs, the smaller write gets its own key', async () => {
+  const rows = [song('a'), song('b')];
+  let lose = true;
+  const client = library(rows, {
+    bulk: body => {
+      if (!lose) return null;
+      lose = false;
+      // Only song a landed; the reply was lost.
+      const a = client.now.get('a');
+      a.status = body.patch.status;
+      a.fields_revision++;
+      return new TypeError('Failed to fetch');
+    }
+  });
+  const { setup } = setupRecorder(client);
+  const state = plan(rows, ['a', 'b'], { create: false });
+  await runSave(state, { client, key, setup });
+  const done = await runSave(state, { client, key, setup, retry: true });
+  assert.equal(done.complete, true);
+  const bulks = client.calls.filter(c => c[1] === '/projects/fields/bulk').map(c => c[2]);
+  assert.deepEqual(
+    bulks.map(b => b.entries.map(e => e.entry_id)),
+    [['a', 'b'], ['b']]
+  );
+  assert.notEqual(bulks[0].idempotency_key, bulks[1].idempotency_key);
+});
+
+test('a partial result counts only what this save confirmed', async () => {
+  const rows = [song('a'), song('b', { status: 'active' })];
+  const client = library(rows);
+  client.now.get('a').fields_revision = 9; // changed elsewhere
+  const { setup } = setupRecorder(client);
+  const outcome = await runSave(plan(rows, ['a'], { create: false }), { client, key, setup });
+  assert.equal(outcome.complete, false);
+  assert.deepEqual([outcome.active, outcome.activated, outcome.held], [null, 0, 1]);
+  assert.deepEqual(outcome.skipped, ['A']);
+});
+
 test('holds compares every reviewed value, clears included', () => {
   assert.equal(
     holds({ status: 'active', stage: 'unknown' }, { status: 'active', stage: '' }),

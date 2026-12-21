@@ -175,7 +175,7 @@ test('before any song is active the hero asks once, with one count and one readi
   c.homeExperience.library.held = 2;
   assert.match(
     experienceHTML(c, () => ''),
-    /2 songs are on hold\. Their workspaces and session history are still here\./
+    /2 songs are on hold\. Nothing about them was removed\./
   );
   c.homeExperience.library.held = 8;
   assert.match(

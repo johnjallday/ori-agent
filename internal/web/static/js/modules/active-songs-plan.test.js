@@ -263,6 +263,15 @@ test('status-only changes are one explicit bulk write per status; other edits ar
     ['d']
   );
   assert.deepEqual(writePlan([]), { bulk: [], rows: [] });
+  // The library's bulk limit: 230 songs made active are three writes.
+  const many = Array.from({ length: 230 }, (_, i) => ({
+    row: song(`s${i}`),
+    patch: { status: 'active' }
+  }));
+  assert.deepEqual(
+    writePlan(many).bulk.map(b => b.entries.length),
+    [100, 100, 30]
+  );
 });
 
 test('the review and its button say exactly what saving does', () => {
@@ -282,5 +291,10 @@ test('the review and its button say exactly what saving does', () => {
     '2 active songs · 2 workspaces created · 2 assistants joined'
   );
   assert.equal(outcomeMessage({ active: 0 }, words), '0 active songs');
-  assert.equal(outcomeMessage({}, words), 'Changes saved');
+  // A partial save says only what it confirmed, never the draft's total.
+  assert.equal(
+    outcomeMessage({ active: null, activated: 1, held: 1, created: 0 }, words),
+    '1 song made active · 1 song put on hold'
+  );
+  assert.equal(outcomeMessage({ active: null, activated: 0 }, words), 'nothing yet');
 });

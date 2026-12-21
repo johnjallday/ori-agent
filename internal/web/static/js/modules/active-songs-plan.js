@@ -235,15 +235,22 @@ export function writePlan(patches) {
       bulk.get(patch.status).push(row);
     } else rows.push({ row, patch });
   }
-  return {
-    bulk: [...bulk.entries()].map(([status, list]) => ({
-      status,
-      rows: list,
-      entries: list.map(row => ({ entry_id: row.id, if_fields_revision: row.fields_revision }))
-    })),
-    rows
-  };
+  // The library takes at most BULK_LIMIT songs in one bulk write.
+  const groups = [];
+  for (const [status, list] of bulk) {
+    for (let at = 0; at < list.length; at += BULK_LIMIT) {
+      const part = list.slice(at, at + BULK_LIMIT);
+      groups.push({
+        status,
+        rows: part,
+        entries: part.map(row => ({ entry_id: row.id, if_fields_revision: row.fields_revision }))
+      });
+    }
+  }
+  return { bulk: groups, rows };
 }
+
+export const BULK_LIMIT = 100;
 
 /**
  * detailChanges words a song's edits for the review, one short line each:
@@ -295,10 +302,17 @@ export function saveLabel(create) {
  */
 export function outcomeMessage(outcome, words) {
   const parts = [];
-  const active = count(outcome.active);
-  if (Number.isInteger(outcome.active))
-    parts.push(`${active} active ${lowerNoun(words, { plural: active !== 1 })}`);
+  const noun = n => lowerNoun(words, { plural: n !== 1 });
+  if (Number.isInteger(outcome.active)) {
+    const active = count(outcome.active);
+    parts.push(`${active} active ${noun(active)}`);
+  } else {
+    // A partial save says only what this save confirmed.
+    if (count(outcome.activated))
+      parts.push(`${outcome.activated} ${noun(outcome.activated)} made active`);
+    if (count(outcome.held)) parts.push(`${outcome.held} ${noun(outcome.held)} put on hold`);
+  }
   if (count(outcome.created)) parts.push(`${many(outcome.created, 'workspace')} created`);
   if (count(outcome.staffed)) parts.push(`${many(outcome.staffed, 'assistant')} joined`);
-  return parts.join(' · ') || 'Changes saved';
+  return parts.join(' · ') || (Number.isInteger(outcome.active) ? 'Changes saved' : 'nothing yet');
 }

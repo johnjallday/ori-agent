@@ -171,10 +171,19 @@ export function quietMapState(summary, toSetUp, activeIds) {
 
 /**
  * activeUnmapped reads the Base's active songs that have no workspace yet, by
- * id: the songs the owner chose, never the rest of the library. [] when the
- * read fails.
+ * id: the songs the owner chose, never the rest of the library. null when the
+ * read fails (never "none"); a page cursor a library write made stale starts
+ * the read over once.
  */
 export async function activeUnmapped(homeID, fetchImpl = (...args) => globalThis.fetch(...args)) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ids = await readActiveUnmapped(homeID, fetchImpl);
+    if (ids !== 'stale') return ids;
+  }
+  return null;
+}
+
+async function readActiveUnmapped(homeID, fetchImpl) {
   const ids = [];
   let cursor = '';
   try {
@@ -190,13 +199,14 @@ export async function activeUnmapped(homeID, fetchImpl = (...args) => globalThis
         `/api/workspaces/${encodeURIComponent(homeID)}/assistant-program/library/projects?${query}`,
         { headers: { Accept: 'application/json' }, cache: 'no-store' }
       );
-      if (!response.ok) return [];
+      // A later page's cursor goes stale when the library is written.
+      if (!response.ok) return cursor && response.status === 409 ? 'stale' : null;
       const page = await response.json();
       for (const row of page?.rows || []) if (row?.status === 'active' && row.id) ids.push(row.id);
       cursor = String(page?.next_cursor || '');
     } while (cursor && ids.length < 500);
   } catch (_) {
-    return [];
+    return null;
   }
   return ids;
 }

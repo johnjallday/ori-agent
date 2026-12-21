@@ -57,11 +57,16 @@ export function newSave({ changes, work, teams, staff, dismissSetup = false }, k
   };
 }
 
-async function writeBulk(client, group) {
+async function writeBulk(client, group, key) {
   const entries = group.entries.filter(
     e => !group.done.has(e.entry_id) && !group.skipped.has(e.entry_id)
   );
   if (!entries.length) return;
+  // A key names one exact request: after a reconcile leaves fewer songs to
+  // send, the smaller request gets a key of its own.
+  const signature = JSON.stringify(entries);
+  if (group.sent && group.sent !== signature) group.key = key('bulk');
+  group.sent = signature;
   for (let attempt = 1; ; attempt++) {
     try {
       const answer = await client.post('/projects/fields/bulk', {
@@ -74,9 +79,11 @@ async function writeBulk(client, group) {
         group.skipped.set(skipped.entry_id, skipped.reason);
       return;
     } catch (error) {
-      // Another library write (a reading) raced this one: the same key either
-      // replays what landed or applies once.
-      if (error?.status === 409 && !error.reason && attempt < RETRIES) continue;
+      // Another library write (a reading) raced this one; the library answers
+      // a conflict as `stale_review`. The same key either replays what
+      // landed or applies once; each song's own revision still guards it.
+      const raced = error?.status === 409 && (!error.reason || error.reason === 'stale_review');
+      if (raced && attempt < RETRIES) continue;
       throw error;
     }
   }
@@ -163,21 +170,37 @@ async function runTeam(client, state, team, { key, shouldContinue, setup, loadPl
 }
 
 // What each song is now decides whether a write whose reply was lost landed.
+// A song as it is now: its row, null when it is gone, or undefined when it
+// could not be read (unknown: its write stays unfinished, to try again).
+async function readNow(client, id) {
+  try {
+    return (await client.request(entryPath(id)))?.row || null;
+  } catch (error) {
+    return error?.status === 404 ? null : undefined;
+  }
+}
+
 async function reconcile(client, state) {
-  const read = async id => (await client.request(entryPath(id)))?.row || null;
   for (const group of state.bulk) {
     for (const row of group.rows) {
       if (group.done.has(row.id) || group.skipped.has(row.id)) continue;
-      const now = await read(row.id).catch(() => null);
+      const now = await readNow(client, row.id);
+      if (now === undefined) continue;
       if (now?.status === group.status) group.done.add(row.id);
-      else if (!now || Number(now.fields_revision) !== Number(row.fields_revision))
+      else if (!now) group.skipped.set(row.id, 'not_found');
+      else if (Number(now.fields_revision) !== Number(row.fields_revision))
         group.skipped.set(row.id, 'revision_changed');
     }
   }
   for (const item of state.rows) {
     if (item.done || item.error) continue;
-    const now = await read(item.row.id).catch(() => null);
-    if (!now || Number(now.fields_revision) === Number(item.row.fields_revision)) continue;
+    const now = await readNow(client, item.row.id);
+    if (now === undefined) continue;
+    if (!now) {
+      item.error = 'not_found';
+      continue;
+    }
+    if (Number(now.fields_revision) === Number(item.row.fields_revision)) continue;
     item.done = holds(now, item.patch);
     if (!item.done) item.error = 'changed';
   }
@@ -213,7 +236,7 @@ export async function runSave(
   state.error = '';
   try {
     if (retry) await reconcile(client, state);
-    for (const group of state.bulk) await writeBulk(client, group);
+    for (const group of state.bulk) await writeBulk(client, group, key);
     for (const item of state.rows) await writeRow(client, item, key);
     const unsaved = new Set([
       ...state.bulk.flatMap(g => g.rows.filter(r => !g.done.has(r.id)).map(r => r.id)),
@@ -262,9 +285,22 @@ export function summarizeSave(state) {
     for (const item of team.remaining) failed.push({ item, waiting: true });
     if (!team.started) for (const item of team.items) failed.push({ item, waiting: true });
   }
+  // Only what was confirmed: the songs made active and put on hold by this
+  // save. The total of active songs is said only once everything landed.
+  let activated = 0;
+  let held = 0;
+  const count = (status, n) => {
+    if (status === 'active') activated += n;
+    if (status === 'on_hold') held += n;
+  };
+  for (const group of state.bulk) count(group.status, group.done.size);
+  for (const item of state.rows) if (item.done) count(item.patch.status, 1);
+  const complete = !unsaved.length && !skipped.length && !failed.length && !state.error;
   return {
-    complete: !unsaved.length && !skipped.length && !failed.length && !state.error,
-    active: state.selected,
+    complete,
+    active: complete ? state.selected : null,
+    activated,
+    held,
     created,
     staffed,
     unsaved,

@@ -574,6 +574,9 @@ export function openLibrarySheet({
   noun = null,
   // A Base whose Overview asks: no shelf words (music-base-active-songs).
   quiet = false,
+  // "Add song": open on the list with nothing ticked, so only the songs the
+  // owner picks go on the Map (music-base-active-songs).
+  choose = false,
   intakeRootID = '',
   entryID = '',
   songSetup = false,
@@ -612,7 +615,7 @@ export function openLibrarySheet({
     phase: 'loading', // loading | review | list | running | results | repair | move | moving | sharing
     // What the review loads: 'review' (the songs it takes) or 'list' (the
     // whole listing, to choose songs and files and to repair assistants).
-    loadMode: 'review',
+    loadMode: choose && !take && !entryID ? 'list' : 'review',
     rows: [],
     chosen: {},
     // The songs the review takes: the ids ticked in the song list (or in the
@@ -1956,6 +1959,7 @@ export function openLibrarySheet({
         if (
           !state.initialized &&
           !state.ticked.size &&
+          !choose &&
           !batch &&
           !intakeRootID &&
           !state.nextCursor &&

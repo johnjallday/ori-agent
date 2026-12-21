@@ -294,6 +294,8 @@ export class WorkspaceMembersPanel {
   // A managed Home's library summary, read with the tree (folder-to-map-handoff
   // FR-7, FR-9). Never polls; anything unreadable is null and the plain copy.
   async loadLibrary(signal) {
+    // A read that fails or another Base never keeps the last Base's words.
+    this.libraryQuiet = null;
     if (this.group?.group_template?.kind !== 'managed_home') return null;
     try {
       const res = await fetch(
@@ -397,6 +399,9 @@ export class WorkspaceMembersPanel {
       shelfRoute: slug
         ? `/workspaces/${encodeURIComponent(slug)}/assistant#projectLibraryProposals`
         : '',
+      // A Base whose Overview asks: the list with nothing ticked, so only the
+      // songs the owner picks go on the Map (music-base-active-songs).
+      ...(this.libraryQuiet ? { quiet: true, choose: true, noun: { ...this.libraryQuiet } } : {}),
       // The new workspaces become rows; the count goes when nothing is left.
       onDone: () => void this.reload()
     });
@@ -562,7 +567,9 @@ export class WorkspaceMembersPanel {
       // The same sheet; on a quiet Base it adds songs to the Map.
       const quiet = this.libraryQuiet;
       this.els.setupBtn.textContent = quiet ? `Add ${quiet.one}…` : 'Set up projects…';
-      if (quiet) this.els.setupBtn.title = `Add ${quiet.many} to the Map`;
+      this.els.setupBtn.title = quiet
+        ? `Add ${quiet.many} to the Map`
+        : "Set up this Base's projects, or add its shared assistant to projects already on the map";
     }
     if (!this.group) return;
     const members = directMembers(this.group);

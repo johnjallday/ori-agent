@@ -16191,7 +16191,8 @@ export class WorkspaceCommandView {
             // A Base whose Overview asks which songs the owner works on: no
             // shelf count, a quiet lot, and its active songs with no
             // workspace offered together (music-base-active-songs).
-            next = quietMapState(summary, toSetUp, await activeUnmapped(workspaceId));
+            // Unreadable: no "Add N active songs" this time, never a guess.
+            next = quietMapState(summary, toSetUp, (await activeUnmapped(workspaceId)) || []);
           } else if (toSetUp > 0) {
             next = { shelf: Number(summary.digest?.projects) || toSetUp, toSetUp };
           }
@@ -16211,7 +16212,10 @@ export class WorkspaceCommandView {
       this.syncSetupProjectsChip();
       if (this.active) this.syncDetachmentMap();
     }
-    if (setupArrivalShouldOpen({ arrival, toSetUp: next?.toSetUp })) this.openSetupArrival(arrival);
+    // A Base whose Overview asks which songs the owner works on opens no
+    // sheet on arrival: the owner chooses there (music-base-active-songs).
+    if (!next?.quiet && setupArrivalShouldOpen({ arrival, toSetUp: next?.toSetUp }))
+      this.openSetupArrival(arrival);
   }
 
   /**
@@ -16293,6 +16297,12 @@ export class WorkspaceCommandView {
     const homeID = this.workspaceId();
     const ids = homeID ? await activeUnmapped(homeID) : [];
     if (this.workspaceId() !== homeID) return false;
+    if (ids === null) {
+      this.announceDetachment(
+        `Your active ${this.libraryEmptyState?.nouns || 'songs'} could not be read. Try again.`
+      );
+      return false;
+    }
     if (!ids.length) {
       await this.loadLibraryEmptyState();
       this.announceDetachment(
@@ -16319,6 +16329,8 @@ export class WorkspaceCommandView {
       ...(this.libraryEmptyState?.quiet
         ? {
             quiet: true,
+            // "Add song": the list with nothing ticked, never every song.
+            choose: !(Array.isArray(takeIDs) && takeIDs.length) && !entryID && !intakeRootID,
             noun: { one: this.libraryEmptyState.noun, many: this.libraryEmptyState.nouns }
           }
         : {}),

@@ -211,13 +211,30 @@ test('a quiet Base’s Map offers its active songs together and Add song, with n
     seen[0],
     /\/api\/workspaces\/base%201\/assistant-program\/library\/projects\?status=active&connection=catalog_only&page_size=50$/
   );
-  assert.deepEqual(await activeUnmapped('b', async () => ({ ok: false })), []);
-  assert.deepEqual(
+  // A failed read is unknown, never "already on the Map".
+  assert.equal(await activeUnmapped('b', async () => ({ ok: false, status: 500 })), null);
+  assert.equal(
     await activeUnmapped('b', async () => {
       throw new Error('offline');
     }),
-    []
+    null
   );
+  // A later page made stale by a library write starts the read over once.
+  let calls = 0;
+  const paged = async url => {
+    calls++;
+    if (calls === 2) return { ok: false, status: 409 };
+    const second = url.includes('cursor=');
+    return {
+      ok: true,
+      json: async () =>
+        second
+          ? { rows: [{ id: 'z', status: 'active' }] }
+          : { rows: [{ id: 'y', status: 'active' }], next_cursor: 'c1' }
+    };
+  };
+  assert.deepEqual(await activeUnmapped('b', paged), ['y', 'z']);
+  assert.equal(calls, 4);
 });
 
 test('the Home map’s “to set up” button shows only with members and projects waiting', () => {
