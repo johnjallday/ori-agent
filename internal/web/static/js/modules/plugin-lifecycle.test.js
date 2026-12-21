@@ -145,6 +145,43 @@ test('the trust model normalizes both key styles and fills gaps', () => {
   assert.equal(PL.isEmptyTrust(empty), true);
 });
 
+test('review identity keeps manifest text and warnings beside a silent local icon', () => {
+  const PL = load();
+  const IconPNG = 'iVBORw0KGgoAAA==';
+  const report = PL.renderTrustReport({
+    ...TRUST,
+    Name: '<track>',
+    Version: '1.2',
+    Author: 'DJ',
+    IconPNG
+  });
+  const identity = report.children[0];
+  assert.match(identity.textContent, /<track> · 1.2/);
+  assert.match(identity.textContent, /Manifest author: DJ/);
+  assert.match(report.textContent, /the binary is missing/);
+  const slot = identity.children[0];
+  assert.equal(slot.attributes['aria-hidden'], 'true');
+  const image = slot.children[0];
+  assert.equal(image.alt, '');
+  assert.equal(image.src, 'data:image/png;base64,' + IconPNG);
+  image.listeners.error();
+  assert.match(slot.innerHTML, /<svg/);
+  for (const icon_png of [
+    undefined,
+    'https://example.org/a.png',
+    'iVBORw0KGgo" onerror=',
+    'A'.repeat(25000)
+  ]) {
+    const root = PL.renderTrustReport({ name: 'legacy', icon_png });
+    assert.match(root.textContent, /legacy.*registers nothing/);
+    assert.match(root.children[0].children[0].innerHTML, /<svg/);
+    assert.equal(
+      root.descendants().some(node => node.tagName === 'IMG'),
+      false
+    );
+  }
+});
+
 test('the disclosure shows every section, including the warnings', () => {
   const PL = load(async () => jsonResponse(200, {}));
   const report = PL.renderTrustReport(TRUST);
@@ -211,6 +248,71 @@ test('the summary line counts what is disclosed, omits zero counts and leads wit
     '1 command · 2 permissions · 1 background service · 1 download · 2 screens · 2 blueprints · 4 skills · 1 warning'
   );
   assert.equal(PL.trustSummary(PL.trustModel({})), 'Nothing disclosed');
+});
+
+test('a tab preview keeps full wording available and never folds services, permissions or warnings', () => {
+  const PL = load();
+  const preview = new FakeElement('div');
+  preview.textContent = 'Visible access summary';
+  const render = changes =>
+    PL.renderTrustReport(
+      {
+        ...FULL_REPORT,
+        Dashboard: {
+          Label: 'Songs',
+          Reads: [{ ID: 'home.sheet', Label: 'Sheet rows', Detail: 'Saved numbers' }],
+          ...changes
+        }
+      },
+      { summary: false, dashboardPreview: preview }
+    );
+  const report = render({});
+  assert.ok(report.children.includes(preview));
+  const details = report.children.find(section =>
+    section.textContent.startsWith('Full tab details')
+  );
+  assert.equal(details.open, false);
+  assert.match(details.textContent, /Sheet rows — Saved numbers/);
+  for (const title of [
+    'Runs these background services',
+    'Downloads and runs these files',
+    'Grants these permissions',
+    'Warnings'
+  ]) {
+    assert.equal(report.children.find(section => section.textContent.startsWith(title)).open, true);
+  }
+  for (const extra of [
+    { Hosts: [{ Host: 'music.example' }] },
+    { Keys: [{ ID: 'api', Host: 'music.example', Label: 'Key' }] },
+    { Operations: ['read.metadata'] },
+    { SendsReads: true }
+  ]) {
+    const full = render(extra);
+    assert.ok(!full.children.includes(preview));
+    assert.equal(
+      full.children.find(section => section.textContent.includes('Sheet rows')).open,
+      true
+    );
+  }
+});
+
+test('grouping passive additions keeps every name and leaves skipped items outside', () => {
+  const PL = load();
+  const report = PL.renderTrustReport(
+    {
+      Blueprints: ['Studio', 'Song'],
+      AssistantProgramHomes: ['My Base'],
+      Skills: ['<b>skill</b>'],
+      Unsupported: [{ Kind: 'hook', Detail: 'Not supported' }]
+    },
+    { summary: false, groupAdditions: true }
+  );
+  const [inventory, skipped] = report.children;
+  assert.equal(inventory.children[0].textContent, 'Adds 2 blueprints · 1 Base · 1 skill');
+  assert.equal(inventory.open, false);
+  assert.match(inventory.textContent, /Studio, Song.*My Base.*<b>skill<\/b>/);
+  assert.equal(skipped.open, true);
+  assert.match(skipped.textContent, /Not supported/);
 });
 
 test('the report leads with the summary unless a surface already showed it', () => {

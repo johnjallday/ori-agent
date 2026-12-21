@@ -289,6 +289,7 @@ export async function dismissSuggestion({
 export function confirmDialog({
   title,
   lines: dialogLines = [],
+  icon,
   action = 'Confirm',
   trigger
 } = {}) {
@@ -299,6 +300,7 @@ export function confirmDialog({
     const form = element(doc, 'form');
     form.method = 'dialog';
     const heading = element(doc, 'h2', 'song-card-confirm-title', title);
+    if (icon) heading.prepend(icon, ' ');
     heading.id = idempotencyKey('song-card-confirm');
     dialog.setAttribute('aria-labelledby', heading.id);
     const list = element(doc, 'ul', 'song-card-confirm-lines');

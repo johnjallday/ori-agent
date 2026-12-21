@@ -109,8 +109,11 @@ test('plugin notices distinguish source versions from footprint-only changes', (
     componentsChanged: true,
     available: true
   });
-  assert.equal(footprintNotice.label, 'Update available · components changed');
-  assert.equal(footprintNotice.detail, 'The plugin’s trusted component footprint changed.');
+  assert.equal(footprintNotice.label, 'Update available · review changes');
+  assert.equal(
+    footprintNotice.detail,
+    'The plugin package changed. Review its contents and access before updating.'
+  );
   assert.equal(updates.pluginNotice({ available: false }), null);
 });
 

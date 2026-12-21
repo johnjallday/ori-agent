@@ -66,6 +66,33 @@ interface PluginSummary {
   version: string;
   enabled: boolean;
   source: string;
+  icon_png?: string;
+}
+
+// Compare the reviewed thumbnails with the installed records, including
+// after restart. Older candidates remain valid without a package icon.
+async function checkCandidateIcons(request: APIRequestContext, plugins: PluginSummary[]) {
+  const icons = new Set<string>();
+  for (const plugin of plugins) {
+    const source = plugin.name === 'reaper-plugin' ? REAPER_PATH : MUSIC_PATH;
+    expect(plugin.source).toBe(source);
+    const hasIcon = existsSync(path.join(source, 'icon.png'));
+    const firstIcon = plugin.name === 'reaper-plugin' ? '0.14.2' : '0.16.1';
+    if (plugin.version === firstIcon) expect(hasIcon, `${plugin.name} package icon`).toBe(true);
+    if (!hasIcon) {
+      expect(plugin.icon_png).toBeUndefined();
+      continue;
+    }
+    const preview = await json(
+      await request.post('/api/plugins/install', {
+        data: { source, confirm: false }
+      })
+    );
+    expect(preview.trust.IconPNG).toMatch(/^iVBORw0KGgo/);
+    expect(plugin.icon_png).toBe(preview.trust.IconPNG);
+    expect(icons.has(preview.trust.IconPNG)).toBe(false);
+    icons.add(preview.trust.IconPNG);
+  }
 }
 
 interface Snapshot {
@@ -187,6 +214,7 @@ async function createProjectRoleAgent(page: Page, label: string, name: string) {
   await row.getByRole('button', { name: `Create an agent for ${label}` }).click();
   await expect(page.locator('#addAgentModal')).toBeVisible();
   await page.locator('[data-agent-create-field="name"]').fill(name);
+  await page.locator('[data-agent-create-field="model"]').selectOption('ori-synthetic-model');
   await expect(page.locator('#toastContainer .toast.show')).toHaveCount(0, { timeout: 15_000 });
   await page.locator('#createAgentBtn').click();
   await expect(page.locator('#addAgentModal')).toBeHidden();
@@ -420,6 +448,7 @@ test('installation order preserves consequence-free provider boundaries', async 
   }
 
   const livePlugins = await json(await request.get('/api/plugins'));
+  await checkCandidateIcons(request, pluginList(livePlugins));
   expect(
     pluginList(livePlugins)
       .map(plugin => plugin.name)
@@ -563,9 +592,12 @@ test('two REAPER projects share one independently staffed Home and one manager',
   await creator.getByRole('button', { name: 'Continue →' }).click();
   await creator.locator('#folderNameInput').fill(HOME_NAME);
   await creator.getByRole('button', { name: 'Continue →' }).click();
-  await expect(creator.locator('.ws-role-row[data-role-id="portfolio_manager"]')).toContainText(
-    MANAGER_NAME
-  );
+  // As in the Music-only suite, the default name does not staff the role.
+  const manager = creator.locator('.ws-role-row[data-role-id="portfolio_manager"]');
+  await expect(manager).toHaveAttribute('data-state', 'empty');
+  await createProjectRoleAgent(page, 'Music Portfolio Manager', MANAGER_NAME);
+  await expect(manager).toHaveAttribute('data-state', 'filled');
+  await expect(manager).toContainText(MANAGER_NAME);
   await creator.getByRole('button', { name: 'Review →' }).click();
   await evidence(page, '01-independent-home-review');
   const homeReview = creator.locator('#workspaceCreationReviewPanel');
@@ -879,6 +911,7 @@ test('restart preserves exact candidate identities, links, roles, and files', as
   test.skip(!RESTART_CHECK, 'run by scripts/reaper-demo.sh after its controlled restart');
   const plugins = pluginList(await json(await request.get('/api/plugins')));
   expect(plugins.every(plugin => plugin.enabled)).toBe(true);
+  await checkCandidateIcons(request, plugins);
   const all = await workspaces(request);
 
   if (ORDER === 'reaper-only') {

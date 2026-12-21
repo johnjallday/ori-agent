@@ -11,13 +11,13 @@ package reviewedintegration
 // through it in the reviewed Base upgrade (independent-program-homes.md §5.1).
 var builtInEntries = mustRegistry([]Entry{
 	{
-		Key: "ori_reaper", PluginID: "reaper-plugin", MinimumVersion: "0.14.0",
+		Key: "ori_reaper", PluginID: "reaper-plugin", MinimumVersion: "0.14.2",
 		DisplayName:  "REAPER",
 		InstallTitle: "Install Ori REAPER Plugin",
 		InstallDescription: "Ori's REAPER integration is a local integration for Ori, not an audio plug-in, VST, " +
 			"effect, or instrument. It will not appear in REAPER's FX browser.",
 		SourceRepository: "https://github.com/johnjallday/reaper-plugin",
-		FallbackCommit:   "827c472ffa1c12df9c6389247cd39dab888350f7", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "bc666fdc2d1001de2f5404f3f8a9c5e920cea758", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/reaper-plugin",
 		ExpectedBlueprintID: "reaper-song", MinimumBlueprintVersion: 12,
 		ExpectedProgramID: "music-producer-assistant", ExpectedProgramSchema: 1,
@@ -36,16 +36,35 @@ var builtInEntries = mustRegistry([]Entry{
 	},
 })
 
+// Presentation only: first compatible Ori and local service facts from the
+// tagged manifests. Missing or changed releases get the expanded disclosure.
+var setupPreviews = map[string]setupPreview{
+	"reaper-plugin": {
+		firstOri: "0.0.138", // home_sheet_v1
+		purpose:  "REAPER project access and live control",
+		service:  "reaper-service", transport: "mcp_stdio",
+		executable: "reaper-plugin-darwin-arm64 serve",
+		artifact:   "reaper-plugin-darwin-arm64", platform: "darwin/arm64",
+		capability: "reaper-live-control", label: "REAPER Live Control",
+		screens: []string{"REAPER Live Control", "Tidy up project"},
+		digests: map[string]string{
+			"0.14.0": "145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2",
+			"0.14.1": "96c8a9e2b89df058071f6af94091c8dc952627a5ad61099edcd3967404be035a",
+			"0.14.2": "7c00e14de41e12b9685cb213d69f8745d34fe0fa7350a4f02785579f1219e7a4",
+		},
+	},
+}
+
 // builtInHomeProviders are reviewed plugins that contribute only an independent
 // Assistant Program Home. Same floor rule as above; a content-only release has
 // no platform asset, so its fallback commit is verified against the published
 // tag. See docs/architecture/independent-program-homes.md for release evidence.
 var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 	{
-		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.16.0",
+		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.16.1",
 		DisplayName:      "Music Project Management",
 		SourceRepository: "https://github.com/johnjallday/music-project-management",
-		FallbackCommit:   "69f5dcf25015a4dd30f57062b5aaba6e89d9ded3", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "0f598a2008c479bfe4b3ff92a51b8212121a8854", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/music-project-management",
 		ProgramID: "music-producer-assistant", HomeSchemaVersion: 1,
 		RequiredHostFeatures: []string{
@@ -76,6 +95,33 @@ var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 		ReleaseReady:     true,
 		EarlierFloors: []HomeProviderFloor{
 			{
+				Version: "0.16.0", FallbackCommit: "69f5dcf25015a4dd30f57062b5aaba6e89d9ded3",
+				RequiredHostFeatures: []string{
+					"independent_program_homes_v1",
+					"home_profile_v1",
+					"resource_workspaces_v1",
+					"project_card_words_v1",
+					"home_creation_name_v1",
+					"home_sheet_v1",
+					"plugin_dashboard_tree_v1",
+					"project_card_tags_field_v1",
+					"plugin_dashboard_v1",
+					"plugin_dashboard_page_and_tree_v1",
+					"plugin_dashboard_home_labels_v1",
+					"plugin_dashboard_screens_v1",
+					"plugin_dashboard_list_screen_v1",
+					"plugin_dashboard_home_fill_v1",
+					"home_display_words_v1",
+					"project_card_tag_kinds_v1",
+					"template_group_requirements_v1",
+					"home_project_teams_v1",
+					"home_setup_intro_v1",
+					"home_overview_v1",
+					"home_manager_actions_v1",
+					"home_studio_questions_v1",
+				},
+			},
+			{
 				Version: "0.15.0", FallbackCommit: "7890e9bfbd29c3cf685b1dd5e0dc89684c3f4c9a",
 				RequiredHostFeatures: []string{
 					"independent_program_homes_v1",
@@ -101,31 +147,8 @@ var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 					"home_manager_actions_v1",
 				},
 			},
-			{
-				Version: "0.14.0", FallbackCommit: "e7b68c200e04151a833f8cbcac675d1e3fffcbb9",
-				RequiredHostFeatures: []string{
-					"independent_program_homes_v1",
-					"home_profile_v1",
-					"resource_workspaces_v1",
-					"project_card_words_v1",
-					"home_creation_name_v1",
-					"home_sheet_v1",
-					"plugin_dashboard_tree_v1",
-					"project_card_tags_field_v1",
-					"plugin_dashboard_v1",
-					"plugin_dashboard_page_and_tree_v1",
-					"plugin_dashboard_home_labels_v1",
-					"plugin_dashboard_screens_v1",
-					"plugin_dashboard_list_screen_v1",
-					"plugin_dashboard_home_fill_v1",
-					"home_display_words_v1",
-					"project_card_tag_kinds_v1",
-					"template_group_requirements_v1",
-					"home_project_teams_v1",
-				},
-			},
 			// Keep both sides of the 0.12.0 rename. A Base on 0.10.0 must first
-			// review the 0.11.0 dashboard change. From 0.12.0 it can skip 0.13.0.
+			// review the 0.11.0 dashboard change. From 0.12.0 it can skip 0.13 and 0.14.
 			{
 				Version: "0.12.0", FallbackCommit: "50842eb34da8cd76c329edb2bac84975962d6834",
 				RequiredHostFeatures: []string{

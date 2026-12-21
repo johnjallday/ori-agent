@@ -82,7 +82,9 @@ func (p homeUpgradePlugins) Target(ctx context.Context, installed plugin.Install
 // the target's trust report; it installs through the ordinary replacement path
 // and its guard.
 func (p homeUpgradePlugins) Replace(_ context.Context, name string, target homeupgrade.Target) error {
-	confirm := func(plugin.TrustReport) bool { return true }
+	confirm := func(report plugin.TrustReport) bool {
+		return report.Fingerprint != "" && report.Fingerprint == target.Inspection.Report.Fingerprint
+	}
 	var err error
 	if target.Source != "" {
 		_, err = p.manager.UpdateFromSource(name, target.Source, target.Format, confirm)

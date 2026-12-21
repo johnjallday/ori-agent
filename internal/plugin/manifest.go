@@ -35,12 +35,12 @@ type rawManifest struct {
 }
 
 type rawInterface struct {
-	DisplayName      string   `json:"displayName"`
-	ShortDescription string   `json:"shortDescription"`
-	LongDescription  string   `json:"longDescription"`
-	Category         string   `json:"category"`
-	Logo             string   `json:"logo"`
-	DefaultPrompt    []string `json:"defaultPrompt"`
+	DisplayName      string          `json:"displayName"`
+	ShortDescription string          `json:"shortDescription"`
+	LongDescription  string          `json:"longDescription"`
+	Category         string          `json:"category"`
+	Logo             json.RawMessage `json:"logo"`
+	DefaultPrompt    []string        `json:"defaultPrompt"`
 }
 
 // locatedManifest is a parsed manifest with its format and the plugin root

@@ -15,6 +15,8 @@ import (
 // confirmation; declining makes no changes.
 type TrustReport struct {
 	Name                  string
+	Author                string `json:",omitempty"`
+	IconPNG               string `json:",omitempty"`
 	Format                SourceFormat
 	MCPCommands           []string // "<namespaced server> → <resolved command>"
 	Skills                []string
@@ -216,7 +218,8 @@ func DisplayCommand(command string, args []string) string {
 func BuildTrustReport(d PluginDescriptor) TrustReport {
 	r := TrustReport{
 		Name: d.Name, Format: d.SourceFormat, Unsupported: d.Unsupported,
-		Version: d.Version, Fingerprint: trustedComponentFingerprint(d),
+		Author: d.Author, IconPNG: d.icon.png,
+		Version: d.Version, Fingerprint: reviewFingerprint(d),
 		Dashboard: BuildDashboardDisclosure(d.WorkspaceSurfaces),
 	}
 	for _, spec := range d.MCPServers {

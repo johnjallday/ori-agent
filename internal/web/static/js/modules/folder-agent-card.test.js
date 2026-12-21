@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { renderHomeChoice } from './music-home-review.js';
+import { baseReviewTitle, renderBaseSetupPlan, renderHomeChoice } from './music-home-review.js';
 import { documentsOrganizationOffer } from './documents-organization.js';
 
 import {
@@ -336,6 +336,10 @@ test('the plugin step shows its permissions before the press; a failed press ret
   const report = { Name: 'music-project-management', Version: '0.16.0' };
   doc.defaultView = {
     PluginLifecycle: {
+      icon(value) {
+        assert.deepEqual(value, report);
+        return doc.createElement('svg');
+      },
       renderTrustReport(value) {
         assert.deepEqual(value, report);
         return doc.createElement('aside');
@@ -355,6 +359,7 @@ test('the plugin step shows its permissions before the press; a failed press ret
               source: 'https://github.com/johnjallday/music#sha=reviewed',
               plan: {
                 ...basePlan().plan,
+                plugin: { name: 'Music Project Management', step: 'install', version: '0.16.0' },
                 steps: [
                   { kind: 'plugin', title: 'Install Music Project Management', chip: '0.16.0' },
                   ...basePlan().plan.steps
@@ -373,6 +378,9 @@ test('the plugin step shows its permissions before the press; a failed press ret
   await flush();
   // The trust report is in view (not folded behind About this plugin).
   assert.ok(card.querySelector('aside'));
+  const heading = card.querySelector('.music-setup-tools__title');
+  assert.ok(heading.querySelector('svg'));
+  assert.equal(text(heading, 'span'), 'Music Project Management');
   // The plugin's facts are chips, with one About this plugin section.
   const facts = card.all().find(n => n.dataset?.pluginFacts === 'true');
   assert.deepEqual(
@@ -412,7 +420,12 @@ const toolsDisclosure = {
   host_features: ['home_sheet_v1'],
   about: 'Ori’s REAPER integration is a local integration for Ori, not an audio plug-in.',
   scope: 'These tools are for Ori. They do not install or open the desktop REAPER app.',
-  trust: { Name: 'reaper-plugin', MCPCommands: ['reaper → bin/reaper-mcp'] }
+  trust: {
+    Name: 'reaper-plugin',
+    Version: '0.14.2',
+    Fingerprint: 'a'.repeat(64),
+    MCPCommands: ['reaper → bin/reaper-mcp']
+  }
 };
 const toolsStep = {
   kind: 'tools',
@@ -426,6 +439,11 @@ test('the tools step shows what its own install review shows, in view before the
   const shown = [];
   doc.defaultView = {
     PluginLifecycle: {
+      reviewedFingerprint: value => value.trust.Fingerprint,
+      icon(value) {
+        assert.deepEqual(value, toolsDisclosure.trust);
+        return doc.createElement('img');
+      },
       renderTrustReport(value, options) {
         shown.push([value, options]);
         return doc.createElement('aside');
@@ -454,22 +472,26 @@ test('the tools step shows what its own install review shows, in view before the
   );
   const section = card.all().find(n => n.dataset?.baseSetupTools === 'install');
   assert.ok(section, 'the tools section is drawn');
+  assert.ok(section.querySelector('.music-setup-tools__title').querySelector('img'));
   // The full trust report, in view: it runs on this computer. (The card may
   // draw the plan again once faces load; each drawing shows the same report.)
   assert.ok(shown.length >= 1);
-  for (const call of shown) assert.deepEqual(call, [toolsDisclosure.trust, { summary: false }]);
-  assert.ok(section.querySelector('aside'));
-  assert.ok(!section.querySelector('details'), 'nothing of it is folded away');
+  for (const call of shown)
+    assert.deepEqual(call, [toolsDisclosure.trust, { summary: false, groupAdditions: true }]);
+  assert.equal(
+    section.querySelector('aside').parentElement,
+    section,
+    'the trust report stays visible'
+  );
   const words = section.all().map(n => n.textContent);
+  assert.ok(!words.includes('home_sheet_v1'));
+  assert.ok(!words.includes('0.14.0'), 'the minimum plugin version is not an app requirement');
   assert.ok(words.includes(toolsDisclosure.about), 'it says it is not an audio plug-in');
   assert.ok(words.includes(toolsDisclosure.scope));
   for (const [label, value] of [
-    ['Platform', 'darwin/arm64'],
+    ['Runs on', 'Mac with Apple silicon'],
     ['Publisher', 'Ori'],
-    ['Source', 'https://github.com/johnjallday/reaper-plugin'],
-    ['Release version', '0.14.2'],
-    ['Minimum reviewed version', '0.14.0'],
-    ['Integration', 'reaper-plugin']
+    ['Source', 'https://github.com/johnjallday/reaper-plugin']
   ]) {
     const at = words.indexOf(label);
     assert.ok(at >= 0 && words[at + 1] === value, `${label} is ${value}`);
@@ -879,7 +901,7 @@ test('with nothing set-up may choose it links to Settings and offers no confirma
   assert.deepEqual(buttonsOf(card), ['Not now']);
 });
 
-test('song sheet preview is illustrative; permissions and warnings stay outside Plugin details', () => {
+test('Files shows the declared columns and warnings stay outside plugin details', () => {
   const doc = stubDocument();
   const plain = {
     dashboard: { fileTree: { columns: ['Tempo', 'Tracks'] } },
@@ -902,10 +924,23 @@ test('song sheet preview is illustrative; permissions and warnings stay outside 
     };
     renderHomeChoice(doc, copy, choice, {
       trustModel: () => ({ ...plain, warnings: warning ? ['Review access'] : [] }),
-      renderTrustReport: () => report
+      renderTrustReport: (_, options) => {
+        if (options.dashboardPreview) report.append(options.dashboardPreview);
+        return report;
+      }
     });
     assert.ok(copy.querySelector('table'));
     assert.ok(copy.all().some(n => n.textContent === 'Example song'));
+    assert.deepEqual(
+      copy.querySelectorAll('th').map(node => node.textContent),
+      ['Name', 'Tempo', 'Tracks']
+    );
+    assert.deepEqual(
+      copy.querySelectorAll('td').map(node => node.textContent),
+      ['Example song', '92 BPM', '14']
+    );
+    assert.equal(text(copy, 'b'), 'Files');
+    assert.equal(copy.querySelector('.music-preview-song'), null);
     assert.ok(
       copy
         .querySelector('details')
@@ -914,8 +949,7 @@ test('song sheet preview is illustrative; permissions and warnings stay outside 
     );
     assert.equal(report.parentElement, warning ? copy : copy.querySelector('details'));
   }
-  // A plugin that also adds a page of its own reads workspace data: the song
-  // sheet preview still shows, and the report is never folded away.
+  // A page that only reads projects does not get an example of sheet data.
   const copy = doc.createElement('div');
   const report = doc.createElement('aside');
   renderHomeChoice(
@@ -927,11 +961,76 @@ test('song sheet preview is illustrative; permissions and warnings stay outside 
         ...plain,
         dashboard: { ...plain.dashboard, label: 'Songs', reads: [{ id: 'home.projects' }] }
       }),
-      renderTrustReport: () => report
+      renderTrustReport: (_, options) => {
+        report.append(options.dashboardPreview);
+        return report;
+      }
     }
   );
   assert.ok(copy.querySelector('table'));
+  assert.equal(text(copy, 'dt'), 'Projects');
+  assert.equal(copy.querySelector('.music-preview-song'), null);
   assert.equal(report.parentElement, copy);
+});
+
+test('Songs shows its own read scope and Ori screens, or defers to the full report for new access', () => {
+  const doc = stubDocument();
+  const dashboard = {
+    label: 'Songs',
+    fileTree: { columns: ['Last saved', '<img>'] },
+    reads: ['home.projects', 'home.sheet', 'home.labels', 'home.fill'].map(id => ({ id })),
+    screens: ['home.project', 'home.project_list', 'home.fill'].map(id => ({ id }))
+  };
+  const draw = changes => {
+    let preview;
+    renderHomeChoice(
+      doc,
+      doc.createElement('div'),
+      { plugin_disclosure: {} },
+      {
+        trustModel: () => ({ dashboard: { ...dashboard, ...changes } }),
+        renderTrustReport: (_, options) => {
+          preview = options.dashboardPreview;
+          return doc.createElement('aside');
+        }
+      }
+    );
+    return preview;
+  };
+  const preview = draw({});
+  assert.deepEqual(
+    preview.querySelectorAll('.music-preview-heading').map(head => text(head, 'b')),
+    ['Files', 'Songs']
+  );
+  assert.deepEqual(
+    preview.querySelectorAll('th').map(node => node.textContent),
+    ['Name', 'Last saved', '<img>']
+  );
+  assert.equal(preview.querySelector('img'), null);
+  assert.match(text(preview.querySelector('.music-preview-song'), 'small'), /92 BPM/);
+  const words = preview
+    .all()
+    .map(node => node.textContent)
+    .join(' ');
+  for (const term of [
+    'priority',
+    'connection status',
+    'last saved time',
+    'New columns',
+    'tempo and track count',
+    'folder name',
+    'needs your help',
+    'project you pick',
+    'project list button',
+    'prompt',
+    'can’t make changes'
+  ])
+    assert.ok(words.includes(term), term);
+  assert.equal(draw({ reads: [{ id: 'workspace.notes' }] }), null);
+  assert.equal(draw({ screens: [{ id: 'home.future' }] }), null);
+  const pageOnly = draw({ fileTree: null, screens: [], reads: [] });
+  assert.equal(pageOnly.querySelector('table'), null);
+  assert.equal(text(pageOnly, 'p'), 'Songs reads no workspace data.');
 });
 
 const reported = (overrides = {}) => ({
@@ -4620,8 +4719,20 @@ test('the button names plugin installation once, without recounting: Set it up a
 });
 
 test('the install block lists each plugin with its release, source and why; no block at none', () => {
-  const card = installCard(['reaper-tools', 'music-production-home']);
+  const doc = stubDocument();
+  doc.defaultView = { PluginLifecycle: { icon: () => doc.createElement('svg') } };
+  const card = renderFolderAgentReport(
+    folderAgentReportView(
+      reported({
+        model_sentence: '',
+        tools_sentence: '',
+        plan: installPlan(['reaper-tools', 'music-production-home'])
+      })
+    ),
+    doc
+  );
   const block = card.querySelector('.folder-agent-card__installs');
+  assert.equal(block.querySelectorAll('svg').length, 2);
   assert.equal(text(block, '.folder-agent-card__heading'), 'Downloads and installs 2 plugins');
   const rows = block.querySelectorAll('.folder-agent-card__install');
   assert.deepEqual(
@@ -7474,6 +7585,174 @@ function guidedPlan() {
   payload.plan.plugin = { name: 'Project Base', step: 'none', version: '1.0.0' };
   return payload;
 }
+
+function pluginReview({
+  music = '0.15.0',
+  musicStep = 'install',
+  tools = '0.14.1',
+  change = {},
+  trust = {},
+  dashboard = {}
+} = {}) {
+  const doc = stubDocument();
+  const choice = guidedPlan();
+  choice.version = music;
+  choice.plan.plugin = { name: 'Music Project Management', step: musicStep, version: music };
+  choice.plugin_disclosure = {
+    Name: 'music-project-management',
+    Version: music,
+    Fingerprint: 'music'
+  };
+  choice.plan.tools = {
+    ...toolsDisclosure,
+    version: tools,
+    first_ori: '0.0.138',
+    purpose: 'REAPER project access and live control',
+    ...change,
+    trust: { Name: 'reaper-plugin', Version: tools, Fingerprint: 'tools', ...trust }
+  };
+  const lifecycle = {
+    icon: report => {
+      const slot = doc.createElement('span');
+      slot.className = 'plugin-identity-icon';
+      slot.dataset.report = report?.Fingerprint || 'fallback';
+      return slot;
+    },
+    reviewedFingerprint: ({ trust }) => trust.Fingerprint,
+    trustModel: report => ({
+      name: report.Name,
+      scopes: report.SymbolicScopes || [],
+      warnings: report.Warnings || [],
+      mcpCommands: report.MCPCommands || [],
+      unsupported: [],
+      services: report === choice.plugin_disclosure ? [] : [{}],
+      artifacts: report === choice.plugin_disclosure ? [] : [{}],
+      surfaces: report.Surfaces || [],
+      capabilities: report.SurfaceCapabilities || [],
+      dashboard:
+        report === choice.plugin_disclosure
+          ? {
+              label: 'Songs',
+              fileTree: { columns: ['Last saved'] },
+              reads: ['home.projects', 'home.sheet', 'home.labels', 'home.fill'].map(id => ({
+                id
+              })),
+              screens: [],
+              hosts: [],
+              keys: [],
+              operations: [],
+              ...dashboard
+            }
+          : null
+    }),
+    renderTrustReport: () => doc.createElement('aside')
+  };
+  const copy = doc.createElement('div');
+  renderBaseSetupPlan(doc, copy, choice, lifecycle, { phase: 'review' });
+  return { plan: choice.plan, copy, rows: copy.querySelectorAll('.music-plugin-row') };
+}
+
+test('the last step counts new installs and shows the one Ori requirement for both releases', () => {
+  const { plan, copy, rows } = pluginReview();
+  assert.equal(baseReviewTitle(plan), 'Ori will install 2 plugins');
+  assert.equal(text(copy, '.base-guide-note'), 'REAPER Assistant will join your team.');
+  assert.deepEqual(
+    rows.map(row => text(row, 'b')),
+    ['Music Project Management', 'Ori REAPER Plugin']
+  );
+  assert.deepEqual(
+    rows.map(row => row.open),
+    [false, false]
+  );
+  assert.match(text(rows[0], 'small'), /Songs tab/);
+  assert.match(text(rows[1], 'small'), /Downloads and runs a local service/);
+  assert.equal(copy.querySelectorAll('aside').length, 2);
+  assert.equal(copy.querySelectorAll('.music-setup-compatible').length, 1);
+  assert.equal(text(copy, '.music-setup-compatible'), 'Requires Ori Agent 0.0.144 or later');
+  assert.ok(!copy.all().some(n => n.textContent.includes('home_sheet_v1')));
+  const mixed = pluginReview({ music: '0.16.0', change: { step: 'enable' } });
+  assert.equal(text(mixed.copy, '.music-setup-compatible'), 'Requires Ori Agent 0.0.145 or later');
+  assert.equal(baseReviewTitle(mixed.plan), 'Ori will install 1 plugin');
+  assert.equal(text(mixed.rows[1], 'b'), 'Turn on Ori REAPER Plugin');
+  assert.doesNotMatch(text(mixed.rows[1], 'small'), /Downloads/);
+  const ready = { step: 'none' };
+  assert.equal(
+    baseReviewTitle({ plugin: ready, tools: { step: 'update' } }),
+    'Review plugin changes'
+  );
+  assert.equal(
+    baseReviewTitle({ plugin: ready, tools: { why: 'Unavailable' } }),
+    'Review Base setup'
+  );
+});
+
+test('the compact rows use each reviewed package for its own icon, independent of access warnings', () => {
+  const releases = { music: '0.16.1', tools: '0.14.2' };
+  const { copy, rows } = pluginReview(releases);
+  const artwork = row => row.querySelector('summary').querySelector('.plugin-identity-icon');
+  assert.deepEqual(
+    rows.map(row => artwork(row).dataset.report),
+    ['music', 'tools']
+  );
+  assert.deepEqual(
+    rows.map(row => row.open),
+    [false, false]
+  );
+  assert.equal(text(copy, '.music-setup-compatible'), 'Requires Ori Agent 0.0.145 or later');
+  const warned = pluginReview({ ...releases, trust: { Warnings: ['Review access'] } });
+  assert.equal(warned.rows[1].open, true);
+  assert.equal(artwork(warned.rows[1]).dataset.report, 'tools');
+});
+
+test('a tools-only retry still accounts for the enabled Music release', () => {
+  const { copy, rows } = pluginReview({ music: '0.16.0', musicStep: 'none' });
+  assert.equal(rows.length, 1);
+  assert.match(text(copy, '.base-guide-plugin'), /0\.16\.0 · Already enabled/);
+  assert.equal(text(copy, '.music-setup-compatible'), 'Requires Ori Agent 0.0.145 or later');
+  const unknown = pluginReview({ music: '0.17.0', musicStep: 'none' });
+  assert.equal(unknown.copy.querySelector('.music-setup-compatible'), null);
+});
+
+test('a partial or mismatched review never guesses an Ori version', () => {
+  for (const input of [
+    { tools: '0.14.2', change: { first_ori: undefined, purpose: undefined } },
+    { trust: { Fingerprint: '' } },
+    { trust: { Version: '0.14.0' } },
+    { trust: { Name: 'other' } }
+  ]) {
+    const { copy, rows } = pluginReview(input);
+    assert.equal(copy.querySelector('.music-setup-compatible'), null);
+    assert.equal(rows[1].open, true);
+    if (input.trust) {
+      assert.equal(rows[1].querySelector('.plugin-identity-icon').dataset.report, 'fallback');
+    }
+  }
+});
+
+test('the compact review opens unexpected access, warnings and release notes before approval', () => {
+  for (const trust of [
+    { MCPCommands: ['run'] },
+    { SymbolicScopes: ['files.read'] },
+    { SurfaceCapabilities: ['new-capability'], Warnings: ['New capability'] },
+    { Warnings: ['Review access'] }
+  ]) {
+    assert.equal(pluginReview({ trust }).rows[1].open, true);
+  }
+  assert.equal(pluginReview({ change: { purpose: undefined } }).rows[1].open, true);
+  const { rows } = pluginReview({ change: { release_note: 'Check this release.' } });
+  assert.equal(rows[1].open, true);
+  assert.equal(text(rows[1], '.plugin-trust-warning'), 'Check this release.');
+  for (const dashboard of [
+    { reads: [{ id: 'future' }] },
+    { screens: [{ id: 'future' }] },
+    { hosts: [{}] },
+    { keys: [{}] },
+    { operations: ['write'] },
+    { sendsReads: true }
+  ]) {
+    assert.equal(pluginReview({ dashboard }).rows[0].open, true);
+  }
+});
 
 test('guided setup keeps the full comparison, opt-out and trust before one digest-bound approval', async () => {
   const doc = stubDocument();

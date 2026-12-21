@@ -90,6 +90,14 @@
     }
   }
 
+  // Mount DOM nodes after the string rows so images keep their error handlers.
+  // Catalog-only rows deliberately get no record: never resolve a source here.
+  function mountPluginIcons(list, records = []) {
+    list.querySelectorAll('.plugin-identity').forEach((heading, index) => {
+      heading.prepend(window.PluginLifecycle.icon(records[index]));
+    });
+  }
+
   function renderInstalledPlugins() {
     const list = byId('pluginList');
     if (!list) return;
@@ -113,6 +121,7 @@
     list.innerHTML = installedCache.length
       ? installedCache.map(renderPlugin).join('')
       : '<p class="text-muted mb-0">No plugins installed yet.</p>';
+    mountPluginIcons(list, installedCache);
     // A request record that was open stays open, with current entries.
     list.querySelectorAll('[data-plugin-requests][open]').forEach(details => {
       void loadRequestRecord(details);
@@ -214,7 +223,7 @@
           esc(quest.integration_key) +
           '">' +
           '<div style="min-width: 0; flex: 1 1 240px;">' +
-          '<div class="fw-semibold">' +
+          '<div class="fw-semibold plugin-identity">' +
           esc(quest.display_name || quest.title) +
           '</div>' +
           (quest.publisher_label
@@ -231,10 +240,18 @@
           '</div>'
       )
       .join('');
+    mountPluginIcons(list);
   }
 
   const updateController = updateNotifications.createController({
     load: async () => api('GET', '/api/plugins/updates'),
+    // Re-read the installed records on the existing poll as well. Another
+    // tab may have changed a snapshot without changing its version.
+    setIntervalFn: (poll, delay) =>
+      window.setInterval(() => {
+        poll();
+        void window.loadPlugins();
+      }, delay),
     onSnapshot: (snapshot, model) => {
       updateIndex = updateNotifications.indexUpdates(snapshot);
       renderUpdateNotice(model);
@@ -892,7 +909,7 @@
       // pre-existing gap this feature's own narrow-width demo caught.
       '<div class="d-flex flex-wrap align-items-start justify-content-between gap-2 border-bottom py-3">' +
       '<div class="text-break" style="min-width: 0; flex: 1 1 240px;">' +
-      '<div class="fw-semibold">' +
+      '<div class="fw-semibold plugin-identity">' +
       name +
       ' <span class="text-muted small">' +
       esc(p.version || '') +
@@ -1216,7 +1233,7 @@
         if (newVersion && oldVersion && newVersion !== oldVersion) {
           notify('Updated ' + name + ' to ' + newVersion, 'success');
         } else if (data.changed) {
-          notify('Updated ' + name + ' — registered components changed', 'success');
+          notify('Updated ' + name, 'success');
         } else {
           notify(name + ' is already up to date', 'info');
         }
@@ -1279,6 +1296,7 @@
       el.innerHTML = others.length
         ? others.map(renderMarketplace).join('')
         : '<p class="text-muted mb-0">No marketplaces added.</p>';
+      mountPluginIcons(el);
     }
   };
 
@@ -1387,6 +1405,7 @@
     grid.innerHTML = items.length
       ? items.map(renderOfficialCard).join('')
       : '<p class="text-muted mb-0">No plugins match your filters.</p>';
+    mountPluginIcons(grid);
   }
 
   function renderOfficialCard(e) {
@@ -1408,7 +1427,7 @@
       '<div class="col-md-6 col-lg-4">' +
       '<div class="modern-card h-100 p-3">' +
       '<div class="d-flex justify-content-between align-items-start gap-2">' +
-      '<div class="fw-semibold">' +
+      '<div class="fw-semibold plugin-identity">' +
       esc(e.name) +
       '</div>' +
       cat +
@@ -1577,7 +1596,7 @@
       .map(
         e =>
           '<li class="d-flex justify-content-between align-items-center py-1">' +
-          '<span>' +
+          '<span class="plugin-identity">' +
           esc(e.name) +
           (e.description
             ? ' <span class="text-muted small">' + esc(e.description) + '</span>'

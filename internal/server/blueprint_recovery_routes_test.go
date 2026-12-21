@@ -137,6 +137,40 @@ func TestBlueprintRecoveryWithoutADeclaredSourceRoutesToPlugins(t *testing.T) {
 
 // A confirmation is consent for the components disclosed at preview time. If
 // the plugin changed in between, that consent no longer describes anything.
+func TestBlueprintRecoveryBindsTheDisclosedPackage(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".claude-plugin"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	write := func(servers string) {
+		t.Helper()
+		manifest := `{"name":"owner-plugin","mcpServers":` + servers + `}`
+		if err := os.WriteFile(filepath.Join(root, ".claude-plugin/plugin.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{}`)
+	path, _ := json.Marshal(root)
+	s, _ := recoveryServer(t, strings.Replace(recoveryManifestWithSource, `"https://example.test/owner.git"`, string(path), 1), nil)
+	const action = `{"action":"install_plugin","plugin":"owner-plugin"`
+	w, preview := postRecovery(t, s, "needs-plugin", action+`}`)
+	if w.Code != http.StatusOK || preview["trust"] == nil {
+		t.Fatalf("preview: %d %v", w.Code, preview)
+	}
+	fp := preview["trust"].(map[string]any)["Fingerprint"].(string)
+	accept := action + `,"confirm":true,"fingerprint":"` + fp + `"}`
+	write(`{"test":{"command":"unexpected"}}`)
+	w, _ = postRecovery(t, s, "needs-plugin", accept)
+	if list, err := s.Handlers.Plugin.Manager().List(); w.Code != http.StatusConflict || err != nil || len(list) != 0 {
+		t.Fatalf("stale recovery: %d installed=%d err=%v", w.Code, len(list), err)
+	}
+	write(`{}`)
+	w, _ = postRecovery(t, s, "needs-plugin", accept)
+	if w.Code != http.StatusOK {
+		t.Fatalf("matching review refused: %d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestBlueprintRecoveryRefusesAStaleConfirmation(t *testing.T) {
 	installed := endpointPluginRecord(t, "owner-plugin", "starter", false, availableArtifacts())
 	installed.Generation = 9
@@ -417,7 +451,7 @@ func TestRecoveryFailureMessageRedactsLocators(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"declined", plugin.ErrInstallDeclined, "You cancelled before anything was changed."},
+		{"changed", plugin.ErrInstallDeclined, "The plugin no longer matches the review. Review it again before continuing."},
 		{"unsupported", plugin.ErrArtifactUnsupported, "This plugin ships nothing that runs on this computer."},
 		{"invalid", plugin.ErrArtifactInvalid, "The downloaded files did not match what the plugin published."},
 	} {

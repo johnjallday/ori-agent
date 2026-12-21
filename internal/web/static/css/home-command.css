@@ -3800,28 +3800,130 @@ a.quest-title:focus-visible {
 .music-choice-details p {
   padding-block-start: 0.35rem;
 }
+/* Compact disclosure rows in the drawer, with room for touch on mobile. */
+.folder-agent-card__home-copy .plugin-trust-report {
+  gap: 0;
+  min-width: 0;
+}
+.folder-agent-card__home-copy .plugin-trust-section-title,
+.music-choice-details > summary {
+  font-size: 0.81rem;
+  padding-block: 0.42rem;
+  min-height: 2.25rem;
+  cursor: pointer;
+}
+.folder-agent-card__home-copy .plugin-trust-section[open] {
+  padding-bottom: 0.5rem;
+}
+.folder-agent-card__home-copy .plugin-trust-section[open] > summary {
+  padding-bottom: 0;
+  min-height: auto;
+}
+@media (pointer: coarse) {
+  .folder-agent-card__home-copy .plugin-trust-section > summary,
+  .folder-agent-card__home-copy .music-choice-details > summary {
+    min-height: var(--touch-target);
+  }
+}
+.folder-agent-card__home-copy .music-choice-meta {
+  color: var(--cozy-ink-dim);
+}
+.music-choice-meta .music-setup-chip {
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
+.music-choice-meta .music-setup-chip + .music-setup-chip::before {
+  content: "·";
+  margin-inline-end: 0.35rem;
+}
+/* Show the added Files columns and the separate plugin page in the
+   order they appear on the Base. Only the table can scroll sideways. */
 .music-choice-preview {
-  overflow-x: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  font-size: 0.81rem;
+  line-height: 1.45;
+}
+.music-preview-tab {
+  border: 1px solid var(--cozy-line-strong);
   border-radius: 0.5rem;
-  background: var(--bs-tertiary-bg);
-  padding: 0.55rem 0.75rem;
+  background: var(--cozy-paper-deep);
+  overflow: hidden;
+}
+.music-preview-heading,
+.music-preview-song {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.5rem 0.625rem;
+}
+.music-preview-heading:not(:last-child) {
+  border-bottom: 1px solid var(--cozy-line);
+}
+.music-preview-heading i {
+  color: var(--success-text);
+}
+.music-preview-heading small,
+.music-preview-heading span,
+.music-preview-song small,
+.music-preview-note {
+  color: var(--cozy-ink-dim);
+  font-size: 0.77rem;
+}
+.music-preview-heading small {
+  margin-inline-start: auto;
+}
+.music-preview-columns {
+  overflow-x: auto;
 }
 .music-choice-preview table {
   width: 100%;
   white-space: nowrap;
-  font-size: 0.8rem;
-}
-.music-choice-preview caption {
-  caption-side: top;
-  padding: 0 0 0.45rem;
-  font-weight: 600;
+  font-size: 0.77rem;
 }
 .music-choice-preview :is(th, td) {
   text-align: start;
-  padding: 0.25rem 0.6rem 0.25rem 0;
+  padding: 0.35rem 0.625rem;
 }
-.music-choice-preview th {
-  border-bottom: 1px solid var(--bs-border-color);
+.music-choice-preview :is(th, td):not(:first-child) {
+  background: color-mix(in srgb, var(--success-text) 8%, transparent);
+  border-inline-start: 1px solid color-mix(in srgb, var(--success-text) 26%, transparent);
+  color: var(--success-text);
+}
+.music-choice-preview th:not(:first-child)::before {
+  content: "+ ";
+}
+.music-preview-song i {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: 1.1rem;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--cozy-amber-strong) 14%, transparent);
+  color: var(--cozy-amber-strong);
+}
+.music-preview-song div {
+  flex: 1;
+}
+.music-preview-song small {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.music-preview-access {
+  display: grid;
+  grid-template-columns: minmax(0, 7.4em) minmax(0, 1fr);
+  gap: 0.35rem 0.625rem;
+  margin: 0;
+}
+.music-preview-access dd {
+  color: var(--cozy-ink-dim);
+  margin: 0;
 }
 /* The one-press set-up's plan (base-setup-one-press): what the press does,
    in order, and what it keeps. */
@@ -3905,6 +4007,7 @@ a.quest-title:focus-visible {
    discloses, in view before the press. */
 .music-setup-tools {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem;
   min-width: 0;
   border-top: 1px solid var(--bs-border-color);
@@ -3915,6 +4018,62 @@ a.quest-title:focus-visible {
   font-weight: 650;
   margin: 0;
 }
+/* The last step names the plugins first. Each row opens its own review. */
+.music-plugin-review {
+  border-block: 1px solid var(--cozy-line-strong);
+}
+.music-plugin-row + .music-plugin-row {
+  border-top: 1px solid var(--cozy-line);
+}
+.music-plugin-row > summary {
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.65rem;
+  padding-block: 0.85rem;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  list-style: none;
+}
+.music-plugin-row > summary::-webkit-details-marker {
+  display: none;
+}
+.music-plugin-row > summary > .plugin-identity-icon {
+  width: 2rem;
+  height: 2rem;
+}
+.music-plugin-row > summary > .bi-chevron-down {
+  color: var(--cozy-ink-dim);
+  margin-block-start: 0.2rem;
+  font-size: 0.8rem;
+}
+.music-plugin-row[open] > summary > .bi-chevron-down {
+  transform: rotate(180deg);
+}
+.music-plugin-row > summary:is(:hover, :focus-visible) b {
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+}
+.music-plugin-row > summary small,
+.music-setup-compatible {
+  display: block;
+  font-size: 0.81rem;
+  color: var(--cozy-ink-dim);
+}
+.music-plugin-row > summary small {
+  margin-top: 0.25rem;
+}
+.music-plugin-report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem;
+  padding-block-end: 0.6rem;
+}
+.music-plugin-report .music-setup-tools {
+  border-top: 0;
+  padding-top: 0;
+}
 .music-setup-tools__line,
 .music-setup-why {
   font-size: 0.85rem;
@@ -3924,14 +4083,14 @@ a.quest-title:focus-visible {
 }
 .music-setup-tools__facts {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 0.15rem 0.75rem;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: 0.25rem 0.625rem;
   margin: 0;
   font-size: 0.82rem;
 }
 .music-setup-tools__facts dt {
   font-weight: 500;
-  color: var(--bs-secondary-color);
+  color: var(--cozy-ink-dim);
 }
 .music-setup-tools__facts dd {
   margin: 0;

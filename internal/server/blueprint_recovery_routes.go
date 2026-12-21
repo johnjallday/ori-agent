@@ -48,6 +48,13 @@ type blueprintRecoveryRequest struct {
 	// on confirmation. A confirmation for any other release is refused: a
 	// newer one was published after the disclosure the user read.
 	Release string `json:"release,omitempty"`
+	// Fingerprint binds the exact disclosure, even for a mutable local source.
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+func (req blueprintRecoveryRequest) matchesReview(report plugin.TrustReport) bool {
+	return strings.EqualFold(strings.TrimSpace(req.Plugin), report.Name) &&
+		req.Fingerprint != "" && req.Fingerprint == report.Fingerprint
 }
 
 type blueprintRecoveryResponse struct {
@@ -157,14 +164,14 @@ func (s *Server) handleBlueprintPluginRecovery(w http.ResponseWriter, r *http.Re
 	switch action {
 	case blueprintreadiness.ActionInstallPlugin:
 		if provider, ok := reviewedHomeProviderFor(template, dependency); ok {
-			s.recoverByInstallingHomeProvider(r.Context(), w, template, provider, req.Release, req.Confirm)
+			s.recoverByInstallingHomeProvider(r.Context(), w, template, provider, req)
 			return
 		}
-		s.recoverByInstalling(w, template, dependency, req.Confirm)
+		s.recoverByInstalling(w, template, dependency, req)
 	case blueprintreadiness.ActionEnablePlugin:
 		s.recoverByEnabling(w, template, dependency)
 	case blueprintreadiness.ActionReviewPluginUpdate:
-		s.recoverByUpdating(w, template, dependency, req.Confirm)
+		s.recoverByUpdating(w, template, dependency, req)
 	}
 }
 
@@ -363,7 +370,7 @@ func (s *Server) writeRecovery(w http.ResponseWriter, status int, template proje
 // enable", so both are what the user asked for; reporting them separately is
 // what lets a half-finished recovery be described accurately instead of
 // leaving an installed-but-disabled plugin looking like a failed install.
-func (s *Server) recoverByInstalling(w http.ResponseWriter, template projecttemplates.Template, name string, confirm bool) {
+func (s *Server) recoverByInstalling(w http.ResponseWriter, template projecttemplates.Template, name string, req blueprintRecoveryRequest) {
 	manager := s.Handlers.Plugin.Manager()
 	source := declaredPluginSource(template, name)
 	if source == "" {
@@ -381,7 +388,7 @@ func (s *Server) recoverByInstalling(w http.ResponseWriter, template projecttemp
 		return
 	}
 
-	if !confirm {
+	if !req.Confirm {
 		report, err := manager.Preview(source, "")
 		if err != nil {
 			s.respondRecovery(w, http.StatusConflict, template, (&blueprintreadiness.Outcome{
@@ -399,7 +406,7 @@ func (s *Server) recoverByInstalling(w http.ResponseWriter, template projecttemp
 		return
 	}
 
-	s.installAndEnableForRecovery(w, template, name, source, "")
+	s.installAndEnableForRecovery(w, template, name, source, "", req.matchesReview)
 }
 
 // reviewedHomeProviderFor returns the host-reviewed provider when name is the
@@ -417,7 +424,7 @@ func reviewedHomeProviderFor(template projecttemplates.Template, name string) (r
 // newest reviewed release this build can load. The preview discloses that
 // exact release; the confirmation must name the same release, or it is
 // refused as stale rather than installing something the user did not review.
-func (s *Server) recoverByInstallingHomeProvider(ctx context.Context, w http.ResponseWriter, template projecttemplates.Template, provider reviewedintegration.HomeProvider, previewed string, confirm bool) {
+func (s *Server) recoverByInstallingHomeProvider(ctx context.Context, w http.ResponseWriter, template projecttemplates.Template, provider reviewedintegration.HomeProvider, req blueprintRecoveryRequest) {
 	release, ok, err := s.reviewedReleases.homeProviderInstall(ctx, provider)
 	if err != nil || !ok {
 		if err != nil {
@@ -434,12 +441,12 @@ func (s *Server) recoverByInstallingHomeProvider(ctx context.Context, w http.Res
 		}).NormalizePtr(), nil, false)
 		return
 	}
-	if !confirm {
+	if !req.Confirm {
 		report := release.report
 		s.respondRecoveryDisclosure(w, template, &report, release.source, release.version)
 		return
 	}
-	if strings.TrimSpace(previewed) != release.version {
+	if strings.TrimSpace(req.Release) != release.version {
 		s.respondRecovery(w, http.StatusConflict, template, (&blueprintreadiness.Outcome{
 			Action:  blueprintreadiness.ActionInstallPlugin,
 			Summary: "A newer release of " + provider.DisplayName + " appeared while you were reviewing.",
@@ -447,15 +454,15 @@ func (s *Server) recoverByInstallingHomeProvider(ctx context.Context, w http.Res
 		}).NormalizePtr(), nil, false)
 		return
 	}
-	s.installAndEnableForRecovery(w, template, provider.PluginID, release.source, provider.SourceFormat)
+	s.installAndEnableForRecovery(w, template, provider.PluginID, release.source, provider.SourceFormat, req.matchesReview)
 }
 
 // installAndEnableForRecovery installs from a source the user just reviewed,
 // then enables the plugin, reporting the two steps separately.
-func (s *Server) installAndEnableForRecovery(w http.ResponseWriter, template projecttemplates.Template, name, source string, format plugin.SourceFormat) {
+func (s *Server) installAndEnableForRecovery(w http.ResponseWriter, template projecttemplates.Template, name, source string, format plugin.SourceFormat, confirm plugin.ConfirmFunc) {
 	manager := s.Handlers.Plugin.Manager()
 	steps := []blueprintreadiness.OutcomeStep{}
-	if _, err := manager.Install(source, format, func(plugin.TrustReport) bool { return true }); err != nil {
+	if _, err := manager.Install(source, format, confirm); err != nil {
 		steps = append(steps, blueprintreadiness.OutcomeStep{
 			Name: blueprintreadiness.StepInstall, Succeeded: false, Message: recoveryFailureMessage(err),
 		})
@@ -512,9 +519,9 @@ func (s *Server) recoverByEnabling(w http.ResponseWriter, template projecttempla
 // recoverByUpdating previews an update and, on confirmation, applies it. The
 // preview reports whether the registered component set changes, which is what
 // decides whether the user is re-asked to trust it.
-func (s *Server) recoverByUpdating(w http.ResponseWriter, template projecttemplates.Template, name string, confirm bool) {
+func (s *Server) recoverByUpdating(w http.ResponseWriter, template projecttemplates.Template, name string, req blueprintRecoveryRequest) {
 	manager := s.Handlers.Plugin.Manager()
-	if !confirm {
+	if !req.Confirm {
 		report, changed, err := manager.UpdatePreview(name)
 		if err != nil {
 			s.respondRecovery(w, http.StatusConflict, template, (&blueprintreadiness.Outcome{
@@ -531,7 +538,7 @@ func (s *Server) recoverByUpdating(w http.ResponseWriter, template projecttempla
 		return
 	}
 
-	if _, err := manager.Update(name, func(plugin.TrustReport) bool { return true }); err != nil {
+	if _, err := manager.Update(name, req.matchesReview); err != nil {
 		// The lifecycle restores the previous generation on failure, so the
 		// plugin the user had is the plugin they still have.
 		s.respondRecovery(w, http.StatusConflict, template, (&blueprintreadiness.Outcome{
@@ -570,7 +577,7 @@ func recoveryFailureMessage(err error) string {
 	}
 	switch {
 	case errors.Is(err, plugin.ErrInstallDeclined):
-		return "You cancelled before anything was changed."
+		return "The plugin no longer matches the review. Review it again before continuing."
 	case errors.Is(err, plugin.ErrArtifactUnsupported):
 		return "This plugin ships nothing that runs on this computer."
 	case errors.Is(err, plugin.ErrArtifactInvalid):

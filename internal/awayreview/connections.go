@@ -59,7 +59,9 @@ func (s *Service) referenceBatch(ctx context.Context, owner, review string, p pa
 	return batch, rows.Err()
 }
 
-func (s *Service) connectedSources(ctx context.Context, owner, review, recipient string, p participant, fields SharedFields, groups map[string][]ConnectionSource) error {
+// Count, browse and (only with grants) compare exactly the same evidence.
+// Do not group by code or look up corrections in the private path.
+func (s *Service) eachReference(ctx context.Context, owner, review string, p participant, visit func(filesearch.AwayRoot, record, string) error) error {
 	f := p.folder
 	root, ok := s.current(ctx, owner, f.Selection)
 	if !ok {
@@ -78,28 +80,39 @@ func (s *Service) connectedSources(ctx context.Context, owner, review, recipient
 			if code == "" || (d.Status != "readable" && d.Status != "partial") || !root.Current(ctx, r.file) {
 				continue
 			}
-			item := ConnectionSource{Key: f.Key, Slug: f.Slug, workspace: f.Workspace, grant: p.grant, file: r.ref(f.Proof),
-				root: root, version: r.file,
-				member: digest(recipient, f.Proof, r.version, code, d.Understanding.Sources["reference"])}
-			if fields.Filename {
-				item.Filename = filepath.Base(r.file.Path)
+			if err := visit(root, r, code); err != nil {
+				return err
 			}
-			if fields.Category {
-				d.Path = r.file.Path
-				if err := s.decisions(ctx, owner, f.Proof, r.version, &d); err != nil {
-					return err
-				}
-				item.Category = d.Category
-				if correction := d.Corrections["category"]; correction != "" {
-					item.Category = correction
-				}
-			}
-			groups[code] = append(groups[code], item)
 		}
 		if len(batch) < candidateBatch {
 			return nil
 		}
 	}
+}
+
+func (s *Service) connectedSources(ctx context.Context, owner, review, recipient string, p participant, fields SharedFields, groups map[string][]ConnectionSource) error {
+	f := p.folder
+	return s.eachReference(ctx, owner, review, p, func(root filesearch.AwayRoot, r record, code string) error {
+		d := r.finding
+		item := ConnectionSource{Key: f.Key, Slug: f.Slug, workspace: f.Workspace, grant: p.grant, file: r.ref(f.Proof),
+			root: root, version: r.file,
+			member: digest(recipient, f.Proof, r.version, code, d.Understanding.Sources["reference"])}
+		if fields.Filename {
+			item.Filename = filepath.Base(r.file.Path)
+		}
+		if fields.Category {
+			d.Path = r.file.Path
+			if err := s.decisions(ctx, owner, f.Proof, r.version, &d); err != nil {
+				return err
+			}
+			item.Category = d.Category
+			if correction := d.Corrections["category"]; correction != "" {
+				item.Category = correction
+			}
+		}
+		groups[code] = append(groups[code], item)
+		return nil
+	})
 }
 
 func (s *Service) connect(ctx context.Context, owner, review, recipient string, participants []participant, grants map[string]SharedFields) ([]Connection, error) {

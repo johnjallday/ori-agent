@@ -229,7 +229,10 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   const addsQuestions = Boolean(
     !homeDeclaration(PLUGIN_PATH).home_profile?.studio_questions && studioQuestions
   );
+  const addsIcon =
+    !existsSync(join(PLUGIN_PATH, 'icon.png')) && existsSync(join(UPGRADE_PATH, 'icon.png'));
   const adds =
+    addsIcon ||
     addsQuestions ||
     addsExperience ||
     addsTeam ||
@@ -338,6 +341,12 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   await expect(heading).toHaveText(`Update ${PLUGIN} to ${UPGRADE_VERSION}?`, {
     timeout: 30_000
   });
+  const installedIcon = page.locator('#pluginList .plugin-identity-icon');
+  const candidateIcon = heading.locator('.plugin-identity-icon img');
+  if (addsIcon) {
+    await expect(installedIcon.locator('svg')).toBeVisible();
+    await expect(candidateIcon).toHaveJSProperty('naturalWidth', 64);
+  }
   await expect(page.locator('#pluginUpdateModal')).toBeHidden();
   await expect(page.locator('.toast', { hasText: 'Open Home' })).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe('/plugins');
@@ -357,6 +366,7 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   }
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
+  if (addsIcon) await expect(installedIcon.locator('svg')).toBeVisible();
   expect(await installedVersion(request)).toBe(VERSION);
   expect((await json(await request.get(programURL))).declaration.station_name).toBe(oldType);
   if (verifyOriginal) await verifyOriginal(false);
@@ -385,6 +395,10 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     // The review names what the release adds, and does not call the upgrade
     // guidance-only.
     await expect(dialog).toContainText('What this release adds');
+    if (addsIcon) {
+      await expect(candidateIcon).toHaveJSProperty('naturalWidth', 64);
+      await expect(dialog).toContainText('Updates the plugin icon.');
+    }
     if (addsQuestions) {
       await expect(dialog).toContainText(
         'Adds Music Manager’s studio setup questions. Saved answers and permissions stay the same.'
@@ -487,6 +501,7 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   expect(new URL(page.url()).search).toBe('');
   expect(await installedVersion(request)).toBe(VERSION);
 
+  const reviewedIcon = addsIcon ? await candidateIcon.getAttribute('src') : null;
   await dialog.getByRole('button', { name: 'Confirm update' }).click();
   await expect(heading).toHaveText(`${PLUGIN} is updated to ${UPGRADE_VERSION}`, {
     timeout: 60_000
@@ -574,6 +589,11 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   }
 
   expect(await installedVersion(request)).toBe(UPGRADE_VERSION);
+  if (addsIcon) {
+    const { plugins } = await json(await request.get('/api/plugins'));
+    const installed = plugins.find((p: { name: string }) => p.name === PLUGIN);
+    expect(`data:image/png;base64,${installed.icon_png}`).toBe(reviewedIcon);
+  }
   const foldersAfter = (await json(await request.get('/api/workspaces'))).folders;
   expect(foldersAfter.find((row: { id: string }) => row.id === home.id)).toMatchObject({
     name: HOME_NAME,

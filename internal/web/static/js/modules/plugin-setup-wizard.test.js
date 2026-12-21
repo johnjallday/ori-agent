@@ -29,6 +29,9 @@ class FakeNode {
   append(...nodes) {
     this.children.push(...nodes);
   }
+  prepend(...nodes) {
+    this.children.unshift(...nodes.filter(node => node instanceof FakeNode));
+  }
   replaceChildren(...nodes) {
     this.children = nodes;
   }
@@ -161,6 +164,11 @@ function setup({ rows = [reaper('install')], dialogSupport = true, trust } = {})
     controller,
     readRows: () => fixture.rows,
     trust: trust ?? {
+      icon: report => {
+        const icon = new FakeNode('span');
+        icon.report = report;
+        return icon;
+      },
       render: (report, options) => {
         const node = new FakeNode('div');
         node.className = 'trust-report';
@@ -242,7 +250,11 @@ test('several plugins open on the intro, which asks the server for nothing', asy
 
 test('the review shows the decision before the report, in the planned order', async () => {
   const f = setup();
-  f.fixture.responses.push(integrationReview('install'));
+  f.fixture.responses.push(
+    integrationReview('install', {
+      details: { trust: { IconPNG: 'hidden-thumbnail', Skills: ['included-skill'] } }
+    })
+  );
   f.open();
   assert.match(f.text(), /Reading the reviewed package…/);
   await settle();
@@ -259,6 +271,8 @@ test('the review shows the decision before the report, in the planned order', as
   const report = at(n => n.className === 'trust-report');
   const note = at(n => /^This changes only this Ori plugin/.test(n.textContent));
   const expander = at(n => n.tag === 'summary' && n.textContent === 'Everything Ori reviewed');
+  assert.doesNotMatch(f.text(), /hidden-thumbnail/);
+  assert.match(f.text(), /included-skill/);
   const order = [heading, release, risk, enabled, confirm, cancel, report, note, expander];
   assert.ok(
     order.every(index => index >= 0),
@@ -268,6 +282,7 @@ test('the review shows the decision before the report, in the planned order', as
     order,
     [...order].sort((a, b) => a - b)
   );
+  assert.deepEqual(nodes[heading].children[0].report, { Skills: ['one'] });
   assert.equal(nodes.find(n => n.className === 'trust-report').options.summary, false);
 });
 

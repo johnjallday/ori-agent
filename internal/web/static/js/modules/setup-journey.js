@@ -1237,7 +1237,8 @@ async function applyHomeProviderRecovery(recovery) {
       recovery.action,
       recovery.pluginID,
       recovery.generation,
-      recovery.preview?.release
+      recovery.preview?.release,
+      recovery.preview?.trust?.Fingerprint
     );
   } finally {
     setBusy(false);
@@ -1996,6 +1997,10 @@ function renderReview() {
     '',
     presentation?.title || integrationPresentation?.title || 'Review before making changes'
   );
+  if (integrationPresentation) {
+    const icon = window.PluginLifecycle?.icon?.(state.review.integration.trust);
+    if (icon) heading.prepend(icon, ' ');
+  }
   heading.tabIndex = -1;
   container.appendChild(heading);
   // Said once, on the card that replaced a review that went stale.
@@ -2156,6 +2161,7 @@ export function integrationReviewRows(review) {
     ['Required host features', (integration.required_host_features || []).join(', ')]
   ];
   Object.entries(integration.trust || {}).forEach(([key, value]) => {
+    if (key === 'IconPNG' || key === 'icon_png') return;
     if (value === null || value === '' || (Array.isArray(value) && !value.length)) return;
     details.push([
       humanize(key),

@@ -184,6 +184,8 @@ func respondPluginMutationError(w http.ResponseWriter, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, plugin.ErrAlreadyInstalled):
+		orihttp.Conflict(w, "This plugin is already installed. Use Update instead.")
 	case errors.Is(err, plugin.ErrSkillNameTaken):
 		orihttp.Conflict(w, skillNameTakenMessage(err))
 	case errors.Is(err, plugin.ErrSourceChanged):

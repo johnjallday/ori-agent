@@ -31,6 +31,7 @@ type SetupDisclosure struct {
 	Workspace   string   `json:"workspace"`
 	Source      string   `json:"source"`
 	Version     string   `json:"version,omitempty"`
+	IconPNG     string   `json:"icon_png,omitempty"`
 	Reviewed    bool     `json:"reviewed,omitempty"`
 	Installed   bool     `json:"installed,omitempty"`
 	Commands    []string `json:"commands"`

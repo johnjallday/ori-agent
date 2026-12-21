@@ -41,6 +41,9 @@ func TestReviewedHomeProviderPublishedRelease(t *testing.T) {
 		t.Fatalf("release %q is below the reviewed floor %q", descriptor.Version, provider.MinimumVersion)
 	}
 	report := plugin.BuildTrustReport(descriptor)
+	if source == provider.ReleaseEntry().FallbackSource() && report.IconPNG == "" {
+		t.Fatal("reviewed fallback is missing the Music thumbnail")
+	}
 	if got := provider.CheckRelease(descriptor.Version, source, descriptor, report, nil); got != ReleaseLoadable {
 		t.Fatalf("published release %s is not loadable as the reviewed Home: %v (%#v)", descriptor.Version, got, descriptor.WorkspaceSurfaces)
 	}

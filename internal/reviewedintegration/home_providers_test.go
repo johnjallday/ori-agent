@@ -23,7 +23,7 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 			provider.ProgramID, provider.HomeSchemaVersion, integration.ExpectedProgramID, integration.ExpectedProgramSchema)
 	}
 	// The fallback is the commit the published tag peels to, not the candidate.
-	if provider.MinimumVersion != "0.16.0" || provider.FallbackCommit != "69f5dcf25015a4dd30f57062b5aaba6e89d9ded3" ||
+	if provider.MinimumVersion != "0.16.1" || provider.FallbackCommit != "0f598a2008c479bfe4b3ff92a51b8212121a8854" ||
 		provider.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed Home provider floor drifted: %#v", provider)
 	}
@@ -70,8 +70,8 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 		version, commit string
 		features        []string
 	}{
+		{"0.16.0", "69f5dcf25015a4dd30f57062b5aaba6e89d9ded3", features0160},
 		{"0.15.0", "7890e9bfbd29c3cf685b1dd5e0dc89684c3f4c9a", features0150},
-		{"0.14.0", "e7b68c200e04151a833f8cbcac675d1e3fffcbb9", features0140},
 		// 0.10.0 needs the dashboard change and the rename in separate reviews.
 		{"0.12.0", "50842eb34da8cd76c329edb2bac84975962d6834", features0120},
 		{"0.11.0", "b925062ab9ff82f22abe47298c2e73f8f92d305b", features0110},
@@ -83,13 +83,13 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 		}
 	}
 	// Versions compare as numbers, including across the 0.9 to 0.10 boundary.
-	for _, older := range []string{"0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0"} {
+	for _, older := range []string{"0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0"} {
 		if below, ok := CompareVersions(older, provider.MinimumVersion); !ok || below >= 0 {
 			t.Fatalf("%s does not sit below the floor %s", older, provider.MinimumVersion)
 		}
 	}
-	if above, ok := CompareVersions("0.16.1", provider.MinimumVersion); !ok || above <= 0 {
-		t.Fatalf("0.16.1 does not sit above the floor %s", provider.MinimumVersion)
+	if above, ok := CompareVersions("0.16.2", provider.MinimumVersion); !ok || above <= 0 {
+		t.Fatalf("0.16.2 does not sit above the floor %s", provider.MinimumVersion)
 	}
 	release := provider.ReleaseEntry()
 	if release.FallbackSource() != provider.SourceRepository+"#sha="+provider.FallbackCommit ||

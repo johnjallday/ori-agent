@@ -129,7 +129,7 @@ func TestBaseToolsReadsTheInstallQuestsOwnState(t *testing.T) {
 		shown := got.disclosure()
 		if shown == nil || shown.Step != tc.step || shown.Why != "" || !strings.Contains(shown.About, "not an audio plug-in") ||
 			!strings.Contains(shown.Scope, "do not install or open the desktop REAPER app") || shown.Trust == nil ||
-			!slices.Equal(shown.Platforms, []string{"darwin/arm64"}) || shown.Publisher != "Ori" || shown.SourceURL == "" || shown.MinimumVersion != "0.14.0" {
+			!slices.Equal(shown.Platforms, []string{"darwin/arm64"}) || shown.Publisher != "Ori" || shown.SourceURL == "" || shown.MinimumVersion != "0.14.2" {
 			t.Fatalf("%s: the card must show what the install review shows: %+v", tc.action, shown)
 		}
 	}

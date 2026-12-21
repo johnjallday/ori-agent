@@ -32,17 +32,27 @@ func Normalize(m locatedManifest, sourceLocation string) (PluginDescriptor, erro
 	d.MCPServers = servers
 	d.Skills = loadSkills(m)
 
+	var logo string
+	validLogo := true
 	if m.raw.Interface != nil {
+		if len(m.raw.Interface.Logo) > 0 {
+			// A declared but malformed logo must not select a different file.
+			logo, _ = jsonString(m.raw.Interface.Logo)
+			validLogo = logo != ""
+		}
 		d.Interface = &InterfaceMetadata{
 			DisplayName:      m.raw.Interface.DisplayName,
 			ShortDescription: m.raw.Interface.ShortDescription,
 			LongDescription:  m.raw.Interface.LongDescription,
 			Category:         m.raw.Interface.Category,
-			Logo:             m.raw.Interface.Logo,
+			Logo:             logo,
 			DefaultPrompt:    m.raw.Interface.DefaultPrompt,
 		}
 	}
 
+	if validLogo {
+		d.icon = readPackageIcon(m.root, logo)
+	}
 	d.WorkspaceSurfaces = m.contribution
 	d.Unsupported = collectUnsupported(m)
 	return d, nil

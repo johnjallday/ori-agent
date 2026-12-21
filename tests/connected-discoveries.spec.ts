@@ -170,6 +170,11 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await open(true);
     expect((await history()).discovery.shared).toBeUndefined();
     await expect(card).toHaveCount(0);
+    await expect(panel).toContainText('4 current references');
+    await button('View discovered references').click();
+    const explorer = page.getByRole('dialog', { name: 'Reference Explorer' });
+    await expect(explorer).toContainText('OAK-914');
+    await explorer.getByRole('button', { name: 'Close', exact: true }).click();
     await shot('sharing-off');
     await share(['Documents', 'Downloads']);
     await expect(card).toHaveCount(1);
@@ -207,6 +212,7 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await expect(panel).toContainText('The review changed');
     await button('Check again').click();
     await expect(options).toContainText('Sharing unavailable');
+    await expect(panel).toContainText('4 current references');
     await expect(card).toHaveCount(0);
     await expect(panel.getByRole('region', { name: 'Coverage' })).toContainText('2 of 2 checked');
     await shot('paused');
@@ -267,6 +273,7 @@ test(`Connected discoveries · ${step}`, async ({ page, request, baseURL }) => {
     await doc.tab.close();
     await expect(card).toHaveCount(0);
     await expect(panel.locator('.away-lead')).toContainText('No decisions waiting · 4 checked');
+    await expect(panel).toContainText('3 current references');
     await shot('forgotten');
     for (const review of [undefined, first])
       expect((await history(review)).discovery.connections).toBeUndefined();
