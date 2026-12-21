@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { interpret } from './scan-question.js';
+import { matchReason } from './scan-matches.js';
 import { scanRequest } from './file-scanner.js';
 
 test('preview separates ambiguous years, document types, identifiers and terms locally', () => {
@@ -16,6 +17,13 @@ test('preview separates ambiguous years, document types, identifiers and terms l
     keywords: ['acme'],
     dates: ['2025-02-28']
   });
+});
+
+test('filename dependencies keep even a cited result provisional', () => {
+  assert.match(matchReason({ filename: ['invoice'] }), /Possible match · Filename only/);
+  assert.match(matchReason({ filename: ['invoice'], text: true }), /Possible match · Text/);
+  assert.match(matchReason({ text: true }), /Supported by text/);
+  assert.equal(matchReason({ modified: '2025-05-05' }), 'Modification date only');
 });
 
 test('the scan receives edited criteria and explicit depths, not the draft', () => {

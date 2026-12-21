@@ -2,8 +2,8 @@ import { button, node, onAwayChange, post } from './away-file.js';
 import { coverage, historyPicker } from './away-report.js';
 import { referenceEntry } from './away-references.js';
 import { scanChoices } from './file-scan-choices.js';
-
 import { questionEditor } from './scan-question.js';
+import { matchDetail, matchList } from './scan-matches.js';
 
 export function scanRequest(revision, folders, criteria) {
   return {
@@ -87,12 +87,15 @@ export function openScanner() {
     if (!paused) timer = setTimeout(() => request(undefined, true), 900);
   }
 
-  function report(review) {
-    return request({ action: 'scan-report', review });
+  function report(review, offset = 0) {
+    return request({ action: 'scan-report', review, match_offset: offset });
   }
 
   function showReport(view) {
-    const refresh = () => report(view.review);
+    const page = offset => report(view.review, offset);
+    const refresh = () => page(view.matches?.offset);
+    const inspect = citation =>
+      request({ action: 'scan-inspect', review: view.review, citation }, false, refresh);
     const choose = () => request();
     const status = view.references.incomplete
       ? 'Incomplete coverage · Findings reflect only the files checked.'
@@ -100,6 +103,7 @@ export function openScanner() {
     body.replaceChildren(
       node('h2', 'Discovery Report'),
       node('p', status),
+      ...(view.matches ? [matchList(view, inspect, page, choose)] : []),
       referenceEntry(view, body, refresh, choose, true),
       historyPicker(view, view.review, report, true),
       coverage(view.folders, true),
@@ -108,11 +112,11 @@ export function openScanner() {
     );
   }
 
-  async function request(data = { action: 'scan-options' }, poll = false) {
+  async function request(data = { action: 'scan-options' }, poll = false, back) {
     clearTimeout(timer);
     const current = ++sequence;
     const previous = watching?.review;
-    const reading = data.action === 'scan-report';
+    const reading = data.action === 'scan-report' || data.action === 'scan-inspect';
     reportID = reading ? data.review : undefined;
     if (!poll) {
       watching = null;
@@ -124,6 +128,7 @@ export function openScanner() {
       if (!reading && data.action !== 'scan-options')
         document.dispatchEvent(new Event('file-scan-changed'));
       if (!dialog.open || current !== sequence) return;
+      if (data.action === 'scan-inspect') return matchDetail(body, view.matches, back);
       if (reading) return showReport(view);
       // Another tab may already own a newer session. Follow the visit we
       // were watching, never the most recent report or pending decisions.
@@ -157,6 +162,13 @@ export function openScanner() {
     } catch (error) {
       if (!dialog.open || current !== sequence) return;
       watching = null;
+      if (back) {
+        body.replaceChildren(
+          node('p', 'No current evidence. Check the file and folder access.'),
+          button('Back to matches', back)
+        );
+        return;
+      }
       body.replaceChildren(
         node(
           'p',

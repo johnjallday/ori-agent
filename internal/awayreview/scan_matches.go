@@ -1,0 +1,172 @@
+package awayreview
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"slices"
+
+	"github.com/johnjallday/ori-agent/internal/fileparser"
+	"github.com/johnjallday/ori-agent/internal/filesearch"
+)
+
+const matchPage = 12
+
+// This is a private scan projection, not a Finding or a connection. Only
+// inspection of one exact, current hit can populate Quotes.
+type ScanMatches struct {
+	Criteria Criteria    `json:"criteria"`
+	Items    []ScanMatch `json:"items,omitempty"`
+	Limited  bool        `json:"limited,omitempty"`
+	Offset   int         `json:"offset,omitempty"`
+	Next     int         `json:"next,omitempty"`
+}
+
+type ScanMatch struct {
+	Ref      FileRef              `json:"ref"`
+	Key      string               `json:"key"`
+	Name     string               `json:"name"`
+	Status   string               `json:"status"`
+	Filename []string             `json:"filename,omitempty"`
+	Modified string               `json:"modified,omitempty"`
+	Text     bool                 `json:"text,omitempty"`
+	Quotes   []fileparser.Passage `json:"quotes,omitempty"`
+}
+
+type savedHit struct {
+	row                                      int64
+	scope, latest, status, version, evidence string
+	contents                                 bool
+}
+
+// away_seen loses its path when a version or observation changes. Require
+// both that link and a current inventory entry at the original depth. Never
+// hold the single database connection across a resolver or filesystem call.
+const linkedHit = ` FROM away_scan_hits h JOIN away_seen v USING(owner,scope,run,path,contents)
+ JOIN away_files f ON f.owner=h.owner AND f.scope=h.scope AND f.path=h.path AND f.contents=h.contents
+ WHERE h.owner=? AND h.run=? AND v.priority>=? AND v.status<>'skipped'`
+
+func (s *Service) hitPage(ctx context.Context, owner string, r Request) ([]savedHit, error) {
+	var row int64
+	if r.Citation != nil {
+		row = r.Citation.Row
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT h.rowid,h.scope,h.contents,f.run,v.status,f.version,h.evidence`+linkedHit+`
+	 AND (?=0 OR h.rowid=?) ORDER BY h.rowid LIMIT ? OFFSET ?`, owner, r.Review, finished, row, row, matchPage+1, r.MatchOffset)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var hits []savedHit
+	for rows.Next() {
+		var h savedHit
+		if err := rows.Scan(&h.row, &h.scope, &h.contents, &h.latest, &h.status, &h.version, &h.evidence); err != nil {
+			return nil, err
+		}
+		hits = append(hits, h)
+	}
+	return hits, rows.Err()
+}
+
+func (s *Service) currentHit(ctx context.Context, owner, review string, folders []Folder, q Criteria, h savedHit, inspect bool) (ScanMatch, error) {
+	index := slices.IndexFunc(folders, func(f Folder) bool {
+		return f.Proof == h.scope && f.Contents == h.contents && f.Progress != nil && f.Problem == ""
+	})
+	if index < 0 {
+		return ScanMatch{}, ErrChanged
+	}
+	var file filesearch.AwayFile
+	var evidence scanEvidence
+	if json.Unmarshal([]byte(h.version), &file) != nil || json.Unmarshal([]byte(h.evidence), &evidence) != nil || (!h.contents && len(evidence.Quotes) > 0) {
+		return ScanMatch{}, ErrChanged
+	}
+	live, err := s.load(ctx, owner)
+	if err != nil {
+		return ScanMatch{}, err
+	}
+	f := folders[index]
+	last, err := s.latest(ctx, owner, live, &f)
+	if err != nil || last.ID != h.latest || f.Contents != h.contents || f.Proof != h.scope {
+		return ScanMatch{}, ErrChanged
+	}
+	root, ok := s.current(ctx, owner, f.Selection)
+	if !ok || !root.Current(ctx, file) {
+		return ScanMatch{}, ErrChanged
+	}
+	// A forget or inventory change during lookup can revoke the link even
+	// when the bytes on disk are unchanged (also for metadata-only hits).
+	var linked bool
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+linkedHit+` AND h.rowid=? AND h.scope=? AND f.run=? AND f.version=? AND h.evidence=?)`, owner, review, finished, h.row, h.scope, h.latest, h.version, h.evidence).Scan(&linked)
+	if err != nil {
+		return ScanMatch{}, err
+	}
+	if !linked {
+		return ScanMatch{}, ErrChanged
+	}
+	item := ScanMatch{Key: f.Key, Name: filepath.Base(file.Path), Status: h.status,
+		Filename: evidence.Filename, Modified: evidence.Modified, Text: len(evidence.Quotes) > 0,
+		Ref: FileRef{Row: h.row, Stamp: digest(owner, review, q, f.Selection, h.latest, h.version, h.evidence)}}
+	if inspect {
+		item.Quotes = evidence.Quotes
+	}
+	return item, nil
+}
+
+func (s *Service) scanMatches(ctx context.Context, owner string, r Request) (*ScanMatches, error) {
+	if !isScan(r.Review) {
+		return nil, ErrChanged
+	}
+	before, err := s.epoch(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	var raw, criteria string
+	var result ScanMatches
+	err = s.db.QueryRowContext(ctx, `SELECT folders,criteria,EXISTS(SELECT 1 FROM away_seen WHERE owner=? AND run=? AND path IS NULL)
+	 FROM away_history WHERE owner=? AND run=? AND outcome IN ('complete','interrupted')`, owner, r.Review, owner, r.Review).Scan(&raw, &criteria, &result.Limited)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrChanged
+	}
+	if err != nil || criteria == "" {
+		return nil, err // ordinary scan
+	}
+	var folders []Folder
+	if json.Unmarshal([]byte(raw), &folders) != nil || json.Unmarshal([]byte(criteria), &result.Criteria) != nil || !result.Criteria.valid() {
+		return nil, ErrChanged
+	}
+	hits, err := s.hitPage(ctx, owner, r)
+	if err != nil {
+		return nil, err
+	}
+	result.Offset = r.MatchOffset
+	if len(hits) > matchPage {
+		result.Next = r.MatchOffset + matchPage
+		hits = hits[:matchPage]
+	}
+	for _, h := range hits {
+		item, err := s.currentHit(ctx, owner, r.Review, folders, result.Criteria, h, r.Citation != nil)
+		if errors.Is(err, ErrChanged) && r.Citation == nil {
+			result.Limited = true
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		result.Items = append(result.Items, item)
+	}
+	after, err := s.epoch(ctx, owner)
+	if err != nil || before != after || ctx.Err() != nil {
+		return nil, ErrChanged
+	}
+	return &result, nil
+}
+
+func (s *Service) inspectMatch(ctx context.Context, owner string, r Request) (*ScanMatches, error) {
+	matches, err := s.scanMatches(ctx, owner, r)
+	if err != nil || matches == nil || len(matches.Items) != 1 || matches.Items[0].Ref != *r.Citation {
+		return nil, ErrChanged
+	}
+	return matches, nil
+}

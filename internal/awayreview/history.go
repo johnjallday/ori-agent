@@ -317,6 +317,13 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 		return View{}, err
 	}
 	if scanReport {
+		v.Matches, err = s.scanMatches(ctx, owner, req)
+		if err != nil {
+			return View{}, err
+		}
+		if v.Matches != nil && (v.Matches.Limited || slices.ContainsFunc(v.Folders, func(f Folder) bool { return !f.Contents })) {
+			v.References.Incomplete = true
+		}
 		v.Scan, v.State, v.Reason, v.KeepRunning = true, v.History[selected].Outcome, "", false
 		return v, nil
 	}

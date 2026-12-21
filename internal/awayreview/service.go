@@ -42,6 +42,8 @@ type Selection struct {
 
 type Request struct {
 	Criteria    *Criteria        `json:"criteria,omitempty"`
+	Citation    *FileRef         `json:"citation,omitempty"`
+	MatchOffset int              `json:"match_offset,omitempty"`
 	References  *ReferenceFilter `json:"references,omitempty"`
 	Connection  *ConnectionEdit  `json:"connection,omitempty"`
 	Sharing     *Sharing         `json:"sharing,omitempty"`
@@ -74,6 +76,7 @@ type Folder struct {
 }
 
 type View struct {
+	Matches     *ScanMatches    `json:"matches,omitempty"`
 	Scan        bool            `json:"scan,omitempty"`
 	LastScan    string          `json:"last_scan,omitempty"`
 	References  *ReferenceIndex `json:"references,omitempty"`
@@ -228,7 +231,14 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 		return v, ErrChanged
 	}
 	scanCommand := r.Action == "scan-pause" || r.Action == "scan-resume" || r.Action == "scan-stop"
-	explorer := r.Action == "references" || r.Action == "connections" || r.Action == "scan-report"
+	if r.MatchOffset != 0 && (r.Action != "scan-report" || r.MatchOffset < 0 || r.MatchOffset%matchPage != 0) {
+		return v, ErrChanged
+	}
+	inspection := r.Action == "scan-inspect"
+	if (r.Citation != nil) != inspection || (inspection && (r.Citation.Row <= 0 || r.Citation.Stamp == "" || r.Citation.Review != "")) {
+		return v, ErrChanged
+	}
+	explorer := r.Action == "references" || r.Action == "connections" || r.Action == "scan-report" || inspection
 	if (r.References != nil) != (r.Action == "references") || (r.References != nil && !r.References.valid()) || (explorer && r.Review == "") {
 		return v, ErrChanged
 	}
@@ -264,6 +274,9 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 	switch r.Action {
 	case "scan-options":
 		return s.scanOptions(ctx, owner, run)
+	case "scan-inspect":
+		matches, err := s.inspectMatch(ctx, owner, r)
+		return View{Revision: s.revision, Matches: matches}, err
 	case "connection":
 		if run.State == "waiting" || run.State == "running" {
 			return View{}, ErrChanged

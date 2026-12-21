@@ -26,6 +26,11 @@ export async function customDiscovery(page: Page, home: string, restart: boolean
     await open.click();
     await click('Discovery Report');
     await expect(scan).toContainText('1 unreadable');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+    await scan.locator('.scan-hit').filter({ hasText: 'Paper.txt' }).click();
+    await expect(scan.locator('blockquote').last()).toContainText('Deductible for tax year 2025');
+    await shot('citation-phone-dark');
   } else {
     await put(
       'Documents/Paper.txt',
@@ -45,6 +50,8 @@ export async function customDiscovery(page: Page, home: string, restart: boolean
       await click('Review scan');
     };
     await choose();
+    await shot('confirm');
+    await scan.evaluate(el => (el.scrollTop = 0));
     await shot('refine');
     await click('Cancel');
     expect(starts).toHaveLength(0);
@@ -60,6 +67,19 @@ export async function customDiscovery(page: Page, home: string, restart: boolean
       ]
     });
     await put('inspection-only', 'guard');
+    await expect(scan.locator('.scan-hit')).toHaveCount(2);
+    await expect(scan).not.toContainText('Deductible');
+    await shot('matches');
+    await scan.locator('.scan-hit').filter({ hasText: '2025-tax-invoice.txt' }).press('Enter');
+    await expect(scan).toContainText('Possible match · Filename only');
+    await expect(scan.locator('blockquote')).toHaveCount(0);
+    await shot('name-only');
+    await click('Back to matches');
+    await scan.locator('.scan-hit').filter({ hasText: 'Paper.txt' }).press('Enter');
+    await expect(scan).toContainText('Supported by text');
+    await expect(scan).toContainText('Passage 2');
+    await expect(scan.locator('blockquote').last()).toContainText('Deductible for tax year 2025');
+    await shot('citation');
   }
   await absent('requests.jsonl');
   await absent('unexpected-read');

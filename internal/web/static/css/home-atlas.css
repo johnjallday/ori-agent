@@ -355,6 +355,41 @@ dialog.file-scanner {
 .scan-question [role="alert"]:empty {
   display: none;
 }
+.scan-matches {
+  margin-block: 0.75rem 1rem;
+  overflow-wrap: anywhere;
+}
+.scan-matches .scan-hit {
+  display: grid;
+  gap: 0.15rem;
+  justify-items: start;
+  justify-content: stretch;
+  text-align: left;
+  background: var(--tint);
+  border-left: 3px solid var(--atlas-accent);
+  width: 100%;
+  padding: 0.7rem 1rem;
+  margin-block: 0.5rem;
+}
+.scan-hit bdi {
+  font-size: 1rem;
+  font-weight: 650;
+}
+.scan-matches small,
+.scan-hit span {
+  display: block;
+  color: var(--hc-ink);
+  font-weight: 400;
+}
+.scan-matches blockquote {
+  padding: 0.85rem 1rem;
+  color: var(--hc-ink);
+  background: var(--tint);
+  font:
+    1.1rem/1.45 Georgia,
+    serif;
+  border-inline-start: 3px solid var(--atlas-accent);
+}
 .file-scanner .scan-folder {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
