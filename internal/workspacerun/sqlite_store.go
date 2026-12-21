@@ -122,8 +122,15 @@ func (s *SQLiteStore) UpdateStatus(ctx context.Context, workspaceID, runID strin
 		SET status = ?, error = CASE WHEN ? = '' THEN error ELSE ? END, updated_at = ?,
 		    started_at = CASE WHEN ? THEN COALESCE(started_at, ?) ELSE started_at END,
 		    finished_at = CASE WHEN ? THEN COALESCE(finished_at, ?) ELSE finished_at END
-		WHERE workspace_id = ? AND id = ?
-	`, string(status), message, message, now, status == RunStatusExecuting, now, terminalRunStatus(status), now, workspaceID, runID)
+		WHERE workspace_id = ? AND id = ? AND (status <> ? OR status = ?)
+	`, string(status), message, message, now, status == RunStatusExecuting, now, terminalRunStatus(status), now, workspaceID, runID, RunStatusCancelled, status)
+	if err == nil {
+		if n, rowsErr := result.RowsAffected(); rowsErr == nil && n == 0 {
+			if out, readErr := s.OutcomeMetadata(ctx, workspaceID, runID); readErr == nil && out.Status == RunStatusCancelled {
+				return context.Canceled
+			}
+		}
+	}
 	return checkRunUpdate(result, err, "update workspace run status")
 }
 

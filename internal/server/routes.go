@@ -431,6 +431,12 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	agentHandler.SetHireConversationAllowed(homeAssistantAskHandler.HireConversationAllowed)
 	if s.Handlers.Session != nil {
 		s.Handlers.Session.SetHireConversationAllowed(homeAssistantAskHandler.HireConversationAllowed)
+		if s.Storage.SessionStore != nil {
+			homeAssistantAskHandler.Projects.DB = s.Storage.SessionStore.DB()
+			homeAssistantAskHandler.ProjectSetup = s.Handlers.Session
+			mux.HandleFunc("POST /api/personal-assistant/projects/{id}/setup", homeAssistantAskHandler.SetupProject)
+			mux.HandleFunc("POST /api/personal-assistant/projects/{id}/change", homeAssistantAskHandler.EditProject)
+		}
 	}
 	homeAssistantRouteHandler.FolderConversation = homeAssistantAskHandler.FolderConversationRoute
 	homeAssistantRouteHandler.LinkConversation = homeAssistantAskHandler.LinkConversationRoute
@@ -922,6 +928,11 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("/api/sessions", s.Handlers.Session.HandleSessions)
 
 		// Notes search and bulk operations must be before the wildcard /api/notes/
+		mux.HandleFunc("GET /api/workspaces/{studioID}/note-reviews", s.Handlers.Session.HandleNoteReviews)
+		mux.HandleFunc("POST /api/workspaces/{studioID}/note-reviews/restore", s.Handlers.Session.RestoreNoteReview)
+		mux.HandleFunc("GET /api/workspaces/{studioID}/first-look", s.Handlers.Session.ProjectFirstLook)
+		mux.HandleFunc("POST /api/workspaces/{studioID}/first-look/open", s.Handlers.Session.ProjectFirstLook)
+		mux.HandleFunc("POST /api/workspaces/{studioID}/first-look/decide", s.Handlers.Session.DecideProjectNotes)
 		mux.HandleFunc("/api/notes/search", s.Handlers.Session.HandleNotes)
 		mux.HandleFunc("/api/notes/bulk", s.Handlers.Session.HandleBulkDeleteNotes)
 		// Note AI generation endpoint

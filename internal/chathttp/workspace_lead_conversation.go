@@ -99,6 +99,11 @@ func (h *Handler) ComposeLeadWelcome(ctx context.Context, owner, id string) (ses
 	if ws.Kind == "group" || ws.AssistantProgramState != nil || ws.Status == workspace.StatusTrashed || ws.Status == workspace.StatusMissing {
 		return unavailable()
 	}
+	// The chat project's receipt is its welcome. The legacy first-open
+	// fallback must not insert an unsolicited manager turn either.
+	if source, _ := ws.SharedData[workspace.AssistantProjectNoteKey].(string); source != "" {
+		return unavailable()
+	}
 	if setup := ws.SetupWizardState(); setup != workspace.SetupWizardStateNotApplicable && setup != workspace.SetupWizardStateReady {
 		return input, workspaceupdates.StateWaitingSetup, nil
 	}

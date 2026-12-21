@@ -27,7 +27,7 @@ type Service struct {
 	resolveRoots            WorkspaceRootResolver
 	resolveTaskReferenceURL TaskReferenceURLResolver
 	mu                      sync.Mutex
-	runningCancels          map[string]context.CancelFunc
+	running                 map[string]activeRun
 	approvalPermits         map[string]func()
 }
 
@@ -74,7 +74,7 @@ func NewService(store Store, profiles *ProfileRegistry, executors *ExecutorRegis
 		environments:    environments,
 		validator:       validator,
 		resolveRoots:    resolveRoots,
-		runningCancels:  make(map[string]context.CancelFunc),
+		running:         make(map[string]activeRun),
 		approvalPermits: make(map[string]func()),
 	}
 }
@@ -228,11 +228,11 @@ func (s *Service) ExecuteRun(ctx context.Context, workspaceID, runID string) err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	s.mu.Lock()
-	s.runningCancels[runKey(workspaceID, runID)] = cancel
+	s.running[runKey(workspaceID, runID)] = activeRun{run.Scope.TargetTaskID, runCtx, cancel}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		delete(s.runningCancels, runKey(workspaceID, runID))
+		delete(s.running, runKey(workspaceID, runID))
 		s.mu.Unlock()
 		cancel()
 	}()
@@ -277,7 +277,13 @@ func (s *Service) ExecuteRun(ctx context.Context, workspaceID, runID string) err
 	if err := s.transition(ctx, run, RunStatusExecuting, "Executing run"); err != nil {
 		return err
 	}
-	if err := runner.Execute(runCtx, run); err != nil {
+	err = runner.Execute(runCtx, run)
+	// StopRun owns the terminal state when it cancels the child executor.
+	// Neither an error nor a late successful return may supersede that stop.
+	if runCtx.Err() != nil && ctx.Err() == nil {
+		return runCtx.Err()
+	}
+	if err != nil {
 		_ = s.failRun(ctx, run, err)
 		return err
 	}
@@ -349,6 +355,32 @@ func (s *Service) ExecuteRun(ctx context.Context, workspaceID, runID string) err
 	return s.transition(ctx, run, RunStatusSucceeded, "Run succeeded")
 }
 
+type activeRun struct {
+	ticketID string
+	ctx      context.Context
+	cancel   context.CancelFunc
+}
+
+// TicketRunActive requires a live, uncancelled executor for this exact
+// attempt. Persisted statuses can outlive the process that wrote them.
+func (s *Service) TicketRunActive(workspaceID, ticketID, runID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	active, ok := s.running[runKey(workspaceID, runID)]
+	return ok && active.ticketID == ticketID && active.ctx.Err() == nil
+}
+
+// TicketRunSucceeded checks durable outcome, including a stop that raced
+// the executor's final return. Do not load a run's prompt or artifacts.
+func (s *Service) TicketRunSucceeded(ctx context.Context, workspaceID, ticketID, runID string) bool {
+	reader, ok := s.store.(OutcomeMetadataReader)
+	if !ok {
+		return false
+	}
+	out, err := reader.OutcomeMetadata(ctx, workspaceID, runID)
+	return err == nil && out.TicketID == ticketID && out.Status == RunStatusSucceeded
+}
+
 func (s *Service) StopRun(ctx context.Context, workspaceID, runID string) error {
 	release, err := s.enterMutation()
 	if err != nil {
@@ -357,8 +389,8 @@ func (s *Service) StopRun(ctx context.Context, workspaceID, runID string) error 
 	defer release()
 	key := runKey(workspaceID, runID)
 	s.mu.Lock()
-	if cancel, ok := s.runningCancels[key]; ok {
-		cancel()
+	if active, ok := s.running[key]; ok {
+		active.cancel()
 	}
 	s.mu.Unlock()
 	run, err := s.store.GetRun(ctx, workspaceID, runID)

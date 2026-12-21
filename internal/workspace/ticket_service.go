@@ -82,8 +82,9 @@ func (s *TicketService) clock() time.Time {
 // a silent server-side default that would make the two paths
 // indistinguishable.
 type TicketCreateInput struct {
-	chat   *ChatAssignment
-	chatID string
+	chat        *ChatAssignment
+	chatID      string
+	projectNote bool
 	// Only the source-bound Inbox bridge can mint this provenance.
 	inboxOwner    string
 	WorkspaceID   string
@@ -134,12 +135,15 @@ type TicketUpdateInput struct {
 
 // TicketTransitionInput describes an explicit state change (FR-88).
 type TicketTransitionInput struct {
-	To        TicketState
-	Actor     string
-	ActorID   string
-	Reason    string
-	RunID     string
-	IfVersion int64
+	// NoteReview checks a specific Overview decision under the same lock as
+	// its version and state, after any browser preflight has gone stale.
+	NoteReview func(*Task) bool
+	To         TicketState
+	Actor      string
+	ActorID    string
+	Reason     string
+	RunID      string
+	IfVersion  int64
 }
 
 // TicketQuery selects Tickets for a collection read. WorkspaceID is the
@@ -443,6 +447,13 @@ func (s *TicketService) CreateIdempotent(input TicketCreateInput) (ticket *Ticke
 	})
 }
 
+// CreateProjectNote uses the same Ready + named assignee path as Give work.
+// Only this host entry point can restrict the ticket to the note writer.
+func (s *TicketService) CreateProjectNote(input TicketCreateInput) (*Ticket, bool, error) {
+	input.projectNote = true
+	return s.CreateWithKey(input)
+}
+
 // CreateWithKey captures one Ticket per client retry key, held in SourceID (PRD
 // 760 FR-14). Unlike CreateIdempotent, a replay does not require the record to
 // still look as it was created: a retry that arrives after the ticket started
@@ -537,7 +548,18 @@ func (s *TicketService) createIdempotent(input TicketCreateInput, replay ticketR
 		if err := assignCreatedTicket(ws, &task, input); err != nil {
 			return err
 		}
-		if input.chat != nil {
+		if input.projectNote {
+			lead, ok := ws.FindUniqueAgentInstance(task.To, "")
+			if !ok || !lead.EntryPoint || lead.NodeID == "" || ws.EntryAgentName() != task.To {
+				return ErrTicketVersionConflict
+			}
+			// Assignment normally clears this marker. A refused manual start
+			// must stay quiet through background sweeps and restarts.
+			task.AssignedNodeID, task.AwaitingExecutionIntent = lead.NodeID, true
+			if _, err := ws.AddRecipeTask(task, ProjectNoteRecipe, 1); err != nil {
+				return err
+			}
+		} else if input.chat != nil {
 			task.ID = input.chatID
 			if err := input.chat.insert(ws, task, task.ID); err != nil {
 				return err
@@ -878,10 +900,7 @@ func applyTicketUpdate(task *Task, input TicketUpdateInput) error {
 		task.ReferenceURL = referenceURL
 	}
 	if input.LinkedNoteIDs != nil {
-		// Membership validation against the workspace's Note store lands in
-		// Group 5, which owns the Note relationship. Shape normalization is
-		// safe to do here and keeps stored data clean in the meantime.
-		task.LinkedNoteIDs = NormalizeLinkedNoteIDs(*input.LinkedNoteIDs)
+		task.replaceNoteLinks(*input.LinkedNoteIDs)
 	}
 	return nil
 }
@@ -910,6 +929,10 @@ func (s *TicketService) Transition(workspaceID, ticketID string, input TicketTra
 				return err
 			}
 			previous = task.CanonicalState()
+			if input.NoteReview != nil && (input.IfVersion <= 0 || previous != TicketStateReview ||
+				ws.Status == StatusTrashed || ws.Status == StatusMissing || !input.NoteReview(task)) {
+				return ErrTicketVersionConflict
+			}
 			// Requesting the state a Ticket is already in is idempotent
 			// rather than an error, so a repeated client call or a race
 			// between two promoters returns the current record instead of

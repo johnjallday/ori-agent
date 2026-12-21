@@ -1105,7 +1105,8 @@ func (th *TaskHandler) executeTaskWithDependencies(ws *workspace.Workspace, task
 	}
 
 	var awaitingErr *taskExecutionAwaitingStepError
-	if errors.Is(ctx.Err(), context.Canceled) {
+	// StopRun cancels the run's child context, not this manual request.
+	if errors.Is(ctx.Err(), context.Canceled) || (recipe == workspace.ProjectNoteRecipe && errors.Is(execErr, context.Canceled)) {
 		completedAt := time.Now()
 		task.CompletedAt = &completedAt
 		if err := task.SetStatus(workspace.TaskStatusCancelled); err != nil {
@@ -1268,7 +1269,9 @@ func (th *TaskHandler) executeTaskWithDependencies(ws *workspace.Workspace, task
 func (th *TaskHandler) persistTasks(workspaceID string, tasks ...workspace.Task) error {
 	return workspace.CanonicalUpdate(th.workspaceStore, workspaceID, func(fresh *workspace.Workspace) error {
 		for _, task := range tasks {
-			if err := fresh.UpdateTask(task); err != nil {
+			if err := fresh.MutateTask(task.ID, func(current *workspace.Task) error {
+				return current.SaveExecutionSnapshot(task)
+			}); err != nil {
 				return err
 			}
 		}

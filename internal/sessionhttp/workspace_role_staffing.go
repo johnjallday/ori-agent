@@ -79,6 +79,12 @@ func (h *Handler) seedRoleStaffedAgents(
 				return result, fmt.Errorf("you already have an agent named %q; rename this one or assign the agent you have", requested.Name)
 			}
 			config, _ := h.templateAgentCreateConfig(roleStaffedSpec(spec, requested))
+			if op := creationOperationFrom(ctx); op != nil && op.project != nil {
+				card := op.project.offer
+				if requested.Name != card.Manager || config.Model != card.Model || config.LLMProvider != card.Provider {
+					return result, session.ErrProjectChanged
+				}
+			}
 			if descriptor, reviewed := assistantSetupCreationFromContext(ctx); reviewed && descriptor.ProfileConfigDigests != nil {
 				digest, err := digestJSON(config)
 				if err != nil || digest != descriptor.ProfileConfigDigests[requested.Name] {

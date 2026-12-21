@@ -243,6 +243,7 @@ func ResetTaskExecutionSteps(task *Task) {
 
 	for i := range task.ExecutionSteps {
 		task.ExecutionSteps[i].Status = TaskExecutionStepPending
+		task.ExecutionSteps[i].RunID = ""
 		task.ExecutionSteps[i].Result = ""
 		task.ExecutionSteps[i].Error = ""
 		task.ExecutionSteps[i].StartedAt = nil
