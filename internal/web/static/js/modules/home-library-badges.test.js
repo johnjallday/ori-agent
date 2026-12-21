@@ -24,6 +24,13 @@ function summary(overrides = {}) {
   };
 }
 
+test('a Base whose Overview asks counts no songs to put on the map (music-base-active-songs)', () => {
+  assert.equal(libraryBadgeView(summary({ overview: true }), 'Music Home'), null);
+  const review = libraryBadgeView(summary({ overview: true, ready_proposals: 2 }), 'Music Home');
+  assert.equal(review.text, '2 to review');
+  assert.equal(review.count, 0);
+});
+
 test('new songs with no tags join the one badge, in the Base’s words', () => {
   const words = { noun: 'Song', noun_plural: 'Songs' };
   assert.equal(

@@ -1,12 +1,17 @@
-// What a Home says about filling in its sheet: the newest request as it is now,
-// how many rows are not filled in yet, and the one thing to do. Names come from
-// the installed plugins and the Home's declared words; they are set as text.
+// What a Home says about reading its rows' details into its sheet: the newest
+// request as it is now, how many rows are not read yet, and the one thing to
+// do. Names come from the installed plugins and the Home's declared words;
+// they are set as text. The words are the Overview's ("is reading details
+// for 7 rows…", "Details read for 7 rows", in the Home's own noun), so the
+// Overview, Team and settings, the Map and a plugin's page say the same.
 import { lowerNoun } from './library-open.js';
 
 const text = value => (typeof value === 'string' ? value.trim() : '');
 const count = value => (Number.isInteger(value) && value > 0 ? value : 0);
 
 const FILL = { id: 'fill', label: 'Try again' };
+// The press that reads rows not read yet, in the Home's own noun.
+const readAction = words => ({ id: 'fill', label: `Read ${lowerNoun(words)} details` });
 
 /** A request is being worked on now. */
 export function fillRunning(status) {
@@ -28,14 +33,13 @@ export function fillCredit(request) {
     request?.started_by === 'manager' && text(request?.starter_name)
       ? `Asked by ${text(request.starter_name)}`
       : '';
-  const { filled, empty } = fillSplit(request);
-  const did = empty && !filled ? 'read by' : 'filled in by';
-  return [asked, filler ? `${did} ${filler}` : ''].filter(Boolean).join(' · ');
+  return [asked, filler ? `read by ${filler}` : ''].filter(Boolean).join(' · ');
 }
 
 /**
- * What a finished request did: "198 of 200 songs filled in · 2 could not be read".
- * A file that was read and held nothing is never called filled in.
+ * What a finished request did: "Details read for 198 of 200 songs · 2 could
+ * not be read". A file that was read and held nothing is never counted as read
+ * for its details.
  */
 export function fillResult(request, words) {
   const rows = count(request?.rows);
@@ -45,12 +49,14 @@ export function fillResult(request, words) {
   const parts = [];
   if (empty && !filled) {
     const read = empty === rows ? `${rows}` : `${empty} of ${rows}`;
-    parts.push(`Nothing to fill in was found in ${read} ${noun}`);
+    parts.push(`No details were found in ${read} ${noun}`);
   } else {
     parts.push(
-      filled === rows ? `${rows} ${noun} filled in` : `${filled} of ${rows} ${noun} filled in`
+      filled === rows
+        ? `Details read for ${rows} ${noun}`
+        : `Details read for ${filled} of ${rows} ${noun}`
     );
-    if (empty) parts.push(`${empty} had nothing to fill in`);
+    if (empty) parts.push(`${empty} had no details`);
   }
   const large = count(counts.too_large);
   const unreadable = count(counts.unreadable) + count(counts.failed);
@@ -66,17 +72,17 @@ function needsOwner(reason, { who, role, songs, update }) {
   switch (reason) {
     case 'no_model':
       return {
-        text: `${who} has no model, so the ${songs} are not filled in.`,
+        text: `${who} has no model, so the ${songs}’ details are not read.`,
         action: { id: 'link', label: 'Choose a model', href: '/settings' }
       };
     case 'no_assistant':
       return {
-        text: `This Base has no ${role} to fill in the ${songs} yet.`,
+        text: `This Base has no ${role} to read the ${songs}’ details yet.`,
         action: { id: 'assistant', label: `Add your ${role}` }
       };
     case 'assistant_missing':
       return {
-        text: `Your ${role} is gone, so the ${songs} are not filled in.`,
+        text: `Your ${role} is gone, so the ${songs}’ details are not read.`,
         action: { id: 'assistant', label: 'Add the assistant again' }
       };
     case 'plugin_update':
@@ -102,14 +108,14 @@ function endedText(request, { who, words }) {
   switch (request.reason) {
     case 'plugin_failed':
     case 'time_limit':
-      return `Filling in stopped after ${done} of ${rows} ${noun}.`;
+      return `Reading stopped after ${done} of ${rows} ${noun}.`;
     case 'restarted':
-      return 'Filling in stopped when Ori restarted.';
+      return 'Reading stopped when Ori restarted.';
     case 'details_off':
-      return 'Filling in stopped when the details were switched off.';
+      return 'Reading stopped when the details were switched off.';
     case 'no_call':
     case 'model_error':
-      return `${who} did not start filling in the ${lowerNoun(words, { plural: true })}.`;
+      return `${who} did not start reading the ${lowerNoun(words, { plural: true })}.`;
     default:
       return '';
   }
@@ -117,24 +123,28 @@ function endedText(request, { who, words }) {
 
 // What to do about what a finished fill left: nothing, list the files that moved
 // on again, try the failed ones again, or fill what a later scan added.
-function completedAction(unfilled, failed, changed) {
+function completedAction(unfilled, failed, changed, words) {
   if (!unfilled) return null;
   if (changed && unfilled === changed) return { id: 'rescan', label: 'Rescan' };
-  return unfilled === failed ? FILL : { id: 'fill', label: 'Learn them' };
+  return unfilled === failed ? FILL : readAction(words);
+}
+
+// "Details aren't read for 3 songs yet."
+function notRead(rows, words) {
+  return `Details aren’t read for ${rows} ${lowerNoun(words, { plural: rows !== 1 })} yet.`;
 }
 
 /**
  * libraryFillOfferView is the same line for a Home that was never asked: how many
- * rows are not filled in, and the button that asks. Pressing it reads nothing.
+ * rows are not read, and the button that asks. Pressing it reads nothing.
  */
 export function libraryFillOfferView(offer, { words = null } = {}) {
   const rows = count(offer?.rows);
   if (!rows) return null;
-  const noun = lowerNoun(words, { plural: rows !== 1 });
   return {
     status: 'offer',
-    text: `${rows} ${noun} ${rows === 1 ? 'is' : 'are'} not filled in yet.`,
-    action: { id: 'ask', label: 'Learn them' }
+    text: notRead(rows, words),
+    action: { id: 'ask', label: readAction(words).label }
   };
 }
 
@@ -181,15 +191,13 @@ export function libraryFillView(status, { words = null, role = 'assistant' } = {
         : '';
     return {
       status: 'running',
-      text: `${who} is filling in ${rows} ${lowerNoun(words, { plural: rows !== 1 })}…${credit}`,
+      text: `${who} is reading details for ${rows} ${lowerNoun(words, { plural: rows !== 1 })}…${credit}`,
       action: null
     };
   }
   const owner = needsOwner(text(status.reason), { who, role, songs, update: text(status.update) });
   if (owner) return { status: 'needs_owner', ...owner };
-  const waiting = `${unfilled} ${lowerNoun(words, { plural: unfilled !== 1 })} ${
-    unfilled === 1 ? 'is' : 'are'
-  } not filled in yet.`;
+  const waiting = notRead(unfilled, words);
   if (request?.state === 'completed') {
     const credit = fillCredit(request);
     const changed = count(request.counts?.changed);
@@ -199,7 +207,7 @@ export function libraryFillView(status, { words = null, role = 'assistant' } = {
     return {
       status: 'completed',
       text: lines.join(' '),
-      action: completedAction(unfilled, failed, changed)
+      action: completedAction(unfilled, failed, changed, words)
     };
   }
   if (!unfilled) return null;
@@ -209,6 +217,6 @@ export function libraryFillView(status, { words = null, role = 'assistant' } = {
   return {
     status: 'waiting',
     text: waiting,
-    action: request ? FILL : { id: 'fill', label: 'Learn them' }
+    action: request ? FILL : readAction(words)
   };
 }

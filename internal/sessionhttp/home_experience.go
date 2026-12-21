@@ -33,6 +33,60 @@ type homeExperienceView struct {
 	Partial     bool                          `json:"partial,omitempty"`
 	DefaultGoal string                        `json:"default_goal"`
 	Steps       []string                      `json:"steps"`
+	// Details is the Overview's one line about reading song details, or nil
+	// when there is nothing to say: never asked and nothing to read, the owner
+	// said Not now, or the Base is read-only.
+	Details *homeDetailsView `json:"details,omitempty"`
+}
+
+// homeDetailsView is how reading song details stands for the Overview's one
+// line. Offer is the Base's own question, never asked yet; Reading and Read
+// follow the newest request under the current grant; Stopped is one that
+// ended without finishing, whose own line says what to do.
+type homeDetailsView struct {
+	State string `json:"state"`
+	// Rows is how many songs the reader reads (offer), is reading, or read.
+	Rows int `json:"rows"`
+	// Read is how many songs' files were read, once a request completed.
+	Read int `json:"read,omitempty"`
+	// Reader is the app plugin that reads the files, for the question's words.
+	Reader string `json:"reader,omitempty"`
+	// Filler is the assistant that reads them, while and after it does.
+	Filler string `json:"filler,omitempty"`
+	// NotRead are the songs no installed reader reaches, by application.
+	NotRead []libraryFormatCount `json:"not_read,omitempty"`
+}
+
+const (
+	homeDetailsOffer   = "offer"
+	homeDetailsReading = "reading"
+	homeDetailsRead    = "read"
+	homeDetailsStopped = "stopped"
+)
+
+// homeDetails words the fill's standing for the Overview. A fill status of
+// any kind means the owner already answered, so it is never an offer again.
+func homeDetails(fill *projectlibrary.FillStatus, question *libraryFillQuestion) *homeDetailsView {
+	if fill == nil {
+		if question == nil {
+			return nil
+		}
+		return &homeDetailsView{State: homeDetailsOffer, Rows: question.Rows, Reader: question.ReaderName, NotRead: question.NotRead}
+	}
+	req := fill.Request
+	if req == nil {
+		return nil
+	}
+	view := &homeDetailsView{Rows: req.Rows, Filler: req.FillerName}
+	switch {
+	case !req.Ended():
+		view.State = homeDetailsReading
+	case req.State == projectlibrary.FillCompleted:
+		view.State, view.Read = homeDetailsRead, req.Counts.Filled
+	default:
+		view.State = homeDetailsStopped
+	}
+	return view
 }
 
 // HasHomeExperience lets the setup receipt use the same checked destination
@@ -71,6 +125,13 @@ func (h *Handler) homeExperience(scope projectlibrary.Scope, home *workspace.Wor
 		return nil
 	}
 	return plugin.InstalledHomeExperience(installed, owner)
+}
+
+func fillRequest(fill *projectlibrary.FillStatus) *projectlibrary.FillRequest {
+	if fill == nil {
+		return nil
+	}
+	return fill.Request
 }
 
 func studioGoal(state *workspace.AssistantProgramState, fallback string) string {
@@ -120,13 +181,20 @@ func (h *Handler) GetHomeExperience(w http.ResponseWriter, r *http.Request) {
 	details := false
 	if !view.ReadOnly && (!setup.Open || setup.Stage == baseSetupResult) {
 		suggestions = e.ManagerActions.Suggestions
-		if state.SongDetailsOfferDismissedAt == nil && slices.ContainsFunc(suggestions, func(rule projecttemplates.HomeSuggestion) bool {
+		if slices.ContainsFunc(suggestions, func(rule projecttemplates.HomeSuggestion) bool {
 			return rule.Evidence == "details_available"
 		}) {
+			// Not now ends the question, never a reading the owner started
+			// later from Team and settings.
 			runner := h.FillRunner()
-			if fill := runner.Status(scope); fill == nil {
-				details = h.libraryFillQuestion(r.Context(), home, runner.Offer(scope)) != nil
-			} else if req := fill.Request; req != nil {
+			fill := runner.Status(scope)
+			var question *libraryFillQuestion
+			if fill == nil && state.SongDetailsOfferDismissedAt == nil {
+				question = h.libraryFillQuestion(r.Context(), home, runner.Offer(scope))
+				details = question != nil
+			}
+			view.Details = homeDetails(fill, question)
+			if req := fillRequest(fill); req != nil && state.SongDetailsOfferDismissedAt == nil {
 				view.Filling = !req.Ended()
 				if req.State == projectlibrary.FillCompleted {
 					view.LastFill = &req.Counts

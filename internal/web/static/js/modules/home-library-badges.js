@@ -72,7 +72,10 @@ export function libraryToSetUp(summary) {
  */
 export function libraryBadgeView(summary, homeName = 'Base', now = Date.now()) {
   if (!summary || typeof summary !== 'object') return null;
-  const ready = libraryToSetUp(summary);
+  // A Base whose Overview asks which songs the owner works on does not count
+  // songs to put on the map: they go there when the owner chooses
+  // (music-base-active-songs).
+  const ready = summary.overview === true ? 0 : libraryToSetUp(summary);
   const review = count(summary.ready_proposals);
   const untagged = count(summary.new_untagged);
   const route = libraryShelfRoute(summary.route);

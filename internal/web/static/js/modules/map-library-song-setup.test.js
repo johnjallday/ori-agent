@@ -259,6 +259,35 @@ test('ticked songs are the ones taken: two of one folder and one of the other ma
   }
 });
 
+// music-base-active-songs: "Add song" on a Base whose Overview asks opens the
+// list with nothing ticked, so one press never puts every song on the Map.
+test('choosing starts with nothing ticked and speaks of songs and the Map', async () => {
+  const doc = fakeDoc();
+  const base = musicBase();
+  try {
+    openLibrarySheet({
+      doc,
+      client: base.client,
+      homeID: 'home',
+      quiet: true,
+      choose: true,
+      noun: { one: 'song', many: 'songs' }
+    });
+    await settle();
+    const text = doc.body.text();
+    assert.doesNotMatch(text, /Put 7 songs on the map/);
+    assert.match(text, /8 songs/);
+    assert.doesNotMatch(text, /shelf/);
+    const put = doc.body.find(n => n.tag === 'button' && /^Put \d+ on the map$/.test(n.text()));
+    assert.ok(put, 'the list’s own button');
+    assert.equal(put.text(), 'Put 0 on the map');
+    assert.equal(put.disabled, true);
+    assert.deepEqual(base.writes, []);
+  } finally {
+    currentLibrarySheet()?.close();
+  }
+});
+
 test('Cancel and closing change nothing', async () => {
   const doc = fakeDoc();
   const base = musicBase();

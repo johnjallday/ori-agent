@@ -53,56 +53,8 @@ function why(offer) {
   }
 }
 
-function options(items, chosen) {
-  return items
-    .map(
-      ([value, label]) =>
-        `<option value="${text(value)}"${value === chosen ? ' selected' : ''}>${text(label)}</option>`
-    )
-    .join('');
-}
-
-function fieldsHTML(row, stages) {
-  const stage = row.stage === 'unknown' ? '' : row.stage || '';
-  const labels = stages.map(s => [s.id, s.label]);
-  if (stage && !labels.some(([id]) => id === stage)) labels.push([stage, stage]);
-  const priority = ['0', '1', '2', '3', '4', '5'].map(v => [v, v]);
-  return `<fieldset class="home-review-row">
- <label><input type="checkbox" name="active" ${row.status === 'active' ? 'checked' : ''}>${text(row.name)}</label>
- <details><summary>Edit details</summary>
- <div class="home-review-pair">
- <label>Stage<select name="stage">${options([['', 'None'], ...labels], stage)}</select></label>
- <label>Priority<select name="priority">${options([['', 'None'], ...priority], String(row.priority ?? ''))}</select></label>
- </div>
- <label>Next action<input name="next" maxlength="240" value="${text(row.next_action)}"></label>
- </details></fieldset>`;
-}
-
-function reviewFields(row, form, stages) {
-  const patch = fieldChanges(row, {
-    active: form.elements.active.checked,
-    stage: form.elements.stage.value,
-    priority: form.elements.priority.value,
-    next: form.elements.next.value
-  });
-  if (!Object.keys(patch).length) return null;
-  const label = id => stages.find(s => s.id === id)?.label || id;
-  const lines = [];
-  function diff(name, before, after) {
-    lines.push(`<li>${name} · ${show(before)} → <strong>${show(after)}</strong></li>`);
-  }
-  if ('status' in patch)
-    diff('Status', row.status?.replace('_', ' '), patch.status.replace('_', ' '));
-  if ('stage' in patch) diff('Stage', label(row.stage), label(patch.stage));
-  if ('priority' in patch || patch.clear_priority) diff('Priority', row.priority, patch.priority);
-  if ('next_action' in patch) diff('Next action', row.next_action, patch.next_action);
-  return {
-    path: idPath(row.id) + '/fields',
-    body: { if_fields_revision: row.fields_revision, patch },
-    html: `<h3>${text(row.name)}</h3><ul>${lines.join('')}</ul>`
-  };
-}
-
+// Session plans and recaps. Choosing active songs is its own picker
+// (home-active-songs.js), which reuses fieldChanges above.
 export function openManagerReview({ view, offer, trigger, current, check, done }) {
   const doc = trigger.ownerDocument;
   if (!current() || doc.querySelector('dialog.home-review[open]')) return;
@@ -135,8 +87,7 @@ export function openManagerReview({ view, offer, trigger, current, check, done }
     pending = null,
     draftTitle = '',
     rows = [];
-  const active = offer.action === 'choose_active',
-    recap = offer.action === 'recap';
+  const recap = offer.action === 'recap';
   let draft;
   function heading(label) {
     title.textContent = label;
@@ -209,7 +160,7 @@ export function openManagerReview({ view, offer, trigger, current, check, done }
     confirm.hidden = true;
     alert.textContent = '';
     submit.hidden = !fn;
-    submit.textContent = active ? 'Review changes' : recap ? 'Review recap' : 'Review plan';
+    submit.textContent = recap ? 'Review recap' : 'Review plan';
     back.textContent = 'Not now';
     heading(label);
   }
@@ -223,28 +174,19 @@ export function openManagerReview({ view, offer, trigger, current, check, done }
     editor.hidden = false;
     alert.textContent = '';
     back.textContent = 'Not now';
-    submit.textContent = active ? 'Review changes' : recap ? 'Review recap' : 'Review plan';
+    submit.textContent = recap ? 'Review recap' : 'Review plan';
     heading(draftTitle);
   };
 
-  // Load one page at a time. Cursors and the revision tie all selections
-  // to the same snapshot, including edits kept while another page loads.
+  // Load one page at a time. Cursors and the revision tie the list to the
+  // same snapshot.
   async function pick() {
     rows = [];
     edit(
-      active ? offer.label : 'Choose a ' + noun,
-      (active
-        ? '<p>Tick what you’re working on. Unticking an active item puts it on hold.</p>'
-        : '<p>Planning leaves active status and priority unchanged.</p>') +
+      'Choose a ' + noun,
+      '<p>Planning leaves active status and priority unchanged.</p>' +
         '<div data-list></div><button type="button" data-more hidden>Show more</button>',
-      active
-        ? () =>
-            rows
-              .map((row, i) =>
-                reviewFields(row, editor.querySelectorAll('fieldset')[i], view.overview.stages)
-              )
-              .filter(Boolean)
-        : null
+      null
     );
     const more = find('[data-more]');
     const list = find('[data-list]');
@@ -256,14 +198,11 @@ export function openManagerReview({ view, offer, trigger, current, check, done }
       if (result.revision !== view.library.revision) throw new Error(changed);
       for (const row of result.rows || []) {
         rows.push(row);
-        if (active) list.insertAdjacentHTML('beforeend', fieldsHTML(row, view.overview.stages));
-        else {
-          const button = doc.createElement('button');
-          button.type = 'button';
-          button.textContent = row.name;
-          button.addEventListener('click', () => void load(() => session(row.id)));
-          list.append(button);
-        }
+        const button = doc.createElement('button');
+        button.type = 'button';
+        button.textContent = row.name;
+        button.addEventListener('click', () => void load(() => session(row.id)));
+        list.append(button);
       }
       cursor = result.next_cursor;
       more.hidden = !cursor;
@@ -375,7 +314,7 @@ export function openManagerReview({ view, offer, trigger, current, check, done }
         });
         saved++;
       }
-      message = active ? 'Changes saved.' : recap ? 'Recap saved.' : 'Session plan saved.';
+      message = recap ? 'Recap saved.' : 'Session plan saved.';
       dialog.close();
     } catch (error) {
       // A prior record might have committed, or a response might have been lost.
@@ -405,18 +344,14 @@ export function openManagerReview({ view, offer, trigger, current, check, done }
       confirm.hidden = false;
       alert.textContent = '';
       back.textContent = 'Back';
-      submit.textContent = active ? 'Save changes' : recap ? 'Save recap' : 'Save session plan';
+      submit.textContent = recap ? 'Save recap' : 'Save session plan';
       heading(
-        active
-          ? 'Review changes'
-          : recap
-            ? 'Review recap'
-            : 'A ' + changes[0].body.goal.time_minutes + '-minute session'
+        recap ? 'Review recap' : 'A ' + changes[0].body.goal.time_minutes + '-minute session'
       );
     } catch (error) {
       fail(error);
     }
   };
   heading('Reading Base records…');
-  void load(() => (active || !offer.project ? pick() : session(offer.project.id)));
+  void load(() => (!offer.project ? pick() : session(offer.project.id)));
 }

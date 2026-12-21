@@ -126,9 +126,12 @@ export function addWorkspaceMenuHTML(c) {
   // A managed Home also adds workspaces from its own shelf, from here, without
   // going back to Home's map. Always offered for a Home: the same sheet gives
   // projects already on the map the Home's assistant.
+  const quiet = c.libraryEmptyState?.quiet ? c.libraryEmptyState : null;
   const fromShelf =
     c.groupTemplateStatus?.kind === 'managed_home'
-      ? '<button type="button" class="ws-cmd-view-btn" data-cmd-setup-projects>Put projects on the map…</button>'
+      ? '<button type="button" class="ws-cmd-view-btn" data-cmd-setup-projects>' +
+        (quiet ? 'Add ' + text(quiet.noun) + '…' : 'Put projects on the map…') +
+        '</button>'
       : '';
   return (
     '<details class="ws-cmd-disclosure ws-cmd-add-workspace" data-cmd-add-workspace' +
@@ -144,10 +147,103 @@ export function addWorkspaceMenuHTML(c) {
   );
 }
 
+/**
+ * quietMapState is the Map's state for a Base whose Overview asks which songs
+ * the owner works on (music-base-active-songs): no shelf count, the Base's own
+ * nouns, whether any song can still be added, and the active songs with no
+ * workspace, by id, so one press takes exactly them. Pure.
+ */
+export function quietMapState(summary, toSetUp, activeIds) {
+  const words = summary?.words && typeof summary.words === 'object' ? summary.words : {};
+  const one = String(words.noun || '').trim() || 'Song';
+  const many = String(words.noun_plural || '').trim() || one + 's';
+  const ids = (Array.isArray(activeIds) ? activeIds : []).filter(
+    id => typeof id === 'string' && id !== ''
+  );
+  return {
+    quiet: true,
+    toSetUp: Number.isInteger(toSetUp) && toSetUp > 0 ? toSetUp : 0,
+    active: [...new Set(ids)],
+    noun: one.toLowerCase(),
+    nouns: many.toLowerCase()
+  };
+}
+
+/**
+ * activeUnmapped reads the Base's active songs that have no workspace yet, by
+ * id: the songs the owner chose, never the rest of the library. null when the
+ * read fails (never "none"); a page cursor a library write made stale starts
+ * the read over once.
+ */
+export async function activeUnmapped(homeID, fetchImpl = (...args) => globalThis.fetch(...args)) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ids = await readActiveUnmapped(homeID, fetchImpl);
+    if (ids !== 'stale') return ids;
+  }
+  return null;
+}
+
+async function readActiveUnmapped(homeID, fetchImpl) {
+  const ids = [];
+  let cursor = '';
+  try {
+    do {
+      const query = new URLSearchParams({
+        status: 'active',
+        connection: 'catalog_only',
+        // The library serves at most 50 a page.
+        page_size: '50'
+      });
+      if (cursor) query.set('cursor', cursor);
+      const response = await fetchImpl(
+        `/api/workspaces/${encodeURIComponent(homeID)}/assistant-program/library/projects?${query}`,
+        { headers: { Accept: 'application/json' }, cache: 'no-store' }
+      );
+      // A later page's cursor goes stale when the library is written.
+      if (!response.ok) return cursor && response.status === 409 ? 'stale' : null;
+      const page = await response.json();
+      for (const row of page?.rows || []) if (row?.status === 'active' && row.id) ids.push(row.id);
+      cursor = String(page?.next_cursor || '');
+    } while (cursor && ids.length < 500);
+  } catch (_) {
+    return null;
+  }
+  return ids;
+}
+
+// The quiet buttons: the active songs with no workspace, together, then any
+// one song. attr names the press for each place that draws them.
+export function quietAddHTML(state, { active, add }) {
+  const n = state.active.length;
+  return (
+    (n
+      ? '<button type="button" class="ws-cmd-map-setup-projects is-active-songs" ' +
+        active +
+        '>Add ' +
+        n +
+        ' active ' +
+        text(n === 1 ? state.noun : state.nouns) +
+        ' <span aria-hidden="true">→</span></button>'
+      : '') +
+    (state.toSetUp
+      ? '<button type="button" class="ws-cmd-map-setup-projects is-add" ' +
+        add +
+        '><span aria-hidden="true">+</span> Add ' +
+        text(state.noun) +
+        '</button>'
+      : '')
+  );
+}
+
 // setupProjectsChipHTML is the Home map's "N to set up" button: shown once the
 // Home has members (an empty Home's lot carries the same button) and its shelf
-// has projects that are not on the map yet.
+// has projects that are not on the map yet. A quiet Base (quietMapState) has
+// no count: "Add N active songs" and "Add song" instead.
 export function setupProjectsChipHTML(state, memberCount) {
+  if (state?.quiet)
+    return memberCount
+      ? quietAddHTML(state, { active: 'data-cmd-setup-active', add: 'data-cmd-setup-projects' })
+      : '';
   const toSetUp = Number(state?.toSetUp);
   if (!memberCount || !Number.isInteger(toSetUp) || toSetUp < 1) return '';
   return (

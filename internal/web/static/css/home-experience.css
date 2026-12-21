@@ -314,6 +314,55 @@
 .ws-cmd .home-experience-actions details[open] {
   flex-basis: 100%;
 }
+/* The one line about reading song details: a quiet status, never a second
+   call to action beside the hero's own. */
+.ws-cmd .home-experience-hero p.home-experience-details,
+.ws-cmd .home-experience-panel .home-experience-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.5rem;
+  margin: 0.6rem 0 0;
+  font-size: 0.93rem;
+  color: var(--ws-ink-dim);
+}
+.ws-cmd .home-experience .home-experience-details button[data-home-press] {
+  min-height: 2.25rem;
+  padding: 0.25rem 0;
+}
+.ws-cmd .home-experience .home-experience-details[data-details="reading"]::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--ws-faction);
+  animation: home-experience-reading 1.4s ease-in-out infinite;
+}
+@keyframes home-experience-reading {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-cmd .home-experience .home-experience-details[data-details="reading"]::before {
+    animation: none;
+  }
+}
+.ws-cmd .home-experience-panel .home-experience-foot {
+  margin: 0;
+  border-top: 1px solid var(--ws-line-bright);
+  padding-top: 0.35rem;
+}
+/* The lead is the one filled button; its partner beside it is plain. */
+.ws-cmd
+  .home-experience
+  .home-experience-actions
+  > button[data-home-press]
+  ~ button[data-home-press] {
+  color: var(--ws-faction);
+  background: transparent;
+  padding-inline: 0.75rem;
+}
 .ws-cmd .home-experience-actions summary {
   display: list-item;
 }
@@ -538,6 +587,139 @@ dialog.home-review {
 .home-review-steps b {
   font: 500 0.85rem monospace;
   color: var(--hr-accent);
+}
+
+/* Choose active songs (music-base-active-songs): one list, one review. */
+dialog.home-review.home-active-songs {
+  width: min(40rem, 96vw);
+}
+.home-active-songs .active-songs-count {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.89rem;
+  margin: 0.4rem 0 0.5rem;
+}
+.home-active-songs .active-songs-count b {
+  color: var(--hr-accent);
+}
+.home-active-songs .active-songs-list,
+.home-active-songs .active-songs-box {
+  border: 1px solid var(--hr-line);
+  border-radius: 0.8rem;
+  overflow: hidden;
+}
+.home-active-songs .active-song + .active-song {
+  border-top: 1px solid var(--hr-line);
+}
+.home-active-songs .active-song > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(4.5rem, auto);
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  cursor: pointer;
+}
+.home-active-songs .active-song:has(input[data-pick]:checked) > label {
+  background: color-mix(in srgb, var(--hr-accent) 12%, transparent);
+}
+.home-active-songs .active-song input[data-pick] {
+  margin: 0;
+}
+.home-active-songs .active-song__facts {
+  font: 500 0.8rem monospace;
+  color: var(--hr-accent);
+}
+.home-active-songs .active-song__stage {
+  font-size: 0.85rem;
+  font-weight: 400;
+  text-align: end;
+  opacity: 0.85;
+}
+.home-active-songs .active-song__edit {
+  padding: 0 0.9rem 0.4rem 2.6rem;
+  font-size: 0.85rem;
+}
+.home-active-songs .active-song__edit summary {
+  color: var(--hr-accent);
+  cursor: pointer;
+  width: fit-content;
+}
+.home-active-songs .active-song__changed {
+  margin: 0 0.9rem 0.6rem 2.6rem;
+  font-weight: 600;
+}
+.home-active-songs .active-songs-more {
+  display: block;
+  margin: 0.4rem auto 0;
+}
+.home-active-songs label.active-songs-create {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.2rem;
+  margin: 1rem 0 0;
+}
+.home-active-songs .active-songs-create small {
+  margin-top: 0.15rem;
+}
+.home-active-songs .active-songs-box {
+  padding: 0.3rem 0.9rem;
+  margin: 0.9rem 0;
+}
+.home-active-songs .active-songs-box > label.active-songs-create {
+  margin: 0.5rem 0;
+}
+.home-active-songs .active-songs-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.55rem 0;
+}
+.home-active-songs .active-songs-line + .active-songs-line {
+  border-top: 1px solid var(--hr-line);
+}
+.home-active-songs .active-songs-what {
+  display: grid;
+  justify-items: end;
+  font-size: 0.89rem;
+  text-align: end;
+}
+.home-active-songs .active-songs-excluded h3 {
+  margin-top: 0.6rem;
+}
+.home-active-songs .active-songs-excluded p {
+  margin: 0.35rem 0;
+}
+.home-active-songs .active-songs-note {
+  margin-top: 0.9rem;
+}
+.home-active-songs .active-songs-result ul {
+  padding-left: 1.1rem;
+}
+.home-active-songs .active-song__name {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+@media (max-width: 640px) {
+  /* The name keeps the row's width; facts and stage go under it. */
+  .home-active-songs .active-song > label {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0.1rem;
+  }
+  .home-active-songs .active-song__facts,
+  .home-active-songs .active-song__stage {
+    grid-column: 2;
+    text-align: start;
+  }
+  .home-active-songs .active-song__facts:empty,
+  .home-active-songs .active-song__stage:empty {
+    display: none;
+  }
+  .home-review footer {
+    flex-wrap: wrap;
+  }
 }
 
 /* The original report stays in chat. Its reminder must not compete with

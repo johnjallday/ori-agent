@@ -14,9 +14,12 @@ import (
 // from SearchRow and the sandboxed dashboard bridge. Private session text is
 // confined to the evidence for the selected project.
 type HomeOverview struct {
-	Revision int64             `json:"revision"`
-	Total    int               `json:"total"`
-	Active   int               `json:"active"`
+	Revision int64 `json:"revision"`
+	Total    int   `json:"total"`
+	Active   int   `json:"active"`
+	// Held counts the songs the owner put on hold. A Base with none active and
+	// some on hold is paused, not new: its workspaces and history are kept.
+	Held     int               `json:"held"`
 	Projects []OverviewProject `json:"projects"`
 	Offers   []OverviewOffer   `json:"offers"`
 }
@@ -30,8 +33,12 @@ type OverviewProject struct {
 	NextAction   string     `json:"next_action,omitempty"`
 	Priority     *int       `json:"priority,omitempty"`
 	Format       string     `json:"format,omitempty"`
+	App          string     `json:"app,omitempty"`
 	LastSavedAt  *time.Time `json:"last_saved_at,omitempty"`
 	Facts        *SongFacts `json:"facts,omitempty"`
+	// OnMap says the song has its own workspace on the Base's Map: its link is
+	// connected. A song on hold keeps it.
+	OnMap bool `json:"on_map,omitempty"`
 }
 
 type OverviewOffer struct {
@@ -54,10 +61,25 @@ func (s *Store) HomeOverview(scope Scope, suggestions []projecttemplates.HomeSug
 	if err != nil {
 		return HomeOverview{}, err
 	}
-	return homeOverview(doc, state, suggestions, detailsAvailable), nil
+	linked := make(map[string]bool, len(state.LinkedProjectIDs))
+	for _, id := range state.LinkedProjectIDs {
+		linked[id] = true
+	}
+	// On the Map only through the same verified link the song list reads.
+	row := func(entry Entry, roots map[string]Root, inactive map[string]bool, factsOn bool) SearchRow {
+		return s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, "", factsOn)
+	}
+	return homeOverview(doc, state, suggestions, detailsAvailable, row), nil
 }
 
-func homeOverview(doc Document, state *workspace.AssistantProgramState, suggestions []projecttemplates.HomeSuggestion, detailsAvailable bool) HomeOverview {
+type overviewRow func(entry Entry, roots map[string]Root, inactive map[string]bool, factsOn bool) SearchRow
+
+func homeOverview(doc Document, state *workspace.AssistantProgramState, suggestions []projecttemplates.HomeSuggestion, detailsAvailable bool, readRow overviewRow) HomeOverview {
+	if readRow == nil {
+		readRow = func(entry Entry, roots map[string]Root, inactive map[string]bool, factsOn bool) SearchRow {
+			return catalogRow(entry, roots, inactive, "", factsOn)
+		}
+	}
 	roots := make(map[string]Root, len(doc.Roots))
 	for _, r := range doc.Roots {
 		roots[r.ID] = r
@@ -82,15 +104,19 @@ func homeOverview(doc Document, state *workspace.AssistantProgramState, suggesti
 	var open *StudioSession
 	factsOn := state.GetSongDetailsConsent().Active()
 	for _, entry := range doc.KeptEntries() {
-		row := catalogRow(entry, roots, inactive, "", factsOn)
+		row := readRow(entry, roots, inactive, factsOn)
 		p := OverviewProject{
 			ID: entry.ID, Name: row.Name, Stage: entry.Fields.Stage, Status: entry.Fields.Status,
 			NextAction: entry.Fields.NextAction, Priority: entry.Fields.Priority,
-			Availability: row.Availability, Format: row.Format, LastSavedAt: row.LastSavedAt, Facts: row.Facts,
+			Availability: row.Availability, Format: row.Format, App: row.App, LastSavedAt: row.LastSavedAt, Facts: row.Facts,
+			OnMap: row.Connection == "connected",
 		}
 		result.Total++
-		if p.Status == "active" {
+		switch p.Status {
+		case "active":
 			active = append(active, p)
+		case "on_hold":
+			result.Held++
 		}
 		if p.LastSavedAt != nil {
 			recent = append(recent, p)

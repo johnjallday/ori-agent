@@ -122,7 +122,12 @@ class MapSetupCard extends ProjectLibraryPanel {
   // At "N songs found" the card also reads the Base's summary: the lead's
   // question, or how its fill stands. A summary that cannot be read asks nothing.
   async readSummary() {
-    if (this.state?.open !== true || this.state.stage !== 'result') {
+    // The Overview's Base asks nothing here, so there is nothing to read.
+    if (
+      this.state?.open !== true ||
+      this.state.stage !== 'result' ||
+      this.state.overview === true
+    ) {
       this.summary = null;
       return;
     }
@@ -270,6 +275,24 @@ class MapSetupCard extends ProjectLibraryPanel {
         break;
       case 'result': {
         const songs = Number.isInteger(state.songs) ? state.songs : 0;
+        // A Base whose Overview asks which songs the owner works on, and about
+        // reading their details, asks nothing here (music-base-active-songs):
+        // the card says what was found and points to that one question. Every
+        // step before it, and its recovery, stays on this card.
+        if (state.overview === true) {
+          this.frame(
+            songs ? `${songs} ${songs === 1 ? 'song' : 'songs'} found` : 'No songs found',
+            '',
+            songs
+              ? 'Choose the ones you’re working on from Overview.'
+              : 'Ori found no song projects in this folder. You can add another folder from Songs.',
+            songs ? 'Go to Overview' : '',
+            'Dismiss'
+          );
+          this.ui.songs.hidden = true;
+          this.drawLearning(null, null);
+          break;
+        }
         const ask = this.question();
         const fill = ask ? null : this.fillView();
         const running = fillRunning(this.summary?.fill);
@@ -600,6 +623,13 @@ class MapSetupCard extends ProjectLibraryPanel {
       return;
     }
     if (this.busy || this.readOnly) return;
+    // Go to Overview: the set-up's card has done its part, so it ends for good,
+    // as Open Songs ends it; the question is the Overview's.
+    if (this.state.stage === 'result' && this.state.overview === true) {
+      document.querySelector?.('[data-cmd-view-mode="details"]')?.click?.();
+      void this.dismiss();
+      return;
+    }
     if (this.state.stage === 'connect' && this.state.picker_available === false) {
       globalThis.location?.assign?.(
         `/workspaces/${encodeURIComponent(this.workspaceSlug)}/assistant#projectLibraryPanel`

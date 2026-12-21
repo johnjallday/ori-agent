@@ -420,7 +420,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   const plainTeam = installed.resolved_blueprints?.some(
     (blueprint: { id: string }) => blueprint.id === 'plain-song'
   );
-  if (installed.version === '0.16.1') expect(plainTeam).toBe(true);
+  if (['0.16.1', '0.17.0'].includes(installed.version)) expect(plainTeam).toBe(true);
   await expect(setup).toContainText(
     plainTeam
       ? "No observed project file uses the installed blueprint's supported format."

@@ -28,7 +28,9 @@ function fixture(
     asks = false,
     lead = true,
     fillReason = '',
-    fillEnds = 'completed'
+    fillEnds = 'completed',
+    // music-base-active-songs: the Base's Overview asks instead.
+    overview = false
   } = {}
 ) {
   const global = (name, value) => {
@@ -75,7 +77,8 @@ function fixture(
       folder: 'Ori Music Demo',
       tree_scan_scope: TREE_SCOPE,
       tree_scan_limit: 5000,
-      picker_available: true
+      picker_available: true,
+      ...(overview ? { overview: true } : {})
     };
     if (base.tools)
       return {
@@ -322,7 +325,7 @@ test('the lead asks at "8 songs found"; Learn them grants, fills once and ends o
   assert.equal(f.get('[data-folder-fill]').hidden, false);
   assert.equal(
     f.get('[data-folder-fill-text]').textContent,
-    'REAPER Assistant is filling in 7 songs…'
+    'REAPER Assistant is reading details for 7 songs…'
   );
   assert.equal(f.get('[data-folder-later]').hidden, true, 'nothing to dismiss while it fills');
   assert.equal(f.get('[data-folder-path]').hidden, true);
@@ -339,7 +342,7 @@ test('the lead asks at "8 songs found"; Learn them grants, fills once and ends o
   await settle();
   assert.equal(
     f.get('[data-folder-fill-text]').textContent,
-    '7 songs filled in · filled in by REAPER Assistant.'
+    'Details read for 7 songs · read by REAPER Assistant.'
   );
   assert.equal(f.get('[data-folder-fill-ranges]').textContent, '6–24 tracks, 84–128 BPM.');
   assert.equal(f.get('[data-folder-later]').hidden, false);
@@ -348,7 +351,7 @@ test('the lead asks at "8 songs found"; Learn them grants, fills once and ends o
   // A reload ends on the same result.
   await f.load();
   assert.equal(f.get('[data-folder-ask]').hidden, true);
-  assert.match(f.get('[data-folder-fill-text]').textContent, /7 songs filled in/);
+  assert.match(f.get('[data-folder-fill-text]').textContent, /Details read for 7 songs/);
   // Open Songs now finishes the set-up, as before.
   f.get('[data-folder-songs]').click();
   await settle();
@@ -394,7 +397,7 @@ test('with no assistant to fill them, the card says so after the press and links
   await f.get('[data-folder-ask-learn]').click();
   assert.equal(
     f.get('[data-folder-fill-text]').textContent,
-    'This Base has no REAPER Assistant to fill in the songs yet.'
+    'This Base has no REAPER Assistant to read the songs’ details yet.'
   );
   const link = f.get('[data-folder-fill-link]');
   assert.equal(link.hidden, false);
@@ -418,10 +421,7 @@ test('a fill that stops says how far it got and offers Try again', async t => {
   await settle();
   t.mock.timers.tick(2500);
   await settle();
-  assert.equal(
-    f.get('[data-folder-fill-text]').textContent,
-    'Filling in stopped after 3 of 7 songs.'
-  );
+  assert.equal(f.get('[data-folder-fill-text]').textContent, 'Reading stopped after 3 of 7 songs.');
   const again = f.get('[data-folder-fill-action]');
   assert.equal(again.hidden, false);
   assert.equal(again.textContent, 'Try again');
@@ -544,6 +544,42 @@ for (const result of ['complete', 'partial'])
     await f.load();
     assert.equal(f.mount.hidden, true, 'finished for good');
   });
+
+// music-base-active-songs: a Base whose Overview asks which songs the owner
+// works on, and about reading them, ends the card at what was found. Nothing
+// is asked or read here; one press goes to Overview and ends the card.
+test('with an Overview that asks, "8 songs found" asks nothing and points there', async t => {
+  const f = fixture(t, {
+    initialized: true,
+    rootID: 'root',
+    scan: 'complete',
+    asks: true,
+    overview: true
+  });
+  const clicked = [];
+  globalThis.document.querySelector = selector => ({ click: () => clicked.push(selector) });
+  await f.load();
+  assert.equal(f.get('h2').textContent, '8 songs found');
+  assert.equal(
+    f.get('[data-folder-copy]').textContent,
+    'Choose the ones you’re working on from Overview.'
+  );
+  assert.equal(f.get('[data-folder-ask]').hidden, true, 'the question is the Overview’s');
+  assert.equal(f.get('[data-folder-fill]').hidden, true);
+  assert.equal(f.get('[data-folder-songs]').hidden, true);
+  assert.equal(f.get('[data-folder-action]').textContent, 'Go to Overview');
+  await f.get('[data-folder-action]').click();
+  await settle();
+  assert.deepEqual(clicked, ['[data-cmd-view-mode="details"]']);
+  assert.deepEqual(f.posts(), ['/base-setup/dismiss'], 'nothing granted, read or filled');
+});
+
+test('with an Overview, every step before the result stays on the card', async t => {
+  const f = fixture(t, { initialized: true, rootID: 'root', scan: 'cut-off', overview: true });
+  await f.load();
+  assert.match(f.get('h2').textContent, /was cut off/);
+  assert.equal(f.get('[data-folder-action]').textContent, 'Find songs');
+});
 
 test('Dismiss ends the set-up for good without opening the list', async t => {
   const f = fixture(t, { initialized: true, rootID: 'root', scan: 'complete' });

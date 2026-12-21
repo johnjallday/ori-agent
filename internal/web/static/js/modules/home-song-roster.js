@@ -65,9 +65,14 @@ export function songFactsSnapshot(rosters, words = {}) {
       // "varies"; the card and the tooltip keep both. A project with only a
       // track count shows that.
       const facts = row?.facts && typeof row.facts === 'object' ? row.facts : null;
-      const label =
+      const measured =
         songFactsLabel(facts && { ...facts, track_count: 0, tempo_varies: false }, homeWords) ||
         songFactsLabel(facts, homeWords);
+      // A song on hold keeps its workspace; its tile says so
+      // (music-base-active-songs).
+      const label = [row?.status === 'on_hold' ? 'On hold' : '', measured]
+        .filter(Boolean)
+        .join(' · ');
       if (id && label) snapshot[id] = label;
     }
   }
@@ -115,7 +120,7 @@ function rowView(row, now, words) {
  */
 export function rosterView(
   rows,
-  { expanded = false, now = new Date(), sheet = null, words = null } = {}
+  { expanded = false, now = new Date(), sheet = null, words = null, quiet = null } = {}
 ) {
   const resolvedWords = projectWords(words);
   const all = (Array.isArray(rows) ? rows : []).filter(row => row && text(row.workspace_id));
@@ -131,7 +136,10 @@ export function rosterView(
   };
   if (!all.length) {
     const href = sheet && typeof sheet.href === 'string' ? sheet.href : '';
-    view.empty = { text: emptyText(resolvedWords), action: { label: EMPTY_ACTION_TEXT, href } };
+    // A Base whose Overview asks says where songs go, not a badge
+    // (music-base-active-songs); the same sheet opens either way.
+    const label = quiet?.many ? `Add ${quiet.many} to the Map.` : EMPTY_ACTION_TEXT;
+    view.empty = { text: emptyText(resolvedWords), action: { label, href } };
   }
   return view;
 }

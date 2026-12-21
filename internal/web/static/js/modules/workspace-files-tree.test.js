@@ -157,8 +157,8 @@ test('opening a song says what happened in the Home’s own words', async () => 
 test('the line under the tree is the shelf’s fill line, or Retry when details could not be loaded', () => {
   const waiting = learnLine({ ...marks, fill: { unfilled: 3 }, words: null });
   assert.equal(waiting.status, 'waiting');
-  assert.match(waiting.text, /^3 projects are not filled in yet\.$/);
-  assert.deepEqual(waiting.action, { id: 'fill', label: 'Learn them' });
+  assert.match(waiting.text, /^Details aren’t read for 3 projects yet\.$/);
+  assert.deepEqual(waiting.action, { id: 'fill', label: 'Read project details' });
   const running = learnLine({
     ...marks,
     fill: { unfilled: 3, request: { state: 'working', rows: 3, filler_name: 'App Assistant' } }

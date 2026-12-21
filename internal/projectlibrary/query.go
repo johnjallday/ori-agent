@@ -117,6 +117,10 @@ type SearchRow struct {
 	// and the Manager's tools stay numbers only.
 	Facts       *SongFacts `json:"facts,omitempty"`
 	NeedsChoice bool       `json:"needs_choice,omitempty"`
+	// App is the host table's name for the app the format's project files
+	// belong to (a desktop app's name), or "" when it names none. Display
+	// only: never an eligibility or tool decision.
+	App string `json:"app,omitempty"`
 	// CanOpen says the owner can open the row in one click: it is connected, or
 	// it is catalog-only with an available source in a format the installed
 	// project blueprint opens. The open action repeats every check.
@@ -822,6 +826,7 @@ func catalogRow(entry Entry, roots map[string]Root, inactive map[string]bool, ro
 		row.NeedsChoice = row.NeedsChoice || (observed.Availability == "ambiguous" && root.RevokedAt == nil && !inactive[root.ID])
 	}
 	row.LastSavedAt, row.Facts = savedValues(entry, roots, inactive, rootID, factsOn)
+	row.App = folderdigest.ProjectFormatAppName(row.Format)
 	return row
 }
 

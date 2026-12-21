@@ -32,7 +32,8 @@ test('only a separately requested fill earns credit after song details are resto
   await page.goto(settings);
   const line = page.locator('#projectLibraryFactsReadText');
   const learn = page.locator('#projectLibraryFactsReadRetry');
-  const credit = '7 songs filled in · filled in by REAPER Assistant.';
+  // The Overview's words everywhere (music-base-active-songs).
+  const credit = 'Details read for 7 songs · read by REAPER Assistant.';
   await learn.click();
   await page.locator('#projectLibraryLearnAllow').click();
   await expect(line).toHaveText(credit, { timeout: 60_000 });
@@ -47,7 +48,7 @@ test('only a separately requested fill earns credit after song details are resto
   await page.locator('#projectLibrarySongDetails').screenshot({ path: join(evidence, 'off.png') });
   await toggle.click();
   await page.locator('#projectLibrarySongDetailsAllow').click();
-  const waiting = '7 songs are not filled in yet.';
+  const waiting = 'Details aren’t read for 7 songs yet.';
   await expect(line).toHaveText(waiting);
   expect((await summary()).fill).toEqual({ unfilled: 7 });
   await line.screenshot({ path: join(evidence, 'waiting.png') });
@@ -57,22 +58,25 @@ test('only a separately requested fill earns credit after song details are resto
   await line.screenshot({ path: join(evidence, 'waiting-narrow-dark.png') });
   await page.setViewportSize({ width: 1280, height: 720 });
 
+  // The Base's Overview asks, so the Map's card says what was found and
+  // points there, with no reading line of its own (music-base-active-songs).
   await page.goto(home + '?mode=map');
   const card = page.locator('#musicHomeMapFolder');
-  await expect(card.locator('[data-folder-fill-text]')).toHaveText(waiting);
-  await expect(card.locator('[data-folder-fill-ranges]')).toBeHidden();
+  await expect(card).toContainText('Choose the ones you’re working on from Overview.');
+  await expect(card.locator('[data-folder-fill]')).toBeHidden();
   await card.screenshot({ path: join(evidence, 'map-waiting.png') });
   await card.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(card).toBeHidden();
   await expect(page.getByText('Demo Manager', { exact: true }).first()).toBeAttached();
-  await expect(page.locator('.commander-balloon-line:visible')).not.toContainText('filled in');
+  await expect(page.locator('.commander-balloon-line:visible')).not.toContainText('read for');
   await expect(page.locator('.base-learning-cue')).toHaveCount(0);
   await page.screenshot({ path: join(evidence, 'lead-quiet.png') });
+  // Music 0.17.0's Songs page uses the same words.
   await showSongsPage(page);
   const songs = songsPage(page).locator('body');
-  await expect(songs.getByRole('button', { name: 'Learn them' })).toBeVisible();
-  await expect(songs).toContainText('Tempo, length and tracks are not filled in for 7 songs yet.');
-  await expect(songs).not.toContainText('7 songs filled in');
+  await expect(songs.getByRole('button', { name: 'Read song details' })).toBeVisible();
+  await expect(songs).toContainText('Tempo, length and tracks are not read for 7 songs yet.');
+  await expect(songs).not.toContainText('Details read for 7 songs');
   await songs.screenshot({ path: join(evidence, 'songs-waiting.png') });
 
   await page.goto(settings);

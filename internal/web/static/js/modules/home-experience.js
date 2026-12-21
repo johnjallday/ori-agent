@@ -103,14 +103,103 @@ function evidence(offer, intro) {
   }
 }
 
-function projectPanel({ library, overview, words }) {
+const count = n => (Number.isInteger(n) && n > 0 ? n : 0);
+const plural = (words, n) => lowerNoun(words, { plural: n !== 1 });
+// "Active songs" → "Change active songs", in the package's own label.
+const changeLabel = overview =>
+  'Change ' + String(overview.active || '').replace(/^\p{Lu}(?!\p{Lu})/u, x => x.toLowerCase());
+
+/**
+ * detailsLine is the Overview's one line about reading song details, or null:
+ * the question (one press opens Ori's own review of it), the reading while it
+ * runs, what it read, or that it stopped. Pure; every word is the host's.
+ */
+export function detailsLine(details, words) {
+  const noun = lowerNoun(words);
+  const rows = count(details?.rows);
+  switch (details?.state) {
+    case 'offer':
+      return rows
+        ? {
+            state: 'offer',
+            press: 'details',
+            label: `Read ${noun} details`,
+            text: 'Optional tempo and track info'
+          }
+        : null;
+    case 'reading': {
+      const who = String(details.filler || '').trim() || 'Your assistant';
+      return {
+        state: 'reading',
+        text: `${who} is reading details for ${rows} ${plural(words, rows)}…`
+      };
+    }
+    case 'read': {
+      const read = count(details.read);
+      return {
+        state: 'read',
+        text: read
+          ? `Details read for ${read} ${plural(words, read)}`
+          : `No ${noun} details could be read`,
+        press: 'details-status',
+        label: 'View details'
+      };
+    }
+    case 'stopped':
+      return {
+        state: 'stopped',
+        text: `Reading ${noun} details stopped.`,
+        press: 'details-status',
+        label: 'See why'
+      };
+    default:
+      return null;
+  }
+}
+
+function detailsHTML(view) {
+  const line = detailsLine(view.details, view.words);
+  if (!line) return '';
+  const button = line.press
+    ? `<button type="button" data-home-press="${line.press}">${text(line.label)}</button>`
+    : '';
+  const words = `<span>${text(line.text)}</span>`;
+  return `<p class="home-experience-details" data-details="${line.state}" role="status">${
+    line.state === 'offer' ? button + '<span aria-hidden="true">·</span>' + words : words + button
+  }</p>`;
+}
+
+/**
+ * heroLines is what the hero says before its buttons: the one count of the
+ * songs, or that they are on hold, then the package's own intro. Pure.
+ */
+export function heroLines(view, offer) {
+  const { library, overview, words } = view;
+  if (view.setup && view.setup !== 'result') return ['Continue from the last completed step.'];
+  if (offer && offer.action !== 'choose_active') return evidence(offer, overview.intro);
+  const total = count(library.total);
+  if (!total) return [overview.empty || overview.intro];
+  if (!count(library.active) && count(library.held)) {
+    const held = count(library.held);
+    return [
+      `${held === total ? 'Your' : held} ${plural(words, held)} ${held === 1 ? 'is' : 'are'} on hold. Nothing about them was removed.`
+    ];
+  }
+  const found = `I found ${total} ${plural(words, total)}${view.partial ? ', though some folders weren’t checked' : ''}.`;
+  return [found + ' ' + overview.intro];
+}
+
+function projectPanel(view) {
+  const { library, overview, words } = view;
   const labels = new Map(overview.stages.map(stage => [stage.id, stage.label]));
+  const active = count(library.active) > 0;
   const rows = (library.projects || [])
     .map(project => {
       const offline = ['unavailable', 'revoked_source'].includes(project.availability);
       const detail = [
         offline && 'Folder unavailable',
-        library.active ? project.next_action : project.format,
+        active && labels.get(project.stage),
+        project.app || project.format,
         songFactsLabel(project.facts, words)
       ]
         .filter(Boolean)
@@ -118,27 +207,43 @@ function projectPanel({ library, overview, words }) {
       const date = project.last_saved_at
         ? new Date(project.last_saved_at).toLocaleDateString()
         : '';
+      const side = active ? (project.on_map ? 'On the Map' : 'Not on the Map') : date;
       return `<li><button type="button" data-home-press="project-${text(project.id)}">
       <span class="home-experience-project"><strong>${text(project.name)}</strong><small>${text(detail)}</small></span>
-      <small>${text(library.active ? labels.get(project.stage) || '—' : date)}</small>
+      <small>${text(side)}</small>
       <span aria-hidden="true">›</span></button></li>`;
     })
     .join('');
-  const heading = library.active ? overview.active : overview.recent;
+  const heading = active ? overview.active : overview.recent;
   const more = library.total
-    ? `<button type="button" data-home-press="list">All ${text(library.total)} ${text(lowerNoun(words, { plural: library.total !== 1 }))} <span aria-hidden="true">→</span></button>`
+    ? `<button type="button" data-home-press="list">All ${text(library.total)} ${text(plural(words, library.total))} <span aria-hidden="true">→</span></button>`
     : '';
+  const mapped = active && (library.projects || []).some(project => project.on_map);
+  const foot =
+    (mapped
+      ? '<p class="home-experience-foot"><button type="button" data-home-press="map">View on Map <span aria-hidden="true">→</span></button></p>'
+      : '') + (active ? detailsHTML(view) : '');
   return `<section class="home-experience-panel"><header><h3>${text(heading)}</h3>${more}</header>
     ${rows ? '<ul>' + rows + '</ul>' : '<p>' + text(library.total ? 'No saved dates available.' : overview.empty) + '</p>'}
-    </section>`;
+    ${foot}</section>`;
 }
 
+// The hero's choices, in order: the lead, then the others. Reading details has
+// its own line, never a button among these.
 function actions(view) {
-  const offers = [...(view.library.offers || [])];
-  for (const action of ['choose_active', 'plan_session']) {
-    const label = view.manual?.[action];
+  const offers = (view.library.offers || []).filter(o => o.action !== 'review_details');
+  const add = (action, label) => {
     if (label && view.library.total && !offers.some(o => o.action === action))
       offers.push({ action, label });
+  };
+  if (count(view.library.active)) {
+    // Once songs are active the lead is a session; changing them is the next
+    // choice, in the package's own words.
+    add('plan_session', view.manual?.plan_session);
+    if (view.manual?.choose_active) add('choose_active', changeLabel(view.overview));
+  } else {
+    add('choose_active', view.manual?.choose_active);
+    add('plan_session', view.manual?.plan_session);
   }
   return offers;
 }
@@ -152,60 +257,48 @@ function offersHTML(view) {
   if (!offers.length) return '';
   const button = (offer, i) =>
     `<button type="button" data-home-press="offer-${i}">${text(offer.label)}${i === 0 ? ' <span aria-hidden="true">→</span>' : ''}</button>`;
-  const other =
-    offers.length > 1
-      ? `<details><summary>${text(view.overview.other)}</summary>${offers
-          .slice(1)
-          .map((offer, i) => button(offer, i + 1))
-          .join('')}</details>`
-      : '';
-  return `<div class="home-experience-actions">${button(offers[0], 0)}${other}</div>`;
+  // The lead's partner sits beside it: "Change active songs" next to a session,
+  // "View all songs" next to choosing them.
+  const second = offers.findIndex(
+    (o, i) => i > 0 && o.action === 'choose_active' && count(view.library.active)
+  );
+  const beside =
+    second > 0
+      ? button(offers[second], second)
+      : offers[0].action === 'choose_active' && view.library.total
+        ? `<button type="button" data-home-press="list">View all ${text(plural(view.words, 2))}</button>`
+        : '';
+  const rest = offers.map((offer, i) => [offer, i]).filter(([, i]) => i > 0 && i !== second);
+  const other = rest.length
+    ? `<details><summary>${text(view.overview.other)}</summary>${rest
+        .map(([offer, i]) => button(offer, i))
+        .join('')}</details>`
+    : '';
+  return `<div class="home-experience-actions">${button(offers[0], 0)}${beside}${other}</div>`;
 }
 
 export function experienceHTML(c, teamHTML, more = '') {
   const view = c.homeExperience;
   if (!view || !eligible(c) || view.workspace_id !== c.workspaceId()) return '';
   const { overview, library, lead } = view;
-  const offer =
-    view.read_only || (view.setup && view.setup !== 'result') ? null : library.offers?.[0];
-  const heading =
-    view.setup && view.setup !== 'result'
-      ? 'Finish setting up your Base'
-      : offer?.title || overview.welcome;
-  const intro =
-    view.setup && view.setup !== 'result'
-      ? 'Continue from the last completed step.'
-      : overview.intro;
-  const lines = evidence(offer, intro).filter(Boolean).map(text).join(' · ');
+  const pending = view.setup && view.setup !== 'result';
+  const offer = view.read_only || pending ? null : actions(view)[0];
+  const heading = pending ? 'Finish setting up your Base' : offer?.title || overview.welcome;
+  const lines = heroLines(view, offer).filter(Boolean).map(text).join(' · ');
   const face = lead
     ? c.agentCharacterHTML({ name: lead.name, tone: 'idle', appearance: lead.appearance }, 'roster')
     : '';
   const who = lead
     ? `<div class="home-experience-lead">${face}<span><strong>${text(lead.name)}</strong><small>Lead manager</small></span></div>`
     : '';
-  const receipt = Number.isInteger(view.listed)
-    ? `<p class="home-experience-result">${view.partial ? 'Partial list · ' : ''}${view.listed} ${text(lowerNoun(view.words, { plural: view.listed !== 1 }))} listed</p>`
-    : '';
-  const counts = view.last_fill;
-  const detailState = view.filling
-    ? 'Reading approved details…'
-    : counts
-      ? [
-          'Last read · ' + counts.filled + ' read',
-          counts.unreadable && counts.unreadable + ' unreadable',
-          counts.too_large && counts.too_large + ' too large',
-          counts.changed && counts.changed + ' changed',
-          counts.failed && counts.failed + ' failed',
-          counts.left && counts.left + ' left'
-        ]
-          .filter(Boolean)
-          .join(' · ')
-      : '';
+  // Before any song is active the reading line belongs to the question; after,
+  // it moves under the active songs.
+  const details = pending || view.read_only || count(library.active) ? '' : detailsHTML(view);
   const panels = overview.panels
     .map(kind => (kind === 'projects' ? projectPanel(view) : teamHTML(overview.team)))
     .join('');
   return `<div class="ws-cmd-layout ws-cmd-overview home-experience" data-first="${text(overview.panels[0])}">
-    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2>${receipt}${detailState ? '<p>' + text(detailState) + '</p>' : ''}<p>${lines}</p>${offersHTML(view)}</div>
+    <section class="home-experience-hero"><div>${who}<h2>${text(heading)}</h2><p>${lines}</p>${details}${offersHTML(view)}</div>
     <img src="${png(view.artwork)}" alt="${text(view.alt)}"></section>
     ${panels}<p role="status" class="home-experience-status"></p>${more}</div>`;
 }
@@ -235,9 +328,22 @@ export function bindExperience(c, root) {
       c.setCommandViewMode('map');
       return;
     }
+    if (press === 'map' && fresh?.library.projects?.some(project => project.on_map)) {
+      c.setCommandViewMode('map');
+      return;
+    }
     let review = null;
     if (fresh && press === 'list' && fresh.library.total)
       review = { type: OPEN_SONGS_EVENT, detail: {} };
+    // The question opens Ori's own review of it, where Not now is an answer;
+    // a reading's result opens Ori's line about it and its one action.
+    const line = fresh && !fresh.read_only ? detailsLine(fresh.details, fresh.words) : null;
+    if (
+      line &&
+      line.press === press &&
+      line.state === detailsLine(previous?.details, previous?.words)?.state
+    )
+      review = { type: OPEN_FILL_EVENT, detail: { workspaceId, overview: press === 'details' } };
     if (fresh && press.startsWith('project-')) {
       const project = fresh.library.projects?.find(p => p.id === press.slice(8));
       if (project) review = { type: OPEN_SONGS_EVENT, detail: { song: project.id } };
@@ -251,10 +357,29 @@ export function bindExperience(c, root) {
       const index = Number(press.slice(6));
       const offer = actions(fresh)[index];
       if (offer && JSON.stringify(actions(previous)[index]) === JSON.stringify(offer)) {
-        if (offer.action === 'review_details') {
-          review = { type: OPEN_FILL_EVENT, detail: { workspaceId, overview: true } };
-        } else if (['choose_active', 'plan_session', 'recap'].includes(offer.action)) {
+        if (['choose_active', 'plan_session', 'recap'].includes(offer.action)) {
           const current = () => eligible(c) && c.workspaceId() === workspaceId && c.active;
+          const done = async message => {
+            if (!current()) return;
+            // Choosing songs can add workspaces and change what tiles say:
+            // the members, the Map's state and tile facts are read again, as
+            // after the Map's own review (no camera move: no ids).
+            if (offer.action === 'choose_active') await c.landSetUpProjects?.([]);
+            await refreshExperience(c);
+            if (!current()) return;
+            const status = c.container.querySelector('.home-experience-status');
+            if (status) status.textContent = message;
+            c.container
+              .querySelector('.home-experience-actions > button')
+              ?.focus({ preventScroll: true });
+          };
+          // Choosing the songs binds each song by its own revision, so a
+          // reading of their details never invalidates the draft.
+          if (offer.action === 'choose_active') {
+            const { openActiveSongs } = await import('./home-active-songs.js');
+            if (current()) openActiveSongs({ view: fresh, offer, trigger: button, current, done });
+            return;
+          }
           openManagerReview({
             view: fresh,
             offer,
@@ -269,16 +394,7 @@ export function bindExperience(c, root) {
                 JSON.stringify(actions(next)[index]) === JSON.stringify(offer)
               );
             },
-            done: async message => {
-              if (!current()) return;
-              await refreshExperience(c);
-              if (!current()) return;
-              const status = c.container.querySelector('.home-experience-status');
-              if (status) status.textContent = message;
-              c.container
-                .querySelector('.home-experience-actions > button')
-                ?.focus({ preventScroll: true });
-            }
+            done
           });
           return;
         }

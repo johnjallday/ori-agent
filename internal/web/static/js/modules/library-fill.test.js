@@ -59,7 +59,7 @@ const request = (overrides = {}) => ({
 });
 const view = (status, extra = options) => libraryFillView(status, extra);
 const TRY = { id: 'fill', label: 'Try again' };
-const LEARN = { id: 'fill', label: 'Learn them' };
+const LEARN = { id: 'fill', label: 'Read song details' };
 
 test('nothing to say: no status, or nothing asked and nothing waiting', () => {
   assert.equal(view(null), null);
@@ -74,14 +74,14 @@ test('a running fill says who fills, how many and who asked', () => {
   const running = request({ state: 'working', started_by: 'manager', starter_name: 'Manager' });
   assert.deepEqual(view({ unfilled: 200, request: running }), {
     status: 'running',
-    text: 'App Assistant is filling in 200 songs… Asked by Manager.',
+    text: 'App Assistant is reading details for 200 songs… Asked by Manager.',
     action: null
   });
   // A reason never replaces a run that is working.
   assert.equal(view({ unfilled: 200, reason: 'no_model', request: running }).status, 'running');
   assert.equal(
     view({ unfilled: 1, request: request({ state: 'submitted', rows: 1 }) }).text,
-    'App Assistant is filling in 1 song…'
+    'App Assistant is reading details for 1 song…'
   );
   assert.equal(fillRunning({ request: running }), true);
   assert.equal(fillRunning({ request: request() }), false);
@@ -91,7 +91,7 @@ test('a running fill says who fills, how many and who asked', () => {
 test('a finished fill says what it did, who asked and who filled', () => {
   assert.deepEqual(view({ unfilled: 0, request: request() }), {
     status: 'completed',
-    text: '200 songs filled in · filled in by App Assistant.',
+    text: 'Details read for 200 songs · read by App Assistant.',
     action: null
   });
   const partial = request({
@@ -101,13 +101,13 @@ test('a finished fill says what it did, who asked and who filled', () => {
   });
   assert.deepEqual(view({ unfilled: 1, request: partial }), {
     status: 'completed',
-    text: '197 of 200 songs filled in · 1 too large to read · 2 could not be read · Asked by Manager · filled in by App Assistant.',
+    text: 'Details read for 197 of 200 songs · 1 too large to read · 2 could not be read · Asked by Manager · read by App Assistant.',
     action: TRY
   });
   // A later scan left more: the owner's control is offered, by its own name.
   assert.deepEqual(view({ unfilled: 12, request: request() }), {
     status: 'completed',
-    text: '200 songs filled in · filled in by App Assistant. 12 songs are not filled in yet.',
+    text: 'Details read for 200 songs · read by App Assistant. Details aren’t read for 12 songs yet.',
     action: LEARN
   });
   // What changed since it was listed needs a rescan, not another try.
@@ -122,49 +122,52 @@ test('a finished fill says what it did, who asked and who filled', () => {
   );
   assert.equal(
     fillResult({ rows: 1, counts: { changed: 1 } }, words),
-    '0 of 1 song filled in · 1 changed while being read'
+    'Details read for 0 of 1 song · 1 changed while being read'
   );
   assert.equal(fillCredit({ started_by: 'manager', starter_name: 'Manager' }), 'Asked by Manager');
   assert.equal(fillCredit(null), '');
 });
 
-test('a file that held nothing is never called filled in', () => {
+test('a file that held nothing is never counted as read for its details', () => {
   const read = (counts, rows = 7) => view({ unfilled: 0, request: request({ rows, counts }) }).text;
   assert.equal(
     read({ filled: 7, empty: 7 }),
-    'Nothing to fill in was found in 7 songs · read by App Assistant.'
+    'No details were found in 7 songs · read by App Assistant.'
   );
   assert.equal(
     read({ filled: 1, empty: 1 }, 1),
-    'Nothing to fill in was found in 1 song · read by App Assistant.'
+    'No details were found in 1 song · read by App Assistant.'
   );
   assert.equal(
     read({ filled: 6, empty: 6, unreadable: 1 }),
-    'Nothing to fill in was found in 6 of 7 songs · 1 could not be read · read by App Assistant.'
+    'No details were found in 6 of 7 songs · 1 could not be read · read by App Assistant.'
   );
   assert.equal(
     read({ filled: 7, empty: 3 }),
-    '4 of 7 songs filled in · 3 had nothing to fill in · filled in by App Assistant.'
+    'Details read for 4 of 7 songs · 3 had no details · read by App Assistant.'
   );
   assert.equal(
     read({ filled: 6, empty: 2, unreadable: 1 }),
-    '4 of 7 songs filled in · 2 had nothing to fill in · 1 could not be read · filled in by App Assistant.'
+    'Details read for 4 of 7 songs · 2 had no details · 1 could not be read · read by App Assistant.'
   );
   // Never more empty than read, whatever is sent.
   assert.equal(
     read({ filled: 2, empty: 9, failed: 5 }),
-    'Nothing to fill in was found in 2 of 7 songs · 5 could not be read · read by App Assistant.'
+    'No details were found in 2 of 7 songs · 5 could not be read · read by App Assistant.'
   );
 });
 
 test('a Home that was never asked says how many, and its button asks', () => {
   assert.deepEqual(libraryFillOfferView({ rows: 7 }, { words }), {
     status: 'offer',
-    text: '7 songs are not filled in yet.',
-    action: { id: 'ask', label: 'Learn them' }
+    text: 'Details aren’t read for 7 songs yet.',
+    action: { id: 'ask', label: 'Read song details' }
   });
-  assert.equal(libraryFillOfferView({ rows: 1 }, { words }).text, '1 song is not filled in yet.');
-  assert.equal(libraryFillOfferView({ rows: 2 }).text, '2 projects are not filled in yet.');
+  assert.equal(
+    libraryFillOfferView({ rows: 1 }, { words }).text,
+    'Details aren’t read for 1 song yet.'
+  );
+  assert.equal(libraryFillOfferView({ rows: 2 }).text, 'Details aren’t read for 2 projects yet.');
   for (const none of [null, undefined, {}, { rows: 0 }, { rows: -1 }, { rows: '7' }])
     assert.equal(libraryFillOfferView(none, { words }), null);
 });
@@ -172,12 +175,13 @@ test('a Home that was never asked says how many, and its button asks', () => {
 test('when nobody asked, the Home says how many and offers the control', () => {
   assert.deepEqual(view({ unfilled: 12 }), {
     status: 'waiting',
-    text: '12 songs are not filled in yet.',
+    text: 'Details aren’t read for 12 songs yet.',
     action: LEARN
   });
-  assert.equal(view({ unfilled: 1 }).text, '1 song is not filled in yet.');
+  assert.equal(view({ unfilled: 1 }).text, 'Details aren’t read for 1 song yet.');
   // Without declared words the neutral noun is used.
-  assert.equal(libraryFillView({ unfilled: 2 }).text, '2 projects are not filled in yet.');
+  assert.equal(libraryFillView({ unfilled: 2 }).text, 'Details aren’t read for 2 projects yet.');
+  assert.equal(libraryFillView({ unfilled: 2 }).action.label, 'Read project details');
 });
 
 test('each reason that needs the owner has one sentence and one action', () => {
@@ -185,17 +189,17 @@ test('each reason that needs the owner has one sentence and one action', () => {
   for (const [reason, text, action, update] of [
     [
       'no_model',
-      'App Assistant has no model, so the songs are not filled in.',
+      'App Assistant has no model, so the songs’ details are not read.',
       link('Choose a model', '/settings')
     ],
     [
       'no_assistant',
-      'This Base has no App Assistant to fill in the songs yet.',
+      'This Base has no App Assistant to read the songs’ details yet.',
       { id: 'assistant', label: 'Add your App Assistant' }
     ],
     [
       'assistant_missing',
-      'Your App Assistant is gone, so the songs are not filled in.',
+      'Your App Assistant is gone, so the songs’ details are not read.',
       { id: 'assistant', label: 'Add the assistant again' }
     ],
     ['plugin_update', 'Update Some App to read songs.', link('Update', '/plugins'), 'Some App'],
@@ -220,12 +224,12 @@ test('each reason that needs the owner has one sentence and one action', () => {
 
 test('each way a fill stopped has one sentence and Try again', () => {
   for (const [reason, text] of [
-    ['plugin_failed', 'Filling in stopped after 64 of 200 songs.'],
-    ['time_limit', 'Filling in stopped after 64 of 200 songs.'],
-    ['restarted', 'Filling in stopped when Ori restarted.'],
-    ['details_off', 'Filling in stopped when the details were switched off.'],
-    ['no_call', 'App Assistant did not start filling in the songs.'],
-    ['model_error', 'App Assistant did not start filling in the songs.']
+    ['plugin_failed', 'Reading stopped after 64 of 200 songs.'],
+    ['time_limit', 'Reading stopped after 64 of 200 songs.'],
+    ['restarted', 'Reading stopped when Ori restarted.'],
+    ['details_off', 'Reading stopped when the details were switched off.'],
+    ['no_call', 'App Assistant did not start reading the songs.'],
+    ['model_error', 'App Assistant did not start reading the songs.']
   ]) {
     const stopped = request({ state: 'stopped', reason, counts: { filled: 64, left: 136 } });
     const got = view({ unfilled: 136, request: stopped });
@@ -271,11 +275,11 @@ test('the page starts a fill, keeps its key until answered, and shows nothing wi
     const retry = element('projectLibraryFactsReadRetry');
     assert.equal(
       element('projectLibraryFactsReadText').textContent,
-      '3 songs are not filled in yet.'
+      'Details aren’t read for 3 songs yet.'
     );
     assert.deepEqual(
       [retry.hidden, retry.textContent, retry.dataset.fillAction],
-      [false, 'Learn them', 'fill']
+      [false, 'Read song details', 'fill']
     );
 
     const posts = [];
@@ -298,7 +302,10 @@ test('the page starts a fill, keeps its key until answered, and shows nothing wi
     );
     assert.equal(posts[0].body.request_id, posts[1].body.request_id, 'a lost reply is replayed');
     assert.equal(scans, 0, 'a fill scans nothing');
-    assert.match(element('projectLibraryFactsReadText').textContent, /is filling in 3 songs/);
+    assert.match(
+      element('projectLibraryFactsReadText').textContent,
+      /is reading details for 3 songs/
+    );
     assert.equal(retry.hidden, true);
 
     // It looks again while it runs, and reads the shelf once when it has ended.

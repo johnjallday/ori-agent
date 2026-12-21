@@ -194,7 +194,8 @@ const firstOriRelease = new Map([
   ['music-project-management@0.14.0', '0.0.143'],
   ['music-project-management@0.15.0', '0.0.144'],
   ['music-project-management@0.16.0', '0.0.145'],
-  ['music-project-management@0.16.1', '0.0.145']
+  ['music-project-management@0.16.1', '0.0.145'],
+  ['music-project-management@0.17.0', '0.0.145']
 ]);
 
 function appendPluginReview(doc, copy, choice, lifecycle, plugins) {

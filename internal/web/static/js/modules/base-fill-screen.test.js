@@ -32,10 +32,14 @@ const needs = reason => ({
 test('a Base never asked gets the switch question, with its count and reader', () => {
   const view = baseFillScreenView(offer);
   assert.equal(view.kind, 'ask');
-  assert.equal(view.title, 'Learn the 7 songs?');
+  // The Overview's words, from the Songs page's Read song details too.
+  assert.equal(view.title, 'Read details for 7 songs?');
   assert.equal(view.text, `Ori REAPER Plugin ${SWITCH}`);
   assert.equal(view.action, null);
-  assert.equal(baseFillScreenView({ words, fill_offer: { rows: 1 } }).title, 'Learn the 1 song?');
+  assert.equal(
+    baseFillScreenView({ words, fill_offer: { rows: 1 } }).title,
+    'Read details for 1 song?'
+  );
   assert.match(
     baseFillScreenView({ words, fill_offer: { rows: 2 } }).text,
     /^The app plugin reads/
@@ -47,9 +51,9 @@ test('every other Base gets Team and settings line and its one action', () => {
   const run = baseFillScreenView(running, { assistantPage: page });
   assert.deepEqual(
     [run.kind, run.text, run.action],
-    ['line', 'REAPER Assistant is filling in 7 songs…', null]
+    ['line', 'REAPER Assistant is reading details for 7 songs…', null]
   );
-  assert.equal(run.title, 'Filling in the songs');
+  assert.equal(run.title, 'Song details');
   assert.deepEqual(baseFillScreenView(needs('no_model'), { assistantPage: page }).action, {
     kind: 'link',
     label: 'Choose a model',
@@ -234,7 +238,7 @@ test('the page ask opens the question for this Base only, out of the page frame,
   const dialog = doc.body.children[0];
   assert.equal(dialog.open, true);
   assert.deepEqual(texts(dialog).slice(0, 4), [
-    'Learn the 7 songs?',
+    'Read details for 7 songs?',
     `Ori REAPER Plugin ${SWITCH}`,
     'Allow',
     'Not now'
@@ -285,7 +289,7 @@ test('answered elsewhere while the question was open: nothing is given twice', a
     texts(dialog).includes('This was answered somewhere else, so nothing was changed here.')
   );
   assert.ok(
-    texts(dialog).includes('REAPER Assistant is filling in 7 songs…'),
+    texts(dialog).includes('REAPER Assistant is reading details for 7 songs…'),
     'it says what stands now'
   );
   assert.equal(
@@ -369,7 +373,16 @@ test('stop listens no more', async () => {
 test('only a live Overview question can defer the shared Map offer', async () => {
   const summary = { ...offer, fill_question: { rows: 7, not_read: [{ count: 1, name: 'Logic' }] } };
   const { dialog, calls, doc } = await opened([summary], { overview: true });
-  assert.match(texts(dialog).join(' '), /1 Logic song/);
+  const words = texts(dialog).join(' ');
+  assert.match(words, /1 Logic song/);
+  // The Overview's question (music-base-active-songs): the songs it reads,
+  // what it keeps and clears, and that choosing goes on while it reads.
+  assert.match(words, /Read details for 7 songs\?/);
+  assert.match(words, /tempo, length, track count, track names, markers and regions/);
+  assert.match(words, /Nothing is changed, and audio is not opened/);
+  assert.match(words, /Turning this off clears everything it read/);
+  assert.match(words, /You can choose active songs while it reads/);
+  assert.ok(buttons(dialog).some(b => b.textContent === 'Allow reading'));
   await press(dialog, 'Not now');
   assert.deepEqual(
     calls.filter(([method]) => method === 'POST').map(c => c[1]),
@@ -378,7 +391,7 @@ test('only a live Overview question can defer the shared Map offer', async () =>
   assert.ok(doc.events.includes('ori:base-learning-answered'));
   for (const changed of [offer, { ...summary, fill_reader: 'Changed reader' }]) {
     const stale = await opened([summary, changed], { overview: true });
-    await press(stale.dialog, 'Allow');
+    await press(stale.dialog, 'Allow reading');
     assert.equal(
       stale.calls.some(([m]) => m === 'POST'),
       false

@@ -10,6 +10,7 @@ import {
   folderGroups,
   openLibrarySheet,
   progressLine,
+  quietSubtitle,
   sheetPosition,
   loadConnectedStaffing,
   mergeRuns,
@@ -19,6 +20,16 @@ import {
   summarizeRepair,
   summarizeRun
 } from './map-library-sheet.js';
+
+test('a quiet Base’s sheet counts songs and the Map, never a shelf (music-base-active-songs)', () => {
+  const noun = { one: 'song', many: 'songs' };
+  assert.equal(
+    quietSubtitle({ found: 8, connected: 4, dashboard: 1 }, noun),
+    "8 songs · 4 already on the Map · 1 can't be put on the Map here"
+  );
+  assert.equal(quietSubtitle({ found: 1 }, noun), '1 song');
+  assert.equal(quietSubtitle(null), '0 projects');
+});
 
 const rows = [
   { id: 'e1', name: 'Album-1', kind: 'setup', files: ['Album-1.rpp'] },
@@ -181,6 +192,28 @@ test('progressLine keeps the connection and the assistant apart', () => {
   assert.equal(
     progressLine({ status: 'failed', stage: 'connection', message: 'it changed' }),
     'Failed: it changed'
+  );
+  // A lost reply is not a refusal: the assistant may have been added.
+  assert.equal(
+    progressLine({ status: 'failed', stage: 'staffing', message: 'Failed to fetch' }),
+    'On the map · assistant not confirmed: no reply came back, so it may have been added'
+  );
+  assert.match(
+    summarizeRun(
+      {
+        done: [],
+        failed: {
+          name: 'Album-2',
+          stage: 'staffing',
+          workspaceId: 'w',
+          message: 'Failed to fetch'
+        },
+        remaining: []
+      },
+      null,
+      { roleLabel: 'REAPER Assistant' }
+    ),
+    /Album-2 is on the map, but whether its REAPER Assistant was added is not confirmed: no reply came back\./
   );
 });
 
@@ -558,7 +591,11 @@ test('the sheet speaks of the shelf and the map, never the dashboard', () => {
     assert.doesNotMatch(said, /dashboard|File-only/i, file);
   }
   const sheet = strings('./map-library-sheet.js');
-  assert.equal((sheet.match(/'Open the shelf'/g) || []).length, 2, 'row link and footer link');
+  // One label for the row link and the footer link; a quiet Base names
+  // Team and settings instead (music-base-active-songs).
+  assert.equal((sheet.match(/'Open the shelf'/g) || []).length, 1);
+  const source = readFileSync(new URL('./map-library-sheet.js', import.meta.url), 'utf8');
+  assert.equal((source.match(/`\$\{SHEET_CLASS\}-(?:link|shelf)`, shelfLabel\)/g) || []).length, 2);
   assert.match(
     sheet,
     /Each workspace only reads its project file\. Your files stay where they are and are never changed\./
